@@ -1,6 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { effacerUnCompte } from "../../amorce/compte.mjs";
 import type { Base } from "./donnees/base";
+import { confirmer, inscrireEffacement } from "./donnees/recopie";
 import { issueParrainage, type IssueParrainage } from "./parrainage";
 
 // Le clone d'un compte (lot C1.4b). Le compte vit ici (Better Auth : mot de passe, double authentification) ; le clone vit
@@ -21,6 +23,33 @@ export async function creerTableClone(b: Base): Promise<void> {
     zone TEXT NOT NULL,
     cree_le TEXT NOT NULL
   )`);
+  // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (api/clone/inscription, sous
+  // l'option B) : sans clone ni accord, il bloquerait l'adresse. Il est repris à la prochaine inscription à cette adresse,
+  // qui la prouve par son code, ou au passage d'une page d'entrée (lib/fournisseurs.ts, purgerAttentes). Effacé avec le
+  // compte (amorce/compte.mjs).
+  await b.executer(`CREATE TABLE IF NOT EXISTS clone_inscription_defaite (
+    utilisateur TEXT PRIMARY KEY,
+    le TEXT NOT NULL
+  )`);
+}
+
+/** Noter le compte d'une inscription défaite que le registre a refusé d'effacer ; rejouable. */
+export async function noterInscriptionDefaite(b: Base, utilisateur: string, maintenant = new Date()): Promise<void> {
+  await b.ecrire("INSERT INTO clone_inscription_defaite (utilisateur, le) VALUES (?, ?) ON CONFLICT (utilisateur) DO NOTHING", utilisateur, maintenant.toISOString());
+}
+
+/**
+ * Les comptes d'inscriptions défaites encore là (ou ce seul compte, s'il en est un) : jamais un compte qui a un clone, au cas
+ * où une ligne aurait survécu à un lien écrit depuis.
+ */
+export async function inscriptionsDefaites(b: Base, utilisateur?: string): Promise<string[]> {
+  const lignes = await b.tous<{ utilisateur: string }>(
+    `SELECT d.utilisateur FROM clone_inscription_defaite d
+     WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur)${utilisateur === undefined ? "" : " AND d.utilisateur = ?"}
+     ORDER BY d.le`,
+    ...(utilisateur === undefined ? [] : [utilisateur]),
+  );
+  return lignes.map((l) => l.utilisateur);
 }
 
 export type Lien = { titulaire: string; zone: string };
@@ -42,10 +71,13 @@ export class RefusPorte extends Error {
   readonly statut: number;
   /** Le champ en cause, quand la porte le nomme (un refus 400). */
   readonly champ?: string;
-  constructor(statut: number, message: string, champ?: string) {
+  /** Un achat de crédits en panne, dont la porte sait que rien n'a été prélevé (une autre clé peut repartir). */
+  readonly rienPreleve: boolean;
+  constructor(statut: number, message: string, champ?: string, rienPreleve = false) {
     super(message);
     this.statut = statut;
     this.champ = champ;
+    this.rienPreleve = rienPreleve;
   }
 }
 
@@ -64,14 +96,15 @@ export async function porte<T>(chemin: string, corps: unknown, env: Env = proces
 }
 
 /**
- * La naissance d'un titulaire : son clone, ou la liste d'attente (zone fermée, places gratuites prises). parrain : le code de
+ * La naissance d'un titulaire : son clone. Pas de liste d'attente : une zone fermée ou des places gratuites prises sont un
+ * refus de la porte (RefusPorte 403). parrain : le code de
  * parrainage (docs/parrainage.md), déjà bien formé ; la porte dit s'il a été rattaché ou ignoré (parrainage), sans jamais
  * refuser la naissance pour lui.
  */
 export async function naitre(
   d: { courriel: string; prenom: string; pays: string; accordUe: boolean; parrain?: string },
   env: Env = process.env,
-): Promise<(Lien & { deja: boolean; parrainage: IssueParrainage | null }) | { attente: string }> {
+): Promise<Lien & { deja: boolean; parrainage: IssueParrainage | null }> {
   const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string; deja?: boolean; parrainage?: unknown }>(
     "/interne/titulaires",
     {
@@ -80,9 +113,17 @@ export async function naitre(
     },
     env,
   );
-  if (statut === 202 || !corps.titulaire || !corps.zone) return { attente: corps.message ?? "" };
+  if (statut === 202) throw new RefusPorte(403, "places gratuites prises");
+  if (!corps.titulaire || !corps.zone) throw new RefusPorte(502, "naissance sans titulaire");
   return { titulaire: corps.titulaire, zone: corps.zone, deja: corps.deja === true, parrainage: issueParrainage(corps.parrainage) };
 }
+
+/**
+ * Un refus de la porte qui ferme l'inscription (pays non ouvert, places gratuites du mois prises), reconnu à son message :
+ * un autre 403 (un pare-feu devant la porte, par exemple) reste une panne.
+ */
+export const inscriptionFermee = (e: unknown): boolean =>
+  e instanceof RefusPorte && e.statut === 403 && /^(pays non ouvert|places gratuites prises)/.test(e.message);
 
 /** Révoquer toutes les sessions de la porte d'un compte lié à un clone ; sans lien, rien. Une panne est consignée, jamais levée. */
 export async function revoquerClone(b: Base, utilisateur: string, env: Env = process.env): Promise<void> {
@@ -174,8 +215,8 @@ export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, e
  * la garde dans la session qu'elle rend (forte_le), et en exige moins de 10 minutes au plancher : valider un engagement
  * (payer, signer, supprimer...). Sans elle, l'appel part avec la session ordinaire, et la porte refuse ce qui attend une preuve.
  */
-export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
-  return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte });
+export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000, methode?: "PUT" | "DELETE"): Promise<T> {
+  return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte, methode });
 }
 
 /**
@@ -194,8 +235,8 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
   const r = await reponseDuClone(titulaire, chemin, corps, o);
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
-    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown };
-    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined);
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown };
+    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true);
   }
   return r.json() as Promise<T>;
 }
@@ -250,27 +291,25 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
 
 /**
  * Le compte d'un clone, effacé de la console : ses sessions, ses accès (mot de passe, Google, Microsoft, Apple), sa double
- * authentification, ses clés d'accès, sa photo, son lien au clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ * authentification, ses clés d'accès, sa photo, son lien au clone, ses accords (lib/accords.ts), un changement d'adresse en
+ * cours, son activité et ses appareils, ses agents et leur usage, sa ligne dans l'équipe, ses jetons et ses codes en cours,
+ * et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ * Les lignes effacées sont celles de amorce/compte.mjs, que le rejeu du registre d'effacements partage (un seul contrat).
+ * Sous l'option B (phase 6 de la base, lot 4) : la demande entre d'abord au registre d'effacements de l'objet (D6), sans quoi
+ * rien n'est effacé, et une restauration ne fait jamais revenir le compte ; puis l'effacement est confirmé par la recopie
+ * (D3). Lève RegistreInjoignable ou RecopieNonConfirmee (donnees/recopie.ts) : la route répond 503.
+ *
+ * `purge` : la purge des comptes pas finis, au passage d'une page d'entrée (lib/fournisseurs.ts). Le registre seul, avec un
+ * délai court ; pas de confirmation : le registre suffit à rendre l'effacement durable, et une page n'attend jamais R2.
  */
-export async function effacerCompte(b: Base, utilisateur: string): Promise<void> {
-  await b.transaction(async (tx) => {
-    for (const sql of [
-      'DELETE FROM session WHERE "userId" = ?',
-      'DELETE FROM account WHERE "userId" = ?',
-      'DELETE FROM "twoFactor" WHERE "userId" = ?',
-      'DELETE FROM passkey WHERE "userId" = ?',
-      "DELETE FROM compte_connexion WHERE utilisateur = ?",
-      "DELETE FROM compte_photo WHERE utilisateur = ?",
-      "DELETE FROM clone_compte WHERE utilisateur = ?",
-      // L'identifiant de support (lib/clone-support.ts).
-      "DELETE FROM clone_support WHERE utilisateur = ?",
-      // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
-      "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
-      'DELETE FROM "user" WHERE id = ?',
-    ])
-      await tx.ecrire(sql, utilisateur);
-  });
+export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
+  await inscrireEffacement(utilisateur, process.env, o.purge ? PURGE_REGISTRE_MS : undefined);
+  await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
+  if (!o.purge) await confirmer();
 }
+
+/** Le délai du registre pour la purge : une page d'entrée ne l'attend pas plus. */
+const PURGE_REGISTRE_MS = 2_000;
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
 /**

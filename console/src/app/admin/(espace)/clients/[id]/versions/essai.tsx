@@ -79,7 +79,7 @@ export function Essai({ id, numero, roles }: { id: string; numero: number; roles
           <Label htmlFor={`essai-${numero}-message`} className={etiquette}>{TA.votreMessage}</Label>
           <Input id={`essai-${numero}-message`} value={message} maxLength={4000} autoComplete="off" onChange={(e) => setMessage(e.target.value)} className={champ} />
         </div>
-        <button type="submit" disabled={envoi || !message.trim()} className="h-10 rounded-full bg-marque px-5 text-[14.5px] font-bold text-on-marque disabled:opacity-60">
+        <button type="submit" disabled={envoi || !message.trim()} className="h-10 rounded-full bg-bleu px-5 text-[14.5px] font-bold text-on-bleu disabled:opacity-60">
           {TA.envoyer}
         </button>
       </div>

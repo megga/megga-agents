@@ -1,0 +1,55 @@
+// La console sur le banc (phase 6, lot 7, essai 7 ; docs/base-cloudflare/phase-6-lot-7.md, section 7) : le même code et la
+// même image que megga-console, sous un autre nom, sans aucune route de production, sur le seau du banc. Rien ne s'en
+// déploie sans l'accord écrit de Julien (D7) :
+//   npx wrangler deploy -c wrangler.banc.jsonc --containers-rollout immediate
+// Ses deux secrets (BETTER_AUTH_SECRET, ADMIN_TOKEN) sont des valeurs d'essai tirées au hasard, à part de celles de la
+// production, envoyées avec la version (`--secrets-file`, un fichier JSON : wrangler ne remplace jamais ses valeurs par des
+// variables du shell, comme il le fait d'un fichier .env). Toujours `-c` : sans lui, wrangler vise wrangler.jsonc, la production.
+// Sur un Mac, l'image se construit par une copie de ce fichier qui nomme un Dockerfile d'essai (l'étage de construction en
+// arm64 natif ; phase-6-lot-7.md, section 5). Aucune donnée réelle : des comptes
+// fabriqués ; pour la migration et le retour, une base fabriquée sur une branche Neon d'essai, jamais une base de production.
+// Sans APP_URL, une seule adresse (src/lib/hotes.ts) ; sans COURRIEL_EXPEDITEUR, aucun e-mail ne part.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "megga-console-banc",
+  // L'entrée du banc : le Worker de la console tel quel, plus les routes « activer » et « repartir-sur-neon » (src/banc.js),
+  // jamais en production.
+  "main": "src/banc.js",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "workers_dev": true,
+  "preview_urls": false,
+  "containers": [
+    {
+      "class_name": "ConsoleConteneur",
+      "image": "../Dockerfile",
+      "image_build_context": "..",
+      "instance_type": "basic",
+      "max_instances": 2,
+      "constraints": { "jurisdiction": "eu" }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "CONSOLE", "class_name": "ConsoleConteneur" }]
+  },
+  "exports": {
+    "ConsoleConteneur": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "version_metadata": { "binding": "VERSION_PORTE" },
+  // Le seau du banc (banc/wrangler.jsonc) : la recopie sous console/console/…, les exports sous quotidien/console/… et
+  // mensuel/console/… ; rien de commun avec les seaux de la production.
+  "r2_buckets": [
+    { "binding": "RECOPIES_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" },
+    { "binding": "EXPORTS_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" }
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "BETTER_AUTH_URL": "https://megga-console-banc.api-963.workers.dev",
+    "ATELIER_URL": "https://atelier.banc.invalid",
+    "CLONE_URL": "https://clone.banc.invalid",
+    "CONTACT_SECURITE": "support@megga.ai",
+    // La clé publique des exports de la console du banc : une clé d'essai à elle (857c3cc2880836dd, tirée le 01.12.2026 par
+    // `python -m noyau.sauvegarde cles`), dont la clé privée reste sur le poste qui mène l'essai ; jamais celle de la production.
+    "SAUVEGARDES_CLE_PUBLIQUE": "lttwufuBmmMZF6msMYkotn7Wygf6KiS8Y8DPjSFP1hM="
+  }
+}

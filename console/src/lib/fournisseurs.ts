@@ -186,7 +186,8 @@ export async function apresCompteFournisseur(b: Base, utilisateur: string, fourn
 /**
  * Les comptes nés d'un fournisseur et pas finis depuis 24 heures (attenteDe), effacés avec tout ce qui va avec (aucun accord
  * n'a été donné). `effacer` efface un compte (lib/clone.ts, effacerCompte) ; un clone, l'équipe, une entreprise, un compte à
- * mot de passe ne sont jamais touchés.
+ * mot de passe ne sont jamais touchés, sauf le compte d'une inscription défaite que le registre d'effacements avait refusé
+ * d'effacer (clone_inscription_defaite, noté par api/clone/inscription), repris ici quel que soit son âge.
  */
 export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => Promise<void>, maintenant = new Date()): Promise<number> {
   const limite = maintenant.getTime() - ATTENTE_MS;
@@ -202,6 +203,13 @@ export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => 
     const le = enMs(c.createdAt);
     if (le === undefined || le >= limite || !(await attenteDe(b, c.id))) continue;
     await effacer(c.id);
+    n++;
+  }
+  const defaites = await b.tous<{ utilisateur: string }>(
+    "SELECT d.utilisateur FROM clone_inscription_defaite d WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur) ORDER BY d.le",
+  );
+  for (const d of defaites) {
+    await effacer(d.utilisateur);
     n++;
   }
   return n;

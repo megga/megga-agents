@@ -220,8 +220,8 @@ describe("les écrans du clone disent le compte de l'onglet", () => {
   it("chaque écran qui reçoit un compte a une clé par compte : relu pour un autre, il repart de zéro", () => {
     const balises = fichiers(join(RACINE, "app/clone")).flatMap((f) => balisesAvecCompte(sansCommentaires(readFileSync(f, "utf8"))).map((b) => ({ f, b })));
     expect(balises.filter(({ b }) => !/\bkey=\{[^}]*e\.utilisateur/.test(b)).map(({ f, b }) => `${relative(RACINE, f)} : ${b.slice(0, 80)}`)).toEqual([]);
-    // La coquille, la conversation, « Sécurisez votre compte », l'onboarding, « Presque fini », le parrainage.
-    expect(balises.map(({ b }) => b.match(/^<(\w+)/)?.[1]).sort()).toEqual(["Conversation", "Coquille", "EcranParrainage", "FormulaireClone", "PremiereFois", "PremiersPas"]);
+    // La coquille, la conversation, « Sécurisez votre compte », l'onboarding, « Presque fini », le parrainage, « Votre essai ».
+    expect(balises.map(({ b }) => b.match(/^<(\w+)/)?.[1]).sort()).toEqual(["Conversation", "Coquille", "EcranEssai", "EcranParrainage", "FormulaireClone", "PremiereFois", "PremiersPas"]);
   });
 
   it("le lecteur de sources ne se trompe ni sur les chaînes, ni sur les commentaires, ni sur les expressions régulières, ni sur les chemins", () => {

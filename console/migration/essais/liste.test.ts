@@ -14,21 +14,26 @@ import { SANS_POSTGRES, creerParLeCodeSur, dossierTemporaire, nouvelleBaseNeon }
 
 // Le nombre de colonnes de chaque table, mesuré chez Neon le 30.11.2026 (colonnes_par_table, en lecture seule, le catalogue seul),
 // plus session.courrielLe : une date, ajoutée par la PR 298 (déployée le 30.11.2026 à 20 h 08 UTC, après la mesure), que Better
-// Auth ajoute chez Neon au premier démarrage de cette console (estimé : à vérifier par la mesure de la bascule, lot 8).
+// Auth ajoute chez Neon au premier démarrage de cette console (estimé : à vérifier par la mesure de la bascule, lot 8) ;
+// plus compte_accord : cinq textes, les accords d'un compte (lot 1 de l'audit, 01.12.2026), table que la console crée chez Neon
+// à son premier démarrage (preparer, CREATE TABLE IF NOT EXISTS), comme toutes les siennes ; plus clone_inscription_defaite :
+// deux textes, le compte d'une inscription défaite que le registre a refusé d'effacer (relecture de la PR 329), créée de même ;
+// plus admin_clone_remboursement : onze textes et un entier, les remboursements des clones par l'équipe (lot 3 de l'audit,
+// 3.6), créée de même.
 const COLONNES_CHEZ_NEON: Record<string, number> = {
   clone_support: 3, agent: 8, clone_appareil: 3, admin_journal: 8, usage_agent: 3, passkey: 11, clone_compte: 4, compte_photo: 5,
   admin_clone_relance: 3, clone_code: 4, account: 13, clone_adresse: 6, user: 12, twoFactor: 7, compte_connexion: 2, admin_semis: 1,
   admin_membre: 7, compte_fournisseur: 5, clone_activite_attente: 4, verification: 6, session: 14 + 1, admin_invitation: 13, clone_depart: 4,
-  admin_role: 7, clone_demande: 2,
+  admin_role: 7, clone_demande: 2, compte_accord: 5, clone_inscription_defaite: 2, admin_clone_remboursement: 12,
 };
 
-test("la liste a les comptes mesurés chez Neon, plus session.courrielLe : 25 tables, leurs colonnes, 119 textes, 18 dates, 12 entiers, 6 booléens, une identité", () => {
+test("la liste a les comptes mesurés chez Neon, plus session.courrielLe, compte_accord, clone_inscription_defaite et admin_clone_remboursement : 28 tables, leurs colonnes, 137 textes, 18 dates, 13 entiers, 6 booléens, une identité", () => {
   const genres: Record<string, number> = {};
   for (const t of TABLES) for (const [, g] of t.colonnes) genres[g] = (genres[g] ?? 0) + 1;
-  assert.equal(TABLES.length, 25);
-  assert.deepEqual(genres, { texte: 119, date: 17 + 1, entier: 12, booleen: 6, identite: 1 });
+  assert.equal(TABLES.length, 25 + 3);
+  assert.deepEqual(genres, { texte: 119 + 5 + 2 + 11, date: 17 + 1, entier: 12 + 1, booleen: 6, identite: 1 });
   assert.deepEqual(Object.fromEntries(TABLES.map((t) => [t.nom, t.colonnes.length])), COLONNES_CHEZ_NEON);
-  assert.equal(new Set(TABLES.map((t) => t.nom)).size, 25);
+  assert.equal(new Set(TABLES.map((t) => t.nom)).size, 25 + 3);
   assert.deepEqual(TABLES.filter((t) => !t.cle.length).map((t) => t.nom), ["clone_demande"]);
 });
 

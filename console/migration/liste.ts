@@ -47,7 +47,7 @@ const t = (nom: string, cle: readonly string[], colonnes: readonly (readonly [st
 const textes = (...noms: string[]) => noms.map((n) => [n, "texte"] as const);
 
 /**
- * Les 25 tables, dans un ordre où chacune vient après celles qu'elle référence (user avant session, account, twoFactor et
+ * Les 28 tables, dans un ordre où chacune vient après celles qu'elle référence (user avant session, account, twoFactor et
  * passkey : les seules clés étrangères, vérifiées sur chaque moteur par schema.ts). Les tables de Better Auth d'abord, puis
  * celles de la console dans l'ordre de preparer().
  */
@@ -90,7 +90,14 @@ export const TABLES: readonly Table[] = [
   t("compte_photo", ["utilisateur"], textes("utilisateur", "type", "donnees", "version", "modifiee_le")),
   t("admin_semis", ["nom"], textes("nom")),
   t("clone_compte", ["utilisateur"], textes("utilisateur", "titulaire", "zone", "cree_le")),
+  // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (lib/clone.ts ; relecture de la PR 329).
+  t("clone_inscription_defaite", ["utilisateur"], textes("utilisateur", "le")),
   t("admin_clone_relance", ["titulaire"], textes("titulaire", "demande_par", "demande_le")),
+  // Les remboursements des clones par l'équipe (lot 3 de l'audit, 3.6, lib/admin/argent-clones.ts).
+  t("admin_clone_remboursement", ["id"], [
+    ...textes("id", "titulaire", "facture"), ["montant", "entier"],
+    ...textes("devise", "motif", "demande_par", "demande_le", "etat", "accord_par", "fait_le", "avoir"),
+  ]),
   t("clone_code", ["courriel"], [...textes("courriel", "empreinte", "expire_le"), ["essais", "entier"]]),
   // Sans clé primaire dans le code de la console (clone-code.ts) : deux demandes identiques au même instant sont deux lignes.
   t("clone_demande", [], textes("adresse", "le")),
@@ -100,6 +107,8 @@ export const TABLES: readonly Table[] = [
   t("clone_depart", ["id"], textes("id", "raison", "precisions", "le")),
   t("clone_support", ["utilisateur"], textes("utilisateur", "identifiant", "cree_le")),
   t("compte_fournisseur", ["utilisateur", "fournisseur"], [...textes("utilisateur", "fournisseur", "adresse"), ["garantie", "entier"], ["lie_le", "texte"]]),
+  // Les accords d'un compte (lib/accords.ts ; lot 1 de l'audit, 01.12.2026) : retire_le vide tant que l'accord tient.
+  t("compte_accord", ["utilisateur", "accord"], textes("utilisateur", "accord", "version", "donne_le", "retire_le")),
 ];
 
 /**

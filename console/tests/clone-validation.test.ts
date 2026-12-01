@@ -10,6 +10,9 @@ import { TC } from "@/lib/textes-clone";
 // console seule, avec des gestes connus ; la phrase de chaque action. La porte est simulée.
 
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
+// La connexion d'une boîte note son accord (lib/accords.ts) : la base n'est pas ouverte ici.
+vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
+vi.mock("@/lib/accords", () => ({ noterAccords: async () => undefined, retirerAccord: async () => undefined }));
 vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
   preuvePlancher: async (t: { forte?: number }) => t.forte,
@@ -106,6 +109,16 @@ describe("les routes de la file et du journal", () => {
     expect((await file(ecrit({ geste: "oui", id: 1 }))).status).toBe(503);
   });
 
+  it("le clone qui attend (lot 3 de l'audit, 3.5) : 409, l'écran se relit ; rien d'autre ne passe pour lui", async () => {
+    porte.statut = 400;
+    porte.reponse = { erreur: "clone en attente : rien ne part" };
+    const r = await file(ecrit({ geste: "oui", id: 1 }));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ erreur: TC.erreurGenerale, attente: true });
+    porte.reponse = { erreur: "clone en pause : rien ne part" };
+    expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: TC.enPause });
+  });
+
   it("le lot : les ids vus, un genre ; seulement le nombre fait et écarté en retour", async () => {
     porte.reponse = { valides: [1, 2], ecartes: [3] };
     const r = await file(ecrit({ geste: "lot", domaine: "mails", genre: "agir", ids: [1, 2, 3] }));
@@ -163,9 +176,10 @@ describe("les mains Google, côté console (C4.2)", () => {
     porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" };
     const lien = (corps: unknown) =>
       new Request("https://app.megga.ai/api/clone/comptes/lien", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.megga.ai" }, body: JSON.stringify(corps) });
-    await lienCompte(lien({ service: "gmail", ecriture: true }));
-    await lienCompte(lien({ service: "gmail", ecriture: "oui" }));
-    await lienCompte(lien({ service: "gmail" }));
+    // L'autorisation d'agir rouvre la boîte : l'accord exprès aussi (lot 1 de l'audit).
+    await lienCompte(lien({ service: "gmail", ecriture: true, accord: true }));
+    await lienCompte(lien({ service: "gmail", ecriture: "oui", accord: true }));
+    await lienCompte(lien({ service: "gmail", accord: true }));
     expect(porte.appels.map((a) => a.corps)).toEqual([{ service: "gmail", ecriture: true }, { service: "gmail" }, { service: "gmail" }]);
   });
 

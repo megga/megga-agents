@@ -52,6 +52,11 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "comptes/[id]/double-authentification/route.ts", methodes: ["DELETE"], droit: "comptes.gerer", params: { id: "inconnu" }, client: false },
   { fichier: "clones/[id]/couper/route.ts", methodes: ["POST"], droit: "clones.gerer", params: { id: "t_inconnu" }, client: false },
   { fichier: "clones/[id]/relancer/route.ts", methodes: ["POST"], droit: "clones.gerer", params: { id: "t_inconnu" }, client: false },
+  // L'argent d'un titulaire (lot 3 de l'audit, 3.6) : à tarifs.regler, et clones.voir vérifié dans la route.
+  { fichier: "clones/[id]/credits/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "t_inconnu" }, client: false },
+  { fichier: "clones/[id]/rembourser/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "t_inconnu" }, client: false },
+  { fichier: "clones/[id]/remboursements/[demande]/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "t_inconnu", demande: "demande-inconnue-0001" }, client: false },
+  { fichier: "clones/[id]/portail/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "t_inconnu" }, client: false },
   { fichier: "clones/parrainage/refuser/route.ts", methodes: ["POST"], droit: "clones.gerer", params: {}, client: false },
   { fichier: "clones/parrainage/code/route.ts", methodes: ["POST"], droit: "clones.gerer", params: {}, client: false },
   { fichier: "parrainage/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: {}, client: false },

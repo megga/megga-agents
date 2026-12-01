@@ -109,6 +109,11 @@ async function semer(b: Base, utilisateur: string): Promise<number> {
   await b.ecrire("INSERT INTO admin_membre (utilisateur, role, externe, ajoute_le) VALUES (?, ?, ?, ?)", "membre-1", "exploitation", 0, quand);
   await b.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?), (?, ?, ?)", utilisateur, "e1", quand, utilisateur, "e2", quand);
   await b.ecrire("INSERT INTO compte_fournisseur (utilisateur, fournisseur, adresse, garantie, lie_le) VALUES (?, ?, NULL, 1, ?)", utilisateur, "google", quand);
+  // Les accords (lot 1 de l'audit) : un accord qui tient (retire_le NULL), un accord retiré.
+  await b.ecrire(
+    "INSERT INTO compte_accord (utilisateur, accord, version, donne_le, retire_le) VALUES (?, ?, ?, ?, NULL), (?, ?, ?, ?, ?)",
+    utilisateur, "conditions", "2026-11-29", quand, utilisateur, "boite", "2026-12-01", quand, "2026-12-01T12:00:00.000Z",
+  );
   // Des horodatages au microseconde : les défauts CURRENT_TIMESTAMP de Better Auth (createdAt, updatedAt), et now().
   await b.executer("INSERT INTO verification (id, identifier, value, \"expiresAt\") VALUES ('v-essai', 'essai', 'valeur', now() + interval '1 day')");
   // Des booléens à false (pas seulement NULL ou true).
@@ -153,7 +158,8 @@ test("l'aller, la vérification et le retour, sessions, double authentification 
     assert.deepEqual(r.ecarts, []);
     assert.deepEqual(r.attendu, r.neon, "les empreintes de la copie sont celles de Neon");
     assert.deepEqual(r.touchees, []);
-    assert.equal(r.tables, 25);
+    // Plus compte_accord (lot 1 de l'audit), clone_inscription_defaite (relecture de la PR 329) et admin_clone_remboursement (lot 3, 3.6).
+    assert.equal(r.tables, 25 + 3);
     assert.equal(r.lignes, Object.values(r.neon).reduce((s, x) => s + x.lignes, 0));
     assert.equal(r.neon.usage_agent.lignes, 150);
     assert.equal(r.neon.clone_demande.lignes, 3);

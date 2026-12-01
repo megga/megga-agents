@@ -13,6 +13,7 @@ import type { Droit } from "./droits";
 import { noter } from "./journal";
 import { accesDe } from "./membres";
 import { TA } from "./textes";
+import { CODE_RECOPIE } from "@/lib/recopie-confirmee";
 import { entetes, surApp, versApp } from "@/lib/hotes";
 
 // Le seul point de contrôle de l'admin : chaque route de /api/admin est exportée par garde, gardeMembre ou gardeSession,
@@ -80,9 +81,12 @@ async function issue(faire: () => Promise<unknown>, noterIssue: (resultat: strin
     await noterIssue(reponse.ok ? "ok" : `refuse ${reponse.status}`);
     return reponse;
   } catch (e) {
-    if (e instanceof Refus) {
-      await noterIssue(`refuse ${e.statut}`);
-      return reponseRefus(e);
+    // Un geste de Better Auth que la recopie n'a pas confirmé (lib/recopie-confirmee.ts) : 503, comme exigerRecopie.
+    const recopie = (e as { body?: { code?: unknown } } | null)?.body?.code === CODE_RECOPIE;
+    const r = e instanceof Refus ? e : recopie ? new Refus(503, TA.erreurInterne) : null;
+    if (r) {
+      await noterIssue(`refuse ${r.statut}`);
+      return reponseRefus(r);
     }
     console.error("admin :", e);
     await noterIssue("erreur");

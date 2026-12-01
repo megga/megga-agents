@@ -13,10 +13,9 @@ export const TC = {
   motDePasse: "Mot de passe",
   pays: "Pays",
   choisirPays: "Choisir",
-  majeur: "J'ai 18 ans ou plus",
-  accordTraitement: "J'accepte le traitement de mes données pour créer mon clone",
-  accordComptes: "J'accepte que mon clone lise les comptes que je connecterai",
-  accordUe: "Mes données restent dans l'Union européenne",
+  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
+  accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
+  accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
   creer: "Créer mon compte",
   creation: "Création en cours",
   // La vérification du courriel
@@ -216,6 +215,7 @@ export const TC = {
     confidentialite: "Confidentialité",
     compte: "Compte et sécurité",
     utilisation: "Utilisation",
+    forfait: "Forfait et crédits",
     aide: "Aide",
   } as Record<string, string>,
   fermerReglages: "Fermer les réglages",
@@ -237,6 +237,11 @@ export const TC = {
   aideEcrireAMegga: "Écrire à MEGGA",
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
+  // Les textes légaux, sur le site (lot 1 de l'audit) : un lien, jamais une page du logiciel.
+  conditionsUtilisation: "Conditions d'utilisation",
+  politiqueConfidentialite: "Politique de confidentialité",
+  // La connexion de Gmail ou d'Outlook (toile v250) : l'accord exprès pour les données sensibles, suivi du lien vers la politique.
+  accordBoite: "J'accepte que mon clone lise mes e-mails, données sensibles comprises.",
   // Les comptes et le portrait (lots C2.3 et C2.4)
   services: { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" } as Record<string, string>,
   brancher: (s: string) => `Connecter ${s}`,
@@ -450,16 +455,17 @@ export const TC = {
   precisions: "Précisions",
   supprimerConfirmer: "Supprimer définitivement votre compte ?",
   supprimerBouton: "Supprimer définitivement",
+  // Ce qui s'arrête avec le compte (la toile, Reglages) : l'abonnement ou l'essai ; rien sans abonnement.
+  abonnementArrete: (offre: string) => `Votre abonnement ${offre} s’arrête aussi.`,
+  essaiArrete: "Votre essai s’arrête aussi.",
   // Les refus
   erreurChamps: "Vérifiez les champs.",
-  erreurMajeur: "Le clone est réservé aux adultes.",
-  erreurAccords: "Les deux accords sont nécessaires.",
   erreurDejaInscrit: "Cet e-mail a déjà un compte.",
   erreurMotDePasseCourt: "Le mot de passe fait 8 caractères au moins.",
   erreurCode: "Code incorrect.",
   erreurMotDePasse: "Mot de passe incorrect.",
   erreurIndisponible: "Le clone n'est pas encore ouvert.",
-  listeAttente: "Vous êtes sur la liste d'attente.",
+  inscriptionFermee: "Inscriptions fermées pour le moment.",
   erreurTropDeDemandes: "Trop de demandes.",
   erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
@@ -580,6 +586,11 @@ export const TC = {
       return `Environ ${n}\u00a0${unite} rendue${n > 1 ? "s" : ""}`;
     },
     renouvellement: (d: string) => `renouvellement le ${d}`,
+    /** Pendant l'essai (lot 3 de l'audit) : ses 50 crédits, et sa fin à la place du renouvellement. */
+    creditsEssai: "Crédits de l’essai",
+    finEssai: (d: string) => `fin de l’essai le ${d}`,
+    /** Ce que l'usage a payé au-delà de l'offre dans la période (« Continuer à l'usage »). */
+    auDela: (credits: string, prix: string) => `Au-delà\u00A0: ${credits}\u00A0crédits, ${prix}`,
     agents: "Agents",
     applications: "Applications",
     repartition: "Répartition des crédits",
@@ -673,5 +684,100 @@ export const TC = {
     retirer: (mission: string) => `Retirer « ${mission} »`,
     outilsAConnecter: "Ses outils à connecter",
     entrer: "Entrer",
+  },
+  // « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : les offres, au mois ou à l'année.
+  essai: {
+    titre: "Votre essai",
+    titreSans: "Votre offre",
+    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours} jours`,
+    rythme: "Rythme de paiement",
+    auMois: "Au mois",
+    aLAnnee: "À l'année",
+    deuxMois: "2 mois offerts",
+    parMois: "par mois",
+    parAn: (total: string) => `par mois, ${total} par an`,
+    essayer: (offre: string) => `Essayer ${offre}`,
+    choisir: (offre: string) => `Choisir ${offre}`,
+    toutDeSuite: "Je demande que le service commence tout de suite.",
+    noms: { plus: "Plus", pro: "Pro", ultra: "Ultra" },
+    /** Les lignes de chaque offre (la toile ; décision H : la lecture des mails à l'onboarding n'y est plus). */
+    lignes: {
+      plus: [["400 crédits par mois", true], ["Environ 20 h rendues", true], ["1 tâche à la fois", true], ["Réflexion approfondie", false], ["Support par e-mail", true]],
+      pro: [["2\u202F000 crédits par mois", true], ["Environ 100 h rendues", true], ["3 tâches à la fois", true], ["Réflexion approfondie", true], ["Support prioritaire", true]],
+      ultra: [["4\u202F500 crédits par mois", true], ["Environ 225 h rendues", true], ["10 tâches à la fois", true], ["Réflexion approfondie", true], ["Support dédié", true]],
+    } as Record<"plus" | "pro" | "ultra", readonly (readonly [string, boolean])[]>,
+    /** Pour les lecteurs d'écran, devant une ligne que l'offre n'a pas. */
+    sansCela: "Non compris\u00A0: ",
+  },
+  // Le logiciel qui attend (lot 3 de l'audit, 3.5 ; la toile, Main) : l'avis de l'argent en tête de la conversation.
+  attente: {
+    vingt: (reste: number, nombre: string, date: string) => `Il reste ${nombre} crédit${reste > 1 ? "s" : ""} jusqu’au ${date}.`,
+    credits: (date: string | null) => (date ? `Crédits du mois épuisés jusqu’au ${date}.` : "Crédits du mois épuisés."),
+    plafond: (montant: string | null) => (montant ? `Plafond du mois atteint\u00A0: ${montant}.` : "Plafond du mois atteint."),
+    essai: (n: number) => `Les ${n} crédits de l’essai sont épuisés.`,
+    impaye: (montant: string, date: string | null) => (date ? `Le paiement de ${montant} du ${date} a été refusé.` : `Le paiement de ${montant} a été refusé.`),
+    pause: (nom: string, montant: string, date: string | null) =>
+      date ? `${nom} est en pause\u00A0: le paiement de ${montant} du ${date} n’a pas abouti.` : `${nom} est en pause\u00A0: le paiement de ${montant} n’a pas abouti.`,
+    abonnement: "Votre abonnement est terminé.",
+    changerPlafond: "Changer le plafond",
+    choisirOffre: "Choisir une offre",
+    fermer: "Fermer",
+  },
+  // Réglages, Forfait et crédits (lot 3 de l'audit, 3.4 ; la toile, Reglages) : l'abonnement, les offres, les crédits épuisés.
+  forfait: {
+    abonnement: "Abonnement",
+    /** Le nom de l'abonnement en tête : l'essai, ou l'offre et son rythme. */
+    essaiDe: (offre: string) => `Essai de ${offre}`,
+    auMois: (offre: string) => `${offre}, au mois`,
+    aLAnnee: (offre: string) => `${offre}, à l’année`,
+    jusquAu: (date: string, prix: string, an: boolean) => `Jusqu’au ${date}, puis ${prix} ${an ? "par an" : "par mois"}`,
+    prochainPaiement: (prix: string, date: string) => `Prochain paiement\u00A0: ${prix} le ${date}`,
+    paiementRefuseLe: (prix: string, date: string) => `Paiement de ${prix} refusé le ${date}`,
+    enPause: (prix: string) => `En pause, ${prix} à payer`,
+    resilie: (date: string) => `Résilié, accès jusqu’au ${date}`,
+    annule: (date: string) => `Annulé, accès jusqu’au ${date}`,
+    aucunAbonnement: "Aucun abonnement",
+    reprendre: "Reprendre",
+    payer: "Payer",
+    payerMontant: (prix: string) => `Payer ${prix}`,
+    creditsEssaiEpuises: "Crédits de l’essai épuisés",
+    commencerMaintenant: "Commencer maintenant",
+    commencerConfirmer: (offre: string, prix: string) => `Commencer ${offre} maintenant, ${prix}\u00A0?`,
+    /** Les offres : le rythme, puis chaque offre et son geste. */
+    paiement: "Paiement",
+    mensuel: "Mensuel",
+    annuel: "Annuel",
+    passerA: (offre: string) => `Passer à ${offre}`,
+    passerAnnuel: "Passer à l'annuel",
+    passerMensuel: "Passer au mensuel",
+    votreOffre: "Votre offre",
+    votreClone: "Votre clone",
+    service: "Service",
+    /** Ce que fait le clone de chaque offre (les offres ne promettent que ce qu'il sait faire, Q10 ; décision H). */
+    clone: {
+      plus: ["400 crédits par mois", "Environ 20 h rendues", "1 tâche à la fois"],
+      pro: ["2\u202F000 crédits par mois", "Environ 100 h rendues", "3 tâches à la fois"],
+      ultra: ["4\u202F500 crédits par mois", "Environ 225 h rendues", "10 tâches à la fois"],
+    } as Record<"plus" | "pro" | "ultra", readonly string[]>,
+    reflexion: "Réflexion approfondie",
+    support: { plus: "Support par e-mail", pro: "Support prioritaire", ultra: "Support dédié" } as Record<"plus" | "pro" | "ultra", string>,
+    /** Les crédits épuisés (Q3) : acheter, continuer à l'usage sous un plafond, sinon le clone attend. */
+    creditsEpuises: "Crédits épuisés",
+    acheterDesCredits: "Acheter des crédits",
+    acheter: "Acheter",
+    achetes: (n: string) => `${n} crédits achetés`,
+    continuerUsage: "Continuer à l’usage",
+    usageConfirmer: (centimes: string, plafond: string | null) =>
+      `Continuer à l’usage, ${centimes} centimes le crédit, ${plafond ? `jusqu’à ${plafond} par mois` : "sans plafond"}\u00A0?`,
+    plafondDuMois: "Plafond du mois",
+    aucun: "Aucun",
+    /** La fenêtre d'achat. */
+    credits: "Crédits",
+    paquet: (n: string) => `${n} crédits`,
+    paiementRefuse: "Paiement refusé.",
+    /** Choisir une offre sans abonnement, hors de Suisse : ce qui sera payé, puis la demande de commencer tout de suite. */
+    aujourdhui: "Aujourd’hui",
+    puisChaqueMois: "Puis chaque mois",
+    puisChaqueAnnee: "Puis chaque année",
   },
 } as const;

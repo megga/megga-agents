@@ -39,6 +39,7 @@ import {
   secretApple,
 } from "./fournisseurs";
 import { estAdressePhoto } from "./photo-adresse";
+import { fermetureConfirmee, recopieConfirmee } from "./recopie-confirmee";
 import { AUTRE_COMPTE, enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
 import { TC } from "./textes-clone";
@@ -120,9 +121,9 @@ export async function revoquerAppleDe(b: Base, utilisateur: string): Promise<voi
 }
 
 /** Effacer un compte qui n'a pas fini « Presque fini » (aucun clone) : l'accès chez Apple coupé d'abord, puis tout le compte. */
-export async function effacerCompteEnAttente(b: Base, utilisateur: string): Promise<void> {
+export async function effacerCompteEnAttente(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
   await revoquerAppleDe(b, utilisateur);
-  await effacerCompte(b, utilisateur);
+  await effacerCompte(b, utilisateur, o);
 }
 
 export function fournisseursActifs(): Fournisseur[] {
@@ -680,11 +681,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
             await ctx.context.internalAdapter.updateSession(s.session.token, { echecsPreuve: echecs });
             return;
           }
-          // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle.
+          // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle. Puis, après la dernière
+          // écriture, la fermeture confirmée par la recopie (D3 ; lot 4, section 7, point 7) : sinon 503, jamais acquittée.
           await ctx.context.internalAdapter.deleteSession(s.session.token);
           await revoquerClone(b, s.user.id);
           await noterActivite(b, s.user.id, "codes_faux", contexteDe(ctx.headers));
-          return;
+          return fermetureConfirmee(ctx.path);
         }
         if (!CHEMINS_REVOCATION.includes(ctx.path)) return;
         const id = ctx.context.session?.user.id ?? ctx.context.newSession?.user.id;
@@ -707,6 +709,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       // tiret d'un code tapé sans lui (lib/preuve.ts, codeSecours).
       twoFactor({ issuer: "MEGGA", allowPasswordless: true }),
       passkey({ rpName: "MEGGA", rpID: rpIdDe(env), ...(originesCle(env).length ? { origin: originesCle(env) } : {}) }),
+      recopieConfirmee(CHEMINS_REVOCATION),
       nextCookies(),
     ],
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ACTIONS_FENETRE, FENETRE_BASE, TITRE_FENETRE } from "./styles";
 
 export { BOUTON, BOUTON2, BOUTON2_FEN } from "./styles";
@@ -19,11 +19,13 @@ export function ActionsFenetre({ lien, children }: { lien?: React.ReactNode; chi
   );
 }
 
-/** Une fenêtre : son titre, puis son contenu (souvent la seule rangée des actions). */
-export function Fenetre({ ouvert, fermer, titre, children, large = false }: {
+/** Une fenêtre : son titre (et sa ligne de précision), puis son contenu (souvent la seule rangée des actions). */
+export function Fenetre({ ouvert, fermer, titre, sous, children, large = false }: {
   ouvert: boolean;
   fermer: () => void;
   titre: string;
+  /** Une ligne sous le titre (la toile, .c-bento-sous), qui le précise. */
+  sous?: string | null;
   children: React.ReactNode;
   /** Une fenêtre qui porte une liste ou un formulaire (la toile, .c-bento : 440 px). */
   large?: boolean;
@@ -32,6 +34,7 @@ export function Fenetre({ ouvert, fermer, titre, children, large = false }: {
     <Dialog open={ouvert} onOpenChange={(o) => !o && fermer()}>
       <DialogContent showCloseButton={false} className={`${FENETRE_BASE} ${large ? "max-w-[440px] sm:max-w-[440px]" : "max-w-[400px] sm:max-w-[400px]"}`}>
         <DialogTitle className={TITRE_FENETRE}>{titre}</DialogTitle>
+        {sous && <DialogDescription className="m-0 -mt-4 text-[14px] leading-5 text-c-texte-2 [overflow-wrap:anywhere]">{sous}</DialogDescription>}
         {children}
       </DialogContent>
     </Dialog>

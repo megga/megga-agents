@@ -1,0 +1,567 @@
+{
+  "essai": "phase 6, lot 7, essai 7 : la console sur le banc (megga-console-banc), sur l'accord écrit de Julien du 01.12.2026",
+  "lieu": "Cloudflare, Worker megga-console-banc (workers.dev), conteneur basic, juridiction UE ; les appels depuis le Mac de Julien",
+  "date": "2026-12-01, de 15 h 49 à 16 h 40 UTC environ",
+  "versions": {
+    "premiere": "0bba6726 (818eefa1)",
+    "activer": "363b3e90 (c40b2e4a)",
+    "remplacer": "67a29bf6 (m7-remplacer)"
+  },
+  "notes": [
+    "Deux premières activations sans effet : une page 404 de Cloudflare dans la minute qui suit le premier déploiement (le Worker pas encore servi partout), puis « The RPC receiver does not implement the method activerOptionB » (la méthode vit dans AgentClient) ; corrigé par c40b2e4a.",
+    "Les durées côté client comprennent l'aller et retour depuis le Mac jusqu'au point de présence de Cloudflare."
+  ],
+  "etapes": {
+    "activer": {
+      "sante_avant": 503,
+      "activer": {
+        "statut": 200,
+        "ms": 104,
+        "corps": {
+          "active": true,
+          "deja": false
+        }
+      },
+      "jusqu_a_la_sante": {
+        "ms": 9429,
+        "attentes": 0,
+        "revision": "c40b2e4a"
+      },
+      "base": {
+        "active": true,
+        "lignee": 1,
+        "protocoles": null
+      },
+      "ok": {
+        "ms": 9995
+      }
+    },
+    "confirmations": {
+      "double_authentification_ms": {
+        "demande": 1037,
+        "activation": 436
+      },
+      "connexion_par_le_code_ms": {
+        "n": 12,
+        "min": 672,
+        "mediane": 1296,
+        "p95": 12341,
+        "max": 12341
+      },
+      "lecture_des_sessions_ms": {
+        "n": 12,
+        "min": 114,
+        "mediane": 152,
+        "p95": 235,
+        "max": 235
+      },
+      "revocation_confirmee_ms": {
+        "n": 12,
+        "min": 443,
+        "mediane": 517,
+        "p95": 611,
+        "max": 611
+      },
+      "sessions_revoquees_encore_vivantes": 0,
+      "base": {
+        "ecart": null,
+        "alertes": 0
+      },
+      "ok": {
+        "ms": 71463
+      }
+    },
+    "export": {
+      "exporter": {
+        "statut": 200,
+        "ms": 940,
+        "octets": 13997,
+        "lignes": 31
+      },
+      "restaurer": {
+        "statut": 200,
+        "ms": 307,
+        "corps": {
+          "id": "005118b7639021dd",
+          "cible": 2,
+          "source": null,
+          "etape": "service"
+        }
+      },
+      "jusqu_a_la_sante": {
+        "ms": 31642,
+        "attentes": 15,
+        "revision": "c40b2e4a"
+      },
+      "sessions_apres_la_restauration": {
+        "avant": false,
+        "apres": false
+      },
+      "connexion_apres_la_restauration": true,
+      "ok": {
+        "ms": 37592
+      }
+    },
+    "gel": {
+      "geler": {
+        "statut": 200,
+        "ms": 807
+      },
+      "sante_sous_le_gel": 503,
+      "degeler": {
+        "statut": 200,
+        "ms": 157
+      },
+      "jusqu_a_la_sante": {
+        "ms": 14573,
+        "attentes": 0,
+        "revision": "c40b2e4a"
+      },
+      "ok": {
+        "ms": 15607
+      }
+    },
+    "remplacer": {
+      "sessions_preparees": 60,
+      "revision_avant": "c40b2e4a",
+      "deploiement": {
+        "code": 0,
+        "ms": 25093
+      },
+      "console_neuve": {
+        "erreur": "la console neuve n'a pas servi en 10 minutes"
+      },
+      "revocations": [
+        {
+          "i": 0,
+          "a": 147,
+          "statut": 200,
+          "ms": 854,
+          "vivante": false
+        },
+        {
+          "i": 1,
+          "a": 3764,
+          "statut": 200,
+          "ms": 611,
+          "vivante": false
+        },
+        {
+          "i": 2,
+          "a": 7180,
+          "statut": 200,
+          "ms": 654,
+          "vivante": false
+        },
+        {
+          "i": 3,
+          "a": 10670,
+          "statut": 200,
+          "ms": 521,
+          "vivante": false
+        },
+        {
+          "i": 4,
+          "a": 13921,
+          "statut": 200,
+          "ms": 506,
+          "vivante": false
+        },
+        {
+          "i": 5,
+          "a": 17233,
+          "statut": 200,
+          "ms": 420,
+          "vivante": false
+        },
+        {
+          "i": 6,
+          "a": 20392,
+          "statut": 200,
+          "ms": 438,
+          "vivante": false
+        },
+        {
+          "i": 7,
+          "a": 23572,
+          "statut": 200,
+          "ms": 727,
+          "vivante": false
+        },
+        {
+          "i": 8,
+          "a": 27025,
+          "statut": 200,
+          "ms": 579,
+          "vivante": false
+        },
+        {
+          "i": 9,
+          "a": 30385,
+          "statut": 200,
+          "ms": 630,
+          "vivante": false
+        },
+        {
+          "i": 10,
+          "a": 33833,
+          "statut": 200,
+          "ms": 564,
+          "vivante": false
+        },
+        {
+          "i": 11,
+          "a": 37142,
+          "statut": 200,
+          "ms": 463,
+          "vivante": false
+        },
+        {
+          "i": 12,
+          "a": 40357,
+          "statut": 200,
+          "ms": 470,
+          "vivante": false
+        },
+        {
+          "i": 13,
+          "a": 43549,
+          "statut": 200,
+          "ms": 410,
+          "vivante": false
+        },
+        {
+          "i": 14,
+          "a": 46684,
+          "statut": 200,
+          "ms": 467,
+          "vivante": false
+        },
+        {
+          "i": 15,
+          "a": 49858,
+          "statut": 200,
+          "ms": 443,
+          "vivante": false
+        },
+        {
+          "i": 16,
+          "a": 53240,
+          "statut": 200,
+          "ms": 945,
+          "vivante": false
+        },
+        {
+          "i": 17,
+          "a": 56908,
+          "statut": 503,
+          "ms": 421,
+          "vivante": false
+        },
+        {
+          "i": 18,
+          "a": 104842,
+          "statut": "sans session",
+          "ms": 0,
+          "vivante": true
+        },
+        {
+          "i": 19,
+          "a": 152353,
+          "statut": "sans session",
+          "ms": 0,
+          "vivante": true
+        },
+        {
+          "i": 20,
+          "a": 199866,
+          "statut": "sans session",
+          "ms": 0,
+          "vivante": true
+        },
+        {
+          "i": 21,
+          "a": 237605,
+          "statut": "sans session",
+          "ms": 0,
+          "vivante": true
+        },
+        {
+          "i": 22,
+          "a": 251518,
+          "statut": 200,
+          "ms": 611,
+          "vivante": false
+        },
+        {
+          "i": 23,
+          "a": 254926,
+          "statut": 200,
+          "ms": 914,
+          "vivante": false
+        },
+        {
+          "i": 24,
+          "a": 258690,
+          "statut": 200,
+          "ms": 442,
+          "vivante": false
+        },
+        {
+          "i": 25,
+          "a": 261869,
+          "statut": 200,
+          "ms": 493,
+          "vivante": false
+        },
+        {
+          "i": 26,
+          "a": 265092,
+          "statut": 200,
+          "ms": 564,
+          "vivante": false
+        },
+        {
+          "i": 27,
+          "a": 268373,
+          "statut": 200,
+          "ms": 451,
+          "vivante": false
+        },
+        {
+          "i": 28,
+          "a": 271568,
+          "statut": 200,
+          "ms": 439,
+          "vivante": false
+        },
+        {
+          "i": 29,
+          "a": 274715,
+          "statut": 200,
+          "ms": 406,
+          "vivante": false
+        },
+        {
+          "i": 30,
+          "a": 277842,
+          "statut": 200,
+          "ms": 428,
+          "vivante": false
+        },
+        {
+          "i": 31,
+          "a": 280972,
+          "statut": 200,
+          "ms": 486,
+          "vivante": false
+        },
+        {
+          "i": 32,
+          "a": 284435,
+          "statut": 200,
+          "ms": 497,
+          "vivante": false
+        },
+        {
+          "i": 33,
+          "a": 287633,
+          "statut": 200,
+          "ms": 442,
+          "vivante": false
+        },
+        {
+          "i": 34,
+          "a": 290804,
+          "statut": 200,
+          "ms": 432,
+          "vivante": false
+        },
+        {
+          "i": 35,
+          "a": 293954,
+          "statut": 200,
+          "ms": 540,
+          "vivante": false
+        },
+        {
+          "i": 36,
+          "a": 297208,
+          "statut": 200,
+          "ms": 463,
+          "vivante": false
+        },
+        {
+          "i": 37,
+          "a": 300369,
+          "statut": 200,
+          "ms": 432,
+          "vivante": false
+        },
+        {
+          "i": 38,
+          "a": 303513,
+          "statut": 200,
+          "ms": 398,
+          "vivante": false
+        },
+        {
+          "i": 39,
+          "a": 306656,
+          "statut": 200,
+          "ms": 671,
+          "vivante": false
+        },
+        {
+          "i": 40,
+          "a": 310101,
+          "statut": 200,
+          "ms": 456,
+          "vivante": false
+        },
+        {
+          "i": 41,
+          "a": 313300,
+          "statut": 200,
+          "ms": 479,
+          "vivante": false
+        },
+        {
+          "i": 42,
+          "a": 316516,
+          "statut": 200,
+          "ms": 463,
+          "vivante": false
+        },
+        {
+          "i": 43,
+          "a": 319676,
+          "statut": 200,
+          "ms": 465,
+          "vivante": false
+        },
+        {
+          "i": 44,
+          "a": 322848,
+          "statut": 200,
+          "ms": 503,
+          "vivante": false
+        },
+        {
+          "i": 45,
+          "a": 326061,
+          "statut": 200,
+          "ms": 436,
+          "vivante": false
+        },
+        {
+          "i": 46,
+          "a": 329206,
+          "statut": 200,
+          "ms": 690,
+          "vivante": false
+        },
+        {
+          "i": 47,
+          "a": 332618,
+          "statut": 200,
+          "ms": 454,
+          "vivante": false
+        },
+        {
+          "i": 48,
+          "a": 335770,
+          "statut": 200,
+          "ms": 441,
+          "vivante": false
+        },
+        {
+          "i": 49,
+          "a": 338905,
+          "statut": 200,
+          "ms": 428,
+          "vivante": false
+        },
+        {
+          "i": 50,
+          "a": 342044,
+          "statut": 200,
+          "ms": 512,
+          "vivante": false
+        },
+        {
+          "i": 51,
+          "a": 345252,
+          "statut": 200,
+          "ms": 464,
+          "vivante": false
+        },
+        {
+          "i": 52,
+          "a": 348424,
+          "statut": 200,
+          "ms": 425,
+          "vivante": false
+        },
+        {
+          "i": 53,
+          "a": 351546,
+          "statut": 200,
+          "ms": 460,
+          "vivante": false
+        },
+        {
+          "i": 54,
+          "a": 354701,
+          "statut": 200,
+          "ms": 402,
+          "vivante": false
+        },
+        {
+          "i": 55,
+          "a": 357881,
+          "statut": 200,
+          "ms": 533,
+          "vivante": false
+        },
+        {
+          "i": 56,
+          "a": 361125,
+          "statut": 200,
+          "ms": 426,
+          "vivante": false
+        },
+        {
+          "i": 57,
+          "a": 364251,
+          "statut": 200,
+          "ms": 401,
+          "vivante": false
+        },
+        {
+          "i": 58,
+          "a": 367355,
+          "statut": 200,
+          "ms": 472,
+          "vivante": false
+        },
+        {
+          "i": 59,
+          "a": 370518,
+          "statut": 200,
+          "ms": 508,
+          "vivante": false
+        }
+      ],
+      "bilan": {
+        "tentees": 60,
+        "acquittees": 55,
+        "refusees": 5,
+        "acquittees_perdues": 0
+      },
+      "ok": {
+        "ms": 885471
+      }
+    }
+  }
+}

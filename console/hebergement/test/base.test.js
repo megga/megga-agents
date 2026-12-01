@@ -49,11 +49,13 @@ test("chaque outil emprunté lit ce qui existe dans ConsoleConteneur ; ses propr
   assert.deepEqual([ConsoleConteneur.port, ConsoleConteneur.cheminSante, ConsoleConteneur.famille, ConsoleConteneur.juridiction], [3000, SANTE, "console", "eu"]);
 });
 
-test("l'état de la recopie de la console : ses 25 tables, rien du noyau ; ses alertes nommées comme celles de Conteneur", async () => {
+test("l'état de la recopie de la console : ses 28 tables, rien du noyau ; ses alertes nommées comme celles de Conteneur", async () => {
   const { o } = objet();
   const r = o.recopie();
   assert.equal(r, o.recopie(), "un seul état par objet");
-  assert.equal(TABLES.length, 25);
+  // Plus compte_accord (lot 1 de l'audit), clone_inscription_defaite (relecture de la PR 329) et admin_clone_remboursement
+  // (lot 3 de l'audit, 3.6).
+  assert.equal(TABLES.length, 25 + 3);
   for (const t of TABLES) assert.equal(r.tableValide(t.nom), true, t.nom);
   for (const nom of ["megga_fil", "agno_sessions", "inconnue", "__proto__", "constructor", "USER"]) assert.equal(r.tableValide(nom), false, nom);
   // Les alertes de la recopie : le même nom que sous Conteneur (recopie_…, et celles déjà nommées gardent leur nom).
@@ -65,7 +67,7 @@ test("l'état de la recopie de la console : ses 25 tables, rien du noyau ; ses a
   assert.equal(conteneur.recopie().tableValide("user"), false);
 });
 
-test("sous l'option B : la base locale, sans adresse Neon d'aucune source, le jeton interne, la clé publique, trois interceptions", async () => {
+test("sous l'option B : la base locale, sans adresse Neon d'aucune source, le jeton interne, la clé publique, quatre interceptions", async () => {
   const { o, journal } = objet({ secrets: { DATABASE_URL_NEON: NEON }, env: { COURRIEL: { send: async () => {} }, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" } });
   await o.recopie().activer(true);
   const r = await o.fetch(new Request("https://console.megga.ai/admin"));
@@ -80,8 +82,10 @@ test("sous l'option B : la base locale, sans adresse Neon d'aucune source, le je
   assert.equal(env.MEGGA_SAUVEGARDES_CLE, CLE_PUBLIQUE);
   assert.equal(env.BETTER_AUTH_SECRET, "secret-auth");
   assert.equal(env.COURRIEL_URL, "http://courriel.interne/envoyer");
-  assert.deepEqual(journal.interceptions.map(([h]) => h), ["courriel.interne", "r2.megga.internal", "exports.megga.internal"]);
+  assert.deepEqual(journal.interceptions.map(([h]) => h), ["courriel.interne", "r2.megga.internal", "exports.megga.internal", "effacements.megga.internal"]);
   const props = journal.interceptions[1][1].reserve;
+  // Le registre d'effacements (D6, lot 4) : le bail de ce démarrage, rien d'autre (jamais le secret).
+  assert.deepEqual(journal.interceptions[3][1].effacements, { bail: props.bail });
   assert.deepEqual([props.famille, props.identifiant, props.juridiction, props.service], ["console", "console", "eu", "normal"]);
   assert.match(props.dossier, /^console\/console\/[0-9a-f]{32}$/);
   // Sous l'option B, sans ADMIN_TOKEN, la console ne démarre pas : ni export ni arrêt doux sans jeton interne.

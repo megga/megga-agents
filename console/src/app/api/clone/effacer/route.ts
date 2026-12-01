@@ -2,9 +2,11 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe, revoquerAppleDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
+import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { forteLe, recente } from "@/lib/preuve";
+import { COOKIE_OFFRE } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
 
 // Supprimer mon compte (lot C1.4c ; parcours de Julien du 27.11.2026). D'abord pourquoi : une raison de la liste, et des
@@ -49,12 +51,21 @@ export async function POST(requete: Request): Promise<Response> {
   // Lié à Apple : l'accès de MEGGA chez Apple est coupé (le jeton gardé, révoqué) ; une panne ne retient pas la suppression.
   await revoquerAppleDe(b, s.user.id);
   // Tout le compte, lien compris, en une transaction : une panne laisse le compte entier, et un nouvel essai le retrouve.
-  await effacerCompte(b, s.user.id);
+  // Sous l'option B, le registre d'effacements d'abord, puis la recopie confirmée (lib/clone.ts) : sinon, 503.
+  try {
+    await effacerCompte(b, s.user.id);
+  } catch (e) {
+    if (!refusDeLOptionB(e)) throw e;
+    console.error("suppression du compte :", e instanceof Error ? e.name : "panne");
+    return refus(503, TC.erreurGenerale);
+  }
   // Puis pourquoi, à part : une panne ici ne retient pas la suppression.
   await noterDepart(b, raison, precisions).catch(() => console.error("raison du départ non notée"));
   // Puis les cookies de ce navigateur : la session n'existe déjà plus (rien à révoquer à la porte).
   const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
   const r = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   for (const cookie of sortie?.headers.getSetCookie() ?? []) r.headers.append("set-cookie", cookie);
+  // L'offre venue du site, gardée pour « Votre essai », part avec le compte.
+  r.headers.append("set-cookie", `${COOKIE_OFFRE}=; path=/; max-age=0; samesite=lax`);
   return r;
 }

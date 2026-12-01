@@ -2,11 +2,14 @@
 // la passerelle des modèles (construite d'avance dans .essai/), le faux fournisseur de modèles, et une garde qui
 // reçoit toute sortie réseau de la porte et des instances (il ne doit y en avoir aucune).
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 const COMPAT = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
 // L'essai de charge (charge/, `npm run charge`) : à part, hors de la CI, sans valve du gratuit.
 const CHARGE = process.env.CHARGE === "1";
+// Les essais du paiement (lot 3 de l'audit, test/paiement/) : la porte en paiement ouvert, face à un faux Stripe
+// (test/faux-stripe.js). Ils tournent à part (`PAIEMENT_ESSAI=1 vitest run`), le reste garde le paiement coupé d'avant.
+const PAIEMENT = process.env.PAIEMENT_ESSAI === "1";
 
 export default defineConfig(async () => ({
   plugins: [
@@ -20,8 +23,10 @@ export default defineConfig(async () => ({
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
           PLANCHER_PREUVE: "1",
-          // La production pose le contact du signalement (wrangler.jsonc) ; les essais partent sans, et le posent eux-mêmes.
+          // La production pose le contact et la politique du signalement (wrangler.jsonc) ; les essais partent sans, et les
+          // posent eux-mêmes.
           SECURITE_CONTACT: "",
+          SECURITE_POLITIQUE: "",
           CLE_ANNUAIRE: "cle-annuaire-essai",
           // 32 octets en base64url.
           CLE_ZONE_EUROPE: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
@@ -33,8 +38,17 @@ export default defineConfig(async () => ({
           ...(CHARGE ? { CHARGE_N: process.env.CHARGE_N ?? "1000", CHARGE_PARALLELE: process.env.CHARGE_PARALLELE ?? "100", CHARGE_ECHANTILLON: process.env.CHARGE_ECHANTILLON ?? "200" } : {}),
           // L'expéditeur des courriels du parrainage ; la liaison COURRIEL est le faux envoi (test/faux-modeles.js, FauxCourriel).
           COURRIEL_DE: "parrainage@notifications.megga.ai",
+          COURRIEL_COMPTE_DE: "compte@notifications.megga.ai",
+          ADRESSE_CONSOLE: "https://app.megga.ai",
+          // Le paiement réel, simulé : le chemin de la production une fois ouverte (le faux Stripe accepte une clé « live »).
+          ...(PAIEMENT ? { PAIEMENT: "reel", STRIPE_CLE: "rk_live_cle-des-essais" } : {}),
         },
-        serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie", COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" } },
+        serviceBindings: {
+          FAUX: "faux-modeles",
+          GARDE: "garde-sortie",
+          COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" },
+          ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
+        },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
         email: { send_email: [] },
         // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais.
@@ -94,6 +108,7 @@ export default defineConfig(async () => ({
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie" } },
+          { name: "faux-stripe", modules: true, scriptPath: "./test/faux-stripe.js", ...COMPAT },
         ],
       },
     }),
@@ -101,7 +116,8 @@ export default defineConfig(async () => ({
   // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
   test: {
     setupFiles: ["./test/preparer.ts"],
-    include: CHARGE ? ["charge/**/*.test.ts"] : ["test/**/*.test.ts"],
+    include: CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
+    exclude: [...configDefaults.exclude, ...(PAIEMENT || CHARGE ? [] : ["test/paiement/**"])],
     ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),
   },
 }));

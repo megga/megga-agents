@@ -3,12 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { Conversation } from "@/app/clone/(logiciel)/conversation";
 import CoquilleLogiciel from "@/app/clone/(logiciel)/layout";
 import EspaceClone from "@/app/clone/(logiciel)/page";
+import { AvisArgent } from "@/app/clone/(logiciel)/avis-argent";
 import { Panne } from "@/components/clone/etats";
 
 // L'entrée du logiciel (lot 6 de l'audit) : la conversation tant que l'onboarding est fini à la porte, l'onboarding sinon ; la
 // porte muette, la panne dite, jamais une redirection (pas d'aller-retour entre les deux pages).
 
-const etat = vi.hoisted(() => ({ accueil: null as unknown, entetes: new Headers(), lectures: 0 }));
+const etat = vi.hoisted(() => ({ accueil: null as unknown, paiement: null as unknown, entetes: new Headers(), lectures: 0 }));
 vi.mock("next/headers", () => ({ headers: async () => etat.entetes }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -20,13 +21,14 @@ vi.mock("@/lib/clone-garde", () => ({
 }));
 vi.mock("@/lib/clone-profil", () => ({
   etatDuClone: async () => (etat.lectures++, etat.accueil),
+  paiementDuClone: async () => (etat.lectures++, etat.paiement),
   profilDuClone: async () => ({ nom: "Zephi", mascotte: "Zephi", avatar: false }),
 }));
 
 const ouvrir = (q: Record<string, string> = {}) => EspaceClone({ searchParams: Promise.resolve(q) } as never) as Promise<ReactElement<{ children: unknown[] }>>;
-/** Le second enfant de la page : la conversation, ou la panne. */
+/** Le dernier enfant de la page : la conversation, ou la panne (l'avis de l'argent, s'il y en a un, la précède). */
 const ecran = async (q?: Record<string, string>) => {
-  const e = (await ouvrir(q)).props.children[1];
+  const e = (await ouvrir(q)).props.children.at(-1);
   return isValidElement(e) ? (e as ReactElement<Record<string, unknown>>) : null;
 };
 
@@ -51,6 +53,31 @@ describe("l'entrée du logiciel", () => {
     etat.accueil = null;
     expect((await ecran())?.type).toBe(Panne);
   });
+
+  it("mène à « Votre essai » avant tout, paiement ouvert, sans essai ni abonnement (lot 3 de l'audit)", async () => {
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
+    etat.paiement = { ouvert: true, etat: "sans" };
+    await expect(ouvrir()).rejects.toThrow("redirect:/clone/essai");
+    // Paiement coupé, ou déjà en essai : la conversation.
+    etat.paiement = { ouvert: false, etat: "ancien" };
+    expect((await ecran())?.type).toBe(Conversation);
+    etat.paiement = { ouvert: true, etat: "essai" };
+    expect((await ecran())?.type).toBe(Conversation);
+    etat.paiement = null;
+  });
+
+  it("le clone qui attend (lot 3 de l'audit, 3.5) : l'avis de l'argent en tête, la conversation sans saisie", async () => {
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
+    etat.paiement = { ouvert: true, etat: "actif", attente: "credits", periodeFin: Date.UTC(2026, 11, 16), usage: { actif: false, plafond: null } };
+    const enfants = (await ouvrir()).props.children as unknown[];
+    const avis = enfants.find((x) => isValidElement(x) && x.type === AvisArgent) as ReactElement<{ avis: unknown }> | undefined;
+    expect(avis?.props.avis).toMatchObject({ genre: "credits", attend: true });
+    expect((await ecran())?.props).toMatchObject({ cloneAttend: true });
+    // Un paiement refusé : l'avis, et le clone continue.
+    etat.paiement = { ouvert: true, etat: "impaye", attente: null, impayeLe: Date.UTC(2026, 10, 16), usage: { actif: false, plafond: null } };
+    expect((await ecran())?.props).toMatchObject({ cloneAttend: false });
+    etat.paiement = null;
+  });
 });
 
 describe("la mise en page du logiciel", () => {
@@ -65,6 +92,11 @@ describe("la mise en page du logiciel", () => {
     // La porte muette : le logiciel s'ouvre, la page dira la panne.
     etat.accueil = null;
     expect(isValidElement(await coquille())).toBe(true);
+    // « Votre essai » passe avant l'onboarding.
+    etat.accueil = { termine: false, comptes: [], autonomie: {} };
+    etat.paiement = { ouvert: true, etat: "sans" };
+    await expect(coquille()).rejects.toThrow("redirect:/clone/essai");
+    etat.paiement = null;
   });
 
   it("ne lit pas l'état de la porte pour les autres écrans du logiciel", async () => {

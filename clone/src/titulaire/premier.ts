@@ -6,6 +6,7 @@
 
 import type { Niveau } from "../../commun/modele";
 import { POIDS } from "../../commun/offres";
+import { arrete, paiementOuvert } from "./abonnement";
 import type { RechercheMail } from "../../commun/relais";
 import { contientA } from "../../passerelle/src/classes";
 import * as boite from "./boite";
@@ -66,7 +67,7 @@ type Candidat = { id: number | null; externe: string; fil: string; de: string; s
  * premiers sont offerts.
  */
 export async function preparer(m: Magasin): Promise<{ prepares: number; raison?: "compte" | "aucun" | "panne" | "pause" | "plafond" }> {
-  if (m.reglage("coupe_megga") === "1") return { prepares: 0, raison: "pause" };
+  if (arrete(m)) return { prepares: 0, raison: "pause" };
   if (m.depenseDuJour().atteint) return { prepares: 0, raison: "plafond" };
   if (!brancheDe(await jetonsBoite(m), "mail")) return { prepares: 0, raison: "compte" };
   let acces: boite.Acces | null;
@@ -141,14 +142,14 @@ export async function preparer(m: Magasin): Promise<{ prepares: number; raison?:
       corps = lu.corps;
     }
     const offerts = Number(m.reglage("brouillons_offerts") ?? 0);
-    const r = await rediger(m, { de: x.de, sujet: x.sujet, corps }, offerts < BROUILLONS_OFFERTS ? 0 : POIDS.tache);
+    const r = await rediger(m, { de: x.de, sujet: x.sujet, corps }, offerts < BROUILLONS_OFFERTS ? 0 : paiementOuvert(m) ? POIDS.style : POIDS.tache);
     const texte = r ?? "";
     // Une tâche qui n'a pas abouti rend un message d'état : jamais un brouillon. Un mail qui fait toujours échouer ne
     // revient pas : il n'attend plus (le titulaire le voit dans Gmail).
     if (!texte) {
       echecs++;
       if (x.id) m.sql("UPDATE mails SET attend = 0 WHERE id = ?", x.id);
-      if (m.reglage("coupe_megga") === "1" || m.depenseDuJour().atteint) break;
+      if (arrete(m) || m.depenseDuJour().atteint) break;
       continue;
     }
     // Le mail n'est gardé que par ses en-têtes (de, sujet, fil), pour montrer le brouillon et ouvrir le fil chez Gmail.

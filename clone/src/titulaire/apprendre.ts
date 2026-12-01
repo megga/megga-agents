@@ -20,6 +20,7 @@ import { ecritureBoite } from "./comptes";
 import { contientSecret } from "./secrets";
 import type { Magasin } from "./magasin";
 import { QUESTIONS_MAX } from "./consolidation";
+import { arrete } from "./abonnement";
 
 /** Les « oui » sans retouche à la suite, pour un genre d'action, qui font proposer l'autonomie (docs/clone-agent/08, C5). */
 export const SEUIL_AUTONOMIE = 40;
@@ -140,7 +141,7 @@ async function preferences(m: Magasin): Promise<void> {
   const paires = m.sql<{ id: number; avant_c: string; apres_c: string }>("SELECT id, avant_c, apres_c FROM lecons WHERE resultat = 'retouche' AND avant_c IS NOT NULL AND oubliee = 0 ORDER BY id DESC LIMIT ?", RETOUCHES_GARDEES);
   const neuves = m.compte("SELECT COUNT(*) AS n FROM lecons WHERE resultat = 'retouche' AND avant_c IS NOT NULL AND oubliee = 0 AND lue = 0");
   if (paires.length < 2 || !neuves) return;
-  if (m.reglage("coupe_megga") === "1" || m.depenseDuJour().atteint || !questionsLibres(m)) return;
+  if (arrete(m) || m.depenseDuJour().atteint || !questionsLibres(m)) return;
   const existantes: { id: number; texte: string }[] = [];
   for (const r of m.sql<{ id: number; texte_c: string }>("SELECT id, texte_c FROM regles WHERE dure = 0 AND active = 1 AND domaine = 'mails' ORDER BY id LIMIT 30"))
     existantes.push({ id: r.id, texte: (await m.d(r.texte_c, "regles:texte")).replace(/\s+/g, " ").slice(0, PREFERENCE_MAX) });

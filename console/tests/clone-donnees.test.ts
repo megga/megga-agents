@@ -107,7 +107,8 @@ describe("Mes données", () => {
     const r = await appel(exporter, "/api/clone/export");
     expect(r.status).toBe(200);
     expect(r.headers.get("content-disposition")).toContain("mon-clone.json");
-    expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] } });
+    // Les accords que garde la console (aucun pour ce compte d'essai, né sans passer par l'inscription).
+    expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] }, accords: [] });
     expect(porte.appels.map(({ chemin, entete }) => ({ chemin, entete }))).toEqual([{ chemin: "/interne/session", entete: expect.stringMatching(/^Bearer jeton-de-la-console/) }, { chemin: "/export", entete: "Bearer jeton-court" }]);
     await etat.db.ecrire('UPDATE session SET "preuveLe" = NULL');
     await prouver("forteLe");

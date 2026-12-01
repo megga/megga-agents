@@ -12,6 +12,7 @@ import { contexteDe, noterActivite, TEMOIN_APPAREIL } from "@/lib/clone-activite
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { sousOptionB } from "./recopie-aides";
 
 // L'activité et les alertes d'un clone (docs/clone-agent/24, étape 3) : chaque connexion (l'appareil, la ville, jamais l'adresse
 // IP) et chaque modification du compte partent à l'instance du titulaire ; ce que la porte n'a pas reçu attend et repart ; un
@@ -229,5 +230,30 @@ describe("« Ce n'était pas moi »", () => {
     const ailleurs = await route(new Request("http://localhost/api/clone/activite", { method: "POST", headers: { origin: "https://pirate.test", cookie: moi }, body: "{}" }));
     expect(ailleurs.status).toBe(403);
     expect((await geste(moi, { geste: "inconnu" })).status).toBe(400);
+  });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, chaque session fermée n'est acquittée que recopiée.
+  it("sous l'option B : chaque geste confirmé après la fermeture ; la recopie en retard, 503, la session fermée quand même", async () => {
+    await inscrire();
+    const moi = cookieDe(await seConnecter(appareil(CHROME_MAC)));
+    const vus: boolean[] = [];
+    let cible = "";
+    const b = await sousOptionB(7, async () => void vus.push(!(await etat.db.un("SELECT 1 AS n FROM session WHERE id = ?", cible))));
+    for (const g of ["pas-moi", "deconnecter"]) {
+      const autre = cookieDe(await seConnecter(appareil(FIREFOX_WIN)));
+      cible = await idDe(autre);
+      expect((await geste(moi, { geste: g, session: cible })).status, g).toBe(204);
+    }
+    const autre = cookieDe(await seConnecter(appareil(FIREFOX_WIN)));
+    cible = await idDe(autre);
+    expect((await geste(moi, { geste: "deconnecter-autres" })).status).toBe(204);
+    expect([b.demandes(), vus]).toEqual([3, [true, true, true]]);
+    // La recopie en retard : 503 ; la fermeture est écrite, pas acquittée.
+    vi.unstubAllEnvs();
+    vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
+    await sousOptionB(6);
+    const encore = cookieDe(await seConnecter(appareil(FIREFOX_WIN)));
+    expect((await geste(moi, { geste: "deconnecter", session: await idDe(encore) })).status).toBe(503);
+    expect(await api().getSession({ headers: new Headers({ cookie: encore }) })).toBeNull();
   });
 });

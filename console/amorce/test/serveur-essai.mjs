@@ -9,10 +9,17 @@
 //   GET  /env                        ce que l'amorce lui a passé (sans valeur sensible)
 //   GET  /reglages                   les réglages de SQLite sur sa connexion
 //   GET  /ecart                      l'écart de recopie, par le vrai calcul de /api/sante (src/lib/donnees/recopie.ts)
+// Et pour le lot 4 (les écritures de sécurité confirmées, le registre d'effacements), par le vrai code de la console :
+//   POST /ecrire-confirme?texte=…    écrit une ligne, puis la confirme par la recopie (confirmer) : 200, ou 503
+//   POST /compte?id=…                un compte, une ligne dans chacune des tables qu'efface la suppression d'un compte
+//   GET  /compte?id=…                le nombre de ses lignes, toutes ces tables comprises (et ses jetons : jetons)
+//   POST /effacer-compte?id=…        comme effacerCompte : le registre d'abord, l'effacement partagé, la confirmation
+//   GET  /comptes                    les comptes, dans l'ordre
 
 import { createServer } from "node:http";
-import { etatRecopie } from "../../src/lib/donnees/recopie.ts";
+import { confirmer, etatRecopie, inscrireEffacement } from "../../src/lib/donnees/recopie.ts";
 import { baseSqlite } from "../../src/lib/donnees/sqlite.ts";
+import { effacerUnCompte, LIGNES_DU_COMPTE } from "../compte.mjs";
 
 const env = process.env;
 const base = env.CONSOLE_BASE ? baseSqlite(env.CONSOLE_BASE) : null;
@@ -45,6 +52,48 @@ const serveur = createServer(async (req, res) => {
         neon: Boolean(env.DATABASE_URL_NEON || env.CONSOLE_BASE_URL),
       });
     if (url.pathname === "/ecart") return json(200, await etatRecopie());
+    if (url.pathname === "/ecrire-confirme" && req.method === "POST") {
+      await base.ecrire("INSERT INTO essai (texte) VALUES (?)", url.searchParams.get("texte") ?? "");
+      try {
+        return json(200, await confirmer());
+      } catch (e) {
+        return json(503, { raison: String(e?.message ?? e) });
+      }
+    }
+    if (url.pathname === "/compte" && req.method === "POST") {
+      const id = url.searchParams.get("id") ?? "";
+      for (const [table, colonne] of LIGNES_DU_COMPTE) {
+        // L'id d'un agent et le titulaire d'un clone : les lignes par le compte (compte.mjs, LIGNES_PAR_LE_COMPTE) passent par eux.
+        const plus = table === "agent" ? ', "id" TEXT' : table === "clone_compte" ? ', "titulaire" TEXT' : "";
+        await base.executer(`CREATE TABLE IF NOT EXISTS "${table}" ("${colonne}" TEXT, donnee TEXT${plus})`);
+        await base.ecrire(`INSERT INTO "${table}" ("${colonne}", donnee) VALUES (?, ?)`, id, `${id}-${table}`);
+      }
+      // Les tables des lignes par le compte, comme dans la console : l'effacement en ligne les parcourt toutes.
+      for (const t of ['usage_agent (agent TEXT, jour TEXT)', 'admin_clone_relance (titulaire TEXT)', 'clone_code (courriel TEXT, empreinte TEXT)'])
+        await base.executer(`CREATE TABLE IF NOT EXISTS ${t}`);
+      // Un jeton en cours de Better Auth (un défi de double authentification) : il part avec le compte, et à une restauration.
+      await base.executer("CREATE TABLE IF NOT EXISTS verification (id TEXT, identifier TEXT, value TEXT)");
+      await base.ecrire("INSERT INTO verification (id, identifier, value) VALUES (?, ?, ?)", `v-${id}`, `defi-${id}`, id);
+      return json(200, { id });
+    }
+    if (url.pathname === "/compte") {
+      let n = 0;
+      for (const [table, colonne] of LIGNES_DU_COMPTE) n += Number((await base.un(`SELECT COUNT(*) AS n FROM "${table}" WHERE "${colonne}" = ?`, url.searchParams.get("id") ?? "")).n);
+      const jetons = Number((await base.un("SELECT COUNT(*) AS n FROM verification WHERE value = ?", url.searchParams.get("id") ?? "").catch(() => ({ n: 0 })))?.n ?? 0);
+      return json(200, { lignes: n, jetons });
+    }
+    if (url.pathname === "/effacer-compte" && req.method === "POST") {
+      const id = url.searchParams.get("id") ?? "";
+      try {
+        await inscrireEffacement(id);
+        await base.transaction((tx) => effacerUnCompte(tx, id));
+        await confirmer();
+        return json(200, { id });
+      } catch (e) {
+        return json(503, { raison: String(e?.constructor?.name ?? "erreur") });
+      }
+    }
+    if (url.pathname === "/comptes") return json(200, { comptes: (await base.tous('SELECT id FROM "user" ORDER BY id')).map((l) => l.id) });
     if (url.pathname === "/reglages") {
       const lire = async (p) => Object.values(await base.un(`PRAGMA ${p}`))[0];
       return json(200, Object.fromEntries(await Promise.all(["journal_mode", "busy_timeout", "synchronous", "secure_delete", "wal_autocheckpoint"].map(async (p) => [p, await lire(p)]))));

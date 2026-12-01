@@ -498,12 +498,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 pass
 
     async def surveiller_boucle(periode: float = 0.25):
-        """Le retard de la boucle asyncio (R24 : Agno écrit en synchrone, et peut attendre le verrou d'écriture)."""
+        """Le retard de la boucle asyncio (R24 : Agno écrit en synchrone, et peut attendre le verrou d'écriture). La
+        première minute du conteneur n'est pas jugée (base_locale.GRACE_DEMARRAGE_S)."""
+        depart = time.monotonic()
         while True:
             debut = time.monotonic()
             await asyncio.sleep(periode)
             retard = (time.monotonic() - debut - periode) * 1000
-            base_locale.RELEVE.noter_boucle(retard)
+            base_locale.RELEVE.noter_boucle(retard, time.monotonic() - depart)
             if retard >= 1000:
                 log.warning("boucle en retard de %.0f ms", retard)
 
