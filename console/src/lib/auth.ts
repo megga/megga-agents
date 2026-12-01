@@ -39,7 +39,7 @@ import {
   secretApple,
 } from "./fournisseurs";
 import { estAdressePhoto } from "./photo-adresse";
-import { recopieConfirmee } from "./recopie-confirmee";
+import { fermetureConfirmee, recopieConfirmee } from "./recopie-confirmee";
 import { AUTRE_COMPTE, enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
 import { TC } from "./textes-clone";
@@ -672,11 +672,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
             await ctx.context.internalAdapter.updateSession(s.session.token, { echecsPreuve: echecs });
             return;
           }
-          // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle.
+          // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle. Puis, après la dernière
+          // écriture, la fermeture confirmée par la recopie (D3 ; lot 4, section 7, point 7) : sinon 503, jamais acquittée.
           await ctx.context.internalAdapter.deleteSession(s.session.token);
           await revoquerClone(b, s.user.id);
           await noterActivite(b, s.user.id, "codes_faux", contexteDe(ctx.headers));
-          return;
+          return fermetureConfirmee(ctx.path);
         }
         if (!CHEMINS_REVOCATION.includes(ctx.path)) return;
         const id = ctx.context.session?.user.id ?? ctx.context.newSession?.user.id;

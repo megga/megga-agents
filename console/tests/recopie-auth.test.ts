@@ -6,7 +6,7 @@ import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { optionsAuth } from "@/lib/auth";
+import { ECHECS_PREUVE_MAX, optionsAuth } from "@/lib/auth";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai } from "./admin/aides";
 
@@ -172,6 +172,54 @@ describe("la double authentification et le crochet de la console, par le vrai Be
     // Confirmée une fois : les preuves d'après ne le sont plus.
     expect((await code(apres, await codeDe(uri))).status).toBe(200);
     expect(s.vus.length).toBe(n + 2);
+  });
+
+  // Point 7 de la section 7 du lot 4 (décidé par Julien le 01.12.2026) : la session que la console ferme elle-même après cinq
+  // mauvais codes d'affilée est une révocation ; elle est confirmée par la recopie, après la fermeture. Un mauvais code, lui,
+  // ne l'est jamais.
+  async function sessionOuverteAvecLeCode(): Promise<{ ouverte: string; uri: string }> {
+    const { cookie, uri } = await enAttenteDuPremierCode();
+    const a = await code(cookie, await codeDe(uri)); // l'activation, confirmée
+    expect(a.status).toBe(200);
+    return { ouverte: cookieDe(a), uri };
+  }
+
+  it("cinq mauvais codes ferment la session : la fermeture est confirmée une fois, après elle ; les mauvais codes d'avant, jamais", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const s = await optionB(7);
+    const { ouverte } = await sessionOuverteAvecLeCode();
+    const avant = s.vus.length;
+    const ouvertes = await sessions();
+    const refus: number[] = [];
+    for (let i = 0; i < ECHECS_PREUVE_MAX - 1; i++) refus.push((await code(ouverte, "000000")).status);
+    expect(s.vus.length).toBe(avant);
+    expect(await sessions()).toBe(ouvertes);
+    const fin = await code(ouverte, "000000");
+    // La réponse reste celle d'un mauvais code ; la fermeture n'est acquittée qu'une fois recopiée.
+    expect(fin.status).toBe(refus[0]);
+    expect(fin.status).not.toBe(503);
+    expect(s.vus.slice(avant)).toEqual([{ chemin: "/data/base.db", sessions: ouvertes - 1 }]);
+    expect(await sessions()).toBe(ouvertes - 1);
+    expect(await api().getSession({ headers: entetes(ouverte) })).toBeNull();
+  });
+
+  // Un vrai 503, pas le 401 du mauvais code (lib/recopie-confirmee.ts, fermetureConfirmee) : l'écran lit un 401 comme
+  // « session fermée » (components/compte/preuve.tsx), ce qui acquitterait la fermeture.
+  it("cinq mauvais codes, la recopie en retard : 503 RECOPIE_NON_CONFIRMEE, la session fermée quand même, jamais acquittée", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const erreurs = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let recopie = 7;
+    const s = await optionB(() => recopie);
+    const { ouverte } = await sessionOuverteAvecLeCode();
+    for (let i = 0; i < ECHECS_PREUVE_MAX - 1; i++) expect((await code(ouverte, "000000")).status).not.toBe(503);
+    recopie = 6;
+    const avant = s.vus.length;
+    const fin = await code(ouverte, "000000");
+    expect(fin.status).toBe(503);
+    expect(((await fin.json()) as { code?: unknown }).code).toBe("RECOPIE_NON_CONFIRMEE");
+    expect(s.vus.length).toBe(avant + 1);
+    expect(await api().getSession({ headers: entetes(ouverte) })).toBeNull();
+    expect(erreurs.mock.calls.map((c) => String(c[0]))).toContainEqual(expect.stringContaining('"chemin":"/two-factor/verify-totp"'));
   });
 
   it("la confirmation passe après le crochet de la console : la révocation à la porte du clone d'abord", async () => {

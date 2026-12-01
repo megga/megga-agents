@@ -261,7 +261,9 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
 
 /**
  * Le compte d'un clone, effacé de la console : ses sessions, ses accès (mot de passe, Google, Microsoft, Apple), sa double
- * authentification, ses clés d'accès, sa photo, son lien au clone, ses accords (lib/accords.ts) et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ * authentification, ses clés d'accès, sa photo, son lien au clone, ses accords (lib/accords.ts), un changement d'adresse en
+ * cours, son activité et ses appareils, ses agents et leur usage, sa ligne dans l'équipe, ses jetons et ses codes en cours,
+ * et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
  * Les lignes effacées sont celles de amorce/compte.mjs, que le rejeu du registre d'effacements partage (un seul contrat).
  * Sous l'option B (phase 6 de la base, lot 4) : la demande entre d'abord au registre d'effacements de l'objet (D6), sans quoi
  * rien n'est effacé, et une restauration ne fait jamais revenir le compte ; puis l'effacement est confirmé par la recopie

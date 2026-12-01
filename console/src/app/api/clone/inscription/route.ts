@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, inscriptionFermee, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
+import type { Base } from "@/lib/donnees/base";
+import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
@@ -16,8 +18,22 @@ import { TC } from "@/lib/textes-clone";
 
 const refus = (statut: number, erreur: string) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
-async function supprimerCompte(id: string): Promise<void> {
-  await (await auth().$context).internalAdapter.deleteUser(id).catch(() => console.error("compte à supprimer :", id));
+/**
+ * Le compte d'une inscription défaite, effacé par la suppression partagée (lib/clone.ts, effacerCompte) : sous l'option B, le
+ * registre d'effacements d'abord (docs/base-cloudflare/phase-6-lot-4.md, section 7, point 6, décidé par Julien le
+ * 01.12.2026), pour qu'une restauration ne ramène jamais un compte sans clone. Un refus de l'option B s'arrête là : le
+ * registre a refusé, et rien n'est effacé hors de lui (le compte reste, sans clone) ; ou le compte est effacé et inscrit,
+ * sans être confirmé. Une autre panne (la base) : au moins Better Auth, comme avant ; sous l'option B, le registre a déjà
+ * inscrit le compte, et son rejeu effacera le reste. Le journal dit la raison, jamais l'identifiant.
+ */
+async function effacerLeCompteDefait(b: Base, utilisateur: string): Promise<void> {
+  try {
+    await effacerCompte(b, utilisateur);
+  } catch (e) {
+    console.error("inscription défaite, effacement du compte :", e instanceof Error ? e.constructor.name : "panne");
+    if (refusDeLOptionB(e)) return;
+    await (await auth().$context).internalAdapter.deleteUser(utilisateur).catch(() => console.error("inscription défaite : compte à supprimer"));
+  }
 }
 
 export async function POST(requete: Request): Promise<Response> {
@@ -85,8 +101,8 @@ export async function POST(requete: Request): Promise<Response> {
       await noterAccords(tx, utilisateur, ["conditions", "confidentialite"]);
     });
   } catch {
-    // Tout ce que le compte a déjà laissé (lib/clone.ts, effacerCompte) ; la base en panne : au moins Better Auth.
-    await effacerCompte(b, utilisateur).catch(() => supprimerCompte(utilisateur));
+    // Tout ce que le compte a déjà laissé, le registre d'effacements d'abord (effacerLeCompteDefait).
+    await effacerLeCompteDefait(b, utilisateur);
     await defaire();
     return refus(500, TC.erreurGenerale);
   }

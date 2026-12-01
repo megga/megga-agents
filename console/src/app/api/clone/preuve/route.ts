@@ -6,6 +6,7 @@ import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, verifierCode } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { envoyer } from "@/lib/courriel";
+import { confirme } from "@/lib/donnees/recopie";
 import { TC } from "@/lib/textes-clone";
 
 // La preuve d'identité d'un compte de clone sans clé d'accès ni application (docs/clone-agent/24, décision de Julien du
@@ -75,10 +76,13 @@ export async function POST(requete: Request): Promise<Response> {
     }
     const echecs = (Number((s.session as { echecsPreuve?: unknown }).echecsPreuve) || 0) + 1;
     if (echecs >= ECHECS_PREUVE_MAX) {
-      // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle (comme lib/auth.ts).
+      // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle (comme lib/auth.ts). Puis la
+      // fermeture confirmée par la recopie (D3 ; docs/base-cloudflare/phase-6-lot-4.md, section 7, point 7) : sinon 503,
+      // jamais le 401 que la fenêtre lit « session fermée ».
       await adaptateur.deleteSession(s.session.token);
       await revoquerClone(b, s.user.id);
       await noterActivite(b, s.user.id, "codes_faux", contexteDe(requete.headers));
+      if (!(await confirme())) return refus(503, TC.erreurGenerale);
       return refus(401, TC.erreurCode);
     }
     await adaptateur.updateSession(s.session.token, { echecsPreuve: echecs });

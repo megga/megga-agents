@@ -17,8 +17,8 @@ import { createHmac } from "node:crypto";
 
 /**
  * Ce que l'effacement d'un compte retire, dans cet ordre (les sessions, comptes, facteurs et clés avant le compte, que leurs
- * clés étrangères visent) : [table, colonne qui nomme le compte]. Les mêmes lignes qu'avant le lot 4 (lib/clone.ts,
- * effacerCompte) : la suppression en ligne et le rejeu effacent exactement la même chose.
+ * clés étrangères visent) : [table, colonne qui nomme le compte]. La suppression en ligne (lib/clone.ts, effacerCompte) et le
+ * rejeu effacent exactement la même chose ; le rejeu cherche aussi dans ces colonnes les comptes de la base.
  */
 export const LIGNES_DU_COMPTE = Object.freeze([
   ["session", "userId"],
@@ -34,11 +34,77 @@ export const LIGNES_DU_COMPTE = Object.freeze([
   ["compte_fournisseur", "utilisateur"],
   // Les accords donnés, leurs versions et leurs dates (src/lib/accords.ts, lot 1 de l'audit).
   ["compte_accord", "utilisateur"],
+  // Ajoutées le 01.12.2026 (docs/base-cloudflare/phase-6-lot-4.md, section 7, point 3, décidé par Julien) : un compte
+  // supprimé les laissait. Un changement d'adresse en cours, dont la nouvelle adresse en clair (lib/clone-adresse.ts).
+  ["clone_adresse", "utilisateur"],
+  // L'activité de sécurité pas encore remise au clone (l'appareil, la ville) et les appareils vus (lib/clone-activite.ts).
+  ["clone_activite_attente", "utilisateur"],
+  ["clone_appareil", "utilisateur"],
+  // Ses agents (lib/base.ts), après leur usage (LIGNES_PAR_LE_COMPTE).
+  ["agent", "utilisateur"],
+  // Sa propre ligne dans l'équipe, et elle seule : un membre qu'il a ajouté (ajoute_par) reste membre (lib/admin/membres.ts).
+  // Sans compte, elle n'ouvre plus rien, mais elle comptait encore comme un superadmin (autresSuperadmins).
+  ["admin_membre", "utilisateur"],
   ["user", "id"],
 ]);
 
 const nom = (x) => `"${x}"`;
 const EMPREINTE = /^[0-9a-f]{64}$/;
+
+/** Un motif LIKE qui ne trouve que `texte`, tel quel, n'importe où ; le joker et l'échappement neutralisés. */
+const contient = (texte) => `%${String(texte).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/**
+ * Les lignes que le compte laisse ailleurs, par ses propres lignes ou à l'intérieur d'une valeur : effacées avant celles de
+ * LIGNES_DU_COMPTE (usage_agent passe par ses agents, admin_clone_relance par son lien au clone), jamais lues par le rejeu
+ * pour trouver un compte. `tables` : celles dont l'effacement a besoin (une base d'un export ancien peut ne pas les avoir).
+ * Chaque `effacer(tx, utilisateur)` rend le nombre de lignes effacées. Un LIKE ne sert qu'à trier sur le moteur (il ignore
+ * la casse sous SQLite, pas sous Postgres) : la décision se prend ici, au caractère près, sur les deux moteurs.
+ * @type {ReadonlyArray<{ tables: string[]; effacer: (tx: BaseDeRejeu, utilisateur: string) => Promise<number> }>}
+ */
+export const LIGNES_PAR_LE_COMPTE = Object.freeze([
+  {
+    // Les messages de ses agents par jour (lib/admin/usage.ts).
+    tables: ["usage_agent", "agent"],
+    effacer: async (tx, u) => (await tx.ecrire(`DELETE FROM "usage_agent" WHERE "agent" IN (SELECT "id" FROM "agent" WHERE "utilisateur" = ?)`, u)).changements,
+  },
+  {
+    // Une relance de son clone demandée par l'équipe (lib/admin/clones.ts) : le titulaire, que son lien seul relie à lui.
+    tables: ["admin_clone_relance", "clone_compte"],
+    effacer: async (tx, u) =>
+      (await tx.ecrire(`DELETE FROM "admin_clone_relance" WHERE "titulaire" IN (SELECT "titulaire" FROM "clone_compte" WHERE "utilisateur" = ?)`, u)).changements,
+  },
+  {
+    // Les jetons en cours de Better Auth qui le nomment (lu dans Better Auth 1.7.25) : son identifiant pour valeur (un appareil
+    // de confiance de la double authentification, 30 jours ; une connexion qui attend son code ; une remise du mot de passe),
+    // ou cité dans une valeur JSON (le défi d'une clé d'accès, l'état d'une liaison à Google, Microsoft ou Apple). Avec un défi
+    // de connexion, son compteur d'essais (2fa-attempts-…).
+    tables: ["verification"],
+    effacer: async (tx, u) => {
+      const cite = JSON.stringify(u);
+      const lignes = await tx.tous(`SELECT "id", "identifier", "value" FROM "verification" WHERE "value" = ? OR "value" LIKE ? ESCAPE '\\'`, u, contient(cite));
+      let n = 0;
+      for (const l of lignes) {
+        if (l.value !== u && !String(l.value ?? "").includes(cite)) continue;
+        n += (await tx.ecrire(`DELETE FROM "verification" WHERE "id" = ?`, l.id)).changements;
+        if (String(l.identifier ?? "").startsWith("2fa-")) n += (await tx.ecrire(`DELETE FROM "verification" WHERE "identifier" = ?`, `2fa-attempts-${l.identifier}`)).changements;
+      }
+      return n;
+    },
+  },
+  {
+    // Ses codes par e-mail en cours (lib/clone-code.ts, cleDeCode) : « motif:compte:adresse », l'adresse en clair. Un code
+    // d'inscription, dont la clé est l'adresse seule, n'est à aucun compte.
+    tables: ["clone_code"],
+    effacer: async (tx, u) => {
+      const motif = new RegExp(`^[a-z]+:${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`);
+      const lignes = await tx.tous(`SELECT "courriel" FROM "clone_code" WHERE "courriel" LIKE ? ESCAPE '\\'`, contient(`:${u}:`));
+      let n = 0;
+      for (const l of lignes) if (motif.test(String(l.courriel))) n += (await tx.ecrire(`DELETE FROM "clone_code" WHERE "courriel" = ?`, l.courriel)).changements;
+      return n;
+    },
+  },
+]);
 
 /** Ce qui identifie un compte au registre d'effacements (jamais son adresse). */
 export const personneDuCompte = (utilisateur) => `compte:${utilisateur}`;
@@ -64,6 +130,10 @@ export function empreinte(cle, personne) {
 export async function effacerUnCompte(tx, utilisateur, tables = null) {
   if (typeof utilisateur !== "string" || !utilisateur) throw new Error("compte : un identifiant est attendu");
   let lignes = 0;
+  for (const l of LIGNES_PAR_LE_COMPTE) {
+    if (tables && !l.tables.every((t) => tables.has(t))) continue;
+    lignes += await l.effacer(tx, utilisateur);
+  }
   for (const [table, colonne] of LIGNES_DU_COMPTE) {
     if (tables && !tables.has(table)) continue;
     lignes += (await tx.ecrire(`DELETE FROM ${nom(table)} WHERE ${nom(colonne)} = ?`, utilisateur)).changements;

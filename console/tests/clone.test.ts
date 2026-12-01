@@ -17,6 +17,7 @@ import { cleDeCode, codeVivant, nouveauCode, oublierCode, verifierCode } from "@
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { sousOptionB } from "./recopie-aides";
 
 // L'inscription d'un clone (lot C1.4b) : le compte ici, le clone à la porte, dans cet ordre et sans orphelin, même quand
 // l'inscription des entreprises est sur invitation. La porte est simulée.
@@ -33,17 +34,27 @@ vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@
 vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), auth: () => etat.auth, session: async () => etat.session }));
 
 const porte = { statut: 201, deja: false, parrainage: undefined as string | undefined, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
+/** Le faux registre d'effacements de l'objet (option B) : son statut, et chaque demande avec les comptes de la base à ce moment. */
+const REGISTRE = "http://effacements.test";
+const registre = { statut: 200, vus: [] as { personne: unknown; comptes: string[] }[] };
 
 beforeEach(async () => {
   porte.statut = 201;
   porte.deja = false;
   porte.parrainage = undefined;
   porte.appels.length = 0;
+  registre.statut = 200;
+  registre.vus.length = 0;
   vi.stubEnv("CONSOLE_INSCRIPTION", "invitation");
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.startsWith(REGISTRE)) {
+      const ids = (await etat.db.tous<{ id: string }>('SELECT id FROM "user"')).map((u) => u.id);
+      registre.vus.push({ personne: JSON.parse(String(init.body)).personne, comptes: ids });
+      return new Response(null, { status: registre.statut });
+    }
     const chemin = new URL(url).pathname;
     porte.appels.push({ chemin, corps: JSON.parse(String(init.body)) });
     if (chemin === "/interne/titulaires") {
@@ -64,6 +75,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", accordConditions: true, accordConfidentialite: true };
@@ -323,6 +335,63 @@ describe("l'inscription d'un clone", () => {
     expect(r.status).toBe(500);
     expect(await comptes()).toEqual([]);
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+  });
+
+  // Point 6 de la section 7 du lot 4 (décidé par Julien le 01.12.2026) : sous l'option B, le compte d'une inscription défaite
+  // passe par le registre d'effacements avant tout effacement, et Better Auth n'efface jamais un compte que le registre a
+  // refusé. L'essai d'au-dessus (la table du lien retirée) reste tel quel : il passe ici aussi sous l'option B.
+  describe("sous l'option B : le compte défait passe par le registre d'effacements d'abord", () => {
+    /** L'option B (tests/recopie-aides.ts) et le faux registre : à chaque confirmation, le nombre de comptes dans la base. */
+    async function optionB(): Promise<{ confirmations: number[] }> {
+      const confirmations: number[] = [];
+      await sousOptionB(7, async () => void confirmations.push((await comptes()).length));
+      vi.stubEnv("MEGGA_EFFACEMENTS_URL", REGISTRE);
+      return { confirmations };
+    }
+    /** Le lien refusé par la base sans retirer sa table : le titulaire que rend la porte est déjà lié (clone_compte.titulaire UNIQUE). */
+    const lienRefuse = () => etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('un-autre-compte', 't_essai', 'europe', 'x')");
+    const lignes = async (table: string) => Number((await etat.db.un<{ n: unknown }>(`SELECT COUNT(*) AS n FROM "${table}"`))?.n);
+
+    it("le registre d'abord, le compte encore là ; puis tout le compte effacé par la suppression partagée, confirmée", async () => {
+      const { confirmations } = await optionB();
+      await lienRefuse();
+      expect((await envoyer(await avecCode(CORPS))).status).toBe(500);
+      expect(registre.vus).toHaveLength(1);
+      const [vu] = registre.vus;
+      expect(vu.comptes).toHaveLength(1);
+      expect(vu.personne).toBe(`compte:${vu.comptes[0]}`);
+      expect(await comptes()).toEqual([]);
+      expect([await lignes("session"), await lignes("account"), await lignes("compte_accord"), await lignes("clone_compte")]).toEqual([0, 0, 0, 1]);
+      expect(confirmations).toEqual([0]); // après l'effacement
+      expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+    });
+
+    it("la table du lien retirée (l'essai d'au-dessus) : le registre d'abord, puis Better Auth efface au moins le compte", async () => {
+      const { confirmations } = await optionB();
+      await etat.db.executer("DROP TABLE clone_compte");
+      expect((await envoyer(await avecCode(CORPS))).status).toBe(500);
+      expect(registre.vus.map((v) => v.comptes.length)).toEqual([1]);
+      expect(await comptes()).toEqual([]);
+      expect(confirmations).toEqual([]);
+      expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+    });
+
+    it("le registre refuse : rien n'est effacé hors de lui, jamais par Better Auth ; le compte reste sans clone, et le journal ne le nomme pas", async () => {
+      const { confirmations } = await optionB();
+      registre.statut = 503;
+      await lienRefuse();
+      expect((await envoyer(await avecCode(CORPS))).status).toBe(500);
+      expect(registre.vus).toHaveLength(1);
+      const id = registre.vus[0].comptes[0];
+      expect(await comptes()).toEqual(["ondine@exemple.fr"]);
+      expect(await etat.db.un("SELECT utilisateur FROM clone_compte WHERE utilisateur = ?", id)).toBeUndefined();
+      expect(confirmations).toEqual([]);
+      // Le titulaire est défait à la porte comme avant.
+      expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+      const journal = vi.mocked(console.error).mock.calls.map((c) => c.map(String).join(" "));
+      expect(journal).toContain("inscription défaite, effacement du compte : RegistreInjoignable");
+      expect(journal.filter((l) => l.includes(id))).toEqual([]);
+    });
   });
 });
 
