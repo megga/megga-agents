@@ -9,7 +9,8 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Niveau } from "../../commun/modele";
-import { type Offre, OFFRES, POIDS, RECHARGE } from "../../commun/offres";
+import { type Offre, OFFRES, type Payante, POIDS, RECHARGE } from "../../commun/offres";
+import type { Abonnement } from "../porte/stripe";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
 import {
@@ -27,6 +28,7 @@ import {
   NIVEAUX,
 } from "./autonomie";
 import * as apprentissage from "./apprentissage";
+import * as abonnement from "./abonnement";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
@@ -181,6 +183,9 @@ export class Titulaire extends DurableObject<Env> {
       zone: m.reglage("zone"),
       offre: m.reglage("offre"),
       credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges + j.offerts) * 0.2 },
+      // L'abonnement (lot 3 de l'audit) : « ancien » tant que le paiement est coupé ; et ce qui fait attendre le clone.
+      abonnement: abonnement.etat(m),
+      attente: abonnement.attente(m, 1),
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
       coupe: m.reglage("coupe_megga") === "1",
@@ -252,6 +257,42 @@ export class Titulaire extends DurableObject<Env> {
   async utilisation(): Promise<Utilisation> {
     this.m.titulaire;
     return utilisation(this.m);
+  }
+
+  // ---------- L'abonnement (lot 3 de l'audit) ----------
+
+  /** L'abonnement et ce qui fait attendre le clone (GET /paiement). */
+  async abonnement() {
+    this.m.titulaire;
+    return { ...abonnement.lire(this.m), credits: this.m.jauge() };
+  }
+
+  /** L'adresse du titulaire, pour le client que la porte crée chez Stripe (ses reçus et ses factures). */
+  async adressePaiement(): Promise<string> {
+    this.m.titulaire;
+    return this.m.courriel();
+  }
+
+  /**
+   * L'abonnement relu chez Stripe par la porte, appliqué. Un même événement n'est appliqué qu'une fois ; l'objet relu étant
+   * toujours le plus récent, l'ordre d'arrivée des événements ne compte pas.
+   */
+  async synchroniserAbonnement(evenement: string, a: Abonnement, facture?: abonnement.FactureRefusee): Promise<{ etat: abonnement.Etat; offre: string | null }> {
+    const m = this.m;
+    m.titulaire;
+    return this.enSerie(async () => {
+      if (!m.compte("SELECT COUNT(*) AS n FROM stripe_vus WHERE id = ?", evenement)) {
+        m.sql("INSERT INTO stripe_vus (id, le) VALUES (?, ?)", evenement, Date.now());
+        m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
+        await abonnement.synchroniser(m, a, facture);
+      }
+      return { etat: abonnement.etat(m), offre: m.reglage("offre") };
+    });
+  }
+
+  /** L'accès offert par MEGGA (l'équipe, décision D du lot 3), ou retiré (null). */
+  async offrirAcces(offre: Payante | null): Promise<abonnement.Etat> {
+    return this.enSerie(() => abonnement.offrir(this.m, offre));
   }
 
   /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */
@@ -1266,8 +1307,8 @@ export class Titulaire extends DurableObject<Env> {
       Date.now(),
     );
     const id = m.dernier();
-    // Coupé par MEGGA : le mail est gardé, ni trié ni compté dans le quota de l'offre.
-    if (m.reglage("coupe_megga") === "1") return { reponse: "", actions: [], credits: 0 };
+    // Coupé par MEGGA, ou le clone qui attend (lot 3 de l'audit) : le mail est gardé, ni trié ni compté dans le quota de l'offre.
+    if (abonnement.arrete(m)) return { reponse: "", actions: [], credits: 0 };
     if (tries >= OFFRES[(m.reglage("offre") ?? "free") as Offre].mailsTries) return { reponse: "", actions: [], credits: 0 };
     m.poser("mails_tries", tries + 1);
     return this.enSerie(async () => {
@@ -1313,6 +1354,7 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     return this.enSerie(async () => {
       if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+      if (abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
       if (!validation.sur(m, domaine, genre)) throw new Error("ce genre d'action n'est pas encore sûr");
       const valides: number[] = [];
       const ecartes: number[] = [];
@@ -1362,6 +1404,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+    // Le clone qui attend (lot 3 de l'audit) : un abonnement, un paiement ou ses crédits ; seul « non » passe.
+    if (decision !== "non" && abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
     // Le plancher (docs/clone-agent/05, décision de Thomas du 26.11.2026) : un engagement (payer, signer, supprimer...) ne se
     // valide qu'avec une preuve d'identité récente, quand MEGGA l'exige (PLANCHER_PREUVE) : la clé d'accès ou le code de
     // l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu à son courriel (Q6 de l'audit). La console la
@@ -1563,13 +1607,21 @@ export class Titulaire extends DurableObject<Env> {
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
     if (m.brut("coupe_megga") === "1")
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
     // La coupure générale : les mêmes échéances attendent une heure, sans marque ; elles reprennent seules quand MEGGA la lève.
     else if (m.reglage("coupe_megga") === "1")
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')", Date.now() + 3600_000, Date.now());
+    // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
+    // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
+    else if (abonnement.arrete(m))
+      m.sql(
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')",
+        Date.now() + 86_400_000,
+        Date.now(),
+      );
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
@@ -1598,6 +1650,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
+      // Les rappels de l'abonnement (lot 3 de l'audit) : la fin de l'essai, le renouvellement de l'annuel, la pause d'un impayé.
+      else if (e.genre === "abonnement") await this.enSerie(() => abonnement.echeance(m, donnees));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));

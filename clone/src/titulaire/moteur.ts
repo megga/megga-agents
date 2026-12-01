@@ -3,6 +3,7 @@
 
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
+import { attente, type Attente, TEXTES_ATTENTE } from "./abonnement";
 import { decider, type RegleDure } from "./autonomie";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
@@ -36,6 +37,8 @@ export interface ResultatTache {
   credits: number;
   /** La tâche n'a pas abouti (clone coupé, plafond, panne, refus) : sa réponse est un message d'état, pas un résultat. */
   echec?: true;
+  /** Le clone attend (lot 3 de l'audit) : un abonnement, un paiement, ou ses crédits. */
+  attente?: Attente;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -105,6 +108,10 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const t = reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
   if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
+  // Le clone qui attend (lot 3 de l'audit) : sans abonnement, en pause pour un impayé, ou sans assez de crédits ; rien n'est
+  // facturé, la demande n'est pas faite.
+  const attend = attente(m, t.cout);
+  if (attend) return { reponse: TEXTES_ATTENTE[attend], actions: [], credits: 0, echec: true, attente: attend };
   const j = m.jauge();
   if (t.cout > j.reste) {
     return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true };

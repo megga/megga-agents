@@ -1,0 +1,69 @@
+# 26. Le paiement du clone
+
+Lot 3 de l'audit du logiciel (constats B2 et I19). Décisions : Q2 et Q3 (Thomas, 29.11.2026), Q6 (code par e-mail au plancher), et les réponses A à H de Julien du 01.12.2026 (« Oui, tout »). Ce document décrit la porte (PR 3.1) ; la console suit (3.3 à 3.6).
+
+## La grille
+
+| | Plus | Pro | Ultra |
+|---|---|---|---|
+| Au mois | 20 | 100 | 200 |
+| À l'année (deux mois offerts) | 199 | 990 | 1 990 |
+| Crédits par mois | 400 | 2 000 | 4 500 |
+
+- En francs suisses en Suisse et au Liechtenstein, en euros ailleurs ; les prix affichés sont les prix payés (taxes comprises, sans Stripe Tax en test : décision E).
+- Plus d'offre gratuite. Un essai de 14 jours à 50 crédits, avec carte, une fois par personne (l'empreinte de l'adresse et celle de la carte, gardées après un effacement). Les fonctions de l'essai sont celles de l'offre choisie.
+- Une réponse écrite dans le style du titulaire coûte 2 crédits (condition de la grille).
+- À l'année, les crédits se donnent un mois à la fois, à partir du début de l'année.
+- La source unique est `clone/commun/offres.ts` (`PRIX`, `ESSAI`) ; le catalogue de Stripe en est la copie (`outils/catalogue-stripe.mjs`).
+
+## Les modes
+
+`PAIEMENT` dans `wrangler.jsonc` :
+
+- `coupe` (aujourd'hui) : rien ne change par rapport à avant le lot 3 : naissance en gratuit sous `PLACES_GRATUITES`, mois calendaire, aucun appel à Stripe ;
+- `test` : la clé de test de Stripe (`STRIPE_CLE`, `rk_test_…`) ; rien n'est prélevé ;
+- `reel` : la clé réelle, seulement avec l'accord exprès de Julien.
+
+Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`, coupe tout.
+
+## Ce que fait la porte (paiement ouvert)
+
+- **La naissance** : sans abonnement (`offre` « aucune », `statut` « sans ») ; `PLACES_GRATUITES` borne les naissances du mois, donc les essais (décision D). Les comptes nés en gratuit avant l'ouverture sont « sans » : ils passent par « Votre essai ».
+- **Le clone qui attend** : sans abonnement, en pause pour un impayé de plus de 14 jours, ou sans crédits (de l'essai ou du mois), il ne fait ni tâche, ni tri, ni point du jour, ni envoi ; rien n'est perdu, les échéances reprennent au paiement. `GET /moi` dit `abonnement` et `attente` (`abonnement`, `pause`, `essai`, `credits` ou null).
+- **La période des crédits** suit la facture : le début de l'essai, puis celui de chaque période payée.
+- **Les événements de Stripe** (`POST /stripe`) : l'abonnement est relu chez Stripe à chaque événement (l'ordre d'arrivée ne compte pas) puis appliqué à l'instance et recopié dans l'annuaire. Un client inconnu (les agences de l'atelier, sur le même compte) est ignoré ; le clone n'emploie jamais les métadonnées de l'atelier (`client`, `forfait`, `type`).
+- **Paiement refusé** : un e-mail ; le clone continue 14 jours, puis se met en pause (et un e-mail) jusqu'au paiement.
+- **Résiliation** : à la fin de la période ; un annuel s'arrête à la fin du mois commencé et le reste est rendu par un avoir de Stripe (mois commencés au prix mensuel, conditions § 10, décision F).
+- **Effacement du compte** : l'abonnement est arrêté chez Stripe d'abord (un annuel remboursé de même) ; une panne de Stripe empêche l'effacement plutôt que de laisser un abonnement sans titulaire.
+- **Les e-mails** (depuis `compte@notifications.megga.ai`, nom « MEGGA », mise en page de la toile) : fin de l'essai 3 jours avant, renouvellement de l'annuel 30 jours avant, paiement refusé, pause. Stripe n'envoie que ses reçus et ses factures.
+- **Le parrainage** est récompensé au premier vrai paiement, jamais pendant l'essai.
+- **L'accès offert** à l'équipe : `POST /interne/admin/offert` `{ titulaire, offre }` (offre null pour le retirer).
+
+## Le contrat pour la console
+
+Avec la session du titulaire :
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /paiement` | | `paiement` (coupe, test, reel), `etat` (ancien, sans, essai, actif, impaye, pause, offert), `offre`, `rythme`, `devise`, `debut`, `fin`, `finEssai`, `arret`, `impayeLe`, `essaiPris`, `essaiPossible`, `attente`, `credits`, `prix`, `essai`, `renonciation` |
+| `POST /paiement/commencer` | `offre`, `rythme` (mois, an), `tout_de_suite` (sans essai, hors de Suisse), `depuis` (essai, forfait) | `url` de la page de paiement de Stripe, `essai` ; 400 `champ: "tout_de_suite"` si l'accord manque ; 409 si un abonnement court déjà |
+| `POST /paiement/retour` | `session` (le `cs_…` du retour) | l'état relu tout de suite |
+| `POST /paiement/maintenant` | | « Commencer maintenant » : l'essai finit, le mois se paie ; 403 `preuve: true` sans preuve récente |
+| `POST /paiement/portail` | `flux` absent, `carte`, `resilier`, ou `changer` avec `offre` et `rythme` | `url` du portail de Stripe ; 403 `preuve: true` sans preuve récente |
+| `POST /paiement/facture` | | `url` de la facture à payer d'un impayé ; 404 sans facture |
+
+Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (ou `/clone/reglages/forfait` avec `depuis: "forfait"`). Les pannes de Stripe rendent 502 « paiement indisponible ».
+
+## La mise en route (Julien)
+
+1. Dans le tableau de bord de Stripe, en mode test : une clé restreinte « Clone MEGGA » avec, en écriture, Customers, Checkout Sessions, Subscriptions, Credit notes, Customer portal ; en lecture, Prices, Invoices, Payment methods. La poser : `npx wrangler secret put STRIPE_CLE` (dans `clone/`).
+2. Le catalogue, avec une clé secrète de test : `STRIPE_CLE_CATALOGUE=sk_test_… node outils/catalogue-stripe.mjs --poser-secret` (produits, prix, portail, point d'arrivée, et `STRIPE_SIGNATURE` posé sans s'afficher).
+3. Réglages communs aux agences, à vérifier : après les nouvelles tentatives d'un paiement refusé, l'abonnement passe en « impayé » (pas résilié) ; les rappels de Stripe aux clients coupés (les nôtres partent) ; reçus et factures gardés.
+4. `PAIEMENT` à `test` dans `wrangler.jsonc`, puis le déploiement du clone, avec l'accord de Julien.
+
+## Ce qui reste
+
+- 3.2 : acheter des crédits, continuer à l'usage, le plafond du mois, les alertes à 20 %, crédits épuisés, plafond atteint.
+- 3.3 à 3.5 : « Votre essai », Forfait et crédits (la ligne « Tout l'historique lu » quitte les offres, décision H), le logiciel qui attend.
+- 3.6 : l'argent des clones dans la console de l'équipe (toile v282).
+- Un logo de MEGGA hébergé pour les e-mails (les images de `megga.ch/images/email/` ne répondent plus) : le nom s'écrit en lettres en attendant.

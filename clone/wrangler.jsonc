@@ -41,6 +41,14 @@
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",
+    // Les e-mails de l'abonnement (lot 3 de l'audit, décision G de Julien du 01.12.2026).
+    "COURRIEL_COMPTE_DE": "compte@notifications.megga.ai",
+    // Le paiement du clone (lot 3 de l'audit) : « coupe » tant que Julien n'a pas posé la clé de test de Stripe (STRIPE_CLE,
+    // rk_test_…) ; « test » ensuite ; « reel » seulement avec son accord exprès et la clé réelle. Une clé d'un autre mode coupe
+    // tout (src/porte/stripe.ts, modePaiement).
+    "PAIEMENT": "coupe",
+    // Où Stripe ramène le titulaire après la page de paiement ou le portail.
+    "ADRESSE_CONSOLE": "https://app.megga.ai",
     // Les zones ouvertes (feuille de route organique : l'Europe d'abord).
     "ZONES_OUVERTES": "europe",
     // La valve du gratuit : places gratuites ouvertes ce mois-ci (calculées chaque mois sur la marge).
@@ -63,5 +71,6 @@
     "SECURITE_POLITIQUE": "https://megga.ai/mentions-legales/#4-signaler-une-faille"
   }
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
-  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée) et STRIPE_SIGNATURE (offres payantes).
+  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
+  // point d'arrivée des événements) et STRIPE_CLE (la clé restreinte du clone), posés par Julien, jamais copiés ailleurs.
 }

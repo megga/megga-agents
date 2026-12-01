@@ -3,12 +3,14 @@
 // une zone et une offre.
 
 import { fuseauConnu } from "../commun/config";
-import { estOffre, type Offre } from "../commun/offres";
+import { estOffre, estPayante, type Offre } from "../commun/offres";
 import type { Env } from "./env";
 import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as parrainage from "./porte/parrainage";
+import * as paiement from "./porte/paiement";
+import { modePaiement, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
@@ -120,13 +122,19 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   if ("refus" in choix) throw new Refus(choix.refus, 403);
 
   // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »), dans la
-  // même requête que l'écriture, pour que des naissances simultanées ne dépassent jamais le nombre de places.
+  // même requête que l'écriture, pour que des naissances simultanées ne dépassent jamais le nombre de places. Paiement ouvert
+  // (lot 3 de l'audit, décision D) : plus d'offre gratuite ; chacun naît sans abonnement et passe par « Votre essai », et la
+  // même limite compte les naissances du mois, donc les essais.
   const debutMois = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
   const titulaire = `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  const payant = modePaiement(env) !== "coupe";
+  const offreDeNaissance: Offre = payant ? "aucune" : "free";
   let ecrit: D1Result;
   try {
     ecrit = await env.ANNUAIRE.prepare(
-      "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) SELECT ?, ?, ?, ?, 'free', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE offre = 'free' AND cree_le >= ?) < ?",
+      payant
+        ? "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le) SELECT ?, ?, ?, ?, 'aucune', 'sans', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE statut IS NOT NULL AND cree_le >= ?) < ?"
+        : "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) SELECT ?, ?, ?, ?, 'free', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE offre = 'free' AND cree_le >= ?) < ?",
     )
       .bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now(), debutMois, Number(env.PLACES_GRATUITES))
       .run();
@@ -136,7 +144,7 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   if (!ecrit.meta.changes) throw new Refus("places gratuites prises", 403);
   try {
     const stub = await instance(env, titulaire, choix.zone.nom);
-    await stub.initialiser({ titulaire, zone: choix.zone.nom, prenom, courriel, offre: "free", fuseau });
+    await stub.initialiser({ titulaire, zone: choix.zone.nom, prenom, courriel, offre: offreDeNaissance, fuseau });
   } catch (e) {
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(titulaire).run();
     throw e;
@@ -254,6 +262,8 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
   const titulaire = texte(corps.titulaire, "titulaire", 64);
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
+  // L'effacement arrête l'abonnement chez Stripe d'abord (lot 3 de l'audit) : jamais un abonnement sans titulaire.
+  if (geste === "effacer") await paiement.arreterPourEffacement(env, ligne.id);
   if (geste === "session") {
     // Un renouvellement présente la session encore valide du même titulaire ; toute autre ouverture est une connexion,
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
@@ -300,6 +310,16 @@ async function stripe(env: Env, r: Request): Promise<Response> {
     data: { object: { metadata?: Record<string, string>; customer?: string; payment_status?: string; amount_paid?: number; amount_total?: number } };
   };
   if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
+  // Paiement ouvert (lot 3 de l'audit) : l'abonnement est relu chez Stripe et appliqué (src/porte/paiement.ts). Paiement coupé :
+  // la lecture d'avant, par les seules métadonnées de l'événement.
+  if (modePaiement(env) !== "coupe") {
+    try {
+      return reponse(await paiement.evenement(env, evt as Parameters<typeof paiement.evenement>[1]));
+    } catch (e) {
+      console.log(JSON.stringify({ porte: "stripe-evenement-a-reprendre", genre: e instanceof Error ? e.name : "inconnue" }));
+      return erreur("à reprendre", 503);
+    }
+  }
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
     ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
@@ -310,19 +330,19 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   // (Stripe le signe à nouveau) ne change donc rien, et une écriture de l'annuaire manquée se rattrape à la relivraison.
   // Un paiement encaissé seulement : un prélèvement SEPA ou un virement rend la session « completed » mais « unpaid » ; il ne
   // compte qu'à « async_payment_succeeded » (relecture de l'audit, 25.11.2026).
-  const paiement =
+  const paye =
     (evt.type === "checkout.session.completed" && (evt.data.object.payment_status ?? "paid") !== "unpaid") ||
     evt.type === "checkout.session.async_payment_succeeded" ||
     evt.type === "invoice.paid";
-  const f = paiement && meta.recharge === "1" ? { recharge: true } : paiement && estOffre(meta.offre) ? { offre: meta.offre as Offre } : evt.type === "customer.subscription.deleted" ? { offre: "free" as Offre } : null;
+  const f = paye && meta.recharge === "1" ? { recharge: true } : paye && estOffre(meta.offre) ? { offre: meta.offre as Offre } : evt.type === "customer.subscription.deleted" ? { offre: "free" as Offre } : null;
   if (f) {
     const offre = await stub.appliquerFacturation(evt.id, f);
     await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = COALESCE(?, stripe_client) WHERE id = ?")
-      .bind(offre, paiement ? (evt.data.object.customer ?? null) : null, ligne.id)
+      .bind(offre, paye ? (evt.data.object.customer ?? null) : null, ligne.id)
       .run();
     // Le parrainage (docs/parrainage.md) : au paiement réel d'une offre, jamais d'une recharge ni d'un essai gratuit. Un
     // don en échec rend 503 : Stripe relivre, et seul ce qui manque est repris.
-    if (paiement && "offre" in f && f.offre !== "free" && parrainage.paiementReel(evt.data.object))
+    if (paye && "offre" in f && f.offre !== "free" && parrainage.paiementReel(evt.data.object))
       try {
         await parrainage.recompenser(env, ligne.id);
       } catch {
@@ -350,6 +370,17 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
     const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
     return (await admin.couper(env, titulaire, chemin.endsWith("couper"))) ? reponse({ coupe: chemin.endsWith("couper") }) : erreur("titulaire introuvable", 404);
+  }
+  // L'accès offert à un membre de l'équipe (lot 3 de l'audit, décision D) : une offre sans paiement, ou null pour le retirer.
+  if (r.method === "POST" && chemin === "/interne/admin/offert") {
+    const c = await lireCorps(r);
+    const titulaire = texte(c.titulaire, "titulaire", 64);
+    if (c.offre !== null && !estPayante(c.offre)) throw new Refus("offre : plus, pro, ultra ou null");
+    const ligne = await ligneActive(env, titulaire);
+    if (!ligne) return erreur("titulaire introuvable", 404);
+    const etat = await (await instance(env, ligne.id, ligne.zone)).offrirAcces(c.offre);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = COALESCE(?, offre) WHERE id = ?").bind(etat, c.offre, ligne.id).run();
+    return reponse({ etat });
   }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;
@@ -687,6 +718,19 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.annulerEnvoi(id));
     case "GET /notifications":
       return reponse(await moi.notifications());
+    // Le paiement (lot 3 de l'audit) : l'essai et l'abonnement, le portail de Stripe, la facture d'un impayé.
+    case "GET /paiement":
+      return reponse(await paiement.etat(env, ligne.id, moi));
+    case "POST /paiement/commencer":
+      return reponse(await paiement.commencer(env, ligne.id, moi, await lireCorps(r)));
+    case "POST /paiement/retour":
+      return reponse(await paiement.retour(env, ligne.id, await lireCorps(r)));
+    case "POST /paiement/maintenant":
+      return reponse(await paiement.maintenant(env, ligne.id, session));
+    case "POST /paiement/portail":
+      return reponse(await paiement.portail(env, ligne.id, session, await lireCorps(r)));
+    case "POST /paiement/facture":
+      return reponse(await paiement.facture(env, ligne.id));
     // Le parrainage (docs/parrainage.md) : il vit dans l'annuaire, la porte répond sans réveiller l'instance.
     case "GET /parrainage":
       return reponse(await parrainage.etat(env, ligne.id));
@@ -709,6 +753,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "GET /export":
       return reponse(await moi.exporter());
     case "DELETE /compte": {
+      await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
       await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
@@ -729,6 +774,9 @@ export default {
       return await route(env, r);
     } catch (e) {
       if (e instanceof Refus) return erreur(e.message, e.statut);
+      if (e instanceof paiement.RefusPaiement) return reponse({ erreur: e.message, ...e.extra }, e.statut);
+      // Stripe en panne ou qui refuse : la faute n'est pas au titulaire (502), et rien de Stripe n'est montré.
+      if (e instanceof PanneStripe) return erreur("paiement indisponible", 502);
       const m = e instanceof Error ? e.message : String(e);
       // Les erreurs venues de l'instance (réglage inconnu, proposition déjà traitée…) sont des refus lisibles ; le
       // reste ne montre aucun détail.
@@ -737,7 +785,7 @@ export default {
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
       // Composio en panne, ou la clé de MEGGA refusée : la faute n'est pas au titulaire (502).
       if (/^application : (Composio indisponible|Composio injoignable|clé de MEGGA refusée)/.test(m)) return erreur(m, 502);
-      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }

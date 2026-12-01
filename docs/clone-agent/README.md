@@ -57,6 +57,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [20-learning.md](20-learning.md) | le learning score et ses deux voies : les questions (une banque qui se renouvelle) et le mode Learning (l'observation des comptes et de l'écran) ; le calcul, l'étude de la progression, l'érosion, les routes |
 | [23-revue.md](23-revue.md) | la revue de l'architecture (22.11.2026, mise à jour et tranchée par Thomas le 26.11.2026) : les modèles utilisés aujourd'hui, un modèle selon l'offre, et le challenge sur la solidité, la fiabilité, la robustesse, la rentabilité et l'attractivité |
 | [25-utilisation.md](25-utilisation.md) | la page Utilisation : les applications que chaque tâche a utilisées, `GET /utilisation` (les crédits de la période, jour par jour, par application et par agent), et la page de la console |
+| [26-paiement.md](26-paiement.md) | le paiement du clone (lot 3 de l'audit) : la grille, l'essai, Stripe en test puis en réel, le clone qui attend, le paiement refusé, la résiliation, le contrat de `/paiement` pour la console, la mise en route |
 
 ## Les principes qui ne bougent pas
 
