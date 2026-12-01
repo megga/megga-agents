@@ -98,16 +98,16 @@ Puis la console contre lui (ou `ATELIER_URL` et `ATELIER_JETON` dans `.env.local
 ATELIER_URL=http://127.0.0.1:8198 ATELIER_JETON=<le même> npm run dev
 ```
 
-Pour entrer dans `/admin`, il faut un superadmin : cette commande imprime le lien d'invitation du premier, à ouvrir une fois connecté avec ce courriel. Elle ne lit pas `.env.local` : passez-lui `BETTER_AUTH_URL` (par défaut `http://localhost:3000`) et `CONSOLE_BASE` (par défaut `.donnees/console.sqlite`) quand ils diffèrent de ceux de la console.
+Pour entrer dans `/admin`, il faut un superadmin : cette commande imprime le lien d'invitation du premier, à ouvrir une fois connecté avec ce courriel. Elle ne lit pas `.env.local` : passez-lui la base (`CONSOLE_BASE`, ici `.donnees/console.sqlite` ; ou `CONSOLE_BASE_URL`), et `BETTER_AUTH_URL` (par défaut `http://localhost:3000`) quand elle diffère de celle de la console. Sans base nommée, elle refuse : une invitation écrite par erreur dans un fichier local ne vaudrait rien en ligne.
 
 ```bash
-npm run admin:inviter -- <courriel>
+CONSOLE_BASE=.donnees/console.sqlite npm run admin:inviter -- <courriel>
 ```
 
-Contre la base de production (Postgres chez Neon), depuis `console/` : l'adresse de la base se tape en masqué, sans passer par l'historique du terminal ni par un fichier, et dans un sous-shell (les parenthèses) : elle meurt avec lui, rien ne reste exporté dans le terminal.
+En ligne, la base est dans le conteneur de la console (l'option B, phase 6) : la commande demande l'invitation au Worker `megga-console`, avec son jeton d'administration tapé en masqué, dans un sous-shell (les parenthèses) : il meurt avec lui, rien ne reste exporté dans le terminal.
 
 ```bash
-( read -rs CONSOLE_BASE_URL && export CONSOLE_BASE_URL && BETTER_AUTH_URL=https://console.megga.ai npm run admin:inviter -- <courriel> )
+( read -rs CONSOLE_ADMIN_JETON && export CONSOLE_ADMIN_JETON && CONSOLE_ADMIN_URL=https://console.megga.ai npm run admin:inviter -- <courriel> )
 ```
 
 ### En ligne

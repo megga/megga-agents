@@ -4,12 +4,29 @@ name: déployer la console
 # Docker imite le processeur des serveurs (amd64) et la compilation de Next.js y plante par intermittence
 # (erreur de segmentation, 20.11.2026). Seulement à la main, depuis main, et seulement si l'on écrit
 # « Fusionne et déploie ».
+# Le conteneur, chaque fois (phase 6, lot 3 ; R65, question 20 du plan de la base ; le même choix que le flux « déployer ») :
+# - « garder » déploie le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché ; wrangler
+#   reprend telle quelle la configuration du conteneur en service, sans la comparer à wrangler.jsonc. Un changement de ce
+#   que l'image contient (console/, hors de console/hebergement/) ou de « containers » n'est donc jamais appliqué ainsi.
+# - « remplacer » construit l'image et la déploie tout de suite : la plateforme remplace le conteneur allumé, sans l'arrêt
+#   doux de l'objet (SIGTERM, puis la dernière recopie si elle tient dans le délai) ; la console et app.megga.ai sont
+#   coupées le temps du redémarrage (et, sous l'option B, de la restauration). Aux heures creuses.
+# « à choisir » arrête le flux avant tout déploiement : le choix se fait chaque fois.
 on:
   workflow_dispatch:
     inputs:
       confirmation:
         description: "Écrire : Fusionne et déploie"
         required: true
+      conteneur:
+        description: "Le conteneur : garder (le Worker seul) ou remplacer (une nouvelle image, la console coupée le temps du redémarrage)"
+        type: choice
+        required: true
+        default: à choisir
+        options:
+          - à choisir
+          - garder
+          - remplacer
 
 permissions:
   contents: read
@@ -24,6 +41,16 @@ jobs:
       run:
         working-directory: console/hebergement
     steps:
+      - name: Le conteneur, garder ou remplacer
+        working-directory: .
+        env:
+          CONTENEUR: ${{ github.event.inputs.conteneur }}
+        run: |
+          case "$CONTENEUR" in
+            garder) echo "Le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché ; /api/sante rendra l'étiquette de ce Worker, l'image reste celle du dernier « remplacer »." ;;
+            remplacer) echo "Une nouvelle image : le conteneur allumé sera remplacé, la console coupée le temps du redémarrage (R65)." ;;
+            *) echo "Choisir « garder » (le Worker seul) ou « remplacer » (une nouvelle image) : rien n'est déployé."; exit 1 ;;
+          esac
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -33,11 +60,19 @@ jobs:
       # Le jeton de Cloudflare seulement à l'étape de wrangler : ni npm ci ni les essais ne le voient.
       # Juste après l'envoi, Cloudflare répond parfois « version du Worker introuvable » (code 100146, deux fois le
       # 20.11.2026) : une relance suffit. Seule cette erreur se relance, trois essais au plus ; toute autre arrête tout.
-      - name: La console et son image
+      # « garder » (--containers-rollout=none) : wrangler reprend la configuration du conteneur des versions en service, sans
+      # la comparer à wrangler.jsonc (lu dans wrangler 4.162.0, getContainerMetadataForRolloutSkip) ; il ne refuse que si
+      # ces versions n'ont pas toutes la même. Un changement de l'image ou de « containers » demande « remplacer ».
+      - name: La console, et son image si on la remplace
+        env:
+          CONTENEUR: ${{ github.event.inputs.conteneur }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          if [ "$CONTENEUR" = garder ]; then deploiement="none"; else deploiement="immediate"; fi
           for essai in 1 2 3; do
             set +e
-            npx wrangler deploy --tag "${GITHUB_SHA::7}" --containers-rollout immediate 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
+            npx wrangler deploy --tag "${GITHUB_SHA::7}" --containers-rollout="$deploiement" 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
             code=${PIPESTATUS[0]}
             set -e
             [ "$code" = 0 ] && exit 0
@@ -46,6 +81,3 @@ jobs:
             sleep 30
           done
           exit 1
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

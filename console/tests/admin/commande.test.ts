@@ -1,5 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +32,28 @@ async function lire<T>(f: (b: Base) => Promise<T>): Promise<T> {
     return await f(b);
   } finally {
     await b.fermer();
+  }
+}
+
+/** La commande avec un environnement donné, sans en attendre la fin de façon bloquante (un serveur d'essai répond). */
+function lancerAsync(env: NodeJS.ProcessEnv, ...args: string[]): Promise<{ code: number | null; sortie: string; erreurs: string }> {
+  return new Promise((ok) => {
+    const p = spawn(process.execPath, [...ARGUMENTS, ...args], { cwd: CONSOLE, env, stdio: ["ignore", "pipe", "pipe"] });
+    let sortie = "";
+    let erreurs = "";
+    p.stdout.on("data", (m) => (sortie += m));
+    p.stderr.on("data", (m) => (erreurs += m));
+    p.on("close", (code) => ok({ code, sortie, erreurs }));
+  });
+}
+
+function lancerAvec(env: NodeJS.ProcessEnv, ...args: string[]): { code: number; sortie: string; erreurs: string } {
+  try {
+    const sortie = execFileSync(process.execPath, [...ARGUMENTS, ...args], { cwd: CONSOLE, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return { code: 0, sortie, erreurs: "" };
+  } catch (e) {
+    const x = e as { status: number; stdout: string; stderr: string };
+    return { code: x.status, sortie: x.stdout, erreurs: x.stderr };
   }
 }
 
@@ -67,6 +91,63 @@ describe("npm run admin:inviter", () => {
     expect(lignes).toEqual([{ qui: null, courriel: null, action: "invitations.commande", cible: `invitation:${id}`, resultat: "ok",
       detail: JSON.stringify({ courriel: "chef@megga.test" }) }]);
     expect(JSON.stringify(tout)).not.toContain(jeton);
+  });
+
+  it("sans base nommée ni console en ligne : rien n'est écrit nulle part, code 1 (R61)", () => {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const k of ["CONSOLE_BASE", "CONSOLE_BASE_URL", "CONSOLE_ADMIN_URL", "CONSOLE_ADMIN_JETON"]) delete env[k];
+    const r = lancerAvec(env, "chef@megga.test");
+    expect(r.code).toBe(1);
+    expect(r.sortie).toBe("");
+    expect(r.erreurs).toContain("Aucune base nommée");
+  });
+
+  it("en ligne : demandée au Worker de la console avec son jeton, le lien imprimé, aucune base ouverte (phase 6, lot 3)", async () => {
+    const lien = "https://console.megga.ai/admin/invitation/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde";
+    const recues: { chemin: string; autorisation: string | undefined; corps: string }[] = [];
+    let reponse: [number, unknown] = [200, { lien }];
+    const serveur = createServer((req, res) => {
+      let corps = "";
+      req.on("data", (m) => (corps += m));
+      req.on("end", () => {
+        recues.push({ chemin: req.url ?? "", autorisation: req.headers.authorization, corps });
+        res.writeHead(reponse[0], { "content-type": "application/json" });
+        res.end(JSON.stringify(reponse[1]));
+      });
+    });
+    await new Promise<void>((ok) => serveur.listen(0, "127.0.0.1", ok));
+    const { port } = serveur.address() as AddressInfo;
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, CONSOLE_ADMIN_URL: `http://127.0.0.1:${port}`, CONSOLE_ADMIN_JETON: "jeton-admin-console" };
+      delete env.CONSOLE_BASE;
+      delete env.CONSOLE_BASE_URL;
+      const r = await lancerAsync(env, "chef@megga.test");
+      expect(r.code).toBe(0);
+      expect(r.sortie).toBe(`${lien}\n`);
+      expect(recues).toEqual([{ chemin: "/admin/console/inviter", autorisation: "Bearer jeton-admin-console", corps: JSON.stringify({ courriel: "chef@megga.test" }) }]);
+      // Un refus de la console : son message, code 1. Sans le jeton : rien n'est demandé.
+      reponse = [409, { erreur: TA.courrielInvalide }];
+      const refus = await lancerAsync(env, "chef.megga.test");
+      expect(refus.code).toBe(1);
+      expect(refus.erreurs).toContain(TA.courrielInvalide);
+      const sansJeton = await lancerAsync({ ...env, CONSOLE_ADMIN_JETON: "" }, "chef@megga.test");
+      expect(sansJeton.code).toBe(1);
+      expect(recues).toHaveLength(2);
+    } finally {
+      serveur.close();
+    }
+  });
+
+  it("en ligne : le jeton ne part qu'en https, en clair seulement vers ce poste, jamais avec des identifiants dans l'adresse", () => {
+    for (const adresse of ["http://console.megga.ai", "http://127.0.0.1:80@exemple.test", "https://u:p@console.megga.ai", "ftp://console.megga.ai", "pas une adresse"]) {
+      const env: NodeJS.ProcessEnv = { ...process.env, CONSOLE_ADMIN_URL: adresse, CONSOLE_ADMIN_JETON: "jeton-admin-console" };
+      delete env.CONSOLE_BASE;
+      delete env.CONSOLE_BASE_URL;
+      const r = lancerAvec(env, "chef@megga.test");
+      expect(r.code, adresse).toBe(1);
+      expect(r.erreurs, adresse).toContain("une adresse https est attendue");
+      expect(r.sortie, adresse).toBe("");
+    }
   });
 
   it("sans courriel, ou avec un courriel refusé : le message sur la sortie d'erreur, code 1", () => {

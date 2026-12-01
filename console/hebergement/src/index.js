@@ -1,22 +1,47 @@
 // Le Worker megga-console : il porte la console MEGGA (console/Dockerfile) dans un seul conteneur, en juridiction UE,
-// derrière console.megga.ai (l'admin de MEGGA) et app.megga.ai (la partie client, voir aiguiller). Il transmet tout au conteneur, et fait trois choses de plus :
-//  - il attend que la console réponde sur /api/sante avant de transmettre (le premier visiteur après la veille attend) ;
-//  - il écrit x-forwarded-for avec l'adresse que Cloudflare a vue (cf-connecting-ip), en écrasant ce que le client a
-//    envoyé : Better Auth compte alors les connexions par visiteur, et personne ne choisit son adresse ;
-//  - si le conteneur ne démarre pas, il répond une page d'attente en français (503), jamais une erreur brute ;
-//  - il envoie les courriels de la console (CourrielSortant) : le conteneur écrit à http://courriel.interne, que le Worker
-//    intercepte ; l'envoi passe par sa liaison COURRIEL (Email Service), sans jeton ni secret.
-// Sur le modèle de Conteneur dans porte/src/agent.js, sans rien partager avec la porte.
-import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+// derrière console.megga.ai (l'admin de MEGGA) et app.megga.ai (la partie client, voir aiguiller).
+//
+// Son objet, ConsoleConteneur, hérite de Conteneur (porte/src/agent.js) et emprunte les outils de la base, comme l'atelier
+// (ADR-020 ; phase 6 de la base chez Cloudflare, docs/base-cloudflare/phase-6.md, lots 1 et 3) : le gel, le bail, la
+// recopie de l'option B par la réserve, les exports chiffrés, la restauration, la migration depuis Neon et son retour. Il
+// fait de plus :
+//  - la veille (décision D5 : la console reste toujours allumée) : une alarme toutes les 4 minutes la relance si elle
+//    s'est arrêtée, lit l'écart de recopie sur /api/sante, fait l'export du jour ; le déclencheur repose l'alarme perdue ;
+//  - une visite n'attend la console qu'une minute au plus, puis voit la page d'attente en français (503), jamais une
+//    erreur brute ; de même sous le gel, pendant un arrêt doux, et quand l'amorce prépare encore la base ;
+//  - x-forwarded-for est écrit avec l'adresse que Cloudflare a vue (cf-connecting-ip) : Better Auth compte les connexions
+//    par visiteur, et personne ne choisit son adresse ;
+//  - les courriels de la console : le conteneur écrit à http://courriel.interne, que l'objet intercepte ; l'envoi passe par
+//    la liaison COURRIEL (Email Service), sans jeton ni secret.
+// Les chemins internes (/interne/…) ne viennent jamais d'Internet : refusés ici, et le jeton interne les garde aussi dans
+// le conteneur. L'administration de la base (/admin/console/…) se fait par le jeton ADMIN_TOKEN de ce Worker.
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { Conteneur, emprunterOutilsDeLaBase, exporterDUneCellule } from "../../../porte/src/agent.js";
+import { VIDER_MS } from "../../../porte/src/arret.js";
+import { egal } from "../../../porte/src/meta.js";
+import { EtatRecopie, LIAISONS, dossierDe } from "../../../porte/src/recopie.js";
+import { TABLES } from "../../migration/liste.ts";
 
-const PORT = 3000;
-const INACTIVITE_MS = 15 * 60 * 1000; // le conteneur s'endort après 15 minutes sans visite
-const DEMARRAGE_MS = 60 * 1000; // le temps laissé à la console pour répondre sur /api/sante
+// La réserve de la recopie et l'entrée des exports (option B) : les interceptions sortantes que l'objet pose au démarrage
+// du conteneur ; elles joignent son objet par la liaison CONSOLE (porte/src/reserve.js, objetDe).
+export { Reserve } from "../../../porte/src/reserve.js";
+export { Exports } from "../../../porte/src/exports.js";
+
 const NOM = "console"; // un seul objet, donc un seul conteneur
+const INACTIVITE_MS = 15 * 60 * 1000; // repoussé à chaque requête et par la veille : la console ne s'endort pas
+const ATTENTE_VISITE_MS = 60 * 1000; // ce qu'une visite attend la console au démarrage, avant la page d'attente
+// La veille des clients (porte/src/agent.js, VEILLE_MS) : toutes les 4 minutes. En échec, plus tôt : 1 minute, puis 2.
+export const VEILLE_MS = 4 * 60 * 1000;
+const REESSAIS_VEILLE_MS = [60_000, 120_000, VEILLE_MS];
+const SUIVI_SERVICE_MS = 5_000; // une restauration ou une migration en cours : l'alarme les suit de près
+const SANTE_MS = 5_000;
+const INVITER_MS = 30_000;
+const PREFIXE_ADMIN = "/admin/console";
 
-// Les secrets du Worker remis au conteneur (secrets.sh). Sans les deux premiers, la console ne démarre pas : sans
-// CONSOLE_BASE_URL, elle écrirait dans un fichier SQLite du conteneur, perdu à la veille.
-const SECRETS_REQUIS = ["BETTER_AUTH_SECRET", "CONSOLE_BASE_URL"];
+// Les secrets du Worker remis au conteneur (secrets.sh). BETTER_AUTH_SECRET est exigé. L'adresse de la base Neon ne l'est
+// plus en soi : sur Neon, la console la reçoit (celle rangée dans l'objet, décision D9, sinon CONSOLE_BASE_URL, le secret du
+// Worker d'avant) ; sous l'option B, jamais (l'amorce la refuse : la console écrirait hors de la recopie).
+const SECRETS_REQUIS = ["BETTER_AUTH_SECRET"];
 // Google, Microsoft et Apple (connexion des clients, PR 259) : chacun ne s'allume dans la console qu'avec ses réglages.
 const FOURNISSEURS = [
   "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
@@ -24,10 +49,15 @@ const FOURNISSEURS = [
   "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_APP_ID",
 ];
 const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "CLONE_ADMIN_JETON", ...FOURNISSEURS];
-// CONTACT_SECURITE : l'adresse où écrire à MEGGA, donnée dans les courriels d'alerte de sécurité des clones (facultative).
+// CONTACT_SECURITE : l'adresse où écrire à MEGGA, donnée dans les e-mails d'alerte de sécurité des clones (facultative).
 const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CONTACT_SECURITE"];
+// Ceux qu'on range dans l'objet (PUT /admin/console/secrets, décision D9) : l'adresse Neon de la console, sous DATABASE_URL
+// tant qu'elle vit sur Neon ; la bascule la déplace sous DATABASE_URL_NEON, gardée pour le retour arrière.
+const SECRETS_POSES = ["DATABASE_URL", "DATABASE_URL_NEON"];
+// Les 25 tables de la console (console/migration/liste.ts) : les seules qu'un compte rendu de migration peut nommer.
+const TABLES_DE_LA_CONSOLE = Object.freeze(TABLES.map((t) => t.nom));
 
-/** L'adresse que le conteneur appelle pour envoyer un courriel : elle n'existe que pour lui (interceptOutboundHttp). */
+/** L'adresse que le conteneur appelle pour envoyer un e-mail : elle n'existe que pour lui (interceptOutboundHttp). */
 export const HOTE_COURRIEL = "courriel.interne";
 
 export const PAGE_ATTENTE = `<!doctype html>
@@ -69,18 +99,40 @@ export function pageAttente() {
 }
 
 /**
- * Ce que le conteneur reçoit : les variables du wrangler.jsonc, le mode invitation, la révision, les secrets posés ; et
- * l'adresse des courriels, seulement si le Worker sait les intercepter (courriel : la liaison et l'entrée CourrielSortant).
+ * Ce que le conteneur reçoit pour le service normal : les variables du wrangler.jsonc, le mode invitation, la révision,
+ * les secrets posés ; l'adresse Neon (`neon`) seulement sur Neon ; le jeton des routes internes (`interne`) ; l'adresse
+ * des e-mails seulement si l'objet sait les intercepter (`courriel`).
  */
-export function environnement(env, courriel = false) {
+export function environnementConsole(env, { courriel = false, neon = null, interne = null } = {}) {
   const manquants = SECRETS_REQUIS.filter((k) => !env[k]);
   if (manquants.length) throw new Error(`secrets manquants : ${manquants.join(", ")}`); // les noms seulement
   const e = { CONSOLE_INSCRIPTION: "invitation" };
   for (const k of [...VARIABLES, ...SECRETS_REQUIS, ...SECRETS_FACULTATIFS]) if (env[k]) e[k] = env[k];
+  if (neon) e.CONSOLE_BASE_URL = neon;
+  if (interne) e.INTERNE_TOKEN = interne;
   if (courriel && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
-  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas.
-  if (env.VERSION?.tag) e.CONSOLE_REVISION = env.VERSION.tag;
+  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas. Après « garder »
+  // (deployer-console.yml), c'est celui du Worker ; l'image reste celle du dernier « remplacer » (relecture de la PR 301,
+  // point 10 ; docs/console-en-ligne.md).
+  if (env.VERSION_PORTE?.tag) e.CONSOLE_REVISION = env.VERSION_PORTE.tag;
   return e;
+}
+
+/**
+ * Une adresse Neon qu'on peut ranger (D9) : une base Postgres nommée, par le point d'accès direct. Une adresse par le
+ * regroupement (un hôte en « -pooler ») est refusée : la lecture seule de la migration n'y tient pas (ADR-018, R38), et
+ * l'outil de la migration la refuserait ensuite (console/migration/postgres.ts, verifierAdresse).
+ */
+export function adresseNeonDirecte(adresse) {
+  let u;
+  try {
+    u = new URL(adresse);
+  } catch {
+    return false;
+  }
+  // L'hôte d'une adresse postgres: garde sa casse (URL ne la ramène en minuscules que pour http, https…) : « EP-X-POOLER »
+  // est aussi le regroupement (relecture de la PR 301, point 6).
+  return ["postgres:", "postgresql:"].includes(u.protocol) && Boolean(u.hostname) && u.pathname.length > 1 && !u.hostname.toLowerCase().split(".")[0].endsWith("-pooler");
 }
 
 /** La requête telle que la console la reçoit : vers le conteneur, x-forwarded-for écrit par Cloudflare seulement. */
@@ -91,6 +143,8 @@ export function versConsole(requete) {
   url.host = "container";
   const transmise = new Request(url, requete);
   transmise.headers.delete("host");
+  // Le jeton des routes internes ne vient jamais d'Internet : retiré, quoi que le visiteur envoie.
+  transmise.headers.delete("x-megga-interne");
   const ip = requete.headers.get("cf-connecting-ip");
   if (ip) transmise.headers.set("x-forwarded-for", ip);
   else transmise.headers.delete("x-forwarded-for"); // jamais celle du client
@@ -104,88 +158,352 @@ export function versConsole(requete) {
   return transmise;
 }
 
-const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Une réponse de l'amorce (console/amorce/amorce.mjs, Sante) : la base se prépare, la console ne sert pas encore. */
+const deLAmorce = (r) => r.headers.has("x-megga-amorce");
 
-/** L'objet qui fait tourner le conteneur de la console et lui transmet les requêtes. */
-export class ConsoleConteneur extends DurableObject {
-  /** Le temps laissé à la console pour répondre au démarrage (les essais le raccourcissent). */
-  attenteMs = DEMARRAGE_MS;
+/** L'objet qui fait tourner le conteneur de la console, avec les outils de la base des cellules. */
+export class ConsoleConteneur extends Conteneur {
+  static famille = "console";
+  static juridiction = "eu";
+  // Next écoute sur 3000 et répond sur /api/sante ; pendant la préparation de la base, l'amorce y répond 503.
+  static port = 3000;
+  static cheminSante = "/api/sante";
 
-  constructor(ctx, env) {
-    super(ctx, env);
-    const c = ctx.container;
-    if (c?.running) void ctx.blockConcurrencyWhile(() => c.setInactivityTimeout(INACTIVITE_MS));
+  /** Ce qu'une visite attend la console au démarrage (les essais le raccourcissent). */
+  attenteMs = ATTENTE_VISITE_MS;
+
+  /**
+   * L'état de la recopie (porte/src/recopie.js), comme celui de Conteneur, avec la liste fermée des 25 tables de la console :
+   * les seules qu'un compte rendu de sa migration peut nommer (celles du noyau, megga_* et agno_*, y sont refusées).
+   */
+  recopie() {
+    this.etatRecopie ??= new EtatRecopie(this.ctx.storage, {
+      alerter: (quoi, m) => this.noterAlerte(/^(recopie|exports)_/.test(quoi) ? quoi : `recopie_${quoi}`, m),
+      tables: TABLES_DE_LA_CONSOLE,
+    });
+    return this.etatRecopie;
+  }
+
+  secretsPermis() {
+    return SECRETS_POSES;
+  }
+
+  /**
+   * D9 : l'adresse Neon de la console, rangée dans l'objet, jamais rendue ; une adresse qui ne convient pas est refusée.
+   * Sur Neon, la console la relit à son prochain démarrage : un redémarrage en douceur, à l'alarme. Sous l'option B, le
+   * service normal ne la reçoit jamais : rien ne redémarre. Rend les noms rangés.
+   */
+  async poserSecrets(secrets) {
+    const gardes = {};
+    try {
+      for (const k of SECRETS_POSES) {
+        const v = secrets?.[k];
+        if (typeof v !== "string" || !v) continue;
+        if (!adresseNeonDirecte(v)) throw new Error(`${k} : une adresse postgres:// directe est attendue (pas « -pooler »)`);
+        gardes[k] = v;
+      }
+      if (!Object.keys(gardes).length) throw new Error("aucun secret reconnu");
+    } catch (e) {
+      // Au journal de la console, comme chaque action d'administration : la raison, jamais une valeur.
+      await this.auditer("secrets", `refusé : ${String(e?.message ?? e)}`).catch(() => {});
+      throw e;
+    }
+    const avant = (await this.ctx.storage.get("secrets")) ?? {};
+    await this.ctx.storage.put("secrets", { ...avant, ...gardes });
+    await this.auditer("secrets", `rangés : ${Object.keys(gardes).join(", ")}`).catch(() => {});
+    if (gardes.DATABASE_URL && !(await this.recopie().active())) await this.redemarrer();
+    return Object.keys(gardes);
+  }
+
+  /**
+   * L'export chiffré (exporterSiDu, emprunté, l'appelle) : celui des cellules, demandé à /interne/exporter. Jamais sous le
+   * gel : le conteneur allumé peut être celui d'un service, qui ne sert pas cette route (relecture de la PR 301, point 14).
+   */
+  async exporter(genre = "quotidien", maintenant = Date.now()) {
+    if (await this.gel()) throw new Error("console gelée : l'export attend le dégel");
+    return exporterDUneCellule.call(this, genre, maintenant);
+  }
+
+  /** L'environnement du service normal (Conteneur.demarrer l'appelle juste avant de lancer le conteneur). */
+  async environnement() {
+    const optionB = await this.recopie().active();
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    // Sur Neon : l'adresse rangée dans l'objet (D9), sinon le secret du Worker d'avant. Sous l'option B : aucune.
+    const neon = optionB ? null : (secrets.DATABASE_URL ?? this.env.CONSOLE_BASE_URL ?? null);
+    if (!optionB && !neon) throw new Error("secrets manquants : CONSOLE_BASE_URL");
+    // Le jeton des routes internes : exigé sous l'option B (l'export, l'arrêt doux) ; sur Neon, s'il peut se calculer.
+    const interne = optionB || this.env.ADMIN_TOKEN ? await this.jeton() : null;
+    const env = environnementConsole(this.env, { courriel: await this.intercepterCourriels(), neon, interne });
+    if (optionB) delete env.CONSOLE_BASE_URL;
+    return env;
+  }
+
+  /**
+   * L'adresse des e-mails vit autant que le conteneur : posée avant son démarrage (environnement), jamais deux fois. Un échec
+   * ne coupe pas la console, seulement ses e-mails.
+   */
+  async intercepterCourriels() {
+    const sortant = this.env.COURRIEL ? this.ctx.exports?.CourrielSortant : undefined;
+    if (this.env.COURRIEL && !sortant) console.error("courriels : l'entrée CourrielSortant manque");
+    if (!sortant) return false;
+    return this.ctx.container.interceptOutboundHttp(HOTE_COURRIEL, sortant({ props: {} })).then(
+      () => true,
+      (e) => (console.error("courriels : interception impossible :", String(e?.name ?? "erreur")), false),
+    );
+  }
+
+  /**
+   * La console est vérifiée (/api/sante) au démarrage seulement : tant que le conteneur tourne et qu'il a répondu une fois,
+   * les requêtes lui vont directement, sans un aller-retour de plus chacune (sous l'option B, /api/sante interroge aussi
+   * Litestream). Sinon, le démarrage de Conteneur : un arrêt doux en cours va au bout d'abord.
+   */
+  pret() {
+    const c = this.ctx.container;
+    if (this.repond && c?.running && !this.arret) return c.setInactivityTimeout(INACTIVITE_MS);
+    this.repond = false;
+    this.demarrage ??= (async () => {
+      if (this.arret) await this.arret;
+      await this.demarrer();
+      this.repond = true;
+    })().finally(() => (this.demarrage = undefined));
+    return this.demarrage;
+  }
+
+  /** Prête pour une visite dans le temps qu'on lui laisse ? Sinon le démarrage continue, et la visite voit la page d'attente. */
+  async pretPourUneVisite() {
+    const demarrage = this.pret();
+    let minuterie;
+    const delai = new Promise((ok) => {
+      minuterie = setTimeout(() => ok("attente"), this.attenteMs);
+    });
+    try {
+      const issue = await Promise.race([demarrage.then(() => "pret", (e) => ({ erreur: e })), delai]);
+      if (issue === "pret") return true;
+      if (issue === "attente") {
+        this.ctx.waitUntil?.(Promise.resolve(demarrage).catch(() => {}));
+        console.error("la console ne répond pas encore");
+      } else console.error("la console ne démarre pas :", String(issue.erreur?.message ?? issue.erreur).slice(0, 200));
+      return false;
+    } finally {
+      clearTimeout(minuterie);
+    }
   }
 
   async fetch(requete) {
+    this.activite = Date.now();
+    // Sous le gel (une personne, une restauration, une migration) ou pendant un arrêt doux : la page d'attente pour tous.
+    if ((await this.gel()) || this.arret) return pageAttente();
+    if (!(await this.pretPourUneVisite())) return pageAttente();
+    let r;
     try {
-      await this.pret();
-    } catch (e) {
-      console.error("la console ne démarre pas :", String(e?.message ?? e).slice(0, 200));
-      return pageAttente();
-    }
-    try {
-      return await this.ctx.container.getTcpPort(PORT).fetch(versConsole(requete));
+      r = await this.ctx.container.getTcpPort(this.constructor.port).fetch(versConsole(requete));
     } catch (e) {
       this.repond = false; // la prochaine requête revérifie la console avant de lui transmettre
       console.error("la console ne répond pas :", String(e?.message ?? e).slice(0, 200));
       return pageAttente();
     }
+    // L'amorce répond pendant la préparation de la base (un conteneur relancé entre deux requêtes) : sa raison ne sort pas.
+    if (deLAmorce(r)) {
+      await r.body?.cancel();
+      this.repond = false;
+      return pageAttente();
+    }
+    return r;
   }
 
   /**
-   * La console est vérifiée (/api/sante) au réveil seulement : tant que le conteneur tourne et qu'il a répondu une fois,
-   * les requêtes lui vont directement, sans un aller-retour de plus chacune.
+   * Avant SIGTERM (l'arrêt doux, porte/src/arret.js) : la console ferme ses flux longs (CopilotKit) et finit ses requêtes
+   * en cours (console/amorce/interne.mjs), pour que Next sorte et que Litestream fasse sa dernière recopie dans les délais.
    */
-  pret() {
-    // Le délai d'inactivité est rafraîchi à chaque requête, comme avant : c'est un appel local, sans aller-retour au conteneur.
-    if (this.repond && this.ctx.container?.running) return this.ctx.container.setInactivityTimeout(INACTIVITE_MS);
-    this.demarrage ??= this.demarrer()
-      .then(() => {
-        this.repond = true;
-      })
-      .finally(() => (this.demarrage = undefined));
-    return this.demarrage;
+  async vider() {
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/vider", {
+      method: "POST",
+      headers: { "x-megga-interne": await this.jeton() },
+      signal: AbortSignal.timeout(VIDER_MS),
+    });
+    const d = await r.json().catch(() => null);
+    if (d) console.log(JSON.stringify({ evt: "console_vider", statut: r.status, en_cours: d.en_cours ?? null, fermes: d.fermes ?? null, restants: d.restants ?? null, ms: d.ms ?? null }));
   }
 
-  async demarrer() {
-    const c = this.ctx.container;
-    if (!c.running) {
-      const sortant = this.env.COURRIEL ? this.ctx.exports?.CourrielSortant : undefined;
-      if (this.env.COURRIEL && !sortant) console.error("courriels : l'entrée CourrielSortant manque");
-      // L'adresse des courriels vit autant que ce conteneur : posée avant son démarrage, jamais deux fois, et remise à la
-      // console seulement si elle est posée. Un échec ne coupe pas la console, seulement ses courriels.
-      const courriel = sortant
-        ? await c.interceptOutboundHttp(HOTE_COURRIEL, sortant({ props: {} })).then(
-            () => true,
-            (e) => (console.error("courriels : interception impossible :", String(e?.name ?? "erreur")), false),
-          )
-        : false;
-      c.start({ enableInternet: true, env: environnement(this.env, courriel) });
+  /** L'arrêt doux de Conteneur ; la prochaine requête revérifie la console. Chronométré dans le journal. */
+  arreterEnDouceur(raison) {
+    this.repond = false;
+    const deja = Boolean(this.arret);
+    const p = super.arreterEnDouceur(raison);
+    if (!deja) {
+      p.then(
+        (r) => r?.tournait && console.log(JSON.stringify({ evt: "console_arret", raison, doux: r.doux, vide_ms: r.vide_ms, arret_ms: r.arret_ms })),
+        () => {},
+      );
     }
-    await c.setInactivityTimeout(INACTIVITE_MS);
-    const port = c.getTcpPort(PORT);
-    let derniere;
-    for (const fin = Date.now() + this.attenteMs; Date.now() < fin; ) {
-      try {
-        const r = await port.fetch("http://container/api/sante", { signal: AbortSignal.timeout(1000) });
-        await r.body?.cancel();
-        if (r.ok) return;
-        derniere = new Error(`santé ${r.status}`);
-      } catch (e) {
-        derniere = e;
+    return p;
+  }
+
+  /**
+   * Un redémarrage (de nouveaux secrets) : à l'alarme, en douceur. Jamais sous le gel ni pendant une restauration ou une
+   * migration : ce qui tourne alors est un service que l'alarme mène. Rend vrai si un redémarrage est demandé.
+   */
+  async redemarrer() {
+    if (!this.ctx.container?.running) return false;
+    if ((await this.gel()) || (await this.restaurationEnCours()) || (await this.migrationEnCours())) return false;
+    await this.ctx.storage.put("a_redemarrer", true);
+    await this.ctx.storage.setAlarm(Date.now());
+    return true;
+  }
+
+  /** Le déclencheur, toutes les 5 minutes : l'alarme de la veille est toujours posée (Cloudflare en abandonne une après six échecs). */
+  async veillerBase() {
+    const a = await this.ctx.storage.getAlarm();
+    if (a) return { alarme: a };
+    const t = Date.now() + 1000;
+    await this.ctx.storage.setAlarm(t);
+    return { alarme: t };
+  }
+
+  /**
+   * L'alarme : une restauration ou une migration en cours d'abord (les outils de la base la mènent) ; sous le gel, rien
+   * d'autre ; sinon la veille (D5). Elle se repose toujours : 4 minutes, plus tôt après un échec.
+   */
+  async alarm() {
+    try {
+      if (await this.avancerRestauration()) return;
+    } catch (e) {
+      await this.noterAlerte("recopie_restauration", e);
+      if (await this.restaurationEnCours()) {
+        await this.ctx.storage.setAlarm(Date.now() + SUIVI_SERVICE_MS);
+        return;
       }
-      await attendre(200);
     }
-    throw new Error("le conteneur ne répond pas", { cause: derniere });
+    try {
+      if (await this.avancerMigration()) return;
+    } catch (e) {
+      await this.noterAlerte("recopie_migration", e);
+      if (await this.migrationEnCours()) {
+        await this.ctx.storage.setAlarm(Date.now() + SUIVI_SERVICE_MS);
+        return;
+      }
+    }
+    if (await this.gel()) {
+      await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+      return;
+    }
+    let prochaine = VEILLE_MS;
+    try {
+      await this.veiller();
+      await this.ctx.storage.delete("echecs_veille");
+    } catch (e) {
+      await this.noterAlerte("veille", e);
+      const n = ((await this.ctx.storage.get("echecs_veille").catch(() => 0)) ?? 0) + 1;
+      await this.ctx.storage.put("echecs_veille", n).catch(() => {});
+      prochaine = REESSAIS_VEILLE_MS[Math.min(n, REESSAIS_VEILLE_MS.length) - 1];
+    }
+    await this.ctx.storage.setAlarm(Date.now() + prochaine).catch(() => {});
+    // Une restauration ou une migration demandée pendant ce passage : elle n'attend pas la veille.
+    if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
+  }
+
+  /**
+   * Un passage de la veille : le redémarrage demandé, puis la console allumée (relancée si elle s'est arrêtée : un
+   * déploiement, une panne, la plateforme qui la déplace). Sous l'option B : l'écart de recopie, l'export du jour, la
+   * suppression des lignées abandonnées, les alertes de la base. Sur Neon, seulement les lignées abandonnées.
+   */
+  async veiller(maintenant = Date.now()) {
+    if (await this.ctx.storage.get("a_redemarrer")) {
+      await this.arreterEnDouceur("redémarrage");
+      await this.ctx.storage.delete("a_redemarrer");
+    }
+    await this.pret();
+    const r = this.recopie();
+    if (await r.active()) {
+      await this.releverBase(maintenant).catch(() => null);
+      // Une console qui ne répond plus au relevé (un conteneur relancé par la plateforme avec le même bail refuse faute de
+      // secret) est revérifiée tout de suite : pret() passe par le démarrage, qui voit le refus et relance avec un bail
+      // neuf, au lieu d'attendre une visite (D5 ; relecture de la PR 301, point 3).
+      if (!this.repond) await this.pret();
+      await this.exporterSiDu(maintenant).catch(() => null);
+      await this.purgerLignees(maintenant).catch(() => null);
+      await this.evaluerBase(maintenant).catch(() => null);
+    } else if ((await r.charger()).abandonnees?.length) await this.purgerLignees(maintenant).catch(() => null);
+  }
+
+  /**
+   * L'écart de recopie, lu sur /api/sante (base.ecart_s, console/src/lib/donnees/recopie.ts) : les SLI de la base pour ses
+   * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour. Une lecture ratée compte comme telle. Avec le jeton
+   * interne : sans lui, la santé ne rend pas l'état de la recopie (elle est ouverte à Internet). Une console qui ne répond
+   * pas, ou dont l'amorce répond à sa place, n'est plus tenue pour prête : la prochaine demande la revérifie.
+   */
+  async releverBase(maintenant = Date.now()) {
+    const c = this.ctx.container;
+    if (!c?.running) return null;
+    let ecart = null;
+    try {
+      const r = await c.getTcpPort(this.constructor.port).fetch(`http://container${this.constructor.cheminSante}`, {
+        headers: { "x-megga-interne": await this.jeton() },
+        signal: AbortSignal.timeout(SANTE_MS),
+      });
+      if (!r.ok || deLAmorce(r)) this.repond = false;
+      const d = await r.json().catch(() => null);
+      const e = d?.base?.ecart_s;
+      if (r.ok && typeof e === "number" && Number.isFinite(e) && e >= 0) ecart = e;
+    } catch {
+      // une lecture ratée : la console ne répond pas
+      this.repond = false;
+    }
+    const jour = new Date(maintenant).toISOString().slice(0, 10);
+    const avant = await this.ctx.storage.get("base_sli");
+    const e0 = avant?.jour === jour ? (avant.ecart_recopie_s ?? {}) : {};
+    const sli = {
+      jour,
+      quand: maintenant,
+      ecart_recopie_s: {
+        actuel: ecart,
+        p95: null,
+        max: ecart === null ? (e0.max ?? null) : Math.max(e0.max ?? 0, ecart),
+        echantillons: (e0.echantillons ?? 0) + (ecart === null ? 0 : 1),
+        rates: (e0.rates ?? 0) + (ecart === null ? 1 : 0),
+      },
+    };
+    await this.ctx.storage.put("base_sli", sli);
+    return sli;
+  }
+
+  /**
+   * L'invitation d'un superadmin (npm run admin:inviter, en ligne) : créée par la console elle-même, dans sa base, par sa
+   * route interne. Rend le lien, à remettre à la personne ; le journal de l'objet n'en garde ni l'adresse ni le lien.
+   */
+  async inviter(courriel) {
+    if (typeof courriel !== "string" || !courriel || courriel.length > 254) throw new Error("courriel : une adresse est attendue");
+    if (await this.gel()) throw new Error("console gelée : l'invitation attend le dégel");
+    // Une minute au plus pour que la console soit prête (attenteMs), puis 30 s pour l'invitation ; la commande attend
+    // 150 s : jamais une invitation créée après qu'elle a renoncé (relecture de la PR 301, point 13).
+    if (!(await this.pretPourUneVisite())) throw new Error("la console démarre : réessayer dans une minute");
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/inviter", {
+      method: "POST",
+      headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" },
+      body: JSON.stringify({ courriel }),
+      signal: AbortSignal.timeout(INVITER_MS),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || typeof d.lien !== "string") {
+      await this.auditer("inviter", `refusé (${r.status})`);
+      throw new Error(String(d.erreur ?? `invitation refusée par la console (${r.status})`).slice(0, 200));
+    }
+    await this.auditer("inviter", "invitation superadmin créée");
+    return { lien: d.lien };
+  }
+
+  /** L'état de la base, et l'heure de la prochaine alarme : la veille est-elle posée ? */
+  async base() {
+    return { ...(await super.base()), alarme: (await this.ctx.storage.getAlarm()) ?? null };
   }
 }
+emprunterOutilsDeLaBase(ConsoleConteneur);
 
 const texte = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
 const statut = (s) => new Response(null, { status: s });
 
 /**
- * Un courriel de la console : POST /envoyer { a, sujet, texte, html? }, envoyé par la liaison COURRIEL, de l'adresse
+ * Un e-mail de la console : POST /envoyer { a, sujet, texte, html? }, envoyé par la liaison COURRIEL, de l'adresse
  * COURRIEL_EXPEDITEUR (la seule que la liaison permet), au nom de MEGGA. 204 envoyé ; 400 mal formé ; 502 refusé. Le
  * journal ne garde jamais l'adresse ni le contenu.
  */
@@ -254,18 +572,201 @@ export function aiguiller(requete, env) {
   return null;
 }
 
+/**
+ * Un chemin interne (/interne/…) : jamais transmis depuis Internet (R71). Lu tel quel et décodé, les barres doublées
+ * comptées pour une, sans tenir compte de la casse : aucune écriture détournée ne passe.
+ */
+export function cheminInterne(chemin) {
+  const formes = [chemin];
+  try {
+    formes.push(decodeURIComponent(chemin));
+  } catch {
+    // un encodage invalide : la forme brute seule
+  }
+  return formes.some((c) => /^\/+interne(\/|$)/i.test(c.replace(/\\/g, "/")));
+}
+
+const objetConsole = (env) => env.CONSOLE.jurisdiction("eu").getByName(NOM);
+
 async function versObjet(requete, env) {
   try {
-    return await env.CONSOLE.jurisdiction("eu").getByName(NOM).fetch(requete);
+    return await objetConsole(env).fetch(requete);
   } catch (e) {
     console.error("objet de la console injoignable :", String(e?.message ?? e).slice(0, 200));
     return pageAttente();
   }
 }
 
+const brut = (t, status = 200) => new Response(t, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+const json = (v, status = 200) => Response.json(v, { status, headers: { "cache-control": "no-store" } });
+const autorise = (requete, env) => Boolean(env.ADMIN_TOKEN) && egal((requete.headers.get("authorization") ?? "").replace(/^Bearer /, ""), env.ADMIN_TOKEN);
+
+/**
+ * L'administration de la console (jeton ADMIN_TOKEN de ce Worker, jamais celui de la porte) :
+ *   GET  /admin/console/base                    l'état de la base : gel, recopie de l'option B (sans secret), versions, alertes
+ *   POST /admin/console/base/geler {raison}     le gel puis l'arrêt doux : la page d'attente pour tous
+ *   POST /admin/console/base/degeler | acquitter
+ *   POST /admin/console/base/migrer | revenir   la migration depuis Neon, son retour arrière (gelée d'abord, par une personne)
+ *   POST /admin/console/base/restaurer {quand} | {export, cle_donnees}
+ *   POST /admin/console/base/exporter {genre}
+ *   GET  /admin/console/base/exports[/<genre>/<nom>]   la liste des exports, ou l'en-tête d'un export (jamais son contenu)
+ *   PUT  /admin/console/secrets {DATABASE_URL}  D9 : l'adresse Neon de la console, rangée dans l'objet, jamais rendue
+ *   POST /admin/console/inviter {courriel}      l'invitation d'un superadmin (npm run admin:inviter) : rend le lien
+ */
+async function administrer(requete, env, url) {
+  if (!autorise(requete, env)) return brut("refusé", 401);
+  const objet = objetConsole(env);
+  const chemin = url.pathname.slice(PREFIXE_ADMIN.length);
+  if (chemin === "/secrets" || chemin === "/inviter") {
+    if (requete.method !== (chemin === "/secrets" ? "PUT" : "POST")) return brut("méthode", 405);
+    const attendre = await codeDeCeDeploiement(env, objet);
+    if (attendre) return attendre;
+    return chemin === "/secrets" ? poserSecrets(requete, objet) : inviter(requete, objet);
+  }
+  const m = chemin.match(/^\/base(?:\/(geler|degeler|acquitter|restaurer|exporter|exports|migrer|revenir)(\/.*)?)?$/);
+  if (!m) return brut("introuvable", 404);
+  return baseConsole(requete, env, objet, m[1] ?? "", m[2] ?? "");
+}
+
+/**
+ * Après un déploiement, l'objet garde un moment l'ancien code : une action attend qu'il ait celui de ce Worker (409 sinon).
+ * Pour toutes les actions, D9 et l'invitation comprises (relecture de la PR 301, point 7).
+ */
+async function codeDeCeDeploiement(env, objet) {
+  const versions = await objet.versions();
+  const ici = env.VERSION_PORTE?.id ?? null;
+  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: versions.porte, worker: ici }, 409);
+  return null;
+}
+
+async function poserSecrets(requete, objet) {
+  let corps;
+  try {
+    corps = await requete.json();
+  } catch {
+    return brut("corps", 400);
+  }
+  try {
+    const noms = await objet.poserSecrets(corps);
+    return brut(`rangés : ${noms.join(", ")}`);
+  } catch (e) {
+    return brut(String(e?.message ?? e).slice(0, 120), 400);
+  }
+}
+
+async function inviter(requete, objet) {
+  const corps = await requete.json().catch(() => null);
+  try {
+    return json(await objet.inviter(String(corps?.courriel ?? "")));
+  } catch (e) {
+    return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
+  }
+}
+
+/**
+ * La base de la console : son état, le gel et le dégel, la migration, la restauration, les exports. Avant d'agir, l'objet
+ * doit tourner le code de ce déploiement : après un déploiement, il garde un moment l'ancien.
+ */
+async function baseConsole(requete, env, objet, action, suite) {
+  if (action !== "exports" && suite) return brut("introuvable", 404);
+  if (!action) return requete.method === "GET" ? json(await objet.base()) : brut("méthode", 405);
+  if (action === "exports") return requete.method === "GET" ? exportsConsole(env, objet, suite) : brut("méthode", 405);
+  if (requete.method !== "POST") return brut("méthode", 405);
+  const attendre = await codeDeCeDeploiement(env, objet);
+  if (attendre) return attendre;
+  // Chaque action d'administration entre au journal de la console (plan, 5.10) ; le journal ne bloque jamais l'action.
+  const auditer = (quoi, resultat) => objet.auditer(quoi, resultat).catch(() => {});
+  const essayer = async (quoi, f) => {
+    try {
+      return json(await f());
+    } catch (e) {
+      await auditer(quoi, `refusé : ${String(e?.message ?? e)}`);
+      return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
+    }
+  };
+  if (action === "degeler") {
+    return essayer("dégeler", async () => {
+      const r = await objet.degeler();
+      await auditer("dégeler", r.degele ? "dégelée" : "pas gelée");
+      return r;
+    });
+  }
+  if (action === "acquitter") {
+    const r = await objet.acquitter();
+    await auditer("acquitter", `${r.acquittees} alerte(s)`);
+    return json(r);
+  }
+  let corps = {};
+  try {
+    corps = (await requete.json()) ?? {};
+  } catch {
+    // un gel sans raison écrite
+  }
+  if (action === "migrer") return essayer("migrer", () => objet.migrer());
+  if (action === "revenir") return essayer("revenir", () => objet.revenir());
+  if (action === "restaurer") {
+    if (corps.quand !== undefined) {
+      const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;
+      if (!Number.isFinite(quand)) return json({ erreur: "quand : un instant ISO 8601 en UTC (2026-11-28T10:00:00Z)" }, 400);
+      return essayer("restaurer", () => objet.restaurer({ quand }));
+    }
+    return essayer("restaurer", () => objet.restaurer({ export: String(corps.export ?? ""), cle_donnees: String(corps.cle_donnees ?? "") }));
+  }
+  if (action === "exporter") {
+    const genre = String(corps.genre ?? "quotidien");
+    return essayer("exporter", async () => {
+      const r = await objet.exporter(genre);
+      await auditer("exporter", `${genre}, ${r.octets ?? "?"} octets`);
+      return r;
+    });
+  }
+  const raison = String(corps.raison ?? "").slice(0, 200);
+  const r = await objet.geler(raison);
+  await auditer("geler", raison || "sans raison écrite");
+  return json(r);
+}
+
+/**
+ * Les exports de la console, lus dans le seau de sa juridiction : la liste (clés, tailles, heures), ou l'en-tête d'un
+ * export, en clair et sans contenu, que noyau/sauvegarde.py cle-donnees ouvre avec la clé privée.
+ */
+async function exportsConsole(env, objet, suite) {
+  const seau = env[LIAISONS.eu.exports];
+  if (!seau) return json({ erreur: "seau des exports absent" }, 503);
+  const incarnation = (await objet.base()).recopie?.incarnation;
+  if (!incarnation) return json({ exports: [] });
+  const dossier = dossierDe({ famille: ConsoleConteneur.famille, identifiant: NOM, incarnation });
+  if (!suite) {
+    const exports = [];
+    for (const genre of ["quotidien", "mensuel"]) {
+      let curseur;
+      do {
+        const l = await seau.list({ prefix: `${genre}/${dossier}/`, cursor: curseur, limit: 1000 });
+        for (const o of l.objects) exports.push({ cle: `${genre}/${o.key.split("/").at(-1)}`, octets: o.size, quand: o.uploaded.toISOString() });
+        curseur = l.truncated ? l.cursor : undefined;
+      } while (curseur);
+    }
+    return json({ exports });
+  }
+  const m = /^\/(quotidien|mensuel)\/([0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export)$/.exec(suite);
+  if (!m) return json({ erreur: "export inconnu" }, 404);
+  const o = await seau.get(`${m[1]}/${dossier}/${m[2]}`, { range: { offset: 0, length: 16 * 1024 } });
+  if (!o) return json({ erreur: "export inconnu" }, 404);
+  const debut = new Uint8Array(await o.arrayBuffer());
+  const fin = debut.indexOf(10, debut.indexOf(10) + 1);
+  if (fin < 0) return json({ erreur: "en-tête illisible" }, 422);
+  return new Response(debut.slice(0, fin + 1), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+}
+
 const worker = {
-  /** Tout part au conteneur unique de la console, en juridiction UE ; les fichiers de construction, depuis le cache. */
+  /**
+   * Les chemins internes refusés ; l'administration par jeton ; puis tout au conteneur unique de la console, en juridiction
+   * UE ; les fichiers de construction, depuis le cache.
+   */
   async fetch(requete, env, ctx) {
+    const url = new URL(requete.url);
+    if (cheminInterne(url.pathname)) return brut("introuvable", 404);
+    if (url.pathname === PREFIXE_ADMIN || url.pathname.startsWith(`${PREFIXE_ADMIN}/`)) return administrer(requete, env, url);
     const redirection = aiguiller(requete, env);
     if (redirection) return redirection;
     const cache = globalThis.caches?.default;
@@ -275,6 +776,15 @@ const worker = {
     const r = await versObjet(requete, env);
     if (r.status === 200 && /immutable/.test(r.headers.get("cache-control") ?? "")) ctx?.waitUntil(cache.put(requete, r.clone()));
     return r;
+  },
+
+  /** Le déclencheur (toutes les 5 minutes) : l'alarme de la veille est reposée si elle s'est perdue. */
+  async scheduled(_controleur, env, ctx) {
+    ctx.waitUntil(
+      objetConsole(env)
+        .veillerBase()
+        .catch((e) => console.error("veille de la console :", String(e?.message ?? e).slice(0, 200))),
+    );
   },
 };
 

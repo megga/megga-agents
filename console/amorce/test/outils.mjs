@@ -4,11 +4,12 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer as serveurHttp } from "node:http";
+import { request, createServer as serveurHttp } from "node:http";
 import { createServer as serveurTcp, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TABLES } from "../../migration/liste.ts";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 export const AMORCE = join(ICI, "..", "amorce.mjs");
@@ -181,7 +182,8 @@ export class Banc {
     b.portHarnais = await portLibre();
     b.reserve = spawn(process.execPath, ["--import", "./test/bouchons/enregistrer.js", "test/outils/serveur-reserve.js", String(b.portHarnais)], {
       cwd: PORTE,
-      env: { ...process.env, RESERVE_FAMILLE: "console", RESERVE_IDENTIFIANT: "console", RESERVE_PROPRIETAIRE: "console" },
+      // Les tables de la console : les seules qu'un compte rendu de migration peut nommer (porte/src/recopie.js, lot 3).
+      env: { ...process.env, RESERVE_FAMILLE: "console", RESERVE_IDENTIFIANT: "console", RESERVE_PROPRIETAIRE: "console", RESERVE_TABLES: TABLES.map((t) => t.nom).join(",") },
       stdio: ["ignore", "pipe", "pipe"],
     });
     b.alertes = [];
@@ -195,9 +197,27 @@ export class Banc {
     return b;
   }
 
-  async harnais(action, methode = "POST") {
-    const r = await fetch(`http://127.0.0.1:${this.portHarnais}/_harnais/${action}`, { method: methode });
-    return r.json();
+  /**
+   * Une action du harnais, sur une connexion neuve à chaque fois (agent: false). Avec fetch, une connexion gardée que le
+   * serveur fermait pendant un spawnSync (neon-essai) était reprise ensuite : « other side closed » sous l'émulation.
+   */
+  harnais(action, methode = "POST") {
+    return new Promise((ok, echec) => {
+      const req = request({ host: "127.0.0.1", port: this.portHarnais, path: `/_harnais/${action}`, method: methode, agent: false }, (res) => {
+        const morceaux = [];
+        res.on("data", (m) => morceaux.push(m));
+        res.on("error", echec);
+        res.on("end", () => {
+          try {
+            ok(JSON.parse(Buffer.concat(morceaux).toString("utf8")));
+          } catch (e) {
+            echec(e);
+          }
+        });
+      });
+      req.on("error", (e) => echec(new Error(`harnais ${action} : ${e.code ?? e.message} ; la réserve : ${this.alertes.join("").slice(-1500)}`)));
+      req.end();
+    });
   }
 
   /** Un conteneur : un bail neuf (son port de réserve), puis l'amorce ; attend la santé à 200 si demandé. */
@@ -210,6 +230,8 @@ export class Banc {
       envDeBase({
         MEGGA_RECOPIE: "1",
         MEGGA_RESERVE_URL: `http://127.0.0.1:${d.port}`,
+        // L'entrée des exports de ce démarrage (lot 3 : l'export, et la restauration depuis un export).
+        MEGGA_EXPORTS_URL: `http://127.0.0.1:${d.port_exports}`,
         MEGGA_LITESTREAM: LITESTREAM,
         MEGGA_DOSSIER_BASE: this.donnees,
         DATABASE_URL: `sqlite:///${this.donnees}/base.db`,
@@ -221,6 +243,7 @@ export class Banc {
       { fichier: join(this.dossier, `amorce-${d.port}.log`) },
     );
     this.processus.push(p);
+    this.dernier = d;
     if (attendreSante) {
       const ok = await attendreQue(async () => (await sonder(this.port)).statut === 200 || p.exitCode !== null || p.signalCode !== null, 60_000, 200);
       if (!ok || (await sonder(this.port)).statut !== 200) throw new Error(`la console ne répond pas :\n${p.journal().slice(-3000)}`);
@@ -245,3 +268,6 @@ export class Banc {
 }
 
 export const litestreamPresent = () => Boolean(LITESTREAM && existsSync(LITESTREAM));
+// MEGGA_LITESTREAM_EXIGE=1 (le flux console.yml, job amorce) : les essais avec le vrai binaire ne se sautent jamais en
+// silence ; sans lui, chaque fichier d'essai échoue dès son chargement (relecture de la phase 6, point 3).
+if (process.env.MEGGA_LITESTREAM_EXIGE === "1" && !litestreamPresent()) throw new Error("MEGGA_LITESTREAM_EXIGE : le binaire de Litestream manque (MEGGA_LITESTREAM_ESSAI)");

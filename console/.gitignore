@@ -48,3 +48,6 @@ next-env.d.ts
 /captures/
 # Les constructions des essais, où qu'elles soient
 .next-e2e/
+# L outil de la migration construit en un fichier (migration/construire.mjs), pour l image et les essais
+/.outils/
+/amorce/outils/

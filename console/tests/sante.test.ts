@@ -68,11 +68,13 @@ describe("GET /api/sante", () => {
     expect(corps.raison).toMatch(/SQLite en production sans recopie/);
   });
 
-  it("sous l'option B : l'écart de recopie lu sur la socket de contrôle de Litestream", async () => {
+  it("sous l'option B : l'écart de recopie lu sur la socket de contrôle de Litestream, pour l'objet seul (le jeton interne)", async () => {
     const d = mkdtempSync(join(tmpdir(), "console-sante-"));
     nettoyer.push(() => rmSync(d, { recursive: true, force: true }));
     const socket = join(d, "ls.sock");
+    let appels = 0;
     const s: Server = createServer((req, res) => {
+      appels++;
       req.resume();
       req.on("end", () => {
         res.writeHead(200, { "content-type": "application/json" });
@@ -88,13 +90,21 @@ describe("GET /api/sante", () => {
     vi.stubEnv("CONSOLE_BASE", join(d, "base.db"));
     vi.stubEnv("MEGGA_LITESTREAM_SOCKET", socket);
     vi.stubEnv("CONSOLE_REVISION", "abc");
+    vi.stubEnv("INTERNE_TOKEN", "f".repeat(64));
     const { GET } = await import("@/app/api/sante/route");
-    let r = await GET();
+    const avec = (jeton: string | null) => new Request("http://container/api/sante", { headers: jeton === null ? {} : { "x-megga-interne": jeton } });
+    // Depuis Internet (sans le jeton, ou avec un autre) : que la console tourne ; Litestream n'est pas appelé.
+    for (const jeton of [null, "a".repeat(64), "court"]) expect(await (await GET(avec(jeton))).json()).toEqual({ ok: true, revision: "abc" });
+    expect(await (await GET()).json()).toEqual({ ok: true, revision: "abc" });
+    expect(appels).toBe(0);
+    // L'objet de la console, avec le jeton interne : l'écart de recopie.
+    let r = await GET(avec("f".repeat(64)));
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { txid: 5, txid_recopie: 5, ecart_txid: 0, ecart_s: 0 } });
+    expect(appels).toBe(1);
     // La socket muette : la console sert quand même, l'erreur est dite (son code, jamais un chemin).
     vi.stubEnv("MEGGA_LITESTREAM_SOCKET", join(d, "absente.sock"));
-    r = await GET();
+    r = await GET(avec("f".repeat(64)));
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { erreur: "ENOENT" } });
   });

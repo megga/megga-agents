@@ -31,7 +31,8 @@ export function verifierAdresse(adresse: string | undefined): string {
     throw new Refus("adresse Neon illisible (un caractère à encoder dans le mot de passe ?)");
   }
   if (!PROTOCOLES.has(u.protocol) || !u.hostname || u.pathname.length < 2) throw new Refus("adresse Neon : une base Postgres nommée est attendue");
-  if (u.hostname.split(".")[0].endsWith("-pooler")) {
+  // La casse de l'hôte est gardée pour postgres: (URL ne la ramène en minuscules que pour http, https…).
+  if (u.hostname.toLowerCase().split(".")[0].endsWith("-pooler")) {
     throw new Refus("l'adresse passe par le regroupement de Neon (un hôte en « -pooler ») : la lecture seule n'y tient pas ; donner l'adresse directe");
   }
   return normaliserSsl(u.toString());
