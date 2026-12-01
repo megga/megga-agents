@@ -86,6 +86,8 @@ Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (
 3. Réglages communs aux agences, à vérifier : après les nouvelles tentatives d'un paiement refusé, l'abonnement passe en « impayé » (pas résilié) ; les rappels de Stripe aux clients coupés (les nôtres partent) ; reçus et factures gardés.
 4. `PAIEMENT` à `test` et les identifiants des comptes d'essai dans `PAIEMENT_TEST_TITULAIRES` (`wrangler.jsonc`), puis le déploiement du clone, avec l'accord de Julien.
 
+À vérifier en mode test, contre le vrai Stripe (3.6) : la recherche des factures (`/v1/invoices/search`) avec la clé restreinte (Invoices en lecture), la liste des avoirs par client, et un avoir créé avec elle.
+
 À vérifier en mode test, contre le vrai Stripe : la configuration du portail (un produit par offre et par devise, l'essai gardé au changement d'offre) ; qu'une montée d'offre refusée au paiement ne s'applique pas ; qu'un `cancel_at` se pose sur un annuel résilié à la fin de sa période ; qu'un avoir rembourse avec la clé restreinte.
 
 ## Ce qui reste

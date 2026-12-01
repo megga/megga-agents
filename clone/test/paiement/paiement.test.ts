@@ -914,6 +914,14 @@ describe("l'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6)", () =>
     expect((await argent(t.titulaire)).abonnement.achetes).toBe(100);
   });
 
+  it("deux remboursements du même paquet au même instant retirent toute leur part des crédits", async () => {
+    const { t } = await abonneAvecAchat();
+    const achat = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === 100);
+    const [x, y] = await Promise.all([300, 300].map((montant) => rembourser({ titulaire: t.titulaire, facture: achat.id, montant, motif: "Rétractation" })));
+    expect([x.statut, y.statut]).toEqual([200, 200]);
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(0);
+  });
+
   it("Stripe qui répond 409 (la même clé encore en cours) sans avoir fait : une panne à refaire, pas un refus", async () => {
     const { t } = await abonneAvecAchat();
     const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);

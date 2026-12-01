@@ -231,15 +231,26 @@ export async function rembourser(env: Env, c: Record<string, unknown>) {
     if (e.statut === 409) {
       const fait = await parCle();
       if (!fait) throw e;
-      await retirerCredits(env, f, lue, (lue.post_payment_credit_notes_amount ?? 0) + (fait.amount ?? montant));
+      await retirerCredits(env, f, lue, await renduApres(env, lue, fait.amount ?? montant));
       return { avoir: fait.id, montant: fait.amount ?? montant, devise, le: ms(fait.created) || Date.now() };
     }
     // Stripe refuse l'avoir (un remboursement fait ailleurs, un litige, une autre demande juste avant) : un refus, pas une panne.
     if (e.statut >= 400 && e.statut < 500 && ![401, 403, 429].includes(e.statut)) throw new RefusPaiement("remboursement refusé par Stripe", 409);
     throw e;
   }
-  await retirerCredits(env, f, lue, (lue.post_payment_credit_notes_amount ?? 0) + montant);
+  await retirerCredits(env, f, lue, await renduApres(env, lue, montant));
   return { avoir: avoir.id, montant, devise, le: ms(avoir.created) || Date.now() };
+}
+
+/**
+ * Tout ce qui a été rendu d'une facture après un nouvel avoir : la facture relue (deux remboursements au même instant, l'une des
+ * deux relectures voit les deux avoirs), au moins ce qu'on savait avant plus cet avoir. Pour une facture de crédits seulement.
+ */
+async function renduApres(env: Env, lue: ObjetFacture, montant: number): Promise<number> {
+  const avant = (lue.post_payment_credit_notes_amount ?? 0) + montant;
+  if (lue.metadata?.usage !== "clone-credits") return avant;
+  const relue = await ouAbsent(() => stripe<ObjetFacture>(env, "GET", `/v1/invoices/${encodeURIComponent(lue.id)}`)).catch(() => null);
+  return Math.max(avant, relue?.post_payment_credit_notes_amount ?? 0);
 }
 
 /**
