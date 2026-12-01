@@ -31,7 +31,7 @@ Celui qui voit l'alerte prévient l'autre associé (Thomas, Julien), ouvre une n
 |---|---|---|
 | **Couper un titulaire** | aucun modèle, aucune action, aucun envoi pour lui ; il est prévenu et ne peut pas relancer | `POST /interne/admin/couper` (clé d'administration) ; `relancer` pour lever |
 | **Coupure générale** | la même chose pour tous les clones d'un coup ; les mails en attente d'envoi sont annulés ; lire, exporter et effacer restent possibles | `COUPURE_GENERALE` à `1` sur la porte (`wrangler secret put`, actif en quelques secondes) ; retirée, tout reprend dans l'heure |
-| **Plus rien vers l'extérieur** | aucun appel aux modèles extérieurs ; tout reste sur les modèles maison | `PLAFOND_JOUR_ANTHROPIC` à `0` sur la passerelle |
+| **Plus rien vers l'extérieur** | aucun appel aux modèles extérieurs ; tout reste sur les modèles maison | le plafond du jour des modèles extérieurs à `0` sur la passerelle (sa variable de plafond, `clone/passerelle/wrangler.jsonc`) |
 | **Fermer les sessions** | d'un titulaire : `POST /interne/revoquer` (la console) ; de tous : changer `CLE_SESSION` | `secrets.sh`, docs/clone-agent/15 |
 | **Changer une clé** | la clé de zone (réenveloppée sans perte, route d'administration) ; le secret du client Google, de l'application Microsoft, la clé de Composio, celle du fournisseur de modèles | chez chaque fournisseur, puis `secrets.sh` |
 | **Revenir en arrière** | la version d'avant de la porte, de la passerelle ou du relais | `wrangler rollback`, ou le workflow « déployer le clone » sur le commit d'avant |
@@ -43,14 +43,12 @@ Ne jamais effacer de journaux ni de données pendant un incident : ce sont les p
 1. **Le périmètre** : quels titulaires, quelles données (classe A, B, C de 12), quelle période, quel chemin. Les instances sont isolées : un incident est d'abord celui d'un titulaire, sauf faille de la porte, de la passerelle, du relais ou d'une clé commune.
 2. **Le risque pour les personnes** (les titulaires, et les tiers dont les mails sont lus) : faible, ou élevé (données de classe A, envoi au nom du titulaire, identifiants).
 3. **La notification à l'autorité**, dans les 72 heures après en avoir eu connaissance, sauf si le risque est improbable :
-   - pour l'Union européenne, le RGPD (article 33) ;
-   - pour la Suisse, la nLPD (article 24, « dans les meilleurs délais ») ;
-   - **en Suisse**, le Préposé fédéral à la protection des données et à la transparence (PFPDT), par son portail de notification en ligne (databreach.edoeb.admin.ch), dès qu'un risque élevé est probable ;
-   - **dans l'Union européenne**, MEGGA n'y est pas établie : pas de guichet unique, et le représentant (article 27) n'en ouvre pas. La violation se notifie à l'autorité de chaque État membre où résident des personnes concernées, chacune par son propre formulaire (lignes directrices 9/2022 du CEPD, version 2.0 du 28.03.2023), le représentant en copie une fois désigné ;
-   - les autorités sont celles des pays touchés, lus dans l'annuaire (le pays de chaque titulaire) ; la liste des autorités et de leurs formulaires est celle du site du CEPD (edpb.europa.eu, « Members »).
+   - **en Suisse** (nLPD, article 24, « dans les meilleurs délais », dès qu'un risque élevé est probable) : le Préposé fédéral à la protection des données et à la transparence (PFPDT), par son portail de notification en ligne (databreach.edoeb.admin.ch) ;
+   - **dans l'Espace économique européen** (RGPD, article 33 : l'Union, l'Islande, le Liechtenstein, la Norvège) : MEGGA n'y est pas établie, donc pas de guichet unique, et le représentant (article 27) n'en ouvre pas. La violation se notifie à l'autorité de chaque État où résident des personnes concernées, chacune par son propre formulaire (lignes directrices 9/2022 du CEPD, version 2.0 du 28.03.2023), le représentant en copie une fois désigné. En Allemagne, l'autorité est celle du Land ;
+   - les pays touchés se lisent dans l'annuaire (le pays de chaque titulaire) ; la liste des autorités et de leurs formulaires est celle du site du CEPD (edpb.europa.eu, « Members »).
    - Une notification incomplète vaut mieux qu'une notification tardive : elle se complète ensuite.
-4. **L'information des titulaires** concernés, si le risque est élevé (RGPD, article 34) :
-   - une notification dans l'app, et un courriel par la console ;
+4. **L'information des personnes** concernées, si le risque est élevé (RGPD, article 34 ; nLPD, article 24.4) : les titulaires, et les tiers dont les mails sont touchés quand on peut les joindre, sinon par une information publique :
+   - une notification dans l'app, et un e-mail par la console ;
    - ce qui s'est passé, ce qui est touché, ce que MEGGA a fait, ce qu'il peut faire (changer un mot de passe, retirer un accès chez Google), à qui écrire ;
    - en mots simples, sans jargon et sans nom de modèle.
 5. **Les sous-traitants**, selon leurs contrats, s'ils sont en cause ou touchés.
@@ -80,7 +78,7 @@ Ne jamais effacer de journaux ni de données pendant un incident : ce sont les p
 
 ## 7. Le programme de signalement des failles
 
-Une page publique (à créer, `SECURITE_POLITIQUE`) et le fichier `/.well-known/security.txt` de la porte (RFC 9116, servi dès que `SECURITE_CONTACT` est posé ; jamais un contact inventé).
+Une page publique, les mentions légales du site (megga.ai/mentions-legales/, § 4, « Signaler une faille ») : c'est le texte qui engage MEGGA, ce paragraphe en garde la raison. Elle est donnée par `SECURITE_POLITIQUE` dans le fichier `/.well-known/security.txt` de la porte (RFC 9116, servi dès que `SECURITE_CONTACT` est posé ; jamais un contact inventé).
 
 - **Le périmètre** :
   - la porte du clone et la console de MEGGA, avec un compte que le chercheur a créé lui-même ;
@@ -102,13 +100,13 @@ Une page publique (à créer, `SECURITE_POLITIQUE`) et le fichier `/.well-known/
 | Quoi | Qui | État |
 |---|---|---|
 | L'adresse du signalement, puis `SECURITE_CONTACT` sur la porte | Julien | fait (`mailto:support@megga.ai`, Q5 de l'audit, `clone/wrangler.jsonc`) |
-| La page publique de la politique (§ 7), puis `SECURITE_POLITIQUE` | lot 1 de l'audit | la page : megga.ai/mentions-legales/#4-signaler-une-faille (mentions légales, § 4) ; `SECURITE_POLITIQUE` posée dans `clone/wrangler.jsonc`, en ligne au déploiement du clone qui suit celui du site |
+| La page publique de la politique (§ 7), puis `SECURITE_POLITIQUE` | lot 1 de l'audit | la page : megga.ai/mentions-legales/#4-signaler-une-faille (mentions légales, § 4, PR 312) ; `SECURITE_POLITIQUE` posée dans `clone/wrangler.jsonc` (PR 314), à fusionner après le déploiement du site et le retrait de la redirection de megga.ai, pour ne jamais pointer vers une page absente |
 | L'autorité, le formulaire, les textes types (§ 4 et § 4 bis) | MEGGA, sans juriste (Q4) | fait (01.12.2026) |
 | Le représentant dans l'Union (RGPD, article 27) | Julien | à désigner, par un service de représentation |
 | Les numéros d'astreinte des deux associés, hors du dépôt | Thomas, Julien | à faire |
 | Le registre des violations, hors du dépôt | Thomas | à faire |
 | L'exercice sur table (§ 6) | Thomas, Julien | à faire |
 | La coupure générale | le code | fait (`COUPURE_GENERALE`, `clone/test/coupure-generale.test.ts`) |
-| security.txt | le code | fait : la porte (servi dès que le contact est posé), app.megga.ai et console.megga.ai (`CONTACT_SECURITE`), megga.ai (le site) |
+| security.txt | le code | la porte : fait (servi dès que le contact est posé) ; app.megga.ai et console.megga.ai (`CONTACT_SECURITE`, PR 313) et megga.ai (le site, PR 312) : en ligne à leur déploiement |
 
 **Avant de publier la page du § 7 ou toute autre page sur le clone** : la question du brevet. Une page de sécurité ne décrit pas le clone ; garder ce principe.
