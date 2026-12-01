@@ -308,6 +308,35 @@ describe("les gestes de l'argent d'un titulaire", () => {
     expect((await lignes())[0]).toMatchObject({ etat: "fait", accord: null });
   });
 
+  it("une reprise que la porte refuse avant sa recherche par la clé (paiement fermé) garde la ligne en cours : l'avoir existe peut-être", async () => {
+    const k = cle();
+    porte.perdre = true;
+    await remb("admin1", { montant: "20", cle: k });
+    porte.perdre = false;
+    const ferme = { chemin: "/interne/admin/rembourser", reponse: Response.json({ erreur: "paiement fermé" }, { status: 409 }) };
+    porte.surcharge = ferme;
+    expect((await decide("admin1", "reprendre", k)).corps?.erreur).toBe(TAC.paiementFerme);
+    expect((await remb("admin1", { montant: "20", cle: k })).statut).toBe(409);
+    expect(await lignes()).toEqual([expect.objectContaining({ id: k, etat: "en_cours" })]);
+    // Une demande accordée, réponse perdue, puis le paiement fermé : elle reste en cours, jamais rendue à l'attente ni refusable.
+    await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "60", motif: "Rétractation", cle: cle() }, { id: ID });
+    const d = (await lignes()).find((x) => x.etat === "attente")!;
+    porte.surcharge = null;
+    porte.perdre = true;
+    await decide("thomas", "accorder", d.id);
+    porte.perdre = false;
+    porte.surcharge = ferme;
+    expect((await decide("chef", "reprendre", d.id)).statut).toBe(409);
+    expect((await lignes()).find((x) => x.id === d.id)).toMatchObject({ etat: "en_cours", accord: "thomas" });
+    expect((await decide("admin1", "refuser", d.id)).statut).toBe(409);
+  });
+
+  it("le montant noté est celui que la porte rend", async () => {
+    porte.surcharge = { chemin: "/interne/admin/rembourser", reponse: Response.json({ avoir: "cn_9", montant: 1500, devise: "chf", le: NOW }) };
+    await remb("admin1", { montant: "20" });
+    expect(await lignes()).toEqual([expect.objectContaining({ etat: "fait", montant: 1500 })]);
+  });
+
   it("le seuil de 50 vaut pour la facture : 50 tout de suite, puis tout le reste attend Thomas ; 50,01 d'un coup aussi", async () => {
     expect((await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "50", motif: "Rétractation", cle: cle() }, { id: ID })).corps).toMatchObject({ fait: true });
     expect((await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "1", motif: "Rétractation", cle: cle() }, { id: ID })).corps).toMatchObject({ fait: false });

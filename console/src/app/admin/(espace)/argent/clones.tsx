@@ -32,7 +32,8 @@ export async function ForfaitsClones({ a }: { a: Acces }) {
   try {
     [grille, totaux] = await Promise.all([grilleClones(), peut(a, "clones.voir") ? totauxClones() : Promise.resolve(null)]);
   } catch (e) {
-    if (!(e instanceof Refus)) throw e;
+    // La porte muette ou illisible : un bandeau, jamais la page entière en erreur.
+    if (!(e instanceof Refus)) console.error("argent des clones :", e);
     return <Bandeau etat="warn">{TAC.grilleIllisible}</Bandeau>;
   }
   return (

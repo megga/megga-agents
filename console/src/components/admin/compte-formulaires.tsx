@@ -17,7 +17,7 @@ import { TA } from "@/lib/admin/textes";
 // (router.refresh) : le menu du compte montre aussitôt le nouveau nom ou la nouvelle photo.
 
 const COTE = 256;
-const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
+const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
 const boutonDiscret = "trait rounded-full bg-bg px-3.5 py-1.5 text-[13.5px] font-semibold text-ink hover:bg-hover disabled:opacity-60";
 
 /** L'image choisie, lue par le navigateur ; refusée si elle ne se lit pas. */

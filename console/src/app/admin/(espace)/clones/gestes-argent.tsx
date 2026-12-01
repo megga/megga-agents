@@ -68,7 +68,7 @@ export function OffrirCredits({ titulaire, nom }: { titulaire: string; nom: stri
     } catch (x) {
       setErreur(refusDe(x).erreur);
       // Refusé net : rien n'est donné, le prochain essai prend une autre clé ; sinon la même, et le même nombre.
-      setGeste(refusNet(x) ? { ...geste, cle: crypto.randomUUID() } : { ...geste, reprise: true });
+      setGeste(refusNet(x) ? { ...geste, cle: crypto.randomUUID(), reprise: false } : { ...geste, reprise: true });
     } finally {
       setEnvoi(false);
       router.refresh();
@@ -206,7 +206,7 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
     } catch (x) {
       setErreur(refusDe(x).erreur);
       // Refusé net : rien n'est fait, le prochain essai prend une autre clé ; sinon la même, montant et motif figés.
-      setRemb(refusNet(x) ? { ...remb, cle: crypto.randomUUID() } : { ...remb, reprise: true });
+      setRemb(refusNet(x) ? { ...remb, cle: crypto.randomUUID(), reprise: false } : { ...remb, reprise: true });
     } finally {
       setEnvoi(false);
       router.refresh();

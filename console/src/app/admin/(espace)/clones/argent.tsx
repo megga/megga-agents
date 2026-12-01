@@ -72,7 +72,7 @@ export async function ArgentDuTitulaire({ titulaire, a }: { titulaire: string; a
           {argent.factures === null && <Bandeau etat="warn">{TAC.facturesIllisibles}</Bandeau>}
           {lignes.map((f) => (
             <LigneBloc
-              key={f.demande?.id ?? f.id}
+              key={f.id}
               gauche={<CaseLigne nom="document" />}
               nom={f.montant}
               sous={f.sous}

@@ -36,8 +36,28 @@ const REFUS_PORTE: Record<string, string> = {
   "remboursement refusé par Stripe": TAC.refuseParStripe,
 };
 
-/** Un refus net de la porte (rien n'a été fait) ; le reste (502, 503, porte muette) laisse l'issue inconnue. */
-const net = (e: unknown) => e instanceof Refus && [400, 404, 409].includes(e.statut);
+/** Un refus de la porte, avec sa raison telle qu'elle l'écrit. */
+class RefusPorte extends Refus {
+  readonly raison: string;
+  constructor(statut: number, message: string, raison: string) {
+    super(statut, message);
+    this.raison = raison;
+  }
+}
+
+/**
+ * Les refus que la porte rend après avoir cherché l'avoir déjà fait sous la clé : rien n'a été rendu sous cette clé. Les autres
+ * (titulaire ou facture introuvable, paiement fermé) viennent avant cette recherche : sur une reprise, l'avoir peut exister.
+ */
+const APRES_LA_CLE = new Set(["facture non payée", "montant au-delà du payé", "remboursement refusé par Stripe"]);
+
+/**
+ * Un refus net de la porte : rien n'a été fait. Au premier essai d'une clé, tout refus de la porte l'est (aucun avoir ne peut
+ * encore porter cette clé) ; sur une reprise, seulement ceux qu'elle rend après sa recherche par la clé. Le reste (502, 503,
+ * porte muette) laisse l'issue inconnue.
+ */
+const net = (e: unknown, reprise: boolean) =>
+  reprise ? e instanceof RefusPorte && APRES_LA_CLE.has(e.raison) : e instanceof Refus && [400, 404, 409].includes(e.statut);
 
 /** Un appel à la porte : 404 rend null ; un refus connu, sa phrase ; « montant au-delà du payé », le reste dit ; sinon 502. */
 async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.env, devise?: Devise): Promise<T | null> {
@@ -52,8 +72,8 @@ async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.e
   if (r && (r.status === 409 || r.status === 400)) {
     const c = (await r.json().catch(() => null)) as { erreur?: unknown; reste?: unknown } | null;
     const e = typeof c?.erreur === "string" ? c.erreur : "";
-    if (e === "montant au-delà du payé" && typeof c?.reste === "number" && devise) throw new Refus(409, TAC.auDelaDuPaye(prix(c.reste, devise)));
-    if (REFUS_PORTE[e]) throw new Refus(409, REFUS_PORTE[e]);
+    if (e === "montant au-delà du payé" && typeof c?.reste === "number" && devise) throw new RefusPorte(409, TAC.auDelaDuPaye(prix(c.reste, devise)), e);
+    if (REFUS_PORTE[e]) throw new RefusPorte(409, REFUS_PORTE[e], e);
   }
   if (r?.status === 502) throw new Refus(502, TAC.paiementIndisponible);
   if (!r?.ok) throw new Refus(502, TCA.porteMuette);
@@ -156,9 +176,10 @@ const annulerLigne = (b: Base, l: Ligne) => () =>
 
 /**
  * Faire le remboursement d'une ligne en_cours par la porte, avec la clé de la ligne : fait, avec l'avoir et le montant que la
- * porte rend. Un refus net de la porte (rien n'a été fait) appelle `annuler` ; une issue inconnue laisse la ligne en_cours.
+ * porte rend. Un refus net de la porte (rien n'a été fait, voir `net`) appelle `annuler` ; une issue inconnue laisse la ligne
+ * en_cours. reprise : la ligne était déjà en cours (un essai d'avant a pu faire l'avoir).
  */
-async function executer(b: Base, l: Ligne, env: Env, maintenant: Date, annuler: () => Promise<unknown>): Promise<void> {
+async function executer(b: Base, l: Ligne, env: Env, maintenant: Date, annuler: () => Promise<unknown>, reprise: boolean): Promise<void> {
   try {
     const r = await aLaPorte<{ avoir?: unknown; montant?: unknown }>(
       "/interne/admin/rembourser",
@@ -168,9 +189,9 @@ async function executer(b: Base, l: Ligne, env: Env, maintenant: Date, annuler: 
     );
     if (!r) throw new Refus(404, TAC.factureIntrouvable);
     const montant = typeof r.montant === "number" ? r.montant : Number(l.montant);
-    await b.ecrire("UPDATE admin_clone_remboursement SET etat = 'fait', fait_le = ?, avoir = ?, montant = ? WHERE id = ?", maintenant.toISOString(), String(r.avoir ?? ""), montant, l.id);
+    await b.ecrire("UPDATE admin_clone_remboursement SET etat = 'fait', fait_le = ?, avoir = ?, montant = ? WHERE id = ? AND etat = 'en_cours'", maintenant.toISOString(), String(r.avoir ?? ""), montant, l.id);
   } catch (e) {
-    if (net(e)) await annuler();
+    if (net(e, reprise)) await annuler();
     throw e;
   }
 }
@@ -198,7 +219,7 @@ export async function rembourserClone(
     if (deja.titulaire !== titulaire || deja.facture !== facture || Number(deja.montant) !== montant) throw new Refus(409, TAC.montantChange);
     if (deja.etat === "refuse") throw new Refus(409, TAC.demandeIntrouvable);
     // Une reprise : la porte rend l'avoir déjà fait sous cette clé, ou le fait.
-    if (deja.etat === "en_cours") await executer(b, deja, env, maintenant, annulerLigne(b, deja));
+    if (deja.etat === "en_cours") await executer(b, deja, env, maintenant, annulerLigne(b, deja), true);
     return { fait: deja.etat !== "attente", montant, devise: devise(deja.devise) };
   }
   const argent = await argentClone(titulaire, env);
@@ -216,12 +237,13 @@ export async function rembourserClone(
   );
   if (changements !== 1) {
     // La même clé écrite à l'instant par un double envoi : celui-là s'en occupe ; sinon, une autre ligne ouverte sur la facture.
-    if (await b.un("SELECT 1 AS n FROM admin_clone_remboursement WHERE id = ?", c.cle)) return { fait: false, montant, devise: f.devise };
+    const meme = await b.un<Ligne>("SELECT * FROM admin_clone_remboursement WHERE id = ?", c.cle);
+    if (meme) return { fait: meme.etat !== "attente", montant, devise: f.devise };
     throw new Refus(409, TAC.demandeDejaEnAttente);
   }
   if (demande) return { fait: false, montant, devise: f.devise };
   const l = (await b.un<Ligne>("SELECT * FROM admin_clone_remboursement WHERE id = ?", c.cle))!;
-  await executer(b, l, env, maintenant, annulerLigne(b, l));
+  await executer(b, l, env, maintenant, annulerLigne(b, l), false);
   return { fait: true, montant, devise: f.devise };
 }
 
@@ -250,7 +272,8 @@ export async function deciderRemboursement(b: Base, a: Acces, titulaire: string,
     if (changements !== 1) throw new Refus(409, TAC.demandeIntrouvable);
   }
   const l = (await b.un<Ligne>("SELECT * FROM admin_clone_remboursement WHERE id = ?", d.id))!;
-  await executer(b, l, env, maintenant, annulerLigne(b, l));
+  // Un accord est le premier essai de sa clé ; une reprise, non.
+  await executer(b, l, env, maintenant, annulerLigne(b, l), geste === "reprendre");
 }
 
 /** Offrir 50, 100 ou 500 crédits (le geste commercial), une fois par clé. Rend le nombre offert. */
