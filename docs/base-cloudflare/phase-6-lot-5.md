@@ -28,15 +28,18 @@ Rien n'est touché dans `porte/`, `noyau/`, `console/src/`, `console/hebergement
 - **`sauvegarder({ base, genre, publique, effacements, tablesExigees })`** rend `{ cle, octets, lignes, duree_s }`, la forme que le noyau rend à l'objet (`noyau/app.py`, `/interne/exporter`).
   - Sans clé publique valide, aucun export, et rien n'est écrit.
   - Une base absente est une erreur ; elle n'est pas créée au passage.
-  - Une base sans table, ou sans les tables exigées, n'est jamais exportée. Anomalie empêchée : une console démarrée sur un disque vide qui remplirait le seau de sauvegardes valides et vides.
+  - Une base sans table, ou sans les tables exigées, n'est jamais exportée. Anomalie empêchée : une base créée au passage, vide, qui remplirait le seau de sauvegardes valides et vides. **Limite** (relecture du 30.11.2026) : une console neuve crée ses tables au démarrage, et son export, vide de comptes, passe. Ce qui empêche une console de démarrer vide sur une lignée déjà écrite, c'est l'amorce (le verdict contre le témoin).
+  - Le registre d'effacements joint tient en 32 Mio au plus (plus de 300 000 personnes). Au-delà, l'export est refusé avant d'écrire quoi que ce soit : jamais un export qui ne se restaurerait pas.
   - La copie est prise par `VACUUM INTO` depuis une connexion en lecture seule : un instant cohérent, WAL compris. Anomalie empêchée : un export qui mêle deux états. Essayé avec une transaction ouverte pendant l'export.
   - La copie claire vit le temps de la chiffrer, en 0600, à côté de la base. Le fichier chiffré est effacé après l'envoi, réussi ou non.
+  - Après un échec, les flux qui lisent la copie claire sont fermés avant qu'elle soit effacée : rien ne la garde ouverte, et une erreur de lecture n'arrête jamais le processus. Chaque bloc est écrit en entier : une écriture incomplète est reprise, comme dans le noyau.
 - **`restaurer({ cle, cleDonnees, destination, tablesAttendues })`** rend `{ octets, lignes, tables, effacements, duree_s }`.
   - L'export est lu par l'entrée, déchiffré, décompressé et écrit au fil. Ni l'export chiffré ni un contenu clair ne sont écrits à côté : seulement la base.
   - La base n'apparaît à sa place qu'entière et vérifiée (un fichier provisoire, puis un renommage). Vérifié : chaque morceau authentifié, la ligne de fin, la taille et la somme SHA-256 du fichier, `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, les tables et leurs comptes de lignes tels que l'export les annonce, les tables attendues. Anomalie empêchée : une base à moitié écrite qu'un redémarrage prendrait pour bonne.
   - La destination doit être absente (elle, son WAL, son journal). Une restauration ne s'écrit jamais sur une base.
   - La base est rendue en mode WAL, le WAL replié, un fichier seul en 0600 : l'état d'une base du noyau après son import.
-  - Le registre d'effacements joint à l'export est rendu à l'appelant, qui le rejoue.
+  - Le registre d'effacements joint à l'export est rendu à l'appelant, qui le rejoue. Sa ligne est lue jusqu'à 32 Mio ; les autres lignes, jusqu'à 1 Mio.
+  - La lecture n'a pas de durée limite tant que les morceaux arrivent : 120 s pour la réponse, puis 120 s sans morceau au plus. Une coupure du réseau est dite telle (« export interrompu en route »), jamais « contenu illisible ».
 - **L'envoi** : la longueur et la somme SHA-256 de chaque corps, la clé choisie par l'entrée (une réponse sans clé de la bonne forme est refusée), les reçus des parties renvoyés tels quels, l'envoi abandonné (`DELETE`) si une partie échoue. Un 503 avec `retry-after` (la mémoire de l'entrée prise, rien d'écrit) se réessaie deux fois ; tout autre refus ne se réessaie pas. Anomalie empêchée : un export écrit deux fois dans un seau où rien ne s'efface.
 
 ## 2. Mesuré
@@ -55,7 +58,7 @@ Tout est mesuré le 30.11.2026 sur le Mac de Julien (Apple M4, Node 26.13.0, SQL
 | une clé publique à zéro (point d'ordre faible) | refusée |
 | l'export par la **vraie entrée** (`servirExports`, `EtatRecopie`, R2 simulé de la porte) | un seul `PUT`, la clé sous le dossier de la console ; le service normal ne relit pas (403) ; le service « restauration » restaure une base identique (schéma, chaque ligne, `sqlite_sequence`) |
 | l'envoi en 3 parties de 5 Mio | `POST …/envois`, 3 `PUT`, `POST …/fin` ; l'objet du seau a la taille annoncée et se restaure |
-| les refus de l'export | sans clé, genre inconnu, base absente, base vide, table exigée absente, fichier qui n'est pas une base : rien n'est envoyé, rien n'est laissé |
+| les refus de l'export | sans clé, genre inconnu, base absente, base sans table, table exigée absente, fichier qui n'est pas une base : rien n'est envoyé, rien n'est laissé |
 | les refus de la restauration | mauvaise clé, export abîmé ou tronqué, destination prise, table attendue absente : aucune base à la destination, aucun reste |
 | 14 contenus bien chiffrés mais faux | sans fin, un bloc en moins, en trop, échangés, suivi d'autre chose, comptes faux, un export du noyau, une base abîmée : refusés |
 | les pannes de l'entrée | 503 réessayé, 429, 403, 409, 413, injoignable, une partie refusée au milieu (envoi abandonné) |
@@ -128,22 +131,35 @@ Numéro à donner à la fusion (la suite de l'ADR-020).
 ## 5. Ce qui attend le lot 3
 
 1. **La route interne** que l'objet appelle (`exporterDUneCellule`, lot 1) : `POST /interne/exporter`, avec le jeton interne, corps `{ genre, cle_publique, effacements }`. Elle appelle `sauvegarder({ base: "/data/base.db", genre, publique: cle_publique ou MEGGA_SAUVEGARDES_CLE, effacements, tablesExigees })` et rend son résultat tel quel ; une `ErreurSauvegarde` devient un 503 avec son message (il ne porte ni contenu ni clé). Sous l'option B seulement.
-2. **Où tourne cette route.** La bibliothèque est hors de Next, exprès. Deux choix : l'amorce Node la sert elle-même (recommandé : pas de question de construction), ou une route de Next l'importe (à vérifier : la sortie autonome de Next emporte-t-elle un fichier hors de `src/` ?).
+2. **Où tourne cette route.** Dans le processus de la console, sur son port : l'objet ne vise qu'un port (`getTcpPort(this.constructor.port)`), et le serveur de l'amorce se ferme avant que Next écoute. La recommandation d'origine, « l'amorce la sert elle-même », ne tenait pas (relecture du 30.11.2026). La bibliothèque reste hors de Next : elle se charge à côté de Next, dans le même processus, ou une route de Next l'importe.
 3. **L'image** : `console/Dockerfile` doit copier `console/sauvegarde/` (sans `test/`). La sortie autonome de Next ne le fait pas.
-4. **Le service « restauration » de l'amorce** : `effacerRestes("/data")`, puis `restaurer({ cle, cleDonnees, destination: "/data/base.db", tablesAttendues })`, avant Litestream, dans la lignée neuve ouverte par l'objet. La clé de données arrive par l'entrée standard ou un tube, jamais par un argument ni l'environnement. Puis le rejeu du registre (lot 4), et le compte rendu `{ lignes, octets, duree_s }`.
+4. **Le service « restauration »** : un point d'accroche (`amorce/restauration.mjs`) qui mène tout le service, comme `service_restauration` dans `noyau/amorce.py`. Dans l'ordre :
+   - `effacerRestes("/data")` ;
+   - `restaurer({ cle, cleDonnees, destination: "/data/base.db", tablesAttendues })`, dans la lignée neuve ouverte par l'objet ; la clé de données arrive par l'entrée standard ou un tube, jamais par un argument ni l'environnement ;
+   - le rejeu du registre sur la base, avant Litestream (par le service, pas par l'amorce, qui lui a passé la main) ;
+   - la base recopiée dans la lignée neuve, jusqu'à son TXID recopié ;
+   - le compte rendu à la réserve, `{ ok: true, txid, duree_s, effacees, … }`. Sans `txid`, l'objet note un échec et ne bascule jamais (`compteRenduRestauration`, `porte/src/recopie.js`).
+
+   Corrigé à la relecture du 30.11.2026 : la première version donnait le compte rendu `{ lignes, octets, duree_s }`, sans recopie, et laissait le rejeu « à l'amorce ».
 5. **Rien n'ouvre la base entre la restauration et Litestream.** Ouvrir une base en WAL, même en lecture seule, crée ses fichiers `-wal` et `-shm` (mesuré dans les essais).
 6. **La liste des tables attendues** : une seule liste, partagée avec le lot 6 (les 19 de la console et les 6 de Better Auth). La bibliothèque la reçoit en paramètre, elle ne la devine pas.
 7. **Les noms `.internal`** : si une barrière est posée dans la console (plan, 3.3), `exports.megga.internal` doit passer. L'adresse se change par `MEGGA_EXPORTS_URL`, comme dans le noyau.
-8. **Les délais** : 120 s par requête ici ; à accorder avec le délai de la demande d'export de l'objet.
+8. **Les délais** : 120 s pour un envoi entier ; pour une lecture, 120 s pour la réponse, puis 120 s sans morceau au plus. À accorder avec le délai de la demande d'export de l'objet.
 9. **Les décisions de la section 7.**
 
 ## 6. Les modes de défaillance cherchés, et celui que j'aurais manqué
 
 Trouvés en écrivant, et fermés par un essai :
-- **La sauvegarde vide.** `node:sqlite` crée une base qui n'existe pas. Sans garde, une console mal configurée exporterait chaque nuit une base vide, valide et chiffrée. Fermé : base absente refusée, base sans table refusée, tables exigées.
+- **La sauvegarde vide.** `node:sqlite` crée une base qui n'existe pas. Sans garde, une console mal configurée exporterait chaque nuit une base vide, valide et chiffrée. Fermé : base absente refusée, base sans table refusée, tables exigées. Mais pas une console neuve, qui a déjà ses tables : là, c'est l'amorce qui garde (relecture du 30.11.2026).
 - **La base à moitié restaurée.** Le déchiffrement au fil rend des morceaux authentifiés avant de savoir si l'export est entier. Fermé : un fichier provisoire, renommé seulement après toutes les vérifications.
 - **Le second export.** Un 503 de l'entrée peut suivre une écriture réussie. Réessayer créerait un double, que le verrou du seau interdit d'effacer. Fermé : un nouvel essai seulement sur le 503 qui annonce `retry-after`.
 - **L'essai qui ment.** Mon premier essai de « base abîmée » écrasait un espace libre d'une page : la base restait saine, l'essai passait pour une mauvaise raison. Corrigé : l'en-tête d'une page d'arbre.
+
+Trouvés à la relecture du 30.11.2026 ([relecture-phase-6.md](relecture-phase-6.md)), et fermés chacun par un essai de `test/robustesse.test.mjs`, rouge sur l'ancien code :
+- **Le registre trop long.** La restauration refusait toute ligne de plus de 1 Mio, et l'export n'avait pas de borne : vers 11 000 personnes au registre, chaque export partait mais ne se restaurait plus. Fermé : 32 Mio pour la ligne du registre, des deux côtés, et l'export refusé au-delà.
+- **L'export raté qui arrête tout.** Après un échec, le flux qui lisait la copie claire restait ouvert, sans écouteur d'erreur : selon l'instant, le processus s'arrêtait (ENOENT), ou la copie effacée restait ouverte, gardant sa place sur le disque. Fermé : les flux fermés avant l'effacement, les erreurs écoutées.
+- **L'écriture incomplète.** Un disque qui se remplit à la dernière écriture en prend moins sans erreur : l'export tronqué passait pour entier. Fermé : chaque bloc écrit jusqu'au bout.
+- **Le délai de toute la restauration.** Les 120 s couvraient aussi la lecture du corps : une grosse base ne se serait jamais restaurée, et la coupure se lisait « contenu illisible ». Fermé : un délai d'inactivité, et la raison dite.
 
 **Celui que j'aurais manqué, et qui reste ouvert : une restauration fait revivre ce qui a été révoqué.** Le registre d'effacements (D6) protège les comptes supprimés. Rien ne protège le reste : restaurer un export de la veille rend valables une session révoquée, l'ancien mot de passe, une clé d'accès retirée, une double authentification retirée, le rôle d'un membre écarté. C'est vrai aussi d'une restauration à un instant donné. C'est exactement la liste « gravité forte » du plan (phase-6.md, 2.3), par un autre chemin que la panne. Ce lot ne peut pas le fermer seul : il faut une décision (section 7).
 
@@ -157,4 +173,4 @@ Trouvés en écrivant, et fermés par un essai :
 
 1. **Après une restauration de la console, faut-il fermer toutes les sessions ?** Recommandé : oui (vider la table `session` avant d'ouvrir la base), pour qu'aucune session révoquée ne revive. Chacun se reconnecte une fois. Les mots de passe et les facteurs revenus à un état ancien restent un sujet du déroulé : la personne qui restaure lit le journal d'administration des jours perdus.
 2. **Le contenu de l'export** (section 4) : le fichier SQLite, ou un export logique. Recommandé : le fichier SQLite.
-3. **Où tourne la route d'export** (section 5, point 2) : dans l'amorce, ou dans Next. À trancher avec le lot 3.
+3. **Où tourne la route d'export** (section 5, point 2) : pas dans l'amorce, dans le processus de la console. Le reste est à trancher par le lot 3.

@@ -17,9 +17,36 @@ import { ErreurSauvegarde, chiffrer, dechiffrer, lireCleDonnees, lirePublique } 
 
 export const CONTENU = "console-sqlite-1";
 const BLOC = 48 * 1024;
+// Une ligne de données : un bloc de 48 Kio en base64 en fait 64 Kio ; 1 Mio laisse de la marge et borne la mémoire.
 const LIGNE_MAX = 1 << 20;
+// La première ligne porte le registre d'effacements joint, qui grandit avec les années (ADR-014 : au-delà de 10 000
+// personnes ; environ 95 octets chacune). 32 Mio, la taille d'un corps de la réserve, en tiennent plus de 300 000.
+// L'export refuse au-delà, plutôt que d'écrire un export qui ne se restaurerait pas.
+export const REGISTRE_MAX = 32 * 1024 * 1024;
 const PREFIXE = ".sauvegarde-";
 const HEX64 = /^[0-9a-f]{64}$/;
+const EN_ROUTE = "export interrompu en route (réseau ou délai)";
+
+/** Le code d'une erreur pour un message : un texte (ENOENT, Z_DATA_ERROR), sinon son nom, jamais un code numérique. */
+const codeDe = (e) => (typeof e?.code === "string" ? e.code : (e?.name ?? "erreur"));
+
+/** Un flux coupé en route (le réseau, le délai d'inactivité) : ce n'est pas un contenu illisible, et cela se réessaie. */
+const enRoute = (e) =>
+  e?.name === "AbortError" || e?.name === "TimeoutError" || e?.message === "terminated" ||
+  /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|UND_ERR)/.test(String(e?.cause?.code ?? e?.code ?? ""));
+
+/**
+ * Détruit des flux et attend leur fermeture (2 s au plus) : après un échec, rien ne reste ouvert sur la copie claire
+ * quand on l'efface (un fichier effacé mais ouvert garde sa place sur le disque, et reste lisible).
+ */
+async function fermer(...flux) {
+  const fermes = flux.filter(Boolean).map((f) => new Promise((ok) => {
+    if (f.closed) return ok();
+    f.once("close", ok);
+    f.destroy();
+  }));
+  await Promise.race([Promise.all(fermes), new Promise((ok) => setTimeout(ok, 2000).unref())]);
+}
 
 /** Un fichier neuf, à nous seuls (0600), dans `dossier` : jamais un fichier qui existait. */
 export function fichierPrive(dossier, suffixe) {
@@ -80,8 +107,8 @@ async function empreinteFichier(chemin) {
   return { octets, sha256: h.digest("hex") };
 }
 
-async function* lignesDuContenu(copie, { effacements, tables, octets, sha256 }) {
-  yield `${JSON.stringify({ sauvegarde: 1, effacements: effacements ?? {} })}\n`;
+async function* lignesDuContenu(copie, tete, { tables, octets, sha256 }) {
+  yield tete;
   yield `${JSON.stringify({ console: 1, contenu: "sqlite", octets, sha256, tables })}\n`;
   let blocs = 0;
   for await (const bloc of createReadStream(copie, { highWaterMark: BLOC })) {
@@ -91,13 +118,26 @@ async function* lignesDuContenu(copie, { effacements, tables, octets, sha256 }) 
   yield `${JSON.stringify({ fin: { blocs, octets, sha256 } })}\n`;
 }
 
+/**
+ * Écrit tout `bloc` à la position courante de `fd`. Une écriture peut en prendre moins que demandé sans erreur (un disque
+ * qui se remplit à la dernière) : on reprend jusqu'au bout, comme le noyau, sinon un export tronqué passerait pour entier.
+ * `ecrire` : writeSync, remplacé dans les essais seulement.
+ */
+export function ecrireEntier(fd, bloc, ecrire = writeSync) {
+  for (let fait = 0; fait < bloc.length; ) {
+    const n = ecrire(fd, bloc, fait, bloc.length - fait);
+    if (!(n > 0)) throw new ErreurSauvegarde("écriture refusée par le disque");
+    fait += n;
+  }
+}
+
 /** Écrit un flux d'octets dans un fichier déjà créé (0600), bloc après bloc, et le pose sur le disque. */
 async function ecrireTout(flux, chemin) {
   const fd = openSync(chemin, "r+");
   let octets = 0;
   try {
     for await (const bloc of flux) {
-      writeSync(fd, bloc);
+      ecrireEntier(fd, bloc);
       octets += bloc.length;
     }
     fsyncSync(fd);
@@ -111,15 +151,21 @@ async function ecrireTout(flux, chemin) {
  * Un export chiffré de la base de la console, écrit dans un fichier privé à côté d'elle.
  * `base` : le chemin de la base ; `publique` : la clé publique des sauvegardes, en base64 (sans elle, aucun export) ;
  * `effacements` : le registre joint, tel que l'objet le donne ; `tablesExigees` : sans elles, la base n'est pas celle
- * de la console (une base vide ou neuve ne devient jamais une sauvegarde).
+ * de la console (une base vide, sans table, ne devient jamais une sauvegarde). Une console neuve a déjà ses tables : son
+ * export, vide de comptes, passe ; ce qui empêche une console de démarrer vide sur une lignée déjà écrite, c'est l'amorce.
  * Rend { fichier, octets, lignes, tables } ; l'appelant envoie le fichier puis l'efface.
  */
 export async function exporterBase({ base, publique, effacements = {}, tablesExigees = [], dossier = dirname(base), cree = new Date() }) {
   const clePublique = lirePublique(publique);
+  // La première ligne, bornée comme la restauration la lit : jamais un export qui ne se restaurerait pas.
+  const tete = `${JSON.stringify({ sauvegarde: 1, effacements: effacements ?? {} })}\n`;
+  if (Buffer.byteLength(tete) - 1 > REGISTRE_MAX) throw new ErreurSauvegarde("registre d'effacements trop grand pour un export");
   // Une base absente est une erreur, jamais une base vide (node:sqlite la créerait).
   if (!existsSync(base) || !statSync(base).isFile()) throw new ErreurSauvegarde("base absente");
   const copie = fichierPrive(dossier, ".sqlite");
   let chiffre = null;
+  let source = null;
+  let gzip = null;
   try {
     // VACUUM INTO : une copie cohérente, prise dans une transaction de lecture, WAL compris, sans gêner l'écrivain.
     let db;
@@ -135,31 +181,55 @@ export async function exporterBase({ base, publique, effacements = {}, tablesExi
     const tables = verifierBase(copie, { tablesAttendues: tablesExigees });
     const { octets, sha256 } = await empreinteFichier(copie);
     chiffre = fichierPrive(dossier, ".chiffree");
-    const gzip = Readable.from(lignesDuContenu(copie, { effacements, tables, octets, sha256 })).pipe(createGzip());
+    // Une erreur de lecture de la copie arrête la compression et remonte par le chiffrement qui la lit : jamais une
+    // erreur sans écouteur, qui arrêterait le processus de la console.
+    source = Readable.from(lignesDuContenu(copie, tete, { tables, octets, sha256 }));
+    gzip = createGzip();
+    source.on("error", (e) => gzip.destroy(e));
+    gzip.on("error", () => {});
+    source.pipe(gzip);
     const meta = { cree: `${cree.toISOString().slice(0, 19)}+00:00`, contenu: CONTENU };
     const taille = await ecrireTout(chiffrer(gzip, clePublique, meta), chiffre);
     return { fichier: chiffre, octets: taille, lignes: Object.values(tables).reduce((a, n) => a + n, 0), tables };
   } catch (e) {
     if (chiffre) rmSync(chiffre, { force: true });
-    throw e instanceof ErreurSauvegarde ? e : new ErreurSauvegarde(`export en échec (${e?.code ?? e?.name ?? "erreur"})`);
+    throw e instanceof ErreurSauvegarde ? e : new ErreurSauvegarde(`export en échec (${codeDe(e)})`);
   } finally {
-    // La copie claire ne vit que le temps de la chiffrer.
+    // La copie claire ne vit que le temps de la chiffrer : les flux fermés d'abord, pour que rien ne la garde ouverte.
+    await fermer(source, gzip);
     rmSync(copie, { force: true });
   }
 }
 
-/** Les lignes de texte d'un flux d'octets, sans leur saut ; une ligne trop longue est refusée. */
-async function* lignesDe(octets) {
-  let reste = Buffer.alloc(0);
-  for await (const bloc of octets) {
-    reste = reste.length ? Buffer.concat([reste, bloc]) : bloc;
-    for (let i = reste.indexOf(10); i >= 0; i = reste.indexOf(10)) {
-      yield reste.subarray(0, i).toString("utf8");
-      reste = reste.subarray(i + 1);
+/**
+ * Les lignes de texte d'un flux d'octets, sans leur saut ; une ligne trop longue est refusée. `premiere` : la borne de
+ * la première ligne (le registre d'effacements, REGISTRE_MAX), les autres ont LIGNE_MAX. Les morceaux d'une ligne sont
+ * gardés à part et joints une fois : une longue ligne ne se recopie pas à chaque morceau reçu.
+ */
+async function* lignesDe(octets, { premiere = LIGNE_MAX } = {}) {
+  let morceaux = [];
+  let taille = 0;
+  let vues = 0;
+  const borne = () => (vues ? LIGNE_MAX : premiere);
+  for await (const recu of octets) {
+    const bloc = Buffer.isBuffer(recu) ? recu : Buffer.from(recu);
+    let debut = 0;
+    for (let i = bloc.indexOf(10); i >= 0; i = bloc.indexOf(10, debut)) {
+      if (taille + i - debut > borne()) throw new ErreurSauvegarde("contenu de sauvegarde illisible");
+      morceaux.push(bloc.subarray(debut, i));
+      yield Buffer.concat(morceaux).toString("utf8");
+      vues += 1;
+      morceaux = [];
+      taille = 0;
+      debut = i + 1;
     }
-    if (reste.length > LIGNE_MAX) throw new ErreurSauvegarde("contenu de sauvegarde illisible");
+    if (debut < bloc.length) {
+      morceaux.push(bloc.subarray(debut));
+      taille += bloc.length - debut;
+    }
+    if (taille > borne()) throw new ErreurSauvegarde("contenu de sauvegarde illisible");
   }
-  if (reste.length) yield reste.toString("utf8");
+  if (taille) yield Buffer.concat(morceaux).toString("utf8");
 }
 
 function ligneJson(texte) {
@@ -211,7 +281,7 @@ async function poserBase(lignes, destination, { tablesAttendues = [] } = {}) {
         blocs += 1;
         if (octets > entete.octets) throw new ErreurSauvegarde("export plus long qu'annoncé");
         h.update(bloc);
-        writeSync(fd, bloc);
+        ecrireEntier(fd, bloc);
       }
       fsyncSync(fd);
     } finally {
@@ -251,7 +321,8 @@ async function poserBase(lignes, destination, { tablesAttendues = [] } = {}) {
     return { octets, tables, lignes: Object.values(tables).reduce((a, n) => a + n, 0) };
   } catch (e) {
     for (const f of [provisoire, `${provisoire}-wal`, `${provisoire}-shm`]) rmSync(f, { force: true });
-    throw e instanceof ErreurSauvegarde ? e : new ErreurSauvegarde(`restauration en échec (${e?.code ?? e?.name ?? "erreur"})`);
+    if (e instanceof ErreurSauvegarde) throw e;
+    throw new ErreurSauvegarde(enRoute(e) ? EN_ROUTE : `restauration en échec (${codeDe(e)})`);
   }
 }
 
@@ -259,7 +330,8 @@ async function poserBase(lignes, destination, { tablesAttendues = [] } = {}) {
  * La restauration depuis un export : `source` (un flux d'octets chiffrés, par exemple le corps d'une réponse de
  * l'entrée des exports) déchiffré au fil avec sa clé de données (hexadécimal), décompressé et écrit en base SQLite à
  * `destination`. Rien de clair n'est écrit à part la base. Rend { octets, lignes, tables, effacements } : le registre
- * joint à l'export, que l'amorce rejoue (celui de l'objet d'abord ; celui-ci quand l'objet est perdu).
+ * joint à l'export, que le service « restauration » rejoue ensuite, avant Litestream (celui de l'objet d'abord ; celui-ci
+ * quand l'objet est perdu).
  */
 export async function restaurerExport({ source, cleDonnees, destination, tablesAttendues = [] }) {
   const donnees = lireCleDonnees(cleDonnees);
@@ -269,7 +341,7 @@ export async function restaurerExport({ source, cleDonnees, destination, tablesA
   clair.on("error", (e) => gunzip.destroy(e));
   clair.pipe(gunzip);
   try {
-    const lignes = lignesDe(gunzip);
+    const lignes = lignesDe(gunzip, { premiere: REGISTRE_MAX });
     const premiere = await lignes.next();
     const tete = premiere.done ? null : ligneJson(premiere.value);
     if (tete?.sauvegarde !== 1) throw new ErreurSauvegarde("contenu de sauvegarde inconnu");
@@ -277,8 +349,8 @@ export async function restaurerExport({ source, cleDonnees, destination, tablesA
     return { ...resume, effacements: tete.effacements ?? {} };
   } catch (e) {
     if (e instanceof ErreurSauvegarde) throw e;
-    // Une erreur de zlib : le contenu déchiffré n'est pas ce qu'on attend.
-    throw new ErreurSauvegarde("contenu de sauvegarde illisible");
+    // Le flux coupé en route se réessaie ; une erreur de zlib : le contenu déchiffré n'est pas ce qu'on attend.
+    throw new ErreurSauvegarde(enRoute(e) ? EN_ROUTE : "contenu de sauvegarde illisible");
   } finally {
     donnees.fill(0);
     clair.destroy();

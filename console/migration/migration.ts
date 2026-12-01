@@ -280,12 +280,21 @@ function paquetDe(colonnes: number): number {
  * (30 s d'attente au plus) ; admin_journal.id gardé (OVERRIDING SYSTEM VALUE), puis l'identité remise au-dessus du
  * dernier numéro que SQLite a donné. Rend le nombre de lignes.
  */
-async function remplirNeon(c: pg.Client, db: DatabaseSync, assainies: Record<string, number>): Promise<number> {
+async function remplirNeon(c: pg.Client, db: DatabaseSync, assainies: Record<string, number>, comptesLocaux: number): Promise<number> {
   let n = 0;
   await c.query("BEGIN READ WRITE");
   try {
     await c.query("SET LOCAL lock_timeout = '30s'");
     await c.query(`LOCK TABLE ${TABLES.map((t) => `public.${nomSql(t.nom)}`).join(", ")} IN ACCESS EXCLUSIVE MODE`);
+    // Une base locale sans aucun compte ne remplace jamais une base Neon qui en a, comme le noyau refuse un export sans
+    // données pour une base qui en a (noyau/stockage.py). Une console démarrée à vide, ou les restes d'une tentative
+    // abandonnée, videraient chez Neon les comptes, les sessions, les clés et le journal, puis la comparaison, faite après
+    // l'écriture, rendrait « aucun écart ». Compté sous le verrou : rien ne change entre ce compte et l'effacement.
+    if (comptesLocaux === 0) {
+      const { rows } = await c.query<{ n: string }>(`SELECT count(*) AS n FROM public.${nomSql("user")}`);
+      const chezNeon = Number(rows[0]?.n ?? 0);
+      if (chezNeon > 0) throw new Refus(`la base locale n'a aucun compte, la base Neon en a ${chezNeon} : rien n'est ramené`);
+    }
     for (const table of [...TABLES].reverse()) await c.query(`DELETE FROM public.${nomSql(table.nom)}`);
     for (const table of TABLES) {
       const colonnes = table.colonnes.map(([col]) => col);
@@ -335,8 +344,10 @@ export type ResumeRetour = {
 };
 
 /**
- * Le retour arrière (plan, 6.2, étape 8) : la base locale (restaurée, son registre déjà rejoué par l'amorce) ramenée dans
- * Neon, puis comparée. `ecarts` vide : la console peut repartir sur Neon ; sinon, elle reste sur l'option B.
+ * Le retour arrière (plan, 6.2, étape 8) : la base locale ramenée dans Neon, puis comparée. `ecarts` vide : la console peut
+ * repartir sur Neon ; sinon, elle reste sur l'option B. La base locale doit déjà être restaurée et son registre rejoué :
+ * c'est au service « migration » de le faire avant (l'amorce lui passe la main sans rien restaurer). Une base locale sans
+ * aucun compte est refusée quand Neon en a (remplirNeon).
  */
 export async function revenir(o: { neon: string | undefined; chemin: string; registre?: Registre; rejouer?: Rejeu }): Promise<ResumeRetour> {
   const durees: Durees = {};
@@ -362,7 +373,7 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
       const schema = await lireSchemaPostgres(e);
       exigerConsole(schema);
       exigerListe(schema, "postgres", "Neon");
-      lignes = await chrono(durees, "copie", () => remplirNeon(e, db, assainies));
+      lignes = await chrono(durees, "copie", () => remplirNeon(e, db, assainies, source.user?.lignes ?? 0));
     } finally {
       await e.end().catch(() => undefined);
     }

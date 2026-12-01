@@ -6,9 +6,11 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   // Le lint typé : une promesse laissée sans attente, une promesse dans une condition, un await sur ce qui n'en est pas une.
-  // Toute la console parle à la base en asynchrone (src/lib/donnees) : un oubli d'await y serait une écriture perdue.
+  // Toute la console parle à la base en asynchrone (src/lib/donnees) : un oubli d'await y serait une écriture perdue. L'outil
+  // de la migration aussi (migration/*.ts), qui écrit chez Neon au retour ; pas ses essais, dont les test() de node:test
+  // rendent une promesse que personne n'attend, exprès.
   {
-    files: ["src/**/*.{ts,tsx}", "scripts/**/*.ts", "tests/**/*.ts"],
+    files: ["src/**/*.{ts,tsx}", "scripts/**/*.ts", "tests/**/*.ts", "migration/*.ts"],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
     rules: {
       "@typescript-eslint/no-floating-promises": "error",

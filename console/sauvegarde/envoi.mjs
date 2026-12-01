@@ -22,17 +22,26 @@ export function adresseExports(env = process.env) {
 
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+const delaiDepasse = () => new DOMException("délai dépassé", "TimeoutError");
+
 /**
  * Une requête à l'entrée. Un 503 avec « retry-after » (la mémoire de l'entrée prise par d'autres corps : rien n'a été
  * écrit) se réessaie ; tout autre refus est rendu tel quel, sans nouvel essai (un export ne s'écrit pas deux fois).
+ * Le délai couvre toute la réponse d'un envoi. Pour une lecture (`options.controle`, un AbortController), il ne couvre
+ * que l'arrivée de la réponse : son corps est surveillé à part, morceau par morceau (surveiller).
  */
 async function requete(url, methode, chemin, corps, entetes, options) {
+  const delai = options.delaiMs ?? DELAI_MS;
   for (let essai = 1; ; essai++) {
     let r;
+    const controle = options.controle;
+    const minuterie = controle ? setTimeout(() => controle.abort(delaiDepasse()), delai) : null;
     try {
-      r = await fetch(`${url}${chemin}`, { method: methode, body: corps, headers: entetes, signal: AbortSignal.timeout(options.delaiMs ?? DELAI_MS), redirect: "error" });
+      r = await fetch(`${url}${chemin}`, { method: methode, body: corps, headers: entetes, signal: controle?.signal ?? AbortSignal.timeout(delai), redirect: "error" });
     } catch (e) {
       throw new ErreurSauvegarde(`entrée des exports injoignable (${e?.name ?? "erreur"})`);
+    } finally {
+      clearTimeout(minuterie);
     }
     if (r.status === 503 && r.headers.get("retry-after") && essai < ESSAIS) {
       await r.arrayBuffer().catch(() => {});
@@ -106,12 +115,36 @@ export async function envoyer(fichier, genre, options = {}) {
 }
 
 /**
+ * Le corps d'une lecture, coupé si aucun morceau n'arrive pendant `delai` : une restauration longue (une grosse base)
+ * n'a pas de limite de durée, une lecture figée en a une. La coupure rejette la lecture en cours (TimeoutError).
+ */
+function surveiller(corps, controle, delai) {
+  const lecteur = corps.getReader();
+  return new ReadableStream({
+    async pull(c) {
+      const minuterie = setTimeout(() => controle.abort(delaiDepasse()), delai);
+      try {
+        const { value, done } = await lecteur.read();
+        if (done) c.close();
+        else c.enqueue(value);
+      } finally {
+        clearTimeout(minuterie);
+      }
+    },
+    cancel(raison) {
+      return lecteur.cancel(raison);
+    },
+  });
+}
+
+/**
  * Un export lu par l'entrée (elle ne le rend qu'au service « restauration ») : le flux de ses octets chiffrés, et sa
- * taille annoncée. Rien n'est écrit sur le disque.
+ * taille annoncée. Rien n'est écrit sur le disque. `delaiMs` borne l'attente de la réponse, puis de chaque morceau.
  */
 export async function telecharger(cle, options = {}) {
   if (typeof cle !== "string" || !CLE_EXPORT.test(cle)) throw new ErreurSauvegarde("clé d'export invalide");
-  const r = await requete(options.url ?? adresseExports(), "GET", `/${cle}`, undefined, {}, options);
+  const controle = new AbortController();
+  const r = await requete(options.url ?? adresseExports(), "GET", `/${cle}`, undefined, {}, { ...options, controle });
   if (!r.body) throw new ErreurSauvegarde("export illisible");
-  return { flux: r.body, octets: Number(r.headers.get("content-length")) || null };
+  return { flux: surveiller(r.body, controle, options.delaiMs ?? DELAI_MS), octets: Number(r.headers.get("content-length")) || null };
 }

@@ -11,7 +11,10 @@ export interface Session {
   z: string; // zone
   exp: number;
   g?: number; // génération des sessions du titulaire (0 si absente)
-  /** L'heure (ms) de la dernière authentification forte (clé d'accès, double authentification), dite par la console. */
+  /**
+   * L'heure (ms) de la preuve qui vaut au plancher, dite par la console (forte_le) : la dernière authentification forte (clé
+   * d'accès, double authentification), ou, pour un compte qui n'a ni l'une ni l'autre, le code reçu par e-mail.
+   */
   f?: number;
 }
 
@@ -32,6 +35,6 @@ export async function verifier(cle: string, jeton: string | null, maintenant = D
   }
 }
 
-/** Le plancher (docs/clone-agent/05) : un engagement se valide seulement après une authentification forte de moins de 10 minutes. */
+/** Le plancher (docs/clone-agent/05) : un engagement se valide seulement après une preuve (f) de moins de 10 minutes. */
 export const PREUVE_MS = 10 * 60_000;
 export const preuveRecente = (s: Session, maintenant = Date.now()) => typeof s.f === "number" && s.f <= maintenant && maintenant - s.f < PREUVE_MS;
