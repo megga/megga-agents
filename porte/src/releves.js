@@ -70,8 +70,8 @@ export function nettoyerBase(b) {
     disque_libre_octets: ouNombre(b.disque_libre_octets),
     restauration_s: ouNombre(b.restauration_s),
     ecart_recopie_s: sous(b.ecart_recopie_s, ["actuel", "p95", "max", "echantillons", "rates"]),
-    verrou: sous(b.verrou, ["attentes", "max_ms", "lentes"]),
-    boucle: sous(b.boucle, ["max_ms", "lentes"]),
+    verrou: sous(b.verrou, ["attentes", "max_ms", "lentes", "derniere_lente"]),
+    boucle: sous(b.boucle, ["max_ms", "lentes", "derniere_lente"]),
     confirmations: sous(b.confirmations, ["n", "max_ms"]),
   };
 }
