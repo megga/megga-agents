@@ -49,11 +49,12 @@ test("chaque outil emprunté lit ce qui existe dans ConsoleConteneur ; ses propr
   assert.deepEqual([ConsoleConteneur.port, ConsoleConteneur.cheminSante, ConsoleConteneur.famille, ConsoleConteneur.juridiction], [3000, SANTE, "console", "eu"]);
 });
 
-test("l'état de la recopie de la console : ses 26 tables, rien du noyau ; ses alertes nommées comme celles de Conteneur", async () => {
+test("l'état de la recopie de la console : ses 27 tables, rien du noyau ; ses alertes nommées comme celles de Conteneur", async () => {
   const { o } = objet();
   const r = o.recopie();
   assert.equal(r, o.recopie(), "un seul état par objet");
-  assert.equal(TABLES.length, 25 + 1); // plus compte_accord, les accords d'un compte (lot 1 de l'audit)
+  // Plus compte_accord, les accords d'un compte (lot 1 de l'audit), et admin_clone_remboursement (lot 3 de l'audit, 3.6).
+  assert.equal(TABLES.length, 25 + 2);
   for (const t of TABLES) assert.equal(r.tableValide(t.nom), true, t.nom);
   for (const nom of ["megga_fil", "agno_sessions", "inconnue", "__proto__", "constructor", "USER"]) assert.equal(r.tableValide(nom), false, nom);
   // Les alertes de la recopie : le même nom que sous Conteneur (recopie_…, et celles déjà nommées gardent leur nom).

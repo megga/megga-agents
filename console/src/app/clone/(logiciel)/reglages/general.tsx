@@ -15,8 +15,8 @@ import { FenetreDeconnexion } from "../deconnexion";
 /** Un interrupteur (la toile, .r-inter) : il s'applique dès le geste. */
 export function Inter({ libelle, coche, basculer }: { libelle: string; coche: boolean; basculer: () => void }) {
   return (
-    <button type="button" role="switch" aria-checked={coche} aria-label={libelle} onClick={basculer} className={`relative h-7 w-[46px] flex-none rounded-[20px] transition-colors duration-[250ms] ${coche ? "bg-c-accent" : "bg-c-trait"}`}>
-      <i className={`absolute top-[3px] left-[3px] size-[22px] rounded-full bg-white transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] ${coche ? "translate-x-[18px]" : ""}`} />
+    <button type="button" role="switch" aria-checked={coche} aria-label={libelle} onClick={basculer} className={`relative h-7 w-[46px] flex-none rounded-[20px] transition-colors duration-[250ms] motion-reduce:transition-none ${coche ? "bg-c-accent" : "bg-c-trait"}`}>
+      <i className={`absolute top-[3px] left-[3px] size-[22px] rounded-full bg-white transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${coche ? "translate-x-[18px]" : ""}`} />
     </button>
   );
 }

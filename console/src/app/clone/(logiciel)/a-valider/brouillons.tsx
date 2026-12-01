@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BOUTON2_FEN } from "@/components/clone/styles";
 import { type Brouillon, nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
-import { cadre, OCCUPE, PLEIN, poster } from "../gestes";
+import { cadre, ETEINT, OCCUPE, PLEIN, poster } from "../gestes";
 
 // Les brouillons du premier service (lot C3.4, docs/clone-agent/03), dans À valider (Q12 de l'audit) : des réponses à des
 // mails qui attendent, écrites par le clone. Le texte se corrige sur place. Rien ne part : le titulaire copie le brouillon et
@@ -12,11 +12,12 @@ import { cadre, OCCUPE, PLEIN, poster } from "../gestes";
 // clic (règle de Julien du 26.11.2026 : le bouton poussé est la réponse).
 
 /** Préparer des réponses aux mails qui attendent : le premier service, à la suite de la file. */
-export function PreparerBrouillons({ relire }: { relire: () => Promise<unknown> }) {
+/** eteint : le clone attend (lot 3 de l'audit, 3.5) ; préparer ferait appel aux modèles, le bouton s'éteint. */
+export function PreparerBrouillons({ relire, eteint = false }: { relire: () => Promise<unknown>; eteint?: boolean }) {
   const [occupe, setOccupe] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const preparer = async () => {
-    if (occupe) return;
+    if (occupe || eteint) return;
     // L'attente se voit sur le bouton (« Préparation en cours »).
     setNote(null);
     setOccupe(true);
@@ -35,7 +36,7 @@ export function PreparerBrouillons({ relire }: { relire: () => Promise<unknown> 
     <div className={cadre} data-testid="preparer">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <b className="min-w-0 text-[15px] font-medium">{TC.premierService}</b>
-        <button type="button" aria-disabled={occupe} className={`${PLEIN} ${OCCUPE}`} onClick={() => void preparer()}>
+        <button type="button" aria-disabled={occupe || eteint} className={`${PLEIN} ${eteint ? ETEINT : OCCUPE}`} onClick={() => void preparer()}>
           {occupe ? TC.preparation : TC.preparer}
         </button>
       </div>

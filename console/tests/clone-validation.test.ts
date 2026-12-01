@@ -109,6 +109,16 @@ describe("les routes de la file et du journal", () => {
     expect((await file(ecrit({ geste: "oui", id: 1 }))).status).toBe(503);
   });
 
+  it("le clone qui attend (lot 3 de l'audit, 3.5) : 409, l'écran se relit ; rien d'autre ne passe pour lui", async () => {
+    porte.statut = 400;
+    porte.reponse = { erreur: "clone en attente : rien ne part" };
+    const r = await file(ecrit({ geste: "oui", id: 1 }));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ erreur: TC.erreurGenerale, attente: true });
+    porte.reponse = { erreur: "clone en pause : rien ne part" };
+    expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: TC.enPause });
+  });
+
   it("le lot : les ids vus, un genre ; seulement le nombre fait et écarté en retour", async () => {
     porte.reponse = { valides: [1, 2], ecartes: [3] };
     const r = await file(ecrit({ geste: "lot", domaine: "mails", genre: "agir", ids: [1, 2, 3] }));

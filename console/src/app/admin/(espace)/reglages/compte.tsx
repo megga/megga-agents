@@ -322,7 +322,7 @@ export function DoubleAuthentificationLigne({ active, facteurs }: { active: bool
               setSecours([]);
               router.refresh();
             })}
-            className="flex h-11 flex-none items-center justify-center rounded-full bg-marque px-5 text-[14px] font-[500] text-on-marque"
+            className="flex h-11 flex-none items-center justify-center rounded-full bg-bleu px-5 text-[14px] font-[500] text-on-bleu"
           >
             {TS.codesNotes}
           </button>

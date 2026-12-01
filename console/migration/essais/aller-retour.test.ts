@@ -158,7 +158,7 @@ test("l'aller, la vérification et le retour, sessions, double authentification 
     assert.deepEqual(r.ecarts, []);
     assert.deepEqual(r.attendu, r.neon, "les empreintes de la copie sont celles de Neon");
     assert.deepEqual(r.touchees, []);
-    assert.equal(r.tables, 25 + 1); // plus compte_accord (lot 1 de l'audit)
+    assert.equal(r.tables, 25 + 2); // plus compte_accord (lot 1 de l'audit) et admin_clone_remboursement (lot 3, 3.6)
     assert.equal(r.lignes, Object.values(r.neon).reduce((s, x) => s + x.lignes, 0));
     assert.equal(r.neon.usage_agent.lignes, 150);
     assert.equal(r.neon.clone_demande.lignes, 3);
