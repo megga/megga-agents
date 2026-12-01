@@ -46,7 +46,7 @@ export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): () =
 /** Un bouton occupé par son geste : aria-disabled, pas disabled, pour que le focus y reste pendant l'attente et après un refus. */
 export const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
 /** Un bouton éteint parce que le geste n'est pas permis (le clone attend) : plus pâle qu'un bouton occupé (la toile, .eteint). */
-export const ETEINT = "cursor-default opacity-40";
+export const ETEINT = "pointer-events-none cursor-default opacity-40";
 
 /**
  * Une confirmation avant un geste qui retire, déconnecte, connecte, annule ou engage : la question, Annuler (ou un autre mot

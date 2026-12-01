@@ -29,8 +29,6 @@ const F = TC.forfait;
 const NOMS = TC.essai.noms;
 const RYTHMES = ["mois", "an"] as const;
 
-/** La flèche des boutons qui ouvrent Stripe (la toile, .ar-ext). */
-
 function Coche({ className = "" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden className={`size-4 flex-none ${className}`}>
@@ -94,8 +92,6 @@ function EmojiRubrique({ rubrique }: { rubrique: "clone" | "service" }) {
   );
 }
 
-
-
 const texteDe = (c: Record<string, unknown>) => (typeof c.erreur === "string" ? c.erreur : TC.erreurGenerale);
 
 type Ou = "abonnement" | "offres" | "credits";
@@ -134,7 +130,6 @@ function BoutonLigne({ libelle, plein, externe, agir, occupe }: GesteLigne & { o
     </button>
   );
 }
-
 
 /** Les issues d'un achat qu'on connaît (payé, refusé, rien de pris) ; toute autre (le réseau, un délai, la porte) est inconnue. */
 const ISSUE_CONNUE = new Set([200, 400, 401, 402, 403, 404, 409]);

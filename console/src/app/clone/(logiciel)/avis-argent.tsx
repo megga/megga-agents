@@ -39,7 +39,9 @@ function lireEcarte(cle: string): boolean {
 export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paiement; nom: string }) {
   const router = useRouter();
   const chemin = usePathname();
-  const [p, setP] = useState(paiement);
+  // L'abonnement relu avant une confirmation ; celui de la page dès qu'elle le relit elle-même (jamais un ancien).
+  const [relu, setRelu] = useState<{ de: Paiement; v: Paiement } | null>(null);
+  const p = relu && relu.de === paiement ? relu.v : paiement;
   const [fuseau, anneeEnCours = null] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
   const date = (ms: number | null) => (ms ? dateDuJour(ms, fuseau, anneeEnCours) : null);
   const cle = cleVingt(avis.genre === "vingt" ? avis.fin : null);
@@ -100,7 +102,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
     setOccupe(true);
     const q = (await lireJson<Paiement>("/api/clone/paiement")) ?? p;
     setOccupe(false);
-    setP(q);
+    setRelu({ de: paiement, v: q });
     const dq = droits(q);
     if (quoi === "maintenant" ? dq.essaiEpuise : dq.peutUsage && q.etat === "actif" && !q.usage.actif) setConfirmer(quoi);
     else router.refresh();
@@ -132,7 +134,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
       break;
     case "essai":
       texte = A.essai(p.essai.credits);
-      bouton = d.essaiEpuise ? { libelle: F.commencerMaintenant, agir: () => void confirmerApresRelecture("maintenant") } : null;
+      bouton = d.essaiEpuise && offre ? { libelle: F.commencerMaintenant, agir: () => void confirmerApresRelecture("maintenant") } : null;
       break;
     case "impaye":
       texte = A.impaye(montant, date(avis.le));
@@ -162,7 +164,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
           <p className="m-0 min-w-0 flex-1 text-[14.5px] leading-[21px]">{souci ?? texte}</p>
         </div>
         {(second || bouton || avis.genre === "vingt") && (
-          <div className="ml-auto flex flex-none items-center gap-x-3.5">
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3.5 gap-y-2">
             {second && (
               <Link href={second} className="inline-flex h-9 items-center px-1.5 text-[14px] font-medium whitespace-nowrap text-c-texte-2 no-underline hover:text-c-texte">
                 {F.acheterDesCredits}
