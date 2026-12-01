@@ -138,7 +138,7 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
         <Fait texte={fait} />
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={!client} className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60">
+          <button type="submit" disabled={!client} className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60">
             {TA.enregistrer}
           </button>
           {choisi?.abonnement && (
@@ -207,7 +207,7 @@ export function FormRecharge({ clients }: { clients: ClientChoix[] }) {
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
         <Fait texte={fait} />
         <div>
-          <button type="submit" disabled={!client} className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60">
+          <button type="submit" disabled={!client} className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60">
             {TA.ajouterRecharge}
           </button>
         </div>

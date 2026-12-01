@@ -4,9 +4,12 @@ import { TA } from "@/lib/admin/textes";
 /** Le refus d'une route : sa phrase, et pour un refus de l'atelier, ses messages champ par champ (ErreursChamps). */
 export class RefusEnvoi extends Error {
   champs: ChampErreur[];
-  constructor(message: string, champs: ChampErreur[] = []) {
+  /** Le statut de la réponse ; 0 sans réponse (le réseau) : l'issue du geste est alors inconnue. */
+  statut: number;
+  constructor(message: string, champs: ChampErreur[] = [], statut = 0) {
     super(message);
     this.champs = champs;
+    this.statut = statut;
   }
 }
 
@@ -29,7 +32,7 @@ export async function envoyer<T>(url: string, methode: "POST" | "PUT" | "PATCH" 
   const c = (await r.json().catch(() => null)) as { erreur?: unknown; champs?: unknown } | null;
   if (!r.ok) {
     const champs = Array.isArray(c?.champs) ? c.champs.filter(estChamp) : [];
-    throw new RefusEnvoi(typeof c?.erreur === "string" && c.erreur ? c.erreur : TA.erreurInterne, champs);
+    throw new RefusEnvoi(typeof c?.erreur === "string" && c.erreur ? c.erreur : TA.erreurInterne, champs, r.status);
   }
   return c as T;
 }
@@ -38,3 +41,6 @@ export async function envoyer<T>(url: string, methode: "POST" | "PUT" | "PATCH" 
 export function refusDe(e: unknown): { erreur: string; champs: ChampErreur[] } {
   return { erreur: e instanceof Error && e.message ? e.message : TA.erreurInterne, champs: e instanceof RefusEnvoi ? e.champs : [] };
 }
+
+/** Un refus net (400 à 499) : rien n'a été fait ; sans réponse ou sur une panne (500 et plus), l'issue reste inconnue. */
+export const refusNet = (e: unknown) => e instanceof RefusEnvoi && e.statut >= 400 && e.statut < 500;

@@ -70,7 +70,7 @@ export function FormReglage({ reglage }: { reglage: ReglageParrainage }) {
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
         <Fait texte={fait ? TP.reglageEnregistre : null} />
         <div>
-          <button type="submit" className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque">{TA.enregistrer}</button>
+          <button type="submit" className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu">{TA.enregistrer}</button>
         </div>
       </form>
       {fenetre}
