@@ -44,7 +44,7 @@ Depuis `main` à jour, après la fusion de la PR. `main` porte toute la producti
 
 Le flux demande ce qu'il faut faire du conteneur, chaque fois (R65) :
 - **garder** : le Worker seul ; l'image n'est pas construite, le conteneur n'est pas touché. wrangler reprend alors telle quelle la configuration du conteneur en service, sans la comparer à `wrangler.jsonc` (`--containers-rollout=none`, lu dans wrangler 4.162.0) : un changement de l'image (`console/`, hors de `console/hebergement/`) ou de `containers` n'est jamais appliqué ainsi. Après « garder », la révision que rend `/api/sante` est l'étiquette de ce déploiement du Worker ; l'image reste celle du dernier « remplacer » (l'image construite par Cloudflare ne connaît pas son commit).
-- **remplacer** : l'image est construite et déployée tout de suite, avec la configuration de `wrangler.jsonc` ; le conteneur allumé est remplacé, et la console coupée le temps du redémarrage (sous l'option B, de la restauration aussi). Aux heures creuses.
+- **remplacer** : l'image est construite et déployée tout de suite, avec la configuration de `wrangler.jsonc` ; le conteneur allumé est remplacé, et la console coupée le temps du redémarrage (sous l'option B, de la restauration aussi). Aux heures creuses, annoncé à l'équipe (décision 5 du lot 7 de la phase 6). Le flux passe `--durable-objects-code-update-mode immediate` : sans lui, l'objet de la console garde son ancien code jusqu'à 300 s (le report par défaut de Cloudflare depuis le 30.10.2026), relance le conteneur remplacé avec l'ancien environnement (l'ancienne révision, les anciens secrets), et la coupure a duré environ 3 minutes au banc ; avec lui, 11 s au plus au banc ([base-cloudflare/phase-6-lot-8.md](base-cloudflare/phase-6-lot-8.md), section 5). Un « remplacer » dont wrangler dit « No changes to be made » pour l'application de conteneurs fait échouer le flux : l'ancienne image resterait en service.
 
 Le premier déploiement de la phase 6, lot 3 (l'option B) se fait en « remplacer » : l'image change, et la configuration du conteneur aussi (deux places, `max_instances`).
 
@@ -71,7 +71,7 @@ console/hebergement/secrets.sh
   security add-generic-password -a megga-console -s megga-console-admin -w
   ```
 
-Le conteneur reçoit les secrets à son démarrage. Pour qu'il prenne un secret changé alors qu'il tourne : redéployer en « remplacer », ou geler puis dégeler la console (`/admin/console/base/geler`, puis `degeler`).
+Le conteneur reçoit les secrets à son démarrage, de l'objet. Pour qu'il prenne un secret changé alors qu'il tourne : geler puis dégeler la console (`/admin/console/base/geler`, puis `degeler`). Ces deux routes répondent 409 tant que l'objet n'a pas le code de la version qui porte le secret (jusqu'à 300 s après `wrangler secret put`) : réessayer ; le dégel fait alors démarrer le conteneur par l'objet neuf, avec le secret neuf. Un « remplacer » le livre aussi, depuis qu'il passe `--durable-objects-code-update-mode immediate` (vu au banc le 01.12.2026 : la révision neuve dès la console revenue).
 
 **L'adresse Neon dans l'objet (décision D9)**, avant toute migration : l'adresse directe (jamais celle du regroupement, en « -pooler »), tapée en masqué, rangée dans l'objet de la console et jamais rendue. Sur Neon, la console la lit d'abord, et redémarre en douceur pour la prendre.
 

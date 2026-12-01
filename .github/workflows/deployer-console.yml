@@ -63,19 +63,37 @@ jobs:
       # « garder » (--containers-rollout=none) : wrangler reprend la configuration du conteneur des versions en service, sans
       # la comparer à wrangler.jsonc (lu dans wrangler 4.162.0, getContainerMetadataForRolloutSkip) ; il ne refuse que si
       # ces versions n'ont pas toutes la même. Un changement de l'image ou de « containers » demande « remplacer ».
+      # « remplacer » passe aussi --durable-objects-code-update-mode immediate (phase 6, lot 8) : sans lui, l'objet de la console,
+      # toujours actif, garde son ancien code jusqu'à 300 s (le report par défaut de Cloudflare depuis le 30.10.2026) ; il
+      # relance alors le conteneur remplacé avec l'ancien environnement (l'ancienne révision, les anciens secrets), et la
+      # console est restée coupée environ 3 minutes au banc (lot 7, M7). Avec lui : l'objet neuf en 10 à 17 s, la coupure du
+      # remplacement 11 s au plus au banc (docs/base-cloudflare/phase-6-lot-8.md, section 5). « garder » garde le report :
+      # les requêtes en cours finissent sur l'ancien code.
+      # Un « remplacer » qui ne change pas l'application de conteneurs (« No changes to be made », vu une fois au banc) laisse
+      # l'ancienne image en service : le flux échoue alors, au lieu de se dire réussi.
       - name: La console, et son image si on la remplace
         env:
           CONTENEUR: ${{ github.event.inputs.conteneur }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ "$CONTENEUR" = garder ]; then deploiement="none"; else deploiement="immediate"; fi
+          if [ "$CONTENEUR" = garder ]; then
+            options=(--containers-rollout=none)
+          else
+            options=(--containers-rollout=immediate --durable-objects-code-update-mode immediate)
+          fi
           for essai in 1 2 3; do
             set +e
-            npx wrangler deploy --tag "${GITHUB_SHA::7}" --containers-rollout="$deploiement" 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
+            npx wrangler deploy --tag "${GITHUB_SHA::7}" "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
             code=${PIPESTATUS[0]}
             set -e
-            [ "$code" = 0 ] && exit 0
+            if [ "$code" = 0 ]; then
+              if [ "$CONTENEUR" = remplacer ] && ! grep -qE "Modified application megga-console-consoleconteneur|NEW.*megga-console-consoleconteneur" "$RUNNER_TEMP/deploiement.log"; then
+                echo "« remplacer » : l'application de conteneurs n'a pas changé, l'ancienne image reste en service. Le Worker est déployé ; relancer, puis regarder « wrangler containers info »."
+                exit 1
+              fi
+              exit 0
+            fi
             grep -q "code: 100146" "$RUNNER_TEMP/deploiement.log" || exit "$code"
             echo "Cloudflare ne trouve pas encore la version (100146) : essai $essai sur 3, nouvel essai dans 30 s."
             sleep 30
