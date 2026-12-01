@@ -11,7 +11,7 @@
 
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { rejouerRegistre } from "./compte.mjs";
+import { fermerLesSessions, rejouerRegistre } from "./compte.mjs";
 
 const ecrire = (flux, objet) => new Promise((ok) => flux.write(`${JSON.stringify(objet)}\n`, () => ok()));
 
@@ -28,16 +28,15 @@ export function tablesDe(db) {
   return new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((l) => String(l.name)));
 }
 
-/** Le registre rejoué sur la base SQLite `chemin` ; rend le résumé. */
-export async function rejouerSurLaBase(chemin, registre) {
-  if (!existsSync(chemin)) return { personnes: 0, effacees: 0, lignes: 0, base: "absente" };
+/** `faire` sur la base SQLite `chemin`, en une transaction, avec secure_delete (les pages libérées remises à zéro). */
+async function dansLaBase(chemin, faire) {
   const db = new DatabaseSync(chemin, { enableForeignKeyConstraints: true });
   try {
     db.exec("PRAGMA busy_timeout = 5000");
     db.exec("PRAGMA secure_delete = ON");
     db.exec("BEGIN IMMEDIATE");
     try {
-      const r = await rejouerRegistre(baseDe(db), registre, tablesDe(db));
+      const r = await faire(baseDe(db), tablesDe(db));
       db.exec("COMMIT");
       return r;
     } catch (e) {
@@ -47,6 +46,21 @@ export async function rejouerSurLaBase(chemin, registre) {
   } finally {
     db.close();
   }
+}
+
+/** Le registre rejoué sur la base SQLite `chemin` ; rend le résumé. */
+export async function rejouerSurLaBase(chemin, registre) {
+  if (!existsSync(chemin)) return { personnes: 0, effacees: 0, lignes: 0, base: "absente" };
+  return dansLaBase(chemin, (b, tables) => rejouerRegistre(b, registre, tables));
+}
+
+/**
+ * Les sessions et les jetons en cours fermés sur la base SQLite `chemin` (compte.mjs, fermerLesSessions) : le service
+ * « restauration » l'appelle après le rejeu du registre, avant d'écrire la lignée neuve ; jamais un démarrage normal.
+ */
+export async function fermerLesSessionsDeLaBase(chemin) {
+  if (!existsSync(chemin)) return { sessions: 0, jetons: 0 };
+  return dansLaBase(chemin, (b, tables) => fermerLesSessions(b, tables));
 }
 
 async function lireEntree() {

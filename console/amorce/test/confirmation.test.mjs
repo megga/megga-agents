@@ -85,7 +85,7 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     console.log(JSON.stringify({ mesure: "confirmation refusée, recopie retenue", duree_ms: duree }));
   });
 
-  it("un compte supprimé ne revient pas par une restauration à un instant d'avant sa suppression", async (t) => {
+  it("un compte supprimé ne revient pas par une restauration à un instant d'avant sa suppression ; les sessions des autres sont fermées", async (t) => {
     const b = await Banc.ouvrir(t);
     const registre = await registreVers(b, t);
     const env = { MEGGA_EFFACEMENTS_URL: registre.url };
@@ -108,13 +108,14 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     assert.ok(o.cible, JSON.stringify(o));
     const s = await b.demarrer({ service: "restauration", attendreSante: false });
     assert.equal((await s.fini).code, 0, s.journal());
-    assert.equal(finDuService(s, "restauration")?.effacees, 1, s.journal());
+    // Le registre rejoué (Ondine), puis toutes les sessions fermées (celle de Paul) avant la lignée neuve.
+    assert.deepEqual([finDuService(s, "restauration")?.effacees, finDuService(s, "restauration")?.sessions], [1, 1], s.journal());
     await b.harnais("terminer");
     const p2 = await b.demarrer({ env });
     // La lignée neuve est écrite sans Ondine : au démarrage qui suit, le rejeu ne trouve plus rien à effacer.
     assert.equal(finDuService(p2, "restauration", "")?.effacees, 0, p2.journal());
     assert.deepEqual((await lire(b.port, "/comptes")).comptes, ["paul"]);
-    assert.deepEqual([(await lire(b.port, "/compte?id=ondine")).lignes, (await lire(b.port, "/compte?id=paul")).lignes], [0, LIGNES_DU_COMPTE.length]);
+    assert.deepEqual([(await lire(b.port, "/compte?id=ondine")).lignes, (await lire(b.port, "/compte?id=paul")).lignes], [0, LIGNES_DU_COMPTE.length - 1]); // Paul : tout sauf sa session
     assert.deepEqual(await b.lignes(), ["avant"]);
   });
 

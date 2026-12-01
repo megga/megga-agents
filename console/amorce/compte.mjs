@@ -109,3 +109,26 @@ export async function rejouerRegistre(tx, registre, tables = null) {
   }
   return { personnes: vus.size, effacees, lignes };
 }
+
+/**
+ * Ce qu'une restauration ferme (décision de Julien du 01.12.2026 ; docs/base-cloudflare/phase-6-lot-4.md, section 7) :
+ * toutes les sessions, et les jetons en cours de Better Auth (verification : une remise du mot de passe, un défi de double
+ * authentification, un appareil de confiance). La confirmation par la recopie protège d'une panne, pas d'une restauration
+ * volontaire à un instant d'avant une révocation : ce qui a été fermé après cet instant reviendrait. Tout le monde se
+ * reconnecte ; les comptes, leurs facteurs et leurs clés ne changent pas.
+ */
+export const FERMEES_A_LA_RESTAURATION = Object.freeze(["session", "verification"]);
+
+/**
+ * @param {BaseDeRejeu} tx
+ * @param {Set<string> | null} [tables]
+ * @returns {Promise<{ sessions: number; jetons: number }>}
+ */
+export async function fermerLesSessions(tx, tables = null) {
+  /** @type {Record<string, number>} */
+  const n = {};
+  // Une table absente (une base d'un export ancien) : rien à fermer.
+  for (const table of FERMEES_A_LA_RESTAURATION) n[table] = tables && !tables.has(table) ? 0 : (await tx.ecrire(`DELETE FROM ${nom(table)}`)).changements;
+  return { sessions: n.session, jetons: n.verification };
+}
+
