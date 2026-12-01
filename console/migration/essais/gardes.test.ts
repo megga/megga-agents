@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { basePostgres } from "@/lib/donnees/postgres";
-import { copier, revenir, verifier } from "../migration";
+import { type BaseDeRejeu, copier, revenir, verifier } from "../migration";
 import { type BaseNeon, SANS_POSTGRES, creerParLeCodeSur, dossierTemporaire, nouvelleBaseNeon } from "./aides";
 
 const CONSOLE = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -176,11 +176,9 @@ test("le registre rejoué sur la copie : les tables touchées, comparées par le
     await neon.retirer();
     const chemin = d.chemin("base.db");
     const registre = { cle: "c".repeat(64), entrees: [{ e: "e".repeat(64), quand: 1 }] };
-    // Le rejeu de la console n'existe pas encore (lot 4) : un rejeu d'essai efface les agents de u1.
-    const rejouer = async (cible: string) => {
-      const db = new DatabaseSync(cible);
-      const n = Number(db.prepare("DELETE FROM agent WHERE utilisateur = 'u1'").run().changes);
-      db.close();
+    // Un rejeu d'essai, au contrat du rejeu (la base dans sa transaction) : il efface les agents de u1.
+    const rejouer = async (base: BaseDeRejeu) => {
+      const n = (await base.ecrire("DELETE FROM agent WHERE utilisateur = ?", "u1")).changements;
       return { effacees: 1, lignes: n };
     };
     const r = await copier({ neon: neon.url, chemin, registre, rejouer });

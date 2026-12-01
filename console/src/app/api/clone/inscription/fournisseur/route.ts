@@ -81,7 +81,13 @@ export async function DELETE(requete: Request): Promise<Response> {
   if ((await cloneDe(b, s.user.id)) || !(await attenteDe(b, s.user.id))) return refus(409, TC.erreurGenerale);
   // La session d'abord (ses cookies repartent avec la réponse), puis tout le compte.
   const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
-  await effacerCompteEnAttente(b, s.user.id);
+  // Sous l'option B, le registre d'effacements d'abord, puis la recopie confirmée (lib/clone.ts) : sinon, 503.
+  try {
+    await effacerCompteEnAttente(b, s.user.id);
+  } catch (e) {
+    console.error("compte pas fini, effacement :", e instanceof Error ? e.name : "panne");
+    return refus(503, TC.erreurGenerale);
+  }
   const r = repondre(204);
   for (const cookie of sortie?.headers.getSetCookie() ?? []) r.headers.append("set-cookie", cookie);
   return r;

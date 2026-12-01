@@ -107,7 +107,7 @@ export function objet({ env = {}, secrets = null, options = {}, sansNom = false 
     container: c,
     blockConcurrencyWhile: (f) => f(),
     waitUntil: (p) => attentes.push(p),
-    exports: { CourrielSortant: (o) => ({ courriel: o }), Reserve: ({ props }) => ({ reserve: props }), Exports: ({ props }) => ({ exports: props }) },
+    exports: { CourrielSortant: (o) => ({ courriel: o }), Reserve: ({ props }) => ({ reserve: props }), Exports: ({ props }) => ({ exports: props }), EffacementsSortant: ({ props }) => ({ effacements: props }) },
   };
   const o = new ConsoleConteneur(ctx, { ...VARS, ...SECRETS, ADMIN_TOKEN: ADMIN, RECOPIES_EU: new R2Simule(), EXPORTS_EU: new R2Simule(), SAUVEGARDES_CLE_PUBLIQUE: CLE_PUBLIQUE, ...env });
   o.attenteMs = 300; // une visite abandonne vite dans les essais

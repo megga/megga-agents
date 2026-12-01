@@ -39,6 +39,7 @@ import {
   secretApple,
 } from "./fournisseurs";
 import { estAdressePhoto } from "./photo-adresse";
+import { recopieConfirmee } from "./recopie-confirmee";
 import { AUTRE_COMPTE, enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
 import { TC } from "./textes-clone";
@@ -698,6 +699,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       // tiret d'un code tapé sans lui (lib/preuve.ts, codeSecours).
       twoFactor({ issuer: "MEGGA", allowPasswordless: true }),
       passkey({ rpName: "MEGGA", rpID: rpIdDe(env), ...(originesCle(env).length ? { origin: originesCle(env) } : {}) }),
+      recopieConfirmee(CHEMINS_REVOCATION),
       nextCookies(),
     ],
   };

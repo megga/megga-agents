@@ -10,9 +10,12 @@
 //   entier ; puis le registre d'effacements rejoué (avant la recopie) et les empreintes attendues de la recopie.
 // - verifier : après une vraie restauration depuis R2 (l'amorce) : Neon toujours en lecture seule et inchangé depuis la copie,
 //   la base restaurée égale aux empreintes attendues, et 100 lignes au hasard par table comparées à Neon.
-// - revenir : la base Neon rendue à l'écriture et sans autre session ; ses tables vidées et remplies depuis la base locale dans
-//   une seule transaction (OVERRIDING SYSTEM VALUE pour admin_journal.id, puis l'identité remise au-dessus) ; le registre
-//   rejoué sur Neon ; puis ses empreintes égales à celles de la base locale, et 100 lignes au hasard.
+// - revenir : la base Neon rendue à l'écriture et sans autre session ; dans une seule transaction, sous le verrou : Neon
+//   comparé aux empreintes que l'objet garde de lui (celles de la copie, ou d'après l'écriture d'un retour qui a échoué) et
+//   refusé s'il a changé ; ses tables vidées et remplies depuis la base locale (OVERRIDING SYSTEM VALUE pour
+//   admin_journal.id, puis l'identité remise au-dessus) ; le registre rejoué ; ses empreintes égales à celles de la base
+//   locale, et 100 lignes au hasard ; un écart annule tout (ROLLBACK). Validé, une relecture par une session neuve, et les
+//   empreintes de Neon d'après l'écriture rendues à l'objet (relecture de la phase 6, point 8).
 //
 // Rien ne sort qu'on ne puisse journaliser : des noms de tables, des comptes, des durées, des empreintes (des hachés, remis
 // à l'objet seul), jamais une adresse ni une valeur.
@@ -51,12 +54,59 @@ import { exigerConsole, exigerListe } from "./schema";
 /** Le registre d'effacements de la console, tel que la réserve le rend (GET /_effacements) : {cle, entrees}. */
 export type Registre = { cle?: unknown; entrees?: unknown };
 
+/** Une base aux méthodes de la console (src/lib/donnees/base.ts) que le rejeu emploie, déjà dans une transaction. */
+export type BaseDeRejeu = {
+  tous(sql: string, ...params: unknown[]): Promise<Record<string, unknown>[]>;
+  ecrire(sql: string, ...params: unknown[]): Promise<{ changements: number }>;
+};
+
 /**
- * Le rejeu du registre sur une base : `cible` est le chemin de la base SQLite (la copie) ou l'adresse de Neon (le retour).
- * Il rend le nombre de personnes effacées et de lignes touchées. Il n'existe pas encore pour la console (lot 4, D6) : sans
- * lui, un registre non vide fait refuser l'étape, jamais oublier un effacement.
+ * Le rejeu du registre (phase 6, lot 4 ; relecture de la phase 6, point 5 : un seul contrat) : console/amorce/compte.mjs,
+ * rejouerRegistre, la fonction même de la suppression en ligne et de l'amorce. Il reçoit la base déjà dans sa transaction :
+ * la copie SQLite à la copie, Neon dans la transaction de son écriture au retour. Il rend le nombre de personnes effacées et
+ * de lignes touchées. Sans lui, un registre non vide fait refuser l'étape, jamais oublier un effacement.
  */
-export type Rejeu = (cible: string, registre: Registre) => Promise<{ effacees: number; lignes: number }>;
+export type Rejeu = (base: BaseDeRejeu, registre: Registre, tables?: Set<string> | null) => Promise<{ effacees: number; lignes: number }>;
+
+/** La copie SQLite aux méthodes du rejeu. */
+function rejeuSqlite(db: DatabaseSync): BaseDeRejeu {
+  const p = (x: unknown[]) => x as (string | number | null)[];
+  return {
+    tous: async (sql, ...params) => db.prepare(sql).all(...p(params)) as Record<string, unknown>[],
+    ecrire: async (sql, ...params) => ({ changements: Number(db.prepare(sql).run(...p(params)).changes) }),
+  };
+}
+
+/** Neon (la session d'écriture, dans sa transaction) aux méthodes du rejeu : chaque « ? » devient $1, $2, et ainsi de suite. */
+function rejeuPostgres(c: pg.Client): BaseDeRejeu {
+  const numeroter = (sql: string) => {
+    let i = 0;
+    return sql.replace(/[?]/g, () => "$" + String(++i));
+  };
+  return {
+    tous: async (sql, ...params) => (await c.query(numeroter(sql), params)).rows as Record<string, unknown>[],
+    ecrire: async (sql, ...params) => ({ changements: (await c.query(numeroter(sql), params)).rowCount ?? 0 }),
+  };
+}
+
+/** Le rejeu sur la copie SQLite, en une transaction, avec secure_delete : les pages libérées sont remises à zéro. */
+async function rejouerSurLaCopie(chemin: string, registre: Registre, rejouer: Rejeu): Promise<{ effacees: number; lignes: number }> {
+  const db = ouvrirLocale(chemin, false);
+  try {
+    db.exec("PRAGMA secure_delete = ON");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const r = await rejouer(rejeuSqlite(db), registre, null);
+      db.exec("COMMIT");
+      return r;
+    } catch (e) {
+      if (db.isTransaction) db.exec("ROLLBACK");
+      throw e;
+    }
+  } finally {
+    db.close();
+  }
+}
 
 type Durees = Record<string, number>;
 
@@ -192,7 +242,7 @@ export async function copier(o: { neon: string | undefined; chemin: string; regi
     await c.query("COMMIT");
     // Le rejeu, avant la recopie : une personne effacée n'entre jamais dans R2.
     const rejeu = entrees(o.registre).length && o.rejouer
-      ? await chrono(durees, "rejeu", () => o.rejouer!(chemin, o.registre!))
+      ? await chrono(durees, "rejeu", () => rejouerSurLaCopie(chemin, o.registre!, o.rejouer!))
       : { effacees: 0, lignes: 0 };
     let attendu = copie;
     if (rejeu.lignes) {
@@ -275,12 +325,26 @@ function paquetDe(colonnes: number): number {
   return Math.max(1, Math.min(500, Math.floor(60_000 / colonnes)));
 }
 
+/** Ce que le retour fait dans la transaction de l'écriture, sous le verrou (relecture de la phase 6, point 8). */
+type DansLaTransaction = {
+  /** Avant toute écriture : lever un Refus annule tout, Neon reste tel qu'il était. */
+  avant?: (c: pg.Client) => Promise<void>;
+  /** Après l'écriture, avant la validation : faux annule tout (ROLLBACK). */
+  avantValidation?: (c: pg.Client) => Promise<boolean>;
+};
+
 /**
  * Les tables de Neon vidées et remplies depuis la base locale, dans une seule transaction, toutes les tables verrouillées
  * (30 s d'attente au plus) ; admin_journal.id gardé (OVERRIDING SYSTEM VALUE), puis l'identité remise au-dessus du
- * dernier numéro que SQLite a donné. Rend le nombre de lignes.
+ * dernier numéro que SQLite a donné. Rend le nombre de lignes, et si la transaction est validée.
  */
-async function remplirNeon(c: pg.Client, db: DatabaseSync, assainies: Record<string, number>, comptesLocaux: number): Promise<number> {
+async function remplirNeon(
+  c: pg.Client,
+  db: DatabaseSync,
+  assainies: Record<string, number>,
+  comptesLocaux: number,
+  dans: DansLaTransaction = {},
+): Promise<{ lignes: number; validee: boolean }> {
   let n = 0;
   await c.query("BEGIN READ WRITE");
   try {
@@ -295,6 +359,7 @@ async function remplirNeon(c: pg.Client, db: DatabaseSync, assainies: Record<str
       const chezNeon = Number(rows[0]?.n ?? 0);
       if (chezNeon > 0) throw new Refus(`la base locale n'a aucun compte, la base Neon en a ${chezNeon} : rien n'est ramené`);
     }
+    await dans.avant?.(c);
     for (const table of [...TABLES].reverse()) await c.query(`DELETE FROM public.${nomSql(table.nom)}`);
     for (const table of TABLES) {
       const colonnes = table.colonnes.map(([col]) => col);
@@ -319,6 +384,10 @@ async function remplirNeon(c: pg.Client, db: DatabaseSync, assainies: Record<str
     const prochain = identiteSqlite(db) + 1;
     if (!Number.isSafeInteger(prochain)) throw new Refus("identité hors des bornes");
     await c.query(`ALTER TABLE public.${nomSql(IDENTITE.table)} ALTER COLUMN ${nomSql(IDENTITE.colonne)} RESTART WITH ${prochain}`);
+    if (dans.avantValidation && !(await dans.avantValidation(c))) {
+      await c.query("ROLLBACK");
+      return { lignes: n, validee: false };
+    }
     const fin = await c.query("COMMIT");
     // Sur une transaction en erreur, Postgres répond ROLLBACK à COMMIT, sans erreur : rien n'est validé.
     if (fin.command !== "COMMIT") throw new Refus("le retour n'a pas été validé par Neon");
@@ -326,7 +395,7 @@ async function remplirNeon(c: pg.Client, db: DatabaseSync, assainies: Record<str
     await c.query("ROLLBACK").catch(() => undefined);
     throw e;
   }
-  return n;
+  return { lignes: n, validee: true };
 }
 
 export type ResumeRetour = {
@@ -341,6 +410,10 @@ export type ResumeRetour = {
   touchees: string[];
   assainies: Record<string, number>;
   durees: Durees;
+  /** Neon a-t-il été écrit (la transaction validée) ? */
+  ecrit: boolean;
+  /** Les empreintes de Neon d'après l'écriture, seulement si elle est validée : l'objet les garde (point 8). */
+  neon?: Empreintes;
 };
 
 /**
@@ -349,7 +422,7 @@ export type ResumeRetour = {
  * c'est au service « migration » de le faire avant (l'amorce lui passe la main sans rien restaurer). Une base locale sans
  * aucun compte est refusée quand Neon en a (remplirNeon).
  */
-export async function revenir(o: { neon: string | undefined; chemin: string; registre?: Registre; rejouer?: Rejeu }): Promise<ResumeRetour> {
+export async function revenir(o: { neon: string | undefined; chemin: string; registre?: Registre; rejouer?: Rejeu; neonAttendu?: unknown }): Promise<ResumeRetour> {
   const durees: Durees = {};
   const chemin = exigerChemin(o.chemin);
   if (!baseLocaleExiste(chemin)) throw new Refus("base locale absente : rien à ramener");
@@ -365,7 +438,15 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
     db.exec("BEGIN");
     const source = await chrono(durees, "empreintes_locale", () => empreintesSqlite(db));
     const assainies: Record<string, number> = {};
-    let lignes: number;
+    // Les empreintes que l'objet garde de Neon : celles de la copie, ou d'après l'écriture d'un retour qui a échoué (point 8).
+    // Absentes (une migration d'avant ce changement) : pas de comparaison, comme avant.
+    const reference = o.neonAttendu === undefined || o.neonAttendu === null ? null : empreintesValides(o.neonAttendu);
+    if (o.neonAttendu !== undefined && o.neonAttendu !== null && !reference) throw new Refus("empreintes de Neon reçues illisibles : rien n'est ramené");
+    let rejeu = { effacees: 0, lignes: 0 };
+    let neon: Empreintes = {};
+    let ecartsEmpreintes: string[] = [];
+    let hasard: { ecarts: string[]; comparees: number } = { ecarts: [], comparees: 0 };
+    let ecrit: { lignes: number; validee: boolean };
     const e = await sessionDEcriture(url);
     try {
       const autres = await autresSessions(e);
@@ -373,25 +454,58 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
       const schema = await lireSchemaPostgres(e);
       exigerConsole(schema);
       exigerListe(schema, "postgres", "Neon");
-      lignes = await chrono(durees, "copie", () => remplirNeon(e, db, assainies, source.user?.lignes ?? 0));
+      ecrit = await chrono(durees, "copie", () =>
+        remplirNeon(e, db, assainies, source.user?.lignes ?? 0, {
+          // Sous le verrou, avant toute écriture : Neon a-t-il changé depuis la copie ? Identique à la base locale, c'est
+          // l'écriture d'un retour d'avant dont le compte rendu s'est perdu (une coupure au COMMIT, l'outil tué) : la refaire
+          // ne change rien. Sinon, quelqu'un l'a écrit : refus, rien n'est écrasé.
+          avant: reference
+            ? async (c) => {
+                const actuel = await chrono(durees, "empreintes_neon_avant", () => empreintesPostgres(c));
+                // Les curseurs des empreintes restent ouverts quand leur dernier paquet est incomplet (postgres.ts, curseur) :
+                // dans cette transaction, l'un d'eux sur admin_journal ferait refuser l'ALTER TABLE de l'identité, plus loin.
+                await c.query("CLOSE ALL");
+                const change = comparer(reference, actuel);
+                if (change.length && comparer(source, actuel).length) {
+                  throw new Refus(`Neon a changé depuis la copie (${change.length} table(s) : ${change.slice(0, 5).join(", ")}) : rien n'est ramené`);
+                }
+              }
+            : undefined,
+          // Avant la validation : le registre rejoué, puis Neon comparé à la base locale (empreintes et 100 lignes au
+          // hasard), dans la même transaction. Un écart annule tout : Neon reste tel qu'il était.
+          avantValidation: async (c) => {
+            if (entrees(o.registre).length && o.rejouer) rejeu = await chrono(durees, "rejeu", () => o.rejouer!(rejeuPostgres(c), o.registre!, null));
+            neon = await chrono(durees, "empreintes_neon", () => empreintesPostgres(c));
+            ecartsEmpreintes = comparer(source, neon);
+            hasard = await chrono(durees, "lignes_au_hasard", () => auHasard(Object.keys(source), "sqlite", c, db));
+            return !ecartsEmpreintes.length && !hasard.ecarts.length;
+          },
+        }),
+      );
     } finally {
       await e.end().catch(() => undefined);
     }
-    const rejeu = entrees(o.registre).length && o.rejouer ? await chrono(durees, "rejeu", () => o.rejouer!(url, o.registre!)) : { effacees: 0, lignes: 0 };
-    const c = await sessionDeLecture(url);
-    try {
-      await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-      const neon = await chrono(durees, "empreintes_neon", () => empreintesPostgres(c));
-      const ecarts = comparer(source, neon);
-      const hasard = await chrono(durees, "lignes_au_hasard", () => auHasard(Object.keys(source), "sqlite", c, db));
-      await c.query("COMMIT");
-      return {
-        ok: true, ecarts: [...new Set([...ecarts, ...hasard.ecarts])].sort(), ecarts_empreintes: ecarts, ecarts_hasard: hasard.ecarts,
-        comparees: hasard.comparees, lignes, tables: TABLES.length, effacees: rejeu.effacees, touchees: [], assainies, durees,
-      };
-    } finally {
-      await c.end().catch(() => undefined);
+    const commun = { ok: true as const, comparees: hasard.comparees, lignes: ecrit.lignes, tables: TABLES.length, effacees: rejeu.effacees, touchees: [], assainies, durees };
+    if (!ecrit.validee) {
+      return { ...commun, ecarts: [...new Set([...ecartsEmpreintes, ...hasard.ecarts])].sort(), ecarts_empreintes: ecartsEmpreintes, ecarts_hasard: hasard.ecarts, ecrit: false };
     }
+    // Validé : Neon porte cette écriture, ses empreintes partent à l'objet. Puis une relecture par une session neuve : ce qui
+    // est validé est ce qui a été vérifié. Une relecture qui échoue ou diffère n'est jamais un refus (l'écriture est faite,
+    // ses empreintes doivent remonter) : les tables qui diffèrent, ou toutes, en écarts ; la console reste sur l'option B.
+    let relues: string[];
+    try {
+      const c = await sessionDeLecture(url);
+      try {
+        await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        relues = comparer(neon, await chrono(durees, "relecture", () => empreintesPostgres(c)));
+        await c.query("COMMIT");
+      } finally {
+        await c.end().catch(() => undefined);
+      }
+    } catch {
+      relues = TABLES.map((t) => t.nom);
+    }
+    return { ...commun, ecarts: relues, ecarts_empreintes: relues, ecarts_hasard: [], ecrit: true, neon };
   } finally {
     db.close();
   }

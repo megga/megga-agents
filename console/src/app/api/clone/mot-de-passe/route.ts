@@ -7,6 +7,7 @@ import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { essaiPermis } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { confirme } from "@/lib/donnees/recopie";
 import { aUnMotDePasse } from "@/lib/fournisseurs";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
 import { T } from "@/lib/textes";
@@ -54,6 +55,8 @@ export async function POST(requete: Request): Promise<Response> {
         if (l.id !== s.session.id) await contexte.internalAdapter.deleteSession(l.token);
       await revoquerClone(b, s.user.id);
     }
+    // D3 (phase 6 de la base, lot 4) : le mot de passe créé et les sessions fermées ne sont acquittés que recopiés.
+    if (!(await confirme())) return refus(503, TC.erreurGenerale);
     return repondre(204);
   }
   let entetes: Headers;

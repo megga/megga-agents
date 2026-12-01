@@ -135,3 +135,88 @@ export async function etatRecopie(
   }
   return d;
 }
+
+/** Le nom d'une erreur, jamais son message (il pourrait citer un chemin ou une adresse). */
+const nomErreur = (e: unknown) => {
+  const x = e as { cause?: { code?: unknown }; code?: unknown; name?: unknown } | null;
+  const code = x?.cause?.code ?? x?.code;
+  return typeof code === "string" ? code : typeof x?.name === "string" ? x.name : "erreur";
+};
+
+/** Une écriture de sécurité que la recopie n'a pas confirmée : le geste n'est pas acquitté (503), la personne recommence. */
+export class RecopieNonConfirmee extends Error {}
+
+/** Le délai d'une confirmation, tout compris (phase-6.md, section 6 : 10 s au plus). */
+export const CONFIRMATION_MS = 10_000;
+
+/**
+ * D3 (phase 6, lot 4 ; phase-6.md, section 6, option 1) : une écriture de sécurité de la console n'est acquittée que
+ * recopiée dans R2. POST /sync avec wait sur la socket de contrôle de Litestream : la recopie locale, puis l'envoi ; le
+ * TXID recopié doit atteindre le TXID local de l'appel, donc l'écriture qui le précède. 10 s au plus, la socket comprise
+ * (Litestream reçoit une seconde de moins, pour que sa propre réponse arrive avant la coupure). Hors de l'option B (Neon, le
+ * poste, les essais, les parcours), le commit suffit : null, rien ne change. Rend { txid, ms } ; lève RecopieNonConfirmee.
+ * Comme noyau/base_locale.py (confirmer), en plus strict : une réponse sans TXID local est un refus.
+ */
+export async function confirmer(env: Env = process.env, delaiMs = CONFIRMATION_MS): Promise<{ txid: number; ms: number } | null> {
+  if (!sousRecopie(env)) return null;
+  const socket = env.MEGGA_LITESTREAM_SOCKET;
+  const chemin = env.CONSOLE_BASE;
+  if (!socket || !chemin) throw new RecopieNonConfirmee("recopie sans socket de contrôle ou sans base");
+  const debut = performance.now();
+  let r: Record<string, unknown>;
+  try {
+    r = await litestream(socket, "POST", "/sync", { path: chemin, wait: true, timeout: Math.max(1, Math.floor(delaiMs / 1000) - 1) }, delaiMs);
+  } catch (e) {
+    throw new RecopieNonConfirmee(`recopie non confirmée (${nomErreur(e)})`);
+  }
+  const local = entier(r.txid);
+  const recopie = entier(r.replicated_txid);
+  if (!local) throw new RecopieNonConfirmee("recopie non confirmée (réponse sans TXID)");
+  if (recopie < local) throw new RecopieNonConfirmee(`recopie en retard (${recopie} < ${local})`);
+  const ms = Math.round(performance.now() - debut);
+  console.log(JSON.stringify({ evt: "recopie_confirmee", txid: local, ms }));
+  return { txid: local, ms };
+}
+
+/** Pour une route : vrai si le geste est confirmé (ou hors de l'option B) ; faux, et la raison au journal, sinon. */
+export async function confirme(env: Env = process.env): Promise<boolean> {
+  try {
+    await confirmer(env);
+    return true;
+  } catch (e) {
+    if (!(e instanceof RecopieNonConfirmee)) throw e;
+    console.error(JSON.stringify({ evt: "recopie_non_confirmee", raison: e.message }));
+    return false;
+  }
+}
+
+/** Le registre d'effacements n'a pas inscrit la personne : rien n'est effacé. */
+export class RegistreInjoignable extends Error {}
+
+/** L'adresse que le conteneur appelle pour inscrire un effacement : elle n'existe que pour lui (l'objet l'intercepte). */
+const EFFACEMENTS_URL = "http://effacements.megga.internal";
+
+/**
+ * D6 (phase 6, lot 4) : avant d'effacer un compte, sa demande entre au registre d'effacements de l'objet
+ * (porte/src/effacements.js : une empreinte HMAC à clé de « compte:<identifiant> », jamais l'identifiant ni une adresse),
+ * comme AgentClient.effacerPersonne pour un client du noyau. Chaque restauration rejoue le registre (amorce/effacements.mjs) :
+ * le compte ne revient jamais. L'objet n'inscrit que pour le bail en service. Hors de l'option B, rien : la base Neon fait
+ * foi. Lève RegistreInjoignable si l'objet n'a pas inscrit.
+ */
+export async function inscrireEffacement(utilisateur: string, env: Env = process.env): Promise<void> {
+  if (!sousRecopie(env)) return;
+  let r: Response;
+  try {
+    r = await fetch(`${env.MEGGA_EFFACEMENTS_URL ?? EFFACEMENTS_URL}/inscrire`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ personne: `compte:${utilisateur}` }),
+      signal: AbortSignal.timeout(CONFIRMATION_MS),
+      cache: "no-store",
+    });
+  } catch (e) {
+    throw new RegistreInjoignable(`registre d'effacements injoignable (${nomErreur(e)})`);
+  }
+  await r.body?.cancel().catch(() => undefined);
+  if (!r.ok) throw new RegistreInjoignable(`registre d'effacements : refus ${r.status}`);
+}

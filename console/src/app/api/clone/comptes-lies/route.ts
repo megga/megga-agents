@@ -5,6 +5,7 @@ import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { confirme } from "@/lib/donnees/recopie";
 import { estFournisseur, revoquerApple } from "@/lib/fournisseurs";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
 import { T } from "@/lib/textes";
@@ -65,5 +66,7 @@ export async function POST(requete: Request): Promise<Response> {
   await b.ecrire("DELETE FROM account WHERE id = ?", cible.id);
   await b.ecrire("DELETE FROM compte_fournisseur WHERE utilisateur = ? AND fournisseur = ?", s.user.id, f);
   await noterActivite(b, s.user.id, `${f}_delie`, contexteDe(requete.headers));
+  // D3 (phase 6 de la base, lot 4) : un accès retiré n'est acquitté que recopié (sous l'option B ; sinon, 503).
+  if (!(await confirme())) return refus(503, TC.erreurGenerale);
   return repondre(204);
 }

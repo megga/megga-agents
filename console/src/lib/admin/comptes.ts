@@ -8,6 +8,7 @@ import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
 import { cloneDe, revoquerClone } from "@/lib/clone";
+import { exigerRecopie } from "./recopie";
 
 // Les comptes de la console (la table user de Better Auth et leurs agents), leur fiche, les totaux de la vue d'ensemble ;
 // suspendre, réactiver, déconnecter partout. Le bannissement est celui de l'extension admin de Better Auth (auth.ts), ses routes
@@ -290,6 +291,8 @@ export async function suspendre(b: Base, a: Acces, id: string, corps: unknown, m
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
   });
   await revoquerClone(b, id); // les sessions de la porte de son clone aussi, après la transaction
+  // D3 (phase 6 de la base, lot 4) : une suspension n'est acquittée que recopiée.
+  await exigerRecopie();
 }
 
 export async function reactiver(b: Base, a: Acces, id: string, ad: AdaptateurComptes): Promise<void> {
@@ -302,6 +305,8 @@ export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurC
   await exigerCompte(b, a, id);
   await ad.deleteUserSessions(id);
   await revoquerClone(b, id);
+  // D3 (phase 6 de la base, lot 4) : des sessions fermées ne sont acquittées que recopiées.
+  await exigerRecopie();
 }
 
 /**
@@ -317,6 +322,8 @@ export async function retirerDoubleAuthentification(b: Base, a: Acces, id: strin
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
   });
   await revoquerClone(b, id);
+  // D3 (phase 6 de la base, lot 4) : la double authentification retirée n'est acquittée que recopiée.
+  await exigerRecopie();
 }
 
 /**
