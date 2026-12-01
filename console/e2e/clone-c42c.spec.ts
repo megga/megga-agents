@@ -63,9 +63,9 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
-  await page.getByText("J'ai 18 ans ou plus").click();
-  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();

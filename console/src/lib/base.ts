@@ -1,4 +1,5 @@
 import "server-only";
+import { creerTableAccords } from "./accords";
 import { creerTableRelances } from "./admin/clones";
 import { creerTablesAdmin } from "./admin/tables";
 import { creerTableClone } from "./clone";
@@ -40,6 +41,7 @@ export async function preparer(b: Base): Promise<void> {
   await creerTableDepart(b);
   await creerTableSupport(b);
   await creerTablesFournisseurs(b);
+  await creerTableAccords(b);
 }
 
 /** La base de la console, ouverte une fois ; ses tables sont prêtes après pret(). */

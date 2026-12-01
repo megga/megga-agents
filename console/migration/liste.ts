@@ -100,6 +100,8 @@ export const TABLES: readonly Table[] = [
   t("clone_depart", ["id"], textes("id", "raison", "precisions", "le")),
   t("clone_support", ["utilisateur"], textes("utilisateur", "identifiant", "cree_le")),
   t("compte_fournisseur", ["utilisateur", "fournisseur"], [...textes("utilisateur", "fournisseur", "adresse"), ["garantie", "entier"], ["lie_le", "texte"]]),
+  // Les accords d'un compte (lib/accords.ts ; lot 1 de l'audit, 01.12.2026) : retire_le vide tant que l'accord tient.
+  t("compte_accord", ["utilisateur", "accord"], textes("utilisateur", "accord", "version", "donne_le", "retire_le")),
 ];
 
 /**

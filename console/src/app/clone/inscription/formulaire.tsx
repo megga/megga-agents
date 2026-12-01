@@ -4,7 +4,7 @@ import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
@@ -12,12 +12,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Fournisseur } from "@/lib/fournisseurs";
+import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
 
 // L'inscription d'un clone (lot C1.4b ; toile Connexion du 29.11.2026), en deux temps :
 // 1. Google, Microsoft, Apple, ou l'e-mail et le mot de passe ;
-// 2. « Presque fini » : le prénom, le pays, la majorité et les accords ; puis, sans fenêtre de confirmation (toile v272), le code
+// 2. « Presque fini » : le prénom, le pays et les deux accords (lot 1 de l'audit : les conditions acceptées, la politique lue,
+//    chacune avec le lien vers son texte sur megga.ai ; le bouton éteint tant qu'elles ne sont pas cochées) ; puis, sans fenêtre de confirmation (toile v272), le code
 //    reçu à l'adresse quand elle n'est pas garantie (l'e-mail, Microsoft, un compte Google hors Gmail et Workspace), et la
 //    naissance du clone.
 // Un compte né d'un fournisseur (compte) commence au deuxième temps, avec son adresse et son prénom ; « Changer de compte »
@@ -32,16 +34,28 @@ type Pays = { code: string; nom: string };
 /** Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». */
 export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
 
-/** Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche ; la case et son libellé ensemble. */
+/**
+ * Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche, centrée sur sa ligne (toile v252) ; la
+ * case et son libellé ensemble. Un lien du libellé s'ouvre sans cocher la case.
+ */
 function Case({ id, coche, onChange, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-start gap-2.5 text-[14px] leading-5 text-ink">
+    <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-ink">
       <input id={id} type="checkbox" checked={coche} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-      <span className="mt-px grid size-[18px] flex-none place-items-center rounded-md bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
+      <span className="grid size-[18px] flex-none place-items-center rounded-md bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
         <CheckIcon className="size-[11px] text-white" strokeWidth={3} aria-hidden />
       </span>
       <span>{children}</span>
     </label>
+  );
+}
+
+/** Le lien vers un texte légal, sur le site (jamais une page du logiciel) : un nouvel onglet, souligné comme la toile. */
+function LienLegal({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-ink underline underline-offset-[3px] hover:text-white">
+      {children}
+    </a>
   );
 }
 
@@ -59,10 +73,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const [parrain, setParrain] = useState(depuisLien);
   const [motDePasse, setMotDePasse] = useState("");
   const [choix, setChoix] = useState<Pays | null>(null);
-  const [majeur, setMajeur] = useState(false);
-  const [traitement, setTraitement] = useState(false);
-  const [comptes, setComptes] = useState(false);
-  const [ue, setUe] = useState(false);
+  const [conditions, setConditions] = useState(false);
+  const [confidentialite, setConfidentialite] = useState(false);
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
   const [envoi, setEnvoi] = useState(false);
   const [attente, setAttente] = useState(false);
@@ -98,8 +110,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     e.preventDefault();
     setErreur(null);
     if (!choix) return setErreur(TC.erreurChamps);
-    if (!majeur) return setErreur(TC.erreurMajeur);
-    if (!traitement || !comptes) return setErreur(TC.erreurAccords);
+    if (!conditions || !confidentialite) return; // le bouton est éteint tant que les deux cases ne sont pas cochées
     // Un simple choix ne se confirme pas (règle de Julien) : « Créer mon compte » envoie le code, ou crée le compte.
     if (!avecCode) return creer();
     if (await demanderCode()) setEtape("code");
@@ -122,7 +133,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     if (!choix) return;
     setErreur(null);
     setEnvoi(true);
-    const accords = { pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue, ...(parrain ? { parrain } : {}) };
+    const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -278,10 +289,14 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
           />
         </div>
         <div className="mt-1 flex flex-col gap-3">
-          {choix?.code === "CH" && <Case id="ue" coche={ue} onChange={setUe}>{TC.accordUe}</Case>}
-          <Case id="majeur" coche={majeur} onChange={setMajeur}>{TC.majeur}</Case>
-          <Case id="traitement" coche={traitement} onChange={setTraitement}>{TC.accordTraitement}</Case>
-          <Case id="comptes" coche={comptes} onChange={setComptes}>{TC.accordComptes}</Case>
+          <Case id="conditions" coche={conditions} onChange={setConditions}>
+            {TC.accordConditions.avant}
+            <LienLegal href={LIENS_LEGAUX.conditions}>{TC.accordConditions.lien}</LienLegal>
+          </Case>
+          <Case id="confidentialite" coche={confidentialite} onChange={setConfidentialite}>
+            {TC.accordConfidentialite.avant}
+            <LienLegal href={LIENS_LEGAUX.confidentialite}>{TC.accordConfidentialite.lien}</LienLegal>
+          </Case>
         </div>
         <Erreur texte={erreur} />
         <Actions
@@ -291,7 +306,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
             </button>
           }
         >
-          <Button type="submit" disabled={envoi} className={BOUTON}>{avecCode ? TC.continuer : TC.creer}</Button>
+          <Button type="submit" disabled={envoi || !conditions || !confidentialite} className={conditions && confidentialite ? BOUTON : BOUTON_ETEINT}>
+            {avecCode ? TC.continuer : TC.creer}
+          </Button>
         </Actions>
       </form>
     </EntreeClone>

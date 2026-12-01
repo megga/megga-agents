@@ -64,9 +64,9 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
-  await page.getByText("J'ai 18 ans ou plus").click();
-  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
@@ -128,6 +128,8 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   // Le premier compte : branché par la personne elle-même, depuis Mes comptes, par l'écran de Google (ici, le faux).
   await reprise.goto(`${APP}/clone/comptes`);
   await reprise.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
+  await fenetre(reprise).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
   await confirmer(reprise, "Connecter Gmail");
   await expect(reprise.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
   await expect(reprise.getByTestId("compte-google")).toContainText("camille@gmail.example");

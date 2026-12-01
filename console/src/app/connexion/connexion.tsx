@@ -37,7 +37,7 @@ const RETOUR_ERREUR = "/connexion";
  * Google, Microsoft ou Apple (page.tsx), montrée dès l'ouverture. inscription : l'inscription est ouverte (inscriptionOuverte) ;
  * sinon, l'écran ne propose pas de créer un compte (un compte se crée depuis un lien d'invitation).
  */
-export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null, inscription: inscriptionPossible, clone = false }: {
+export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null, inscription: inscriptionPossible, clone = false, contact = null }: {
   /** Google, Microsoft, Apple : seulement sur l'espace client (page.tsx). */
   fournisseurs: Fournisseur[];
   retour: string;
@@ -45,6 +45,8 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   inscription: boolean;
   /** Le lien vers l'inscription d'un clone (l'espace client, la porte branchée). */
   clone?: boolean;
+  /** L'adresse du support (CONTACT_SECURITE) : « le support » d'un compte suspendu y mène ; sans elle, la phrase seule. */
+  contact?: string | null;
 }) {
   const [mode, setMode] = useState<"connexion" | "inscription">("connexion");
   const [entreprise, setEntreprise] = useState("");
@@ -156,7 +158,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
             className={CHAMP}
           />
         </div>
-        <Erreur texte={erreur} />
+        <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
         <Actions
           lien={
             clone && !inscription ? (

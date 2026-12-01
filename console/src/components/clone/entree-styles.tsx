@@ -14,6 +14,8 @@ export const CODE =
   "h-[52px] w-full rounded-xl border-0 bg-champ pl-[.5em] text-center text-[22px] font-medium tracking-[.5em] text-ink shadow-none outline-none focus-visible:ring-0 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)]";
 /** Le bouton plein : le bleu ; aux mesures communes (36 px, 12 px de côté, Poppins 500 en 14 px). */
 export const BOUTON = "h-9 rounded-full bg-bleu px-3 text-[14px] font-medium text-on-bleu hover:bg-bleu/90 disabled:opacity-60";
+/** Le bouton plein tant qu'il attend (la toile, .btn.off) : le gris des champs, le texte discret. */
+export const BOUTON_ETEINT = "h-9 cursor-default rounded-full bg-champ px-3 text-[14px] font-medium text-faint disabled:opacity-100";
 /** Le bouton second : le gris des champs. */
 export const BOUTON2 = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-ink hover:bg-hover disabled:opacity-60";
 /** Le bouton second dans une fenêtre (« Annuler ») : un gris d'un ton plus clair que la fenêtre. */
@@ -31,10 +33,26 @@ export function Actions({ lien, children }: { lien?: React.ReactNode; children: 
   );
 }
 
-export function Erreur({ texte }: { texte: string | null }) {
-  return texte ? (
+/**
+ * Une erreur sous le formulaire. lien : un mot de la phrase devient un lien (« le support » d'un compte suspendu, vers
+ * l'adresse du support ; la toile, O1-Etats), souligné, de la couleur de l'erreur.
+ */
+export function Erreur({ texte, lien = null }: { texte: string | null; lien?: { mot: string; href: string } | null }) {
+  if (!texte) return null;
+  const i = lien ? texte.lastIndexOf(lien.mot) : -1;
+  return (
     <p role="alert" className="m-0 text-[14px] leading-5 font-medium text-marque">
-      {texte}
+      {lien && i >= 0 ? (
+        <>
+          {texte.slice(0, i)}
+          <a href={lien.href} className="text-inherit underline underline-offset-[3px]">
+            {lien.mot}
+          </a>
+          {texte.slice(i + lien.mot.length)}
+        </>
+      ) : (
+        texte
+      )}
     </p>
-  ) : null;
+  );
 }

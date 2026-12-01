@@ -64,9 +64,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
-  await page.getByText("J'ai 18 ans ou plus").click();
-  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
@@ -77,6 +77,8 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   // Mes comptes : Gmail branché en lecture, puis l'autorisation d'agir, donnée par le titulaire lui-même.
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
+  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
   await confirmer(page, "Connecter Gmail");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   const lecture = page.getByTestId("lecture-gmail");

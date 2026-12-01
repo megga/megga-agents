@@ -1,11 +1,13 @@
 "use client";
 
+import { CheckIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
 import { NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
+import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
 
 // Les gestes de l'espace du clone (lots C2.3 et C2.4), sur les écrans Portrait, Applications (l'ancienne Mes comptes) et
@@ -44,7 +46,11 @@ export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): () =
 /** Un bouton occupé par son geste : aria-disabled, pas disabled, pour que le focus y reste pendant l'attente et après un refus. */
 export const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
 
-/** Une confirmation avant un geste qui retire, déconnecte, connecte, annule ou engage : la question, Annuler (ou un autre mot pour renoncer), et le geste, à droite. */
+/**
+ * Une confirmation avant un geste qui retire, déconnecte, connecte, annule ou engage : la question, Annuler (ou un autre mot
+ * pour renoncer), et le geste, à droite. Avec un accord (la toile v250 : celui d'une boîte mail), une case au-dessus des
+ * actions, centrée sur sa ligne : le geste attend qu'elle soit cochée, et la case se vide à la fermeture.
+ */
 export function Confirmer({
   question,
   action,
@@ -52,6 +58,7 @@ export function Confirmer({
   fermer,
   faire,
   renoncer = TC.annuler,
+  accord,
 }: {
   question: string;
   action: string;
@@ -61,23 +68,39 @@ export function Confirmer({
   renoncer?: string;
   /** Gardé pour les appels d'avant : tout bouton plein est désormais au bleu de la toile. */
   bleu?: boolean;
+  /** Le texte d'une case à cocher avant le geste (ses liens compris). */
+  accord?: React.ReactNode;
 }) {
   const [occupe, setOccupe] = useState(false);
+  const [coche, setCoche] = useState(false);
+  const clore = () => {
+    setCoche(false);
+    fermer();
+  };
   return (
-    <Fenetre ouvert={ouvert} fermer={() => !occupe && fermer()} titre={question}>
+    <Fenetre ouvert={ouvert} fermer={() => !occupe && clore()} titre={question}>
+      {accord && (
+        <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
+          <input type="checkbox" checked={coche} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
+          <span className="grid size-5 flex-none place-items-center rounded-md bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
+            <CheckIcon className="size-3 text-white" strokeWidth={3} aria-hidden />
+          </span>
+          <span>{accord}</span>
+        </label>
+      )}
       <ActionsFenetre>
-        <button type="button" className={BOUTON2_FEN} disabled={occupe} onClick={fermer}>{renoncer}</button>
+        <button type="button" className={BOUTON2_FEN} disabled={occupe} onClick={clore}>{renoncer}</button>
         <button
           type="button"
           className={BOUTON}
-          disabled={occupe}
+          disabled={occupe || (!!accord && !coche)}
           onClick={async () => {
             setOccupe(true);
             try {
               await faire();
             } finally {
               setOccupe(false);
-              fermer();
+              clore();
             }
           }}
         >
@@ -114,6 +137,9 @@ export function BrancherCompte({
   const [souci, setSouci] = useState<string | null>(null);
   const nom = TC.services[service] ?? service;
   const action = libelle ?? TC.brancher(nom);
+  // Une boîte mail (Gmail, Outlook) : l'accord exprès pour les données sensibles avant d'aller chez le fournisseur (toile v250,
+  // politique de confidentialité, § 3), gardé par la console (lib/accords.ts). Pas pour l'agenda, ni pour l'autorisation d'agir.
+  const boite = (service === "gmail" || service === "outlook") && !ecriture;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" className={PLEIN_BLEU} onClick={() => setOuvert(true)}>{action}</button>
@@ -124,9 +150,19 @@ export function BrancherCompte({
         bleu
         ouvert={ouvert}
         fermer={() => setOuvert(false)}
+        accord={
+          boite ? (
+            <>
+              {TC.accordBoite}{" "}
+              <a href={LIENS_LEGAUX.confidentialite} target="_blank" rel="noopener noreferrer" className="text-c-texte underline underline-offset-[3px]">
+                {TC.politiqueConfidentialite}
+              </a>
+            </>
+          ) : undefined
+        }
         faire={async () => {
           setSouci(null);
-          const r = await poster("/api/clone/comptes/lien", { service, ...(ecriture ? { ecriture: true } : {}) });
+          const r = await poster("/api/clone/comptes/lien", { service, ...(ecriture ? { ecriture: true } : {}), ...(boite ? { accord: true } : {}) });
           if (r.ok && typeof r.corps.url === "string") window.location.assign(r.corps.url);
           else setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
         }}
