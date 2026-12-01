@@ -1,0 +1,75 @@
+// Reprendre les pages de la maquette du site (la maquette fait foi) : node reprendre-maquette.mjs <dossier>
+//
+// <dossier> : les fichiers de la maquette du site, exportés tels quels. Le script
+// copie dans public/ les seuls fichiers mis en ligne (FICHIERS), vérifie qu'aucun n'appelle un tiers, puis écrit dans
+// empreintes.json l'empreinte de chaque script écrit dans une page : la politique de sécurité du Worker n'en accepte
+// aucun autre. Rien d'autre n'est changé : une page de la maquette part en ligne à l'octet près.
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const FICHIERS = [
+  "conditions/index.html",
+  "confidentialite/index.html",
+  "cookies/index.html",
+  "mentions-legales/index.html",
+  "contact/index.html",
+  "404.html",
+  "polices/poppins.css",
+  "polices/poppins-400.woff2",
+  "polices/poppins-500.woff2",
+  "polices/poppins-600.woff2",
+  "polices/LICENCE-Poppins.txt",
+  "img/c-brio.webp",
+  "img/c-mimo.webp",
+  "img/c-nilo.webp",
+  "img/c-tilo.webp",
+  "img/c-zephi.webp",
+];
+
+/** Les empreintes (sha256, en base 64) des scripts écrits dans une page HTML, dans l'ordre. */
+export function empreintesDe(html) {
+  return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `sha256-${createHash("sha256").update(m[1], "utf8").digest("base64")}`);
+}
+
+/** Ce qu'une page mise en ligne ne doit jamais contenir : un appel à un tiers, une marque de travail, un script chargé. */
+export function defautsDe(chemin, html) {
+  const d = [];
+  if (/fonts\.(googleapis|gstatic)\.com/.test(html)) d.push("Google Fonts");
+  if (/<mark\b/.test(html)) d.push("une marque de travail (<mark>)");
+  if (/<script\b[^>]*\bsrc=/.test(html)) d.push("un script chargé d'ailleurs");
+  if (/\bsrc="https?:/.test(html) || /<link[^>]+href="https?:/.test(html)) d.push("une ressource chez un tiers");
+  if (/connexion\/index\.html/.test(html)) d.push("un lien vers le prototype de connexion");
+  return d.map((x) => `${chemin} : ${x}`);
+}
+
+function principal() {
+  const source = process.argv[2];
+  if (!source) {
+    console.error("usage : node reprendre-maquette.mjs <dossier de la maquette>");
+    process.exit(2);
+  }
+  const ici = dirname(fileURLToPath(import.meta.url));
+  const publie = join(ici, "public");
+  const defauts = [];
+  const empreintes = new Set();
+  rmSync(publie, { recursive: true, force: true });
+  for (const f of FICHIERS) {
+    mkdirSync(dirname(join(publie, f)), { recursive: true });
+    copyFileSync(join(source, f), join(publie, f));
+    if (f.endsWith(".html")) {
+      const html = readFileSync(join(publie, f), "utf8");
+      defauts.push(...defautsDe(f, html));
+      for (const e of empreintesDe(html)) empreintes.add(e);
+    }
+  }
+  if (defauts.length) {
+    console.error(`à corriger dans la maquette d'abord :\n${defauts.join("\n")}`);
+    process.exit(1);
+  }
+  writeFileSync(join(ici, "empreintes.json"), `${JSON.stringify([...empreintes].sort(), null, 2)}\n`);
+  console.log(`${FICHIERS.length} fichiers repris, ${empreintes.size} scripts autorisés.`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) principal();
