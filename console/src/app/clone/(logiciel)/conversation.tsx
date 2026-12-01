@@ -6,6 +6,7 @@ import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
+import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
@@ -193,8 +194,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       if (tour !== envois.current) return;
       void fusionner(t, connu).then(({ repondu }) => {
         if (tour !== envois.current) return;
-        if (repondu) setErreur((e) => (e === TC.sansReponse ? null : e));
-        else guetter(t, connu, local, tour, reste - 1);
+        if (repondu) {
+          setErreur((e) => (e === TC.sansReponse ? null : e));
+          signalerReponse();
+        } else guetter(t, connu, local, tour, reste - 1);
       });
     }, 20_000);
   }
@@ -251,7 +254,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       setAttend(false);
       setAnnonce(corps?.reponse ?? "");
       const cartes = cartesConnexion(corps?.cartes);
-      if (corps?.reponse || cartes.length) setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes }]);
+      if (corps?.reponse || cartes.length) {
+        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes }]);
+        signalerReponse();
+      }
       // Une application proposée : son état, avant qu'on n'y touche.
       if (cartes.length) void relireEtats();
       // Le clone attend désormais (crédits épuisés, plafond, essai fini) : l'écran se relit, avec l'avis et sans saisie.
@@ -268,7 +274,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const repondu = !incertain.current && (await fusionner(t, connu)).repondu;
     setAttend(false);
     setAnnonce("");
-    if (!repondu) {
+    if (repondu) signalerReponse();
+    else {
       setErreur(TC.sansReponse);
       if (!incertain.current) guetter(t, connu, local, tour);
     }
