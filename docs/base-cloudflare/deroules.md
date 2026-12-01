@@ -522,10 +522,14 @@ cd console/hebergement && npx wrangler containers list
 ```
 
 ```bash
+npx wrangler containers info <identifiant de megga-console-consoleconteneur>
+```
+
+```bash
 npx wrangler containers instances <identifiant de megga-console-consoleconteneur>
 ```
 
-Le 01.12.2026 au soir : l'application en version 49 (mise à jour à 20 h 07 UTC, le « remplacer » de `69f46ce`), l'instance `running` en version 49. Si `main` est déployé d'abord : la table neuve n'est créée chez Neon qu'à la première requête qui touche la base (`pret()`, pas `/api/sante`) ; une connexion à la console la fait (préalables 3 et 6). Sans elle, la copie refuserait (« le schéma de Neon diffère de la liste »), sans dommage.
+La version de l'application se lit dans `info`, pas dans `list` : la liste a rendu une version périmée (le 01.12.2026 à 23 h 37 UTC, 49 dans la liste, 50 dans `info`, sept minutes après un « remplacer »). Le 01.12.2026 à 23 h 38 UTC : l'application en version 50 (le « remplacer » de `baed9a2`), l'instance `running` en version 50. Si `main` est déployé d'abord : la table neuve n'est créée chez Neon qu'à la première requête qui touche la base (`pret()`, pas `/api/sante`) ; une connexion à la console la fait (préalables 3 et 6). Sans elle, la copie refuserait (« le schéma de Neon diffère de la liste »), sans dommage.
 
 2. **`ADMIN_TOKEN` posé** (absent du Worker `megga-console` le 01.12.2026, `npx wrangler secret list --name megga-console`). Julien, sur son Mac. Un jeton tiré au hasard, copié sans s'afficher :
 
