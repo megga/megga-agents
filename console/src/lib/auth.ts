@@ -39,6 +39,7 @@ import {
   secretApple,
 } from "./fournisseurs";
 import { estAdressePhoto } from "./photo-adresse";
+import { recopieConfirmee } from "./recopie-confirmee";
 import { AUTRE_COMPTE, enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
 import { TC } from "./textes-clone";
@@ -120,9 +121,9 @@ export async function revoquerAppleDe(b: Base, utilisateur: string): Promise<voi
 }
 
 /** Effacer un compte qui n'a pas fini « Presque fini » (aucun clone) : l'accès chez Apple coupé d'abord, puis tout le compte. */
-export async function effacerCompteEnAttente(b: Base, utilisateur: string): Promise<void> {
+export async function effacerCompteEnAttente(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
   await revoquerAppleDe(b, utilisateur);
-  await effacerCompte(b, utilisateur);
+  await effacerCompte(b, utilisateur, o);
 }
 
 export function fournisseursActifs(): Fournisseur[] {
@@ -698,6 +699,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       // tiret d'un code tapé sans lui (lib/preuve.ts, codeSecours).
       twoFactor({ issuer: "MEGGA", allowPasswordless: true }),
       passkey({ rpName: "MEGGA", rpID: rpIdDe(env), ...(originesCle(env).length ? { origin: originesCle(env) } : {}) }),
+      recopieConfirmee(CHEMINS_REVOCATION),
       nextCookies(),
     ],
   };

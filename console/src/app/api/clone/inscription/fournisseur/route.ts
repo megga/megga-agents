@@ -3,6 +3,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auth, effacerCompteEnAttente, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, effacerALaPorte, lier, naitre, RefusPorte } from "@/lib/clone";
+import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { attenteDe } from "@/lib/fournisseurs";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
@@ -85,9 +86,16 @@ export async function DELETE(requete: Request): Promise<Response> {
   if (!s) return repondre(204);
   // Seulement un compte pas fini : jamais un clone, jamais un compte d'entreprise.
   if ((await cloneDe(b, s.user.id)) || !(await attenteDe(b, s.user.id))) return refus(409, TC.erreurGenerale);
-  // La session d'abord (ses cookies repartent avec la réponse), puis tout le compte.
+  // Tout le compte d'abord : sous l'option B, le registre d'effacements, puis la recopie confirmée (lib/clone.ts), sinon 503,
+  // la session gardée pour un nouvel essai. Puis la session : ses cookies repartent avec la réponse (comme api/clone/effacer).
+  try {
+    await effacerCompteEnAttente(b, s.user.id);
+  } catch (e) {
+    if (!refusDeLOptionB(e)) throw e;
+    console.error("compte pas fini, effacement :", e instanceof Error ? e.name : "panne");
+    return refus(503, TC.erreurGenerale);
+  }
   const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
-  await effacerCompteEnAttente(b, s.user.id);
   const r = repondre(204);
   for (const cookie of sortie?.headers.getSetCookie() ?? []) r.headers.append("set-cookie", cookie);
   return r;

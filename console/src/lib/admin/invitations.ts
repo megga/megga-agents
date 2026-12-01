@@ -16,6 +16,7 @@ import {
 import { lireRole } from "./roles";
 import { TA } from "./textes";
 import { origines } from "@/lib/hotes";
+import { exigerRecopie } from "./recopie";
 
 // Les invitations : un lien /admin/invitation/<jeton>, montré une fois ; la base n'en garde que l'empreinte (SHA-256).
 // Valable 7 jours, une seule fois, retirable. Inconnue, expirée, acceptée ou retirée : la même réponse, 404.
@@ -143,8 +144,8 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
 }
 
 /** Sans être superadmin, on ne retire que l'invitation qu'on aurait pu faire, jamais celle d'un externe. */
-export function retirerInvitation(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
-  return b.transaction(async (tx) => {
+export async function retirerInvitation(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
+  await b.transaction(async (tx) => {
     const l = await tx.un<Ligne>(`SELECT * FROM admin_invitation WHERE id = ? AND ${EN_ATTENTE}`, id, maintenant.toISOString());
     if (!l) throw new Refus(404, TA.invitationInvalide);
     const i = versInvitation(l);
@@ -152,6 +153,8 @@ export function retirerInvitation(b: Base, a: Acces, id: string, maintenant = ne
     if (i.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
     await tx.ecrire("UPDATE admin_invitation SET retiree_le = ? WHERE id = ?", maintenant.toISOString(), id);
   });
+  // D3 (phase 6 de la base, lot 4) : une invitation retirée n'est acquittée que recopiée.
+  await exigerRecopie();
 }
 
 /** Pour la commande des premiers superadmins : le lien complet, sur l'origine de la console. */

@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe, revoquerAppleDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
+import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { forteLe, recente } from "@/lib/preuve";
@@ -49,7 +50,14 @@ export async function POST(requete: Request): Promise<Response> {
   // Lié à Apple : l'accès de MEGGA chez Apple est coupé (le jeton gardé, révoqué) ; une panne ne retient pas la suppression.
   await revoquerAppleDe(b, s.user.id);
   // Tout le compte, lien compris, en une transaction : une panne laisse le compte entier, et un nouvel essai le retrouve.
-  await effacerCompte(b, s.user.id);
+  // Sous l'option B, le registre d'effacements d'abord, puis la recopie confirmée (lib/clone.ts) : sinon, 503.
+  try {
+    await effacerCompte(b, s.user.id);
+  } catch (e) {
+    if (!refusDeLOptionB(e)) throw e;
+    console.error("suppression du compte :", e instanceof Error ? e.name : "panne");
+    return refus(503, TC.erreurGenerale);
+  }
   // Puis pourquoi, à part : une panne ici ne retient pas la suppression.
   await noterDepart(b, raison, precisions).catch(() => console.error("raison du départ non notée"));
   // Puis les cookies de ce navigateur : la session n'existe déjà plus (rien à révoquer à la porte).

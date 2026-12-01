@@ -34,7 +34,7 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
   if (clone) {
     await connection(); // à la requête seulement : la purge se compare à l'heure du moment
     const b = await pret();
-    await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u));
+    await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));
   }
   return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} clone={clone} contact={contactSecurite()} />;
 }

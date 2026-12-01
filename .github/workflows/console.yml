@@ -166,6 +166,37 @@ jobs:
           set -e
           test "$code" = 2
           docker run --rm --entrypoint node megga-console:essai -e 'Promise.all([import("/console/sauvegarde/index.mjs"), import("pg"), import("/console/amorce/restauration.mjs"), import("/console/amorce/migration.mjs"), import("/console/amorce/interne.mjs")]).then(([s, p]) => process.exit(typeof s.sauvegarder === "function" && typeof p.default.Pool === "function" ? 0 : 1))'
+      # Le lot 4 : la fonction d'effacement de la console (amorce/effacements.mjs et amorce/compte.mjs), que l'amorce et le
+      # service « restauration » lancent pour rejouer le registre d'effacements ; sans elle, un registre non vide est un refus.
+      - name: La fonction d'effacement de la console est dans l'image
+        run: |
+          set +e
+          docker run --rm --entrypoint node megga-console:essai amorce/effacements.mjs
+          code=$?
+          set -e
+          test "$code" = 2
+          test "$(echo '{"cle":null,"entrees":[]}' | docker run --rm -i --entrypoint node megga-console:essai amorce/effacements.mjs rejouer /data/base.db | tail -1)" = '{"evt":"effacements_rejoues","personnes":0,"effacees":0,"lignes":0,"base":"absente"}'
+          # Puis sur une vraie base, avec le Node de l'image : deux comptes, une ligne par table ; seul le compte inscrit part.
+          docker run --rm --entrypoint node megga-console:essai --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import { randomBytes } from "node:crypto";
+            import { DatabaseSync } from "node:sqlite";
+            import { empreinte, LIGNES_DU_COMPTE, personneDuCompte } from "/console/amorce/compte.mjs";
+            const base = "/tmp/essai.db";
+            const db = new DatabaseSync(base);
+            for (const [t, c] of LIGNES_DU_COMPTE) {
+              db.exec(`CREATE TABLE "${t}" ("${c}" TEXT)`);
+              for (const u of ["ondine", "paul"]) db.prepare(`INSERT INTO "${t}" VALUES (?)`).run(u);
+            }
+            db.close();
+            const cle = randomBytes(32).toString("hex");
+            const registre = { cle, entrees: [{ e: empreinte(cle, personneDuCompte("ondine")), quand: 1 }] };
+            const p = spawnSync(process.execPath, ["/console/amorce/effacements.mjs", "rejouer", base], { input: JSON.stringify(registre), encoding: "utf8" });
+            const fin = JSON.parse(p.stdout.trim().split("\n").at(-1));
+            const reste = new DatabaseSync(base, { readOnly: true });
+            const ondine = LIGNES_DU_COMPTE.reduce((n, [t, c]) => n + Number(reste.prepare(`SELECT COUNT(*) AS n FROM "${t}" WHERE "${c}" = ?`).get("ondine").n), 0);
+            console.log(JSON.stringify({ code: p.status, ...fin, ondine }));
+            process.exit(p.status === 0 && fin.effacees === 1 && fin.lignes === LIGNES_DU_COMPTE.length && ondine === 0 ? 0 : 1);'
 
   # Le Worker megga-console (console/hebergement) : ses essais (un faux conteneur, secrets.sh avec un faux wrangler), puis
   # sa configuration lue par wrangler, sans rien déployer.

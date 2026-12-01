@@ -239,13 +239,14 @@ describe("avec Litestream", { skip, concurrency: false }, () => {
     await arreter(p);
   });
 
-  // Le registre d'effacements (ADR-014), rejoué avant Litestream ; sa fonction pour la console est au lot 4.
+  // Le registre d'effacements (ADR-014), rejoué avant Litestream ; la vraie fonction de la console (lot 4) est essayée dans
+  // confirmation.test.mjs. Ici, une image sans elle (un dossier d'accroches vide), puis une fausse qui dit ce qu'elle reçoit.
   it("un registre d'effacements non vide : refus sans la fonction de la console, rejoué avec elle", async (t) => {
     const banc = await Banc.ouvrir(t);
     let p = await banc.demarrer();
     await arreter(p);
     await banc.harnais("effacer?personne=quelqu-un");
-    p = await banc.demarrer({ attendreSante: false });
+    p = await banc.demarrer({ attendreSante: false, env: { MEGGA_ACCROCHES: dossierEssai(t) } });
     const s = await attendreQue(async () => {
       const r = await sonder(banc.port);
       return r.corps.etat === "refus" ? r : null;

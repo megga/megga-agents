@@ -11,6 +11,7 @@ import {
 import { SUPERADMIN } from "./droits";
 import { lireRole, type Role } from "./roles";
 import { TA } from "./textes";
+import { exigerRecopie } from "./recopie";
 
 // Les membres de l'admin : un compte de Better Auth, un rôle, un périmètre, une fin d'accès facultative, externe ou non.
 // Un membre retiré est une ligne effacée (le journal garde la trace) ; le courriel et le nom se lisent dans la table user.
@@ -202,9 +203,9 @@ async function exigerCompteActif(b: Base, utilisateur: string): Promise<void> {
 }
 
 /** Corps : { role?, perimetre?, finAcces? } ; externe ne change pas (l'invitation le fixe). */
-export function modifierMembre(b: Base, a: Acces, utilisateur: string, corps: unknown, maintenant = new Date()): Promise<Membre> {
+export async function modifierMembre(b: Base, a: Acces, utilisateur: string, corps: unknown, maintenant = new Date()): Promise<Membre> {
   const c = (corps && typeof corps === "object" ? corps : {}) as Record<string, unknown>;
-  return b.transaction(async (tx) => {
+  const membre = await b.transaction(async (tx) => {
     const cible = await membreAToucher(tx, a, utilisateur);
     if (cible.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin); // comme l'inviter
     const role = c.role === undefined ? undefined : await roleExistant(tx, c.role);
@@ -219,13 +220,18 @@ export function modifierMembre(b: Base, a: Acces, utilisateur: string, corps: un
       nouveauRole, perimetreEcrit(r.perimetre), r.finAcces, utilisateur);
     return (await lireMembre(tx, utilisateur))!;
   });
+  // D3 (phase 6 de la base, lot 4) : un rôle ou un périmètre réduit n'est acquitté que recopié.
+  await exigerRecopie();
+  return membre;
 }
 
-export function retirerMembre(b: Base, a: Acces, utilisateur: string, maintenant = new Date()): Promise<void> {
-  return b.transaction(async (tx) => {
+export async function retirerMembre(b: Base, a: Acces, utilisateur: string, maintenant = new Date()): Promise<void> {
+  await b.transaction(async (tx) => {
     const cible = await membreAToucher(tx, a, utilisateur);
     if (cible.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin); // comme l'inviter
     await exigerAutreSuperadmin(tx, cible, maintenant);
     await tx.ecrire("DELETE FROM admin_membre WHERE utilisateur = ?", utilisateur);
   });
+  // D3 (phase 6 de la base, lot 4) : un membre retiré n'est acquitté que recopié.
+  await exigerRecopie();
 }

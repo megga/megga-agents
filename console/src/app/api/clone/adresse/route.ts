@@ -6,6 +6,7 @@ import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { actuelleVerifiee, changementDe, commencer, finir, masquer, nouvelleVerifiee, poserNouvelle } from "@/lib/clone-adresse";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { confirme } from "@/lib/donnees/recopie";
 import { contactSecurite, envoyer } from "@/lib/courriel";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
@@ -129,6 +130,9 @@ export async function POST(requete: Request): Promise<Response> {
   await noterActivite(b, utilisateur, "courriel", contexteDe(requete.headers));
   const alerte = TC.adresseAlerteTexte(masquer(nouvelle), contactSecurite());
   await envoyerSansBruit({ a: actuelle, sujet: TC.adresseAlerteSujet, texte: alerte, html: html(echapper(alerte)) });
+  // D3 (phase 6 de la base, lot 4) : la nouvelle adresse et les sessions fermées ne sont acquittées que recopiées, en
+  // dernier ; l'alerte part dans tous les cas (le changement est fait ici).
+  if (!(await confirme())) return refus(503, TC.erreurGenerale);
   return repondre(200, { courriel: nouvelle });
 }
 

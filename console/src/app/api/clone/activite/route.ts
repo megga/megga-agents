@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
+import { confirme } from "@/lib/donnees/recopie";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { navigateurDe } from "@/lib/navigateur";
 import { TC } from "@/lib/textes-clone";
@@ -37,6 +38,8 @@ export async function POST(requete: Request): Promise<Response> {
     await (await auth().$context).internalAdapter.deleteSession(autre.token);
     await revoquerClone(b, s.user.id);
     await noterActivite(b, s.user.id, "pas_moi", { appareil: navigateurDe(autre.userAgent), ...(autre.ville ? { ville: autre.ville } : {}) });
+    // D3 (phase 6 de la base, lot 4) : une session fermée n'est acquittée que recopiée (sous l'option B ; sinon, 503).
+    if (!(await confirme())) return refus(503, TC.erreurGenerale);
     return repondre(204);
   }
 
@@ -47,6 +50,8 @@ export async function POST(requete: Request): Promise<Response> {
     await (await auth().$context).internalAdapter.deleteSession(autre.token);
     await revoquerClone(b, s.user.id);
     await noterActivite(b, s.user.id, "appareil_deconnecte", contexteDe(requete.headers));
+    // D3 (phase 6 de la base, lot 4) : une session fermée n'est acquittée que recopiée (sous l'option B ; sinon, 503).
+    if (!(await confirme())) return refus(503, TC.erreurGenerale);
     return repondre(204);
   }
 
@@ -56,6 +61,8 @@ export async function POST(requete: Request): Promise<Response> {
       if (l.id !== s.session.id) await contexte.internalAdapter.deleteSession(l.token);
     await revoquerClone(b, s.user.id);
     await noterActivite(b, s.user.id, "sessions_fermees", contexteDe(requete.headers));
+    // D3 (phase 6 de la base, lot 4) : une session fermée n'est acquittée que recopiée (sous l'option B ; sinon, 503).
+    if (!(await confirme())) return refus(503, TC.erreurGenerale);
     return repondre(204);
   }
 

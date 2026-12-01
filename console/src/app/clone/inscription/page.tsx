@@ -24,7 +24,7 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
   if (e.etape === "pret") redirect("/clone");
   const b = await pret();
   await connection(); // à la requête seulement : la purge se compare à l'heure du moment
-  await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u));
+  await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));
   const attente = e.etape === "sans-clone" ? await attenteDe(b, e.utilisateur) : null;
   if (attente && e.etape === "sans-clone") {
     const nom = (await b.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";

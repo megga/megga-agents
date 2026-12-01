@@ -16,6 +16,7 @@ import { PREUVE_ATTENDUE, PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { sousOptionB } from "./recopie-aides";
 
 // La page Sécurité d'un clone (docs/clone-agent/24, étape 1) : toute modification du compte attend la preuve d'identité, et
 // un compte sans clé ni application la donne par un code reçu à son courriel ; le prénom change dans le compte et à la
@@ -283,6 +284,18 @@ describe("créer un mot de passe (un compte né de Google, Microsoft ou Apple)",
     expect([await vivante(autre), await vivante(cookie)]).toEqual([false, true]);
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
   });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, le mot de passe créé n'est acquitté que recopié.
+  it("sous l'option B, la recopie en retard : 503 ; le mot de passe créé et l'autre appareil fermé ici, pas acquittés", async () => {
+    const { cookie, id } = await inscrire();
+    const autre = await seConnecter();
+    await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
+    await prouverParCourriel(cookie);
+    const b = await sousOptionB(6);
+    expect((await poster(routeMotDePasse, "/api/clone/mot-de-passe", cookie, { creer: true, nouveau: "un-mot-de-passe-tout-neuf" })).status).toBe(503);
+    expect(b.demandes()).toBe(1);
+    expect(await vivante(autre)).toBe(false);
+  });
 });
 
 describe("les codes de secours", () => {
@@ -304,6 +317,19 @@ describe("les codes de secours", () => {
   });
 
   const renouveler = (cookie: string) => poster(routeSecours, "/api/clone/codes-secours", cookie, { geste: "renouveler" });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, de nouveaux codes ne se montrent qu'une fois recopiés.
+  it("de nouveaux codes sous l'option B, la recopie en retard : 503, aucun code montré", async () => {
+    const { cookie } = await inscrire();
+    await prouverParCourriel(cookie);
+    const { cookie: double, uri } = await poserDouble(cookie);
+    await sansPreuve();
+    await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(double) });
+    const b = await sousOptionB(6);
+    const refuse = await renouveler(double);
+    expect([refuse.status, b.demandes()]).toEqual([503, 1]);
+    expect(await refuse.json()).not.toHaveProperty("codes");
+  });
 
   it("de nouveaux codes : la preuve, jamais le mot de passe ; les anciens ne valent plus, les nouveaux oui ; l'activité et l'alerte", async () => {
     const { cookie } = await inscrire();
