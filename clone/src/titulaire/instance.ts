@@ -1641,7 +1641,7 @@ export class Titulaire extends DurableObject<Env> {
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
     else if (abonnement.arrete(m))
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'revocations')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'revocations', 'source')",
         Date.now() + 86_400_000,
         Date.now(),
       );

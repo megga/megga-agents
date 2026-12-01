@@ -219,7 +219,7 @@ export async function ouAbsent<T>(f: () => Promise<T>): Promise<T | null> {
   try {
     return await f();
   } catch (e) {
-    if (e instanceof PanneStripe && e.statut === 404) return null;
+    if (e instanceof PanneStripe && (e.statut === 404 || e.code === "resource_missing")) return null;
     throw e;
   }
 }
