@@ -60,7 +60,10 @@ export const TABLES: readonly Table[] = [
   ]),
   t("session", ["id"], [
     ["id", "texte"], ["expiresAt", "date"], ["token", "texte"], ["createdAt", "date"], ["updatedAt", "date"],
-    ...textes("ipAddress", "userAgent", "userId", "impersonatedBy"), ["forteLe", "date"], ["preuveLe", "date"], ["ville", "texte"],
+    ...textes("ipAddress", "userAgent", "userId", "impersonatedBy"), ["forteLe", "date"], ["preuveLe", "date"],
+    // Le code reçu par e-mail au plancher (PR 298, déployée le 30.11.2026 après la mesure de Neon) : Better Auth ajoute la
+    // colonne à une base existante au démarrage (au bout de la table) ; la comparaison se fait par nom, pas par position.
+    ["courrielLe", "date"], ["ville", "texte"],
     ["echecsPreuve", "entier"], ["codeAttendu", "booleen"],
   ]),
   t("account", ["id"], [

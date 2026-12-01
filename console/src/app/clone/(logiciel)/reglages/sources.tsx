@@ -5,18 +5,21 @@ import { type Ingestion, PERIODES, type Source } from "@/lib/clone-accueil";
 import { Glisse } from "@/components/clone/glisse";
 import { LienReglages } from "@/components/clone/reglages";
 import { TC } from "@/lib/textes-clone";
-import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
+import { cadre, Confirmer, CONTOUR, lireJson, OCCUPE, PLEIN, poster } from "../gestes";
 
 // Mes sources (lot C3.4, docs/clone-agent/03, « L'ingestion de l'historique »), sur la page de leur application dans les
 // Réglages (Q12 de l'audit : Gmail, ses mails reçus et envoyés ; l'Agenda Google, son agenda) : chaque source, sa période, où
-// en est sa lecture ; la lire, l'arrêter, ou l'arrêter et tout effacer. Chaque geste passe par une confirmation. Ce que la
-// lecture a appris se dit une fois, sur la page de Gmail.
+// en est sa lecture ; la lire, l'arrêter, ou l'arrêter et tout effacer. Lire et arrêter s'appliquent au clic (règle de
+// Julien du 26.11.2026, comme la toile) ; tout effacer se confirme. Ce que la lecture a appris se dit une fois, sur la page
+// de Gmail.
 
 type Geste = { source: Source; geste: "lire" | "arreter" | "effacer"; mois: number };
 
 export function EcranSources({ initial, service }: { initial: Ingestion; service: string }) {
   const [etat, setEtat] = useState<Ingestion>(initial);
+  // L'effacement à confirmer ; le geste en route (les boutons attendent la porte).
   const [geste, setGeste] = useState<Geste | null>(null);
+  const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   // Chaque geste change d'époque : une lecture partie avant lui ne réaffiche jamais l'état d'avant.
   const epoque = useRef(0);
@@ -49,6 +52,22 @@ export function EcranSources({ initial, service }: { initial: Ingestion; service
       clearTimeout(t);
     };
   }, [enCours, relire]);
+  const faire = async (g: Geste) => {
+    if (occupe) return;
+    setSouci(null);
+    setOccupe(true);
+    try {
+      epoque.current++;
+      const r = await poster("/api/clone/sources", { geste: g.geste, genre: g.source.genre, ...(g.geste === "lire" ? { mois: g.mois } : {}) });
+      // Une relecture partie pendant l'envoi ne recouvre pas la réponse, plus fraîche.
+      epoque.current++;
+      if (!r.ok) setSouci(TC.erreurGenerale);
+      if (r.ok && Array.isArray(r.corps.sources)) setEtat(r.corps as unknown as Ingestion);
+      else await relire();
+    } finally {
+      setOccupe(false);
+    }
+  };
   const appris = service === "gmail" ? TC.appris(etat.appris) : "";
   const sources = etat.sources.filter((s) => s.service === service);
   return (
@@ -60,38 +79,27 @@ export function EcranSources({ initial, service }: { initial: Ingestion; service
           source={s}
           // Un service pas connecté se dit une fois : le lien vers Applications sur la première de ses cartes seulement.
           lien={!s.branche && sources.findIndex((x) => !x.branche) === i}
-          demander={(g, mois) => setGeste({ source: s, geste: g, mois })}
+          occupe={occupe}
+          demander={(g, mois) => (g === "effacer" ? !occupe && setGeste({ source: s, geste: g, mois }) : void faire({ source: s, geste: g, mois }))}
         />
       ))}
-      {souci && <p role="status" className="text-[14px] text-muted-ink">{souci}</p>}
+      <p role="status" className={souci ? "text-[14px] text-muted-ink" : "sr-only"}>
+        {souci}
+      </p>
       <Confirmer
-        question={
-          !geste
-            ? ""
-            : geste.geste === "lire"
-              ? TC.lireConfirmer(TC.sourceDans[geste.source.genre], geste.mois)
-              : geste.geste === "arreter"
-                ? TC.arreterConfirmer(TC.sourceDans[geste.source.genre])
-                : TC.effacerSourceConfirmer(TC.sourceDans[geste.source.genre])
-        }
-        action={!geste ? "" : geste.geste === "lire" ? TC.lire : geste.geste === "arreter" ? TC.arreter : TC.effacerSource}
+        question={geste ? TC.effacerSourceConfirmer(TC.sourceDans[geste.source.genre]) : ""}
+        action={TC.effacerSource}
         ouvert={geste !== null}
         fermer={() => setGeste(null)}
         faire={async () => {
-          setSouci(null);
-          if (!geste) return;
-          epoque.current++;
-          const r = await poster("/api/clone/sources", { geste: geste.geste, genre: geste.source.genre, ...(geste.geste === "lire" ? { mois: geste.mois } : {}) });
-          if (!r.ok) setSouci(TC.erreurGenerale);
-          if (r.ok && Array.isArray(r.corps.sources)) setEtat(r.corps as unknown as Ingestion);
-          else await relire();
+          if (geste) await faire(geste);
         }}
       />
     </>
   );
 }
 
-function CarteSource({ source: s, lien, demander }: { source: Source; lien: boolean; demander: (g: Geste["geste"], mois: number) => void }) {
+function CarteSource({ source: s, lien, occupe, demander }: { source: Source; lien: boolean; occupe: boolean; demander: (g: Geste["geste"], mois: number) => void }) {
   const nom = TC.genresSource[s.genre] ?? s.genre;
   const choisie = s.etat !== "non_choisie";
   const [mois, setMois] = useState<number>(s.mois ?? s.moisParDefaut);
@@ -125,9 +133,21 @@ function CarteSource({ source: s, lien, demander }: { source: Source; lien: bool
             {(s.etat === "a_rebrancher" ? TC.rebrancher : TC.brancher)(TC.services[s.service] ?? s.service)}
           </LienReglages>
         )}
-        {s.branche && lisible && <button type="button" className={PLEIN} onClick={() => demander("lire", mois)}>{TC.lire}</button>}
-        {s.etat === "en_cours" && <button type="button" className={CONTOUR} onClick={() => demander("arreter", mois)}>{TC.arreter}</button>}
-        {choisie && <button type="button" className={CONTOUR} onClick={() => demander("effacer", mois)}>{TC.effacerSource}</button>}
+        {s.branche && lisible && (
+          <button type="button" aria-disabled={occupe} className={`${PLEIN} ${OCCUPE}`} onClick={() => demander("lire", mois)}>
+            {TC.lire}
+          </button>
+        )}
+        {s.etat === "en_cours" && (
+          <button type="button" aria-disabled={occupe} className={`${CONTOUR} ${OCCUPE}`} onClick={() => demander("arreter", mois)}>
+            {TC.arreter}
+          </button>
+        )}
+        {choisie && (
+          <button type="button" aria-disabled={occupe} className={`${CONTOUR} ${OCCUPE}`} onClick={() => demander("effacer", mois)}>
+            {TC.effacerSource}
+          </button>
+        )}
       </div>
     </div>
   );

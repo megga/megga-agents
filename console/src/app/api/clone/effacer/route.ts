@@ -30,8 +30,9 @@ export async function POST(requete: Request): Promise<Response> {
   const precisions = precisionsPropres(c.precisions);
 
   const facteurs = await facteursDe(b, s.user.id);
-  const marques = s.session as { forteLe?: unknown; preuveLe?: unknown };
-  const prouve = facteurs.cle || facteurs.code ? recente(forteLe(marques.forteLe)) : recente(marques.preuveLe);
+  // Sans clé ni application, le code reçu par courriel seul (courrielLe) : jamais un code de secours ni l'inscription (preuveLe).
+  const marques = s.session as { forteLe?: unknown; courrielLe?: unknown };
+  const prouve = facteurs.cle || facteurs.code ? recente(forteLe(marques.forteLe)) : recente(marques.courrielLe);
   if (!prouve) return refus(403, TC.preuvePlancher, { preuve: true });
 
   try {

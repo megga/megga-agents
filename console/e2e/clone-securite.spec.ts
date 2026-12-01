@@ -1,14 +1,16 @@
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
+import { reglerJauge } from "./autonomie";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
 // La sécurité d'un clone (décision de Thomas du 26.11.2026, le plancher) : le titulaire pose une clé d'accès juste après
 // l'inscription, se connecte avec elle, pose la double authentification (le code lu dans l'application, calculé ici d'après
-// la clé affichée), se connecte avec son mot de passe puis son code. Puis la file « À valider » : la porte attend une preuve
-// d'identité (simulée à l'écran, la première fois), le titulaire la donne avec sa clé, et valide de nouveau ; la session
+// la clé affichée), se connecte avec son mot de passe puis son code, puis avec un code de secours tapé sans son tiret (il est
+// remis : lib/preuve.ts, codeSecours). Puis la file « À valider » : la porte attend une preuve
+// d'identité (simulée à l'écran, la première fois), le titulaire la donne avec sa clé, et le geste repart seul ; la session
 // neuve de la porte porte forte_le. Le navigateur a une clé d'accès virtuelle (Chromium). Le clone tourne en local (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
@@ -119,6 +121,8 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   const cle = await page.locator("code").first().innerText();
   await page.getByLabel("Code à 6 chiffres").fill(await codeDe(cle));
   await page.getByRole("button", { name: "Vérifier" }).click();
+  // Un code de secours noté, pour une connexion plus loin.
+  const secours = (await page.getByRole("listitem").filter({ hasText: /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/ }).first().innerText()).trim();
   await page.getByRole("button", { name: "J'ai noté mes codes" }).click();
   await confirmer(page, "J'ai noté mes codes");
   await expect(page.getByText("Double authentification activée.")).toBeVisible();
@@ -132,14 +136,18 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
+  // Par un code de secours, tapé sans son tiret : il est remis (Better Auth compare à l'identique).
+  await seDeconnecter(page);
+  expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(200);
+  await expect(page).toHaveURL(/\/connexion\/code$/);
+  await page.getByRole("button", { name: "Utiliser un code de secours" }).click();
+  await page.getByLabel("Code de secours").fill(secours.replace("-", ""));
+  await page.getByRole("button", { name: "Vérifier" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+
   // Une proposition à valider : les mails en « Proposer », un mail préparé.
   await page.goto(`${APP}/clone/autonomie`);
-  const jauge = page.getByTestId("jauge-mails");
-  await jauge.getByRole("radio", { name: "Proposer" }).click();
-  if (await jauge.getByRole("button", { name: "Enregistrer" }).count()) {
-    await jauge.getByRole("button", { name: "Enregistrer" }).click();
-    await confirmer(page, "Enregistrer");
-  }
+  await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);
   await page.goto(`${APP}/clone/a-valider`);
@@ -153,20 +161,24 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
     premiere = false;
     await route.fulfill({ status: 403, json: { erreur: "Confirmez votre identité pour valider cet engagement.", preuve: true } });
   });
+  // Envoyer part au clic : la porte refuse, et la preuve d'identité s'ouvre.
   await carte.getByRole("button", { name: "Envoyer" }).click();
-  // La confirmation se ferme, et la preuve d'identité s'ouvre à sa place.
-  await fenetre(page).getByRole("button", { name: "Envoyer", exact: true }).click();
   const ouverte = fenetre(page);
   await expect(ouverte).toContainText("Confirmez votre identité");
-  await expect(ouverte.getByLabel("Le code de votre application")).toBeVisible();
+  // Le choix de la toile : la clé et l'application en lignes (jamais un code de secours au plancher) ; l'action en sous-titre.
+  await expect(ouverte).toContainText("Écrire à julie.martin@atelier-martin.fr");
+  await expect(ouverte.getByRole("button", { name: /^Application d'authentification/ })).toBeVisible();
+  await expect(ouverte.getByRole("button", { name: /^Code de secours/ })).toHaveCount(0);
+  // L'application : son code, puis « Autre méthode » ramène au choix.
+  await ouverte.getByRole("button", { name: /^Application d'authentification/ }).click();
+  await expect(ouverte.getByLabel("Code reçu")).toBeVisible();
+  await ouverte.getByRole("button", { name: "Autre méthode" }).click();
   await capture(page, "securite-preuve");
-  await ouverte.getByRole("button", { name: "Utiliser ma clé d'accès" }).click();
+  await ouverte.getByRole("button", { name: /^Clé d'accès/ }).click();
   await expect(ouverte).toHaveCount(0);
-  await expect(carte.getByText("Identité confirmée. Validez de nouveau.")).toBeVisible();
 
-  // De nouveau : la session neuve, forte, part à la porte avec la validation, et le mail part.
-  await carte.getByRole("button", { name: "Envoyer" }).click();
-  await confirmer(page, "Envoyer");
+  // La preuve faite, le geste repart seul (comme la toile) : la session neuve, forte, part à la porte avec la validation,
+  // et le mail part, sans second clic.
   await expect(carte).toHaveCount(0);
   expect(erreurs).toEqual([]);
 });

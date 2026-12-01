@@ -5,7 +5,7 @@ import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // Les questions du clone (lot C3.4) : une personne lue souvent, un fait lu qui contredit ce que le titulaire a dit. Oui ou
-// non, confirmé à l'écran avant cet appel.
+// non, au clic, à l'écran.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 

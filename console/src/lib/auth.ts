@@ -480,6 +480,9 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       additionalFields: {
         forteLe: { type: "date", required: false, input: false },
         preuveLe: { type: "date", required: false, input: false },
+        // Le code reçu au courriel d'un compte de clone sans clé ni application (api/clone/preuve) : sa preuve au plancher (Q6
+        // de l'audit). À part de preuveLe, qu'un code de secours ou l'inscription posent aussi : eux n'ouvrent jamais le plancher.
+        courrielLe: { type: "date", required: false, input: false },
         // La ville de l'appareil (docs/clone-agent/24) : vue par Cloudflare à l'ouverture, gardée avec la session et effacée
         // avec elle. L'adresse IP, elle, n'est jamais gardée (ipAddress vidé à la création).
         ville: { type: "string", required: false, input: false },
@@ -675,7 +678,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       // allowPasswordless : un compte sans mot de passe (né de Google, Microsoft ou Apple) la pose aussi, preuve d'identité à
       // l'appui (exigerPreuve) ; un compte qui a un mot de passe le redonne toujours.
       // Les codes de secours restent ceux par défaut (dix, de dix signes, chiffrés) : api/clone/codes-secours les renouvelle
-      // lui-même au même format. Changer backupCodeOptions ici demande de changer cette route aussi.
+      // lui-même au même format. Changer backupCodeOptions ici demande de changer cette route aussi, et la règle qui remet le
+      // tiret d'un code tapé sans lui (lib/preuve.ts, codeSecours).
       twoFactor({ issuer: "MEGGA", allowPasswordless: true }),
       passkey({ rpName: "MEGGA", rpID: rpIdDe(env), ...(originesCle(env).length ? { origin: originesCle(env) } : {}) }),
       nextCookies(),

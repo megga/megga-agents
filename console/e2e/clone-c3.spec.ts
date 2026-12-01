@@ -4,8 +4,8 @@ import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des écrans de C3 (lot C3.6, docs/clone-agent/17-essais-c3.md) : un titulaire branche Gmail sur une boîte
 // synthétique (le faux Google de clone/e2e/, boîte « camille » : fr, en, de ; pro, proche), fait lire ses mails envoyés et
-// reçus dans Mes sources, répond à une question du clone, garde et écarte des brouillons. Chaque geste passe par sa
-// confirmation. « Qui a écrit ça ? » se joue dans Apprendre (e2e/clone-apprendre.spec.ts). Le clone tourne en local avec un faux modèle (CLONE_DIR).
+// reçus dans Mes sources, répond à une question du clone, garde et écarte des brouillons. Connecter se confirme ; lire,
+// répondre, préparer, garder et écarter s'appliquent au clic. « Qui a écrit ça ? » se joue dans Apprendre (e2e/clone-apprendre.spec.ts). Le clone tourne en local avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -98,13 +98,12 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await expect(envoyes.getByRole("link")).toHaveCount(0);
   await expect(page.getByTestId("source-gmail_recus").getByRole("link")).toHaveCount(0);
   await envoyes.getByRole("button", { name: "Lire", exact: true }).click();
-  await confirmer(page, "Lire");
+  await expect(fenetre(page)).toHaveCount(0);
   // Lue, et pas seulement à 100 % (l'extraction du dernier lot peut rester à faire).
   await expect(envoyes.getByText("Lue", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(envoyes.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
   const recus = page.getByTestId("source-gmail_recus");
   await recus.getByRole("button", { name: "Lire", exact: true }).click();
-  await confirmer(page, "Lire");
   await expect(recus.getByText("Lue", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(recus.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
   await expect(page.getByTestId("appris")).toBeVisible();
@@ -116,13 +115,12 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await expect(question).toContainText("graphic designer");
   await capture(page, "c3-3-questions");
   await question.getByRole("button", { name: "Non", exact: true }).click();
-  await confirmer(page, "Non");
   await expect(page.locator('[data-testid^="question-"]')).toHaveCount(0);
+  await expect(fenetre(page)).toHaveCount(0);
 
   // Brouillons, dans À valider : préparés, puis un gardé après correction, un autre écarté.
   await page.goto(`${APP}/clone/a-valider`);
   await page.getByTestId("preparer").getByRole("button", { name: "Préparer" }).click();
-  await confirmer(page, "Préparer");
   const cartes = page.locator('[data-testid^="brouillon-"]');
   await expect(cartes.first()).toBeVisible({ timeout: 60_000 });
   const avant = await cartes.count();
@@ -135,11 +133,9 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   const garde = page.getByTestId(idGarde!);
   await garde.getByRole("textbox").fill("Bonjour Paul,\n\nJe vous envoie le devis demain matin, sans faute.\n\nCordialement,\nCamille");
   await garde.getByRole("button", { name: "Garder" }).click();
-  await confirmer(page, "Garder");
   await expect(garde.getByText("Gardé", { exact: true })).toBeVisible();
   await expect(garde.getByRole("textbox")).toHaveValue(/sans faute/);
   await page.getByTestId(idEcarte!).getByRole("button", { name: "Écarter" }).click();
-  await confirmer(page, "Écarter");
   await expect(page.getByTestId(idEcarte!)).toHaveCount(0);
   await expect(cartes).toHaveCount(avant - 1);
   await expect(garde).toBeVisible();
