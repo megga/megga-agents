@@ -221,4 +221,18 @@ Quatre relectures indépendantes, chacune sur un angle, sans mes conclusions : l
 - le scénario corrigé n'est pas rejoué sur le banc : ce serait un déploiement de plus, sans accord ;
 - le flux corrigé n'est essayé qu'avec un faux wrangler : il ne se joue qu'en production, sur « Fusionne et déploie ».
 
-Rien n'est fusionné ni déployé : seulement sur « Fusionne et déploie » de Julien.
+## 9. Le déploiement de `main` dans la console, le 01.12.2026
+
+Sur l'ordre de Julien (« On va le faire maintenant », après la décision 1, la PR 334 fusionnée en `baed9a26`), sans annonce à l'équipe (Julien : il est tard, le meilleur moment). La CI de `main` verte sur `baed9a26` d'abord.
+
+| Fait | Comment | Valeur |
+|---|---|---|
+| Le flux | `gh workflow run deployer-console.yml --ref main … -f conteneur=remplacer`, run 46770133094, lancé à 23 h 28 min 40 s UTC | le Worker envoyé à 23 h 30 min 44 s ; l'application de conteneurs modifiée à 23 h 30 min 55 s (version 50) ; **le flux s'est dit en échec à 23 h 37 min 40 s, à tort** |
+| La console | `curl https://console.megga.ai/api/sante` | `{"ok":true,"revision":"baed9a2"}` |
+| L'instance | `npx wrangler containers instances` | `running`, version 50, démarrée à 23 h 31 min 17 s UTC (22 s après la modification de l'application) |
+| Pourquoi l'échec | `npx wrangler containers list` puis `info`, à 23 h 38 UTC | la liste rendait encore la version 49 (mise à jour à 20 h 07), `info` la version 50 : le contrôle du flux comparait l'instance à une version périmée. Corrigé dans une PR à part (la version lue par `info`) |
+| La 28e table chez Neon | `GET https://app.megga.ai/connexion` (la purge des comptes pas finis ouvre la base, `pret()`), puis `console.megga.ai/connexion` | 200 et 200 ; la table se crée à cette première requête (lu dans `console/src/lib/base.ts`), pas vérifié chez Neon |
+
+Reste : le paiement essayé avec un compte d'essai ; une connexion de Julien et une page de l'administration ; les préalables 2 et 3 du déroulé 13.
+
+La bascule n'est pas faite : chaque geste suivant attend l'ordre écrit de Julien.

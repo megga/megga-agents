@@ -110,8 +110,14 @@ jobs:
           for i in $(seq 1 30); do
             revision=$(curl -s --max-time 10 https://console.megga.ai/api/sante | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).revision??""))}catch{}})' || true)
             if [ "$revision" = "$attendu" ]; then
-              # L'application de conteneurs (son identifiant, sa version), puis ses instances en marche : toutes à cette version.
-              appli=$(npx wrangler containers list --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const a=JSON.parse(d).find((x)=>x.name==="megga-console-consoleconteneur");if(a)process.stdout.write(`${a.id} ${a.version}`)}catch{}})' || true)
+              # L'application de conteneurs : son identifiant par la liste, sa version par « info ». La liste rend une version
+              # périmée (vu le 01.12.2026 à 23 h 37 UTC : 49 dans la liste, 50 dans « info », sept minutes après le
+              # déploiement). Puis ses instances en marche : toutes à cette version.
+              id=$(npx wrangler containers list --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const a=JSON.parse(d).find((x)=>x.name==="megga-console-consoleconteneur");if(a)process.stdout.write(String(a.id))}catch{}})' || true)
+              appli=""
+              if [ -n "$id" ]; then
+                appli=$(npx wrangler containers info "$id" 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const a=JSON.parse(d.slice(d.indexOf("{")));if(a.version!==undefined)process.stdout.write(`${a.id} ${a.version}`)}catch{}})' || true)
+              fi
               if [ -n "$appli" ]; then
                 instance=$(npx wrangler containers instances "${appli%% *}" --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const v=Number(process.argv[1]);const r=JSON.parse(d).filter((x)=>x.state==="running");process.stdout.write(r.length&&r.every((x)=>Number(x.version)===v)?"à jour":`${r.map((x)=>x.version).join(",")||"aucune"} pour ${v}`)}catch{process.stdout.write("illisible")}})' "${appli##* }" || true)
                 if [ "$instance" = "à jour" ]; then echo "La console sert la révision $attendu, sur la version ${appli##* } de l'application de conteneurs."; exit 0; fi
