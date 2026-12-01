@@ -41,7 +41,8 @@ export default defineConfig(async () => ({
           COURRIEL_COMPTE_DE: "compte@notifications.megga.ai",
           ADRESSE_CONSOLE: "https://app.megga.ai",
           // Le paiement réel, simulé : le chemin de la production une fois ouverte (le faux Stripe accepte une clé « live »).
-          ...(PAIEMENT ? { PAIEMENT: "reel", STRIPE_CLE: "rk_live_cle-des-essais" } : {}),
+          // Les autres essais gardent le paiement coupé d'avant, quel que soit le mode de la production (wrangler.jsonc).
+          ...(PAIEMENT ? { PAIEMENT: "reel", STRIPE_CLE: "rk_live_cle-des-essais" } : { PAIEMENT: "coupe" }),
         },
         serviceBindings: {
           FAUX: "faux-modeles",

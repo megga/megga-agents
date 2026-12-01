@@ -20,8 +20,8 @@ Lot 3 de l'audit du logiciel (constats B2 et I19). Décisions : Q2 et Q3 (Thomas
 
 `PAIEMENT` dans `wrangler.jsonc` :
 
-- `coupe` (aujourd'hui) : rien ne change par rapport à avant le lot 3 : naissance en gratuit sous `PLACES_GRATUITES`, mois calendaire, aucun appel à Stripe ;
-- `test` : la clé de test de Stripe (`STRIPE_CLE`, `rk_test_…`), rien n'est prélevé ; seuls les titulaires de `PAIEMENT_TEST_TITULAIRES` passent par le paiement (une carte de test ne donne d'offre à personne d'autre), les autres gardent la naissance gratuite ;
+- `coupe` : rien ne change par rapport à avant le lot 3 : naissance en gratuit sous `PLACES_GRATUITES`, mois calendaire, aucun appel à Stripe ;
+- `test` (depuis le 01.12.2026) : la clé de test de Stripe (`STRIPE_CLE`, `rk_test_…`), rien n'est prélevé ; seuls les titulaires de `PAIEMENT_TEST_TITULAIRES` passent par le paiement (une carte de test ne donne d'offre à personne d'autre), les autres gardent la naissance gratuite ;
 - `reel` : la clé réelle, seulement avec l'accord exprès de Julien ; pour tous.
 
 Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`, fait échouer chaque appel à Stripe (502) : jamais un repli silencieux sur le gratuit. Chaque identifiant de Stripe (client, abonnement, essai) est noté avec son mode : ceux de test ne valent rien en réel, et un événement d'un autre mode est ignoré.
@@ -81,7 +81,7 @@ Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (
 
 ## La mise en route (Julien)
 
-1. Dans le tableau de bord de Stripe, en mode test : une clé restreinte « Clone MEGGA » avec, en écriture, Customers, Checkout Sessions, Subscriptions, Invoices, Invoice items, Credit notes, Refunds, Customer portal ; en lecture, Prices, Invoices, Payment methods. La poser : `npx wrangler secret put STRIPE_CLE` (dans `clone/`).
+1. Dans le tableau de bord de Stripe, en mode test : une clé restreinte « Clone MEGGA » avec, en écriture, Customers, Checkout Sessions, Subscriptions, Invoices (la lecture et la recherche `/v1/invoices/search` comprises), Invoice items, Credit notes, Refunds, Customer portal (sessions et configurations) ; en lecture, Prices, Payment methods ; tout le reste à « None ». La poser : `npx wrangler secret put STRIPE_CLE` (dans `clone/`).
 2. Le catalogue, avec une clé secrète de test : `STRIPE_CLE_CATALOGUE=sk_test_… node outils/catalogue-stripe.mjs --poser-secret` (produits, prix, portail, point d'arrivée, et `STRIPE_SIGNATURE` posé sans s'afficher).
 3. Réglages communs aux agences, à vérifier : après les nouvelles tentatives d'un paiement refusé, l'abonnement passe en « impayé » (pas résilié) ; les rappels de Stripe aux clients coupés (les nôtres partent) ; reçus et factures gardés.
 4. `PAIEMENT` à `test` et les identifiants des comptes d'essai dans `PAIEMENT_TEST_TITULAIRES` (`wrangler.jsonc`), puis le déploiement du clone, avec l'accord de Julien.
