@@ -2,7 +2,7 @@ import "server-only";
 import { facteursDe, sessionDe } from "./auth";
 import { pret } from "./base";
 import { cloneDe, type Lien } from "./clone";
-import { ENTETE_COMPTE } from "./clone-premiers-pas";
+import { autreCompte, ENTETE_COMPTE } from "./clone-premiers-pas";
 import { type Facteurs, forteLe } from "./preuve";
 
 type Titulaire = { utilisateur: string; lien: Lien; forte?: number; courriel?: number };
@@ -16,9 +16,7 @@ type Titulaire = { utilisateur: string; lien: Lien; forte?: number; courriel?: n
  */
 export async function sessionDuCompte(requete: Request): Promise<Awaited<ReturnType<typeof sessionDe>>> {
   const s = await sessionDe(requete);
-  if (!s) return null;
-  const compte = requete.headers.get(ENTETE_COMPTE);
-  return compte !== null && compte !== s.user.id ? null : s;
+  return s && !autreCompte(requete.headers, s.user.id) ? s : null;
 }
 
 /**
