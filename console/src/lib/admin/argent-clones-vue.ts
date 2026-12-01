@@ -227,5 +227,6 @@ export function lireMotif(choix: unknown, texte: unknown): string | null {
   if (typeof choix !== "string" || !(TAC.motifs as readonly string[]).includes(choix)) return null;
   if (choix !== TAC.autre) return choix;
   const t = typeof texte === "string" ? texte.trim() : "";
-  return t && [...t].length <= 200 ? t : null;
+  // Compté comme la porte le compte (en unités UTF-16) : jamais un motif que la console prend et que la porte refuse.
+  return t && t.length <= 200 ? t : null;
 }

@@ -7,6 +7,7 @@ import { useDemande } from "@/components/admin/demande";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
+import { useStyleDossiers } from "@/components/admin/gestes-dossier";
 import { Avatar } from "@/components/console/avatar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +18,12 @@ import { TA } from "@/lib/admin/textes";
 // (router.refresh) : le menu du compte montre aussitôt le nouveau nom ou la nouvelle photo.
 
 const COTE = 256;
-const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
+/**
+ * Le bouton plein : bleu dans l'admin (règle de Julien du 29.11.2026) ; l'espace des entreprises garde le sien tant qu'il ne
+ * reçoit que des corrections de sécurité (Q13 de l'audit).
+ */
+const BOUTON = "rounded-full px-4 py-2 text-[14px] font-bold disabled:opacity-60 ";
+const useBouton = () => BOUTON + (useStyleDossiers() ? "bg-bleu text-on-bleu" : "bg-marque text-on-marque");
 const boutonDiscret = "trait rounded-full bg-bg px-3.5 py-1.5 text-[13.5px] font-semibold text-ink hover:bg-hover disabled:opacity-60";
 
 /** L'image choisie, lue par le navigateur ; refusée si elle ne se lit pas. */
@@ -69,6 +75,7 @@ export function base64(blob: Blob): Promise<string> {
 }
 
 export function PhotoCompte({ nom, image }: { nom: string; image: string | null }) {
+  const bouton = useBouton();
   const router = useRouter();
   const choix = useRef<HTMLInputElement>(null);
   const { demander, fenetre } = useDemande();
@@ -162,6 +169,7 @@ export function PhotoCompte({ nom, image }: { nom: string; image: string | null 
 }
 
 export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: string }) {
+  const bouton = useBouton();
   const router = useRouter();
   const [nom, setNom] = useState(initial);
   const { avant, fenetre } = useDemande();
@@ -211,6 +219,7 @@ export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: s
 }
 
 export function MotDePasseCompte() {
+  const bouton = useBouton();
   const [actuel, setActuel] = useState("");
   const { avant, fenetre } = useDemande();
   const [nouveau, setNouveau] = useState("");

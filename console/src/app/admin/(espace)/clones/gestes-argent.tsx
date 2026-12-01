@@ -134,9 +134,10 @@ export function PortailClone({ titulaire, nom }: { titulaire: string; nom: strin
 
 /**
  * Le « … » d'une facture (toile) : « Voir la facture » (dans le tableau de bord de Stripe), « Rembourser » ; pour un
- * remboursement ouvert, « Rembourser » (l'accorder, ou le reprendre après une réponse perdue) et « Refuser la demande ».
+ * remboursement ouvert, « Rembourser » (l'accorder, ou le reprendre après une réponse perdue), « Refuser la demande » ou,
+ * pour une ligne en cours qui ne se reprendra plus, « Clore » (un superadmin).
  */
-export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, refuser }: {
+export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, refuser, clore }: {
   titulaire: string;
   f: LigneFacture;
   /** Rembourser une facture payée qui n'a pas de remboursement ouvert. */
@@ -144,6 +145,7 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
   accorder: boolean;
   reprendre: boolean;
   refuser: boolean;
+  clore: boolean;
 }) {
   const { router } = useGeste();
   const { demander, fenetre } = useDemande();
@@ -155,12 +157,14 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 
-  async function decider(geste: "accorder" | "reprendre" | "refuser") {
+  async function decider(geste: "accorder" | "reprendre" | "refuser" | "clore") {
     if (!f.demande) return;
     setOccupe(true);
     try {
       await envoyer(`${adresse(titulaire)}/remboursements/${encodeURIComponent(f.demande.id)}`, "POST", { geste });
-      dire(geste === "refuser" ? TAC.demandeRefusee : TAC.remboursementFait);
+      // La ligne est soldée : une saisie gardée sous sa clé ne vaut plus rien.
+      setRemb(null);
+      dire(geste === "refuser" ? TAC.demandeRefusee : geste === "clore" ? TAC.clos : TAC.remboursementFait);
     } catch (e) {
       dire(refusDe(e).erreur, false);
     } finally {
@@ -176,7 +180,8 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
       texte: TAC.rembourser,
       faire: () => {
         setErreur(null);
-        if (!remb) setRemb({ cle: crypto.randomUUID(), montant: montantTape(f.reste), motif: "", autre: "", reprise: false });
+        // Une saisie figée dont la ligne n'est plus ouverte (reprise ou close depuis le « … ») : sa clé est soldée, on repart.
+        if (!remb || remb.reprise) setRemb({ cle: crypto.randomUUID(), montant: montantTape(f.reste), motif: "", autre: "", reprise: false });
         setOuvert(true);
       },
     });
@@ -188,6 +193,10 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
   if (f.demande?.etat === "attente" && refuser) {
     const somme = prix(f.demande.montant, f.demande.devise);
     elements.push({ texte: TAC.refuserDemande, rouge: true, separe: elements.length > 0, faire: () => demander(TAC.refuserTitre(somme), TAC.refuser, () => void decider("refuser")) });
+  }
+  if (f.demande?.etat === "en_cours" && clore) {
+    const somme = prix(f.demande.montant, f.demande.devise);
+    elements.push({ texte: TAC.clore, rouge: true, separe: elements.length > 0, faire: () => demander(TAC.cloreTitre(somme), TAC.clore, () => void decider("clore")) });
   }
 
   const montant = remb ? lireMontant(remb.montant) : null;

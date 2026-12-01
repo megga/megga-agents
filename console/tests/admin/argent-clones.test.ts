@@ -4,7 +4,7 @@ import { POST as portail } from "@/app/api/admin/clones/[id]/portail/route";
 import { POST as decider } from "@/app/api/admin/clones/[id]/remboursements/[demande]/route";
 import { POST as rembourser } from "@/app/api/admin/clones/[id]/rembourser/route";
 import { debutDuMois } from "@/app/admin/(espace)/argent/clones";
-import { remboursementsDepuis } from "@/lib/admin/argent-clones";
+import { grilleClones, remboursementsDepuis } from "@/lib/admin/argent-clones";
 import { abonnement, credits as lesCredits, date, factureStripe, ligneDemande, ligneFacture, lireArgent, lireMontant, lireMotif, nombre, type AbonnementClone } from "@/lib/admin/argent-clones-vue";
 import { lireJournal } from "@/lib/admin/journal";
 import { TAC } from "@/lib/admin/textes-argent-clones";
@@ -315,8 +315,9 @@ describe("les gestes de l'argent d'un titulaire", () => {
     porte.perdre = false;
     const ferme = { chemin: "/interne/admin/rembourser", reponse: Response.json({ erreur: "paiement fermé" }, { status: 409 }) };
     porte.surcharge = ferme;
-    expect((await decide("admin1", "reprendre", k)).corps?.erreur).toBe(TAC.paiementFerme);
-    expect((await remb("admin1", { montant: "20", cle: k })).statut).toBe(409);
+    // Le refus est dit, en 503 : la fenêtre garde sa clé (un 4xx lui en ferait tirer une autre).
+    expect(await decide("admin1", "reprendre", k)).toEqual({ statut: 503, corps: { erreur: TAC.paiementFerme } });
+    expect((await remb("admin1", { montant: "20", cle: k })).statut).toBe(503);
     expect(await lignes()).toEqual([expect.objectContaining({ id: k, etat: "en_cours" })]);
     // Une demande accordée, réponse perdue, puis le paiement fermé : elle reste en cours, jamais rendue à l'attente ni refusable.
     await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "60", motif: "Rétractation", cle: cle() }, { id: ID });
@@ -326,9 +327,32 @@ describe("les gestes de l'argent d'un titulaire", () => {
     await decide("thomas", "accorder", d.id);
     porte.perdre = false;
     porte.surcharge = ferme;
-    expect((await decide("chef", "reprendre", d.id)).statut).toBe(409);
+    expect((await decide("chef", "reprendre", d.id)).statut).toBe(503);
     expect((await lignes()).find((x) => x.id === d.id)).toMatchObject({ etat: "en_cours", accord: "thomas" });
     expect((await decide("admin1", "refuser", d.id)).statut).toBe(409);
+    // Une ligne qui ne se reprendra plus : un superadmin la clôt (pas un autre membre) ; la facture se rembourse de nouveau.
+    expect((await decide("admin1", "clore", k)).statut).toBe(403);
+    expect((await decide("chef", "clore", k)).statut).toBe(200);
+    expect((await lignes()).some((x) => x.id === k)).toBe(false);
+    expect((await remb("admin1", { montant: "20", cle: k })).statut).toBe(409);
+  });
+
+  it("la même clé envoyée deux fois au même instant : un remboursement, et le second ne dit pas « fait » à tort", async () => {
+    const k = cle();
+    const [x, y] = await Promise.all([remb("admin1", { montant: "20", cle: k }), remb("admin1", { montant: "20", cle: k })]);
+    const statuts = [x.statut, y.statut].sort();
+    expect(statuts[0]).toBe(200);
+    expect([200, 503]).toContain(statuts[1]);
+    expect(Object.keys(porte.avoirs)).toEqual([k]);
+    expect((await lignes())[0]).toMatchObject({ etat: "fait" });
+  });
+
+  it("un motif « Autre » se compte comme la porte le compte ; une grille mal formée ne s'affiche pas", async () => {
+    expect(lireMotif("Autre", "😀".repeat(101))).toBeNull();
+    expect(lireMotif("Autre", "😀".repeat(100))).toBe("😀".repeat(100));
+    expect((await remb("admin1", { montant: "5", motif: "Autre", autre: "😀".repeat(101) })).statut).toBe(400);
+    porte.surcharge = { chemin: "/interne/admin/grille", reponse: Response.json({ prix: {} }) };
+    await expect(grilleClones()).rejects.toMatchObject({ statut: 502 });
   });
 
   it("le montant noté est celui que la porte rend", async () => {

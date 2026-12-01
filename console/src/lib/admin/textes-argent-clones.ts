@@ -69,6 +69,10 @@ export const TAC = {
   refuserTitre: (montant: string) => `Refuser le remboursement de ${montant} ?`,
   refuser: "Refuser",
   demandeRefusee: "Demande refusée",
+  /** hors toile : fermer une ligne en cours qui ne se reprendra plus */
+  clore: "Clore",
+  cloreTitre: (montant: string) => `Clore le remboursement de ${montant} ?`,
+  clos: "Remboursement clos",
 
   // Les refus (hors toile)
   sansDroit: "Ce geste vous est fermé.",

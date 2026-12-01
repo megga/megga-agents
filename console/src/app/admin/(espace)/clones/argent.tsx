@@ -16,13 +16,17 @@ import { MenuFacture, OffrirCredits, PortailClone } from "./gestes-argent";
 // superadmin autre que celui qui l'a demandé. Paiement coupé pour ce titulaire : ni abonnement ni facture, les crédits seuls.
 // Le titulaire garde son identifiant opaque pour nom (règle C1.6, comme toute la fiche).
 
-/** Qui peut quoi sur un remboursement ouvert : l'accorder, le reprendre (la même règle s'il a eu besoin d'un accord), le refuser. */
+/**
+ * Qui peut quoi sur un remboursement ouvert : l'accorder, le reprendre (la même règle s'il a eu besoin d'un accord), le refuser ;
+ * clore une ligne en cours qui ne se reprendra plus (un superadmin).
+ */
 function droits(d: Demande | null, a: Acces, gerer: boolean) {
   const autreSuperadmin = gerer && a.superadmin && !!d && d.par !== a.utilisateur;
   return {
     accorder: d?.etat === "attente" && autreSuperadmin,
     reprendre: d?.etat === "en_cours" && (d.accord ? autreSuperadmin : gerer),
     refuser: d?.etat === "attente" && gerer && (a.superadmin || d.par === a.utilisateur),
+    clore: d?.etat === "en_cours" && gerer && a.superadmin,
   };
 }
 

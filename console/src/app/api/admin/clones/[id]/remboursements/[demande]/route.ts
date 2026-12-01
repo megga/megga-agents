@@ -8,7 +8,8 @@ import { Refus } from "@/lib/agents";
 
 // Un remboursement ouvert d'un titulaire (lot 3 de l'audit, 3.6 ; Q2) : { geste: "accorder" } une demande au-delà de 50, par
 // un superadmin autre que celui qui l'a demandée ; { geste: "reprendre" } un remboursement en cours dont la réponse s'est
-// perdue (la même clé : jamais un second avoir) ; { geste: "refuser" } une demande, par un superadmin ou par qui l'a demandée.
+// perdue (la même clé : jamais un second avoir) ; { geste: "refuser" } une demande, par un superadmin ou par qui l'a demandée ;
+// { geste: "clore" } une ligne en cours qui ne se reprendra plus, par un superadmin, après avoir regardé chez Stripe.
 // Chacun au journal. Les gestes de l'argent : tarifs.regler sur un périmètre complet, pour qui voit les clones.
 export const POST = garde(
   {
@@ -21,7 +22,7 @@ export const POST = garde(
     exigerArgent(acces);
     const id = identifiant(params.id);
     if (!id) throw new Refus(400, TCA.identifiantInvalide);
-    const geste = estObjet(corps) && (corps.geste === "accorder" || corps.geste === "reprendre" || corps.geste === "refuser") ? corps.geste : null;
+    const geste = estObjet(corps) && ["accorder", "reprendre", "refuser", "clore"].includes(String(corps.geste)) ? (corps.geste as "accorder" | "reprendre" | "refuser" | "clore") : null;
     if (!geste) throw new Refus(400, TCA.gesteInconnu);
     if (!/^[\w-]{16,80}$/.test(params.demande)) throw new Refus(409, TAC.demandeIntrouvable);
     await deciderRemboursement(db, acces, id, params.demande, geste);

@@ -15,7 +15,7 @@ import { TCA } from "./textes-clones";
 //  - attente : au-delà de 50 sur la facture (Q2), la demande attend l'accord d'un superadmin autre que celui qui l'a faite ;
 //  - en_cours : écrit avant d'appeler la porte ; une réponse perdue le laisse là, et le geste se reprend avec la même clé (la
 //    porte rend alors l'avoir déjà fait, jamais un second) ; un refus net de la porte le retire (ou rend l'attente) ;
-//  - fait, refuse.
+//  - fait, refuse ; clos : une ligne en cours qu'un superadmin ferme, après avoir regardé chez Stripe.
 // Une facture n'a qu'une ligne ouverte (attente ou en_cours) à la fois : un index unique le garantit.
 
 type Env = Record<string, string | undefined>;
@@ -95,10 +95,18 @@ export type Grille = {
   paquets: number[];
 };
 
+const OFFRES_GRILLE = ["plus", "pro", "ultra"] as const;
+const entierPositif = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
+
+/** La grille relue : mal formée, elle ne s'affiche pas (502), jamais une page en erreur. */
 export async function grilleClones(env: Env = process.env): Promise<Grille> {
-  const g = await aLaPorte<Grille>("/interne/admin/grille", undefined, env);
-  if (!g) throw new Refus(502, TCA.porteMuette);
-  return g;
+  const g = (await aLaPorte<Record<string, unknown>>("/interne/admin/grille", undefined, env)) ?? {};
+  const o = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+  const bonne =
+    OFFRES_GRILLE.every((x) => entierPositif(o(o(g.prix)[x]).mois) && entierPositif(o(o(g.prix)[x]).an) && entierPositif(o(g.credits)[x]) && entierPositif(o(g.prixCredit)[x])) &&
+    entierPositif(o(g.essai).jours) && entierPositif(o(g.essai).credits) && Array.isArray(g.paquets) && g.paquets.every(entierPositif);
+  if (!bonne) throw new Refus(502, TCA.porteMuette);
+  return g as unknown as Grille;
 }
 
 /** Une clé de geste donnée par la fenêtre de la console : la même tant que le geste n'a ni réussi ni été refusé net. */
@@ -192,6 +200,8 @@ async function executer(b: Base, l: Ligne, env: Env, maintenant: Date, annuler: 
     await b.ecrire("UPDATE admin_clone_remboursement SET etat = 'fait', fait_le = ?, avoir = ?, montant = ? WHERE id = ? AND etat = 'en_cours'", maintenant.toISOString(), String(r.avoir ?? ""), montant, l.id);
   } catch (e) {
     if (net(e, reprise)) await annuler();
+    // Une reprise refusée avant la recherche par la clé : la ligne reste en cours ; la fenêtre garde sa clé (pas un 4xx).
+    else if (reprise && e instanceof Refus && e.statut < 500) throw new Refus(503, e.message);
     throw e;
   }
 }
@@ -217,7 +227,7 @@ export async function rembourserClone(
   const deja = await b.un<Ligne>("SELECT * FROM admin_clone_remboursement WHERE id = ?", c.cle);
   if (deja) {
     if (deja.titulaire !== titulaire || deja.facture !== facture || Number(deja.montant) !== montant) throw new Refus(409, TAC.montantChange);
-    if (deja.etat === "refuse") throw new Refus(409, TAC.demandeIntrouvable);
+    if (deja.etat === "refuse" || deja.etat === "clos") throw new Refus(409, TAC.demandeIntrouvable);
     // Une reprise : la porte rend l'avoir déjà fait sous cette clé, ou le fait.
     if (deja.etat === "en_cours") await executer(b, deja, env, maintenant, annulerLigne(b, deja), true);
     return { fait: deja.etat !== "attente", montant, devise: devise(deja.devise) };
@@ -238,7 +248,9 @@ export async function rembourserClone(
   if (changements !== 1) {
     // La même clé écrite à l'instant par un double envoi : celui-là s'en occupe ; sinon, une autre ligne ouverte sur la facture.
     const meme = await b.un<Ligne>("SELECT * FROM admin_clone_remboursement WHERE id = ?", c.cle);
-    if (meme) return { fait: meme.etat !== "attente", montant, devise: f.devise };
+    // Encore en cours chez l'autre envoi : l'issue n'est pas connue ici (la fenêtre garde sa clé).
+    if (meme?.etat === "en_cours") throw new Refus(503, TAC.paiementIndisponible);
+    if (meme) return { fait: meme.etat === "fait", montant, devise: f.devise };
     throw new Refus(409, TAC.demandeDejaEnAttente);
   }
   if (demande) return { fait: false, montant, devise: f.devise };
@@ -253,9 +265,17 @@ export async function rembourserClone(
  * « refuser » une demande en attente (un superadmin, ou la personne qui l'a demandée). La ligne est prise d'abord (deux
  * accords ne remboursent qu'une fois) ; un refus net de la porte rend l'attente, une issue inconnue laisse la ligne en cours.
  */
-export async function deciderRemboursement(b: Base, a: Acces, titulaire: string, id: string, geste: "accorder" | "reprendre" | "refuser", env: Env = process.env, maintenant = new Date()): Promise<void> {
+export async function deciderRemboursement(b: Base, a: Acces, titulaire: string, id: string, geste: "accorder" | "reprendre" | "refuser" | "clore", env: Env = process.env, maintenant = new Date()): Promise<void> {
   const d = await b.un<Ligne>("SELECT * FROM admin_clone_remboursement WHERE id = ? AND titulaire = ?", id, titulaire);
-  if (!d || (geste === "reprendre" ? d.etat !== "en_cours" : d.etat !== "attente")) throw new Refus(409, TAC.demandeIntrouvable);
+  if (!d || (geste === "reprendre" || geste === "clore" ? d.etat !== "en_cours" : d.etat !== "attente")) throw new Refus(409, TAC.demandeIntrouvable);
+  // Une ligne en cours qui ne se reprendra plus (le titulaire effacé, la facture disparue) : un superadmin la clôt, après avoir
+  // regardé chez Stripe ; la facture peut de nouveau être remboursée.
+  if (geste === "clore") {
+    if (!a.superadmin) throw new Refus(403, TAC.accordReserve);
+    const { changements } = await b.ecrire("UPDATE admin_clone_remboursement SET etat = 'clos', accord_par = COALESCE(accord_par, ?), fait_le = ? WHERE id = ? AND etat = 'en_cours'", a.utilisateur, maintenant.toISOString(), d.id);
+    if (changements !== 1) throw new Refus(409, TAC.demandeIntrouvable);
+    return;
+  }
   const accordNecessaire = geste === "accorder" || d.accord_par !== null;
   if (geste === "refuser") {
     if (!a.superadmin && d.demande_par !== a.utilisateur) throw new Refus(403, TAC.accordReserve);
