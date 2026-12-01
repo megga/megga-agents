@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EcranEssai } from "@/app/clone/essai/offres";
-import { adresseStripe, doitChoisir, offreVoulue, paiementDe, parMoisDeLAnnee, prix } from "@/lib/clone-paiement";
+import { adresseStripe, doitChoisir, lireCookieOffre, offreVoulue, paiementDe, parMoisDeLAnnee, prix, valeurCookieOffre } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
 
 // Le paiement du clone vu de la console (lot 3 de l'audit) : ce que la porte rend (GET /paiement) relu champ par champ, les
@@ -61,10 +61,18 @@ describe("ce que la porte rend", () => {
     expect(offreVoulue({ offre: "ultra" })).toEqual({ offre: "ultra", rythme: "mois" });
     expect(offreVoulue({ offre: "gratuite" })).toBeNull();
   });
+
+  it("le cookie de l'offre venue du site : écrit et relu, rien d'inconnu", () => {
+    expect(lireCookieOffre(valeurCookieOffre({ offre: "ultra", rythme: "an" }))).toEqual({ offre: "ultra", rythme: "an" });
+    expect(lireCookieOffre("pro")).toEqual({ offre: "pro", rythme: "mois" });
+    expect(lireCookieOffre("gratuite-an")).toBeNull();
+    expect(lireCookieOffre(undefined)).toBeNull();
+  });
 });
 
 describe("l'écran « Votre essai »", () => {
-  const ecran = (p: Record<string, unknown>) => renderToStaticMarkup(createElement(EcranEssai, { paiement: paiementDe({ ...PORTE, ...p })! }));
+  const ecran = (p: Record<string, unknown>, voulue: { offre: "plus" | "pro" | "ultra"; rythme: "mois" | "an" } | null = null) =>
+    renderToStaticMarkup(createElement(EcranEssai, { utilisateur: "u1", paiement: paiementDe({ ...PORTE, ...p })!, voulue }));
 
   it("le premier essai : son titre, 0 CHF pendant 14 jours, trois offres « Essayer », Plus en bouton plein", () => {
     const h = ecran({});
@@ -84,5 +92,16 @@ describe("l'écran « Votre essai »", () => {
     expect(h).toContain(TC.essai.toutDeSuite);
     expect(h).toContain("100 €");
     expect(h).not.toContain("pendant 14 jours");
+    // La demande pas encore cochée : les boutons sont dits éteints.
+    expect(h).toContain('aria-disabled="true"');
+  });
+
+  it("l'offre venue du site dès le rendu du serveur : Pro à l'année, son prix par mois, le rythme pris au clavier", () => {
+    const h = ecran({}, { offre: "pro", rythme: "an" });
+    expect(h).toMatch(/aria-checked="true" tabindex="0"[^>]*>À l&#x27;année/);
+    expect(h).toMatch(/aria-label="Pro"[^]*?bg-bleu[^]*?Essayer Pro/);
+    expect(h).toContain(TC.essai.parAn(prix(99_000, "chf")));
+    // Un seul arrêt de tabulation dans le choix du rythme.
+    expect(h.match(/role="radio"[^>]*tabindex="0"/g)?.length).toBe(1);
   });
 });

@@ -33,6 +33,7 @@ export type Paiement = {
 };
 
 const ETATS: readonly EtatAbonnement[] = ["ancien", "sans", "essai", "actif", "impaye", "pause", "offert"];
+export const estEtat = (v: unknown): v is EtatAbonnement => ETATS.some((e) => e === v);
 const ATTENTES: readonly Attente[] = ["abonnement", "pause", "essai", "credits"];
 const objet = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const centimes = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 10_000_000 ? v : null);
@@ -103,8 +104,16 @@ export function prix(c: number, devise: Devise): string {
 /** Le prix par mois d'une offre à l'année : son total divisé par douze, au centime inférieur (16,58 pour 199). */
 export const parMoisDeLAnnee = (c: number) => Math.floor(c / 12);
 
-/** L'offre venue du site (?offre=pro&rythme=an), gardée dans le navigateur de l'inscription jusqu'à « Votre essai ». */
-export const CLE_OFFRE_VOULUE = "megga-offre-voulue";
+/**
+ * L'offre venue du site (?offre=pro&rythme=an), gardée par l'inscription dans un cookie jusqu'à « Votre essai », qui le lit
+ * côté serveur (rien ne bascule après le chargement) ; la déconnexion l'efface.
+ */
+export const COOKIE_OFFRE = "megga-offre";
+export const valeurCookieOffre = (v: { offre: Offre; rythme: Rythme }) => `${v.offre}-${v.rythme}`;
+export function lireCookieOffre(v: string | undefined): { offre: Offre; rythme: Rythme } | null {
+  const [offre, rythme] = (v ?? "").split("-");
+  return offreVoulue({ offre, rythme });
+}
 export function offreVoulue(v: unknown): { offre: Offre; rythme: Rythme } | null {
   const x = objet(v);
   return estOffre(x.offre) ? { offre: x.offre, rythme: estRythme(x.rythme) ? x.rythme : "mois" } : null;

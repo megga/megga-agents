@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
-import { adresseStripe, estOffre, estRythme } from "@/lib/clone-paiement";
+import { adresseStripe, estEtat, estOffre, estRythme } from "@/lib/clone-paiement";
 import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
@@ -29,18 +29,19 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
   try {
     if (geste === "commencer") {
       if (!estOffre(c.offre) || !estRythme(c.rythme)) return refus(400, TC.erreurChamps);
-      const r = await auClone<{ url?: unknown }>(titulaire, "/paiement/commencer", { offre: c.offre, rythme: c.rythme, tout_de_suite: c.tout_de_suite === true, depuis: c.depuis === "forfait" ? "forfait" : "essai" });
+      const r = await auClone<{ url?: unknown; essai?: unknown }>(titulaire, "/paiement/commencer", { offre: c.offre, rythme: c.rythme, tout_de_suite: c.tout_de_suite === true, depuis: c.depuis === "forfait" ? "forfait" : "essai" });
       const url = adresseStripe(r.url);
-      return url ? Response.json({ url }, { headers: SANS_CACHE }) : refus(502);
+      // L'essai que la porte a vraiment ouvert : l'écran le compare à ce qu'il promettait (une place partie entre-temps).
+      return url ? Response.json({ url, essai: r.essai === true }, { headers: SANS_CACHE }) : refus(502);
     }
     if (geste === "retour") {
       if (typeof c.session !== "string" || !/^cs_\w{1,200}$/.test(c.session)) return refus(400, TC.erreurChamps);
       const r = await auClone<{ etat?: unknown }>(titulaire, "/paiement/retour", { session: c.session });
-      return Response.json({ etat: typeof r.etat === "string" ? r.etat : "sans" }, { headers: SANS_CACHE });
+      return Response.json({ etat: estEtat(r.etat) ? r.etat : "sans" }, { headers: SANS_CACHE });
     }
     if (geste === "maintenant") {
       const r = await auCloneFort<{ etat?: unknown }>(titulaire, await preuvePlancher(t), "/paiement/maintenant", {});
-      return Response.json({ etat: typeof r.etat === "string" ? r.etat : "" }, { headers: SANS_CACHE });
+      return Response.json({ etat: estEtat(r.etat) ? r.etat : null }, { headers: SANS_CACHE });
     }
     if (geste === "portail") {
       const flux = c.flux === "carte" || c.flux === "resilier" || c.flux === "changer" ? c.flux : undefined;
@@ -61,6 +62,7 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
     }
     // Hors de Suisse et sans essai : la demande de commencer tout de suite manque.
     if (statut === 400 && e instanceof RefusPorte && e.champ === "tout_de_suite") return refus(400, TC.erreurChamps, { champ: "tout_de_suite" });
+    if (statut === 400) return refus(400, TC.erreurChamps);
     // Déjà en cours (un autre onglet a payé), aucune facture à payer, paiement fermé : l'écran se relit.
     if (statut === 409 || statut === 404) return refus(409);
     console.error(`paiement du clone, ${geste} :`, statut);

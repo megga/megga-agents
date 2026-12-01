@@ -7,6 +7,7 @@ import { courrielDe, etapeClone } from "@/lib/clone-garde";
 import { contactSecurite } from "@/lib/courriel";
 import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
 import { normaliserCode } from "@/lib/parrainage";
+import { offreVoulue } from "@/lib/clone-paiement";
 import { GarderOffreVoulue } from "./offre-voulue";
 import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
@@ -24,7 +25,11 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
   // Au retour d'un fournisseur : une phrase pour le code de l'erreur, jamais le texte reçu ; rien pour une connexion annulée.
   const erreur = typeof error === "string" && error && !estAnnulation(error) ? messageErreur(error) : null;
   const e = await etapeClone();
-  if (e.etape === "pret") redirect("/clone");
+  // Un compte qui a déjà son clone : l'offre venue du site va jusqu'à « Votre essai » (qui mène plus loin s'il n'a rien à choisir).
+  if (e.etape === "pret") {
+    const v = offreVoulue({ offre, rythme });
+    redirect(v ? `/clone/essai?offre=${v.offre}&rythme=${v.rythme}` : "/clone");
+  }
   const b = await pret();
   await connection(); // à la requête seulement : la purge se compare à l'heure du moment
   await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));

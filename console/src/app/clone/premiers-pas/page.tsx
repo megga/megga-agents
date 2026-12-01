@@ -14,11 +14,15 @@ export default async function PagePremiersPas() {
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
-  // « Votre essai » d'abord (lot 3 de l'audit) : paiement ouvert, ni essai ni abonnement. La porte injoignable n'impose rien.
-  if (doitChoisir(await paiementDuClone(e.lien.titulaire))) redirect("/clone/essai");
   // La porte injoignable : les questions restent possibles (elles vivent dans le navigateur) ; l'écran 7 dira l'échec.
-  // Bornée dans le temps, session de la porte comprise : l'entrée de tous les nouveaux comptes ne reste jamais blanche.
-  const a = await borne(5_000, () => auClone<Record<string, unknown>>(e.lien.titulaire, "/accueil", undefined, process.env, 5_000), null);
+  // Bornée dans le temps, session de la porte comprise : l'entrée de tous les nouveaux comptes ne reste jamais blanche. Le
+  // paiement est lu en même temps.
+  const [p, a] = await Promise.all([
+    paiementDuClone(e.lien.titulaire),
+    borne(5_000, () => auClone<Record<string, unknown>>(e.lien.titulaire, "/accueil", undefined, process.env, 5_000), null),
+  ]);
+  // « Votre essai » d'abord (lot 3 de l'audit) : paiement ouvert, ni essai ni abonnement. La porte injoignable n'impose rien.
+  if (doitChoisir(p)) redirect("/clone/essai");
   if (a?.termine === true) redirect("/clone");
   const c = lireConstruction(a?.construction);
   // La construction partie : le clone de la porte, pour un navigateur qui n'a pas envoyé lui-même (un autre appareil, des

@@ -35,11 +35,6 @@ export const profilDeLaPorte = cache(
 export const profilDuClone = cache(async (titulaire: string): Promise<Profil> => (await profilDeLaPorte(titulaire)) ?? PROFIL_DEFAUT);
 
 /**
- * Où en est le clone (GET /accueil) : l'onboarding fini (termine), ses comptes, ses curseurs, sa construction. null quand la
- * porte ne répond pas dans les 5 secondes, session comprise (la conversation dit la panne, elle ne mène nulle part). Une
- * seule lecture par requête.
- */
-/**
  * L'abonnement du titulaire (GET /paiement, lot 3 de l'audit), relu champ par champ ; null quand la porte ne répond pas dans
  * les 5 secondes ou rend autre chose (rien n'est alors imposé). Une seule lecture par requête.
  */
@@ -47,6 +42,11 @@ export const paiementDuClone = cache(
   async (titulaire: string): Promise<Paiement | null> => paiementDe(await borne(5_000, () => auClone<unknown>(titulaire, "/paiement", undefined, process.env, 5_000), null)),
 );
 
+/**
+ * Où en est le clone (GET /accueil) : l'onboarding fini (termine), ses comptes, ses curseurs, sa construction. null quand la
+ * porte ne répond pas dans les 5 secondes, session comprise (la conversation dit la panne, elle ne mène nulle part). Une
+ * seule lecture par requête.
+ */
 export const etatDuClone = cache(
   (titulaire: string): Promise<EtatAccueil | null> => borne(5_000, () => auClone<EtatAccueil>(titulaire, "/accueil", undefined, process.env, 5_000), null),
 );

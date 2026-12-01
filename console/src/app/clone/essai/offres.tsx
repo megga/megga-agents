@@ -1,50 +1,26 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { poppins } from "@/app/admin/police";
-import { FenetreDeconnexion } from "@/app/clone/(logiciel)/deconnexion";
+import { seDeconnecter } from "@/app/clone/(logiciel)/deconnexion";
 import { LogoMegga } from "@/components/admin/logo-megga";
 import { ActiverEntree } from "@/components/clone/entree-activer";
-import { BOUTON, BOUTON2, BOUTON_ETEINT, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
-import { CLE_OFFRE_VOULUE, OFFRES, type Offre, offreVoulue, type Paiement, parMoisDeLAnnee, prix, type Rythme } from "@/lib/clone-paiement";
+import { Actions, BOUTON, BOUTON2, BOUTON2_FEN, BOUTON_ETEINT, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
+import { flechesRadio } from "@/components/clone/glisse";
+import { appeler } from "@/components/clone/premiers-pas/garde";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, type Rythme } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
 
 const E = TC.essai;
+const RYTHMES = ["mois", "an"] as const;
 
-const sansAbonnement = () => () => {};
-/** L'offre gardée dans ce navigateur ; null sans stockage. */
-function lireOffreGardee(): string | null {
-  try {
-    return localStorage.getItem(CLE_OFFRE_VOULUE);
-  } catch {
-    return null;
-  }
-}
-function parse(v: string | null): unknown {
-  try {
-    return v ? JSON.parse(v) : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * « Votre essai » (toile, O7c-Essai-Offres et T-Essai ; lot 3 de l'audit) : entre la première protection et l'onboarding. Le
- * rythme en haut (au mois, à l'année avec deux mois offerts), les trois offres côte à côte (sur un téléphone, elles glissent),
- * chacune avec son bouton : plein pour l'offre venue du site (Plus sinon), gris pour les autres. « Votre offre » sans essai ;
- * hors de Suisse, la demande de commencer tout de suite d'abord (conditions § 10). Le bouton ouvre la page de paiement de
- * Stripe ; rien n'est prélevé pendant l'essai. « Se déconnecter » en bas, pas de « Passer ».
- */
-export function EcranEssai({ paiement }: { paiement: Paiement }) {
+export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
   const p = paiement;
   const essai = p.essaiPossible;
-  // L'offre venue du site, gardée par l'inscription (?offre=…&rythme=…) : son bouton est le bouton plein, son rythme d'abord.
-  // Lue dans le navigateur seulement (le serveur rend Plus, au mois).
-  const gardee = useSyncExternalStore(sansAbonnement, lireOffreGardee, () => null);
-  const v = offreVoulue(parse(gardee));
+  // L'offre venue du site (page.tsx) : son bouton est le bouton plein, son rythme d'abord ; Plus, au mois, sinon.
   const voulue: Offre = v?.offre ?? "plus";
-  const [rythmeChoisi, setRythme] = useState<Rythme | null>(null);
-  const rythme: Rythme = rythmeChoisi ?? v?.rythme ?? "mois";
+  const [rythme, setRythme] = useState<Rythme>(v?.rythme ?? "mois");
   const [toutDeSuite, setToutDeSuite] = useState(false);
   const [envoi, setEnvoi] = useState<Offre | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -52,29 +28,31 @@ export function EcranEssai({ paiement }: { paiement: Paiement }) {
 
   const pret = essai || !p.renonciation || toutDeSuite;
 
+  // Revenu de Stripe par « Retour », la page reprise du cache du navigateur : les boutons se rallument.
+  useEffect(() => {
+    const reprise = (e: PageTransitionEvent) => e.persisted && setEnvoi(null);
+    window.addEventListener("pageshow", reprise);
+    return () => window.removeEventListener("pageshow", reprise);
+  }, []);
+
   async function choisir(offre: Offre): Promise<void> {
     if (!pret || envoi) return;
     setErreur(null);
     setEnvoi(offre);
-    const r = await fetch("/api/clone/paiement/commencer", {
+    // Au nom du compte que montre cet onglet (un autre compte connecté ailleurs est refusé, et l'écran sort).
+    const r = await appeler(utilisateur, "/api/clone/paiement/commencer", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ offre, rythme, tout_de_suite: toutDeSuite, depuis: "essai" }),
-    }).catch(() => null);
-    const c = (await r?.json().catch(() => null)) as { url?: string; champ?: string } | null;
-    if (r?.ok && c?.url) {
-      try {
-        localStorage.removeItem(CLE_OFFRE_VOULUE);
-      } catch {
-        // rien à oublier
-      }
-      window.location.assign(c.url);
-      return;
-    }
+    });
+    if (r?.status === 401) return;
+    const c = (await r?.json().catch(() => null)) as { url?: string; essai?: boolean; champ?: string } | null;
+    // L'essai promis n'est plus là (la dernière place du mois, une carte déjà servie ailleurs), ou déjà payé dans un autre
+    // onglet : la page se relit, « Votre offre » ou plus loin, sans aller chez Stripe sur une promesse fausse.
+    if ((r?.ok && c?.url && c.essai !== essai) || r?.status === 409 || c?.champ === "tout_de_suite") return window.location.reload();
+    if (r?.ok && c?.url) return window.location.assign(c.url);
     setEnvoi(null);
-    // Déjà payé dans un autre onglet : la page se relit et mène plus loin.
-    if (r?.status === 409) return window.location.reload();
-    setErreur(c?.champ === "tout_de_suite" ? TC.erreurChamps : TC.erreurGenerale);
+    setErreur(TC.erreurGenerale);
   }
 
   const libelle = (o: Offre) => (essai ? E.essayer(E.noms[o]) : E.choisir(E.noms[o]));
@@ -90,17 +68,23 @@ export function EcranEssai({ paiement }: { paiement: Paiement }) {
           {essai && <p className="m-0 text-[15px] leading-[22px] text-muted-ink">{E.gratuit(prix(0, p.devise), p.essai.jours)}</p>}
         </div>
 
-        <div role="radiogroup" aria-label={E.rythme} className="relative grid w-[360px] max-w-full grid-cols-[2fr_3fr] rounded-full bg-champ p-1">
+        <div
+          role="radiogroup"
+          aria-label={E.rythme}
+          onKeyDown={(e) => flechesRadio(e, RYTHMES, RYTHMES.indexOf(rythme), setRythme)}
+          className="relative grid w-[360px] max-w-full grid-cols-[2fr_3fr] rounded-full bg-champ p-1"
+        >
           <span
             aria-hidden
-            className={`absolute top-1 bottom-1 rounded-full bg-ink transition-[left,width] duration-300 ease-[cubic-bezier(.34,1.3,.64,1)] ${rythme === "an" ? "left-[calc(4px+(100%-8px)*.4)] w-[calc((100%-8px)*.6)]" : "left-1 w-[calc((100%-8px)*.4)]"}`}
+            className={`absolute top-1 bottom-1 rounded-full bg-ink transition-[left,width] duration-300 ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${rythme === "an" ? "left-[calc(4px+(100%-8px)*.4)] w-[calc((100%-8px)*.6)]" : "left-1 w-[calc((100%-8px)*.4)]"}`}
           />
-          {(["mois", "an"] as const).map((r) => (
+          {RYTHMES.map((r) => (
             <button
               key={r}
               type="button"
               role="radio"
               aria-checked={rythme === r}
+              tabIndex={rythme === r ? 0 : -1}
               onClick={() => setRythme(r)}
               className={`relative z-[1] inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium whitespace-nowrap transition-colors ${rythme === r ? "text-bg" : "text-muted-ink"}`}
             >
@@ -137,6 +121,7 @@ export function EcranEssai({ paiement }: { paiement: Paiement }) {
                 <button
                   type="button"
                   disabled={envoi !== null}
+                  aria-disabled={!pret}
                   onClick={() => void choisir(o)}
                   className={`w-full ${!pret ? BOUTON_ETEINT : choisie ? BOUTON : BOUTON2}`}
                 >
@@ -173,7 +158,16 @@ export function EcranEssai({ paiement }: { paiement: Paiement }) {
           </button>
         </p>
       </main>
-      <FenetreDeconnexion ouvert={deconnexion} fermer={() => setDeconnexion(false)} />
+      {/* Aux styles des écrans d'entrée (comme la première protection) : les couleurs du logiciel ne valent pas ici. */}
+      <Dialog open={deconnexion} onOpenChange={setDeconnexion}>
+        <DialogContent className="max-w-[420px] rounded-2xl border-0 p-8">
+          <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.seDeconnecterConfirmer}</DialogTitle>
+          <Actions>
+            <button type="button" className={BOUTON2_FEN} onClick={() => setDeconnexion(false)}>{TC.annuler}</button>
+            <button type="button" className={BOUTON} onClick={() => void seDeconnecter()}>{TC.seDeconnecter}</button>
+          </Actions>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
