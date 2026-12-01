@@ -34,7 +34,7 @@ Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`,
 - **La période des crédits** suit la facture : le début de l'essai, puis celui de chaque période payée.
 - **Les événements de Stripe** (`POST /stripe`) : l'abonnement est relu chez Stripe à chaque événement (l'ordre d'arrivée ne compte pas) puis appliqué à l'instance et recopié dans l'annuaire. Un client inconnu (les agences de l'atelier, sur le même compte) est ignoré ; le clone n'emploie jamais les métadonnées de l'atelier (`client`, `forfait`, `type`).
 - **Paiement refusé** : un e-mail ; le clone continue 14 jours, puis se met en pause (et un e-mail) jusqu'au paiement. Un abonnement jamais payé (la fin d'un essai refusée) se met en pause tout de suite, sans les crédits de l'offre. Sans nouvelles de Stripe trois jours après la fin d'une période, l'abonnement ne vaut plus, et `GET /paiement` le relit.
-- **Résiliation** : à la fin de la période ; un annuel s'arrête à la fin du mois commencé et le reste est rendu par un avoir de Stripe (ce qui a été payé pour l'année, moins les mois commencés au prix mensuel, comptés à la date d'arrêt de Stripe ; conditions § 10, décision F). Un seul avoir par abonnement, même si l'événement est relivré.
+- **Résiliation** : à la fin de la période ; un annuel s'arrête à la fin du mois commencé et le reste est rendu par un avoir de Stripe (ce qui a été payé pour l'année, moins les mois commencés au prix mensuel, comptés à la date d'arrêt de Stripe, moins ce qui a déjà été rendu ; conditions § 10, décision F). Jamais plus rendu, même si l'événement est relivré.
 - **Effacement du compte** : chaque abonnement vivant est arrêté chez Stripe d'abord (un annuel remboursé de même), les pages ouvertes sont fermées, puis le client est effacé chez Stripe ; une panne de Stripe empêche l'effacement plutôt que de laisser un abonnement sans titulaire. Le changement d'adresse suit chez Stripe (reçus et factures).
 - **Les e-mails** (depuis `compte@notifications.megga.ai`, nom « MEGGA », mise en page de la toile) : fin de l'essai 3 jours avant, renouvellement de l'annuel 30 jours avant, paiement refusé, pause. Stripe n'envoie que ses reçus et ses factures.
 - **Le parrainage** est récompensé au premier vrai paiement, jamais pendant l'essai.
@@ -65,6 +65,18 @@ Avec la session du titulaire :
 
 `GET /paiement` dit aussi `periodeFin` (la fin de la période des crédits, le mois en cours d'un annuel), `usage` (`actif`, `plafond` en centimes ou null, `credits` et `montant` de la période), `achetes`, `prixCredit` (en dixièmes de centime), `paquets` et `plafonds` (ceux de l'offre). L'attente `plafond` s'ajoute aux autres.
 
+Avec la clé d'administration (la console de l'équipe, 3.6 ; `src/porte/argent.ts`), qui décide qui peut faire chaque geste, garde le motif et l'accord de Thomas au-delà de 50, et note chaque geste à son journal :
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /interne/admin/grille` | | la grille des clones (`prix`, `credits`, `essai`, `prixCredit`, `paquets`), de `commun/offres.ts` |
+| `GET /interne/admin/argent?id=…` | | `paiement`, `pays`, `stripe` (un client de Stripe dans le mode du titulaire), `abonnement` (comme `GET /paiement`, la jauge `credits` comprise), `factures` : les 24 dernières, payées ou refusées par la banque, sans les tranches de l'usage (celles de l'abonnement en cours et les paquets achetés lus à part, pour que des centaines de tranches ne les cachent pas) (`id`, `numero`, `montant` en centimes, `devise`, `etat` payee ou refusee, `le`, `credits` pour un achat, `rembourse`, `avoirs` avec leur `motif`), null si Stripe ne répond pas ; des nombres : ni l'adresse publique d'une facture ni rien de ce que Stripe sait du titulaire ; 404 titulaire introuvable |
+| `POST /interne/admin/rembourser` | `titulaire`, `facture` (`in_…`), `montant` (centimes), `motif`, `cle` (une par demande) | `avoir`, `montant`, `devise`, `le` : un avoir de Stripe remboursé, une fois par clé (la clé est gardée sur l'avoir : rejouée même après les 24 heures de Stripe, elle rend le même) ; 404 facture d'un autre client ; 409 paiement fermé, facture non payée, montant au-delà de ce qui reste payé (`reste`), ou avoir refusé par Stripe |
+| `POST /interne/admin/credits` | `titulaire`, `credits` (50, 100, 500), `cle` (une par fenêtre) | l'abonnement relu, `nouveau` : des crédits offerts qui ne périment pas, une fois par clé ; ni notification ni e-mail au titulaire (texte à écrire) |
+| `POST /interne/admin/portail` | `titulaire` | `url` d'une session du portail de Stripe du titulaire, que l'équipe ouvre tout de suite (une session courte : elle ne s'envoie pas) ; 409 paiement fermé ou sans client |
+
+L'avoir du titulaire porte le motif de l'équipe s'il est l'un de la toile (Double prélèvement, Erreur de notre part, Rétractation), sinon « Remboursement » ; le motif entier reste dans ses métadonnées (`usage` clone-remboursement, `motif`, `cle`). Rembourser un achat de crédits retire de ses achetés la part remboursée de ces crédits, comptée sur tout ce qui a été rendu de la facture et arrondie une fois (au plus ce qu'il en reste). Un 409 de Stripe (la même clé encore en cours) rend l'avoir fait sous cette clé, sinon une panne à refaire (502). Le motif d'un avoir fait à la main dans le tableau de bord ne sort pas. Le remboursement automatique d'un annuel déduit tout avoir déjà fait sur l'année, ceux de l'équipe compris : l'année ne rend jamais plus que les mois non commencés. Un remboursement fait dans le tableau de bord de Stripe sans avoir n'est pas vu : l'équipe rembourse depuis la console.
+
 Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (ou `/clone/reglages/forfait` avec `depuis: "forfait"`). Les pannes de Stripe rendent 502 « paiement indisponible ».
 
 ## La mise en route (Julien)
@@ -74,10 +86,10 @@ Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (
 3. Réglages communs aux agences, à vérifier : après les nouvelles tentatives d'un paiement refusé, l'abonnement passe en « impayé » (pas résilié) ; les rappels de Stripe aux clients coupés (les nôtres partent) ; reçus et factures gardés.
 4. `PAIEMENT` à `test` et les identifiants des comptes d'essai dans `PAIEMENT_TEST_TITULAIRES` (`wrangler.jsonc`), puis le déploiement du clone, avec l'accord de Julien.
 
-À vérifier en mode test, contre le vrai Stripe : la configuration du portail (un produit par offre et par devise, l'essai gardé au changement d'offre) ; qu'une montée d'offre refusée au paiement ne s'applique pas ; qu'un `cancel_at` se pose sur un annuel résilié à la fin de sa période ; qu'un avoir rembourse avec la clé restreinte.
+À vérifier en mode test, contre le vrai Stripe : la configuration du portail (un produit par offre et par devise, l'essai gardé au changement d'offre) ; qu'une montée d'offre refusée au paiement ne s'applique pas ; qu'un `cancel_at` se pose sur un annuel résilié à la fin de sa période ; qu'un avoir rembourse avec la clé restreinte ; la recherche des factures (`/v1/invoices/search`) et la liste des avoirs par client avec elle (3.6).
 
 ## Ce qui reste
 
 - 3.3 à 3.5 : « Votre essai », Forfait et crédits (la ligne « Tout l'historique lu » quitte les offres, décision H), le logiciel qui attend.
-- 3.6 : l'argent des clones dans la console de l'équipe (toile v282).
+- 3.6 : l'argent des clones dans la console de l'équipe (toile v282) : la porte rend l'argent d'un titulaire, rembourse, offre des crédits et donne le lien du portail ; la console suit.
 - Un logo de MEGGA hébergé pour les e-mails (les images de `megga.ch/images/email/` ne répondent plus) : le nom s'écrit en lettres en attendant.

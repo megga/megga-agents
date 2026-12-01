@@ -335,6 +335,52 @@ export class Titulaire extends DurableObject<Env> {
     return parrainage.offrir(this.m, cle, credits, raison, extra);
   }
 
+  /**
+   * Des crédits offerts par l'équipe de MEGGA (lot 3 de l'audit, 3.6 : le geste commercial de la console), qui ne périment
+   * pas : une seule fois par clé (une par fenêtre de la console). Ni notification ni e-mail : leur texte n'est pas écrit. Un
+   * clone qui attendait des crédits reprend. Rend l'abonnement relu, et si le don était nouveau.
+   */
+  async offrirCreditsEquipe(cle: string, credits: number) {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!Number.isInteger(credits) || credits <= 0 || credits > 10_000) throw new Error("crédits invalides");
+      const k = `equipe:${cle}`;
+      const nouveau = !m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", k);
+      if (nouveau) {
+        m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", k, Date.now());
+        m.periode();
+        m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
+        m.compter("credits_offerts_equipe", credits);
+        if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
+      }
+      return { nouveau, ...abonnement.lire(m), credits: m.jauge() };
+    });
+  }
+
+  /**
+   * Un achat de crédits remboursé par l'équipe (lot 3 de l'audit, 3.6) : pour cette facture, `total` crédits doivent avoir
+   * quitté les achetés ; seul l'écart avec ce qui a déjà été retiré pour elle part (au plus ce qu'il reste d'achetés). Rejoué,
+   * il ne retire rien de plus. Rend la jauge relue.
+   */
+  async retirerAchetes(facture: string, total: number) {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!Number.isInteger(total) || total < 0 || total > 100_000) throw new Error("crédits invalides");
+      const cle = `retrait_${facture}`;
+      const deja = Number(m.reglage(cle) ?? 0);
+      if (total > deja) {
+        m.periode();
+        const achetes = Number(m.reglage("credits_achetes") ?? 0);
+        m.poser("credits_achetes", Math.max(0, achetes - (total - deja)));
+        m.poser(cle, total);
+        m.compter("credits_retires_remboursement", Math.min(achetes, total - deja));
+      }
+      return m.jauge();
+    });
+  }
+
   /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
   async annoncerFilleul(filleul: string): Promise<boolean> {
     return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit");

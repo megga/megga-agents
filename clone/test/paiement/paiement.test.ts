@@ -766,3 +766,227 @@ describe("les rappels", () => {
     expect(c[0].texte).toContain("100 CHF");
   });
 });
+
+describe("l'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6)", () => {
+  /** Un abonné Plus au mois, payé, qui a acheté 100 crédits. */
+  async function abonneAvecAchat() {
+    const t = await inscrire();
+    const { sub } = await abonner(t, "plus", "mois");
+    await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+    expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 100, cle: `achat-${crypto.randomUUID()}` } })).statut).toBe(200);
+    return { t, sub };
+  }
+  const argent = async (t: string) => (await appel(`/interne/admin/argent?id=${t}`, { jeton: ADMIN })).corps;
+  const rembourser = (corps: Json) => appel("/interne/admin/rembourser", { jeton: ADMIN, corps: { cle: `remb-${crypto.randomUUID()}`, ...corps } });
+
+  it("lire : l'abonnement, la jauge et les factures payées (l'essai à zéro n'y est pas), les plus récentes d'abord", async () => {
+    const { t } = await abonneAvecAchat();
+    const a = await argent(t.titulaire);
+    expect(a).toMatchObject({ paiement: "reel", stripe: true, pays: "CH", abonnement: { etat: "actif", offre: "plus", rythme: "mois", devise: "chf", achetes: 100 } });
+    expect(a.abonnement.credits).toMatchObject({ inclus: 400, achetes: 100 });
+    expect(a.factures).toHaveLength(2);
+    expect(a.factures.map((f: Json) => [f.etat, f.montant, f.devise, f.credits])).toEqual(
+      expect.arrayContaining([["payee", 2000, "chf", null], ["payee", 600, "chf", 100]]),
+    );
+    expect(a.factures[0].le).toBeGreaterThanOrEqual(a.factures[1].le);
+    expect(a.factures.every((f: Json) => f.rembourse === 0 && f.avoirs.length === 0 && !("url" in f))).toBe(true);
+    // Des nombres : ni l'adresse publique d'une facture, ni l'adresse du titulaire.
+    expect(JSON.stringify(a)).not.toMatch(/@|https:/);
+    expect((await appel(`/interne/admin/argent?id=${t.titulaire}`, { jeton: CONSOLE })).statut).toBe(401);
+  });
+
+  it("une facture refusée par la banque se lit « refusee », avec ce qui était dû", async () => {
+    const { t, sub } = await abonneAvecAchat();
+    await changer(sub.id, { renouveler: true, refuser: true });
+    const refusee = (await argent(t.titulaire)).factures.find((f: Json) => f.etat === "refusee");
+    expect(refusee).toMatchObject({ montant: 2000, devise: "chf", credits: null });
+  });
+
+  it("rembourser : un avoir de Stripe avec le motif, jamais au-delà du payé, une fois par clé", async () => {
+    const { t } = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);
+    const cle = `remb-${crypto.randomUUID()}`;
+    const r = await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 500, motif: "Double prélèvement", cle });
+    expect(r.statut).toBe(200);
+    expect(r.corps).toMatchObject({ montant: 500, devise: "chf" });
+    expect(r.corps.avoir).toMatch(/^cn_/);
+    const note = (await journal()).find((j) => j.chemin === "/v1/credit_notes" && j.methode === "POST")!;
+    expect(note.corps).toMatchObject({ invoice: facture.id, refund_amount: "500", reason: "duplicate", "lines[0][description]": "Double prélèvement", "metadata[usage]": "clone-remboursement", "metadata[motif]": "Double prélèvement" });
+    expect(note.idempotence).toBe(`clone-avoir-equipe-${cle}`);
+    // Rejoué avec la même clé : le même avoir, rien de rendu deux fois.
+    expect((await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 500, motif: "Double prélèvement", cle })).corps.avoir).toBe(r.corps.avoir);
+    const lue = (await argent(t.titulaire)).factures.find((f: Json) => f.id === facture.id);
+    expect(lue).toMatchObject({ rembourse: 500, avoirs: [{ id: r.corps.avoir, montant: 500, motif: "Double prélèvement" }] });
+    // Au-delà de ce qui reste payé (15 CHF) : refusé, le reste dit.
+    const trop = await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 1600, motif: "Erreur de notre part" });
+    expect(trop.statut).toBe(409);
+    expect(trop.corps.reste).toBe(1500);
+    // Un motif libre reste à MEGGA : l'avoir du titulaire dit « Remboursement ».
+    await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 1500, motif: "Geste après une panne" });
+    const libre = (await journal()).filter((j) => j.chemin === "/v1/credit_notes" && j.methode === "POST").at(-1)!;
+    expect(libre.corps).toMatchObject({ "lines[0][description]": "Remboursement", "metadata[motif]": "Geste après une panne" });
+    expect(libre.corps.reason).toBeUndefined();
+    expect((await argent(t.titulaire)).factures.find((f: Json) => f.id === facture.id).rembourse).toBe(2000);
+  });
+
+  it("rembourser : refusé sans motif, sans clé, pour la facture d'un autre titulaire ou une facture non payée", async () => {
+    const { t } = await abonneAvecAchat();
+    const autre = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures[0];
+    expect((await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 100, motif: " " })).statut).toBe(400);
+    expect((await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 1.5, motif: "Rétractation" })).statut).toBe(400);
+    expect((await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 100, motif: "Rétractation", cle: "courte" })).corps).toMatchObject({ champ: "cle" });
+    expect((await rembourser({ titulaire: autre.t.titulaire, facture: facture.id, montant: 100, motif: "Rétractation" })).statut).toBe(404);
+    expect((await rembourser({ titulaire: t.titulaire, facture: "in_inconnue", montant: 100, motif: "Rétractation" })).statut).toBe(404);
+    await changer(autre.sub.id, { renouveler: true, refuser: true });
+    const refusee = (await argent(autre.t.titulaire)).factures.find((f: Json) => f.etat === "refusee");
+    expect((await rembourser({ titulaire: autre.t.titulaire, facture: refusee.id, montant: 100, motif: "Rétractation" })).statut).toBe(409);
+    expect((await journal()).some((j) => j.chemin === "/v1/credit_notes" && j.methode === "POST")).toBe(false);
+  });
+
+  it("offrir des crédits à un abonné à court : il reprend tout de suite", async () => {
+    const { t } = await abonneAvecAchat();
+    await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => {
+      etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('credits_utilises', '500') ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur");
+    });
+    expect((await moi(t.jeton)).attente).toBe("credits");
+    const r = await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: t.titulaire, credits: 50, cle: `don-${crypto.randomUUID()}` } });
+    expect(r.corps).toMatchObject({ nouveau: true, credits: { offerts: 50, reste: 50 }, attente: null });
+    expect((await moi(t.jeton)).attente).toBeNull();
+    // Aucun appel à Stripe pour un don.
+    expect((await journal()).filter((j) => j.chemin === "/v1/invoices" && j.methode === "POST")).toHaveLength(1);
+  });
+
+  it("le portail : le lien du portail de Stripe du titulaire, avec la configuration du clone ; sans client, refusé", async () => {
+    const { t } = await abonneAvecAchat();
+    const r = await appel("/interne/admin/portail", { jeton: ADMIN, corps: { titulaire: t.titulaire } });
+    expect(r.statut).toBe(200);
+    expect(r.corps.url).toMatch(/^https:\/\/portail\.stripe\.example\//);
+    expect((await etatStripe()).portails.at(-1)).toMatchObject({ configuration: "bpc_clone", return_url: "https://app.megga.ai/clone/reglages/forfait" });
+    const sans = await inscrire();
+    expect((await appel("/interne/admin/portail", { jeton: ADMIN, corps: { titulaire: sans.titulaire } })).statut).toBe(409);
+    expect((await argent(sans.titulaire))).toMatchObject({ stripe: false, factures: [], abonnement: { etat: "sans" } });
+  });
+
+  it("la même demande rejouée après que Stripe a oublié sa clé (24 heures) : le même avoir, jamais un second", async () => {
+    const { t } = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);
+    const cle = `remb-${crypto.randomUUID()}`;
+    const r = await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 2000, motif: "Rétractation", cle });
+    expect(r.statut).toBe(200);
+    expect((await journal()).find((j) => j.chemin === "/v1/credit_notes" && j.methode === "POST")!.corps["metadata[cle]"]).toBe(cle);
+    await faux("/__oublier", {});
+    const encore = await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 2000, motif: "Rétractation", cle });
+    expect(encore.statut).toBe(200);
+    expect(encore.corps.avoir).toBe(r.corps.avoir);
+    expect((await journal()).filter((j) => j.chemin === "/v1/credit_notes" && j.methode === "POST")).toHaveLength(1);
+  });
+
+  it("Stripe refuse l'avoir (un remboursement fait ailleurs) : un refus 409, pas une panne", async () => {
+    const { t } = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);
+    await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 400 });
+    const r = await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 500, motif: "Rétractation" });
+    expect([r.statut, r.corps.erreur]).toEqual([409, "remboursement refusé par Stripe"]);
+  });
+
+  it("rembourser un achat de crédits retire ces crédits des achetés, une fois", async () => {
+    const { t } = await abonneAvecAchat();
+    const achat = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === 100);
+    const cle = `remb-${crypto.randomUUID()}`;
+    // La moitié des 6 CHF : la moitié des 100 crédits.
+    expect((await rembourser({ titulaire: t.titulaire, facture: achat.id, montant: 300, motif: "Rétractation", cle })).statut).toBe(200);
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(50);
+    await rembourser({ titulaire: t.titulaire, facture: achat.id, montant: 300, motif: "Rétractation", cle });
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(50);
+    // Le reste : plus rien d'acheté.
+    await rembourser({ titulaire: t.titulaire, facture: achat.id, montant: 300, motif: "Rétractation" });
+    expect((await argent(t.titulaire)).abonnement).toMatchObject({ achetes: 0, credits: { achetes: 0 } });
+  });
+
+  it("des remboursements en plusieurs fois retirent la part des crédits arrondie une seule fois, jamais ceux d'un autre paquet", async () => {
+    const { t } = await abonneAvecAchat();
+    expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 100, cle: `achat-${crypto.randomUUID()}` } })).statut).toBe(200);
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(200);
+    const achat = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === 100);
+    for (const montant of [200, 200, 200]) expect((await rembourser({ titulaire: t.titulaire, facture: achat.id, montant, motif: "Rétractation" })).statut).toBe(200);
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(100);
+  });
+
+  it("deux remboursements du même paquet au même instant retirent toute leur part des crédits", async () => {
+    const { t } = await abonneAvecAchat();
+    const achat = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === 100);
+    const [x, y] = await Promise.all([300, 300].map((montant) => rembourser({ titulaire: t.titulaire, facture: achat.id, montant, motif: "Rétractation" })));
+    expect([x.statut, y.statut]).toEqual([200, 200]);
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(0);
+  });
+
+  it("Stripe qui répond 409 (la même clé encore en cours) sans avoir fait : une panne à refaire, pas un refus", async () => {
+    const { t } = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);
+    await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 409 });
+    expect((await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 500, motif: "Rétractation" })).statut).toBe(502);
+  });
+
+  it("le libellé d'un avoir fait à la main dans le tableau de bord ne sort pas", async () => {
+    const { t } = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);
+    await env.STRIPE_API!.fetch("https://api.stripe.com/v1/credit_notes", {
+      method: "POST",
+      headers: { authorization: "Bearer rk_live_x", "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ invoice: facture.id, refund_amount: "100", "lines[0][description]": "Geste pour camille@exemple.ch" }).toString(),
+    });
+    const lue = (await argent(t.titulaire)).factures.find((f: Json) => f.id === facture.id);
+    expect(lue.avoirs).toEqual([expect.objectContaining({ montant: 100, motif: null })]);
+  });
+
+  it("trois cents tranches de l'usage ne cachent ni l'abonnement ni le paquet", async () => {
+    const { t, sub } = await abonneAvecAchat();
+    for (let i = 0; i < 300; i++) {
+      const r = await env.STRIPE_API!.fetch("https://api.stripe.com/v1/invoices", {
+        method: "POST",
+        headers: { authorization: "Bearer rk_live_x", "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ customer: sub.customer, currency: "chf", "metadata[usage]": "clone-credits", "metadata[genre]": "usage", "metadata[credits]": "10" }).toString(),
+      });
+      const f = (await r.json()) as Json;
+      await faux(`/__facture/${f.id}`, { status: "paid", amount_paid: 60, attempt_count: 1 });
+    }
+    const l = (await argent(t.titulaire)).factures;
+    expect(l.map((f: Json) => f.credits).sort()).toEqual([100, null]);
+  });
+
+  it("les tranches de l'usage ne chassent pas l'abonnement de la liste", async () => {
+    const { t } = await abonneAvecAchat();
+    const achat = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === 100);
+    await faux(`/__facture/${achat.id}`, { metadata: { usage: "clone-credits", genre: "usage", credits: "10" } });
+    const l = (await argent(t.titulaire)).factures;
+    expect(l).toHaveLength(1);
+    expect(l[0].credits).toBeNull();
+  });
+
+  it("l'annuel résilié après un remboursement de l'équipe : jamais plus que les mois non commencés en tout", async () => {
+    const t = await inscrire();
+    const { sub } = await abonner(t, "plus", "an", { corps: {} });
+    await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+    const facture = (await argent(t.titulaire)).factures[0];
+    expect((await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 5000, motif: "Erreur de notre part" })).statut).toBe(200);
+    const debut = Math.floor((Date.now() - 105 * JOUR) / 1000);
+    await changer(sub.id, { debut, status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    await evenement("customer.subscription.deleted", { id: sub.id, object: "subscription", customer: sub.customer });
+    const avoirs = (await etatStripe()).avoirs as Json[];
+    // 199 payés, 4 mois commencés à 20 : 119 rendus en tout, dont les 50 de l'équipe.
+    expect(avoirs.reduce((x, a) => x + Number(a.refund_amount), 0)).toBe(11900);
+    expect(avoirs.find((a) => a["metadata[usage]"] === "clone-annuel")!.refund_amount).toBe("6900");
+  });
+
+  it("Stripe en panne : l'abonnement et la jauge se lisent, les factures valent null", async () => {
+    const { t } = await abonneAvecAchat();
+    await faux("/__panne", { methode: "GET", fin: "/v1/credit_notes", statut: 500 });
+    const a = await argent(t.titulaire);
+    expect(a.factures).toBeNull();
+    expect(a.abonnement).toMatchObject({ etat: "actif", offre: "plus" });
+    expect((await argent(t.titulaire)).factures).toHaveLength(2);
+  });
+});
