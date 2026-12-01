@@ -25,7 +25,7 @@ export default async function PagePremiereFois({ searchParams }: PageProps<"/clo
           {TC.parrainageIgnore}
         </p>
       )}
-      <PremiereFois motDePasse={await aUnMotDePasse(b, e.utilisateur)} />
+      <PremiereFois motDePasse={await aUnMotDePasse(b, e.utilisateur)} utilisateur={e.utilisateur} />
     </EntreeClone>
   );
 }

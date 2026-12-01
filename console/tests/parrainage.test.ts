@@ -151,10 +151,10 @@ describe("les écrans", () => {
   const html = (n: React.ReactElement) => renderToStaticMarkup(n);
 
   it("du titulaire : le lien, le code, les nombres et la phrase sur la confidentialité ; suspendu, ni lien ni geste", () => {
-    const h = html(createElement(EcranTitulaire, { initial: vueClone(VUE_CLONE), origine: "https://app.megga.ai" }));
+    const h = html(createElement(EcranTitulaire, { initial: vueClone(VUE_CLONE), origine: "https://app.megga.ai", utilisateur: "u1" }));
     for (const t of ["https://app.megga.ai/clone/inscription?parrain=ABCD2345", TC.votreCode("ABCD2345"), TC.changerCode, TC.copierLien, TC.parrainageConfidentialite])
       expect(h, t).toContain(t.replaceAll("'", "&#x27;"));
-    const s = html(createElement(EcranTitulaire, { initial: vueClone({ ...VUE_CLONE, code: null, lien_chemin: null, suspendu: true }), origine: "https://app.megga.ai" }));
+    const s = html(createElement(EcranTitulaire, { initial: vueClone({ ...VUE_CLONE, code: null, lien_chemin: null, suspendu: true }), origine: "https://app.megga.ai", utilisateur: "u1" }));
     expect(s).toContain(TC.parrainageSuspendu);
     for (const t of ["/clone/inscription", TC.changerCode, TC.copierLien, TC.creerCode]) expect(s, t).not.toContain(t);
   });

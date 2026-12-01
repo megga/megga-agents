@@ -1,8 +1,9 @@
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, effacerCompteEnAttente, sessionDe } from "@/lib/auth";
+import { auth, effacerCompteEnAttente } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, effacerALaPorte, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
+import { sessionDuCompte } from "@/lib/clone-session";
 import { attenteDe } from "@/lib/fournisseurs";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
@@ -22,7 +23,7 @@ const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
   if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
-  const s = await sessionDe(requete);
+  const s = await sessionDuCompte(requete);
   const b = await pret();
   if (!s) return refus(401, TC.erreurGenerale);
   if (await cloneDe(b, s.user.id)) return repondre(200, { suite: "/clone" });
@@ -74,7 +75,7 @@ export async function POST(requete: Request): Promise<Response> {
 
 export async function DELETE(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = await sessionDe(requete);
+  const s = await sessionDuCompte(requete);
   const b = await pret();
   if (!s) return repondre(204);
   // Seulement un compte pas fini : jamais un clone, jamais un compte d'entreprise.

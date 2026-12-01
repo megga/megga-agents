@@ -6,6 +6,7 @@ import { POST as codesSecours } from "@/app/api/clone/codes-secours/route";
 import { POST as comptesLies } from "@/app/api/clone/comptes-lies/route";
 import { POST as effacer } from "@/app/api/clone/effacer/route";
 import { POST as exporter } from "@/app/api/clone/export/route";
+import { DELETE as abandonnerInscription, POST as finirInscription } from "@/app/api/clone/inscription/fournisseur/route";
 import { POST as motDePasse } from "@/app/api/clone/mot-de-passe/route";
 import { POST as nom } from "@/app/api/clone/nom/route";
 import { GET as facteurs, POST as preuve } from "@/app/api/clone/preuve/route";
@@ -239,6 +240,18 @@ describe("l'onglet resté sur Ondine n'agit jamais sur le compte de Camille", ()
     expect(await etat.db.un("SELECT id FROM account WHERE id = ?", "google-camille")).toBeFalsy();
   });
 
+  it("« Presque fini » : l'onglet resté sur un autre compte ne finit ni n'efface celui de la session", async () => {
+    // Camille a son clone : sans la garde, finir répondrait 200 (vers /clone) et effacer 409 ; avec, comme sans session.
+    await refuse(await finirInscription(requete("/api/clone/inscription/fournisseur", ondine.id, { prenom: "Ondine" })));
+    const efface = await abandonnerInscription(
+      new Request("http://localhost/api/clone/inscription/fournisseur", { method: "DELETE", headers: { origin: "http://localhost", cookie: camille.cookie, [ENTETE_COMPTE]: ondine.id } }),
+    );
+    expect(efface.status).toBe(204);
+    expect(await existe(camille)).toBe(true);
+    expect(await vivante(camille.cookie)).toBe(true);
+    expect(await (await finirInscription(requete("/api/clone/inscription/fournisseur", camille.id, { prenom: "Camille" }))).json()).toEqual({ suite: "/clone" });
+  });
+
   it("sans en-tête (un écran d'avant), les routes du compte servent la session, comme avant", async () => {
     const r = await facteurs(requete("/api/clone/preuve", null));
     expect([r.status, await r.json()]).toEqual([200, { facteurs: { cle: false, code: false } }]);
@@ -270,6 +283,8 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
       maintenant,
     );
     await expect(api().generatePasskeyRegistrationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    // Le pas qui pose vraiment la clé.
+    await expect(api().verifyPasskeyRegistration({ body: { response: {} }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().listPasskeys({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().updatePasskey({ body: { id: "cle-ondine", name: "Autre" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().deletePasskey({ body: { id: "cle-ondine" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);

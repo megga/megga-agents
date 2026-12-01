@@ -29,7 +29,7 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
     const nom = (await b.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
     // Le prénom proposé : le premier mot du nom donné par le fournisseur, s'il est fait de lettres.
     const prenom = /^[\p{L}][\p{L}'-]{0,39}$/u.test(nom.trim().split(/\s+/)[0] ?? "") ? nom.trim().split(/\s+/)[0] : "";
-    const compte = { courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
+    const compte = { utilisateur: e.utilisateur, courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
     return <FormulaireClone key="attente" pays={paysTries()} compte={compte} parrain={parrain} />;
   }
   return <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} />;

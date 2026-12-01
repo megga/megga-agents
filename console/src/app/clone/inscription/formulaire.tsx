@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
 import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
@@ -29,8 +30,11 @@ const CLE_PARRAIN = "megga-parrain";
 
 type Pays = { code: string; nom: string };
 
-/** Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». */
-export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
+/**
+ * Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». Ses appels disent son compte (ENTETE_COMPTE) : un
+ * onglet resté sur lui quand un autre s'est connecté ailleurs ne finit ni n'efface jamais l'autre.
+ */
+export type CompteEnAttente = { utilisateur: string; courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
 
 /** Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche ; la case et son libellé ensemble. */
 function Case({ id, coche, onChange, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
@@ -125,7 +129,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     const accords = { pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(compte ? { [ENTETE_COMPTE]: compte.utilisateur } : {}) },
       body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
     }).catch(() => null);
     const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; attente?: boolean };
@@ -152,7 +156,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   async function changerDeCompte() {
     if (!compte) return (setErreur(null), setEtape("identifiants"));
     setEnvoi(true);
-    await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    await fetch("/api/clone/inscription/fournisseur", { method: "DELETE", headers: { [ENTETE_COMPTE]: compte.utilisateur } }).catch(() => null);
     // La session vient de se fermer : la page se refait à neuf, sans compte.
     router.replace("/clone/inscription");
     router.refresh();
