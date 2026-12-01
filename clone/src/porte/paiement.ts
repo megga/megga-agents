@@ -94,7 +94,7 @@ export async function etat(env: Env, titulaire: string, moi: DurableObjectStub<T
   const mode = modePaiement(env, titulaire);
   let ab = await moi.abonnement();
   const ids = idsDe(env, f);
-  if (mode !== "coupe" && ids.abonnement && ab.fin && Date.now() > ab.fin + 10 * 60_000 && ["essai", "actif", "impaye", "pause"].includes(ab.etat)) {
+  if (mode !== "coupe" && ids.abonnement && ab.aRelire) {
     try {
       const relu = await ouAbsent(() => relireAbonnement(env, ids.abonnement!));
       if (relu?.a) {
@@ -234,9 +234,10 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
   const moi = await instanceDe(env, f.id, f.zone);
   const r = await moi.synchroniserAbonnement(evenement, a, p);
   if (!r.accepte && a.etat !== "sans" && r.id && r.id !== a.id) {
+    // Rembourser d'abord, arrêter ensuite : une panne entre les deux laisse le doublon vivant, repris à la relivraison.
     console.log(JSON.stringify({ porte: "abonnement-en-double-arrete" }));
-    await stripe(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
     await rembourserTout(env, a.id, "Abonnement en double");
+    await stripe(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
   }
   await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ? WHERE id = ?")
     .bind(r.offre, r.etat, a.client, mode, r.id, f.id)
@@ -343,12 +344,14 @@ async function rembourserAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement):
   const l = await stripe<{ data: Facture[] }>(env, "GET", "/v1/invoices", { subscription: a.id, status: "paid", limit: 100 });
   const factures = l.data.filter((f) => f.amount_paid > 0 && f.created * 1000 >= a.debut - 2 * JOUR).sort((x, y) => y.amount_paid - x.amount_paid);
   if (!factures.length) return 0;
+  // Ce qui a déjà été rendu pour l'année (un avoir passé avant une panne) : seul le reste est encore rendu.
+  let deja = 0;
   for (const f of factures) {
-    const notes = await stripe<{ data: { metadata?: Record<string, string> }[] }>(env, "GET", "/v1/credit_notes", { invoice: f.id, limit: 100 });
-    if (notes.data.some((n) => n.metadata?.usage === "clone-annuel")) return 0;
+    const notes = await stripe<{ data: { amount?: number; metadata?: Record<string, string> }[] }>(env, "GET", "/v1/credit_notes", { invoice: f.id, limit: 100 });
+    deja += notes.data.filter((n) => n.metadata?.usage === "clone-annuel").reduce((s, n) => s + (n.amount ?? 0), 0);
   }
   const libre = (f: Facture) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0);
-  let reste = resteAnnuel(factures.reduce((s, f) => s + libre(f), 0), PRIX[a.offre].mois, a.debut, arret);
+  let reste = Math.max(0, resteAnnuel(factures.reduce((s, f) => s + f.amount_paid, 0), PRIX[a.offre].mois, a.debut, arret) - deja);
   const total = reste;
   for (const f of factures) {
     const part = Math.min(reste, libre(f));
@@ -366,7 +369,7 @@ async function rembourserAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement):
         refund_amount: part,
         "metadata[usage]": "clone-annuel",
       },
-      `clone-avoir-annuel-${f.id}`,
+      `clone-avoir-annuel-${f.id}-${deja}`,
     );
     reste -= part;
   }
