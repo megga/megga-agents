@@ -1,0 +1,141 @@
+# Phase 6, lot 7 : les essais 1 à 6, et l'essai 7 préparé
+
+Le 01.12.2026. Branche `megga/base-phase-6-lot-7`, partie de `main` à `2c07f9c2` (la PR 316 comprise). Le plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-6-console-plan/docs/base-cloudflare/phase-6.md) (branche `megga/base-phase-6-console-plan`), sections 7, 8, 10, 12 et 14.4. Les comptes rendus des lots 1 à 6, surtout [phase-6-lot-4.md](phase-6-lot-4.md) (sections 3, 5, 6 bis, 7). Les règles : [prompt.md](prompt.md).
+
+Rien n'est fusionné ni déployé. Aucun secret posé, aucune ressource Cloudflare créée, aucun accès à Neon : Neon est joué par un Postgres jetable de ce poste (`pg-lot7-essai`, `postgres:17`). Le banc n'a pas été touché (D7).
+
+Chaque fait porte sa source : **lu** (le fichier), **mesuré** (la commande, le lieu, la date), **estimé**, **à vérifier**.
+
+## 1. Ce qui est fait
+
+Aucun défaut de l'option B n'est apparu : **le code de la console n'a pas changé**. Ce lot ajoute des essais, et prépare le banc.
+
+| Fichier | Ce qu'il fait |
+|---|---|
+| `console/amorce/test/image/vraie-console.mjs` (neuf) | les outils des essais sur la vraie console, dans l'image : la vraie réserve de la porte, le registre d'effacements que sert l'objet (joué par un petit serveur qui inscrit au registre de la réserve), l'amorce **de l'image** (`/console/amorce/amorce.mjs`, à côté de `server.js` et de l'outil de la migration construit), un navigateur par HTTP (ses cookies, son origine), le code de l'application (RFC 6238) |
+| `console/amorce/test/image/parcours.mjs` (neuf) | **l'essai 6** par HTTP (section 3) |
+| `console/amorce/test/image/sessions-migrees.mjs` (neuf) | **l'essai 5** de bout en bout (section 3) |
+| `console/amorce/test/image/console-e2e.mjs` (neuf) | le lanceur des parcours Playwright contre la vraie console sous Litestream : publiée sur le port des parcours (3311), un point de contrôle pour relever les confirmations, faire une restauration à un instant, puis un arrêt doux et une reprise comparée table par table |
+| `console/playwright.litestream.config.ts` (neuf) | la configuration de ces parcours : seule la porte du clone se lance sur le poste, jamais une console |
+| `console/e2e/clone-suppression.spec.ts` (neuf) | un parcours qui supprime vraiment un compte de clone (section 7, point 2) |
+| `console/amorce/test/litestream.test.mjs` | un essai de plus (essai 1) : des écritures en rafale pendant les points de contrôle de Litestream |
+| `.github/workflows/console.yml` | le job `image` rejoue `parcours.mjs` dans l'image construite, sur un vrai amd64, à chaque PR |
+| `console/hebergement/wrangler.banc.jsonc` (neuf) | la console du banc, **préparée, pas déployée** (section 5) |
+
+Les scénarios tournent dans l'image, le dépôt monté en lecture seule :
+
+```
+docker run --rm -v "$PWD":/depot:ro -w /depot/console --entrypoint node \
+  -e MEGGA_LITESTREAM_ESSAI=/usr/local/bin/litestream <image> amorce/test/image/parcours.mjs
+```
+
+Pour l'essai 5, en plus : `--network container:<postgres>` et `CONSOLE_BASE_ESSAI_URL` (un Postgres de ce poste, refusé sinon). Les parcours de Playwright : le lanceur dans un conteneur (`-p 127.0.0.1:3311:3000 -p 127.0.0.1:3399:3399`), puis `CLONE_DIR=../clone npx playwright test -c playwright.litestream.config.ts e2e/<un fichier>`, un fichier et un conteneur neuf à la fois. Le conteneur joint la porte du clone du poste par `host.lima.internal` (colima).
+
+## 2. Mesuré
+
+Le 01.12.2026, sur le Mac de Julien (macOS, arm64), Node 26.13.0, sauf mention. Dans l'image : Node 24.22.1, Litestream 0.5.18, `linux/amd64` émulé par qemu (colima, 6 Go, 4 processeurs), construite par un Dockerfile d'essai hors du dépôt, identique sauf l'étage de construction en `--platform=linux/arm64` (lots 2 à 4).
+
+| Quoi | Comment | Résultat |
+|---|---|---|
+| La console sur SQLite | `npx vitest run` | **936 sur 936**, 3 sautés comme avant, 98 fichiers, 17 s |
+| La console sur Postgres | la même, `CONSOLE_ESSAI_MOTEUR=postgres`, Postgres 17 jetable | **962 sur 962**, 3 sautés, 49 s |
+| Types et lint | `npx tsc --noEmit` ; `npm run lint` | 0 erreur |
+| La migration | `migration/essais/*.test.ts`, Postgres 17 | **32 sur 32**, 12,8 s |
+| La porte | `cd porte && npm test` | **292 sur 292** au second passage ; au premier, 291 : « un arrêt doux encore dans son attente… » (une attente de deux tours de boucle, sensible à la charge du poste), vert trois fois sur trois seul |
+| L'hébergement | `npm test` | **50 sur 50**, avant et après `wrangler.banc.jsonc` |
+| La console du banc | `npx wrangler deploy --dry-run -c wrangler.banc.jsonc --containers-rollout=none` | se construit : 233,91 Kio, 61,70 Kio compressés ; le seau du banc ; rien de déployé |
+| **Toute la suite de l'amorce, dans l'image** | `node --test "amorce/test/*.test.mjs"`, le vrai Litestream, Postgres, `MEGGA_LITESTREAM_EXIGE` et `MEGGA_MIGRATION_EXIGEE` | **97 essais, 95 au passage entier** (153 s). « L'écart de recopie » : Litestream en panique (SIGSEGV) ; « pendant la préparation, la santé répond 503 » : 20 s dépassées. Repris seuls : au premier passage, l'écart encore en panique, l'autre vert ; au second, **les deux verts** |
+| Une confirmation, le vrai Litestream | la même suite (lot 4) | 59 ms ; une recopie retenue : 503 en 9,1 s |
+| **Écrire pendant un point de contrôle** (essai 1, R62) | le nouvel essai, dans l'image, quatre passages | 1 500 écritures de 3 Ko, 25 à la fois : **aucune en échec**, aucun `SQLITE_BUSY` ; 3,3 à 3,6 s ; le point de contrôle de Litestream vu après le 11e à 13e lot (la base passe de quelques Ko à 5,1 à 5,6 Mo), 47 lots écrits ensuite |
+| **L'essai 6 par HTTP** | `parcours.mjs`, dans l'image | **40 constats sur 40**, 80 à 94 s : deux passages verts avec l'amorce de l'image, dont un sur l'image finale, et un avec celle du dépôt avant la correction (section 7, point 4) ; les autres ont planté sous l'émulation (section 4) |
+| Le premier démarrage | de l'amorce à la santé de Next | 6,4 à 7,3 s |
+| **Une confirmation, la vraie console** | `recopie_confirmee` au journal du conteneur, chaque geste | la double authentification demandée 33 à 45 ms ; allumée 14 à 66 ms ; une clé posée 13 à 22 ms ; une révocation 18 à 55 ms ; une invitation retirée 14 à 21 ms ; **une seule par geste**, aucune à l'inscription, à la connexion par le mot de passe, par le code ou par la clé |
+| L'arrêt doux | `/interne/vider` puis SIGTERM | 207 à 241 ms, code 0, « litestream shut down » |
+| Le redémarrage | un bail neuf, la restauration, Next | 6,3 à 6,8 s, dont la restauration 0,45 à 0,52 s (300 Ko, TXID retrouvé) ; les sessions vivantes vivent, la révoquée reste refusée, le code et la clé servent, le superadmin invite encore, l'invitation retirée reste refusée (404) |
+| **La panne brutale** | une révocation confirmée (41 à 48 ms), puis tout le conteneur tué (SIGKILL), un conteneur neuf | la révocation tient |
+| **La restauration à un instant** | le service « restauration », puis la console sur la lignée neuve | 3,9 à 4,8 s ; **6 sessions fermées** ; toutes refusées ensuite ; on se reconnecte par le code et par la clé |
+| **L'essai 5 de bout en bout** | `sessions-migrees.mjs`, dans l'image, Postgres 17 | **24 constats sur 24**, 94 s ; la copie 5,9 s (26 tables, 22 lignes, aucun écart), la vérification après une vraie restauration 3,9 s, le premier démarrage sous Litestream 6,5 s, le retour 4,6 s ; le journal reprend au-dessus des numéros écrits sous Litestream |
+| **Les parcours de Thomas sous Litestream** | `console-e2e.mjs`, 9 fichiers, chacun dans un conteneur neuf | **7 verts** : `clone-page-securite`, `clone-plancher`, `clone-compte-onglet`, `clone-oubli`, `clone-activite` ; `clone-securite` deux fois sur trois (section 4) ; `clone-adresse` à la reprise (au premier passage, Litestream a planté en cours de route). **2 en échec** : `clone-connexion` et `clone`, en échec aussi contre la console native, sans Litestream (section 7, point 3) |
+| Les confirmations de ces parcours | `GET /etat` du lanceur | 15 pour un passage vert de chaque fichier (la suppression comprise), de 3 à 61 ms ; **aucun refus** |
+| La reprise après chaque parcours | `POST /fin` : la base relevée, l'arrêt doux, un conteneur neuf, la base relevée de nouveau | **26 tables, aucun écart**, dans 14 passages sur 15, ceux en échec compris ; au quinzième, le conteneur neuf est mort au lancement sans un mot (Node sous l'émulation), avant que le lanceur ne retente ; l'arrêt doux 127 à 201 ms, code 0 ; la reprise 6,2 à 6,9 s |
+| **La suppression d'un compte** | `clone-suppression.spec.ts` sous Litestream, puis `POST /restaurer` | le parcours vert ; **une inscription au registre**, une confirmation (35 ms) ; la restauration à un instant pris 2 s avant la suppression : le service rejoue le registre (`effacees: 1`, sur la base de TXID 5), 4,3 s ; **le compte ne revient pas** ; la reprise : aucun écart |
+| Les contrôles du job `image`, rejoués | l'image finale | santé `{"ok":true,"revision":"lot7-essai"}`, `/connexion` 200, Litestream 0.5.18, la garde : 503 « SQLite en production sans recopie » |
+| La construction de l'image | le Dockerfile d'essai, après le dernier changement de son contexte | 53 s, `next build` vert (140 pages), 588 Mo ; seul `e2e/` a changé ensuite, hors de l'image (`.dockerignore`) |
+| La porte du clone, jointe depuis le conteneur | `fetch` vers `host.lima.internal:8787` | 401 en JSON en 0,6 s, comme depuis le poste |
+
+## 3. Les essais du plan, un par un
+
+| Essai (plan, section 7) | Tenu ? |
+|---|---|
+| 1. Les deux moteurs, les réglages de SQLite, une écriture pendant un point de contrôle | **oui** : 936 et 962 ; les réglages essayés depuis le lot 2 ; le point de contrôle de Litestream, essai neuf, quatre passages |
+| 2. L'amorce avec le vrai binaire | **oui** (lot 2, rejoué dans l'image) ; le bail retiré : sur la fausse console ; l'arrêt de la vraie Next par le même chemin (SIGTERM relayé) à chaque arrêt doux |
+| 3. La porte et l'hébergement | **oui** : 292 et 50 |
+| 4. Les écritures de sécurité | **oui** : chaque geste confirmé une fois, sur la vraie console ; la panne brutale après l'acquittement ne perd rien ; la socket muette et la recopie retenue (lot 4) |
+| 5. La migration, et la session qui survit | **oui, de bout en bout** : la vraie console sur Postgres, le service de l'image, une vraie restauration, la vraie console sous Litestream : les sessions ouvertes sur Postgres valent, la révoquée est refusée, avec la double authentification et une clé posées avant ; le retour, empreintes identiques, le journal au bon numéro |
+| 6. Le parcours de bout en bout sous Litestream | **oui** : inscription, connexion, double authentification, clé, révocation, invitation, suppression d'un compte, chacun confirmé ; un redémarrage, tout retrouvé ; une restauration, toutes les sessions fermées, le compte supprimé absent. Les parcours de Thomas : 7 sur 9, les 2 autres en échec sur `main` sans l'option B |
+| 7. Le banc | **non joué** : préparé, sur l'accord de Julien (D7, section 5) |
+
+## 4. Estimé et à vérifier
+
+- **Les plantages sous l'émulation.** Sur ce poste, Litestream ou Node ont planté une douzaine de fois en tout (des paniques de Go : « found pointer to free object », « expression too large » sur une expression régulière constante, « illegal use of non-zero Builder copied by value », des pointeurs nuls ; des erreurs de segmentation de Node), chaque fois repris seuls et verts ensuite. Au service « restauration », le relevé est net : **quatre plantages de Litestream sur quatre sans `GODEBUG=asyncpreemptoff=1`, trois réussites sur trois avec**. Ce réglage n'est qu'un réglage d'essai sous qemu : l'image ne le porte pas. **Estimé** : un défaut de qemu avec Go, pas de la console ; le flux (un vrai amd64) l'a toujours vu vert (lot 2). **À vérifier par le flux de cette PR** : le job `image` rejoue maintenant l'essai 6 en natif.
+- **`clone-securite`, un passage sur trois en échec** : après le code de l'application, la page n'a pas quitté `/connexion/code` dans les 5 s du parcours ; aucun message d'erreur à l'écran. Les journaux de la console n'étaient pas encore relevés pour ce passage ; les deux autres sont verts. **Estimé** : la lenteur de la console émulée (la page `/clone` rendue côté serveur après la connexion) ; **à vérifier** si le flux ou le banc le montrent.
+- **Une confirmation sur la plateforme** : ici 13 à 66 ms, mais la réserve et son R2 simulé sont dans le même conteneur. Sur Cloudflare, il s'y ajoute l'aller et retour du conteneur au Worker, puis à R2. **À mesurer au banc** (section 5, M2).
+- **L'interception `effacements.megga.internal` sur la plateforme** : essayée ici par le même contrat, pas par le vrai Worker. Le mécanisme est celui de `r2.megga.internal` et `exports.megga.internal`, déjà en production pour l'atelier et les clients, et de `courriel.interne` pour la console. S'il manque sur la plateforme, la suppression d'un compte est refusée (503) et rien n'est effacé : jamais un compte qui revient.
+- **Un R2 en erreur sur la plateforme** : essayé ici comme une recopie retenue (lot 4), pas comme une réponse 5xx du vrai R2.
+- **Le réveil sur la plateforme** : ici 6,3 à 7,3 s sous l'émulation, la restauration en 0,5 s, le reste surtout le démarrage de Next émulé. **À mesurer au banc** (M1).
+- **L'essai 5 ne tourne pas dans le flux** : il lui faudrait `pg` hors de l'image et un Postgres ; la migration de bout en bout du flux (job `amorce`) et l'aller et retour du lot 6 en couvrent les morceaux.
+
+## 5. L'essai 7, le banc : préparé, pas joué (D7)
+
+**Rien n'a touché le banc.** Ce qui est prêt : la console du banc (`console/hebergement/wrangler.banc.jsonc`), le même code et la même image que `megga-console`, sous le nom `megga-console-banc`, sur `workers.dev`, **sans aucune route de production**, sur le seau du banc (`megga-agents-banc`, sous `console/…`), la clé publique des exports du banc, ni e-mail ni atelier ni porte de clone. Le pilote HTTP (`vraie-console.mjs`) vise aussi une adresse entière (`ESSAI_URL_PUBLIQUE`).
+
+**Ce qu'il faut, sur l'accord écrit de Julien** :
+1. déployer `megga-console-banc` (`npx wrangler deploy -c wrangler.banc.jsonc --containers-rollout immediate`) : un Worker neuf, son objet, son conteneur ;
+2. y poser deux secrets d'essai tirés au hasard, à part de la production : `BETTER_AUTH_SECRET` et `ADMIN_TOKEN` ;
+3. pour la migration et le retour : une base fabriquée sur une branche Neon d'essai (celle de la phase 5, ou une neuve sans expiration), jamais une base de production, posée par D9 sur le Worker du banc ;
+4. des déploiements « remplacer » du banc pendant l'essai ;
+5. à la fin, sur un accord séparé : supprimer le Worker du banc et ses objets sous `console/` dans le seau du banc, ou les garder pour le lot 8.
+
+**Ce qu'il mesure** (des comptes fabriqués, aucune donnée réelle) :
+
+| | Mesure | Comment | Seuil proposé |
+|---|---|---|---|
+| M1 | le réveil | après un déploiement « remplacer », de la fin du déploiement à `/api/sante` 200 ; puis `geler` et `degeler` | à noter ; le déroulé 13 l'annonce |
+| M2 | **le coût d'une confirmation** | 20 gestes confirmés (double authentification, clé, révocation) contre les mêmes appels non confirmés, côté client ; et `recopie_confirmee` dans les journaux de la plateforme | **une seconde au 95e centile** : au-delà, le recours de l'ADR-004 (D1) se discute |
+| M3 | l'interception du registre | une suppression de compte demande une porte de clone et des codes par e-mail, absents du banc ; proposé : la vérifier au lot 8, après la bascule, par un compte d'essai créé puis supprimé (204, le registre grandit d'un, `GET /admin/console/base`) | 204 et +1 |
+| M4 | un R2 en erreur | le vrai R2 ne se met pas en panne sur commande ; essayé localement (lot 4). Sur le banc, seulement avec une réserve d'essai qui refuse sur commande, du code du banc à écrire | 503 pour les gestes, les connexions continuent |
+| M5 | la restauration depuis un export | `…/base/exporter`, puis `…/base/restaurer` avec la clé de données ouverte par la clé privée d'essai du banc | les lignes, les sessions fermées |
+| M6 | la migration et le retour | comme la phase 5 : la base fabriquée, le gel, le droit retiré, `…/base/migrer`, le dégel, une écriture, le gel, le droit rendu, `…/base/revenir` | aucun écart, et les durées réelles chez Neon |
+| M7 | un « remplacer » pendant une écriture de sécurité | des révocations en boucle pendant `wrangler deploy … --containers-rollout immediate` | **chaque 200 retrouvé après la reprise** ; un 503 se refait |
+
+## 6. Ce qui attend le lot 8
+
+- **Le déroulé 13** reprend ce que le lot 4 lui laisse (un R2 indisponible fait refuser les gestes de sécurité, 503, sans couper les connexions ; la suppression d'un compte dépend du registre de l'objet ; une restauration ferme toutes les sessions et ne couvre pas les gestes faits depuis l'instant choisi). Il ajoute :
+  - après le dégel, **une suppression de compte d'essai** (M3, si le banc ne l'a pas mesurée) : 204, et le registre qui grandit d'un ;
+  - **un geste confirmé** par Julien (une révocation, sa double authentification), lu dans les journaux (`recopie_confirmee`) ;
+  - **l'alerte sur `amorce_litestream_mort`** : si Litestream meurt seul, l'amorce arrête la console (voulu, lot 2), et la veille la relance dans les 4 minutes ; vu ici sous l'émulation (`clone-adresse`, premier passage).
+- **Le premier déploiement en « remplacer »** : l'image a changé depuis la console en ligne (lots 4 et la PR 316). Rien de ce lot ne change l'image.
+- **Les parcours de Thomas** comme garantie de la bascule (plan, 14.4, garantie 2) : sept passent sous Litestream, deux échouent sur `main` sans l'option B. À réparer avant de les citer comme garantie (section 8, point 2).
+- **Les chiffres du banc** (section 5), s'il est accordé : le réveil et le coût d'une confirmation remplacent ceux de l'émulation dans l'annonce.
+
+## 7. Le mode de défaillance que j'aurais manqué
+
+Cherché en attaquant le lot avant ce compte rendu.
+
+1. **J'ai d'abord lu de travers un échec.** `clone-connexion` restait bloqué sur « Presque fini » ; j'ai cru à un menu du pays ouvert trop tôt sous une console lente. Rejoué contre la console native, sans Litestream : le même blocage, et Playwright dit la vraie cause, un clic sur un « Continuer » éteint (`aria-disabled`) qu'il attend sans fin. Sans ce passage natif, le rapport aurait attribué à l'émulation un défaut de `main`. La règle que j'en tire : un échec ne s'attribue ni à l'option B ni à l'émulation avant d'être rejoué sans elles.
+2. **Aucun parcours de Thomas ne supprime un compte.** `clone-compte-onglet` vérifie au contraire qu'une suppression est refusée (401). Les « 9 sur 9 » du lot 4 ne couvraient donc pas la suppression, le geste le plus grave (RGPD). D'où `clone-suppression.spec.ts`, puis la restauration d'avant la suppression, qui ne ramène pas le compte.
+3. **Deux parcours de `main` échouent, et le flux ne le voit pas.** `clone-connexion` (le clic sur le bouton éteint) et `clone` (la case de l'accord de Gmail hors de l'écran ; sous l'émulation, plus tôt : l'avatar lu avant d'être chargé) échouent contre la console native. Ils ont été retouchés ce matin par la relecture du lot 1 de l'audit (`f1db67a1`). Le flux ne joue jamais les parcours du clone (sans `CLONE_DIR`, ils se sautent) : personne ne pouvait le voir.
+4. **J'ai d'abord lancé l'amorce du dépôt, pas celle de l'image.** Les premiers scénarios verts prouvaient le code monté, pas l'image. Vu quand le service « migration » a cherché l'outil construit, qui n'existe que dans l'image. Corrigé : les scénarios lancent `/console/amorce/amorce.mjs`, et tout a été rejoué.
+5. **Les chiffres de l'émulation ne disent rien de la plateforme.** Les confirmations de 13 à 66 ms passent par une réserve et un R2 dans le même conteneur. Le recours de l'ADR-004 ne peut se juger qu'au banc ; le plan ne disait pas « trop lent » en chiffres : je propose une seconde au 95e centile.
+6. **Une douzaine de plantages sous qemu**, chacun repris et vert ensuite. Un essai qui « passe à la reprise » cache aussi un vrai défaut intermittent ; ici, le relevé avec et sans `GODEBUG=asyncpreemptoff=1` et le vert constant du flux natif (lots 2 à 4) disent l'émulation. Le job `image` le tranchera à chaque PR, en natif.
+7. **Le coût caché** : l'essai 6 ajoute environ une minute au job `image` du flux (estimé, natif).
+
+## 8. Ce que Julien doit décider
+
+1. **D7, le banc** : l'accord pour l'essai 7 tel que la section 5 le décrit (le Worker `megga-console-banc`, ses deux secrets d'essai, une base fabriquée sur une branche Neon d'essai, des déploiements « remplacer »), sa suppression décidée à la fin, à part.
+2. **Les deux parcours du clone en échec sur `main`** (`clone-connexion`, `clone`) : une session à part pour les réparer (ce sont des parcours de Thomas, retouchés par la relecture du lot 1 de l'audit) ? Et, plus tard, les jouer dans le flux.
+3. **Le seuil du recours de l'ADR-004** : une seconde au 95e centile pour une confirmation (proposé), mesuré au banc.
+4. **M3 au lot 8** plutôt qu'au banc : une suppression de compte d'essai juste après la bascule, pour voir le registre sur la plateforme.
+5. Les décisions du lot 4 restent ouvertes (son rapport, section 7, points 1, 2, 3, 6 et 7) ; ce lot n'en change aucune.
+
+Rien n'est fusionné ni déployé : seulement sur « Fusionne et déploie » de Julien.

@@ -1,0 +1,50 @@
+// La console sur le banc (phase 6, lot 7, essai 7 ; docs/base-cloudflare/phase-6-lot-7.md, section 7) : le même code et la
+// même image que megga-console, sous un autre nom, sans aucune route de production, sur le seau du banc. Rien ne s'en
+// déploie sans l'accord écrit de Julien (D7) :
+//   npx wrangler deploy -c wrangler.banc.jsonc --containers-rollout immediate
+// Ses deux secrets (BETTER_AUTH_SECRET, ADMIN_TOKEN) sont des valeurs d'essai tirées au hasard, à part de celles de la
+// production, posées par `wrangler secret put -c wrangler.banc.jsonc` sur le même accord. Aucune donnée réelle : des comptes
+// fabriqués ; pour la migration et le retour, une base fabriquée sur une branche Neon d'essai, jamais une base de production.
+// Sans APP_URL, une seule adresse (src/lib/hotes.ts) ; sans COURRIEL_EXPEDITEUR, aucun e-mail ne part.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "megga-console-banc",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "workers_dev": true,
+  "preview_urls": false,
+  "containers": [
+    {
+      "class_name": "ConsoleConteneur",
+      "image": "../Dockerfile",
+      "image_build_context": "..",
+      "instance_type": "basic",
+      "max_instances": 2,
+      "constraints": { "jurisdiction": "eu" }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "CONSOLE", "class_name": "ConsoleConteneur" }]
+  },
+  "exports": {
+    "ConsoleConteneur": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "version_metadata": { "binding": "VERSION_PORTE" },
+  // Le seau du banc (banc/wrangler.jsonc) : la recopie sous console/console/…, les exports sous quotidien/console/… et
+  // mensuel/console/… ; rien de commun avec les seaux de la production.
+  "r2_buckets": [
+    { "binding": "RECOPIES_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" },
+    { "binding": "EXPORTS_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" }
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "BETTER_AUTH_URL": "https://megga-console-banc.api-963.workers.dev",
+    "ATELIER_URL": "https://atelier.banc.invalid",
+    "CLONE_URL": "https://clone.banc.invalid",
+    "CONTACT_SECURITE": "support@megga.ai",
+    // La clé publique des exports du banc (banc/wrangler.jsonc) : sa clé privée d'essai ouvre les exports du banc, jamais
+    // ceux de la production.
+    "SAUVEGARDES_CLE_PUBLIQUE": "gY2BCLNBmrr7VZaNi66Muf+Wdu0K9vnNeDfjCkd+7nc="
+  }
+}
