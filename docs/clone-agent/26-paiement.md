@@ -38,6 +38,11 @@ Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`,
 - **Effacement du compte** : chaque abonnement vivant est arrêté chez Stripe d'abord (un annuel remboursé de même), les pages ouvertes sont fermées, puis le client est effacé chez Stripe ; une panne de Stripe empêche l'effacement plutôt que de laisser un abonnement sans titulaire. Le changement d'adresse suit chez Stripe (reçus et factures).
 - **Les e-mails** (depuis `compte@notifications.megga.ai`, nom « MEGGA », mise en page de la toile) : fin de l'essai 3 jours avant, renouvellement de l'annuel 30 jours avant, paiement refusé, pause. Stripe n'envoie que ses reçus et ses factures.
 - **Le parrainage** est récompensé au premier vrai paiement, jamais pendant l'essai.
+- **Les crédits en plus** (Q3 : attendre, acheter, à l'usage ; PR 3.2) : au prix du crédit au-delà de l'offre (6, 5,5 et 5 centimes en Plus, Pro, Ultra), payés avec la carte de l'abonnement par une facture à part (son reçu, lisible dans le portail), un abonné seulement :
+  - acheter 100, 500 ou 1 000 crédits, qui ne périment pas ; hors de Suisse, la demande de commencer tout de suite d'abord ;
+  - continuer à l'usage : allumé, le clone paie d'avance les tranches de 10 crédits qu'il lui faut quand ses crédits sont épuisés, sous le plafond du mois (Plus 20, 50, 100 ou aucun ; Pro 100, 200, 500 ou aucun ; Ultra 200, 500, 1 000 ou aucun ; par défaut le prix de l'abonnement) ; le plafond atteint, le clone attend ;
+  - les crédits se prennent dans cet ordre : ceux de la période, les tranches de l'usage, les offerts, les achetés ; chaque facture n'est comptée qu'une fois (au paiement ou par son événement).
+- **Les alertes** (e-mails de la toile), une fois par période : 20 % des crédits restants, crédits épuisés (sans l'usage allumé), plafond atteint. Paiement coupé, la notification d'avant (80 % utilisés) reste.
 - **L'accès offert** à l'équipe : `POST /interne/admin/offert` `{ titulaire, offre }` (offre null pour le retirer), par-dessus l'abonnement de Stripe, qui revaut quand l'accès est retiré ; refusé paiement coupé.
 
 ## Le contrat pour la console
@@ -52,12 +57,16 @@ Avec la session du titulaire :
 | `POST /paiement/maintenant` | | « Commencer maintenant » : l'essai finit, le mois se paie ; 403 `preuve: true` sans preuve récente |
 | `POST /paiement/portail` | `flux` absent, `carte`, `resilier`, ou `changer` avec `offre` et `rythme` | `url` du portail de Stripe ; 403 `preuve: true` sans preuve récente |
 | `POST /paiement/facture` | | `url` de la facture à payer d'un impayé ; 404 sans facture |
+| `POST /paiement/credits` | `credits` (100, 500, 1000), `tout_de_suite` (hors de Suisse) | l'abonnement relu, `achetes` compris ; 402 carte refusée ; 403 `preuve: true` ; 409 sans abonnement payé |
+| `PUT /paiement/usage` | `actif`, `plafond` (un des plafonds de l'offre, dans la devise ; null : aucun) | l'abonnement relu ; l'allumer demande une preuve récente (403 `preuve: true`) ; 409 sans abonnement ou plafond hors de la liste |
+
+`GET /paiement` dit aussi `usage` (`actif`, `plafond` en centimes ou null, `credits` et `montant` de la période), `achetes`, `prixCredit` (en dixièmes de centime), `paquets` et `plafonds` (ceux de l'offre). L'attente `plafond` s'ajoute aux autres.
 
 Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (ou `/clone/reglages/forfait` avec `depuis: "forfait"`). Les pannes de Stripe rendent 502 « paiement indisponible ».
 
 ## La mise en route (Julien)
 
-1. Dans le tableau de bord de Stripe, en mode test : une clé restreinte « Clone MEGGA » avec, en écriture, Customers, Checkout Sessions, Subscriptions, Credit notes, Refunds, Customer portal ; en lecture, Prices, Invoices, Payment methods. La poser : `npx wrangler secret put STRIPE_CLE` (dans `clone/`).
+1. Dans le tableau de bord de Stripe, en mode test : une clé restreinte « Clone MEGGA » avec, en écriture, Customers, Checkout Sessions, Subscriptions, Invoices, Invoice items, Credit notes, Refunds, Customer portal ; en lecture, Prices, Invoices, Payment methods. La poser : `npx wrangler secret put STRIPE_CLE` (dans `clone/`).
 2. Le catalogue, avec une clé secrète de test : `STRIPE_CLE_CATALOGUE=sk_test_… node outils/catalogue-stripe.mjs --poser-secret` (produits, prix, portail, point d'arrivée, et `STRIPE_SIGNATURE` posé sans s'afficher).
 3. Réglages communs aux agences, à vérifier : après les nouvelles tentatives d'un paiement refusé, l'abonnement passe en « impayé » (pas résilié) ; les rappels de Stripe aux clients coupés (les nôtres partent) ; reçus et factures gardés.
 4. `PAIEMENT` à `test` et les identifiants des comptes d'essai dans `PAIEMENT_TEST_TITULAIRES` (`wrangler.jsonc`), puis le déploiement du clone, avec l'accord de Julien.
@@ -66,7 +75,6 @@ Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (
 
 ## Ce qui reste
 
-- 3.2 : acheter des crédits, continuer à l'usage, le plafond du mois, les alertes à 20 %, crédits épuisés, plafond atteint.
 - 3.3 à 3.5 : « Votre essai », Forfait et crédits (la ligne « Tout l'historique lu » quitte les offres, décision H), le logiciel qui attend.
 - 3.6 : l'argent des clones dans la console de l'équipe (toile v282).
 - Un logo de MEGGA hébergé pour les e-mails (les images de `megga.ch/images/email/` ne répondent plus) : le nom s'écrit en lettres en attendant.

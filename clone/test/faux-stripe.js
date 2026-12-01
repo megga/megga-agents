@@ -52,7 +52,7 @@ function payer(sessionId, { carte = `carte-${crypto.randomUUID()}`, refusee = fa
   const c = etat.sessions[sessionId];
   if (!c) return null;
   const prix = etat.prix[c["line_items[0][price]"]];
-  const pm = { id: id("pm"), card: { fingerprint: carte, last4: "4242" } };
+  const pm = { id: id("pm"), card: { fingerprint: carte, last4: "4242" }, refusee };
   etat.moyens[pm.id] = pm;
   const essai = Number(c["subscription_data[trial_period_days]"] ?? 0);
   const t = maintenant();
@@ -112,6 +112,12 @@ export default {
       for (const k of ["status", "cancel_at_period_end", "cancel_at", "ended_at", "trial_end"]) if (k in c) s[k] = c[k];
       if (c.debut) periode(s, c.debut);
       return json(s);
+    }
+    if (chemin.startsWith("/__moyen/")) {
+      const pm = etat.moyens[chemin.split("/")[2]];
+      if (!pm) return erreur(404, "resource_missing");
+      Object.assign(pm, await r.json());
+      return json(pm);
     }
     if (chemin.startsWith("/__facture/")) {
       const f = etat.factures[chemin.split("/")[2]];
@@ -198,6 +204,36 @@ export default {
       return json({ data: l.reverse().slice(0, Number(corps.limit ?? 10)) });
     }
     if (r.method === "GET" && morceaux[1] === "invoices" && morceaux[2]) return etat.factures[morceaux[2]] ? json(etat.factures[morceaux[2]]) : erreur(404, "resource_missing");
+    // Les factures à part (les crédits en plus) : créée en brouillon, une ligne, finalisée, payée avec la carte donnée.
+    if (r.method === "POST" && chemin === "/v1/invoices") {
+      const metadata = {};
+      for (const [k, v] of Object.entries(corps)) {
+        const x = /^metadata\[(\w+)\]$/.exec(k);
+        if (x) metadata[x[1]] = v;
+      }
+      const f = { id: id("in"), object: "invoice", livemode: enReel, customer: corps.customer, status: "draft", amount_due: 0, amount_paid: 0, currency: corps.currency, created: maintenant(), metadata, parent: null, post_payment_credit_notes_amount: 0 };
+      etat.factures[f.id] = f;
+      return json(f);
+    }
+    if (r.method === "POST" && chemin === "/v1/invoiceitems") {
+      const f = etat.factures[corps.invoice];
+      if (!f) return erreur(404, "resource_missing");
+      f.amount_due += Number(corps.amount);
+      return json({ id: id("ii"), invoice: f.id, amount: Number(corps.amount) });
+    }
+    if (r.method === "POST" && morceaux[1] === "invoices" && morceaux[2] && morceaux[3]) {
+      const f = etat.factures[morceaux[2]];
+      if (!f) return erreur(404, "resource_missing");
+      if (morceaux[3] === "finalize") f.status = "open";
+      if (morceaux[3] === "void") f.status = "void";
+      if (morceaux[3] === "pay") {
+        const pm = etat.moyens[corps.payment_method];
+        if (!pm || pm.refusee) return erreur(402, "card_declined");
+        f.status = "paid";
+        f.amount_paid = f.amount_due;
+      }
+      return json(f);
+    }
     if (r.method === "POST" && chemin === "/v1/credit_notes") {
       const f = etat.factures[corps.invoice];
       const montant = Number(corps.refund_amount);

@@ -739,6 +739,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await paiement.portail(env, ligne.id, session, await lireCorps(r)));
     case "POST /paiement/facture":
       return reponse(await paiement.facture(env, ligne.id));
+    case "POST /paiement/credits":
+      return reponse(await paiement.acheter(env, ligne.id, moi, session, await lireCorps(r)));
+    case "PUT /paiement/usage":
+      return reponse(await paiement.usage(env, ligne.id, moi, session, await lireCorps(r)));
     // Le parrainage (docs/parrainage.md) : il vit dans l'annuaire, la porte répond sans réveiller l'instance.
     case "GET /parrainage":
       return reponse(await parrainage.etat(env, ligne.id));

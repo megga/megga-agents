@@ -10,7 +10,8 @@
 // doublon né malgré tout (deux pages payées) est arrêté et remboursé. Chaque identifiant de Stripe est noté avec son mode
 // (test ou réel) : un identifiant de test ne vaut jamais en réel.
 
-import { cleDePrix, deviseDuPays, ESSAI, estPayante, estRythme, PRIX, type Payante, type Rythme } from "../../commun/offres";
+import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, type Payante, type Rythme } from "../../commun/offres";
+import { facturer, PaiementRefuse } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
 import type { Precisions, Resultat } from "../titulaire/abonnement";
@@ -114,7 +115,60 @@ export async function etat(env: Env, titulaire: string, moi: DurableObjectStub<T
     // Le choix « je demande que le service commence tout de suite » (conditions § 10) : dans l'UE et l'EEE, sans essai.
     renonciation: f.pays.toUpperCase() !== "CH",
     prix: Object.fromEntries((Object.keys(PRIX) as Payante[]).map((o) => [o, PRIX[o]])),
+    paquets: PAQUETS,
+    plafonds: ab.offre ? PLAFONDS_USAGE[ab.offre] : [],
   };
+}
+
+/**
+ * Acheter des crédits (Q3) : 100, 500 ou 1 000, au prix du crédit au-delà de l'offre, payés avec la carte de l'abonnement ; ils
+ * ne périment pas. Un abonné seulement (ni pendant l'essai, ni sans abonnement). Hors de Suisse, la demande de commencer tout
+ * de suite d'abord (conditions § 10). Preuve d'identité exigée : la carte enregistrée paie sans être redonnée.
+ */
+export async function acheter(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, session: Session, c: Record<string, unknown>) {
+  ouvert(env, titulaire);
+  if (!preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  if (!estPaquet(c.credits)) throw new RefusPaiement("crédits : 100, 500 ou 1 000");
+  const credits = c.credits;
+  const f = await fiche(env, titulaire);
+  const ids = f ? idsDe(env, f) : { client: null, abonnement: null };
+  if (!f || !ids.client || !ids.abonnement) throw new RefusPaiement("aucun abonnement", 409);
+  const ab = await moi.abonnement();
+  if (ab.etat !== "actif" || !ab.offre) throw new RefusPaiement("aucun abonnement", 409);
+  if (f.pays.toUpperCase() !== "CH" && c.tout_de_suite !== true) throw new RefusPaiement("accord attendu : commencer tout de suite", 400, { champ: "tout_de_suite" });
+  const { a } = await relireAbonnement(env, ids.abonnement);
+  try {
+    const facture = await facturer(env, {
+      client: ids.client,
+      moyen: a?.moyen ?? null,
+      montant: prixDesCredits(ab.offre, credits),
+      devise: ab.devise ?? deviseDuPays(f.pays),
+      credits,
+      genre: "achat",
+      titulaire,
+      cle: `clone-achat-${titulaire}-${crypto.randomUUID()}`,
+    });
+    return moi.crediterFacture(facture, credits, "achat");
+  } catch (e) {
+    if (e instanceof PaiementRefuse) throw new RefusPaiement("paiement refusé", 402);
+    throw e;
+  }
+}
+
+/** Régler l'usage (Q3) : l'allumer demande une preuve d'identité (des prélèvements suivront) ; l'éteindre, non. */
+export async function usage(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, session: Session, c: Record<string, unknown>) {
+  ouvert(env, titulaire);
+  if (c.actif !== undefined && typeof c.actif !== "boolean") throw new RefusPaiement("actif : vrai ou faux");
+  if (c.plafond !== undefined && c.plafond !== null && typeof c.plafond !== "number") throw new RefusPaiement("plafond : un nombre ou null");
+  if (c.actif === true && !preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  const ab = await moi.abonnement();
+  if (!ab.offre || !["actif", "impaye", "pause"].includes(ab.etat)) throw new RefusPaiement("usage : seulement pour un abonné", 409);
+  if (c.plafond !== undefined && !PLAFONDS_USAGE[ab.offre].includes(c.plafond as number | null)) throw new RefusPaiement("plafond invalide", 409);
+  try {
+    return await moi.reglerUsage({ ...(c.actif !== undefined ? { actif: c.actif as boolean } : {}), ...(c.plafond !== undefined ? { plafond: c.plafond as number | null } : {}) });
+  } catch (e) {
+    throw new RefusPaiement(e instanceof Error && /plafond invalide/.test(e.message) ? "plafond invalide" : "usage : seulement pour un abonné", 409);
+  }
 }
 
 /** Le client du titulaire chez Stripe dans ce mode, créé une fois (avec son adresse : Stripe y envoie reçus et factures). */
@@ -434,6 +488,13 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
   let f = t ? await fiche(env, t) : null;
   if (!f && typeof o.customer === "string") f = await ficheDuClient(env, o.customer);
   if (!f || modePaiement(env, f.id) === "coupe") return { ignore: true };
+  // Des crédits payés (un paquet, une tranche de l'usage) : donnés une fois, même si la réponse du paiement s'est perdue.
+  if (evt.type === "invoice.paid" && o.object === "invoice" && o.metadata?.usage === "clone-credits") {
+    const credits = Number(o.metadata.credits);
+    const genre = o.metadata.genre === "usage" ? "usage" : "achat";
+    if (typeof o.id === "string" && Number.isInteger(credits) && credits > 0) await (await instanceDe(env, f.id, f.zone)).crediterFacture(o.id, credits, genre, o.amount_paid ?? 0);
+    return { recu: true };
+  }
   const sub = o.object === "subscription" ? o.id : (o.subscription ?? o.parent?.subscription_details?.subscription ?? null);
   if (!sub) return { ignore: true };
   let relu = await ouAbsent(() => relireAbonnement(env, sub));

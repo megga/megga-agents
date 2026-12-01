@@ -182,10 +182,10 @@ export class Titulaire extends DurableObject<Env> {
       titulaire: t,
       zone: m.reglage("zone"),
       offre: m.reglage("offre"),
-      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges + j.offerts) * 0.2 },
+      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges + j.offerts + j.achetes + j.usage) * 0.2 },
       // L'abonnement (lot 3 de l'audit) : « ancien » tant que le paiement est coupé ; et ce qui fait attendre le clone.
       abonnement: abonnement.etat(m),
-      attente: abonnement.attente(m, 1),
+      attente: abonnement.attenteAvantTache(m, 1),
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
       coupe: m.reglage("coupe_megga") === "1",
@@ -286,6 +286,22 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("INSERT INTO stripe_vus (id, le) VALUES (?, ?)", evenement, Date.now());
       m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
       return r;
+    });
+  }
+
+  /** Des crédits payés (un paquet, une tranche de l'usage), une seule fois par facture ; rend l'abonnement relu. */
+  async crediterFacture(facture: string, credits: number, genre: "achat" | "usage", montant = 0) {
+    return this.enSerie(async () => {
+      abonnement.crediter(this.m, facture, credits, genre, montant);
+      return { ...abonnement.lire(this.m), credits: this.m.jauge() };
+    });
+  }
+
+  /** Régler l'usage : l'allumer ou l'éteindre, son plafond du mois (null : aucun). */
+  async reglerUsage(r: { actif?: boolean; plafond?: number | null }) {
+    return this.enSerie(async () => {
+      abonnement.reglerUsage(this.m, r);
+      return { ...abonnement.lire(this.m), credits: this.m.jauge() };
     });
   }
 
@@ -749,7 +765,7 @@ export class Titulaire extends DurableObject<Env> {
       }
       // Le clone qui attend (lot 3 de l'audit) : la demande est gardée, sa réponse le dit, et rien n'est cherché (le dossier
       // calcule des vecteurs) ni facturé.
-      const attend = abonnement.attente(m, POIDS.tache);
+      const attend = abonnement.attenteAvantTache(m, POIDS.tache);
       if (attend) {
         const reponse = abonnement.TEXTES_ATTENTE[attend];
         await garder(reponse, 0);

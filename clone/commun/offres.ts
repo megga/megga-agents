@@ -111,3 +111,30 @@ export const ESSAI = { jours: 14, credits: 50, plafondJour: 1, mailsTries: 1000 
 
 /** Un paiement refusé : le clone continue 14 jours, puis se met en pause jusqu'au paiement. */
 export const IMPAYE_JOURS = 14;
+
+// ---------- Les crédits en plus (lot 3 de l'audit, Q3 tranchée par Thomas : attendre, acheter, à l'usage) ----------
+
+/**
+ * Le prix d'un crédit au-delà de l'offre, en dixièmes de centime : 6, 5,5 et 5 centimes (docs/clone-agent/10-tarifs.md, grille
+ * de Thomas). Il vaut pour les paquets achetés et pour l'usage.
+ */
+export const PRIX_CREDIT_MILLIEMES: Record<Payante, number> = { plus: 60, pro: 55, ultra: 50 };
+
+/** Le prix de `credits` crédits pour une offre, en centimes (arrondi au centime supérieur). */
+export const prixDesCredits = (offre: Payante, credits: number) => Math.ceil((credits * PRIX_CREDIT_MILLIEMES[offre]) / 10);
+
+/** Les paquets qu'on achète, avec la carte enregistrée ; ils ne périment pas. */
+export const PAQUETS = [100, 500, 1000] as const;
+export const estPaquet = (v: unknown): v is (typeof PAQUETS)[number] => typeof v === "number" && (PAQUETS as readonly number[]).includes(v);
+
+/** L'usage se prélève d'avance, par tranches de 10 crédits (décision de Thomas). */
+export const TRANCHE = 10;
+
+/**
+ * Les plafonds du mois de l'usage, dans la devise du titulaire (null : aucun). Par défaut, le prix de l'abonnement au mois
+ * (toile, Réglages › Forfait et crédits).
+ */
+export const PLAFONDS_USAGE: Record<Payante, readonly (number | null)[]> = { plus: [20, 50, 100, null], pro: [100, 200, 500, null], ultra: [200, 500, 1000, null] };
+
+/** La part de la jauge restante en deçà de laquelle le titulaire est prévenu, une fois par période (toile : « 20 % »). */
+export const SEUIL_RESTE = 0.2;

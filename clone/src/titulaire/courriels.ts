@@ -10,6 +10,8 @@ export interface Courriel {
   titre: string;
   phrase?: string;
   recap?: [string, string][];
+  /** Le lien discret, à gauche du bouton (« Continuer à l'usage »). */
+  lien?: { texte: string; chemin: string };
   bouton: { texte: string; chemin: string };
 }
 
@@ -20,7 +22,7 @@ const POLICE = "Poppins, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetic
 export const adresseConsole = (m: Magasin) => (m.env.ADRESSE_CONSOLE ?? "https://app.megga.ai").replace(/\/+$/, "");
 
 /** Le gabarit de la toile, en tableaux et styles en ligne (les messageries ne lisent ni grille ni feuille de style). */
-export function courrielServiceHtml(c: Courriel, lien: string): string {
+export function courrielServiceHtml(c: Courriel, lien: string, lienSecond?: string): string {
   const t = (x: string) => echapper(francais(x));
   const recap = c.recap?.length
     ? `<tr><td style="padding:18px 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F6FB" style="background-color:#F3F6FB;border-radius:14px;">${c.recap
@@ -49,7 +51,10 @@ export function courrielServiceHtml(c: Courriel, lien: string): string {
 <tr><td style="font-family:${POLICE};font-size:24px;line-height:31px;font-weight:500;color:#010714;">${t(c.titre)}</td></tr>
 ${phrase}
 ${recap}
-<tr><td align="right" style="padding:24px 0 0;"><a href="${echapper(lien)}" style="display:inline-block;padding:9px 12px;border-radius:40px;background-color:#05379A;color:#FFFFFF;font-family:${POLICE};font-size:14px;line-height:18px;font-weight:500;text-decoration:none;">${t(c.bouton.texte)}</a></td></tr>
+<tr><td style="padding:24px 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td align="left" style="font-family:${POLICE};font-size:14px;line-height:18px;font-weight:500;">${c.lien && lienSecond ? `<a href="${echapper(lienSecond)}" style="color:#05379A;text-decoration:none;">${t(c.lien.texte)}</a>` : ""}</td>
+<td align="right"><a href="${echapper(lien)}" style="display:inline-block;padding:9px 12px;border-radius:40px;background-color:#05379A;color:#FFFFFF;font-family:${POLICE};font-size:14px;line-height:18px;font-weight:500;text-decoration:none;">${t(c.bouton.texte)}</a></td>
+</tr></table></td></tr>
 </table>
 </td></tr>
 <tr><td style="padding:22px 4px 0;font-family:${POLICE};font-size:12.5px;line-height:18px;color:#6B717C;">MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114<br><a href="mailto:support@megga.ai" style="color:#5E636C;">Aide</a>&nbsp;&nbsp;&nbsp;<a href="https://megga.ai/confidentialite/" style="color:#5E636C;">Confidentialité</a>&nbsp;&nbsp;&nbsp;<a href="https://megga.ai/conditions/" style="color:#5E636C;">Conditions</a></td></tr>
@@ -61,8 +66,8 @@ ${recap}
 }
 
 /** Le même e-mail en texte seul. */
-export function courrielServiceTexte(c: Courriel, lien: string): string {
-  return [c.titre, c.phrase, ...(c.recap ?? []).map(([g, d]) => `${g} : ${d}`), `${c.bouton.texte} : ${lien}`, "", "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114"]
+export function courrielServiceTexte(c: Courriel, lien: string, lienSecond?: string): string {
+  return [c.titre, c.phrase, ...(c.recap ?? []).map(([g, d]) => `${g} : ${d}`), `${c.bouton.texte} : ${lien}`, ...(c.lien && lienSecond ? [`${c.lien.texte} : ${lienSecond}`] : []), "", "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114"]
     .filter((x) => x !== undefined)
     .map((x) => francais(x as string))
     .join("\n");
@@ -79,7 +84,8 @@ export async function envoyerService(m: Magasin, c: Courriel): Promise<boolean> 
     const a = await m.courriel();
     if (!a) return false;
     const lien = `${adresseConsole(m)}${c.bouton.chemin}`;
-    await env.COURRIEL.send({ to: a, from: { email: env.COURRIEL_COMPTE_DE, name: "MEGGA" }, subject: francais(c.sujet), text: courrielServiceTexte(c, lien), html: courrielServiceHtml(c, lien) });
+    const second = c.lien ? `${adresseConsole(m)}${c.lien.chemin}` : undefined;
+    await env.COURRIEL.send({ to: a, from: { email: env.COURRIEL_COMPTE_DE, name: "MEGGA" }, subject: francais(c.sujet), text: courrielServiceTexte(c, lien, second), html: courrielServiceHtml(c, lien, second) });
     m.compter("courriels_compte");
     return true;
   } catch (e) {
