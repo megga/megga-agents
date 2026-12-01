@@ -1,6 +1,6 @@
 import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PageSuivi from "@/app/admin/(espace)/clients/[id]/page";
 import PageMois from "@/app/admin/(espace)/argent/mois/page";
 import PageTarifs from "@/app/admin/(espace)/argent/tarifs/page";
@@ -127,6 +127,11 @@ const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
 const mois = () => PageMois();
 
 beforeEach(async () => {
+  // Les données d'essai datent de novembre 2026 (les coûts des 19 et 20, le mois des abonnés) : l'horloge figée au 28.11.2026,
+  // le jour où ces essais ont été écrits. Sans elle, Argent (le mois civil en cours) se vidait le 1er décembre, et la vue
+  // d'ensemble (30 jours) se serait vidée à son tour.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-28T12:00:00Z"));
   etat.db = await baseEssai();
   simule.appels = [];
   simule.tarifs = TARIFS;
@@ -137,6 +142,10 @@ beforeEach(async () => {
   await membre(etat.db, { utilisateur: "lecteur", role: "lecture" });
   await membre(etat.db, { utilisateur: "comptable", role: lectureCouts.id });
   await membre(etat.db, { utilisateur: "invite", role: "administration", externe: true, perimetre: ["boulangerie-essai"] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("l'écran Tarifs", () => {
