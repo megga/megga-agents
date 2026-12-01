@@ -1,12 +1,13 @@
 import type { Base } from "@/lib/donnees/base";
 import { lister, Refus, type Agent } from "@/lib/agents";
 import { auth } from "@/lib/auth";
-import { peutSuspendre, type Acces } from "./acces";
+import { peut, peutRetirerDoubleAuthentification, peutSuspendre, voitClient, type Acces } from "./acces";
 import type { Jours } from "./atelier";
 import { estObjet } from "./champs";
-import { enCours, membreEnCours } from "./membres";
+import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
+import { cloneDe, revoquerClone } from "@/lib/clone";
 
 // Les comptes de la console (la table user de Better Auth et leurs agents), leur fiche, les totaux de la vue d'ensemble ;
 // suspendre, réactiver, déconnecter partout. Le bannissement est celui de l'extension admin de Better Auth (auth.ts), ses routes
@@ -146,10 +147,113 @@ export async function peutAgirSur(b: Base, a: Acces, id: string, maintenant = ne
   return peutSuspendre(a, { id, membre: m ? { role: m.role } : null });
 }
 
+/** Peut-il retirer la double authentification de ce compte (peutRetirerDoubleAuthentification) ? Pour le geste et l'écran. */
+export async function peutRetirerDoubleSur(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<boolean> {
+  const m = await membreEnCours(b, id, maintenant);
+  return peutRetirerDoubleAuthentification(a, { id, membre: m ? { role: m.role } : null });
+}
+
+/**
+ * Un compte tel que le dossier qui le tient le montre (l'onglet Accès d'un client, le dossier d'un membre de l'équipe, lot D5) :
+ * son état, sa double authentification, sa dernière connexion, et les gestes que le membre aura le droit de faire.
+ */
+export type CompteVu = {
+  id: string;
+  nom: string;
+  courriel: string;
+  image: string | null;
+  suspendu: boolean;
+  facteurs: { cle: boolean; code: boolean };
+  derniereConnexion: string | null;
+  sessions: number;
+  /** Suspendre, réactiver, déconnecter partout (peutSuspendre). */
+  main: boolean;
+  /** Retirer sa double authentification : posée, et permise (peutRetirerDoubleAuthentification). */
+  deuxFacteurs: boolean;
+};
+
+/** Un compte vu par un membre : la table user, ses clés d'accès, ses sessions ouvertes ; jamais un jeton ni une adresse IP. */
+export async function compteVu(
+  b: Base,
+  a: Acces,
+  m: { utilisateur: string; nom: string; courriel: string; image: string | null; role: string; derniereConnexion: string | null },
+  maintenant = new Date(),
+): Promise<CompteVu> {
+  const u = await b.un<{ banned: unknown; twoFactorEnabled: unknown }>('SELECT banned, "twoFactorEnabled" FROM "user" WHERE id = ?', m.utilisateur);
+  const cle = !!(await b.un('SELECT id FROM passkey WHERE "userId" = ?', m.utilisateur));
+  const n = await b.un<{ n: unknown }>('SELECT COUNT(*) AS n FROM session WHERE "userId" = ? AND "expiresAt" > ?', m.utilisateur, maintenant.toISOString());
+  const code = !!u?.twoFactorEnabled;
+  const cible = { id: m.utilisateur, membre: { role: m.role } };
+  return {
+    id: m.utilisateur,
+    nom: m.nom || m.courriel,
+    courriel: m.courriel,
+    image: m.image,
+    suspendu: !!u?.banned,
+    facteurs: { cle, code },
+    derniereConnexion: m.derniereConnexion,
+    sessions: Number(n?.n ?? 0),
+    main: peutSuspendre(a, cible),
+    deuxFacteurs: code && peutRetirerDoubleAuthentification(a, cible),
+  };
+}
+
+/**
+ * Les comptes d'un client (Comptes fondus dans son dossier, lot D5) : les membres externes en cours dont le périmètre le nomme,
+ * ceux qui entrent dans son espace. Le plus récemment connecté d'abord.
+ */
+export async function comptesDuClient(b: Base, a: Acces, client: string, maintenant = new Date()): Promise<CompteVu[]> {
+  const membres = (await listerMembres(b)).filter((m) => m.externe && enCours(m.finAcces, maintenant) && m.perimetre !== "tous" && m.perimetre.includes(client));
+  const vus = await Promise.all(membres.map((m) => compteVu(b, a, m, maintenant)));
+  return vus.sort((x, y) => (y.derniereConnexion ?? "").localeCompare(x.derniereConnexion ?? "") || x.nom.localeCompare(y.nom, "fr"));
+}
+
+/**
+ * Où vit un compte depuis que l'écran Comptes est fondu (lot D5) : l'onglet Accès du premier de ses clients que le membre voit
+ * (un externe), le dossier Équipe (un membre de l'équipe), la fiche de son clone ; sinon la liste des clients, ou la vue
+ * d'ensemble à qui ne voit pas les clients (ni leur liste ni leurs dossiers ne lui sont ouverts).
+ */
+export async function maisonDuCompte(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<string> {
+  const clients = peut(a, "clients.voir");
+  const repli = clients ? "/admin/clients" : "/admin";
+  const m = await membreEnCours(b, id, maintenant);
+  if (m && !m.externe) return peut(a, "equipe.gerer") ? `/admin/equipe/membres/${encodeURIComponent(id)}` : repli;
+  const client = clients && m && m.perimetre !== "tous" ? m.perimetre.find((c) => voitClient(a, c)) : undefined;
+  if (client) return `/admin/clients/${encodeURIComponent(client)}/acces`;
+  const clone = await cloneDe(b, id);
+  if (clone && peut(a, "clones.voir")) return `/admin/clones?id=${encodeURIComponent(clone.titulaire)}`;
+  return repli;
+}
+
+/**
+ * Les gestes sur le compte d'un titulaire de clone, pour sa fiche de l'écran Clones (lot D5 : les comptes y vivent jusqu'à ce que
+ * les clones rejoignent la liste des clients) : son titulaire opaque pour nom, jamais son nom ni son e-mail. null : aucun compte
+ * lié, ou aucun geste permis au membre.
+ */
+export async function gestesDuClone(b: Base, a: Acces, titulaire: string, maintenant = new Date()): Promise<{
+  id: string;
+  nom: string;
+  suspendu: boolean;
+  sessions: number;
+  deuxFacteurs: boolean;
+  main: boolean;
+} | null> {
+  const l = await b.un<{ utilisateur: string }>("SELECT utilisateur FROM clone_compte WHERE titulaire = ?", titulaire);
+  if (!l) return null;
+  const id = l.utilisateur;
+  const u = await b.un<{ banned: unknown; twoFactorEnabled: unknown }>('SELECT banned, "twoFactorEnabled" FROM "user" WHERE id = ?', id);
+  if (!u) return null;
+  const main = await peutAgirSur(b, a, id, maintenant);
+  const deuxFacteurs = !!u.twoFactorEnabled && (await peutRetirerDoubleSur(b, a, id, maintenant));
+  if (!main && !deuxFacteurs) return null;
+  const n = await b.un<{ n: unknown }>('SELECT COUNT(*) AS n FROM session WHERE "userId" = ? AND "expiresAt" > ?', id, maintenant.toISOString());
+  return { id, nom: titulaire, suspendu: !!u.banned, sessions: Number(n?.n ?? 0), deuxFacteurs, main };
+}
+
 /** Le compte visé : inconnu, 404 ; hors de la main du membre, 403. */
-async function exigerCompte(b: Base, a: Acces, id: string): Promise<void> {
+async function exigerCompte(b: Base, a: Acces, id: string, permis: (b: Base, a: Acces, id: string) => Promise<boolean> = peutAgirSur): Promise<void> {
   if (!(await b.un('SELECT 1 AS n FROM "user" WHERE id = ?', id))) throw new Refus(404, TA.compteInconnu);
-  if (!(await peutAgirSur(b, a, id))) throw new Refus(403, TA.suspensionInterdite);
+  if (!(await permis(b, a, id))) throw new Refus(403, TA.suspensionInterdite);
 }
 
 /** Le motif d'une suspension : un texte, sans les espaces autour, de 1 à 200 caractères. */
@@ -185,6 +289,7 @@ export async function suspendre(b: Base, a: Acces, id: string, corps: unknown, m
       true, motif, maintenant.toISOString(), id);
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
   });
+  await revoquerClone(b, id); // les sessions de la porte de son clone aussi, après la transaction
 }
 
 export async function reactiver(b: Base, a: Acces, id: string, ad: AdaptateurComptes): Promise<void> {
@@ -196,6 +301,22 @@ export async function reactiver(b: Base, a: Acces, id: string, ad: AdaptateurCom
 export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurComptes): Promise<void> {
   await exigerCompte(b, a, id);
   await ad.deleteUserSessions(id);
+  await revoquerClone(b, id);
+}
+
+/**
+ * Retirer sa double authentification (il a perdu son application et ses codes de secours) : sa clé et ses codes s'effacent,
+ * ses sessions se ferment, en une transaction ; il se reconnecte par son mot de passe. Un compte de clone devra la reposer
+ * avant d'entrer dans son espace (clone-garde.ts).
+ */
+export async function retirerDoubleAuthentification(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
+  await b.transaction(async (tx) => {
+    await exigerCompte(tx, a, id, peutRetirerDoubleSur);
+    await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
+    await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
+    await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
+  });
+  await revoquerClone(b, id);
 }
 
 /**
@@ -210,6 +331,11 @@ export async function totauxConsole(b: Base, jours: Jours, maintenant = new Date
   parJour: { jour: string; inscriptions: number; messages: number }[];
 }> {
   const compter = async (sql: string) => (await b.un<{ n: number }>(sql))!.n;
+  // Les deux compteurs partent en même temps que les messages : rien ne dépend d'eux.
+  const nbComptes = compter('SELECT COUNT(*) AS n FROM "user"');
+  const nbAgents = compter("SELECT COUNT(*) AS n FROM agent");
+  nbComptes.catch(() => {}); // une erreur est relevée plus bas, à l'await
+  nbAgents.catch(() => {});
   const messages = await messagesParJour(b, jours, maintenant);
   const veille = new Date(Date.parse(`${messages[0].jour}T00:00:00Z`) - 24 * 3600 * 1000).toISOString();
   const inscrits = await b.tous<{ createdAt: string }>('SELECT "createdAt" FROM "user" WHERE "createdAt" >= ?', veille);
@@ -219,8 +345,8 @@ export async function totauxConsole(b: Base, jours: Jours, maintenant = new Date
     parJour.set(jour, (parJour.get(jour) ?? 0) + 1);
   }
   return {
-    comptes: await compter('SELECT COUNT(*) AS n FROM "user"'),
-    agents: await compter("SELECT COUNT(*) AS n FROM agent"),
+    comptes: await nbComptes,
+    agents: await nbAgents,
     messages: messages.reduce((s, j) => s + j.messages, 0),
     parJour: messages.map((j) => ({ jour: j.jour, inscriptions: parJour.get(j.jour) ?? 0, messages: j.messages })),
   };

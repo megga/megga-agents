@@ -1,0 +1,31 @@
+"use client";
+
+import { oublierSaisie } from "@/components/clone/etats";
+import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
+import { authClient } from "@/lib/auth-client";
+import { TC } from "@/lib/textes-clone";
+
+/** Se déconnecter, après confirmation : les sessions de la porte sont révoquées, puis celle de la console. */
+export function FenetreDeconnexion({ ouvert, fermer }: { ouvert: boolean; fermer: () => void }) {
+  return (
+    <Fenetre ouvert={ouvert} fermer={fermer} titre={TC.seDeconnecterConfirmer}>
+      <ActionsFenetre>
+        <button type="button" className={BOUTON2_FEN} onClick={fermer}>{TC.annuler}</button>
+        <button
+          type="button"
+          className={BOUTON}
+          onClick={async () => {
+            await fetch("/api/clone/deconnexion", { method: "POST" }).catch(() => null);
+            await authClient.signOut();
+            // Une vraie navigation : Next garderait sinon les écrans du titulaire, cachés, dans la page (cacheComponents).
+            fermer();
+            oublierSaisie();
+            window.location.replace("/connexion");
+          }}
+        >
+          {TC.seDeconnecter}
+        </button>
+      </ActionsFenetre>
+    </Fenetre>
+  );
+}

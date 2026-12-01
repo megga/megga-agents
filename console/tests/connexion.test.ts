@@ -23,25 +23,38 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("Google et Microsoft", () => {
-  it("restent éteints sans leurs clés", () => {
+describe("Google, Microsoft et Apple", () => {
+  it("restent éteints sans leurs réglages", () => {
     expect(fournisseurs({})).toEqual({});
     expect(fournisseurs({ GOOGLE_CLIENT_ID: "x" })).toEqual({});
     expect(fournisseurs({ MICROSOFT_CLIENT_SECRET: "y" })).toEqual({});
+    expect(fournisseurs({ APPLE_CLIENT_ID: "a", APPLE_TEAM_ID: "b", APPLE_KEY_ID: "c" })).toEqual({});
   });
 
-  it("s'allument chacun avec ses deux clés", () => {
+  it("s'allument chacun avec ses réglages ; un compte ne naît que si le bouton le demande ; seulement l'identité", () => {
     expect(Object.keys(fournisseurs({ GOOGLE_CLIENT_ID: "a", GOOGLE_CLIENT_SECRET: "b" }))).toEqual(["google"]);
+    expect(fournisseurs({ GOOGLE_CLIENT_ID: "a", GOOGLE_CLIENT_SECRET: "b" }).google).toMatchObject({ disableImplicitSignUp: true, prompt: "select_account" });
     const f = fournisseurs({ MICROSOFT_CLIENT_ID: "a", MICROSOFT_CLIENT_SECRET: "b" });
     expect(Object.keys(f)).toEqual(["microsoft"]);
-    expect(f.microsoft).toMatchObject({ tenantId: "common" });
+    expect(f.microsoft).toMatchObject({ tenantId: "common", disableImplicitSignUp: true, disableDefaultScope: true, scope: ["openid", "profile", "email"], disableProfilePhoto: true });
+    const a = fournisseurs({ APPLE_CLIENT_ID: "ai.megga.app", APPLE_TEAM_ID: "T", APPLE_KEY_ID: "K", APPLE_PRIVATE_KEY: "x" });
+    expect(Object.keys(a)).toEqual(["apple"]);
+    expect(a.apple).toMatchObject({ clientId: "ai.megga.app", disableImplicitSignUp: true });
+  });
+
+  it("reviennent toujours sur l'espace client (APP_URL), jamais sur la console de l'équipe", () => {
+    const env = { APP_URL: "https://app.megga.ai/", BETTER_AUTH_URL: "https://console.megga.ai", GOOGLE_CLIENT_ID: "a", GOOGLE_CLIENT_SECRET: "b", MICROSOFT_CLIENT_ID: "c", MICROSOFT_CLIENT_SECRET: "d" };
+    const f = fournisseurs(env);
+    expect(f.google).toMatchObject({ redirectURI: "https://app.megga.ai/api/auth/callback/google" });
+    expect(f.microsoft).toMatchObject({ redirectURI: "https://app.megga.ai/api/auth/callback/microsoft" });
+    expect(fournisseurs({ GOOGLE_CLIENT_ID: "a", GOOGLE_CLIENT_SECRET: "b" }).google).not.toHaveProperty("redirectURI");
   });
 });
 
 describe("les erreurs de connexion", () => {
   it("sont dites en français", () => {
-    expect(messageErreur("INVALID_EMAIL_OR_PASSWORD")).toBe("Courriel ou mot de passe incorrect.");
-    expect(messageErreur("USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")).toBe("Ce courriel a déjà un compte.");
+    expect(messageErreur("INVALID_EMAIL_OR_PASSWORD")).toBe("E-mail ou mot de passe incorrect.");
+    expect(messageErreur("USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")).toBe("Cet e-mail a déjà un compte.");
     expect(messageErreur("PASSWORD_TOO_SHORT")).toBe("Le mot de passe fait 8 caractères au moins.");
     expect(messageErreur("AUTRE_CHOSE")).toBe("Un souci est survenu. Réessayez.");
   });
@@ -60,17 +73,25 @@ describe("les erreurs de connexion", () => {
     const suspendu = await page({ error: "BANNED_USER", error_description: "You have been banned" });
     expect(suspendu.type).toBe(Connexion);
     expect(suspendu.props.erreur).toBe(T.compteSuspendu);
-    for (const error of ["<b>pirate</b>", "account_not_linked", ["BANNED_USER", "x"]]) {
+    for (const error of ["<b>pirate</b>", "unable_to_link_account", ["BANNED_USER", "x"]]) {
       expect((await page({ error })).props.erreur, JSON.stringify(error)).toBe(T.erreurGenerale);
     }
+    // Microsoft ou Apple sur une adresse déjà inscrite ; l'équipe par un fournisseur.
+    expect((await page({ error: "account_not_linked" })).props.erreur).toBe(T.adresseDejaInscrite);
+    expect((await page({ error: "connexion_equipe" })).props.erreur).toBe(T.connexionParMotDePasse);
+    // Annulée chez Google, Microsoft (access_denied) ou Apple (user_cancelled_authorize) : rien à dire.
+    expect((await page({ error: "access_denied" })).props.erreur).toBeNull();
+    expect((await page({ error: "user_cancelled_authorize" })).props.erreur).toBeNull();
     expect((await page({})).props.erreur).toBeNull();
     expect((await page({ error: "" })).props.erreur).toBeNull(); // ?error= vide : comme sans paramètre
   });
 
-  it("Google et Microsoft renvoient leurs erreurs à la page de connexion (errorCallbackURL)", () => {
+  it("Google, Microsoft et Apple renvoient leurs erreurs à la page de connexion, et demandent l'inscription d'un compte neuf", () => {
     const code = readFileSync(join(__dirname, "../src/app/connexion/connexion.tsx"), "utf8");
-    expect(code.match(/signIn\.social\(\{[^}]*errorCallbackURL: RETOUR_ERREUR[^}]*\}\)/g)).toHaveLength(2);
+    expect(code).toContain("<BoutonsFournisseurs fournisseurs={fournisseurs} retour={RETOUR_ERREUR}");
     expect(code).toContain('const RETOUR_ERREUR = "/connexion";');
+    const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
+    expect(boutons).toMatch(/signIn\s*\.social\(\{[^}]*newUserCallbackURL: "\/clone\/inscription"[^}]*errorCallbackURL: retour[^}]*requestSignUp: true[^}]*\}\)/);
   });
 });
 

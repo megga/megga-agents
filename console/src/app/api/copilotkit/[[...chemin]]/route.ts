@@ -6,6 +6,7 @@ import { agentDuTour, compterSansBloquer } from "@/lib/admin/usage";
 import { lister } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
+import { estClone } from "@/lib/clone";
 import { enteteAgents, nonBranches, serveurAgents, urlAgui } from "@/lib/serveur-agents";
 
 // CopilotKit côté serveur : chaque requête ne voit que les agents du compte connecté,
@@ -19,8 +20,10 @@ async function utilisateur(requete: Request): Promise<string | null> {
   const connu = utilisateurs.get(requete);
   if (connu) return connu;
   const s = await sessionDe(requete);
-  if (s) utilisateurs.set(requete, s.user.id);
-  return s?.user.id ?? null;
+  // Un compte de clone n'a pas d'agents d'entreprise : refusé comme sans session.
+  if (!s || (await estClone(await pret(), s.user.id))) return null;
+  utilisateurs.set(requete, s.user.id);
+  return s.user.id;
 }
 
 async function agentsDu(id: string) {

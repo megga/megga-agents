@@ -1,0 +1,77 @@
+// Les classes du logiciel du titulaire, prises de la toile « Logiciel du clone » (app.css, Reglages, Main) et lues par les
+// pages serveur comme par les écrans du navigateur (un module sans « use client »). Les couleurs viennent de la palette
+// .logiciel-clone (globals.css) : jamais de couleur en dur ici.
+
+import type { HabitsCompte } from "@/components/compte/habits";
+
+/** Le bouton plein, aux mesures communes (36 px, 12 px de côté, Poppins 500 en 14 px) : toujours au bleu de la toile (Q15). */
+export const BOUTON =
+  "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-accent px-3 text-[14px] font-medium whitespace-nowrap text-white no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--c-accent)_86%,#000)] disabled:opacity-40";
+/** Le bouton second : le gris des champs, sans liseré. */
+export const BOUTON2 =
+  "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors hover:bg-c-champ-survol disabled:opacity-40";
+/** Le bouton second dans une fenêtre ou une carte (« Annuler », « Copier ») : un gris d'un ton plus clair que son fond. */
+export const BOUTON2_FEN =
+  "inline-flex h-9 flex-none items-center justify-center rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors hover:bg-c-trait disabled:opacity-40";
+
+/** Une carte d'écran (la toile, .r-carte : un aplat, sans liseré). */
+export const CARTE = "flex flex-col gap-3 rounded-[18px] bg-c-carte p-4 text-c-texte @max-[700px]:p-3.5";
+/** Le titre d'une carte. */
+export const TITRE_BLOC = "m-0 text-[16px] leading-[22px] font-medium text-c-texte";
+/** Un champ dans une carte (la toile, .r-champ) : le fond de la page, sans liseré ; un léger trait au clavier seulement. */
+export const CHAMP =
+  "h-11 rounded-[10px] border-0 bg-c-fond px-3.5 text-[14.5px] text-c-texte shadow-none placeholder:text-c-texte-3 focus-visible:ring-0 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]";
+/** L'étiquette d'un champ. */
+export const ETIQUETTE = "text-[13px] leading-[18px] font-medium text-c-texte-2";
+
+/** Le fil de la conversation qui défile, et sa colonne. */
+export const FIL =
+  "min-h-0 flex-1 overflow-y-auto px-6 pt-10 pb-4 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:px-4 @max-[700px]:pt-2 @max-[700px]:pb-3";
+export const COLONNE = "mx-auto flex max-w-[720px] flex-col gap-[22px] @max-[700px]:gap-[18px]";
+
+/** Les Réglages (la toile, Reglages : .r-groupe, .r-carte, .r-ligne, .r-txt, .r-petit) : un groupe et son titre, sa carte, une ligne. */
+export const GROUPE = "flex w-full flex-col gap-2";
+export const GROUPE_TITRE = "m-0 ml-3.5 text-[13px] leading-[18px] font-medium text-c-texte-3";
+export const R_CARTE = "flex flex-col gap-0.5 rounded-[18px] bg-c-carte p-1.5 text-c-texte";
+export const R_LIGNE = "flex min-h-14 flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl py-2 pr-2.5 pl-3";
+export const R_TXT = "flex min-w-0 flex-1 flex-col text-[14.5px] leading-[21px] text-c-texte";
+export const R_VAL = "text-[13px] leading-[19px] text-c-texte-2";
+/** Le petit bouton d'une ligne : gris ; plein (le bleu) ; rouge (le texte d'un geste qui détruit). */
+const PETIT = "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap no-underline hover:bg-c-trait disabled:opacity-40";
+export const R_PETIT = `${PETIT} text-c-texte`;
+export const R_PETIT_ROUGE = `${PETIT} text-c-rouge`;
+
+/** Une fenêtre (la toile, .fen : 400 px, sans liseré), son titre, la rangée de ses actions (Annuler et le geste à droite). */
+export const FENETRE_BASE = "flex w-[calc(100%-32px)] flex-col gap-[22px] rounded-2xl p-7 text-[15px] leading-6";
+export const TITRE_FENETRE = "m-0 pr-0 text-[22px] leading-7 font-medium tracking-[-0.6px] text-balance text-c-texte";
+export const ACTIONS_FENETRE = "flex flex-wrap-reverse items-center justify-end gap-2.5";
+
+/** L'habit, dans le logiciel, des gestes du compte qu'il partage avec la console (clés d'accès, double authentification, preuve). */
+export const HABITS_COMPTE: HabitsCompte = {
+  cadre: `${CARTE} min-w-0`,
+  titre: TITRE_BLOC,
+  etiquette: ETIQUETTE,
+  champ: CHAMP,
+  bouton: BOUTON,
+  bouton2: BOUTON2_FEN,
+  petit: R_PETIT,
+  lien: "font-medium text-c-texte hover:underline",
+  ligne: "flex flex-wrap items-center justify-between gap-3 rounded-xl bg-c-fond px-3.5 py-2.5",
+  codes: "m-0 grid max-w-[360px] list-none grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-c-fond p-4 font-mono text-[14px] text-c-texte select-all",
+  fenetre: `${FENETRE_BASE} max-w-[400px] sm:max-w-[400px]`,
+  titreFenetre: TITRE_FENETRE,
+  bas: ACTIONS_FENETRE,
+  // La fenêtre de la preuve, d'après la toile (.c-bento, .c-bento-sous, .c-otp, .c-meth, .c-autre).
+  // Plus haute que l'écran (un téléphone couché), elle défile, en hauteur seulement (l'étape glisse depuis la droite).
+  fenetrePreuve: "flex max-h-[calc(100dvh-2rem)] w-[calc(100%-32px)] max-w-[440px] flex-col gap-3 overflow-x-hidden overflow-y-auto rounded-[26px] p-[26px] text-[15px] leading-6 sm:max-w-[440px]",
+  sous: "m-0 -mt-1.5 mb-0.5 min-h-5 text-[14px] leading-5 text-c-texte-2 [overflow-wrap:anywhere]",
+  champCode:
+    "h-[58px] w-full rounded-[10px] border-0 bg-c-fond pl-[0.5em] text-center text-[26px] leading-none font-medium tracking-[0.5em] text-c-texte outline-none aria-invalid:shadow-[inset_0_0_0_var(--fin)_var(--color-c-rouge)]",
+  // La ligne qui attend la clé (aria-busy) garde le fond du survol.
+  methode:
+    "flex min-h-[68px] w-full items-center gap-3.5 rounded-[18px] border-0 bg-c-champ px-3.5 py-3 text-left text-c-texte transition-[background-color,scale] duration-200 hover:bg-[var(--c-champ-4)] active:scale-[0.985] aria-busy:cursor-default aria-busy:bg-[var(--c-champ-4)]",
+  methodeSous: "min-h-[18px] text-[13px] leading-[18px] font-normal text-c-texte-2 [overflow-wrap:anywhere]",
+  chevron: "text-c-texte-3",
+  autre: "mr-auto h-9 border-0 bg-transparent px-0.5 text-[14px] font-medium whitespace-nowrap text-c-texte-2 hover:text-c-texte",
+  erreur: "m-0 text-[14px] leading-5 text-c-rouge",
+};

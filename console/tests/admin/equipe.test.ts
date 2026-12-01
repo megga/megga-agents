@@ -13,7 +13,7 @@ import { creerRole, lireRole, listerRoles, modifierRole, retirerRole } from "@/l
 import { creerTablesAdmin } from "@/lib/admin/tables";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
-import { baseEssai, compte, membre, refusAsync, T0 } from "./aides";
+import { acces, baseEssai, compte, membre, refusAsync, T0 } from "./aides";
 
 let db: Base;
 beforeEach(async () => {
@@ -130,14 +130,16 @@ describe("les membres", () => {
     expect(images).toEqual({ c1: "/api/compte/photo/c1?v=0123456789ab", c2: null });
   });
 
-  it("gardent toujours un superadmin", async () => {
+  it("gardent toujours un superadmin ; personne ne touche à sa propre ligne, pas même un superadmin", async () => {
     const s = await membre(db, { utilisateur: "s", role: "superadmin" });
-    expect(await refusAsync(() => retirerMembre(db, s, "s", T0))).toMatchObject({ statut: 409, message: TA.dernierSuperadmin });
-    expect(await refusAsync(() => modifierMembre(db, s, "s", { role: "lecture" }, T0))).toMatchObject({ statut: 409, message: TA.dernierSuperadmin });
-    await membre(db, { utilisateur: "t", role: "superadmin" });
-    await retirerMembre(db, s, "s", T0);
+    expect(await refusAsync(() => retirerMembre(db, s, "s", T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    expect(await refusAsync(() => modifierMembre(db, s, "s", { role: "lecture" }, T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    const t = await membre(db, { utilisateur: "t", role: "superadmin" });
+    await retirerMembre(db, t, "s", T0);
     expect(await membreEnCours(db, "s", T0)).toBeUndefined();
-    expect(await refusAsync(() => retirerMembre(db, s, "s", T0))).toMatchObject({ statut: 404, message: TA.membreInconnu });
+    expect(await refusAsync(() => retirerMembre(db, t, "s", T0))).toMatchObject({ statut: 404, message: TA.membreInconnu });
+    // Le dernier superadmin ne part pas, même retiré par un autre compte qui en aurait le rôle sans être membre.
+    expect(await refusAsync(() => retirerMembre(db, acces({ utilisateur: "autre", superadmin: true }), "t", T0))).toMatchObject({ statut: 409, message: TA.dernierSuperadmin });
   });
 
   it("un membre qui gère l'équipe ne touche ni à sa ligne, ni à un superadmin, ni au-delà de ses droits ou de son périmètre", async () => {
@@ -159,6 +161,23 @@ describe("les membres", () => {
     }
     expect(await refusAsync(() => retirerMembre(db, m, "s", T0))).toMatchObject({ statut: 403, message: TA.escalade });
     expect(await refusAsync(() => retirerMembre(db, m, "g", T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    // Un externe (un client, qui lit les conversations de son entreprise) : un superadmin seul change ou retire son accès.
+    await membre(db, { utilisateur: "x", role: petit.id, externe: true, perimetre: ["a1"] });
+    expect(await refusAsync(() => modifierMembre(db, m, "x", { finAcces: "2026-12-31" }, T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect(await refusAsync(() => retirerMembre(db, m, "x", T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect(await modifierMembre(db, s, "x", { finAcces: "2026-12-31" }, T0)).toMatchObject({ externe: true, finAcces: "2026-12-31" });
+    // Son rôle non plus : changer ses droits changerait ce qu'il voit dans son espace. Le superadmin, lui, le peut.
+    const tous = await membre(db, { utilisateur: "t", role: gestion.id }); // gère l'équipe, sur tous les clients
+    expect(await refusAsync(() => modifierRole(db, tous, petit.id, { droits: ["clients.voir"], nom: "Client" }, T0)))
+      .toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    const autre = await creerRole(db, s, { nom: "Autre", droits: ["clients.voir"] });
+    expect((await modifierRole(db, tous, autre.id, { nom: "Autre rôle" }, T0)).nom).toBe("Autre rôle"); // sans externe : permis
+    expect((await modifierRole(db, s, petit.id, { nom: "Petit client" }, T0)).nom).toBe("Petit client");
+    // Même arrivé en fin d'accès, il reste protégé ; le superadmin le retire.
+    await modifierMembre(db, s, "x", { finAcces: "2026-11-19" }, T0);
+    const apres = new Date("2026-12-01T10:00:00Z");
+    expect(await refusAsync(() => retirerMembre(db, m, "x", apres))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    await retirerMembre(db, s, "x", apres);
     expect(await modifierMembre(db, m, "n", { perimetre: ["a1"], finAcces: "2026-12-31" }, T0)).toMatchObject({ perimetre: ["a1"], finAcces: "2026-12-31" });
     await retirerMembre(db, m, "n", T0);
     expect(await membreEnCours(db, "n", T0)).toBeUndefined();
@@ -198,7 +217,7 @@ describe("les membres", () => {
     expect(await modifierMembre(db, s, "n", { role: "superadmin" }, T0)).toMatchObject({ role: "superadmin", perimetre: "tous", finAcces: null });
     const a = (await accesDe(db, { id: "n", email: "n@megga.test", name: "N" }, T0))!;
     expect(a).toMatchObject({ superadmin: true, perimetre: "tous", role: { id: "superadmin", nom: TA.roleSuperadmin } });
-    expect(a.droits.size).toBe(13);
+    expect(a.droits.size).toBe(15);
   });
 
   it("un compte suspendu ne devient pas superadmin : 409, rien ne change ; réactivé, il le peut", async () => {

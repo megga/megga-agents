@@ -1,0 +1,83 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auth } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import { cloneBranche, effacerALaPorte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
+import { rendreCode, verifierCode } from "@/lib/clone-code";
+import { estPays } from "@/lib/pays-clone";
+import { TC } from "@/lib/textes-clone";
+
+// L'inscription d'un clone (lot C1.4b), sur l'espace client. Dans cet ordre : le code reçu par courriel (le courriel est bien
+// à la personne), la naissance à la porte (rejouable : un même courriel retrouve le même titulaire), puis le compte (Better
+// Auth, mot de passe) et le lien. Si le compte ou le lien échouent, ce qui vient d'être créé est défait : le titulaire est
+// effacé à la porte s'il vient de naître ici, le compte est supprimé s'il n'a pas pu être lié. La double authentification est
+// proposée ensuite (/clone/securite/premiere), sans être obligatoire.
+
+const refus = (statut: number, erreur: string) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
+
+async function supprimerCompte(id: string): Promise<void> {
+  await (await auth().$context).internalAdapter.deleteUser(id).catch(() => console.error("compte à supprimer :", id));
+}
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
+  // Seulement depuis la console, comme toute écriture du clone.
+  if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
+  const c = (await requete.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!c || typeof c !== "object") return refus(400, TC.erreurChamps);
+  const prenom = typeof c.prenom === "string" ? c.prenom.trim() : "";
+  const courriel = typeof c.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
+  const motDePasse = typeof c.motDePasse === "string" ? c.motDePasse : "";
+  const code = typeof c.code === "string" ? c.code : "";
+  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(courriel) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
+  if (motDePasse.length < 8 || motDePasse.length > 128) return refus(400, TC.erreurMotDePasseCourt);
+  if (c.majeur !== true) return refus(400, TC.erreurMajeur);
+  if (c.accordTraitement !== true || c.accordComptes !== true) return refus(400, TC.erreurAccords);
+
+  const b = await pret();
+  // Le code d'abord : sans lui, rien ne dit si ce courriel a déjà un compte.
+  const consomme = await verifierCode(b, courriel, code);
+  if (!consomme) return refus(400, TC.erreurCode);
+  if (await b.un('SELECT id FROM "user" WHERE lower(email) = ?', courriel)) return refus(409, TC.erreurDejaInscrit);
+
+  let lien;
+  try {
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true });
+  } catch (e) {
+    const statut = e instanceof RefusPorte ? e.statut : 503;
+    console.error("naissance du clone :", statut);
+    if (statut === 409) return refus(409, TC.erreurDejaInscrit);
+    await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
+    return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
+  }
+  if ("attente" in lien) return Response.json({ attente: true, message: TC.listeAttente }, { status: 202, headers: { "cache-control": "no-store" } });
+
+  // Défaire ce qui vient d'être créé : jamais un titulaire qui existait déjà (une autre inscription au même courriel l'a eu).
+  const defaire = async () => {
+    if (!lien.deja) await effacerALaPorte(lien.titulaire).catch(() => console.error("titulaire à effacer :", lien.titulaire));
+  };
+  const entetes = new Headers({ [ENTETE_CLONE]: jetonInscriptionClone() ?? "" });
+  for (const k of ["x-forwarded-for", "user-agent", "origin"]) {
+    const v = requete.headers.get(k);
+    if (v) entetes.set(k, v);
+  }
+  const r = await auth().api.signUpEmail({ body: { name: prenom, email: courriel, password: motDePasse }, headers: entetes, asResponse: true });
+  const compte = (await r.clone().json().catch(() => null)) as { token?: string | null; user?: { id?: string } } | null;
+  if (!r.ok || !compte?.user?.id) {
+    await defaire();
+    return refus(r.status === 422 ? 409 : 400, r.status === 422 ? TC.erreurDejaInscrit : TC.erreurGenerale);
+  }
+  try {
+    await lier(b, compte.user.id, lien);
+  } catch {
+    await supprimerCompte(compte.user.id);
+    await defaire();
+    return refus(500, TC.erreurGenerale);
+  }
+  // Le code du courriel vient d'être vérifié : la session naît prouvée (lib/preuve.ts), et la première clé d'accès ou la double
+  // authentification se posent sans rien redonner, dans les 10 minutes.
+  if (compte.token) await (await auth().$context).internalAdapter.updateSession(compte.token, { preuveLe: new Date() }).catch(() => undefined);
+  // La session de Better Auth (ses cookies) suit la réponse ; la page enchaîne sur la première protection du compte.
+  const sortie = Response.json({ suite: "/clone/securite/premiere" }, { status: 201, headers: { "cache-control": "no-store" } });
+  for (const cookie of r.headers.getSetCookie()) sortie.headers.append("set-cookie", cookie);
+  return sortie;
+}

@@ -1,0 +1,91 @@
+import { expect, type Page, test } from "@playwright/test";
+import { connexion } from "./connexion";
+import { passerPremiersPas } from "./premiers-pas";
+
+// Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), avec la vraie porte (CLONE_DIR) : depuis la connexion,
+// « Mot de passe oublié ? », un code par courriel, le nouveau mot de passe ; l'autre navigateur n'est plus connecté, l'ancien
+// mot de passe ne sert plus, le nouveau ouvre le clone, et l'activité le montre.
+
+test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Sa propre adresse : les demandes de code (5 par heure et par adresse) ne se partagent pas avec les autres parcours.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.72" } });
+
+const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
+const FAUX = "http://127.0.0.1:8788";
+const COURRIEL = `parcours-oubli-${Date.now()}@exemple.fr`;
+const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-oubli";
+const NOUVEAU = "le-nouveau-mot-de-passe-apres-oubli";
+
+async function recu(voulu: (texte: string) => boolean): Promise<string> {
+  for (let i = 0; i < 40; i++) {
+    const r = await fetch(`${FAUX}/courriel/dernier?a=${encodeURIComponent(COURRIEL)}`);
+    const { texte } = (await r.json()) as { texte: string | null };
+    if (texte && voulu(texte)) return texte;
+    await new Promise((f) => setTimeout(f, 250));
+  }
+  throw new Error("aucun courriel reçu");
+}
+
+async function capture(page: Page, nom: string) {
+  if (!process.env.E2E_CAPTURES) return;
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: true });
+}
+
+test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous les appareils déconnectés", async ({ page, browser }) => {
+  test.setTimeout(4 * 60_000);
+  const erreurs: string[] = [];
+  page.on("pageerror", (e) => erreurs.push(e.message));
+
+  // L'inscription, dans un premier navigateur qui reste connecté.
+  await page.goto(`${APP}/clone/inscription`);
+  await page.getByLabel("E-mail").fill(COURRIEL);
+  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
+  await page.getByRole("button", { name: /Pays/ }).click();
+  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByText("J'ai 18 ans ou plus").click();
+  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
+
+  // Un autre navigateur : le mot de passe oublié, depuis la connexion.
+  const oubli = await (await browser.newContext({ locale: "fr-FR", extraHTTPHeaders: { "x-forwarded-for": "198.51.100.72" } })).newPage();
+  oubli.on("pageerror", (e) => erreurs.push(e.message));
+  await oubli.goto(`${APP}/connexion`);
+  await oubli.getByRole("link", { name: "Mot de passe oublié", exact: true }).click();
+  await expect(oubli.getByRole("heading", { name: "Mot de passe oublié" })).toBeVisible();
+  await oubli.getByLabel("E-mail").fill(COURRIEL);
+  await oubli.getByRole("button", { name: "Recevoir un code" }).click();
+  await expect(oubli.getByText(`Si ${COURRIEL} a un compte, un code vient d'y partir.`)).toBeVisible();
+  const code = (await recu((t) => t.includes("changer le mot de passe"))).match(/\d{6}/)![0];
+  await oubli.getByLabel("Code reçu par e-mail").fill(code);
+  await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
+  await oubli.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);
+  await capture(oubli, "oubli-code");
+  await oubli.getByRole("button", { name: "Changer le mot de passe" }).click();
+  await expect(oubli.getByText("Mot de passe changé. Tous vos appareils sont déconnectés.")).toBeVisible();
+  expect(await recu((t) => t.includes("vient d'être changé"))).toContain("Tous vos appareils sont déconnectés");
+  await capture(oubli, "oubli-fait");
+
+  // Le premier navigateur n'est plus connecté.
+  await page.goto(`${APP}/clone`);
+  await expect(page).toHaveURL(/\/connexion/);
+
+  // L'ancien mot de passe ne sert plus ; le nouveau ouvre le clone, et l'activité montre la réinitialisation.
+  await oubli.getByRole("link", { name: "Se connecter" }).click();
+  await expect(oubli).toHaveURL(`${APP}/connexion`);
+  expect(await connexion(oubli, COURRIEL, MOT_DE_PASSE)).toBe(401);
+  expect(await connexion(oubli, COURRIEL, NOUVEAU)).toBe(200);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(oubli, APP);
+  await oubli.goto(`${APP}/clone/securite/activite`);
+  await expect(oubli.getByTestId("activite-recente").getByText("Mot de passe réinitialisé par e-mail")).toBeVisible();
+
+  expect(erreurs).toEqual([]);
+});

@@ -5,9 +5,9 @@ import type { Alerte, Jours } from "@/lib/admin/atelier";
 import { estEnCours, texteGenre } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
 
-// Le tableau des alertes, partagé par l'écran Alertes (tous les clients du périmètre) et l'onglet Alertes d'un client :
-// quoi (dit en clair, en cours ou résolue), quand, le client (sur l'écran de tous), le détail. Déjà triées par l'appelant.
-// Côté serveur seulement (il lit suivi.ts).
+// Le tableau des alertes, partagé par l'onglet Alertes d'un client et l'écran Alertes de l'espace du client (lot E4.1) : quoi
+// (dit en clair, en cours ou résolue), quand, le client (avecClient), le détail (technique : à MEGGA seulement). Déjà triées
+// par l'appelant. Côté serveur seulement (il lit suivi.ts). L'écran de tous les clients est retiré au lot D5 (Réglages, Alertes).
 
 /** En cours : un souci qui dure ; résolue : une panne de conteneur, avec son heure ; un fait passé n'a pas d'état. */
 function EtatAlerte({ alerte }: { alerte: Alerte }) {
@@ -16,13 +16,17 @@ function EtatAlerte({ alerte }: { alerte: Alerte }) {
   return null;
 }
 
-export function TableauAlertes({ alertes, jours, avecClient = false }: {
+export function TableauAlertes({ alertes, jours, avecClient = false, avecDetail = true, libelle = texteGenre }: {
   alertes: (Alerte & { client: string; nom?: string })[];
   jours: Jours;
   /** La colonne du client (son nom montré, sinon son identifiant) : sur l'écran de tous seulement. */
   avecClient?: boolean;
+  /** La colonne du détail, technique (l'annuaire, les jetons, les codes de Meta) : pas dans l'espace du client. */
+  avecDetail?: boolean;
+  /** Le genre dit en clair : les mots de l'admin, ceux du client dans son espace. */
+  libelle?: (genre: string) => string;
 }) {
-  const colonnes = [TA.quoi, TA.quand, ...(avecClient ? [TA.client] : []), TA.detail];
+  const colonnes = [TA.quoi, TA.quand, ...(avecClient ? [TA.client] : []), ...(avecDetail ? [TA.detail] : [])];
   return (
     <Tableau
       colonnes={colonnes}
@@ -30,7 +34,7 @@ export function TableauAlertes({ alertes, jours, avecClient = false }: {
       replier={colonnes.map((_, i) => i).slice(1)}
       lignes={alertes.map((a) => [
         <span key="quoi" className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <b className="font-bold">{texteGenre(a.genre)}</b>
+          <b className="font-bold">{libelle(a.genre)}</b>
           <EtatAlerte alerte={a} />
         </span>,
         <span key="quand" className="whitespace-nowrap">{TA.moment(a.quand)}</span>,
@@ -41,7 +45,7 @@ export function TableauAlertes({ alertes, jours, avecClient = false }: {
               </Link>,
             ]
           : []),
-        <span key="detail" className="text-[13px] break-words text-muted-ink">{a.detail}</span>,
+        ...(avecDetail ? [<span key="detail" className="text-[13px] break-words text-muted-ink">{a.detail}</span>] : []),
       ])}
     />
   );

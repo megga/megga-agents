@@ -1,16 +1,19 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
+import { cache } from "react";
 import { Refus } from "@/lib/agents";
-import { session, sessionDe } from "@/lib/auth";
+import { codeMailAttendu, PAGE_CODE_MAIL, session, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
 import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
-import { RefusChamps } from "./atelier";
+import { cheminEspace } from "@/lib/espace";
+import { atelierBranche, RefusChamps } from "./atelier";
 import type { Droit } from "./droits";
 import { noter } from "./journal";
 import { accesDe } from "./membres";
 import { TA } from "./textes";
+import { entetes, surApp, versApp } from "@/lib/hotes";
 
 // Le seul point de contrôle de l'admin : chaque route de /api/admin est exportée par garde, gardeMembre ou gardeSession,
 // chaque page appelle gardePage. Rien n'est décidé par l'écran seul ; un droit retiré vaut à la requête suivante.
@@ -43,10 +46,13 @@ export function origineAdmise(requete: Request, env: Record<string, string | und
   const origine = requete.headers.get("origin");
   if (!origine) return false;
   const admises = [new URL(requete.url).origin];
-  try {
-    if (env.BETTER_AUTH_URL) admises.push(new URL(env.BETTER_AUTH_URL).origin);
-  } catch {
-    // une adresse illisible n'admet rien de plus
+  // L'admin (BETTER_AUTH_URL) et l'espace client (APP_URL, lib/hotes.ts) : les deux adresses de la même console.
+  for (const url of [env.BETTER_AUTH_URL, env.APP_URL]) {
+    try {
+      if (url) admises.push(new URL(url).origin);
+    } catch {
+      // une adresse illisible n'admet rien de plus
+    }
   }
   return admises.includes(origine);
 }
@@ -132,6 +138,8 @@ function gardeDe<P extends Record<string, string>>(
   return marquer<P>(async (requete, ctx) => {
     const s = await sessionDe(requete);
     if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
+    // Entré par son mot de passe seul, un membre n'agit qu'après le code reçu par e-mail.
+    if (codeMailAttendu(s)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const db = await pret();
     const params = await ctx.params;
     const corps = await lireCorps(requete);
@@ -180,15 +188,49 @@ export function gardeSession<P extends Record<string, string>>(
 }
 
 /**
+ * L'accès du compte, relu dans la base à chaque requête comme avant, mais une seule fois par rendu : la coquille de l'admin
+ * et sa page le demandent chacune (cache de React, vidé à la requête suivante).
+ */
+const accesDuRendu = cache(async (id: string, email: string, name: string) => accesDe(await pret(), { id, email, name }));
+
+/**
  * Pour une page : sans session, la connexion puis retour à /admin ; sinon 404 pour qui n'a pas le droit ou le client.
  * connection() d'abord : une page de l'admin ne se rend qu'à la requête, jamais dans un préchargement (la fin d'accès
  * se compare à l'heure du moment, et un droit retiré doit valoir tout de suite).
  */
 export async function gardePage(droit?: Droit, client?: string): Promise<Acces> {
+  const a = await gardeMembrePage(droit, client);
+  // Un client d'une seule entreprise n'a rien dans l'admin : chaque page le renvoie à son espace, avant d'en rien calculer.
+  const espace = espaceDArrivee(a);
+  if (espace) redirect(versApp(espace, await entetes()));
+  return a;
+}
+
+/** Le membre d'une page, sans le renvoi d'un client vers son espace : pour l'espace lui-même (gardeEspace). */
+export async function gardeMembrePage(droit?: Droit, client?: string): Promise<Acces> {
   await connection();
   const s = await session();
-  if (!s) redirect("/connexion?retour=/admin");
-  const a = await accesDe(await pret(), s.user);
+  // Sur l'espace client, la connexion des clients ramène à « / », qui mène à l'espace ; sur l'admin, l'entrée de l'équipe
+  // mène à /admin.
+  if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/admin/connexion");
+  // Entré par son mot de passe seul : le code reçu par e-mail d'abord.
+  if (codeMailAttendu(s)) redirect(PAGE_CODE_MAIL);
+  const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
   if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
   return a;
+}
+
+/** Le droit de l'espace du client, en plus de clients.voir : préparer ses versions (DROIT_ACCUEIL de lib/accueil.ts). */
+export const DROIT_ESPACE = "versions.preparer" as const;
+
+/**
+ * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
+ * l'espace la lui ouvre (externe, clients.voir, versions.preparer, une adresse de client valable, l'atelier branché). Sinon
+ * null : l'admin, comme avant, plutôt qu'une page introuvable.
+ */
+export function espaceDArrivee(a: Acces): string | null {
+  if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
+  const client = a.perimetre[0];
+  if (!voitClient(a, client) || !peut(a, "clients.voir") || !peut(a, DROIT_ESPACE) || !atelierBranche()) return null;
+  return cheminEspace(client);
 }

@@ -1,0 +1,33 @@
+import { HttpAgent } from "@ag-ui/client";
+import { CopilotRuntime, createCopilotRuntimeHandler } from "@copilotkit/runtime/v2";
+import { Refus } from "@/lib/agents";
+import { accesAccueil, entetesClient, urlAccueil } from "@/lib/accueil";
+import { atelierBranche } from "@/lib/admin/atelier";
+import { TA } from "@/lib/admin/textes";
+
+// CopilotKit pour l'accueil d'un client (lot E2) : un seul agent, « accueil », branché par AG-UI à l'agent d'accueil de
+// l'atelier, au nom du client (accesAccueil d'abord, puis l'en-tête X-Megga-Client). Le navigateur ne parle qu'à cette route.
+
+process.env.COPILOTKIT_TELEMETRY_DISABLED ??= "true";
+
+type P = { client: string; chemin?: string[] };
+
+async function traiter(requete: Request, ctx: { params: Promise<P> }) {
+  const { client } = await ctx.params;
+  if (!atelierBranche()) return Response.json({ erreur: TA.moteurNonBranche }, { status: 503 });
+  let utilisateur: string;
+  try {
+    utilisateur = (await accesAccueil(requete, client)).utilisateur;
+  } catch (e) {
+    if (e instanceof Refus) return Response.json({ erreur: e.message }, { status: e.statut });
+    throw e;
+  }
+  const runtime = new CopilotRuntime({
+    agents: async () => ({ accueil: new HttpAgent({ agentId: "accueil", url: urlAccueil(client), headers: entetesClient(client) }) }),
+    identifyUser: async () => ({ id: utilisateur, name: utilisateur }),
+  });
+  const gerer = createCopilotRuntimeHandler({ runtime, basePath: `/api/accueil/${encodeURIComponent(client)}/copilotkit` });
+  return gerer(requete);
+}
+
+export { traiter as GET, traiter as POST, traiter as PUT, traiter as PATCH, traiter as DELETE };
