@@ -12,7 +12,7 @@
 // Et pour le lot 4 (les écritures de sécurité confirmées, le registre d'effacements), par le vrai code de la console :
 //   POST /ecrire-confirme?texte=…    écrit une ligne, puis la confirme par la recopie (confirmer) : 200, ou 503
 //   POST /compte?id=…                un compte, une ligne dans chacune des tables qu'efface la suppression d'un compte
-//   GET  /compte?id=…                le nombre de ses lignes, toutes ces tables comprises
+//   GET  /compte?id=…                le nombre de ses lignes, toutes ces tables comprises (et ses jetons : jetons)
 //   POST /effacer-compte?id=…        comme effacerCompte : le registre d'abord, l'effacement partagé, la confirmation
 //   GET  /comptes                    les comptes, dans l'ordre
 
@@ -66,12 +66,16 @@ const serveur = createServer(async (req, res) => {
         await base.executer(`CREATE TABLE IF NOT EXISTS "${table}" ("${colonne}" TEXT, donnee TEXT)`);
         await base.ecrire(`INSERT INTO "${table}" ("${colonne}", donnee) VALUES (?, ?)`, id, `${id}-${table}`);
       }
+      // Un jeton en cours de Better Auth (un défi de double authentification), que seule une restauration ferme.
+      await base.executer('CREATE TABLE IF NOT EXISTS verification (identifier TEXT, value TEXT)');
+      await base.ecrire("INSERT INTO verification (identifier, value) VALUES (?, ?)", `defi-${id}`, id);
       return json(200, { id });
     }
     if (url.pathname === "/compte") {
       let n = 0;
       for (const [table, colonne] of LIGNES_DU_COMPTE) n += Number((await base.un(`SELECT COUNT(*) AS n FROM "${table}" WHERE "${colonne}" = ?`, url.searchParams.get("id") ?? "")).n);
-      return json(200, { lignes: n });
+      const jetons = Number((await base.un("SELECT COUNT(*) AS n FROM verification WHERE value = ?", url.searchParams.get("id") ?? "").catch(() => ({ n: 0 })))?.n ?? 0);
+      return json(200, { lignes: n, jetons });
     }
     if (url.pathname === "/effacer-compte" && req.method === "POST") {
       const id = url.searchParams.get("id") ?? "";

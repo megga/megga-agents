@@ -143,11 +143,13 @@ describe("le rejeu sur une base SQLite (effacements.mjs)", () => {
 });
 
 describe("après une restauration, les sessions fermées (fermerLesSessionsDeLaBase)", () => {
-  /** Les jetons en cours de Better Auth : une remise du mot de passe, un appareil de confiance. */
+  /** Les jetons en cours de Better Auth (un défi de double authentification, l'état d'une connexion par Google) et un code par e-mail. */
   const avecJetons = (chemin) => {
     const db = new DatabaseSync(chemin);
     db.exec("CREATE TABLE verification (identifier TEXT, value TEXT)");
-    db.prepare("INSERT INTO verification VALUES (?, ?), (?, ?)").run("remise", "ondine", "trust-device-x", "paul");
+    db.prepare("INSERT INTO verification VALUES (?, ?), (?, ?)").run("defi-double", "ondine", "etat-oauth", "{}");
+    db.exec("CREATE TABLE clone_code (courriel TEXT, empreinte TEXT)");
+    db.prepare("INSERT INTO clone_code VALUES (?, ?)").run("oubli", "x");
     db.close();
   };
   const compterTable = (chemin, table) => {
@@ -159,21 +161,21 @@ describe("après une restauration, les sessions fermées (fermerLesSessionsDeLaB
     }
   };
 
-  it("toutes les sessions et tous les jetons partent ; les comptes et le reste de leurs lignes restent", async () => {
+  it("toutes les sessions, tous les jetons et tous les codes partent ; les comptes et le reste de leurs lignes restent", async () => {
     const chemin = base();
     avecJetons(chemin);
-    assert.deepEqual(await fermerLesSessionsDeLaBase(chemin), { sessions: 2, jetons: 2 });
-    assert.deepEqual([compterTable(chemin, "session"), compterTable(chemin, "verification")], [0, 0]);
+    assert.deepEqual(await fermerLesSessionsDeLaBase(chemin), { sessions: 2, jetons: 2, codes: 1 });
+    assert.deepEqual([compterTable(chemin, "session"), compterTable(chemin, "verification"), compterTable(chemin, "clone_code")], [0, 0, 0]);
     for (const u of ["ondine", "paul"]) assert.equal(compter(chemin, u), LIGNES_DU_COMPTE.length - 1, u); // tout sauf sa session
     assert.equal(compterTable(chemin, "agent"), 1);
   });
 
-  it("une base d'un export ancien, sans jetons : les sessions seules ; sans base : rien", async () => {
-    assert.deepEqual(await fermerLesSessionsDeLaBase(base()), { sessions: 2, jetons: 0 });
-    assert.deepEqual(await fermerLesSessionsDeLaBase(join(dossier(), "absente.db")), { sessions: 0, jetons: 0 });
+  it("un garde-fou : une table absente n'est pas une erreur (le service n'en restaure pas : les tables de garde) ; sans base, rien", async () => {
+    assert.deepEqual(await fermerLesSessionsDeLaBase(base()), { sessions: 2, jetons: 0, codes: 0 });
+    assert.deepEqual(await fermerLesSessionsDeLaBase(join(dossier(), "absente.db")), { sessions: 0, jetons: 0, codes: 0 });
   });
 
-  it("le rejeu du registre, lui, ne ferme jamais les sessions des comptes qui restent (un démarrage normal)", async () => {
+  it("le rejeu du registre (celui de chaque démarrage) ne ferme jamais les sessions des comptes qui restent", async () => {
     const chemin = base();
     await rejouerSurLaBase(chemin, await registre("ondine"));
     assert.equal(compterTable(chemin, "session"), 1);

@@ -55,11 +55,11 @@ export async function rejouerSurLaBase(chemin, registre) {
 }
 
 /**
- * Les sessions et les jetons en cours fermés sur la base SQLite `chemin` (compte.mjs, fermerLesSessions) : le service
+ * Les sessions, les jetons et les codes en cours fermés sur la base SQLite `chemin` (compte.mjs, fermerLesSessions) : le service
  * « restauration » l'appelle après le rejeu du registre, avant d'écrire la lignée neuve ; jamais un démarrage normal.
  */
 export async function fermerLesSessionsDeLaBase(chemin) {
-  if (!existsSync(chemin)) return { sessions: 0, jetons: 0 };
+  if (!existsSync(chemin)) return { sessions: 0, jetons: 0, codes: 0 };
   return dansLaBase(chemin, (b, tables) => fermerLesSessions(b, tables));
 }
 

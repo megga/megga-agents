@@ -108,8 +108,10 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     assert.ok(o.cible, JSON.stringify(o));
     const s = await b.demarrer({ service: "restauration", attendreSante: false });
     assert.equal((await s.fini).code, 0, s.journal());
-    // Le registre rejoué (Ondine), puis toutes les sessions fermées (celle de Paul) avant la lignée neuve.
-    assert.deepEqual([finDuService(s, "restauration")?.effacees, finDuService(s, "restauration")?.sessions], [1, 1], s.journal());
+    // Le registre rejoué (Ondine), puis toutes les sessions fermées (celle de Paul) et tous les jetons (deux : le registre
+    // n'efface pas les jetons d'Ondine) avant la lignée neuve.
+    const fin = finDuService(s, "restauration");
+    assert.deepEqual([fin?.effacees, fin?.sessions, fin?.jetons], [1, 1, 2], s.journal());
     await b.harnais("terminer");
     const p2 = await b.demarrer({ env });
     // La lignée neuve est écrite sans Ondine : au démarrage qui suit, le rejeu ne trouve plus rien à effacer.
@@ -117,6 +119,13 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     assert.deepEqual((await lire(b.port, "/comptes")).comptes, ["paul"]);
     assert.deepEqual([(await lire(b.port, "/compte?id=ondine")).lignes, (await lire(b.port, "/compte?id=paul")).lignes], [0, LIGNES_DU_COMPTE.length - 1]); // Paul : tout sauf sa session
     assert.deepEqual(await b.lignes(), ["avant"]);
+    // Un démarrage normal, lui, ne ferme rien : une session ouverte après la restauration reste au redémarrage suivant.
+    assert.equal((await poster(b.port, "/compte?id=zoe")).statut, 200);
+    assert.equal((await poster(b.port, "/ecrire-confirme?texte=apres")).statut, 200);
+    p2.kill("SIGTERM");
+    assert.equal((await p2.fini).code, 0, p2.journal());
+    await b.demarrer({ env });
+    assert.deepEqual(await lire(b.port, "/compte?id=zoe"), { lignes: LIGNES_DU_COMPTE.length, jetons: 1 });
   });
 
   it("le registre injoignable : rien n'est effacé, 503", async (t) => {
