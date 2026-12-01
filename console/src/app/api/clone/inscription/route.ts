@@ -1,7 +1,8 @@
+import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, effacerALaPorte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
+import { cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
@@ -35,8 +36,9 @@ export async function POST(requete: Request): Promise<Response> {
   const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(courriel) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
   if (motDePasse.length < 8 || motDePasse.length > 128) return refus(400, TC.erreurMotDePasseCourt);
-  if (c.majeur !== true) return refus(400, TC.erreurMajeur);
-  if (c.accordTraitement !== true || c.accordComptes !== true) return refus(400, TC.erreurAccords);
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) : les conditions acceptées, la politique lue. L'écran ne les laisse
+  // pas passer vides ; sans elles, rien ne naît.
+  if (c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
 
   const b = await pret();
   // Le code d'abord : sans lui, rien ne dit si ce courriel a déjà un compte.
@@ -46,7 +48,8 @@ export async function POST(requete: Request): Promise<Response> {
 
   let lien;
   try {
-    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true, ...(codeValable(parrain) ? { parrain } : {}) });
+    // accordUe : pour un résident suisse, ses données dans l'UE, ce que les conditions acceptées et la politique (§ 7) disent.
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut);
@@ -71,10 +74,17 @@ export async function POST(requete: Request): Promise<Response> {
     await defaire();
     return refus(r.status === 422 ? 409 : 400, r.status === 422 ? TC.erreurDejaInscrit : TC.erreurGenerale);
   }
+  const utilisateur = compte.user.id;
+  const clone = lien;
   try {
-    await lier(b, compte.user.id, lien);
+    // Le lien et les accords, ensemble ou pas du tout (lib/accords.ts : le texte, sa version, l'heure).
+    await b.transaction(async (tx) => {
+      await lier(tx, utilisateur, clone);
+      await noterAccords(tx, utilisateur, ["conditions", "confidentialite"]);
+    });
   } catch {
-    await supprimerCompte(compte.user.id);
+    // Tout ce que le compte a déjà laissé (lib/clone.ts, effacerCompte) ; la base en panne : au moins Better Auth.
+    await effacerCompte(b, utilisateur).catch(() => supprimerCompte(utilisateur));
     await defaire();
     return refus(500, TC.erreurGenerale);
   }

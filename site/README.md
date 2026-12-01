@@ -1,0 +1,54 @@
+# Le site public, megga.ai
+
+Lot 1 de l'audit du logiciel (01.12.2026). Décision de Julien : les pages légales et la page Contact vivent sur le site,
+jamais dans le logiciel ni l'application ; la vitrine attend la fin du logiciel. En ligne pour l'instant :
+
+| Adresse | Ce qu'elle sert |
+|---|---|
+| `megga.ai/conditions/`, `/confidentialite/`, `/cookies/`, `/mentions-legales/` | les quatre pages légales |
+| `megga.ai/contact/` | la page Contact ; son formulaire part vers support@megga.ai |
+| `megga.ai/` | un renvoi provisoire (302) vers app.megga.ai |
+| `www.megga.ai/…` | un renvoi (301) vers megga.ai |
+| `megga.ai/.well-known/security.txt` | le contact de sécurité (RFC 9116) |
+| `megga.ai/.well-known/microsoft-identity-association.json` | la preuve du domaine d'éditeur chez Microsoft |
+| toute autre adresse | la page introuvable (404) |
+
+Aucun cookie, aucune mesure d'audience, aucune ressource chez un tiers (la police Poppins est servie d'ici). Les journaux
+d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un message.
+
+## La maquette fait foi
+
+`public/` est la copie, à l'octet près, des pages de la maquette du site. On ne modifie jamais une page ici : on la change
+dans la maquette, puis :
+
+```bash
+node reprendre-maquette.mjs <dossier où sont exportés les fichiers de la maquette>
+npm test
+```
+
+Le script copie les fichiers listés dans `FICHIERS`, refuse une page qui appellerait un tiers ou garderait une marque de
+travail, et écrit dans `empreintes.json` l'empreinte de chaque script écrit dans une page : la politique de sécurité
+(`src/index.js`) n'en accepte aucun autre. Les essais échouent si une empreinte manque.
+
+## Le formulaire de contact
+
+`POST /contact/envoyer` (JSON) : depuis l'origine `https://megga.ai` seulement, trois messages par minute et par adresse IP,
+un champ piège pour les robots. Le message part de `contact@notifications.megga.ai` vers `support@megga.ai`, la réponse
+allant à l'adresse donnée. La liaison d'envoi ne permet que cet expéditeur et ce destinataire (`wrangler.jsonc`).
+
+## Déployer
+
+Le flux « déployer le site » (`.github/workflows/deployer-site.yml`), à la main, depuis `main`, en écrivant
+« Fusionne et déploie » : les essais, puis `wrangler deploy`. Jamais sans l'accord de Julien.
+
+Le Worker répond par des routes (`megga.ai/*`, `www.megga.ai/*`), sans toucher aux enregistrements DNS. Une règle de la
+zone megga.ai qui renvoie le domaine vers un autre site passe avant le Worker : elle doit être retirée pour que megga.ai
+serve ces pages.
+
+Après un déploiement, sans compte :
+
+```bash
+curl -sI https://megga.ai/conditions/
+```
+
+`200`, et les en-têtes `content-security-policy` et `strict-transport-security`.

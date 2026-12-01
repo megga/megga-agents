@@ -75,4 +75,23 @@ describe("security.txt (RFC 9116)", () => {
       e.SECURITE_CONTACT = undefined;
     }
   });
+
+  it("la politique du signalement, sur le site, en dernière ligne ; une politique mal formée n'est pas servie", async () => {
+    const e = env as unknown as Record<string, string | undefined>;
+    try {
+      e.SECURITE_CONTACT = "mailto:support@megga.ai";
+      e.SECURITE_POLITIQUE = "https://megga.ai/mentions-legales/#4-signaler-une-faille";
+      let t = await (await SELF.fetch("https://clone.megga.ai/.well-known/security.txt")).text();
+      expect(t).toMatch(/\nPreferred-Languages: fr, en\nPolicy: https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille\n$/);
+      for (const faux of ["http://megga.ai/mentions-legales/", "https://megga.ai/x\nContact: mailto:pirate@exemple.fr"]) {
+        e.SECURITE_POLITIQUE = faux;
+        t = await (await SELF.fetch("https://clone.megga.ai/.well-known/security.txt")).text();
+        expect(t).not.toContain("Policy:");
+        expect(t).not.toContain("pirate");
+      }
+    } finally {
+      e.SECURITE_CONTACT = undefined;
+      e.SECURITE_POLITIQUE = undefined;
+    }
+  });
 });

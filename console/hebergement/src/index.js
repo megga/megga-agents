@@ -55,7 +55,7 @@ const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CO
 // Ceux qu'on range dans l'objet (PUT /admin/console/secrets, décision D9) : l'adresse Neon de la console, sous DATABASE_URL
 // tant qu'elle vit sur Neon ; la bascule la déplace sous DATABASE_URL_NEON, gardée pour le retour arrière.
 const SECRETS_POSES = ["DATABASE_URL", "DATABASE_URL_NEON"];
-// Les 25 tables de la console (console/migration/liste.ts) : les seules qu'un compte rendu de migration peut nommer.
+// Les tables de la console (console/migration/liste.ts) : les seules qu'un compte rendu de migration peut nommer.
 const TABLES_DE_LA_CONSOLE = Object.freeze(TABLES.map((t) => t.nom));
 
 /** L'adresse que le conteneur appelle pour envoyer un e-mail : elle n'existe que pour lui (interceptOutboundHttp). */
@@ -182,7 +182,7 @@ export class ConsoleConteneur extends Conteneur {
   attenteMs = ATTENTE_VISITE_MS;
 
   /**
-   * L'état de la recopie (porte/src/recopie.js), comme celui de Conteneur, avec la liste fermée des 25 tables de la console :
+   * L'état de la recopie (porte/src/recopie.js), comme celui de Conteneur, avec la liste fermée des tables de la console :
    * les seules qu'un compte rendu de sa migration peut nommer (celles du noyau, megga_* et agno_*, y sont refusées).
    */
   recopie() {

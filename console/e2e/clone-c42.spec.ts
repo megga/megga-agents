@@ -64,9 +64,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
-  await page.getByText("J'ai 18 ans ou plus").click();
-  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
@@ -77,6 +77,8 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   // Mes comptes : Gmail branché en lecture, puis l'autorisation d'agir, donnée par le titulaire lui-même.
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
+  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
   await confirmer(page, "Connecter Gmail");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   const lecture = page.getByTestId("lecture-gmail");
@@ -84,6 +86,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await capture(page, "c42-1-comptes-lecture");
   await lecture.getByRole("button", { name: "Autoriser les actions" }).click();
   await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
+  // La boîte est rouverte chez Google : la case de l'accord exprès aussi, le geste l'attend.
+  await expect(fenetre(page).getByRole("button", { name: "Autoriser les actions" })).toBeDisabled();
+  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
   await confirmer(page, "Autoriser les actions");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   await expect(page.getByTestId("agir-gmail")).toHaveText("Gmail connecté, actions autorisées");

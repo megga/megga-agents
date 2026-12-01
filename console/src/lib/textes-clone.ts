@@ -13,10 +13,9 @@ export const TC = {
   motDePasse: "Mot de passe",
   pays: "Pays",
   choisirPays: "Choisir",
-  majeur: "J'ai 18 ans ou plus",
-  accordTraitement: "J'accepte le traitement de mes données pour créer mon clone",
-  accordComptes: "J'accepte que mon clone lise les comptes que je connecterai",
-  accordUe: "Mes données restent dans l'Union européenne",
+  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
+  accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
+  accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
   creer: "Créer mon compte",
   creation: "Création en cours",
   // La vérification du courriel
@@ -237,6 +236,11 @@ export const TC = {
   aideEcrireAMegga: "Écrire à MEGGA",
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
+  // Les textes légaux, sur le site (lot 1 de l'audit) : un lien, jamais une page du logiciel.
+  conditionsUtilisation: "Conditions d'utilisation",
+  politiqueConfidentialite: "Politique de confidentialité",
+  // La connexion de Gmail ou d'Outlook (toile v250) : l'accord exprès pour les données sensibles, suivi du lien vers la politique.
+  accordBoite: "J'accepte que mon clone lise mes e-mails, données sensibles comprises.",
   // Les comptes et le portrait (lots C2.3 et C2.4)
   services: { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" } as Record<string, string>,
   brancher: (s: string) => `Connecter ${s}`,
@@ -452,8 +456,6 @@ export const TC = {
   supprimerBouton: "Supprimer définitivement",
   // Les refus
   erreurChamps: "Vérifiez les champs.",
-  erreurMajeur: "Le clone est réservé aux adultes.",
-  erreurAccords: "Les deux accords sont nécessaires.",
   erreurDejaInscrit: "Cet e-mail a déjà un compte.",
   erreurMotDePasseCourt: "Le mot de passe fait 8 caractères au moins.",
   erreurCode: "Code incorrect.",

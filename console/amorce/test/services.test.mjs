@@ -529,7 +529,8 @@ describe("avec Litestream et Postgres : la migration de la console, de bout en b
     };
     await b.harnais("migrer?genre=aller");
     const copie = await etape({ suite: "verification" });
-    assert.match(journaux[0], /"evt":"amorce_migration_copie","lignes":\d+,"tables":25/);
+    // 26 tables : les 25 du 30.11.2026, plus compte_accord (lot 1 de l'audit).
+    assert.match(journaux[0], /"evt":"amorce_migration_copie","lignes":\d+,"tables":26/);
     const verification = await etape({ bascule: true });
     assert.match(journaux[1], /"evt":"amorce_migration_verification".*"ecarts":\[\]/);
     const apres = await b.harnais("etat", "GET");

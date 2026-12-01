@@ -46,6 +46,12 @@ export const slugComposio = (id: string): string | null => {
   return /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(s) ? s : null;
 };
 
+/**
+ * Les boîtes mail et les agendas : connectés directement par le titulaire, dans Applications, avec l'accord exprès d'une
+ * boîte (lot 1 de l'audit), jamais par une application de Composio (la même liste que la porte, clone/src/titulaire/tiers.ts).
+ */
+export const COMPTES_DIRECTS: readonly string[] = ["gmail", "googlecalendar", "google_calendar", "outlook", "microsoft_outlook", "outlook_calendar"];
+
 /** L'identifiant d'un serveur ou d'une application, tel que la porte le donne. */
 export const ID_OUTIL = /^[a-z0-9_-]{1,100}$/;
 

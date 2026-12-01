@@ -1,3 +1,4 @@
+import { accordsDe } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { pret } from "@/lib/base";
 import { cloneDe, exporterALaPorte, RefusPorte } from "@/lib/clone";
@@ -12,7 +13,8 @@ import { TC } from "@/lib/textes-clone";
 // code de l'application ou un code de secours, ou un code reçu par e-mail pour un compte sans clé ni application
 // (api/clone/preuve). Plus de mot de passe : un compte né de Google, Microsoft ou Apple n'en a pas. Sans preuve, 403 avec
 // preuve: true (la fenêtre « Confirmez votre identité » s'ouvre, puis l'export repart). 5 exports par heure, comptés à part
-// des essais de mot de passe (l'un n'épuise jamais l'autre). La console ne garde rien de ce qu'elle transmet.
+// des essais de mot de passe (l'un n'épuise jamais l'autre). La console ne garde rien de ce qu'elle transmet ; elle y ajoute
+// les accords qu'elle garde, elle (lib/accords.ts : le texte, sa version, l'heure, le retrait), que la porte ne connaît pas.
 
 const repondre = (statut: number, corps: unknown) => Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
 const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
@@ -29,7 +31,9 @@ export async function POST(requete: Request): Promise<Response> {
   if (!(await exportPermis(b, s.user.id))) return refus(429, TC.erreurTropDeDemandes);
   try {
     const donnees = await exporterALaPorte(lien.titulaire);
-    return new Response(JSON.stringify(donnees, null, 2), {
+    const accords = await accordsDe(b, s.user.id);
+    const corps = donnees && typeof donnees === "object" && !Array.isArray(donnees) ? { ...donnees, accords } : donnees;
+    return new Response(JSON.stringify(corps, null, 2), {
       headers: { "content-type": "application/json; charset=utf-8", "content-disposition": 'attachment; filename="mon-clone.json"', "cache-control": "no-store" },
     });
   } catch (e) {

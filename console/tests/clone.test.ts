@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as inscrire } from "@/app/api/clone/inscription/route";
+import { VERSIONS } from "@/lib/accords";
 import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
@@ -63,7 +64,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", majeur: true, accordTraitement: true, accordComptes: true };
+const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", accordConditions: true, accordConfidentialite: true };
 /** Le formulaire avec le bon code, demandé juste avant (comme le fait l'écran). */
 const avecCode = async (c: Record<string, unknown>) => ({ ...c, code: await nouveauCode(etat.db, String(c.courriel).toLowerCase()) });
 const envoyer = (c: unknown) => inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(c) }));
@@ -91,7 +92,14 @@ describe("l'inscription d'un clone", () => {
     expect(await comptes()).toEqual(["ondine@exemple.fr"]);
     const lien = await etat.db.un<{ titulaire: string; zone: string }>("SELECT titulaire, zone FROM clone_compte");
     expect(lien).toEqual({ titulaire: "t_essai", zone: "europe" });
-    expect(porte.appels[0]).toMatchObject({ chemin: "/interne/titulaires", corps: { courriel: "ondine@exemple.fr", prenom: "Ondine", pays: "FR", consentements: { traitement: true, comptes: true } } });
+    expect(porte.appels[0]).toMatchObject({ chemin: "/interne/titulaires", corps: { courriel: "ondine@exemple.fr", prenom: "Ondine", pays: "FR", accord_ue: true, consentements: { traitement: true, comptes: true } } });
+    // Les deux accords de « Presque fini », gardés avec la version de leur texte sur megga.ai et l'heure (lib/accords.ts).
+    const accords = await etat.db.tous<{ accord: string; version: string; donne_le: string; retire_le: string | null }>("SELECT accord, version, donne_le, retire_le FROM compte_accord ORDER BY accord");
+    expect(accords.map(({ accord, version, retire_le }) => ({ accord, version, retire_le }))).toEqual([
+      { accord: "conditions", version: VERSIONS.conditions, retire_le: null },
+      { accord: "confidentialite", version: VERSIONS.confidentialite, retire_le: null },
+    ]);
+    expect(Date.now() - Date.parse(accords[0].donne_le)).toBeLessThan(60_000);
     // Un compte de clone : refusé aux API des entreprises (estClone), ses sessions de la porte révocables.
     const id = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!.id;
     expect(await estClone(etat.db, id)).toBe(true);
@@ -102,13 +110,14 @@ describe("l'inscription d'un clone", () => {
     expect(porte.appels).toEqual([{ chemin: "/interne/revoquer", corps: { titulaire: "t_essai" } }]);
   });
 
-  it("refuse sans rien créer : champs, mineur, accords, courriel déjà pris, porte absente", async () => {
+  it("refuse sans rien créer : champs, accords, courriel déjà pris, porte absente", async () => {
     const cas: [Record<string, unknown>, number, string][] = [
       [{ ...CORPS, pays: "ZZ" }, 400, TC.erreurChamps],
       [{ ...CORPS, prenom: "" }, 400, TC.erreurChamps],
       [{ ...CORPS, motDePasse: "court" }, 400, TC.erreurMotDePasseCourt],
-      [{ ...CORPS, majeur: false }, 400, TC.erreurMajeur],
-      [{ ...CORPS, accordComptes: false }, 400, TC.erreurAccords],
+      [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
+      [{ ...CORPS, accordConfidentialite: undefined }, 400, TC.erreurChamps],
+      [{ ...CORPS, accordConditions: "oui" }, 400, TC.erreurChamps],
     ];
     for (const [c, statut, erreur] of cas) {
       const r = await envoyer(c);
@@ -166,6 +175,7 @@ describe("l'inscription d'un clone", () => {
     expect(await comptes()).toEqual([]);
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
     expect(await etat.db.un("SELECT * FROM clone_compte")).toBeUndefined();
+    expect(await etat.db.un("SELECT * FROM compte_accord")).toBeUndefined();
   });
 
   it("le jeton d'inscription d'un clone ne s'invente pas depuis le navigateur", async () => {
@@ -174,6 +184,45 @@ describe("l'inscription d'un clone", () => {
       await expect(auth.api.signUpEmail({ body: { name: "X", email: `x${faux.length}@exemple.fr`, password: "un-bon-mot-de-passe" }, headers: new Headers({ [ENTETE_CLONE]: faux }) })).rejects.toThrow();
     }
     expect(await comptes()).toEqual([]);
+  });
+
+  it("le lien et les accords tombent ensemble : une panne après le lien ne laisse ni compte, ni lien, ni accord, ni titulaire", async () => {
+    // La transaction du lien échoue après avoir écrit le lien et les accords : tout est défait, la porte efface le titulaire.
+    const transaction = etat.db.transaction.bind(etat.db);
+    vi.spyOn(etat.db, "transaction").mockImplementationOnce(async (f) =>
+      transaction(async (tx) => {
+        await f(tx);
+        throw new Error("panne après le lien");
+      }),
+    );
+    const r = await envoyer(await avecCode(CORPS));
+    expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([500, TC.erreurGenerale]);
+    expect(await comptes()).toEqual([]);
+    expect(await etat.db.tous("SELECT utilisateur FROM clone_compte")).toEqual([]);
+    expect(await etat.db.tous("SELECT utilisateur FROM compte_accord")).toEqual([]);
+    // Tout ce que le compte a laissé en naissant : sa connexion notée, sa session, son mot de passe.
+    expect(await etat.db.tous("SELECT utilisateur FROM compte_connexion")).toEqual([]);
+    expect(await etat.db.tous("SELECT id FROM session")).toEqual([]);
+    expect(await etat.db.tous("SELECT id FROM account")).toEqual([]);
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+  });
+
+  it("la base refuse aussi l'effacement : Better Auth supprime au moins le compte", async () => {
+    const transaction = etat.db.transaction.bind(etat.db);
+    vi.spyOn(etat.db, "transaction")
+      .mockImplementationOnce(async (f) =>
+        transaction(async (tx) => {
+          await f(tx);
+          throw new Error("panne après le lien");
+        }),
+      )
+      .mockImplementationOnce(async () => {
+        throw new Error("base en panne");
+      });
+    expect((await envoyer(await avecCode(CORPS))).status).toBe(500);
+    expect(await comptes()).toEqual([]);
+    expect(await etat.db.tous("SELECT utilisateur FROM clone_compte")).toEqual([]);
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
   });
 
   it("une naissance retrouvée (déjà faite par une autre inscription) n'est jamais effacée ; un refus 409 de la porte reste 409", async () => {

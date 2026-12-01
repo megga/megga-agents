@@ -4,6 +4,7 @@ import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
 import { effacerCompteEnAttente, fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { courrielDe, etapeClone } from "@/lib/clone-garde";
+import { contactSecurite } from "@/lib/courriel";
 import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
 import { normaliserCode } from "@/lib/parrainage";
 import { paysTries } from "@/lib/pays-clone";
@@ -32,7 +33,7 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
     const compte = { courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
     return <FormulaireClone key="attente" pays={paysTries()} compte={compte} parrain={parrain} />;
   }
-  return <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} />;
+  return <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} contact={contactSecurite() ?? ""} />;
 }
 
 export const instant = false;

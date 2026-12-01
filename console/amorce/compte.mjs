@@ -32,6 +32,8 @@ export const LIGNES_DU_COMPTE = Object.freeze([
   ["clone_support", "utilisateur"],
   // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
   ["compte_fournisseur", "utilisateur"],
+  // Les accords donnés, leurs versions et leurs dates (src/lib/accords.ts, lot 1 de l'audit).
+  ["compte_accord", "utilisateur"],
   ["user", "id"],
 ]);
 

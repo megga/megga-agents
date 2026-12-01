@@ -2,7 +2,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TA } from "@/lib/admin/textes";
+import { TCA } from "@/lib/admin/textes-clones";
 import { TP } from "@/lib/admin/textes-parrainage";
+import { TS } from "@/lib/admin/textes-securite";
 import { METIERS } from "@/lib/metiers";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -48,6 +50,10 @@ describe("les textes visibles", () => {
       expect(t, t).not.toMatch(/ [?:!;»]/);
       expect(t, t).not.toMatch(/« /);
     }
+  });
+
+  it("disent « e-mail », jamais « courriel » (vocabulaire de Julien)", () => {
+    for (const t of [...tousLesTextes(), ...textesDe(TCA), ...textesDe(TS)]) expect(t, t).not.toMatch(/courriel/i);
   });
 
   it("sont en français dans tout le code de l'écran (ni point médian ni tiret long nulle part)", () => {

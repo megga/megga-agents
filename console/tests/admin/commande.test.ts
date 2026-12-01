@@ -138,9 +138,9 @@ describe("npm run admin:inviter", () => {
     }
   });
 
-  // Cinq lancements de la commande, l'un après l'autre : sur l'intégration continue, plus que les 5 s par défaut (le fichier
-  // entier y prend 10 à 14 s ; l'essai a dépassé une fois sur main, au commit de la PR 301).
-  it("en ligne : le jeton ne part qu'en https, en clair seulement vers ce poste, jamais avec des identifiants dans l'adresse", { timeout: 30_000 }, () => {
+  // Cinq lancements de la commande à la suite : plus de 5 s sur la machine de la CI (5,0 à 5,3 s le 01.12.2026, la limite par
+  // défaut de Vitest), d'où la sienne.
+  it("en ligne : le jeton ne part qu'en https, en clair seulement vers ce poste, jamais avec des identifiants dans l'adresse", () => {
     for (const adresse of ["http://console.megga.ai", "http://127.0.0.1:80@exemple.test", "https://u:p@console.megga.ai", "ftp://console.megga.ai", "pas une adresse"]) {
       const env: NodeJS.ProcessEnv = { ...process.env, CONSOLE_ADMIN_URL: adresse, CONSOLE_ADMIN_JETON: "jeton-admin-console" };
       delete env.CONSOLE_BASE;
@@ -150,7 +150,7 @@ describe("npm run admin:inviter", () => {
       expect(r.erreurs, adresse).toContain("une adresse https est attendue");
       expect(r.sortie, adresse).toBe("");
     }
-  });
+  }, 30_000);
 
   it("sans courriel, ou avec un courriel refusé : le message sur la sortie d'erreur, code 1", () => {
     const sans = lancer();

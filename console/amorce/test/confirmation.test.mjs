@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { describe, it } from "node:test";
+import { LIGNES_DU_COMPTE } from "../compte.mjs";
 import { Banc, attendreQue, litestreamPresent, pause, tuer } from "./outils.mjs";
 
 const skip = litestreamPresent() ? false : "Litestream absent (MEGGA_LITESTREAM_ESSAI)";
@@ -113,7 +114,7 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     // La lignée neuve est écrite sans Ondine : au démarrage qui suit, le rejeu ne trouve plus rien à effacer.
     assert.equal(finDuService(p2, "restauration", "")?.effacees, 0, p2.journal());
     assert.deepEqual((await lire(b.port, "/comptes")).comptes, ["paul"]);
-    assert.deepEqual([(await lire(b.port, "/compte?id=ondine")).lignes, (await lire(b.port, "/compte?id=paul")).lignes], [0, 10]);
+    assert.deepEqual([(await lire(b.port, "/compte?id=ondine")).lignes, (await lire(b.port, "/compte?id=paul")).lignes], [0, LIGNES_DU_COMPTE.length]);
     assert.deepEqual(await b.lignes(), ["avant"]);
   });
 

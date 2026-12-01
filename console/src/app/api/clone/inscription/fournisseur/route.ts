@@ -1,3 +1,4 @@
+import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, effacerCompteEnAttente, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -10,8 +11,8 @@ import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
 
 // « Presque fini » : la fin de l'inscription d'un clone né de Google, Microsoft ou Apple (décisions de Julien du 29.11.2026).
-// Le compte existe déjà (Better Auth, au retour du fournisseur) mais n'a donné aucun accord : le prénom, le pays, la majorité et
-// les deux accords, puis la naissance à la porte et le lien, comme l'inscription par e-mail (api/clone/inscription). Quand le
+// Le compte existe déjà (Better Auth, au retour du fournisseur) mais n'a donné aucun accord : le prénom, le pays et les deux
+// accords (les conditions acceptées, la politique lue ; lot 1 de l'audit), puis la naissance à la porte et le lien, comme l'inscription par e-mail (api/clone/inscription). Quand le
 // fournisseur ne garantit pas l'adresse (Microsoft, un compte Google hors Gmail et Workspace), le code reçu à l'adresse d'abord.
 // - POST : finir. La session naît prouvée (le fournisseur vient de la confirmer), comme après le code de l'inscription.
 // - DELETE : « Changer de compte ». Le compte pas fini est effacé tout de suite (aucun accord donné), puis la session.
@@ -39,8 +40,7 @@ export async function POST(requete: Request): Promise<Response> {
   const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
   const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
-  if (c.majeur !== true) return refus(400, TC.erreurMajeur);
-  if (c.accordTraitement !== true || c.accordComptes !== true) return refus(400, TC.erreurAccords);
+  if (c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
   const courriel = s.user.email.toLowerCase();
 
   // Sans adresse garantie, le code reçu à l'adresse d'abord : sans lui, rien ne naît.
@@ -49,7 +49,8 @@ export async function POST(requete: Request): Promise<Response> {
 
   let lien;
   try {
-    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true, ...(codeValable(parrain) ? { parrain } : {}) });
+    // accordUe : pour un résident suisse, ses données dans l'UE, ce que les conditions acceptées et la politique (§ 7) disent.
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut);
@@ -58,8 +59,13 @@ export async function POST(requete: Request): Promise<Response> {
     return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
   }
   if ("attente" in lien) return repondre(202, { attente: true, message: TC.listeAttente });
+  const clone = lien;
   try {
-    await lier(b, s.user.id, lien);
+    // Le lien et les accords, ensemble ou pas du tout (lib/accords.ts : le texte, sa version, l'heure).
+    await b.transaction(async (tx) => {
+      await lier(tx, s.user.id, clone);
+      await noterAccords(tx, s.user.id, ["conditions", "confidentialite"]);
+    });
   } catch {
     // Jamais un titulaire qui existait déjà (une autre inscription au même courriel l'a eu).
     if (!lien.deja) await effacerALaPorte(lien.titulaire).catch(() => console.error("titulaire à effacer :", lien.titulaire));

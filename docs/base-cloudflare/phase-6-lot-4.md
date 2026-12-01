@@ -48,7 +48,7 @@ Rien n'est fusionné ni déployé. Aucun secret posé, aucune ressource Cloudfla
 
 **Un registre abîmé** (une entrée qui n'est pas une empreinte) est un refus du rejeu, jamais un effacement oublié sans bruit.
 
-**Un seul contrat** (relecture de la phase 6, point 5) : `amorce/compte.mjs` tient la liste des lignes d'un compte (dix tables), `effacerUnCompte` et `rejouerRegistre`, écrits sur deux méthodes (`tous`, `ecrire`). La console, le point d'accroche de l'amorce (SQLite, `secure_delete`, dans l'image où `src/` n'est pas) et l'outil de la migration (la copie SQLite et Neon par `pg`) appellent les mêmes fonctions. L'empreinte de `compte.mjs` est celle de la porte, comparée au caractère près.
+**Un seul contrat** (relecture de la phase 6, point 5) : `amorce/compte.mjs` tient la liste des lignes d'un compte (onze tables depuis que `main` a reçu `compte_accord`, le lot 1 de l'audit), `effacerUnCompte` et `rejouerRegistre`, écrits sur deux méthodes (`tous`, `ecrire`). La console, le point d'accroche de l'amorce (SQLite, `secure_delete`, dans l'image où `src/` n'est pas) et l'outil de la migration (la copie SQLite et Neon par `pg`) appellent les mêmes fonctions. L'empreinte de `compte.mjs` est celle de la porte, comparée au caractère près.
 
 **Qui rejoue le registre** : l'amorce à chaque démarrage normal, avant Litestream ; le service « restauration » avant d'écrire la lignée neuve ; le service « migration » sur la copie (lot 6).
 
