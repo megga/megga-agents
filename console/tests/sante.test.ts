@@ -100,13 +100,16 @@ describe("GET /api/sante", () => {
     // L'objet de la console, avec le jeton interne : l'écart de recopie.
     let r = await GET(avec("f".repeat(64)));
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { txid: 5, txid_recopie: 5, ecart_txid: 0, ecart_s: 0 } });
+    // Avec lui, le relevé des confirmations de D3 (des nombres par jour, sous un identifiant tiré au hasard) : la veille de
+    // l'objet le cumule, le journal des conteneurs n'arrivant pas chez Cloudflare.
+    const releve = { instance: expect.stringMatching(/^[0-9a-f-]{36}$/), jours: [] };
+    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { txid: 5, txid_recopie: 5, ecart_txid: 0, ecart_s: 0 }, confirmations: releve });
     expect(appels).toBe(1);
     // La socket muette : la console sert quand même, l'erreur est dite (son code, jamais un chemin).
     vi.stubEnv("MEGGA_LITESTREAM_SOCKET", join(d, "absente.sock"));
     r = await GET(avec("f".repeat(64)));
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { erreur: "ENOENT" } });
+    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { erreur: "ENOENT" }, confirmations: releve });
   });
 
   it("n'importe ni la base ni l'authentification ; l'état de la recopie, sans moteur", () => {

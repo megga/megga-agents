@@ -652,23 +652,27 @@ Vérifier dans `GET …/base` : `recopie.active: true`, `conteneur: true`, `amor
 ### 6. Les premiers gestes, dans l'ordre
 
 1. **M3, la suppression du compte d'essai** (décision 4 du lot 7) : Julien supprime le compte d'essai du préalable 6 (« Supprimer mon compte », avec sa preuve). Lire `effacements` dans `GET …/base` juste avant : la purge des comptes pas finis, à chaque visite de `/connexion` ou de l'inscription d'un clone, inscrit aussi au registre, et le compte peut déjà avoir grandi depuis le dégel. Attendu : la page de fin (la route rend 204) ; `effacements` grandit d'un, avec une ligne `console_effacement` de plus au journal ; aucune alerte `recopie_effacements`. Jusque-là, une suppression peut effacer le clone à la porte et garder le compte (le risque accepté par Julien pour le temps de cet essai). Si elle rend une erreur : lire l'alerte, noter le compte, ne rien supprimer d'autre, et corriger l'interception avant tout.
-2. **Un geste confirmé** : Julien se connecte à `console.megga.ai` avec sa double authentification, ouvre une page de l'administration, puis ferme une de ses autres sessions (« déconnecter cet appareil »). Au journal du conteneur, une ligne `recopie_confirmee` avec `ms`.
+2. **Un geste confirmé** : Julien se connecte à `console.megga.ai` avec sa double authentification, ouvre une page de l'administration, puis ferme une de ses autres sessions (« déconnecter cet appareil »). Dans `GET …/base`, après la veille suivante (4 minutes au plus) : `sli.confirmations`, le jour en cours, `n` a grandi d'un.
 3. **L'annonce** : Julien prévient l'équipe que c'est fini.
-4. **La lecture du journal** : tableau de bord de Cloudflare, Workers, `megga-console`, Observability, la requête `evt = "recopie_confirmee" OR evt = "recopie_non_confirmee"` (et `console_effacement`). Les lignes du conteneur y sont (l'observabilité de l'application de conteneurs est allumée).
+4. **La lecture des confirmations** : le journal du conteneur n'arrive pas chez Cloudflare (le jeu « Containers » d'Observability est resté vide 24 heures le 02.12.2026, le réglage allumé). Les confirmations se lisent donc dans `GET …/base`, champ `sli.confirmations` : la console compte chaque confirmation (son temps) et chaque confirmation ratée, la veille de l'objet relève ce compte toutes les 4 minutes et le cumule. `jours` donne chaque jour UTC (`n`, `p95_ms`, `max_ms`, `ratees`), `cumul` les additionne depuis `depuis` (14 jours au plus). Le 95e centile se lit à la borne haute de son seau, jamais au-delà du maximum ; une borne tombe juste sur 1000 ms. Les suppressions de compte se lisent dans `effacements`. Le relevé commence au premier démarrage de la console qui porte ce code ; un redémarrage perd au plus ce qui s'est passé depuis la dernière veille.
 
 ### 7. Surveiller 24 heures, puis 14 jours
 
 `GET …/base`, champ `surveillance` : elle s'ouvre au dégel, dure 24 heures, avec les alertes notées depuis la bascule. Un export part juste après le dégel, puis chaque heure (champ `exports`). À chaque heure : `alertes`, `sli` (l'écart de recopie), `exports`, et `/api/sante`. Au journal du conteneur (Observability, ce n'est pas une alerte de `GET …/base`), la requête `evt = "amorce_litestream_mort"` : Litestream mort seul, l'amorce a arrêté la console, la veille la relance (4 minutes au plus).
 
-**Puis 14 jours** : chaque jour, `alertes`, `sli`, l'export de la nuit (`exports`), le journal (`amorce_*`, `recopie_non_confirmee`, les erreurs) ; une connexion de Julien avec sa double authentification et une page de l'administration. Ils se ferment par le compte rendu de la phase 6 (14 jours sans incident ; connexion, double authentification et administration inchangées : plan, section 7) ; le retrait de Neon attend ensuite 30 jours (plan, 6.6).
+**Puis 14 jours** : chaque jour, `alertes`, `sli`, l'export de la nuit (`exports`), `sli.confirmations` (les `ratees` du jour : des gestes qui ont reçu 503), le journal (`amorce_*`, les erreurs) ; une connexion de Julien avec sa double authentification et une page de l'administration. Ils se ferment par le compte rendu de la phase 6 (14 jours sans incident ; connexion, double authentification et administration inchangées : plan, section 7) ; le retrait de Neon attend ensuite 30 jours (plan, 6.6).
 
-**Le seuil de la décision 3** (une seconde au 95e centile pour la confirmation seule) : au bout des 24 heures, exporter les lignes `recopie_confirmee` du tableau de bord (en JSON), puis :
+**Le seuil de la décision 3** (une seconde au 95e centile pour la confirmation seule) : au bout des 24 heures, enregistrer l'état de la console, puis le lire avec l'outil, qui prend `sli.confirmations.cumul` :
 
 ```bash
-.venv/bin/python -I scripts/seuil_confirmations.py <export.json>
+console "$CONSOLE/admin/console/base" > etat-console.json
 ```
 
-Sous le seuil (sortie 0), D3 reste ; au-dessus (sortie 1), le chantier D1 s'ouvre (ADR-004). Sortie 2 : pas de conclusion (un export illisible, ou moins de 20 mesures : les gestes de sécurité sont rares, continuer à mesurer pendant les 14 jours). Sortie 3 : sous le seuil, mais des confirmations ratées (`recopie_non_confirmee`, un 503 rendu à la personne) : Julien décide de ce qu'elles valent. Le relevé qui entre dans `docs/base-cloudflare/mesures/` est la sortie de l'outil, jamais l'export brut : le dépôt est public.
+```bash
+.venv/bin/python -I scripts/seuil_confirmations.py etat-console.json
+```
+
+Sous le seuil (sortie 0), D3 reste ; au-dessus (sortie 1), le chantier D1 s'ouvre (ADR-004). Sortie 2 : pas de conclusion (un état illisible, aucun relevé, ou moins de 20 mesures : les gestes de sécurité sont rares, continuer à mesurer pendant les 14 jours). Sortie 3 : sous le seuil, mais des confirmations ratées (un 503 rendu à la personne) : Julien décide de ce qu'elles valent. Le cumul ne garde que 14 jours : le relire avant qu'ils passent. Ce qui entre dans `docs/base-cloudflare/mesures/` est la sortie de l'outil, jamais l'état entier. L'outil lit encore un export du journal, si les lignes du conteneur arrivent un jour chez Cloudflare.
 
 **Un incident pendant les 24 heures** (une alerte de la base, une écriture de sécurité perdue, la console qui ne sert plus) : geler tout de suite, alerter Julien, faire le retour arrière (étape 8), puis une analyse écrite avant de reprendre.
 

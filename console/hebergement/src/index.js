@@ -69,6 +69,110 @@ export const HOTE_EFFACEMENTS = "effacements.megga.internal";
 /** Ce qui identifie un compte au registre : « compte: » et l'identifiant que Better Auth lui donne (console/amorce/compte.mjs). */
 const PERSONNE_COMPTE = /^compte:[A-Za-z0-9_-]{1,128}$/;
 
+/**
+ * Le relevé des confirmations de D3 (décision 3 de Julien : une seconde au 95e centile, et les confirmations ratées) : la
+ * console le rend sur /api/sante, avec le jeton interne (console/src/lib/donnees/recopie.ts, Confirmations), et la veille le
+ * cumule ici, sous la clé base_confirmations, rendu dans sli.confirmations. Le journal des conteneurs n'arrive pas chez
+ * Cloudflare (02.12.2026) : c'est la seule lecture de ces mesures en production. Des nombres seulement.
+ * Les bornes des seaux, en ms : celles de la console (un essai les compare). Le 95e centile se lit à la borne de son seau,
+ * jamais au-delà du maximum : une borne haute, exacte au seuil de 1000 ms, qui est une borne.
+ */
+export const BORNES_CONFIRMATION_MS = Object.freeze([25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1250, 1500, 2000, 3000, 5000, 7500, 10_000]);
+const SEAUX_CONFIRMATION = BORNES_CONFIRMATION_MS.length + 1;
+/** Les jours gardés : les 24 heures de surveillance, puis les 14 jours (deroules.md, section 13, étape 7). */
+export const CONFIRMATIONS_JOURS = 14;
+// Les relevés gardés à part pour un jour (un par démarrage de la console) ; au-delà, les plus vieux sont additionnés.
+const INSTANCES_PAR_JOUR = 24;
+const JOUR_MS = 86_400_000;
+const jourUtc = (t) => new Date(t).toISOString().slice(0, 10);
+const entierPositif = (x) => Number.isSafeInteger(x) && x >= 0;
+
+/** Un jour du relevé de la console, vérifié : { n, ratees, max_ms, seaux }, ou null. */
+function jourDeConfirmations(j) {
+  if (!j || typeof j !== "object" || typeof j.jour !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(j.jour)) return null;
+  if (!entierPositif(j.n) || !entierPositif(j.ratees) || !Array.isArray(j.seaux) || j.seaux.length !== SEAUX_CONFIRMATION || !j.seaux.every(entierPositif)) return null;
+  if (j.seaux.reduce((a, b) => a + b, 0) !== j.n) return null;
+  const max = j.n === 0 ? null : j.max_ms;
+  if (max !== null && !(typeof max === "number" && Number.isFinite(max) && max >= 0)) return null;
+  return { n: j.n, ratees: j.ratees, max_ms: max, seaux: [...j.seaux] };
+}
+
+/** La somme de deux relevés (null compte pour rien). */
+function additionner(a, b) {
+  if (!a || !b) {
+    const x = a ?? b;
+    return x ? { n: x.n, ratees: x.ratees, max_ms: x.max_ms, seaux: [...x.seaux] } : null;
+  }
+  const max = a.max_ms === null ? b.max_ms : b.max_ms === null ? a.max_ms : Math.max(a.max_ms, b.max_ms);
+  return { n: a.n + b.n, ratees: a.ratees + b.ratees, max_ms: max, seaux: a.seaux.map((x, i) => x + b.seaux[i]) };
+}
+
+/**
+ * Le cumul gardé dans l'objet, { [jour]: { instances: { [instance]: relevé }, anciens } }, après un relevé de la console.
+ * La console compte depuis le démarrage de son processus, sous un identifiant tiré au hasard : un relevé de la même
+ * instance remplace le précédent (jamais compté deux fois), celui d'une instance neuve (un redémarrage) s'ajoute. Un relevé
+ * en retard sur celui gardé, mal formé, ou d'un jour hors d'hier à demain, est ignoré. Les jours d'avant-hier et plus vieux
+ * ne changent plus : leurs relevés sont additionnés ; au-delà de CONFIRMATIONS_JOURS, oubliés.
+ */
+export function cumulerConfirmations(etat, releve, maintenant = Date.now()) {
+  const e = structuredClone(etat && typeof etat === "object" ? etat : {});
+  const hier = jourUtc(maintenant - JOUR_MS);
+  const demain = jourUtc(maintenant + JOUR_MS);
+  const plusVieux = jourUtc(maintenant - (CONFIRMATIONS_JOURS - 1) * JOUR_MS);
+  const instance = releve?.instance;
+  if (typeof instance === "string" && /^[A-Za-z0-9-]{1,64}$/.test(instance) && Array.isArray(releve.jours)) {
+    for (const brut of releve.jours.slice(0, 4)) {
+      const j = jourDeConfirmations(brut);
+      if (!j || brut.jour < hier || brut.jour > demain) continue;
+      const d = (e[brut.jour] ??= { instances: {}, anciens: null });
+      const avant = d.instances[instance];
+      if (avant && avant.n + avant.ratees > j.n + j.ratees) continue;
+      d.instances[instance] = { ...j, vu: maintenant };
+      const autres = Object.entries(d.instances).filter(([id]) => id !== instance).sort(([, a], [, b]) => a.vu - b.vu);
+      for (const [id, x] of autres.slice(0, Math.max(0, autres.length + 1 - INSTANCES_PAR_JOUR))) {
+        d.anciens = additionner(d.anciens, x);
+        delete d.instances[id];
+      }
+    }
+  }
+  for (const [jour, d] of Object.entries(e)) {
+    if (jour < plusVieux) delete e[jour];
+    else if (jour < hier && Object.keys(d.instances ?? {}).length) {
+      e[jour] = { instances: {}, anciens: Object.values(d.instances).reduce(additionner, d.anciens ?? null) };
+    }
+  }
+  return e;
+}
+
+/** Le 95e centile au rang le plus proche (comme scripts/seuil_confirmations.py), lu à la borne de son seau. */
+function centile95(t) {
+  if (!t?.n) return null;
+  const rang = Math.ceil(0.95 * t.n);
+  let vus = 0;
+  for (let i = 0; i < t.seaux.length; i++) {
+    vus += t.seaux[i];
+    if (vus >= rang) return Math.min(BORNES_CONFIRMATION_MS[i] ?? Infinity, t.max_ms);
+  }
+  return t.max_ms;
+}
+
+const chiffresConfirmations = (t) => ({ n: t?.n ?? 0, p95_ms: centile95(t), max_ms: t?.max_ms ?? null, ratees: t?.ratees ?? 0 });
+const totalDuJour = (d) => Object.values(d?.instances ?? {}).reduce(additionner, d?.anciens ?? null);
+
+/**
+ * Ce que GET /admin/console/base montre (sli.confirmations) : chaque jour gardé, puis le cumul de tous (`depuis` : le
+ * premier jour gardé). Le cumul sert au seuil : les 24 heures de surveillance passent minuit, et deux 95e centiles ne
+ * s'additionnent pas.
+ */
+export function resumerConfirmations(etat) {
+  const jours = Object.keys(etat ?? {}).sort();
+  const totaux = jours.map((jour) => totalDuJour(etat[jour]));
+  return {
+    jours: jours.map((jour, i) => ({ jour, ...chiffresConfirmations(totaux[i]) })),
+    cumul: { depuis: jours[0] ?? null, ...chiffresConfirmations(totaux.reduce(additionner, null)) },
+  };
+}
+
 export const PAGE_ATTENTE = `<!doctype html>
 <html lang="fr">
 <head>
@@ -475,7 +579,8 @@ export class ConsoleConteneur extends Conteneur {
 
   /**
    * L'écart de recopie, lu sur /api/sante (base.ecart_s, console/src/lib/donnees/recopie.ts) : les SLI de la base pour ses
-   * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour. Une lecture ratée compte comme telle. Avec le jeton
+   * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour ; avec lui, le relevé des confirmations de D3
+   * (cumulerConfirmations), rendu dans sli.confirmations. Une lecture ratée compte comme telle. Avec le jeton
    * interne : sans lui, la santé ne rend pas l'état de la recopie (elle est ouverte à Internet). Une console qui ne répond
    * pas, ou dont l'amorce répond à sa place, n'est plus tenue pour prête : la prochaine demande la revérifie.
    */
@@ -483,6 +588,7 @@ export class ConsoleConteneur extends Conteneur {
     const c = this.ctx.container;
     if (!c?.running) return null;
     let ecart = null;
+    let releve = null;
     try {
       const r = await c.getTcpPort(this.constructor.port).fetch(`http://container${this.constructor.cheminSante}`, {
         headers: { "x-megga-interne": await this.jeton() },
@@ -492,9 +598,19 @@ export class ConsoleConteneur extends Conteneur {
       const d = await r.json().catch(() => null);
       const e = d?.base?.ecart_s;
       if (r.ok && typeof e === "number" && Number.isFinite(e) && e >= 0) ecart = e;
+      if (r.ok && !deLAmorce(r)) releve = d?.confirmations ?? null;
     } catch {
       // une lecture ratée : la console ne répond pas
       this.repond = false;
+    }
+    // Le relevé des confirmations (D3), cumulé : une erreur ici ne coûte que ce relevé, jamais celui de l'écart.
+    let confirmations = null;
+    try {
+      const cumul = cumulerConfirmations(await this.ctx.storage.get("base_confirmations"), releve, maintenant);
+      await this.ctx.storage.put("base_confirmations", cumul);
+      confirmations = resumerConfirmations(cumul);
+    } catch (e) {
+      console.error("relevé des confirmations :", String(e?.name ?? "erreur"));
     }
     const jour = new Date(maintenant).toISOString().slice(0, 10);
     const avant = await this.ctx.storage.get("base_sli");
@@ -509,6 +625,7 @@ export class ConsoleConteneur extends Conteneur {
         echantillons: (e0.echantillons ?? 0) + (ecart === null ? 0 : 1),
         rates: (e0.rates ?? 0) + (ecart === null ? 1 : 0),
       },
+      confirmations,
     };
     await this.ctx.storage.put("base_sli", sli);
     return sli;

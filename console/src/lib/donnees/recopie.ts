@@ -150,15 +150,125 @@ export class RecopieNonConfirmee extends Error {}
 export const CONFIRMATION_MS = 10_000;
 
 /**
+ * Les bornes hautes, en ms, des seaux du relevé des confirmations : un seau compte les temps au-dessus de la borne d'avant
+ * et jusqu'à la sienne ; le dernier, tout ce qui passe 10 s. Une borne tombe juste sur 1000 ms, le seuil de la décision 3 :
+ * « au 95e centile, une seconde au plus » se lit sans arrondi. Les mêmes bornes dans l'objet (console/hebergement,
+ * BORNES_CONFIRMATION_MS) : un essai les compare.
+ */
+export const BORNES_CONFIRMATION_MS = [25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1250, 1500, 2000, 3000, 5000, 7500, 10_000] as const;
+
+/** Le relevé d'un jour UTC : des nombres seulement, jamais un compte, un chemin ou un TXID. */
+export interface JourConfirmations {
+  jour: string;
+  /** Les confirmations réussies, et leur temps rangé par seau (BORNES_CONFIRMATION_MS, plus un seau au-delà). */
+  n: number;
+  seaux: number[];
+  max_ms: number | null;
+  /** Les confirmations ratées (RecopieNonConfirmee : le geste a reçu 503). */
+  ratees: number;
+}
+
+export interface ReleveConfirmations {
+  /** Tiré au hasard au démarrage du processus : l'objet sait ainsi qu'un relevé neuf n'est pas la suite du précédent. */
+  instance: string;
+  jours: JourConfirmations[];
+}
+
+const seauDe = (ms: number) => {
+  const i = BORNES_CONFIRMATION_MS.findIndex((b) => ms <= b);
+  return i < 0 ? BORNES_CONFIRMATION_MS.length : i;
+};
+
+/**
+ * D3, décision 3 de Julien (01.12.2026) : le temps de chaque confirmation, et les confirmations ratées, comptés en mémoire
+ * par jour UTC, depuis le démarrage du processus. Le journal des conteneurs n'arrive pas chez Cloudflare (mesuré le
+ * 02.12.2026) : l'objet de la console lit ce relevé sur /api/sante, avec le jeton interne, à chaque passage de sa veille, et
+ * le cumule. Borné : deux jours, un seau par borne ; la mémoire ne grandit jamais.
+ */
+export class Confirmations {
+  static JOURS = 2;
+  readonly instance: string;
+  private jours = new Map<string, JourConfirmations>();
+
+  constructor(instance: string = globalThis.crypto.randomUUID()) {
+    this.instance = instance;
+  }
+
+  private du(maintenant: number): JourConfirmations {
+    const jour = new Date(maintenant).toISOString().slice(0, 10);
+    let j = this.jours.get(jour);
+    if (!j) {
+      j = { jour, n: 0, seaux: new Array<number>(BORNES_CONFIRMATION_MS.length + 1).fill(0), max_ms: null, ratees: 0 };
+      this.jours.set(jour, j);
+      for (const vieux of [...this.jours.keys()].sort().slice(0, -Confirmations.JOURS)) this.jours.delete(vieux);
+    }
+    return j;
+  }
+
+  noter(ms: number, maintenant = Date.now()): void {
+    const v = Number.isFinite(ms) ? Math.max(0, Math.round(ms)) : 0;
+    const j = this.du(maintenant);
+    j.n++;
+    j.seaux[seauDe(v)]++;
+    j.max_ms = Math.max(j.max_ms ?? 0, v);
+  }
+
+  rater(maintenant = Date.now()): void {
+    this.du(maintenant).ratees++;
+  }
+
+  lire(): ReleveConfirmations {
+    const jours = [...this.jours.values()].sort((a, b) => a.jour.localeCompare(b.jour)).map((j) => ({ ...j, seaux: [...j.seaux] }));
+    return { instance: this.instance, jours };
+  }
+}
+
+// Un seul relevé par processus : Next peut charger ce module dans plusieurs morceaux (les routes, Better Auth), comme les
+// apparitions plus haut.
+const globaleConfirmations = globalThis as unknown as { confirmationsConsole?: Confirmations };
+export const confirmations = (): Confirmations => (globaleConfirmations.confirmationsConsole ??= new Confirmations());
+
+/** Le relevé pour /api/sante, ou null : sa lecture ne fait jamais échouer la santé. */
+export function releveConfirmations(): ReleveConfirmations | null {
+  try {
+    return confirmations().lire();
+  } catch {
+    return null;
+  }
+}
+
+/** Le relevé ne fait jamais échouer un geste : une erreur ici est ignorée. */
+function noterAuReleve(f: (c: Confirmations) => void): void {
+  try {
+    f(confirmations());
+  } catch {
+    // un relevé perdu, jamais un geste refusé
+  }
+}
+
+/**
  * D3 (phase 6, lot 4 ; phase-6.md, section 6, option 1) : une écriture de sécurité de la console n'est acquittée que
  * recopiée dans R2. POST /sync avec wait sur la socket de contrôle de Litestream : la recopie locale, puis l'envoi ; le
  * TXID recopié doit atteindre le TXID local de l'appel, donc l'écriture qui le précède. 10 s au plus, la socket comprise
  * (Litestream reçoit une seconde de moins, pour que sa propre réponse arrive avant la coupure). Hors de l'option B (Neon, le
  * poste, les essais, les parcours), le commit suffit : null, rien ne change. Rend { txid, ms } ; lève RecopieNonConfirmee.
- * Comme noyau/base_locale.py (confirmer), en plus strict : une réponse sans TXID local est un refus.
+ * Comme noyau/base_locale.py (confirmer), en plus strict : une réponse sans TXID local est un refus. Chaque issue entre au
+ * relevé des confirmations (Confirmations), qui ne change jamais l'issue.
  */
 export async function confirmer(env: Env = process.env, delaiMs = CONFIRMATION_MS): Promise<{ txid: number; ms: number } | null> {
   if (!sousRecopie(env)) return null;
+  let r: { txid: number; ms: number };
+  try {
+    r = await confirmerParLitestream(env, delaiMs);
+  } catch (e) {
+    if (e instanceof RecopieNonConfirmee) noterAuReleve((c) => c.rater());
+    throw e;
+  }
+  noterAuReleve((c) => c.noter(r.ms));
+  return r;
+}
+
+async function confirmerParLitestream(env: Env, delaiMs: number): Promise<{ txid: number; ms: number }> {
   const socket = env.MEGGA_LITESTREAM_SOCKET;
   const chemin = env.CONSOLE_BASE;
   if (!socket || !chemin) throw new RecopieNonConfirmee("recopie sans socket de contrôle ou sans base");

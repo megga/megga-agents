@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { etatRecopie, refusBase, sousRecopie } from "@/lib/donnees/recopie";
+import { etatRecopie, refusBase, releveConfirmations, sousRecopie } from "@/lib/donnees/recopie";
 import { jetonInterneValide } from "@/lib/interne";
 
 // La santé de la console, sans session : ce que le Worker megga-console attend avant de transmettre (console/hebergement).
@@ -11,6 +11,9 @@ import { jetonInterneValide } from "@/lib/interne";
 //   mal, la console sert quand même : l'erreur est dite, sans plus (comme le noyau). Seulement pour l'objet de la console,
 //   avec le jeton interne : la lecture force un POST /sync à Litestream, et ces chiffres ne regardent pas Internet, à qui
 //   le Worker transmet cette route (relecture de la phase 6, point 4). Sans le jeton : que la console tourne.
+// - Avec le même jeton, le relevé des confirmations de D3 (`confirmations` : des nombres par jour UTC, depuis le démarrage
+//   du processus), que la veille de l'objet cumule dans son état (GET /admin/console/base, sli.confirmations) : le journal
+//   des conteneurs n'arrive pas chez Cloudflare.
 export async function GET(requete?: Request) {
   await connection(); // à la requête seulement : la révision est celle du conteneur, pas celle de la construction
   const entetes = { "cache-control": "no-store" };
@@ -25,5 +28,5 @@ export async function GET(requete?: Request) {
     // Le code d'une erreur du système (ENOENT, ECONNREFUSED…) plutôt que son message, qui citerait un chemin.
     base = { erreur: (e as { code?: string }).code ?? (e instanceof Error ? e.message.slice(0, 80) : "illisible") };
   }
-  return Response.json({ ok: true, revision, base }, { headers: entetes });
+  return Response.json({ ok: true, revision, base, confirmations: releveConfirmations() }, { headers: entetes });
 }
