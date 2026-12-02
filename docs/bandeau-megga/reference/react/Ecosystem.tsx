@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useContent } from '@/content';
+import { useContent, useView } from '@/content';
 import { CONTACT, LEGAL, SITES, SOCIAL, mailto, others, type SiteKey, type SocialId } from '@/ecosystem';
 import { typo } from '@/lib/typo';
 import { Logo } from './Logo';
@@ -37,8 +37,12 @@ export function Ecosystem({ current }: { current: SiteKey }) {
   const c = useContent();
   const e = c.ecosystem;
   const t = (text: string) => typo(text, c.lang);
-  const [frHref, enHref] =
-    c.lang === 'fr' ? [c.chrome.homeHref, c.chrome.otherLangHref] : [c.chrome.otherLangHref, c.chrome.homeHref];
+  // La bascule reste sur la même page (accueil, deck ou brevets) : l'adresse de la
+  // page courante vient du menu (`chrome.pages`), celle de l'autre langue de sa vue.
+  const view = useView();
+  const here = c.chrome.pages.find((page) => page.id === view)?.href ?? c.chrome.homeHref;
+  const there = c.chrome.views[view].otherLangHref;
+  const [frHref, enHref] = c.lang === 'fr' ? [here, there] : [there, here];
 
   return (
     <footer className="eco" data-tone="dark">

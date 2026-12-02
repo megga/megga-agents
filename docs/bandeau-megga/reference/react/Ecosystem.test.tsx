@@ -1,17 +1,23 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ContentContext, type Content } from '@/content';
+import { ContentContext, ViewContext, type Content, type View } from '@/content';
 import { en } from '@/content/en';
 import { fr } from '@/content/fr';
 import { ORDER, SOCIAL, type SiteKey } from '@/ecosystem';
 import { Ecosystem } from './Ecosystem';
 
-const render = (content: Content, current: SiteKey) =>
+const render = (content: Content, current: SiteKey, view: View = 'short') =>
   renderToString(
     <ContentContext.Provider value={content}>
-      <Ecosystem current={current} />
+      <ViewContext.Provider value={view}>
+        <Ecosystem current={current} />
+      </ViewContext.Provider>
     </ContentContext.Provider>,
   );
+
+/** Les deux liens de la bascule de langue, FR puis EN. */
+const langLinks = (html: string) =>
+  [...html.slice(html.indexOf('eco__lang')).matchAll(/href="([^"]+)" hrefLang="(fr|en)"/gi)].map((m) => `${m[2]} ${m[1]}`);
 
 /** La ligne « L'écosystème », seule : la marque mène aussi à megga.dev. */
 const sitesLine = (html: string) => html.slice(html.indexOf('eco__sites'), html.indexOf('eco__reach'));
@@ -41,6 +47,17 @@ describe('le bandeau MEGGA', () => {
   it('marque la langue de la page', () => {
     expect(render(fr, 'sh')).toMatch(/hrefLang="fr" lang="fr" aria-current="true"/i);
     expect(render(en, 'sh')).toMatch(/hrefLang="en" lang="en" aria-current="true"/i);
+  });
+
+  it('change de langue sans changer de vue', () => {
+    expect(langLinks(render(fr, 'sh', 'short'))).toEqual(['fr /home', 'en /en/home']);
+    expect(langLinks(render(en, 'sh', 'short'))).toEqual(['fr /home', 'en /en/home']);
+    expect(langLinks(render(fr, 'sh', 'long'))).toEqual(['fr /pitch', 'en /en/pitch']);
+    expect(langLinks(render(en, 'sh', 'long'))).toEqual(['fr /pitch', 'en /en/pitch']);
+    expect(langLinks(render(fr, 'sh', 'patents'))).toEqual(['fr /patents', 'en /en/patents']);
+    expect(langLinks(render(en, 'sh', 'patents'))).toEqual(['fr /patents', 'en /en/patents']);
+    expect(langLinks(render(fr, 'sh', 'measures'))).toEqual(['fr /measures', 'en /en/measures']);
+    expect(langLinks(render(en, 'sh', 'measures'))).toEqual(['fr /measures', 'en /en/measures']);
   });
 
   it('ne pose aucun style en ligne, que la politique du site refuse', () => {

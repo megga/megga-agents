@@ -10,7 +10,7 @@
 
 .eco {
   --mg-blue: #0080ff;
-  --mg-dark-bg: #222428;
+  --mg-dark-bg: #101214; /* le fond sombre de la DA depuis le 30 novembre 2026 (#222428 avant) */
   --mg-dark-line: #3e3f41;
   --mg-dark-text: #ffffff;
   --mg-dark-body: #d6d6d7;
