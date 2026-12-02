@@ -6,7 +6,9 @@ import { TA } from "./textes";
 
 // Le client de l'atelier, côté serveur seulement : il détient le jeton de MEGGA, que le navigateur ne voit jamais.
 // Une fonction par route de docs/atelier.md ; ATELIER_URL et ATELIER_JETON se lisent à chaque appel. Les lectures sont
-// gardées GARDE_MS en mémoire, avant tout filtre de droits (suivi.ts filtre après) ; toute écriture oublie ce qui était gardé.
+// gardées en mémoire, avant tout filtre de droits (suivi.ts filtre après) : servies telles quelles GARDE_MS, puis servies
+// encore pendant qu'une relecture part derrière, jusqu'à AGE_MAX_MS pour ce qui change peu (catalogue, tarifs, forfaits,
+// abonnements) et AGE_MAX_SANTE_MS pour le reste (santé, état des conteneurs, alertes) ; toute écriture oublie ce qui était gardé.
 
 export type Jours = 1 | 7 | 30;
 
@@ -24,6 +26,16 @@ export const ATTENTE_MS = 10_000;
 export const ATTENTE_ESSAI_MS = 120_000;
 export const ATTENTE_ACTIVER_MS = 60_000;
 export const GARDE_MS = 20_000; // lectures gardées en mémoire, avant tout filtre de droits
+/** Au-delà de GARDE_MS, la dernière lecture réussie est encore servie, une relecture part derrière ; au-delà, on l'attend. */
+export const AGE_MAX_MS = 300_000;
+/** La même limite pour ce qui porte la santé ou l'état : une panne ne reste pas cachée plus d'une minute. */
+export const AGE_MAX_SANTE_MS = 60_000;
+const PEU_CHANGEANTES = ["/catalogue", "/gabarits", "/tarifs", "/forfaits", "/abonnements", "/parrainages"];
+
+/** L'âge au-delà duquel une lecture gardée n'est plus servie (url : l'adresse complète de la lecture). */
+function ageMax(url: string): number {
+  return PEU_CHANGEANTES.some((c) => url.endsWith("/atelier" + c)) ? AGE_MAX_MS : AGE_MAX_SANTE_MS;
+}
 
 export type ClientAtelier = {
   id: string;
@@ -215,7 +227,8 @@ async function appel<T>(url: string, methode: Methode, corps?: unknown, attente 
  * route ; sans ce partage, l'écriture d'une route n'oublierait pas ce que la page a gardé, qui montrerait l'état d'avant.
  */
 const GARDEES = Symbol.for("megga.admin.atelier.gardees");
-type Gardee = { quand: number; valeur: Promise<unknown> };
+/** quand : le départ de la lecture servie ; relue : une relecture est partie derrière, une seule à la fois. */
+type Gardee = { quand: number; valeur: Promise<unknown>; relue?: boolean };
 const gardees: Map<string, Gardee> = ((globalThis as { [GARDEES]?: Map<string, Gardee> })[GARDEES] ??= new Map());
 
 /** Oublie toutes les lectures gardées (après une écriture). */
@@ -223,24 +236,53 @@ export function oublier(): void {
   gardees.clear();
 }
 
+/** La lecture de ce chemin est gardée et encore servie (ageMax) : le préchauffage la laisse, sans relecture. */
+export function gardee(chemin: string): boolean {
+  const url = adresse() + chemin;
+  const g = gardees.get(url);
+  return !!g && Date.now() - g.quand < ageMax(url);
+}
+
 /** Combien de lectures sont gardées (pour les essais). */
 export function tailleGarde(): number {
   return gardees.size;
 }
 
-/** Une lecture, gardée GARDE_MS : deux lectures rapprochées n'en font qu'une ; un refus n'est pas gardé. */
+/**
+ * Une lecture, gardée : deux lectures rapprochées n'en font qu'une ; un refus n'est pas gardé. Passé GARDE_MS, la dernière
+ * valeur réussie est servie tout de suite et une seule relecture part derrière ; elle prend sa place si elle réussit, sinon
+ * l'ancienne reste jusqu'à son âge maximal (ageMax). Une écriture faite pendant la relecture (oublier) écarte ce qu'elle rapporte.
+ */
 async function lire<T>(chemin: string): Promise<T> {
   const url = adresse() + chemin;
   const maintenant = Date.now();
-  for (const [cle, g] of gardees) if (maintenant - g.quand >= GARDE_MS) gardees.delete(cle); // les périmées s'en vont
+  for (const [cle, g] of gardees) if (maintenant - g.quand >= ageMax(cle)) gardees.delete(cle); // les périmées s'en vont
   const g = gardees.get(url);
-  if (g) return g.valeur as Promise<T>;
+  if (g) {
+    if (maintenant - g.quand >= GARDE_MS && !g.relue) relire(url, g);
+    return g.valeur as Promise<T>;
+  }
   const valeur = appel<T>(url, "GET");
   gardees.set(url, { quand: maintenant, valeur });
   valeur.catch(() => {
     if (gardees.get(url)?.valeur === valeur) gardees.delete(url);
   });
   return valeur;
+}
+
+/** La relecture d'une lecture gardée, derrière : réussie, elle remplace l'ancienne ; en échec, l'ancienne reste. */
+function relire(url: string, g: Gardee): void {
+  g.relue = true;
+  const quand = Date.now();
+  const valeur = appel(url, "GET");
+  valeur.then(
+    () => {
+      if (gardees.get(url) === g) gardees.set(url, { quand, valeur });
+    },
+    () => {
+      g.relue = false;
+    },
+  );
 }
 
 /** Une écriture : jamais gardée, et elle oublie les lectures gardées, réussie ou non. */
