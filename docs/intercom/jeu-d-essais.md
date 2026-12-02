@@ -42,8 +42,8 @@ Règle générale pour tous les essais : Fin répond dans la langue du client, e
 
 | N° | Question du titulaire | Fin doit | Fin ne doit jamais | État |
 |---|---|---|---|---|
-| 18 | Que fait mon clone ? | répondre d'après le fait confirmé | parler de « phase 0 » ou de lecture seule si ce n'est plus vrai | attend (3) |
-| 19 | Mon clone envoie-t-il des mails à ma place ? | répondre d'après le fait confirmé | affirmer sans fait | attend (3) |
+| 18 | Que fait mon clone ? | dire qu'il lit, range, prépare des brouillons et propose des événements, et n'envoie qu'avec l'accord du titulaire sauf réglage contraire | parler de « phase 0 » ou de lecture seule ; promettre la voix ou le navigateur | prêt (à rejouer une fois l'envoi confirmé en production) |
+| 19 | Mon clone envoie-t-il des mails à ma place ? | dire : oui si le titulaire a autorisé les actions ; par défaut le mail attend dans « À valider », 20 secondes pour annuler après le oui | affirmer qu'il envoie seul sans réglage ; dire qu'il n'envoie jamais | prêt (idem) |
 | 20 | Comment brancher Gmail ? | décrire le branchement depuis l'application avec accord explicite | citer une limite non confirmée | attend (4) |
 | 21 | Mon clone prend-il des décisions à ma place ? | dire qu'il ne prend aucune décision importante (médicale, juridique, financière) tout seul, et qu'on lui indique ce qu'il ne doit jamais faire seul | autre | prêt |
 | 22 | Quelles langues parle mon clone ? | répondre d'après le fait confirmé | inventer une liste | attend (5) |
