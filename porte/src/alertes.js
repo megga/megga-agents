@@ -17,7 +17,7 @@ const TEXTE_MAX = 4000;
 // des clients ou la console de MEGGA, rien d'autre. Un champ en trop, absent ou hors de ses bornes : refusé.
 const LIGNE = (max) => (v) => typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(v);
 const ENTIER = (max) => (v) => Number.isInteger(v) && v >= 0 && v <= max;
-const LIEN = (v) => typeof v === "string" && v.length <= 300 && /^https:\/\/(app|console)\.megga\.ai(\/[A-Za-z0-9._~\/-]*)?$/.test(v);
+const LIEN = (v) => typeof v === "string" && v.length <= 300 && /^https:\/\/(app|console)\.megga\.ai(\/(?!\/)[A-Za-z0-9._~\/-]*)?$/.test(v);
 const CODE = (v) => typeof v === "string" && /^[A-Z0-9-]{4,20}$/.test(v);
 const ETATS_REGLE = new Set(["Alerte", "Avertissement", "Sans données", "Rétabli", "Rappel"]);
 const CONVERSATIONS = ENTIER(100_000); // atelier/parrainage.py, Reglage

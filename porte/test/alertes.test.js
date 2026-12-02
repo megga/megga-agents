@@ -79,6 +79,7 @@ test("la nouvelle forme : les e-mails de l'atelier seulement, des champs bornés
     { ...e, lien: "http://app.megga.ai" },
     { ...e, lien: "https://app.megga.ai.exemple.com" },
     { ...e, lien: "https://app.megga.ai/?x=<b>" },
+    { ...e, lien: "https://app.megga.ai//exemple.com" },
     { ...e, lien: "javascript:alert(1)" },
     { ...e, lien: `https://app.megga.ai/${"a".repeat(300)}` },
     { ...PERMIS["e-filleul"], code: "abc<b>" },

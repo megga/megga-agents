@@ -119,6 +119,11 @@ def test_l_e_mail_d_une_alerte_n_a_que_des_valeurs_bornees():
     assert message(r, "rappel", "alerte", client(), 84.0, "CHF")["courriel"]["etat"] == "Rappel"
     geant = message(r, "nouveau", "alerte", client(), 1e300, "CHF")["courriel"]
     assert len(geant["valeur"]) <= 40 and len(geant["apercu"]) <= 200
+    # Un nom d'entreprise ou de règle sans rien de lisible : l'identifiant du client et le libellé de la mesure le
+    # remplacent, sinon la porte refuserait l'e-mail (champ vide).
+    illisible = Regle(id="cout", nom="  \x01 ", mesure="cout", comparaison=">=", alerte=50)
+    c = message(illisible, "nouveau", "alerte", client(entreprise="\x01\x02"), 84.0, "CHF")["courriel"]
+    assert c["entreprise"] == "exemple" and c["regle"] == "Coût des modèles et de la voix"
     oui = Regle(id="muet", nom="Agent silencieux", mesure="silencieux", comparaison=">=", alerte=1)
     assert "seuil" not in message(oui, "nouveau", "alerte", client(), 1.0, "CHF")["courriel"]
 

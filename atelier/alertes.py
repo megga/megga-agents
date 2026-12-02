@@ -190,7 +190,9 @@ def message(r: Regle, genre: str, etat: str, client: dict, valeur: float | None,
     de l'e-mail, que la porte rend avec le gabarit ; « sujet » et « texte » : Slack."""
     libelle, unite = MESURES[r.mesure]
     unite_lue = devise if unite == "devise" else unite
-    qui = une_ligne(str(client.get("entreprise") or client.get("id")), 80)  # une ligne : le sujet d'un courriel
+    # une ligne : le sujet d'un courriel ; un nom fait seulement d'espaces ou de caractères de commande ne laisse pas la
+    # porte refuser l'e-mail (champ vide) : l'identifiant du client le remplace, de même pour une règle sans nom lisible
+    qui = une_ligne(str(client.get("entreprise") or ""), 80) or une_ligne(str(client.get("id")), 80)
     titre = {"alerte": "Alerte", "avertissement": "Avertissement", "sans_donnees": "Sans données", "ok": "Rétabli"}[etat]
     if genre == "rappel":
         titre = f"Rappel, {titre.lower()}"
@@ -209,7 +211,7 @@ def message(r: Regle, genre: str, etat: str, client: dict, valeur: float | None,
     periode = fenetre[0].upper() + fenetre[1:]
     apercu = f"{libelle} {valeur_lue}" + (f", seuil {seuil_lu[0].lower()}{seuil_lu[1:]}" if seuil_lu else "") + \
         f", {fenetre.removeprefix('le ').removeprefix('les ')}"
-    courriel = {"id": "i-regle", "etat": "Rappel" if genre == "rappel" else ETATS_COURRIEL[etat], "regle": une_ligne(r.nom, 80),
+    courriel = {"id": "i-regle", "etat": "Rappel" if genre == "rappel" else ETATS_COURRIEL[etat], "regle": une_ligne(r.nom, 80) or libelle,
                 "entreprise": qui, "mesure": libelle, "valeur": valeur_lue, **({"seuil": seuil_lu} if seuil_lu else {}),
                 "periode": periode, "apercu": une_ligne(apercu, 200), "lien": CONSOLE_ALERTES}
     return {

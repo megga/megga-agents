@@ -58,15 +58,18 @@ export async function POST(requete: Request): Promise<Response> {
   await revoquerAppleDe(b, s.user.id);
   // Tout le compte, lien compris, en une transaction : une panne laisse le compte entier, et un nouvel essai le retrouve.
   // Sous l'option B, le registre d'effacements d'abord, puis la recopie confirmée (lib/clone.ts) : sinon, 503.
+  let lignes: number;
   try {
-    await effacerCompte(b, s.user.id);
+    lignes = await effacerCompte(b, s.user.id);
   } catch (e) {
     if (!refusDeLOptionB(e)) throw e;
     console.error("suppression du compte :", e instanceof Error ? e.name : "panne");
     return refus(503, TC.erreurGenerale);
   }
-  // Le compte n'est plus : l'e-mail part une fois, à l'adresse gardée ; une panne se dit au journal, sans l'adresse.
-  void envoyerCourriel(adresse, { id: "n-suppression", ...momentCourriel() }, theme).catch((e) =>
+  // Le compte n'est plus : l'e-mail part une fois, à l'adresse gardée ; une panne se dit au journal, sans l'adresse. Deux
+  // demandes en même temps (double clic, deux onglets) passent toutes deux la preuve : seule celle qui a effacé des lignes
+  // envoie l'e-mail.
+  if (lignes > 0) void envoyerCourriel(adresse, { id: "n-suppression", ...momentCourriel() }, theme).catch((e) =>
     console.error("e-mail de la suppression :", e instanceof Error ? e.message : "panne"),
   );
   // Puis pourquoi, à part : une panne ici ne retient pas la suppression.

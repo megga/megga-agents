@@ -302,11 +302,13 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
  *
  * `purge` : la purge des comptes pas finis, au passage d'une page d'entrée (lib/fournisseurs.ts). Le registre seul, avec un
  * délai court ; pas de confirmation : le registre suffit à rendre l'effacement durable, et une page n'attend jamais R2.
+ * Rend le nombre de lignes effacées : 0 quand une autre demande a déjà tout effacé.
  */
-export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
+export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<number> {
   await inscrireEffacement(utilisateur, process.env, o.purge ? PURGE_REGISTRE_MS : undefined);
-  await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
+  const lignes = await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
   if (!o.purge) await confirmer();
+  return lignes;
 }
 
 /** Le délai du registre pour la purge : une page d'entrée ne l'attend pas plus. */
