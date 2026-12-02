@@ -616,14 +616,21 @@ def servir(base: str, etat: dict, restauration_s: float | None = None, arret: th
     socket, dossier_travail = _socket_de(base)
     arrete = threading.Event()
     proc: list = []
+    recu: list = []
 
     def relayer(signum, _frame):
+        if not recu:
+            recu.append(time.monotonic())
         # Un seul signal relayé : un second interromprait l'arrêt de Litestream avant sa dernière recopie. Posé avant le
         # lancement : un SIGTERM qui arrive pendant le lancement n'est pas perdu (revue de sécurité, constat 13).
         if not arrete.is_set():
             arrete.set()
             if proc:
                 proc[0].send_signal(signum)
+        # Le journal après le relais, et d'un autre fil : écrire d'ici, peut-être au milieu d'une écriture du fil principal,
+        # lèverait. Son échec ne compte pas.
+        with contextlib.suppress(Exception):
+            threading.Thread(target=journal, args=("signal",), kwargs={"numero": int(signum)}, daemon=True).start()
 
     signal.signal(signal.SIGTERM, relayer)
     signal.signal(signal.SIGINT, relayer)
@@ -685,6 +692,8 @@ def servir(base: str, etat: dict, restauration_s: float | None = None, arret: th
             arreter("la réserve refuse le bail de ce conteneur")
     code = p.wait()
     veille.join()
+    if recu:  # Litestream sorti après le signal : sa dernière recopie est finie (ou abandonnée au bout de son délai)
+        journal("litestream_fin", code=code, duree_s=round(time.monotonic() - recu[0], 2))
     if mort and not mort[0] and code <= 0:  # Litestream mort seul, sans arrêt demandé : jamais un code de réussite
         code = ECHEC_LITESTREAM
     return code
