@@ -6,8 +6,8 @@ name: déployer
 #   ce que l'image contient (fiche/, pyproject.toml, noyau/, packs/, atelier/, pilote/, socle/) ni la configuration des
 #   conteneurs (porte/wrangler.jsonc) n'a changé depuis le dernier déploiement de l'image.
 # - « remplacer » construit l'image : elle diffère presque toujours de celle en service, et la plateforme remplace alors
-#   chaque conteneur allumé, sans l'arrêt doux de la porte (une à deux minutes de coupure par cellule). Les objets prennent
-#   le nouveau code tout de suite (--durable-objects-code-update-mode immediate) .
+#   chaque conteneur allumé, sans l'arrêt doux de la porte (une à deux minutes de coupure par cellule).
+#   Les objets prennent le nouveau code tout de suite (docs/base-cloudflare/code-des-objets.md).
 # « à choisir » arrête le flux avant tout déploiement : le choix se fait chaque fois.
 on:
   workflow_dispatch:

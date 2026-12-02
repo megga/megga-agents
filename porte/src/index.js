@@ -326,7 +326,7 @@ async function webhook(requete, env, ctx) {
     }
     // Meta veut une réponse rapide : le conteneur peut mettre quelques secondes à se réveiller.
     // Une liaison neuve à chaque essai (webhook.js).
-    const envoi = transmettreWebhook(() => agentDe(env, client), corps, signature).catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200), drapeaux(e)));
+    const envoi = transmettreWebhook(() => agentDe(env, client), corps, signature, undefined, client.id).catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200), drapeaux(e)));
     ctx?.waitUntil ? ctx.waitUntil(envoi) : await envoi;
     transmis++;
   }

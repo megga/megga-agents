@@ -257,6 +257,12 @@ test("un webhook refusé « à réessayer » (l'objet réinitialisé par un dép
     await transmettreWebhook(f.lier, new TextEncoder().encode(c), signe(c), attendre);
     assert.equal(f.recus.length, 2);
   }
+  // Chaque signe seul, sur un message neutre : la propriété du runtime, puis l'erreur « à réessayer ».
+  for (const e of [Object.assign(new Error("x"), { durableObjectReset: true }), Object.assign(new Error("x"), { retryable: true })]) {
+    const f = objet([e]);
+    await transmettreWebhook(f.lier, new TextEncoder().encode(c), signe(c), attendre);
+    assert.equal(f.recus.length, 2);
+  }
   // Une erreur de l'objet lui-même (il a gardé le webhook) ou une surcharge, même après une réinitialisation : pas de relance.
   for (const e of [new Error("le conteneur ne répond pas"), erreur({ retryable: true, overloaded: true }), erreur({ durableObjectReset: true, overloaded: true })]) {
     const d = objet([e]);
