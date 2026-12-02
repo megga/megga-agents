@@ -850,6 +850,20 @@ function styleTitre(): string {
 }
 
 /**
+ * Les contours d'un point d'écran (Julien, liserés très fins). En ligne, une bordure d'un pixel : Gmail, Outlook pour
+ * Windows et Yahoo ignorent box-shadow, ils la gardent (Julien, 02.12.2026 : « garde la bordure dans Gmail »). Ailleurs,
+ * cette feuille la remplace par une ombre de 0,5 px, qui fait un seul point d'écran. Elle passe par des sélecteurs
+ * d'attribut, que ces messageries ne lisent pas, dans un bloc à part pour qu'un refus n'emporte rien d'autre.
+ */
+function ombresFines(j: Jetons): string {
+  return (
+    `[data-m="carte"]{border:0!important;box-shadow:0 0 0 0.5px ${j.traitFond}!important;}` +
+    `[data-m="trait"]{border-left:0!important;box-shadow:inset 0.5px 0 0 ${j.trait}!important;}` +
+    `[data-m="trait-champ"]{border-top:0!important;box-shadow:inset 0 0.5px 0 ${j.traitChamp}!important;}`
+  );
+}
+
+/**
  * Chaque couleur posée en ligne porte aussi une classe de son rôle (m-encre, m-carte…). Le thème « systeme » s'en sert :
  * le HTML est celui du clair, et `@media (prefers-color-scheme: dark)` repasse chaque rôle aux jetons Graphite.
  */
@@ -859,7 +873,7 @@ function sombreSysteme(): string {
     `@media (prefers-color-scheme:dark){` +
     `.m-fond{background-color:${g.fond}!important;}` +
     `.m-fond-c{color:${g.fond}!important;}` +
-    `.m-carte{background-color:${g.carte}!important;box-shadow:0 0 0 0.5px ${g.traitFond}!important;}` +
+    `.m-carte{background-color:${g.carte}!important;border-color:${g.traitFond}!important;box-shadow:0 0 0 0.5px ${g.traitFond}!important;}` +
     `.m-champ{background-color:${g.champ}!important;}` +
     `.m-bleu{background-color:${g.bleu}!important;}` +
     `.m-encre{color:${g.encre}!important;}` +
@@ -867,8 +881,8 @@ function sombreSysteme(): string {
     `.m-faible{color:${g.faible}!important;}` +
     `.m-lien{color:${g.lien}!important;}` +
     `.m-barre{color:${g.barre}!important;}` +
-    `.m-trait{box-shadow:inset 0.5px 0 0 ${g.trait}!important;}` +
-    `.m-trait-champ{box-shadow:inset 0 0.5px 0 ${g.traitChamp}!important;}` +
+    `.m-trait{border-left-color:${g.trait}!important;box-shadow:inset 0.5px 0 0 ${g.trait}!important;}` +
+    `.m-trait-champ{border-top-color:${g.traitChamp}!important;box-shadow:inset 0 0.5px 0 ${g.traitChamp}!important;}` +
     `.m-img-clair{display:none!important;}` +
     `.m-img-sombre{display:block!important;max-height:none!important;overflow:visible!important;}` +
     `}`
@@ -960,10 +974,10 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
   }
 
   if (m.details?.length) {
-    // Le trait entre deux colonnes : un point d'écran, en ombre intérieure de 0,5 px (une bordure de 0,5 px en fait deux
-    // dans Chromium) ; Gmail, Outlook pour Windows et Yahoo ignorent box-shadow et n'affichent pas ce trait.
+    // Le trait entre deux colonnes : une bordure d'un pixel en ligne, que Gmail, Outlook pour Windows et Yahoo gardent
+    // (ils ignorent box-shadow) ; ailleurs, ombresFines la remplace par une ombre intérieure de 0,5 px, un point d'écran.
     const cellule = ([l, v]: [string, string], large: boolean, trait: boolean, haut: number) =>
-      `<td${trait ? ` class="m-trait"` : ""} valign="top" align="center"${large ? ` colspan="2"` : ` width="50%"`} style="${large ? "" : "width:50%;"}padding:${4 + haut}px 8px 4px;text-align:center;${trait ? `box-shadow:inset 0.5px 0 0 ${j.trait};` : ""}">` +
+      `<td${trait ? ` class="m-trait" data-m="trait"` : ""} valign="top" align="center"${large ? ` colspan="2"` : ` width="50%"`} style="${large ? "" : "width:50%;"}padding:${4 + haut}px 8px 4px;text-align:center;${trait ? `border-left:1px solid ${j.trait};` : ""}">` +
       `<div class="m-faible" style="${texte}font-size:13px;line-height:18px;color:${j.faible};overflow-wrap:anywhere;">${T(l)}</div>` +
       `<div class="m-encre" style="padding-top:4px;font-family:${POPPINS};font-weight:500;font-size:17px;line-height:24px;color:${j.encre};overflow-wrap:anywhere;word-break:break-word;">${T(v).replace(/@/g, "@<wbr>")}</div></td>`;
     let lignes = "";
@@ -1001,13 +1015,13 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
 
   if (m.demande) {
     // Les lignes de la maquette (.details td) : 14 px, interligne 1,5, 9 px dessus et dessous, un trait d'un point d'écran
-    // (ombre intérieure, comme le récapitulatif).
-    const trait = (i: number) => (i ? `box-shadow:inset 0 0.5px 0 ${j.traitChamp};` : "");
+    // (bordure d'un pixel pour Gmail, ombre de 0,5 px ailleurs, comme le récapitulatif).
+    const trait = (i: number) => (i ? `border-top:1px solid ${j.traitChamp};` : "");
     const lignes = m.demande.lignes
       .map(
         ([a, v], i) =>
-          `<tr><td${i ? ` class="m-trait-champ m-faible"` : ` class="m-faible"`} width="38%" style="width:38%;padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;color:${j.faible};">${T(a)}</td>` +
-          `<td${i ? ` class="m-trait-champ m-encre"` : ` class="m-encre"`} align="right" style="padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;font-weight:500;color:${j.encre};text-align:right;">${T(v)}</td></tr>`,
+          `<tr><td${i ? ` class="m-trait-champ m-faible" data-m="trait-champ"` : ` class="m-faible"`} width="38%" style="width:38%;padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;color:${j.faible};">${T(a)}</td>` +
+          `<td${i ? ` class="m-trait-champ m-encre" data-m="trait-champ"` : ` class="m-encre"`} align="right" style="padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;font-weight:500;color:${j.encre};text-align:right;">${T(v)}</td></tr>`,
       )
       .join("");
     pousser(
@@ -1114,6 +1128,9 @@ ${etroit}
 @font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
 @font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;}
 </style>
+<style>
+${ombresFines(j)}
+</style>
 ${systeme ? `<style>\n${sombreSysteme()}\n</style>\n` : ""}</head>
 <body class="m-fond m-encre" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};">
 <div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">${preheader}</div>
@@ -1124,7 +1141,7 @@ ${systeme ? `<style>\n${sombreSysteme()}\n</style>\n` : ""}</head>
 <tr><td align="left" style="height:22px;font-size:0;line-height:0;" valign="top">${imageOpaque((t) => `${images}/logo-${t}.png`, "", 83, 18, "MEGGA")}</td></tr>
 ${accroche}
 <tr><td style="padding-top:28px;">
-<table class="m-carte" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};box-shadow:0 0 0 0.5px ${j.traitFond};border-radius:22px;border-collapse:separate;">
+<table class="m-carte" data-m="carte" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};border:1px solid ${j.traitFond};border-radius:22px;border-collapse:separate;">
 ${carte}
 </table>
 </td></tr>

@@ -243,16 +243,21 @@ describe("le code, la police et le visage", () => {
 describe("contour, traits, thème système, sécurité", () => {
   const tous = EXEMPLES.map((d) => rendreCourriel(d).html);
 
-  it("la carte a un contour d'un point d'écran (ombre de 0,5 px, comme la maquette), sans bordure", () => {
+  it("contour : une bordure d'un pixel en ligne (Gmail, Outlook, Yahoo la gardent), l'ombre de 0,5 px ailleurs", () => {
     for (const h of tous) {
-      const carte = h.match(/<table class="m-carte"[^>]*style="([^"]*)"/)![1];
-      expect(carte).toContain("box-shadow:0 0 0 0.5px #e3e7eb");
-      expect(carte).not.toContain("border:");
-      // Les traits du récapitulatif et de la demande aussi : une ombre intérieure de 0,5 px, jamais une bordure.
+      const carte = h.match(/<table class="m-carte" data-m="carte"[^>]*style="([^"]*)"/)![1];
+      expect(carte).toContain("border:1px solid #e3e7eb");
+      expect(carte).not.toContain("box-shadow");
+      // La feuille des messageries qui lisent les sélecteurs d'attribut : bordure retirée, ombre d'un point d'écran.
+      expect(h).toContain('[data-m="carte"]{border:0!important;box-shadow:0 0 0 0.5px #e3e7eb!important;}');
       expect(h).not.toMatch(/border(-left|-top)?:0\.5px/);
     }
-    expect(rendreCourriel(EXEMPLES.find((d) => d.id === "a-essai")!).html).toContain("box-shadow:inset 0.5px 0 0 #ebebec;");
-    expect(rendreCourriel(EXEMPLES.find((d) => d.id === "valider")!).html).toContain("box-shadow:inset 0 0.5px 0 #d6dce4;");
+    const essai = rendreCourriel(EXEMPLES.find((d) => d.id === "a-essai")!).html;
+    expect(essai).toMatch(/data-m="trait"[^>]*border-left:1px solid #ebebec;/);
+    expect(essai).toContain('[data-m="trait"]{border-left:0!important;box-shadow:inset 0.5px 0 0 #ebebec!important;}');
+    const valider = rendreCourriel(EXEMPLES.find((d) => d.id === "valider")!).html;
+    expect(valider).toMatch(/data-m="trait-champ"[^>]*border-top:1px solid #d6dce4;/);
+    expect(rendreCourriel(EXEMPLES.find((d) => d.id === "a-essai")!, { theme: "sombre" }).html).toContain("border:1px solid #232426");
   });
 
   it("« À valider » : lignes de la demande en 14 px, interligne 1,5, 9 px dessus et dessous", () => {
