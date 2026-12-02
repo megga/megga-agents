@@ -16,6 +16,7 @@ import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
+import { estTheme } from "./titulaire/theme";
 
 export { Titulaire } from "./titulaire/instance";
 
@@ -231,6 +232,18 @@ async function changerPrenom(env: Env, r: Request): Promise<Response> {
   if (!ligne) return erreur("titulaire introuvable", 404);
   await (await instance(env, ligne.id, ligne.zone)).changerPrenom(prenom);
   return reponse({ change: true });
+}
+
+/**
+ * Le thème des e-mails d'un titulaire, lu par la console quand elle lui écrit (un code, une alerte de sécurité) : clair ou
+ * sombre, jamais « systeme » (titulaire/theme.ts, themeCourriel). Une lecture seule : le titulaire le change dans l'app, par sa
+ * session (PUT /reglages/theme).
+ */
+async function themeDesCourriels(env: Env, r: Request): Promise<Response> {
+  const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
+  const ligne = await ligneActive(env, titulaire);
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  return reponse({ theme: (await (await instance(env, ligne.id, ligne.zone)).theme()) === "sombre" ? "sombre" : "clair" });
 }
 
 /** Les genres d'événement que la console dit (docs/clone-agent/24) : des mots courts, jamais un texte libre. */
@@ -470,11 +483,12 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
   // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
   if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/prenom", "/interne/activite"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/prenom", "/interne/activite", "/interne/theme"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
     if (chemin === "/interne/courriel") return changerCourriel(env, r);
     if (chemin === "/interne/prenom") return changerPrenom(env, r);
     if (chemin === "/interne/activite") return noterActivite(env, r);
+    if (chemin === "/interne/theme") return themeDesCourriels(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
     // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
@@ -765,6 +779,14 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /pause":
       await moi.regler({ pause: (await lireCorps(r)).pause === true });
       return reponse(await moi.etat());
+    // Le thème choisi dans l'app (Réglages, Général), que les e-mails suivent : clair, sombre ou systeme.
+    case "GET /reglages/theme":
+      return reponse({ theme: await moi.theme() });
+    case "PUT /reglages/theme": {
+      const t = (await lireCorps(r)).theme;
+      if (!estTheme(t)) throw new Refus("thème : clair, sombre ou systeme");
+      return reponse({ theme: await moi.poserTheme(t) });
+    }
     case "GET /confidentialite":
       return reponse(await moi.confidentialite());
     case "POST /confidentialite": {

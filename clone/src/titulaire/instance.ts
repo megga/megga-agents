@@ -67,6 +67,7 @@ import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
+import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
@@ -213,6 +214,18 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     m.poser("prenom_c", await m.c(prenom, "reglages:prenom"));
+  }
+
+  /** Le thème choisi dans l'app (clair, sombre ou systeme), que les e-mails suivent (titulaire/theme.ts). */
+  async theme(): Promise<themes.Theme> {
+    this.m.titulaire;
+    return themes.theme(this.m);
+  }
+
+  /** Le thème choisi dans l'app, posé par la console (PUT /reglages/theme) ; une autre valeur est refusée. Rejouable. */
+  async poserTheme(t: unknown): Promise<themes.Theme> {
+    this.m.titulaire;
+    return themes.poserTheme(this.m, t);
   }
 
   /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
