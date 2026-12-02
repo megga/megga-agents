@@ -1,0 +1,1996 @@
+{
+ "quoi": "banc-remplacer.md : les passages A (r47-a2, après un premier essai r47-a arrêté avant tout envoi), B et C, le 02.12.2026",
+ "lieu": "le banc megga-agents-banc, des données fabriquées",
+ "passages": {
+  "A0, arrêté avant l envoi": {
+   "essai": "le « remplacer » de la porte sur le banc (banc-remplacer.md)",
+   "cellule": "r47-a",
+   "mode": "remplacer-differe",
+   "second_envoi": false,
+   "etiquette": "8e004da22089",
+   "avant_s": 60.0,
+   "apres_s": 420.0,
+   "demarrage": {
+    "demarre_ms": -1,
+    "erreur": "le conteneur ne répond pas",
+    "attente_s": 181.4
+   },
+   "deja_la": 0,
+   "avant": {
+    "revision": "85dad3d0c5a5",
+    "objet": "85dad3d0c5a5",
+    "version": "e4a95314",
+    "statut": 200,
+    "verifications": [
+     "la cellule n'a pas démarré"
+    ]
+   },
+   "erreur": "SystemExit",
+   "ecoute": {
+    "relances": 0,
+    "lu": false
+   },
+   "gel_final": true
+  },
+  "A": {
+   "essai": "le « remplacer » de la porte sur le banc (banc-remplacer.md)",
+   "cellule": "r47-a2",
+   "mode": "remplacer-differe",
+   "second_envoi": false,
+   "etiquette": "4562a7f06d98",
+   "avant_s": 60.0,
+   "apres_s": 420.0,
+   "demarrage": {
+    "demarre_ms": 12492,
+    "erreur": null,
+    "attente_s": 14.5
+   },
+   "deja_la": 0,
+   "avant": {
+    "revision": "85dad3d0c5a5",
+    "objet": "85dad3d0c5a5",
+    "version": "e4a95314",
+    "statut": 200,
+    "verifications": "toutes passées"
+   },
+   "debut": "08:55:17",
+   "webhooks_gardes_a_la_fin": 0,
+   "fin": "09:03:50",
+   "deploiement": {
+    "debut_s": 60.1,
+    "fin_s": 87.5,
+    "code": 0,
+    "resume": {
+     "mode": "remplacer-differe",
+     "etiquette": "4562a7f06d98",
+     "wrangler": "banc/node_modules",
+     "second_envoi": false,
+     "essais": [
+      {
+       "envoi": 1,
+       "essai": 1,
+       "code": 0,
+       "application": "modifiée",
+       "version": "008dbaf3",
+       "e100146": false,
+       "debut_s": 60.3,
+       "fin_s": 87.4
+      }
+     ],
+     "verdict": "déployé"
+    }
+   },
+   "coupures": [
+    {
+     "debut_s": 124.3,
+     "fin_s": 139.8,
+     "duree_s": 15.5,
+     "releves_muets": 10,
+     "statuts": [
+      0,
+      503
+     ]
+    },
+    {
+     "debut_s": 141.0,
+     "fin_s": 348.0,
+     "duree_s": 207.0,
+     "releves_muets": 148,
+     "statuts": [
+      0,
+      503
+     ]
+    }
+   ],
+   "coupures_qui_comptent": [
+    {
+     "debut_s": 124.3,
+     "fin_s": 139.8,
+     "duree_s": 15.5,
+     "releves_muets": 10,
+     "statuts": [
+      0,
+      503
+     ]
+    },
+    {
+     "debut_s": 141.0,
+     "fin_s": 348.0,
+     "duree_s": 207.0,
+     "releves_muets": 148,
+     "statuts": [
+      0,
+      503
+     ]
+    }
+   ],
+   "releves_du_banc_rates": 0,
+   "changements": [
+    [
+     0.0,
+     {
+      "statut": 200,
+      "revision": "85dad3d0c5a5",
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     124.3,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": false,
+      "gardes": 0
+     }
+    ],
+    [
+     125.7,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     127.2,
+     {
+      "statut": 503,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     131.4,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     138.4,
+     {
+      "statut": 200,
+      "revision": "85dad3d0c5a5",
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     141.0,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     142.4,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": false,
+      "gardes": 0
+     }
+    ],
+    [
+     323.7,
+     {
+      "statut": 503,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ],
+    [
+     330.8,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ],
+    [
+     346.1,
+     {
+      "statut": 200,
+      "revision": "85dad3d0c5a5",
+      "objet": "85dad3d0c5a5",
+      "version": "e4a95314",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ],
+    [
+     371.9,
+     {
+      "statut": 200,
+      "revision": "85dad3d0c5a5",
+      "objet": "4562a7f06d98",
+      "version": "008dbaf3",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ]
+   ],
+   "versions_objet_vues": [
+    "e4a95314",
+    "008dbaf3"
+   ],
+   "objet_neuf_s": 371.9,
+   "revision_finale": "85dad3d0c5a5",
+   "objet_final": "4562a7f06d98",
+   "revision_attendue": "4562a7f06d98",
+   "conclusion_verifier": "pas à jour (révision 85dad3d0c5a5)",
+   "horloge": {
+    "decalage_ms": 10,
+    "mesures": 25,
+    "note": "les heures venues du banc (erreurs) sont ramenées à l'horloge du Mac par ce décalage"
+   },
+   "tenues": {
+    "total": 27,
+    "finies": 25,
+    "erreurs": [
+     {
+      "a_s": 4.0,
+      "nom": "Error",
+      "message": "Durable Object reset because its code was updated.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": true,
+      "proprietes": [
+       "retryable",
+       "durableObjectReset",
+       "remote"
+      ]
+     },
+     {
+      "a_s": 371.4,
+      "nom": "Error",
+      "message": "Durable Object reset because its code was updated.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": true,
+      "proprietes": [
+       "retryable",
+       "durableObjectReset",
+       "remote"
+      ]
+     }
+    ],
+    "autres": {}
+   },
+   "formes_des_appels_en_echec": [
+    {
+     "n": 87,
+     "nom": "Error",
+     "message": "le conteneur ne répond pas",
+     "retryable": null,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": null,
+     "proprietes": [
+      "cause",
+      "durableObjectId",
+      "remote"
+     ]
+    },
+    {
+     "n": 1,
+     "nom": "Error",
+     "message": "Container port connection closed unexpectedly.",
+     "retryable": true,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": null,
+     "proprietes": [
+      "retryable",
+      "durableObjectId",
+      "remote"
+     ]
+    }
+   ],
+   "webhooks": {
+    "envoyes": 206,
+    "livres": 206,
+    "relances": 0,
+    "perdus_leve": 0,
+    "perdus_statut": 0,
+    "sans_reponse_du_banc": 0,
+    "plus_de_30_s": [],
+    "duree_max_s": 22.3,
+    "statut_final": {
+     "200": 124,
+     "202": 82
+    },
+    "statuts_de_l_objet": {
+     "200": 124,
+     "202": 82
+    },
+    "erreurs": []
+   },
+   "tours": {
+    "envoyes": 356,
+    "acquittes": 223,
+    "statuts": {
+     "0": 45,
+     "200": 223,
+     "500": 88
+    }
+   },
+   "comptes_illisibles": [],
+   "compte": "tour par tour",
+   "acquittes_perdus": [
+    96
+   ],
+   "ecrits_sans_acquittement": [
+    2
+   ],
+   "ecrits_en_double": [],
+   "alertes": [
+    {
+     "quoi": "rappels",
+     "message": "le conteneur ne répond pas"
+    }
+   ],
+   "ecoute": {
+    "relances": 0,
+    "lu": true,
+    "evenements": 1814,
+    "issues": {
+     "ok": 1735,
+     "canceled": 78,
+     "exception": 1
+    },
+    "webhook_relance": [],
+    "banc_erreur_objet": [
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "Container port connection closed unexpectedly.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "retryable",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796201721706
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038798
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038793
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038799
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038800
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     }
+    ],
+    "exceptions": {
+     "Error: Durable Object reset because its code was updated.": 1
+    }
+   },
+   "gel_final": true
+  },
+  "B": {
+   "essai": "le « remplacer » de la porte sur le banc (banc-remplacer.md)",
+   "cellule": "r47-b",
+   "mode": "remplacer",
+   "second_envoi": false,
+   "etiquette": "136e4c4a797f",
+   "avant_s": 60.0,
+   "apres_s": 240.0,
+   "demarrage": {
+    "demarre_ms": 13914,
+    "erreur": null,
+    "attente_s": 16.0
+   },
+   "deja_la": 0,
+   "avant": {
+    "revision": "4562a7f06d98",
+    "objet": "4562a7f06d98",
+    "version": "008dbaf3",
+    "statut": 200,
+    "verifications": "toutes passées"
+   },
+   "debut": "09:05:13",
+   "webhooks_gardes_a_la_fin": 0,
+   "fin": "09:11:27",
+   "deploiement": {
+    "debut_s": 60.7,
+    "fin_s": 87.4,
+    "code": 0,
+    "resume": {
+     "mode": "remplacer",
+     "etiquette": "136e4c4a797f",
+     "wrangler": "banc/node_modules",
+     "second_envoi": false,
+     "essais": [
+      {
+       "envoi": 1,
+       "essai": 1,
+       "code": 0,
+       "application": "modifiée",
+       "version": "0c12ccda",
+       "e100146": false,
+       "debut_s": 60.9,
+       "fin_s": 87.4
+      }
+     ],
+     "verdict": "déployé"
+    }
+   },
+   "coupures": [
+    {
+     "debut_s": 112.1,
+     "fin_s": 324.3,
+     "duree_s": 212.2,
+     "releves_muets": 155,
+     "statuts": [
+      0,
+      503
+     ]
+    }
+   ],
+   "coupures_qui_comptent": [
+    {
+     "debut_s": 112.1,
+     "fin_s": 324.3,
+     "duree_s": 212.2,
+     "releves_muets": 155,
+     "statuts": [
+      0,
+      503
+     ]
+    }
+   ],
+   "releves_du_banc_rates": 0,
+   "changements": [
+    [
+     0.0,
+     {
+      "statut": 200,
+      "revision": "4562a7f06d98",
+      "objet": "4562a7f06d98",
+      "version": "008dbaf3",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     74.7,
+     {
+      "statut": 200,
+      "revision": "4562a7f06d98",
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     112.1,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": false,
+      "gardes": 0
+     }
+    ],
+    [
+     113.4,
+     {
+      "statut": 503,
+      "revision": null,
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     117.6,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     129.4,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": false,
+      "gardes": 1
+     }
+    ],
+    [
+     310.4,
+     {
+      "statut": 503,
+      "revision": null,
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": true,
+      "gardes": 83
+     }
+    ],
+    [
+     314.5,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": true,
+      "gardes": 83
+     }
+    ],
+    [
+     323.0,
+     {
+      "statut": 200,
+      "revision": "136e4c4a797f",
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": true,
+      "gardes": 83
+     }
+    ]
+   ],
+   "versions_objet_vues": [
+    "008dbaf3",
+    "0c12ccda"
+   ],
+   "objet_neuf_s": 74.7,
+   "revision_finale": "136e4c4a797f",
+   "objet_final": "136e4c4a797f",
+   "revision_attendue": "136e4c4a797f",
+   "conclusion_verifier": "à jour",
+   "horloge": {
+    "decalage_ms": 11,
+    "mesures": 16,
+    "note": "les heures venues du banc (erreurs) sont ramenées à l'horloge du Mac par ce décalage"
+   },
+   "tenues": {
+    "total": 17,
+    "finies": 16,
+    "erreurs": [
+     {
+      "a_s": 73.8,
+      "nom": "Error",
+      "message": "Durable Object reset because its code was updated.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": true,
+      "proprietes": [
+       "retryable",
+       "durableObjectReset",
+       "remote"
+      ]
+     }
+    ],
+    "autres": {}
+   },
+   "formes_des_appels_en_echec": [
+    {
+     "n": 89,
+     "nom": "Error",
+     "message": "le conteneur ne répond pas",
+     "retryable": null,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": null,
+     "proprietes": [
+      "cause",
+      "durableObjectId",
+      "remote"
+     ]
+    },
+    {
+     "n": 11,
+     "nom": "Error",
+     "message": "Network connection lost.",
+     "retryable": true,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": null,
+     "proprietes": [
+      "retryable",
+      "durableObjectId",
+      "remote"
+     ]
+    }
+   ],
+   "webhooks": {
+    "envoyes": 136,
+    "livres": 136,
+    "relances": 0,
+    "perdus_leve": 0,
+    "perdus_statut": 0,
+    "sans_reponse_du_banc": 0,
+    "plus_de_30_s": [],
+    "duree_max_s": 14.1,
+    "statut_final": {
+     "200": 53,
+     "202": 83
+    },
+    "statuts_de_l_objet": {
+     "200": 53,
+     "202": 83
+    },
+    "erreurs": []
+   },
+   "tours": {
+    "envoyes": 237,
+    "acquittes": 92,
+    "statuts": {
+     "0": 45,
+     "200": 92,
+     "500": 100
+    }
+   },
+   "comptes_illisibles": [],
+   "compte": "tour par tour",
+   "acquittes_perdus": [],
+   "ecrits_sans_acquittement": [
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89
+   ],
+   "ecrits_en_double": [],
+   "alertes": [
+    {
+     "quoi": "transmission",
+     "message": "Network connection lost."
+    },
+    {
+     "quoi": "rappels",
+     "message": "le conteneur ne répond pas"
+    }
+   ],
+   "ecoute": {
+    "relances": 0,
+    "lu": true,
+    "evenements": 2928,
+    "issues": {
+     "ok": 2764,
+     "canceled": 163,
+     "exception": 1
+    },
+    "webhook_relance": [],
+    "banc_erreur_objet": [
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "Container port connection closed unexpectedly.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "retryable",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796201721706
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038798
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038793
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038799
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038800
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     }
+    ],
+    "exceptions": {
+     "Error: Durable Object reset because its code was updated.": 1
+    }
+   },
+   "gel_final": false
+  },
+  "C": {
+   "essai": "le « remplacer » de la porte sur le banc (banc-remplacer.md)",
+   "cellule": "r47-c",
+   "mode": "remplacer",
+   "second_envoi": true,
+   "etiquette": "66100c332045",
+   "avant_s": 60.0,
+   "apres_s": 240.0,
+   "demarrage": {
+    "demarre_ms": 16850,
+    "erreur": null,
+    "attente_s": 18.6
+   },
+   "deja_la": 0,
+   "avant": {
+    "revision": "136e4c4a797f",
+    "objet": "136e4c4a797f",
+    "version": "0c12ccda",
+    "statut": 200,
+    "verifications": "toutes passées"
+   },
+   "debut": "09:12:21",
+   "webhooks_gardes_a_la_fin": 0,
+   "fin": "09:18:55",
+   "deploiement": {
+    "debut_s": 61.0,
+    "fin_s": 138.6,
+    "code": 0,
+    "resume": {
+     "mode": "remplacer",
+     "etiquette": "66100c332045",
+     "wrangler": "banc/node_modules",
+     "second_envoi": true,
+     "essais": [
+      {
+       "envoi": 1,
+       "essai": 1,
+       "code": 0,
+       "application": "modifiée",
+       "version": "17fdd710",
+       "e100146": false,
+       "debut_s": 61.3,
+       "fin_s": 88.7
+      },
+      {
+       "envoi": 2,
+       "essai": 1,
+       "code": 0,
+       "application": "modifiée",
+       "version": "6c6d6b06",
+       "e100146": false,
+       "debut_s": 118.7,
+       "fin_s": 138.6
+      }
+     ],
+     "verdict": "déployé"
+    }
+   },
+   "coupures": [
+    {
+     "debut_s": 137.9,
+     "fin_s": 338.7,
+     "duree_s": 200.8,
+     "releves_muets": 146,
+     "statuts": [
+      0,
+      503
+     ]
+    }
+   ],
+   "coupures_qui_comptent": [
+    {
+     "debut_s": 137.9,
+     "fin_s": 338.7,
+     "duree_s": 200.8,
+     "releves_muets": 146,
+     "statuts": [
+      0,
+      503
+     ]
+    }
+   ],
+   "releves_du_banc_rates": 0,
+   "changements": [
+    [
+     0.0,
+     {
+      "statut": 200,
+      "revision": "136e4c4a797f",
+      "objet": "136e4c4a797f",
+      "version": "0c12ccda",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     75.0,
+     {
+      "statut": 200,
+      "revision": "136e4c4a797f",
+      "objet": "66100c332045",
+      "version": "17fdd710",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     132.3,
+     {
+      "statut": 200,
+      "revision": "136e4c4a797f",
+      "objet": "66100c332045",
+      "version": "6c6d6b06",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     137.9,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "66100c332045",
+      "version": "6c6d6b06",
+      "conteneur": true,
+      "gardes": 0
+     }
+    ],
+    [
+     139.5,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "66100c332045",
+      "version": "6c6d6b06",
+      "conteneur": false,
+      "gardes": 1
+     }
+    ],
+    [
+     318.8,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "66100c332045",
+      "version": "6c6d6b06",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ],
+    [
+     320.7,
+     {
+      "statut": 503,
+      "revision": null,
+      "objet": "66100c332045",
+      "version": "6c6d6b06",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ],
+    [
+     326.3,
+     {
+      "statut": 0,
+      "revision": null,
+      "objet": "66100c332045",
+      "version": "6c6d6b06",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ],
+    [
+     338.6,
+     {
+      "statut": 200,
+      "revision": "66100c332045",
+      "objet": "66100c332045",
+      "version": "6c6d6b06",
+      "conteneur": true,
+      "gardes": 82
+     }
+    ]
+   ],
+   "versions_objet_vues": [
+    "0c12ccda",
+    "17fdd710",
+    "6c6d6b06"
+   ],
+   "objet_neuf_s": 75.0,
+   "revision_finale": "66100c332045",
+   "objet_final": "66100c332045",
+   "revision_attendue": "66100c332045",
+   "conclusion_verifier": "à jour",
+   "horloge": {
+    "decalage_ms": 11,
+    "mesures": 18,
+    "note": "les heures venues du banc (erreurs) sont ramenées à l'horloge du Mac par ce décalage"
+   },
+   "tenues": {
+    "total": 21,
+    "finies": 18,
+    "erreurs": [
+     {
+      "a_s": 2.4,
+      "nom": "Error",
+      "message": "Durable Object reset because its code was updated.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": true,
+      "proprietes": [
+       "retryable",
+       "durableObjectReset",
+       "remote"
+      ]
+     },
+     {
+      "a_s": 73.9,
+      "nom": "Error",
+      "message": "Durable Object reset because its code was updated.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": true,
+      "proprietes": [
+       "retryable",
+       "durableObjectReset",
+       "remote"
+      ]
+     },
+     {
+      "a_s": 131.6,
+      "nom": "Error",
+      "message": "Durable Object reset because its code was updated.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": true,
+      "proprietes": [
+       "retryable",
+       "durableObjectReset",
+       "remote"
+      ]
+     }
+    ],
+    "autres": {}
+   },
+   "formes_des_appels_en_echec": [
+    {
+     "n": 88,
+     "nom": "Error",
+     "message": "le conteneur ne répond pas",
+     "retryable": null,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": null,
+     "proprietes": [
+      "cause",
+      "durableObjectId",
+      "remote"
+     ]
+    }
+   ],
+   "webhooks": {
+    "envoyes": 158,
+    "livres": 158,
+    "relances": 0,
+    "perdus_leve": 0,
+    "perdus_statut": 0,
+    "sans_reponse_du_banc": 0,
+    "plus_de_30_s": [],
+    "duree_max_s": 19.9,
+    "statut_final": {
+     "200": 76,
+     "202": 82
+    },
+    "statuts_de_l_objet": {
+     "200": 76,
+     "202": 82
+    },
+    "erreurs": []
+   },
+   "tours": {
+    "envoyes": 272,
+    "acquittes": 138,
+    "statuts": {
+     "0": 46,
+     "200": 138,
+     "500": 88
+    }
+   },
+   "comptes_illisibles": [],
+   "compte": "tour par tour",
+   "acquittes_perdus": [],
+   "ecrits_sans_acquittement": [],
+   "ecrits_en_double": [],
+   "alertes": [
+    {
+     "quoi": "rappels",
+     "message": "le conteneur ne répond pas"
+    }
+   ],
+   "ecoute": {
+    "relances": 0,
+    "lu": true,
+    "evenements": 4285,
+    "issues": {
+     "ok": 4049,
+     "canceled": 235,
+     "exception": 1
+    },
+    "webhook_relance": [],
+    "banc_erreur_objet": [
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "Container port connection closed unexpectedly.",
+      "retryable": true,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "retryable",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796201721706
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038798
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038793
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038796
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038799
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038800
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038797
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038795
+     },
+     {
+      "evt": "banc_erreur_objet",
+      "quoi": "message",
+      "nom": "Error",
+      "message": "le conteneur ne répond pas",
+      "retryable": null,
+      "overloaded": null,
+      "remote": true,
+      "durableObjectReset": null,
+      "proprietes": [
+       "cause",
+       "durableObjectId",
+       "remote"
+      ],
+      "quand": 1796202038794
+     }
+    ],
+    "exceptions": {
+     "Error: Durable Object reset because its code was updated.": 1
+    }
+   },
+   "gel_final": true
+  }
+ }
+}

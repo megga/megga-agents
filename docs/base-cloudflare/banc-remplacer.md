@@ -226,3 +226,45 @@ Un résultat contraire n'est pas un échec de l'essai : c'est ce qu'il doit dire
 ## 11. Ce que Julien doit accorder
 
 **Julien accorde-t-il, par écrit, l'essai du « remplacer » sur le banc `megga-agents-banc` décrit ici : cinq déploiements du banc seul (trois sans le passage C), environ une heure, des données fabriquées, rien de la production touché ?**
+
+**Accordé par Julien le 02.12.2026 : « Oui, avec C ».**
+
+## 12. Les résultats du 02.12.2026
+
+Joué de 08 h 40 à 09 h 45 UTC environ. Le relevé : [mesures/banc-remplacer-2026-12-02.json](mesures/banc-remplacer-2026-12-02.json). Cinq envois de `wrangler deploy`, tous sur le banc seul, aucun 100146 : P, A, B et les deux de C ; plus le secret ci-dessous.
+
+**Avant l'essai** : le jeton du banc des essais de novembre était introuvable. Un jeton neuf a été tiré au hasard, posé sur le Worker du banc seul (`wrangler secret put BANC_JETON`), rangé dans `~/.megga/banc-porte/jeton` (0600), jamais affiché. Les cellules `r45-*` et `r46-*`, déjà gelées, ne s'en servent plus.
+
+**P** : le banc sur ce code en 3 min 28 s (version `e4a95314`), l'application de la cellule modifiée.
+
+**A0, arrêté avant l'envoi** : la cellule `r47-a`, la première à démarrer sur l'image neuve de P, n'a pas répondu dans les 180 s du démarrage de la porte (`DEMARRAGE_MS`), puis a répondu juste après. Les vérifications d'avant l'envoi ont arrêté le passage sans rien déployer. A a été rejoué sur `r47-a2`, l'image alors en cache (démarrage en 12,5 s).
+
+| | A, objets en différé | B, comme le flux | C, deux envois à 30 s |
+|---|---|---|---|
+| Envoi(s) | 27 s | 27 s | 27 s, puis 20 s |
+| L'objet sur le code neuf | à 372 s, 285 s après la fin de l'envoi | à 75 s, avant la fin de l'envoi (87 s) | à 75 s ; trois versions vues, dont la seconde de C |
+| La coupure (relevés muets) | 15,5 s, puis 207 s | 212 s, une seule | 201 s, une seule |
+| La révision du conteneur à la fin | l'ancienne (`85dad3d0c5a5`) | la neuve | la neuve (celle de C) |
+| `verifier_remplacer.sh` | « pas à jour » (sortie 1) | « à jour » (sortie 0) | « à jour » (sortie 0) |
+| Webhooks | 206 envoyés, 206 livrés | 136, 136 | 158, 158 |
+| Le plus long webhook | 22,3 s | 14,1 s | 19,9 s |
+| Tours acquittés perdus | **1 (le tour 96)** | 0 | 0 |
+| Tours écrits sans acquittement | 1 | 11 (« Network connection lost ») | 0 |
+| Écrits en double | 0 | 0 | 0 |
+
+**Ce que l'essai établit** :
+- **La forme de l'erreur de réinitialisation**, vue six fois sur les requêtes tenues : `Error`, message « Durable Object reset because its code was updated. », `retryable: true`, `durableObjectReset: true`, `remote: true`. La relance de `porte/src/webhook.js` la reconnaît par ses deux signes. Aucun webhook n'est tombé dessus (aucune ligne `webhook_relance`) : ils sont courts, et l'erreur ne frappe que ce qui est en cours à l'instant de la réinitialisation.
+- **L'option `immediate` fait ce qu'on attendait** : l'objet prend le code neuf pendant l'envoi, et le conteneur relancé porte la révision du déploiement. Sans elle (A), l'objet garde l'ancien code 285 s après l'envoi, relance le conteneur avec l'ancien environnement, et le conteneur le garde : c'est le défaut lu dans le code (section 2 de [code-des-objets.md](code-des-objets.md)), vu cette fois.
+- **`verifier_remplacer.sh` conclut juste** dans les trois cas.
+- **Le second envoi (C) ne coupe pas une seconde fois** : une seule coupure, même longueur que B. L'objet passe par les trois versions ; le conteneur n'est pas remplacé deux fois (une seule suite de relevés muets).
+- **Aucun webhook perdu**, ni par exception ni par statut, aucun au-delà de 30 s.
+
+**Ce que l'essai montre de nouveau** :
+- **La coupure ne raccourcit pas avec `immediate`** : environ 200 s dans les trois passages, contre environ 11 s au banc de la console. Elle vient du redémarrage sur l'image neuve, pas du report : pendant la coupure, la porte répond « le conteneur ne répond pas » (environ 88 fois par passage), le délai de démarrage de 180 s dépassé, puis la veille relance. Le premier démarrage sur une image neuve dépasse 180 s (A0). En production, chaque « remplacer » couperait donc chaque cellule environ 3 à 4 minutes, plus que la « minute ou deux » de R45 (29.11.2026, image peut-être déjà en cache). **Estimé** : l'image de la porte est bien plus lourde que celle de la console, et c'est sa récupération qui coûte ; pas mesuré directement.
+- **Un tour acquitté perdu en A** (le tour 96, **estimé** vers la fin de la première coupure d'après le rythme des tours, quand la plateforme arrête le conteneur sans l'arrêt doux) : le noyau a répondu 200, la recopie ne l'avait pas encore, et le conteneur relancé est reparti de la recopie. Une déduction, pas une preuve : c'est le délai de la recopie (option B) face à un arrêt brutal. Pas revu en B ni en C. R45 ne pouvait pas le voir : il comptait par personne.
+- **Onze tours écrits sans acquittement en B** : le client a vu « Network connection lost », le message est pourtant écrit. Un client qui renvoie écrirait un doublon ; le noyau ne dédoublonne que les webhooks.
+
+**Incidents de l'essai** :
+- La cellule `r47-b` n'a pas été gelée par son scénario (`gel_final: false`, sans erreur notée). Gelée ensuite à la main.
+- En la gelant, un premier appel a mis le nom de la cellule dans le corps au lieu de l'adresse : il a gelé la cellule par défaut du banc, `b1` (des essais de novembre, données fabriquées), sans conteneur allumé. Laissée gelée.
+- À la fin : `r47-a`, `r47-a2`, `r47-b`, `r47-c` et `b1` gelées, sans conteneur ; les quatre applications du banc à 0 instance. Les recopies `r47-*` restent dans le seau du banc, en attendant la décision de Julien.
