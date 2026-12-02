@@ -345,6 +345,8 @@ interface Modele {
   details?: [string, string][];
   corps?: string[];
   code?: string;
+  /** Le code dans la version texte, d'un seul tenant (il se copie tel quel). */
+  codeTexte?: string;
   parrainCode?: [string, string];
   bulle?: { texte: string; couleur: string };
   demande?: { titre: string; lignes: [string, string][] };
@@ -405,7 +407,9 @@ function modele(d: DonneesCourriel, images: string): Modele {
     case "c-preuve":
     case "c-equipe": {
       const c = CODES[d.id];
-      return { sujet: c.sujet, apercu: d.code + (c.apres ?? ""), titre: c.titre, intro: c.intro, code: d.code, note: c.note, aide: true };
+      // Six chiffres en deux groupes, comme la maquette (« 482 913 ») ; la version texte garde le code d'un seul tenant.
+      const groupe = /^\d{6}$/.test(d.code) ? `${d.code.slice(0, 3)}\u00a0${d.code.slice(3)}` : d.code;
+      return { sujet: c.sujet, apercu: groupe + (c.apres ?? ""), titre: c.titre, intro: c.intro, code: groupe, codeTexte: d.code, note: c.note, aide: true };
     }
     case "s-connexion":
       return {
@@ -845,12 +849,15 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
         `</tr></table>`,
     });
   } else if (m.visage) {
+    // Visage et titre côte à côte, centrés ensemble. La carte du téléphone a 2 px de moins que la maquette (le contour), un
+    // titre qui y tient à ces 2 px près ne se coupe pas : il prend sur la marge intérieure de la carte.
+    const uneLigne = largeurTitre(francais(m.titre)) <= CARTE_TELEPHONE - 64 - 56 + 4 ? "white-space:nowrap;" : "";
     blocs.push({
       haut: PAD_HAUT,
       html:
         `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr>` +
         `<td valign="middle" width="44" style="width:44px;padding-right:12px;"><img src="${attr(m.visage)}" width="44" height="44" alt="" style="display:block;width:44px;height:44px;border:0;border-radius:50%;background-color:${j.champ};"></td>` +
-        `<td valign="middle"><h1 style="${styleTitre(j)}max-width:${TITRE_MAX}px;text-align:center;text-wrap:balance;">${T(m.titre)}</h1></td>` +
+        `<td valign="middle"><h1 style="${styleTitre(j)}max-width:${TITRE_MAX}px;text-align:center;text-wrap:balance;${uneLigne}">${T(m.titre)}</h1></td>` +
         `</tr></table>`,
     });
   } else {
@@ -1000,6 +1007,8 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
 <style>
 :root{color-scheme:${schema} only;supported-color-schemes:${schema} only;}
 @font-face{font-family:"Poppins";font-style:normal;font-weight:500;src:url(${attr(polices)}/poppins-500.woff2) format("woff2");}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;}
 body{margin:0!important;padding:0!important;width:100%!important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
 img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
 a{text-decoration:none;}
@@ -1039,7 +1048,7 @@ function texteSeul(m: Modele, annee: number): string {
   if (m.jauge) l.push(m.jauge[1]);
   for (const [a, v] of m.details ?? []) l.push(`${a} : ${v}`);
   for (const p of m.corps ?? []) l.push(p);
-  if (m.code) l.push(m.code);
+  if (m.code) l.push(m.codeTexte ?? m.code);
   if (m.parrainCode) l.push(`${m.parrainCode[0]} : ${m.parrainCode[1]}`);
   if (m.bulle) l.push(m.bulle.texte);
   if (m.demande) l.push(m.demande.titre, ...m.demande.lignes.map(([a, v]) => `${a} : ${v}`));

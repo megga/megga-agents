@@ -254,6 +254,9 @@ export default {
     if (chemin === "/404" || chemin === "/404.html") return introuvable(requete, env);
     const r = await env.ASSETS.fetch(requete);
     if (r.status === 404) return introuvable(requete, env);
-    return avecEntetes(r);
+    const s = avecEntetes(r);
+    // Les polices et les images des e-mails se chargent depuis une messagerie : une police demande CORS (Apple Mail).
+    if (chemin.startsWith("/polices/") || chemin.startsWith("/courriels/")) s.headers.set("access-control-allow-origin", "*");
+    return s;
   },
 };

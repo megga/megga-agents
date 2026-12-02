@@ -216,3 +216,25 @@ describe("gabarit des e-mails, maquette v55", () => {
     expect(r.texte).toContain("Contacter le support\u00a0: support@megga.ai");
   });
 });
+
+describe("le code, la police et le visage", () => {
+  it("un code à six chiffres s'affiche en deux groupes dans la carte et l'aperçu ; le texte le garde d'un tenant", () => {
+    const r = rendreCourriel({ id: "c-oubli", code: "731058" });
+    expect(r.html).toContain("731 058");
+    expect(r.apercu).toBe("731 058");
+    expect(r.texte).toContain("731058");
+    expect(r.texte).not.toContain("731 058");
+  });
+
+  it("Figtree vient de megga.ai/courriels/, à côté des images", () => {
+    const r = rendreCourriel({ id: "c-oubli", code: "731058" });
+    expect(r.html).toContain(`src:url(${ADRESSE_IMAGES}/figtree-latin.woff2)`);
+  });
+
+  it("le titre court à côté du visage ne se coupe pas ; un titre long garde sa coupure", () => {
+    const court = rendreCourriel(EXEMPLES.find((d) => d.id === "reponse")!).html;
+    expect(court).toMatch(/<h1 style="[^"]*white-space:nowrap;[^"]*">Nilo vous a répondu<\/h1>/);
+    const long = rendreCourriel(EXEMPLES.find((d) => d.id === "valider")!).html;
+    expect(long).not.toMatch(/<h1 style="[^"]*white-space:nowrap;[^"]*">Brio attend/);
+  });
+});
