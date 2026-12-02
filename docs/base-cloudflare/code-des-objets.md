@@ -98,7 +98,7 @@ Ce coût n'est pas nouveau : sans l'option, un objet qui ne s'endort pas est ré
 
 ## 7. Ce que Julien doit décider
 
-1. **Garder cette correction** (recommandé), ou la retirer : ramener `.github/workflows/deployer.yml` à `main`. La relance du webhook (`porte/src/index.js`) sert dans les deux cas, puisque la réinitialisation arrive aussi à la fin du report.
+1. **Garder cette correction** (recommandé), ou la retirer : ramener `.github/workflows/deployer.yml` à `main`. La relance du webhook (`porte/src/index.js`) sert dans les deux cas, puisque la réinitialisation arrive aussi à la fin du report. **Décidé par Julien le 02.12.2026 : la garder** (« Oui, la garder ») ; elle s'applique dès la PR fusionnée, donc au prochain « remplacer » de la porte.
 2. **Un essai sur le banc** (`megga-agents-banc`), sur un accord à part, ou s'en tenir à la lecture et au banc de la console. Les étapes proposées, rien de lancé :
    1. lire l'état du banc (une cellule de l'option B, son relevé, sa révision) ;
    2. un « remplacer » sans l'option, une image neuve, des messages envoyés toutes les 10 s pendant 6 minutes ; chronométrer la coupure, et lire la révision rendue par le conteneur relancé ;
