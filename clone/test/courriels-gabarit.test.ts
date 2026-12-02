@@ -270,7 +270,8 @@ describe("contour, traits, thème système, sécurité", () => {
   it("sous 360 px : marge de 20 px, bouton resserré, troisième coupure du titre pour une carte de 280 px", () => {
     const d = EXEMPLES.find((x) => x.id === "n-remboursement")!;
     const h = rendreCourriel(d).html;
-    expect(h).toContain("@media only screen and (max-width:359px){.m-pad{padding-left:20px!important;padding-right:20px!important;}.m-lien-td{padding-right:8px!important;}.m-bouton{padding-left:10px!important;padding-right:10px!important;}.m-t-tel{display:none!important;}.m-t-etroit{display:block!important;");
+    expect(h).toContain("@media only screen and (max-width:359px){.m-pad{padding-left:20px!important;padding-right:20px!important;}.m-lien-td{padding-right:8px!important;}.m-bouton{padding-left:10px!important;padding-right:10px!important;}.m-coin-t{padding-right:8px!important;}}");
+    expect(h).toContain("@media only screen and (max-width:359px){.m-t-tel{display:none!important;}.m-t-etroit{display:block!important;");
     const etroit = h.match(/<div class="m-t-etroit"[^>]*><table[^>]*><tr><td [^>]*style="([^"]*)">(.*?)<\/td>/)!;
     expect(etroit[1]).toContain("font-size:20px;line-height:26px;");
     expect(etroit[2].split("<br>").map((l) => l.replace(/\u00a0/g, " "))).toEqual(["Remboursement", "de 199 CHF"]);
@@ -279,6 +280,24 @@ describe("contour, traits, thème système, sécurité", () => {
       const html = rendreCourriel(x).html;
       expect(html.includes("m-t-etroit"), x.id).toBe(html.includes("m-t-tel"));
     }
+  });
+
+  it("« 200 conversations » reste insécable à toute largeur : le titre étroit se resserre et prend le relais sous 390 px", () => {
+    for (const id of ["e-filleul", "e-parrain"] as const) {
+      const h = rendreCourriel(EXEMPLES.find((x) => x.id === id)!).html;
+      // Aucune version du titre ne sépare le nombre de son unité.
+      expect(h).not.toMatch(/200(<br>| )conversations/);
+      expect(h).toContain("200\u00a0conversations");
+      const etroit = h.match(/<div class="m-t-etroit"[^>]*><table[^>]*><tr><td [^>]*style="([^"]*)">(.*?)<\/td>/)!;
+      // 21 px entre 360 et 389 px, 17 px sous 360 px : le groupe tient à côté de la mascotte.
+      expect(etroit[1]).toContain("font-size:21px;");
+      expect(h).toContain(".m-t-etroit-l{font-size:17px!important;");
+      expect(etroit[2].split("<br>")[0]).toBe("200\u00a0conversations");
+      expect(h).toContain("@media only screen and (max-width:389px){.m-t-tel{display:none!important;}");
+    }
+    // Les autres gardent leur bascule à 359 px et leurs 20 px.
+    const autre = rendreCourriel(EXEMPLES.find((x) => x.id === "a-essai")!).html;
+    expect(autre).not.toContain("max-width:389px");
   });
 
   it("une longue adresse dans le récapitulatif se coupe, de préférence après « @ »", () => {

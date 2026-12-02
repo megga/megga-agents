@@ -186,12 +186,9 @@ export function largeurTitre(s: string): number {
  * lignes les plus égales entre elles. Les espaces insécables ne coupent pas ;
  * un mot plus long que la largeur reste seul sur sa ligne.
  */
-export function couperTitre(titre: string, largeur: number, souple = false): string[] {
-  // `souple` : un groupe insécable plus large que la ligne (« 200 conversations ») se coupe à ses insécables.
-  const mots = francais(titre)
-    .split(" ")
-    .filter(Boolean)
-    .flatMap((g) => (souple && largeurTitre(g) > largeur ? g.split("\u00a0") : [g]));
+export function couperTitre(titre: string, largeur: number): string[] {
+  // Un groupe insécable (« 200 conversations ») ne se coupe jamais (Julien, 02.12.2026), même plus large que la ligne.
+  const mots = francais(titre).split(" ").filter(Boolean);
   const espace = largeurTitre(" ");
   const remplir = (l: number) => {
     const lignes: string[][] = [];
@@ -775,10 +772,19 @@ interface Coin {
   lignesTel: string[];
   /** La largeur pour laquelle ces lignes sont coupées. */
   dispoTel: number;
-  /** Sous 360 px : les lignes du titre en 20 px, coupées pour une carte de 280 px, et l'écart qui suit. */
+  /**
+   * Sous 360 px : les lignes du titre, coupées pour une carte de 280 px, leur taille (20 px, moins quand un groupe insécable
+   * ne tiendrait pas à côté de la mascotte), leur interligne, l'écart qui suit, et l'écran sous lequel ce titre remplace
+   * celui du téléphone (359 px, ou 389 px quand le groupe insécable dépasse la largeur du titre du téléphone).
+   */
   lignesEtroit: string[];
   dispoEtroit: number;
   apresEtroit: number;
+  tailleEtroite: number;
+  ligneEtroite: number;
+  basculeEtroit: number;
+  /** Entre 360 et 389 px, la taille, l'interligne et l'écart du titre étroit, quand il bascule dès 389 px. */
+  bande?: { taille: number; ligne: number; apres: number };
 }
 
 function coin(s: Scene & { fichier: string }, titre: string, recapSuit: boolean): Coin {
@@ -812,21 +818,34 @@ function coin(s: Scene & { fichier: string }, titre: string, recapSuit: boolean)
   // Sous 360 px : même mascotte, même place du titre, carte de 280 px et titre en 20 px. La coupure se calcule en unités
   // du titre de 24 px (les chasses de la table), la largeur ramenée à cette taille.
   const dispoEtroit = dispoTelephone(s, CARTE_MINI);
-  const lignesEtroit = couperTitre(titre, (dispoEtroit * 24) / TITRE_ETROIT, true);
-  const blocEtroit = pt + lignesEtroit.length * LIGNE_ETROITE;
-  const apresEtroit = Math.max(0, PAD_HAUT + Math.max(mh, blocEtroit) + marge - Math.max(10 + hautTel, PAD_HAUT + blocEtroit));
-  return { s, cote, droite, titreMax, decalage, apresOrdi, apresTel, largeurTel, hautTel, gaucheTel, pt, lignesTel, dispoTel, lignesEtroit, dispoEtroit, apresEtroit };
-}
-
-/**
- * Un groupe insécable plus large que le titre (« 200 conversations ») garde son insécable dans la maquette et entre dans la
- * marge ; sur un écran plus étroit que 390 px, il doit pouvoir se replier plutôt que sortir de la carte.
- */
-function souple(ligne: string, largeur: number): string {
-  return ligne
-    .split(" ")
-    .map((g) => (largeurTitre(g) > largeur ? g.replace(/\u00a0/g, " ") : g))
-    .join(" ");
+  // Un groupe insécable plus large que la place à côté de la mascotte (« 200 conversations ») ne se coupe pas : le titre
+  // étroit prend la taille qui le fait tenir. La place réelle va de la mascotte au bord de la carte, moins 8 px (mesuré à
+  // 320 px : 153 px pour e-filleul, 156 px pour e-parrain), et il prend le relais sous 390 px (la largeur de la maquette) :
+  // plus étroit, celui du téléphone élargirait la carte (8 px de défilement mesurés à 375 px).
+  const groupeMax = Math.max(...francais(titre).split(" ").filter(Boolean).map(largeurTitre));
+  const dispoReel = (carte: number) => carte - (s.gauche + largeurTel) - 8;
+  const serre = groupeMax > (dispoEtroit * 24) / TITRE_ETROIT;
+  const tailleEtroite = serre ? Math.min(TITRE_ETROIT, Math.floor((24 * dispoReel(CARTE_MINI)) / groupeMax)) : TITRE_ETROIT;
+  const ligneEtroite = Math.round((tailleEtroite * LIGNE_ETROITE) / TITRE_ETROIT);
+  const lignesEtroit = serre ? couperTitre(titre, (dispoReel(CARTE_MINI) * 24) / tailleEtroite) : couperTitre(titre, (dispoEtroit * 24) / TITRE_ETROIT);
+  const basculeEtroit = groupeMax > dispoTel ? CARTE_TELEPHONE + 40 - 1 : ECRAN_ETROIT;
+  const apres = (lignes: number, ligne: number) => {
+    const bloc = pt + lignes * ligne;
+    return Math.max(0, PAD_HAUT + Math.max(mh, bloc) + marge - Math.max(10 + hautTel, PAD_HAUT + bloc));
+  };
+  const apresEtroit = apres(lignesEtroit.length, ligneEtroite);
+  // Entre 360 et 389 px, le même titre étroit en plus grand : la taille qui fait tenir le groupe à 360 px (21 px pour
+  // « 200 conversations »), tant que ses lignes sont les mêmes qu'en dessous ; sous 360 px, il redescend à tailleEtroite.
+  let bande: { taille: number; ligne: number; apres: number } | undefined;
+  if (basculeEtroit > ECRAN_ETROIT) {
+    // 6 px de marge : à 360 px, la cellule du titre est un peu plus étroite que ce calcul (3 px de défilement mesurés sans).
+    const place = dispoReel(ECRAN_ETROIT + 1 - 40) - 6;
+    const taille = Math.min(24, Math.floor((24 * place) / groupeMax));
+    const lignes = couperTitre(titre, (place * 24) / taille);
+    const ligne = Math.round((taille * LIGNE_ETROITE) / TITRE_ETROIT);
+    if (taille > tailleEtroite && lignes.join("|") === lignesEtroit.join("|")) bande = { taille, ligne, apres: apres(lignes.length, ligne) };
+  }
+  return { s, cote, droite, titreMax, decalage, apresOrdi, apresTel, largeurTel, hautTel, gaucheTel, pt, lignesTel, dispoTel, lignesEtroit, dispoEtroit, apresEtroit, tailleEtroite, ligneEtroite, basculeEtroit, bande };
 }
 
 /** La largeur disponible pour le titre du téléphone (exposée pour les essais). */
@@ -921,11 +940,11 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
     const titreTel =
       `<div class="m-t-tel" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
       `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-lignes m-encre" style="${styleTitre()}color:${j.encre};text-align:center;">` +
-      c.lignesTel.map((l) => echapper(souple(l, c.dispoTel))).join("<br>") +
+      c.lignesTel.map((l) => echapper(l)).join("<br>") +
       `</td></tr></table></div>` +
       // Sous 360 px, une troisième coupure : toujours collée à la mascotte, aussi large que sa ligne la plus longue.
       `<div class="m-t-etroit" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
-      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-encre" style="${styleTitre()}font-size:${TITRE_ETROIT}px;line-height:${LIGNE_ETROITE}px;letter-spacing:-0.5px;color:${j.encre};text-align:center;">` +
+      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-etroit-l m-encre" style="${styleTitre()}font-size:${(c.bande ?? { taille: c.tailleEtroite }).taille}px;line-height:${(c.bande ?? { ligne: c.ligneEtroite }).ligne}px;letter-spacing:-0.5px;color:${j.encre};text-align:center;">` +
       c.lignesEtroit.map((l) => echapper(l)).join("<br>") +
       `</td></tr></table></div>`;
     blocs.push({
@@ -1087,16 +1106,23 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
   // Sous 360 px d'écran (iPhone SE de première génération, petits Android) : la carte ne doit jamais dépasser l'écran.
   // Marge intérieure de 20 px, lien et bouton rapprochés (8 px), bouton à 10 px de côté ; le titre à côté de la mascotte
   // prend sa troisième coupure, en 20 px.
+  // Le titre étroit remplace celui du téléphone sous 360 px, ou sous 390 px quand un groupe insécable ne tiendrait pas.
+  // Ce bloc vient avant celui des 360 px : sous 360 px, l'écart et la taille de ce dernier l'emportent.
   const etroit =
+    (c
+      ? `@media only screen and (max-width:${c.basculeEtroit}px){` +
+        `.m-t-tel{display:none!important;}` +
+        `.m-t-etroit{display:block!important;max-height:none!important;overflow:visible!important;}` +
+        `.m-apres{padding-top:${(c.bande ?? { apres: c.apresEtroit }).apres}px!important;}` +
+        `}`
+      : "") +
     `@media only screen and (max-width:${ECRAN_ETROIT}px){` +
     `.m-pad{padding-left:${PAD_X_ETROIT}px!important;padding-right:${PAD_X_ETROIT}px!important;}` +
     `.m-lien-td{padding-right:8px!important;}` +
     `.m-bouton{padding-left:10px!important;padding-right:10px!important;}` +
     (c
-      ? `.m-t-tel{display:none!important;}` +
-        `.m-t-etroit{display:block!important;max-height:none!important;overflow:visible!important;}` +
-        `.m-coin-t{padding-right:8px!important;}` +
-        `.m-apres{padding-top:${c.apresEtroit}px!important;}`
+      ? `.m-coin-t{padding-right:8px!important;}` +
+        (c.bande ? `.m-t-etroit-l{font-size:${c.tailleEtroite}px!important;line-height:${c.ligneEtroite}px!important;}.m-apres{padding-top:${c.apresEtroit}px!important;}` : "")
       : "") +
     `}`;
 
