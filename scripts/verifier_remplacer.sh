@@ -16,12 +16,19 @@ porte="${2:-https://megga-agents.api-963.workers.dev}"
 [[ "$porte" =~ ^https:// || "$porte" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?$ ]] || { echo "l'adresse de la porte doit commencer par https://"; exit 2; }
 attente_min="${MEGGA_ATTENTE_MIN:-30}"
 pause_s="${MEGGA_PAUSE_S:-60}"
-[[ "$attente_min" =~ ^[0-9]+$ && "$pause_s" =~ ^[0-9]+$ ]] || { echo "MEGGA_ATTENTE_MIN et MEGGA_PAUSE_S : des nombres entiers"; exit 2; }
+[[ "$attente_min" =~ ^(0|[1-9][0-9]*)$ && "$pause_s" =~ ^[1-9][0-9]*$ ]] || { echo "MEGGA_ATTENTE_MIN : un nombre entier ; MEGGA_PAUSE_S : un nombre entier d'au moins 1"; exit 2; }
 admin=$(security find-generic-password -a megga-agents -s megga-agents-admin -w 2>/dev/null) || { echo "jeton d'administration introuvable dans le trousseau"; exit 2; }
 # L'en-tête par un fichier de configuration de curl (printf est interne au shell) : jamais dans ps.
 lire() { curl -sS --fail-with-body -m 30 -K <(printf 'header = "authorization: Bearer %s"\n' "$admin") "$1"; }
-# Les relevés pris avant ce lancement ne comptent pas (un « garder » du même commit porte la même étiquette).
-depuis_ms=$(( $(date +%s) * 1000 ))
+# Les relevés pris avant ce lancement ne comptent pas (un « garder » du même commit porte la même étiquette). L'heure
+# vient de la porte (en-tête Date, sans jeton), pas du Mac : releve_le est écrit à l'horloge de Cloudflare. La seconde
+# suivante, pour qu'aucun relevé pris avant le lancement ne compte.
+depuis_ms=$(curl -sS -o /dev/null -D - -m 30 "$porte/" | node -e '
+  let d = ""; process.stdin.on("data", (c) => (d += c)).on("end", () => {
+    const m = /^date:\s*(.+?)\s*$/im.exec(d); const t = m ? Date.parse(m[1]) : NaN;
+    if (!Number.isFinite(t)) process.exit(3);
+    process.stdout.write(String(t + 1000));
+  });') || { unset admin; echo "la porte ne rend pas son heure (en-tête Date)"; exit 2; }
 
 # Toutes les pages des relevés du jour : une ligne par client actif, « id révision âge_en_minutes ancien|neuf ».
 # Une page illisible fait échouer etat (2) : jamais une liste partielle.
@@ -42,11 +49,11 @@ etat() {
           const age = c.releve_le ? Math.round((Date.now() - c.releve_le) / 60000) : "jamais";
           lignes.push(`${c.id} ${rev} ${age} ${c.releve_le && c.releve_le >= depuis ? "neuf" : "ancien"}`);
         }
-        lignes.push(`suivant ${r.suivant ?? ""}`);
+        lignes.push(`=suivant ${r.suivant ?? ""}`); // « = » : jamais dans un identifiant de client
         process.stdout.write(lignes.join("\n") + "\n");
       });') || return 2
-    suivant=$(printf '%s\n' "$sortie" | sed -n 's/^suivant //p')
-    printf '%s\n' "$sortie" | grep -v '^suivant' || true
+    suivant=$(printf '%s\n' "$sortie" | sed -n 's/^=suivant //p')
+    printf '%s\n' "$sortie" | grep -v '^=suivant ' || true
     [ -n "$suivant" ] || break
     apres="$suivant"
   done
