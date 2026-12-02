@@ -610,6 +610,40 @@ def test_un_octet_hors_utf8_dans_les_journaux_ne_tue_pas_l_amorce(tmp_path):
     assert "un octet hors UTF-8 : \ufffd\ufffd\nla suite du journal\n" in sortie.decode("utf-8")
 
 
+LITESTREAM_LENT = """#!{python}
+import signal, sys, time
+if sys.argv[1] == "restore":
+    sys.exit(0)
+signal.signal(signal.SIGTERM, lambda *_: (time.sleep(0.3), sys.exit(0)))  # la dernière recopie prend un moment
+print("litestream pret", flush=True)
+while True:
+    time.sleep(1)
+"""
+
+
+def test_le_sigterm_et_la_fin_de_la_derniere_recopie_sont_journalises(tmp_path):
+    """La mesure de la coupure d'un « remplacer » (docs/base-cloudflare/coupure-remplacer.md, 5.1) : l'amorce journalise
+    la réception du SIGTERM, puis la sortie de Litestream après sa dernière recopie, avec la durée depuis le signal."""
+    p, _, _, reserve = amorce_seule(tmp_path, LITESTREAM_LENT, {"v": 1, "service": "normal"})
+    try:
+        lignes = []
+        for ligne in p.stdout:
+            lignes.append(ligne.decode())
+            if "litestream pret" in lignes[-1]:
+                break
+        p.send_signal(signal.SIGTERM)
+        sortie, erreurs = p.communicate(timeout=30)
+    finally:
+        p.kill()
+        p.communicate()
+        reserve.shutdown()
+    assert p.returncode == 0, erreurs.decode(errors="replace")[-1500:]
+    evenements = {e["evt"]: e for e in (json.loads(x) for x in sortie.decode().splitlines() if x.startswith("{"))}
+    assert evenements["amorce_signal"]["numero"] == signal.SIGTERM
+    fin = evenements["amorce_litestream_fin"]
+    assert fin["code"] == 0 and 0.3 <= fin["duree_s"] < 10, fin
+
+
 LITESTREAM_BAVARD = """#!{python}
 import http.server, json, os, signal, socketserver, sys
 signal.signal(signal.SIGTERM, lambda *_: os._exit(0))

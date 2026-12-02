@@ -604,3 +604,137 @@ test("les refus mis de côté : retirés à la première acceptation, la suite r
   await assert.rejects(q.a.rejouerWebhooks("jeton"));
   assert.equal(await q.a.webhooksGardes(), 1);
 });
+
+// La relance dans l'attente du démarrage (docs/base-cloudflare/coupure-remplacer.md, 5.1 ; perte-acquittee.md, R-i).
+// Une horloge d'essai : scheduler.wait avance le temps sans attendre. Les lignes du journal de demarrer() sont gardées.
+async function sousHorloge(f) {
+  const vraie = Date.now;
+  const log = console.log;
+  let decalage = 0;
+  const lignes = [];
+  Date.now = () => vraie() + decalage;
+  globalThis.scheduler = { wait: async (ms) => { decalage += ms; await new Promise((r) => setTimeout(r, 1)); } };
+  console.log = (l) => {
+    const e = JSON.parse(l);
+    if (String(e.evt).startsWith("demarrer")) lignes.push(e);
+  };
+  try {
+    return await f(lignes);
+  } finally {
+    Date.now = vraie;
+    console.log = log;
+    delete globalThis.scheduler;
+  }
+}
+
+// Un conteneur qui meurt à la demande pendant /sante, avec monitor() qui échoue à sa mort ; les lancements datés.
+function mourant(o, { sante = () => new Response("ok") } = {}) {
+  const morts = [];
+  const lances = [];
+  o.c.monitor = () => new Promise((_, rejeter) => morts.push(rejeter));
+  const start = o.c.start;
+  o.c.start = (opts) => (lances.push(Date.now()), start(opts));
+  const tuer = (raison = "exit code 137") => {
+    o.c.running = false;
+    for (const r of morts.splice(0)) r(new Error(raison));
+  };
+  o.c.getTcpPort = () => ({
+    fetch: async (u) => {
+      const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
+      o.journal.push(["conteneur", chemin]);
+      if (chemin === "/sante") return sante(tuer);
+      return new Response("ok");
+    },
+  });
+  return { lances, tuer };
+}
+
+test("un conteneur vu allumé à l'entrée qui meurt pendant l'attente est relancé, sans attendre 180 s ; la raison est gardée", () =>
+  sousHorloge(async (lignes) => {
+    const o = objet({ running: true, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
+    o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+    let n = 0;
+    const m = mourant(o, {
+      sante: (tuer) => {
+        n++;
+        if (n === 1) throw new TypeError("Network connection lost"); // l'agonie : vu « en marche », muet
+        if (n === 2) return (tuer(), Promise.reject(new TypeError("Network connection lost")));
+        return new Response("ok");
+      },
+    });
+    const debut = Date.now();
+    await o.a.demarrer();
+    assert.equal(m.lances.length, 1, "relancé une fois");
+    assert.ok(Date.now() - debut < 10_000, `prêt en ${Date.now() - debut} ms, pas 180 s`);
+    assert.deepEqual(lignes.map((l) => [l.evt, l.running ?? l.n]), [["demarrer", true], ["demarrer_relance", 1]]);
+    assert.equal(lignes[1].raison, "exit code 137");
+    assert.equal(lignes[1].attente_ms, 5_000, "sur Neon, une courte pause");
+  }));
+
+test("un conteneur qui ne tient jamais : trois relances au plus, puis « le conteneur ne répond pas », bien avant 180 s", () =>
+  sousHorloge(async (lignes) => {
+    const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
+    o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+    const m = mourant(o, { sante: (tuer) => (tuer(), Promise.reject(new TypeError("Network connection lost"))) });
+    const debut = Date.now();
+    await assert.rejects(() => o.a.demarrer(), /le conteneur ne répond pas/);
+    assert.equal(m.lances.length, 4, "le lancement d'entrée, puis trois relances");
+    assert.deepEqual(lignes.filter((l) => l.evt === "demarrer_relance").map((l) => l.n), [1, 2, 3]);
+    assert.ok(Date.now() - debut < 30_000);
+  }));
+
+test("sous l'option B, la relance attend 45 s depuis la dernière fois où l'ancien conteneur a été vu allumé ; un conteneur lancé par ce démarrage ne fait pas attendre", () =>
+  sousHorloge(async (lignes) => {
+    const o = objet({ classe: Atelier, nom: "megga", running: true, env: { PORTE_URL: "https://porte" } });
+    await o.a.recopie().activer();
+    let n = 0;
+    let mort = null;
+    const m = mourant(o, {
+      sante: (tuer) => {
+        n++;
+        if (n <= 3) throw new TypeError("Network connection lost");
+        if (n === 4) return ((mort = Date.now()), tuer(), Promise.reject(new TypeError("Network connection lost")));
+        return new Response("ok");
+      },
+    });
+    await o.a.demarrer();
+    assert.equal(m.lances.length, 1);
+    assert.ok(m.lances[0] - mort >= 45_000, `bail neuf ${m.lances[0] - mort} ms après la dernière vue allumée`);
+    assert.ok(m.lances[0] - mort < 46_000);
+    assert.ok(lignes[1].attente_ms > 44_000);
+
+    // Arrêté à l'entrée : lancé tout de suite ; mort pendant son démarrage, relancé après la seule pause.
+    const b = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+    await b.a.recopie().activer();
+    let k = 0;
+    const mb = mourant(b, { sante: (tuer) => (++k === 1 ? (tuer(), Promise.reject(new TypeError("perdu"))) : new Response("ok")) });
+    const debut = Date.now();
+    await b.a.demarrer();
+    assert.equal(mb.lances.length, 2);
+    assert.ok(mb.lances[0] - debut < 1_000, "à l'entrée, aucune attente");
+    assert.ok(mb.lances[1] - mb.lances[0] < 6_000, "aucune ancienne instance vue allumée : pas de 45 s");
+  }));
+
+test("la relance respecte le gel posé pendant la pause et le délai d'un refus de l'amorce", () =>
+  sousHorloge(async () => {
+    const o = objet({ classe: Atelier, nom: "megga", running: true, env: { PORTE_URL: "https://porte" } });
+    await o.a.recopie().activer();
+    const m = mourant(o, {
+      sante: (tuer) => {
+        tuer();
+        o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false }); // posé pendant l'attente
+        return Promise.reject(new TypeError("perdu"));
+      },
+    });
+    await assert.rejects(() => o.a.demarrer(), /gelée/);
+    assert.equal(m.lances.length, 0, "rien ne démarre");
+    const e = await o.a.recopie().charger();
+    assert.deepEqual([e.incarnation, e.bail, e.retires], [null, null, []], "ni l'incarnation, ni un bail tiré puis retiré");
+
+    const r = objet({ running: true, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
+    r.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+    r.stock.set("refus", { n: 1, raison: "réserve muette", jusqua: Date.now() + 600_000 });
+    const mr = mourant(r, { sante: (tuer) => (tuer(), Promise.reject(new TypeError("perdu"))) });
+    await assert.rejects(() => r.a.demarrer(), /refus de l'amorce, nouvel essai après/);
+    assert.equal(mr.lances.length, 0);
+  }));

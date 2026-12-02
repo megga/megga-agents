@@ -99,6 +99,13 @@ const PASSE_NEON_MS = 3_600_000;
 // Le temps laissé au conteneur pour démarrer à froid : il en met une à deux minutes (alertes du 17.11.2026). La
 // porte abandonnait après une vingtaine de secondes, et le message attendait une minute de plus pour être rejoué.
 const DEMARRAGE_MS = 180 * 1000;
+// Un conteneur vu arrêté pendant cette attente est relancé, au plus autant de fois, après une pause : la requête n'attend
+// plus 180 s un conteneur parti (docs/base-cloudflare/coupure-remplacer.md, 5.1).
+const RELANCES_MAX = 3;
+const RELANCE_PAUSE_MS = 5_000;
+// Sous l'option B, un bail neuf ne se tire que 45 s (le shutdown-timeout de Litestream, noyau/amorce.py) après la dernière
+// fois où l'ancien conteneur a été vu allumé : sa dernière recopie a le temps de finir (perte-acquittee.md, R-i).
+const BAIL_APRES_ALLUME_MS = 45_000;
 
 /** Le jeton des routes internes d'un client : HMAC du jeton d'administration et de son nom. */
 export async function jetonInterne(admin, nom) {
@@ -560,23 +567,46 @@ export class Conteneur extends DurableObject {
   async demarrer() {
     if (await this.gel()) throw new Error("cellule gelée");
     const c = this.ctx.container;
-    if (!c.running) {
-      const refus = await this.ctx.storage.get("refus");
-      if (refus && Date.now() < refus.jusqua) throw new Error(`refus de l'amorce, nouvel essai après ${new Date(refus.jusqua).toISOString()}`);
-      const env = await this.environnement();
-      // Le commit déployé (wrangler deploy --tag), quand l'image construite par Cloudflare ne le connaît pas.
-      const revision = this.env.VERSION_PORTE?.tag;
-      if (revision) env.MEGGA_REVISION = revision;
-      if (await this.recopie().active()) await this.demarrerRecopie(c, env);
-      else {
-        if (await this.gel()) throw new Error("cellule gelée"); // posé pendant les attentes ci-dessus
-        c.start({ enableInternet: true, env });
+    const allumeALEntree = Boolean(c.running);
+    // L'instant où le conteneur trouvé allumé à l'entrée a été vu allumé pour la dernière fois (null : il était arrêté).
+    let vuAllume = c.running ? Date.now() : null;
+    if (!c.running) await this.lancerConteneur(c);
+    // La raison d'un arrêt, quand la plateforme la donne (monitor() se résout ou échoue à la sortie du conteneur). Suivie
+    // seulement quand le conteneur ne répond pas tout de suite : pas à chaque requête.
+    let raison = null;
+    let suivi = false;
+    const suivre = () => {
+      // Une ligne seulement quand le conteneur ne répond pas tout de suite (pas à chaque requête) : l'état vu à l'entrée,
+      // qui départage les deux lectures de coupure-remplacer.md (2.3).
+      if (!suivi) console.log(JSON.stringify({ evt: "demarrer", objet: this.ctx.id.toString(), running: allumeALEntree }));
+      suivi = true;
+      raison = null;
+      try {
+        c.monitor?.().then(() => (raison = "sortie"), (e) => (raison = String(e?.message ?? e).slice(0, 200)));
+      } catch (e) {
+        raison = String(e?.message ?? e).slice(0, 200);
       }
-    }
+    };
     await c.setInactivityTimeout(INACTIVITE_MS);
     const port = c.getTcpPort(this.constructor.port);
     let derniere;
+    let relances = 0;
     for (const fin = Date.now() + DEMARRAGE_MS; Date.now() < fin; ) {
+      if (!c.running) {
+        if (relances === RELANCES_MAX) break;
+        relances++;
+        let attente = RELANCE_PAUSE_MS;
+        if (vuAllume !== null && (await this.recopie().active())) attente = Math.max(attente, vuAllume + BAIL_APRES_ALLUME_MS - Date.now());
+        console.log(JSON.stringify({ evt: "demarrer_relance", objet: this.ctx.id.toString(), n: relances, attente_ms: attente, raison }));
+        if (Date.now() + attente >= fin) break;
+        await scheduler.wait(attente);
+        if (this.arret) await this.arret; // un arrêt doux en cours va au bout avant de relancer (comme pret)
+        if (await this.gel()) throw new Error("cellule gelée"); // posé pendant la pause : rien n'est touché
+        await this.lancerConteneur(c);
+        suivre();
+        continue;
+      }
+      if (vuAllume !== null && !relances) vuAllume = Date.now();
       let refus = null;
       try {
         const r = await port.fetch(santeDe(this), { signal: AbortSignal.timeout(1000) });
@@ -603,9 +633,25 @@ export class Conteneur extends DurableObject {
         await this.arreterEnDouceur("refus de l'amorce");
         throw new Error(`refus de l'amorce : ${refus}`);
       }
+      if (!suivi) suivre();
       await scheduler.wait(200);
     }
     throw new Error("le conteneur ne répond pas", { cause: derniere });
+  }
+
+  /** Lance le conteneur arrêté : le refus de l'amorce et le gel respectés, l'option B par son bail. */
+  async lancerConteneur(c) {
+    const refus = await this.ctx.storage.get("refus");
+    if (refus && Date.now() < refus.jusqua) throw new Error(`refus de l'amorce, nouvel essai après ${new Date(refus.jusqua).toISOString()}`);
+    const env = await this.environnement();
+    // Le commit déployé (wrangler deploy --tag), quand l'image construite par Cloudflare ne le connaît pas.
+    const revision = this.env.VERSION_PORTE?.tag;
+    if (revision) env.MEGGA_REVISION = revision;
+    if (await this.recopie().active()) await this.demarrerRecopie(c, env);
+    else {
+      if (await this.gel()) throw new Error("cellule gelée"); // posé pendant les attentes ci-dessus
+      c.start({ enableInternet: true, env });
+    }
   }
 
   /** L'incarnation de l'annuaire (les clients), ou undefined (l'atelier n'y est pas). */
