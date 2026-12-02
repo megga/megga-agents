@@ -111,7 +111,7 @@ test("une alerte part une fois par genre tant qu'il reste en cours, puis une foi
   // Rendu par le gabarit, en clair : le genre, son message et son heure, et le lien vers l'état de la base.
   assert.ok(brut(m.text).includes(`base_export : aucun export réussi depuis 49 h, ${heureUtc(T0)}`), m.text);
   assert.ok(brut(m.text).includes(`Voir la base : ${LIEN_BASE}`) && m.html.includes(`href="${LIEN_BASE}"`));
-  assert.ok(m.html.includes("https://megga.ai/courriels/") && !/megga\.ch/.test(m.html + m.text));
+  assert.ok(m.html.includes("https://megga-ai.api-963.workers.dev/courriels/") && !/megga\.ch/.test(m.html + m.text));
   assert.ok(!m.text.includes("ancienne") && !m.html.includes("ancienne")); // une alerte déjà levée ne part pas
 
   // La même alerte encore en cours, même répétée (son compte avance) : rien de plus.

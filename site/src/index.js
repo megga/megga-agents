@@ -12,6 +12,12 @@
 
 const HOTE = "megga.ai";
 
+// Tant que megga.ai ne doit pas se voir (décision de Julien du 02.12.2026), le Worker répond à une adresse provisoire de
+// Cloudflare : SITE_HOTE, par exemple megga-ai.api-963.workers.dev. Sans SITE_HOTE, il sert megga.ai, comme avant. À
+// l'adresse provisoire : rien pour les moteurs de recherche (robots.txt, en-tête noindex) et aucun renvoi vers l'application.
+const hoteDe = (env) => (typeof env?.SITE_HOTE === "string" && env.SITE_HOTE ? env.SITE_HOTE : HOTE);
+const provisoire = (env) => hoteDe(env) !== HOTE;
+
 // Les scripts écrits dans les pages (le thème, la page Contact) : leurs empreintes, calculées par reprendre-maquette.mjs
 // quand la maquette change (empreintes.json). Tout autre script est refusé par le navigateur.
 import EMPREINTES from "../empreintes.json" with { type: "json" };
@@ -77,8 +83,8 @@ export function securityTxt(env, maintenant = Date.now()) {
     `Contact: mailto:${env.CONTACT}`,
     `Expires: ${expire}`,
     "Preferred-Languages: fr, en",
-    `Policy: https://${HOTE}/mentions-legales/#4-signaler-une-faille`,
-    `Canonical: https://${HOTE}/.well-known/security.txt`,
+    `Policy: https://${hoteDe(env)}/mentions-legales/#4-signaler-une-faille`,
+    `Canonical: https://${hoteDe(env)}/.well-known/security.txt`,
     "",
   ].join("\n");
 }
@@ -185,7 +191,7 @@ async function dansLePlafond(env) {
  */
 export async function envoyerContact(requete, env) {
   if (requete.method !== "POST") return nonPermise("POST");
-  if (requete.headers.get("origin") !== `https://${HOTE}`) return vide(403);
+  if (requete.headers.get("origin") !== `https://${hoteDe(env)}`) return vide(403);
   if (!(requete.headers.get("content-type") ?? "").startsWith("application/json")) return vide(415);
   if (!env.COURRIEL || !env.CONTACT || !env.EXPEDITEUR) return vide(503);
   if (env.LIMITE) {
@@ -231,32 +237,48 @@ const lecture = (requete) => requete.method === "GET" || requete.method === "HEA
 
 export default {
   async fetch(requete, env) {
-    const url = new URL(requete.url);
-    // https seulement, sur megga.ai seulement : www et http y renvoient, chemin et paramètres gardés.
-    if (url.hostname !== HOTE || url.protocol !== "https:") {
-      url.protocol = "https:";
-      url.hostname = HOTE;
-      url.port = "";
-      return avecEntetes(Response.redirect(url.toString(), 301));
-    }
-    const chemin = url.pathname;
-    if (chemin === "/contact/envoyer") return envoyerContact(requete, env);
-    if (!lecture(requete)) return nonPermise("GET, HEAD");
-    if (chemin === "/" || chemin === "/index.html") return avecEntetes(Response.redirect(env.APP_URL || `https://app.${HOTE}`, 302));
-    if (chemin === "/.well-known/security.txt") {
-      const t = securityTxt(env);
-      return t ? avecEntetes(new Response(requete.method === "HEAD" ? null : t, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } })) : introuvable(requete, env);
-    }
-    if (chemin === "/.well-known/microsoft-identity-association.json") {
-      if (!/^[0-9a-f-]{36}$/.test(env.MICROSOFT_APPLICATION_ID ?? "")) return introuvable(requete, env);
-      return avecEntetes(Response.json({ associatedApplications: [{ applicationId: env.MICROSOFT_APPLICATION_ID }] }));
-    }
-    if (chemin === "/404" || chemin === "/404.html") return introuvable(requete, env);
-    const r = await env.ASSETS.fetch(requete);
-    if (r.status === 404) return introuvable(requete, env);
-    const s = avecEntetes(r);
-    // Les polices et les images des e-mails se chargent depuis une messagerie : une police demande CORS (Apple Mail).
-    if (chemin.startsWith("/polices/") || chemin.startsWith("/courriels/")) s.headers.set("access-control-allow-origin", "*");
+    const r = await repondre(requete, env);
+    if (!provisoire(env)) return r;
+    const s = new Response(r.body, r);
+    s.headers.set("x-robots-tag", "noindex, nofollow, noarchive");
     return s;
   },
 };
+
+async function repondre(requete, env) {
+  const hote = hoteDe(env);
+  const url = new URL(requete.url);
+  // https seulement, sur l'adresse du site seulement : www et http y renvoient, chemin et paramètres gardés.
+  if (url.hostname !== hote || url.protocol !== "https:") {
+    url.protocol = "https:";
+    url.hostname = hote;
+    url.port = "";
+    return avecEntetes(Response.redirect(url.toString(), 301));
+  }
+  const chemin = url.pathname;
+  if (chemin === "/contact/envoyer") return envoyerContact(requete, env);
+  if (!lecture(requete)) return nonPermise("GET, HEAD");
+  if (chemin === "/robots.txt" && provisoire(env)) {
+    return avecEntetes(new Response(requete.method === "HEAD" ? null : "User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } }));
+  }
+  if (chemin === "/" || chemin === "/index.html") {
+    // À l'adresse provisoire, la racine n'est rien : ni vitrine ni renvoi vers l'application.
+    if (provisoire(env)) return introuvable(requete, env);
+    return avecEntetes(Response.redirect(env.APP_URL || `https://app.${HOTE}`, 302));
+  }
+  if (chemin === "/.well-known/security.txt") {
+    const t = securityTxt(env);
+    return t ? avecEntetes(new Response(requete.method === "HEAD" ? null : t, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } })) : introuvable(requete, env);
+  }
+  if (chemin === "/.well-known/microsoft-identity-association.json") {
+    if (!/^[0-9a-f-]{36}$/.test(env.MICROSOFT_APPLICATION_ID ?? "")) return introuvable(requete, env);
+    return avecEntetes(Response.json({ associatedApplications: [{ applicationId: env.MICROSOFT_APPLICATION_ID }] }));
+  }
+  if (chemin === "/404" || chemin === "/404.html") return introuvable(requete, env);
+  const r = await env.ASSETS.fetch(requete);
+  if (r.status === 404) return introuvable(requete, env);
+  const s = avecEntetes(r);
+  // Les polices et les images des e-mails se chargent depuis une messagerie : une police demande CORS (Apple Mail).
+  if (chemin.startsWith("/polices/") || chemin.startsWith("/courriels/")) s.headers.set("access-control-allow-origin", "*");
+  return s;
+}

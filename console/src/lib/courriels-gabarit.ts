@@ -6,10 +6,14 @@
 // Il rend du HTML d'e-mail (tableaux, styles en ligne, aucune position absolue) et la version texte à côté. Les textes fixes
 // sont ceux de la maquette, au mot près ; les valeurs arrivent en paramètres, passent par `francais` puis sont échappées.
 
-/** Toutes les images des e-mails sont servies d'ici (copie de site/public/courriels/). */
-export const ADRESSE_IMAGES = "https://megga.ai/courriels";
+/**
+ * Toutes les images des e-mails sont servies d'ici (copie de site/public/courriels/). Le site répond à son adresse provisoire
+ * tant que megga.ai ne se voit pas (Julien, 02.12.2026, site/README.md) : le jour où megga.ai revient, remettre
+ * https://megga.ai ici et dans ADRESSE_POLICES, avec les liens légaux.
+ */
+export const ADRESSE_IMAGES = "https://megga-ai.api-963.workers.dev/courriels";
 /** Poppins, servie par le site (licence SIL OFL) : aucune requête chez un tiers. */
-export const ADRESSE_POLICES = "https://megga.ai/polices";
+export const ADRESSE_POLICES = "https://megga-ai.api-963.workers.dev/polices";
 export const SUPPORT = "support@megga.ai";
 const ADRESSE_POSTALE = "584 Castro St, San Francisco, CA 94114";
 

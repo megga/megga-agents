@@ -127,7 +127,7 @@ test("la porte rend la nouvelle forme avec le gabarit, l'ancienne en texte seul 
       const m = envoyes.pop();
       assert.deepEqual(m, { to: COURRIEL.a, from: { email: "alertes@megga.ai", name: "MEGGA" }, subject: rendu.sujet, text: rendu.texte, html: rendu.html });
       assert.ok(!/megga\.ch/.test(m.html + m.text), d.id); // les images viennent de megga.ai
-      assert.ok(m.html.includes("https://megga.ai/courriels/") && m.html.includes(`href="${d.lien}"`), d.id);
+      assert.ok(m.html.includes("https://megga-ai.api-963.workers.dev/courriels/") && m.html.includes(`href="${d.lien}"`), d.id);
     }
   assert.ok(rendreCourriel(PERMIS["i-regle"], { theme: "sombre" }).html !== rendreCourriel(PERMIS["i-regle"]).html);
   // Le code du filleul et les nombres arrivent dans l'e-mail ; un nom d'entreprise est échappé.

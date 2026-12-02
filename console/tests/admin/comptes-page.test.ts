@@ -47,7 +47,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/link", async () => {
   const { createElement } = await import("react");
-  return { default: (p: { href: string; className?: string; children?: ReactNode }) => createElement("a", { href: p.href, className: p.className }, p.children) };
+  return { useLinkStatus: () => ({ pending: false }), default: (p: { href: string; className?: string; children?: ReactNode }) => createElement("a", { href: p.href, className: p.className }, p.children) };
 });
 vi.mock("@/lib/admin/atelier", async (original) => {
   const vrai = await original<typeof import("@/lib/admin/atelier")>();

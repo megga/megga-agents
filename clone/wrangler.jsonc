@@ -71,7 +71,7 @@
     "SECURITE_CONTACT": "mailto:support@megga.ai",
     // La politique du signalement des failles (docs/clone-agent/22, § 7) : sur le site, mentions légales, § 4 (lot 1 de
     // l'audit). La ligne Policy de security.txt ; à déployer après le site, qui sert la page.
-    "SECURITE_POLITIQUE": "https://megga.ai/mentions-legales/#4-signaler-une-faille"
+    "SECURITE_POLITIQUE": "https://megga-ai.api-963.workers.dev/mentions-legales/#4-signaler-une-faille"
   }
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
   // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du

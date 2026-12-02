@@ -2,31 +2,33 @@
 
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
-import { useState } from "react";
+import { use, useState } from "react";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Icone } from "@/components/admin/icones";
+import { actifSi, EnRoute, FournirBarre, useActif } from "@/components/admin/lien-en-route";
 import { MarqueDossierOuvert, MarquePagePleine } from "@/components/admin/rail-dossiers";
 import { initiale } from "@/components/console/avatar";
 import { TA } from "@/lib/admin/textes";
 
 // La liste des clients et la place du dossier. Large (1000 de cadre et plus) : les deux côte à côte. Plus étroit : l'un ou
 // l'autre ; la liste tant qu'aucun client n'est choisi, le dossier dès qu'il l'est (avec son retour). La recherche se fait ici,
-// dans le navigateur, sur une liste déjà bornée au périmètre.
+// dans le navigateur, sur une liste déjà bornée au périmètre. La liste arrive en promesse (layout.tsx) : lue en même temps que
+// le dossier, et non avant lui ; le cadre attend les deux ensemble, sans attente propre qui retarderait la liste (Suspense).
+// Le client cliqué prend l'allure du choisi tout de suite (EnRoute, data-actif) ; aria-current reste au dossier affiché ; rien
+// n'est préchargé.
 
 export type LigneListe = { id: string; nom: string; agent: string | null; etat: string; classe: string; rang: number };
+/** La liste lue dans l'atelier (layout.tsx) ; erreur : l'atelier n'a pas répondu ; porteMuette : la porte non plus. */
+export type ListeClientsLue = { lignes: LigneListe[]; erreur: string | null; porteMuette: boolean };
 
-export function CadreClients({ lignes, erreur, porteMuette, peutCreer, children }: {
-  lignes: LigneListe[];
-  erreur: string | null;
-  porteMuette: boolean;
-  peutCreer: boolean;
-  children: React.ReactNode;
-}) {
+export function CadreClients({ liste, peutCreer, children }: { liste: Promise<ListeClientsLue>; peutCreer: boolean; children: React.ReactNode }) {
+  const { lignes, erreur, porteMuette } = use(liste);
   const segment = useSelectedLayoutSegment();
   const nouveau = useSearchParams().get("nouveau") === "1";
   const choisi = segment ? decodeURIComponent(segment) : null;
   const ouvert = choisi !== null || (nouveau && peutCreer);
   const [recherche, setRecherche] = useState("");
+  const [montre, signaler] = useActif<string>(choisi);
   const q = recherche.trim().toLocaleLowerCase("fr");
   const vues = q ? lignes.filter((l) => [l.nom, l.agent, l.id, l.etat].some((v) => v?.toLocaleLowerCase("fr").includes(q))) : lignes;
   const Titre = choisi ? "h2" : "h1";
@@ -54,25 +56,30 @@ export function CadreClients({ lignes, erreur, porteMuette, peutCreer, children 
         </label>
         {erreur && <Bandeau>{erreur}</Bandeau>}
         {porteMuette && <Bandeau etat="warn">{TA.porteMuette}</Bandeau>}
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
-          {vues.map((l, i) => (
-            <Link
-              key={l.id}
-              href={`/admin/clients/${encodeURIComponent(l.id)}`}
-              aria-label={l.nom}
-              aria-describedby={`kd-etat-${i}`}
-              aria-current={l.id === choisi ? "page" : undefined}
-              className="flex flex-none items-center gap-3.5 rounded-[14px] px-3 py-[11px] text-left transition-colors hover:bg-carte aria-[current=page]:bg-champ @max-[1000px]:aria-[current=page]:bg-transparent"
-            >
-              <span aria-hidden className="grid size-10 flex-none place-items-center rounded-full bg-ink text-[15px] font-[600] text-bg">{initiale(l.nom)}</span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <b className="truncate text-[15px] leading-[22px] font-[500] text-ink">{l.nom}</b>
-                <span id={`kd-etat-${i}`} className={"truncate text-[13px] leading-[18px] " + l.classe}>{l.etat}</span>
-              </span>
-            </Link>
-          ))}
-          {!erreur && vues.length === 0 && <p className="m-0 px-3 py-2 text-[14px] text-faint">{lignes.length ? TA.aucunClientTrouve : TA.videClients}</p>}
-        </div>
+        <FournirBarre value={signaler}>
+          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
+            {vues.map((l, i) => (
+              <Link
+                key={l.id}
+                href={`/admin/clients/${encodeURIComponent(l.id)}`}
+                prefetch={false}
+                aria-label={l.nom}
+                aria-describedby={`kd-etat-${i}`}
+                aria-current={l.id === choisi ? "page" : undefined}
+                data-actif={actifSi(l.id === montre)}
+                className="flex flex-none items-center gap-3.5 rounded-[14px] px-3 py-[11px] text-left transition-colors hover:bg-carte data-actif:bg-champ @max-[1000px]:aria-[current=page]:data-actif:bg-transparent"
+              >
+                <EnRoute cle={l.id} />
+                <span aria-hidden className="grid size-10 flex-none place-items-center rounded-full bg-ink text-[15px] font-[600] text-bg">{initiale(l.nom)}</span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <b className="truncate text-[15px] leading-[22px] font-[500] text-ink">{l.nom}</b>
+                  <span id={`kd-etat-${i}`} className={"truncate text-[13px] leading-[18px] " + l.classe}>{l.etat}</span>
+                </span>
+              </Link>
+            ))}
+            {!erreur && vues.length === 0 && <p className="m-0 px-3 py-2 text-[14px] text-faint">{lignes.length ? TA.aucunClientTrouve : TA.videClients}</p>}
+          </div>
+        </FournirBarre>
       </section>
       <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>
         {ouvert && <MarqueDossierOuvert />}

@@ -468,6 +468,8 @@ Elle passe en dernier, après l'atelier, quand ses lots sont dans `main` et que 
 - Litestream entre dans `console/Dockerfile`, et l'amorce s'y écrit en Node ou en shell ;
 - sa base Neon est retrouvée et mesurée en lecture seule au début de la phase 6.
 
+**Préparé le 30.11.2026** ([phase-6.md](phase-6.md)) : la console en production vient de `megga/console-vitesse` (`megga/console-connecter-bleu` est fusionnée dans `main`) ; le plan, les lots, les risques R60 à R71 et les décisions D1 à D9. Construit depuis par les lots 1 à 8 ([phase-6-lot-1.md](phase-6-lot-1.md) à [phase-6-lot-8.md](phase-6-lot-8.md)) ; la bascule suit le déroulé 13 ([deroules.md](deroules.md)).
+
 ### 6.6 Le retrait de Neon
 
 1. Tous les clients, l'atelier et la console sur Cloudflare depuis 30 jours, sans retour arrière.
@@ -782,7 +784,7 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 | R15 | Effacement d'une personne défait par une restauration ou un retour arrière | faible | fort | registre d'effacements rejoué à chaque démarrage et par le service « restauration », joint à chaque export (ADR-014 ; essayé en phase 3) ; par le service « migration » sur la copie avant sa recopie, et sur Neon au retour (phase 4, essayé de bout en bout) | Julien |
 | R16 | Un processus du conteneur atteint la réserve | faible | fort | ADR-008 : noms internes refusés (barrière faible : aiguillage par `Host`), secret par bail remis une fois et passé par un tube, clés bornées, création seule, témoins ; reste ouvert à un code malveillant dans le noyau, qui peut lire la mémoire de Litestream (pas de restriction de ptrace sur la plateforme) ou employer sa socket de contrôle ; parade à trancher : Litestream sous un autre utilisateur | Julien |
 | R17 | Arrêt par la plateforme sans SIGTERM, ou trop court | faible | moyen | un déploiement du Worker seul n'arrête pas les conteneurs (mesuré) ; un déploiement qui change l'image les remplace, selon la documentation par SIGTERM puis SIGKILL au plus 15 minutes après, sans l'arrêt doux de la porte (R45 : notre lecture de la documentation, en 1.3, démentie le 29.11.2026) ; la maintenance d'un hôte n'est pas documentée : RPO de 2.2 dans le pire cas | Julien |
-| R18 | Écritures de sécurité de la console perdues dans une panne | faible | fort | recopie confirmée, ou D1 (question 4) | Julien |
+| R18 | Écritures de sécurité de la console perdues dans une panne | faible | fort | recopie confirmée (décidé le 30.11.2026, phase 6, lot 4) ; D1 en recours | Julien |
 | R19 | Un conteneur périmé a répondu à un message dont l'écriture est ensuite refusée (la réponse est partie, la conversation ne la garde pas) | faible | faible | le successeur ne prend le bail que si l'objet croit l'ancien arrêté ; l'ancien s'arrête au premier refus ; la perte reste dans le RPO de 2.2 | Julien |
 | R20 | Un refus de l'amorce qui dure (recopie abîmée) : la cellule ne sert pas, avec une alerte à chaque nouvel essai | faible | fort | webhooks gardés 24 heures ; alerte « refus » ; déroulés de reprise écrits (deroules.md) ; restauration à un instant donné ou depuis un export, essayées en phase 3 | Julien |
 | R21 | Un gel de plus de 24 heures perd les webhooks les plus vieux (la garde les tient 24 heures, 200 au plus) | faible | moyen | une bascule dure des minutes ; le dégel rejoue ; alerte à 100 gardés (2.2) | Julien |
@@ -830,7 +832,7 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 1. Les cibles de 2.2 conviennent-elles ? Le RPO est accepté ; restent les autres lignes.
 2. Les rétentions de 2.2, à écrire dans la politique de confidentialité : 180 jours dans la base pour les tours et le fil, 7 jours de restauration à un instant donné, 35 jours d'exports quotidiens, 12 mois d'exports mensuels ?
 3. Le créneau de bascule de Four Seasons, et faut-il prévenir les clients branchés par API ?
-4. La console : l'objection de Thomas est-elle levée ? Et ses écritures de sécurité : confirmées par la recopie, ou gardées dans D1 ?
+4. La console : l'objection de Thomas est-elle levée ? Et ses écritures de sécurité : confirmées par la recopie, ou gardées dans D1 ? **La réserve de Thomas levée par Julien le 30.11.2026** ([phase-6.md](phase-6.md), 14) ; les écritures de sécurité : **confirmées par la recopie**, décidé par Julien le 30.11.2026 (phase-6.md, 6 et D3).
 5. La date de suppression du projet Neon et de la base de la console.
 6. La création des seaux de production (`megga-recopies-eu`, `megga-recopies-us`, `megga-exports-eu`, `megga-exports-us`), de leurs verrous et de leurs règles de cycle de vie. **Faite le 29.11.2026** sur l'accord de Julien ([phase-3.md](phase-3.md), 6).
 7. La clé privée des exports : où vit-elle, qui la garde ? Et faut-il une copie mensuelle hors du compte Cloudflare ? (Proposition de la phase 3 : tirée sur le poste de Julien par `python -m noyau.sauvegarde cles`, gardée dans son gestionnaire de mots de passe et sur un support hors ligne ; la clé publique dans `porte/wrangler.jsonc`.) **Tirée le 29.11.2026**, sur l'accord de Julien (identifiant `b408f8cacc965149` ; la clé publique dans la PR 266). La copie mensuelle hors du compte reste à décider.

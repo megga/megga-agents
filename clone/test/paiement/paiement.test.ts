@@ -478,7 +478,7 @@ describe("l'abonnement", () => {
     expect(pause.sujet).toBe("Zephi est en pause");
     expect(pause.texte).toContain("Le paiement de 20\u00A0CHF");
     // La mascotte du clone (Zephi, celle d'avant l'onboarding), dans le thème clair.
-    expect(pause.html).toContain("https://megga.ai/courriels/a-pause-zephi-clair.png");
+    expect(pause.html).toContain("https://megga-ai.api-963.workers.dev/courriels/a-pause-zephi-clair.png");
     // Payé : plus d'impayé.
     await changer(sub.id, { status: "active" });
     await evenement("invoice.paid", { ...facture, status: "paid", amount_paid: 2000 });
@@ -774,7 +774,7 @@ describe("les e-mails, au gabarit commun (maquette v55)", () => {
     expect(bienvenue[0]).toMatchObject({ a: t.courriel, de: COMPTE });
     expect(bienvenue[0].texte).toContain("Bienvenue, Camille");
     expect(bienvenue[0].texte).toContain("Parler à Kumo");
-    expect(bienvenue[0].html).toContain("https://megga.ai/courriels/n-bienvenue-kumo-sombre.png");
+    expect(bienvenue[0].html).toContain("https://megga-ai.api-963.workers.dev/courriels/n-bienvenue-kumo-sombre.png");
     expect(bienvenue[0].html).toContain('href="https://app.megga.ai/clone"');
 
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
@@ -783,7 +783,7 @@ describe("les e-mails, au gabarit commun (maquette v55)", () => {
     expect(pause.sujet).toBe("Kumo est en pause");
     expect(pause.html).toContain('content="dark only"');
     expect(pause.html).toContain("#121416");
-    expect(pause.html).toContain("https://megga.ai/courriels/a-pause-kumo-sombre.png");
+    expect(pause.html).toContain("https://megga-ai.api-963.workers.dev/courriels/a-pause-kumo-sombre.png");
     expect(pause.html).not.toMatch(/a-pause-(nilo-)?(clair|sombre)\.png|a-pause-kumo-clair/);
     expect(pause.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
     for (const c of await courriels()) expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
@@ -797,7 +797,7 @@ describe("les e-mails, au gabarit commun (maquette v55)", () => {
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
     const [pause] = await duService();
     expect(pause.sujet).toBe("Nilo est en pause");
-    expect(pause.html).toContain("https://megga.ai/courriels/a-pause-clair.png");
+    expect(pause.html).toContain("https://megga-ai.api-963.workers.dev/courriels/a-pause-clair.png");
     expect(pause.html).toContain('content="light only"');
   });
 });

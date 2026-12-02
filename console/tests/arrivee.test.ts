@@ -14,7 +14,8 @@ import { baseEssai, membre, roleVide } from "./admin/aides";
 // seule entreprise, la règle de l'espace) y est aussitôt renvoyé vers l'espace de son entreprise, jamais vers la vue d'ensemble.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null }));
-vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+// after : hors d'une requête, le préchauffage de la coquille (prechauffage.ts) ne part pas.
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {}, after: () => {} }));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
