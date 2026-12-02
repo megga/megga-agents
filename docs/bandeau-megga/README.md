@@ -53,14 +53,14 @@ Les adresses des réseaux et des pages légales :
 
 ## Les valeurs par site
 
-megga.sh est codé ; megga.ai et megga.io restent à intégrer avec les valeurs ci-dessous. megga.dev garde son propre pied de page.
+megga.sh est codé et megga.io est en ligne avec le bandeau ; megga.ai reste à intégrer avec les valeurs ci-dessous. megga.dev garde son propre pied de page.
 
 | Site | Clé `current` | Ligne « L'écosystème » | Objet du mail | Langues | État |
 | --- | --- | --- | --- | --- | --- |
 | megga.dev | `dev` | Shield, Agents, Services | Contact from megga.dev | EN et FR | Pas de bandeau : le nouveau site de la société (megga/shield#28) garde son pied de page, décision de Thomas du 2 décembre 2026 |
 | megga.sh | `sh` | L'entreprise, Agents, Services | Prise de contact depuis megga.sh | FR et EN | Codé : tombuilds1/shield#100, pas encore fusionnée |
 | megga.ai | `ai` | L'entreprise, Shield, Services | Prise de contact depuis megga.ai | À confirmer | À faire |
-| megga.io | `io` | L'entreprise, Shield, Agents | Prise de contact depuis megga.io | FR (`lang="fr"` en ligne), EN à confirmer | À faire |
+| megga.io | `io` | L'entreprise, Shield, Agents | Prise de contact depuis megga.io | FR et EN (`/en/`) | En ligne depuis le 27 novembre 2026 (tombuilds1/megga-io) |
 
 Sur megga.dev, le logotype mène à `/` ; partout ailleurs, à `https://megga.dev`.
 
@@ -133,5 +133,5 @@ L'adresse de contact en bleu sur ce fond donne un contraste d'environ 4,9:1, au-
 
 - tombuilds1/shield#100 (megga.sh) n'est pas encore fusionnée ; megga.sh se déploie ensuite à la main, avec le workflow `megga-site.yml`. megga/shield#26 (l'ancien megga.dev) est fermée : le nouveau site a repris ses pages légales, sans le bandeau.
 - Deux liens légaux ne répondent plus depuis le nouveau megga.dev : « Plan du site » (`megga.dev/sitemap` donne 404 ; seul `sitemap.xml` existe) et « Cookies » (la page privacy n'a plus d'ancre `#cookies`). « État des services » (`shield.megga.sh/etat`) redirige vers `/status`.
-- megga.ai mène à la connexion de la plateforme (`app.megga.ai/connexion`) et megga.io est en ligne (« des services pour l'ère de l'IA ») : les liens « Agents » et « Services » répondent.
-- Les langues de megga.ai et de megga.io sont à confirmer : elles décident de la bascule FR / EN et de la langue du bandeau.
+- megga.ai mène à la connexion de la plateforme (`app.megga.ai/connexion`) et megga.io est en ligne avec le bandeau : les liens « Agents » et « Services » répondent.
+- Les langues de megga.ai sont à confirmer : elles décident de la bascule FR / EN et de la langue du bandeau.
