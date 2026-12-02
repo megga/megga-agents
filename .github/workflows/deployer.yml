@@ -7,6 +7,7 @@ name: déployer
 #   conteneurs (porte/wrangler.jsonc) n'a changé depuis le dernier déploiement de l'image.
 # - « remplacer » construit l'image : elle diffère presque toujours de celle en service, et la plateforme remplace alors
 #   chaque conteneur allumé, sans l'arrêt doux de la porte (une à deux minutes de coupure par cellule).
+#   Les objets prennent le nouveau code tout de suite (docs/base-cloudflare/code-des-objets.md).
 # « à choisir » arrête le flux avant tout déploiement : le choix se fait chaque fois.
 on:
   workflow_dispatch:
@@ -60,14 +61,37 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # « garder » : Wrangler reprend la configuration des conteneurs de la version en service ; il refuse, sans rien
       # envoyer, si les versions en service n'ont pas la même.
+      # « remplacer » passe aussi --durable-objects-code-update-mode immediate : pourquoi, docs/base-cloudflare/code-des-objets.md.
+      # « garder » garde le report de 300 s : aucun conteneur n'est remplacé.
+      # Après un « remplacer », wrangler doit avoir écrit qu'il modifiait (ou créait) chacune des trois applications de
+      # conteneurs, par son nom (ceux du journal du 30.11.2026) ; sinon le flux échoue au lieu de se dire réussi (vu une fois
+      # au banc de la console : « No changes to be made », l'ancienne image laissée). La ligne prouve une modification de
+      # l'application, pas à elle seule une image neuve : la construction de chaque « remplacer » en donne une, puisqu'elle
+      # n'est pas reproductible d'une machine à l'autre. FORCE_COLOR=0 : aucun code de couleur dans la ligne cherchée.
       - name: La porte, et l'image des agents si on la remplace
         run: |
-          if [ "$CONTENEURS" = garder ]; then
-            npx wrangler deploy --tag "${GITHUB_SHA::12}" --containers-rollout=none
-          else
-            npx wrangler deploy --tag "${GITHUB_SHA::12}"
+          case "$CONTENEURS" in
+            garder) options=(--containers-rollout=none) ;;
+            remplacer) options=(--durable-objects-code-update-mode immediate) ;;
+            *) echo "Choisir « garder » ou « remplacer » : rien n'est déployé."; exit 1 ;;
+          esac
+          set +e
+          npx wrangler deploy --tag "${GITHUB_SHA::12}" "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          [ "$code" = 0 ] || exit "$code"
+          [ "$CONTENEURS" = remplacer ] || exit 0
+          manque=""
+          for appli in megga-agents-agenteurope megga-agents-agentetatsunis megga-agents-atelier; do
+            grep -qE "(Modified|Created) application $appli( |$)" "$RUNNER_TEMP/deploiement.log" || manque="$manque $appli"
+          done
+          if [ -n "$manque" ]; then
+            echo "« remplacer » : wrangler n'a pas écrit qu'il modifiait :$manque. La porte est déployée. Avant de relancer, regarder les applications (npx wrangler containers list, puis info)."
+            exit 1
           fi
+          echo "La porte et les trois applications de conteneurs sont déployées ; les objets ont pris le nouveau code tout de suite."
         env:
           CONTENEURS: ${{ github.event.inputs.conteneurs }}
+          FORCE_COLOR: "0"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

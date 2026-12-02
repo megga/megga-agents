@@ -20,7 +20,7 @@ porte() { curl -s -K <(printf 'header = "authorization: Bearer %s"\n' "$ADMIN") 
 
 À la fin : `unset ADMIN`. Une valeur sensible (une clé de données, le numéro d'une personne) ne s'écrit jamais dans la ligne de commande : elle se lit dans une variable (`read -rs`), puis part par `printf … | porte --data @-`.
 
-**Avant toute action sur une cellule** : lire son état et vérifier les versions. Après un déploiement, un objet garde un moment l'ancien code ; la route répond alors 409, il suffit de réessayer une à deux minutes plus tard.
+**Avant toute action sur une cellule** : lire son état et vérifier les versions. Juste après un déploiement, l'objet et le Worker peuvent ne pas avoir le même code ; la route répond alors 409, il suffit de réessayer : tout de suite ou presque après un « remplacer », jusqu'à 5 minutes après un « garder » ([code-des-objets.md](code-des-objets.md)).
 
 ```bash
 porte "$PORTE/admin/clients/<id>/base"
