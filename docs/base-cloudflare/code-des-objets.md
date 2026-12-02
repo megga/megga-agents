@@ -75,7 +75,7 @@ Les deux cellules, relancées dans les 300 s, l'ont été avec l'environnement n
 3. **La porte relance une fois un webhook** pris dans la réinitialisation de son objet (`transmettreWebhook`, `porte/src/webhook.js`) : c'est le seul coût de l'option qui pouvait perdre un message (section 5). L'erreur est reconnue à la propriété `durableObjectReset` ou au message de la plateforme, sans compter sur `retryable` (non documenté) ; une erreur « à réessayer » est relancée aussi, jamais une surcharge. La relance passe par une liaison neuve vers l'objet : selon la documentation de Cloudflare (« Error handling »), beaucoup d'exceptions laissent l'ancienne cassée. Le journal « transmission en échec » porte les drapeaux de l'erreur (`retryable`, `overloaded`, `remote`, la réinitialisation), et chaque relance laisse une ligne `webhook_relance`. La fonction vit hors de `index.js` : le module d'entrée du Worker refuse un export qui n'est ni une fonction, ni une classe, ni un objet de handlers (une constante exportée l'empêchait de démarrer, reproduit dans workerd ; un essai, plus strict, n'y admet que des fonctions et des classes).
 4. **Les documents** : le préambule de [deroules.md](deroules.md), [deploiement.md](../deploiement.md) et l'en-tête de `scripts/apres_deploiement.sh`.
 
-Pas fait, à décider (section 7) : le déploiement des conteneurs reste progressif (pas de `--containers-rollout=immediate`, que la console passe) ; aucun contrôle après le déploiement de la révision rendue par chaque cellule (il faudrait le jeton d'administration dans GitHub, ou lire les relevés).
+Ajouté ensuite (décisions 3 et 4 de la section 7) : `--containers-rollout=immediate` en « remplacer », la relance de l'erreur 100146 dans le flux, et `scripts/verifier_remplacer.sh`, qui lit la révision de chaque cellule dans ses relevés après un « remplacer ».
 
 ## 5. Ce que coûte l'option
 
@@ -108,8 +108,8 @@ Ce coût n'est pas nouveau : sans l'option, un objet qui ne s'endort pas est ré
    3. le même « remplacer » avec `--durable-objects-code-update-mode immediate` ;
    4. comparer : la coupure, la révision, les messages tous lus ;
    deux déploiements du banc, environ 30 minutes.
-3. **Le déploiement des conteneurs** : le garder progressif, ou passer `--containers-rollout=immediate` comme la console. Avec deux cellules allumées, la différence est faible ; elle grandira avec le nombre de clients.
-4. **Un contrôle après « remplacer »** : la révision de chaque cellule allumée, lue dans les relevés ou par `GET /admin/clients/:id/base` ; il demanderait le jeton d'administration dans GitHub, ou une étape faite à la main après le flux.
+3. **Le déploiement des conteneurs** : le garder progressif, ou passer `--containers-rollout=immediate` comme la console. Avec deux cellules allumées, la différence est faible ; elle grandira avec le nombre de clients. **Décidé par Julien le 02.12.2026 : `immediate`**, dans le flux « remplacer ».
+4. **Un contrôle après « remplacer »** : la révision de chaque cellule allumée, lue dans les relevés ou par `GET /admin/clients/:id/base` ; il demanderait le jeton d'administration dans GitHub, ou une étape faite à la main après le flux. **Décidé par Julien le 02.12.2026 : le faire.** Fait comme une étape à la main, `scripts/verifier_remplacer.sh`, pour garder le jeton d'administration hors de GitHub (mon choix, à revoir si Julien le veut dans le flux). Elle lit les relevés, qui portent la révision remise au conteneur (`GET /admin/clients/:id/base` ne rend que celle de l'objet).
 
 ## 8. Le mode de défaillance que j'aurais manqué
 
@@ -120,7 +120,7 @@ Ce coût n'est pas nouveau : sans l'option, un objet qui ne s'endort pas est ré
 5. **Le contrôle des trois applications peut se tromper** si wrangler change le texte de sa ligne : le flux échouerait alors à tort, la porte déployée. Le message le dit ; c'est le même contrôle que celui de la console.
 6. **Une constante exportée depuis `index.js` aurait empêché la porte de démarrer** (le runtime y refuse un nombre ; il n'admet que des fonctions, des classes et des objets de handlers). Les essais tournent sous Node, qui ne le contrôle pas : 294 essais verts sur un Worker qui ne démarrait pas. Trouvé par la relecture à l'aveugle, reproduit dans workerd en local ; un essai vérifie maintenant les exports, et le démarrage de la porte a été essayé dans workerd (`wrangler dev --local`, sans conteneurs).
 7. **La première relance réutilisait la liaison qui venait d'échouer**, qui peut rester cassée : trouvé par la seconde relecture, corrigé.
-8. **Hors de cette PR** : le flux de la porte n'a pas la relance sur l'erreur 100146 (« version du Worker introuvable ») qu'a celui de la console.
+8. **La relance sur l'erreur 100146** (« version du Worker introuvable ») manquait au flux de la porte ; ajoutée ensuite (section 4). Chaque relance envoie de nouveau tout le déploiement, donc une nouvelle version : en « remplacer », les objets sont réinitialisés une seconde fois, et l'on n'a pas vérifié si les conteneurs le sont aussi (même chose dans le flux de la console).
 9. **Ce lot touche le flux de déploiement de la production** et le chemin des webhooks : d'où la décision 1, et quatre relectures avant la fusion.
 
 ## 9. Le déploiement du 02.12.2026
@@ -145,5 +145,5 @@ Sur l'ordre de Julien (« Fusionne et déploie »), après quatre relectures : l
 **À retenir** :
 - **Le flux est parti avant la fin de la CI de `main`** (trois contrôles tournaient encore, finis verts). Le risque était nul en pratique : la PR était à jour avec `main`, verte, et le flux rejoue les essais de la porte. La règle reste d'attendre la CI de `main`.
 - **Pas encore vu en production** : un « remplacer » avec l'option ; la forme réelle de l'erreur de réinitialisation (la ligne `webhook_relance`, qui nomme le client, la montrera).
-- Les décisions 2 à 4 (section 7) restent ouvertes.
+- La décision 2 (section 7) reste ouverte ; les décisions 3 et 4 ont été tranchées ensuite (PR 340).
 
