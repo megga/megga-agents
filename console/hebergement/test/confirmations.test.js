@@ -70,6 +70,11 @@ test("le cumul refuse un relevé mal formé, et un jour hors d'hier à demain", 
     releve("a", jourDuReleve(jourDe(MIDI + 2 * JOUR), [50])),
   ];
   for (const r of mauvais) assert.deepEqual(cumulerConfirmations({}, r, MIDI), {}, JSON.stringify(r).slice(0, 80));
+  // Au changement de mois, des jours bien écrits mais inexistants tombent entre hier et demain : refusés aussi.
+  const premier = Date.UTC(2026, 11, 1, 12);
+  for (const jour of ["2026-11-31", "2026-11-99"]) {
+    assert.deepEqual(cumulerConfirmations({}, releve("a", jourDuReleve(jour, [50])), premier), {}, jour);
+  }
   // Hier et demain sont permis : la veille d'après minuit lit encore la fin d'hier, et une horloge un peu en avance.
   const e = cumulerConfirmations({}, releve("a", jourDuReleve(jourDe(MIDI - JOUR), [50]), jourDuReleve(jourDe(MIDI + JOUR), [70])), MIDI);
   assert.deepEqual(Object.keys(e).sort(), [jourDe(MIDI - JOUR), jourDe(MIDI + JOUR)]);
@@ -148,7 +153,7 @@ test("la veille lit le relevé sur /api/sante avec le jeton interne, le cumule, 
   sli = await o.ctx.storage.get("base_sli");
   assert.equal(sli.ecart_recopie_s.actuel, 0.3);
   assert.equal(sli.confirmations.cumul.n, 3);
-  // Le stockage du cumul en panne : le relevé de l'écart passe quand même, sans le relevé des confirmations.
+  // Le stockage du cumul en panne : le relevé de l'écart passe quand même, et le cumul calculé reste lisible.
   const put = o.ctx.storage.put;
   o.ctx.storage.put = async (k, v) => {
     if (k === "base_confirmations") throw new Error("stockage en panne");
@@ -159,12 +164,12 @@ test("la veille lit le relevé sur /api/sante avec le jeton interne, le cumule, 
   o.ctx.storage.put = put;
   sli = await o.ctx.storage.get("base_sli");
   assert.equal(sli.ecart_recopie_s.actuel, 0.5);
-  assert.equal(sli.confirmations, null);
+  assert.equal(sli.confirmations.cumul.n, 3);
   assert.ok(lignes.some((l) => /relevé des confirmations : Error/.test(l)));
-  // La réponse de l'amorce (la base se prépare) n'est pas un relevé.
+  // La réponse de l'amorce (la base se prépare) n'est pas un relevé, même rendue en 200 : seul son en-tête l'écarte.
   const amorce = objet({
     options: {
-      sante: () => new Response(JSON.stringify({ ok: false, confirmations: releve("z", jourDuReleve(j, [10])) }), { status: 503, headers: { "content-type": "application/json", "x-megga-amorce": "preparation" } }),
+      sante: () => new Response(JSON.stringify({ ok: false, confirmations: releve("z", jourDuReleve(j, [10])) }), { status: 200, headers: { "content-type": "application/json", "x-megga-amorce": "preparation" } }),
     },
   });
   await amorce.o.recopie().activer(true);

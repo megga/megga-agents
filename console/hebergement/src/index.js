@@ -119,11 +119,13 @@ export function cumulerConfirmations(etat, releve, maintenant = Date.now()) {
   const hier = jourUtc(maintenant - JOUR_MS);
   const demain = jourUtc(maintenant + JOUR_MS);
   const plusVieux = jourUtc(maintenant - (CONFIRMATIONS_JOURS - 1) * JOUR_MS);
+  // Seulement hier, aujourd'hui et demain : un jour bien écrit mais inexistant (2026-11-31) ne passe pas.
+  const permis = new Set([hier, jourUtc(maintenant), demain]);
   const instance = releve?.instance;
   if (typeof instance === "string" && /^[A-Za-z0-9-]{1,64}$/.test(instance) && Array.isArray(releve.jours)) {
     for (const brut of releve.jours.slice(0, 4)) {
       const j = jourDeConfirmations(brut);
-      if (!j || brut.jour < hier || brut.jour > demain) continue;
+      if (!j || !permis.has(brut.jour)) continue;
       const d = (e[brut.jour] ??= { instances: {}, anciens: null });
       const avant = d.instances[instance];
       if (avant && avant.n + avant.ratees > j.n + j.ratees) continue;
@@ -560,6 +562,8 @@ export class ConsoleConteneur extends Conteneur {
    */
   async veiller(maintenant = Date.now()) {
     if (await this.ctx.storage.get("a_redemarrer")) {
+      // Le relevé d'abord : la console répond encore, ses confirmations depuis la dernière veille ne se perdent pas.
+      if (await this.recopie().active()) await this.releverBase(maintenant).catch(() => null);
       await this.arreterEnDouceur("redémarrage");
       await this.ctx.storage.delete("a_redemarrer");
     }
@@ -607,8 +611,8 @@ export class ConsoleConteneur extends Conteneur {
     let confirmations = null;
     try {
       const cumul = cumulerConfirmations(await this.ctx.storage.get("base_confirmations"), releve, maintenant);
-      await this.ctx.storage.put("base_confirmations", cumul);
       confirmations = resumerConfirmations(cumul);
+      await this.ctx.storage.put("base_confirmations", cumul);
     } catch (e) {
       console.error("relevé des confirmations :", String(e?.name ?? "erreur"));
     }

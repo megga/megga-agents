@@ -108,7 +108,7 @@ def etat(n, p95, maxi, ratees=0):
 def test_l_etat_de_la_console(tmp_path, capsys):
     f = tmp_path / "etat.json"
     # Le cumul que la veille de l'objet tient : le 95e centile à la borne de son seau, une seconde pile sous le seuil.
-    for donnees, code in [(etat(40, 1000, 4800), 0), (etat(40, 1250, 1100), 1), (etat(40, 300, 300, ratees=2), 3), (etat(19, 300, 300), 2), (etat(0, None, None, 3), 2)]:
+    for donnees, code in [(etat(40, 1000, 4800), 0), (etat(40, 1250, 1300), 1), (etat(40, 300, 300, ratees=2), 3), (etat(19, 300, 300), 2), (etat(0, None, None, 3), 2)]:
         f.write_text(json.dumps(donnees), encoding="utf-8")
         assert s.principal(["x", str(f)]) == code, donnees
         sortie = json.loads(capsys.readouterr().out)

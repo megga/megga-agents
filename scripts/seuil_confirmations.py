@@ -109,7 +109,9 @@ def cumul_de_l_etat(texte: str) -> dict | None:
         racine = json.loads(texte)
     except ValueError:
         return None
-    cumul = (((racine.get("sli") or {}).get("confirmations") or {}).get("cumul")) if isinstance(racine, dict) else None
+    cumul = racine
+    for cle in ("sli", "confirmations", "cumul"):
+        cumul = cumul.get(cle) if isinstance(cumul, dict) else None
     if not isinstance(cumul, dict):
         return None
     nombre = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0  # noqa: E731
