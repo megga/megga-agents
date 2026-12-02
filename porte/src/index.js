@@ -28,7 +28,8 @@
 //                                  le suivi d'un client, lu dans son conteneur (jeton ADMIN_TOKEN)
 //   POST /admin/clients/:id/oublier          {personne} sa conversation repart à neuf, le fil reste (jeton ADMIN_TOKEN)
 //   GET  /admin/clients/:id/rappels?personne= ses rappels en attente ; POST …/rappels/annuler {personne, id}
-//   POST /admin/courriel           {a, sujet, texte} un courriel d'alerte de l'atelier, par Cloudflare Email Service
+//   POST /admin/courriel           {a, donnees, theme?} un e-mail de l'atelier rendu par le gabarit (src/alertes.js), ou
+//                                  {a, sujet, texte} en texte seul ; par Cloudflare Email Service
 //                                  (liaison COURRIEL, expéditeur COURRIEL_DE ; jeton ADMIN_TOKEN)
 //   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
 //   PUT  /admin/atelier/relais {a} l'adresse où l'atelier relaie les alertes de sa base (src/alertes.js), écriture seule ;

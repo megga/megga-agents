@@ -10,6 +10,7 @@ import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
+import { reprendreThemeAuCompte } from "./preferences";
 import { OuReglages } from "./reglages";
 import { HABITS_COMPTE } from "./styles";
 
@@ -120,6 +121,8 @@ export function Coquille({
   }, [utilisateur]);
   // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts).
   useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
+  useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();

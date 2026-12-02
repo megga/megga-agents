@@ -29,6 +29,7 @@ import {
 } from "./autonomie";
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
+import { envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
@@ -67,6 +68,7 @@ import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
+import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
@@ -215,6 +217,18 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("prenom_c", await m.c(prenom, "reglages:prenom"));
   }
 
+  /** Le thème choisi dans l'app (clair, sombre ou systeme), que les e-mails suivent (titulaire/theme.ts). */
+  async theme(): Promise<themes.Theme> {
+    this.m.titulaire;
+    return themes.theme(this.m);
+  }
+
+  /** Le thème choisi dans l'app, posé par la console (PUT /reglages/theme) ; une autre valeur est refusée. Rejouable. */
+  async poserTheme(t: unknown): Promise<themes.Theme> {
+    this.m.titulaire;
+    return themes.poserTheme(this.m, t);
+  }
+
   /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
@@ -337,8 +351,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Des crédits offerts par l'équipe de MEGGA (lot 3 de l'audit, 3.6 : le geste commercial de la console), qui ne périment
-   * pas : une seule fois par clé (une par fenêtre de la console). Ni notification ni e-mail : leur texte n'est pas écrit. Un
-   * clone qui attendait des crédits reprend. Rend l'abonnement relu, et si le don était nouveau.
+   * pas : une seule fois par clé (une par fenêtre de la console), avec l'e-mail « crédits offerts » (n-offerts) ; un don
+   * rejoué n'en renvoie pas. Un clone qui attendait des crédits reprend. Rend l'abonnement relu, et si le don était nouveau.
    */
   async offrirCreditsEquipe(cle: string, credits: number) {
     return this.enSerie(async () => {
@@ -353,6 +367,7 @@ export class Titulaire extends DurableObject<Env> {
         m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
         m.compter("credits_offerts_equipe", credits);
         if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
+        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "forfait") });
       }
       return { nouveau, ...abonnement.lire(m), credits: m.jauge() };
     });

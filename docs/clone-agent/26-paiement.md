@@ -92,4 +92,4 @@ Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (
 
 - 3.3 à 3.5 : « Votre essai », Forfait et crédits (la ligne « Tout l'historique lu » quitte les offres, décision H), le logiciel qui attend.
 - 3.6 : l'argent des clones dans la console de l'équipe (toile v282) : la porte rend l'argent d'un titulaire, rembourse, offre des crédits et donne le lien du portail ; la console suit.
-- Un logo de MEGGA hébergé pour les e-mails (les images de `megga.ch/images/email/` ne répondent plus) : le nom s'écrit en lettres en attendant.
+- Le logo et les images des e-mails sont servis par `megga.ai/courriels/` depuis le gabarit commun (`clone/commun/courriels.ts`, PR 351) ; ceux de `megga.ch/images/email/` ne répondent plus.

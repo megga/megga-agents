@@ -4,7 +4,8 @@
 `https://megga-ai.api-963.workers.dev` (variable `SITE_HOTE`, `wrangler.jsonc`). Là, la racine est une page introuvable,
 `robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
 (`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
-`clone/outils/catalogue-stripe.mjs`). Pour remettre megga.ai en ligne : les deux routes (en commentaire dans
+`clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices (`ADRESSE_IMAGES` et
+`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Pour remettre megga.ai en ligne : les deux routes (en commentaire dans
 `wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les liens remis sur megga.ai, puis les trois déploiements.
 Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
 
@@ -15,6 +16,7 @@ jamais dans le logiciel ni l'application ; la vitrine attend la fin du logiciel.
 |---|---|
 | `megga.ai/conditions/`, `/confidentialite/`, `/cookies/`, `/mentions-legales/` | les quatre pages légales |
 | `megga.ai/contact/` | la page Contact ; son formulaire part vers support@megga.ai |
+| `megga.ai/courriels/…` | les images des e-mails de MEGGA Agent (logo, mascottes, visages, en PNG) et leur police Figtree (licence SIL OFL) ; la reprise de la maquette les garde |
 | `megga.ai/` | un renvoi provisoire (302) vers app.megga.ai |
 | `www.megga.ai/…` | un renvoi (301) vers megga.ai |
 | `megga.ai/.well-known/security.txt` | le contact de sécurité (RFC 9116) |

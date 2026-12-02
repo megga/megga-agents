@@ -9,7 +9,7 @@
 // L'atelier (lot 5) tourne de la même façon : un objet, un conteneur de la même image.
 import { DurableObject } from "cloudflare:workers";
 import { clientParId, incarnationDe, inscrireIncarnation } from "./annuaire.js";
-import { ALERTES_BASE, ENVOI_MAX_MS, INJOIGNABLE, INJOIGNABLE_MS, NON_RELAYEES, adresseValide, alertesDeLaBase, courrielDuRelais, francais, heureUtc } from "./alertes.js";
+import { ALERTES_BASE, ENVOI_MAX_MS, INJOIGNABLE, INJOIGNABLE_MS, NON_RELAYEES, adresseValide, alertesDeLaBase, francais, heureUtc, rendreRelais } from "./alertes.js";
 import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
@@ -1944,9 +1944,10 @@ export class Atelier extends Conteneur {
 
   /**
    * Un e-mail du relais par la liaison de la porte, borné à ENVOI_MAX_MS : { envoye: true }, ou { envoye: false, code }
-   * (refusé, ou sans réponse : « delai ») ; null sans réglage. Ni l'adresse ni le texte ne sont journalisés.
+   * (refusé, ou sans réponse : « delai ») ; null sans réglage. Ni l'adresse ni le texte ne sont journalisés. Avec `html`
+   * (rendu par le gabarit), le texte part tel quel ; sans lui (l'e-mail d'essai), en texte seul, à la typographie française.
    */
-  async envoyerRelais(sujet, texte) {
+  async envoyerRelais(sujet, texte, html = null) {
     const a = await this.ctx.storage.get("relais_adresse");
     if (!a || !this.env.COURRIEL || !this.env.COURRIEL_DE) return null;
     let minuteur;
@@ -1954,7 +1955,8 @@ export class Atelier extends Conteneur {
       const delai = new Promise((_, refuser) => {
         minuteur = setTimeout(() => refuser(Object.assign(new Error("délai"), { code: "delai" })), this.envoiMaxMs ?? ENVOI_MAX_MS);
       });
-      await Promise.race([this.env.COURRIEL.send({ to: a, from: { email: this.env.COURRIEL_DE, name: "MEGGA" }, subject: sujet, text: texte.split("\n").map(francais).join("\n") }), delai]);
+      const corps = html ? { text: texte, html } : { text: texte.split("\n").map(francais).join("\n") };
+      await Promise.race([this.env.COURRIEL.send({ to: a, from: { email: this.env.COURRIEL_DE, name: "MEGGA" }, subject: sujet, ...corps }), delai]);
     } catch (e) {
       const code = String(e?.code ?? e?.name ?? "erreur").slice(0, 60);
       console.error("relais des alertes de l'atelier, e-mail en échec :", code);
@@ -2017,8 +2019,15 @@ export class Atelier extends Conteneur {
       if (avant.echec) await stock.put("relais_alertes", { ...avant, echec: null });
       return { actif: true, envoye: false };
     }
-    const { sujet, texte } = courrielDuRelais({ nouvelles: enCours.filter((a) => nouveaux.includes(a.quoi)), leves, gel: Boolean(await this.gel()) });
-    const r = await this.envoyerRelais(sujet, texte);
+    // Rendu par le gabarit (clone/commun/courriels.ts) ; un rendu impossible (l'adresse de la porte absente) compte comme
+    // un envoi refusé : il se voit dans l'état et se reprend à la passe suivante.
+    let rendu = null;
+    try {
+      rendu = rendreRelais({ nouvelles: enCours.filter((a) => nouveaux.includes(a.quoi)), leves, gel: Boolean(await this.gel()) }, this.env.PORTE_URL);
+    } catch {
+      console.error("relais des alertes de l'atelier, e-mail impossible à rendre");
+    }
+    const r = rendu ? await this.envoyerRelais(rendu.sujet, rendu.texte, rendu.html) : { envoye: false, code: "rendu" };
     console.log(JSON.stringify({ evt: "relais_atelier", nouveaux, leves, envoye: Boolean(r?.envoye) }));
     // Une adresse posée pendant l'envoi, même la même : rien n'est écrit, elle reçoit à la passe suivante les alertes en cours
     // (poserRelais a effacé la mémoire ; secondes et troisième relectures de la PR 284).

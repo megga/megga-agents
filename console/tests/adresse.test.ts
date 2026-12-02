@@ -10,6 +10,7 @@ import { PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { sujetDe } from "./courriels-aides";
 import { sousOptionB } from "./recopie-aides";
 
 // Changer le courriel d'un clone (docs/clone-agent/24) : un code à l'adresse actuelle, un code à la nouvelle, la confirmation ;
@@ -93,11 +94,11 @@ describe("changer de courriel", () => {
     const { cookie, id } = await inscrire();
     const autre = cookieDe(await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true }));
     expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
-    expect(etat.courriels.at(-1)).toMatchObject({ a: "ondine@exemple.fr", sujet: TC.codeCourrielSujet });
+    expect(etat.courriels.at(-1)).toMatchObject({ a: "ondine@exemple.fr", sujet: sujetDe("c-adresse") });
     expect((await geste(cookie, { geste: "verifier-actuelle", code: "000000" })).status).toBe(400);
     expect((await geste(cookie, { geste: "verifier-actuelle", code: codeA("ondine@exemple.fr") })).status).toBe(204);
     expect((await geste(cookie, { geste: "nouvelle", courriel: "Camille.Martin@Exemple.ch" })).status).toBe(204);
-    expect(etat.courriels.at(-1)!.a).toBe("camille.martin@exemple.ch");
+    expect(etat.courriels.at(-1)).toMatchObject({ a: "camille.martin@exemple.ch", sujet: sujetDe("c-nouvelle") });
     const v = await geste(cookie, { geste: "verifier-nouvelle", code: codeA("camille.martin@exemple.ch") });
     expect(await v.json()).toEqual({ actuelle: "ondine@exemple.fr", nouvelle: "camille.martin@exemple.ch" });
 
@@ -110,8 +111,11 @@ describe("changer de courriel", () => {
     expect(await api().getSession({ headers: new Headers({ cookie }) })).not.toBeNull();
     expect(await api().getSession({ headers: new Headers({ cookie: autre }) })).toBeNull();
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
-    // L'ancienne adresse est prévenue, la nouvelle à demi cachée.
-    expect(etat.courriels.at(-1)).toMatchObject({ a: "ondine@exemple.fr", sujet: TC.adresseAlerteSujet, texte: TC.adresseAlerteTexte("c***@exemple.ch") });
+    // L'ancienne adresse est prévenue, la nouvelle à demi cachée ; la nouvelle adresse reçoit le sien.
+    const fin = etat.courriels.slice(-2);
+    expect(fin.find((m) => m.a === "ondine@exemple.fr")).toMatchObject({ sujet: sujetDe("s-adresse"), texte: expect.stringContaining("c***@exemple.ch") });
+    expect(fin.find((m) => m.a === "ondine@exemple.fr")!.texte).not.toContain("camille.martin");
+    expect(fin.find((m) => m.a === "camille.martin@exemple.ch")).toMatchObject({ sujet: sujetDe("s-nouvelle") });
     // La connexion se fait avec la nouvelle adresse, plus avec l'ancienne.
     await expect(api().signInEmail({ body: { email: "camille.martin@exemple.ch", password: MOT_DE_PASSE } })).resolves.toBeTruthy();
     await expect(api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE } })).rejects.toThrow();

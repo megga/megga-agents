@@ -1,6 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { estTheme, THEMES, type Theme } from "@/lib/clone-theme";
+import { enteteCompte } from "./compte-onglet";
 
 // Les préférences du logiciel gardées sur l'appareil, comme la toile (localStorage) : le thème (clone-theme), la couleur de
 // vos bulles (clone-bulle-moi) et la vérification de l'orthographe (clone-orthographe). Le script de démarrage (app/layout.tsx)
@@ -49,13 +51,53 @@ function ecrire(cle: string, valeur: string) {
   ABONNES.forEach((f) => f());
 }
 
-export const THEMES = ["clair", "sombre", "systeme"] as const;
-export type Theme = (typeof THEMES)[number];
+export { THEMES, type Theme };
+
+/** Le compte auquel cet appareil a déjà dit son thème (son identifiant opaque) : la reprise ne se fait qu'une fois. */
+const CLE_THEME_COMPTE = "clone-theme-compte";
+
+/**
+ * Le thème, dit au compte (api/clone/theme) pour que les e-mails le suivent. Sans attendre ni rien bloquer : une panne laisse
+ * le choix de l'appareil tel quel, le compte garde le précédent.
+ */
+async function direAuCompte(t: Theme): Promise<boolean> {
+  const r = await fetch("/api/clone/theme", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify({ theme: t }) }).catch(() => null);
+  return !!r?.ok;
+}
 
 /** Le thème : clair par défaut (Julien, 29.11.2026), sombre Graphite, ou celui de l'appareil. */
 export function changerTheme(t: Theme) {
   ecrire("clone-theme", t);
   document.documentElement.setAttribute("data-theme-clone", t);
+  void direAuCompte(t);
+}
+
+/**
+ * À l'ouverture du logiciel, une fois par compte et par appareil : le thème que l'appareil garde (choisi avant que le compte
+ * le garde) passe au compte s'il en diffère. Un appareil qui n'a rien choisi ne change rien. Une panne : on réessaiera à la
+ * prochaine ouverture.
+ */
+export async function reprendreThemeAuCompte(utilisateur: string): Promise<void> {
+  if (lire(CLE_THEME_COMPTE) === utilisateur) return;
+  const local = lire("clone-theme");
+  if (!estTheme(local)) {
+    ecrireDiscret(CLE_THEME_COMPTE, utilisateur);
+    return;
+  }
+  const r = await fetch("/api/clone/theme", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+  if (!r?.ok) return;
+  const compte = ((await r.json().catch(() => null)) as { theme?: unknown } | null)?.theme;
+  if (compte !== local && !(await direAuCompte(local))) return;
+  ecrireDiscret(CLE_THEME_COMPTE, utilisateur);
+}
+
+/** Une marque gardée sur l'appareil, sans prévenir l'écran (rien ne l'affiche). */
+function ecrireDiscret(cle: string, valeur: string) {
+  try {
+    localStorage.setItem(cle, valeur);
+  } catch {
+    // sans stockage, la reprise se refera à la prochaine ouverture
+  }
 }
 
 /** Les couleurs de vos bulles (la toile, Réglages, Général) : neutres (le gris des champs) ou d'une couleur. */

@@ -87,7 +87,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await capture(page, "adresse-faite");
 
   // L'ancienne adresse est prévenue.
-  expect(await recu(AVANT, (t) => t.includes("utilise maintenant"))).toContain("n***@exemple.ch");
+  expect(await recu(AVANT, (t) => t.includes("Votre e-mail a changé"))).toContain("n***@exemple.ch");
 
   // Sécurité montre la nouvelle adresse ; la connexion se fait avec elle, plus avec l'ancienne.
   await page.getByRole("region", { name: "Changer d'e-mail" }).getByRole("link", { name: "Compte et sécurité" }).click();

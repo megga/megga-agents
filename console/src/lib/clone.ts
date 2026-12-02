@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { effacerUnCompte } from "../../amorce/compte.mjs";
+import type { ThemeCourriel } from "./clone-theme";
 import type { Base } from "./donnees/base";
 import { confirmer, inscrireEffacement } from "./donnees/recopie";
 import { issueParrainage, type IssueParrainage } from "./parrainage";
@@ -81,14 +82,14 @@ export class RefusPorte extends Error {
   }
 }
 
-/** Un appel à la porte, borné à 10 secondes ; son statut et son corps JSON, ou RefusPorte. */
-export async function porte<T>(chemin: string, corps: unknown, env: Env = process.env): Promise<{ statut: number; corps: T }> {
+/** Un appel à la porte, borné à 10 secondes (ou `delaiMs`) ; son statut et son corps JSON, ou RefusPorte. */
+export async function porte<T>(chemin: string, corps: unknown, env: Env = process.env, delaiMs = 10_000): Promise<{ statut: number; corps: T }> {
   if (!cloneBranche(env)) throw new RefusPorte(503, "porte non branchée");
   const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${env.CLONE_JETON}` },
     body: JSON.stringify(corps),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(delaiMs),
   });
   const c = (await r.json().catch(() => ({}))) as T & { erreur?: string };
   if (!r.ok) throw new RefusPorte(r.status, c.erreur ?? `porte ${r.status}`);
@@ -301,11 +302,13 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
  *
  * `purge` : la purge des comptes pas finis, au passage d'une page d'entrée (lib/fournisseurs.ts). Le registre seul, avec un
  * délai court ; pas de confirmation : le registre suffit à rendre l'effacement durable, et une page n'attend jamais R2.
+ * Rend le nombre de lignes effacées : 0 quand une autre demande a déjà tout effacé.
  */
-export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
+export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<number> {
   await inscrireEffacement(utilisateur, process.env, o.purge ? PURGE_REGISTRE_MS : undefined);
-  await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
+  const lignes = await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
   if (!o.purge) await confirmer();
+  return lignes;
 }
 
 /** Le délai du registre pour la purge : une page d'entrée ne l'attend pas plus. */
@@ -323,6 +326,32 @@ export async function changerCourrielALaPorte(titulaire: string, courriel: strin
 /** Le nouveau prénom du titulaire, à la porte (docs/clone-agent/24, étape 1) : celui que son clone emploie. Rejouable. */
 export async function changerPrenomALaPorte(titulaire: string, prenom: string, env: Env = process.env): Promise<void> {
   await porte("/interne/prenom", { titulaire, prenom }, env);
+}
+
+/** Une lecture du thème ne fait jamais attendre un e-mail de sécurité plus de 2 secondes. */
+const DELAI_THEME_MS = 2_000;
+
+/**
+ * Le thème des e-mails d'un titulaire (POST /interne/theme de la porte), celui qu'il a choisi dans le logiciel : clair,
+ * sombre ou systeme (l'e-mail suit alors l'appareil). Clair si la porte n'est pas branchée, ne répond pas à temps ou
+ * refuse : un e-mail part toujours.
+ */
+export async function themeCourrielDuTitulaire(titulaire: string, env: Env = process.env): Promise<ThemeCourriel> {
+  try {
+    const { corps } = await porte<{ theme?: unknown }>("/interne/theme", { titulaire }, env, DELAI_THEME_MS);
+    return corps.theme === "sombre" || corps.theme === "systeme" ? corps.theme : "clair";
+  } catch {
+    return "clair";
+  }
+}
+
+/**
+ * Le thème des e-mails d'un compte de la console : celui de son clone, ou clair pour un compte sans clone (le code de
+ * l'inscription part avant que le clone existe) et sur toute panne.
+ */
+export async function themeCourrielDuCompte(b: Base, utilisateur: string, env: Env = process.env): Promise<ThemeCourriel> {
+  const lien = await cloneDe(b, utilisateur).catch(() => undefined);
+  return lien ? themeCourrielDuTitulaire(lien.titulaire, env) : "clair";
 }
 
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {

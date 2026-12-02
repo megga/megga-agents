@@ -10,6 +10,7 @@ import { consignesClone, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
 import { lireServices } from "./utilisation";
+import { theme } from "./theme";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 
@@ -335,6 +336,7 @@ export async function exporter(m: Magasin) {
       offre: m.reglage("offre"),
       config: m.config(),
       courriel: await m.courriel(),
+      theme: theme(m),
     },
     portrait: await portrait(m),
     exemples,
