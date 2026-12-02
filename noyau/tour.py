@@ -257,6 +257,8 @@ class Conversations(Envois, Autour):
             await self._sans_echec(self._noter(personne, max(m.envoye for m in messages), dernier.profil))
             await self._sans_echec(self.exp.lu(dernier.id))
             ecrit = asyncio.create_task(self._relancer_ecrit(dernier.id))
+            if self.boite is not None:  # un essai de plus pour ces messages (stockage.Vus.reprendre)
+                await self._sans_echec(asyncio.to_thread(self.boite.commencer, [m.id for m in messages if m.id]))
             try:
                 await self._tour_lu(personne, messages, role, premier)
             except asyncio.CancelledError:
@@ -266,7 +268,7 @@ class Conversations(Envois, Autour):
                 raise
             else:
                 # La réponse est partie : retirés de la boîte. Un noyau qui meurt juste avant cette ligne répond deux fois au
-                # démarrage suivant, plutôt qu'aucune (docs/base-cloudflare/whatsapp-boite.md).
+                # démarrage suivant, plutôt qu'aucune (étude whatsapp-boite.md, PR 346).
                 await self._oublier(messages)
             finally:
                 ecrit.cancel()

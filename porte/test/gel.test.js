@@ -800,8 +800,8 @@ test("sous l'option B, aucune relance : le comportement d'avant, en attendant la
     assert.deepEqual([e.bail, e.retires], [null, []], "aucun bail tiré");
   }));
 
-test("un webhook auquel le noyau répond 5xx est gardé pour être rejoué ; une réponse 2xx passe sans rien garder (whatsapp-boite.md, D)", async () => {
-  for (const [statut, garde] of [[500, 1], [503, 1], [200, 0]]) {
+test("un webhook auquel le noyau répond 5xx est gardé pour être rejoué ; une réponse 2xx ou 503 (licence échue) passe sans rien garder (whatsapp-boite.md, D)", async () => {
+  for (const [statut, garde] of [[500, 1], [502, 1], [503, 0], [200, 0]]) {
     const o = objet({ running: true });
     o.a.demarrer = async () => {};
     o.c.getTcpPort = () => ({ fetch: async () => new Response("noyau", { status: statut }) });

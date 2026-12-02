@@ -1371,9 +1371,10 @@ class AgentClient extends Conteneur {
       await this.garderWebhook(corps, signature);
       throw e;
     }
-    // Un noyau qui répond mais échoue (5xx, un arrêt en cours) : gardé et rejoué comme une erreur levée. Un message déjà
-    // lu par lui est écarté au rejeu (megga_vus) et repris par sa boîte durable (docs/base-cloudflare/whatsapp-boite.md).
-    if (reponse.status >= 500) {
+    // Un noyau qui répond mais échoue (5xx) : gardé et rejoué comme une erreur levée ; le noyau retire l'identifiant d'un
+    // message qu'il n'a pas confié à son tour, le rejeu le traite (étude whatsapp-boite.md, PR 346). Sauf 503, la licence
+    // échue : rejouer ne sert à rien.
+    if (reponse.status >= 500 && reponse.status !== 503) {
       await reponse.body?.cancel();
       await this.garderWebhook(corps, signature);
       return new Response("gardé", { status: 202 });

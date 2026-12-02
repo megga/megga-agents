@@ -2580,12 +2580,12 @@ class Vus:
 
     def __init__(self, url: str):
         self._e, self._t = _table(url, "megga_vus", Column("id", String(100), primary_key=True), Column("quand", Float, nullable=False, index=True))
-        # La boîte durable (docs/base-cloudflare/whatsapp-boite.md) : un message reçu y est écrit avec son identifiant, dans
+        # La boîte durable (étude whatsapp-boite.md, PR 346) : un message reçu y est écrit avec son identifiant, dans
         # la même transaction, avant que le noyau réponde « reçu » ; effacé une fois sa réponse partie ; repris au démarrage.
         # Le même moteur que megga_vus (moteur() garde un moteur par adresse).
         _, self._b = _table(url, "megga_entrants", Column("id", String(100), primary_key=True),
                             Column("personne", String(PERSONNE), nullable=False, index=True), Column("corps", Text, nullable=False),
-                            Column("quand", Float, nullable=False))
+                            Column("quand", Float, nullable=False), Column("essais", Integer, nullable=False, default=0))
         self._n = 0
 
     @staticmethod
@@ -2628,10 +2628,25 @@ class Vus:
                     c.execute(delete(self._t).where(self._t.c.id == ident))
                     return False
                 if garder is not None:
-                    c.execute(insert(self._b).values(id=ident, personne=garder[0][:PERSONNE], corps=garder[1], quand=maintenant))
+                    c.execute(insert(self._b).values(id=ident, personne=garder[0][:PERSONNE], corps=garder[1], quand=maintenant, essais=0))
             return True
         except IntegrityError:
             return False
+
+    def annuler(self, ident: str) -> None:
+        """Un message lu mais pas confié au tour (une erreur juste après nouveau) : son identifiant et sa ligne de la boîte
+        retirés, pour que le webhook rejoué par la porte le traite au lieu de l'écarter comme doublon."""
+        if ident:
+            with ecriture(self._e) as c:
+                c.execute(delete(self._t).where(self._t.c.id == ident[:100]))
+                c.execute(delete(self._b).where(self._b.c.id == ident[:100]))
+
+    def commencer(self, idents: list[str]) -> None:
+        """Le tour de ces messages commence : un essai de plus (reprendre ne relance pas sans fin un tour qui tombe)."""
+        idents = [i[:100] for i in idents if i]
+        if idents:
+            with ecriture(self._e) as c:
+                c.execute(update(self._b).where(self._b.c.id.in_(idents)).values(essais=self._b.c.essais + 1))
 
     def oublier(self, idents: list[str]) -> None:
         """Les messages dont la réponse est partie (ou qui n'en auront pas) : retirés de la boîte durable."""
@@ -2640,13 +2655,19 @@ class Vus:
             with ecriture(self._e) as c:
                 c.execute(delete(self._b).where(self._b.c.id.in_(idents)))
 
-    def reprendre(self, limite_s: float, maintenant: float | None = None) -> list[str]:
+    ESSAIS_MAX = 2
+
+    def reprendre(self, limite_s: float, maintenant: float | None = None) -> tuple[list[str], int]:
         """Au démarrage : les messages restés dans la boîte (le noyau s'est arrêté avant leur réponse), en JSON, dans
-        l'ordre d'arrivée ; ceux de plus de `limite_s` sont effacés (WhatsApp ne permet plus d'y répondre)."""
+        l'ordre d'arrivée, et le nombre de ceux abandonnés. Abandonnés et effacés : ceux de plus de `limite_s` (WhatsApp ne
+        permet plus d'y répondre), et ceux dont le tour a déjà commencé ESSAIS_MAX fois (un message qui fait tomber le
+        noyau n'est pas repris sans fin). Un tour interrompu une fois est donc refait une fois, ses actions comprises."""
         maintenant = time.time() if maintenant is None else maintenant
         with ecriture(self._e) as c:
-            c.execute(delete(self._b).where(self._b.c.quand < maintenant - limite_s))
-            return [r[0] for r in c.execute(select(self._b.c.corps).order_by(self._b.c.quand))]
+            perdus = or_(self._b.c.quand < maintenant - limite_s, self._b.c.essais >= self.ESSAIS_MAX)
+            abandonnes = c.execute(select(func.count()).select_from(self._b).where(perdus)).scalar() or 0
+            c.execute(delete(self._b).where(perdus))
+            return [r[0] for r in c.execute(select(self._b.c.corps).order_by(self._b.c.quand))], abandonnes
 
 
 class Nonces:

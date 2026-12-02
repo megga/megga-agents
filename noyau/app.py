@@ -119,11 +119,17 @@ class Deja:
         return True
 
     # Sans base, pas de boîte durable : rien à oublier ni à reprendre.
+    def annuler(self, ident: str) -> None:
+        self._vus.pop(ident, None)
+
+    def commencer(self, idents) -> None:
+        pass
+
     def oublier(self, idents) -> None:
         pass
 
-    def reprendre(self, limite_s: float) -> list[str]:
-        return []
+    def reprendre(self, limite_s: float) -> tuple[list[str], int]:
+        return [], 0
 
 
 def configuration_en_parties(env: dict) -> str | None:
@@ -459,7 +465,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     async def reprendre_la_boite() -> None:
         try:
-            restes = await asyncio.to_thread(deja.reprendre, FENETRE_S)
+            restes, abandonnes = await asyncio.to_thread(deja.reprendre, FENETRE_S)
         except Exception as e:
             log.warning("boîte durable illisible : %s", _message(e))
             return
@@ -467,18 +473,18 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         for corps in restes:
             try:
                 m = entrant_de_json(corps)
-            except (ValueError, TypeError) as e:
-                log.warning("message de la boîte illisible : %s", type(e).__name__)
+                role = await asyncio.to_thread(personnes.role, m.de)
+            except Exception as e:  # un message illisible, une base passagèrement muette : les suivants sont repris
+                log.warning("message de la boîte non repris : %s", type(e).__name__)
                 continue
-            role = await asyncio.to_thread(personnes.role, m.de)
             if role in (None, "bloque"):
                 await asyncio.to_thread(deja.oublier, [m.id])
                 continue
             conversations.recevoir(m, role)
             repris += 1
-        if restes:
-            log.warning("boîte durable : %d message(s) repris, %d laissé(s)", repris, len(restes) - repris)
-            conversations.noter_journal("boite_reprise", detail=f"{repris} sur {len(restes)}")
+        if restes or abandonnes:
+            log.warning("boîte durable : %d message(s) repris sur %d, %d abandonné(s)", repris, len(restes), abandonnes)
+            conversations.noter_journal("boite_reprise", detail=f"{repris} sur {len(restes)}, {abandonnes} abandonné(s)")
 
     @contextlib.asynccontextmanager
     async def vie(_):
@@ -489,9 +495,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Les réglages que le client change lui-même (packs/immobilier/reglages.py), lus dès le démarrage : un rappel ou le mot
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
-        # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient.
+        # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
+        # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
         if conf.whatsapp is not None:
-            conversations._lancer(reprendre_la_boite())
+            await reprendre_la_boite()
         # Sous Litestream, les SLI de la base (plan, 5.12) : l'écart de recopie échantillonné, la boucle en retard (R24).
         mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(observer_txid()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
         yield
@@ -642,10 +649,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 conversations.noter_journal("message_ancien", detail="rejoué" if rejoue else "")
                 continue
             # Écrit dans la boîte durable avec son identifiant, avant le « reçu » : un noyau qui meurt avant la réponse
-            # le reprend au démarrage (docs/base-cloudflare/whatsapp-boite.md).
+            # le reprend au démarrage (étude whatsapp-boite.md, PR 346).
             if not await asyncio.to_thread(deja.nouveau, m.id, garder=(m.de, entrant_en_json(m))):
                 continue
-            role = await asyncio.to_thread(personnes.role, m.de)
+            try:
+                role = await asyncio.to_thread(personnes.role, m.de)
+            except Exception:
+                # Pas encore confié au tour : son identifiant retiré, le webhook gardé par la porte (500) le traitera au rejeu.
+                await asyncio.to_thread(deja.annuler, m.id)
+                raise
             if role == "bloque" or role is None:  # sans réponse du tour : rien à garder
                 await asyncio.to_thread(deja.oublier, [m.id])
             if role == "bloque":  # un numéro bloqué par le client : ni lu, ni répondu
