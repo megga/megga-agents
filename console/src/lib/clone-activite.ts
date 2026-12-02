@@ -49,7 +49,7 @@ export type GenreActivite =
  * s'écrit dans l'activité et part en alerte). Pas la connexion (l'alerte de nouvel appareil s'en charge), ni le courriel et le
  * mot de passe oublié, qui ont la leur.
  */
-const SANS_ALERTE: GenreActivite[] = ["connexion", "courriel", "mot_de_passe_oublie"];
+const SANS_ALERTE = ["connexion", "courriel", "mot_de_passe_oublie"] as const satisfies readonly GenreActivite[];
 
 /** Le geste de « Compte modifié » (s-modif) de chaque modification ; « Ce n'était pas moi » a son e-mail (s-pasmoi). */
 const GESTE: Record<Exclude<GenreActivite, (typeof SANS_ALERTE)[number] | "pas_moi">, Geste> = {
@@ -123,7 +123,7 @@ export async function noterActivite(b: Base, utilisateur: string, genre: GenreAc
     if (!lien) return;
     const corps = { titulaire: lien.titulaire, genre, le: maintenant.getTime(), ...contexte };
     // « Ce n'était pas moi » note l'appareil déconnecté, pas celui du geste : c'est lui que son e-mail nomme.
-    if (!SANS_ALERTE.includes(genre)) void alerter(b, utilisateur, lien.titulaire, genre, contexte, env, maintenant);
+    if (!(SANS_ALERTE as readonly GenreActivite[]).includes(genre)) void alerter(b, utilisateur, lien.titulaire, genre, contexte, env, maintenant);
     if (!(await rejouer(b, utilisateur, env, maintenant))) return mettreEnAttente(b, utilisateur, corps, maintenant);
     await porte("/interne/activite", corps, env).catch(async (e) => {
       if (perdu(e)) return console.error("activité refusée par la porte :", e instanceof RefusPorte ? e.statut : "panne");
