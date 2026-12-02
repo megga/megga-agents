@@ -337,12 +337,13 @@ export const RELANCE_WEBHOOK_MS = 1000;
 /**
  * Un webhook vers l'objet du client, relancé une fois si la plateforme rend une erreur « à réessayer » (`retryable`), sauf
  * une surcharge (`overloaded`). Le cas visé : l'objet réinitialisé par un déploiement, au moment où il reçoit le webhook
- * (« Durable Object reset because its code was updated »). Sa requête s'arrête alors à son premier accès au stockage,
- * avant qu'il ne garde le webhook ; Meta a déjà sa réponse et ne renvoie rien. Cela arrive à la fin du report de 300 s
- * des objets, ou tout de suite avec `--durable-objects-code-update-mode immediate` (docs/base-cloudflare/
- * code-des-objets.md). Relancer est sans doublon : le noyau ne lit qu'une fois un message (son identifiant, `deja`).
- * Une erreur levée par l'objet lui-même (le conteneur injoignable) n'est pas « à réessayer » : l'objet a déjà gardé le
- * webhook pour le rejouer.
+ * (« Durable Object reset because its code was updated »). Selon la documentation, sa requête s'arrête alors à son
+ * premier accès au stockage, avant qu'il ne garde le webhook ; Meta a déjà sa réponse et ne renvoie rien. Cela arrive à
+ * la fin du report de 300 s des objets, ou tout de suite avec `--durable-objects-code-update-mode immediate`
+ * (docs/base-cloudflare/code-des-objets.md). Relancer est sans doublon : le noyau ne lit qu'une fois un message (son
+ * identifiant, `deja`, gardé dans sa base). Une erreur de l'objet lui-même n'est en général pas « à réessayer » ; s'il
+ * relance telle quelle une erreur du conteneur qui l'est (« Network connection lost »), il a déjà gardé le webhook, et la
+ * relance le garde une seconde fois : rejoué deux fois, lu une seule.
  */
 export async function transmettreWebhook(agent, corps, signature, attendre = (ms) => new Promise((r) => setTimeout(r, ms))) {
   const envoyer = () =>
