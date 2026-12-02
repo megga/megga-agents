@@ -1,6 +1,6 @@
 // Le gabarit des e-mails de MEGGA Agent, d'après la maquette validée par Julien (version 55, 02.12.2026) : une colonne de
 // 560 px, le logo, une courte accroche, une carte (mascotte en coin ou visage de l'agent, titre, contenu, bouton à droite et
-// lien discret à gauche), puis le pied. Deux thèmes : clair et Graphite.
+// lien discret à gauche), puis le pied. Deux thèmes, clair et Graphite, et « systeme » qui suit l'appareil.
 //
 // Le module n'importe rien : il est copié tel quel dans la console, importé par la porte et porté en Python pour l'atelier.
 // Il rend du HTML d'e-mail (tableaux, styles en ligne, aucune position absolue) et la version texte à côté. Les textes fixes
@@ -13,7 +13,10 @@ export const ADRESSE_POLICES = "https://megga.ai/polices";
 export const SUPPORT = "support@megga.ai";
 const ADRESSE_POSTALE = "584 Castro St, San Francisco, CA 94114";
 
-export type Theme = "clair" | "sombre";
+/** Les deux palettes de la maquette. */
+export type Palette = "clair" | "sombre";
+/** Le thème de l'e-mail : celui que le client a choisi dans l'app ; « systeme » suit l'appareil (prefers-color-scheme). */
+export type Theme = Palette | "systeme";
 export const MASCOTTES = ["nilo", "brio", "kumo", "lumo", "mimo", "ouma", "tilo", "zephi"] as const;
 export type Mascotte = (typeof MASCOTTES)[number];
 
@@ -256,7 +259,7 @@ interface Jetons {
   barre: string;
 }
 
-const JETONS: Record<Theme, Jetons> = {
+const JETONS: Record<Palette, Jetons> = {
   clair: { fond: "#f7fafe", carte: "#ffffff", champ: "#e8eef6", encre: "#010714", doux: "#5e636c", faible: "#6b717c", bleu: "#05379a", lien: "#05379a", trait: "#ebebec", traitFond: "#e3e7eb", traitChamp: "#d6dce4", barre: "#b8bcc4" },
   sombre: { fond: "#121416", carte: "#1e2023", champ: "#27292d", encre: "#ecedef", doux: "#a0a3aa", faible: "#7c7f87", bleu: "#0866ff", lien: "#6ea3ff", trait: "#2e3032", traitFond: "#232426", traitChamp: "#36383c", barre: "#424449" },
 };
@@ -276,6 +279,8 @@ const LIGNE_TITRE = 30;
 const TITRE_MAX = 330;
 /** Sous 480 px d'écran, la carte fait moins de 440 px : c'est le téléphone de la maquette. */
 const ECRAN_TELEPHONE = 479;
+/** Sous 360 px d'écran, la carte de la maquette ne tient plus telle quelle (voir `etroit`). */
+const ECRAN_ETROIT = 359;
 /**
  * La carte sur l'iPhone de 390 px où Julien a validé la maquette : l'écran moins les 20 px de chaque côté de la colonne.
  * Le titre du téléphone est coupé pour cette largeur ; sur un écran plus étroit, il se replie de lui-même.
@@ -363,10 +368,15 @@ const CONTACTER = "Contacter le support";
 const quand = (m: Moment): [string, string] => ["Quand", `${m.date}, ${m.heure}`];
 const pres = (ville?: string) => (ville ? `près de ${ville}` : "");
 
+/** Une adresse de lien ou d'image : https ou mailto ; http seulement vers la machine locale (essais de la console). */
 function verifierUrl(url: string): string {
-  if (!/^(https?:\/\/|mailto:)/i.test(url)) throw new Error(`Adresse refusée dans un e-mail : ${url.slice(0, 40)}`);
+  // http seulement en local : localhost, ses sous-domaines (app.localhost, celui des essais de la console) et 127.0.0.1.
+  if (!/^(https:\/\/[^/\\]|mailto:|http:\/\/(([a-z0-9-]+\.)*localhost|127\.0\.0\.1)([:/?#]|$))/i.test(url)) throw new Error(`Adresse refusée dans un e-mail : ${url.slice(0, 40)}`);
   return url;
 }
+
+/** Le sujet et le texte caché tiennent sur une ligne : aucun caractère de contrôle ni séparateur de ligne. */
+const uneLigneSeule = (s: string) => s.replace(/[\x00-\x1f\x7f\u2028\u2029]/g, " ");
 
 function verifierCouleur(c: string): string {
   if (!/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c)) throw new Error(`Couleur refusée dans un e-mail : ${c.slice(0, 20)}`);
@@ -510,7 +520,7 @@ function modele(d: DonneesCourriel, images: string): Modele {
         corps: [`Le paiement de ${d.montant} du ${d.date} n'a pas abouti.`],
         bouton: b("Payer", d.lien),
         aide: true,
-        ...agentEnScene(d.id, d.agent, images),
+        ...agentEnScene(d.id, d.agent),
       };
     case "a-essai":
       return {
@@ -679,7 +689,7 @@ function modele(d: DonneesCourriel, images: string): Modele {
         details: [["Votre agent", d.agent.prenom], ["Essai", `Jusqu'au ${d.finEssai}`]],
         bouton: b(`Parler à ${d.agent.prenom}`, d.lien),
         aide: true,
-        ...agentEnScene(d.id, d.agent, images),
+        ...agentEnScene(d.id, d.agent),
       };
     case "n-achat":
       return {
@@ -723,7 +733,7 @@ function modele(d: DonneesCourriel, images: string): Modele {
 }
 
 /** « Pause » et « Bienvenue » : la scène de la mascotte de l'agent ; le visage rond seulement si le client a mis son image. */
-function agentEnScene(id: "a-pause" | "n-bienvenue", a: Agent, images: string): Pick<Modele, "visage" | "scene"> {
+function agentEnScene(id: "a-pause" | "n-bienvenue", a: Agent): Pick<Modele, "visage" | "scene"> {
   if (a.image) return { visage: verifierUrl(a.image) };
   const s = SCENES[id]!;
   const m = a.mascotte ?? "nilo";
@@ -812,16 +822,54 @@ function dispoTelephone(s: Scene): number {
   return Math.min(s.titreMax ?? TITRE_MAX, CARTE_TELEPHONE - PAD_X - debut);
 }
 
-function styleTitre(j: Jetons): string {
-  return `margin:0;font-family:${POPPINS};font-weight:500;font-size:24px;line-height:${LIGNE_TITRE}px;letter-spacing:-0.6px;color:${j.encre};`;
+function styleTitre(): string {
+  return `margin:0;font-family:${POPPINS};font-weight:500;font-size:24px;line-height:${LIGNE_TITRE}px;letter-spacing:-0.6px;`;
+}
+
+/**
+ * Chaque couleur posée en ligne porte aussi une classe de son rôle (m-encre, m-carte…). Le thème « systeme » s'en sert :
+ * le HTML est celui du clair, et `@media (prefers-color-scheme: dark)` repasse chaque rôle aux jetons Graphite.
+ */
+function sombreSysteme(): string {
+  const g = JETONS.sombre;
+  return (
+    `@media (prefers-color-scheme:dark){` +
+    `.m-fond{background-color:${g.fond}!important;}` +
+    `.m-fond-c{color:${g.fond}!important;}` +
+    `.m-carte{background-color:${g.carte}!important;box-shadow:0 0 0 0.5px ${g.traitFond}!important;}` +
+    `.m-champ{background-color:${g.champ}!important;}` +
+    `.m-bleu{background-color:${g.bleu}!important;}` +
+    `.m-encre{color:${g.encre}!important;}` +
+    `.m-doux{color:${g.doux}!important;}` +
+    `.m-faible{color:${g.faible}!important;}` +
+    `.m-lien{color:${g.lien}!important;}` +
+    `.m-barre{color:${g.barre}!important;}` +
+    `.m-trait{box-shadow:inset 0.5px 0 0 ${g.trait}!important;}` +
+    `.m-trait-champ{box-shadow:inset 0 0.5px 0 ${g.traitChamp}!important;}` +
+    `.m-img-clair{display:none!important;}` +
+    `.m-img-sombre{display:block!important;max-height:none!important;overflow:visible!important;}` +
+    `}`
+  );
 }
 
 function html(m: Modele, theme: Theme, images: string, polices: string, annee: number): { html: string; coin?: Coin } {
-  const j = JETONS[theme];
-  const sombre = theme === "sombre";
+  const palette: Palette = theme === "sombre" ? "sombre" : "clair";
+  const j = JETONS[palette];
+  const systeme = theme === "systeme";
   const recapSuit = !!m.details?.length && !m.jauge;
   const c = m.scene ? coin(m.scene, m.titre, recapSuit) : undefined;
   const texte = `font-family:${FIGTREE};`;
+  const classes = (...c: string[]) => (c.filter(Boolean).length ? ` class="${c.filter(Boolean).join(" ")}"` : "");
+
+  /**
+   * Une image opaque (logo, mascotte) : celle du thème ; en « systeme », les deux, celle du Graphite masquée par défaut
+   * (Gmail et les messageries sans prefers-color-scheme ne montrent que le clair, sans trou ni doublon).
+   */
+  const imageOpaque = (fichier: (t: Palette) => string, classe: string, w: number, h: number, alt: string) => {
+    const balise = (t: Palette, cache: boolean) =>
+      `<img${classes(classe, systeme ? `m-img-${t}` : "")} src="${attr(fichier(t))}" width="${w}" height="${h}" alt="${alt}" style="display:${cache ? "none" : "block"};width:${w}px;height:${h}px;border:0;outline:none;text-decoration:none;${cache ? "max-height:0;overflow:hidden;mso-hide:all;" : ""}">`;
+    return systeme ? balise("clair", false) + balise("sombre", true) : balise(palette, false);
+  };
 
   // Les blocs de la carte, dans l'ordre de la maquette : titre, jauge, récapitulatif, texte, code, bulle, demande, note, bouton.
   const blocs: { html: string; haut: number; classe?: string; brut?: boolean }[] = [];
@@ -831,10 +879,10 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
     // Sans feuille de style (messageries qui ignorent @media), le téléphone garde la mise en page de l'ordinateur : une
     // largeur minimale empêche alors le titre de tomber à un mot par ligne (la cellule vide de droite cède la place).
     const mini = Math.max(0, Math.min(200, CARTE_ETROITE - c.cote - 16));
-    const titreOrdi = `<h1 class="m-t-ordi" style="${styleTitre(j)}min-width:${mini}px;max-width:${c.titreMax}px;margin:0 auto;text-align:center;text-wrap:balance;">${T(m.titre)}</h1>`;
+    const titreOrdi = `<h1 class="m-t-ordi m-encre" style="${styleTitre()}color:${j.encre};min-width:${mini}px;max-width:${c.titreMax}px;margin:0 auto;text-align:center;text-wrap:balance;">${T(m.titre)}</h1>`;
     const titreTel =
       `<div class="m-t-tel" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
-      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-lignes" style="${styleTitre(j)}text-align:center;">` +
+      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-lignes m-encre" style="${styleTitre()}color:${j.encre};text-align:center;">` +
       c.lignesTel.map((l) => echapper(souple(l, c.dispoTel))).join("<br>") +
       `</td></tr></table></div>`;
     blocs.push({
@@ -843,25 +891,24 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
       html:
         `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
         `<td class="m-coin-g" valign="top" width="${s.largeur}" style="width:${s.largeur}px;padding:10px 0 0 ${s.gauche}px;">` +
-        `<img class="m-coin-img" src="${attr(`${images}/${s.fichier}-${theme}.png`)}" width="${s.largeur}" height="${s.hauteur}" alt="" style="display:block;width:${s.largeur}px;height:${s.hauteur}px;border:0;outline:none;text-decoration:none;"></td>` +
+        imageOpaque((t) => `${images}/${s.fichier}-${t}.png`, "m-coin-img", s.largeur, s.hauteur, "") +
+        `</td>` +
         `<td class="m-coin-t" valign="top" align="center" style="padding:${PAD_HAUT + c.decalage}px 0 0;">${titreOrdi}${titreTel}</td>` +
         `<td class="m-coin-d" width="${c.droite}" style="width:${c.droite}px;font-size:0;line-height:0;">&nbsp;</td>` +
         `</tr></table>`,
     });
   } else if (m.visage) {
-    // Visage et titre côte à côte, centrés ensemble. La carte du téléphone a 2 px de moins que la maquette (le contour), un
-    // titre qui y tient à ces 2 px près ne se coupe pas : il prend sur la marge intérieure de la carte.
-    const uneLigne = largeurTitre(francais(m.titre)) <= CARTE_TELEPHONE - 64 - 56 + 4 ? "white-space:nowrap;" : "";
+    // Visage et titre côte à côte, centrés ensemble ; un titre trop long pour la carte passe sur deux lignes.
     blocs.push({
       haut: PAD_HAUT,
       html:
         `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr>` +
-        `<td valign="middle" width="44" style="width:44px;padding-right:12px;"><img src="${attr(m.visage)}" width="44" height="44" alt="" style="display:block;width:44px;height:44px;border:0;border-radius:50%;background-color:${j.champ};"></td>` +
-        `<td valign="middle"><h1 style="${styleTitre(j)}max-width:${TITRE_MAX}px;text-align:center;text-wrap:balance;${uneLigne}">${T(m.titre)}</h1></td>` +
+        `<td valign="middle" width="44" style="width:44px;padding-right:12px;"><img class="m-champ" src="${attr(m.visage)}" width="44" height="44" alt="" style="display:block;width:44px;height:44px;border:0;border-radius:50%;background-color:${j.champ};"></td>` +
+        `<td valign="middle"><h1 class="m-encre" style="${styleTitre()}color:${j.encre};max-width:${TITRE_MAX}px;text-align:center;text-wrap:balance;">${T(m.titre)}</h1></td>` +
         `</tr></table>`,
     });
   } else {
-    blocs.push({ haut: PAD_HAUT, html: `<h1 style="${styleTitre(j)}max-width:${TITRE_MAX}px;margin:0 auto;text-align:center;text-wrap:balance;">${T(m.titre)}</h1>` });
+    blocs.push({ haut: PAD_HAUT, html: `<h1 class="m-encre" style="${styleTitre()}color:${j.encre};max-width:${TITRE_MAX}px;margin:0 auto;text-align:center;text-wrap:balance;">${T(m.titre)}</h1>` });
   }
 
   // L'écart du premier bloc après une mascotte en coin est calculé (rangée du titre, hauteur de la mascotte, titre_min).
@@ -874,47 +921,46 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
 
   if (m.jauge) {
     const [p, legende] = m.jauge;
-    const piste =
-      p <= 0
-        ? `<td style="height:8px;font-size:0;line-height:0;">&nbsp;</td>`
-        : p >= 100
-          ? `<td bgcolor="${j.bleu}" style="height:8px;background-color:${j.bleu};border-radius:99px;font-size:0;line-height:0;">&nbsp;</td>`
-          : `<td width="${p}%" bgcolor="${j.bleu}" style="width:${p}%;height:8px;background-color:${j.bleu};border-radius:99px;font-size:0;line-height:0;">&nbsp;</td><td style="font-size:0;line-height:0;">&nbsp;</td>`;
+    const plein = (largeur: string) =>
+      `<td class="m-bleu"${largeur ? ` width="${largeur}"` : ""} bgcolor="${j.bleu}" style="${largeur ? `width:${largeur};` : ""}height:8px;background-color:${j.bleu};border-radius:99px;font-size:0;line-height:0;">&nbsp;</td>`;
+    const piste = p <= 0 ? `<td style="height:8px;font-size:0;line-height:0;">&nbsp;</td>` : p >= 100 ? plein("") : `${plein(`${p}%`)}<td style="font-size:0;line-height:0;">&nbsp;</td>`;
     pousser(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:99px;border-collapse:separate;"><tr>${piste}</tr></table>` +
-        `<div style="${texte}padding-top:8px;font-size:13px;line-height:19px;color:${j.doux};text-align:center;">${T(legende)}</div>`,
+      `<table class="m-champ" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:99px;border-collapse:separate;"><tr>${piste}</tr></table>` +
+        `<div class="m-doux" style="${texte}padding-top:8px;font-size:13px;line-height:19px;color:${j.doux};text-align:center;">${T(legende)}</div>`,
     );
   }
 
   if (m.details?.length) {
+    // Le trait entre deux colonnes : un point d'écran, en ombre intérieure de 0,5 px (une bordure de 0,5 px en fait deux
+    // dans Chromium) ; Gmail, Outlook pour Windows et Yahoo ignorent box-shadow et n'affichent pas ce trait.
     const cellule = ([l, v]: [string, string], large: boolean, trait: boolean, haut: number) =>
-      `<td valign="top" align="center"${large ? ` colspan="2"` : ` width="50%"`} style="${large ? "" : "width:50%;"}padding:${4 + haut}px 8px 4px;text-align:center;${trait ? `border-left:0.5px solid ${j.trait};` : ""}">` +
-      `<div style="${texte}font-size:13px;line-height:18px;color:${j.faible};">${T(l)}</div>` +
-      `<div style="padding-top:4px;font-family:${POPPINS};font-weight:500;font-size:17px;line-height:24px;color:${j.encre};">${T(v)}</div></td>`;
+      `<td${trait ? ` class="m-trait"` : ""} valign="top" align="center"${large ? ` colspan="2"` : ` width="50%"`} style="${large ? "" : "width:50%;"}padding:${4 + haut}px 8px 4px;text-align:center;${trait ? `box-shadow:inset 0.5px 0 0 ${j.trait};` : ""}">` +
+      `<div class="m-faible" style="${texte}font-size:13px;line-height:18px;color:${j.faible};">${T(l)}</div>` +
+      `<div class="m-encre" style="padding-top:4px;font-family:${POPPINS};font-weight:500;font-size:17px;line-height:24px;color:${j.encre};">${T(v)}</div></td>`;
     let lignes = "";
     for (let k = 0; k < m.details.length; k += 2) {
       const duo = m.details.slice(k, k + 2);
       const haut = k ? 10 : 0; // tr + tr td : 14 px au lieu de 4
       lignes += duo.length === 2 ? `<tr>${cellule(duo[0], false, false, haut)}${cellule(duo[1], false, true, haut)}</tr>` : `<tr>${cellule(duo[0], true, false, haut)}</tr>`;
     }
-    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse;">${lignes}</table>`, true);
+    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;">${lignes}</table>`, true);
   }
 
   for (const p of m.corps ?? []) {
-    pousser(`<div style="${texte}max-width:400px;margin:0 auto;font-size:15px;line-height:24px;color:${j.doux};text-align:center;text-wrap:balance;">${T(p)}</div>`);
+    pousser(`<div class="m-doux" style="${texte}max-width:400px;margin:0 auto;font-size:15px;line-height:24px;color:${j.doux};text-align:center;text-wrap:balance;">${T(p)}</div>`);
   }
 
   if (m.code) {
     pousser(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:16px 0 16px 0.28em;font-family:${POPPINS};font-weight:500;font-size:30px;line-height:45px;letter-spacing:0.28em;font-variant-numeric:tabular-nums;color:${j.encre};text-align:center;">${echapper(m.code)}</td></tr></table>`,
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="m-champ m-encre" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:16px 0 16px 0.28em;font-family:${POPPINS};font-weight:500;font-size:30px;line-height:45px;letter-spacing:0.28em;font-variant-numeric:tabular-nums;color:${j.encre};text-align:center;">${echapper(m.code)}</td></tr></table>`,
     );
   }
 
   if (m.parrainCode) {
     const [l, v] = m.parrainCode;
     pousser(
-      `<div style="${texte}font-size:13px;line-height:19px;color:${j.faible};text-align:center;padding-bottom:8px;">${T(l)}</div>` +
-        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:14px 0 14px 0.1em;font-family:${POPPINS};font-weight:500;font-size:24px;line-height:36px;letter-spacing:0.1em;color:${j.encre};text-align:center;">${T(v)}</td></tr></table>`,
+      `<div class="m-faible" style="${texte}font-size:13px;line-height:19px;color:${j.faible};text-align:center;padding-bottom:8px;">${T(l)}</div>` +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="m-champ m-encre" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:14px 0 14px 0.1em;font-family:${POPPINS};font-weight:500;font-size:24px;line-height:36px;letter-spacing:0.1em;color:${j.encre};text-align:center;">${T(v)}</td></tr></table>`,
     );
   }
 
@@ -925,35 +971,39 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
   }
 
   if (m.demande) {
+    // Les lignes de la maquette (.details td) : 14 px, interligne 1,5, 9 px dessus et dessous, un trait d'un point d'écran
+    // (ombre intérieure, comme le récapitulatif).
+    const trait = (i: number) => (i ? `box-shadow:inset 0 0.5px 0 ${j.traitChamp};` : "");
     const lignes = m.demande.lignes
       .map(
         ([a, v], i) =>
-          `<tr><td width="38%" style="width:38%;padding:9px 0;${i ? `border-top:0.5px solid ${j.traitChamp};` : ""}${texte}font-size:14px;line-height:17px;color:${j.faible};">${T(a)}</td>` +
-          `<td align="right" style="padding:9px 0;${i ? `border-top:0.5px solid ${j.traitChamp};` : ""}${texte}font-size:14px;line-height:17px;font-weight:500;color:${j.encre};text-align:right;">${T(v)}</td></tr>`,
+          `<tr><td${i ? ` class="m-trait-champ m-faible"` : ` class="m-faible"`} width="38%" style="width:38%;padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;color:${j.faible};">${T(a)}</td>` +
+          `<td${i ? ` class="m-trait-champ m-encre"` : ` class="m-encre"`} align="right" style="padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;font-weight:500;color:${j.encre};text-align:right;">${T(v)}</td></tr>`,
       )
       .join("");
     pousser(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:14px 16px 6px;">` +
-        `<div style="${texte}font-size:14px;line-height:21px;font-weight:700;color:${j.encre};padding-bottom:4px;">${T(m.demande.titre)}</div>` +
-        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">${lignes}</table></td></tr></table>`,
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="m-champ" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:14px 16px 6px;">` +
+        `<div class="m-encre" style="${texte}font-size:14px;line-height:21px;font-weight:700;color:${j.encre};padding-bottom:4px;">${T(m.demande.titre)}</div>` +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:0;">${lignes}</table></td></tr></table>`,
     );
   }
 
   if (m.note) {
-    pousser(`<div style="${texte}max-width:400px;margin:0 auto;font-size:13px;line-height:21px;color:${j.faible};text-align:center;text-wrap:balance;">${T(m.note)}</div>`);
+    pousser(`<div class="m-faible" style="${texte}max-width:400px;margin:0 auto;font-size:13px;line-height:21px;color:${j.faible};text-align:center;text-wrap:balance;">${T(m.note)}</div>`);
   }
 
   if (m.bouton) {
     // Bouton à droite, lien discret à gauche (règle « boutons à droite »). Le bouton est un lien dans une cellule pleine :
     // il se voit et se clique même sans styles (Outlook garde la cellule, les autres le lien rembourré).
-    // Le lien ne se coupe jamais (maquette) : sur une carte étroite, c'est le bouton qui se resserre ou passe sur deux lignes.
-    const lien = m.lien ? `<a href="${attr(m.lien.url)}" style="font-family:${POPPINS};font-weight:500;font-size:14px;line-height:21px;color:${j.lien};text-decoration:none;white-space:nowrap;">${T(m.lien.texte)}</a>` : "";
+    // Le lien ne se coupe pas (maquette) : sur une carte étroite, c'est le bouton qui se resserre ou passe sur deux lignes.
+    // Sous 360 px d'écran seulement, le lien peut à son tour passer sur deux lignes (m-lien-nu).
+    const lien = m.lien ? `<a class="m-lien m-lien-nu" href="${attr(m.lien.url)}" style="font-family:${POPPINS};font-weight:500;font-size:14px;line-height:21px;color:${j.lien};text-decoration:none;white-space:nowrap;">${T(m.lien.texte)}</a>` : "";
     const bouton =
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin-left:auto;"><tr>` +
-      `<td align="center" bgcolor="${j.bleu}" style="background-color:${j.bleu};border-radius:999px;mso-padding-alt:9px 14px;">` +
+      `<td class="m-bleu" align="center" bgcolor="${j.bleu}" style="background-color:${j.bleu};border-radius:999px;mso-padding-alt:9px 14px;">` +
       `<a href="${attr(m.bouton.url)}" style="display:inline-block;padding:9px 14px;font-family:${POPPINS};font-weight:500;font-size:14px;line-height:18px;color:#ffffff;text-decoration:none;text-align:center;border-radius:999px;">${T(m.bouton.texte)}</a>` +
       `</td></tr></table>`;
-    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="left" valign="middle" style="white-space:nowrap;${lien ? "padding-right:12px;" : ""}">${lien}</td><td align="right" valign="middle">${bouton}</td></tr></table>`);
+    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-lien-nu" align="left" valign="middle" style="white-space:nowrap;${lien ? "padding-right:12px;" : ""}">${lien}</td><td align="right" valign="middle">${bouton}</td></tr></table>`);
     blocs[blocs.length - 1].haut += 12;
   }
 
@@ -966,17 +1016,20 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
     .join("\n");
 
   const aide = m.aide
-    ? `<div style="padding-bottom:14px;color:${j.doux};">${T("Besoin d'aide ?")} <a href="mailto:${SUPPORT}" style="color:${j.lien};font-weight:500;text-decoration:none;">${SUPPORT}</a></div>`
+    ? `<div class="m-doux" style="padding-bottom:14px;color:${j.doux};">${T("Besoin d'aide ?")} <a class="m-lien" href="mailto:${SUPPORT}" style="color:${j.lien};font-weight:500;text-decoration:none;">${SUPPORT}</a></div>`
     : "";
   const pied =
     `${aide}<div>${T(ADRESSE_POSTALE)}</div>` +
-    `<div style="padding-top:4px;">© ${annee} MEGGA Inc.<span style="color:${j.barre};padding:0 10px;">|</span>Tous droits réservés</div>`;
+    `<div style="padding-top:4px;">© ${annee} MEGGA Inc.<span class="m-barre" style="color:${j.barre};padding:0 10px;">|</span>Tous droits réservés</div>`;
 
   const accroche = m.intro
-    ? `<tr><td align="left" style="padding-top:14px;"><div style="${texte}max-width:56%;font-size:16px;line-height:22px;color:${j.doux};text-align:left;">${T(m.intro)}</div></td></tr>`
+    ? `<tr><td align="left" style="padding-top:14px;"><div class="m-doux" style="${texte}max-width:56%;font-size:16px;line-height:22px;color:${j.doux};text-align:left;">${T(m.intro)}</div></td></tr>`
     : "";
 
-  const schema = sombre ? "dark" : "light";
+  // « clair only » et « dark only » : les messageries qui respectent color-scheme ne recolorent pas ; « systeme » annonce
+  // les deux, et suit l'appareil. Trois blocs <style> : une messagerie qui en rejette un (Gmail jette un bloc entier quand
+  // une règle lui déplaît) garde les autres ; la mise en page du téléphone ne dépend ni des polices ni du sombre.
+  const schema = systeme ? "light dark" : `${palette === "sombre" ? "dark" : "light"} only`;
   const tel = c
     ? `@media only screen and (max-width:${ECRAN_TELEPHONE}px){` +
       `.m-coin-g{width:${c.largeurTel}px!important;}` +
@@ -988,8 +1041,15 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
       `.m-apres{padding-top:${c.apresTel}px!important;}` +
       `}`
     : "";
+  // Sous 360 px d'écran (iPhone SE de première génération, petits Android) : la carte ne doit jamais dépasser l'écran. Le
+  // lien peut passer sur deux lignes, le titre à côté de la mascotte descend à 20 px et rapproche sa marge de droite.
+  const etroit =
+    `@media only screen and (max-width:${ECRAN_ETROIT}px){` +
+    `.m-lien-nu{white-space:normal!important;}` +
+    (c ? `.m-t-lignes{font-size:20px!important;line-height:26px!important;letter-spacing:-0.5px!important;}.m-coin-t{padding-right:8px!important;}` : "") +
+    `}`;
 
-  const preheader = echapper(francais(m.apercu)) + "&#847;&zwnj;&nbsp;".repeat(60);
+  const preheader = echapper(uneLigneSeule(francais(m.apercu))) + "&#847;&zwnj;&nbsp;".repeat(60);
 
   return {
     coin: c,
@@ -1000,35 +1060,38 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="x-apple-disable-message-reformatting">
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
-<meta name="color-scheme" content="${schema} only">
-<meta name="supported-color-schemes" content="${schema} only">
-<title>${T(m.sujet)}</title>
+<meta name="color-scheme" content="${schema}">
+<meta name="supported-color-schemes" content="${schema}">
+<title>${echapper(uneLigneSeule(francais(m.sujet)))}</title>
 <!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->
 <style>
-:root{color-scheme:${schema} only;supported-color-schemes:${schema} only;}
-@font-face{font-family:"Poppins";font-style:normal;font-weight:500;src:url(${attr(polices)}/poppins-500.woff2) format("woff2");}
-@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
-@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;}
+:root{color-scheme:${schema};supported-color-schemes:${schema};}
 body{margin:0!important;padding:0!important;width:100%!important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
 img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
 a{text-decoration:none;}
 ${tel}
+${etroit}
 </style>
-</head>
-<body bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};">
-<div style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">${preheader}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
+<style>
+@font-face{font-family:"Poppins";font-style:normal;font-weight:500;src:url(${attr(polices)}/poppins-500.woff2) format("woff2");}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;}
+</style>
+${systeme ? `<style>\n${sombreSysteme()}\n</style>\n` : ""}</head>
+<body class="m-fond m-encre" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};">
+<div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">${preheader}</div>
+<table class="m-fond" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
 <tr><td align="center" style="padding:48px 20px 40px;">
 <!--[if mso]><table role="presentation" width="${COLONNE}" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:${COLONNE}px;margin:0 auto;">
-<tr><td align="left" style="height:22px;font-size:0;line-height:0;" valign="top"><img src="${attr(`${images}/logo-${theme}.png`)}" width="83" height="18" alt="MEGGA" style="display:block;width:83px;height:18px;border:0;outline:none;text-decoration:none;"></td></tr>
+<tr><td align="left" style="height:22px;font-size:0;line-height:0;" valign="top">${imageOpaque((t) => `${images}/logo-${t}.png`, "", 83, 18, "MEGGA")}</td></tr>
 ${accroche}
 <tr><td style="padding-top:28px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};border:0.5px solid ${j.traitFond};border-radius:22px;border-collapse:separate;">
+<table class="m-carte" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};box-shadow:0 0 0 0.5px ${j.traitFond};border-radius:22px;border-collapse:separate;">
 ${carte}
 </table>
 </td></tr>
-<tr><td align="center" style="padding:26px 4px 0;${texte}font-size:12.5px;line-height:18px;color:${j.faible};text-align:center;">${pied}</td></tr>
+<tr><td class="m-faible" align="center" style="padding:26px 4px 0;${texte}font-size:12.5px;line-height:18px;color:${j.faible};text-align:center;">${pied}</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr>
@@ -1074,7 +1137,7 @@ export function rendreCourriel(d: DonneesCourriel, o: OptionsCourriel = {}): Cou
   // La scène fixe de l'e-mail (Pause et Bienvenue la posent eux-mêmes, selon l'agent) ; jamais sur les e-mails interdits.
   if (!m.scene && !m.visage && SCENES[d.id] && d.id !== "a-pause" && d.id !== "n-bienvenue") m.scene = { ...SCENES[d.id]!, fichier: SCENES[d.id]!.image };
   if (SANS_MASCOTTE.test(d.id)) m.scene = undefined;
-  return { sujet: francais(m.sujet), apercu: francais(m.apercu), html: html(m, theme, images, polices, annee).html, texte: texteSeul(m, annee) };
+  return { sujet: uneLigneSeule(francais(m.sujet)), apercu: uneLigneSeule(francais(m.apercu)), html: html(m, theme, images, polices, annee).html, texte: texteSeul(m, annee) };
 }
 
 /** Les lignes du titre sur téléphone, pour un e-mail à mascotte en coin (sinon undefined). */

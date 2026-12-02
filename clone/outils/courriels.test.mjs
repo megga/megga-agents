@@ -26,7 +26,7 @@ function variantes() {
 test("chaque image demandée par un e-mail existe dans site/public/courriels", () => {
   const demandees = new Set();
   for (const d of variantes()) {
-    for (const theme of ["clair", "sombre"]) {
+    for (const theme of ["clair", "sombre", "systeme"]) {
       for (const [, url] of rendreCourriel(d, { theme }).html.matchAll(/src="([^"]+)"/g)) {
         assert.ok(url.startsWith(`${ADRESSE_IMAGES}/`), url);
         demandees.add(url.slice(ADRESSE_IMAGES.length + 1));
@@ -45,7 +45,7 @@ test("l'aperçu écrit les e-mails dans les deux thèmes", () => {
   try {
     execFileSync(process.execPath, [join(ici, "apercu-courriels.mjs"), dossier, "--local"]);
     const fichiers = readdirSync(dossier);
-    for (const d of EXEMPLES) for (const t of ["clair", "sombre"]) assert.ok(fichiers.includes(`${d.id}-${t}.html`), `${d.id}-${t}`);
+    for (const d of EXEMPLES) for (const t of ["clair", "sombre", "systeme"]) assert.ok(fichiers.includes(`${d.id}-${t}.html`), `${d.id}-${t}`);
     assert.ok(fichiers.includes("a-pause-zephi-sombre.html"));
     assert.ok(fichiers.includes("index.html"));
   } finally {

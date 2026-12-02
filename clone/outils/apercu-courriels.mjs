@@ -4,7 +4,7 @@
 //   node outils/apercu-courriels.mjs <dossier>           images servies par https://megga.ai/courriels/
 //   node outils/apercu-courriels.mjs <dossier> --local   images et police lues dans site/public/ (avant déploiement)
 //
-// Chaque e-mail donne <id>-clair.html, <id>-sombre.html et <id>.txt ; « Pause » et « Bienvenue » sont rendus aussi avec
+// Chaque e-mail donne <id>-clair.html, <id>-sombre.html, <id>-systeme.html (suit l'appareil) et <id>.txt ; « Pause » et « Bienvenue » sont rendus aussi avec
 // chacune des huit mascottes (<id>-<mascotte>-<thème>.html). index.html les montre tous.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -24,7 +24,7 @@ mkdirSync(dossier, { recursive: true });
 
 const pages = [];
 const ecrire = (nom, d) => {
-  for (const theme of ["clair", "sombre"]) {
+  for (const theme of ["clair", "sombre", "systeme"]) {
     const r = rendreCourriel(d, { ...options, theme, annee: 2026 });
     writeFileSync(join(dossier, `${nom}-${theme}.html`), r.html);
     if (theme === "clair") writeFileSync(join(dossier, `${nom}.txt`), `Sujet : ${r.sujet}\nAperçu : ${r.apercu}\n\n${r.texte}\n`);
@@ -40,7 +40,7 @@ for (const d of EXEMPLES) {
 }
 const lignes = pages
   .filter((p) => p.theme === "clair")
-  .map((p) => `<li><a href="${p.nom}-clair.html">${p.nom}</a> · <a href="${p.nom}-sombre.html">Graphite</a> · <a href="${p.nom}.txt">texte</a> · ${p.sujet}</li>`)
+  .map((p) => `<li><a href="${p.nom}-clair.html">${p.nom}</a> · <a href="${p.nom}-sombre.html">Graphite</a> · <a href="${p.nom}-systeme.html">système</a> · <a href="${p.nom}.txt">texte</a> · ${p.sujet}</li>`)
   .join("\n");
 writeFileSync(join(dossier, "index.html"), `<!doctype html><meta charset="utf-8"><title>E-mails MEGGA Agent</title><ul>${lignes}</ul>`);
 console.log(`${pages.length} e-mails écrits dans ${resolve(dossier)}`);
