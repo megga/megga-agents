@@ -68,9 +68,11 @@ jobs:
       # porte, l'ancienne façon de le composer. Et il le garde ensuite, puisque la veille le tient éveillé. Avec l'option,
       # l'objet prend le nouveau code tout de suite, avant que la plateforme ne remplace les conteneurs. « garder » garde
       # le report : aucun conteneur n'est remplacé.
-      # Après un « remplacer », wrangler doit avoir écrit qu'il modifiait (ou créait) les trois applications de conteneurs
-      # (Europe, États-Unis, l'atelier) ; sinon le flux échoue au lieu de se dire réussi (vu une fois au banc de la console :
-      # « No changes to be made », l'ancienne image laissée). FORCE_COLOR=0 : aucun code de couleur dans la ligne cherchée.
+      # Après un « remplacer », wrangler doit avoir écrit qu'il modifiait (ou créait) chacune des trois applications de
+      # conteneurs, par son nom (ceux du journal du 30.11.2026) ; sinon le flux échoue au lieu de se dire réussi (vu une fois
+      # au banc de la console : « No changes to be made », l'ancienne image laissée). La ligne prouve une modification de
+      # l'application, pas à elle seule une image neuve : la construction de chaque « remplacer » en donne une, puisqu'elle
+      # n'est pas reproductible d'une machine à l'autre. FORCE_COLOR=0 : aucun code de couleur dans la ligne cherchée.
       - name: La porte, et l'image des agents si on la remplace
         run: |
           case "$CONTENEURS" in
@@ -84,9 +86,12 @@ jobs:
           set -e
           [ "$code" = 0 ] || exit "$code"
           [ "$CONTENEURS" = remplacer ] || exit 0
-          n=$(grep -oE "(Modified|Created) application megga-agents-[a-z0-9-]+" "$RUNNER_TEMP/deploiement.log" | sed -E 's/^(Modified|Created) application //' | sort -u | wc -l | tr -d " " || true)
-          if [ "$n" -lt 3 ]; then
-            echo "« remplacer » : wrangler n'a écrit la modification que de $n application(s) de conteneurs sur 3. La porte est déployée. Avant de relancer, regarder les applications (npx wrangler containers list, puis info)."
+          manque=""
+          for appli in megga-agents-agenteurope megga-agents-agentetatsunis megga-agents-atelier; do
+            grep -qE "(Modified|Created) application $appli( |$)" "$RUNNER_TEMP/deploiement.log" || manque="$manque $appli"
+          done
+          if [ -n "$manque" ]; then
+            echo "« remplacer » : wrangler n'a pas écrit qu'il modifiait :$manque. La porte est déployée. Avant de relancer, regarder les applications (npx wrangler containers list, puis info)."
             exit 1
           fi
           echo "La porte et les trois applications de conteneurs sont déployées ; les objets ont pris le nouveau code tout de suite."

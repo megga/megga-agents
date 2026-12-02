@@ -324,7 +324,8 @@ async function webhook(requete, env, ctx) {
       continue;
     }
     // Meta veut une réponse rapide : le conteneur peut mettre quelques secondes à se réveiller.
-    const envoi = transmettreWebhook(agent, corps, signature).catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200)));
+    // Une liaison neuve à chaque essai : après une exception, la liaison vers l'objet peut rester cassée (transmettreWebhook).
+    const envoi = transmettreWebhook(() => agentDe(env, client), corps, signature).catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200)));
     ctx?.waitUntil ? ctx.waitUntil(envoi) : await envoi;
     transmis++;
   }
@@ -344,10 +345,13 @@ export const RELANCE_WEBHOOK_MS = 1000;
  * identifiant, `deja`, gardé dans sa base). Une erreur de l'objet lui-même n'est en général pas « à réessayer » ; s'il
  * relance telle quelle une erreur du conteneur qui l'est (« Network connection lost »), il a déjà gardé le webhook, et la
  * relance le garde une seconde fois : rejoué deux fois, lu une seule.
+ * `lier` rend une liaison neuve vers l'objet, à chaque essai : selon la documentation de Cloudflare (Durable Objects,
+ * « Error handling »), beaucoup d'exceptions laissent la liaison cassée, chaque requête suivante échouant tout de suite de
+ * la même façon ; il faut en créer une nouvelle (seconde relecture de la PR 337).
  */
-export async function transmettreWebhook(agent, corps, signature, attendre = (ms) => new Promise((r) => setTimeout(r, ms))) {
+export async function transmettreWebhook(lier, corps, signature, attendre = (ms) => new Promise((r) => setTimeout(r, ms))) {
   const envoyer = () =>
-    agent.fetch(new Request("http://agent/whatsapp", { method: "POST", body: corps, headers: { "x-hub-signature-256": signature, "content-type": "application/json" } }));
+    lier().fetch(new Request("http://agent/whatsapp", { method: "POST", body: corps, headers: { "x-hub-signature-256": signature, "content-type": "application/json" } }));
   let r;
   try {
     r = await envoyer();
