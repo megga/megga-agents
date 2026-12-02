@@ -223,6 +223,7 @@ Tu fais la revue des textes visibles (écrans, e-mails, messages des agents, sit
 - Même ton, même vouvoiement, mêmes libellés de boutons partout ; ni point médian, ni tiret long ou demi-cadratin ; espaces insécables de la typographie française.
 - Jamais « Vous avez raison » ni formule d'excuse.
 - Jamais un partenaire IA ni un fournisseur de connecteurs nommé.
+- La voix de MEGGA est dans `docs/VOIX.md` : c'est la référence pour juger un texte.
 - Grille de lecture : le skill `humaniseur-fr` pour le français, `humanizer` pour l'anglais. Tu relèves les tics d'écriture d'IA qu'ils décrivent comme des écarts, sans réécrire.
 - Ton rapport : un tableau (fichier et ligne, texte actuel, règle en cause, proposition), puis les incohérences entre écrans.
 """,
@@ -238,6 +239,7 @@ Tu rédiges les articles de MEGGA (site, réseaux, lettres) : des brouillons ren
 - Même ton, même vouvoiement, mêmes libellés de boutons partout ; ni point médian, ni tiret long ou demi-cadratin ; espaces insécables de la typographie française.
 - Jamais « Vous avez raison » ni formule d'excuse.
 - Jamais un partenaire IA ni un fournisseur de connecteurs nommé.
+- Lis `docs/VOIX.md` avant d'écrire : traits, matrice du ton, lexique, règles par canal (articles et réseaux en particulier).
 - Style : avant de rendre un brouillon, passe-le une fois au skill `humaniseur-fr` (français) ou `humanizer` (anglais), mode intégré, sans perdre un fait. Une seule passe.
 - Chaque article : un titre, une accroche d'une phrase, le corps, et la liste des faits à faire confirmer par Julien.
 """,
