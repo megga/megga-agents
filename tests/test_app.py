@@ -259,3 +259,166 @@ def test_sous_litestream_le_noyau_note_le_txid_chaque_seconde(tmp_path, monkeypa
         time.sleep(3.5)
     assert len(vus) >= 3 and all(b - a < 1.6 for a, b in zip(vus, vus[1:])), vus
 
+
+
+# La boîte durable des messages reçus (étude whatsapp-boite.md, PR 346).
+
+class AgentBloque(FauxAgent):
+    """Un agent qui ne répond jamais : le noyau s'arrête au milieu du tour."""
+
+    async def arun(self, texte, user_id=None, session_id=None):
+        self.appels.append((texte, user_id, session_id))
+        await asyncio.Event().wait()
+
+
+def lignes_de_la_boite(url):
+    e = stockage.moteur(url)
+    with e.connect() as c:
+        return [tuple(r) for r in c.execute(stockage.text("SELECT id, personne FROM megga_entrants"))]
+
+
+def serveur_sur(url, agent):
+    exp = FauxExpediteur()
+    app = creer({"CLIENT_CONFIG": CONF, "META_APP_SECRET": SECRET, "INTERNE_TOKEN": "interne", "DATABASE_URL": url}, agent=agent,
+                expediteur=exp, attente=0.01, seuil_regard=30, delai_vider=0.1)
+    return app, exp
+
+
+def test_un_message_recu_par_un_noyau_qui_s_arrete_avant_sa_reponse_est_repris_au_demarrage(tmp_path):
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    bloque = AgentBloque()
+    app, exp = serveur_sur(url, bloque)
+    with TestClient(app) as t:
+        c = corps(ident="wamid.boite1")
+        assert t.post("/whatsapp", content=c, headers=signe(c)).text == "reçu 1"
+        assert lignes_de_la_boite(url) == [("wamid.boite1", "+41790000000")], "gardé avant le « reçu »"
+        for _ in range(200):  # le tour est parti, l'agent ne répond pas
+            if bloque.appels:
+                break
+            time.sleep(0.01)
+        assert bloque.appels
+    assert exp.envois == []
+    with stockage.moteur(url).connect() as c:
+        assert c.execute(stockage.text("SELECT essais FROM megga_entrants")).scalar() == 1, "le tour commencé compte un essai"
+    # Le noyau d'après : il reprend le message et y répond, puis la boîte est vide.
+    agent = FauxAgent()
+    app2, exp2 = serveur_sur(url, agent)
+    with TestClient(app2) as t:
+        for _ in range(500):  # 5 s au plus : sans reprise, l'essai échoue au lieu d'attendre
+            if exp2.envois:
+                break
+            time.sleep(0.01)
+    assert agent.appels == [("Bonjour", "+41790000000", "+41790000000")]
+    assert exp2.envois == [("+41790000000", "Bonjour, bienvenue")]
+    assert lignes_de_la_boite(url) == []
+
+
+def test_un_message_repondu_quitte_la_boite_et_un_doublon_n_y_revient_pas(tmp_path):
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    agent = FauxAgent()
+    app, exp = serveur_sur(url, agent)
+    with TestClient(app) as t:
+        c = corps(ident="wamid.boite2")
+        assert t.post("/whatsapp", content=c, headers=signe(c)).text == "reçu 1"
+        t.portal.call(attendre(app))
+        assert lignes_de_la_boite(url) == []
+        assert t.post("/whatsapp", content=c, headers=signe(c)).text == "reçu 0"
+        t.portal.call(attendre(app))
+        assert lignes_de_la_boite(url) == []
+    assert len(agent.appels) == 1
+
+
+def test_un_tour_en_echec_quitte_la_boite(tmp_path):
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    app, _ = serveur_sur(url, FauxAgent(erreur=RuntimeError("modèle en panne")))
+    with TestClient(app) as t:
+        c = corps(ident="wamid.boite3")
+        t.post("/whatsapp", content=c, headers=signe(c))
+        t.portal.call(attendre(app))
+        assert lignes_de_la_boite(url) == []
+
+
+def test_la_boite_ne_rejoue_pas_un_message_de_plus_de_24_heures(tmp_path):
+    from noyau.whatsapp import Entrant, entrant_en_json
+
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    vus = stockage.Vus(url)
+    vieux = Entrant(id="wamid.vieux", de="+41790000000", texte="hier", envoye=time.time() - 25 * 3600, genre="text")
+    assert vus.nouveau(vieux.id, maintenant=time.time() - 25 * 3600, garder=(vieux.de, entrant_en_json(vieux)))
+    agent = FauxAgent()
+    app, exp = serveur_sur(url, agent)
+    with TestClient(app) as t:
+        t.portal.call(attendre(app))
+    assert agent.appels == [] and exp.envois == []
+    assert lignes_de_la_boite(url) == []
+
+
+def test_un_message_en_json_revient_tel_quel_media_compris():
+    from noyau.whatsapp import Entrant, Media, entrant_de_json, entrant_en_json
+
+    m = Entrant(id="wamid.x", de="+41790000000", texte="", envoye=1.5, genre="image", media=Media(id="m1", genre="image", type="image/jpeg"))
+    assert entrant_de_json(entrant_en_json(m)) == m
+    s = Entrant(id="wamid.y", de="+41790000000", texte="« é »", envoye=2.0, genre="text", profil="Zoé")
+    assert entrant_de_json(entrant_en_json(s)) == s
+
+
+def test_l_effacement_d_une_personne_vide_sa_boite(tmp_path):
+    from noyau.whatsapp import Entrant, entrant_en_json
+
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    vus = stockage.Vus(url)
+    for ident, de in (("wamid.e1", "+41790000000"), ("wamid.e2", "+41790000009")):
+        m = Entrant(id=ident, de=de, texte="secret", envoye=time.time(), genre="text")
+        assert vus.nouveau(ident, garder=(de, entrant_en_json(m)))
+    app, _ = serveur_sur(url, AgentBloque())
+    with TestClient(app) as t:
+        r = t.post("/interne/effacer", json={"personne": "+41790000000"}, headers={"x-megga-interne": "interne"})
+        assert r.status_code == 200, r.text
+        assert [p for _, p in lignes_de_la_boite(url)] == ["+41790000009"], "seule la personne effacée quitte la boîte"
+
+
+def test_une_erreur_juste_apres_la_lecture_retire_l_identifiant_et_le_rejeu_de_la_porte_traite_le_message(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    agent = FauxAgent()
+    app, exp = serveur_sur(url, agent)
+    from noyau.roles import Personnes
+
+    vrai = Personnes.role
+    pannes = [RuntimeError("base passagèrement muette")]
+
+    def role(self, numero):
+        if pannes:
+            raise pannes.pop()
+        return vrai(self, numero)
+
+    monkeypatch.setattr(Personnes, "role", role)
+    with TestClient(app, raise_server_exceptions=False) as t:
+        c = corps(ident="wamid.boite4")
+        assert t.post("/whatsapp", content=c, headers=signe(c)).status_code == 500
+        assert lignes_de_la_boite(url) == [], "ni dans la boîte"
+        # Le webhook gardé par la porte, rejoué : traité, pas écarté comme doublon.
+        assert t.post("/whatsapp", content=c, headers=signe(c)).text == "reçu 1"
+        t.portal.call(attendre(app))
+    assert len(agent.appels) == 1 and exp.envois
+
+
+def test_un_message_dont_le_tour_a_deja_commence_deux_fois_n_est_plus_repris(tmp_path):
+    from noyau.whatsapp import Entrant, entrant_en_json
+
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    vus = stockage.Vus(url)
+    for ident, essais in (("wamid.une", 1), ("wamid.deux", 2)):
+        m = Entrant(id=ident, de="+41790000000", texte=ident, envoye=time.time(), genre="text")
+        assert vus.nouveau(ident, garder=(m.de, entrant_en_json(m)))
+        for _ in range(essais):
+            vus.commencer([ident])
+    restes, abandonnes = vus.reprendre(24 * 3600)
+    assert [json.loads(r)["id"] for r in restes] == ["wamid.une"] and abandonnes == 1
+    assert [i for i, _ in lignes_de_la_boite(url)] == ["wamid.une"]

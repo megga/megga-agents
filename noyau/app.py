@@ -85,7 +85,8 @@ from .roles import Personnes, lire_gestionnaires
 from .tour import EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur
 from .voix import Voie
-from .whatsapp import FENETRE_S, FRAICHEUR_S, Expediteur, SansWhatsApp, lire_echecs, lire_entrants, signature_valide
+from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, SansWhatsApp, entrant_de_json, entrant_en_json, lire_echecs, lire_entrants,
+                       signature_valide)
 
 log = logging.getLogger("megga")
 # L'attente du noyau sous SIGTERM quand Litestream recopie la base (option B) : la porte a déjà vidé les tours. Un seul
@@ -107,7 +108,7 @@ class Deja:
         self._vus: OrderedDict[str, None] = OrderedDict()
         self._taille = taille
 
-    def nouveau(self, ident: str) -> bool:
+    def nouveau(self, ident: str, garder=None) -> bool:
         if not ident:
             return True
         if ident in self._vus:
@@ -116,6 +117,19 @@ class Deja:
         if len(self._vus) > self._taille:
             self._vus.popitem(last=False)
         return True
+
+    # Sans base, pas de boîte durable : rien à oublier ni à reprendre.
+    def annuler(self, ident: str) -> None:
+        self._vus.pop(ident, None)
+
+    def commencer(self, idents) -> None:
+        pass
+
+    def oublier(self, idents) -> None:
+        pass
+
+    def reprendre(self, limite_s: float) -> tuple[list[str], int]:
+        return [], 0
 
 
 def configuration_en_parties(env: dict) -> str | None:
@@ -434,6 +448,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     secret = env.get("META_APP_SECRET")
     # Les messages déjà traités, gardés dans la base : un webhook renvoyé après un redémarrage n'a pas deux réponses.
     deja = stockage.Vus(env["DATABASE_URL"]) if env.get("DATABASE_URL") else Deja()
+    # La boîte durable : un message est retiré de la base une fois sa réponse partie (Conversations._tour).
+    conversations.boite = deja
     debit_cles = entree_api.DebitCles()
 
     def licence_echue() -> bool:
@@ -447,6 +463,29 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             await asyncio.wait(set(conversations.taches), timeout=fin - time.monotonic())
         return len(conversations.taches)
 
+    async def reprendre_la_boite() -> None:
+        try:
+            restes, abandonnes = await asyncio.to_thread(deja.reprendre, FENETRE_S)
+        except Exception as e:
+            log.warning("boîte durable illisible : %s", _message(e))
+            return
+        repris = 0
+        for corps in restes:
+            try:
+                m = entrant_de_json(corps)
+                role = await asyncio.to_thread(personnes.role, m.de)
+            except Exception as e:  # un message illisible, une base passagèrement muette : les suivants sont repris
+                log.warning("message de la boîte non repris : %s", type(e).__name__)
+                continue
+            if role in (None, "bloque"):
+                await asyncio.to_thread(deja.oublier, [m.id])
+                continue
+            conversations.recevoir(m, role)
+            repris += 1
+        if restes or abandonnes:
+            log.warning("boîte durable : %d message(s) repris sur %d, %d abandonné(s)", repris, len(restes), abandonnes)
+            conversations.noter_journal("boite_reprise", detail=f"{repris} sur {len(restes)}, {abandonnes} abandonné(s)")
+
     @contextlib.asynccontextmanager
     async def vie(_):
         arret = asyncio.Event()
@@ -456,6 +495,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Les réglages que le client change lui-même (packs/immobilier/reglages.py), lus dès le démarrage : un rappel ou le mot
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
+        # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
+        # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
+        if conf.whatsapp is not None:
+            await reprendre_la_boite()
         # Sous Litestream, les SLI de la base (plan, 5.12) : l'écart de recopie échantillonné, la boucle en retard (R24).
         mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(observer_txid()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
         yield
@@ -605,9 +648,18 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 log.warning("message ancien, sans réponse")
                 conversations.noter_journal("message_ancien", detail="rejoué" if rejoue else "")
                 continue
-            if not await asyncio.to_thread(deja.nouveau, m.id):
+            # Écrit dans la boîte durable avec son identifiant, avant le « reçu » : un noyau qui meurt avant la réponse
+            # le reprend au démarrage (étude whatsapp-boite.md, PR 346).
+            if not await asyncio.to_thread(deja.nouveau, m.id, garder=(m.de, entrant_en_json(m))):
                 continue
-            role = await asyncio.to_thread(personnes.role, m.de)
+            try:
+                role = await asyncio.to_thread(personnes.role, m.de)
+            except Exception:
+                # Pas encore confié au tour : son identifiant retiré, le webhook gardé par la porte (500) le traitera au rejeu.
+                await asyncio.to_thread(deja.annuler, m.id)
+                raise
+            if role == "bloque" or role is None:  # sans réponse du tour : rien à garder
+                await asyncio.to_thread(deja.oublier, [m.id])
             if role == "bloque":  # un numéro bloqué par le client : ni lu, ni répondu
                 continue
             if role is None:  # aucun rôle ne sert cette personne : au plus un refus poli, une fois par jour

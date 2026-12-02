@@ -1364,12 +1364,22 @@ class AgentClient extends Conteneur {
       await this.garderWebhook(corps, signature, Date.now());
       return new Response("gardé", { status: 202 });
     }
+    let reponse;
     try {
-      return await super.fetch(new Request(requete.url, { method: "POST", body: corps, headers: requete.headers }));
+      reponse = await super.fetch(new Request(requete.url, { method: "POST", body: corps, headers: requete.headers }));
     } catch (e) {
       await this.garderWebhook(corps, signature);
       throw e;
     }
+    // Un noyau qui répond mais échoue (5xx) : gardé et rejoué comme une erreur levée ; le noyau retire l'identifiant d'un
+    // message qu'il n'a pas confié à son tour, le rejeu le traite (étude whatsapp-boite.md, PR 346). Sauf 503, la licence
+    // échue : rejouer ne sert à rien.
+    if (reponse.status >= 500 && reponse.status !== 503) {
+      await reponse.body?.cancel();
+      await this.garderWebhook(corps, signature);
+      return new Response("gardé", { status: 202 });
+    }
+    return reponse;
   }
 
   async garderWebhook(corps, signature, t = Date.now() + REJOUER_MS) {
