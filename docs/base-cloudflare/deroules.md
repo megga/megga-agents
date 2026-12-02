@@ -20,7 +20,7 @@ porte() { curl -s -K <(printf 'header = "authorization: Bearer %s"\n' "$ADMIN") 
 
 À la fin : `unset ADMIN`. Une valeur sensible (une clé de données, le numéro d'une personne) ne s'écrit jamais dans la ligne de commande : elle se lit dans une variable (`read -rs`), puis part par `printf … | porte --data @-`.
 
-**Avant toute action sur une cellule** : lire son état et vérifier les versions. Après un déploiement, un objet garde un moment l'ancien code ; la route répond alors 409, il suffit de réessayer une à deux minutes plus tard.
+**Avant toute action sur une cellule** : lire son état et vérifier les versions. Après un déploiement, un objet actif garde son ancien code jusqu'à 300 s (le report par défaut de Cloudflare depuis le 30.10.2026), et le Worker peut aussi rester un moment en retard sur l'objet ; la route répond alors 409, il suffit de réessayer. Après un « remplacer », les objets prennent le nouveau code tout de suite (le flux `déployer` passe `--durable-objects-code-update-mode immediate`) ; après un « garder », attendre jusqu'à 5 minutes. Un conteneur relancé par un objet encore ancien garde l'environnement d'avant (la révision, les secrets de la porte) jusqu'à son prochain redémarrage : [code-des-objets.md](code-des-objets.md).
 
 ```bash
 porte "$PORTE/admin/clients/<id>/base"

@@ -214,3 +214,38 @@ test("l'objet du client transmet l'entretien au conteneur, avec le jeton interne
   ]);
   assert.ok(vus.every((v) => /^[0-9a-f]{64}$/.test(v.jeton)) && alarme !== null);
 });
+
+test("un webhook refusé « à réessayer » (l'objet réinitialisé par un déploiement) est relancé une fois", async () => {
+  const { transmettreWebhook, RELANCE_WEBHOOK_MS } = await import("../src/index.js");
+  const c = corps();
+  const attentes = [];
+  const attendre = async (ms) => attentes.push(ms);
+  const erreur = (proprietes) => Object.assign(new Error("Durable Object reset because its code was updated."), proprietes);
+  const agent = (echecs) => {
+    const recus = [];
+    return {
+      recus,
+      fetch: async (r) => {
+        recus.push({ signature: r.headers.get("x-hub-signature-256"), corps: await r.text() });
+        if (echecs.length) throw echecs.shift();
+        return new Response("reçu 1");
+      },
+    };
+  };
+  // Réinitialisé une fois : relancé une seconde plus tard, le même corps et la même signature.
+  const a = agent([erreur({ retryable: true })]);
+  await transmettreWebhook(a, new TextEncoder().encode(c), signe(c), attendre);
+  assert.equal(a.recus.length, 2);
+  assert.deepEqual(a.recus[1], { signature: signe(c), corps: c });
+  assert.deepEqual(attentes, [RELANCE_WEBHOOK_MS]);
+  // Une seule relance : un second refus remonte.
+  const b = agent([erreur({ retryable: true }), erreur({ retryable: true })]);
+  await assert.rejects(transmettreWebhook(b, new TextEncoder().encode(c), signe(c), attendre));
+  assert.equal(b.recus.length, 2);
+  // Une erreur de l'objet lui-même (il a gardé le webhook) ou une surcharge : pas de relance.
+  for (const e of [new Error("le conteneur ne répond pas"), erreur({ retryable: true, overloaded: true })]) {
+    const d = agent([e]);
+    await assert.rejects(transmettreWebhook(d, new TextEncoder().encode(c), signe(c), attendre));
+    assert.equal(d.recus.length, 1);
+  }
+});

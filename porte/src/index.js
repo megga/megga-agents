@@ -324,14 +324,38 @@ async function webhook(requete, env, ctx) {
       continue;
     }
     // Meta veut une réponse rapide : le conteneur peut mettre quelques secondes à se réveiller.
-    const envoi = agent
-      .fetch(new Request("http://agent/whatsapp", { method: "POST", body: corps, headers: { "x-hub-signature-256": signature, "content-type": "application/json" } }))
-      .then((r) => r.body?.cancel())
-      .catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200)));
+    const envoi = transmettreWebhook(agent, corps, signature).catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200)));
     ctx?.waitUntil ? ctx.waitUntil(envoi) : await envoi;
     transmis++;
   }
   return texte(`reçu ${transmis}`);
+}
+
+// Une seconde avant de relancer un webhook que la plateforme a refusé en le disant « à réessayer ».
+export const RELANCE_WEBHOOK_MS = 1000;
+
+/**
+ * Un webhook vers l'objet du client, relancé une fois si la plateforme rend une erreur « à réessayer » (`retryable`), sauf
+ * une surcharge (`overloaded`). Le cas visé : l'objet réinitialisé par un déploiement, au moment où il reçoit le webhook
+ * (« Durable Object reset because its code was updated »). Sa requête s'arrête alors à son premier accès au stockage,
+ * avant qu'il ne garde le webhook ; Meta a déjà sa réponse et ne renvoie rien. Cela arrive à la fin du report de 300 s
+ * des objets, ou tout de suite avec `--durable-objects-code-update-mode immediate` (docs/base-cloudflare/
+ * code-des-objets.md). Relancer est sans doublon : le noyau ne lit qu'une fois un message (son identifiant, `deja`).
+ * Une erreur levée par l'objet lui-même (le conteneur injoignable) n'est pas « à réessayer » : l'objet a déjà gardé le
+ * webhook pour le rejouer.
+ */
+export async function transmettreWebhook(agent, corps, signature, attendre = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  const envoyer = () =>
+    agent.fetch(new Request("http://agent/whatsapp", { method: "POST", body: corps, headers: { "x-hub-signature-256": signature, "content-type": "application/json" } }));
+  let r;
+  try {
+    r = await envoyer();
+  } catch (e) {
+    if (!e?.retryable || e?.overloaded) throw e;
+    await attendre(RELANCE_WEBHOOK_MS);
+    r = await envoyer();
+  }
+  await r.body?.cancel();
 }
 
 async function secrets(requete, env, id) {
