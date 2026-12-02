@@ -87,6 +87,7 @@ import { adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relay
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
+import { drapeaux, transmettreWebhook } from "./webhook.js";
 
 export { AgentEtatsUnis, AgentEurope, Atelier } from "./agent.js";
 // La réserve de la recopie (option B) : l'interception sortante que l'objet pose au démarrage d'une cellule passée à l'option B.
@@ -324,43 +325,12 @@ async function webhook(requete, env, ctx) {
       continue;
     }
     // Meta veut une réponse rapide : le conteneur peut mettre quelques secondes à se réveiller.
-    // Une liaison neuve à chaque essai : après une exception, la liaison vers l'objet peut rester cassée (transmettreWebhook).
-    const envoi = transmettreWebhook(() => agentDe(env, client), corps, signature).catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200)));
+    // Une liaison neuve à chaque essai (webhook.js).
+    const envoi = transmettreWebhook(() => agentDe(env, client), corps, signature).catch((e) => console.error("transmission en échec", client.id, String(e?.message ?? e).slice(0, 200), drapeaux(e)));
     ctx?.waitUntil ? ctx.waitUntil(envoi) : await envoi;
     transmis++;
   }
   return texte(`reçu ${transmis}`);
-}
-
-// Une seconde avant de relancer un webhook que la plateforme a refusé en le disant « à réessayer ».
-export const RELANCE_WEBHOOK_MS = 1000;
-
-/**
- * Un webhook vers l'objet du client, relancé une fois si la plateforme rend une erreur « à réessayer » (`retryable`), sauf
- * une surcharge (`overloaded`). Le cas visé : l'objet réinitialisé par un déploiement, au moment où il reçoit le webhook
- * (« Durable Object reset because its code was updated »). Selon la documentation, sa requête s'arrête alors à son
- * premier accès au stockage, avant qu'il ne garde le webhook ; Meta a déjà sa réponse et ne renvoie rien. Cela arrive à
- * la fin du report de 300 s des objets, ou tout de suite avec `--durable-objects-code-update-mode immediate`
- * (docs/base-cloudflare/code-des-objets.md). Relancer est sans doublon : le noyau ne lit qu'une fois un message (son
- * identifiant, `deja`, gardé dans sa base). Une erreur de l'objet lui-même n'est en général pas « à réessayer » ; s'il
- * relance telle quelle une erreur du conteneur qui l'est (« Network connection lost »), il a déjà gardé le webhook, et la
- * relance le garde une seconde fois : rejoué deux fois, lu une seule.
- * `lier` rend une liaison neuve vers l'objet, à chaque essai : selon la documentation de Cloudflare (Durable Objects,
- * « Error handling »), beaucoup d'exceptions laissent la liaison cassée, chaque requête suivante échouant tout de suite de
- * la même façon ; il faut en créer une nouvelle (seconde relecture de la PR 337).
- */
-export async function transmettreWebhook(lier, corps, signature, attendre = (ms) => new Promise((r) => setTimeout(r, ms))) {
-  const envoyer = () =>
-    lier().fetch(new Request("http://agent/whatsapp", { method: "POST", body: corps, headers: { "x-hub-signature-256": signature, "content-type": "application/json" } }));
-  let r;
-  try {
-    r = await envoyer();
-  } catch (e) {
-    if (!e?.retryable || e?.overloaded) throw e;
-    await attendre(RELANCE_WEBHOOK_MS);
-    r = await envoyer();
-  }
-  await r.body?.cancel();
 }
 
 async function secrets(requete, env, id) {
@@ -513,7 +483,7 @@ async function baseCellule(requete, env, id, action, suite = "") {
   if (requete.method !== "POST") return texte("méthode", 405);
   const objet = await agent.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
-  if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: objet.porte, porte: ici }, 409);
+  if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans quelques instants (jusqu'à 5 minutes)", objet: objet.porte, porte: ici }, 409);
   // Chaque action d'administration sur la base entre au journal de la cellule (plan, 5.10 ; troisième relecture : le
   // gel, le dégel, l'acquittement et l'export à la demande n'y entraient pas).
   const auditer = async (quoi, resultat) => {

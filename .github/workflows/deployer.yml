@@ -7,7 +7,7 @@ name: déployer
 #   conteneurs (porte/wrangler.jsonc) n'a changé depuis le dernier déploiement de l'image.
 # - « remplacer » construit l'image : elle diffère presque toujours de celle en service, et la plateforme remplace alors
 #   chaque conteneur allumé, sans l'arrêt doux de la porte (une à deux minutes de coupure par cellule). Les objets prennent
-#   le nouveau code tout de suite (--durable-objects-code-update-mode immediate) : c'est lui qui relance les conteneurs.
+#   le nouveau code tout de suite (--durable-objects-code-update-mode immediate) .
 # « à choisir » arrête le flux avant tout déploiement : le choix se fait chaque fois.
 on:
   workflow_dispatch:
@@ -61,13 +61,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # « garder » : Wrangler reprend la configuration des conteneurs de la version en service ; il refuse, sans rien
       # envoyer, si les versions en service n'ont pas la même.
-      # « remplacer » passe aussi --durable-objects-code-update-mode immediate (docs/base-cloudflare/code-des-objets.md) :
-      # sans lui, un objet actif garde son ancien code jusqu'à 300 s (le report par défaut de Cloudflare depuis le 30.10.2026).
-      # Un conteneur remplacé par la plateforme pendant ce temps peut être relancé par l'objet encore ancien (un message,
-      # sa veille, une requête de l'atelier), avec l'ancien environnement : l'ancienne révision, les anciens secrets de la
-      # porte, l'ancienne façon de le composer. Et il le garde ensuite, puisque la veille le tient éveillé. Avec l'option,
-      # l'objet prend le nouveau code tout de suite, avant que la plateforme ne remplace les conteneurs. « garder » garde
-      # le report : aucun conteneur n'est remplacé.
+      # « remplacer » passe aussi --durable-objects-code-update-mode immediate : pourquoi, docs/base-cloudflare/code-des-objets.md.
+      # « garder » garde le report de 300 s : aucun conteneur n'est remplacé.
       # Après un « remplacer », wrangler doit avoir écrit qu'il modifiait (ou créait) chacune des trois applications de
       # conteneurs, par son nom (ceux du journal du 30.11.2026) ; sinon le flux échoue au lieu de se dire réussi (vu une fois
       # au banc de la console : « No changes to be made », l'ancienne image laissée). La ligne prouve une modification de

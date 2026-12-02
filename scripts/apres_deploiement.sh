@@ -4,9 +4,7 @@
 # Depuis R45 (docs/base-cloudflare/README.md) : un déploiement qui change l'image remplace déjà les
 # conteneurs en marche, sans l'arrêt doux, et ce script peut passer avant ou après ce remplacement ; après un
 # déploiement du Worker seul, ne pas le lancer : il couperait chaque cellule sans raison (question 20).
-# Un objet actif garde son ancien code jusqu'à 300 s après un déploiement sans --durable-objects-code-update-mode
-# immediate : lancé pendant ce temps, le redémarrage est fait par l'objet ancien, avec l'environnement d'avant
-# (docs/base-cloudflare/code-des-objets.md, 2.3).
+# Pendant le report des objets : docs/base-cloudflare/code-des-objets.md, 2.3.
 #   scripts/apres_deploiement.sh https://megga-agents.<sous-domaine>.workers.dev
 set -euo pipefail
 porte="${1:?adresse de la porte}"

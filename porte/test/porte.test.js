@@ -216,7 +216,7 @@ test("l'objet du client transmet l'entretien au conteneur, avec le jeton interne
 });
 
 test("un webhook refusé « à réessayer » (l'objet réinitialisé par un déploiement) est relancé une fois, sur une liaison neuve", async () => {
-  const { transmettreWebhook, RELANCE_WEBHOOK_MS } = await import("../src/index.js");
+  const { transmettreWebhook, RELANCE_WEBHOOK_MS } = await import("../src/webhook.js");
   const c = corps();
   const attentes = [];
   const attendre = async (ms) => attentes.push(ms);
@@ -251,8 +251,14 @@ test("un webhook refusé « à réessayer » (l'objet réinitialisé par un dép
   const b = objet([erreur({ retryable: true }), erreur({ retryable: true })]);
   await assert.rejects(transmettreWebhook(b.lier, new TextEncoder().encode(c), signe(c), attendre));
   assert.equal(b.recus.length, 2);
-  // Une erreur de l'objet lui-même (il a gardé le webhook) ou une surcharge : pas de relance.
-  for (const e of [new Error("le conteneur ne répond pas"), erreur({ retryable: true, overloaded: true })]) {
+  // L'objet réinitialisé, reconnu sans `retryable` (non documenté) : par la propriété du runtime, ou par le message.
+  for (const e of [erreur({ durableObjectReset: true }), erreur({})]) {
+    const f = objet([e]);
+    await transmettreWebhook(f.lier, new TextEncoder().encode(c), signe(c), attendre);
+    assert.equal(f.recus.length, 2);
+  }
+  // Une erreur de l'objet lui-même (il a gardé le webhook) ou une surcharge, même après une réinitialisation : pas de relance.
+  for (const e of [new Error("le conteneur ne répond pas"), erreur({ retryable: true, overloaded: true }), erreur({ durableObjectReset: true, overloaded: true })]) {
     const d = objet([e]);
     await assert.rejects(transmettreWebhook(d.lier, new TextEncoder().encode(c), signe(c), attendre));
     assert.equal(d.recus.length, 1);
@@ -289,4 +295,10 @@ test("la porte relance le webhook d'un objet réinitialisé, depuis la route de 
   assert.deepEqual(journal, [{ j: "eu", nom: "essai-eu", corps: c }, { j: "eu", nom: "essai-eu", corps: c }]);
   // Une liaison pour savoir si le client est servi ici, puis une neuve à chaque essai.
   assert.equal(liaisons, 3);
+});
+
+test("le module d'entrée du Worker n'exporte que des fonctions et des classes (sinon le runtime refuse de démarrer)", async () => {
+  const module = await import("../src/index.js");
+  const autres = Object.entries(module).filter(([nom, v]) => nom !== "default" && typeof v !== "function").map(([nom]) => nom);
+  assert.deepEqual(autres, []);
 });
