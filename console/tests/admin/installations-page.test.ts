@@ -37,7 +37,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/link", async () => {
   const { createElement } = await import("react");
-  return { default: (p: { href: string; className?: string; children?: ReactNode }) => createElement("a", { href: p.href, className: p.className }, p.children) };
+  return { useLinkStatus: () => ({ pending: false }), default: (p: { href: string; className?: string; children?: ReactNode }) => createElement("a", { href: p.href, className: p.className }, p.children) };
 });
 
 const BREF = { cle: "263dfa8b264b31a1", enregistree: 1_800_000_000, revoquee: null, releve: 1_800_000_100, silencieuse: false, pilotage: "complet",

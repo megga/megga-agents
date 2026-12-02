@@ -38,7 +38,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/link", async () => {
   const { createElement } = await import("react");
-  return { default: (p: { href: string; className?: string; children?: ReactNode }) => createElement("a", { href: p.href, className: p.className }, p.children) };
+  return { useLinkStatus: () => ({ pending: false }), default: (p: { href: string; className?: string; children?: ReactNode }) => createElement("a", { href: p.href, className: p.className }, p.children) };
 });
 
 const simule = vi.hoisted(() => ({ appels: [] as string[], suivis: {} as Record<string, unknown>, tarifs: {} as unknown }));

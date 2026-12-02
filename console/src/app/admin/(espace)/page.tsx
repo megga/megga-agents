@@ -26,7 +26,8 @@ const COULEUR_ETAT = { panne: "text-rouge", silencieux: "text-faint", ecart: "te
 
 /** Les cartes du moteur ; carteConsole : la carte de la console prendra place au bas, à côté des outils et des pays. */
 async function CartesMoteur({ jours, a, carteConsole: avecConsole }: { jours: Jours; a: Acces; carteConsole: React.ReactNode }) {
-  const r = await ouRefus(atelier.releves(jours));
+  // Le relevé et la liste des clients partent ensemble ; chacun garde son refus, lu ci-dessous comme avant.
+  const [r, liste] = await Promise.all([ouRefus(atelier.releves(jours)), ouRefus(atelier.clients())]);
   if (r instanceof RefusChamps) {
     return (
       <>
@@ -37,7 +38,6 @@ async function CartesMoteur({ jours, a, carteConsole: avecConsole }: { jours: Jo
   }
   // Les clients en service que le relevé ne porte pas (installations hors Cloudflare, absents de l'annuaire) : la liste de
   // l'atelier, qui ne réveille aucun conteneur non plus. Si elle ne répond pas, la vue reste, avec un bandeau.
-  const liste = await ouRefus(atelier.clients());
   const illisible = liste instanceof RefusChamps;
   const v = illisible ? agregerReleves(r, a) : completer(agregerReleves(r, a), r, liste.clients, a);
   const b = bento(v, r, illisible ? null : liste.clients, a);

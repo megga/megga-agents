@@ -1,16 +1,16 @@
-import { filtrerClients, peutCreerClient } from "@/lib/admin/acces";
+import { filtrerClients, peutCreerClient, type Acces } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { gardePage } from "@/lib/admin/garde";
 import { agregerReleves, completer, type Sante } from "@/lib/admin/releves";
 import { etatClient } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
-import { CadreClients, type LigneListe } from "./cadre";
+import { CadreClients, type LigneListe, type ListeClientsLue } from "./cadre";
 
 // Les clients en Dossiers (toile Console MEGGA, 27.11.2026) : la liste à gauche, le dossier du client choisi à droite. La liste
 // vient de l'atelier, bornée au périmètre côté serveur ; l'état de chacun, du relevé chiffré du jour (une seule lecture pour
 // tous, aucun conteneur réveillé), complété comme dans la Vue d'ensemble pour les clients hors relevé (une installation
 // révoquée ou silencieuse, un client absent de l'annuaire). Les soucis passent en tête, sans titre de section : la couleur du
-// mot suffit.
+// mot suffit. La liste se lit en même temps que le dossier, non avant lui (cadre.tsx).
 
 /**
  * L'état d'un client dans la liste, avec les mots du dossier et de la vue d'ensemble : le pire d'abord ; en bonne santé, le
@@ -29,8 +29,8 @@ function etatListe(sante: Sante | null, arrete: boolean, c: { nom_agent: string 
   return { etat: c.nom_agent ?? "", classe: "text-muted-ink", rang: 6 };
 }
 
-export default async function ListeEtDossier({ children }: LayoutProps<"/admin/clients">) {
-  const a = await gardePage("clients.voir");
+/** La liste, lue dans l'atelier et bornée au périmètre du membre. */
+async function lireListe(a: Acces): Promise<ListeClientsLue> {
   const [r, releves] = await Promise.all([ouRefus(atelier.clients()), ouRefus(atelier.releves(1))]);
   const sante = new Map<string, Sante>();
   if (!(releves instanceof RefusChamps)) {
@@ -43,13 +43,13 @@ export default async function ListeEtDossier({ children }: LayoutProps<"/admin/c
       : filtrerClients(a, r.clients)
           .map((c) => ({ id: c.id, nom: c.entreprise || c.id, agent: c.nom_agent, ...etatListe(sante.get(c.id) ?? null, etatClient(c).conteneur === "arrete", c) }))
           .sort((x, y) => x.rang - y.rang || x.nom.localeCompare(y.nom, "fr"));
+  return { lignes, erreur: r instanceof RefusChamps ? r.message : null, porteMuette: !(r instanceof RefusChamps) && !r.porte };
+}
+
+export default async function ListeEtDossier({ children }: LayoutProps<"/admin/clients">) {
+  const a = await gardePage("clients.voir");
   return (
-    <CadreClients
-      lignes={lignes}
-      erreur={r instanceof RefusChamps ? r.message : null}
-      porteMuette={!(r instanceof RefusChamps) && !r.porte}
-      peutCreer={peutCreerClient(a)}
-    >
+    <CadreClients liste={lireListe(a)} peutCreer={peutCreerClient(a)}>
       {children}
     </CadreClients>
   );

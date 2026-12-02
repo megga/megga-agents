@@ -26,11 +26,14 @@ async function derniereConfig(id: string, c: (ClientAtelier & { config: Record<s
 export default async function DossierClient({ children, params }: LayoutProps<"/admin/clients/[id]">) {
   const { id } = await params;
   const a = await gardePage("clients.voir", id);
-  const [c, catalogue] = await Promise.all([ouRefus(atelier.client(id)), ouRefus(atelier.catalogue())]);
+  // Le catalogue se lit pendant que le client, puis sa dernière version s'il le faut, arrivent.
+  const lecture = ouRefus(atelier.catalogue());
+  const c = await ouRefus(atelier.client(id));
   if (c instanceof RefusChamps && c.statut === 404) notFound();
   const lu = c instanceof RefusChamps ? null : c;
+  const [derniere, catalogue] = await Promise.all([derniereConfig(id, lu), lecture]);
   // Hors Cloudflare : la zone de la version en service, sinon de la dernière, que la porte ne sert pas.
-  const zone = zoneClient(lu?.config, await derniereConfig(id, lu));
+  const zone = zoneClient(lu?.config, derniere);
   const estHorsCloudflare = horsCloudflare(zone, catalogue instanceof RefusChamps ? null : catalogue.zones_porte);
   const nom = lu?.entreprise || id;
   return (
