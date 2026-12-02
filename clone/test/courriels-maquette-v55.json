@@ -1,0 +1,670 @@
+[
+ {
+  "id": "c-inscription",
+  "sujet": "Votre code pour créer votre compte MEGGA",
+  "apercu": "482 913",
+  "titre": "Créer votre compte",
+  "intro": "Cette adresse vient d'être saisie sur la page d'inscription de MEGGA.",
+  "code": "482 913"
+ },
+ {
+  "id": "c-oubli",
+  "sujet": "Votre code pour changer de mot de passe",
+  "apercu": "731 058",
+  "titre": "Changer de mot de passe",
+  "intro": "Un code a été demandé depuis « Mot de passe oublié » avec l'e-mail de votre compte MEGGA.",
+  "code": "731 058"
+ },
+ {
+  "id": "c-adresse",
+  "sujet": "Votre code pour changer d'e-mail",
+  "apercu": "219 664, adresse actuelle",
+  "titre": "Changer d'e-mail",
+  "intro": "Un changement d'adresse e-mail est en cours sur votre compte MEGGA. Ce code part à l'adresse actuelle.",
+  "code": "219 664",
+  "note": "Si ce n'est pas vous, ne le donnez à personne."
+ },
+ {
+  "id": "c-nouvelle",
+  "sujet": "Votre code pour confirmer cet e-mail",
+  "apercu": "905 377, nouvelle adresse",
+  "titre": "Confirmer cet e-mail",
+  "intro": "Cette adresse a été indiquée comme nouvel e-mail d'un compte MEGGA.",
+  "code": "905 377"
+ },
+ {
+  "id": "c-preuve",
+  "sujet": "Votre code pour confirmer votre identité",
+  "apercu": "648 120",
+  "titre": "Confirmer votre identité",
+  "intro": "Une action sur votre compte MEGGA demande ce code, envoyé à l'adresse du compte.",
+  "code": "648 120",
+  "note": "Si ce n'est pas vous, ne le donnez à personne."
+ },
+ {
+  "id": "c-equipe",
+  "sujet": "Votre code de connexion à la console",
+  "apercu": "377 402",
+  "titre": "Connexion à la console",
+  "intro": "Une connexion à la console avec votre mot de passe attend ce code pour s'ouvrir.",
+  "code": "377 402"
+ },
+ {
+  "id": "s-connexion",
+  "sujet": "Nouvelle connexion à votre compte MEGGA",
+  "apercu": "Safari sur Mac, près de Lausanne",
+  "titre": "Nouvelle connexion",
+  "corps": [
+   "Votre compte MEGGA vient de s'ouvrir sur un nouvel appareil. Si ce n'est pas vous, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils."
+  ],
+  "details": [
+   [
+    "Appareil",
+    "Safari sur Mac"
+   ],
+   [
+    "Lieu",
+    "Près de Lausanne"
+   ],
+   [
+    "Quand",
+    "1 déc. 2026, 22:41"
+   ]
+  ],
+  "bouton": "Activité et appareils"
+ },
+ {
+  "id": "s-modif",
+  "sujet": "Double authentification activée sur votre compte MEGGA",
+  "apercu": "Chrome sur Windows, près de Genève",
+  "titre": "Double authentification activée",
+  "corps": [
+   "Si ce n'est pas vous, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils."
+  ],
+  "details": [
+   [
+    "Appareil",
+    "Chrome sur Windows"
+   ],
+   [
+    "Lieu",
+    "Près de Genève"
+   ],
+   [
+    "Quand",
+    "1 déc. 2026, 22:41"
+   ]
+  ],
+  "bouton": "Activité et appareils"
+ },
+ {
+  "id": "s-pasmoi",
+  "sujet": "Appareil déconnecté de votre compte MEGGA",
+  "apercu": "Safari sur Mac, à 22:41",
+  "titre": "Appareil déconnecté",
+  "corps": [
+   "« Ce n'était pas moi » a été choisi dans Activité et appareils."
+  ],
+  "details": [
+   [
+    "Appareil",
+    "Safari sur Mac"
+   ],
+   [
+    "Quand",
+    "1 déc. 2026, 22:41"
+   ]
+  ],
+  "bouton": "Changer le mot de passe"
+ },
+ {
+  "id": "s-mdp",
+  "sujet": "Le mot de passe de votre compte MEGGA a changé",
+  "apercu": "Changé le 1 déc. 2026 à 22:41, depuis « Mot de passe oublié »",
+  "titre": "Votre mot de passe a changé",
+  "corps": [
+   "Il vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."
+  ],
+  "details": [
+   [
+    "Quand",
+    "1 déc. 2026, 22:41"
+   ]
+  ],
+  "bouton": "Contacter le support"
+ },
+ {
+  "id": "s-adresse",
+  "sujet": "L'e-mail de votre compte MEGGA a changé",
+  "apercu": "Nouvel e-mail : j•••@exemple.ch",
+  "titre": "Votre e-mail a changé",
+  "intro": "Vous recevez ce message à l'ancienne adresse de votre compte MEGGA.",
+  "corps": [
+   "Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."
+  ],
+  "details": [
+   [
+    "Nouvel e-mail",
+    "j•••@exemple.ch"
+   ],
+   [
+    "Quand",
+    "1 déc. 2026, 22:41"
+   ]
+  ],
+  "bouton": "Contacter le support"
+ },
+ {
+  "id": "s-nouvelle",
+  "sujet": "Cet e-mail est celui de votre compte MEGGA",
+  "apercu": "Changement fait le 1 déc. 2026 à 22:41",
+  "titre": "Cet e-mail est celui de votre compte",
+  "intro": "Vous recevez ce message à la nouvelle adresse de votre compte MEGGA.",
+  "details": [
+   [
+    "Quand",
+    "1 déc. 2026, 22:41"
+   ]
+  ],
+  "bouton": "Ouvrir MEGGA"
+ },
+ {
+  "id": "reponse",
+  "sujet": "Nilo vous a répondu",
+  "apercu": "J'ai trouvé trois créneaux pour le rendez-vous avec Hélène…",
+  "titre": "Nilo vous a répondu",
+  "bouton": "Répondre",
+  "agent": [
+   "Nilo",
+   "visage-nilo",
+   "#2F6FDE"
+  ],
+  "bulle": "J'ai trouvé trois créneaux pour le rendez-vous avec Hélène : mardi à 10 h, mercredi à 14 h ou jeudi à 9 h. Lequel je lui propose ?"
+ },
+ {
+  "id": "valider",
+  "sujet": "Brio attend votre accord",
+  "apercu": "Envoyer une facture à Atelier Morel, 1 280 CHF",
+  "titre": "Brio attend votre accord",
+  "bouton": "Voir et valider",
+  "agent": [
+   "Brio",
+   "visage-brio",
+   "#F08A24"
+  ],
+  "demande": [
+   "Envoyer une facture",
+   [
+    [
+     "À",
+     "Atelier Morel"
+    ],
+    [
+     "Facture",
+     "F-2026-114"
+    ],
+    [
+     "Montant",
+     "1 280 CHF"
+    ]
+   ]
+  ]
+ },
+ {
+  "id": "a-refus",
+  "sujet": "Paiement de 199 CHF refusé",
+  "apercu": "Abonnement MEGGA, échéance du 1 déc. 2026",
+  "titre": "Paiement refusé",
+  "intro": "Il s'agit du paiement de votre abonnement MEGGA.",
+  "details": [
+   [
+    "Montant",
+    "199 CHF"
+   ],
+   [
+    "Date",
+    "1 déc. 2026"
+   ]
+  ],
+  "bouton": "Payer",
+  "scene": {
+   "largeur": 115,
+   "titre_min": 78
+  }
+ },
+ {
+  "id": "a-pause",
+  "sujet": "Nilo est en pause",
+  "apercu": "Abonnement impayé, 199 CHF du 1 déc.",
+  "titre": "Nilo est en pause",
+  "corps": [
+   "Le paiement de 199 CHF du 1 déc. n'a pas abouti."
+  ],
+  "bouton": "Payer",
+  "scene": {
+   "largeur": 138,
+   "titre_min": 88
+  }
+ },
+ {
+  "id": "a-essai",
+  "sujet": "Votre essai se termine le 4 déc.",
+  "apercu": "Offre Plus, 199 CHF le 4 déc.",
+  "titre": "Votre essai se termine dans 3 jours",
+  "details": [
+   [
+    "Offre",
+    "Plus"
+   ],
+   [
+    "Le 4 déc.",
+    "199 CHF"
+   ]
+  ],
+  "bouton": "Gérer mon abonnement",
+  "scene": {
+   "largeur": 112
+  }
+ },
+ {
+  "id": "a-renouvellement",
+  "sujet": "Votre abonnement se renouvelle le 31 déc. 2026",
+  "apercu": "Offre Pro, 9 900 CHF",
+  "titre": "Votre abonnement se renouvelle dans 30 jours",
+  "details": [
+   [
+    "Offre",
+    "Pro"
+   ],
+   [
+    "Le 31 déc. 2026",
+    "9 900 CHF"
+   ]
+  ],
+  "bouton": "Gérer mon abonnement",
+  "scene": {
+   "largeur": 106
+  }
+ },
+ {
+  "id": "a-plafond",
+  "sujet": "Plafond du mois atteint",
+  "apercu": "Plafond de l'usage : 300 CHF",
+  "titre": "Plafond du mois atteint",
+  "corps": [
+   "La prochaine tranche de crédits de l'usage dépasserait ce plafond."
+  ],
+  "jauge": [
+   100,
+   "300 CHF sur 300 CHF"
+  ],
+  "lien": "Acheter des crédits",
+  "bouton": "Changer le plafond",
+  "scene": {
+   "largeur": 123,
+   "gauche": 8,
+   "titre_min": 74,
+   "titre_max": 230
+  }
+ },
+ {
+  "id": "a-usage",
+  "sujet": "Paiement de l'usage refusé, 42 CHF",
+  "apercu": "Tranche de crédits à l'usage, 1 déc. 2026",
+  "titre": "Paiement de l'usage refusé",
+  "corps": [
+   "Une tranche de crédits à l'usage n'a pas pu être payée avec la carte de votre abonnement."
+  ],
+  "details": [
+   [
+    "Montant",
+    "42 CHF"
+   ],
+   [
+    "Date",
+    "1 déc. 2026"
+   ]
+  ],
+  "bouton": "Gérer mon abonnement",
+  "scene": {
+   "largeur": 115,
+   "titre_min": 78,
+   "titre_max": 250
+  }
+ },
+ {
+  "id": "a-epuises",
+  "sujet": "Vos crédits sont épuisés",
+  "apercu": "Crédits épuisés jusqu'au 1 janv.",
+  "titre": "Crédits épuisés",
+  "jauge": [
+   0,
+   "0 crédit jusqu'au 1 janv."
+  ],
+  "lien": "Continuer à l'usage",
+  "bouton": "Acheter des crédits",
+  "scene": {
+   "largeur": 142,
+   "titre_min": 96
+  }
+ },
+ {
+  "id": "a-reste",
+  "sujet": "Il vous reste 20 % de vos crédits",
+  "apercu": "Il reste 1 200 crédits jusqu'au 1 janv.",
+  "titre": "Il reste 1 200 crédits",
+  "jauge": [
+   20,
+   "1 200 sur 6 000, jusqu'au 1 janv."
+  ],
+  "lien": "Continuer à l'usage",
+  "bouton": "Acheter des crédits",
+  "scene": {
+   "largeur": 118,
+   "titre_min": 72
+  }
+ },
+ {
+  "id": "p-inscrit",
+  "sujet": "Quelqu'un a rejoint MEGGA grâce à vous",
+  "apercu": "100 crédits pour vous quand elle s'abonnera",
+  "titre": "Quelqu'un a rejoint MEGGA grâce à vous",
+  "corps": [
+   "Une personne s'est inscrite avec votre lien de parrainage. Vous recevrez 100 crédits quand elle s'abonnera."
+  ],
+  "bouton": "Mon parrainage",
+  "scene": {
+   "largeur": 116,
+   "titre_min": 72
+  }
+ },
+ {
+  "id": "p-filleul",
+  "sujet": "100 crédits offerts pour votre premier abonnement",
+  "apercu": "Ajoutés à votre compte grâce au parrainage",
+  "titre": "100 crédits offerts",
+  "intro": "Ces crédits viennent du parrainage qui vous a amené à MEGGA.",
+  "corps": [
+   "Merci pour votre abonnement. Ces crédits ne périment pas."
+  ],
+  "lien": "Parrainer à mon tour",
+  "bouton": "Voir mes crédits",
+  "scene": {
+   "largeur": 124,
+   "gauche": 20,
+   "titre_min": 82
+  }
+ },
+ {
+  "id": "p-parrain",
+  "sujet": "Votre parrainage vous rapporte 100 crédits",
+  "apercu": "La personne que vous avez invitée s'est abonnée",
+  "titre": "100 crédits pour vous",
+  "corps": [
+   "La personne que vous avez invitée s'est abonnée. Ces crédits ne périment pas."
+  ],
+  "details": [
+   [
+    "Parrainages récompensés",
+    "3 sur 10 cette année"
+   ]
+  ],
+  "bouton": "Voir mes crédits",
+  "scene": {
+   "largeur": 128,
+   "gauche": 14,
+   "titre_min": 96
+  }
+ },
+ {
+  "id": "p-plafond",
+  "sujet": "Votre parrainage a bien compté",
+  "apercu": "10 parrainages récompensés atteints cette année",
+  "titre": "Votre parrainage a bien compté",
+  "corps": [
+   "Merci : la personne que vous avez invitée s'est abonnée. Le plafond revient le 1er janvier."
+  ],
+  "details": [
+   [
+    "Parrainages récompensés",
+    "10 sur 10 cette année"
+   ]
+  ],
+  "bouton": "Mon parrainage",
+  "scene": {
+   "largeur": 123,
+   "gauche": 8,
+   "titre_min": 74,
+   "titre_max": 230
+  }
+ },
+ {
+  "id": "e-inscrit",
+  "sujet": "Une entreprise a rejoint MEGGA grâce à vous",
+  "apercu": "200 conversations pour vous à son abonnement",
+  "titre": "Une entreprise a rejoint MEGGA grâce à vous",
+  "corps": [
+   "Une entreprise que vous avez invitée s'est inscrite chez MEGGA avec votre code de parrainage. Vous recevrez 200 conversations quand elle s'abonnera."
+  ],
+  "bouton": "Ouvrir MEGGA",
+  "scene": {
+   "largeur": 116,
+   "titre_min": 72
+  }
+ },
+ {
+  "id": "e-filleul",
+  "sujet": "200 conversations offertes pour votre premier abonnement",
+  "apercu": "Votre code de parrainage : MEGGA-4F2K",
+  "titre": "200 conversations offertes",
+  "corps": [
+   "Merci pour votre premier abonnement. À votre tour, recommandez MEGGA : donnez votre code à une entreprise."
+  ],
+  "details": [],
+  "parrain_code": [
+   "Votre code de parrainage",
+   "MEGGA-4F2K"
+  ],
+  "bouton": "Ouvrir MEGGA",
+  "scene": {
+   "largeur": 124,
+   "gauche": 20,
+   "titre_min": 82,
+   "titre_max": 250
+  }
+ },
+ {
+  "id": "e-parrain",
+  "sujet": "Votre parrainage vous rapporte 200 conversations",
+  "apercu": "L'entreprise que vous avez invitée s'est abonnée",
+  "titre": "200 conversations pour vous",
+  "corps": [
+   "L'entreprise que vous avez invitée s'est abonnée."
+  ],
+  "details": [
+   [
+    "Parrainages récompensés",
+    "6 sur 10 cette année"
+   ]
+  ],
+  "bouton": "Ouvrir MEGGA",
+  "scene": {
+   "largeur": 128,
+   "gauche": 14,
+   "titre_min": 96
+  }
+ },
+ {
+  "id": "e-plafond",
+  "sujet": "Votre parrainage a bien compté",
+  "apercu": "10 parrainages récompensés atteints cette année",
+  "titre": "Votre parrainage a bien compté",
+  "corps": [
+   "L'entreprise que vous avez invitée s'est abonnée, merci. Le plafond revient le 1er janvier."
+  ],
+  "details": [
+   [
+    "Parrainages récompensés",
+    "10 sur 10 cette année"
+   ]
+  ],
+  "bouton": "Ouvrir MEGGA",
+  "scene": {
+   "largeur": 123,
+   "gauche": 8,
+   "titre_min": 74,
+   "titre_max": 230
+  }
+ },
+ {
+  "id": "i-regle",
+  "sujet": "Alerte : Coût du jour, Atelier Morel",
+  "apercu": "Coût 84 CHF, seuil plus de 50 CHF, jour en cours",
+  "titre": "Alerte : Coût du jour",
+  "details": [
+   [
+    "Entreprise",
+    "Atelier Morel"
+   ],
+   [
+    "Coût",
+    "84 CHF"
+   ],
+   [
+    "Seuil",
+    "Plus de 50 CHF"
+   ],
+   [
+    "Période",
+    "Le jour en cours"
+   ]
+  ],
+  "bouton": "Voir les alertes"
+ },
+ {
+  "id": "i-relais",
+  "sujet": "Atelier : alertes de la base",
+  "apercu": "Recopie : 12 minutes de retard. Sauvegarde de 21 h manquante",
+  "titre": "Alertes de la base de l'atelier",
+  "details": [
+   [
+    "Recopie",
+    "12 minutes de retard, 21 h 40 UTC"
+   ],
+   [
+    "Sauvegarde",
+    "Celle de 21 h n'est pas arrivée"
+   ]
+  ],
+  "bouton": "Voir la base"
+ },
+ {
+  "id": "n-bienvenue",
+  "sujet": "Bienvenue chez MEGGA",
+  "apercu": "Votre agent Nilo, essai jusqu'au 15 déc.",
+  "titre": "Bienvenue, Julie",
+  "intro": "Votre compte MEGGA vient d'être créé.",
+  "details": [
+   [
+    "Votre agent",
+    "Nilo"
+   ],
+   [
+    "Essai",
+    "Jusqu'au 15 déc."
+   ]
+  ],
+  "bouton": "Parler à Nilo",
+  "scene": {
+   "largeur": 144,
+   "gauche": 12,
+   "titre_min": 72
+  }
+ },
+ {
+  "id": "n-achat",
+  "sujet": "Vos 2 000 crédits sont ajoutés",
+  "apercu": "60 CHF payés le 1 déc. 2026",
+  "titre": "2 000 crédits ajoutés",
+  "details": [
+   [
+    "Montant",
+    "60 CHF"
+   ],
+   [
+    "Date",
+    "1 déc. 2026"
+   ],
+   [
+    "Moyen de paiement",
+    "Visa •••• 4242"
+   ]
+  ],
+  "lien": "Voir le reçu",
+  "bouton": "Voir mes crédits",
+  "scene": {
+   "largeur": 130,
+   "gauche": 8,
+   "titre_min": 72,
+   "titre_max": 230
+  }
+ },
+ {
+  "id": "n-offerts",
+  "sujet": "500 crédits offerts par MEGGA",
+  "apercu": "Offerts par l'équipe MEGGA",
+  "titre": "500 crédits offerts",
+  "corps": [
+   "L'équipe MEGGA vient d'ajouter ces crédits à votre compte. Ils ne périment pas."
+  ],
+  "bouton": "Voir mes crédits",
+  "scene": {
+   "largeur": 112,
+   "gauche": 8,
+   "titre_min": 76
+  }
+ },
+ {
+  "id": "n-remboursement",
+  "sujet": "Remboursement de 199 CHF",
+  "apercu": "Remboursés le 1 déc. 2026 sur votre Visa 4242",
+  "titre": "Remboursement de 199 CHF",
+  "details": [
+   [
+    "Montant",
+    "199 CHF"
+   ],
+   [
+    "Date",
+    "1 déc. 2026"
+   ],
+   [
+    "Moyen de paiement",
+    "Visa •••• 4242"
+   ]
+  ],
+  "bouton": "Gérer mon abonnement",
+  "scene": {
+   "largeur": 112,
+   "gauche": 8,
+   "titre_min": 80,
+   "titre_max": 240
+  }
+ },
+ {
+  "id": "n-suppression",
+  "sujet": "Votre compte MEGGA est supprimé",
+  "apercu": "Supprimé le 1 déc. 2026 à 22:41",
+  "titre": "Votre compte est supprimé",
+  "corps": [
+   "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
+  ],
+  "details": [
+   [
+    "Quand",
+    "1 déc. 2026, 22:41"
+   ]
+  ],
+  "bouton": "Contacter le support"
+ }
+]
