@@ -75,7 +75,7 @@ Les deux cellules, relancées dans les 300 s, l'ont été avec l'environnement n
 3. **La porte relance une fois un webhook** pris dans la réinitialisation de son objet (`transmettreWebhook`, `porte/src/webhook.js`) : c'est le seul coût de l'option qui pouvait perdre un message (section 5). L'erreur est reconnue à la propriété `durableObjectReset` ou au message de la plateforme, sans compter sur `retryable` (non documenté) ; une erreur « à réessayer » est relancée aussi, jamais une surcharge. La relance passe par une liaison neuve vers l'objet : selon la documentation de Cloudflare (« Error handling »), beaucoup d'exceptions laissent l'ancienne cassée. Le journal « transmission en échec » porte les drapeaux de l'erreur (`retryable`, `overloaded`, `remote`, la réinitialisation), et chaque relance laisse une ligne `webhook_relance`. La fonction vit hors de `index.js` : le module d'entrée du Worker refuse un export qui n'est ni une fonction, ni une classe, ni un objet de handlers (une constante exportée l'empêchait de démarrer, reproduit dans workerd ; un essai, plus strict, n'y admet que des fonctions et des classes).
 4. **Les documents** : le préambule de [deroules.md](deroules.md), [deploiement.md](../deploiement.md) et l'en-tête de `scripts/apres_deploiement.sh`.
 
-Pas fait, à décider (section 7) : le déploiement des conteneurs reste progressif (pas de `--containers-rollout=immediate`, que la console passe) ; aucun contrôle après le déploiement de la révision rendue par chaque cellule (il faudrait le jeton d'administration dans GitHub, ou lire les relevés).
+Ajouté ensuite (décisions 3 et 4 de la section 7) : `--containers-rollout=immediate` en « remplacer », la relance de l'erreur 100146 dans le flux, et `scripts/verifier_remplacer.sh`, qui lit la révision de chaque cellule dans ses relevés après un « remplacer ».
 
 ## 5. Ce que coûte l'option
 
@@ -108,8 +108,8 @@ Ce coût n'est pas nouveau : sans l'option, un objet qui ne s'endort pas est ré
    3. le même « remplacer » avec `--durable-objects-code-update-mode immediate` ;
    4. comparer : la coupure, la révision, les messages tous lus ;
    deux déploiements du banc, environ 30 minutes.
-3. **Le déploiement des conteneurs** : le garder progressif, ou passer `--containers-rollout=immediate` comme la console. Avec deux cellules allumées, la différence est faible ; elle grandira avec le nombre de clients.
-4. **Un contrôle après « remplacer »** : la révision de chaque cellule allumée, lue dans les relevés ou par `GET /admin/clients/:id/base` ; il demanderait le jeton d'administration dans GitHub, ou une étape faite à la main après le flux.
+3. **Le déploiement des conteneurs** : le garder progressif, ou passer `--containers-rollout=immediate` comme la console. Avec deux cellules allumées, la différence est faible ; elle grandira avec le nombre de clients. **Décidé par Julien le 02.12.2026 : `immediate`**, dans le flux « remplacer ».
+4. **Un contrôle après « remplacer »** : la révision de chaque cellule allumée, lue dans les relevés ou par `GET /admin/clients/:id/base` ; il demanderait le jeton d'administration dans GitHub, ou une étape faite à la main après le flux. **Décidé par Julien le 02.12.2026 : le faire.** Fait comme une étape à la main, `scripts/verifier_remplacer.sh`, pour garder le jeton d'administration hors de GitHub (mon choix, à revoir si Julien le veut dans le flux). Elle lit les relevés, qui portent la révision remise au conteneur (`GET /admin/clients/:id/base` ne rend que celle de l'objet).
 
 ## 8. Le mode de défaillance que j'aurais manqué
 

@@ -116,7 +116,7 @@ Cloudflare ne tire pas depuis GitHub : `scripts/vers_cloudflare.sh <version>` v�
 
 Par le workflow « déployer », lancé à la main sur `main`, en écrivant « Fusionne et déploie ». Il demande aussi ce qu'il faut faire des conteneurs, chaque fois ; « à choisir » arrête le flux avant tout déploiement :
 - **garder** : le Worker seul (`--containers-rollout=none`). L'image n'est pas construite, aucun conteneur n'est touché. Seulement si rien de ce que l'image contient n'a changé depuis le dernier déploiement de l'image (`fiche/`, `pyproject.toml`, `noyau/`, `packs/`, `atelier/`, `pilote/`, `socle/`), ni la configuration des conteneurs dans `porte/wrangler.jsonc`. Wrangler reprend la configuration des conteneurs de la version en service, et refuse, sans rien envoyer, si les versions en service n'ont pas la même. Essayé le 30.11.2026 (la correction de R46) : le Worker seul envoyé, aucun conteneur touché, aucune coupure.
-- **remplacer** : l'image est construite et déployée. Elle diffère presque toujours de celle en service : la construction n'est pas reproductible d'une machine à l'autre (le même code a donné une empreinte en production et une autre sur le banc). Or nos applications de conteneurs ont la politique `default` : quand l'image ou le type d'instance change, la plateforme remplace elle-même chaque conteneur allumé, sans l'arrêt doux de la porte (par SIGTERM, selon la documentation), et chaque cellule est coupée une à deux minutes, parfois plus (R45 du plan de la base, [base-cloudflare/README.md](base-cloudflare/README.md) ; vu le 29.11.2026). Aux heures creuses, Four Seasons Properties prévenu avant. Les objets prennent le nouveau code tout de suite (`--durable-objects-code-update-mode immediate`, [base-cloudflare/code-des-objets.md](base-cloudflare/code-des-objets.md)). Le flux échoue si wrangler n'a pas modifié chacune des trois applications de conteneurs.
+- **remplacer** : l'image est construite et déployée. Elle diffère presque toujours de celle en service : la construction n'est pas reproductible d'une machine à l'autre (le même code a donné une empreinte en production et une autre sur le banc). Or nos applications de conteneurs ont la politique `default` : quand l'image ou le type d'instance change, la plateforme remplace elle-même chaque conteneur allumé, sans l'arrêt doux de la porte (par SIGTERM, selon la documentation), et chaque cellule est coupée une à deux minutes, parfois plus (R45 du plan de la base, [base-cloudflare/README.md](base-cloudflare/README.md) ; vu le 29.11.2026). Aux heures creuses, Four Seasons Properties prévenu avant. Les objets prennent le nouveau code tout de suite (`--durable-objects-code-update-mode immediate`, [base-cloudflare/code-des-objets.md](base-cloudflare/code-des-objets.md)), et chaque conteneur allumé est remplacé d'un coup (`--containers-rollout=immediate`), pas par paliers. Le flux relance l'erreur 100146 (« version du Worker introuvable »), trois essais au plus, et échoue si wrangler n'a pas modifié chacune des trois applications de conteneurs.
 
 Depuis le Mac, les mêmes commandes, avec l'étiquette du commit :
 
@@ -125,7 +125,7 @@ cd porte && npx wrangler deploy --tag "$(git rev-parse --short=12 HEAD)" --conta
 ```
 
 ```bash
-cd porte && npx wrangler deploy --tag "$(git rev-parse --short=12 HEAD)" --durable-objects-code-update-mode immediate
+cd porte && npx wrangler deploy --tag "$(git rev-parse --short=12 HEAD)" --containers-rollout=immediate --durable-objects-code-update-mode immediate
 ```
 
 La première garde les conteneurs, la seconde remplace l'image.
@@ -139,3 +139,11 @@ scripts/apres_deploiement.sh https://megga-agents.api-963.workers.dev
 ```
 
 Le script attend que les applications soient prêtes, puis demande à la porte (`POST /admin/redemarrer`) de faire repartir chaque conteneur allumé : celui d'un client finit d'abord ses tours en cours ; celui de l'atelier, sa requête en cours (une mise en service va au bout). Après un déploiement du Worker seul (« garder »), ne pas le lancer : il couperait chaque cellule sans raison. Après un déploiement qui change l'image (« remplacer »), la plateforme remplace les conteneurs pendant son déploiement progressif (R45) ; le script peut passer avant ou après ce remplacement, et ajoute alors une coupure (le 29.11.2026, il a redémarré `megga-estates` juste après sa relance) : son usage dans ce cas reste à revoir (question 20). Et pendant le report des objets : [base-cloudflare/code-des-objets.md](base-cloudflare/code-des-objets.md), 2.3.
+
+**Après un « remplacer »**, depuis le Mac, avec l'étiquette que le flux écrit à la fin (les 12 premiers caractères du commit) :
+
+```bash
+scripts/verifier_remplacer.sh <étiquette>
+```
+
+Il lit les relevés (`GET /admin/releves`, aucun conteneur réveillé) jusqu'à ce que chaque client actif rende la révision du déploiement, 30 minutes au plus (un relevé par quart d'heure). Il prouve que chaque conteneur a repris avec l'environnement neuf, pas avec celui d'un objet encore ancien. Un client en retard est nommé, avec la révision de son relevé et son âge ; le remède, pour lui seul : geler puis dégeler (déroulés). Il ne dit rien de l'atelier, qui n'a pas de relevé.
