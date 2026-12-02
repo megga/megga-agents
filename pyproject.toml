@@ -11,6 +11,10 @@ dependencies = [
   # Pour l'API d'AgentOS (JWT_VERIFICATION_KEY) : sa garde par jeton et ses formulaires.
   "pyjwt==2.15.1",
   "python-multipart==0.0.33",
+  # Les traces d'Agno (noyau/traces.py) : OpenTelemetry et l'instrumentation d'Agno, celles qu'Agno 3.2.0 demande.
+  "opentelemetry-api==1.45.2",
+  "opentelemetry-sdk==1.45.2",
+  "openinference-instrumentation-agno==1.2.5",
   "uvicorn==0.54.0",
   "sqlalchemy[asyncio]==2.1.8",
   # Des versions exactes : l'image signée ne dépend pas du jour où elle est construite.

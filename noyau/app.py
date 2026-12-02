@@ -9,6 +9,7 @@ Variables d'environnement (jamais dans le dépôt) :
   DEEPSEEK_API_KEY     le modèle de secours
   ELEVENLABS_API_KEY   facultatif : écouter les vocaux et répondre de vive voix
   JWT_VERIFICATION_KEY facultatif : ouvre l'API d'AgentOS, protégée par jeton (console, mode 2)
+  TRACES, TRACES_JOURS  « non » coupe les traces d'Agno ; leur durée de garde en jours (30)
   INTERNE_TOKEN        le jeton des routes internes (posé par la porte, propre à chaque client)
   MEGGA_INSTALLATION   « client » : installation chez le client (webhook direct, rappels sans porte,
                        licence exigée) ; sinon, derrière la porte de MEGGA
@@ -48,6 +49,7 @@ Routes :
   GET  /interne/suivi/conversations[?limite=]   les personnes qui ont écrit
   GET  /interne/suivi/conversations/{personne}  ses derniers messages, reçus et envoyés
   GET  /interne/suivi/alertes[?depuis=]         les échecs récents
+  GET  /interne/diagnostics                     base, traces, purge, clés des modèles, outils, sans appel de modèle (jeton INTERNE_TOKEN)
 """
 
 from __future__ import annotations
@@ -65,6 +67,7 @@ from collections import OrderedDict
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import api as entree_api
@@ -74,6 +77,7 @@ from . import licence as licences
 from . import pilotage as pilotages
 from . import stockage
 from . import suivi as suivi_agent
+from . import traces
 from . import version as version_image
 from . import humeur as humeurs
 from .agent import construire, modele
@@ -501,6 +505,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             await reprendre_la_boite()
         # Sous Litestream, les SLI de la base (plan, 5.12) : l'écart de recopie échantillonné, la boucle en retard (R24).
         mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(observer_txid()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
+        if base_traces is not None and (traces.actives() or traces.tables_presentes(base_traces)):
+            mesures.append(asyncio.create_task(purger_les_traces()))
         yield
         for m in mesures:
             m.cancel()
@@ -516,6 +522,16 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         restantes = await finir_les_tours(max(0.0, fin_arret - time.monotonic()) if sous_litestream else delai_arret)
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
+        await asyncio.to_thread(traces.vider)  # les derniers spans écrits avant de rendre la main
+
+    async def purger_les_traces(periode: float = 86400):
+        """Les traces de plus de TRACES_JOURS jours (30 par défaut), effacées au démarrage puis chaque jour."""
+        while True:
+            try:
+                await asyncio.to_thread(traces.purger, base_traces, traces.jours(env.get("TRACES_JOURS")))
+            except Exception as e:
+                log.warning("traces : purge manquée (%s)", type(e).__name__)
+            await asyncio.sleep(periode)
 
     async def echantillonner(periode: float = ECHANTILLON_S):
         """L'écart de recopie, relevé toutes les quelques secondes (base_locale.RELEVE) : un SLI, jamais un arrêt."""
@@ -582,7 +598,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(arret.wait(), timeout=attente)
 
-    app = FastAPI(title=f"megga-agents {conf.id}", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
+    app = FastAPI(title=f"megga-agents {conf.id}", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie,
+                  telemetry={"tracing": False})  # FastAPI ne trace pas les requêtes dans le fournisseur des traces
     app.state.config = conf
     app.state.conversations = conversations
     app.state.personnes = personnes
@@ -865,16 +882,20 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "personne : un numéro au format +41… ou un identifiant d'API")
         from . import effacement
 
+        def effacer_apres_vider(personne: str) -> dict:
+            traces.vider()  # les spans encore en attente d'écriture sont dans la base avant l'effacement
+            return effacement.effacer(url, personne)
+
         # Un tour de cette personne en cours va au bout d'abord : il n'écrit rien après l'effacement.
         async with conversations._a_son_tour(personne):
-            tables = await asyncio.to_thread(effacement.effacer, url, personne)
+            tables = await asyncio.to_thread(effacer_apres_vider, personne)
         conversations.oublier_en_memoire(personne)
         # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement) : un second
         # passage, une minute après (relecture de la phase 3).
         async def plus_tard():
             await asyncio.sleep(EFFACEMENT_SECOND_S)
             with contextlib.suppress(Exception):
-                await asyncio.to_thread(effacement.effacer, url, personne)
+                await asyncio.to_thread(effacer_apres_vider, personne)
         # Hors des tâches des tours : un arrêt n'attend pas ce second passage (au pire, le rejeu du registre s'en charge).
         t = asyncio.create_task(plus_tard())
         EN_FOND.add(t)
@@ -1047,6 +1068,53 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not entree_api.IDENT_CLE.fullmatch(ident):
             return erreur(400, "identifiant de clé")
         return {"id": ident, "retiree": await asyncio.to_thread(cles_api.retirer, ident)}
+
+    # Les traces d'Agno, dans la base de l'agent, réduites à leur structure avant l'écriture (noyau/traces.py).
+    from agno.agent import Agent
+
+    base_traces = agent.db if isinstance(agent, Agent) else None
+    traces_voulues = (env.get("TRACES") or "oui").strip().lower() != "non"
+    if base_traces is not None and traces_voulues:
+        traces.activer(base_traces)
+
+    @app.get("/interne/diagnostics")
+    async def interne_diagnostics(requete: Request):
+        """Nos contrôles, sans appel de modèle ni de réseau : chacun PASS, WARN ou FAIL, le pire fait le verdict."""
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        return await asyncio.to_thread(diagnostiquer)
+
+    def diagnostiquer() -> dict:
+        controles = []
+
+        def noter(nom: str, statut: str, detail: str) -> None:
+            controles.append({"nom": nom, "statut": statut, "detail": detail})
+
+        try:
+            with stockage.moteur(url).connect() as c:
+                c.execute(text("SELECT 1"))
+            noter("base", "PASS", "répond")
+        except Exception as e:  # le type seul : le message d'un pilote peut porter l'adresse de la base
+            noter("base", "FAIL", type(e).__name__)
+        if not traces_voulues:
+            noter("traces", "PASS", "coupées")
+        else:
+            noter("traces", "PASS" if traces.actives() else "WARN", "actives" if traces.actives() else "inactives")
+        purge = traces.DERNIERE_PURGE
+        if purge is None:
+            noter("purge", "WARN", "jamais")
+        else:
+            noter("purge", "PASS" if time.time() - purge < 2 * 86400 else "WARN", f"il y a {int(time.time() - purge)} s")
+        for role, nom in (("modele_principal", conf.modeles.principal), ("modele_secours", conf.modeles.secours)):
+            if not nom:
+                continue
+            cle = "ANTHROPIC_API_KEY" if nom.startswith("claude-") else "DEEPSEEK_API_KEY" if nom.startswith("deepseek-") else None
+            posee = bool(cle and cles.get(cle))
+            noter(role, "PASS" if posee else ("FAIL" if role == "modele_principal" else "WARN"), "clé posée" if posee else "clé absente")
+        outils = len(getattr(agent, "tools", None) or []) if isinstance(agent, Agent) else 0
+        noter("outils", "PASS" if outils else "WARN", str(outils))
+        rang = {"PASS": 0, "WARN": 1, "FAIL": 2}
+        return {"statut": max((c["statut"] for c in controles), key=rang.__getitem__), "controles": controles}
 
     if env.get("JWT_VERIFICATION_KEY"):
         from agno.os import AgentOS
