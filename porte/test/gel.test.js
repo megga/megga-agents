@@ -775,8 +775,8 @@ test("un conteneur reparti pendant la pause n'est pas relancé : ni second start
     assert.deepEqual([e.bail, e.retires], [null, []], "aucun bail tiré");
   }));
 
-test("sous l'option B, la relance attend 45 s (plus la période d'écriture) depuis la dernière vue allumée ; une instance jamais vue allumée ne fait pas attendre", () =>
-  sousHorloge(async (lignes) => {
+test("sous l'option B, la relance attend 45 s depuis la première vue arrêtée, que l'instance ait répondu ou non", () =>
+  sousHorloge(async () => {
     const o = await surB({ running: true });
     let n = 0;
     let mort = null;
@@ -790,137 +790,155 @@ test("sous l'option B, la relance attend 45 s (plus la période d'écriture) dep
     });
     await o.a.demarrer();
     assert.equal(m.lances.length, 1);
-    assert.ok(m.lances[0] - mort >= 55_000 && m.lances[0] - mort < 56_000, `bail neuf ${m.lances[0] - mort} ms après la dernière vue allumée`);
+    assert.ok(m.lances[0] - mort >= 45_000 && m.lances[0] - mort < 46_000, `bail neuf ${m.lances[0] - mort} ms après l'arrêt`);
 
-    // Arrêté à l'entrée, jamais vu : lancé tout de suite ; mort avant de répondre, relancé après la seule pause.
+    // Lancée par la porte et morte avant de répondre : marquée à son lancement, elle fait attendre aussi.
     const b = await surB({ running: false });
     let k = 0;
     const mb = mourant(b, { sante: (tuer, perdu) => (++k === 1 ? (tuer(), perdu()) : new Response("ok")) });
     const debut = Date.now();
     await b.a.demarrer();
     assert.equal(mb.lances.length, 2);
-    assert.ok(mb.lances[0] - debut < 1_000, "à l'entrée, aucune attente");
-    assert.ok(mb.lances[1] - mb.lances[0] < 6_000, "aucune instance vue allumée : pas de 45 s");
-    assert.ok(lignes.length > 0);
+    assert.ok(mb.lances[0] - debut < 1_000, "le premier lancement d'une cellule jamais lancée : aucune attente");
+    assert.ok(mb.lances[1] - mb.lances[0] >= 45_000);
   }));
 
-test("sous l'option B, une instance relancée qui ne répond jamais ne repousse pas le bail suivant", () =>
-  sousHorloge(async (lignes) => {
-    const o = await surB({ running: true });
-    let n = 0;
-    mourant(o, {
-      sante: (tuer, perdu) => {
-        n++;
-        if (n === 1) return (tuer(), perdu()); // l'ancienne meurt
-        if (n < 20) return perdu(); // la relancée tourne, muette
-        if (n === 20) return (tuer(), perdu());
-        return new Response("ok");
-      },
-    });
-    await o.a.demarrer();
-    const relances = lignes.filter((l) => l.evt === "demarrer_relance");
-    assert.ok(relances[0].attente_ms >= 54_000);
-    assert.equal(relances[1].attente_ms, 5_000, "la relancée, jamais saine, ne compte pas");
-  }));
-
-test("sous l'option B, la règle tient d'une requête à l'autre et après une remise à zéro de l'objet (le tour 96)", () =>
+test("sous l'option B, un objet qui ne repasse plus par demarrer() (la console) ou une cellule calme : 45 s depuis qu'on la voit arrêtée", () =>
   sousHorloge(async (_lignes, avancer) => {
-    // La requête N voit le conteneur allumé et sain ; il meurt ; la requête N+1 le voit arrêté.
-    const o = await surB({ running: true });
-    const m = mourant(o);
-    await o.a.demarrer();
-    const vu = Date.now();
-    o.c.running = false;
-    await o.a.demarrer();
-    assert.ok(m.lances[0] - vu >= 45_000, `requête suivante : bail ${m.lances[0] - vu} ms après la dernière vue`);
-    // De même pour une instance lancée par la porte, dès qu'elle a répondu.
-    const l = await surB({ running: false });
-    const ml = mourant(l);
-    await l.a.demarrer();
-    const saine = Date.now();
-    l.c.running = false;
-    await l.a.demarrer();
-    assert.ok(ml.lances[1] - saine >= 45_000, `instance lancée puis saine : bail ${ml.lances[1] - saine} ms après`);
-
-    // Les vues suivantes ne s'écrivent pas toutes ; après une remise à zéro, la valeur gardée suffit quand même.
-    const p = await surB({ running: true });
-    mourant(p);
-    let dernier = 0;
-    for (let i = 0; i < 10; i++) {
-      await p.a.demarrer();
-      dernier = Date.now();
-      avancer(950);
+    for (const [servie, muette] of [[10 * 60_000, 3 * 60_000], [0, 4 * 60_000]]) {
+      const o = await surB({ running: false });
+      const m = mourant(o);
+      await o.a.demarrer(); // la première réponse ; ensuite, plus aucun passage par demarrer() pendant `servie`
+      avancer(servie);
+      o.c.running = false; // un « remplacer » ou la plateforme l'arrête, sans que l'objet le voie
+      avancer(muette);
+      const vue = Date.now();
+      await o.a.demarrer();
+      assert.equal(m.lances.length, 2);
+      assert.ok(m.lances[1] - vue >= 45_000 && m.lances[1] - vue < 46_000, `bail ${m.lances[1] - vue} ms après la vue arrêtée`);
     }
-    p.c.running = false;
-    const neuf = remisAZero(p);
-    const mp = mourant({ ...p, a: neuf });
+  }));
+
+test("sous l'option B, la règle tient après une remise à zéro de l'objet (le tour 96)", () =>
+  sousHorloge(async () => {
+    const o = await surB({ running: false });
+    mourant(o);
+    await o.a.demarrer();
+    o.c.running = false;
+    const neuf = remisAZero(o);
+    const m = mourant({ ...o, a: neuf });
+    const vue = Date.now();
     await neuf.demarrer();
-    assert.ok(mp.lances[0] - dernier >= 45_000, `après remise à zéro : bail ${mp.lances[0] - dernier} ms après la dernière vue`);
+    assert.ok(m.lances[0] - vue >= 45_000, `après remise à zéro : bail ${m.lances[0] - vue} ms après la vue arrêtée`);
   }));
 
 test("sous l'option B, une requête échouée en fin de délai ne laisse pas la suivante tirer un bail trop tôt", () =>
   sousHorloge(async () => {
     const o = await surB({ running: true });
     const debut = Date.now();
-    let vu = 0;
+    let mort = 0;
     const m = mourant(o, {
       sante: (tuer, perdu) => {
-        if (!o.c.running) return perdu();
-        if (Date.now() - debut > 170_000 && !m.lances.length) return (tuer(), perdu()); // l'agonie, 10 s avant la fin
         if (m.lances.length) return new Response("ok");
-        vu = Date.now(); // l'ancien, vu allumé (muet)
+        if (Date.now() - debut > 170_000) return ((mort = Date.now()), tuer(), perdu()); // l'agonie, 10 s avant la fin
         return perdu();
       },
     });
     await assert.rejects(() => o.a.demarrer(), /le conteneur ne répond pas/);
     assert.equal(m.lances.length, 0, "rien lancé hors délai");
+    const garde = o.stock.get("vu_arrete") - mort;
+    assert.ok(garde >= 0 && garde < 1_000, "la vue arrêtée est gardée (une remise à zéro ne la perd pas)");
     await o.a.demarrer();
-    assert.ok(m.lances[0] - vu >= 45_000, `la requête suivante : bail ${m.lances[0] - vu} ms après la dernière vue`);
+    assert.ok(m.lances[0] - mort >= 45_000, `la requête suivante : bail ${m.lances[0] - mort} ms après l'arrêt`);
   }));
 
-test("un conteneur reparti pendant l'attente du bail au lancement n'est pas relancé", () =>
+test("l'attente du bail est bornée à 45 s : une marque d'arrêt invalide ou dans le futur vaut maintenant, une ancienne compte", () =>
+  sousHorloge(async () => {
+    for (const [marque, attendu] of [[() => Date.now() + 3_600_000, 45_000], [() => "abc", 45_000], [() => -5, 45_000], [() => Date.now() - 10_000, 35_000]]) {
+      const o = await surB({ running: false });
+      o.stock.set("a_tourne", true);
+      o.stock.set("vu_arrete", marque());
+      const m = mourant(o);
+      const appel = Date.now();
+      await o.a.demarrer();
+      const ecart = m.lances[0] - appel;
+      assert.ok(ecart >= attendu - 50 && ecart < attendu + 500, `attente ${ecart} ms, attendu ${attendu}`);
+    }
+  }));
+
+test("un conteneur reparti pendant l'attente du bail n'est pas relancé, et sa marque d'arrêt est effacée", () =>
   sousHorloge(async () => {
     const o = await surB({ running: false });
-    o.stock.set("vu_allume", Date.now());
     const m = mourant(o);
+    await o.a.demarrer(); // lancé par la porte, et marqué
+    const bail = (await o.a.recopie().charger()).bail.id;
+    o.c.running = false;
     const attendre = globalThis.scheduler.wait;
     globalThis.scheduler.wait = async (ms) => {
       await attendre(ms);
       if (ms > 10_000) o.c.running = true;
     };
     await o.a.demarrer();
-    assert.equal(m.lances.length, 0);
-    assert.equal((await o.a.recopie().charger()).bail, null);
+    assert.equal(m.lances.length, 1, "pas de second lancement");
+    assert.equal((await o.a.recopie().charger()).bail.id, bail, "aucun bail neuf");
+    assert.equal(o.stock.get("vu_arrete"), 0, "la marque valait pour l'arrêt d'avant");
   }));
 
-test("la règle du bail : au plus une écriture par période sur le chemin chaud, aucune sur Neon, oubliée après un arrêt doux", () =>
+test("un gel posé pendant l'attente du bail : rien ne démarre, aucun bail", () =>
+  sousHorloge(async () => {
+    const o = await surB({ running: false });
+    o.stock.set("a_tourne", true);
+    const m = mourant(o);
+    const attendre = globalThis.scheduler.wait;
+    globalThis.scheduler.wait = async (ms) => {
+      await attendre(ms);
+      if (ms > 10_000) o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false });
+    };
+    await assert.rejects(() => o.a.demarrer(), /gelée/);
+    assert.equal(m.lances.length, 0);
+    const e = await o.a.recopie().charger();
+    assert.deepEqual([e.bail, e.retires], [null, []]);
+  }));
+
+test("les marques du bail : aucune écriture sur le chemin chaud, rien sur Neon, aucune attente après un arrêt doux", () =>
   sousHorloge(async (_lignes, avancer) => {
     const compter = (o) => {
       const ecrites = [];
       const put = o.a.ctx.storage.put;
-      o.a.ctx.storage.put = async (k, v) => (k === "vu_allume" && ecrites.push(v), put(k, v));
+      o.a.ctx.storage.put = async (k, v) => (["a_tourne", "vu_arrete"].includes(k) && ecrites.push([k, v]), put(k, v));
       return ecrites;
     };
     // Une cellule active : deux requêtes par seconde pendant une minute.
     const b = await surB({ running: true });
     mourant(b);
     const eb = compter(b);
+    await b.a.demarrer();
+    const premieres = eb.length;
     for (let i = 0; i < 120; i++) {
       await b.a.demarrer();
       avancer(500);
     }
-    assert.equal(eb.length, 6, "six écritures par minute");
-    const neon = surNeon({ running: true });
-    mourant(neon);
-    const en = compter(neon);
-    for (let i = 0; i < 20; i++) await neon.a.demarrer();
-    assert.equal(en.length, 0);
+    assert.equal(premieres, 2, "a_tourne posée, vu_arrete effacée : une fois");
+    assert.equal(eb.length, premieres, "puis aucune écriture en une minute");
     // Après un arrêt doux (le bail retiré), le lancement suivant n'attend rien.
     await b.a.arreterEnDouceur("essai");
+    assert.equal(b.stock.get("a_tourne"), false);
     const mb = mourant(b);
     const avant = Date.now();
     await b.a.demarrer();
     assert.ok(mb.lances[0] - avant < 1_000);
+    // Neon : aucune écriture, aucune attente après un arrêt de la plateforme.
+    const neon = surNeon({ running: false });
+    neon.stock.set("a_tourne", true); // une cellule revenue sur Neon : la marque d'avant ne compte plus
+    const mn = mourant(neon);
+    const en = compter(neon);
+    await neon.a.demarrer();
+    neon.c.running = false;
+    const t = Date.now();
+    await neon.a.demarrer();
+    await neon.a.arreterEnDouceur("essai");
+    assert.deepEqual(en, []);
+    assert.ok(mn.lances[1] - t < 1_000);
   }));
 
 test("la relance respecte le gel posé pendant la pause et le délai d'un refus de l'amorce", () =>

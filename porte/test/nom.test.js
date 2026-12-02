@@ -333,7 +333,7 @@ test("R46, le chemin du symptôme : l'alarme d'une instance sans nom relance la 
     Date.now = vraie;
     delete globalThis.scheduler;
   }
-  assert.ok(decalage > 50_000, "le bail neuf attend la dernière recopie de l'ancien conteneur");
+  assert.ok(decalage >= 45_000, "le bail neuf attend la dernière recopie de l'ancien conteneur");
   const alertes = (stock.m.get("alertes") ?? []).filter((x) => !x.resolue).map((x) => `${x.quoi} : ${x.message}`);
   assert.deepEqual(alertes, [], "aucune alerte (sur le banc : « identifiant manquant ou invalide »)");
   const props = propsReserve(anonyme.journal);
