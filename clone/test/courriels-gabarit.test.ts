@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ADRESSE_IMAGES,
+  CARTE_TELEPHONE,
   type DonneesCourriel,
   couperTitre,
   dateFr,
@@ -36,6 +37,8 @@ interface Entree {
   bulle?: string;
   demande?: [string, [string, string][]];
   scene?: { largeur: number; gauche?: number; titre_min?: number; titre_max?: number };
+  /** Les lignes du titre dans mails.html, colonne d'iPhone de 390 px (carte de 350 px), relevées dans Chromium. */
+  titre_telephone?: string[];
 }
 const maquette = MAQUETTE as Entree[];
 const T = (s: string) => echapper(francais(s));
@@ -111,17 +114,34 @@ describe("gabarit des e-mails, maquette v55", () => {
     }
   });
 
-  it("titre du téléphone : coupé à la main, chaque ligne dans sa largeur, les lignes centrées entre elles", () => {
+  it("titre du téléphone : coupé à la main comme la maquette à 390 px, chaque ligne dans sa largeur, repliable", () => {
+    expect(CARTE_TELEPHONE).toBe(350);
     for (const m of maquette.filter((x) => x.scene)) {
       const d = EXEMPLES.find((e) => e.id === m.id)!;
       const lignes = titreTelephone(d)!;
       const largeur = largeurTitreTelephone(d.id)!;
       expect(lignes.join(" "), m.id).toBe(francais(m.titre));
+      expect(lignes, m.id).toEqual(m.titre_telephone!.map(francais));
       for (const l of lignes) if (l.includes(" ")) expect(largeurTitre(l), `${m.id} : ${l}`).toBeLessThanOrEqual(largeur);
       const h = rendreCourriel(d).html;
-      expect(h).toContain(`white-space:nowrap;">${lignes.map(echapper).join("<br>")}</td>`);
+      // Les retours à la ligne sont écrits ; sans nowrap, le titre se replie sur un écran plus étroit que 390 px.
+      const tel = h.match(/class="m-t-lignes" style="([^"]*)">(.*?)<\/td>/)!;
+      expect(tel[1]).not.toContain("nowrap");
+      expect(tel[2].replace(/\u00a0/g, " ")).toBe(lignes.map(echapper).join("<br>").replace(/\u00a0/g, " "));
       // L'ordinateur n'a aucune coupure forcée.
       expect(h).toContain(`>${T(m.titre)}</h1>`);
+    }
+  });
+
+  it("le lien discret ne se coupe jamais ; c'est le bouton qui se resserre", () => {
+    for (const d of EXEMPLES) {
+      const h = rendreCourriel(d).html;
+      const lien = h.match(/<td align="left" valign="middle" style="([^"]*)">(<a [^>]*>)?/)!;
+      if (!lien) continue;
+      expect(lien[1], d.id).toContain("white-space:nowrap");
+      if (lien[2]) expect(lien[2], d.id).toContain("white-space:nowrap");
+      const bouton = h.match(/<a href="[^"]*" style="display:inline-block;[^"]*"/)!;
+      expect(bouton[0], d.id).not.toContain("nowrap");
     }
   });
 

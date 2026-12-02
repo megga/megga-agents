@@ -179,8 +179,8 @@ export function largeurTitre(s: string): number {
 }
 
 /**
- * Couper un titre en lignes de `largeur` px au plus, comme `text-wrap: balance` : le moins de lignes possible, puis la plus
- * petite largeur qui garde ce nombre de lignes (les premières lignes restent pleines). Les espaces insécables ne coupent pas ;
+ * Couper un titre en lignes de `largeur` px au plus, comme `text-wrap: balance` : le moins de lignes possible, puis les
+ * lignes les plus égales entre elles. Les espaces insécables ne coupent pas ;
  * un mot plus long que la largeur reste seul sur sa ligne.
  */
 export function couperTitre(titre: string, largeur: number): string[] {
@@ -205,14 +205,34 @@ export function couperTitre(titre: string, largeur: number): string[] {
     return lignes;
   };
   const n = remplir(largeur).length;
-  let bas = 0;
-  let haut = largeur;
-  while (haut - bas > 0.5) {
-    const milieu = (bas + haut) / 2;
-    if (remplir(milieu).length <= n) haut = milieu;
-    else bas = milieu;
-  }
-  return remplir(haut).map((l) => l.join(" "));
+  // Puis, à nombre de lignes égal, les lignes les plus égales : la plus petite somme des carrés des vides (comme Chromium).
+  const larg = mots.map(largeurTitre);
+  const ligne = (i: number, k: number) => larg.slice(i, k).reduce((a, b) => a + b, 0) + espace * (k - i - 1);
+  const memo = new Map<string, { cout: number; coupes: number[] }>();
+  const meilleur = (i: number, reste: number): { cout: number; coupes: number[] } => {
+    const cle = `${i}/${reste}`;
+    const vu = memo.get(cle);
+    if (vu) return vu;
+    let r = { cout: Infinity, coupes: [] as number[] };
+    if (reste === 1) {
+      const w = ligne(i, mots.length);
+      if (w <= largeur || mots.length - i === 1) r = { cout: (largeur - w) ** 2, coupes: [] };
+    } else {
+      for (let k = i + 1; k <= mots.length - reste + 1; k++) {
+        const w = ligne(i, k);
+        if (w > largeur && k - i > 1) break;
+        const suite = meilleur(k, reste - 1);
+        const cout = (largeur - w) ** 2 + suite.cout;
+        if (cout < r.cout) r = { cout, coupes: [k, ...suite.coupes] };
+      }
+    }
+    memo.set(cle, r);
+    return r;
+  };
+  const { cout, coupes } = meilleur(0, n);
+  if (!Number.isFinite(cout)) return remplir(largeur).map((l) => l.join(" "));
+  const bornes = [0, ...coupes, mots.length];
+  return bornes.slice(1).map((fin, i) => mots.slice(bornes[i], fin).join(" "));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -256,8 +276,13 @@ const LIGNE_TITRE = 30;
 const TITRE_MAX = 330;
 /** Sous 480 px d'écran, la carte fait moins de 440 px : c'est le téléphone de la maquette. */
 const ECRAN_TELEPHONE = 479;
-/** La carte sur un iPhone de 375 px de large : l'écran moins les 20 px de chaque côté de la colonne. */
-export const CARTE_TELEPHONE = 375 - 40;
+/**
+ * La carte sur l'iPhone de 390 px où Julien a validé la maquette : l'écran moins les 20 px de chaque côté de la colonne.
+ * Le titre du téléphone est coupé pour cette largeur ; sur un écran plus étroit, il se replie de lui-même.
+ */
+export const CARTE_TELEPHONE = 390 - 40;
+/** La carte la plus étroite qu'on vise (iPhone de 375 px), pour les messageries qui ignorent @media. */
+const CARTE_ETROITE = 375 - 40;
 
 /** Une mascotte en coin : son image (sans thème ni extension), sa largeur et sa hauteur affichées, ses réglages. */
 interface Scene {
@@ -721,6 +746,8 @@ interface Coin {
   /** Le haut du titre du téléphone sous le bord de la carte (36 px) : ses yeux. */
   pt: number;
   lignesTel: string[];
+  /** La largeur pour laquelle ces lignes sont coupées. */
+  dispoTel: number;
 }
 
 function coin(s: Scene & { fichier: string }, titre: string, recapSuit: boolean): Coin {
@@ -747,20 +774,38 @@ function coin(s: Scene & { fichier: string }, titre: string, recapSuit: boolean)
   const gaucheTel = Math.max(0, Math.round(10 - largeurTel * 0.1));
   const pt = Math.max(0, Math.round(10 + hautTel * 0.3 - 36 - 14));
   const mh = Math.max(0, Math.round(10 + hautTel * 0.95 - 36));
-  const dispo = Math.min(titreMax, CARTE_TELEPHONE - PAD_X - (s.gauche + largeurTel + gaucheTel)) - 2;
-  const lignesTel = couperTitre(titre, dispo);
+  const dispoTel = dispoTelephone(s);
+  const lignesTel = couperTitre(titre, dispoTel);
   const blocTel = pt + lignesTel.length * LIGNE_TITRE;
   const apresTel = Math.max(0, PAD_HAUT + Math.max(mh, blocTel) + marge - Math.max(10 + hautTel, PAD_HAUT + blocTel));
-  return { s, cote, droite, titreMax, decalage, apresOrdi, apresTel, largeurTel, hautTel, gaucheTel, pt, lignesTel };
+  return { s, cote, droite, titreMax, decalage, apresOrdi, apresTel, largeurTel, hautTel, gaucheTel, pt, lignesTel, dispoTel };
+}
+
+/**
+ * Un groupe insécable plus large que le titre (« 200 conversations ») garde son insécable dans la maquette et entre dans la
+ * marge ; sur un écran plus étroit que 390 px, il doit pouvoir se replier plutôt que sortir de la carte.
+ */
+function souple(ligne: string, largeur: number): string {
+  return ligne
+    .split(" ")
+    .map((g) => (largeurTitre(g) > largeur ? g.replace(/\u00a0/g, " ") : g))
+    .join(" ");
 }
 
 /** La largeur disponible pour le titre du téléphone (exposée pour les essais). */
 export function largeurTitreTelephone(id: IdCourriel): number | undefined {
   const s = SCENES[id];
-  if (!s) return undefined;
+  return s ? dispoTelephone(s) : undefined;
+}
+
+/**
+ * La largeur du titre du téléphone, comme la maquette la donne au navigateur (gen.py, --pl) : la carte moins ses 32 px de
+ * droite, moins le début du titre (gauche + 90 % de la mascotte réduite + 10 px), et jamais plus que titre_max.
+ */
+function dispoTelephone(s: Scene): number {
   const largeurTel = Math.round(s.largeur * 0.8);
-  const gaucheTel = Math.max(0, Math.round(10 - largeurTel * 0.1));
-  return Math.min(s.titreMax ?? TITRE_MAX, CARTE_TELEPHONE - PAD_X - (s.gauche + largeurTel + gaucheTel)) - 2;
+  const debut = PAD_X + Math.max(0, Math.round(s.gauche + largeurTel * 0.9 + 10 - PAD_X));
+  return Math.min(s.titreMax ?? TITRE_MAX, CARTE_TELEPHONE - PAD_X - debut);
 }
 
 function styleTitre(j: Jetons): string {
@@ -781,12 +826,12 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
     const s = c.s;
     // Sans feuille de style (messageries qui ignorent @media), le téléphone garde la mise en page de l'ordinateur : une
     // largeur minimale empêche alors le titre de tomber à un mot par ligne (la cellule vide de droite cède la place).
-    const mini = Math.max(0, Math.min(200, CARTE_TELEPHONE - c.cote - 16));
+    const mini = Math.max(0, Math.min(200, CARTE_ETROITE - c.cote - 16));
     const titreOrdi = `<h1 class="m-t-ordi" style="${styleTitre(j)}min-width:${mini}px;max-width:${c.titreMax}px;margin:0 auto;text-align:center;text-wrap:balance;">${T(m.titre)}</h1>`;
     const titreTel =
       `<div class="m-t-tel" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
-      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td style="${styleTitre(j)}text-align:center;white-space:nowrap;">` +
-      c.lignesTel.map((l) => echapper(l)).join("<br>") +
+      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-lignes" style="${styleTitre(j)}text-align:center;">` +
+      c.lignesTel.map((l) => echapper(souple(l, c.dispoTel))).join("<br>") +
       `</td></tr></table></div>`;
     blocs.push({
       brut: true,
@@ -894,13 +939,14 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
   if (m.bouton) {
     // Bouton à droite, lien discret à gauche (règle « boutons à droite »). Le bouton est un lien dans une cellule pleine :
     // il se voit et se clique même sans styles (Outlook garde la cellule, les autres le lien rembourré).
-    const lien = m.lien ? `<a href="${attr(m.lien.url)}" style="font-family:${POPPINS};font-weight:500;font-size:14px;line-height:21px;color:${j.lien};text-decoration:none;">${T(m.lien.texte)}</a>` : "";
+    // Le lien ne se coupe jamais (maquette) : sur une carte étroite, c'est le bouton qui se resserre ou passe sur deux lignes.
+    const lien = m.lien ? `<a href="${attr(m.lien.url)}" style="font-family:${POPPINS};font-weight:500;font-size:14px;line-height:21px;color:${j.lien};text-decoration:none;white-space:nowrap;">${T(m.lien.texte)}</a>` : "";
     const bouton =
-      `<table role="presentation" align="right" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin-left:auto;"><tr>` +
       `<td align="center" bgcolor="${j.bleu}" style="background-color:${j.bleu};border-radius:999px;mso-padding-alt:9px 14px;">` +
-      `<a href="${attr(m.bouton.url)}" style="display:inline-block;padding:9px 14px;font-family:${POPPINS};font-weight:500;font-size:14px;line-height:18px;color:#ffffff;text-decoration:none;white-space:nowrap;border-radius:999px;">${T(m.bouton.texte)}</a>` +
+      `<a href="${attr(m.bouton.url)}" style="display:inline-block;padding:9px 14px;font-family:${POPPINS};font-weight:500;font-size:14px;line-height:18px;color:#ffffff;text-decoration:none;text-align:center;border-radius:999px;">${T(m.bouton.texte)}</a>` +
       `</td></tr></table>`;
-    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="left" valign="middle">${lien}</td><td align="right" valign="middle">${bouton}</td></tr></table>`);
+    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="left" valign="middle" style="white-space:nowrap;${lien ? "padding-right:12px;" : ""}">${lien}</td><td align="right" valign="middle">${bouton}</td></tr></table>`);
     blocs[blocs.length - 1].haut += 12;
   }
 
@@ -928,7 +974,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
     ? `@media only screen and (max-width:${ECRAN_TELEPHONE}px){` +
       `.m-coin-g{width:${c.largeurTel}px!important;}` +
       `.m-coin-img{width:${c.largeurTel}px!important;height:${c.hautTel}px!important;}` +
-      `.m-coin-t{padding:${PAD_HAUT + c.pt}px ${PAD_X}px 0 ${c.gaucheTel}px!important;text-align:left!important;}` +
+      `.m-coin-t{padding:${PAD_HAUT + c.pt}px 12px 0 ${c.gaucheTel}px!important;text-align:left!important;}` +
       `.m-coin-d{display:none!important;width:0!important;}` +
       `.m-t-ordi{display:none!important;}` +
       `.m-t-tel{display:block!important;max-height:none!important;overflow:visible!important;}` +
