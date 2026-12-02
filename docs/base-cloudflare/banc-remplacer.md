@@ -269,3 +269,15 @@ Joué de 08 h 40 à 09 h 45 UTC environ. Le relevé : [mesures/banc-remplacer-20
 - La cellule `r47-b` n'a pas été gelée par son scénario (`gel_final: false`, sans erreur notée). Gelée ensuite à la main.
 - En la gelant, un premier appel a mis le nom de la cellule dans le corps au lieu de l'adresse : il a gelé la cellule par défaut du banc, `b1` (des essais de novembre, données fabriquées), sans conteneur allumé. Laissée gelée.
 - À la fin : `r47-a`, `r47-a2`, `r47-b`, `r47-c` et `b1` gelées, sans conteneur ; les quatre applications du banc à 0 instance. Les recopies `r47-*` restent dans le seau du banc, en attendant la décision de Julien.
+
+## 13. La mesure H1 ou H2, le 02.12.2026 à 13 h 57 UTC
+
+Sur l'accord de Julien (« Oui, le banc »), après le déploiement de `main` (`3308ecf7`, PR 345 et 348) : le banc mis sur ce code (P, version `2966979b`), puis un passage « remplacer » sur une cellule neuve, `r48-b`. Deux envois du banc seul, sans 100146. Le relevé : [mesures/banc-h1-h2-2026-12-02.json](mesures/banc-h1-h2-2026-12-02.json).
+
+Le but était de lire la ligne `demarrer` (PR 345) à la coupure : `running: true` à l'entrée d'un démarrage lent, puis 180 s d'attente, aurait soutenu H1 ; `running: false`, puis un démarrage refusé, H2 ([coupure-remplacer.md](coupure-remplacer.md), 2.3).
+
+Ce passage ne tranche pas, parce qu'il n'a pas reproduit la longue coupure. L'objet a pris le code neuf à 75,6 s, pendant l'envoi. La santé est tombée à 130,8 s, puis 503 à 133,0 s (l'amorce qui démarre), rien à 138,8 s, et 200 avec la révision neuve à 155,7 s : une coupure de 26,9 s, contre environ 200 s aux passages A, B et C du matin. Tout du long, l'objet a vu le conteneur en marche : la plateforme l'a remplacé sur place, sans que l'objet le voie jamais arrêté. La seule ligne `demarrer`, à 157 s, porte `running: true` : une requête entrée pendant que le nouveau conteneur démarrait, servie ensuite. Aucune attente de 180 s.
+
+Le reste est sain : 130 webhooks livrés sur 130, aucun acquitté perdu, aucun écrit sans acquittement, la révision neuve (`verifier_remplacer.sh` : « à jour »), la cellule gelée à la fin, aucun conteneur du banc allumé après. Une alerte « le conteneur ne répond pas » est notée, sans que le relevé dise d'où elle vient.
+
+Ce qu'on en tire (estimé, sur un seul passage) : la plateforme ne remplace pas toujours un conteneur de la même façon. Ce matin, elle l'arrêtait, et l'objet le voyait arrêté ; cette fois, elle l'a relancé sur place. La longue coupure n'apparaît que dans le premier cas. Les lignes `demarrer` et `demarrer_relance`, en production depuis la PR 345, diront à chaque « remplacer » lequel des deux s'est produit ; la règle du bail de l'option B (branche `megga/porte-demarrer-relance`) attend toujours un cas H1 ou H2 observé.
