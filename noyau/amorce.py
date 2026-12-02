@@ -619,8 +619,6 @@ def servir(base: str, etat: dict, restauration_s: float | None = None, arret: th
     recu: list = []
 
     def relayer(signum, _frame):
-        # Le journal part d'un autre fil : écrire d'ici, peut-être au milieu d'une écriture du fil principal, lèverait.
-        threading.Thread(target=journal, args=("signal",), kwargs={"numero": int(signum)}, daemon=True).start()
         if not recu:
             recu.append(time.monotonic())
         # Un seul signal relayé : un second interromprait l'arrêt de Litestream avant sa dernière recopie. Posé avant le
@@ -629,6 +627,10 @@ def servir(base: str, etat: dict, restauration_s: float | None = None, arret: th
             arrete.set()
             if proc:
                 proc[0].send_signal(signum)
+        # Le journal après le relais, et d'un autre fil : écrire d'ici, peut-être au milieu d'une écriture du fil principal,
+        # lèverait. Son échec ne compte pas.
+        with contextlib.suppress(Exception):
+            threading.Thread(target=journal, args=("signal",), kwargs={"numero": int(signum)}, daemon=True).start()
 
     signal.signal(signal.SIGTERM, relayer)
     signal.signal(signal.SIGINT, relayer)

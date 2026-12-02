@@ -100,12 +100,17 @@ const PASSE_NEON_MS = 3_600_000;
 // porte abandonnait après une vingtaine de secondes, et le message attendait une minute de plus pour être rejoué.
 const DEMARRAGE_MS = 180 * 1000;
 // Un conteneur vu arrêté pendant cette attente est relancé, au plus autant de fois, après une pause : la requête n'attend
-// plus 180 s un conteneur parti (docs/base-cloudflare/coupure-remplacer.md, 5.1).
+// plus 180 s un conteneur parti (étude coupure-remplacer.md, 5.1, PR 343).
 const RELANCES_MAX = 3;
 const RELANCE_PAUSE_MS = 5_000;
 // Sous l'option B, un bail neuf ne se tire que 45 s (le shutdown-timeout de Litestream, noyau/amorce.py) après la dernière
-// fois où l'ancien conteneur a été vu allumé : sa dernière recopie a le temps de finir (perte-acquittee.md, R-i).
+// fois où l'ancien conteneur a été vu allumé : sa dernière recopie a le temps de finir (étude perte-acquittee.md, R-i,
+// PR 343). Cet instant est gardé dans le stockage de l'objet (un « remplacer » remet l'objet à zéro), écrit au plus une
+// fois par VU_PERIODE_MS : la valeur gardée retarde d'au plus cette période, ajoutée à l'attente. Sur le chemin chaud, une
+// cellule active de l'option B écrit donc au plus 6 fois par minute (une par période, quel que soit le nombre de requêtes ;
+// essai « au plus une écriture par période »), plus une à chaque arrêt doux ; une cellule sur Neon n'écrit rien.
 const BAIL_APRES_ALLUME_MS = 45_000;
+const VU_PERIODE_MS = 10_000;
 
 /** Le jeton des routes internes d'un client : HMAC du jeton d'administration et de son nom. */
 export async function jetonInterne(admin, nom) {
@@ -422,6 +427,8 @@ export class Conteneur extends DurableObject {
         alerter: (quoi, m) => this.noterAlerte(quoi, `${raison} : ${m}`),
       });
       if (r.tournait && (await this.recopie().active())) await this.recopie().retirerBail();
+      // Arrêté par la porte, son bail retiré : il n'écrira plus rien, le prochain bail n'a pas à l'attendre.
+      if (r.tournait) await this.oublierVuAllume();
       return r;
     })().finally(() => (this.arret = undefined));
     return this.arret;
@@ -568,50 +575,56 @@ export class Conteneur extends DurableObject {
     if (await this.gel()) throw new Error("cellule gelée");
     const c = this.ctx.container;
     const allumeALEntree = Boolean(c.running);
-    // L'instant où le conteneur trouvé allumé à l'entrée a été vu allumé pour la dernière fois (null : il était arrêté).
-    let vuAllume = c.running ? Date.now() : null;
-    if (!c.running) await this.lancerConteneur(c);
+    if (allumeALEntree) await this.noterVuAllume();
+    else await this.lancerConteneur(c);
     // La raison d'un arrêt, quand la plateforme la donne (monitor() se résout ou échoue à la sortie du conteneur). Suivie
-    // seulement quand le conteneur ne répond pas tout de suite : pas à chaque requête.
+    // seulement quand le conteneur ne répond pas tout de suite : pas à chaque requête. Chaque suivi porte son numéro : la
+    // promesse d'une instance précédente qui se résout tard n'écrit rien.
     let raison = null;
-    let suivi = false;
+    let suivi = 0;
     const suivre = () => {
       // Une ligne seulement quand le conteneur ne répond pas tout de suite (pas à chaque requête) : l'état vu à l'entrée,
-      // qui départage les deux lectures de coupure-remplacer.md (2.3).
+      // qui départage les deux lectures de l'étude coupure-remplacer.md (2.3, PR 343).
       if (!suivi) console.log(JSON.stringify({ evt: "demarrer", objet: this.ctx.id.toString(), running: allumeALEntree }));
-      suivi = true;
+      const n = ++suivi;
       raison = null;
+      const garder = (r) => n === suivi && (raison = r);
       try {
-        c.monitor?.().then(() => (raison = "sortie"), (e) => (raison = String(e?.message ?? e).slice(0, 200)));
+        c.monitor?.().then(() => garder("sortie"), (e) => garder(String(e?.message ?? e).slice(0, 200)));
       } catch (e) {
-        raison = String(e?.message ?? e).slice(0, 200);
+        garder(String(e?.message ?? e).slice(0, 200));
       }
     };
     await c.setInactivityTimeout(INACTIVITE_MS);
     const port = c.getTcpPort(this.constructor.port);
     let derniere;
     let relances = 0;
+    // La vraie borne : le lancement d'entrée (sous l'option B, jusqu'à 55 s d'attente du bail et 30 s d'attente des
+    // écritures, nouveauBail), puis ces 180 s, plus au plus un lancement commencé juste avant leur fin (jusqu'à 30 s).
     for (const fin = Date.now() + DEMARRAGE_MS; Date.now() < fin; ) {
       if (!c.running) {
         if (relances === RELANCES_MAX) break;
         relances++;
-        let attente = RELANCE_PAUSE_MS;
-        if (vuAllume !== null && (await this.recopie().active())) attente = Math.max(attente, vuAllume + BAIL_APRES_ALLUME_MS - Date.now());
+        const attente = Math.max(RELANCE_PAUSE_MS, await this.attenteBail());
         console.log(JSON.stringify({ evt: "demarrer_relance", objet: this.ctx.id.toString(), n: relances, attente_ms: attente, raison }));
+        // Hors délai : la requête échoue. La suivante passe par lancerConteneur, qui tient la même règle du bail.
         if (Date.now() + attente >= fin) break;
         await scheduler.wait(attente);
         if (this.arret) await this.arret; // un arrêt doux en cours va au bout avant de relancer (comme pret)
         if (await this.gel()) throw new Error("cellule gelée"); // posé pendant la pause : rien n'est touché
+        if (c.running) continue; // reparti pendant la pause : jamais un second start(), ni un bail neuf
         await this.lancerConteneur(c);
         suivre();
         continue;
       }
-      if (vuAllume !== null && !relances) vuAllume = Date.now();
+      // L'instance trouvée allumée à l'entrée, tant qu'elle tourne ; une instance lancée ici ne compte qu'une fois saine.
+      if (allumeALEntree && !relances) await this.noterVuAllume();
       let refus = null;
       try {
         const r = await port.fetch(santeDe(this), { signal: AbortSignal.timeout(1000) });
         if (r.ok) {
           await r.body?.cancel();
+          await this.noterVuAllume();
           if (await this.ctx.storage.get("refus")) await this.ctx.storage.delete("refus");
           await this.resoudreAlertes().catch(() => {});
           return;
@@ -643,6 +656,16 @@ export class Conteneur extends DurableObject {
   async lancerConteneur(c) {
     const refus = await this.ctx.storage.get("refus");
     if (refus && Date.now() < refus.jusqua) throw new Error(`refus de l'amorce, nouvel essai après ${new Date(refus.jusqua).toISOString()}`);
+    // Avant tout bail neuf, la règle des 45 s : à chaque lancement, y compris celui d'une requête après une autre qui a vu
+    // le conteneur allumé, ou après une remise à zéro de l'objet.
+    const attente = await this.attenteBail();
+    if (attente > 0) {
+      console.log(JSON.stringify({ evt: "demarrer_attente_bail", objet: this.ctx.id.toString(), attente_ms: attente }));
+      await scheduler.wait(attente);
+      if (this.arret) await this.arret;
+      if (await this.gel()) throw new Error("cellule gelée");
+      if (c.running) return; // reparti pendant l'attente : rien à lancer
+    }
     const env = await this.environnement();
     // Le commit déployé (wrangler deploy --tag), quand l'image construite par Cloudflare ne le connaît pas.
     const revision = this.env.VERSION_PORTE?.tag;
@@ -652,6 +675,28 @@ export class Conteneur extends DurableObject {
       if (await this.gel()) throw new Error("cellule gelée"); // posé pendant les attentes ci-dessus
       c.start({ enableInternet: true, env });
     }
+  }
+
+  /** Le conteneur vu allumé maintenant : gardé en mémoire, et dans le stockage au plus une fois par VU_PERIODE_MS (option B). */
+  async noterVuAllume() {
+    const t = Date.now();
+    this.vuAllume = t;
+    if (t - (this.vuEcrit ?? -Infinity) < VU_PERIODE_MS || !(await this.recopie().active())) return;
+    this.vuEcrit = t;
+    await this.ctx.storage.put("vu_allume", t);
+  }
+
+  async oublierVuAllume() {
+    this.vuAllume = 0;
+    this.vuEcrit = -Infinity; // la prochaine vue s'écrit tout de suite
+    await this.ctx.storage.put("vu_allume", 0);
+  }
+
+  /** L'attente avant un bail neuf (option B) : 45 s plus la période d'écriture depuis la dernière vue allumée. */
+  async attenteBail() {
+    if (!(await this.recopie().active())) return 0;
+    const vu = Math.max(this.vuAllume ?? 0, (await this.ctx.storage.get("vu_allume")) ?? 0);
+    return vu ? Math.max(0, vu + BAIL_APRES_ALLUME_MS + VU_PERIODE_MS - Date.now()) : 0;
   }
 
   /** L'incarnation de l'annuaire (les clients), ou undefined (l'atelier n'y est pas). */

@@ -186,8 +186,9 @@ test("une cellule sur Neon démarre comme avant ; passée à l'option B, avec sa
   assert.match(p.bail, /^[0-9a-f]{32}$/);
   assert.match(p.secret, /^[0-9a-f]{32}$/);
   assert.equal(p.lignee, 1);
-  // Le démarrage suivant : un bail neuf, la même incarnation, rien de réinscrit.
-  b.c.running = false;
+  // Le démarrage suivant (après un arrêt doux : son bail retiré, rien à attendre) : un bail neuf, la même incarnation,
+  // rien de réinscrit.
+  await b.a.arreterEnDouceur("essai");
   await b.a.demarrer();
   const p2 = b.journal.filter((j) => j[0] === "interception").at(-1)[2].reserve;
   assert.notEqual(p2.bail, p.bail);
@@ -195,7 +196,7 @@ test("une cellule sur Neon démarre comme avant ; passée à l'option B, avec sa
   assert.equal(annuaire.ecrites.length, 1);
   // Un client recréé (l'annuaire vide) : refus, jamais une base vide.
   annuaire.incarnation = null;
-  b.c.running = false;
+  await b.a.arreterEnDouceur("essai");
   await assert.rejects(() => b.a.demarrer(), /incarnation absente/);
 });
 
@@ -605,8 +606,9 @@ test("les refus mis de côté : retirés à la première acceptation, la suite r
   assert.equal(await q.a.webhooksGardes(), 1);
 });
 
-// La relance dans l'attente du démarrage (docs/base-cloudflare/coupure-remplacer.md, 5.1 ; perte-acquittee.md, R-i).
-// Une horloge d'essai : scheduler.wait avance le temps sans attendre. Les lignes du journal de demarrer() sont gardées.
+// La relance dans l'attente du démarrage et la règle du bail (étude coupure-remplacer.md, 5.1, et étude
+// perte-acquittee.md, R-i, PR 343). Une horloge d'essai : scheduler.wait avance le temps sans attendre ; avancer(ms) aussi.
+// Les lignes du journal de demarrer() sont gardées.
 async function sousHorloge(f) {
   const vraie = Date.now;
   const log = console.log;
@@ -619,7 +621,7 @@ async function sousHorloge(f) {
     if (String(e.evt).startsWith("demarrer")) lignes.push(e);
   };
   try {
-    return await f(lignes);
+    return await f(lignes, (ms) => void (decalage += ms));
   } finally {
     Date.now = vraie;
     console.log = log;
@@ -627,38 +629,57 @@ async function sousHorloge(f) {
   }
 }
 
-// Un conteneur qui meurt à la demande pendant /sante, avec monitor() qui échoue à sa mort ; les lancements datés.
+// Un conteneur qui meurt à la demande pendant /sante, avec monitor() qui échoue à sa mort (sauf une mort « muette ») ;
+// start() lève sur un conteneur allumé, comme la plateforme ; les lancements datés.
 function mourant(o, { sante = () => new Response("ok") } = {}) {
   const morts = [];
   const lances = [];
   o.c.monitor = () => new Promise((_, rejeter) => morts.push(rejeter));
   const start = o.c.start;
-  o.c.start = (opts) => (lances.push(Date.now()), start(opts));
+  o.c.start = (opts) => {
+    if (o.c.running) throw new Error("Container already started");
+    lances.push(Date.now());
+    return start(opts);
+  };
   const tuer = (raison = "exit code 137") => {
     o.c.running = false;
-    for (const r of morts.splice(0)) r(new Error(raison));
+    for (const r of morts.splice(0)) if (raison) r(new Error(raison));
   };
+  const perdu = () => Promise.reject(new TypeError("Network connection lost"));
   o.c.getTcpPort = () => ({
     fetch: async (u) => {
       const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
       o.journal.push(["conteneur", chemin]);
-      if (chemin === "/sante") return sante(tuer);
+      if (chemin === "/sante") return sante(tuer, perdu, morts);
       return new Response("ok");
     },
   });
   return { lances, tuer };
 }
 
+const D1_ESSAI = { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) };
+const surNeon = (options) => {
+  const o = objet({ env: { ANNUAIRE: D1_ESSAI }, ...options });
+  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+  return o;
+};
+const surB = async (options) => {
+  const o = objet({ classe: Atelier, nom: "megga", env: { PORTE_URL: "https://porte" }, ...options });
+  await o.a.recopie().activer();
+  return o;
+};
+// Le même objet après une remise à zéro (un « remplacer ») : le stockage reste, la mémoire est perdue.
+const remisAZero = (o) => new Atelier(o.a.ctx, o.a.env);
+
 test("un conteneur vu allumé à l'entrée qui meurt pendant l'attente est relancé, sans attendre 180 s ; la raison est gardée", () =>
   sousHorloge(async (lignes) => {
-    const o = objet({ running: true, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
-    o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+    const o = surNeon({ running: true });
     let n = 0;
     const m = mourant(o, {
-      sante: (tuer) => {
+      sante: (tuer, perdu) => {
         n++;
-        if (n === 1) throw new TypeError("Network connection lost"); // l'agonie : vu « en marche », muet
-        if (n === 2) return (tuer(), Promise.reject(new TypeError("Network connection lost")));
+        if (n === 1) return perdu(); // l'agonie : vu « en marche », muet
+        if (n === 2) return (tuer(), perdu());
         return new Response("ok");
       },
     });
@@ -673,9 +694,8 @@ test("un conteneur vu allumé à l'entrée qui meurt pendant l'attente est relan
 
 test("un conteneur qui ne tient jamais : trois relances au plus, puis « le conteneur ne répond pas », bien avant 180 s", () =>
   sousHorloge(async (lignes) => {
-    const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
-    o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
-    const m = mourant(o, { sante: (tuer) => (tuer(), Promise.reject(new TypeError("Network connection lost"))) });
+    const o = surNeon({ running: false });
+    const m = mourant(o, { sante: (tuer, perdu) => (tuer(), perdu()) });
     const debut = Date.now();
     await assert.rejects(() => o.a.demarrer(), /le conteneur ne répond pas/);
     assert.equal(m.lances.length, 4, "le lancement d'entrée, puis trois relances");
@@ -683,47 +703,234 @@ test("un conteneur qui ne tient jamais : trois relances au plus, puis « le cont
     assert.ok(Date.now() - debut < 30_000);
   }));
 
-test("sous l'option B, la relance attend 45 s depuis la dernière fois où l'ancien conteneur a été vu allumé ; un conteneur lancé par ce démarrage ne fait pas attendre", () =>
+test("la raison de chaque relance est celle de sa propre instance : remise à zéro, suivie après chaque relance", () =>
   sousHorloge(async (lignes) => {
-    const o = objet({ classe: Atelier, nom: "megga", running: true, env: { PORTE_URL: "https://porte" } });
-    await o.a.recopie().activer();
+    const o = surNeon({ running: true });
+    let n = 0;
+    mourant(o, {
+      sante: (tuer, perdu) => {
+        n++;
+        if (n === 1) return perdu(); // muet : le suivi commence
+        if (n === 2) return (tuer("A"), perdu());
+        if (n === 3) return (tuer(null), perdu()); // une mort sans raison donnée
+        if (n === 4) return (tuer("C"), perdu());
+        return new Response("ok");
+      },
+    });
+    await o.a.demarrer();
+    assert.deepEqual(lignes.filter((l) => l.evt === "demarrer_relance").map((l) => l.raison), ["A", null, "C"]);
+  }));
+
+test("la promesse d'une instance précédente qui se résout tard n'est pas prise pour la raison de la suivante", () =>
+  sousHorloge(async (lignes) => {
+    const o = surNeon({ running: true });
+    let n = 0;
+    let vieille;
+    mourant(o, {
+      sante: (tuer, perdu, morts) => {
+        n++;
+        if (n === 1) return perdu(); // muet : le suivi commence
+        if (n === 2) return ((vieille = morts.splice(0)), tuer(null), perdu());
+        if (n === 3) return (vieille[0](new Error("vieille")), tuer(null), perdu());
+        return new Response("ok");
+      },
+    });
+    await o.a.demarrer();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(lignes.filter((l) => l.evt === "demarrer_relance").map((l) => l.raison), [null, null]);
+  }));
+
+test("un arrêt doux en cours va au bout avant la relance", () =>
+  sousHorloge(async () => {
+    const o = surNeon({ running: true });
+    let lacher;
+    let n = 0;
+    const m = mourant(o, {
+      sante: (tuer, perdu) => {
+        if (++n > 1) return new Response("ok");
+        o.a.arret = new Promise((r) => (lacher = r)).finally(() => (o.a.arret = undefined)); // l'arrêt doux d'à côté
+        return (tuer(), perdu());
+      },
+    });
+    const demarrage = o.a.demarrer();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(m.lances.length, 0, "pas de relance pendant l'arrêt doux");
+    lacher();
+    await demarrage;
+    assert.equal(m.lances.length, 1);
+  }));
+
+test("un conteneur reparti pendant la pause n'est pas relancé : ni second start(), ni bail neuf", () =>
+  sousHorloge(async () => {
+    const o = await surB({ running: true });
+    const m = mourant(o, { sante: (tuer, perdu) => (o.c.running && o.journal.filter((j) => j[1] === "/sante").length === 1 ? (tuer(), perdu()) : new Response("ok")) });
+    const attendre = globalThis.scheduler.wait;
+    globalThis.scheduler.wait = async (ms) => {
+      await attendre(ms);
+      if (ms >= 5_000) o.c.running = true; // la plateforme l'a relancé pendant la pause
+    };
+    await o.a.demarrer();
+    assert.equal(m.lances.length, 0, "aucun start()");
+    const e = await o.a.recopie().charger();
+    assert.deepEqual([e.bail, e.retires], [null, []], "aucun bail tiré");
+  }));
+
+test("sous l'option B, la relance attend 45 s (plus la période d'écriture) depuis la dernière vue allumée ; une instance jamais vue allumée ne fait pas attendre", () =>
+  sousHorloge(async (lignes) => {
+    const o = await surB({ running: true });
     let n = 0;
     let mort = null;
     const m = mourant(o, {
-      sante: (tuer) => {
+      sante: (tuer, perdu) => {
         n++;
-        if (n <= 3) throw new TypeError("Network connection lost");
-        if (n === 4) return ((mort = Date.now()), tuer(), Promise.reject(new TypeError("Network connection lost")));
+        if (n <= 3) return perdu();
+        if (n === 4) return ((mort = Date.now()), tuer(), perdu());
         return new Response("ok");
       },
     });
     await o.a.demarrer();
     assert.equal(m.lances.length, 1);
-    assert.ok(m.lances[0] - mort >= 45_000, `bail neuf ${m.lances[0] - mort} ms après la dernière vue allumée`);
-    assert.ok(m.lances[0] - mort < 46_000);
-    assert.ok(lignes[1].attente_ms > 44_000);
+    assert.ok(m.lances[0] - mort >= 55_000 && m.lances[0] - mort < 56_000, `bail neuf ${m.lances[0] - mort} ms après la dernière vue allumée`);
 
-    // Arrêté à l'entrée : lancé tout de suite ; mort pendant son démarrage, relancé après la seule pause.
-    const b = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
-    await b.a.recopie().activer();
+    // Arrêté à l'entrée, jamais vu : lancé tout de suite ; mort avant de répondre, relancé après la seule pause.
+    const b = await surB({ running: false });
     let k = 0;
-    const mb = mourant(b, { sante: (tuer) => (++k === 1 ? (tuer(), Promise.reject(new TypeError("perdu"))) : new Response("ok")) });
+    const mb = mourant(b, { sante: (tuer, perdu) => (++k === 1 ? (tuer(), perdu()) : new Response("ok")) });
     const debut = Date.now();
     await b.a.demarrer();
     assert.equal(mb.lances.length, 2);
     assert.ok(mb.lances[0] - debut < 1_000, "à l'entrée, aucune attente");
-    assert.ok(mb.lances[1] - mb.lances[0] < 6_000, "aucune ancienne instance vue allumée : pas de 45 s");
+    assert.ok(mb.lances[1] - mb.lances[0] < 6_000, "aucune instance vue allumée : pas de 45 s");
+    assert.ok(lignes.length > 0);
+  }));
+
+test("sous l'option B, une instance relancée qui ne répond jamais ne repousse pas le bail suivant", () =>
+  sousHorloge(async (lignes) => {
+    const o = await surB({ running: true });
+    let n = 0;
+    mourant(o, {
+      sante: (tuer, perdu) => {
+        n++;
+        if (n === 1) return (tuer(), perdu()); // l'ancienne meurt
+        if (n < 20) return perdu(); // la relancée tourne, muette
+        if (n === 20) return (tuer(), perdu());
+        return new Response("ok");
+      },
+    });
+    await o.a.demarrer();
+    const relances = lignes.filter((l) => l.evt === "demarrer_relance");
+    assert.ok(relances[0].attente_ms >= 54_000);
+    assert.equal(relances[1].attente_ms, 5_000, "la relancée, jamais saine, ne compte pas");
+  }));
+
+test("sous l'option B, la règle tient d'une requête à l'autre et après une remise à zéro de l'objet (le tour 96)", () =>
+  sousHorloge(async (_lignes, avancer) => {
+    // La requête N voit le conteneur allumé et sain ; il meurt ; la requête N+1 le voit arrêté.
+    const o = await surB({ running: true });
+    const m = mourant(o);
+    await o.a.demarrer();
+    const vu = Date.now();
+    o.c.running = false;
+    await o.a.demarrer();
+    assert.ok(m.lances[0] - vu >= 45_000, `requête suivante : bail ${m.lances[0] - vu} ms après la dernière vue`);
+    // De même pour une instance lancée par la porte, dès qu'elle a répondu.
+    const l = await surB({ running: false });
+    const ml = mourant(l);
+    await l.a.demarrer();
+    const saine = Date.now();
+    l.c.running = false;
+    await l.a.demarrer();
+    assert.ok(ml.lances[1] - saine >= 45_000, `instance lancée puis saine : bail ${ml.lances[1] - saine} ms après`);
+
+    // Les vues suivantes ne s'écrivent pas toutes ; après une remise à zéro, la valeur gardée suffit quand même.
+    const p = await surB({ running: true });
+    mourant(p);
+    let dernier = 0;
+    for (let i = 0; i < 10; i++) {
+      await p.a.demarrer();
+      dernier = Date.now();
+      avancer(950);
+    }
+    p.c.running = false;
+    const neuf = remisAZero(p);
+    const mp = mourant({ ...p, a: neuf });
+    await neuf.demarrer();
+    assert.ok(mp.lances[0] - dernier >= 45_000, `après remise à zéro : bail ${mp.lances[0] - dernier} ms après la dernière vue`);
+  }));
+
+test("sous l'option B, une requête échouée en fin de délai ne laisse pas la suivante tirer un bail trop tôt", () =>
+  sousHorloge(async () => {
+    const o = await surB({ running: true });
+    const debut = Date.now();
+    let vu = 0;
+    const m = mourant(o, {
+      sante: (tuer, perdu) => {
+        if (!o.c.running) return perdu();
+        if (Date.now() - debut > 170_000 && !m.lances.length) return (tuer(), perdu()); // l'agonie, 10 s avant la fin
+        if (m.lances.length) return new Response("ok");
+        vu = Date.now(); // l'ancien, vu allumé (muet)
+        return perdu();
+      },
+    });
+    await assert.rejects(() => o.a.demarrer(), /le conteneur ne répond pas/);
+    assert.equal(m.lances.length, 0, "rien lancé hors délai");
+    await o.a.demarrer();
+    assert.ok(m.lances[0] - vu >= 45_000, `la requête suivante : bail ${m.lances[0] - vu} ms après la dernière vue`);
+  }));
+
+test("un conteneur reparti pendant l'attente du bail au lancement n'est pas relancé", () =>
+  sousHorloge(async () => {
+    const o = await surB({ running: false });
+    o.stock.set("vu_allume", Date.now());
+    const m = mourant(o);
+    const attendre = globalThis.scheduler.wait;
+    globalThis.scheduler.wait = async (ms) => {
+      await attendre(ms);
+      if (ms > 10_000) o.c.running = true;
+    };
+    await o.a.demarrer();
+    assert.equal(m.lances.length, 0);
+    assert.equal((await o.a.recopie().charger()).bail, null);
+  }));
+
+test("la règle du bail : au plus une écriture par période sur le chemin chaud, aucune sur Neon, oubliée après un arrêt doux", () =>
+  sousHorloge(async (_lignes, avancer) => {
+    const compter = (o) => {
+      const ecrites = [];
+      const put = o.a.ctx.storage.put;
+      o.a.ctx.storage.put = async (k, v) => (k === "vu_allume" && ecrites.push(v), put(k, v));
+      return ecrites;
+    };
+    // Une cellule active : deux requêtes par seconde pendant une minute.
+    const b = await surB({ running: true });
+    mourant(b);
+    const eb = compter(b);
+    for (let i = 0; i < 120; i++) {
+      await b.a.demarrer();
+      avancer(500);
+    }
+    assert.equal(eb.length, 6, "six écritures par minute");
+    const neon = surNeon({ running: true });
+    mourant(neon);
+    const en = compter(neon);
+    for (let i = 0; i < 20; i++) await neon.a.demarrer();
+    assert.equal(en.length, 0);
+    // Après un arrêt doux (le bail retiré), le lancement suivant n'attend rien.
+    await b.a.arreterEnDouceur("essai");
+    const mb = mourant(b);
+    const avant = Date.now();
+    await b.a.demarrer();
+    assert.ok(mb.lances[0] - avant < 1_000);
   }));
 
 test("la relance respecte le gel posé pendant la pause et le délai d'un refus de l'amorce", () =>
   sousHorloge(async () => {
-    const o = objet({ classe: Atelier, nom: "megga", running: true, env: { PORTE_URL: "https://porte" } });
-    await o.a.recopie().activer();
+    const o = await surB({ running: true });
     const m = mourant(o, {
-      sante: (tuer) => {
+      sante: (tuer, perdu) => {
         tuer();
         o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false }); // posé pendant l'attente
-        return Promise.reject(new TypeError("perdu"));
+        return perdu();
       },
     });
     await assert.rejects(() => o.a.demarrer(), /gelée/);
@@ -731,10 +938,9 @@ test("la relance respecte le gel posé pendant la pause et le délai d'un refus 
     const e = await o.a.recopie().charger();
     assert.deepEqual([e.incarnation, e.bail, e.retires], [null, null, []], "ni l'incarnation, ni un bail tiré puis retiré");
 
-    const r = objet({ running: true, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
-    r.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+    const r = surNeon({ running: true });
     r.stock.set("refus", { n: 1, raison: "réserve muette", jusqua: Date.now() + 600_000 });
-    const mr = mourant(r, { sante: (tuer) => (tuer(), Promise.reject(new TypeError("perdu"))) });
+    const mr = mourant(r, { sante: (tuer, perdu) => (tuer(), perdu()) });
     await assert.rejects(() => r.a.demarrer(), /refus de l'amorce, nouvel essai après/);
     assert.equal(mr.lances.length, 0);
   }));

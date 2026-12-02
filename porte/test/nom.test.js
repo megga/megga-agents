@@ -320,9 +320,20 @@ test("R46, le chemin du symptôme : l'alarme d'une instance sans nom relance la 
   const nomme = cellule("client-a", stock, db);
   await nomme.a.recopie().activer(true);
   await nomme.a.pret();
-  // Après un redéploiement : le conteneur arrêté, l'instance suivante sans nom (jointe par idFromString).
+  // Après un redéploiement : le conteneur arrêté, l'instance suivante sans nom (jointe par idFromString). Elle attend
+  // d'abord la dernière recopie de l'ancien conteneur, vu allumé juste avant (la règle des 45 s) : une horloge d'essai.
   const anonyme = cellule(undefined, stock, db);
-  await anonyme.a.alarm();
+  const vraie = Date.now;
+  let decalage = 0;
+  Date.now = () => vraie() + decalage;
+  globalThis.scheduler = { wait: async (ms) => void (decalage += ms) };
+  try {
+    await anonyme.a.alarm();
+  } finally {
+    Date.now = vraie;
+    delete globalThis.scheduler;
+  }
+  assert.ok(decalage > 50_000, "le bail neuf attend la dernière recopie de l'ancien conteneur");
   const alertes = (stock.m.get("alertes") ?? []).filter((x) => !x.resolue).map((x) => `${x.quoi} : ${x.message}`);
   assert.deepEqual(alertes, [], "aucune alerte (sur le banc : « identifiant manquant ou invalide »)");
   const props = propsReserve(anonyme.journal);

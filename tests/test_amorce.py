@@ -622,7 +622,7 @@ while True:
 
 
 def test_le_sigterm_et_la_fin_de_la_derniere_recopie_sont_journalises(tmp_path):
-    """La mesure de la coupure d'un « remplacer » (docs/base-cloudflare/coupure-remplacer.md, 5.1) : l'amorce journalise
+    """La mesure de la coupure d'un « remplacer » (étude coupure-remplacer.md, 5.1, PR 343) : l'amorce journalise
     la réception du SIGTERM, puis la sortie de Litestream après sa dernière recopie, avec la durée depuis le signal."""
     p, _, _, reserve = amorce_seule(tmp_path, LITESTREAM_LENT, {"v": 1, "service": "normal"})
     try:
