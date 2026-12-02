@@ -68,6 +68,13 @@ test("le cumul refuse un relevé mal formé, et un jour hors d'hier à demain", 
     releve("a", { ...bon, jour: "02.12.2026" }),
     releve("a", jourDuReleve(jourDe(MIDI - 2 * JOUR), [50])),
     releve("a", jourDuReleve(jourDe(MIDI + 2 * JOUR), [50])),
+    // Un maximum qui ne va pas avec les seaux : le 95e centile, borné par lui, mentirait.
+    releve("a", { ...jourDuReleve(j, [20_000]), max_ms: 0 }),
+    releve("a", { ...jourDuReleve(j, [20_000]), max_ms: null }),
+    releve("a", { ...jourDuReleve(j, [40]), max_ms: 60 }),
+    releve("a", { ...jourDuReleve(j, [40]), max_ms: 25 }),
+    // Des comptes hors de toute mesure réelle : le cumul resterait inexact.
+    releve("a", { ...jourDuReleve(j, []), ratees: Number.MAX_SAFE_INTEGER }),
   ];
   for (const r of mauvais) assert.deepEqual(cumulerConfirmations({}, r, MIDI), {}, JSON.stringify(r).slice(0, 80));
   // Au changement de mois, des jours bien écrits mais inexistants tombent entre hier et demain : refusés aussi.
@@ -121,6 +128,29 @@ test("le cumul passe minuit, additionne les jours qui ne changent plus, oublie a
   assert.equal(Object.keys(f[j0].instances).length, 24);
   assert.ok(f[j0].instances.i29, "la dernière instance reste à part");
   assert.deepEqual(resumerConfirmations(f).cumul, { depuis: j0, n: 30, p95_ms: 300, max_ms: 300, ratees: 30 });
+});
+
+test("un redémarrage : les confirmations relevées avant l'arrêt, l'écart relevé une seule fois pour la veille", async () => {
+  const j = jourDe(MIDI);
+  let instance = "avant";
+  const { o, journal } = objet({
+    options: { sante: () => Response.json({ ok: true, revision: "x", base: { txid: 9, txid_recopie: 9, ecart_txid: 0, ecart_s: 0.1 }, confirmations: releve(instance, jourDuReleve(j, [40], 0)) }) },
+  });
+  await o.recopie().activer(true);
+  o.exporterSiDu = async () => null;
+  await o.fetch(new Request("https://console.megga.ai/"));
+  await o.ctx.storage.put("a_redemarrer", true);
+  const arreter = o.arreterEnDouceur.bind(o);
+  o.arreterEnDouceur = async (...a) => {
+    const r = await arreter(...a);
+    instance = "apres"; // la console relancée compte depuis zéro, sous un identifiant neuf
+    return r;
+  };
+  await muet(() => o.veiller(MIDI));
+  assert.ok(journal.signaux.length >= 1, "la console s'est arrêtée");
+  const sli = await o.ctx.storage.get("base_sli");
+  assert.equal(sli.confirmations.cumul.n, 2, "la confirmation d'avant l'arrêt n'est pas perdue");
+  assert.equal(sli.ecart_recopie_s.echantillons + sli.ecart_recopie_s.rates, 1, "un seul relevé de l'écart");
 });
 
 test("la veille lit le relevé sur /api/sante avec le jeton interne, le cumule, et GET …/base le montre ; un relevé raté ne coûte que lui", async () => {

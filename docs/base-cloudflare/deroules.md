@@ -662,17 +662,17 @@ Vérifier dans `GET …/base` : `recopie.active: true`, `conteneur: true`, `amor
 
 **Puis 14 jours** : chaque jour, `alertes`, `sli`, l'export de la nuit (`exports`), `sli.confirmations` (les `ratees` du jour : des gestes qui ont reçu 503), le journal (`amorce_*`, les erreurs) ; une connexion de Julien avec sa double authentification et une page de l'administration. Ils se ferment par le compte rendu de la phase 6 (14 jours sans incident ; connexion, double authentification et administration inchangées : plan, section 7) ; le retrait de Neon attend ensuite 30 jours (plan, 6.6).
 
-**Le seuil de la décision 3** (une seconde au 95e centile pour la confirmation seule) : au bout des 24 heures, enregistrer l'état de la console, puis le lire avec l'outil, qui prend `sli.confirmations.cumul` :
+**Le seuil de la décision 3** (une seconde au 95e centile pour la confirmation seule) : au fil des 14 jours, enregistrer l'état de la console, puis le lire avec l'outil, qui prend `sli.confirmations.cumul` (l'état entier reste hors du dépôt, qui est public) :
 
 ```bash
-console "$CONSOLE/admin/console/base" > etat-console.json
+ETAT="$(mktemp -d)/etat-console.json"; console "$CONSOLE/admin/console/base" > "$ETAT"
 ```
 
 ```bash
-.venv/bin/python -I scripts/seuil_confirmations.py etat-console.json
+.venv/bin/python -I scripts/seuil_confirmations.py "$ETAT"
 ```
 
-Sous le seuil (sortie 0), D3 reste ; au-dessus (sortie 1), le chantier D1 s'ouvre (ADR-004). Sortie 2 : pas de conclusion (un état illisible, aucun relevé, ou moins de 20 mesures : les gestes de sécurité sont rares, continuer à mesurer pendant les 14 jours). Sortie 3 : sous le seuil, mais des confirmations ratées (un 503 rendu à la personne) : Julien décide de ce qu'elles valent. Le cumul ne garde que 14 jours : le relire avant qu'ils passent. Ce qui entre dans `docs/base-cloudflare/mesures/` est la sortie de l'outil, jamais l'état entier. L'outil lit encore un export du journal, si les lignes du conteneur arrivent un jour chez Cloudflare.
+Sous le seuil (sortie 0), D3 reste ; au-dessus (sortie 1), le chantier D1 s'ouvre (ADR-004). Sortie 2 : pas de conclusion (un état illisible, aucun relevé, ou moins de 20 mesures : les gestes de sécurité sont rares, continuer à mesurer pendant les 14 jours). Sortie 3 : sous le seuil, mais des confirmations ratées (un 503 rendu à la personne) : Julien décide de ce qu'elles valent. Le cumul ne garde que 14 jours : le relire avant qu'ils passent. Pour la bascule du 02.12.2026, les 24 heures n'ont pas été mesurées : le relevé n'existait pas encore, et le journal du conteneur n'arrive pas chez Cloudflare. Le seuil se lit donc sur le cumul pris depuis le déploiement de ce relevé (au plus tôt le 03.12.2026 à 15 h 26 UTC), au fil des 14 jours. Ce qui entre dans `docs/base-cloudflare/mesures/` est la sortie de l'outil, jamais l'état entier. L'outil lit encore un export du journal, si les lignes du conteneur arrivent un jour chez Cloudflare.
 
 **Un incident pendant les 24 heures** (une alerte de la base, une écriture de sécurité perdue, la console qui ne sert plus) : geler tout de suite, alerter Julien, faire le retour arrière (étape 8), puis une analyse écrite avant de reprendre.
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from typing import Any, Iterator
 
@@ -120,7 +121,19 @@ def cumul_de_l_etat(texte: str) -> dict | None:
         return None
     if n and not (nombre(p95) and nombre(maxi)):
         return None
-    return {"n": n, "ratees": ratees, "p95": float(p95) if n else None, "max": float(maxi) if n else None, "depuis": cumul.get("depuis")}
+    depuis = cumul.get("depuis")
+    if not (isinstance(depuis, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", depuis)):
+        depuis = None
+    return {"n": n, "ratees": ratees, "p95": float(p95) if n else None, "max": float(maxi) if n else None, "depuis": depuis}
+
+
+def est_un_etat(texte: str) -> bool:
+    """Un état de la console (une racine qui porte `sli`), qu'il ait un relevé des confirmations ou non."""
+    try:
+        racine = json.loads(texte)
+    except ValueError:
+        return False
+    return isinstance(racine, dict) and "sli" in racine
 
 
 def verdict(sortie: dict, n: int, p95: float, ratees: int) -> int:
@@ -167,6 +180,9 @@ def principal(argv: list[str]) -> int:
         code = verdict(sortie, etat["n"], etat["p95"], etat["ratees"])
         print(json.dumps(sortie, ensure_ascii=False))
         return code
+    if est_un_etat(texte):
+        print(json.dumps({"source": "etat", "n": 0, "verdict": "état sans relevé des confirmations lisible : pas de conclusion"}, ensure_ascii=False))
+        return 2
     r = releve(texte)
     ms = r["ms"]
     sortie: dict = {"n": len(ms), "ratees": r["ratees"], "illisibles": r["illisibles"], "seuil": SEUIL_MS}

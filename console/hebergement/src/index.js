@@ -86,14 +86,24 @@ const INSTANCES_PAR_JOUR = 24;
 const JOUR_MS = 86_400_000;
 const jourUtc = (t) => new Date(t).toISOString().slice(0, 10);
 const entierPositif = (x) => Number.isSafeInteger(x) && x >= 0;
+// Les plafonds d'un relevé : bien au-delà de ce qu'une console fait en un jour, assez bas pour que le cumul reste exact.
+const CONFIRMATIONS_MAX = 10_000_000;
+const DUREE_MAX_MS = 10_000_000;
 
 /** Un jour du relevé de la console, vérifié : { n, ratees, max_ms, seaux }, ou null. */
 function jourDeConfirmations(j) {
   if (!j || typeof j !== "object" || typeof j.jour !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(j.jour)) return null;
-  if (!entierPositif(j.n) || !entierPositif(j.ratees) || !Array.isArray(j.seaux) || j.seaux.length !== SEAUX_CONFIRMATION || !j.seaux.every(entierPositif)) return null;
+  if (!entierPositif(j.n) || !entierPositif(j.ratees) || j.n > CONFIRMATIONS_MAX || j.ratees > CONFIRMATIONS_MAX) return null;
+  if (!Array.isArray(j.seaux) || j.seaux.length !== SEAUX_CONFIRMATION || !j.seaux.every(entierPositif)) return null;
   if (j.seaux.reduce((a, b) => a + b, 0) !== j.n) return null;
   const max = j.n === 0 ? null : j.max_ms;
-  if (max !== null && !(typeof max === "number" && Number.isFinite(max) && max >= 0)) return null;
+  if (max !== null && !(typeof max === "number" && Number.isFinite(max) && max >= 0 && max <= DUREE_MAX_MS)) return null;
+  if (j.n > 0) {
+    // Le maximum tombe dans le plus haut seau non vide, comme la console le range : sinon le 95e centile, borné par lui, ment.
+    if (max === null) return null;
+    const i = j.seaux.findLastIndex((x) => x > 0);
+    if ((i > 0 && max <= BORNES_CONFIRMATION_MS[i - 1]) || (i < BORNES_CONFIRMATION_MS.length && max > BORNES_CONFIRMATION_MS[i])) return null;
+  }
   return { n: j.n, ratees: j.ratees, max_ms: max, seaux: [...j.seaux] };
 }
 
@@ -563,7 +573,7 @@ export class ConsoleConteneur extends Conteneur {
   async veiller(maintenant = Date.now()) {
     if (await this.ctx.storage.get("a_redemarrer")) {
       // Le relevé d'abord : la console répond encore, ses confirmations depuis la dernière veille ne se perdent pas.
-      if (await this.recopie().active()) await this.releverBase(maintenant).catch(() => null);
+      if (await this.recopie().active()) await this.releverBase(maintenant, { seulementConfirmations: true }).catch(() => null);
       await this.arreterEnDouceur("redémarrage");
       await this.ctx.storage.delete("a_redemarrer");
     }
@@ -588,7 +598,7 @@ export class ConsoleConteneur extends Conteneur {
    * interne : sans lui, la santé ne rend pas l'état de la recopie (elle est ouverte à Internet). Une console qui ne répond
    * pas, ou dont l'amorce répond à sa place, n'est plus tenue pour prête : la prochaine demande la revérifie.
    */
-  async releverBase(maintenant = Date.now()) {
+  async releverBase(maintenant = Date.now(), { seulementConfirmations = false } = {}) {
     const c = this.ctx.container;
     if (!c?.running) return null;
     let ecart = null;
@@ -616,6 +626,8 @@ export class ConsoleConteneur extends Conteneur {
     } catch (e) {
       console.error("relevé des confirmations :", String(e?.name ?? "erreur"));
     }
+    // Avant un redémarrage : les confirmations seulement ; l'écart sera relevé après, une seule fois pour cette veille.
+    if (seulementConfirmations) return null;
     const jour = new Date(maintenant).toISOString().slice(0, 10);
     const avant = await this.ctx.storage.get("base_sli");
     const e0 = avant?.jour === jour ? (avant.ecart_recopie_s ?? {}) : {};

@@ -113,8 +113,15 @@ def test_l_etat_de_la_console(tmp_path, capsys):
         assert s.principal(["x", str(f)]) == code, donnees
         sortie = json.loads(capsys.readouterr().out)
         assert sortie["source"] == "etat" and sortie["n"] == donnees["sli"]["confirmations"]["cumul"]["n"]
-    # Un état sans relevé (une console d'avant lui) ou au relevé mal formé n'est pas lu comme tel : pas de conclusion.
-    for donnees in [{"gel": None, "sli": None}, etat(40, "1000", 1000), etat(True, 10, 10), etat(40, None, None)]:
+    # Un état sans relevé (une console d'avant lui) ou au relevé mal formé : pas de conclusion, et dit comme un état.
+    for donnees in [{"gel": None, "sli": None}, {"sli": {"confirmations": None}}, etat(40, "1000", 1000), etat(True, 10, 10), etat(40, None, None)]:
         f.write_text(json.dumps(donnees), encoding="utf-8")
         assert s.principal(["x", str(f)]) == 2
-        assert "source" not in json.loads(capsys.readouterr().out)
+        sortie = json.loads(capsys.readouterr().out)
+        assert sortie["source"] == "etat" and sortie["n"] == 0 and "sans relevé" in sortie["verdict"]
+    # `depuis` n'est recopié que s'il a la forme d'un jour : la sortie de l'outil peut entrer dans docs/.
+    donnees = etat(40, 1000, 4800)
+    donnees["sli"]["confirmations"]["cumul"]["depuis"] = "<script>"
+    f.write_text(json.dumps(donnees), encoding="utf-8")
+    assert s.principal(["x", str(f)]) == 0
+    assert json.loads(capsys.readouterr().out)["depuis"] is None
