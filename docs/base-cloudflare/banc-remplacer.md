@@ -207,7 +207,7 @@ Un résultat contraire n'est pas un échec de l'essai : c'est ce qu'il doit dire
 - `perdus_leve` peut compter un webhook que l'objet a gardé avant de relever l'erreur : le compte des pertes peut être trop haut, jamais trop bas.
 - Le passage à blanc de l'étape P (section 6) passe par `BANC_ESSAI_LOCAL=1` : son résumé dit `"wrangler":"faux"` alors que c'est le vrai wrangler, avec `--dry-run`.
 - Une clé de premier niveau écrite deux fois n'est pas refusée : le contrôle et wrangler gardent tous deux la dernière (lu, pas joué), aucune voie vers la production n'en sort.
-- L'arrêt de l'écoute n'envoie le signal qu'à `npx` : si `npx` ne le transmet pas, un `wrangler tail` peut rester vivant et écrire encore dans `$J/tail.json` (pas vérifié) ; le chercher et l'arrêter après le passage.
+- L'arrêt de l'écoute n'envoie le signal qu'à `npx` : si `npx` ne le transmet pas, un `wrangler tail` peut rester vivant et écrire encore dans `$J/tail-<cellule>.json` (pas vérifié) ; le chercher et l'arrêter après le passage.
 
 ## 10. Ce qui a été vérifié, en local seulement
 
@@ -237,7 +237,7 @@ Joué de 08 h 40 à 09 h 45 UTC environ. Le relevé : [mesures/banc-remplacer-20
 
 **P** : le banc sur ce code en 3 min 28 s (version `e4a95314`), l'application de la cellule modifiée.
 
-**A0, arrêté avant l'envoi** : la cellule `r47-a`, la première à démarrer sur l'image neuve de P, n'a pas répondu dans les 180 s du démarrage de la porte (`DEMARRAGE_MS`), puis a répondu juste après. Les vérifications d'avant l'envoi ont arrêté le passage sans rien déployer. A a été rejoué sur `r47-a2`, l'image alors en cache (démarrage en 12,5 s).
+**A0, arrêté avant l'envoi** : la cellule `r47-a`, la première à démarrer sur l'image neuve de P, n'a pas répondu dans les 180 s du démarrage de la porte (`DEMARRAGE_MS`), puis a répondu juste après. Les vérifications d'avant l'envoi ont arrêté le passage sans rien déployer. A a été rejoué sur `r47-a2` (démarrage en 12,5 s). La cause de A0 n'est pas établie ([coupure-remplacer.md](coupure-remplacer.md), 2.3).
 
 | | A, objets en différé | B, comme le flux | C, deux envois à 30 s |
 |---|---|---|---|
@@ -260,11 +260,12 @@ Joué de 08 h 40 à 09 h 45 UTC environ. Le relevé : [mesures/banc-remplacer-20
 - **Aucun webhook perdu**, ni par exception ni par statut, aucun au-delà de 30 s.
 
 **Ce que l'essai montre de nouveau** :
-- **La coupure ne raccourcit pas avec `immediate`** : environ 200 s dans les trois passages, contre environ 11 s au banc de la console. Elle vient du redémarrage sur l'image neuve, pas du report : pendant la coupure, la porte répond « le conteneur ne répond pas » (environ 88 fois par passage), le délai de démarrage de 180 s dépassé, puis la veille relance. Le premier démarrage sur une image neuve dépasse 180 s (A0). En production, chaque « remplacer » couperait donc chaque cellule environ 3 à 4 minutes, plus que la « minute ou deux » de R45 (29.11.2026, image peut-être déjà en cache). **Estimé** : l'image de la porte est bien plus lourde que celle de la console, et c'est sa récupération qui coûte ; pas mesuré directement.
-- **Un tour acquitté perdu en A** (le tour 96, **estimé** vers la fin de la première coupure d'après le rythme des tours, quand la plateforme arrête le conteneur sans l'arrêt doux) : le noyau a répondu 200, la recopie ne l'avait pas encore, et le conteneur relancé est reparti de la recopie. Une déduction, pas une preuve : c'est le délai de la recopie (option B) face à un arrêt brutal. Pas revu en B ni en C. R45 ne pouvait pas le voir : il comptait par personne.
+- **La coupure ne raccourcit pas avec `immediate`** : environ 200 s dans les trois passages, contre environ 11 s au banc de la console. Elle ne vient pas du report : pendant la coupure, la porte répond « le conteneur ne répond pas » (87 à 89 fois par passage) au bout des 180 s de son délai de démarrage, puis la requête suivante relance le conteneur. La cause la mieux soutenue est dans notre code : une requête entrée dans `demarrer()` pendant que le conteneur meurt attend 180 s sans le relancer ; un démarrage refusé par la plateforme reste possible. Au banc, l'image n'est pas en cause en A et B : leurs couches étaient identiques. L'étude : [coupure-remplacer.md](coupure-remplacer.md).
+- **Un tour acquitté perdu en A** (le tour 96) : le noyau a répondu 200, et le message manque au compte final. Sa cause n'est pas tranchée : plusieurs restent ouvertes ([perte-acquittee.md](perte-acquittee.md)). Pas revu en B ni en C. R45 ne pouvait pas le voir : il comptait par personne.
 - **Onze tours écrits sans acquittement en B** : le client a vu « Network connection lost », le message est pourtant écrit. Un client qui renvoie écrirait un doublon ; le noyau ne dédoublonne que les webhooks.
 
 **Incidents de l'essai** :
+- L'écoute (`wrangler tail`) écrivait dans un seul fichier pour les trois passages : ses chiffres de B et C (`ecoute` du relevé : événements, issues, `banc_erreur_objet`) comptent aussi ceux des passages d'avant. Seuls ceux de A valent tels quels ; le reste du relevé, lu par passage, n'est pas touché. Corrigé ensuite : un fichier par cellule (`tail-<cellule>.json`). Trouvé par l'étude [coupure-remplacer.md](coupure-remplacer.md).
 - La cellule `r47-b` n'a pas été gelée par son scénario (`gel_final: false`, sans erreur notée). Gelée ensuite à la main.
 - En la gelant, un premier appel a mis le nom de la cellule dans le corps au lieu de l'adresse : il a gelé la cellule par défaut du banc, `b1` (des essais de novembre, données fabriquées), sans conteneur allumé. Laissée gelée.
 - À la fin : `r47-a`, `r47-a2`, `r47-b`, `r47-c` et `b1` gelées, sans conteneur ; les quatre applications du banc à 0 instance. Les recopies `r47-*` restent dans le seau du banc, en attendant la décision de Julien.

@@ -154,8 +154,14 @@ def lire_tail(fichier: Path) -> dict:
 class Ecoute:
     """wrangler tail du banc, relancé s'il s'arrête (un déploiement peut le couper), dans le dossier des journaux."""
 
-    def __init__(self, dossier: Path):
-        self.fichier = dossier / "tail.json"
+    def __init__(self, dossier: Path, cellule: str):
+        # Un fichier neuf par cellule : des passages faits l'un après l'autre dans le même dossier ne mêlent plus leurs
+        # écoutes (le 02.12.2026, B et C comptaient aussi les événements des passages d'avant). Le fichier ne s'ouvre en
+        # ajout que pour les relances de l'écoute d'un même passage. Deux passages en même temps restent mêlés :
+        # wrangler tail écoute tout le Worker du banc.
+        self.fichier = dossier / f"tail-{cellule}.json"
+        if self.fichier.exists():
+            raise SystemExit(f"l'écoute {self.fichier.name} existe déjà : une cellule neuve par passage")
         self.fin, self.relances, self.p = False, 0, None
         self.verrou = threading.Lock()  # arreter() et une relance ne se croisent jamais : aucune écoute après l'arrêt
         self.fil = threading.Thread(target=self.tourner, daemon=True)
@@ -260,7 +266,7 @@ def principal(argv: list[str]) -> dict:
     etiquette = secrets.token_hex(6)
     r: dict = {"essai": "le « remplacer » de la porte sur le banc (banc-remplacer.md)", "cellule": o.cellule, "mode": o.mode,
                "second_envoi": o.second_envoi, "etiquette": etiquette, "avant_s": o.avant_s, "apres_s": apres}
-    ecoute = None if o.sans_tail else Ecoute(journaux)
+    ecoute = None if o.sans_tail else Ecoute(journaux, o.cellule)
     try:
         mesurer(b, o.cellule, r, o, apres, etiquette, journaux, ecoute)
     except BaseException as e:
