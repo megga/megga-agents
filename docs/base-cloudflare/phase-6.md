@@ -2,7 +2,7 @@
 
 Préparé le 30.11.2026, après le passage de l'atelier, de `megga-estates` et de Four Seasons Properties à l'option B. C'est le plan écrit avant toute construction : rien n'y était construit ni déployé, et Neon n'a été lu qu'ensuite, sur l'accord de Julien (2.2 bis).
 
-**Ce qui a suivi.** Les huit lots sont dans `main` : le lot 1 (PR 293), 2 (PR 299), 3 (PR 301), 4 (PR 315), 5 (PR 295), 6 (PR 296), 7 (PR 320) et 8 (PR 334). Leurs comptes rendus, [phase-6-lot-1.md](phase-6-lot-1.md) à [phase-6-lot-8.md](phase-6-lot-8.md), disent ce qui a été construit, mesuré et décidé depuis ; la bascule suit le déroulé 13 ([deroules.md](deroules.md)). Au compte rendu du lot 8 (01.12.2026), la console n'est pas basculée. Ce plan n'est pas tenu à jour : ses sections gardent l'état du 30.11.2026.
+**Ce qui a suivi.** Les huit lots sont dans `main` : le lot 1 (PR 293), 2 (PR 299), 3 (PR 301), 4 (PR 315), 5 (PR 295), 6 (PR 296), 7 (PR 320) et 8 (PR 334). Leurs comptes rendus, [phase-6-lot-1.md](phase-6-lot-1.md) à [phase-6-lot-8.md](phase-6-lot-8.md), disent ce qui a été construit, mesuré et décidé depuis ; la bascule suit le déroulé 13 ([deroules.md](deroules.md)). La console a basculé le 02.12.2026 à 15 h 26 UTC, sans écart sur les 46 lignes copiées, selon le déroulé 13. Ce plan n'est pas tenu à jour : ses sections gardent l'état du 30.11.2026.
 
 Le plan d'ensemble fait foi : [README.md](README.md) (5, 6.5, 6.6, ADR-004, 008, 012, 013, 015, 017, 019, 020, question 4). Les règles de travail : [prompt.md](prompt.md).
 
