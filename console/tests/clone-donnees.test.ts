@@ -174,15 +174,18 @@ describe("Mes données", () => {
     expect(etat.courriels).toHaveLength(1);
   });
 
-  it("deux demandes de suppression en même temps (double clic, deux onglets) : un seul e-mail « Votre compte est supprimé »", async () => {
+  it("deux demandes de suppression en même temps (double clic, deux onglets) : un seul e-mail « Votre compte est supprimé », un seul départ noté", async () => {
     await prouver("courrielLe");
     porte.effacer = 200;
+    const departs = async () => ((await etat.db.un("SELECT COUNT(*) AS n FROM clone_depart")) as { n: number | string }).n;
+    const avant = Number(await departs());
     const reponses = await Promise.all([appel(effacer, "/api/clone/effacer", { raison: "cher" }), appel(effacer, "/api/clone/effacer", { raison: "cher" })]);
     expect(reponses.some((r) => r.status === 204)).toBe(true);
     expect(await compteExiste()).toBe(false);
     await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
     await new Promise((f) => setTimeout(f, 30));
     expect(etat.courriels).toHaveLength(1);
+    expect(Number(await departs())).toBe(avant + 1);
   });
 
   it("un clone déjà effacé à la porte laisse supprimer le compte ; un autre 404 (une adresse mal posée) non", async () => {

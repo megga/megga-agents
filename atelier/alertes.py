@@ -181,8 +181,17 @@ COMPARAISONS = {">": "Au-delà de", ">=": "À partir de", "<": "En dessous de", 
 
 
 def une_ligne(texte: str, longueur: int) -> str:
-    """Un texte sur une ligne, sans caractère de commande, borné : la porte refuse le reste."""
-    return " ".join(re.sub(r"[\x00-\x1f\x7f\u2028\u2029]", " ", texte).split())[:longueur]
+    """Un texte sur une ligne, sans caractère de commande ni caractère invisible, borné comme la porte compte (en unités
+    UTF-16, celles de String.length en JavaScript) : la porte refuse le reste."""
+    propre = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]", " ", texte).split())
+    sortie, unites = [], 0
+    for c in propre:
+        u = 2 if ord(c) > 0xFFFF else 1
+        if unites + u > longueur:
+            break
+        sortie.append(c)
+        unites += u
+    return "".join(sortie).strip()
 
 
 def message(r: Regle, genre: str, etat: str, client: dict, valeur: float | None, devise: str) -> dict:

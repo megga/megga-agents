@@ -124,6 +124,11 @@ def test_l_e_mail_d_une_alerte_n_a_que_des_valeurs_bornees():
     illisible = Regle(id="cout", nom="  \x01 ", mesure="cout", comparaison=">=", alerte=50)
     c = message(illisible, "nouveau", "alerte", client(entreprise="\x01\x02"), 84.0, "CHF")["courriel"]
     assert c["entreprise"] == "exemple" and c["regle"] == "Coût des modèles et de la voix"
+    # Invisibles (U+FEFF, sens d'écriture) retirés ; la longueur comptée comme la porte, en unités UTF-16.
+    c = message(illisible, "nouveau", "alerte", client(entreprise="\ufeff\u202e"), 84.0, "CHF")["courriel"]
+    assert c["entreprise"] == "exemple"
+    c = message(illisible, "nouveau", "alerte", client(entreprise="😀" * 50), 84.0, "CHF")["courriel"]
+    assert len(c["entreprise"].encode("utf-16-le")) // 2 <= 80
     oui = Regle(id="muet", nom="Agent silencieux", mesure="silencieux", comparaison=">=", alerte=1)
     assert "seuil" not in message(oui, "nouveau", "alerte", client(), 1.0, "CHF")["courriel"]
 

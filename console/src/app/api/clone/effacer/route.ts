@@ -72,8 +72,8 @@ export async function POST(requete: Request): Promise<Response> {
   if (lignes > 0) void envoyerCourriel(adresse, { id: "n-suppression", ...momentCourriel() }, theme).catch((e) =>
     console.error("e-mail de la suppression :", e instanceof Error ? e.message : "panne"),
   );
-  // Puis pourquoi, à part : une panne ici ne retient pas la suppression.
-  await noterDepart(b, raison, precisions).catch(() => console.error("raison du départ non notée"));
+  // Puis pourquoi, à part, une fois comme l'e-mail : une panne ici ne retient pas la suppression.
+  if (lignes > 0) await noterDepart(b, raison, precisions).catch(() => console.error("raison du départ non notée"));
   // Puis les cookies de ce navigateur : la session n'existe déjà plus (rien à révoquer à la porte).
   const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
   const r = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
