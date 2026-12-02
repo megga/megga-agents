@@ -306,7 +306,8 @@ test("les e-mails ne coupent jamais la console : interception refusée, entrée 
     await enMarche.o.fetch(new Request("https://console.megga.ai/"));
     assert.deepEqual(enMarche.journal.interceptions, []);
   });
-  assert.deepEqual(lignes, ["courriels : interception impossible : TypeError", "courriels : l'entrée CourrielSortant manque"]);
+  // Les lignes du démarrage (porte/src/agent.js, demarrer) ne sont pas celles des e-mails.
+  assert.deepEqual(lignes.filter((l) => !l.startsWith('{"evt":"demarrer')), ["courriels : interception impossible : TypeError", "courriels : l'entrée CourrielSortant manque"]);
 });
 
 test("un e-mail envoyé par la liaison, de l'adresse de MEGGA ; refusé s'il est mal formé, sans rien dire de son contenu", async () => {
