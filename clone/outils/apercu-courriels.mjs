@@ -33,6 +33,8 @@ const ecrire = (nom, d) => {
 };
 for (const d of EXEMPLES) {
   ecrire(d.id, d);
+  // Une vraie adresse est plus longue que celle de la maquette : elle doit se couper dans sa colonne.
+  if (d.id === "s-adresse") ecrire(`${d.id}-long`, { ...d, adresse: "julie.marchand-dupont@exemple.ch" });
   if (d.id === "a-pause" || d.id === "n-bienvenue") {
     for (const m of MASCOTTES) if (m !== "nilo") ecrire(`${d.id}-${m}`, { ...d, agent: { ...d.agent, prenom: m[0].toUpperCase() + m.slice(1), mascotte: m } });
     ecrire(`${d.id}-image`, { ...d, agent: { prenom: "Iris", image: "https://megga.ai/courriels/visage-ouma.png" } });

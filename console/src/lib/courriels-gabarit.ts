@@ -186,8 +186,12 @@ export function largeurTitre(s: string): number {
  * lignes les plus égales entre elles. Les espaces insécables ne coupent pas ;
  * un mot plus long que la largeur reste seul sur sa ligne.
  */
-export function couperTitre(titre: string, largeur: number): string[] {
-  const mots = francais(titre).split(" ").filter(Boolean);
+export function couperTitre(titre: string, largeur: number, souple = false): string[] {
+  // `souple` : un groupe insécable plus large que la ligne (« 200 conversations ») se coupe à ses insécables.
+  const mots = francais(titre)
+    .split(" ")
+    .filter(Boolean)
+    .flatMap((g) => (souple && largeurTitre(g) > largeur ? g.split("\u00a0") : [g]));
   const espace = largeurTitre(" ");
   const remplir = (l: number) => {
     const lignes: string[][] = [];
@@ -288,6 +292,12 @@ const ECRAN_ETROIT = 359;
 export const CARTE_TELEPHONE = 390 - 40;
 /** La carte la plus étroite qu'on vise (iPhone de 375 px), pour les messageries qui ignorent @media. */
 const CARTE_ETROITE = 375 - 40;
+/** La carte d'un écran de 320 px (iPhone SE de première génération), pour la troisième coupure du titre. */
+const CARTE_MINI = 320 - 40;
+/** Sous 360 px : titre à côté de la mascotte en 20/26 px, carte à 20 px de marge intérieure. */
+const TITRE_ETROIT = 20;
+const LIGNE_ETROITE = 26;
+const PAD_X_ETROIT = 20;
 
 /** Une mascotte en coin : son image (sans thème ni extension), sa largeur et sa hauteur affichées, ses réglages. */
 interface Scene {
@@ -371,12 +381,15 @@ const pres = (ville?: string) => (ville ? `près de ${ville}` : "");
 /** Une adresse de lien ou d'image : https ou mailto ; http seulement vers la machine locale (essais de la console). */
 function verifierUrl(url: string): string {
   // http seulement en local : localhost, ses sous-domaines (app.localhost, celui des essais de la console) et 127.0.0.1.
-  if (!/^(https:\/\/[^/\\]|mailto:|http:\/\/(([a-z0-9-]+\.)*localhost|127\.0\.0\.1)([:/?#]|$))/i.test(url)) throw new Error(`Adresse refusée dans un e-mail : ${url.slice(0, 40)}`);
+  if (!/^(https:\/\/[^/\\]|mailto:|http:\/\/(([a-z0-9-]+\.)*localhost|127\.0\.0\.1)(:\d{1,5})?([/?#]|$))/i.test(url)) throw new Error(`Adresse refusée dans un e-mail : ${url.slice(0, 40)}`);
   return url;
 }
 
-/** Le sujet et le texte caché tiennent sur une ligne : aucun caractère de contrôle ni séparateur de ligne. */
-const uneLigneSeule = (s: string) => s.replace(/[\x00-\x1f\x7f\u2028\u2029]/g, " ");
+/**
+ * Le sujet et le texte caché tiennent sur une ligne, lisibles tels quels : aucun caractère de commande (C0, C1), séparateur
+ * de ligne, marque de sens d'écriture (U+202A à U+202E, U+2066 à U+2069) ni caractère invisible (U+200B à U+200F, U+FEFF).
+ */
+const uneLigneSeule = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ");
 
 function verifierCouleur(c: string): string {
   if (!/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c)) throw new Error(`Couleur refusée dans un e-mail : ${c.slice(0, 20)}`);
@@ -762,6 +775,10 @@ interface Coin {
   lignesTel: string[];
   /** La largeur pour laquelle ces lignes sont coupées. */
   dispoTel: number;
+  /** Sous 360 px : les lignes du titre en 20 px, coupées pour une carte de 280 px, et l'écart qui suit. */
+  lignesEtroit: string[];
+  dispoEtroit: number;
+  apresEtroit: number;
 }
 
 function coin(s: Scene & { fichier: string }, titre: string, recapSuit: boolean): Coin {
@@ -792,7 +809,13 @@ function coin(s: Scene & { fichier: string }, titre: string, recapSuit: boolean)
   const lignesTel = couperTitre(titre, dispoTel);
   const blocTel = pt + lignesTel.length * LIGNE_TITRE;
   const apresTel = Math.max(0, PAD_HAUT + Math.max(mh, blocTel) + marge - Math.max(10 + hautTel, PAD_HAUT + blocTel));
-  return { s, cote, droite, titreMax, decalage, apresOrdi, apresTel, largeurTel, hautTel, gaucheTel, pt, lignesTel, dispoTel };
+  // Sous 360 px : même mascotte, même place du titre, carte de 280 px et titre en 20 px. La coupure se calcule en unités
+  // du titre de 24 px (les chasses de la table), la largeur ramenée à cette taille.
+  const dispoEtroit = dispoTelephone(s, CARTE_MINI);
+  const lignesEtroit = couperTitre(titre, (dispoEtroit * 24) / TITRE_ETROIT, true);
+  const blocEtroit = pt + lignesEtroit.length * LIGNE_ETROITE;
+  const apresEtroit = Math.max(0, PAD_HAUT + Math.max(mh, blocEtroit) + marge - Math.max(10 + hautTel, PAD_HAUT + blocEtroit));
+  return { s, cote, droite, titreMax, decalage, apresOrdi, apresTel, largeurTel, hautTel, gaucheTel, pt, lignesTel, dispoTel, lignesEtroit, dispoEtroit, apresEtroit };
 }
 
 /**
@@ -816,10 +839,10 @@ export function largeurTitreTelephone(id: IdCourriel): number | undefined {
  * La largeur du titre du téléphone, comme la maquette la donne au navigateur (gen.py, --pl) : la carte moins ses 32 px de
  * droite, moins le début du titre (gauche + 90 % de la mascotte réduite + 10 px), et jamais plus que titre_max.
  */
-function dispoTelephone(s: Scene): number {
+function dispoTelephone(s: Scene, carte = CARTE_TELEPHONE): number {
   const largeurTel = Math.round(s.largeur * 0.8);
   const debut = PAD_X + Math.max(0, Math.round(s.gauche + largeurTel * 0.9 + 10 - PAD_X));
-  return Math.min(s.titreMax ?? TITRE_MAX, CARTE_TELEPHONE - PAD_X - debut);
+  return Math.min(s.titreMax ?? TITRE_MAX, carte - PAD_X - debut);
 }
 
 function styleTitre(): string {
@@ -868,7 +891,8 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
   const imageOpaque = (fichier: (t: Palette) => string, classe: string, w: number, h: number, alt: string) => {
     const balise = (t: Palette, cache: boolean) =>
       `<img${classes(classe, systeme ? `m-img-${t}` : "")} src="${attr(fichier(t))}" width="${w}" height="${h}" alt="${alt}" style="display:${cache ? "none" : "block"};width:${w}px;height:${h}px;border:0;outline:none;text-decoration:none;${cache ? "max-height:0;overflow:hidden;mso-hide:all;" : ""}">`;
-    return systeme ? balise("clair", false) + balise("sombre", true) : balise(palette, false);
+    // Word (Outlook pour Windows) ne lit pas display:none sur une image : la version cachée lui est retirée.
+    return systeme ? balise("clair", false) + `<!--[if !mso]><!-->${balise("sombre", true)}<!--<![endif]-->` : balise(palette, false);
   };
 
   // Les blocs de la carte, dans l'ordre de la maquette : titre, jauge, récapitulatif, texte, code, bulle, demande, note, bouton.
@@ -884,6 +908,11 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
       `<div class="m-t-tel" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
       `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-lignes m-encre" style="${styleTitre()}color:${j.encre};text-align:center;">` +
       c.lignesTel.map((l) => echapper(souple(l, c.dispoTel))).join("<br>") +
+      `</td></tr></table></div>` +
+      // Sous 360 px, une troisième coupure : toujours collée à la mascotte, aussi large que sa ligne la plus longue.
+      `<div class="m-t-etroit" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
+      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-encre" style="${styleTitre()}font-size:${TITRE_ETROIT}px;line-height:${LIGNE_ETROITE}px;letter-spacing:-0.5px;color:${j.encre};text-align:center;">` +
+      c.lignesEtroit.map((l) => echapper(l)).join("<br>") +
       `</td></tr></table></div>`;
     blocs.push({
       brut: true,
@@ -935,8 +964,8 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
     // dans Chromium) ; Gmail, Outlook pour Windows et Yahoo ignorent box-shadow et n'affichent pas ce trait.
     const cellule = ([l, v]: [string, string], large: boolean, trait: boolean, haut: number) =>
       `<td${trait ? ` class="m-trait"` : ""} valign="top" align="center"${large ? ` colspan="2"` : ` width="50%"`} style="${large ? "" : "width:50%;"}padding:${4 + haut}px 8px 4px;text-align:center;${trait ? `box-shadow:inset 0.5px 0 0 ${j.trait};` : ""}">` +
-      `<div class="m-faible" style="${texte}font-size:13px;line-height:18px;color:${j.faible};">${T(l)}</div>` +
-      `<div class="m-encre" style="padding-top:4px;font-family:${POPPINS};font-weight:500;font-size:17px;line-height:24px;color:${j.encre};">${T(v)}</div></td>`;
+      `<div class="m-faible" style="${texte}font-size:13px;line-height:18px;color:${j.faible};overflow-wrap:anywhere;">${T(l)}</div>` +
+      `<div class="m-encre" style="padding-top:4px;font-family:${POPPINS};font-weight:500;font-size:17px;line-height:24px;color:${j.encre};overflow-wrap:anywhere;word-break:break-word;">${T(v).replace(/@/g, "@<wbr>")}</div></td>`;
     let lignes = "";
     for (let k = 0; k < m.details.length; k += 2) {
       const duo = m.details.slice(k, k + 2);
@@ -995,15 +1024,15 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
   if (m.bouton) {
     // Bouton à droite, lien discret à gauche (règle « boutons à droite »). Le bouton est un lien dans une cellule pleine :
     // il se voit et se clique même sans styles (Outlook garde la cellule, les autres le lien rembourré).
-    // Le lien ne se coupe pas (maquette) : sur une carte étroite, c'est le bouton qui se resserre ou passe sur deux lignes.
-    // Sous 360 px d'écran seulement, le lien peut à son tour passer sur deux lignes (m-lien-nu).
-    const lien = m.lien ? `<a class="m-lien m-lien-nu" href="${attr(m.lien.url)}" style="font-family:${POPPINS};font-weight:500;font-size:14px;line-height:21px;color:${j.lien};text-decoration:none;white-space:nowrap;">${T(m.lien.texte)}</a>` : "";
+    // Le bouton reste une pilule d'une ligne (36 px) ; sur une carte étroite, c'est le lien qui passe sur deux lignes
+    // (maquette v55 à 390 px). Sur ordinateur, la place suffit aux deux.
+    const lien = m.lien ? `<a class="m-lien" href="${attr(m.lien.url)}" style="font-family:${POPPINS};font-weight:500;font-size:14px;line-height:21px;color:${j.lien};text-decoration:none;">${T(m.lien.texte)}</a>` : "";
     const bouton =
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin-left:auto;"><tr>` +
       `<td class="m-bleu" align="center" bgcolor="${j.bleu}" style="background-color:${j.bleu};border-radius:999px;mso-padding-alt:9px 14px;">` +
-      `<a href="${attr(m.bouton.url)}" style="display:inline-block;padding:9px 14px;font-family:${POPPINS};font-weight:500;font-size:14px;line-height:18px;color:#ffffff;text-decoration:none;text-align:center;border-radius:999px;">${T(m.bouton.texte)}</a>` +
+      `<a class="m-bouton" href="${attr(m.bouton.url)}" style="display:inline-block;padding:9px 14px;font-family:${POPPINS};font-weight:500;font-size:14px;line-height:18px;color:#ffffff;text-decoration:none;text-align:center;white-space:nowrap;border-radius:999px;">${T(m.bouton.texte)}</a>` +
       `</td></tr></table>`;
-    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-lien-nu" align="left" valign="middle" style="white-space:nowrap;${lien ? "padding-right:12px;" : ""}">${lien}</td><td align="right" valign="middle">${bouton}</td></tr></table>`);
+    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-lien-td" align="left" valign="middle" style="${lien ? "padding-right:12px;" : ""}">${lien}</td><td align="right" valign="middle" style="white-space:nowrap;">${bouton}</td></tr></table>`);
     blocs[blocs.length - 1].haut += 12;
   }
 
@@ -1011,7 +1040,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
     .map((b, i) => {
       const bas = i === blocs.length - 1 ? PAD_BAS : 0;
       const pad = b.brut ? `padding:0 0 ${bas}px;` : `padding:${b.haut}px ${PAD_X}px ${bas}px;`;
-      return `<tr><td${b.classe ? ` class="${b.classe}"` : ""}${b.brut ? "" : ` align="center"`} style="${pad}">${b.html}</td></tr>`;
+      return `<tr><td${classes(b.classe ?? "", b.brut ? "" : "m-pad")}${b.brut ? "" : ` align="center"`} style="${pad}">${b.html}</td></tr>`;
     })
     .join("\n");
 
@@ -1041,12 +1070,20 @@ function html(m: Modele, theme: Theme, images: string, polices: string, annee: n
       `.m-apres{padding-top:${c.apresTel}px!important;}` +
       `}`
     : "";
-  // Sous 360 px d'écran (iPhone SE de première génération, petits Android) : la carte ne doit jamais dépasser l'écran. Le
-  // lien peut passer sur deux lignes, le titre à côté de la mascotte descend à 20 px et rapproche sa marge de droite.
+  // Sous 360 px d'écran (iPhone SE de première génération, petits Android) : la carte ne doit jamais dépasser l'écran.
+  // Marge intérieure de 20 px, lien et bouton rapprochés (8 px), bouton à 10 px de côté ; le titre à côté de la mascotte
+  // prend sa troisième coupure, en 20 px.
   const etroit =
     `@media only screen and (max-width:${ECRAN_ETROIT}px){` +
-    `.m-lien-nu{white-space:normal!important;}` +
-    (c ? `.m-t-lignes{font-size:20px!important;line-height:26px!important;letter-spacing:-0.5px!important;}.m-coin-t{padding-right:8px!important;}` : "") +
+    `.m-pad{padding-left:${PAD_X_ETROIT}px!important;padding-right:${PAD_X_ETROIT}px!important;}` +
+    `.m-lien-td{padding-right:8px!important;}` +
+    `.m-bouton{padding-left:10px!important;padding-right:10px!important;}` +
+    (c
+      ? `.m-t-tel{display:none!important;}` +
+        `.m-t-etroit{display:block!important;max-height:none!important;overflow:visible!important;}` +
+        `.m-coin-t{padding-right:8px!important;}` +
+        `.m-apres{padding-top:${c.apresEtroit}px!important;}`
+      : "") +
     `}`;
 
   const preheader = echapper(uneLigneSeule(francais(m.apercu))) + "&#847;&zwnj;&nbsp;".repeat(60);
