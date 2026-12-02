@@ -1,5 +1,13 @@
 # Le site public, megga.ai
 
+**Depuis le 02.12.2026, megga.ai ne se voit pas** (décision de Julien) : le Worker n'a plus de route sur la zone et répond à
+`https://megga-ai.api-963.workers.dev` (variable `SITE_HOTE`, `wrangler.jsonc`). Là, la racine est une page introuvable,
+`robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
+(`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
+`clone/outils/catalogue-stripe.mjs`). Pour remettre megga.ai en ligne : les deux routes (en commentaire dans
+`wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les liens remis sur megga.ai, puis les trois déploiements.
+Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
+
 Lot 1 de l'audit du logiciel (01.12.2026). Décision de Julien : les pages légales et la page Contact vivent sur le site,
 jamais dans le logiciel ni l'application ; la vitrine attend la fin du logiciel. En ligne pour l'instant :
 

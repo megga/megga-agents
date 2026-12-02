@@ -57,7 +57,7 @@ ${recap}
 </tr></table></td></tr>
 </table>
 </td></tr>
-<tr><td style="padding:22px 4px 0;font-family:${POLICE};font-size:12.5px;line-height:18px;color:#6B717C;">MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114<br><a href="mailto:support@megga.ai" style="color:#5E636C;">Aide</a>&nbsp;&nbsp;&nbsp;<a href="https://megga.ai/confidentialite/" style="color:#5E636C;">Confidentialité</a>&nbsp;&nbsp;&nbsp;<a href="https://megga.ai/conditions/" style="color:#5E636C;">Conditions</a></td></tr>
+<tr><td style="padding:22px 4px 0;font-family:${POLICE};font-size:12.5px;line-height:18px;color:#6B717C;">MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114<br><a href="mailto:support@megga.ai" style="color:#5E636C;">Aide</a>&nbsp;&nbsp;&nbsp;<a href="https://megga-ai.api-963.workers.dev/confidentialite/" style="color:#5E636C;">Confidentialité</a>&nbsp;&nbsp;&nbsp;<a href="https://megga-ai.api-963.workers.dev/conditions/" style="color:#5E636C;">Conditions</a></td></tr>
 </table>
 </td></tr>
 </table>

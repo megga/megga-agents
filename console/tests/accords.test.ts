@@ -77,8 +77,8 @@ describe("les accords d'un compte", () => {
 });
 
 describe("les liens légaux mènent au site, jamais au logiciel", () => {
-  it("megga.ai, en https, une page par texte", () => {
-    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga.ai/conditions/", confidentialite: "https://megga.ai/confidentialite/" });
+  it("l'adresse provisoire du site, en https, une page par texte", () => {
+    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga-ai.api-963.workers.dev/conditions/", confidentialite: "https://megga-ai.api-963.workers.dev/confidentialite/" });
   });
 
   it("« Presque fini » : deux cases, chacune avec son lien, et le bouton éteint tant qu'elles ne sont pas cochées", () => {
@@ -125,7 +125,7 @@ describe("le contact", () => {
       expect(r.headers.get("content-type")).toMatch(/^text\/plain/);
       const t = await r.text();
       expect(t).toMatch(/^Contact: mailto:support@megga\.ai$/m);
-      expect(t).toMatch(/^Policy: https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille$/m);
+      expect(t).toMatch(/^Policy: https:\/\/megga-ai\.api-963\.workers\.dev\/mentions-legales\/#4-signaler-une-faille$/m);
       expect(t).toContain(`Canonical: https://${hote}/.well-known/security.txt`);
       const expire = Date.parse(t.match(/^Expires: (.+)$/m)![1]);
       expect(expire).toBeGreaterThan(Date.now() + 170 * 86_400_000);

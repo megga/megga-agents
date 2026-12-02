@@ -372,3 +372,51 @@ test("la reprise refuse ce que la politique de sécurité bloquerait en ligne", 
   assert.deepEqual(defautsDe("p", '<a href="javascript:x()">'), ["p : un lien javascript:"]);
   assert.equal(empreintesDe('<script src="/a.js"></script><script>b()</script>').length, 1);
 });
+
+// Adresse provisoire (02.12.2026) : le site répond à SITE_HOTE, jamais à megga.ai, sans renvoi vers l'application.
+const PROVISOIRE = "megga-ai.api-963.workers.dev";
+
+test("adresse provisoire : les pages se servent, la racine n'est rien, rien pour les moteurs de recherche", async () => {
+  const { env } = environnement();
+  const e = { ...env, SITE_HOTE: PROVISOIRE };
+  const page = await Worker.fetch(new Request(`https://${PROVISOIRE}/conditions/`), e);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
+  const racine = await Worker.fetch(new Request(`https://${PROVISOIRE}/`), e);
+  assert.equal(racine.status, 404);
+  assert.equal(racine.headers.get("location"), null);
+  assert.equal(racine.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
+  const robots = await Worker.fetch(new Request(`https://${PROVISOIRE}/robots.txt`), e);
+  assert.equal(robots.status, 200);
+  assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
+});
+
+test("adresse provisoire : http et toute autre adresse renvoient vers elle, jamais vers megga.ai", async () => {
+  const { env } = environnement();
+  const e = { ...env, SITE_HOTE: PROVISOIRE };
+  for (const depart of [`http://${PROVISOIRE}/conditions/?a=1`, "https://megga.ai/conditions/?a=1"]) {
+    const r = await Worker.fetch(new Request(depart), e);
+    assert.equal(r.status, 301, depart);
+    assert.equal(r.headers.get("location"), `https://${PROVISOIRE}/conditions/?a=1`);
+  }
+});
+
+test("adresse provisoire : security.txt et le formulaire de contact suivent l'adresse", async () => {
+  const { env, envois } = environnement();
+  const e = { ...env, SITE_HOTE: PROVISOIRE };
+  const txt = await (await Worker.fetch(new Request(`https://${PROVISOIRE}/.well-known/security.txt`), e)).text();
+  assert.match(txt, new RegExp(`Policy: https://${PROVISOIRE.replaceAll(".", "\\.")}/mentions-legales/`));
+  assert.match(txt, new RegExp(`Canonical: https://${PROVISOIRE.replaceAll(".", "\\.")}/\\.well-known/security\\.txt`));
+  const ancienne = new Request(`https://${PROVISOIRE}/contact/envoyer`, { method: "POST", headers: { origin: "https://megga.ai", "content-type": "application/json", "cf-connecting-ip": "1.2.3.4" }, body: JSON.stringify(MESSAGE) });
+  assert.equal((await Worker.fetch(ancienne, e)).status, 403);
+  const bonne = new Request(`https://${PROVISOIRE}/contact/envoyer`, { method: "POST", headers: { origin: `https://${PROVISOIRE}`, "content-type": "application/json", "cf-connecting-ip": "1.2.3.4" }, body: JSON.stringify(MESSAGE) });
+  assert.equal((await Worker.fetch(bonne, e)).status, 204);
+  assert.equal(envois.length, 1);
+});
+
+test("sans SITE_HOTE, le Worker sert megga.ai comme avant, sans noindex", async () => {
+  const { env } = environnement();
+  const r = await Worker.fetch(new Request("https://megga.ai/conditions/"), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("x-robots-tag"), null);
+});
