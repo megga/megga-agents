@@ -1,8 +1,8 @@
 # Le report du nouveau code des objets, et la porte `megga-agents`
 
-Le 02.12.2026. Branche `megga/porte-code-des-objets`, partie de `main` à `a9dbfcda`. Suite du lot 8 de la phase 6 ([phase-6-lot-8.md](phase-6-lot-8.md), sections 3.1, 5 et 6, point 9), qui a trouvé la cause pour la console et laissé la porte ouverte. Les règles : [prompt.md](prompt.md).
+Le 02.12.2026. Branche `megga/porte-code-des-objets`, partie de `main` à `a9dbfcda`, PR 337, fusionnée dans `main` (`b982fc13`) et déployée le même jour (section 9). Suite du lot 8 de la phase 6 ([phase-6-lot-8.md](phase-6-lot-8.md), sections 3.1, 5 et 6, point 9), qui a trouvé la cause pour la console et laissé la porte ouverte. Les règles : [prompt.md](prompt.md).
 
-**Rien n'est déployé, rien n'est essayé dans `megga-agents` ni sur le banc.** La production n'a pas été lue ; seuls les journaux d'un flux passé l'ont été (`gh run view`).
+**Jusqu'à la section 8 : rien de déployé, rien d'essayé dans `megga-agents` ni sur le banc**, la production pas lue, seuls les journaux d'un flux passé (`gh run view`). Le déploiement et ce qui a été lu après : section 9.
 
 Chaque fait porte sa source : **lu** (le fichier, la page), **mesuré** (la commande, le lieu, la date), **estimé**, **à vérifier**.
 
@@ -121,4 +121,29 @@ Ce coût n'est pas nouveau : sans l'option, un objet qui ne s'endort pas est ré
 6. **Une constante exportée depuis `index.js` aurait empêché la porte de démarrer** (le runtime y refuse un nombre ; il n'admet que des fonctions, des classes et des objets de handlers). Les essais tournent sous Node, qui ne le contrôle pas : 294 essais verts sur un Worker qui ne démarrait pas. Trouvé par la relecture à l'aveugle, reproduit dans workerd en local ; un essai vérifie maintenant les exports, et le démarrage de la porte a été essayé dans workerd (`wrangler dev --local`, sans conteneurs).
 7. **La première relance réutilisait la liaison qui venait d'échouer**, qui peut rester cassée : trouvé par la seconde relecture, corrigé.
 8. **Hors de cette PR** : le flux de la porte n'a pas la relance sur l'erreur 100146 (« version du Worker introuvable ») qu'a celui de la console.
-9. **Ce lot touche le flux de déploiement de la production** et le chemin des webhooks : rien n'est déployé ; la prochaine mise en production passera par eux, d'où la décision 1.
+9. **Ce lot touche le flux de déploiement de la production** et le chemin des webhooks : d'où la décision 1, et quatre relectures avant la fusion.
+
+## 9. Le déploiement du 02.12.2026
+
+Sur l'ordre de Julien (« Fusionne et déploie »), après quatre relectures : la mienne, puis trois à l'aveugle par megga-relecture-code. La PR 337 fusionnée dans `main` à 01 h 10 UTC (`b982fc13`), ses 13 contrôles verts sur `0061d3a6`. Four Seasons Properties n'a pas été prévenu : le déploiement ne coupait aucune cellule (ci-dessous).
+
+**« garder », pas « remplacer »** (lu) : le dernier déploiement de la porte, le 01.12.2026 à 20 h 23 UTC (run 46737107017, `5deb8c8b`), était un « remplacer » ; l'image ne copie que `fiche`, `pyproject.toml`, `noyau`, `packs`, `atelier`, `pilote` et `socle` (`socle/Dockerfile`), dont aucun fichier n'a changé de `5deb8c8b` à `b982fc13`, pas plus que `porte/wrangler.jsonc`. Seuls `porte/src/index.js` et `porte/src/webhook.js` partaient (et deux fichiers d'essais). Un « remplacer » aurait coupé chaque cellule sans raison. L'option du flux et le contrôle des trois applications n'ont donc pas encore servi.
+
+| Fait | Comment | Valeur |
+|---|---|---|
+| Le flux | run 46785061876, « garder », lancé à 01 h 10 min 28 s UTC | 295 essais réussis ; aucune migration de l'annuaire ; la porte envoyée à 01 h 11 min 19 s ; version `48b46f36`, étiquette `b982fc136c46` |
+| La version en service | `npx wrangler deployments list` | `48b46f36` à 100 % |
+| La porte | `curl https://megga-agents.api-963.workers.dev/` | 200 |
+| Les applications de conteneurs | `npx wrangler containers list` | inchangées depuis le 01.12.2026 vers 20 h 27 UTC ; l'Europe 2 instances, l'atelier 1, les États-Unis aucune |
+| Les objets, à 01 h 14 UTC | `GET /admin/clients/megga-estates/base` et `GET /admin/atelier/base` | tous deux sur `48b46f36` (`b982fc136c46`), protocole 2, conteneur allumé, ni gel ni alerte ; la dernière amorce annoncée le 01.12.2026 vers 20 h 28 UTC : **aucun redémarrage** |
+| Four Seasons Properties | pas lu, sans accord de Julien | son conteneur est dans l'application Europe, inchangée |
+| Les journaux | `npx wrangler tail megga-agents`, deux écoutes de 1 min 15 et 1 min 30 après le déploiement | 142 événements, tous réussis ; aucune exception, erreur ni avertissement ; aucune ligne `webhook_relance` |
+| La CI de `main` sur `b982fc13` | les contrôles du commit | 14 sur 14 verts, finis après le déploiement |
+
+**Mesuré** : les objets de `megga-estates` et de l'atelier ont pris le nouveau code moins de 3 minutes après un « garder », sans redémarrer leur conteneur.
+
+**À retenir** :
+- **Le flux est parti avant la fin de la CI de `main`** (trois contrôles tournaient encore, finis verts). Le risque était nul en pratique : la PR était à jour avec `main`, verte, et le flux rejoue les essais de la porte. La règle reste d'attendre la CI de `main`.
+- **Pas encore vu en production** : un « remplacer » avec l'option ; la forme réelle de l'erreur de réinitialisation (la ligne `webhook_relance`, qui nomme le client, la montrera).
+- Les décisions 2 à 4 (section 7) restent ouvertes.
+
