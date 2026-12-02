@@ -7,6 +7,7 @@ jamais dans le logiciel ni l'application ; la vitrine attend la fin du logiciel.
 |---|---|
 | `megga.ai/conditions/`, `/confidentialite/`, `/cookies/`, `/mentions-legales/` | les quatre pages légales |
 | `megga.ai/contact/` | la page Contact ; son formulaire part vers support@megga.ai |
+| `megga.ai/courriels/…` | les images des e-mails de MEGGA Agent (logo, mascottes, visages), en PNG ; la reprise de la maquette les garde |
 | `megga.ai/` | un renvoi provisoire (302) vers app.megga.ai |
 | `www.megga.ai/…` | un renvoi (301) vers megga.ai |
 | `megga.ai/.well-known/security.txt` | le contact de sécurité (RFC 9116) |

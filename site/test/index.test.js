@@ -1,10 +1,10 @@
 // Le Worker de megga.ai, sans Cloudflare : un faux ASSETS qui lit public/, une fausse liaison d'envoi, une fausse limite.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { defautsDe, empreintesDe, FICHIERS } from "../reprendre-maquette.mjs";
+import { defautsDe, empreintesDe, FICHIERS, GARDES } from "../reprendre-maquette.mjs";
 import Worker, { cleVisiteur, entetesSecurite, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
@@ -284,6 +284,19 @@ test("public/ est la copie de la maquette : tous les fichiers, chaque script aut
     }
   }
   assert.deepEqual([...vues].sort(), [...EMPREINTES].sort(), "une empreinte ne sert plus");
+});
+
+test("les images des e-mails sont des PNG servis par megga.ai/courriels/, gardés à la reprise de la maquette", async () => {
+  assert.ok(GARDES.includes("courriels"));
+  const images = readdirSync(join(PUBLIC, "courriels"));
+  assert.ok(images.length > 0);
+  for (const f of images) {
+    assert.match(f, /^[a-z0-9-]+\.png$/, f);
+    const octets = readFileSync(join(PUBLIC, "courriels", f));
+    assert.deepEqual([...octets.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `${f} : pas un PNG`);
+  }
+  const r = await Worker.fetch(new Request("https://megga.ai/courriels/logo-clair.png"), environnement().env);
+  assert.equal(r.status, 200);
 });
 
 test("les liens des pages restent sur megga.ai, app.megga.ai ou des adresses e-mail", () => {
