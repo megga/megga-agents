@@ -61,8 +61,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # « garder » : Wrangler reprend la configuration des conteneurs de la version en service ; il refuse, sans rien
       # envoyer, si les versions en service n'ont pas la même.
-      # « remplacer » passe aussi --durable-objects-code-update-mode immediate : pourquoi, docs/base-cloudflare/code-des-objets.md.
-      # « garder » garde le report de 300 s : aucun conteneur n'est remplacé.
+      # « remplacer » passe aussi --durable-objects-code-update-mode immediate (pourquoi : docs/base-cloudflare/code-des-objets.md)
+      # et --containers-rollout=immediate : chaque conteneur allumé remplacé d'un coup, comme pour la console, au lieu des
+      # paliers par défaut (10 %, puis 100 %), qui laissaient plus longtemps une cellule sur l'ancienne image, pilotée par
+      # l'objet neuf, et une chance de plus qu'un conteneur démarre sur l'ancienne image puis soit remplacé une seconde fois
+      # (décision de Julien, 02.12.2026). « garder » garde le report de 300 s : aucun conteneur n'est remplacé.
+      # Juste après l'envoi, Cloudflare répond parfois « version du Worker introuvable » (code 100146, vu pour la console) :
+      # cette erreur seule se relance, trois essais au plus, 30 s d'écart ; toute autre arrête tout. Le journal garde tous
+      # les essais : une application modifiée au premier reste comptée si le second écrit « No changes ».
       # Après un « remplacer », wrangler doit avoir écrit qu'il modifiait (ou créait) chacune des trois applications de
       # conteneurs, par son nom (ceux du journal du 30.11.2026) ; sinon le flux échoue au lieu de se dire réussi (vu une fois
       # au banc de la console : « No changes to be made », l'ancienne image laissée). La ligne prouve une modification de
@@ -72,14 +78,24 @@ jobs:
         run: |
           case "$CONTENEURS" in
             garder) options=(--containers-rollout=none) ;;
-            remplacer) options=(--durable-objects-code-update-mode immediate) ;;
+            remplacer) options=(--containers-rollout=immediate --durable-objects-code-update-mode immediate) ;;
             *) echo "Choisir « garder » ou « remplacer » : rien n'est déployé."; exit 1 ;;
           esac
-          set +e
-          npx wrangler deploy --tag "${GITHUB_SHA::12}" "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
-          code=${PIPESTATUS[0]}
-          set -e
-          [ "$code" = 0 ] || exit "$code"
+          : > "$RUNNER_TEMP/deploiement.log"
+          deploye=0
+          for essai in 1 2 3; do
+            set +e
+            npx wrangler deploy --tag "${GITHUB_SHA::12}" "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/essai.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            cat "$RUNNER_TEMP/essai.log" >> "$RUNNER_TEMP/deploiement.log"
+            if [ "$code" = 0 ]; then deploye=1; break; fi
+            grep -q "code: 100146" "$RUNNER_TEMP/essai.log" || exit "$code"
+            [ "$essai" = 3 ] && break
+            echo "Cloudflare ne trouve pas encore la version (100146) : essai $essai sur 3, nouvel essai dans 30 s."
+            sleep 30
+          done
+          [ "$deploye" = 1 ] || exit 1
           [ "$CONTENEURS" = remplacer ] || exit 0
           manque=""
           for appli in megga-agents-agenteurope megga-agents-agentetatsunis megga-agents-atelier; do
@@ -90,6 +106,7 @@ jobs:
             exit 1
           fi
           echo "La porte et les trois applications de conteneurs sont déployées ; les objets ont pris le nouveau code tout de suite."
+          echo "Ensuite, depuis le Mac : scripts/verifier_remplacer.sh ${GITHUB_SHA::12} (la révision de chaque cellule, dans ses relevés)."
         env:
           CONTENEURS: ${{ github.event.inputs.conteneurs }}
           FORCE_COLOR: "0"
