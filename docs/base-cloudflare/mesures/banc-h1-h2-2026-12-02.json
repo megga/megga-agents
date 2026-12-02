@@ -1,0 +1,262 @@
+{
+ "quoi": "banc-remplacer.md, section 13 : un passage « remplacer » sur main (3308ecf7), la ligne demarrer",
+ "passage": {
+  "essai": "le « remplacer » de la porte sur le banc (banc-remplacer.md)",
+  "cellule": "r48-b",
+  "mode": "remplacer",
+  "second_envoi": false,
+  "etiquette": "b6e19d79e0fb",
+  "avant_s": 60.0,
+  "apres_s": 240.0,
+  "demarrage": {
+   "demarre_ms": 23537,
+   "erreur": null,
+   "attente_s": 24.3
+  },
+  "deja_la": 0,
+  "avant": {
+   "revision": "b35689b73913",
+   "objet": "b35689b73913",
+   "version": "2966979b",
+   "statut": 200,
+   "verifications": "toutes passées"
+  },
+  "debut": "13:57:01",
+  "webhooks_gardes_a_la_fin": 0,
+  "fin": "14:02:39",
+  "deploiement": {
+   "debut_s": 60.9,
+   "fin_s": 88.8,
+   "code": 0,
+   "resume": {
+    "mode": "remplacer",
+    "etiquette": "b6e19d79e0fb",
+    "wrangler": "banc/node_modules",
+    "second_envoi": false,
+    "essais": [
+     {
+      "envoi": 1,
+      "essai": 1,
+      "code": 0,
+      "application": "modifiée",
+      "version": "aaba3378",
+      "e100146": false,
+      "debut_s": 61.3,
+      "fin_s": 88.7
+     }
+    ],
+    "verdict": "déployé"
+   }
+  },
+  "coupures": [
+   {
+    "debut_s": 130.8,
+    "fin_s": 157.7,
+    "duree_s": 26.9,
+    "releves_muets": 16,
+    "statuts": [
+     0,
+     503
+    ]
+   }
+  ],
+  "coupures_qui_comptent": [
+   {
+    "debut_s": 130.8,
+    "fin_s": 157.7,
+    "duree_s": 26.9,
+    "releves_muets": 16,
+    "statuts": [
+     0,
+     503
+    ]
+   }
+  ],
+  "releves_du_banc_rates": 0,
+  "changements": [
+   [
+    0.0,
+    {
+     "statut": 200,
+     "revision": "b35689b73913",
+     "objet": "b35689b73913",
+     "version": "2966979b",
+     "conteneur": true,
+     "gardes": 0
+    }
+   ],
+   [
+    75.6,
+    {
+     "statut": 200,
+     "revision": "b35689b73913",
+     "objet": "b6e19d79e0fb",
+     "version": "aaba3378",
+     "conteneur": true,
+     "gardes": 0
+    }
+   ],
+   [
+    130.8,
+    {
+     "statut": 0,
+     "revision": null,
+     "objet": "b6e19d79e0fb",
+     "version": "aaba3378",
+     "conteneur": true,
+     "gardes": 0
+    }
+   ],
+   [
+    133.0,
+    {
+     "statut": 503,
+     "revision": null,
+     "objet": "b6e19d79e0fb",
+     "version": "aaba3378",
+     "conteneur": true,
+     "gardes": 0
+    }
+   ],
+   [
+    138.8,
+    {
+     "statut": 0,
+     "revision": null,
+     "objet": "b6e19d79e0fb",
+     "version": "aaba3378",
+     "conteneur": true,
+     "gardes": 0
+    }
+   ],
+   [
+    155.7,
+    {
+     "statut": 200,
+     "revision": "b6e19d79e0fb",
+     "objet": "b6e19d79e0fb",
+     "version": "aaba3378",
+     "conteneur": true,
+     "gardes": 0
+    }
+   ]
+  ],
+  "versions_objet_vues": [
+   "2966979b",
+   "aaba3378"
+  ],
+  "objet_neuf_s": 75.6,
+  "revision_finale": "b6e19d79e0fb",
+  "objet_final": "b6e19d79e0fb",
+  "revision_attendue": "b6e19d79e0fb",
+  "conclusion_verifier": "à jour",
+  "horloge": {
+   "decalage_ms": 29,
+   "mesures": 16,
+   "note": "les heures venues du banc (erreurs) sont ramenées à l'horloge du Mac par ce décalage"
+  },
+  "tenues": {
+   "total": 18,
+   "finies": 16,
+   "erreurs": [
+    {
+     "a_s": 3.2,
+     "nom": "Error",
+     "message": "Durable Object reset because its code was updated.",
+     "retryable": true,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": true,
+     "proprietes": [
+      "retryable",
+      "durableObjectReset",
+      "remote"
+     ]
+    },
+    {
+     "a_s": 75.0,
+     "nom": "Error",
+     "message": "Durable Object reset because its code was updated.",
+     "retryable": true,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": true,
+     "proprietes": [
+      "retryable",
+      "durableObjectReset",
+      "remote"
+     ]
+    }
+   ],
+   "autres": {}
+  },
+  "formes_des_appels_en_echec": [],
+  "webhooks": {
+   "envoyes": 130,
+   "livres": 130,
+   "relances": 0,
+   "perdus_leve": 0,
+   "perdus_statut": 0,
+   "sans_reponse_du_banc": 0,
+   "plus_de_30_s": [],
+   "duree_max_s": 23.8,
+   "statut_final": {
+    "200": 130
+   },
+   "statuts_de_l_objet": {
+    "200": 130
+   },
+   "erreurs": []
+  },
+  "tours": {
+   "envoyes": 222,
+   "acquittes": 222,
+   "statuts": {
+    "200": 222
+   }
+  },
+  "comptes_illisibles": [],
+  "compte": "tour par tour",
+  "acquittes_perdus": [],
+  "ecrits_sans_acquittement": [],
+  "ecrits_en_double": [],
+  "alertes": [
+   {
+    "quoi": "demarrage",
+    "message": "le conteneur ne répond pas"
+   }
+  ],
+  "ecoute": {
+   "relances": 0,
+   "lu": true,
+   "evenements": 1316,
+   "issues": {
+    "ok": 1315,
+    "exception": 1
+   },
+   "webhook_relance": [],
+   "banc_erreur_objet": [
+    {
+     "evt": "banc_erreur_objet",
+     "quoi": "tenir",
+     "nom": "Error",
+     "message": "Durable Object reset because its code was updated.",
+     "retryable": true,
+     "overloaded": null,
+     "remote": true,
+     "durableObjectReset": true,
+     "proprietes": [
+      "retryable",
+      "durableObjectReset",
+      "remote"
+     ],
+     "quand": 1796219896039
+    }
+   ],
+   "exceptions": {
+    "Error: Durable Object reset because its code was updated.": 1
+   }
+  },
+  "gel_final": true
+ }
+}
