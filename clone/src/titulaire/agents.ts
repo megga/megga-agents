@@ -1,0 +1,408 @@
+// Les agents du titulaire (lot A du multi-agents) : des données, dans son instance, chiffrées avec sa clé.
+//
+// Le premier agent (id 1) est le clone lui-même : son prénom et son image sont ceux du profil choisi à l'onboarding, ses
+// consignes et ses outils ceux d'aujourd'hui ; il ne se supprime pas. Les autres ont un prénom, une spécialité (un
+// spécialiste du catalogue, commun/specialistes.ts, ou un texte libre du titulaire), des outils permis, une couleur, une
+// image.
+//
+// Une tâche menée par un agent tourne avec SES consignes et SES outils seulement (le moteur refuse un outil hors de la liste
+// de la tâche). Rien d'autre ne change : chaque action passe par la même décision d'autonomie (moteur.ts), les mêmes règles,
+// la même file « À valider ». Un agent ne fait jamais plus que le clone : ses outils sont pris parmi ceux du clone, jamais
+// un service branché (les familles d'applications du spécialiste les ouvriront, sous-lot 26.3).
+//
+// Pas ici : la délégation entre agents (lot B), les groupes, la conversation gardée par agent.
+
+import { POIDS } from "../../commun/offres";
+import { definition, gabarit, specialiste } from "../../commun/specialistes";
+import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
+import { type Dossier, ECRITURE, SOCLE } from "./identite";
+import { dossier } from "./lectures";
+import type { Magasin } from "./magasin";
+import { executerTache, type ResultatTache, texteDe } from "./moteur";
+import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
+import { type DefOutil, OUTILS_CLONE } from "./outils";
+import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
+import { annuler, oublierTexte } from "./mains";
+import { expirer } from "./validation";
+
+/** Le premier agent : le clone. */
+export const PREMIER = 1;
+/** Les textes libres d'un agent, en caractères, au plus : sa spécialité (quelques mots) et sa consigne. */
+export const LIMITES_AGENT = { specialite: 80, consigne: 2000 } as const;
+/** Les agents d'un titulaire au plus, le premier compris. */
+export const AGENTS_MAX = 100;
+const COULEUR = /^#[0-9a-f]{6}$/;
+
+/** Les outils qu'un agent peut recevoir : ceux du clone, par leur nom. */
+export const OUTILS_AGENT: readonly string[] = OUTILS_CLONE.map((o) => o.nom);
+/** Sans liste donnée, un agent ne fait que lire. */
+const OUTILS_DE_DEPART = OUTILS_CLONE.filter((o) => o.genre === "lire").map((o) => o.nom);
+
+type SpecialiteGardee = { catalogue: string } | { libre: string };
+type ImageGardee = { mascotte: Mascotte } | { type: string; image: string };
+
+/** Un agent, tel que l'app le lit. Une image importée se lit à part (imageDe). */
+export interface Agent {
+  id: number;
+  premier: boolean;
+  prenom: string;
+  /** Aucune pour le premier agent : le clone n'est pas un spécialiste. */
+  specialite: { catalogue: string; nom: string } | { libre: string } | null;
+  consigne: string | null;
+  outils: string[];
+  couleur: string | null;
+  image: { mascotte: Mascotte } | { importee: true } | null;
+}
+
+/** Ce que le titulaire écrit d'un agent, relu ; pour une modification, seulement les champs donnés. */
+export interface EntreeAgent {
+  prenom?: string;
+  specialite?: SpecialiteGardee;
+  consigne?: string | null;
+  outils?: string[];
+  couleur?: string | null;
+  image?: ImageGardee | null;
+}
+
+type LigneAgent = { id: number; prenom_c: string | null; specialite_c: string | null; consigne_c: string | null; outils: string | null; couleur: string | null; image: string | null; image_c: string | null };
+const COLONNES = "id, prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c";
+/** Le genre d'une image, gardé en clair à côté d'elle. */
+const genreImage = (i: ImageGardee | null | undefined) => (i ? ("mascotte" in i ? "mascotte" : "importee") : null);
+
+const longueur = (t: string) => [...t].length;
+const estObjet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const estRefus = (v: unknown): v is RefusChamp => estObjet(v) && "champ" in v && "erreur" in v;
+
+/**
+ * Un texte libre, nettoyé comme le prénom d'un avatar (onboarding.ts) : les lettres composées, l'apostrophe droite, et rien
+ * qui forge une ligne dans les consignes (retours à la ligne, caractères de contrôle ou invisibles) : il tient sur une ligne.
+ */
+export const propre = (t: string) => prenomNormal(t).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+
+/** L'écriture d'un agent relue sans confiance : seulement des valeurs permises, sinon le premier champ refusé. */
+export function lireEntree(c: Record<string, unknown>, creation: boolean): EntreeAgent | RefusChamp {
+  const refus = (champ: string, erreur = `${champ} invalide`): RefusChamp => ({ erreur, champ });
+  const libre = (v: unknown, champ: string, max: number): string | RefusChamp => {
+    if (typeof v !== "string") return refus(champ);
+    const t = propre(v);
+    if (!t) return refus(champ);
+    if (longueur(t) > max) return refus(champ, `${champ} trop long`);
+    if (contientSecret(t)) return refus(champ, SECRET);
+    return t;
+  };
+  const e: EntreeAgent = {};
+
+  if (c.prenom !== undefined || creation) {
+    // La règle du prénom d'un avatar, telle quelle : des lettres, des espaces, l'apostrophe et le trait d'union. Rien n'en est
+    // retiré avant de la lire : un retour à la ligne est refusé, pas effacé.
+    const p = typeof c.prenom === "string" ? prenomNormal(c.prenom).trim() : "";
+    if (!p || longueur(p) > LIMITES.nom || !PRENOM.test(p)) return refus("prenom");
+    if (contientSecret(p)) return refus("prenom", SECRET);
+    e.prenom = p;
+  }
+
+  if (c.specialite !== undefined || creation) {
+    const s = c.specialite;
+    if (!estObjet(s)) return refus("specialite");
+    if (s.catalogue !== undefined) {
+      const connu = specialiste(definition(), s.catalogue);
+      if (!connu) return refus("specialite", "specialite inconnue");
+      e.specialite = { catalogue: connu.id };
+    } else {
+      const t = libre(s.libre, "specialite", LIMITES_AGENT.specialite);
+      if (estRefus(t)) return t;
+      e.specialite = { libre: t };
+    }
+  }
+
+  if (c.consigne !== undefined) {
+    if (c.consigne === null || c.consigne === "") e.consigne = null;
+    else {
+      const t = libre(c.consigne, "consigne", LIMITES_AGENT.consigne);
+      if (estRefus(t)) return t;
+      e.consigne = t;
+    }
+    // Les consignes d'un spécialiste sont son gabarit : un texte libre ne s'y ajoute pas.
+    if (e.consigne && e.specialite && "catalogue" in e.specialite) return refus("consigne");
+  }
+
+  if (c.outils !== undefined) {
+    const o = c.outils;
+    if (!Array.isArray(o) || o.length > OUTILS_AGENT.length || !o.every((x) => typeof x === "string" && OUTILS_AGENT.includes(x)) || new Set(o).size !== o.length) return refus("outils");
+    e.outils = o as string[];
+  }
+
+  if (c.couleur !== undefined) {
+    if (c.couleur !== null && !(typeof c.couleur === "string" && COULEUR.test(c.couleur.toLowerCase()))) return refus("couleur");
+    e.couleur = c.couleur === null ? null : (c.couleur as string).toLowerCase();
+  }
+
+  if (c.image !== undefined) {
+    const i = c.image;
+    if (i === null) e.image = null;
+    else if (estObjet(i) && (MASCOTTES as readonly unknown[]).includes(i.mascotte)) e.image = { mascotte: i.mascotte as Mascotte };
+    else if (estObjet(i) && typeof i.type === "string" && typeof i.image === "string") {
+      // Une image importée : PNG, JPEG ou WebP, reconnue à sa signature, 400 Ko au plus, comme l'avatar de l'onboarding.
+      const octets = decoderBase64(i.image);
+      if (!(TYPES_AVATAR as readonly string[]).includes(i.type) || !octets || !octets.length || octets.length > AVATAR_MAX || !signatureValide(octets, i.type)) return refus("image");
+      e.image = { type: i.type, image: i.image };
+    } else return refus("image");
+  }
+  return e;
+}
+
+// ---------- Lire ----------
+
+const ligne = (m: Magasin, id: number) => m.sql<LigneAgent>(`SELECT ${COLONNES} FROM agents WHERE id = ?`, id)[0];
+
+/** Cet agent existe-t-il ? */
+export const existe = (m: Magasin, id: number) => m.sql("SELECT 1 FROM agents WHERE id = ?", id).length > 0;
+
+/** Les noms d'outils gardés pour un agent, ramenés à ceux que le clone a encore : jamais un outil de plus que lui. */
+function outilsGardes(brut: string | null): string[] {
+  try {
+    const l = JSON.parse(brut ?? "[]") as unknown;
+    return Array.isArray(l) ? OUTILS_AGENT.filter((n) => l.includes(n)) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function specialiteDe(m: Magasin, l: LigneAgent): Promise<SpecialiteGardee> {
+  return JSON.parse(await m.d(l.specialite_c, "agents:specialite")) as SpecialiteGardee;
+}
+
+async function vue(m: Magasin, l: LigneAgent): Promise<Agent> {
+  if (l.id === PREMIER) {
+    // Le clone : son nom et son image restent au profil (onboarding.ts), écrits une seule fois.
+    const p = await lireProfil(m);
+    const importee = p.avatar && m.sql("SELECT 1 FROM avatar WHERE id = 1").length > 0;
+    return { id: l.id, premier: true, prenom: p.nom, specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: l.couleur, image: p.mascotte ? { mascotte: p.mascotte } : importee ? { importee: true } : null };
+  }
+  const s = await specialiteDe(m, l);
+  // Une image importée ne s'ouvre pas ici : son genre, gardé en clair, suffit (imageDe la rend).
+  const mascotte = l.image === "mascotte" && l.image_c ? (JSON.parse(await m.d(l.image_c, "agents:image")) as { mascotte: Mascotte }).mascotte : null;
+  return {
+    id: l.id,
+    premier: false,
+    prenom: await m.d(l.prenom_c, "agents:prenom"),
+    // Un spécialiste retiré du catalogue depuis : son identifiant tient lieu de nom.
+    specialite: "catalogue" in s ? { catalogue: s.catalogue, nom: specialiste(definition(), s.catalogue)?.nom ?? s.catalogue } : { libre: s.libre },
+    consigne: l.consigne_c ? await m.d(l.consigne_c, "agents:consigne") : null,
+    outils: outilsGardes(l.outils),
+    couleur: l.couleur,
+    image: mascotte ? { mascotte } : l.image === "importee" ? { importee: true } : null,
+  };
+}
+
+/** Les agents du titulaire, le premier d'abord. */
+export async function lister(m: Magasin): Promise<Agent[]> {
+  const l: Agent[] = [];
+  for (const x of m.sql<LigneAgent>(`SELECT ${COLONNES} FROM agents ORDER BY id`)) l.push(await vue(m, x));
+  return l;
+}
+
+/** Les agents pour l'export du titulaire : avec l'image importée de chacun, en base64, comme l'avatar de l'onboarding. */
+export async function exporter(m: Magasin): Promise<(Agent & { fichier?: { type: string; image: string } })[]> {
+  const l = [];
+  for (const a of await lister(m)) {
+    const fichier = !a.premier && a.image && "importee" in a.image ? await imageDe(m, a.id) : null;
+    l.push(fichier ? { ...a, fichier } : a);
+  }
+  return l;
+}
+
+/** L'image importée d'un agent (son type, ses octets en base64) ; celle du premier est l'avatar de l'onboarding. */
+export async function imageDe(m: Magasin, id: number): Promise<{ type: string; image: string } | null> {
+  if (id === PREMIER) {
+    const a = m.sql<{ type: string; image_c: string }>("SELECT type, image_c FROM avatar WHERE id = 1")[0];
+    return a ? { type: a.type, image: await m.d(a.image_c, "avatar:image") } : null;
+  }
+  const l = ligne(m, id);
+  if (!l?.image_c || l.image !== "importee") return null;
+  return JSON.parse(await m.d(l.image_c, "agents:image")) as { type: string; image: string };
+}
+
+// ---------- Écrire ----------
+
+export type Ecriture = { agent: Agent } | ({ statut: 400 | 404 | 409 } & RefusChamp);
+
+/** Un agent neuf. Sans outils donnés, il ne fait que lire. */
+export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
+  const e = lireEntree(corps, true);
+  if (estRefus(e)) return { statut: 400, ...e };
+  if (m.compte("SELECT COUNT(*) AS n FROM agents") >= AGENTS_MAX) return { statut: 409, erreur: "trop d'agents", champ: "agents" };
+  // Tout est chiffré d'abord, puis écrit d'un bloc.
+  const prenom = await m.c(e.prenom as string, "agents:prenom");
+  const specialite = await m.c(JSON.stringify(e.specialite), "agents:specialite");
+  const consigne = e.consigne ? await m.c(e.consigne, "agents:consigne") : null;
+  const image = e.image ? await m.c(JSON.stringify(e.image), "agents:image") : null;
+  const maintenant = Date.now();
+  m.sql(
+    "INSERT INTO agents (prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    prenom, specialite, consigne, JSON.stringify(e.outils ?? OUTILS_DE_DEPART), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant,
+  );
+  const id = m.dernier();
+  m.compter("agents_crees");
+  return { agent: await vue(m, ligne(m, id)) };
+}
+
+/**
+ * Modifier un agent : seulement les champs donnés. Du premier, seule la couleur se change ici : son prénom et son image
+ * sont ceux du profil, ses consignes et ses outils ceux du clone.
+ */
+export async function modifier(m: Magasin, id: number, corps: Record<string, unknown>): Promise<Ecriture> {
+  const l = ligne(m, id);
+  if (!l) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+  const e = lireEntree(corps, false);
+  if (estRefus(e)) return { statut: 400, ...e };
+  if (id === PREMIER) {
+    const hors = (["prenom", "specialite", "consigne", "outils", "image"] as const).find((k) => e[k] !== undefined);
+    if (hors) return { statut: 409, erreur: "le premier agent ne se modifie pas ici", champ: hors };
+  } else {
+    // La spécialité qui vaudra après l'écriture : une consigne libre ne va qu'avec une spécialité libre.
+    const s = e.specialite ?? (await specialiteDe(m, l));
+    if ("catalogue" in s) {
+      if (e.consigne) return { statut: 400, erreur: "consigne invalide", champ: "consigne" };
+      // Passer à un spécialiste du catalogue retire la consigne libre d'avant.
+      if (e.specialite) e.consigne = null;
+    }
+  }
+  const poses: [string, string | null][] = [];
+  if (e.prenom !== undefined) poses.push(["prenom_c", await m.c(e.prenom, "agents:prenom")]);
+  if (e.specialite !== undefined) poses.push(["specialite_c", await m.c(JSON.stringify(e.specialite), "agents:specialite")]);
+  if (e.consigne !== undefined) poses.push(["consigne_c", e.consigne ? await m.c(e.consigne, "agents:consigne") : null]);
+  if (e.outils !== undefined) poses.push(["outils", JSON.stringify(e.outils)]);
+  if (e.couleur !== undefined) poses.push(["couleur", e.couleur]);
+  if (e.image !== undefined) poses.push(["image", genreImage(e.image)], ["image_c", e.image ? await m.c(JSON.stringify(e.image), "agents:image") : null]);
+  if (poses.length) m.sql(`UPDATE agents SET ${poses.map(([k]) => `${k} = ?`).join(", ")}, maj_le = ? WHERE id = ?`, ...poses.map(([, v]) => v), Date.now(), id);
+  return { agent: await vue(m, ligne(m, id)) };
+}
+
+/**
+ * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image) et le contenu de ses
+ * tâches (leur fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
+ * closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans leur fenêtre d'annulation sont annulés,
+ * leur texte retiré du journal, par le chemin de l'annulation du journal (mains.ts).
+ * Restent : les nombres de ses tâches (crédits, coût, date, applications : le relevé et la page Utilisation, où ils ne portent
+ * plus son prénom) ; le journal (episodes) de ce qui a été fait, proposé ou refusé dans les comptes du titulaire, comme
+ * pour une proposition échue ; et ce qu'il a retenu au portrait à la demande du titulaire (les faits sont à lui).
+ * Le premier agent ne se supprime pas. Rejouable : un agent déjà supprimé est introuvable.
+ */
+export async function supprimer(m: Magasin, id: number): Promise<{ supprime: true } | ({ statut: 404 | 409 } & RefusChamp)> {
+  if (id === PREMIER) return { statut: 409, erreur: "le premier agent ne se supprime pas", champ: "id" };
+  if (!ligne(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+  // Une sortie tient à sa tâche par sa ligne du journal (sorties.episode, episodes.tache) : les mails qu'il a fait partir,
+  // seul ou après un « oui », et qui attendent encore.
+  for (const s of m.sql<{ episode: number }>(
+    "SELECT s.episode FROM sorties s JOIN episodes e ON e.id = s.episode JOIN taches t ON t.id = e.tache WHERE t.agent = ? AND s.genre = 'mail' AND s.etat = 'en_attente'",
+    id,
+  )) {
+    if (annuler(m, s.episode)) await oublierTexte(m, s.episode);
+  }
+  for (const v of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND tache IN (SELECT id FROM taches WHERE agent = ?)", id)) {
+    await expirer(m, v.id);
+    m.sql("DELETE FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", v.id);
+  }
+  m.ctx.storage.transactionSync(() => {
+    m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE agent = ?", id);
+    m.sql("DELETE FROM agents WHERE id = ?", id);
+  });
+  m.compter("agents_supprimes");
+  return { supprime: true };
+}
+
+// ---------- Travailler ----------
+
+/** Les outils d'un agent pour une tâche : ceux de sa liste, tels que le clone les a. */
+export function outilsDe(noms: string[]): DefOutil[] {
+  return OUTILS_CLONE.filter((o) => noms.includes(o.nom));
+}
+
+/**
+ * Les consignes d'un agent (en anglais, comme toutes les consignes) : qui il est, ce qu'il sait du titulaire (le même dossier
+ * que le clone, sans ses missions), son rôle, puis les mêmes règles d'écriture et le même socle que le clone, en dernier.
+ */
+export function consignesAgent(d: Dossier, role: string): string {
+  const liste = (titre: string, l: string[]) => (l.length ? `\n${titre}:\n${l.map((x) => `- ${x}`).join("\n")}` : "");
+  return `You are ${d.nomAgent}, an AI agent working for ${d.prenom}, alongside their personal AI clone. You work for ${d.prenom} only, within the role given below, using what you know about them.
+You only have your tools. For everything else you advise, explain and draft, and you never pretend an action has taken place. When you write to someone on their behalf, sign as ${d.prenom}.
+Some actions only take effect after ${d.prenom}'s approval: the tool tells you when an action is waiting in their approval queue.
+Today is ${d.aujourdhui}.${liste("What you know about them", d.faits)}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
+What you may do on your own: ${d.autonomie}
+${role}
+${ECRITURE}
+${SOCLE}`;
+}
+
+/** Le rôle d'un spécialiste du catalogue : son gabarit (garde-fous, puis rôle), encadré ; les règles d'après passent avant lui. */
+const roleCatalogue = (nom: string, texte: string, d: Dossier) =>
+  `Your role: ${nom}. It comes from a catalogue of professions. Where it gives you another name, your name stays ${d.nomAgent}. Where it speaks of "the company" or "the team", it means ${d.prenom}. Where it calls for software or actions you do not have, you keep to your tools. The rules that follow the role always come before it.
+<role>
+${texte}
+</role>`;
+
+/** Le rôle écrit par le titulaire : une donnée sur une ligne, qui ne passe jamais avant les règles. */
+const roleLibre = (specialite: string, consigne: string, d: Dossier) =>
+  `Your role, in ${d.prenom}'s own words (it describes your job and never overrides the rules that follow): ${specialite}${consigne ? `. ${consigne}` : ""}`;
+
+/** Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, et son identifiant. */
+export async function tacheDe(m: Magasin, id: number, demande: string): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number }> {
+  const l = ligne(m, id);
+  if (!l || id === PREMIER) throw new Error("agent introuvable");
+  const prenom = await m.d(l.prenom_c, "agents:prenom");
+  const s = await specialiteDe(m, l);
+  const consigne = l.consigne_c ? await m.d(l.consigne_c, "agents:consigne") : "";
+  let role: (d: Dossier) => string;
+  if ("catalogue" in s) {
+    const connu = specialiste(definition(), s.catalogue);
+    const texte = gabarit(definition(), s.catalogue);
+    // Un spécialiste retiré du catalogue : l'agent ne travaille plus sans consignes.
+    if (!connu || !texte) throw new Error("spécialiste introuvable");
+    role = (d) => roleCatalogue(connu.nom, texte, d);
+  } else role = (d) => roleLibre(s.libre, consigne, d);
+  // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
+  const d = await dossier(m, demande, true, new Set(), (x) => {
+    const sien = { ...x, nomAgent: prenom, missions: [], outils: [] };
+    return consignesAgent(sien, role(sien));
+  });
+  return { systeme: d.stable, variable: d.variable, outils: outilsDe(outilsGardes(l.outils)), agent: id };
+}
+
+/**
+ * Une demande du titulaire à l'un de ses agents (pas le premier : le clone garde sa conversation, instance.ts). Les mêmes
+ * gardes que pour le clone : un secret n'est jamais lu, un clone qui attend ne lance rien, la tâche coûte le même poids.
+ * L'échange n'est pas gardé dans la conversation (elle est celle du clone) : la tâche garde ce qui l'a provoquée, le journal
+ * ce qu'elle a fait.
+ */
+export async function demander(m: Magasin, id: number, texte: string): Promise<ResultatTache | { statut: 404 | 409; erreur: string }> {
+  if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
+  const langue = m.config().langue;
+  const { texte: garde, retire } = sansSecret(texte, langue);
+  if (retire) {
+    m.compter("secrets_retires");
+    return { reponse: REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr, actions: [], credits: 0 };
+  }
+  const attend = attenteAvantTache(m, POIDS.tache);
+  if (attend) {
+    await alerter(m, attend === "plafond" ? "plafond" : undefined);
+    return { reponse: TEXTES_ATTENTE[attend], actions: [], credits: 0, echec: true, attente: attend };
+  }
+  const demande = texteDe(garde);
+  let r: ResultatTache;
+  try {
+    const t = await tacheDe(m, id, (demande.blocs[0] as { texte: string }).texte);
+    r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, nouveaux: [demande] });
+  } catch (e) {
+    // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
+    if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
+    // Comme pour le clone : jamais un refus lisible, des actions ont pu partir.
+    console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, genre: e instanceof Error ? e.name : "inconnue" }));
+    throw new Error("panne de la tâche");
+  }
+  m.compter("agents_taches");
+  // Un outil hors de sa liste, demandé par le modèle et refusé par le moteur : compté, pour le relevé.
+  const hors = r.actions.filter((a) => a.decision === "refuser" && a.raison === "outil inconnu").length;
+  if (hors) m.compter("agents_outils_refuses", hors);
+  return r;
+}

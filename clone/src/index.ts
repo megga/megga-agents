@@ -722,6 +722,32 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /messages":
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
+    // Les agents du titulaire (lot A du multi-agents) : le clone d'abord, puis ceux qu'il crée.
+    case "GET /agents":
+      return reponse(await moi.agents());
+    case "POST /agents":
+    case "PUT /agents/:id": {
+      // Une image importée de 400 Ko au plus, en base64 (un tiers de plus), dans un petit JSON.
+      const c = await lireCorps(r, 600 * 1024);
+      const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
+      return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    case "DELETE /agents/:id": {
+      const x = await moi.supprimerAgent(id);
+      return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    case "GET /agents/:id/image": {
+      const a = await moi.imageAgent(id);
+      if (!a) return erreur("introuvable", 404);
+      const octets = Uint8Array.from(atob(a.image), (x) => x.charCodeAt(0));
+      return new Response(octets, {
+        headers: { "content-type": a.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
+      });
+    }
+    case "POST /agents/:id/messages": {
+      const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
+      return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+    }
     case "GET /a-valider":
       return reponse(await moi.aValider());
     case "POST /a-valider/lot": {

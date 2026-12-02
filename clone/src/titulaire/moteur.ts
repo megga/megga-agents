@@ -73,6 +73,8 @@ export interface Tache {
   cartes?: boolean;
   /** Les applications pour lesquelles la tâche travaille d'emblée (un brouillon : la boîte de son mail), pour la page Utilisation. */
   services?: string[];
+  /** L'agent qui mène la tâche (lot A du multi-agents, agents.ts) ; absent : le premier, le clone. */
+  agent?: number;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -131,10 +133,11 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
     const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
     m.sql(
-      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?)",
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services, agent) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?, ?)",
       id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null, cause?.genre === "mission" ? cause.ref : null,
       // La page Utilisation : une liste, même vide, dès la naissance (NULL reste aux tâches d'avant ce suivi).
       servicesDeDepart(t.services),
+      t.agent ?? null,
     );
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
   m.compter("taches");

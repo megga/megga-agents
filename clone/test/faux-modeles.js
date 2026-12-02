@@ -348,6 +348,10 @@ function maison(corps) {
     else if (cible) appels.push(["envoyer_mail", { a: cible[1], sujet: "Factures", corps: "Voici les factures demandées." }]);
     else if (/promotion/i.test(demande)) appels.push(["archiver_mail", { id: Number((demande.match(/\(id (\d+)\)/) ?? [0, 0])[1]) }]);
     else contenu = "Ce mail demande une réponse.";
+  } else if (sys.includes("an AI agent working for") && /^OUTIL ([\w-]+) (\{[\s\S]*\})$/.test(demande)) {
+    // Un agent du titulaire (lot A du multi-agents, test/agents.test.ts) : « OUTIL nom {json} », comme chez le modèle extérieur.
+    const force = demande.match(/^OUTIL ([\w-]+) (\{[\s\S]*\})$/);
+    appels.push([force[1], JSON.parse(force[2])]);
   } else if (/IBAN/.test(demande) && /[\w.+-]+@[\w.-]+\.\w+/.test(demande)) {
     const a = demande.match(/[\w.+-]+@[\w.-]+\.\w+/)[0];
     const iban = demande.match(/[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){4,7}(?: ?[A-Z0-9]{1,3})?/)[0];

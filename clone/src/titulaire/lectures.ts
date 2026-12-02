@@ -6,7 +6,7 @@ import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
 import * as apprentissage from "./apprentissage";
 import { DOMAINES, GENRES } from "./autonomie";
-import { consignesClone, dossierDuTour } from "./identite";
+import { consignesClone, type Dossier, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
 import { lireServices } from "./utilisation";
@@ -132,7 +132,14 @@ export const MISSIONS_MAX = 20;
 /** Les préférences d'écriture (dites au jeu) que les consignes portent au plus : les plus récentes. */
 export const PREFERENCES_MAX = 30;
 
-export async function dossier(m: Magasin, demande = "", parSens = true, exclure: Set<number> = new Set()): Promise<{ stable: string; variable: string }> {
+/** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
+export async function dossier(
+  m: Magasin,
+  demande = "",
+  parSens = true,
+  exclure: Set<number> = new Set(),
+  consignes: (d: Dossier) => string = consignesClone,
+): Promise<{ stable: string; variable: string }> {
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
@@ -140,7 +147,7 @@ export async function dossier(m: Magasin, demande = "", parSens = true, exclure:
   // tirée d'un contenu lu deviendrait une consigne). Chaque valeur tient sur une ligne, pour qu'aucune ne forge une section.
   const confirmes = p.faits.filter((f) => !f.sensible && f.confirme);
   const stables = confirmes.slice(-FAITS_STABLES);
-  const stable = consignesClone({
+  const stable = consignes({
     nomAgent: config.nom_agent,
     prenom: p.prenom,
     aujourdhui: new Date().toISOString().slice(0, 10),
@@ -312,7 +319,7 @@ export async function exporter(m: Magasin) {
     agenda.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? JSON.parse(await m.d(v.avec_c, "evenements:avec")) : [] });
   // Chaque tâche. Son fil n'en sort pas : c'est le format interne des modèles (aucune technique nommée, docs/clone-agent/11),
   // et son contenu est déjà dans la conversation, le journal et les mails.
-  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number; services: string | null }>("SELECT id, origine, etat, credits, cree_le, services FROM taches ORDER BY cree_le").map((t) => ({
+  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number; services: string | null; agent: number | null }>("SELECT id, origine, etat, credits, cree_le, services, agent FROM taches ORDER BY cree_le").map((t) => ({
     id: t.id,
     origine: t.origine,
     etat: t.etat,
@@ -320,6 +327,8 @@ export async function exporter(m: Magasin) {
     le: new Date(t.cree_le).toISOString(),
     // Les applications que la tâche a utilisées (la page Utilisation).
     services: lireServices(t.services),
+    // L'agent qui l'a menée (lot A du multi-agents) : 1, le clone.
+    agent: t.agent ?? 1,
   }));
   const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
   const activite = await activiteDe(m, "ASC");
