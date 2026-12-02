@@ -8,6 +8,7 @@ import type { Env } from "./env";
 import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
+import * as entrant from "./porte/entrant";
 import * as argent from "./porte/argent";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
@@ -290,7 +291,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), env.ANNUAIRE.prepare("DELETE FROM veilles WHERE titulaire = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -453,6 +454,9 @@ async function route(env: Env, r: Request): Promise<Response> {
   }
   // Le programme de signalement des failles (docs/clone-agent/22, RFC 9116) : où écrire, tant que MEGGA a posé un contact.
   if (r.method === "GET" && (chemin === "/.well-known/security.txt" || chemin === "/security.txt")) return securiteTxt(env);
+  // Les signaux des boîtes (lot 7, src/porte/entrant.ts) : publics et anonymes, sans session ; leur propre débit.
+  if (r.method === "POST" && chemin === "/entrant/gmail") return entrant.gmail(env, r, lireBorne);
+  if (r.method === "POST" && chemin === "/entrant/microsoft") return entrant.microsoft(env, r, lireBorne);
   const tropVite = () => {
     const rep = erreur("trop de requêtes", 429);
     rep.headers.set("retry-after", "60");
@@ -778,7 +782,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /compte": {
       await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
-      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), env.ANNUAIRE.prepare("DELETE FROM veilles WHERE titulaire = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {

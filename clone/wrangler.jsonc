@@ -28,7 +28,10 @@
   "ratelimits": [
     { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
     { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
-    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
+    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } },
+    // Les signaux des boîtes (lot 7, POST /entrant/gmail et /entrant/microsoft), par adresse : Google et Microsoft livrent par
+    // rafales, depuis peu d'adresses.
+    { "name": "DEBIT_ENTRANT", "namespace_id": "1004", "simple": { "limit": 600, "period": 60 } }
   ],
   // La passerelle des modèles : la seule sortie vers un modèle.
   "services": [
@@ -71,7 +74,15 @@
     "SECURITE_CONTACT": "mailto:support@megga.ai",
     // La politique du signalement des failles (docs/clone-agent/22, § 7) : sur le site, mentions légales, § 4 (lot 1 de
     // l'audit). La ligne Policy de security.txt ; à déployer après le site, qui sert la page.
-    "SECURITE_POLITIQUE": "https://megga-ai.api-963.workers.dev/mentions-legales/#4-signaler-une-faille"
+    "SECURITE_POLITIQUE": "https://megga-ai.api-963.workers.dev/mentions-legales/#4-signaler-une-faille",
+    // La veille des boîtes (lot 7, src/titulaire/veille.ts). Gmail par le push : le sujet Pub/Sub créé par Julien
+    // (projects/<projet>/topics/<sujet>), l'audience du jeton OIDC de l'abonnement en push, et l'adresse du compte de service
+    // qui le signe. Outlook : l'adresse où Graph signale les mails. Rien n'est secret ; vides, le push est éteint et la veille
+    // lit chaque boîte toutes les 15 minutes.
+    "GMAIL_PUSH_SUJET": "",
+    "GMAIL_PUSH_AUDIENCE": "",
+    "GMAIL_PUSH_COMPTE": "",
+    "MICROSOFT_PUSH_URL": ""
   }
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
   // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du

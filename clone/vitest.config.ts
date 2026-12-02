@@ -40,6 +40,11 @@ export default defineConfig(async () => ({
           COURRIEL_DE: "parrainage@notifications.megga.ai",
           COURRIEL_COMPTE_DE: "compte@notifications.megga.ai",
           ADRESSE_CONSOLE: "https://app.megga.ai",
+          // La veille des boîtes (lot 7) : le push allumé, Gmail et Outlook (test/veille-boite.test.ts).
+          GMAIL_PUSH_SUJET: "projects/megga-clone-essai/topics/boites",
+          GMAIL_PUSH_AUDIENCE: "https://clone.megga.ai/entrant/gmail",
+          GMAIL_PUSH_COMPTE: "pubsub-push@megga-clone-essai.iam.gserviceaccount.com",
+          MICROSOFT_PUSH_URL: "https://clone.megga.ai/entrant/microsoft",
           // Le paiement réel, simulé : le chemin de la production une fois ouverte (le faux Stripe accepte une clé « live »).
           ...(PAIEMENT ? { PAIEMENT: "reel", STRIPE_CLE: "rk_live_cle-des-essais" } : {}),
         },
@@ -97,6 +102,7 @@ export default defineConfig(async () => ({
               GOOGLE_JETONS_URL: "https://oauth2.google.example/token",
               GOOGLE_GMAIL_URL: "https://gmail.google.example",
               GOOGLE_AGENDA_URL: "https://agenda.google.example",
+              GOOGLE_CLES_URL: "https://cles.google.example/oauth2/v3/certs",
               MICROSOFT_CLIENT_ID: "client-essai-microsoft",
               MICROSOFT_CLIENT_SECRET: "secret-client-microsoft",
               MICROSOFT_RETOUR: "https://app.megga.ai/api/clone/microsoft",

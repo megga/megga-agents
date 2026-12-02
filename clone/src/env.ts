@@ -14,6 +14,8 @@ export interface Env {
   DEBIT_TITULAIRE: RateLimit;
   /** Les naissances demandées par la console, toutes ensemble : 5 par minute. */
   DEBIT_NAISSANCES: RateLimit;
+  /** Les signaux des boîtes (POST /entrant/gmail et /entrant/microsoft, lot 7), par adresse. */
+  DEBIT_ENTRANT: RateLimit;
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
@@ -36,6 +38,16 @@ export interface Env {
   /** Composio (lot C4.6c) : « ferme » (par défaut), « essai » (les seuls titulaires de COMPOSIO_TITULAIRES) ou « ouvert ». */
   COMPOSIO?: string;
   COMPOSIO_TITULAIRES?: string;
+  /**
+   * La veille de Gmail par le push (lot 7) : le sujet Pub/Sub (projects/<projet>/topics/<sujet>), l'audience du jeton OIDC de
+   * l'abonnement en push, et l'adresse du compte de service qui le signe. Aucun n'est secret ; sans les trois, le push de Gmail
+   * est éteint et la veille lit la boîte toutes les 15 minutes.
+   */
+  GMAIL_PUSH_SUJET?: string;
+  GMAIL_PUSH_AUDIENCE?: string;
+  GMAIL_PUSH_COMPTE?: string;
+  /** La veille d'Outlook (lot 7) : l'adresse publique où Graph signale les mails (https://clone.megga.ai/entrant/microsoft). Sans elle, la veille lit toutes les 15 minutes. */
+  MICROSOFT_PUSH_URL?: string;
   // Secrets.
   CLE_SESSION: string;
   /**

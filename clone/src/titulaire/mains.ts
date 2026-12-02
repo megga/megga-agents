@@ -162,7 +162,7 @@ async function lienFil(m: Magasin, fil: string): Promise<string | null> {
  * Un mail lu chez Gmail, gardé dans l'instance par ses en-têtes seulement (jamais son corps : choix de Julien du 22.11.2026),
  * pour que les outils le désignent par un numéro ; le même mail garde le même numéro.
  */
-async function retenir(m: Magasin, x: MailLu): Promise<number> {
+export async function retenir(m: Magasin, x: MailLu): Promise<number> {
   const deja = m.sql<{ id: number }>("SELECT id FROM mails WHERE externe = ?", x.id)[0];
   if (deja) return deja.id;
   m.sql(
