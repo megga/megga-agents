@@ -363,7 +363,7 @@ def ecrire(f, contenu):
 def fiche(chemin, nom, desc, design, lecture, ref, depot, maquettes):
     titre, commit, reste = source(chemin, ref)
     entete = [f"name: {nom}",
-              f"description: {desc} À utiliser d'office dans les dépôts MEGGA, sans attendre qu'on le demande."]
+              f"description: {desc} " + ("Relecture au choix : la session dit si elle est recommandée et attend l'accord avant de la lancer." if lecture else "À utiliser d'office dans les dépôts MEGGA, sans attendre qu'on le demande.")]
     if lecture:
         entete.append("disallowedTools: Edit, Write, NotebookEdit")
     bloc = (COMMUN + (LECTURE if lecture else "") + PLATEFORME.replace("<DEPOT>", depot)
@@ -381,9 +381,13 @@ def bloc_routage(depot):
               "| Agent | Quand |", "|---|---|"]
     lignes += [f"| `{nom}` | {desc} |" for _, nom, desc, _, _ in SELECTION]
     lignes += ["",
-               "- **Relecture** : toujours `megga-relecture-code`, à l'aveugle (sans la relecture déjà faite ni la conclusion attendue), "
-               "jamais la session qui a écrit le code ; une correction repasse par lui. Ajouter `megga-securite-appli` quand le code "
-               "touche l'identité, les droits, les secrets ou les données des titulaires, et `megga-finition-ui` pour un écran.",
+               "- **Relecture, au choix** : jamais lancée d'office. À la fin d'un changement, la session dit en une ligne si une relecture "
+               "est recommandée et pourquoi, puis attend l'accord. Recommandée : code qui part en production, un déploiement, l'identité, "
+               "les droits, les secrets, l'argent, les données des titulaires. Facultative : un texte, la doc, une retouche de quelques lignes "
+               "sans effet en production. Une correction après relecture : même question.",
+               "- **Quand elle est faite** : toujours `megga-relecture-code`, à l'aveugle (sans la relecture déjà faite ni la conclusion "
+               "attendue), jamais la session qui a écrit le code. Ajouter `megga-securite-appli` quand le code touche l'identité, les droits, "
+               "les secrets ou les données des titulaires, et `megga-finition-ui` pour un écran.",
                "- **Ce qui reste dans la session** : une question, une lecture, une petite modification de quelques lignes. Le reste se délègue ; "
                "plusieurs agents en parallèle quand les parties sont indépendantes.",
                "- **La consigne à l'agent** : le but, les fichiers, ce qui est déjà vérifié, ce qui est attendu. Jamais l'hypothèse à confirmer.",
