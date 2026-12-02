@@ -63,7 +63,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await oubli.getByLabel("E-mail").fill(COURRIEL);
   await oubli.getByRole("button", { name: "Recevoir un code" }).click();
   await expect(oubli.getByText(`Si ${COURRIEL} a un compte, un code vient d'y partir.`)).toBeVisible();
-  const code = (await recu((t) => t.includes("changer le mot de passe"))).match(/\d{6}/)![0];
+  const code = (await recu((t) => t.includes("Changer de mot de passe"))).match(/\d{6}/)![0];
   await oubli.getByLabel("Code reçu par e-mail").fill(code);
   await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await oubli.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);

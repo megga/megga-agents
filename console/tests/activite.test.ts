@@ -10,8 +10,8 @@ import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
 import { contexteDe, noterActivite, TEMOIN_APPAREIL } from "@/lib/clone-activite";
 import type { Base } from "@/lib/donnees/base";
-import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { sujetDe, themeDe } from "./courriels-aides";
 import { sousOptionB } from "./recopie-aides";
 
 // L'activité et les alertes d'un clone (docs/clone-agent/24, étape 3) : chaque connexion (l'appareil, la ville, jamais l'adresse
@@ -36,12 +36,13 @@ vi.mock("@/lib/courriel", async (original) => ({
   envoyer: async (m: Courriel) => void etat.courriels.push(m),
 }));
 
-const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[], activite: 200 };
+const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[], activite: 200, theme: "clair" };
 
 beforeEach(async () => {
   oublierSessions();
   porte.appels.length = 0;
   porte.activite = 200;
+  porte.theme = "clair";
   etat.courriels.length = 0;
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
   vi.stubEnv("CLONE_URL", "http://porte.test");
@@ -53,6 +54,7 @@ beforeEach(async () => {
       const corps = init.body ? JSON.parse(String(init.body)) : {};
       if (chemin === "/interne/activite" && porte.activite !== 200) return Response.json({ erreur: "non" }, { status: porte.activite });
       porte.appels.push({ chemin, corps });
+      if (chemin === "/interne/theme") return Response.json({ theme: porte.theme });
       return Response.json({ ok: true });
     }),
   );
@@ -141,7 +143,10 @@ describe("l'alerte de nouvel appareil", () => {
     // Un autre navigateur, sans témoin : le courriel part à l'adresse du compte.
     await seConnecter(appareil(FIREFOX_WIN, "Lyon"));
     await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
-    expect(etat.courriels[0]).toMatchObject({ a: "ondine@exemple.fr", sujet: TC.alerteAppareilSujet, texte: TC.alerteAppareilTexte("Firefox sur Windows", "Lyon", null) });
+    expect(etat.courriels[0]).toMatchObject({ a: "ondine@exemple.fr", sujet: sujetDe("s-connexion") });
+    expect(etat.courriels[0].texte).toContain("Firefox sur Windows");
+    expect(etat.courriels[0].texte).toContain("Près de Lyon");
+    expect(etat.courriels[0].texte).toContain("/clone/securite/activite");
   });
 
   it("un témoin forgé ou d'un autre compte ne vaut pas un appareil connu", async () => {
@@ -200,10 +205,19 @@ describe("« Ce n'était pas moi »", () => {
     const intrus = cookieDe(await seConnecter(appareil(FIREFOX_WIN, "Lyon")));
     const troisieme = cookieDe(await seConnecter(appareil(CHROME_MAC)));
     porte.appels.length = 0;
+    porte.theme = "sombre";
     expect((await geste(moi, { geste: "pas-moi", session: await idDe(intrus) })).status).toBe(204);
     expect(await api().getSession({ headers: new Headers({ cookie: intrus }) })).toBeNull();
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
     expect(activites()).toEqual([{ titulaire: "t1", genre: "pas_moi", le: expect.any(Number), appareil: "Firefox sur Windows", ville: "Lyon" }]);
+    // « Appareil déconnecté » (s-pasmoi) nomme l'appareil déconnecté et mène au changement du mot de passe, dans le thème du
+    // compte.
+    await vi.waitFor(() => expect(etat.courriels.find((m) => m.sujet === sujetDe("s-pasmoi"))).toBeDefined());
+    const pasMoi = etat.courriels.find((m) => m.sujet === sujetDe("s-pasmoi"))!;
+    expect(pasMoi.a).toBe("ondine@exemple.fr");
+    expect(pasMoi.texte).toContain("Firefox sur Windows");
+    expect(pasMoi.html).toMatch(/href="https?:\/\/[^"]+\/clone\/securite"/);
+    expect(themeDe(pasMoi.html)).toBe("sombre");
     // Puis le mot de passe (api/clone/mot-de-passe) : la preuve d'identité d'abord, puis l'actuel à l'appui ; les autres
     // sessions se ferment.
     const mdp = (corps: Record<string, unknown>) =>

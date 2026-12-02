@@ -1,7 +1,8 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe, revoquerAppleDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
+import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte, themeCourrielDuTitulaire } from "@/lib/clone";
+import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
 import { sessionDuCompte } from "@/lib/clone-session";
@@ -17,6 +18,8 @@ import { TC } from "@/lib/textes-clone";
 // à l'adresse du compte (api/clone/preuve, décision de Julien du 27.11.2026), de moins de 10 minutes aussi. Ensuite le clone
 // à la porte (son instance, sa clé, sa ligne de l'annuaire), puis le compte ici : si la porte ne répond pas, rien n'est
 // supprimé. Un clone déjà effacé à la porte (404) laisse supprimer le compte. La réponse ferme la session de ce navigateur.
+// Une fois le compte supprimé, et seulement alors, « Votre compte est supprimé » (n-suppression) part à son adresse, lue dans
+// la session avant l'effacement, dans le thème lu au clone avant qu'il ne parte ; l'envoi ne retarde pas la réponse.
 
 const refus = (statut: number, erreur: string, plus: Record<string, unknown> = {}) =>
   Response.json({ erreur, ...plus }, { status: statut, headers: { "cache-control": "no-store" } });
@@ -38,6 +41,9 @@ export async function POST(requete: Request): Promise<Response> {
   const prouve = facteurs.cle || facteurs.code ? recente(forteLe(marques.forteLe)) : recente(marques.courrielLe);
   if (!prouve) return refus(403, TC.preuvePlancher, { preuve: true });
 
+  // Le thème, tant que le clone existe (2 secondes au plus, clair sinon) ; l'adresse, tant que le compte existe.
+  const theme = await themeCourrielDuTitulaire(lien.titulaire);
+  const adresse = s.user.email;
   try {
     await effacerALaPorte(lien.titulaire);
   } catch (e) {
@@ -59,6 +65,10 @@ export async function POST(requete: Request): Promise<Response> {
     console.error("suppression du compte :", e instanceof Error ? e.name : "panne");
     return refus(503, TC.erreurGenerale);
   }
+  // Le compte n'est plus : l'e-mail part une fois, à l'adresse gardée ; une panne se dit au journal, sans l'adresse.
+  void envoyerCourriel(adresse, { id: "n-suppression", ...momentCourriel() }, theme).catch((e) =>
+    console.error("e-mail de la suppression :", e instanceof Error ? e.message : "panne"),
+  );
   // Puis pourquoi, à part : une panne ici ne retient pas la suppression.
   await noterDepart(b, raison, precisions).catch(() => console.error("raison du départ non notée"));
   // Puis les cookies de ce navigateur : la session n'existe déjà plus (rien à révoquer à la porte).
