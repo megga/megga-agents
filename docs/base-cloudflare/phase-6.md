@@ -1,6 +1,10 @@
 # Phase 6 : la console, le plan
 
-Préparé le 30.11.2026, après le passage de l'atelier, de `megga-estates` et de Four Seasons Properties à l'option B. C'est un plan : rien n'est construit, rien n'est déployé, Neon n'a pas été lu. Le plan d'ensemble fait foi : [README.md](README.md) (5, 6.5, 6.6, ADR-004, 008, 012, 013, 015, 017, 019, 020, question 4). Les règles de travail : [prompt.md](prompt.md).
+Préparé le 30.11.2026, après le passage de l'atelier, de `megga-estates` et de Four Seasons Properties à l'option B. C'est le plan écrit avant toute construction : rien n'y était construit ni déployé, et Neon n'a été lu qu'ensuite, sur l'accord de Julien (2.2 bis).
+
+**Ce qui a suivi.** Les huit lots sont dans `main` : le lot 1 (PR 293), 2 (PR 299), 3 (PR 301), 4 (PR 315), 5 (PR 295), 6 (PR 296), 7 (PR 320) et 8 (PR 334). Leurs comptes rendus, [phase-6-lot-1.md](phase-6-lot-1.md) à [phase-6-lot-8.md](phase-6-lot-8.md), disent ce qui a été construit, mesuré et décidé depuis ; la bascule suit le déroulé 13 ([deroules.md](deroules.md)). Au compte rendu du lot 8 (01.12.2026), la console n'est pas basculée. Ce plan n'est pas tenu à jour : ses sections gardent l'état du 30.11.2026.
+
+Le plan d'ensemble fait foi : [README.md](README.md) (5, 6.5, 6.6, ADR-004, 008, 012, 013, 015, 017, 019, 020, question 4). Les règles de travail : [prompt.md](prompt.md).
 
 Chaque fait porte sa source :
 - **lu** : dans le code, avec le fichier et la branche ;
@@ -204,9 +208,9 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 - **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. **Faite le 30.11.2026** (2.2 bis) : 9,04 Mo, 25 tables, 44 lignes ; les photos restent dans la base.
 - **D5. Le sommeil** : garder 15 minutes, ne jamais endormir (recommandé), ou un délai plus long. **Décidé par Julien le 30.11.2026 : la console reste toujours allumée.** Elle prend la veille des clients (une alarme toutes les 4 minutes, qui relance le conteneur s'il s'est arrêté) ; une restauration n'a plus lieu qu'après un déploiement « remplacer », une panne ou un déplacement par la plateforme.
 - **D6. Le registre d'effacements pour la console** : oui (recommandé), pour qu'une restauration ne fasse jamais revenir un compte supprimé. **Décidé par Julien le 30.11.2026 : oui**, le registre de la porte, rempli à la suppression d'un compte et rejoué par l'amorce après chaque restauration (lot 4).
-- **D7. Le banc pour la phase 6** (essai 7), puis le créneau de bascule.
+- **D7. Le banc pour la phase 6** (essai 7), puis le créneau de bascule. Le banc a servi aux lots 7 et 8, sur l'accord de Julien ([phase-6-lot-7.md](phase-6-lot-7.md), [phase-6-lot-8.md](phase-6-lot-8.md)) ; le créneau reste à décider.
 - **D8. Le lot 1 dans la porte** : un changement sans effet sur elle, non redéployé ; d'accord pour qu'il touche `porte/src` ? **Accordé par Julien le 30.11.2026** : le lot 1 peut toucher `porte/src`, la porte n'est pas redéployée. Ce n'est pas le « go » du lot : il le donne à part. **« Go pour le lot 1 » donné par Julien le 30.11.2026** : une session à part, partie de `main` (`ea005c0d`), qui finit par une PR vers `main`.
-- **D9. L'adresse Neon de la console dans le stockage de son objet** (pour la migration et le retour, comme un client) : tu la poses en masqué, une fois, par une route d'administration.
+- **D9. L'adresse Neon de la console dans le stockage de son objet** (pour la migration et le retour, comme un client) : tu la poses en masqué, une fois, par une route d'administration. L'outil est construit au lot 3 (`scripts/secrets_console.sh`, [phase-6-lot-3.md](phase-6-lot-3.md)) ; au lot 8, l'adresse n'est pas encore posée ([phase-6-lot-8.md](phase-6-lot-8.md), 2.1).
 
 **À voir avec Thomas** : son objection ; qui code la console pendant la phase 6 (les lots 2 à 4 touchent `console/src/lib/donnees`, `auth.ts` et l'hébergement, qu'il connaît) ; un gel des fonctions de la console pendant la bascule ; les branches en cours (`console-vitesse`, PR 271) ; la fin de la commande `admin:inviter`.
 

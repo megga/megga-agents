@@ -1,6 +1,6 @@
 # Phase 6, lot 3 : la console sur les outils de la base
 
-Fait le 30.11.2026, sur `megga/base-phase-6-lot-3`, parti de `main` à `f3373605` : les lots 1 (PR 293), 2 (PR 299), 5 (PR 295) et 6 (PR 296) y sont, vérifié par `git merge-base --is-ancestor`. Le plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-6-console-plan/docs/base-cloudflare/phase-6.md) (PR 291), sections 2.1, 3.1, 3.2, 5, 8, 9, 10 et 14.5. Les règles : [prompt.md](prompt.md). Rien n'est déployé, aucun secret posé, aucune ressource Cloudflare créée, aucun accès à Neon. Rien n'est fusionné.
+Fait le 30.11.2026, sur `megga/base-phase-6-lot-3`, parti de `main` à `f3373605` : les lots 1 (PR 293), 2 (PR 299), 5 (PR 295) et 6 (PR 296) y sont, vérifié par `git merge-base --is-ancestor`. Le plan : [phase-6.md](phase-6.md) (PR 291), sections 2.1, 3.1, 3.2, 5, 8, 9, 10 et 14.5. Les règles : [prompt.md](prompt.md). Rien n'est déployé, aucun secret posé, aucune ressource Cloudflare créée, aucun accès à Neon. Rien n'est fusionné.
 
 Chaque fait porte sa source : **lu** (le fichier), **mesuré** (la commande, le lieu, la date), **estimé**, **à vérifier**.
 
