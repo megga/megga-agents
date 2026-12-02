@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { fenetre } from "./fenetre";
+import { cocherAccord, fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des écrans de C3 (lot C3.6, docs/clone-agent/17-essais-c3.md) : un titulaire branche Gmail sur une boîte
@@ -82,7 +82,7 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case, et son lien mène à la politique du site.
   await expect(fenetre(page).getByRole("button", { name: "Connecter Gmail" })).toBeDisabled();
   await expect(fenetre(page).getByRole("link", { name: "politique de confidentialité" })).toHaveAttribute("href", "https://megga.ai/confidentialite/");
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  await cocherAccord(page, /J'accepte que mon clone lise mes e-mails/);
   await expect(fenetre(page).getByRole("button", { name: "Connecter Gmail" })).toBeEnabled();
   await confirmer(page, "Connecter Gmail");
   await expect(page.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
