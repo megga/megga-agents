@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { POIDS } from "../../commun/offres";
 import { instanceDe } from "../../src/porte/instances";
 import { hmac } from "../../src/titulaire/chiffrement";
+import type { Magasin } from "../../src/titulaire/magasin";
+import { poserProfil } from "../../src/titulaire/onboarding";
 
 type Json = Record<string, any>;
 const CONSOLE = "jeton-de-la-console-des-essais-32-caracteres-au-moins";
@@ -57,6 +59,10 @@ const moi = async (jeton: string) => (await appel("/moi", { jeton })).corps;
 const paiement = async (jeton: string) => (await appel("/paiement", { jeton })).corps;
 const ligne = (t: string) => env.ANNUAIRE.prepare("SELECT offre, statut, stripe_client, abonnement FROM titulaires WHERE id = ?").bind(t).first<Json>();
 const courriels = async (): Promise<Json[]> => (await (await env.FAUX.fetch("https://x/__courriels")).json()) as Json[];
+const COMPTE = "compte@notifications.megga.ai";
+const BIENVENUE = "Bienvenue chez MEGGA";
+/** Les e-mails du service, sans celui de la bienvenue (parti au début de l'essai, essayé à part). */
+const duService = async () => (await courriels()).filter((c) => c.de === COMPTE && c.sujet !== BIENVENUE);
 
 beforeEach(async () => {
   await faux("/__remettre", {});
@@ -144,7 +150,8 @@ describe("les crédits en plus (Q3)", () => {
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Encore" } });
     const c = (await courriels()).filter((x) => x.sujet === "Plafond du mois atteint");
     expect(c).toHaveLength(1);
-    expect(c[0].texte).toContain("Plafond du mois atteint\u00A0: 20\u00A0CHF");
+    expect(c[0].texte).toContain("20\u00A0CHF sur 20\u00A0CHF");
+    expect(c[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
   });
 
   it("relever ou retirer le plafond demande la preuve ; le baisser, non", async () => {
@@ -200,7 +207,7 @@ describe("les crédits en plus (Q3)", () => {
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
     expect((await moi(t.jeton)).attente).toBe("credits");
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Encore" } });
-    expect((await courriels()).filter((x) => x.sujet === "Paiement de 0,60\u00A0CHF refusé")).toHaveLength(1);
+    expect((await courriels()).filter((x) => x.sujet === "Paiement de l'usage refusé, 0,60\u00A0CHF")).toHaveLength(1);
     // La carte réparée, l'usage rallumé : une clé neuve, la tranche passe.
     await faux(`/__moyen/${moyen}`, { refusee: false });
     await appel("/paiement/usage", { jeton: t.jeton, methode: "PUT", corps: { actif: true } });
@@ -273,7 +280,7 @@ describe("les crédits en plus (Q3)", () => {
     await reglage(t.titulaire, "credits_utilises", "399");
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
-    expect((await courriels()).filter((x) => x.sujet === "Vos crédits du mois sont épuisés")).toHaveLength(1);
+    expect((await courriels()).filter((x) => x.sujet === "Vos crédits sont épuisés")).toHaveLength(1);
   });
 });
 
@@ -447,14 +454,14 @@ describe("l'abonnement", () => {
     expect(r.corps).toEqual({ recu: true });
     expect((await moi(t.jeton)).abonnement).toBe("impaye");
     expect((await moi(t.jeton)).attente).toBeNull();
-    const refus = (await courriels()).filter((c) => c.de === "compte@notifications.megga.ai");
+    const refus = await duService();
     expect(refus).toHaveLength(1);
-    expect(refus[0].sujet).toBe("Paiement de 20 CHF refusé");
+    expect(refus[0].sujet).toBe("Paiement de 20\u00A0CHF refusé");
     expect(refus[0].a).toBe(t.courriel);
     expect(refus[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
     // Une relivraison ne renvoie rien.
     await evenement("invoice.payment_failed", facture);
-    expect((await courriels()).filter((c) => c.de === "compte@notifications.megga.ai")).toHaveLength(1);
+    expect(await duService()).toHaveLength(1);
     // La facture à payer.
     const f = await appel("/paiement/facture", { jeton: t.jeton, corps: {} });
     expect(f.corps.url).toMatch(/^https:\/\/facture\.stripe\.example\//);
@@ -467,9 +474,11 @@ describe("l'abonnement", () => {
     });
     expect(await moi(t.jeton)).toMatchObject({ abonnement: "pause", attente: "pause" });
     await runDurableObjectAlarm(stub);
-    const pause = (await courriels()).filter((c) => c.de === "compte@notifications.megga.ai").at(-1)!;
-    expect(pause.sujet).toMatch(/est en pause$/);
-    expect(pause.texte).toContain("Le paiement de 20 CHF");
+    const pause = (await duService()).at(-1)!;
+    expect(pause.sujet).toBe("Zephi est en pause");
+    expect(pause.texte).toContain("Le paiement de 20\u00A0CHF");
+    // La mascotte du clone (Zephi, celle d'avant l'onboarding), dans le thème clair.
+    expect(pause.html).toContain("https://megga.ai/courriels/a-pause-zephi-clair.png");
     // Payé : plus d'impayé.
     await changer(sub.id, { status: "active" });
     await evenement("invoice.paid", { ...facture, status: "paid", amount_paid: 2000 });
@@ -578,7 +587,7 @@ describe("l'abonnement", () => {
     const m = await moi(t.jeton);
     expect(m).toMatchObject({ abonnement: "pause", attente: "pause" });
     expect(m.credits.inclus).toBe(0);
-    const c = (await courriels()).filter((x) => x.de === "compte@notifications.megga.ai");
+    const c = await duService();
     expect(c.map((x) => x.sujet)).toEqual([expect.stringMatching(/est en pause$/)]);
     expect(c[0].texte).toContain("200\u00A0CHF");
   });
@@ -745,6 +754,54 @@ describe("la vérification des corrections", () => {
   });
 });
 
+describe("les e-mails, au gabarit commun (maquette v55)", () => {
+  /** Le clone choisi à l'onboarding (une mascotte), posé dans l'instance. */
+  const choisir = async (titulaire: string, mascotte: "Kumo" | "Nilo") =>
+    runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => poserProfil((o as unknown as { m: Magasin }).m, { mascotte }));
+
+  it("la bienvenue au début de l'essai, une fois ; la pause d'un essai jamais payé, dans le thème posé (Graphite) avec la mascotte du clone", async () => {
+    const t = await inscrire();
+    await choisir(t.titulaire, "Kumo");
+    expect((await appel("/reglages/theme", { jeton: t.jeton, methode: "PUT", corps: { theme: "sombre" } })).statut).toBe(200);
+    const { sub } = await abonner(t, "ultra", "mois", { refusee: true });
+    const cree = { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } };
+    await evenement("customer.subscription.created", cree, "evt_bienvenue");
+    // Relivré, puis relu par un autre événement du même abonnement : pas de seconde bienvenue.
+    await evenement("customer.subscription.created", cree, "evt_bienvenue");
+    await evenement("customer.subscription.updated", cree);
+    const bienvenue = (await courriels()).filter((c) => c.sujet === BIENVENUE);
+    expect(bienvenue).toHaveLength(1);
+    expect(bienvenue[0]).toMatchObject({ a: t.courriel, de: COMPTE });
+    expect(bienvenue[0].texte).toContain("Bienvenue, Camille");
+    expect(bienvenue[0].texte).toContain("Parler à Kumo");
+    expect(bienvenue[0].html).toContain("https://megga.ai/courriels/n-bienvenue-kumo-sombre.png");
+    expect(bienvenue[0].html).toContain('href="https://app.megga.ai/clone"');
+
+    await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+    expect(await moi(t.jeton)).toMatchObject({ abonnement: "pause" });
+    const [pause] = await duService();
+    expect(pause.sujet).toBe("Kumo est en pause");
+    expect(pause.html).toContain('content="dark only"');
+    expect(pause.html).toContain("#121416");
+    expect(pause.html).toContain("https://megga.ai/courriels/a-pause-kumo-sombre.png");
+    expect(pause.html).not.toMatch(/a-pause-(nilo-)?(clair|sombre)\.png|a-pause-kumo-clair/);
+    expect(pause.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
+    for (const c of await courriels()) expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
+  });
+
+  it("la mascotte Nilo : l'image de la pause sans suffixe de mascotte, dans le thème clair", async () => {
+    const t = await inscrire();
+    await choisir(t.titulaire, "Nilo");
+    const { sub } = await abonner(t, "ultra", "mois", { refusee: true });
+    await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+    const [pause] = await duService();
+    expect(pause.sujet).toBe("Nilo est en pause");
+    expect(pause.html).toContain("https://megga.ai/courriels/a-pause-clair.png");
+    expect(pause.html).toContain('content="light only"');
+  });
+});
+
 describe("les rappels", () => {
   it("la fin de l'essai, 3 jours avant ; le renouvellement de l'annuel, 30 jours avant ; chacun vérifie qu'il vaut encore", async () => {
     const t = await inscrire();
@@ -755,15 +812,19 @@ describe("les rappels", () => {
     const e = await echeances();
     expect(e.map((x) => JSON.parse(x.donnees).quoi)).toEqual(["essai"]);
     expect(Math.round((JSON.parse(e[0].donnees).fin - e[0].quand) / JOUR)).toBe(3);
+    // Le rappel à son heure : la fin de l'essai dans 3 jours (l'échéance et l'abonnement disent la même fin).
     await runInDurableObject(stub, async (_i, etat) => {
-      etat.storage.sql.exec("UPDATE echeances SET quand = ? WHERE genre = 'abonnement'", Date.now() - 1000);
+      const fin = Date.now() + 3 * JOUR;
+      etat.storage.sql.exec("UPDATE reglages SET valeur = ? WHERE cle = 'abo_fin_essai'", String(fin));
+      etat.storage.sql.exec("UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.fin', ?) WHERE genre = 'abonnement'", Date.now() - 1000, fin);
     });
     await runDurableObjectAlarm(stub);
-    const c = (await courriels()).filter((x) => x.de === "compte@notifications.megga.ai");
+    const c = await duService();
     expect(c).toHaveLength(1);
     expect(c[0].sujet).toMatch(/^Votre essai se termine le /);
-    expect(c[0].texte).toContain("Pro, au mois");
-    expect(c[0].texte).toContain("100 CHF");
+    expect(c[0].texte).toContain("Votre essai se termine dans 3 jours");
+    expect(c[0].texte).toContain("Pro");
+    expect(c[0].texte).toContain("100\u00A0CHF");
   });
 });
 
@@ -851,9 +912,17 @@ describe("l'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6)", () =>
       etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('credits_utilises', '500') ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur");
     });
     expect((await moi(t.jeton)).attente).toBe("credits");
-    const r = await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: t.titulaire, credits: 50, cle: `don-${crypto.randomUUID()}` } });
+    const cle = `don-${crypto.randomUUID()}`;
+    const r = await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: t.titulaire, credits: 50, cle } });
     expect(r.corps).toMatchObject({ nouveau: true, credits: { offerts: 50, reste: 50 }, attente: null });
     expect((await moi(t.jeton)).attente).toBeNull();
+    // L'e-mail des crédits offerts, une fois : le même don rejoué n'en renvoie pas.
+    const offerts = async () => (await courriels()).filter((c) => c.de === COMPTE && c.sujet === "50\u00A0crédits offerts par MEGGA");
+    const [o] = await offerts();
+    expect(o).toMatchObject({ a: t.courriel });
+    expect(o.html).toContain("https://app.megga.ai/clone/reglages/forfait");
+    expect((await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: t.titulaire, credits: 50, cle } })).corps).toMatchObject({ nouveau: false });
+    expect(await offerts()).toHaveLength(1);
     // Aucun appel à Stripe pour un don.
     expect((await journal()).filter((j) => j.chemin === "/v1/invoices" && j.methode === "POST")).toHaveLength(1);
   });

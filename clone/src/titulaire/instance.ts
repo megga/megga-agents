@@ -29,6 +29,7 @@ import {
 } from "./autonomie";
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
+import { envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
@@ -350,8 +351,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Des crédits offerts par l'équipe de MEGGA (lot 3 de l'audit, 3.6 : le geste commercial de la console), qui ne périment
-   * pas : une seule fois par clé (une par fenêtre de la console). Ni notification ni e-mail : leur texte n'est pas écrit. Un
-   * clone qui attendait des crédits reprend. Rend l'abonnement relu, et si le don était nouveau.
+   * pas : une seule fois par clé (une par fenêtre de la console), avec l'e-mail « crédits offerts » (n-offerts) ; un don
+   * rejoué n'en renvoie pas. Un clone qui attendait des crédits reprend. Rend l'abonnement relu, et si le don était nouveau.
    */
   async offrirCreditsEquipe(cle: string, credits: number) {
     return this.enSerie(async () => {
@@ -366,6 +367,7 @@ export class Titulaire extends DurableObject<Env> {
         m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
         m.compter("credits_offerts_equipe", credits);
         if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
+        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "forfait") });
       }
       return { nouveau, ...abonnement.lire(m), credits: m.jauge() };
     });
