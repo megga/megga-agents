@@ -5,6 +5,7 @@ Rien n'y passe d'une conversation : un message ne porte que des chiffres et le n
 
 import asyncio
 import json
+import re
 import time
 
 import httpx
@@ -99,6 +100,29 @@ def test_le_message_n_a_que_des_chiffres():
     assert "\n" not in m["sujet"] and "\r" not in m["sujet"]
 
 
+def test_l_e_mail_d_une_alerte_n_a_que_des_valeurs_bornees():
+    """L'e-mail d'une règle (i-regle de la maquette des e-mails) : des valeurs d'une ligne, bornées comme la porte les
+    accepte (porte/src/alertes.js, CHAMPS), le seuil seulement quand il compte, l'état du rappel."""
+    r = Regle(id="cout", nom="Coût\ndu jour", mesure="cout", comparaison=">=", alerte=50, avertissement=20, fenetre_jours=7)
+    c = message(r, "nouveau", "alerte", client(entreprise="Exemple\x01 SA\r\nBcc: x@y.ch " + "x" * 100), 84.0, "CHF")["courriel"]
+    assert c["etat"] == "Alerte" and c["regle"] == "Coût du jour" and c["mesure"] == "Coût des modèles et de la voix"
+    assert c["valeur"] == "84 CHF" and c["seuil"] == "À partir de 50 CHF" and c["periode"] == "Les 7 derniers jours"
+    assert c["apercu"] == "Coût des modèles et de la voix 84 CHF, seuil à partir de 50 CHF, 7 derniers jours"
+    assert len(c["entreprise"]) == 80 and c["entreprise"].startswith("Exemple SA Bcc: x@y.ch")
+    assert not re.search(r"[\x00-\x1f]", "".join(str(v) for v in c.values()))
+    assert c["lien"] == "https://console.megga.ai/admin/alertes"
+    # Rétabli, sans données : pas de seuil ; un rappel ; une valeur géante bornée.
+    ok = message(r, "retabli", "ok", client(), 3.0, "CHF")["courriel"]
+    assert ok["etat"] == "Rétabli" and "seuil" not in ok
+    vide = message(r, "nouveau", "sans_donnees", client(), None, "CHF")["courriel"]
+    assert vide["etat"] == "Sans données" and vide["valeur"] == "sans données" and "seuil" not in vide
+    assert message(r, "rappel", "alerte", client(), 84.0, "CHF")["courriel"]["etat"] == "Rappel"
+    geant = message(r, "nouveau", "alerte", client(), 1e300, "CHF")["courriel"]
+    assert len(geant["valeur"]) <= 40 and len(geant["apercu"]) <= 200
+    oui = Regle(id="muet", nom="Agent silencieux", mesure="silencieux", comparaison=">=", alerte=1)
+    assert "seuil" not in message(oui, "nouveau", "alerte", client(), 1.0, "CHF")["courriel"]
+
+
 def test_destinations():
     Destination(id="slack", genre="slack", adresse=SLACK)
     Destination(id="moi", genre="courriel", adresse="julien@example.com")
@@ -127,7 +151,14 @@ class PorteAlertes(FaussePorte):
              "etat": c["etat"], "jours": {d: {k: v for k, v in j.items() if k != "cout"} for d, j in c["jours"].items()}}]}
 
     async def courriel(self, a, sujet, texte):
+        """L'ancienne forme, en texte seul : l'essai d'une destination."""
         self.courriels.append((a, sujet, texte))
+        return {"envoye": True}
+
+    async def courriel_gabarit(self, a, donnees, theme="clair"):
+        """Un e-mail rendu par la porte : noté (adresse, e-mail, valeurs). Toujours en clair depuis l'atelier."""
+        assert theme == "clair"
+        self.courriels.append((a, donnees["id"], donnees))
         return {"envoye": True}
 
 
@@ -191,6 +222,11 @@ def test_envoi_au_changement_d_etat_puis_retabli(atelier):
     assert r["evaluees"] == 1 and r["envois"][0]["parties"] == ["slack", "moi"]
     assert len(t.envoyes) == 1 and t.envoyes[0][1]["text"].startswith("Alerte : Tours en échec, Entreprise exemple.")
     assert t.porte.courriels[0][0] == "julien@example.com"
+    # L'e-mail part par le gabarit de la porte : les valeurs seulement, le bouton vers les alertes de la console.
+    assert t.porte.courriels[0][1:] == ("i-regle", {
+        "id": "i-regle", "etat": "Alerte", "regle": "Tours en échec", "entreprise": "Entreprise exemple", "mesure": "Tours en échec",
+        "valeur": "10 %", "seuil": "Au-delà de 5 %", "periode": "Le jour en cours",
+        "apercu": "Tours en échec 10 %, seuil au-delà de 5 %, jour en cours", "lien": "https://console.megga.ai/admin/alertes"})
     assert t.post("/atelier/alertes/evaluer", headers=MEGGA).json()["envois"] == []  # toujours en alerte : rien de neuf
     etat = t.get("/atelier/alertes", headers=MEGGA).json()["etats"][0]
     assert etat["etat"] == "alerte" and etat["valeur"] == 10.0
@@ -230,6 +266,10 @@ def test_essai_d_une_destination(atelier):
     url, corps, entetes = t.envoyes[0]
     assert corps["envoi"] == "essai" and entetes["x-megga-signature"].startswith("sha256=")
     assert t.post("/atelier/alertes/destinations/inconnue/essai", headers=MEGGA).status_code == 404
+    # L'essai d'une adresse e-mail reste en texte seul (sans maquette) : l'ancienne forme de la porte.
+    t.post("/atelier/alertes/destinations", headers=MEGGA, json={"id": "moi", "genre": "courriel", "adresse": "julien@example.com"})
+    assert t.post("/atelier/alertes/destinations/moi/essai", headers=MEGGA).json() == {"envoye": True}
+    assert t.porte.courriels[-1][:2] == ("julien@example.com", "Essai des alertes MEGGA")
 
 
 # Les signaux de sécurité, comptés par le noyau

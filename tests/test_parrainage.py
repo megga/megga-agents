@@ -78,8 +78,15 @@ def offertes(t) -> dict[str, list[str]]:
     return sortie
 
 
+def resume(d: dict) -> str:
+    """Un e-mail du parrainage en bref : son identifiant (maquette des e-mails) et les conversations qu'il annonce."""
+    return f"{d['id']} {d['conversations']}" if "conversations" in d else d["id"]
+
+
 def sujets(t):
-    return [(a, s) for a, s, _ in t.porte.courriels]
+    """Les e-mails confiés à la porte : (adresse, résumé). Ils partent tous avec le lien de l'espace des clients."""
+    assert all(d["lien"] == "https://app.megga.ai" for _, _, d in t.porte.courriels)
+    return [(a, resume(d)) for a, _, d in t.porte.courriels]
 
 
 def test_le_code_et_la_vue_du_client(atelier):
@@ -122,8 +129,8 @@ def test_le_rattachement_et_ses_refus(atelier):
     r = t.put("/atelier/clients/f1/parrain", headers=chez("f1"), json={"code": f" {code[:4].lower()} {code[4:]} "})
     assert r.status_code == 200, r.text
     assert r.json()["parrain"] == {"etat": "inscrit"} and not r.json()["peut_saisir"]
-    assert sujets(t) == [("parrain@exemple.ch", "Quelqu'un a rejoint MEGGA grâce à vous")]
-    assert "Entreprise f1" not in t.porte.courriels[0][2] and "f1" not in t.porte.courriels[0][2]
+    assert sujets(t) == [("parrain@exemple.ch", "e-inscrit 100")]
+    assert "Entreprise f1" not in str(t.porte.courriels[0][2]) and "f1" not in str(t.porte.courriels[0][2])
     vu = t.get("/atelier/clients/exemple/parrainage", headers=PARRAIN).json()
     assert vu["inscrits"] == 1 and vu["recompenses"] == 0
     # Un seul parrain, pour toujours.
@@ -176,11 +183,12 @@ def test_la_recompense_au_premier_paiement_une_seule_fois(atelier):
     # La facture de l'abonnement relié, payée : les deux sont crédités, chacun prévenu.
     evenement(t, "invoice.paid", {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}})
     assert offertes(t) == {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}
-    assert sujets(t) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-                         ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert sujets(t) == [("filleul@f1.ch", "e-filleul 100"),
+                         ("parrain@exemple.ch", "e-parrain 100")]
     filleul, parrain = t.porte.courriels[0][2], t.porte.courriels[1][2]
-    assert code_de(t, "f1") in filleul  # son propre code, pour parrainer à son tour
-    assert "Il vous reste 9 parrainages" in parrain and "f1" not in parrain
+    assert filleul == {"id": "e-filleul", "conversations": 100, "code": code_de(t, "f1"), "lien": "https://app.megga.ai"}  # son propre code
+    assert parrain == {"id": "e-parrain", "conversations": 100, "recompenses": 1, "plafond": 10, "lien": "https://app.megga.ai"}
+    assert "f1" not in str(parrain)
     vu = t.get("/atelier/clients/exemple/parrainage", headers=PARRAIN).json()
     assert vu["annee"] == {"recompenses": 1, "restants": 9} and vu["recompenses"] == 1 and vu["inscrits"] == 1
     assert t.get("/atelier/clients/f1/parrainage", headers=chez("f1")).json()["parrain"] == {"etat": "recompense"}
@@ -210,7 +218,7 @@ def test_la_fin_du_paiement_recompense_et_garde_l_adresse(atelier):
     t.porte.courriels.clear()
     payer(t, "f2", "cus_2", "sub_2", courriel="pas une adresse")
     assert "courriel" not in Abonnements(t.url).stripe("f2")
-    assert "f2" in offertes(t) and sujets(t) == [("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert "f2" in offertes(t) and sujets(t) == [("parrain@exemple.ch", "e-parrain 100")]
     # Un essai gratuit (aucun paiement) ne récompense pas.
     creer_filleul(t, "f3", "100000000000013", parrain=code_de(t))
     payer(t, "f3", "cus_3", "sub_3", statut="no_payment_required")
@@ -237,8 +245,8 @@ def test_une_remise_arretee_a_mi_chemin_se_reprend(atelier, monkeypatch):
     # l'e-mail du filleul, dû depuis son crédit, n'est plus perdu (phase 5 de la base).
     payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
     assert offertes(t) == {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}
-    assert sujets(t) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-                         ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert sujets(t) == [("filleul@f1.ch", "e-filleul 100"),
+                         ("parrain@exemple.ch", "e-parrain 100")]
 
 
 def test_le_plafond_de_l_annee(atelier):
@@ -252,8 +260,8 @@ def test_le_plafond_de_l_annee(atelier):
     # Le filleul reçoit les siennes ; le parrain, au plafond, rien, et le sait.
     assert offertes(t) == {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"], "f2": ["parrainage:f2:filleul"]}
     assert t.get("/atelier/clients/f2/parrainage", headers=chez("f2")).json()["parrain"] == {"etat": "plafond"}
-    assert [s for _, s in sujets(t)] == ["100 conversations offertes pour votre premier abonnement", "Votre parrainage a bien compté"]
-    assert "1er janvier" in t.porte.courriels[1][2]
+    assert [s for _, s in sujets(t)] == ["e-filleul 100", "e-plafond"]
+    assert t.porte.courriels[1][2] == {"id": "e-plafond", "plafond": 1, "lien": "https://app.megga.ai"}
     vu = t.get("/atelier/clients/exemple/parrainage", headers=PARRAIN).json()
     assert vu["annee"] == {"recompenses": 1, "restants": 0} and vu["inscrits"] == 2
     payer(t, "f2", "cus_2", "sub_2")  # relivré : toujours rien pour le parrain, aucun courriel
@@ -349,10 +357,10 @@ def test_le_reglage(atelier):
 def test_un_courriel_en_panne_n_empeche_rien(atelier):
     t = atelier
 
-    async def en_panne(a, sujet, texte):
+    async def en_panne(a, donnees, theme="clair"):
         raise RuntimeError("porte injoignable")
 
-    t.porte.courriel = en_panne
+    t.porte.courriel_gabarit = en_panne
     r = creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
     assert r["parrainage"] == "rattache"
     assert payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch").json() == {"recu": True}
@@ -388,3 +396,39 @@ def test_l_effacement(tmp_path):
     assert p.recompenser("c") == "recompense"
     assert p.a_envoyer(p.dus()) == []  # aucune adresse : aucun courriel
     assert [(r["client"], r["reference"]) for r in abonnements.recharges(0)] == [("c", "parrainage:c:filleul")]
+
+
+def test_la_porte_accepte_et_rend_les_e_mails_de_l_atelier():
+    """Le contrat avec la porte (porte/src/alertes.js, courrielValide) : chaque e-mail que l'atelier prépare, parrainage
+    et alerte d'une règle, passe sa vérification et se rend avec le gabarit, sans aucune image de l'ancien domaine."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    from atelier.alertes import Regle, message
+    from atelier.parrainage import donnees_filleul, donnees_inscription, donnees_parrain, donnees_plafond
+    from test_alertes import client
+
+    if not shutil.which("node"):
+        pytest.skip("Node absent")
+    r = Reglage()
+    regle = Regle(id="cout", nom="Coût du jour", mesure="cout", comparaison=">", alerte=50, avertissement=20)
+    tous = [donnees_inscription(r), donnees_filleul(r, "ABCD2345", 100), donnees_parrain(r, 3, 100), donnees_plafond(r),
+            message(regle, "nouveau", "alerte", client(), 84.0, "CHF")["courriel"],
+            message(regle, "retabli", "ok", client(), 3.0, "CHF")["courriel"],
+            message(regle, "nouveau", "sans_donnees", client(), None, "CHF")["courriel"]]
+    programme = """
+const { courrielValide, messageDuCourriel } = await import("./src/alertes.js");
+for (const donnees of JSON.parse(process.argv[1])) {
+  const c = courrielValide({ a: "a@exemple.ch", donnees, theme: "clair" });
+  if (!c) throw new Error("refusé : " + donnees.id);
+  const m = messageDuCourriel(c);
+  if (!m.html || /megga\\.ch/.test(m.html + m.text)) throw new Error("rendu : " + donnees.id);
+  console.log(donnees.id, m.subject);
+}"""
+    racine = Path(__file__).resolve().parent.parent
+    sortie = subprocess.run(["node", "--input-type=module", "-e", programme, json.dumps(tous)], cwd=racine / "porte",
+                            capture_output=True, text=True, timeout=60)
+    assert sortie.returncode == 0, sortie.stderr[-2000:]
+    assert [l.split(" ")[0] for l in sortie.stdout.splitlines()] == [d["id"] for d in tous]

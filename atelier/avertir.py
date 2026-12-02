@@ -1,7 +1,8 @@
 """L'envoi des alertes (20.11.2026) : les destinations, l'envoi, et l'évaluation de toutes les règles.
 
 Trois genres de destination :
-  courriel   une adresse ; le message part par la porte (POST /admin/courriel, Cloudflare Email Service)
+  courriel   une adresse ; le message part par la porte (POST /admin/courriel, Cloudflare Email Service), qui rend
+             l'e-mail d'une alerte avec le gabarit commun (ses valeurs : « courriel ») ; l'essai part en texte seul
   slack      l'adresse d'un webhook entrant de Slack (https://hooks.slack.com/services/…)
   web        une adresse https ; le corps est signé (x-megga-signature : sha256 du HMAC de « horodatage.corps »)
 L'adresse d'un webhook est un secret : elle n'est plus jamais rendue en entier, la clé de signature est montrée une fois.
@@ -101,7 +102,10 @@ async def envoyer(d: Destination, m: dict, porte, transport: httpx.AsyncBaseTran
         if d.genre == "courriel":
             if porte is None:
                 return "porte non réglée"
-            await porte.courriel(d.adresse, m["sujet"], m["texte"])
+            if m.get("courriel"):
+                await porte.courriel_gabarit(d.adresse, m["courriel"])
+            else:
+                await porte.courriel(d.adresse, m["sujet"], m["texte"])
             return None
         if d.genre == "slack":
             # Les trois caractères de commande de Slack : un nom ne peut ni mentionner ni lier.

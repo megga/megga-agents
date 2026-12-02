@@ -2,67 +2,83 @@
 // les règles (POST /atelier/alertes/evaluer) ; l'atelier envoie lui-même vers Slack et les adresses web, et confie les
 // courriels à la porte (POST /admin/courriel), qui les envoie par Cloudflare Email Service (liaison COURRIEL).
 // Un courriel ne porte que des chiffres et le nom d'une entreprise : jamais une conversation.
+//
+// Depuis le 02.12.2026, la porte rend les e-mails de l'atelier avec le gabarit commun de MEGGA Agent
+// (clone/commun/courriels.ts, maquette v55) : l'atelier envoie les valeurs ({ a, donnees, theme }), jamais du HTML.
+// L'ancienne forme ({ a, sujet, texte }) reste acceptée, en texte seul : l'essai d'une destination, et un atelier pas
+// encore redéployé.
+import { rendreCourriel } from "../../clone/commun/courriels.ts";
 
 const ADRESSE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/;
 const SUJET_MAX = 200;
 const TEXTE_MAX = 4000;
 
-/** Le corps d'un courriel d'alerte, vérifié : une adresse, un sujet d'une ligne, un texte borné. Rend null sinon. */
+// Les e-mails que l'atelier peut demander, et leurs champs : des nombres bornés, des lignes courtes, un lien vers l'espace
+// des clients ou la console de MEGGA, rien d'autre. Un champ en trop, absent ou hors de ses bornes : refusé.
+const LIGNE = (max) => (v) => typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(v);
+const ENTIER = (max) => (v) => Number.isInteger(v) && v >= 0 && v <= max;
+const LIEN = (v) => typeof v === "string" && v.length <= 300 && /^https:\/\/(app|console)\.megga\.ai(\/[A-Za-z0-9._~\/-]*)?$/.test(v);
+const CODE = (v) => typeof v === "string" && /^[A-Z0-9-]{4,20}$/.test(v);
+const ETATS_REGLE = new Set(["Alerte", "Avertissement", "Sans données", "Rétabli", "Rappel"]);
+const CONVERSATIONS = ENTIER(100_000); // atelier/parrainage.py, Reglage
+const PARRAINAGES = ENTIER(1000);
+const CHAMPS = {
+  "e-inscrit": { conversations: CONVERSATIONS, lien: LIEN },
+  "e-filleul": { conversations: CONVERSATIONS, code: CODE, lien: LIEN },
+  "e-parrain": { conversations: CONVERSATIONS, recompenses: PARRAINAGES, plafond: PARRAINAGES, lien: LIEN },
+  "e-plafond": { plafond: PARRAINAGES, lien: LIEN },
+  "i-regle": {
+    etat: (v) => ETATS_REGLE.has(v), regle: LIGNE(80), entreprise: LIGNE(80), mesure: LIGNE(80), valeur: LIGNE(40),
+    seuil: LIGNE(60), periode: LIGNE(40), apercu: LIGNE(200), lien: LIEN,
+  },
+};
+const FACULTATIFS = { "i-regle": new Set(["seuil"]) };
+const THEMES = new Set(["clair", "sombre"]);
+
+/** Les données d'un e-mail de l'atelier, vérifiées champ par champ ; null sinon. */
+export function donneesValides(d) {
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.id !== "string" || !Object.hasOwn(CHAMPS, d.id)) return null;
+  const champs = CHAMPS[d.id];
+  if (Object.keys(d).some((k) => k !== "id" && !Object.hasOwn(champs, k))) return null;
+  const sortie = { id: d.id };
+  for (const [k, valide] of Object.entries(champs)) {
+    if (d[k] === undefined && FACULTATIFS[d.id]?.has(k)) continue;
+    if (!valide(d[k])) return null;
+    sortie[k] = d[k];
+  }
+  return sortie;
+}
+
+/**
+ * Le corps d'un courriel de l'atelier, vérifié : { a, donnees, theme } (rendu par le gabarit), ou l'ancienne forme
+ * { a, sujet, texte } (texte seul). Rend null sinon.
+ */
 export function courrielValide(corps) {
-  const { a, sujet, texte } = corps ?? {};
+  const c = corps && typeof corps === "object" && !Array.isArray(corps) ? corps : {};
+  const { a, sujet, texte } = c;
   if (typeof a !== "string" || !ADRESSE.test(a)) return null;
+  if (c.donnees !== undefined) {
+    if (Object.keys(c).some((k) => !["a", "donnees", "theme"].includes(k))) return null;
+    const theme = c.theme ?? "clair";
+    const donnees = THEMES.has(theme) ? donneesValides(c.donnees) : null;
+    return donnees ? { a, donnees, theme } : null;
+  }
   if (typeof sujet !== "string" || !sujet.trim() || sujet.length > SUJET_MAX || /[\r\n]/.test(sujet)) return null;
   if (typeof texte !== "string" || !texte.trim() || texte.length > TEXTE_MAX) return null;
   return { a, sujet, texte };
 }
 
-const echapper = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const CONSOLE_ALERTES = "https://console.megga.ai/admin/alertes";
-const IMAGES = "https://megga.ch/images/email/";
-const POLICE = "'Inter Tight', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
-const TEXTE = "color:#c4c4cc;font-size:16px;line-height:1.6;";
-
 /** La typographie française : une espace insécable devant : ; ! ? et à l'intérieur des guillemets. */
 export const francais = (t) =>
   t.replace(/[ \u00a0]*([:;!?»])/g, "\u00a0$1").replace(/«[ \u00a0]*/g, "«\u00a0").replace(/^\u00a0/, "");
 
-/**
- * Le courriel d'alerte au dessin des courriels de MEGGA (megga-erp, cloudflare/rendez-vous/src/lib/server/email/detail.ts) :
- * un bloc bleu foncé #03030f au centre d'une page blanche, tout aligné à gauche, le logo, le sujet en titre, le texte,
- * le bouton vers les alertes de la console, et en bas le dégradé du pied de page. Les images sont celles de megga.ch
- * (un courriel ne lit ni SVG ni dégradé CSS). Tableaux et styles en ligne ; les fonds passent aussi par bgcolor, que
- * certaines messageries lisent seul. Le texte brut part à côté.
- */
-export function courrielHtml(sujet, texte) {
-  const ligne = (padding, style, contenu) =>
-    `<tr><td bgcolor="#03030f" style="background-color:#03030f;padding:${padding};font-family:${POLICE};${style}">${contenu}</td></tr>`;
-  // Des textes harmonisés : le titre une fois (le texte ne le répète pas), puis une seule taille, un seul écart entre
-  // les lignes, et l'espace insécable de la typographie française devant : ; ! ? et à l'intérieur des guillemets.
-  const titre = francais(sujet.trim());
-  const lignes = texte.split("\n").map((l) => francais(l.trim())).filter((l) => l && l.replace(/\.$/, "") !== titre)
-    .map((l, i) => ligne(`${i ? 8 : 24}px 40px 0`, TEXTE, echapper(l))).join("\n");
-  return `<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
-<title>${echapper(sujet)}</title>
-</head>
-<body bgcolor="#ffffff" style="margin:0;padding:0;background-color:#ffffff;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;">
-<tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#03030f" style="width:100%;max-width:600px;background-color:#03030f;border-radius:24px;overflow:hidden;">
-${ligne("40px 40px 0", "", `<img src="${IMAGES}megga-logo-blanc.png" width="110" alt="MEGGA" style="display:block;width:110px;height:auto;border:0;">`)}
-${ligne("40px 40px 0", "color:#ffffff;font-size:24px;line-height:1.25;font-weight:600;letter-spacing:-0.01em;", echapper(titre))}
-${lignes}
-<tr><td bgcolor="#03030f" style="background-color:#03030f;padding:28px 40px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:999px;"><a href="${CONSOLE_ALERTES}" style="display:inline-block;padding:14px 28px;border-radius:999px;background-color:#ffffff;color:#03030f;font-family:${POLICE};font-size:16px;font-weight:600;line-height:1;text-decoration:none;">Voir les alertes</a></td></tr></table></td></tr>
-<tr><td bgcolor="#03030f" style="background-color:#03030f;padding:32px 0 0;font-size:0;line-height:0;"><img src="${IMAGES}pied.jpg" width="600" alt="" style="display:block;width:100%;height:auto;border:0;"></td></tr>
-</table>
-</td></tr>
-</table>
-</body>
-</html>`;
+/** Le message à confier à la liaison : rendu par le gabarit, ou l'ancienne forme en texte seul. Lève si le gabarit refuse. */
+export function messageDuCourriel(corps) {
+  if (corps.donnees) {
+    const r = rendreCourriel(corps.donnees, { theme: corps.theme });
+    return { subject: r.sujet, text: r.texte, html: r.html };
+  }
+  return { subject: corps.sujet, text: corps.texte.split("\n").map(francais).join("\n") };
 }
 
 /** POST /admin/courriel (jeton ADMIN_TOKEN, vérifié par l'appelant). */
@@ -74,10 +90,17 @@ export async function envoyerCourriel(requete, env) {
   } catch {
     corps = null;
   }
-  if (!corps) return Response.json({ erreur: "courriel : a, sujet d'une ligne, texte de 4 000 caractères au plus" }, { status: 400 });
+  const refus = () => Response.json({ erreur: "courriel : a, puis donnees (un e-mail permis, des champs bornés) ou sujet et texte" }, { status: 400 });
+  if (!corps) return refus();
+  let message;
   try {
-    await env.COURRIEL.send({ to: corps.a, from: { email: env.COURRIEL_DE, name: "MEGGA" }, subject: corps.sujet, text: corps.texte.split("\n").map(francais).join("\n"),
-      html: courrielHtml(corps.sujet, corps.texte) });
+    message = messageDuCourriel(corps);
+  } catch {
+    console.error("courriel refusé par le gabarit :", corps.donnees?.id);
+    return refus();
+  }
+  try {
+    await env.COURRIEL.send({ to: corps.a, from: { email: env.COURRIEL_DE, name: "MEGGA" }, ...message });
     return Response.json({ envoye: true });
   } catch (e) {
     // Ni l'adresse ni le texte ne sont journalisés.
@@ -130,29 +153,42 @@ export function heureUtc(ms) {
   return `${deux(d.getUTCDate())}.${deux(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}, ${deux(d.getUTCHours())} h ${deux(d.getUTCMinutes())} UTC`;
 }
 
+// Les lignes du relais, en paires (genre, valeur) du gabarit, bornées comme l'était son texte : leur version texte
+// (« genre : valeur ») tient dans LIGNES_MAX, le reste de l'e-mail (titre, bouton, pied) dans les 600 caractères restants.
+const LIGNES_MAX = TEXTE_MAX - 600;
+const tailleLigne = ([g, v]) => g.length + 3 + v.length + 1;
+
 /**
- * L'e-mail d'un relais : les alertes nouvelles (genre, message, heure), le gel s'il y en a un, les genres levés depuis le
- * dernier envoi, et où lire le détail. Des genres, des messages techniques et des heures : jamais un contenu, une adresse ou
- * un secret. Borné à TEXTE_MAX : les alertes nouvelles qui n'y tiennent plus sont comptées (« et N autres ») ; le gel, les
- * levées et le détail y sont toujours (relecture de la PR 284).
+ * Les données de l'e-mail d'un relais (gabarit, `i-relais`) : les alertes nouvelles (genre, message, heure), le gel s'il y
+ * en a un, les genres levés depuis le dernier envoi, et le lien vers l'état de la base (`lien`). Des genres, des messages
+ * techniques et des heures : jamais un contenu, une adresse ou un secret. Bornées : les alertes nouvelles qui n'y tiennent
+ * plus sont comptées ; le gel et les levées y sont toujours (relecture de la PR 284).
  */
-export function courrielDuRelais({ nouvelles = [], leves = [], gel = false } = {}) {
+export function courrielDuRelais({ nouvelles = [], leves = [], gel = false } = {}, lien) {
   let sujet;
   if (nouvelles.length) sujet = nouvelles.every((a) => a.quoi === INJOIGNABLE) && !leves.length ? "Atelier : plus de réponse" : nouvelles.length > 1 ? "Atelier : alertes de la base" : "Atelier : alerte de la base";
   else sujet = leves.length === 1 && leves[0] === INJOIGNABLE ? "Atelier : de nouveau joignable" : leves.length > 1 ? "Atelier : alertes levées" : "Atelier : alerte levée";
-  const fin = [...(gel ? ["L'atelier est gelé."] : []), ...leves.slice(0, 40).map((q) => `Levée : ${String(q).slice(0, 60)}`), "Détail : GET /admin/atelier/base"];
+  const fin = [...(gel ? [["Atelier", "Gelé"]] : []), ...leves.slice(0, 40).map((q) => ["Levée", String(q).slice(0, 60)])];
   const lignes = [];
-  let place = TEXTE_MAX - fin.join("\n").length - 60; // 60 : la ligne « et N autres »
+  let place = LIGNES_MAX - fin.reduce((n, l) => n + tailleLigne(l), 0) - 30; // 30 : la ligne des alertes en trop
   let restantes = nouvelles.length;
   for (const a of nouvelles) {
-    const l = `${a.quoi} : ${String(a.message ?? "").slice(0, 200)} (${heureUtc(a.quand)})`;
-    if (l.length + 1 > place) break;
+    const l = [String(a.quoi).slice(0, 60), `${String(a.message ?? "").slice(0, 200)}, ${heureUtc(a.quand)}`];
+    if (tailleLigne(l) > place) break;
     lignes.push(l);
-    place -= l.length + 1;
+    place -= tailleLigne(l);
     restantes -= 1;
   }
-  if (restantes) lignes.push(`Et ${restantes} autre(s) alerte(s).`);
-  return { sujet, texte: [...lignes, ...fin].join("\n") };
+  if (restantes) lignes.push(["Autres alertes", String(restantes)]);
+  const toutes = [...lignes, ...fin];
+  const apercu = toutes.length ? `${toutes[0][0]} : ${toutes[0][1]}`.slice(0, 140) : sujet;
+  return { id: "i-relais", sujet, lignes: toutes, apercu, lien };
+}
+
+/** L'e-mail d'un relais rendu par le gabarit, en clair : { sujet, texte, html }. `porteUrl` : l'adresse de la porte. */
+export function rendreRelais(etat, porteUrl) {
+  const r = rendreCourriel(courrielDuRelais(etat, `${String(porteUrl ?? "").replace(/\/+$/, "")}/admin/atelier/base`), { theme: "clair" });
+  return { sujet: r.sujet, texte: r.texte, html: r.html };
 }
 
 /**
