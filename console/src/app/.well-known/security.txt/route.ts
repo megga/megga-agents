@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { contactSecurite } from "@/lib/courriel";
 import { hoteDe, origines } from "@/lib/hotes";
+import { SITE_PUBLIC } from "@/lib/liens-legaux";
 
 // security.txt (RFC 9116) d'app.megga.ai et de console.megga.ai (lot 1 de l'audit, B8), comme la porte du clone et le site :
 // l'adresse du support et de la sécurité (CONTACT_SECURITE, Q5 de l'audit), jamais une adresse inventée (sans elle, 404) ;
@@ -8,7 +9,7 @@ import { hoteDe, origines } from "@/lib/hotes";
 
 /** Six mois de validité, relus à chaque demande : le fichier n'expire jamais tant que la console tourne. */
 const VALIDITE_MS = 180 * 86_400_000;
-const POLITIQUE = "https://megga.ai/mentions-legales/#4-signaler-une-faille";
+const POLITIQUE = `${SITE_PUBLIC}/mentions-legales/#4-signaler-une-faille`;
 
 export async function GET(requete: Request): Promise<Response> {
   await connection(); // à la requête seulement : la date d'expiration et l'hôte sont ceux du moment
