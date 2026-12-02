@@ -332,14 +332,14 @@ export async function changerPrenomALaPorte(titulaire: string, prenom: string, e
 const DELAI_THEME_MS = 2_000;
 
 /**
- * Le thème des e-mails d'un titulaire (POST /interne/theme de la porte), celui qu'il a choisi dans le logiciel : clair ou
- * sombre (« systeme » part en clair, la porte le ramène). Clair si la porte n'est pas branchée, ne répond pas à temps ou
+ * Le thème des e-mails d'un titulaire (POST /interne/theme de la porte), celui qu'il a choisi dans le logiciel : clair,
+ * sombre ou systeme (l'e-mail suit alors l'appareil). Clair si la porte n'est pas branchée, ne répond pas à temps ou
  * refuse : un e-mail part toujours.
  */
 export async function themeCourrielDuTitulaire(titulaire: string, env: Env = process.env): Promise<ThemeCourriel> {
   try {
     const { corps } = await porte<{ theme?: unknown }>("/interne/theme", { titulaire }, env, DELAI_THEME_MS);
-    return corps.theme === "sombre" ? "sombre" : "clair";
+    return corps.theme === "sombre" || corps.theme === "systeme" ? corps.theme : "clair";
   } catch {
     return "clair";
   }

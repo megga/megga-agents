@@ -6,5 +6,5 @@ export type Theme = (typeof THEMES)[number];
 
 export const estTheme = (v: unknown): v is Theme => typeof v === "string" && (THEMES as readonly string[]).includes(v);
 
-/** Le thème d'un e-mail : un e-mail ne connaît pas le thème de l'appareil qui l'ouvrira, « systeme » part donc en clair. */
-export type ThemeCourriel = "clair" | "sombre";
+/** Le thème d'un e-mail, celui de l'app : « systeme » suit l'appareil qui l'ouvre (prefers-color-scheme), clair ailleurs. */
+export type ThemeCourriel = (typeof THEMES)[number];

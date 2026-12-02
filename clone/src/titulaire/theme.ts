@@ -23,9 +23,9 @@ export function poserTheme(m: Magasin, t: unknown): Theme {
 }
 
 /**
- * Le thème dans lequel un e-mail part. Un e-mail ne connaît pas le thème de l'appareil qui l'ouvrira : « systeme » part en
- * clair, comme un thème jamais choisi.
+ * Le thème dans lequel un e-mail part : celui de l'app. « systeme » part tel quel : l'e-mail suit alors l'appareil qui
+ * l'ouvre (prefers-color-scheme), en clair dans les messageries qui l'ignorent (décision de Julien, 01.12.2026).
  */
-export function themeCourriel(m: Magasin): "clair" | "sombre" {
-  return theme(m) === "sombre" ? "sombre" : "clair";
+export function themeCourriel(m: Magasin): Theme {
+  return theme(m);
 }

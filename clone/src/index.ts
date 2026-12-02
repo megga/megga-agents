@@ -235,15 +235,16 @@ async function changerPrenom(env: Env, r: Request): Promise<Response> {
 }
 
 /**
- * Le thème des e-mails d'un titulaire, lu par la console quand elle lui écrit (un code, une alerte de sécurité) : clair ou
- * sombre, jamais « systeme » (titulaire/theme.ts, themeCourriel). Une lecture seule : le titulaire le change dans l'app, par sa
+ * Le thème des e-mails d'un titulaire, lu par la console quand elle lui écrit (un code, une alerte de sécurité) : clair,
+ * sombre ou systeme (titulaire/theme.ts, themeCourriel). Une lecture seule : le titulaire le change dans l'app, par sa
  * session (PUT /reglages/theme).
  */
 async function themeDesCourriels(env: Env, r: Request): Promise<Response> {
   const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
-  return reponse({ theme: (await (await instance(env, ligne.id, ligne.zone)).theme()) === "sombre" ? "sombre" : "clair" });
+  const t = await (await instance(env, ligne.id, ligne.zone)).theme();
+  return reponse({ theme: estTheme(t) ? t : "clair" });
 }
 
 /** Les genres d'événement que la console dit (docs/clone-agent/24) : des mots courts, jamais un texte libre. */

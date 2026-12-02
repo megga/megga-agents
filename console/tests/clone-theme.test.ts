@@ -106,8 +106,10 @@ describe("le thème des e-mails de la console", () => {
     expect(porte.appels[0].signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("clair sur tout le reste : systeme, une valeur inconnue, une panne, un refus, une porte non branchée", async () => {
-    for (const reponse of [{ theme: "clair" }, { theme: "systeme" }, { theme: "graphite" }, {}]) {
+  it("systeme passe tel quel ; clair sur tout le reste : une valeur inconnue, une panne, un refus, une porte non branchée", async () => {
+    porte.reponse = { theme: "systeme" };
+    expect(await themeCourrielDuTitulaire("t_essai")).toBe("systeme");
+    for (const reponse of [{ theme: "clair" }, { theme: "graphite" }, {}]) {
       porte.reponse = reponse;
       expect(await themeCourrielDuTitulaire("t_essai")).toBe("clair");
     }

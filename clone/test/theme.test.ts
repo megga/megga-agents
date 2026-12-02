@@ -33,11 +33,11 @@ function magasin(reglages: Record<string, string> = {}): Magasin {
 }
 
 describe("le thème, dans l'instance", () => {
-  it("clair par défaut ; systeme part en clair ; seul sombre part en sombre", () => {
+  it("clair par défaut ; sombre et systeme partent tels quels (systeme suit l'appareil)", () => {
     expect(theme(magasin())).toBe("clair");
     expect(themeCourriel(magasin())).toBe("clair");
     expect(themeCourriel(magasin({ theme: "clair" }))).toBe("clair");
-    expect(themeCourriel(magasin({ theme: "systeme" }))).toBe("clair");
+    expect(themeCourriel(magasin({ theme: "systeme" }))).toBe("systeme");
     expect(themeCourriel(magasin({ theme: "sombre" }))).toBe("sombre");
     // Une valeur gardée inconnue (jamais posée par poserTheme) vaut le défaut.
     expect(theme(magasin({ theme: "graphite" }))).toBe("clair");
@@ -70,7 +70,7 @@ describe("le thème, par la porte", () => {
 
     expect(await (await poser(jeton, "systeme")).json()).toEqual({ theme: "systeme" });
     expect(await (await lire(jeton)).json()).toEqual({ theme: "systeme" });
-    expect(await pourCourriel(titulaire)).toBe("clair");
+    expect(await pourCourriel(titulaire)).toBe("systeme");
 
     // Le thème part dans l'export, avec les autres réglages.
     const exp = (await (await SELF.fetch(`${URL_PORTE}/export`, { headers: { authorization: `Bearer ${jeton}` } })).json()) as { reglages: { theme: string } };
