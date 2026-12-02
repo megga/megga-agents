@@ -40,10 +40,25 @@ export function Squelette({ conversation = false }: { conversation?: boolean }) 
 
 /**
  * Le message en cours d'écriture dans la conversation, gardé le temps de se reconnecter ou de recharger (sessionStorage, cet
- * onglet seulement), et les réponses de l'onboarding gardées dans ce navigateur (localStorage, lot 6) ; oubliés à la
- * déconnexion et à la suppression du compte, pour ne jamais passer au compte suivant.
+ * onglet seulement), avec son compte : il ne revient jamais au champ d'un autre (conversation.tsx) ; et les réponses de
+ * l'onboarding gardées dans ce navigateur (localStorage, lot 6). Oubliés à la déconnexion et à la suppression du compte, pour
+ * ne jamais passer au compte suivant.
  */
 export const SAISIE_GARDEE = "clone-saisie";
+
+/** Le message gardé, seulement s'il est de ce compte ; illisible (l'ancien texte simple, un stockage refusé), rien. */
+export function saisieDe(utilisateur: string): string | null {
+  try {
+    const g = JSON.parse(sessionStorage.getItem(SAISIE_GARDEE) ?? "null") as { utilisateur?: unknown; texte?: unknown } | null;
+    return g?.utilisateur === utilisateur && typeof g.texte === "string" ? g.texte : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Garde le message de ce compte (le stockage refusé lève : l'appelant le rattrape). */
+export const garderSaisie = (utilisateur: string, texte: string) => sessionStorage.setItem(SAISIE_GARDEE, JSON.stringify({ utilisateur, texte }));
+
 export function oublierSaisie() {
   try {
     sessionStorage.removeItem(SAISIE_GARDEE);

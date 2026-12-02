@@ -341,10 +341,17 @@ const CHEMINS_SANS_CODE_MAIL = [...CHEMINS_PREUVE_CLONE, "/update-user", "/chang
  * Ce qui lit ou change le compte de la session : ses clés d'accès, sa double authentification et ses codes, son mot de passe,
  * ses sessions, ses fournisseurs. Un onglet resté sur un autre compte (l'en-tête du compte de l'onglet,
  * components/clone/compte-onglet.ts) n'y touche jamais, comme aux routes du compte de la console (lib/clone-session.ts,
- * sessionDuCompte). Jamais la connexion, la déconnexion ni la lecture de la session : elles ouvrent, ferment ou disent la
- * session de ce navigateur.
+ * sessionDuCompte). Jamais la déconnexion ni la lecture de la session : elles ferment ou disent la session de ce navigateur.
+ * La clé d'accès (CHEMINS_CLE) est la preuve sous une session, et la connexion sans session : elle seule passe sans session.
  */
-const CHEMINS_DU_COMPTE = [...CHEMINS_SANS_CODE_MAIL, ...CHEMINS_CODE, "/passkey/list-user-passkeys", "/list-sessions", "/list-accounts", "/delete-user"];
+const CHEMINS_CLE = ["/passkey/generate-authenticate-options", CONNEXION_CLE];
+const CHEMINS_DU_COMPTE = [...CHEMINS_SANS_CODE_MAIL, ...CHEMINS_CODE, ...CHEMINS_CLE, "/passkey/list-user-passkeys", "/list-sessions", "/list-accounts", "/delete-user"];
+
+/**
+ * La vérification du mot de passe de la session (Better Auth la marque « server », mais son routeur ne ferme que « SERVER_ONLY ») :
+ * jamais servie. Ouverte, elle dirait un mot de passe à 100 essais par 10 secondes, contre 5 par heure par api/clone/mot-de-passe.
+ */
+export const CHEMINS_MOT_DE_PASSE_FERMES = ["/verify-password"];
 
 /** Comment une connexion s'est faite, selon la route qui l'a finie. */
 const MOYENS_CONNEXION: Record<string, keyof typeof TA.moyensConnexion> = {
@@ -615,10 +622,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // Un onglet resté sur un autre compte ne touche jamais au compte de la session (CHEMINS_DU_COMPTE) : refusé comme sans
-        // session, avec son code, que le logiciel du clone dit « Session expirée » (lib/auth-client.ts).
+        // session, avec son code, que le logiciel du clone dit « Session expirée » (lib/auth-client.ts). Sans session lisible,
+        // l'en-tête suffit à refuser : jamais une session relue plus loin, ni le témoin d'une connexion en cours d'un autre
+        // compte (un code de la double authentification) ; seule la clé d'accès passe, qui connecte.
         if (CHEMINS_DU_COMPTE.includes(ctx.path) && ctx.headers?.has(ENTETE_COMPTE)) {
           const s = await getSessionFromCtx(ctx).catch(() => null);
-          if (s && autreCompte(ctx.headers, s.user.id)) throw new APIError("UNAUTHORIZED", { code: AUTRE_COMPTE, message: TC.erreurGenerale });
+          if (s ? autreCompte(ctx.headers, s.user.id) : !CHEMINS_CLE.includes(ctx.path)) throw new APIError("UNAUTHORIZED", { code: AUTRE_COMPTE, message: TC.erreurGenerale });
         }
         // Une session qui attend le code reçu par e-mail ne touche pas au compte (CHEMINS_SANS_CODE_MAIL).
         if (CHEMINS_SANS_CODE_MAIL.includes(ctx.path)) {
@@ -686,7 +695,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     },
     // Fermés aussi : les jetons des fournisseurs (aucun n'est gardé pour être lu ou rafraîchi) et la déliaison directe (elle
     // passe par la console, preuve à l'appui, avec la révocation chez Apple : api/clone/comptes-lies).
-    disabledPaths: [...CHEMINS_ADMIN_FERMES, ...CHEMINS_JETONS_FERMES],
+    disabledPaths: [...CHEMINS_ADMIN_FERMES, ...CHEMINS_JETONS_FERMES, ...CHEMINS_MOT_DE_PASSE_FERMES],
     // La double authentification (code à 6 chiffres d'une application) : proposée à un clone après l'inscription, facultative
     // (lib/clone-garde.ts) ; une fois posée, la connexion demande le code. Les entreprises la posent depuis Mon compte.
     // Les clés d'accès (WebAuthn) : la connexion préférée, sans mot de passe ni code ; elles se posent depuis Sécurité (clone)

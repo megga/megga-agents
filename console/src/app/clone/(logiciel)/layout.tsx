@@ -11,6 +11,8 @@ import { etatDuClone, paiementDuClone, profilDuClone } from "@/lib/clone-profil"
 // téléphone), l'écran à droite, aux couleurs de la toile (.logiciel-clone dans globals.css). Elle vérifie le titulaire pour
 // dessiner la barre ; chaque page le revérifie elle-même (une mise en page ne se rejoue pas à la navigation). L'inscription et
 // la première protection, hors de ce groupe, gardent la DA de l'entrée. Les Réglages (@reglages) s'ouvrent par-dessus l'écran.
+// Une clé par compte : relue pour un autre compte (le cookie a changé), la coquille repart de zéro, jamais avec l'état du
+// précédent.
 export default async function CoquilleLogiciel({ children, reglages }: LayoutProps<"/clone">) {
   const e = await gardeClone();
   // La conversation (/clone, dite par le proxy) : l'onboarding pas fini passe avant, décidé ici, avant la page, pour que rien
@@ -26,7 +28,7 @@ export default async function CoquilleLogiciel({ children, reglages }: LayoutPro
   if (doitChoisir(paiement)) redirect("/clone/essai");
   if (etat && etat.termine !== true) redirect("/clone/premiers-pas");
   return (
-    <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>
+    <Coquille key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>
       {children}
     </Coquille>
   );

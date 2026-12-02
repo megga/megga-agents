@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
@@ -118,8 +118,9 @@ export function Coquille({
       // le stockage refusé : rien n'y est gardé
     }
   }, [utilisateur]);
-  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts).
-  useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts). Dit avant les
+  // effets des écrans (leurs premières lectures le portent déjà), oublié quand le logiciel se démonte ou se cache.
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();

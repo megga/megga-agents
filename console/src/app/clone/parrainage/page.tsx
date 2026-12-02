@@ -14,7 +14,7 @@ export default async function PageParrainage() {
     <main className="flex h-dvh flex-col bg-side">
       <EnTeteEcran titre={TC.parrainage} />
       <CorpsEcran>
-        {lu ? <EcranParrainage initial={vueClone(lu)} origine={origineEspace()} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}
+        {lu ? <EcranParrainage key={e.utilisateur} initial={vueClone(lu)} origine={origineEspace()} utilisateur={e.utilisateur} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}
       </CorpsEcran>
     </main>
   );

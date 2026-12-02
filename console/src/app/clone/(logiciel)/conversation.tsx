@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
-import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
+import { garderSaisie, Panne, SAISIE_GARDEE, saisieDe } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
 import { signalerReponse } from "@/lib/clone-onglet";
@@ -45,10 +45,11 @@ async function lireEtats(): Promise<Map<string, string> | null> {
 
 /**
  * retour : le retour de l'écran de connexion d'une application, partie de sa carte dans la conversation ; service : cette
- * carte, où le retour s'affiche (sinon, sous la conversation). cloneAttend : le clone attend (lot 3 de l'audit, 3.5) ; il ne
- * lit plus et n'agit plus, la saisie se retire (l'avis de l'argent, au-dessus, dit pourquoi).
+ * carte, où le retour s'affiche (sinon, sous la conversation) ; utilisateur : le compte de la page, à qui le message gardé
+ * appartient. cloneAttend : le clone attend (lot 3 de l'audit, 3.5) ; il ne lit plus et n'agit plus, la saisie se retire
+ * (l'avis de l'argent, au-dessus, dit pourquoi).
  */
-export function Conversation({ retour = null, service = null, cloneAttend = false }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; cloneAttend?: boolean }) {
+export function Conversation({ retour = null, service = null, utilisateur, cloneAttend = false }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; utilisateur: string; cloneAttend?: boolean }) {
   const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
@@ -100,14 +101,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       setCharge(true);
       // Le message en cours avant une session expirée ou un rechargement revient au champ. La clé reste : l'effet qui suit la
       // réécrit dès que la conversation est chargée (un retour sur la conversation la relit sans la perdre).
-      try {
-        const garde = sessionStorage.getItem(SAISIE_GARDEE);
-        if (garde) setTexte((t) => t || garde);
-      } catch {
-        // le stockage refusé : rien à reprendre
-      }
+      const garde = saisieDe(utilisateur);
+      if (garde) setTexte((t) => t || garde);
     });
-  }, []);
+  }, [utilisateur]);
 
   useEffect(() => {
     charger();
@@ -119,12 +116,13 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   useEffect(() => {
     if (!charge) return;
     try {
-      if (texte) sessionStorage.setItem(SAISIE_GARDEE, texte);
-      else sessionStorage.removeItem(SAISIE_GARDEE);
+      if (texte) garderSaisie(utilisateur, texte);
+      // Seulement le sien : celui d'un autre compte reste, le temps qu'il revienne.
+      else if (saisieDe(utilisateur) !== null) sessionStorage.removeItem(SAISIE_GARDEE);
     } catch {
       // le stockage refusé : le texte reste au moins dans le champ
     }
-  }, [texte, charge]);
+  }, [texte, charge, utilisateur]);
 
   useLayoutEffect(() => {
     const d = defile.current;
@@ -234,7 +232,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       setTexte((avant) => rendu(avant, t));
       // Gardé tout de suite : la conversation peut être cachée (un autre écran ouvert), et son effet ne tourne plus.
       try {
-        if (!sessionStorage.getItem(SAISIE_GARDEE)) sessionStorage.setItem(SAISIE_GARDEE, t);
+        if (saisieDe(utilisateur) === null) garderSaisie(utilisateur, t);
       } catch {
         // le texte reste au moins dans le champ
       }

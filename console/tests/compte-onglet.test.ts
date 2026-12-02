@@ -6,6 +6,7 @@ import { POST as codesSecours } from "@/app/api/clone/codes-secours/route";
 import { POST as comptesLies } from "@/app/api/clone/comptes-lies/route";
 import { POST as effacer } from "@/app/api/clone/effacer/route";
 import { POST as exporter } from "@/app/api/clone/export/route";
+import { DELETE as abandonnerInscription, POST as finirInscription } from "@/app/api/clone/inscription/fournisseur/route";
 import { POST as motDePasse } from "@/app/api/clone/mot-de-passe/route";
 import { POST as nom } from "@/app/api/clone/nom/route";
 import { GET as facteurs, POST as preuve } from "@/app/api/clone/preuve/route";
@@ -240,6 +241,18 @@ describe("l'onglet resté sur Ondine n'agit jamais sur le compte de Camille", ()
     expect(await etat.db.un("SELECT id FROM account WHERE id = ?", "google-camille")).toBeFalsy();
   });
 
+  it("« Presque fini » : l'onglet resté sur un autre compte ne finit ni n'efface celui de la session", async () => {
+    // Camille a son clone : sans la garde, finir répondrait 200 (vers /clone) et effacer 409 ; avec, comme sans session.
+    await refuse(await finirInscription(requete("/api/clone/inscription/fournisseur", ondine.id, { prenom: "Ondine" })));
+    const efface = await abandonnerInscription(
+      new Request("http://localhost/api/clone/inscription/fournisseur", { method: "DELETE", headers: { origin: "http://localhost", cookie: camille.cookie, [ENTETE_COMPTE]: ondine.id } }),
+    );
+    expect(efface.status).toBe(204);
+    expect(await existe(camille)).toBe(true);
+    expect(await vivante(camille.cookie)).toBe(true);
+    expect(await (await finirInscription(requete("/api/clone/inscription/fournisseur", camille.id, { prenom: "Camille" }))).json()).toEqual({ suite: "/clone" });
+  });
+
   it("sans en-tête (un écran d'avant), les routes du compte servent la session, comme avant", async () => {
     const r = await facteurs(requete("/api/clone/preuve", null));
     expect([r.status, await r.json()]).toEqual([200, { facteurs: { cle: false, code: false } }]);
@@ -271,6 +284,8 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
       maintenant,
     );
     await expect(api().generatePasskeyRegistrationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    // Le pas qui pose vraiment la clé.
+    await expect(api().verifyPasskeyRegistration({ body: { response: {} }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().listPasskeys({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().updatePasskey({ body: { id: "cle-ondine", name: "Autre" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().deletePasskey({ body: { id: "cle-ondine" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
@@ -304,6 +319,31 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
     await api().revokeOtherSessions({ headers: entetes(camille.id) });
     expect(await vivante(ailleurs)).toBe(false);
     expect(await vivante(camille.cookie)).toBe(true);
+  });
+
+  it("la preuve par clé : refusée pour un autre compte sous la session ; sans session, la clé connecte, rien d'autre ne passe", async () => {
+    await expect(api().generatePasskeyAuthenticationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().verifyPasskeyAuthentication({ body: { response: {} }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    expect(await api().generatePasskeyAuthenticationOptions({ headers: entetes(camille.id) })).toMatchObject({ challenge: expect.any(String) });
+    // Sans session (fermée, ou illisible), l'en-tête suffit à refuser : jamais une session relue plus loin, ni le témoin d'une
+    // connexion en cours d'un autre compte (un code de la double authentification). La clé d'accès, elle, connecte.
+    const sansSession = new Headers({ [ENTETE_COMPTE]: ondine.id });
+    await expect(api().verifyTOTP({ body: { code: "000000" }, headers: sansSession })).rejects.toMatchObject(refus);
+    await expect(api().listSessions({ headers: sansSession })).rejects.toMatchObject(refus);
+    expect(await api().generatePasskeyAuthenticationOptions({ headers: sansSession })).toMatchObject({ challenge: expect.any(String) });
+    // La vérification de la clé aussi : la garde la laisse passer, et elle échoue plus loin, pour une autre raison.
+    await expect(api().verifyPasskeyAuthentication({ body: { response: {} }, headers: sansSession })).rejects.not.toMatchObject(refus);
+  });
+
+  it("la vérification du mot de passe n'est jamais servie : elle contournerait les 5 essais par heure", async () => {
+    const r = await (etat.auth as A).handler(
+      new Request("http://localhost/api/auth/verify-password", {
+        method: "POST",
+        headers: { origin: "http://localhost", cookie: camille.cookie, "content-type": "application/json" },
+        body: JSON.stringify({ password: MOT_DE_PASSE }),
+      }),
+    );
+    expect(r.status).toBe(404);
   });
 
   it("la lecture de la session reste ouverte, et sans en-tête, tout se passe comme avant", async () => {

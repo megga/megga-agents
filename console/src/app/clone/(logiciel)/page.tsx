@@ -30,7 +30,7 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
     <>
       <EnTeteConversation />
       {etat && avis && paiement && <AvisArgent key={`${avis.genre}-${paiement.etat}`} avis={avis} paiement={paiement} nom={profil.nom} />}
-      {!etat ? <Panne texte={TC.conversationIndisponible} /> : <Conversation retour={retourOutils} service={serviceRetour} cloneAttend={!!avis?.attend} />}
+      {!etat ? <Panne texte={TC.conversationIndisponible} /> : <Conversation key={e.utilisateur} retour={retourOutils} service={serviceRetour} utilisateur={e.utilisateur} cloneAttend={!!avis?.attend} />}
     </>
   );
 }

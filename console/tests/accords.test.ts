@@ -83,7 +83,7 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
 
   it("« Presque fini » : deux cases, chacune avec son lien, et le bouton éteint tant qu'elles ne sont pas cochées", () => {
     const html = renderToStaticMarkup(
-      createElement(FormulaireClone, { pays: [{ code: "FR", nom: "France" }], compte: { courriel: "ondine@exemple.fr", fournisseur: "google", prenom: "Ondine", garantie: true } }),
+      createElement(FormulaireClone, { pays: [{ code: "FR", nom: "France" }], compte: { utilisateur: "u1", courriel: "ondine@exemple.fr", fournisseur: "google", prenom: "Ondine", garantie: true } }),
     );
     for (const href of Object.values(LIENS_LEGAUX)) expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
     expect(html).toContain(TC.accordConditions.lien.replaceAll("'", "&#x27;"));

@@ -17,7 +17,7 @@ import { modifierMembre, retirerMembre } from "@/lib/admin/membres";
 import { TA } from "@/lib/admin/textes";
 import { compterTour, noterConnexion } from "@/lib/admin/usage";
 import { creer } from "@/lib/agents";
-import { CHEMINS_ADMIN_FERMES, CHEMINS_JETONS_FERMES, optionsAuth } from "@/lib/auth";
+import { CHEMINS_ADMIN_FERMES, CHEMINS_JETONS_FERMES, CHEMINS_MOT_DE_PASSE_FERMES, optionsAuth } from "@/lib/auth";
 import { preparer } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
 import { T } from "@/lib/textes";
@@ -55,8 +55,8 @@ describe("les routes HTTP de l'extension admin de Better Auth", () => {
     for (const c of ["/admin/ban-user", "/admin/impersonate-user", "/admin/set-role", "/admin/create-user", "/admin/unban-user", "/admin/list-users"]) {
       expect(CHEMINS_ADMIN_FERMES).toContain(c);
     }
-    // Avec elles, les jetons des fournisseurs et la déliaison directe (lib/fournisseurs.ts).
-    expect(optionsAuth(db).disabledPaths).toEqual([...CHEMINS_ADMIN_FERMES, ...CHEMINS_JETONS_FERMES]);
+    // Avec elles, les jetons des fournisseurs et la déliaison directe (lib/fournisseurs.ts), et la vérification du mot de passe.
+    expect(optionsAuth(db).disabledPaths).toEqual([...CHEMINS_ADMIN_FERMES, ...CHEMINS_JETONS_FERMES, ...CHEMINS_MOT_DE_PASSE_FERMES]);
   });
 
   it("ne répondent à personne, même à un superadmin qui serait aussi « admin » pour Better Auth", async () => {
