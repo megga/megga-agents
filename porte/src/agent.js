@@ -1364,12 +1364,21 @@ class AgentClient extends Conteneur {
       await this.garderWebhook(corps, signature, Date.now());
       return new Response("gardé", { status: 202 });
     }
+    let reponse;
     try {
-      return await super.fetch(new Request(requete.url, { method: "POST", body: corps, headers: requete.headers }));
+      reponse = await super.fetch(new Request(requete.url, { method: "POST", body: corps, headers: requete.headers }));
     } catch (e) {
       await this.garderWebhook(corps, signature);
       throw e;
     }
+    // Un noyau qui répond mais échoue (5xx, un arrêt en cours) : gardé et rejoué comme une erreur levée. Un message déjà
+    // lu par lui est écarté au rejeu (megga_vus) et repris par sa boîte durable (docs/base-cloudflare/whatsapp-boite.md).
+    if (reponse.status >= 500) {
+      await reponse.body?.cancel();
+      await this.garderWebhook(corps, signature);
+      return new Response("gardé", { status: 202 });
+    }
+    return reponse;
   }
 
   async garderWebhook(corps, signature, t = Date.now() + REJOUER_MS) {

@@ -53,6 +53,7 @@ A_EFFACER: dict[str, tuple[str, ...]] = {
     "megga_differes": ("personne",),
     "megga_etats": ("personne",),
     "megga_fil": ("personne",),
+    "megga_entrants": ("personne",),
     "megga_medias": ("personne",),
     "megga_rappels": ("personne",),
     "megga_regles": ("personne", "qui"),  # la règle d'un gestionnaire, ou celle qui vise la personne
@@ -76,7 +77,7 @@ HEURES: dict[str, str] = {
     "megga_contacts": "dernier_entrant", "megga_bloques": "quand", "megga_partenaires": "ajoute", "megga_differes": "quand",
     "megga_etats": "quand", "megga_fil": "quand", "megga_medias": "quand", "megga_rappels": "cree", "megga_regles": "cree",
     "megga_veilles": "cree", "megga_demandes": "cree", "megga_recherches": "cree", "megga_questions": "cree", "megga_releves": "note",
-    "megga_vus": "quand",
+    "megga_vus": "quand", "megga_entrants": "quand",
 }
 # Les lignes écrites juste après la demande (un tour en route, un message regroupé) comptent encore comme d'avant.
 MARGE_S = 300.0

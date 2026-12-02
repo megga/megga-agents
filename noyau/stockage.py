@@ -2580,6 +2580,12 @@ class Vus:
 
     def __init__(self, url: str):
         self._e, self._t = _table(url, "megga_vus", Column("id", String(100), primary_key=True), Column("quand", Float, nullable=False, index=True))
+        # La boîte durable (docs/base-cloudflare/whatsapp-boite.md) : un message reçu y est écrit avec son identifiant, dans
+        # la même transaction, avant que le noyau réponde « reçu » ; effacé une fois sa réponse partie ; repris au démarrage.
+        # Le même moteur que megga_vus (moteur() garde un moteur par adresse).
+        _, self._b = _table(url, "megga_entrants", Column("id", String(100), primary_key=True),
+                            Column("personne", String(PERSONNE), nullable=False, index=True), Column("corps", Text, nullable=False),
+                            Column("quand", Float, nullable=False))
         self._n = 0
 
     @staticmethod
@@ -2603,7 +2609,9 @@ class Vus:
         SHA-256. L'identifiant porte aussi un aléa tiré par le téléphone : le numéro ne s'y retrouve pas par essais."""
         return "sha256:" + hashlib.sha256(ident.encode("utf-8", "replace")).hexdigest()
 
-    def nouveau(self, ident: str, maintenant: float | None = None) -> bool:
+    def nouveau(self, ident: str, maintenant: float | None = None, garder: tuple[str, str] | None = None) -> bool:
+        """Vrai la première fois. `garder` (la personne, le message en JSON) : écrit dans la boîte durable avec
+        l'identifiant, dans la même transaction."""
         if not ident:
             return True
         maintenant = time.time() if maintenant is None else maintenant
@@ -2619,9 +2627,26 @@ class Vus:
                 if c.execute(select(self._t.c.id).where(self._t.c.id == self.voile(ident))).first() is not None:
                     c.execute(delete(self._t).where(self._t.c.id == ident))
                     return False
+                if garder is not None:
+                    c.execute(insert(self._b).values(id=ident, personne=garder[0][:PERSONNE], corps=garder[1], quand=maintenant))
             return True
         except IntegrityError:
             return False
+
+    def oublier(self, idents: list[str]) -> None:
+        """Les messages dont la réponse est partie (ou qui n'en auront pas) : retirés de la boîte durable."""
+        idents = [i[:100] for i in idents if i]
+        if idents:
+            with ecriture(self._e) as c:
+                c.execute(delete(self._b).where(self._b.c.id.in_(idents)))
+
+    def reprendre(self, limite_s: float, maintenant: float | None = None) -> list[str]:
+        """Au démarrage : les messages restés dans la boîte (le noyau s'est arrêté avant leur réponse), en JSON, dans
+        l'ordre d'arrivée ; ceux de plus de `limite_s` sont effacés (WhatsApp ne permet plus d'y répondre)."""
+        maintenant = time.time() if maintenant is None else maintenant
+        with ecriture(self._e) as c:
+            c.execute(delete(self._b).where(self._b.c.quand < maintenant - limite_s))
+            return [r[0] for r in c.execute(select(self._b.c.corps).order_by(self._b.c.quand))]
 
 
 class Nonces:

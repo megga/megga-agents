@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import httpx
 
@@ -91,6 +92,17 @@ class Entrant:
 
     def frais(self, maintenant: float | None = None, limite: float = FRAICHEUR_S) -> bool:
         return not self.envoye or (maintenant or time.time()) - self.envoye <= limite
+
+
+def entrant_en_json(m: Entrant) -> str:
+    """Un message reçu, pour la boîte durable du noyau (stockage.Vus, megga_entrants)."""
+    return json.dumps(asdict(m), ensure_ascii=False)
+
+
+def entrant_de_json(corps: str) -> Entrant:
+    d = json.loads(corps)
+    media = d.pop("media", None)
+    return Entrant(**d, media=Media(**media) if media else None)
 
 
 def lire_entrants(evenement: dict, numero_id: str) -> list[Entrant]:

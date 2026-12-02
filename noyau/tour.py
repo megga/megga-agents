@@ -140,6 +140,8 @@ class Conversations(Envois, Autour):
         # Un verrou par personne, tant qu'un tour la concerne ; oublié ensuite (_a_son_tour).
         self._verrous: dict[str, list] = {}
         self.taches: set[asyncio.Task] = set()
+        # La boîte durable des messages reçus (stockage.Vus, ou app.Deja sans base) : posée par l'application.
+        self.boite = None
 
     def _lancer(self, coro) -> asyncio.Task:
         t = asyncio.create_task(coro)
@@ -257,8 +259,21 @@ class Conversations(Envois, Autour):
             ecrit = asyncio.create_task(self._relancer_ecrit(dernier.id))
             try:
                 await self._tour_lu(personne, messages, role, premier)
+            except asyncio.CancelledError:
+                raise  # un arrêt : les messages restent dans la boîte durable, repris au démarrage
+            except Exception:
+                await self._oublier(messages)  # un tour en échec n'est pas rejoué sans fin
+                raise
+            else:
+                # La réponse est partie : retirés de la boîte. Un noyau qui meurt juste avant cette ligne répond deux fois au
+                # démarrage suivant, plutôt qu'aucune (docs/base-cloudflare/whatsapp-boite.md).
+                await self._oublier(messages)
             finally:
                 ecrit.cancel()
+
+    async def _oublier(self, messages: list[Entrant]) -> None:
+        if self.boite is not None:
+            await self._sans_echec(asyncio.to_thread(self.boite.oublier, [m.id for m in messages if m.id]))
 
     async def _relancer_ecrit(self, message_id: str) -> None:
         while True:

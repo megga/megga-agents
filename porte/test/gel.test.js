@@ -799,3 +799,14 @@ test("sous l'option B, aucune relance : le comportement d'avant, en attendant la
     const e = await o.a.recopie().charger();
     assert.deepEqual([e.bail, e.retires], [null, []], "aucun bail tiré");
   }));
+
+test("un webhook auquel le noyau répond 5xx est gardé pour être rejoué ; une réponse 2xx passe sans rien garder (whatsapp-boite.md, D)", async () => {
+  for (const [statut, garde] of [[500, 1], [503, 1], [200, 0]]) {
+    const o = objet({ running: true });
+    o.a.demarrer = async () => {};
+    o.c.getTcpPort = () => ({ fetch: async () => new Response("noyau", { status: statut }) });
+    const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: '{"x":1}', headers: { "x-hub-signature-256": "sha256=ab" } }));
+    assert.equal(r.status, garde ? 202 : statut);
+    assert.equal((o.stock.get("webhooks") ?? []).length, garde, `noyau en ${statut}`);
+  }
+});
