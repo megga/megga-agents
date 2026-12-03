@@ -92,6 +92,11 @@ export class Tresorerie extends DurableObject {
 
   /** Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond : l'identifiant de la réservation, ou null. */
   async reserver(estimation: number, plafond: number): Promise<string | null> {
+    // Une estimation qui n'est pas un nombre fini ne réserve rien : NaN passerait toutes les comparaisons au plafond.
+    if (!Number.isFinite(estimation) || estimation < 0 || !Number.isFinite(plafond)) {
+      console.log(JSON.stringify({ passerelle: "tresorerie-montant-illisible", temps: "reservation" }));
+      return null;
+    }
     const c = await this.compte();
     if (c.depense + reserve(c) + estimation > plafond) return null;
     const id = crypto.randomUUID();
@@ -104,7 +109,9 @@ export class Tresorerie extends DurableObject {
     const c = await this.compte();
     const i = id ? c.reservations.findIndex((r) => r.id === id) : -1;
     const reservations = i >= 0 ? [...c.reservations.slice(0, i), ...c.reservations.slice(i + 1)] : c.reservations;
-    const n = { ...c, reservations, depense: c.depense + Math.max(0, Math.round(reel)) };
+    // Un coût qui n'est pas un nombre fini compte zéro, et laisse une ligne au journal : jamais NaN dans la dépense du jour.
+    if (!Number.isFinite(reel)) console.log(JSON.stringify({ passerelle: "tresorerie-montant-illisible", temps: "reglement" }));
+    const n = { ...c, reservations, depense: c.depense + (Number.isFinite(reel) ? Math.max(0, Math.round(reel)) : 0) };
     await this.ctx.storage.put("compte", n);
     return n.depense;
   }

@@ -206,13 +206,17 @@ function anthropic(corps) {
 // « ILLISIBLE-GOOGLE » (un 200 qui n'est pas du JSON), « QUOTA-LONG-GOOGLE » (429, Retry-After d'une heure),
 // « QUOTA-COURT-GOOGLE » (429, Retry-After de 0 s, une fois par modèle), « BLOQUE-GOOGLE » (promptFeedback.blockReason),
 // « COUPE-GOOGLE » (MAX_TOKENS au milieu d'un appel d'outil), « APPEL-ILLISIBLE-GOOGLE » (un appel sans nom),
-// « PARALLELES-GOOGLE » (deux appels dans la même réponse), « DOUBLON-GOOGLE » (deux appels au même identifiant).
+// « PARALLELES-GOOGLE » (deux appels dans la même réponse), « DOUBLON-GOOGLE » (deux appels au même identifiant),
+// « COUPURE-GOOGLE » (la connexion tombe : la requête échoue sans statut), « USAGE-ETRANGE-GOOGLE » (des compteurs qui
+// ne sont pas des nombres finis et positifs), « APPEL-NUL-GOOGLE » (une part au functionCall null),
+// « PROTO-GOOGLE » (un appel d'outil à l'identifiant « __proto__ »).
 const rendusGoogle = new Map();
 const quotasGoogle = new Set();
 async function gemini(modele, corps) {
   const sys = (corps.systemInstruction?.parts ?? []).map((p) => p.text).join("\n");
   const premier = (corps.contents[0]?.parts ?? []).map((p) => p.text ?? "").join("\n");
   if (/PANNE-GOOGLE/.test(premier)) return json({ error: { code: 503, status: "UNAVAILABLE" } }, 503);
+  if (/COUPURE-GOOGLE/.test(premier)) throw new Error("connexion coupée");
   if (/ILLISIBLE-GOOGLE/.test(premier) && !/APPEL-ILLISIBLE/.test(premier)) return new Response("{pas du json", { status: 200, headers: { "content-type": "application/json" } });
   if (/QUOTA-LONG-GOOGLE/.test(premier)) return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } });
   const quota = `${modele}|${premier}`;
@@ -236,6 +240,16 @@ async function gemini(modele, corps) {
   };
   if (/COUPE-GOOGLE/.test(premier)) return signer("MAX_TOKENS", [{ text: "Je cherche" }, { functionCall: { id: "fc-coupe", name: "chercher_mails", args: { requete: "dev" } } }]);
   if (/APPEL-ILLISIBLE-GOOGLE/.test(premier)) return signer("STOP", [{ text: "Je cherche." }, { functionCall: { id: "fc-illisible", name: "", args: "requete" } }]);
+  if (/APPEL-NUL-GOOGLE/.test(premier)) return signer("STOP", [{ text: "Voilà.", functionCall: null }]);
+  if (/USAGE-ETRANGE-GOOGLE/.test(premier))
+    return new Response(
+      `{"candidates":[{"content":{"role":"model","parts":[{"text":"D'accord."}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":"140","cachedContentTokenCount":-20,"candidatesTokenCount":1e400,"thoughtsTokenCount":null},"modelVersion":"${modele}"}`,
+      { headers: { "content-type": "application/json" } },
+    );
+  if (/PROTO-GOOGLE/.test(premier)) {
+    if (corps.contents.at(-1)?.parts.some((p) => p.functionResponse)) return signer("STOP", [{ text: "Rien trouvé." }]);
+    return signer("STOP", [{ functionCall: { id: "__proto__", name: "chercher_mails", args: { requete: "devis" } } }]);
+  }
   const repondu = corps.contents.at(-1)?.parts.some((p) => p.functionResponse);
   if (/PARALLELES-GOOGLE|DOUBLON-GOOGLE/.test(premier)) {
     if (repondu) return signer("STOP", [{ text: "Les deux recherches sont faites." }]);

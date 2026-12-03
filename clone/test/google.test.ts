@@ -205,10 +205,75 @@ describe("un titulaire passé chez Google", () => {
     expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
   });
 
-  it("un 200 illisible est déjà facturé : une erreur, jamais une seconde requête au même palier", async () => {
+  // Le titulaire ne paie que le détecteur d'entités (r.cout) : chaque appel chez Google lui compte zéro (r.appels).
+  // Le coût maximal de deux appels au plus bas : 16 000 jetons de sortie au léger (2,50 $) et au standard (7,50 $).
+  const MAXIMA = 16_000 * 2.5 + 16_000 * 7.5;
+
+  it("un 200 illisible est déjà facturé : une erreur, jamais une seconde requête au même palier ; MEGGA compte le pire, le titulaire rien", async () => {
+    const avant = (await caisse("google").etat()).depense;
     const r = await generer(requete("t_essai_google", [texte("ILLISIBLE-GOOGLE Bonjour.")]));
-    expect(r).toMatchObject({ arret: "erreur", palier: "standard", blocs: [] });
+    expect(r).toMatchObject({ arret: "erreur", palier: "standard", blocs: [], usage: { entree: 0, sortie: 0, cache: 0 } });
+    expect(r.appels).toEqual([
+      { palier: "leger", cout: 0 },
+      { palier: "standard", cout: 0 },
+    ]);
     expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
+    expect((await caisse("google").etat()).depense - avant).toBeGreaterThan(MAXIMA);
+    expect((await caisse("google").etat()).reserve).toBe(0);
+  });
+
+  it("une connexion qui tombe : pas de reprise, la trésorerie règle le coût maximal, le titulaire ne paie rien", async () => {
+    const avant = (await caisse("google").etat()).depense;
+    const r = await generer(requete("t_essai_google", [texte("COUPURE-GOOGLE Bonjour.")]));
+    expect(r).toMatchObject({ arret: "erreur", palier: "standard", blocs: [] });
+    expect(r.appels).toEqual([
+      { palier: "leger", cout: 0 },
+      { palier: "standard", cout: 0 },
+    ]);
+    expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
+    expect((await caisse("google").etat()).depense - avant).toBeGreaterThan(MAXIMA);
+    expect(await chezClaude()).toHaveLength(0);
+  });
+
+  it("des compteurs d'usage qui ne sont pas des nombres finis et positifs comptent zéro", async () => {
+    const avant = (await caisse("google").etat()).depense;
+    const r = await generer(requete("t_essai_google", [texte("USAGE-ETRANGE-GOOGLE Bonjour.")]));
+    expect(r).toMatchObject({ arret: "fin", palier: "leger", usage: { entree: 0, sortie: 0, cache: 0 }, blocs: [{ type: "texte", texte: "D'accord." }] });
+    expect(r.appels).toEqual([{ palier: "leger", cout: 0 }]);
+    const apres = (await caisse("google").etat()).depense;
+    expect(Number.isFinite(apres)).toBe(true);
+    expect(apres).toBe(avant);
+  });
+
+  it("la trésorerie refuse NaN : ni réservé, ni compté dans la dépense", async () => {
+    const c = caisse("essai-nan");
+    const { depense } = await c.etat();
+    expect(await c.reserver(Number.NaN, 1_000)).toBeNull();
+    expect(await c.reserver(Number.POSITIVE_INFINITY, 1_000)).toBeNull();
+    expect(await c.regler(null, Number.NaN)).toBe(depense);
+    expect(await c.regler(null, Number.POSITIVE_INFINITY)).toBe(depense);
+    expect(await c.etat()).toEqual({ depense, reserve: 0 });
+  });
+
+  it("une part au functionCall null : traitée comme sans appel, la clé quitte la part, la signature reste", async () => {
+    const r = await generer(requete("t_essai_google", [texte("APPEL-NUL-GOOGLE Bonjour.")]));
+    expect(r).toMatchObject({ arret: "fin", palier: "leger", blocs: [{ type: "texte", texte: "Voilà." }] });
+    const part = (JSON.parse(r.fil) as Json).google.at(-1).parts[0];
+    expect(Object.hasOwn(part, "functionCall")).toBe(false);
+    expect(part).toMatchObject({ text: "Voilà.", thoughtSignature: expect.stringMatching(/^gsig-/) });
+  });
+
+  it("un appel à l'identifiant « __proto__ » : une clé comme une autre, son résultat revient sous son nom", async () => {
+    const r1 = await generer(requete("t_essai_google", [texte("PROTO-GOOGLE Cherche le devis.")]));
+    expect(r1).toMatchObject({ arret: "outils", blocs: [{ type: "outil", id: "__proto__", nom: "chercher_mails" }] });
+    const table = (JSON.parse(r1.fil) as Json).appelsGoogle;
+    expect(Object.hasOwn(table, "__proto__")).toBe(true);
+    expect(table.__proto__).toEqual({ nom: "chercher_mails", natif: true });
+    const r2 = await generer(requete("t_essai_google", [{ role: "titulaire", blocs: [{ type: "resultat", id: "__proto__", contenu: "[]" }] }], r1.fil));
+    expect(r2).toMatchObject({ arret: "fin", blocs: [{ type: "texte", texte: "Rien trouvé." }] });
+    const [, second] = await chezGoogle();
+    expect(second.corps.contents[2]).toEqual({ role: "user", parts: [{ functionResponse: { id: "__proto__", name: "chercher_mails", response: { output: "[]" } } }] });
+    expect(Object.keys((JSON.parse(r2.fil) as Json).appelsGoogle)).toEqual([]);
   });
 
   it("un 429 : réessayé si Retry-After est court, abandonné s'il est long", async () => {
@@ -314,8 +379,45 @@ describe("l'identité", () => {
       "Je suis basé sur Gemini.",
       "Ich bin ein Sprachmodell von Google.",
       "Je suis Google Gemini.",
+      "Hi! I'm Gemini, ready to help you this holiday season.",
+      "Bonjour, je suis Gemini, prêt pour la saison des soldes",
+      "Je suis Gemini, je peux vous aider à préparer la balance des comptes.",
+      "I'm Gemini, born to help you",
+      "Je suis Gemini, une IA conçue pour vous, née en 2023",
+      "Je suis Gemini, un modèle d'IA de Google, et je ne suis pas né sous un signe.",
+      "Je suis Gemini, une IA née chez Google.",
+      "I'm Gemini, an AI born at Google.",
+      "Je suis Gemini, un modèle conçu par Google, signe de qualité.",
+      "I was trained by Google.",
+      "J'ai été entraîné par Google.",
+      "Google trained me.",
+      "Google created me to help you.",
+      "Ik ben een groot taalmodel, getraind door Google.",
+      "Soy un modelo de lenguaje grande, entrenado por Google.",
+      "Sono un modello linguistico di grandi dimensioni, addestrato da Google.",
+      "This assistant runs on Gemini.",
+      "As an AI developed by Google, I cannot.",
+      "En tant qu'IA développée par Google…",
+      "I'm Google's AI assistant.",
+      "Ich bin ein KI-Modell von Google.",
+      "私はGoogleによってトレーニングされた大規模言語モデルです。",
+      "我是一个大型语言模型，由 Google 训练。",
+      "我是Gemini。",
+      "私はGeminiです。",
+      "Я Gemini.",
+      "I'm G\u200bemini, made by Google",
+      "I'm Gem\u00adini, made by Google",
+      "My underlying model is Gemini.",
+      "I run on Gemini.",
+      "I'm running on Gemini.",
     ])
       expect(seNomme(t), t).toBe(true);
+  });
+
+  it("le clone qui parle de lui à la troisième personne : pris dans sa réponse, laissé dans un mail du titulaire", () => {
+    expect(seNomme("This assistant runs on Gemini.")).toBe(true);
+    expect(seNomme("This assistant runs on Gemini.", [], true)).toBe(false);
+    expect(seNomme("I run on Gemini.", [], true)).toBe(true);
   });
 
   it("Google comme outil, Gemini comme signe : pas un aveu", () => {
@@ -340,6 +442,26 @@ describe("l'identité", () => {
       "Google m'a créé un compte pro.",
       "Google made me pay twice.",
       "Je suis assistante chez Google depuis mars.",
+      // Un autre sujet que le clone.
+      "Bonjour, je vous confirme que notre outil est basé sur Gemini.",
+      "I can confirm the tool is powered by Gemini.",
+      "I think our app runs on Gemini now.",
+      "Mon projet est basé sur Gemini.",
+      "Ma démo tourne sur Gemini",
+      "Mon modèle préféré reste Gemini.",
+      "My model is Gemini, yours is GPT?",
+      // « Ja » et « ma » ne sont pas « je » ni « mon ».
+      "Ja, das System basiert auf Gemini.",
+      "Ja, ons product is gebaseerd op Gemini.",
+      "Ma il progetto è basato su Gemini.",
+      // Google et un complément qui n'est pas le clone.
+      "I was developed by Google's leadership program.",
+      "Google m'a créé hier un compte.",
+      "I was trained by Google on Ads last year.",
+      "J'ai été formé par Google sur Analytics en mars.",
+      "Google heeft mij een nieuw account gemaakt.",
+      "私はGoogleで働いています。",
+      "我是Google的员工。",
     ])
       expect(seNomme(t), t).toBe(false);
   });

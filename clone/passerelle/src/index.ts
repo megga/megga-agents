@@ -15,7 +15,7 @@ import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reserv
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG } from "./exterieur";
-import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle } from "./google";
+import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle, tableAppels } from "./google";
 import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
@@ -75,6 +75,8 @@ interface Sortie {
   usage: { entree: number; sortie: number; cache: number; creation: number };
   long: boolean;
   appels?: Record<string, AppelGoogle>;
+  /** Peut-être facturé sans coût connu (google.ts) : la trésorerie règle le coût maximal, le titulaire ne paie rien. */
+  facturationIncertaine?: boolean;
 }
 
 /**
@@ -107,6 +109,8 @@ const textes = (m: Message[]) => m.flatMap((x) => x.blocs.map((b) => (b.type ===
 export class Passerelle extends WorkerEntrypoint<Env> {
   async generer(req: RequeteModele): Promise<ReponseModele> {
     const fil: Fil = req.fil ? (JSON.parse(req.fil) as Fil) : { v: 1, route: null, classe: "C", table: nouvelleTable(), neutre: [], natif: [] };
+    // La table des appels de Google, sans prototype : un identifiant « __proto__ » n'y touche à rien.
+    if (fil.appelsGoogle) fil.appelsGoogle = tableAppels(fil.appelsGoogle);
     fil.neutre.push(...req.nouveaux);
 
     // Un gabarit du catalogue reconnu (catalogue.ts) est un texte fixe de MEGGA : il ne compte ni pour la classe, ni pour le
@@ -273,20 +277,25 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // Un appel interrompu (une réponse illisible, une panne) règle sa réservation avant de remonter : au coût de
     // l'appel s'il a eu lieu, à zéro sinon. `paye` : ce qui reste à régler sur la réservation en cours.
     let paye = 0;
+    // Les appels peut-être facturés sans coût connu : réglés au coût maximal dans la trésorerie, jamais au titulaire.
+    let incertains = 0;
     try {
       if (route === "exterieur") {
         fil.route = "exterieur";
         fil.fournisseur = fournisseur;
         const systemeTour = { stable: systemeSortant, variable: variableSortant };
-        if (fournisseur === "google") versGoogle((fil.google ??= []), ajouts, (fil.appelsGoogle ??= {}));
+        if (fournisseur === "google") versGoogle((fil.google ??= []), ajouts, (fil.appelsGoogle ??= tableAppels()));
         else fil.natif.push(...ajouts);
         const appeler = async (p: Palier): Promise<Sortie> => {
           const s: Sortie =
             fournisseur === "google"
-              ? await appelerGoogle(this.env, p, systemeTour, fil.google ?? [], req.outils, moteur.reflexion[p], fil.appelsGoogle ?? {})
+              ? await appelerGoogle(this.env, p, systemeTour, fil.google ?? [], req.outils, moteur.reflexion[p], fil.appelsGoogle ?? tableAppels())
               : await appelerExterieur(this.env, p, systemeTour, fil.natif, req.outils, moteur.reflexion[p]);
-          paye = cout(prixDe(p, s.long), s.usage);
-          appels.push({ palier: p, cout: paye });
+          const reel = cout(prixDe(p, s.long), s.usage);
+          // La dépense du jour de MEGGA compte le pire ; le coût rendu à l'instance reste celui de l'usage (zéro).
+          paye = s.facturationIncertaine ? Math.max(reel, maximum(p)) : reel;
+          if (s.facturationIncertaine) incertains++;
+          appels.push({ palier: p, cout: reel });
           appelsUsage.push(s.usage);
           return s;
         };
@@ -320,7 +329,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         if (s.contenu.length) {
           if (fournisseur === "google") {
             (fil.google ??= []).push({ role: "model", parts: s.contenu as PartGoogle[] });
-            Object.assign((fil.appelsGoogle ??= {}), s.appels ?? {});
+            Object.assign((fil.appelsGoogle ??= tableAppels()), s.appels ?? {});
           } else fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
         }
         // 5. Le retour, ré-identifié.
@@ -378,7 +387,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
     const ext = route === "exterieur" ? { palier, ...(montee ? { montee } : {}), appels } : {};
     // Le fournisseur n'est écrit qu'au journal de la passerelle : la réponse à l'instance ne le nomme jamais.
-    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, ...(route === "exterieur" ? { fournisseur } : {}), motif, masques, arret, usage, cout: depense, identite: tu.tu, ...ext }));
+    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, ...(route === "exterieur" ? { fournisseur } : {}), motif, masques, arret, usage, cout: depense, identite: tu.tu, ...(incertains ? { incertains } : {}), ...ext }));
     return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, cout: depense, masques, motif, identite: tu.tu, ...ext };
   }
 

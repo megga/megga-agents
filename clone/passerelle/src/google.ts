@@ -46,9 +46,20 @@ export interface SortieGoogle {
   arret: "fin" | "outils" | "refus" | "erreur";
   usage: { entree: number; sortie: number; cache: number; creation: number };
   long: false;
-  /** Les appels d'outils de la réponse, par identifiant neutre : à garder au fil si la réponse y entre. */
+  /**
+   * Les appels d'outils de la réponse, par identifiant neutre : à garder au fil si la réponse y entre. Sans prototype : un
+   * identifiant « __proto__ » reste une clé comme une autre.
+   */
   appels: Record<string, AppelGoogle>;
+  /**
+   * La requête a pu être traitée, donc facturée, sans qu'on en connaisse le coût : un délai dépassé, une coupure du réseau,
+   * un 200 illisible. La trésorerie la règle alors au coût maximal de l'appel ; l'usage, lui, reste à zéro.
+   */
+  facturationIncertaine: boolean;
 }
+
+/** Une table d'appels sans prototype (« __proto__ », « constructor » y sont des identifiants comme les autres). */
+export const tableAppels = (depuis?: Record<string, AppelGoogle>): Record<string, AppelGoogle> => Object.assign(Object.create(null) as Record<string, AppelGoogle>, depuis ?? {});
 
 // Les fins qui sont un refus du modèle ou de ses filtres : la montée d'un palier peut les surmonter.
 const REFUS = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "LANGUAGE", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]);
@@ -89,7 +100,7 @@ const appelLisible = (f: unknown): boolean => {
  */
 function versBlocs(parts: PartGoogle[], pris: Record<string, AppelGoogle>): { blocs: Bloc[]; appels: Record<string, AppelGoogle> } {
   const blocs: Bloc[] = [];
-  const appels: Record<string, AppelGoogle> = {};
+  const appels = tableAppels();
   for (const p of parts) {
     if (p.thought) continue;
     if (p.functionCall) {
@@ -112,10 +123,10 @@ export async function appelerGoogle(
   outils: OutilDef[],
   reflexion: Reflexion = "moyen",
   /** Les appels du fil qui attendent encore leur résultat : leurs identifiants sont pris. */
-  pris: Record<string, AppelGoogle> = {},
+  pris: Record<string, AppelGoogle> = tableAppels(),
 ): Promise<SortieGoogle> {
   const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
-  const vide = (arret: SortieGoogle["arret"]): SortieGoogle => ({ contenu: [], blocs: [], arret, usage, long: false, appels: {} });
+  const vide = (arret: SortieGoogle["arret"], facturationIncertaine = false): SortieGoogle => ({ contenu: [], blocs: [], arret, usage, long: false, appels: tableAppels(), facturationIncertaine });
   const base = (env.GOOGLE_BASE_URL || "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
   const corps = JSON.stringify({
     // La partie stable des consignes en tête : le cache implicite de Google porte sur le début de la requête.
@@ -164,21 +175,40 @@ export async function appelerGoogle(
   }
   if (!reponse) {
     // Une erreur du fournisseur : son genre seulement, jamais le contenu de la requête.
-    console.log(JSON.stringify({ passerelle: "erreur-exterieur", fournisseur: "google", statut }));
-    return vide("erreur");
+    // Un délai dépassé, une coupure ou un 200 illisible : la requête a peut-être été facturée chez Google.
+    const facturationIncertaine = statut === "réseau" || statut === "illisible";
+    console.log(JSON.stringify({ passerelle: "erreur-exterieur", fournisseur: "google", statut, ...(facturationIncertaine ? { facturationIncertaine } : {}) }));
+    return vide("erreur", facturationIncertaine);
   }
 
-  const u = reponse.usageMetadata ?? {};
+  const u: Record<string, unknown> = reponse.usageMetadata && typeof reponse.usageMetadata === "object" ? (reponse.usageMetadata as Record<string, unknown>) : {};
+  // Chaque compteur, un nombre fini et positif ; sinon zéro, et une ligne au journal (jamais NaN dans la dépense du jour).
+  const compteur = (nom: string): number => {
+    const v = u[nom];
+    if (v === undefined) return 0;
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
+    console.log(JSON.stringify({ passerelle: "usage-illisible", fournisseur: "google", compteur: nom }));
+    return 0;
+  };
   // promptTokenCount compte aussi ce qui est lu dans le cache ; la réflexion se paie au prix de la sortie.
-  usage.cache = u.cachedContentTokenCount ?? 0;
-  usage.entree = Math.max(0, (u.promptTokenCount ?? 0) - usage.cache);
-  usage.sortie = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
+  usage.cache = compteur("cachedContentTokenCount");
+  usage.entree = Math.max(0, compteur("promptTokenCount") - usage.cache);
+  usage.sortie = compteur("candidatesTokenCount") + compteur("thoughtsTokenCount");
 
   const candidat = Array.isArray(reponse.candidates) ? reponse.candidates[0] : undefined;
   if (!candidat || typeof candidat !== "object") return vide(reponse.promptFeedback?.blockReason ? "refus" : "erreur");
   const raison = typeof candidat.finishReason === "string" ? candidat.finishReason : "";
   const brutes = candidat.content?.parts;
-  let parts = Array.isArray(brutes) ? brutes.filter((p): p is PartGoogle => !!p && typeof p === "object") : [];
+  // Un appel d'outil à null compte comme absent : la clé quitte la part (le reste, signature comprise, est gardé tel quel).
+  let parts: PartGoogle[] = Array.isArray(brutes)
+    ? brutes
+        .filter((p): p is PartGoogle => !!p && typeof p === "object" && !Array.isArray(p))
+        .map((p): PartGoogle => {
+          if (p.functionCall !== null) return p;
+          const { functionCall: _, ...reste } = p;
+          return reste;
+        })
+    : [];
   // Un appel d'outil illisible (sans nom, des arguments qui ne sont pas un objet) : toute la réponse est une erreur.
   const illisible = parts.some((p) => p.functionCall !== undefined && !appelLisible(p.functionCall));
   let arret: SortieGoogle["arret"];
@@ -192,5 +222,5 @@ export async function appelerGoogle(
     parts = parts.filter((p) => p.functionCall === undefined);
   }
   const { blocs, appels } = versBlocs(parts, pris);
-  return { contenu: parts, blocs, arret, usage, long: false, appels };
+  return { contenu: parts, blocs, arret, usage, long: false, appels, facturationIncertaine: false };
 }

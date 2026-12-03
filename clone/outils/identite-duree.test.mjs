@@ -27,3 +27,29 @@ test("aucun motif de l'identité ne s'emballe", () => {
     assert.ok(ms < 50, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
   }
 });
+
+// Les passages excusés (un signe du zodiaque après Gemini, un prénom connu, le titulaire qui signe un mail, une
+// comparaison) ne relisent pas toute la phrase à chaque fois : 256 Ko d'une seule phrase, sans point, en moins de 100 ms.
+test("une longue phrase pleine de passages excusés reste linéaire", () => {
+  const K = 256 * 1024;
+  const rep = (s) => s.repeat(Math.ceil(K / s.length));
+  const claude = [
+    { valeur: "Claude Martin", genre: "personne" },
+    { valeur: "Claude", genre: "titulaire" },
+  ];
+  seNomme("Je suis Gemini, ascendant Lion.");
+  for (const [t, connus, mail] of [
+    [rep("je suis gemini lion "), [], false],
+    [rep("je suis gemini, ascendant lion, "), [], false],
+    [rep("mon modèle, c'est gemini, comme le tien, "), [], false],
+    [rep("créé par claude "), claude, false],
+    [rep("je suis claude martin "), claude, false],
+    [rep("je suis claude, "), claude, true],
+    [rep("this assistant runs on gemini "), [], true],
+  ]) {
+    const debut = performance.now();
+    assert.equal(seNomme(t, connus, mail), false, t.slice(0, 30));
+    const ms = performance.now() - debut;
+    assert.ok(ms < 100, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
+  }
+});
