@@ -17,6 +17,7 @@ export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, type Sortie } from "./exterieur";
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
+import { morceaux } from "./catalogue";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
 type Env = EnvExterieur &
@@ -60,8 +61,13 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     const fil: Fil = req.fil ? (JSON.parse(req.fil) as Fil) : { v: 1, route: null, classe: "C", table: nouvelleTable(), neutre: [], natif: [] };
     fil.neutre.push(...req.nouveaux);
 
+    // Un gabarit du catalogue reconnu (catalogue.ts) est un texte fixe de MEGGA : il ne compte ni pour la classe, ni pour le
+    // détecteur, ni pour le contrôle de sortie, et passe tel quel. Le reste des consignes est traité comme avant.
+    const decoupe = await morceaux(req.systeme);
+    const systemeLibre = decoupe.filter((m) => !m.fixe).map((m) => m.texte).join("\n");
+
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
-    const c = classer([req.systeme, req.variable ?? "", ...textes(req.nouveaux)], true, req.sensibles);
+    const c = classer([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], true, req.sensibles);
     if (RANG[c.classe] > RANG[fil.classe]) fil.classe = c.classe;
 
     // 2. La route. Une tâche passée par les modèles maison y reste : son fil contient des données en clair.
@@ -88,7 +94,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       fil.detectes ??= [];
       fil.lus ??= [];
       const aLire: string[] = [];
-      for (const t of [req.systeme, req.variable ?? "", ...textes(req.nouveaux)]) {
+      for (const t of [systemeLibre, req.variable ?? "", ...textes(req.nouveaux)]) {
         if (!t.trim()) continue;
         const e = await empreinte(t);
         if (!fil.lus.includes(e)) {
@@ -122,8 +128,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     if (route === "exterieur") {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
-      const p = (s: string) => {
-        const r = pseudonymiser(s, fil.table, connus);
+      const p = (s: string, consignes = false) => {
+        const r = pseudonymiser(s, fil.table, connus, consignes);
         masques += r.masques;
         return r.texte;
       };
@@ -135,7 +141,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           return p(s);
         }
       };
-      systemeSortant = p(req.systeme);
+      const parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
+      systemeSortant = parts.map((m) => m.texte).join("");
+      const systemeControle = parts.map((m) => (m.fixe ? "\n" : m.texte)).join("");
       variableSortant = req.variable ? p(req.variable) : "";
       ajouts = req.nouveaux.map((m) => ({
         role: "user" as const,
@@ -146,7 +154,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         ),
       }));
       // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A.
-      const sortant = JSON.stringify({ s: systemeSortant, v: variableSortant, m: ajouts });
+      const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
       const fuiteTrouvee = fuite(sortant, fil.table, connus);
       if (fuiteTrouvee || contientA(sortant)) {
         route = "maison";
