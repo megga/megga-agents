@@ -27,6 +27,7 @@ from packs.immobilier.relations import Relations
 from packs.immobilier.visiteurs import delai_suivi, lire_demande, slug_de_chemin
 from test_app import FauxAgent, attendre
 from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLite et Postgres)
+from attente import finir
 
 GREG = "+41790000001"
 JULIEN = "+41790000009"
@@ -195,8 +196,7 @@ def monde(tmp_path):
 
 
 async def fini(c: Conversations):
-    while c.taches:
-        await asyncio.gather(*list(c.taches), return_exceptions=True)
+    await finir(c.taches)
 
 
 # Le stockage, sous SQLite et sous Postgres

@@ -19,6 +19,7 @@ from noyau.config import lire
 from noyau.tour import Conversations
 from test_app import CONF, FauxExpediteur, corps, signe
 from test_lot5 import ADMIN, MEGGA, FaussePorte, FauxModele, jeton_client, nouveau_client
+from attente import finir
 
 INTERNE = {"x-megga-interne": "jeton"}
 MOI = "+41790000000"
@@ -63,8 +64,7 @@ def ecrire(t, app, texte, ident):
     t.post("/whatsapp", content=c, headers=signe(c))
 
     async def tout():
-        while app.state.taches:
-            await asyncio.gather(*list(app.state.taches), return_exceptions=True)
+        await finir(app.state.taches)
 
     t.portal.call(tout)
 
@@ -144,8 +144,7 @@ def tour_complet(c, personne, entrants):
     """Un tour, puis les écritures de suivi faites en arrière-plan."""
     async def tout():
         await c._tour(personne, entrants)
-        while c.taches:
-            await asyncio.gather(*list(c.taches), return_exceptions=True)
+        await finir(c.taches)
 
     asyncio.run(tout())
 
@@ -218,8 +217,7 @@ def test_le_suivi_ne_retarde_pas_la_reponse(tmp_path):
         await c._tour(MOI, [Entrant(id="w1", de=MOI, texte="Bonjour", envoye=time.time(), genre="text")])
         assert exp.envois == [(MOI, "Bien reçu.")] and fil.notes == []  # parti, alors que le fil attend encore
         libre.set()
-        while c.taches:
-            await asyncio.gather(*list(c.taches), return_exceptions=True)
+        await finir(c.taches)
 
     asyncio.run(tout())
     assert [n[1:3] for n in fil.notes] == [("recu", "texte"), ("envoye", "texte")]
@@ -245,8 +243,7 @@ def test_le_fil_montre_tout_ce_que_la_personne_a_vecu(tmp_path):
 
     async def tout():
         assert await c.ecrire_de_soi_meme(MOI, "Rappel : appeler l'agence", "rappel") == "libre"
-        while c.taches:
-            await asyncio.gather(*list(c.taches), return_exceptions=True)
+        await finir(c.taches)
 
     asyncio.run(tout())
     assert [(m["sens"], m["genre"], m["texte"]) for m in fil.messages(MOI)] == [("envoye", "rappel", "Rappel : appeler l'agence")]
