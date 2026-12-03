@@ -813,7 +813,7 @@ export async function vectoriser(m: Magasin): Promise<number> {
 // ---------- Chercher ----------
 
 /** Les mots d'un texte, sans accents, en minuscules, de trois lettres au moins (ou d'un nombre de deux chiffres). */
-const motsDe = (t: string) =>
+export const motsDe = (t: string) =>
   new Set(
     t
       .normalize("NFD")
