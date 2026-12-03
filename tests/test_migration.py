@@ -568,7 +568,8 @@ def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, mon
     ouverte = b.harnais("migrer?genre=aller")
     assert ouverte["lignee"] == 2, ouverte
     code, copie_s = b.service_migration(neon.url)
-    assert code == 0, (b.dossier / "amorce.log")
+    # Le journal de l'amorce ne garde que des comptes, des durées et la raison d'un refus (amorce.py) : sa fin dit pourquoi.
+    assert code == 0, (b.dossier / "amorce.log").read_text(encoding="utf-8")[-3000:]
     assert b.harnais("terminer_migration") == {"suite": "verification"}
     copie = b.harnais("migration", "GET")["copie"]
     assert copie["effacees"] == 1 and copie["touchees"] and copie["ecarts"] == [], copie
