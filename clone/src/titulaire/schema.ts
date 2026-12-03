@@ -2,7 +2,14 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 17;
+export const VERSION_SCHEMA = 18;
+
+/**
+ * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
+ * profil choisi à l'onboarding (Zephi avant lui), écrits une seule fois. Posée à la naissance et par la migration 18 ;
+ * rejouée, elle ne change rien.
+ */
+export const PREMIER_AGENT = "INSERT OR IGNORE INTO agents (id, cree_le, maj_le) VALUES (1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000)";
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -73,6 +80,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   16: ["ALTER TABLE taches ADD COLUMN services TEXT"],
   // Lot 6 de l'audit (l'onboarding de la console) : l'avatar importé, dans sa propre table (rien à migrer).
   17: [],
+  // Lot A du multi-agents : les agents, une table neuve (SCHEMA) ; le clone d'avant devient le premier agent, sans rien
+  // déplacer (son nom et son image restent au profil) ; chaque tâche garde l'agent qui l'a menée (NULL : le premier).
+  18: ["ALTER TABLE taches ADD COLUMN agent INTEGER", PREMIER_AGENT],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -84,6 +94,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHE
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
 -- La page Utilisation (docs/clone-agent/25) lit les tâches de la période.
 CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
+-- Les tâches d'un agent (lot A du multi-agents) : sa suppression, sa part de la page Utilisation.
+CREATE INDEX IF NOT EXISTS taches_agent ON taches (agent);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -96,6 +108,7 @@ export const PREUVES: [number, string, string][] = [
   [11, "serveurs", "connexion_c"],
   [12, "taches", "masques"],
   [15, "taches", "services"],
+  [17, "taches", "agent"],
 ];
 
 export const SCHEMA = `
@@ -157,11 +170,22 @@ CREATE TABLE IF NOT EXISTS questions (
 
 -- Le travail du clone. services : les applications que la tâche a utilisées (gmail, google_agenda, un service tiers), en
 -- JSON, pour la page Utilisation ; des identifiants seulement ; NULL pour une tâche d'avant ce suivi (schéma 15 et avant).
+-- agent : l'agent qui a mené la tâche (lot A du multi-agents) ; NULL pour le premier, le clone.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
   cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
-  services TEXT);
+  services TEXT, agent INTEGER);
+-- Les agents du titulaire (lot A du multi-agents, agents.ts). Le premier (id 1) est le clone : ses colonnes restent vides,
+-- son prénom et son image sont ceux du profil. Pour les autres : prenom_c ; specialite_c, un spécialiste du catalogue
+-- ({"catalogue": identifiant}) ou un texte libre ({"libre": texte}) ; consigne_c, le texte libre du titulaire (jamais le
+-- gabarit d'un spécialiste, relu du catalogue à chaque tâche) ; outils, les noms des outils permis, en JSON (des
+-- identifiants de MEGGA seulement) ; couleur ; image, son genre en clair (mascotte, importee) pour ne pas ouvrir l'image
+-- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON. Un identifiant ne resert jamais (AUTOINCREMENT) :
+-- les tâches d'un agent supprimé ne passent pas à un autre.
+CREATE TABLE IF NOT EXISTS agents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (

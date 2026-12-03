@@ -29,6 +29,7 @@ import {
 } from "./autonomie";
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
+import * as agents from "./agents";
 import { envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
@@ -71,7 +72,7 @@ import * as regles from "./regles";
 import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
-import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
+import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
@@ -171,6 +172,8 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("offre", i.offre);
     m.poser("pause", 0);
     m.poser("cree_le", Date.now());
+    // Le clone qui naît est son premier agent (agents.ts).
+    m.sql(PREMIER_AGENT);
     await m.planifier("point_du_jour", prochainHoraire(config.clone.point_du_jour, config.fuseau, Date.now()));
   }
 
@@ -270,7 +273,7 @@ export class Titulaire extends DurableObject<Env> {
   /** La page Utilisation (docs/clone-agent/25) : les crédits de la période, jour par jour, par application et par agent. */
   async utilisation(): Promise<Utilisation> {
     this.m.titulaire;
-    return utilisation(this.m);
+    return await utilisation(this.m);
   }
 
   // ---------- L'abonnement (lot 3 de l'audit) ----------
@@ -859,6 +862,58 @@ export class Titulaire extends DurableObject<Env> {
       m.cartes = [];
       await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes);
       return canal === "app" && cartes.length ? { ...r, cartes } : r;
+    });
+  }
+
+  // ---------- Les agents (lot A du multi-agents, agents.ts) ----------
+
+  /** Les agents du titulaire : le clone d'abord, puis ceux qu'il a créés. */
+  async agents(): Promise<agents.Agent[]> {
+    this.m.titulaire;
+    return agents.lister(this.m);
+  }
+
+  async creerAgent(corps: Record<string, unknown>): Promise<agents.Ecriture> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return agents.creer(this.m, corps);
+    });
+  }
+
+  async modifierAgent(id: number, corps: Record<string, unknown>): Promise<agents.Ecriture> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return agents.modifier(this.m, id, corps);
+    });
+  }
+
+  /** Supprimer un agent efface ses données ; le premier, le clone, ne se supprime pas. */
+  async supprimerAgent(id: number) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return agents.supprimer(this.m, id);
+    });
+  }
+
+  /** L'image importée d'un agent (son type et ses octets en base64), ou null. */
+  async imageAgent(id: number): Promise<{ type: string; image: string } | null> {
+    this.m.titulaire;
+    return agents.imageDe(this.m, id);
+  }
+
+  /**
+   * Une demande du titulaire à l'un de ses agents : la tâche tourne avec les consignes et les outils de cet agent, sous la
+   * même décision d'autonomie. Le premier agent est le clone : sa demande est celle de la conversation.
+   */
+  async messageAgent(id: number, texte: string): Promise<ResultatTache | { statut: 404 | 409; erreur: string }> {
+    if (id === agents.PREMIER) return this.message(texte);
+    this.m.titulaire;
+    // Un agent qui n'existe pas ne compte pas dans le débit des messages.
+    if (!agents.existe(this.m, id)) return { statut: 404, erreur: "agent introuvable" };
+    this.debit();
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return agents.demander(this.m, id, texte);
     });
   }
 
@@ -1609,7 +1664,8 @@ export class Titulaire extends DurableObject<Env> {
 
   async exporter() {
     this.m.titulaire;
-    return lectures.exporter(this.m);
+    // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
