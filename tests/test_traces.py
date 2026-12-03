@@ -71,9 +71,9 @@ def sans_cle_jwt(monkeypatch):
     monkeypatch.delenv("JWT_VERIFICATION_KEY")
 
 
-def serveur(tmp_path, appels=(("heure_de_zurich", "{}"),), outils=(heure_de_zurich,), **env):
+def serveur(tmp_path, appels=(("heure_de_zurich", "{}"),), outils=(heure_de_zurich,), nom=None, **env):
     url = f"sqlite:///{tmp_path}/client.db"
-    agent = Agent(id="exemple", model=modele_outil(appels), tools=list(outils), db=stockage.base_agno(url), telemetry=False)
+    agent = Agent(id="exemple", name=nom, model=modele_outil(appels), tools=list(outils), db=stockage.base_agno(url), telemetry=False)
     app = creer({"CLIENT_CONFIG": json.dumps(SANS_WHATSAPP), "DATABASE_URL": url, "INTERNE_TOKEN": "interne", **env},
                 agent=agent, expediteur=FauxExpediteur(), attente=0.01)
     return TestClient(app), url, agent.db
@@ -270,3 +270,97 @@ def test_avec_cle_et_jeton_l_api_d_agentos_repond(tmp_path):
     jeton = jwt.encode({"sub": "console", "scopes": ["agent_os:admin"], "exp": int(time.time()) + 300}, privee, algorithm="RS256")
     assert t.get("/traces").status_code == 401
     assert t.get("/traces", headers={"authorization": f"Bearer {jeton}"}).status_code == 200
+
+
+async def outil_lent() -> str:
+    """Un outil plus lent que le délai de l'API."""
+    await asyncio.sleep(1.5)
+    return "ok"
+
+
+def sans_run_id(url):
+    return [l for l in lignes(url, "agno_traces") if not l["run_id"]]
+
+
+def test_un_tour_coupe_par_le_delai_n_ecrit_rien(tmp_path):
+    t, url, _ = serveur(tmp_path, appels=(("outil_lent", "{}"),), outils=(outil_lent,))
+    t.app.state.conversations.delai_api = 0.3
+    _, entete = nouvelle_cle(url)
+    t.post("/api/messages", headers=entete, json={"personne": PERSONNE, "texte": f"{NOM} ?"})
+    time.sleep(2)  # le tour coupé finit quand même, en fond
+    traces.vider()
+    assert lignes(url, "agno_traces") == [] and lignes(url, "agno_spans") == []
+    effacement.effacer(url, f"api:dossier:{PERSONNE}")
+    assert lignes(url, "agno_traces") == [] and lignes(url, "agno_spans") == []
+
+
+VU_PENDANT = []
+
+
+async def outil_qui_regarde() -> str:
+    """Pendant le tour : les spans déjà finis partent, mais attendent leur racine hors de la base."""
+    await asyncio.to_thread(traces.vider)
+    VU_PENDANT.append(len(lignes(URL_COURANTE[0], "agno_spans")))
+    return "ok"
+
+
+URL_COURANTE = []
+
+
+def test_les_enfants_attendent_leur_racine(tmp_path):
+    t, url, _ = serveur(tmp_path, appels=(("outil_qui_regarde", "{}"),), outils=(outil_qui_regarde,))
+    URL_COURANTE[:] = [url]
+    VU_PENDANT.clear()
+    un_tour(t, url)
+    assert VU_PENDANT == [0]  # le premier appel du modèle était fini et exporté, rien n'était écrit
+    spans = lignes(url, "agno_spans")
+    assert len(spans) >= 4 and {s["trace_id"] for s in spans} == {lignes(url, "agno_traces")[0]["trace_id"]}
+    assert not sans_run_id(url) and traces._MASQUEE.attente == {}
+
+
+async def outil_debordant() -> str:
+    """Pendant le tour, d'autres tours le poussent hors du tri (débordement)."""
+    await asyncio.to_thread(traces.vider)
+    for i in range(traces._TRI.GARDE + 1):
+        traces._TRI.gardees[format(i + 1, "032x")] = None
+        while len(traces._TRI.gardees) > traces._TRI.GARDE:
+            traces._TRI.gardees.popitem(last=False)
+    return "ok"
+
+
+def test_debordement_du_tri_rien_de_partiel(tmp_path, monkeypatch):
+    monkeypatch.setattr(traces._TRI, "GARDE", 2)
+    t, url, _ = serveur(tmp_path, appels=(("outil_debordant", "{}"),), outils=(outil_debordant,))
+    un_tour(t, url)
+    assert lignes(url, "agno_traces") == [] and lignes(url, "agno_spans") == []
+    assert traces._MASQUEE.attente == {}
+
+
+def test_la_purge_emporte_les_spans_orphelins_et_vieux(tmp_path):
+    t, url, base = serveur(tmp_path)
+    un_tour(t, url)
+    un_tour(t, url, personne="autre")
+    une, autre = [l["trace_id"] for l in lignes(url, "agno_traces")]
+    vieux = next(s["span_id"] for s in lignes(url, "agno_spans") if s["trace_id"] == autre)
+    with create_engine(url).begin() as c:
+        c.execute(text("delete from agno_traces where trace_id = :t"), {"t": une})  # ses spans deviennent orphelins
+        c.execute(text("update agno_spans set created_at = '2000-01-01T00:00:00+00:00' where span_id = :s"), {"s": vieux})
+    assert traces.purger(base, jours=30) == 0  # aucune trace vieille
+    restes = lignes(url, "agno_spans")
+    assert restes and {s["trace_id"] for s in restes} == {autre} and vieux not in {s["span_id"] for s in restes}
+
+
+def test_le_nom_de_l_agent_ne_reste_pas(tmp_path):
+    t, url, _ = serveur(tmp_path, nom="Marguerite Duplessis")
+    un_tour(t, url)
+    noms = {s["name"] for s in lignes(url, "agno_spans")}
+    assert "agent.arun" in noms and lignes(url, "agno_traces")[0]["name"] == "agent.arun"
+    brut = json.dumps([lignes(url, "agno_spans"), lignes(url, "agno_traces")], ensure_ascii=False, default=str)
+    assert "Marguerite" not in brut and "Duplessis" not in brut
+
+
+def test_remettre_a_zero_vide_le_tri():
+    traces._TRI.gardees["0" * 32] = None
+    traces._MASQUEE.attente["0" * 32] = []
+    traces.remettre_a_zero()
+    assert not traces._TRI.gardees and not traces._MASQUEE.attente

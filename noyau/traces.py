@@ -18,7 +18,7 @@ import time
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 
 from .garde import masquer_secrets
 
@@ -37,8 +37,7 @@ CACHER = ("OPENINFERENCE_HIDE_INPUTS", "OPENINFERENCE_HIDE_OUTPUTS", "OPENINFERE
 
 # Les seuls attributs gardés : la structure, jamais un contenu ni une personne.
 _GARDES = re.compile(r"^(openinference\.span\.kind|llm\.model_name|llm\.provider|llm\.system|llm\.token_count\..+"
-                     r"|tool\.name|agno\.agent\.id|agno\.team\.id|agno\.workflow\.id|agno\.run\.id|agno\.tools|graph\.node\.id"
-                     r"|llm\.output_messages\.\d+\.message\.tool_calls\.\d+\.tool_call\.function\.name)$")
+                     r"|tool\.name|agno\.agent\.id|agno\.team\.id|agno\.workflow\.id|agno\.run\.id|agno\.tools|graph\.node\.id)$")
 
 
 def masquer(valeur):
@@ -91,35 +90,75 @@ _TRI = TriDesTraces()
 
 
 class BaseMasquee:
-    """La base d'Agno vue par l'exportateur des traces : les spans y arrivent réduits à leur structure. Une seule par
-    processus (le fournisseur d'OpenTelemetry est global) : `cible` suit la dernière base activée."""
+    """La base d'Agno vue par l'exportateur des traces. Une seule par processus (le fournisseur d'OpenTelemetry est
+    global) : `cible` suit la base activée.
+
+    Une trace s'écrit d'un seul coup, à l'arrivée de sa racine, ou pas du tout : les spans enfants exportés avant elle
+    (un lot part toutes les 5 s, un tour peut durer plus) attendent en mémoire, bornée. À l'arrivée de la racine, la
+    trace et tous ses spans sont écrits si la racine porte un run_id (OpenInference ne le pose qu'après un tour réussi) ;
+    sinon (un tour coupé par le délai, en échec), rien. Une trace sortie du tri en cours de tour (débordement), ou dont
+    l'attente déborde, n'écrit rien non plus : aucune trace partielle, aucun span orphelin, rien sans run_id."""
+
+    EN_ATTENTE = 1_000  # traces dont on attend la racine
+    PAR_TRACE = 5_000  # spans retenus par trace ; au-delà, la trace n'est pas écrite
 
     def __init__(self):
         self.cible = None
+        self.attente: OrderedDict[str, list] = OrderedDict()
+        self.trop: set[str] = set()
 
     def upsert_trace(self, trace):
-        if trace.trace_id not in _TRI.gardees:
-            return None
-        trace.name = masquer_secrets(trace.name)
-        # La personne ne reste pas : le run_id mène à agno_runs, qui la porte et qu'efface l'effacement.
-        trace.user_id = None
-        trace.session_id = None
-        return self.cible.upsert_trace(trace)
+        return None  # la trace est écrite avec ses spans, à l'arrivée de la racine (create_spans)
 
     def create_spans(self, spans):
-        spans = [s for s in spans if s.trace_id in _TRI.gardees]
-        if not spans:
-            return None
+        from agno.tracing.schemas import create_trace_from_spans
+
+        for tid in {s.trace_id for s in spans}:
+            if tid not in _TRI.gardees:  # un agent annexe, ou sorti du tri en cours de tour
+                self.attente.pop(tid, None)
+                continue
+            retenus = self.attente.pop(tid, [])
+            retenus += [s for s in spans if s.trace_id == tid]
+            racine = next((s for s in retenus if not s.parent_span_id), None)
+            if racine is None:
+                if len(retenus) <= self.PAR_TRACE and tid not in self.trop:
+                    self.attente[tid] = retenus
+                    while len(self.attente) > self.EN_ATTENTE:
+                        self.attente.popitem(last=False)
+                else:
+                    self.trop.add(tid)  # trop long : la trace ne sera pas écrite
+                continue
+            if tid in self.trop or not (racine.attributes or {}).get("agno.run.id"):
+                self.trop.discard(tid)
+                continue
+            self.ecrire(create_trace_from_spans(retenus), retenus)
+        return None
+
+    def ecrire(self, trace, spans) -> None:
         for s in spans:
-            s.name = masquer_secrets(s.name)
+            s.name = nom_generique(s)
             # Le texte d'une erreur (celui d'une exception d'outil, d'une validation) porte ce qu'on a écrit : il part ;
             # status_code et le statut de la trace gardent l'échec.
             s.status_message = None
             s.attributes = structure(s.attributes)
-        return self.cible.create_spans(spans)
+        trace.name = next(s.name for s in spans if not s.parent_span_id)
+        # La personne ne reste pas : le run_id mène à agno_runs, qui la porte et qu'efface l'effacement.
+        trace.user_id = None
+        trace.session_id = None
+        self.cible.upsert_trace(trace)
+        self.cible.create_spans(spans)
 
     def __getattr__(self, nom):
         return getattr(self.cible, nom)
+
+
+def nom_generique(span) -> str:
+    """Le nom d'un span sans celui que le client donne à son agent : « Alix.arun » devient « agent.arun ». Les noms de
+    fonctions d'outils et de classes de modèles restent (ils viennent du code et de la configuration)."""
+    genre = (span.attributes or {}).get("openinference.span.kind")
+    if genre in ("AGENT", "CHAIN"):
+        return f"{'equipe' if 'agno.team.id' in (span.attributes or {}) else 'agent'}.{span.name.rsplit('.', 1)[-1]}"
+    return masquer_secrets(span.name)
 
 
 _MASQUEE = BaseMasquee()
@@ -163,6 +202,9 @@ def remettre_a_zero() -> None:
     """Pour les essais : les spans en attente sont écrits, puis plus aucune base n'est active ; la suivante peut l'être."""
     vider()
     _MASQUEE.cible = None
+    _MASQUEE.attente.clear()
+    _MASQUEE.trop.clear()
+    _TRI.gardees.clear()
 
 
 def actives() -> bool:
@@ -220,7 +262,9 @@ def purger(db, jours: int = JOURS) -> int:
     spans = db._get_table(table_type="spans", create_table_if_not_found=False)
     vieilles = select(traces.c.trace_id).where(traces.c.created_at < limite)
     with db.Session() as s, s.begin():
-        s.execute(delete(spans).where(spans.c.trace_id.in_(vieilles)))
+        # Les spans des vieilles traces, même récents ; ceux qui sont vieux eux-mêmes ; ceux qu'aucune trace ne porte.
+        s.execute(delete(spans).where(or_(spans.c.trace_id.in_(vieilles), spans.c.created_at < limite,
+                                          spans.c.trace_id.not_in(select(traces.c.trace_id)))))
         n = s.execute(delete(traces).where(traces.c.created_at < limite)).rowcount or 0
     DERNIERE_PURGE = time.time()
     return n
