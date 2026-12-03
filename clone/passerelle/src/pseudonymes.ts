@@ -82,8 +82,12 @@ export interface Resultat {
   masques: number;
 }
 
-/** Pseudonymise un texte. La table est complétée en place. */
-export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Resultat {
+/**
+ * Pseudonymise un texte. La table est complétée en place. `consignes` : les consignes du système, où la fin d'une ligne et
+ * le début de la suivante (« …Assistant\nWhen you write ») ne font pas un nom ; partout ailleurs (messages, résultats
+ * d'outils, dossier du tour), un nom coupé par une ligne (« Julie\nMartin », un e-mail coupé à 72 colonnes) est masqué.
+ */
+export function pseudonymiser(texte: string, table: Table, connus: Connu[], consignes = false): Resultat {
   let masques = 0;
   const compter = (j: string) => {
     masques++;
@@ -134,7 +138,8 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
   }
   valeurs.sort((a, b) => b.valeur.length - a.valeur.length);
   for (const v of valeurs) {
-    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.valeur)}(?![${LETTRE}])`, "giu");
+    // Une valeur connue est trouvée même coupée par une ligne (« Claire\nBernard ») : sinon son prénom seul serait masqué.
+    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.valeur.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
     t = remplacerHorsJetons(t, motif, () => {
       if (v.genre === "PRENOM" && v.prenomDe) {
         // Le prénom porte le même numéro que la personne : le modèle voit le lien, pas le nom.
@@ -195,16 +200,17 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
   t = remplacerHorsJetons(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s+)${MOT_PROPRE}(?:\\s+${MOT_PROPRE})?`, "gu"), (m) =>
     PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? m : compter(jetonDe(table, m, "PERSONNE")),
   );
-  // Un nom tient sur une ligne : la fin d'une ligne et le début de la suivante (« …Assistant\nWhen you write ») n'en font
-  // pas un. Le jeton prend le texte tel qu'il est écrit, espaces compris, pour que la table ne garde que ce qui est masqué.
-  t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:[^\\S\\r\\n]+${MOT_PROPRE})+`, "gu"), (m) => {
+  // Dans les consignes, un nom tient sur une ligne (voir plus haut). Le jeton prend le texte tel qu'il est écrit, espaces et
+  // retours à la ligne compris, pour que la table ne garde que ce qui est vraiment masqué.
+  const ENTRE = consignes ? "[^\\S\\r\\n]+" : "\\s+";
+  t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:${ENTRE}${MOT_PROPRE})+`, "gu"), (m) => {
     const mots = [...m.matchAll(/\S+/g)];
     let i = 0;
     while (i < mots.length && PAS_DES_NOMS.has(mots[i][0])) i++;
     const reste = mots.length - i;
     if (reste === 0 || (reste === 1 && i === 0)) return m;
     const debut = mots[i].index ?? 0;
-    return m.slice(0, debut) + compter(jetonDe(table, m.slice(debut), reste >= 2 ? "PERSONNE" : "PRENOM"));
+    return m.slice(0, debut) + compter(jetonDe(table, m.slice(debut).replace(/\s+/g, " "), reste >= 2 ? "PERSONNE" : "PRENOM"));
   });
   t = remplacerHorsJetons(
     t,
@@ -247,7 +253,7 @@ export function fuite(sortantBrut: string, table: Table, connus: Connu[]): strin
   for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: c.valeur.trim().split(/\s+/)[0], g: c.genre });
   for (const { v, g } of valeurs) {
     if (!v || v.length < 3) continue;
-    if (new RegExp(`(?<![${LETTRE}])${echapper(v)}(?![${LETTRE}])`, "iu").test(sortant)) return g;
+    if (new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "iu").test(sortant)) return g;
   }
   return null;
 }

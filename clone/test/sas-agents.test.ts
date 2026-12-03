@@ -28,10 +28,12 @@ async function agent(courriel: string, specialite: unknown) {
 describe("le sas et les consignes des agents", () => {
   for (const [nom, specialite] of [
     ["du catalogue", { catalogue: "finance-bookkeeper-controller" }],
+    // Un gabarit dont le vocabulaire (« password ») classerait la tâche en A s'il était lu comme une donnée.
+    ["du catalogue au vocabulaire sensible", { catalogue: "engineering-identity-access-engineer" }],
     ["à spécialité libre", { libre: "Assistant" }],
   ] as const) {
     it(`un agent ${nom} : ses consignes passent sans fuite, sa tâche part vers l'extérieur`, async () => {
-      const titulaire = await agent(`sas-agent-${"catalogue" in specialite ? "catalogue" : "libre"}@exemple.fr`, specialite);
+      const titulaire = await agent(`sas-agent-${"catalogue" in specialite ? specialite.catalogue : "libre"}@exemple.fr`, specialite);
       await dans(titulaire, async (m) => {
         const vrai = m as unknown as VraiMagasin;
         const tache = await tacheDe(vrai, 2, "Prépare le point de la semaine.", false);
@@ -47,9 +49,9 @@ describe("le sas et les consignes des agents", () => {
 });
 
 describe("le sas : un nom tient sur une ligne, une valeur masquée l'est partout", () => {
-  it("la fin d'une ligne et le début de la suivante ne font pas un nom", () => {
+  it("dans les consignes, la fin d'une ligne et le début de la suivante ne font pas un nom", () => {
     const table = nouvelleTable();
-    const r = pseudonymiser("Your role: Assistant\nWhen you write, sign.", table, []);
+    const r = pseudonymiser("Your role: Assistant\nWhen you write, sign.", table, [], true);
     expect(r.texte).toBe("Your role: Assistant\nWhen you write, sign.");
     expect(table.jetons).toEqual({});
   });
@@ -81,5 +83,29 @@ describe("les gabarits du catalogue dans le sas", () => {
     expect((await morceaux(`Avant Julie Martin\n<role>\n${role}\n</role>\nAprès`)).filter((m) => m.fixe).map((m) => m.texte)).toEqual([role]);
     expect((await morceaux(`<role>\n${role} Julie Martin\n</role>`)).every((m) => !m.fixe)).toBe(true);
     expect((await morceaux(role)).every((m) => !m.fixe)).toBe(true);
+  });
+});
+
+describe("le sas : un nom coupé par une ligne, hors des consignes", () => {
+  for (const texte of ["Ce matin Claire\nBernard m'a écrit.", "Cordialement,\nJulie\nMartin\nDirectrice", "Signé Anne-Sophie\nLefèvre, notaire"]) {
+    it(`masqué dans un message : ${JSON.stringify(texte)}`, () => {
+      const table = nouvelleTable();
+      const r = pseudonymiser(texte, table, []);
+      expect(r.texte).not.toMatch(/Bernard|Martin|Lefèvre/);
+      expect(fuite(JSON.stringify(r.texte), table, [])).toBeNull();
+    });
+  }
+
+  it("les arguments d'un outil tiers, joints par des retours à la ligne, comptent un nom coupé", () => {
+    expect(pseudonymiser("contacts\nJulie\nMartin", nouvelleTable(), []).masques).toBeGreaterThan(0);
+  });
+
+  it("une valeur connue coupée par une ligne est masquée entière, pas son prénom seul", () => {
+    const table = nouvelleTable();
+    const r = pseudonymiser("Ce matin Claire\nBernard m'a écrit. Cordialement,\nJulie\nMartin", table, [
+      { genre: "personne", valeur: "Claire Bernard" },
+      { genre: "titulaire", valeur: "Julie Martin" },
+    ]);
+    expect(r.texte).toBe("Ce matin [PERSONNE_1] m'a écrit. Cordialement,\n[TITULAIRE]");
   });
 });
