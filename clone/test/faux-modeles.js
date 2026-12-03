@@ -1,5 +1,5 @@
 // Un faux fournisseur de modèles, pour les essais : il parle le format de l'API de messages d'Anthropic
-// (/v1/messages) et celui des modèles maison (« compatible OpenAI », /maison/v1/chat/completions), répond par des
+// (/v1/messages), celui de Google (generateContent) et celui des modèles maison (« compatible OpenAI », /maison/v1/chat/completions), répond par des
 // scénarios fixes, et note chaque requête reçue. Toute la sortie réseau de la passerelle (et, sous le nom
 // « garde-sortie », celle de la porte et des instances) arrive ici : c'est ce qui permet de vérifier, octet par
 // octet, ce qui quitterait la zone.
@@ -227,6 +227,93 @@ function anthropic(corps) {
     stop_sequence: null,
     usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   });
+}
+
+// Le faux Google (generateContent) : la requête est traduite au format de Claude, jouée par les mêmes scénarios, et la
+// réponse rendue au format de Google, une signature de réflexion sur la première part. Chaque tour du modèle renvoyé doit
+// être celui qu'il a rendu, octet pour octet (sinon MISSING_THOUGHT_SIGNATURE, comme chez Google). « PANNE-GOOGLE » : 503 ;
+// « SANS-ID » dans les consignes : des appels d'outils sans identifiant. Les autres scénarios, au premier message :
+// « ILLISIBLE-GOOGLE » (un 200 qui n'est pas du JSON), « QUOTA-LONG-GOOGLE » (429, Retry-After d'une heure),
+// « QUOTA-COURT-GOOGLE » (429, Retry-After de 0 s, une fois par modèle), « BLOQUE-GOOGLE » (promptFeedback.blockReason),
+// « COUPE-GOOGLE » (MAX_TOKENS au milieu d'un appel d'outil), « APPEL-ILLISIBLE-GOOGLE » (un appel sans nom),
+// « PARALLELES-GOOGLE » (deux appels dans la même réponse), « DOUBLON-GOOGLE » (deux appels au même identifiant),
+// « COUPURE-GOOGLE » (la connexion tombe : la requête échoue sans statut), « USAGE-ETRANGE-GOOGLE » (des compteurs qui
+// ne sont pas des nombres finis et positifs), « APPEL-NUL-GOOGLE » (une part au functionCall null),
+// « PROTO-GOOGLE » (un appel d'outil à l'identifiant « __proto__ »).
+const rendusGoogle = new Map();
+const quotasGoogle = new Set();
+async function gemini(modele, corps) {
+  const sys = (corps.systemInstruction?.parts ?? []).map((p) => p.text).join("\n");
+  const premier = (corps.contents[0]?.parts ?? []).map((p) => p.text ?? "").join("\n");
+  if (/PANNE-GOOGLE/.test(premier)) return json({ error: { code: 503, status: "UNAVAILABLE" } }, 503);
+  if (/COUPURE-GOOGLE/.test(premier)) throw new Error("connexion coupée");
+  if (/ILLISIBLE-GOOGLE/.test(premier) && !/APPEL-ILLISIBLE/.test(premier)) return new Response("{pas du json", { status: 200, headers: { "content-type": "application/json" } });
+  if (/QUOTA-LONG-GOOGLE/.test(premier)) return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } });
+  const quota = `${modele}|${premier}`;
+  if (/QUOTA-COURT-GOOGLE/.test(premier) && !quotasGoogle.has(quota)) {
+    quotasGoogle.add(quota);
+    return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "0" } });
+  }
+  const ok = (finishReason, parts, usage = {}) =>
+    json({ candidates: [{ ...(parts ? { content: { role: "model", parts } } : {}), finishReason }], usageMetadata: { promptTokenCount: 140, cachedContentTokenCount: 20, candidatesTokenCount: 30, thoughtsTokenCount: 10, ...usage }, modelVersion: modele });
+  if (/BLOQUE-GOOGLE/.test(premier)) return json({ promptFeedback: { blockReason: "SAFETY" }, usageMetadata: { promptTokenCount: 140, cachedContentTokenCount: 20 }, modelVersion: modele });
+  for (const c of corps.contents) {
+    if (c.role !== "model") continue;
+    const sig = c.parts.find((p) => p.thoughtSignature)?.thoughtSignature;
+    if (!sig || rendusGoogle.get(sig) !== JSON.stringify(c.parts)) return ok("MISSING_THOUGHT_SIGNATURE", null);
+  }
+  const signer = (finishReason, parts) => {
+    const sig = `gsig-${crypto.randomUUID()}`;
+    parts[0].thoughtSignature = sig;
+    rendusGoogle.set(sig, JSON.stringify(parts));
+    return ok(finishReason, parts);
+  };
+  if (/COUPE-GOOGLE/.test(premier)) return signer("MAX_TOKENS", [{ text: "Je cherche" }, { functionCall: { id: "fc-coupe", name: "chercher_mails", args: { requete: "dev" } } }]);
+  if (/APPEL-ILLISIBLE-GOOGLE/.test(premier)) return signer("STOP", [{ text: "Je cherche." }, { functionCall: { id: "fc-illisible", name: "", args: "requete" } }]);
+  if (/APPEL-NUL-GOOGLE/.test(premier)) return signer("STOP", [{ text: "Voilà.", functionCall: null }]);
+  if (/USAGE-ETRANGE-GOOGLE/.test(premier))
+    return new Response(
+      `{"candidates":[{"content":{"role":"model","parts":[{"text":"D'accord."}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":"140","cachedContentTokenCount":-20,"candidatesTokenCount":1e400,"thoughtsTokenCount":null},"modelVersion":"${modele}"}`,
+      { headers: { "content-type": "application/json" } },
+    );
+  if (/PROTO-GOOGLE/.test(premier)) {
+    if (corps.contents.at(-1)?.parts.some((p) => p.functionResponse)) return signer("STOP", [{ text: "Rien trouvé." }]);
+    return signer("STOP", [{ functionCall: { id: "__proto__", name: "chercher_mails", args: { requete: "devis" } } }]);
+  }
+  const repondu = corps.contents.at(-1)?.parts.some((p) => p.functionResponse);
+  if (/PARALLELES-GOOGLE|DOUBLON-GOOGLE/.test(premier)) {
+    if (repondu) return signer("STOP", [{ text: "Les deux recherches sont faites." }]);
+    const doublon = /DOUBLON-GOOGLE/.test(premier);
+    return signer("STOP", [
+      { functionCall: { id: doublon ? "fc-doublon" : "fc-par-1", name: "chercher_mails", args: { requete: "devis" } } },
+      { functionCall: { id: doublon ? "fc-doublon" : "fc-par-2", name: "voir_agenda", args: { du: "2026-12-01" } } },
+    ]);
+  }
+  const messages = corps.contents.map((c) => ({
+    role: c.role === "model" ? "assistant" : "user",
+    content: c.parts.flatMap((p) =>
+      p.functionCall
+        ? [{ type: "tool_use", id: p.functionCall.id ?? "", name: p.functionCall.name, input: p.functionCall.args ?? {} }]
+        : p.functionResponse
+          ? [{ type: "tool_result", tool_use_id: p.functionResponse.id ?? "", content: String(p.functionResponse.response.output ?? p.functionResponse.response.error) }]
+          : typeof p.text === "string" && p.text
+            ? [{ type: "text", text: p.text }]
+            : [],
+    ),
+  }));
+  // Le léger de Google joue les scénarios du léger de Claude (ÉCHOUE-LÉGER, VIDE-LÉGER).
+  const r = await (await anthropic({ model: /flash-lite/.test(modele) ? `faux-haiku-${modele}` : modele, system: [{ type: "text", text: sys }], messages })).json();
+  if (r.stop_reason === "refusal") return ok("SAFETY", null, { candidatesTokenCount: 0, thoughtsTokenCount: 0 });
+  const parts = [];
+  for (const b of r.content) {
+    if (b.type === "text") parts.push({ text: b.text });
+    else if (b.type === "tool_use") parts.push({ functionCall: { ...(/SANS-ID/.test(sys) ? {} : { id: b.id.replace("toolu", "fc") }), name: b.name, args: b.input } });
+  }
+  if (!parts.length) parts.push({ text: "" });
+  const sig = `gsig-${r.id}`;
+  parts[0].thoughtSignature = sig;
+  rendusGoogle.set(sig, JSON.stringify(parts));
+  return ok("STOP", parts);
 }
 
 // Le modèle d'embedding maison (lot C3.3) : un sac de mots haché sur 64 dimensions, normé. Deux textes qui partagent des
@@ -1457,6 +1544,8 @@ export default {
       while (retenueEnvoi) await new Promise((r) => setTimeout(r, 5));
     }
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
+    const generation = url.pathname.match(/^\/v1beta\/models\/([^/:]+):generateContent$/);
+    if (generation) return requete.headers.get("x-goog-api-key") === "cle-google-essai" ? gemini(decodeURIComponent(generation[1]), JSON.parse(corps)) : json({ error: { code: 403 } }, 403);
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
