@@ -14,7 +14,7 @@
 // application de ses familles. Un agent à spécialité libre n'en a aucune. La table oriente, elle n'autorise rien : chaque
 // outil d'un service passe par le même sas et la même décision que pour le clone.
 //
-// Pas ici : la délégation entre agents (lot B), les groupes, la conversation gardée par agent.
+// La délégation du clone à un agent (lot B) est dans delegation.ts. Pas ici : les groupes, la conversation gardée par agent.
 
 import { POIDS } from "../../commun/offres";
 import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
@@ -23,7 +23,7 @@ import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { dossier } from "./lectures";
 import type { Magasin } from "./magasin";
-import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
@@ -496,5 +496,5 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
   if (hors) m.compter("agents_outils_refuses", hors);
   const cartes = m.cartes;
   m.cartes = [];
-  return cartes.length ? { ...r, cartes } : r;
+  return cartes.length ? { ...pourClient(r), cartes } : pourClient(r);
 }
