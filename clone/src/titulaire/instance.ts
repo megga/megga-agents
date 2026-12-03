@@ -61,8 +61,12 @@ import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
-import { executerTache, pourClient, type ResultatTache, texteDe } from "./moteur";
-import { delegation } from "./delegation";
+import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { BORNES, delegation } from "./delegation";
+import { fluxDemande } from "./flux";
+import * as reprise from "./reprise";
+import * as trace from "./trace";
+import type { EtapeSignalee } from "./trace";
 import * as documents from "./documents";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
@@ -804,7 +808,49 @@ export class Titulaire extends DurableObject<Env> {
    */
   async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache & { cartes?: Carte[] }> {
     this.debit();
-    return this.enSerie(async () => {
+    return this.enSerie(() => this.faireMessage(texte, canal));
+  }
+
+  /**
+   * La même demande, en AG-UI (lot C du multi-agents, flux.ts) : la console voit qui travaille, le clone ou l'agent à qui il
+   * a confié, outil par outil (son nom et sa décision), puis la réponse. La demande est gardée comme par POST /messages.
+   */
+  async messageFlux(texte: string, ids: { threadId: string; runId: string }): Promise<ReadableStream<Uint8Array>> {
+    this.debit();
+    return fluxDemande(ids, (signaler) =>
+      this.enSerie(async () => {
+        try {
+          return await this.faireMessage(texte, "app", signaler);
+        } finally {
+          this.m.signaler = undefined;
+        }
+      }),
+    );
+  }
+
+  /**
+   * La tâche du clone pour une demande du titulaire : ses consignes et son dossier (lot C3.3), ses outils, ses agents à qui
+   * confier (lot B ; `deja` : les délégations déjà faites, pour une reprise), ses documents (lot D).
+   */
+  private async tacheClone(texte: string, canal: "app" | "whatsapp", deja = 0) {
+    const m = this.m;
+    // Le dossier du tour, cherché d'après la demande (lot C3.3).
+    const d = await lectures.dossier(m, texte);
+    // Confier à l'un de ses agents (lot B, delegation.ts) : seulement dans une demande du titulaire à son clone.
+    const confier = await delegation(m, BORNES, deja);
+    // Ses propres documents (lot D, documents.ts) : ceux du premier agent, jamais ceux de ses agents.
+    const docs = await documents.outilDocuments(m, agents.PREMIER);
+    const tache: Omit<Tache, "nouveaux"> = {
+      origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app",
+      ...(confier ? { delegation: confier, variable: `${d.variable}\n${confier.consigne}` } : {}),
+      ...(docs ? { propres: [docs] } : {}),
+    };
+    return { tache, confier };
+  }
+
+  /** `signaler` : le flux ouvert (messageFlux), qui ne reçoit que les étapes de la trace de cette demande. */
+  private async faireMessage(texte: string, canal: "app" | "whatsapp", signaler?: (e: EtapeSignalee) => void): Promise<ResultatTache & { cartes?: Carte[] }> {
+    {
       const m = this.m;
       m.titulaire;
       // Un mot de passe, un code ou un numéro de carte n'est jamais gardé ni lu, ici non plus (secrets.ts) : le message
@@ -845,18 +891,14 @@ export class Titulaire extends DurableObject<Env> {
       }
       let r: ResultatTache;
       m.cartes = [];
+      // Son identifiant, pour la reprise (lot C, reprise.ts).
+      const id = crypto.randomUUID();
+      let confier: Awaited<ReturnType<typeof delegation>>;
+      if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
       try {
-        // Le dossier du tour, cherché d'après la demande (lot C3.3).
-        const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
-        // Confier à l'un de ses agents (lot B, delegation.ts) : seulement dans une demande du titulaire à son clone.
-        const confier = await delegation(m);
-        // Ses propres documents (lot D, documents.ts) : ceux du premier agent, jamais ceux de ses agents.
-        const docs = await documents.outilDocuments(m, agents.PREMIER);
-        r = await executerTache(m, {
-          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app", nouveaux: [demande], contexte,
-          ...(confier ? { delegation: confier, variable: `${d.variable}\n${confier.consigne}` } : {}),
-          ...(docs ? { propres: [docs] } : {}),
-        });
+        const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal);
+        confier = x.confier;
+        r = await executerTache(m, { ...x.tache, id, nouveaux: [demande], contexte });
       } catch (e) {
         // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
         // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes.
@@ -870,8 +912,58 @@ export class Titulaire extends DurableObject<Env> {
       const cartes = m.cartes;
       m.cartes = [];
       await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes);
+      // Une demande de l'app qui s'arrête sur une action à valider ou une application à connecter reprendra (lot C).
+      if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, r, faites: confier?.faites() ?? 0, cartes });
       return canal === "app" && cartes.length ? { ...pourClient(r), cartes } : pourClient(r);
+    }
+  }
+
+  /**
+   * La reprise d'une demande du clone (lot C, reprise.ts), par l'alarme : sa boucle repart de son état figé, avec le seul
+   * message de MEGGA ; sa réponse rejoint la conversation. Aucun crédit de plus ; une panne n'est jamais rejouée.
+   */
+  private async reprendreTache(tache: string): Promise<void> {
+    const m = this.m;
+    // Un état illisible (scellé à une autre tâche, abîmé) : abandonnée, jamais rejouée.
+    const p = await reprise.preparer(m, tache).catch(() => {
+      reprise.abandonner(m, tache, "illisible");
+      return null;
     });
+    if (!p) return;
+    m.cartes = [];
+    let r: ResultatTache;
+    let confier: Awaited<ReturnType<typeof delegation>>;
+    try {
+      const x = await this.tacheClone(p.etat.demande, "app", p.etat.faites);
+      confier = x.confier;
+      r = await executerTache(m, {
+        ...x.tache, id: tache, cout: 0, nouveaux: [p.message], demande: [texteDe(p.etat.demande)], dejaLu: p.etat.lu, reprise: p.etat,
+        ...(p.etat.maison ? { niveau: "strict" as const } : {}),
+      });
+    } catch (e) {
+      m.cartes = [];
+      reprise.abandonner(m, tache, "panne");
+      console.log(JSON.stringify({ instance: "reprise-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
+      return;
+    }
+    const cartes = m.cartes;
+    m.cartes = [];
+    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation,
+    // abandonnée, jamais comptée faite.
+    if (r.echec) {
+      reprise.abandonner(m, tache, r.coupure === "jour" ? "jour" : "panne");
+      return;
+    }
+    // La réponse, comme une réponse du clone dans l'app (jamais redonnée au clone ensuite : fil = 0), avec ses cartes.
+    if (r.reponse || cartes.length) {
+      m.sql(
+        "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES ('clone', 'app', ?, 0, ?, ?)",
+        await m.c((r.reponse ?? "").slice(0, 20_000), "echanges:texte"), Date.now(), cartes.length ? JSON.stringify(cartes) : null,
+      );
+      m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+    }
+    reprise.finir(m, tache);
+    await reprise.figer(m, { tache, demande: p.etat.demande, r, faites: confier?.faites() ?? 0, cartes });
   }
 
   // ---------- Les agents (lot A du multi-agents, agents.ts) ----------
@@ -993,6 +1085,12 @@ export class Titulaire extends DurableObject<Env> {
       this.m.titulaire;
       return routines.supprimer(this.m, id);
     });
+  }
+
+  /** La trace d'une tâche (lot C, trace.ts) : ses étapes, la structure seule ; null si la tâche n'existe pas. */
+  async etapes(tache: string) {
+    this.m.titulaire;
+    return trace.lire(this.m, tache);
   }
 
   /** La conversation : les 50 derniers messages, ou ceux d'avant un identifiant (pour remonter). */
@@ -1426,7 +1524,10 @@ export class Titulaire extends DurableObject<Env> {
   async brancherOutils(id: string): Promise<{ outils: number } | { url: string }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      return tiers.brancher(this.m, id);
+      const r = await tiers.brancher(this.m, id);
+      // Une application branchée tout de suite : les demandes qui l'attendaient reprennent (lot C, sous-lot 26.6).
+      if ("outils" in r) await reprise.apresConnexion(this.m);
+      return r;
     });
   }
 
@@ -1448,7 +1549,9 @@ export class Titulaire extends DurableObject<Env> {
   async retourApplication(etat: string, compte: string, statut: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      return tiers.retourApplication(this.m, etat, compte, statut);
+      const r = await tiers.retourApplication(this.m, etat, compte, statut);
+      await reprise.apresConnexion(this.m);
+      return r;
     });
   }
 
@@ -1456,7 +1559,9 @@ export class Titulaire extends DurableObject<Env> {
   async retourOutils(code: string, etat: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      return tiers.retourOutils(this.m, code, etat);
+      const r = await tiers.retourOutils(this.m, code, etat);
+      await reprise.apresConnexion(this.m);
+      return r;
     });
   }
 
@@ -1466,6 +1571,8 @@ export class Titulaire extends DurableObject<Env> {
       this.m.titulaire;
       const { outils, expirees } = await tiers.accepter(this.m, id, vue);
       for (const p of expirees) await validation.expirer(this.m, p);
+      // Un serveur laissé en pause à son retour, accepté maintenant : les demandes qui l'attendaient reprennent (lot C).
+      await reprise.apresConnexion(this.m);
       return { outils };
     });
   }
@@ -1656,6 +1763,8 @@ export class Titulaire extends DurableObject<Env> {
         await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
         Date.now(),
       );
+      // La demande reprend peut-être (lot C, reprise.ts) : quand sa dernière proposition est close, s'il y a eu un oui.
+      await reprise.apresDecision(m, v.tache);
       return { etat: "refuse" };
     }
     let dist = 0;
@@ -1680,6 +1789,7 @@ export class Titulaire extends DurableObject<Env> {
           v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
         );
         m.compter("validations_incertaines");
+        await reprise.apresDecision(m, v.tache);
       }
       // Refusé par le serveur tiers : ses arguments sont partis, le journal le dit ; la proposition reste, rien n'est dit fait.
       if (x instanceof tiers.RefusTiers)
@@ -1711,6 +1821,8 @@ export class Titulaire extends DurableObject<Env> {
     m.compter(`validations_${resultat}`);
     // Un « oui » en lot n'apprend rien de neuf (C5) : il ne compte pas comme un jour d'apprentissage.
     if (resultat !== "valide_lot") apprentissage.noter(m, resultat === "retouche" ? "retouche" : "validation");
+    // Le mail encore dans sa fenêtre d'annulation : la reprise le dira « en partance », pas « fait ».
+    await reprise.apresDecision(m, v.tache, attente ? { item: id, episode } : undefined);
     return { etat: resultat, distance: dist, ...envoi };
   }
 
@@ -1744,7 +1856,7 @@ export class Titulaire extends DurableObject<Env> {
     this.m.titulaire;
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), documents: await documents.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), etapes: trace.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
@@ -1830,7 +1942,9 @@ export class Titulaire extends DurableObject<Env> {
     // Coupé par MEGGA : le point du jour et l'ingestion sont mis de côté (marqués, et repoussés loin : l'instance ne se
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
     // Les routines mises de côté le notent (routines.ts) : à la relance, elles partent avec moins d'une heure de retard.
+    // Les reprises dues d'un clone arrêté sont abandonnées, jamais repoussées (lot C, choix de Julien du 03.12.2026).
     if (m.brut("coupe_megga") === "1") {
+      reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
         "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')",
@@ -1840,12 +1954,14 @@ export class Titulaire extends DurableObject<Env> {
     }
     // La coupure générale : les mêmes échéances attendent une heure, sans marque ; elles reprennent seules quand MEGGA la lève.
     else if (m.reglage("coupe_megga") === "1") {
+      reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
       m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
     else if (abonnement.arrete(m)) {
+      reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
         "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'revocations', 'source')",
@@ -1874,6 +1990,9 @@ export class Titulaire extends DurableObject<Env> {
           await consolider(m);
           // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
           await apprendre.apprendre(m);
+          // Les traces de plus de 30 jours, et les reprises closes (lot C).
+          trace.purger(m);
+          reprise.purger(m);
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));
@@ -1892,6 +2011,8 @@ export class Titulaire extends DurableObject<Env> {
         });
       // La vectorisation des documents déposés (lot D), dans le plafond du jour.
       else if (e.genre === "documents") await this.enSerie(() => documents.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
+      // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
+      else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));

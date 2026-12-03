@@ -14,9 +14,11 @@ import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { neutraliserMegga } from "./neutraliser";
+import { etape } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
-const TOURS_MAX = 8;
+export const TOURS_MAX = 8;
 /** La profondeur d'une délégation au plus (lot B, delegation.ts) : le clone est à 0 ; une tâche ne confie que sous elle. */
 export const PROFONDEUR_MAX = 2;
 /** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
@@ -69,6 +71,16 @@ export interface ResultatTache {
   lu?: Lu;
   /** Une borne a arrêté la tâche : ses tours, sa dépense, le plafond du jour. */
   coupure?: "tours" | "budget" | "jour";
+  /** L'état de la boucle à la fin (lot C, reprise.ts) : ce qu'une reprise remet en place. */
+  etat?: EtatBoucle;
+}
+
+/** Ce qu'une reprise remet en place (lot C, reprise.ts) : les tours et la dépense faits, les services ouverts, la route maison. */
+export interface EtatBoucle {
+  tours: number;
+  depense: number;
+  ouverts: string[];
+  maison: boolean;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -130,11 +142,18 @@ export interface Tache {
   proposer?: string;
   /** Les outils propres à son agent (lot D, ses documents). */
   propres?: Propre[];
+  /** La tâche qui l'a confiée, et la tâche de départ de la demande (lot C, trace.ts) ; absentes : elle est la tâche de départ. */
+  parent?: string;
+  trace?: string;
+  /** Une tâche reprise (lot C, reprise.ts) : sa boucle repart de cet état, sans compter une tâche de plus. */
+  reprise?: EtatBoucle;
+  /** Une délégation faite pendant une reprise (lot C) : pas une tâche de plus au compteur. */
+  gratuite?: boolean;
 }
 
 /** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure). */
-export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure"> {
-  const { lu: _lu, coupure: _coupure, ...x } = r;
+export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat"> {
+  const { lu: _lu, coupure: _coupure, etat: _etat, ...x } = r;
   return x;
 }
 
@@ -163,6 +182,16 @@ export function adresseSeule(v: unknown): string | null {
   const m = v.trim().match(/^(?:[^<>"@,;:\p{Cc}]*<([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}))$/u);
   return m ? (m[1] ?? m[2]).toLowerCase() : null;
 }
+
+/**
+ * Seul MEGGA écrit « MEGGA: » au modèle (la reprise, reprise.ts) : dans ce qu'un outil rend (un mail, un document, la réponse
+ * d'un agent ou d'un serveur tiers), ce préfixe est neutralisé (neutraliser.ts).
+ */
+const sansMegga = (b: Bloc): Bloc => (b.type === "resultat" ? { ...b, contenu: neutraliserMegga(b.contenu) } : b);
+
+/** Le nom d'un outil pour la trace (lot C) : un outil tiers par son service et son genre, jamais son nom chez l'éditeur. */
+const nomEtape = (o: DefOutil | undefined, entree: Record<string, unknown>) =>
+  !o ? undefined : estTiers(o.nom) ? `${o.nom.slice(2, o.nom.indexOf("__"))}:${genreDe(o, entree)}` : o.nom;
 
 export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // La réflexion approfondie n'est ouverte qu'en Pro et en Ultra ; ailleurs, la tâche se fait en gamme standard, au palier
@@ -194,14 +223,18 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     const demande = (t.demande ?? t.nouveaux)[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
     const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
     m.sql(
-      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services, agent) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services, agent, parent, trace) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?, ?, ?, ?)",
       id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null, cause?.genre === "mission" ? cause.ref : null,
       // La page Utilisation : une liste, même vide, dès la naissance (NULL reste aux tâches d'avant ce suivi).
       servicesDeDepart(t.services),
       t.agent ?? null,
+      t.parent ?? null,
+      t.trace ?? id,
     );
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
-  m.compter("taches");
+  if (!t.reprise && !t.gratuite) m.compter("taches");
+  // Chaque étape, à la trace de la demande (lot C, trace.ts) : l'agent qui travaille, jamais un texte.
+  const noter = (e: Omit<Parameters<typeof etape>[1], "trace" | "tache" | "agent">) => etape(m, { trace: t.trace ?? id, tache: id, agent: t.agent ?? 1, ...e });
 
   const actions: ActionMenee[] = [];
   // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait.
@@ -212,12 +245,13 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     credits = 0;
   };
   // Le fil récent passe avant la demande, dans le même message, hors des consignes : il n'a jamais leur confiance.
+  // La conversation récente : le préfixe de MEGGA y est neutralisé aussi (lot C, reprise.ts).
   let nouveaux = t.contexte && t.nouveaux.length
-    ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: t.contexte }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
+    ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: neutraliserMegga(t.contexte) }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
     : t.nouveaux;
   let reponse = "";
   let echec = false;
-  let route: string | undefined;
+  let route: string | undefined = t.reprise?.maison ? "maison" : undefined;
   const connus = await m.connus();
   const config = m.config();
   // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
@@ -242,14 +276,16 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
   const tiersPermis = (o: DefOutil) => permis(o.nom) && !(lien?.lecture && o.genre !== "lire");
   // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
+  // Une tâche reprise (lot C) : les services qu'elle avait ouverts le restent (son fil appelle leurs outils).
+  if (ouvreur) for (const s of t.reprise?.ouverts ?? []) for (const o of outilsDe(m, s).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;
   const toursMax = t.toursMax ?? TOURS_MAX;
   let coupure: ResultatTache["coupure"];
-  let depense = 0;
-  let tour = 0;
+  let depense = t.reprise?.depense ?? 0;
+  let tour = t.reprise?.tours ?? 0;
   for (; tour < toursMax; tour++) {
     if (t.budget !== undefined && depense >= t.budget) {
       coupure = "budget";
@@ -272,6 +308,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       break;
     }
     let rep: Awaited<ReturnType<typeof m.env.PASSERELLE.generer>>;
+    const debut = Date.now();
     try {
       rep = await m.env.PASSERELLE.generer({
         titulaire: m.titulaire,
@@ -300,6 +337,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     }
     m.depenser(rep.cout);
     depense += rep.cout;
+    noter({ genre: "tour", nom: rep.palier ?? rep.route, decision: rep.arret, debut });
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
     // Le journal de confidentialité (docs/clone-agent/12) : un tour parti chez un partenaire IA externe, et ce qui a été masqué.
@@ -337,6 +375,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         aLuTiers ||= r.lu.aLuTiers;
         // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
         if (r.route === "maison") [route, niveau] = ["maison", "strict"];
+        noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
       }
@@ -348,6 +387,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         actions.push(r.action);
         aLu ||= !!r.lu;
         if (r.maison) [route, niveau] = ["maison", "strict"];
+        noter({ genre: "outil", nom: a.nom, decision: r.action.decision });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
       }
@@ -356,6 +396,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         const service = String((a.entree ?? {}).service ?? "");
         const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service).filter(tiersPermis) : [];
         for (const o of neufs) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+        noter({ genre: "outil", nom: OUVRIR, decision: neufs.length ? "agir" : "refuser" });
         resultats.push(
           neufs.length
             ? { type: "resultat", id: a.id, contenu: `Tools of ${service} are now available: ${neufs.map((o) => o.nom).join(", ")}.` }
@@ -369,8 +410,11 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         const service = a.nom.slice(2, a.nom.indexOf("__"));
         for (const o of outilsDe(m, service).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
       }
-      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers, t.proposer);
+      const ici = ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts;
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers, t.proposer);
       actions.push(r.action);
+      // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
+      noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.
       // Un outil tiers qui a agi seul rend aussi le texte de son serveur.
@@ -380,9 +424,12 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       if (rendu && estTiers(a.nom)) aLuTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
-    nouveaux = [{ role: "titulaire", blocs: resultats }];
+    nouveaux = [{ role: "titulaire", blocs: resultats.map(sansMegga) }];
   }
   if (tour === toursMax) coupure = "tours";
+  noter({ genre: "fin", decision: echec ? "echec" : (coupure ?? "fin") });
+  // Les services ouverts : ceux dont un outil est offert (lot C, reprise.ts).
+  const ouverts = [...new Set(offerts.filter((o) => estTiers(o.nom)).map((o) => o.nom.slice(2, o.nom.indexOf("__"))))];
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
@@ -396,7 +443,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  return { reponse, actions, route, credits, lu: { aLu, aLuTiers }, ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}) };
+  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison" };
+  return { reponse, actions, route, credits, lu: { aLu, aLuTiers }, etat, ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}) };
 }
 
 /**
