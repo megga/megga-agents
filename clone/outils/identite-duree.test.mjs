@@ -24,12 +24,12 @@ test("aucun motif de l'identité ne s'emballe", () => {
     const debut = performance.now();
     seNomme(t);
     const ms = performance.now() - debut;
-    assert.ok(ms < 50, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
+    assert.ok(ms < 250, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
   }
 });
 
 // Les passages excusés (un signe du zodiaque après Gemini, un prénom connu, le titulaire qui signe un mail, une
-// comparaison) ne relisent pas toute la phrase à chaque fois : 256 Ko d'une seule phrase, sans point, en moins de 100 ms.
+// comparaison) ne relisent pas toute la phrase à chaque fois : 256 Ko d'une seule phrase, sans point, en moins de 500 ms (une vingtaine ici, 125 sur la machine de la CI ; plus de 3 s avant la correction).
 test("une longue phrase pleine de passages excusés reste linéaire", () => {
   const K = 256 * 1024;
   const rep = (s) => s.repeat(Math.ceil(K / s.length));
@@ -50,6 +50,6 @@ test("une longue phrase pleine de passages excusés reste linéaire", () => {
     const debut = performance.now();
     assert.equal(seNomme(t, connus, mail), false, t.slice(0, 30));
     const ms = performance.now() - debut;
-    assert.ok(ms < 100, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
+    assert.ok(ms < 500, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
   }
 });
