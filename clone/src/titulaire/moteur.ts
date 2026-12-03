@@ -17,6 +17,8 @@ import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe,
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
 const TOURS_MAX = 8;
+/** La profondeur d'une délégation au plus (lot B, delegation.ts) : le clone est à 0 ; une tâche ne confie que sous elle. */
+export const PROFONDEUR_MAX = 2;
 /** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
 const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -28,6 +30,20 @@ export interface ActionMenee {
   decision: "agir" | "proposer" | "observer" | "refuser" | "lu";
   raison?: string;
   aValider?: number;
+  /** L'agent qui l'a menée, quand le clone la lui a confiée (lot B). */
+  agent?: number;
+}
+
+/** Ce qu'une tâche a lu d'écrit par d'autres (un mail, l'agenda, la réponse d'un outil tiers). */
+export interface Lu {
+  aLu: boolean;
+  aLuTiers: boolean;
+}
+
+/** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
+export interface Delegation {
+  outil: DefOutil;
+  executer: (appel: Extract<Bloc, { type: "outil" }>, parent: Tache & { id: string }, lu: Lu) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu }>;
 }
 
 export interface ResultatTache {
@@ -39,6 +55,10 @@ export interface ResultatTache {
   echec?: true;
   /** Le clone attend (lot 3 de l'audit) : un abonnement, un paiement, ou ses crédits. */
   attente?: Attente;
+  /** Ce que la tâche a lu d'écrit par d'autres : la tâche qui l'a confiée en hérite (lot B). */
+  lu?: Lu;
+  /** Une borne a arrêté la tâche : ses tours, sa dépense, le plafond du jour. */
+  coupure?: "tours" | "budget" | "jour";
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -81,6 +101,27 @@ export interface Tache {
    * Absent : tous ceux du clone.
    */
   lien?: { ouvreur: DefOutil | null; proposeur: DefOutil | null; permis: (service: string) => boolean; lecture?: boolean };
+  /** Confier à un agent (lot B), offert seulement sous PROFONDEUR_MAX. */
+  delegation?: Delegation;
+  /** 0 ou absent : le clone ; 1 : une tâche qu'il a confiée. */
+  profondeur?: number;
+  /** Les tours au plus ; absent : TOURS_MAX. */
+  toursMax?: number;
+  /**
+   * La dépense de la tâche au plus, en micro-dollars, borne souple : lue avant chaque tour, d'après les tours déjà faits ; le
+   * tour qui la franchit va jusqu'au bout. Absent : aucune autre borne que le plafond du jour.
+   */
+  budget?: number;
+  /** Les mots du titulaire, pour les contrôles (destinataires, liens, données vers un outil tiers) ; absent : `nouveaux`. */
+  demande?: Message[];
+  /** Ce que la tâche qui l'a confiée avait déjà lu : ses actions attendent l'accord comme les siennes. */
+  dejaLu?: Lu;
+}
+
+/** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure). */
+export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure"> {
+  const { lu: _lu, coupure: _coupure, ...x } = r;
+  return x;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -136,7 +177,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const existante = m.sql<{ fil_c: string | null }>("SELECT fil_c FROM taches WHERE id = ?", id)[0];
   let fil = existante?.fil_c ? await m.d(existante.fil_c, `taches:${id}`) : undefined;
   if (!existante) {
-    const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
+    const demande = (t.demande ?? t.nouveaux)[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
     const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
     m.sql(
       "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services, agent) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?, ?)",
@@ -176,6 +217,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const lien = t.lien ?? (t.agent !== undefined && t.agent !== 1 ? { ouvreur: null, proposeur: null, permis: () => false } : undefined);
   const ouvreur = t.tiers ? (lien ? lien.ouvreur : ouvrir(m)) : null;
   if (ouvreur) offerts.push(ouvreur);
+  const delegation = t.delegation && (t.profondeur ?? 0) + 1 < PROFONDEUR_MAX ? t.delegation : undefined;
+  if (delegation) offerts.push(delegation.outil);
   // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
   const propose = t.tiers && t.cartes ? (lien ? lien.proposeur : proposeur(m)) : null;
   if (propose) offerts.push(propose);
@@ -185,10 +228,18 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const tiersPermis = (o: DefOutil) => permis(o.nom) && !(lien?.lecture && o.genre !== "lire");
   // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
-  let aLu = false;
+  let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
-  let aLuTiers = false;
-  for (let tour = 0; tour < TOURS_MAX; tour++) {
+  let aLuTiers = t.dejaLu?.aLuTiers ?? false;
+  const toursMax = t.toursMax ?? TOURS_MAX;
+  let coupure: ResultatTache["coupure"];
+  let depense = 0;
+  let tour = 0;
+  for (; tour < toursMax; tour++) {
+    if (t.budget !== undefined && depense >= t.budget) {
+      coupure = "budget";
+      break;
+    }
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
     if (m.reglage("coupe_megga") === "1") {
       rembourser();
@@ -202,6 +253,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       m.compter("plafond_atteint");
       reponse = "J'ai atteint ma limite du jour.";
       echec = true;
+      coupure = "jour";
       break;
     }
     let rep: Awaited<ReturnType<typeof m.env.PASSERELLE.generer>>;
@@ -232,6 +284,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       break;
     }
     m.depenser(rep.cout);
+    depense += rep.cout;
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
     // Le journal de confidentialité (docs/clone-agent/12) : un tour parti chez un partenaire IA externe, et ce qui a été masqué.
@@ -260,6 +313,15 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     if (!appels.length) break;
     const resultats: Bloc[] = [];
     for (const a of appels) {
+      // Confier à un agent (lot B) : sa tâche tourne sous les mêmes gardes ; ce qu'il a lu passe à celle-ci.
+      if (delegation && a.nom === delegation.outil.nom) {
+        const r = await delegation.executer(a, { ...t, id }, { aLu, aLuTiers });
+        actions.push(...r.actions);
+        aLu ||= r.lu.aLu;
+        aLuTiers ||= r.lu.aLuTiers;
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+        continue;
+      }
       // Ouvrir un service : ses outils offerts aux tours suivants. Rien ne sort : c'est une liste gardée dans l'instance.
       if (ouvreur && a.nom === OUVRIR) {
         const service = String((a.entree ?? {}).service ?? "");
@@ -278,7 +340,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         const service = a.nom.slice(2, a.nom.indexOf("__"));
         for (const o of outilsDe(m, service).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
       }
-      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts, t.origine, id, t.nouveaux, aLu, aLuTiers);
+      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers);
       actions.push(r.action);
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.
@@ -291,6 +353,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     }
     nouveaux = [{ role: "titulaire", blocs: resultats }];
   }
+  if (tour === toursMax) coupure = "tours";
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
@@ -304,7 +367,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
+  return { reponse, actions, route, credits, lu: { aLu, aLuTiers }, ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}) };
 }
 
 /**

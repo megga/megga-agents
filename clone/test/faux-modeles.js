@@ -43,6 +43,21 @@ const textes = (contenu) =>
   typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text" && !histoire(b.text)).map((b) => b.text).join("\n");
 const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? [null])[0];
 
+/**
+ * Les essais de la délégation (lot B, test/delegation.test.ts) : « SUITE [[nom, {json}], …] » appelle un outil de la liste à
+ * chaque tour, dans l'ordre, puis répond (« (at) » y devient « @ ») ; « BOUCLE nom {json} » appelle cet outil à chaque tour, sans fin.
+ */
+function scenario(demande, tours) {
+  // « (at) » devient « @ » : une adresse que le modèle écrit sans que la demande la nomme.
+  const suite = demande.replaceAll(" (at) ", "@").match(/^SUITE (\[[\s\S]*\])$/);
+  if (suite) {
+    const l = JSON.parse(suite[1]);
+    return tours < l.length ? { outil: l[tours] } : { texte: "Fini." };
+  }
+  const boucle = demande.match(/^BOUCLE ([\w-]+) (\{[\s\S]*\})$/);
+  return boucle ? { outil: [boucle[1], JSON.parse(boucle[2])] } : null;
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
@@ -100,6 +115,10 @@ function anthropic(corps) {
       if (corvee) outils.push(["proposer_mission", { corvee: Number(corvee[1]), mission: "Je m'occupe de relancer les factures impayées.", autonomie: "proposer" }]);
       else texte = "C'est noté. Qu'est-ce qui vous prend encore du temps ?";
     }
+  } else if (sys.includes("personal AI clone") && scenario(demande, messages.filter((x) => x.role === "assistant").length)) {
+    const x = scenario(demande, messages.filter((y) => y.role === "assistant").length);
+    if (x.outil) outils.push(x.outil);
+    else texte = x.texte;
   } else if (sys.includes("personal AI clone")) {
     const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
     if (!resultats.length) {
@@ -339,6 +358,10 @@ function maison(corps) {
         ...[...styles.entries()].filter(([k]) => k !== "fr:pro").map(([, v]) => v),
       ],
     });
+  } else if (sys.includes("an AI agent working for") && scenario(String(demande), corps.messages.filter((x) => x.role === "assistant").length)) {
+    const x = scenario(String(demande), corps.messages.filter((y) => y.role === "assistant").length);
+    if (x.outil) appels.push(x.outil);
+    else contenu = x.texte;
   } else if (dernier.role === "tool") {
     contenu = "C'est prêt.";
   } else if (sys.includes("A new email just arrived")) {
