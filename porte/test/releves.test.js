@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { AgentEurope } from "../src/agent.js";
+import { AgentEurope, Atelier } from "../src/agent.js";
+import { idValide } from "../src/annuaire.js";
 import { recevoir } from "../src/index.js";
-import { CLIENTS_PAR_PAGE, JOURS_RELEVE_MAX, RELEVE_MS, joursARelire, lireReleves, nettoyer, ranger, releverSiDu } from "../src/releves.js";
+import { CLE_ATELIER, CLIENTS_PAR_PAGE, JOURS_RELEVE_MAX, RELEVE_MS, joursARelire, lireReleves, nettoyer, ranger, releverSiDu } from "../src/releves.js";
 
 const AUJOURDHUI = new Date().toISOString().slice(0, 10);
 const NUMERO = "+41790000000";
@@ -233,4 +234,104 @@ test("les relevés se lisent par pages de 50 clients", async () => {
   assert.equal(vus.length, 122);
   assert.equal(new Set(vus).size, 122);
   await assert.rejects(lireReleves(db, 93), RangeError);
+});
+
+// Le relevé de l'atelier (03.12.2026) : sa version et sa révision, lues sur /sante, rangées dans etats sous une clé
+// qu'aucun client ne peut prendre ; lues avec ceux des clients, sans réveiller son conteneur.
+const SANTE = { ok: true, service: "atelier", version: "0.9.0", revision: "abc123def456", config: 3, schema: 12, pilotage: true, stripe: { rattrape: true } };
+
+function atelier(env, { running = true, sante = () => Response.json(SANTE) } = {}) {
+  const stock = new Map();
+  const vus = [];
+  const port = {
+    fetch: async (u) => {
+      vus.push(new URL(u).pathname);
+      return new URL(u).pathname === "/sante" ? sante() : new Response("inconnu", { status: 404 });
+    },
+  };
+  const ctx = {
+    id: { name: "megga" },
+    blockConcurrencyWhile: (f) => f(),
+    storage: {
+      getAlarm: async () => null,
+      setAlarm: async () => {},
+      get: async (k) => stock.get(k),
+      put: async (k, v) => stock.set(k, v),
+      delete: async (k) => stock.delete(k),
+      list: async ({ prefix = "" } = {}) => new Map([...stock].filter(([k]) => k.startsWith(prefix))),
+    },
+    container: { running, start: () => vus.push("start"), setInactivityTimeout: async () => {}, getTcpPort: () => port },
+  };
+  return { a: new Atelier(ctx, { ADMIN_TOKEN: "admin", ...env }), vus, stock, ctx };
+}
+
+test("l'atelier range sa révision au plus par quart d'heure, et seulement elle", async () => {
+  const db = d1();
+  const { a, vus } = atelier({ ANNUAIRE: db });
+  const t = Date.now();
+  assert.equal(idValide(CLE_ATELIER), false); // jamais l'identifiant d'un client
+  assert.equal(await a.relever(t), true);
+  assert.equal(await a.relever(t + RELEVE_MS - 1), false);
+  assert.deepEqual(vus, ["/sante"]);
+  const lu = await lireReleves(db, 1, "", t);
+  assert.deepEqual(lu.atelier, { etat: { image: { version: "0.9.0", revision: "abc123def456" } }, releve_le: t });
+  assert.deepEqual(lu.clients.map((c) => c.id), ["essai", "muet"]); // l'atelier n'est pas un client
+  assert.ok(!JSON.stringify(lu.atelier).includes("stripe"));
+  assert.equal(await a.relever(t + RELEVE_MS), true);
+  assert.equal((await lireReleves(db, 1, "muet")).atelier.releve_le, t + RELEVE_MS); // le même à chaque page
+  // Une révision qui n'en est pas une (sans MEGGA_REVISION, le noyau rend « inconnue ») n'est pas rangée telle quelle.
+  const sans = atelier({ ANNUAIRE: db }, { sante: () => Response.json({ ...SANTE, revision: "inconnue" }) });
+  assert.equal(await sans.a.relever(), true);
+  assert.equal((await lireReleves(db, 1)).atelier.etat.image.revision, null);
+});
+
+test("sans relevé de l'atelier, la lecture le dit (null), même sans client", async () => {
+  const db = d1();
+  assert.equal((await lireReleves(db, 1)).atelier, null);
+  db.brut.exec("DELETE FROM clients");
+  assert.deepEqual((await lireReleves(db, 1)).clients, []);
+  assert.equal((await lireReleves(db, 1)).atelier, null);
+});
+
+test("le relevé de l'atelier ne réveille jamais son conteneur, ni un service qui n'est pas le normal", async () => {
+  const db = d1();
+  const arrete = atelier({ ANNUAIRE: db }, { running: false });
+  assert.equal(await arrete.a.relever(), false);
+  assert.deepEqual(arrete.vus, []); // ni /sante, ni démarrage
+  const gele = atelier({ ANNUAIRE: db });
+  gele.stock.set("gel", { depuis: 1, raison: "essai" });
+  assert.equal(await gele.a.relever(), false);
+  assert.deepEqual(gele.vus, []);
+  assert.equal(gele.stock.get("releve_le"), undefined); // le quart d'heure n'est pas consommé
+  assert.equal((await lireReleves(db, 1)).atelier, null);
+});
+
+test("un relevé de l'atelier en échec ne range rien et garde son échec à part", async () => {
+  const db = d1();
+  const panne = atelier({ ANNUAIRE: db }, { sante: () => new Response("panne", { status: 503 }) });
+  const t = Date.now();
+  assert.equal(await panne.a.relever(t), false);
+  assert.deepEqual(panne.stock.get("releve_echec"), { depuis: t, essais: 1, quand: t, message: "santé 503" });
+  assert.equal(panne.stock.get("alertes"), undefined);
+  assert.equal((await panne.a.etat()).releve_echec.essais, 1);
+  // Une santé qui n'est pas celle de l'atelier (un autre service) n'est pas prise pour la sienne.
+  const autre = atelier({ ANNUAIRE: db }, { sante: () => Response.json({ ...SANTE, service: "agent" }) });
+  assert.equal(await autre.a.relever(), false);
+  assert.equal(autre.stock.get("releve_echec").message, "santé mal formée");
+  assert.equal((await lireReleves(db, 1)).atelier, null);
+  // Un relevé qui repasse efface l'échec.
+  const ok = atelier({ ANNUAIRE: db });
+  ok.stock.set("releve_echec", { depuis: 1, essais: 3 });
+  assert.equal(await ok.a.relever(), true);
+  assert.equal(ok.stock.get("releve_echec"), undefined);
+});
+
+test("GET /admin/releves rend aussi le relevé de l'atelier", async () => {
+  const db = d1();
+  const t = Date.now();
+  assert.equal(await atelier({ ANNUAIRE: db }).a.relever(t), true);
+  const r = await recevoir(new Request("https://porte.essai/admin/releves?jours=1", { headers: { authorization: "Bearer admin" } }), { ADMIN_TOKEN: "admin", ANNUAIRE: db });
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.deepEqual(d.atelier, { etat: { image: { version: "0.9.0", revision: "abc123def456" } }, releve_le: t });
 });

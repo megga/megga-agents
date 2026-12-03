@@ -23,7 +23,8 @@
 //   GET  /admin/clients[?id=]      les clients de l'annuaire et l'état de leur conteneur
 //   GET  /admin/releves[?jours=&apres=]
 //                                  le relevé chiffré des clients, jour par jour (92 jours au plus), par pages de 50,
-//                                  lu dans l'annuaire seul (jeton ADMIN_TOKEN) ; chaque objet l'y range à son alarme
+//                                  lu dans l'annuaire seul (jeton ADMIN_TOKEN) ; chaque objet l'y range à son alarme ;
+//                                  avec le dernier relevé de l'atelier (sa révision), rangé au déclencheur
 //   GET  /admin/clients/:id/suivi[/conversations[/:personne]|/alertes]
 //                                  le suivi d'un client, lu dans son conteneur (jeton ADMIN_TOKEN)
 //   POST /admin/clients/:id/oublier          {personne} sa conversation repart à neuf, le fil reste (jeton ADMIN_TOKEN)
@@ -692,13 +693,15 @@ async function essaiRelais(requete, env) {
 
 /**
  * Toutes les 5 minutes (triggers.crons) : l'évaluation des alertes, le relais des alertes de l'atelier (après elle, ou
- * deux minutes sans réponse), puis les recharges sous le seuil (Stripe).
+ * deux minutes sans réponse), le relevé de l'atelier (après elle, qui a réveillé son conteneur ; au plus tous les quarts
+ * d'heure, releves.js), puis les recharges sous le seuil (Stripe).
  */
 export function declencher(_controle, env, ctx) {
   const atelier = atelierDe(env);
   const evaluation = evaluerAlertes(env, atelier);
   ctx.waitUntil(evaluation);
   ctx.waitUntil(relayerAlertesAtelier(atelier, evaluation));
+  if (atelier) ctx.waitUntil(Promise.resolve(evaluation).then(() => atelier.relever()).catch(() => null));
   ctx.waitUntil(evaluerRecharges(env, atelier));
 }
 

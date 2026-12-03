@@ -14,7 +14,7 @@ import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
 import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
-import { releverSiDu } from "./releves.js";
+import { releverAtelierSiDu, releverSiDu } from "./releves.js";
 
 // Le port du conteneur et le chemin de sa santé se lisent sur la classe (Conteneur.port, Conteneur.cheminSante) : le noyau
 // écoute sur 8080 et répond sur /sante ; la console de MEGGA, qui hérite de Conteneur dans son propre Worker, a les siens
@@ -2093,6 +2093,15 @@ export class Atelier extends Conteneur {
     }
     // Une restauration ou une migration demandée pendant ce passage : elle n'attend pas la veille.
     if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
+  }
+
+  /**
+   * Le relevé de l'atelier (releves.js, releverAtelierSiDu), appelé par le déclencheur : seulement si le conteneur tourne
+   * déjà, hors gel, restauration et migration (ce qui tourne alors n'est pas le service normal). Jamais il ne le réveille.
+   */
+  async relever(maintenant = Date.now()) {
+    if (!this.ctx.container?.running || (await this.gel()) || (await this.restaurationEnCours()) || (await this.migrationEnCours())) return false;
+    return releverAtelierSiDu(this, this.ctx.container.getTcpPort(this.constructor.port), maintenant);
   }
 
   async environnement() {

@@ -43,7 +43,10 @@ def servir(port: int, sorties: list[Path]) -> None:
                 # 2 s après la requête : après l'heure de lancement du script (son en-tête Date plus une seconde), comme le
                 # premier relevé d'un vrai conteneur après le « remplacer ».
                 maintenant = int(time.time() * 1000)
-                corps = json.dumps({"clients": [{**c, "releve_le": maintenant + 2000} for c in liste], "suivant": None}).encode()
+                # Le banc n'a pas d'atelier : la fausse porte lui prête la révision de la première cellule, pour que seule
+                # la règle des cellules soit jugée (le script attend aussi l'atelier depuis le 03.12.2026).
+                atelier = {"etat": liste[0]["etat"], "releve_le": maintenant + 2000} if liste else None
+                corps = json.dumps({"clients": [{**c, "releve_le": maintenant + 2000} for c in liste], "suivant": None, "atelier": atelier}).encode()
                 code = 200
             else:
                 corps, code = b"inconnu", 404
