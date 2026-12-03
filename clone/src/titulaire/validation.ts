@@ -33,6 +33,7 @@ export type CauseLisible =
   | { genre: "mail"; de: Contact; sujet: string }
   | { genre: "mail" }
   | { genre: "mission" }
+  | { genre: "routine" }
   | { genre: "regle" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
@@ -155,6 +156,8 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
     const v = await mailVu(m, c.ref, annu);
     return v ? { genre: "mail", ...v } : { genre: "mail" };
   }
+  // Une routine (lot E) : sa cause propre, jamais le texte de sa consigne.
+  if (c?.genre === "routine") return { genre: "routine" };
   if (t.origine === "mission" || c?.genre === "mission") return { genre: "mission" };
   if (t.origine === "contenu") return { genre: "mail" };
   return null;

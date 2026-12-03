@@ -64,10 +64,10 @@ export interface ResultatTache {
 export type Origine = "titulaire" | "mission" | "contenu";
 
 /** Ce qui a provoqué une tâche, pour la file « À valider » et le journal (C4.1) : la demande du titulaire, un mail reçu, une mission. */
-export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number } | { genre: "routine" };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence" | "routine";
 
 export interface Tache {
   id?: string;
@@ -116,6 +116,8 @@ export interface Tache {
   demande?: Message[];
   /** Ce que la tâche qui l'a confiée avait déjà lu : ses actions attendent l'accord comme les siennes. */
   dejaLu?: Lu;
+  /** Une tâche menée sans le titulaire (une routine, lot E) : toute action autre qu'une lecture interne est proposée (une lecture chez un outil tiers aussi), avec cette raison. */
+  proposer?: string;
 }
 
 /** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure). */
@@ -343,7 +345,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         const service = a.nom.slice(2, a.nom.indexOf("__"));
         for (const o of outilsDe(m, service).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
       }
-      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers);
+      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers, t.proposer);
       actions.push(r.action);
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.
@@ -395,6 +397,7 @@ async function executerOutil(
   demande: Message[],
   aLu = false,
   aLuTiers = false,
+  proposer?: string,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -524,6 +527,9 @@ async function executerOutil(
       if (d.decision === "agir") d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };
     }
   }
+  // Une routine (lot E, routines.ts) : ce qui partirait encore seul est proposé, après les raisons plus précises. Chez un
+  // outil tiers, une lecture aussi (ses arguments partent au dehors), jusqu'au sas commun.
+  if (proposer && (genre !== "lire" || tiers) && d.decision === "agir") d = { decision: "proposer", raison: proposer };
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
   // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
   let doute = false;
@@ -571,6 +577,8 @@ async function executerOutil(
     // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
     // Le premier qui vaut, dans cet ordre ; seul « reglage » se valide en lot.
     const motifs: [boolean, Motif][] = [
+      // Une routine (lot E) : jamais en lot, quelle que soit la raison.
+      [!!proposer, "routine"],
       [origine === "contenu" || aLu, "contenu"],
       [inconnus.length > 0, "inconnu"],
       [!!d.renforcee, "engagement"],

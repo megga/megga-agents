@@ -286,7 +286,7 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
 }
 
 /**
- * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image) et le contenu de ses
+ * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines et le contenu de ses
  * tâches (leur fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
  * closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans leur fenêtre d'annulation sont annulés,
  * leur texte retiré du journal, par le chemin de l'annulation du journal (mains.ts).
@@ -306,12 +306,19 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
   )) {
     if (annuler(m, s.episode)) await oublierTexte(m, s.episode);
   }
-  for (const v of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND tache IN (SELECT id FROM taches WHERE agent = ?)", id)) {
+  // Ses tâches, et celles de ses routines menées quand elles étaient à un autre agent (routines_taches).
+  const deSesRoutines = "SELECT tache FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)";
+  for (const v of m.sql<{ id: number }>(`SELECT id FROM a_valider WHERE etat = 'en_attente' AND (tache IN (SELECT id FROM taches WHERE agent = ?) OR tache IN (${deSesRoutines}))`, id, id)) {
     await expirer(m, v.id);
     m.sql("DELETE FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", v.id);
   }
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE agent = ?", id);
+    // Ses routines (lot E, routines.ts), le fil de leurs tâches et leurs échéances.
+    m.sql(`UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE id IN (${deSesRoutines})`, id);
+    m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
+    m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
+    m.sql("DELETE FROM routines WHERE agent = ?", id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });
   m.compter("agents_supprimes");

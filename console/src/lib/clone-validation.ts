@@ -17,7 +17,7 @@ export type ApercuReponse = { outil: "repondre_invitation"; evenement: Evenement
 export type ApercuTiers = { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> };
 export type Apercu = ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
 
-export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "regle" } | null;
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine" } | { genre: "regle" } | null;
 
 export type Carte = {
   id: number;
@@ -136,6 +136,7 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   if (!c) return null;
   if (c.genre === "demande") return TC.causes.demande(c.texte.length > 140 ? `${c.texte.slice(0, 140).trimEnd()}…` : c.texte);
   if (c.genre === "mission") return TC.causes.mission;
+  if (c.genre === "routine") return TC.causes.routine;
   if (c.genre === "regle") return TC.causes.regle;
   if (!c.de) return TC.causes.mailRecu;
   if ((estArchive(a) || estEtiquette(a)) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
