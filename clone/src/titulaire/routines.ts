@@ -28,7 +28,7 @@ import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
 import { PREMIER, tacheDe } from "./agents";
 import { rendre } from "./delegation";
-import { dossier } from "./lectures";
+import { dossier, filRecent } from "./lectures";
 import type { Magasin } from "./magasin";
 import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type RefusChamp, SECRET } from "./onboarding";
@@ -303,10 +303,26 @@ export async function secours(m: Magasin, id: number, prevue: number): Promise<v
   await replanifier(m, id, Math.max(prevue, Date.now() - TOLERANCE_MS));
 }
 
-/** La tâche d'une routine : celle de son agent, sans délégation, sans carte, bornée. */
+/**
+ * La dernière réponse de la routine, redonnée avant sa consigne (lot F) par la même voie que le fil récent (balisée, sans
+ * chevron, sur une ligne, sans donnée de classe A) : seulement si la dernière occurrence a été menée et que sa tâche est
+ * partie vers l'extérieur (la règle du fil de la conversation). Sinon, rien.
+ */
+async function derniereReponse(m: Magasin, r: Ligne): Promise<string> {
+  if (!r.derniere_reponse_c || !r.derniere_tache || r.derniere === null || (r.dernier_etat !== "faite" && r.dernier_etat !== "a_valider")) return "";
+  if (!m.sql("SELECT 1 FROM taches WHERE id = ? AND route = 'exterieur' AND credits > 0", r.derniere_tache).length) return "";
+  const texte = await m.d(r.derniere_reponse_c, "routines:reponse").catch(() => "");
+  return texte ? filRecent([{ id: 0, auteur: "clone", canal: "app", texte, le: new Date(r.derniere).toISOString() }], m.config().fuseau) : "";
+}
+
+/** La tâche d'une routine : celle de son agent, sans délégation, sans carte, bornée ; sa dernière réponse en contexte. */
 async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise<Tache> {
   const variable = "\nThis request is a routine the user scheduled earlier: they are not here now, and every action other than reading waits for their approval.";
-  const base = { id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], cartes: false, toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE };
+  const contexte = await derniereReponse(m, r);
+  const base = {
+    id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], cartes: false,
+    toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE, ...(contexte ? { contexte } : {}),
+  };
   if (r.agent === PREMIER) {
     const d = await dossier(m, consigne);
     return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true };

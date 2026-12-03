@@ -243,22 +243,24 @@ export async function dossier(
   return { stable, variable: tour ? `${heure}\n${tour}` : heure };
 }
 
-/** Les messages gardés au plus : au-delà, les plus anciens s'effacent (instance.ts). */
+/** Les messages gardés au plus, pour chaque agent : au-delà, les plus anciens de cet agent s'effacent (conversations.ts). */
 export const ECHANGES_GARDES = 2000;
 
-export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: Carte[] };
+export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: Carte[]; agent?: number };
 
 /** Le fil ne remonte pas plus loin : au-delà, un échange n'est plus « récent » pour le clone. */
 const FIL_JOURS = 7;
 
 /**
- * La conversation, du plus ancien au plus récent : les `limite` derniers messages, ou ceux d'avant l'identifiant `avant`.
- * seulementFil : ceux qui peuvent être redonnés au clone, des 7 derniers jours.
+ * La conversation d'un agent (lot F ; 1, le clone, accueil compris), du plus ancien au plus récent : les `limite` derniers
+ * messages, ou ceux d'avant l'identifiant `avant`. seulementFil : ceux qui peuvent être redonnés à l'agent, des 7 derniers
+ * jours. Un agent ne lit que les siens ; `agent` null (l'export seulement) : ceux de tous, chacun avec son agent.
  */
-export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false): Promise<Echange[]> {
-  const filtre = seulementFil ? `fil = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : "1";
-  const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null }>(
+export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false, agent: number | null = 1): Promise<Echange[]> {
+  const filtre = `${agent === null ? "1" : "agent = ?"}${seulementFil ? ` AND fil = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : ""}`;
+  const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null; agent: number }>(
     avant ? `SELECT * FROM echanges WHERE ${filtre} AND id < ? ORDER BY id DESC LIMIT ?` : `SELECT * FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
+    ...(agent === null ? [] : [agent]),
     ...(avant ? [avant, limite] : [limite]),
   );
   const l: Echange[] = [];
@@ -270,12 +272,13 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
       texte: await m.d(e.texte_c, "echanges:texte"),
       le: new Date(e.le).toISOString(),
       ...(e.cartes ? { cartes: JSON.parse(e.cartes) as Carte[] } : {}),
+      ...(agent === null ? { agent: e.agent } : {}),
     });
   return l;
 }
 
 /** Un texte coupé à `max` caractères, sur un blanc : jamais au milieu d'une adresse, que la passerelle ne reconnaîtrait plus. */
-function couper(t: string, max: number): string {
+export function couper(t: string, max: number): string {
   if (t.length <= max) return t;
   const coupe = t.slice(0, max);
   const blanc = coupe.search(/\s\S*$/);
@@ -378,7 +381,8 @@ export async function exporter(m: Magasin) {
     journal: await journal(m, -1),
     a_valider: await aValider(m),
     notifications: await notifications(m, -1),
-    conversation: await conversation(m, ECHANGES_GARDES),
+    // Les conversations de tous les agents (lot F), chacune bornée à ECHANGES_GARDES : chaque échange avec son agent.
+    conversation: await conversation(m, -1, undefined, false, null),
     mails,
     agenda,
     taches,

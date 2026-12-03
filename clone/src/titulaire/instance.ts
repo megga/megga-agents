@@ -81,13 +81,12 @@ import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
+import { borner, FIL_RECENT, outilConversation } from "./conversations";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
 
 const MESSAGES_PAR_MINUTE = 30;
-/** Les derniers messages redonnés au clone à chaque demande, pour qu'il suive la conversation. */
-const FIL_RECENT = 12;
 
 export interface Initialisation {
   titulaire: string;
@@ -547,7 +546,7 @@ export class Titulaire extends DurableObject<Env> {
     const ouverture = await m.c((OUVERTURE[m.config().langue] ?? OUVERTURE.fr)(await m.prenom()), "echanges:texte");
     // Relu après le chiffrement : deux lectures simultanées n'écrivent jamais deux ouvertures.
     if (ouvert()) return;
-    m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES ('clone', 'accueil', ?, 0, ?)", ouverture, Date.now());
+    m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('clone', 'accueil', ?, 0, ?, 1)", ouverture, Date.now());
     m.poser("accueil_ouvert", 1);
   }
 
@@ -778,9 +777,9 @@ export class Titulaire extends DurableObject<Env> {
         const titulaire = await m.c(garde, "echanges:texte");
         const clone = reponse !== null || cartes.length ? await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte") : null;
         const le = Date.now();
-        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES ('titulaire', 'accueil', ?, 0, ?)", titulaire, le);
-        if (clone) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES ('clone', 'accueil', ?, 0, ?, ?)", clone, le, cartes.length ? JSON.stringify(cartes) : null);
-        m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent, tache) VALUES ('titulaire', 'accueil', ?, 0, ?, 1, ?)", titulaire, le, id);
+        if (clone) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'accueil', ?, 0, ?, ?, 1, ?)", clone, le, cartes.length ? JSON.stringify(cartes) : null, id);
+        borner(m, agents.PREMIER);
       };
       m.cartes = [];
       let r: ResultatTache;
@@ -840,10 +839,13 @@ export class Titulaire extends DurableObject<Env> {
     const confier = await delegation(m, BORNES, deja);
     // Ses propres documents (lot D, documents.ts) : ceux du premier agent, jamais ceux de ses agents.
     const docs = await documents.outilDocuments(m, agents.PREMIER);
+    // Sa conversation au-delà du fil récent (lot F, conversations.ts) : la sienne seulement, et dans une demande directe.
+    const passe = await outilConversation(m, agents.PREMIER);
+    const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
     const tache: Omit<Tache, "nouveaux"> = {
       origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app",
       ...(confier ? { delegation: confier, variable: `${d.variable}\n${confier.consigne}` } : {}),
-      ...(docs ? { propres: [docs] } : {}),
+      ...(propres.length ? { propres } : {}),
     };
     return { tache, confier };
   }
@@ -865,13 +867,16 @@ export class Titulaire extends DurableObject<Env> {
       // classe A, ni une réponse toute faite. Une tâche en panne garde sa demande (des actions ont pu partir), hors du fil.
       // Les cartes posées pendant le tour (une application à connecter, tiers.ts) restent avec la réponse du clone : seulement
       // dans l'app, où elles s'affichent ; jamais sur WhatsApp.
+      // La tâche que la demande a lancée (lot F) : aucune pour un secret retiré ni un clone qui attend.
+      let tache: string | null = null;
       const garder = async (reponse: string | null, fil: number, cartes: Carte[] = []) => {
         const avecCartes = canal === "app" && cartes.length > 0;
         const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
         if (reponse || avecCartes) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), avecCartes ? JSON.stringify(cartes) : null]);
         const le = Date.now();
-        for (const [auteur, c, k] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES (?, ?, ?, ?, ?, ?)", auteur, canal, c, fil, le, k);
-        m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+        for (const [auteur, c, k] of lignes)
+          m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES (?, ?, ?, ?, ?, ?, 1, ?)", auteur, canal, c, fil, le, k, tache);
+        borner(m, agents.PREMIER);
       };
       if (retire) {
         m.compter("secrets_retires");
@@ -893,6 +898,7 @@ export class Titulaire extends DurableObject<Env> {
       m.cartes = [];
       // Son identifiant, pour la reprise (lot C, reprise.ts).
       const id = crypto.randomUUID();
+      tache = id;
       let confier: Awaited<ReturnType<typeof delegation>>;
       if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
       try {
@@ -957,10 +963,10 @@ export class Titulaire extends DurableObject<Env> {
     // La réponse, comme une réponse du clone dans l'app (jamais redonnée au clone ensuite : fil = 0), avec ses cartes.
     if (r.reponse || cartes.length) {
       m.sql(
-        "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES ('clone', 'app', ?, 0, ?, ?)",
-        await m.c((r.reponse ?? "").slice(0, 20_000), "echanges:texte"), Date.now(), cartes.length ? JSON.stringify(cartes) : null,
+        "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, 1, ?)",
+        await m.c((r.reponse ?? "").slice(0, 20_000), "echanges:texte"), Date.now(), cartes.length ? JSON.stringify(cartes) : null, tache,
       );
-      m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+      borner(m, agents.PREMIER);
     }
     reprise.finir(m, tache);
     await reprise.figer(m, { tache, demande: p.etat.demande, r, faites: confier?.faites() ?? 0, cartes });
@@ -1098,6 +1104,17 @@ export class Titulaire extends DurableObject<Env> {
     this.m.titulaire;
     if (!avant) await this.ouvrirAccueil();
     return lectures.conversation(this.m, 50, avant);
+  }
+
+  /**
+   * La conversation d'un agent (lot F) : ses 50 derniers messages, ou ceux d'avant un identifiant ; null s'il n'existe pas.
+   * Le premier agent est le clone : la sienne est celle de GET /conversation.
+   */
+  async conversationAgent(id: number, avant?: number) {
+    if (id === agents.PREMIER) return this.conversation(avant);
+    this.m.titulaire;
+    if (!agents.existe(this.m, id)) return null;
+    return lectures.conversation(this.m, 50, avant, false, id);
   }
 
   /** Brancher un compte. Prototype : le connecteur « demo » ; Gmail, Agenda, Outlook viendront en connecteurs directs. */

@@ -14,7 +14,8 @@
 // application de ses familles. Un agent à spécialité libre n'en a aucune. La table oriente, elle n'autorise rien : chaque
 // outil d'un service passe par le même sas et la même décision que pour le clone.
 //
-// La délégation du clone à un agent (lot B) est dans delegation.ts. Pas ici : les groupes, la conversation gardée par agent.
+// La délégation du clone à un agent (lot B) est dans delegation.ts. La conversation gardée de chaque agent (lot F) est dans
+// conversations.ts : demander la garde et la redonne, la suppression l'efface. Pas ici : les groupes.
 
 import { POIDS } from "../../commun/offres";
 import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
@@ -22,7 +23,8 @@ import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
-import { dossier } from "./lectures";
+import { conversation, dossier, filRecent } from "./lectures";
+import { borner, FIL_RECENT, outilConversation } from "./conversations";
 import type { Magasin } from "./magasin";
 import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
@@ -289,7 +291,7 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
 
 /**
  * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines,
- * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts) et le contenu de ses tâches (leur
+ * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts), sa conversation (lot F) et le contenu de ses tâches (leur
  * fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
  * closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans leur fenêtre d'annulation sont annulés,
  * leur texte retiré du journal, par le chemin de l'annulation du journal (mains.ts).
@@ -327,6 +329,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
     reprise.effacerAgent(m, id, anciennes);
     effacerAgent(m, id);
+    // Sa conversation (lot F, conversations.ts).
+    m.sql("DELETE FROM echanges WHERE agent = ?", id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });
   m.compter("agents_supprimes");
@@ -476,34 +480,56 @@ export async function tacheDe(
 /**
  * Une demande du titulaire à l'un de ses agents (pas le premier : le clone garde sa conversation, instance.ts). Les mêmes
  * gardes que pour le clone : un secret n'est jamais lu, un clone qui attend ne lance rien, la tâche coûte le même poids.
- * L'échange n'est pas gardé dans la conversation (elle est celle du clone) : la tâche garde ce qui l'a provoquée, le journal
- * ce qu'elle a fait.
+ * L'échange est gardé dans la conversation de l'agent (lot F, conversations.ts), aux mêmes règles que celle du clone : redonné
+ * à l'agent seulement si sa tâche est partie vers l'extérieur et a été faite ; un secret retiré, une attente ou une panne
+ * restent hors du fil. Ses derniers échanges lui sont redonnés avant la demande, jamais ceux d'un autre agent ni du clone.
  */
 export async function demander(m: Magasin, id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
   const { texte: garde, retire } = sansSecret(texte, langue);
+  const demande = texteDe(garde);
+  const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+  // La demande et la réponse (avec ses cartes), chiffrées d'abord puis écrites ensemble : jamais l'une sans l'autre.
+  const garder = async (reponse: string | null, fil: number, tache: string | null, cartes: Carte[] = []) => {
+    const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
+    if (reponse || cartes.length) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), cartes.length ? JSON.stringify(cartes) : null]);
+    const le = Date.now();
+    for (const [auteur, c, k] of lignes)
+      m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES (?, 'app', ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache);
+    borner(m, id);
+  };
   if (retire) {
     m.compter("secrets_retires");
-    return { reponse: REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr, actions: [], credits: 0 };
+    const reponse = REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr;
+    await garder(reponse, 0, null);
+    return { reponse, actions: [], credits: 0 };
   }
   const attend = attenteAvantTache(m, POIDS.tache);
   if (attend) {
     await alerter(m, attend === "plafond" ? "plafond" : undefined);
-    return { reponse: TEXTES_ATTENTE[attend], actions: [], credits: 0, echec: true, attente: attend };
+    const reponse = TEXTES_ATTENTE[attend];
+    await garder(reponse, 0, null);
+    return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
-  const demande = texteDe(garde);
+  // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
+  const contexte = filRecent(await conversation(m, FIL_RECENT, undefined, true, id), m.config().fuseau);
+  const tache = crypto.randomUUID();
   let r: ResultatTache;
   // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
   m.cartes = [];
   try {
-    const t = await tacheDe(m, id, (demande.blocs[0] as { texte: string }).texte, true);
-    r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, nouveaux: [demande] });
+    const t = await tacheDe(m, id, texteDemande, true);
+    // Sa conversation au-delà du fil récent : seulement dans une demande directe, jamais par tacheDe (délégation, routine).
+    const passe = await outilConversation(m, id);
+    const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
+    r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache, nouveaux: [demande], contexte });
   } catch (e) {
     m.cartes = [];
     // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
     if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
-    // Comme pour le clone : jamais un refus lisible, des actions ont pu partir.
+    // Comme pour le clone : la demande est gardée hors du fil (des actions ont pu partir), jamais un refus lisible.
+    await garder(null, 0, tache);
     console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, genre: e instanceof Error ? e.name : "inconnue" }));
     throw new Error("panne de la tâche");
   }
@@ -513,5 +539,6 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
   if (hors) m.compter("agents_outils_refuses", hors);
   const cartes = m.cartes;
   m.cartes = [];
+  await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes);
   return cartes.length ? { ...pourClient(r), cartes } : pourClient(r);
 }

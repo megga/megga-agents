@@ -874,6 +874,12 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "DELETE /documents/:id":
       return (await moi.supprimerDocument(id)) ? reponse({ ok: true }) : erreur("introuvable", 404);
+    // La conversation d'un agent (lot F) : la sienne seulement ; celle du premier est celle du clone.
+    case "GET /agents/:id/conversation": {
+      const avant = Number(url.searchParams.get("avant"));
+      const l = await moi.conversationAgent(id, Number.isInteger(avant) && avant > 0 ? avant : undefined);
+      return l ? reponse(l) : erreur("agent introuvable", 404);
+    }
     case "POST /agents/:id/messages": {
       const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);

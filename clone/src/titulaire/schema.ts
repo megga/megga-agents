@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 21;
+export const VERSION_SCHEMA = 22;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -90,6 +90,13 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Lot C du multi-agents : chaque tâche connaît celle qui l'a confiée (parent) et la tâche de départ (trace) ; les reprises
   // et les étapes sont des tables neuves (SCHEMA).
   21: ["ALTER TABLE taches ADD COLUMN parent TEXT", "ALTER TABLE taches ADD COLUMN trace TEXT"],
+  // Lot F du multi-agents (posé une fois pour F, G et H) : chaque échange appartient à un agent (les lignes d'avant restent au
+  // clone), garde la tâche qui l'a produit et ses pièces jointes (lot H, des identifiants seulement).
+  22: [
+    "ALTER TABLE echanges ADD COLUMN agent INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE echanges ADD COLUMN tache TEXT",
+    "ALTER TABLE echanges ADD COLUMN pieces TEXT",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -113,6 +120,8 @@ CREATE INDEX IF NOT EXISTS documents_lus_document ON documents_lus (document);
 CREATE INDEX IF NOT EXISTS taches_trace ON taches (trace);
 CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
 CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
+-- La conversation d'un agent (lot F) : son fil, sa borne, l'effacement avec lui.
+CREATE INDEX IF NOT EXISTS echanges_agent ON echanges (agent, id);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -127,6 +136,7 @@ export const PREUVES: [number, string, string][] = [
   [15, "taches", "services"],
   [17, "taches", "agent"],
   [20, "taches", "parent"],
+  [21, "echanges", "agent"],
 ];
 
 export const SCHEMA = `
@@ -249,9 +259,11 @@ CREATE TABLE IF NOT EXISTS episodes (
 -- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
 -- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
--- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu.
+-- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu. agent : à qui appartient l'échange (lot F ;
+-- 1 le clone, accueil compris). tache : la tâche qui a produit la réponse ou que la demande a lancée. pieces : les pièces
+-- jointes (lot H), en JSON : des identifiants de documents seulement, jamais de contenu.
 CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL,
-  cartes TEXT);
+  cartes TEXT, agent INTEGER NOT NULL DEFAULT 1, tache TEXT, pieces TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
 -- Les routines (lot E du multi-agents, routines.ts) : une consigne du titulaire qu'un agent mène seul, à heure dite. consigne_c,
