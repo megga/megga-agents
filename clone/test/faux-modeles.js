@@ -49,7 +49,8 @@ const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? 
  */
 function scenario(demande, tours) {
   // « (at) » devient « @ » : une adresse que le modèle écrit sans que la demande la nomme.
-  const suite = demande.replaceAll(" (at) ", "@").match(/^SUITE (\[[\s\S]*\])$/);
+  // « %SENSIBLE% » devient un mot de santé : un texte sensible que le modèle écrit sans l'avoir lu dans la demande.
+  const suite = demande.replaceAll(" (at) ", "@").replaceAll("%SENSIBLE%", "ordonnance").match(/^SUITE (\[[\s\S]*\])$/);
   if (suite) {
     const l = JSON.parse(suite[1]);
     return tours < l.length ? { outil: l[tours] } : { texte: "Fini." };

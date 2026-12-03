@@ -121,13 +121,29 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
         // sa tâche attend l'accord.
         m.compter("delegations_pannes");
         console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, delegation: true, genre: x instanceof Error ? x.name : "inconnue" }));
-        return { contenu: JSON.stringify({ agent: id, ...(await bilan(m, tache.id as string)), answer: "" }), erreur: true, actions: [], lu: { aLu: true, aLuTiers: true } };
+        // Ses actions retrouvées passent à la tâche du clone (qui n'est alors pas rendue) ; sa route est inconnue : la suite
+        // reste sur les modèles maison, par prudence.
+        const b = await bilan(m, tache.id as string);
+        return {
+          contenu: JSON.stringify({ agent: id, status: b.status, done: b.done, pending: b.pending, answer: "" }),
+          erreur: true,
+          actions: b.actions.map((a): ActionMenee => ({ ...a, agent: id })),
+          lu: { aLu: true, aLuTiers: true },
+          route: "maison",
+        };
       }
+      // Une écriture restée sans réponse, ou un appel tiers refusé dont les arguments sont partis : elle a pu se faire.
+      const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec')", tache.id as string) > 0;
       // Une borne l'a arrêté avant qu'il mène quoi que ce soit (ni action, ni proposition, ni lecture, ni observation : que des
-      // refus) : la délégation n'est pas facturée.
+      // refus, et rien d'incertain) : la délégation n'est pas facturée.
       if (r.coupure) m.compter("delegations_coupees");
-      if (r.coupure && r.credits && r.actions.every((a) => a.decision === "refuser")) rendre(m, tache.id as string, r.credits);
-      return { contenu: JSON.stringify(resultat(id, r, bornes)), actions: r.actions.map((a): ActionMenee => ({ ...a, agent: id })), lu: r.lu ?? RIEN_LU };
+      if (r.coupure && r.credits && !douteux && r.actions.every((a) => a.decision === "refuser")) rendre(m, tache.id as string, r.credits);
+      return {
+        contenu: JSON.stringify(resultat(id, r, bornes, douteux)),
+        actions: r.actions.map((a): ActionMenee => ({ ...a, agent: id })),
+        lu: r.lu ?? RIEN_LU,
+        ...(r.route ? { route: r.route } : {}),
+      };
     },
   };
 }
@@ -173,28 +189,42 @@ export function sousTache(parent: Tache & { id: string }, sienne: Awaited<Return
 
 /**
  * Ce que le clone reçoit, une donnée : un statut, les actions faites (par outil) et celles qui attendent l'accord du
- * titulaire, quel que soit le statut, puis la réponse de l'agent.
+ * titulaire, quel que soit le statut, puis la réponse de l'agent. Une action qui a pu se faire (`douteux`) : « unknown ».
  */
-export function resultat(agent: number, r: ResultatTache, bornes: Bornes) {
+export function resultat(agent: number, r: ResultatTache, bornes: Bornes, douteux = false) {
   const pending = r.actions.flatMap((a) => (a.aValider ? [a.aValider] : []));
   const done = r.actions.flatMap((a) => (a.decision === "agir" ? [a.outil] : []));
-  const status = r.coupure ? "cut" : r.echec ? "failed" : pending.length ? "waiting_approval" : "done";
+  const status = douteux ? "unknown" : r.coupure ? "cut" : r.echec ? "failed" : pending.length ? "waiting_approval" : "done";
   return { agent, status, ...(r.coupure ? { cut: r.coupure } : {}), done, pending, answer: r.reponse.slice(0, bornes.reponse) };
 }
 
 /**
- * Ce qu'une tâche d'agent tombée en panne a laissé : les actions faites (le journal), celles qui attendent l'accord (la file).
- * Une action restée sans réponse (« incertaine ») a pu se faire : le statut est alors « unknown ».
+ * Ce qu'une tâche d'agent tombée en panne a laissé : les actions faites (le journal), celles qui attendent l'accord (la file),
+ * et ces mêmes actions pour la tâche du clone. Une action qui a pu se faire (« incertaine », ou un appel tiers refusé dont
+ * les arguments sont partis), un résumé illisible, une lecture en panne : le statut est « unknown ».
  */
-export async function bilan(m: Magasin, tache: string): Promise<{ status: "failed" | "unknown"; done: string[]; pending: number[] }> {
-  const done: string[] = [];
-  let incertain = false;
-  for (const e of m.sql<{ genre: string; resume_c: string; resultat: string }>("SELECT genre, resume_c, resultat FROM episodes WHERE tache = ? ORDER BY id", tache)) {
-    if (e.resultat === "incertain") incertain = true;
-    else if (e.resultat === "fait" && e.genre !== "lire") done.push((await m.d(e.resume_c, "episodes:resume")).split(" ")[0]);
+export async function bilan(m: Magasin, tache: string): Promise<{ status: "failed" | "unknown"; done: string[]; pending: number[]; actions: ActionMenee[] }> {
+  try {
+    const done: string[] = [];
+    const actions: ActionMenee[] = [];
+    let douteux = false;
+    for (const e of m.sql<{ genre: string; resume_c: string; resultat: string }>("SELECT genre, resume_c, resultat FROM episodes WHERE tache = ? ORDER BY id", tache)) {
+      if (e.resultat === "incertain" || e.resultat === "echec") douteux = true;
+      else if (e.resultat === "fait" && e.genre !== "lire") {
+        const outil = (await m.d(e.resume_c, "episodes:resume").catch(() => "")).split(" ")[0];
+        if (!outil) douteux = true;
+        else {
+          done.push(outil);
+          actions.push({ outil, decision: "agir" });
+        }
+      }
+    }
+    const file = m.sql<{ id: number; outil: string }>("SELECT id, outil FROM a_valider WHERE tache = ? ORDER BY id", tache);
+    for (const v of file) actions.push({ outil: v.outil, decision: "proposer", aValider: v.id });
+    return { status: douteux ? "unknown" : "failed", done, pending: file.map((v) => v.id), actions };
+  } catch {
+    return { status: "unknown", done: [], pending: [], actions: [] };
   }
-  const pending = m.sql<{ id: number }>("SELECT id FROM a_valider WHERE tache = ? ORDER BY id", tache).map((v) => v.id);
-  return { status: incertain ? "unknown" : "failed", done, pending };
 }
 
 /** Rendre les crédits d'une délégation qui n'a rien fait. */

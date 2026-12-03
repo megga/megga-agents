@@ -43,7 +43,7 @@ export interface Lu {
 /** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
 export interface Delegation {
   outil: DefOutil;
-  executer: (appel: Extract<Bloc, { type: "outil" }>, parent: Tache & { id: string }, lu: Lu, route?: string) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu }>;
+  executer: (appel: Extract<Bloc, { type: "outil" }>, parent: Tache & { id: string }, lu: Lu, route?: string) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu; route?: string }>;
 }
 
 export interface ResultatTache {
@@ -207,7 +207,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const connus = await m.connus();
   const config = m.config();
   // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
-  const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
+  let niveau: Niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
 
   // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
   // Les outils offerts : ceux de la tâche, et l'outil qui ouvre un service branché ; ceux d'un service s'ajoutent quand le
@@ -292,7 +292,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     m.sql("UPDATE taches SET exterieur = MAX(exterieur, ?), masques = MAX(masques, ?) WHERE id = ?", rep.route === "exterieur" ? 1 : 0, rep.masques ?? 0, id);
     compterPaliers(m, rep);
     fil = rep.fil;
-    route = rep.route;
+    // Une tâche passée par les modèles maison y reste (une délégation peut l'y avoir menée).
+    if (route !== "maison") route = rep.route;
     m.compter(`route_${rep.route}`);
     m.compter("masques", rep.masques);
     m.compter("jetons_entree", rep.usage.entree);
@@ -319,6 +320,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         actions.push(...r.actions);
         aLu ||= r.lu.aLu;
         aLuTiers ||= r.lu.aLuTiers;
+        // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
+        if (r.route === "maison") [route, niveau] = ["maison", "strict"];
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
       }

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { BORNES, bilan, delegation, resultat, sousTache } from "../src/titulaire/delegation";
 import { tacheDe, OUTILS_AGENT } from "../src/titulaire/agents";
-import { executerTache, type ResultatTache, type Tache, texteDe } from "../src/titulaire/moteur";
+import { type Delegation, executerTache, type ResultatTache, type Tache, texteDe } from "../src/titulaire/moteur";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
@@ -366,6 +366,9 @@ describe("confier une demande à un agent", () => {
     const enAttente = (await lignes(titulaire, "SELECT id FROM a_valider")).map((v) => v.id);
     expect(enAttente).toHaveLength(1);
     expect(JSON.parse(r.contenu)).toEqual({ agent: 2, status: "failed", done: [], pending: enAttente, answer: "" });
+    // La tâche du clone garde ce qui attend l'accord (elle n'est pas rendue) et reste sur les modèles maison.
+    expect(r.actions).toEqual([{ outil: "envoyer_mail", decision: "proposer", aValider: enAttente[0], agent: 2 }]);
+    expect(r.route).toBe("maison");
   });
 
   it("le bilan d'une tâche en panne : ses actions faites, une action incertaine rend le statut inconnu", async () => {
@@ -379,8 +382,31 @@ describe("confier une demande à un agent", () => {
       await episode(m, "t2", "envoyer", 'envoyer_mail {"a":"x"}', "incertain");
       return [await bilan(m, "t1"), await bilan(m, "t2")];
     });
-    expect(net).toEqual({ status: "failed", done: ["archiver_mail"], pending: [] });
-    expect(douteux).toEqual({ status: "unknown", done: [], pending: [] });
+    expect(net).toEqual({ status: "failed", done: ["archiver_mail"], pending: [], actions: [{ outil: "archiver_mail", decision: "agir" }] });
+    expect(douteux).toEqual({ status: "unknown", done: [], pending: [], actions: [] });
+    // Un résumé illisible, une lecture en panne : jamais une erreur, un statut inconnu.
+    const illisible = await vrai(titulaire, async (m) => {
+      (m as unknown as { d: VraiMagasin["d"] }).d = async () => {
+        throw new Error("illisible");
+      };
+      try {
+        return await bilan(m, "t1");
+      } finally {
+        delete (m as unknown as { d?: unknown }).d;
+      }
+    });
+    expect(illisible).toEqual({ status: "unknown", done: [], pending: [], actions: [] });
+    const enPanne = await vrai(titulaire, async (m) => {
+      (m as unknown as { sql: unknown }).sql = () => {
+        throw new Error("panne");
+      };
+      try {
+        return await bilan(m, "t1");
+      } finally {
+        delete (m as unknown as { sql?: unknown }).sql;
+      }
+    });
+    expect(enPanne).toEqual({ status: "unknown", done: [], pending: [], actions: [] });
   });
 
   it("une tâche du clone passée par les modèles maison : celle de l'agent part en niveau strict", async () => {
@@ -415,6 +441,56 @@ describe("confier une demande à un agent", () => {
       expect(sousTache(parent(), sienne, "x", rienLu, BORNES, "exterieur").niveau).toBeUndefined();
       expect(sousTache({ ...parent(), niveau: "strict" }, sienne, "x", rienLu, BORNES).niveau).toBe("strict");
     });
+  });
+
+  it("un agent passé par les modèles maison y fait passer la tâche du clone : tours suivants en Strict, route finale maison", async () => {
+    const { titulaire } = await titulaireAvecAgent("delegation-maison-retour@exemple.fr");
+    /** La tâche du clone qui confie, avec une délégation qui rend cette route ; les niveaux de ses propres tours. */
+    const clone = (m: VraiMagasin, d: Delegation, toursMax?: number) => {
+      const niveaux: unknown[] = [];
+      return enveloppe(
+        m,
+        () =>
+          executerTache(m, {
+            origine: "titulaire", gamme: "standard", cout: 0, systeme: "You are a personal AI clone.", outils: OUTILS_CLONE,
+            nouveaux: [texteDe(suite([confier(2, "Range %SENSIBLE% de Camille.")]))], delegation: d, ...(toursMax ? { toursMax } : {}),
+          }),
+        (req) => {
+          if (!String(req.systeme).includes("an AI agent working for")) niveaux.push(req.niveau);
+        },
+      ).then((r) => ({ route: r.route, niveaux }));
+    };
+    const fausse = (m: VraiMagasin, route: string): Promise<Delegation> =>
+      delegation(m).then((d) => ({ outil: d!.outil, executer: async () => ({ contenu: '{"status":"done","answer":"D\'accord."}', actions: [], lu: rienLu, route }) }));
+    await vrai(titulaire, async (m) => {
+      expect(await clone(m, await fausse(m, "exterieur"))).toEqual({ route: "exterieur", niveaux: ["standard", "standard"] });
+      expect(await clone(m, await fausse(m, "maison"))).toEqual({ route: "maison", niveaux: ["standard", "strict"] });
+      // La délégation au dernier tour : la route finale le dit quand même.
+      expect(await clone(m, await fausse(m, "maison"), 1)).toEqual({ route: "maison", niveaux: ["standard"] });
+      // La vraie délégation : le texte confié porte un mot de santé, que la demande du titulaire n'a pas.
+      expect(await clone(m, (await delegation(m))!)).toEqual({ route: "maison", niveaux: ["standard", "strict"] });
+    });
+    expect(await lignes(titulaire, "SELECT route FROM taches WHERE agent = 2")).toEqual([{ route: "maison" }]);
+  });
+
+  it("une écriture de l'agent restée sans réponse : statut inconnu pour le clone, la délégation n'est pas rendue", async () => {
+    const { titulaire } = await titulaireAvecAgent("delegation-incertaine@exemple.fr");
+    const essai = (douteuse: boolean) =>
+      vrai(titulaire, async (m) => {
+        const avant = Number(m.reglage("credits_utilises") ?? 0);
+        const r = await enveloppe(
+          m,
+          async () => (await delegation(m))!.executer(appelConfier(2, "BOUCLE outil_absent {}"), parent(), rienLu),
+          (req) => {
+            // Comme une écriture dont la réponse s'est perdue (moteur.ts, incertaine) : au journal de la tâche de l'agent.
+            if (douteuse && String(req.systeme).includes("an AI agent working for") && !m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ?", String(req.tache)))
+              m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'mails', 'envoyer', '', 'incertain', ?)", String(req.tache), Date.now());
+          },
+        );
+        return { status: JSON.parse(r.contenu).status, credits: Number(m.reglage("credits_utilises") ?? 0) - avant };
+      });
+    expect(await essai(false)).toEqual({ status: "cut", credits: 0 });
+    expect(await essai(true)).toEqual({ status: "unknown", credits: 1 });
   });
 
   it("une coupure par MEGGA pendant la tâche de l'agent l'arrête au tour suivant", async () => {
