@@ -2,7 +2,7 @@
 // titulaire ; l'agent ne fait jamais plus que le clone, sous les mêmes gardes, et ses bornes le coupent.
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { BORNES, delegation, resultat, sousTache } from "../src/titulaire/delegation";
+import { BORNES, bilan, delegation, resultat, sousTache } from "../src/titulaire/delegation";
 import { tacheDe, OUTILS_AGENT } from "../src/titulaire/agents";
 import { executerTache, type ResultatTache, type Tache, texteDe } from "../src/titulaire/moteur";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -45,6 +45,26 @@ const brancherAirtable = (titulaire: string) =>
       JSON.stringify([o("list_records", "lire"), o("create_records", "engager")]), Date.now(), Date.now(),
     );
   });
+
+/** La passerelle de l'instance enveloppée le temps de f : `avant` voit chaque requête, `apres` chaque réponse. */
+async function enveloppe<T>(m: VraiMagasin, f: () => Promise<T>, avant: (req: Json) => void, apres: () => void = () => {}): Promise<T> {
+  const vraie = m.env.PASSERELLE;
+  const passerelle = {
+    generer: async (x: Parameters<typeof vraie.generer>[0]) => {
+      avant(x as unknown as Json);
+      const rep = await vraie.generer(x);
+      apres();
+      return rep;
+    },
+  };
+  const env = m.env;
+  (m as unknown as { env: unknown }).env = new Proxy(env, { get: (o, k) => (k === "PASSERELLE" ? passerelle : (o as unknown as Record<string | symbol, unknown>)[k]) });
+  try {
+    return await f();
+  } finally {
+    (m as unknown as { env: unknown }).env = env;
+  }
+}
 
 /** La tâche de l'agent 2 pour cette demande, sous une tâche du clone, avec ce qu'elle a déjà lu. */
 const tacheAgent = async (m: VraiMagasin, demande: string, lu = rienLu) => sousTache(parent(demande), await tacheDe(m, 2, demande, false), demande, lu);
@@ -273,21 +293,26 @@ describe("confier une demande à un agent", () => {
     expect(await tachesAgent(titulaire)).toBe(3);
   });
 
-  it("par /messages : une délégation coupée avant toute action est rendue, une délégation qui propose est facturée", async () => {
+  it("par /messages : une délégation coupée sur des refus seulement est rendue ; coupée après des lectures, ou qui propose, elle est facturée", async () => {
     const { jeton, titulaire } = await titulaireAvecAgent("delegation-credits@exemple.fr");
     const somme = async () => (await lignes(titulaire, "SELECT COALESCE(SUM(credits), 0) AS n FROM taches"))[0].n as number;
     const avant = await utilises(titulaire);
-    const rendue = await message(jeton, suite([confier(2, AGENDA)]));
+    const rendue = await message(jeton, suite([confier(2, "BOUCLE outil_absent {}")]));
     expect(rendue.actions).toHaveLength(5);
+    expect(rendue.actions.every((a: Json) => a.decision === "refuser")).toBe(true);
     expect(rendue).not.toHaveProperty("lu");
     // La tâche du clone seule.
     expect(await utilises(titulaire)).toBe(avant + 1);
     expect(await somme()).toBe(1);
+    // Cinq lectures de l'agenda, puis la borne des tours : du modèle a servi, la délégation est facturée.
+    const lue = await message(jeton, suite([confier(2, AGENDA)]));
+    expect(lue.actions.map((a: Json) => a.decision)).toEqual(["lu", "lu", "lu", "lu", "lu"]);
+    expect(await utilises(titulaire)).toBe(avant + 3);
     const facturee = await message(jeton, suite([confier(2, MAIL)]));
     expect(facturee.actions).toMatchObject([{ outil: "envoyer_mail", decision: "proposer", agent: 2 }]);
-    expect(await utilises(titulaire)).toBe(avant + 3);
-    expect(await somme()).toBe(3);
-    expect(await lignes(titulaire, "SELECT credits FROM taches WHERE agent = 2 ORDER BY cree_le")).toEqual([{ credits: 0 }, { credits: 1 }]);
+    expect(await utilises(titulaire)).toBe(avant + 5);
+    expect(await somme()).toBe(5);
+    expect(await lignes(titulaire, "SELECT credits FROM taches WHERE agent = 2 ORDER BY cree_le")).toEqual([{ credits: 0 }, { credits: 1 }, { credits: 1 }]);
   });
 
   it("le clone reçoit les actions faites et celles en attente, quel que soit le statut", () => {
@@ -323,25 +348,80 @@ describe("confier une demande à un agent", () => {
     expect(await compteur(titulaire, "delegations_pannes")).toBe(1);
   });
 
-  it("une coupure par MEGGA pendant la tâche de l'agent l'arrête au tour suivant", async () => {
-    const { titulaire } = await titulaireAvecAgent("delegation-coupure@exemple.fr");
+  it("une panne après une proposition : le clone reçoit ce qui attend l'accord", async () => {
+    const { titulaire } = await titulaireAvecAgent("delegation-panne-tard@exemple.fr");
     const r = await vrai(titulaire, async (m) => {
-      const vraie = m.env.PASSERELLE;
-      const passerelle = {
-        generer: async (x: Parameters<typeof vraie.generer>[0]) => {
-          const rep = await vraie.generer(x);
-          m.poser("coupe_megga", "1");
-          return rep;
-        },
+      const c = m.c.bind(m);
+      // Le fil de la tâche de l'agent, chiffré à la toute fin : la panne tombe après ses actions.
+      (m as unknown as { c: VraiMagasin["c"] }).c = async (t: string, ou: string) => {
+        if (/^taches:[0-9a-f-]{36}$/.test(ou)) throw new Error("panne");
+        return c(t, ou);
       };
-      const avant = m.env;
-      (m as unknown as { env: unknown }).env = new Proxy(avant, { get: (o, k) => (k === "PASSERELLE" ? passerelle : (o as unknown as Record<string | symbol, unknown>)[k]) });
       try {
-        return await (await delegation(m))!.executer(appelConfier(2, AGENDA), parent(), rienLu);
+        return await (await delegation(m))!.executer(appelConfier(2, MAIL), parent(MAIL), rienLu);
       } finally {
-        (m as unknown as { env: unknown }).env = avant;
+        delete (m as unknown as { c?: unknown }).c;
       }
     });
+    const enAttente = (await lignes(titulaire, "SELECT id FROM a_valider")).map((v) => v.id);
+    expect(enAttente).toHaveLength(1);
+    expect(JSON.parse(r.contenu)).toEqual({ agent: 2, status: "failed", done: [], pending: enAttente, answer: "" });
+  });
+
+  it("le bilan d'une tâche en panne : ses actions faites, une action incertaine rend le statut inconnu", async () => {
+    const { titulaire } = await inscrire("delegation-bilan@exemple.fr");
+    const episode = (m: VraiMagasin, tache: string, genre: string, resume: string, resultat: string) =>
+      m.c(resume, "episodes:resume").then((c) => m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'mails', ?, ?, ?, ?)", tache, genre, c, resultat, Date.now()));
+    const [net, douteux] = await vrai(titulaire, async (m) => {
+      await episode(m, "t1", "agir", 'archiver_mail {"id":3}', "fait");
+      await episode(m, "t1", "lire", "t_essai__lire_notes {}", "fait");
+      await episode(m, "t1", "envoyer", 'envoyer_mail {"a":"x"}', "observer");
+      await episode(m, "t2", "envoyer", 'envoyer_mail {"a":"x"}', "incertain");
+      return [await bilan(m, "t1"), await bilan(m, "t2")];
+    });
+    expect(net).toEqual({ status: "failed", done: ["archiver_mail"], pending: [] });
+    expect(douteux).toEqual({ status: "unknown", done: [], pending: [] });
+  });
+
+  it("une tâche du clone passée par les modèles maison : celle de l'agent part en niveau strict", async () => {
+    const { titulaire } = await titulaireAvecAgent("delegation-maison@exemple.fr");
+    // Le mot sensible n'est que dans la demande du titulaire ; le texte confié n'en a aucun.
+    const niveaux = async (note: string) =>
+      vrai(titulaire, async (m) => {
+        const vus: { agent: boolean; niveau: unknown }[] = [];
+        const d = (await delegation(m))!;
+        const r = await enveloppe(
+          m,
+          () =>
+            executerTache(m, {
+              origine: "titulaire", gamme: "standard", cout: 0, systeme: "You are a personal AI clone.", outils: OUTILS_CLONE, tiers: true,
+              nouveaux: [texteDe(suite([["confier", { agent: 2, demande: "Book the user's follow-up for next week.", note }]]))],
+              delegation: d,
+            }),
+          (req) => vus.push({ agent: String(req.systeme).includes("an AI agent working for"), niveau: req.niveau }),
+        );
+        return { route: r.route, agent: vus.filter((x) => x.agent).map((x) => x.niveau) };
+      });
+    const sensible = await niveaux("son ordonnance");
+    expect(sensible.route).toBe("maison");
+    expect(sensible.agent.length).toBeGreaterThan(0);
+    expect(new Set(sensible.agent)).toEqual(new Set(["strict"]));
+    const ordinaire = await niveaux("rien");
+    expect(ordinaire.agent.length).toBeGreaterThan(0);
+    expect(new Set(ordinaire.agent)).toEqual(new Set(["standard"]));
+    await vrai(titulaire, async (m) => {
+      const sienne = await tacheDe(m, 2, "x", false);
+      expect(sousTache(parent(), sienne, "x", rienLu, BORNES, "maison").niveau).toBe("strict");
+      expect(sousTache(parent(), sienne, "x", rienLu, BORNES, "exterieur").niveau).toBeUndefined();
+      expect(sousTache({ ...parent(), niveau: "strict" }, sienne, "x", rienLu, BORNES).niveau).toBe("strict");
+    });
+  });
+
+  it("une coupure par MEGGA pendant la tâche de l'agent l'arrête au tour suivant", async () => {
+    const { titulaire } = await titulaireAvecAgent("delegation-coupure@exemple.fr");
+    const r = await vrai(titulaire, async (m) =>
+      enveloppe(m, async () => (await delegation(m))!.executer(appelConfier(2, AGENDA), parent(), rienLu), () => {}, () => m.poser("coupe_megga", "1")),
+    );
     expect(JSON.parse(r.contenu)).toMatchObject({ agent: 2, status: "failed", answer: "Votre clone est en pause." });
     expect(r.actions).toHaveLength(1);
   });

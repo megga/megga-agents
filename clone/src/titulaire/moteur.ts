@@ -43,7 +43,7 @@ export interface Lu {
 /** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
 export interface Delegation {
   outil: DefOutil;
-  executer: (appel: Extract<Bloc, { type: "outil" }>, parent: Tache & { id: string }, lu: Lu) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu }>;
+  executer: (appel: Extract<Bloc, { type: "outil" }>, parent: Tache & { id: string }, lu: Lu, route?: string) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu }>;
 }
 
 export interface ResultatTache {
@@ -315,7 +315,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     for (const a of appels) {
       // Confier à un agent (lot B) : sa tâche tourne sous les mêmes gardes ; ce qu'il a lu passe à celle-ci.
       if (delegation && a.nom === delegation.outil.nom) {
-        const r = await delegation.executer(a, { ...t, id }, { aLu, aLuTiers });
+        const r = await delegation.executer(a, { ...t, id }, { aLu, aLuTiers }, route);
         actions.push(...r.actions);
         aLu ||= r.lu.aLu;
         aLuTiers ||= r.lu.aLuTiers;

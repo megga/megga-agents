@@ -358,7 +358,8 @@ function maison(corps) {
         ...[...styles.entries()].filter(([k]) => k !== "fr:pro").map(([, v]) => v),
       ],
     });
-  } else if (sys.includes("an AI agent working for") && scenario(String(demande), corps.messages.filter((x) => x.role === "assistant").length)) {
+  } else if (sys.includes("personal AI clone") && scenario(String(demande), corps.messages.filter((x) => x.role === "assistant").length)) {
+    // Le clone et ses agents (leurs consignes le nomment) sur les modèles maison.
     const x = scenario(String(demande), corps.messages.filter((y) => y.role === "assistant").length);
     if (x.outil) appels.push(x.outil);
     else contenu = x.texte;

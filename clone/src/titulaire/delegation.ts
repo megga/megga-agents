@@ -11,7 +11,7 @@
 //
 // Les bornes : seul le clone confie (PROFONDEUR_MAX, moteur.ts), trois délégations par demande, cinq tours et 0,15 $ par
 // délégation, le plafond du jour partagé (lu à chaque tour). Une délégation coûte une tâche, rendue si une borne l'a coupée
-// avant toute action ; elle ne paie jamais une tranche de l'usage : sans crédit, elle n'est pas lancée.
+// avant que l'agent mène quoi que ce soit (lecture comprise) ; elle ne paie jamais une tranche de l'usage : sans crédit, elle n'est pas lancée.
 //
 // Après un contenu écrit par d'autres (un mail, l'agenda, la réponse d'un outil tiers), le clone ne confie plus rien dans
 // la tâche : un contenu ne fait ni travailler ni payer un agent sans l'accord du titulaire.
@@ -59,8 +59,8 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
     description:
       `Hand a request over to one of the user's agents, who does it with their own tools and the same approval rules. Agents by id: ${roles}; their names are in your instructions. ` +
       "Write the request in full: the agent sees nothing else of this conversation. " +
-      "The result is JSON: status (done, waiting_approval, cut or failed), done (the actions that took place), pending (the actions waiting in the user's approval queue) and the agent's answer. " +
-      "Whatever the status, the actions listed in done have taken place and no other: never say otherwise.",
+      "The result is JSON: status (done, waiting_approval, cut, failed or unknown), done (the actions that took place), pending (the actions waiting in the user's approval queue) and the agent's answer. " +
+      "Whatever the status, the actions listed in done have taken place and no other: never say otherwise. With status unknown, actions may have taken place: tell the user so.",
     schema: {
       type: "object",
       properties: { agent: { type: "integer", enum: agents.map((a) => a.id) }, demande: { type: "string", description: "The request, in full" } },
@@ -77,7 +77,7 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
   return {
     outil,
     consigne,
-    executer: async (appel, parent, lu) => {
+    executer: async (appel, parent, lu, route) => {
       if ((parent.profondeur ?? 0) + 1 >= PROFONDEUR_MAX) return refus("Unknown tool.", "outil inconnu");
       const e = appel.entree ?? {};
       const id = e.agent;
@@ -111,27 +111,29 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
       }
       faites++;
       m.compter("delegations");
-      const tache = sousTache(parent, sienne, texte, lu, bornes);
+      const tache = sousTache(parent, sienne, texte, lu, bornes, route);
       let r: ResultatTache;
       try {
         r = await executerTache(m, tache);
       } catch (x) {
         // Une panne de la tâche de l'agent ne fait pas tomber la demande. Sa ligne reste « en_cours », comme une tâche du clone
-        // en panne ; des actions ont pu partir : ce qui suit dans la tâche du clone attend l'accord.
+        // en panne ; des actions ont pu partir : le clone reçoit ce que le journal et la file en gardent, et ce qui suit dans
+        // sa tâche attend l'accord.
         m.compter("delegations_pannes");
         console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, delegation: true, genre: x instanceof Error ? x.name : "inconnue" }));
-        return echoue(id, { aLu: true, aLuTiers: true });
+        return { contenu: JSON.stringify({ agent: id, ...(await bilan(m, tache.id as string)), answer: "" }), erreur: true, actions: [], lu: { aLu: true, aLuTiers: true } };
       }
-      // Une borne l'a arrêté avant qu'il fasse quoi que ce soit : la délégation n'est pas facturée.
+      // Une borne l'a arrêté avant qu'il mène quoi que ce soit (ni action, ni proposition, ni lecture, ni observation : que des
+      // refus) : la délégation n'est pas facturée.
       if (r.coupure) m.compter("delegations_coupees");
-      if (r.coupure && r.credits && !r.actions.some((a) => a.decision === "agir" || a.decision === "proposer")) rendre(m, tache.id as string, r.credits);
+      if (r.coupure && r.credits && r.actions.every((a) => a.decision === "refuser")) rendre(m, tache.id as string, r.credits);
       return { contenu: JSON.stringify(resultat(id, r, bornes)), actions: r.actions.map((a): ActionMenee => ({ ...a, agent: id })), lu: r.lu ?? RIEN_LU };
     },
   };
 }
 
 /** La tâche de l'agent : la sienne, bornée par celle du clone. */
-export function sousTache(parent: Tache & { id: string }, sienne: Awaited<ReturnType<typeof tacheDe>>, texte: string, lu: Lu, bornes: Bornes = BORNES): Tache {
+export function sousTache(parent: Tache & { id: string }, sienne: Awaited<ReturnType<typeof tacheDe>>, texte: string, lu: Lu, bornes: Bornes = BORNES, route?: string): Tache {
   const permis = new Set(parent.outils.map((o) => o.nom));
   const tiers = !!sienne.tiers && !!parent.tiers;
   const outils = sienne.outils.filter((o) => permis.has(o.nom));
@@ -156,7 +158,9 @@ export function sousTache(parent: Tache & { id: string }, sienne: Awaited<Return
     nouveaux: [texteDe(texte)],
     demande: parent.demande ?? parent.nouveaux,
     dejaLu: lu,
-    ...(parent.niveau ? { niveau: parent.niveau } : {}),
+    // Une tâche du clone passée par les modèles maison (sa classe, son niveau) : celle de l'agent y reste, même si le texte
+    // confié n'a plus les mots qui l'y avaient menée (la passerelle ne garde la route que dans le fil d'une même tâche).
+    ...(parent.niveau === "strict" || route === "maison" ? { niveau: "strict" as const } : parent.niveau ? { niveau: parent.niveau } : {}),
     agent: sienne.agent,
     ...(tiers ? { tiers: true } : {}),
     cartes: false,
@@ -176,6 +180,21 @@ export function resultat(agent: number, r: ResultatTache, bornes: Bornes) {
   const done = r.actions.flatMap((a) => (a.decision === "agir" ? [a.outil] : []));
   const status = r.coupure ? "cut" : r.echec ? "failed" : pending.length ? "waiting_approval" : "done";
   return { agent, status, ...(r.coupure ? { cut: r.coupure } : {}), done, pending, answer: r.reponse.slice(0, bornes.reponse) };
+}
+
+/**
+ * Ce qu'une tâche d'agent tombée en panne a laissé : les actions faites (le journal), celles qui attendent l'accord (la file).
+ * Une action restée sans réponse (« incertaine ») a pu se faire : le statut est alors « unknown ».
+ */
+export async function bilan(m: Magasin, tache: string): Promise<{ status: "failed" | "unknown"; done: string[]; pending: number[] }> {
+  const done: string[] = [];
+  let incertain = false;
+  for (const e of m.sql<{ genre: string; resume_c: string; resultat: string }>("SELECT genre, resume_c, resultat FROM episodes WHERE tache = ? ORDER BY id", tache)) {
+    if (e.resultat === "incertain") incertain = true;
+    else if (e.resultat === "fait" && e.genre !== "lire") done.push((await m.d(e.resume_c, "episodes:resume")).split(" ")[0]);
+  }
+  const pending = m.sql<{ id: number }>("SELECT id FROM a_valider WHERE tache = ? ORDER BY id", tache).map((v) => v.id);
+  return { status: incertain ? "unknown" : "failed", done, pending };
 }
 
 /** Rendre les crédits d'une délégation qui n'a rien fait. */
