@@ -8,6 +8,10 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { Bloc, OutilDef, Palier } from "../../commun/modele";
+import type { Reflexion } from "./moteurs";
+
+/** La réflexion réglée par MEGGA (moteurs.ts), traduite en effort de Claude. */
+export const EFFORT: Record<Reflexion, "low" | "medium" | "high"> = { bas: "low", moyen: "medium", haut: "high" };
 
 export interface EnvExterieur {
   ANTHROPIC_API_KEY: string;
@@ -48,6 +52,7 @@ export async function appelerExterieur(
   systeme: { stable: string; variable: string },
   messages: Anthropic.Beta.Messages.BetaMessageParam[],
   outils: OutilDef[],
+  reflexion: Reflexion = "moyen",
 ): Promise<Sortie> {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2 });
   const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
@@ -64,7 +69,7 @@ export async function appelerExterieur(
         model: modeleDe(env, palier),
         max_tokens: 16000,
         ...secours,
-        output_config: { effort: "medium" },
+        output_config: { effort: EFFORT[reflexion] },
         // La partie stable des consignes en tête, gardée en cache ; la partie du tour ensuite, en cache aussi pour les tours
         // suivants de la même tâche (lot C3.3).
         system: [

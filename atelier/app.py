@@ -4,7 +4,7 @@ Variables d'environnement (jamais dans le dépôt) :
   DATABASE_URL       la base de l'atelier (versions des configurations, jetons des clients)
   ADMIN_TOKEN        le jeton de MEGGA (le même que celui de la porte)
   PORTE_URL          l'adresse de la porte, pour l'annuaire et les conteneurs
-  ANTHROPIC_API_KEY, DEEPSEEK_API_KEY   les modèles, pour le mode d'essai
+  ANTHROPIC_API_KEY, GOOGLE_API_KEY, DEEPSEEK_API_KEY   les modèles, pour le mode d'essai
   ESSAIS_DIR         facultatif : le dossier des bases d'essai
   PILOTAGE_CLE       la clé privée de pilotage : elle signe les ordres des installations hors Cloudflare
   STRIPE_CLE         la clé secrète de Stripe (forfaits, recharges) ; sans elle, les routes de Stripe répondent 503
