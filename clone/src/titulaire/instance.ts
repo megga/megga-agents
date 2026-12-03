@@ -812,7 +812,7 @@ export class Titulaire extends DurableObject<Env> {
       const langue = m.config().langue;
       const { texte: garde, retire } = sansSecret(texte, langue);
       const demande = texteDe(garde);
-      const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true));
+      const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true), m.config().fuseau);
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
       // l'autre. Redonnées au clone seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de

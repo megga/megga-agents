@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DETECTION_MAX, detecter, MORCEAU } from "../passerelle/src/detecteur";
 import { nouvelleTable, pseudonymiser } from "../passerelle/src/pseudonymes";
 import { instanceDe } from "../src/porte/instances";
-import { BUDGET_DOSSIER, dossier, maintenantChez } from "../src/titulaire/lectures";
+import { BUDGET_DOSSIER, dossier, filRecent, maintenantChez } from "../src/titulaire/lectures";
 import { decoder, encoder, vectoriser } from "../src/titulaire/sens";
 
 type Json = Record<string, any>;
@@ -247,13 +247,19 @@ describe("le jour et l'heure chez le titulaire", () => {
   const quand = new Date("2026-12-04T01:00:00Z");
 
   it("rend le jour, le fuseau et l'heure locaux", () => {
-    expect(maintenantChez("America/Los_Angeles", quand)).toEqual({ jour: "Thursday 2026-12-03, time zone America/Los_Angeles", heure: "17:00" });
-    expect(maintenantChez("Asia/Tokyo", quand)).toEqual({ jour: "Friday 2026-12-04, time zone Asia/Tokyo", heure: "10:00" });
+    expect(maintenantChez("America/Los_Angeles", quand)).toEqual({ date: "2026-12-03", jour: "Thursday 2026-12-03, time zone America/Los_Angeles", heure: "17:00" });
+    expect(maintenantChez("Asia/Tokyo", quand)).toEqual({ date: "2026-12-04", jour: "Friday 2026-12-04, time zone Asia/Tokyo", heure: "10:00" });
     expect(maintenantChez("Europe/Paris", new Date("2026-12-03T23:30:00Z")).heure).toBe("00:30");
   });
 
+  it("date le fil récent dans le même fuseau que les consignes", () => {
+    const e = { id: 1, auteur: "titulaire" as const, canal: "app", texte: "Réserve pour demain soir", le: quand.toISOString() };
+    expect(filRecent([e], "America/Los_Angeles")).toContain("[2026-12-03] Owner: Réserve pour demain soir");
+    expect(filRecent([e], "Asia/Tokyo")).toContain("[2026-12-04] Owner:");
+  });
+
   it("dit l'heure UTC quand le fuseau est refusé", () => {
-    expect(maintenantChez("Pas/UnFuseau", quand)).toEqual({ jour: "Friday 2026-12-04, time zone UTC", heure: "01:00" });
+    expect(maintenantChez("Pas/UnFuseau", quand)).toEqual({ date: "2026-12-04", jour: "Friday 2026-12-04, time zone UTC", heure: "01:00" });
   });
 
   it("met le jour dans les consignes stables et l'heure en tête de la partie variable", async () => {
