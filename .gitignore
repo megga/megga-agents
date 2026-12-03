@@ -27,3 +27,6 @@ console/hebergement/wrangler.banc.*.jsonc
 # Les copies d'un passage de banc/deployer_banc.sh (effacées à sa sortie) : la configuration et le Dockerfile de la cellule.
 banc/wrangler.remplacer.*.jsonc
 banc/.remplacer.*.Dockerfile
+
+# L'état entier de la console (deroules.md, section 13) : jamais versé dans le dépôt public
+etat-console*.json
