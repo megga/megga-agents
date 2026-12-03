@@ -28,6 +28,7 @@ from noyau.voix import Voie, a_ecrire, balises_permises, langue
 from noyau.whatsapp import Entrant, Expediteur, fenetre_ouverte
 from test_lot2 import VOIX_FR, Agent, Exp, FausseVoie, FauxContacts, Sortie, conf, entrant, tourner
 from test_lot7_1 import FSP_WA, GREG, agent_fsp
+from attente import finir
 
 MOI = "+41790000000"
 TU = {"gestionnaire": {"consignes": "", "outils": ["rappels"], "tutoiement": True}}
@@ -62,8 +63,7 @@ def gestionnaire(c: Conversations, *messages):
     async def f():
         for m in messages:
             c.recevoir(m, "gestionnaire")
-        while c.taches:
-            await asyncio.gather(*list(c.taches), return_exceptions=True)
+        await finir(c.taches)
 
     asyncio.run(f())
 
@@ -341,8 +341,7 @@ def test_oral_reglable_et_references():
 
 async def _visiteur(c, m):
     c.recevoir(m, "visiteur")
-    while c.taches:
-        await asyncio.gather(*list(c.taches), return_exceptions=True)
+    await finir(c.taches)
 
 
 # D4 : les rappels
