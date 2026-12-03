@@ -14,13 +14,17 @@ import { reponseNeutre, taire } from "./identite";
 import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
 
 export { Tresorerie } from "./tresorerie";
-import { appelerExterieur, type EnvExterieur, SEUIL_LONG, type Sortie } from "./exterieur";
+import { appelerExterieur, type EnvExterieur, SEUIL_LONG } from "./exterieur";
+import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle } from "./google";
+import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
 import { morceaux } from "./catalogue";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
 type Env = EnvExterieur &
+  EnvGoogle &
+  EnvMoteurs &
   EnvMaison &
   EnvTresorerie & {
     /** « 0 » coupe le détecteur d'entités maison (les règles du sas restent) ; tout autre valeur le garde. */
@@ -36,8 +40,17 @@ interface Fil {
   table: Table;
   /** Les messages en clair, au format neutre : pour les modèles maison et pour changer de route. */
   neutre: Message[];
+  /**
+   * Le fournisseur extérieur de la tâche, choisi à son premier tour extérieur (moteurs.ts) : elle n'en change jamais, son
+   * fil est à son format. Absent d'un fil d'avant Google : Claude.
+   */
+  fournisseur?: FournisseurExterieur;
   /** Les messages pseudonymisés au format d'Anthropic, ajoutés sans jamais être modifiés. */
   natif: Anthropic.Beta.Messages.BetaMessageParam[];
+  /** Chez Google : les messages pseudonymisés à son format, ajoutés de même (google.ts). */
+  google?: ContenuGoogle[];
+  /** Chez Google : le nom de chaque appel d'outil, par identifiant, pour lui rendre son résultat. */
+  appelsGoogle?: Record<string, AppelGoogle>;
   /** Ce que le détecteur d'entités a trouvé dans la tâche (lot C3.3), masqué à chaque tour, et les textes déjà lus. */
   detectes?: Connu[];
   lus?: string[];
@@ -54,6 +67,39 @@ async function empreinte(t: string): Promise<string> {
 const RANG: Record<Classe, number> = { C: 0, B: 1, A: 2 };
 const RANG_PALIER: Record<Palier, number> = { leger: 0, standard: 1, difficile: 2 };
 const plusHaut = (a: Palier, b: Palier): Palier => (RANG_PALIER[a] >= RANG_PALIER[b] ? a : b);
+/** Le résultat d'un appel, quel que soit le fournisseur : le contenu natif de la réponse, à ajouter tel quel au fil. */
+interface Sortie {
+  contenu: unknown[];
+  blocs: Bloc[];
+  arret: "fin" | "outils" | "refus" | "erreur";
+  usage: { entree: number; sortie: number; cache: number; creation: number };
+  long: boolean;
+  appels?: Record<string, AppelGoogle>;
+}
+
+/**
+ * Les messages ajoutés au fil, du format d'Anthropic à celui de Google : un texte reste un texte, un résultat d'outil
+ * devient une réponse de fonction, au nom de l'appel qu'il suit. Des messages du titulaire qui se suivent n'en font qu'un.
+ */
+function versGoogle(fil: ContenuGoogle[], ajouts: Anthropic.Beta.Messages.BetaMessageParam[], appels: Record<string, AppelGoogle>): void {
+  for (const m of ajouts) {
+    const blocs = typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : (m.content ?? []);
+    const parts: PartGoogle[] = blocs.flatMap((b): PartGoogle[] => {
+      if (b.type === "text") return [{ text: b.text }];
+      if (b.type === "tool_result") {
+        const a = appels[b.tool_use_id];
+        const contenu = typeof b.content === "string" ? b.content : JSON.stringify(b.content ?? "");
+        return [{ functionResponse: { ...(a?.natif ? { id: b.tool_use_id } : {}), name: a?.nom ?? "inconnu", response: b.is_error ? { error: contenu } : { output: contenu } } }];
+      }
+      return [];
+    });
+    if (!parts.length) continue;
+    const dernier = fil.at(-1);
+    if (dernier?.role === "user") dernier.parts.push(...parts);
+    else fil.push({ role: "user", parts });
+  }
+}
+
 const textes = (m: Message[]) => m.flatMap((x) => x.blocs.map((b) => (b.type === "texte" ? b.texte : b.type === "resultat" ? b.contenu : JSON.stringify(b.entree))));
 
 export class Passerelle extends WorkerEntrypoint<Env> {
@@ -171,20 +217,38 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     let palier: Palier = req.reflechie ? "standard" : plusHaut(fil.palier ?? "leger", demande);
     // Une tâche qui part d'emblée au standard compte comme une montée, au premier tour qui l'y mène.
     let montee: Montee | undefined = depart && RANG_PALIER[fil.palier ?? "leger"] < RANG_PALIER.standard ? depart : undefined;
+    // Le moteur du titulaire (moteurs.ts) : le fournisseur d'une tâche neuve, la réflexion de chaque palier. Une tâche déjà
+    // partie chez un fournisseur y reste : son fil est à son format.
+    const moteur = moteurDe(this.env, req.titulaire);
+    const fournisseur: FournisseurExterieur = fil.fournisseur ?? (fil.natif.length ? "anthropic" : moteur.fournisseur);
     const prixDe = (p: Palier, long: boolean) =>
-      lirePrix(p === "difficile" ? this.env.PRIX_DIFFICILE : p === "standard" ? this.env.PRIX_STANDARD : long ? this.env.PRIX_LEGER_LONG : this.env.PRIX_LEGER);
+      lirePrix(
+        fournisseur === "google"
+          ? p === "difficile"
+            ? this.env.PRIX_GOOGLE_DIFFICILE
+            : p === "standard"
+              ? this.env.PRIX_GOOGLE_STANDARD
+              : this.env.PRIX_GOOGLE_LEGER
+          : p === "difficile"
+            ? this.env.PRIX_DIFFICILE
+            : p === "standard"
+              ? this.env.PRIX_STANDARD
+              : long
+                ? this.env.PRIX_LEGER_LONG
+                : this.env.PRIX_LEGER,
+      );
 
-    // 4 ter. La trésorerie : l'appel réserve son coût le plus haut. Claude au plafond, la tâche passe aux modèles
-    // maison ; les modèles maison au plafond, rien ne part.
+    // 4 ter. La trésorerie : l'appel réserve son coût le plus haut. Le fournisseur extérieur au plafond, la tâche passe aux
+    // modèles maison ; les modèles maison au plafond, rien ne part.
     const PRIX_MAISON = lirePrix(req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND);
     let reserve: Reservation = null;
     const gratuit = req.gratuit === true;
     // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel). Le modèle léger, sur une
     // requête qui peut passer le seuil, est réservé au prix long.
-    const caracteres = JSON.stringify([systemeSortant, variableSortant, fil.natif, ajouts, req.outils]).length;
+    const caracteres = JSON.stringify([systemeSortant, variableSortant, fournisseur === "google" ? (fil.google ?? []) : fil.natif, ajouts, req.outils]).length;
     const maximum = (p: Palier) => coutMaximal(prixDe(p, Math.ceil(caracteres / 2) > SEUIL_LONG), caracteres, 16_000);
     if (route === "exterieur") {
-      reserve = await reserverSur(this.env, "anthropic", maximum(palier), gratuit);
+      reserve = await reserverSur(this.env, fournisseur, maximum(palier), gratuit);
       if (!reserve) {
         route = "maison";
         motif = "plafond-fournisseur";
@@ -210,9 +274,15 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     try {
       if (route === "exterieur") {
         fil.route = "exterieur";
-        fil.natif.push(...ajouts);
+        fil.fournisseur = fournisseur;
+        const systemeTour = { stable: systemeSortant, variable: variableSortant };
+        if (fournisseur === "google") versGoogle((fil.google ??= []), ajouts, (fil.appelsGoogle ??= {}));
+        else fil.natif.push(...ajouts);
         const appeler = async (p: Palier): Promise<Sortie> => {
-          const s = await appelerExterieur(this.env, p, { stable: systemeSortant, variable: variableSortant }, fil.natif, req.outils);
+          const s: Sortie =
+            fournisseur === "google"
+              ? await appelerGoogle(this.env, p, systemeTour, fil.google ?? [], req.outils, moteur.reflexion[p])
+              : await appelerExterieur(this.env, p, systemeTour, fil.natif, req.outils, moteur.reflexion[p]);
           paye = cout(prixDe(p, s.long), s.usage);
           appels.push({ palier: p, cout: paye });
           appelsUsage.push(s.usage);
@@ -232,10 +302,10 @@ export class Passerelle extends WorkerEntrypoint<Env> {
                 ? "ecriture"
                 : null;
           if (raison) {
-            await reglerSur(this.env, "anthropic", reserve, paye, gratuit);
+            await reglerSur(this.env, fournisseur, reserve, paye, gratuit);
             reserve = null;
             paye = 0;
-            const r = await reserverSur(this.env, "anthropic", maximum("standard"), gratuit);
+            const r = await reserverSur(this.env, fournisseur, maximum("standard"), gratuit);
             if (r) {
               reserve = r;
               palier = "standard";
@@ -245,7 +315,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           }
         }
         fil.palier = palier;
-        if (s.contenu.length) fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+        if (s.contenu.length) {
+          if (fournisseur === "google") {
+            (fil.google ??= []).push({ role: "model", parts: s.contenu as PartGoogle[] });
+            Object.assign((fil.appelsGoogle ??= {}), s.appels ?? {});
+          } else fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+        }
         // 5. Le retour, ré-identifié.
         const f = (x: string) => reidentifier(x, fil.table);
         blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
@@ -272,11 +347,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         ({ blocs, arret, usage } = s);
       }
     } catch (e) {
-      if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye, gratuit);
+      if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? fournisseur : "maison", reserve, paye, gratuit);
       throw e;
     }
     // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur (une montée a déjà réglé le léger).
-    if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye, gratuit);
+    if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? fournisseur : "maison", reserve, paye, gratuit);
     const appel = route === "exterieur" ? appels.reduce((t, a) => t + a.cout, 0) : paye;
     // Le titulaire paie aussi le détecteur (déjà réglé chez les modèles maison).
     const depense = appel + coutDetection;
@@ -286,14 +361,20 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (tu.tu) {
       blocs = tu.blocs;
       arret = "fin";
-      const dernier = fil.natif.at(-1);
-      if (route === "exterieur" && dernier?.role === "assistant") fil.natif[fil.natif.length - 1] = { role: "assistant", content: [{ type: "text", text: reponseNeutre(req.langue) }] };
+      if (route === "exterieur" && fournisseur === "google") {
+        const g = fil.google ?? [];
+        if (g.at(-1)?.role === "model") g[g.length - 1] = { role: "model", parts: [{ text: reponseNeutre(req.langue) }] };
+      } else {
+        const dernier = fil.natif.at(-1);
+        if (route === "exterieur" && dernier?.role === "assistant") fil.natif[fil.natif.length - 1] = { role: "assistant", content: [{ type: "text", text: reponseNeutre(req.langue) }] };
+      }
     }
     if (blocs.length) fil.neutre.push({ role: "clone", blocs });
 
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
     const ext = route === "exterieur" ? { palier, ...(montee ? { montee } : {}), appels } : {};
-    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, cout: depense, identite: tu.tu, ...ext }));
+    // Le fournisseur n'est écrit qu'au journal de la passerelle : la réponse à l'instance ne le nomme jamais.
+    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, ...(route === "exterieur" ? { fournisseur } : {}), motif, masques, arret, usage, cout: depense, identite: tu.tu, ...ext }));
     return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, cout: depense, masques, motif, identite: tu.tu, ...ext };
   }
 

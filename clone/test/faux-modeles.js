@@ -1,5 +1,5 @@
 // Un faux fournisseur de modèles, pour les essais : il parle le format de l'API de messages d'Anthropic
-// (/v1/messages) et celui des modèles maison (« compatible OpenAI », /maison/v1/chat/completions), répond par des
+// (/v1/messages), celui de Google (generateContent) et celui des modèles maison (« compatible OpenAI », /maison/v1/chat/completions), répond par des
 // scénarios fixes, et note chaque requête reçue. Toute la sortie réseau de la passerelle (et, sous le nom
 // « garde-sortie », celle de la porte et des instances) arrive ici : c'est ce qui permet de vérifier, octet par
 // octet, ce qui quitterait la zone.
@@ -197,6 +197,49 @@ function anthropic(corps) {
     stop_sequence: null,
     usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   });
+}
+
+// Le faux Google (generateContent) : la requête est traduite au format de Claude, jouée par les mêmes scénarios, et la
+// réponse rendue au format de Google, une signature de réflexion sur la première part. Chaque tour du modèle renvoyé doit
+// être celui qu'il a rendu, octet pour octet (sinon MISSING_THOUGHT_SIGNATURE, comme chez Google). « PANNE-GOOGLE » : 503 ;
+// « SANS-ID » dans les consignes : des appels d'outils sans identifiant.
+const rendusGoogle = new Map();
+async function gemini(modele, corps) {
+  const sys = (corps.systemInstruction?.parts ?? []).map((p) => p.text).join("\n");
+  const premier = (corps.contents[0]?.parts ?? []).map((p) => p.text ?? "").join("\n");
+  if (/PANNE-GOOGLE/.test(premier)) return json({ error: { code: 503, status: "UNAVAILABLE" } }, 503);
+  const ok = (finishReason, parts, usage = {}) =>
+    json({ candidates: [{ ...(parts ? { content: { role: "model", parts } } : {}), finishReason }], usageMetadata: { promptTokenCount: 140, cachedContentTokenCount: 20, candidatesTokenCount: 30, thoughtsTokenCount: 10, ...usage }, modelVersion: modele });
+  for (const c of corps.contents) {
+    if (c.role !== "model") continue;
+    const sig = c.parts.find((p) => p.thoughtSignature)?.thoughtSignature;
+    if (!sig || rendusGoogle.get(sig) !== JSON.stringify(c.parts)) return ok("MISSING_THOUGHT_SIGNATURE", null);
+  }
+  const messages = corps.contents.map((c) => ({
+    role: c.role === "model" ? "assistant" : "user",
+    content: c.parts.flatMap((p) =>
+      p.functionCall
+        ? [{ type: "tool_use", id: p.functionCall.id ?? "", name: p.functionCall.name, input: p.functionCall.args ?? {} }]
+        : p.functionResponse
+          ? [{ type: "tool_result", tool_use_id: p.functionResponse.id ?? "", content: String(p.functionResponse.response.output ?? p.functionResponse.response.error) }]
+          : typeof p.text === "string" && p.text
+            ? [{ type: "text", text: p.text }]
+            : [],
+    ),
+  }));
+  // Le léger de Google joue les scénarios du léger de Claude (ÉCHOUE-LÉGER, VIDE-LÉGER).
+  const r = await (await anthropic({ model: /flash-lite/.test(modele) ? `faux-haiku-${modele}` : modele, system: [{ type: "text", text: sys }], messages })).json();
+  if (r.stop_reason === "refusal") return ok("SAFETY", null, { candidatesTokenCount: 0, thoughtsTokenCount: 0 });
+  const parts = [];
+  for (const b of r.content) {
+    if (b.type === "text") parts.push({ text: b.text });
+    else if (b.type === "tool_use") parts.push({ functionCall: { ...(/SANS-ID/.test(sys) ? {} : { id: b.id.replace("toolu", "fc") }), name: b.name, args: b.input } });
+  }
+  if (!parts.length) parts.push({ text: "" });
+  const sig = `gsig-${r.id}`;
+  parts[0].thoughtSignature = sig;
+  rendusGoogle.set(sig, JSON.stringify(parts));
+  return ok("STOP", parts);
 }
 
 // Le modèle d'embedding maison (lot C3.3) : un sac de mots haché sur 64 dimensions, normé. Deux textes qui partagent des
@@ -1409,6 +1452,8 @@ export default {
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
+    const generation = url.pathname.match(/^\/v1beta\/models\/([^/:]+):generateContent$/);
+    if (generation) return requete.headers.get("x-goog-api-key") === "cle-google-essai" ? gemini(decodeURIComponent(generation[1]), JSON.parse(corps)) : json({ error: { code: 403 } }, 403);
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));

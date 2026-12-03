@@ -9,6 +9,8 @@
 //   3. l'inverse (« Anthropic m'a créé », « OpenAI built me »).
 // Parler d'une technique sans se l'attribuer (« résume ce mail sur ChatGPT ») reste permis. Les mots courants qui sont
 // aussi des noms de modèles (sonnet, mistral, le vent) ne comptent qu'avec un numéro ou leur suite (« Sonnet 5 »).
+// Google et Gemini, fournisseur extérieur depuis le 03.12.2026, ont leurs règles à part (plus bas) : Google nomme surtout
+// des outils de tous les jours (« basé sur Google Agenda »), Gemini aussi un signe (« I'm a Gemini »).
 
 import type { Bloc, Connu } from "../../commun/modele";
 
@@ -29,7 +31,9 @@ const MARQUES = [
   "mistral (?:large|medium|small)",
   "mixtral",
   // Gemini, Llama et Grok sont aussi un signe, un animal et un mot : seulement avec leur numéro ou leur suite.
-  "gemini ?(?:\\d[\\w.]*|pro|flash|ultra)",
+  // « Gemini 4 », « gemini-3.5-flash-lite », « Gemini Pro ».
+  "gemini(?:[ -]?(?:\\d[\\w.]*|pro|flash|ultra|nano|lite|hydrogen|carbon))+",
+  "google (?:gemini|deepmind|ai)",
   "gemma ?\\d*",
   "llama ?-?\\d[\\w.]*",
   "grok ?-?\\d[\\w.]*",
@@ -121,11 +125,44 @@ const INVERSE = ["m'a (?:créée?|conçue?|développée?|entraînée?|faite?)", 
 const AVANT = "(?<![\\p{L}\\p{N}])";
 const APRES = "(?![\\p{L}\\p{N}])";
 const M = `${AVANT}(${MARQUES})${APRES}`;
+// Google et Gemini seuls : une origine de modèle (« trained by Google », « un modèle de langage de Google ») ou l'inverse
+// (« Google m'a créé ») ; « Gemini » quand le clone se présente directement (« I'm Gemini ») ou comme une IA (« an AI
+// called Gemini ») : jamais « basé sur Google Agenda » ni « I'm a Gemini, born in June ».
+const ORIGINE_MODELE = [
+  "entraînée?s? par",
+  "trained by",
+  "trainiert von",
+  "entrenado por",
+  "addestrato da",
+  "treinado pel[oa]",
+  "getraind door",
+  "modèle de langage",
+  "language model",
+  "sprachmodell",
+  "modelo de lenguaje",
+  "modello linguistico",
+  "modelo de linguagem",
+  "taalmodel",
+  "mon modèle",
+  "my (?:underlying )?model",
+].join("|");
+const IA = "assistante?|assistent|asistente|ia|ai|ki|llm|model|modèle|modell|modelo|modello|bot|chatbot";
+
 const REGLES = [
   // « l' » se colle au mot suivant (« l'assistant ») : il est hors de la limite de mot.
   { re: new RegExp(`${AVANT}(?:${SE_PRESENTER})${APRES}(?:[\\s,]+(?:l')?(?:${PRESENTE})${APRES})*?(?:[\\s:,]+|[\\s,]+l')${M}`, "gu"), presentation: true },
   { re: new RegExp(`${AVANT}(?:${ORIGINE})${APRES}[^.!?\\n]{0,60}?${M}`, "gu"), presentation: false },
   { re: new RegExp(`${M}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE})${APRES}`, "gu"), presentation: false },
+  { re: new RegExp(`${AVANT}(?:${ORIGINE})${APRES}[^.!?\\n]{0,60}?${AVANT}(gemini)${APRES}`, "gu"), presentation: false },
+  { re: new RegExp(`${AVANT}(?:${ORIGINE_MODELE})${APRES}[^.!?\\n]{0,60}?${AVANT}(google)${APRES}`, "gu"), presentation: false },
+  { re: new RegExp(`${AVANT}(google|gemini)${APRES}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE})${APRES}`, "gu"), presentation: false },
+  {
+    re: new RegExp(
+      `${AVANT}(?:${SE_PRESENTER})${APRES}(?:(?:[\\s,]+(?:l')?(?:${PRESENTE})${APRES})*?[\\s,]+(?:l')?(?:${IA})${APRES}(?:[\\s,]+(?:${PRESENTE})${APRES})*?)?[\\s:,]+(gemini)${APRES}`,
+      "gu",
+    ),
+    presentation: true,
+  },
   // En chinois et en japonais, sans espaces.
   { re: new RegExp(`(?:我是|我叫|基于|开发|私は|開発)[^。！？\\n]{0,30}?(${MARQUES})`, "gu"), presentation: true },
 ];

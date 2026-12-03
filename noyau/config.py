@@ -43,6 +43,20 @@ class Strict(BaseModel):
 
 
 PETIT_CLAUDE = "claude-haiku-5-5"
+# Le petit modèle de Google : il lit le texte, les images et la vidéo, comme Claude Haiku (photos.decrire, le juge).
+PETIT_GEMINI = "gemini-3.5-flash-lite"
+# L'échelle de la réflexion, la même pour tous les fournisseurs : bas, moyen, haut (ou low, medium, high, la forme des
+# configurations écrites avant le 03.12.2026). Rangée sous sa forme anglaise, celle du schéma partagé avec le clone.
+EFFORTS = {"bas": "low", "moyen": "medium", "haut": "high"}
+
+
+def petit_de(principal: str) -> str:
+    """Le petit modèle du même fournisseur que le principal ; le principal lui-même s'il n'en a pas (DeepSeek)."""
+    if principal.startswith("claude-"):
+        return PETIT_CLAUDE
+    if principal.startswith("gemini-"):
+        return PETIT_GEMINI
+    return principal
 
 
 class Modeles(Strict):
@@ -51,7 +65,7 @@ class Modeles(Strict):
     principal: str = "claude-sonnet-5-5"
     secours: str | None = "deepseek-v4-pro"
     # Le petit modèle de la réécriture pour un vocal et du résumé du fil ; vide : Claude Haiku quand le principal est Claude,
-    # sinon le principal. Jamais le secours d'office : il ne sert qu'en panne, et ces textes portent les conversations
+    # Gemini Flash-Lite quand il est Gemini, sinon le principal. Jamais le secours d'office : il ne sert qu'en panne, et ces textes portent les conversations
     # (relecture du 16.11.2026, I16). Un modèle DeepSeek (« deepseek-… ») y sert aussi.
     oral: str | None = None
     # La température de la réécriture pour l'oral ; vide : celle du fournisseur (1 chez DeepSeek, plus inventive que
@@ -59,24 +73,32 @@ class Modeles(Strict):
     temperature_oral: float | None = Field(default=None, ge=0, le=1.5)
     # Le modèle du fil (noyau/fil.py) ; vide : celui de l'oral (petit()).
     fil: str | None = None
-    # Claude, le modèle principal : les jetons d'une réponse, la réflexion adaptative et son effort (parité, D8).
+    # Le modèle principal : les jetons d'une réponse, la réflexion et son niveau (parité, D8). `effort` est l'échelle
+    # commune, bas, moyen ou haut (low, medium, high accepté) : output_config.effort chez Claude, thinking_level chez
+    # Gemini. `reflexion` : la réflexion adaptative de Claude ; chez Gemini, qui réfléchit toujours, sans effort réglé,
+    # faux le tient au plus bas, vrai le laisse à son niveau par défaut (noyau/agent.py, modele).
     jetons: int = Field(default=4096, ge=1024, le=64000)
     reflexion: bool = False
     effort: Literal["low", "medium", "high"] | None = None
+
+    @field_validator("effort", mode="before")
+    @classmethod
+    def effort_en_francais(cls, v):
+        return EFFORTS.get(v, v) if isinstance(v, str) else v
 
     def petit(self) -> str:
         """Le modèle de l'oral et du fil."""
         if self.oral:
             return self.oral
-        return PETIT_CLAUDE if self.principal.startswith("claude-") else self.principal
+        return petit_de(self.principal)
 
     def du_fil(self) -> str:
         return self.fil or self.petit()
 
     def juge(self) -> str:
         """Le petit modèle qui juge (une réaction d'humeur) et qui regarde les photos : Claude Haiku quand le principal est
-        Claude (il voit les images), sinon le principal."""
-        return PETIT_CLAUDE if self.principal.startswith("claude-") else self.principal
+        Claude, Gemini Flash-Lite quand il est Gemini (tous deux voient les images), sinon le principal."""
+        return petit_de(self.principal)
 
 
 class Voix(Strict):

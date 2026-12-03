@@ -1,7 +1,7 @@
 """L'agent d'un client, construit d'après sa configuration.
 
-Claude d'abord ; si Claude échoue (panne, délai, refus), le modèle de secours
-reprend le tour (FallbackConfig d'Agno). La mémoire est rangée par personne
+Claude d'abord (ou Gemini, si la configuration du client le choisit) ; si le modèle principal échoue (panne, délai,
+refus), le modèle de secours reprend le tour (FallbackConfig d'Agno). La mémoire est rangée par personne
 (user_id = son numéro), l'historique par conversation (session_id).
 """
 
@@ -38,11 +38,15 @@ TOOL_CALL_LIMIT = 25  # appels d'outils par tour, au plus (relecture du 16.11.20
 
 def modele(nom: str, cles: dict[str, str], jetons: int = 4096, reflexion: bool = False, effort: str | None = None,
            temperature: float | None = None, cache: bool = False) -> Model:
-    """Un modèle d'après son nom : « claude-… » chez Anthropic, « deepseek-… » chez DeepSeek. Pour Claude : `jetons` par
-    réponse, la réflexion adaptative et son effort (Modeles.jetons, reflexion, effort ; parité D8). `temperature` : celle
-    de la réécriture pour l'oral (Modeles.temperature_oral) ; jamais avec la réflexion, que Claude refuse. `cache` : seulement
-    pour l'agent principal, dont un tour fait plusieurs appels ; un appel unique (l'oral, le fil, le juge) écrirait le cache
-    sans jamais le relire, 25 % plus cher."""
+    """Un modèle d'après son nom : « claude-… » chez Anthropic, « gemini-… » chez Google, « deepseek-… » chez DeepSeek.
+    `jetons` par réponse (Modeles.jetons ; parité D8). La réflexion suit une seule échelle, `effort` (low, medium, high ;
+    bas, moyen, haut dans la configuration) : Claude la reçoit en output_config.effort, avec la réflexion adaptative si
+    `reflexion` ; Gemini en thinking_level, et réfléchit toujours (ses modèles n'ont pas d'arrêt) : sans effort réglé, au
+    plus bas (low) quand `reflexion` est faux, à son niveau par défaut sinon. `temperature` : celle de la réécriture pour
+    l'oral (Modeles.temperature_oral) ; jamais avec la réflexion, que Claude refuse (Gemini l'accepte : même règle, pour
+    que le réglage veuille dire la même chose chez les deux). `cache` : seulement pour l'agent principal de Claude, dont un
+    tour fait plusieurs appels ; un appel unique (l'oral, le fil, le juge) écrirait le cache sans jamais le relire, 25 %
+    plus cher."""
     if nom.startswith("claude-"):
         from agno.models.anthropic import Claude
 
@@ -60,6 +64,15 @@ def modele(nom: str, cles: dict[str, str], jetons: int = 4096, reflexion: bool =
                       temperature=None if reflexion else temperature,
                       cache_tools=cache, cache_system_prompt=cache, extended_cache_time=cache,
                       request_params={"cache_control": dict(CACHE)} if cache else None)
+    if nom.startswith("gemini-"):
+        from agno.models.google import Gemini
+
+        # thinking_level de Google : low, medium et high sont admis par les trois modèles permis (gemini-3.5-flash-lite,
+        # gemini-4-hydrogen, gemini-4-carbon) ; « minimal » ne l'est pas par les Gemini 4. Jamais include_thoughts : la
+        # pensée du modèle ne part pas dans une réponse. Le cache implicite de Google se fait seul, sans marque.
+        niveau = effort or (None if reflexion else "low")
+        return Gemini(id=nom, api_key=cles.get("GOOGLE_API_KEY"), max_output_tokens=jetons, thinking_level=niveau,
+                      temperature=None if reflexion else temperature)
     if nom.startswith("deepseek-"):
         from agno.models.deepseek import DeepSeek
 
