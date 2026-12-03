@@ -195,18 +195,30 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
   t = remplacerHorsJetons(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s+)${MOT_PROPRE}(?:\\s+${MOT_PROPRE})?`, "gu"), (m) =>
     PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? m : compter(jetonDe(table, m, "PERSONNE")),
   );
-  t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:\\s+${MOT_PROPRE})+`, "gu"), (m) => {
-    const mots = m.split(/\s+/);
-    while (mots.length && PAS_DES_NOMS.has(mots[0])) mots.shift();
-    if (mots.length >= 2) return m.replace(mots.join(" "), compter(jetonDe(table, mots.join(" "), "PERSONNE")));
-    if (mots.length === 1 && m !== mots[0]) return m.replace(mots[0], compter(jetonDe(table, mots[0], "PRENOM")));
-    return m;
+  // Un nom tient sur une ligne : la fin d'une ligne et le début de la suivante (« …Assistant\nWhen you write ») n'en font
+  // pas un. Le jeton prend le texte tel qu'il est écrit, espaces compris, pour que la table ne garde que ce qui est masqué.
+  t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:[^\\S\\r\\n]+${MOT_PROPRE})+`, "gu"), (m) => {
+    const mots = [...m.matchAll(/\S+/g)];
+    let i = 0;
+    while (i < mots.length && PAS_DES_NOMS.has(mots[i][0])) i++;
+    const reste = mots.length - i;
+    if (reste === 0 || (reste === 1 && i === 0)) return m;
+    const debut = mots[i].index ?? 0;
+    return m.slice(0, debut) + compter(jetonDe(table, m.slice(debut), reste >= 2 ? "PERSONNE" : "PRENOM"));
   });
   t = remplacerHorsJetons(
     t,
     new RegExp(`(?<=(?:^|[^${LETTRE}])(?:à|a|de|avec|pour|chez|Bonjour|Salut|Merci|Cher|Chère|Dear|Hi|Hello)\\s+)${MOT_PROPRE}(?![${LETTRE}])`, "gu"),
     (m) => (PAS_DES_NOMS.has(m) ? m : compter(jetonDe(table, m, "PRENOM"))),
   );
+
+  // 4. Une valeur masquée une fois l'est partout, quelle que soit sa casse ou sa coupure de ligne (« Process Automation »
+  //    dans un titre, « process automation » plus bas) : le contrôle de sortie (fuite) cherche les mêmes valeurs de la même façon.
+  for (const [j, v] of Object.entries(table.jetons).sort((a, b) => b[1].length - a[1].length)) {
+    if (!v || v.length < 3) continue;
+    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
+    t = remplacerHorsJetons(t, motif, () => compter(j));
+  }
   return { texte: t, masques };
 }
 

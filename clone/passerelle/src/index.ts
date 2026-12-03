@@ -17,6 +17,7 @@ export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, type Sortie } from "./exterieur";
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
+import { morceaux } from "./catalogue";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
 type Env = EnvExterieur &
@@ -135,7 +136,10 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           return p(s);
         }
       };
-      systemeSortant = p(req.systeme);
+      // Un gabarit du catalogue reconnu passe tel quel ; le contrôle de sortie ne regarde que ce que le sas a traité.
+      const parts = (await morceaux(req.systeme)).map((m) => (m.fixe ? m : { texte: p(m.texte), fixe: false }));
+      systemeSortant = parts.map((m) => m.texte).join("");
+      const systemeControle = parts.map((m) => (m.fixe ? "\n" : m.texte)).join("");
       variableSortant = req.variable ? p(req.variable) : "";
       ajouts = req.nouveaux.map((m) => ({
         role: "user" as const,
@@ -146,7 +150,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         ),
       }));
       // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A.
-      const sortant = JSON.stringify({ s: systemeSortant, v: variableSortant, m: ajouts });
+      const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
       const fuiteTrouvee = fuite(sortant, fil.table, connus);
       if (fuiteTrouvee || contientA(sortant)) {
         route = "maison";
