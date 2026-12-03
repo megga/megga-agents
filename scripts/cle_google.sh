@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # La clé de l'API de Google (Gemini), demandée une fois en saisie masquée et posée aux deux endroits qui s'en servent :
 #  - la passerelle du clone (megga-clone-passerelle) : la route extérieure de Google (clone/passerelle/src/google.ts) ;
-#  - la porte (megga-porte) : qui la transmet aux conteneurs des clients du noyau et à l'atelier (porte/src/agent.js).
+#  - la porte (Worker megga-agents) : qui la transmet aux conteneurs des clients du noyau et à l'atelier (porte/src/agent.js).
 # La clé doit venir d'un projet Google où la facturation est active : sur le palier gratuit, Google peut se servir des
 # requêtes pour ses produits. Elle ne s'affiche jamais et passe à wrangler par l'entrée standard, jamais en argument.
 # Poser un secret publie une nouvelle version de chaque Worker, avec le code déjà en ligne : rien d'autre ne change tant
