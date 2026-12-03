@@ -30,6 +30,11 @@ export class Magasin {
   surCarte?: (c: Carte) => void;
   /** Qui veut voir chaque étape d'une tâche dès qu'elle passe (le flux de la conversation, lot C), pendant ce tour seulement. */
   signaler?: (e: EtapeSignalee) => void;
+  /**
+   * La tâche de départ qui tourne (lot G, arret.ts), posée par le moteur pour une demande, une reprise ou une routine : une
+   * seule à la fois (instance.ts, enSerie). Perdue avec l'instance, comme la tâche elle-même.
+   */
+  enCours?: { tache: string; agent: number; genre: "demande" | "reprise" | "routine" };
 
   /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
   carte(c: Carte): void {

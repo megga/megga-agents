@@ -27,7 +27,7 @@ const reveiller = async (titulaire: string) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^2[12]$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^2[123]$/m, "") };
 };
 
 beforeEach(viderJournaux);
@@ -46,8 +46,8 @@ describe("la migration 21 → 22", () => {
     expect(MIGRATIONS[22]).toHaveLength(3);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(22);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "22" }]);
+    expect(VERSION_SCHEMA).toBe(23);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
     expect(await tout(titulaire)).toEqual(donnees);
     expect(await lignes(titulaire, "SELECT id, auteur, canal, texte_c, fil, le, cartes FROM echanges ORDER BY id")).toEqual(echanges);
     expect(await lignes(titulaire, "SELECT DISTINCT agent, tache, pieces FROM echanges")).toEqual([{ agent: 1, tache: null, pieces: null }]);
@@ -63,7 +63,7 @@ describe("la migration 21 → 22", () => {
     await avant(titulaire, "agent");
     await reveiller(titulaire);
     expect(await colonnes(titulaire)).toEqual(expect.arrayContaining(["agent", "tache", "pieces"]));
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "22" }]);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
     expect(await lignes(titulaire, "SELECT DISTINCT agent FROM echanges")).toEqual([{ agent: 1 }]);
   });
 
@@ -76,7 +76,7 @@ describe("la migration 21 → 22", () => {
       { name: "tache", notnull: 0, dflt_value: null },
       { name: "pieces", notnull: 0, dflt_value: null },
     ]);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "22" }]);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND name = 'echanges_agent'")).toEqual([{ n: 1 }]);
   });
 

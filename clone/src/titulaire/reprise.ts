@@ -1,7 +1,7 @@
 // La reprise d'une tâche du clone (lot C du multi-agents ; la même pour le sous-lot 26.6) : une tâche qui s'arrête sur une
 // action à valider, ou sur une application à connecter, repart de là où elle s'était arrêtée, sans refaire ses lectures.
 //
-// Deux déclencheurs, un seul chemin. Après un « oui » : quand la dernière proposition de la demande est close (oui, non,
+// Trois déclencheurs, un seul chemin (le troisième, la question à choix du lot G, plus bas). Après un « oui » : quand la dernière proposition de la demande est close (oui, non,
 // expirée), et seulement s'il y a eu au moins un oui. Après une connexion : dès que le service attendu est branché, si plus
 // aucune proposition de la demande n'attend (sinon, sa dernière décision la reprend et le message dit la connexion). La
 // reprise part par l'alarme (le « oui » répond tout de suite), une à la fois, dans la conversation du clone seulement.
@@ -17,12 +17,19 @@
 // reprise en panne n'est jamais rejouée : des actions ont pu partir. Un clone arrêté quand elle doit partir (coupé par MEGGA,
 // en pause, en attente d'un abonnement ou de crédits, au plafond du jour) l'abandonne, avant tout appel (choix de Julien du
 // 03.12.2026) : il n'en garde rien pour plus tard. Les déclencheurs ne font jamais échouer celui qui les appelle.
+//
+// La question à choix (lot G, question.ts) : la tâche s'est arrêtée sur l'appel « demander_choix », son fil attend le résultat
+// de cet appel et de chaque autre appel du même tour. Le choix du titulaire (choisir) rend la reprise prête ; le message de
+// la reprise n'est alors que ces résultats d'outils, jamais un texte. Une question ouverte attend son choix, pas les décisions
+// de la file ; un message écrit à la place la ferme (« remplacee »). Les demandes directes à un agent reprennent aussi (lot G,
+// choix de Julien du 03.12.2026), dans la conversation de cet agent.
 
 import type { Message } from "../../commun/modele";
 import { arrete } from "./abonnement";
 import type { Magasin } from "./magasin";
 import { type EtatBoucle, type Lu, type ResultatTache, texteDe, TOURS_MAX } from "./moteur";
 import type { Carte } from "./outils";
+import { QUESTION_MS } from "./question";
 import { etape } from "./trace";
 
 export const REPRISES_MAX = 3;
@@ -48,6 +55,8 @@ interface Attend {
   services: string[];
   connectes?: string[];
   envois?: Record<number, number>;
+  /** Une question à choix (lot G) : l'appel à qui répondre, les autres appels du tour, le nombre d'options, et le choix fait. */
+  question?: { appel: string; autres: string[]; n: number; choix?: number };
 }
 
 type Ligne = { tache: string; attend_c: string; etat_c: string; etat: string; declencheur: string | null; nombre: number; cree_le: number; expire_le: number };
@@ -102,13 +111,14 @@ export async function figer(m: Magasin, x: { tache: string; demande: string; r: 
 
 async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: ResultatTache; faites: number; cartes: Carte[] }): Promise<boolean> {
   const { tache, r } = x;
-  if (r.echec || !r.etat) return false;
+  // Une demande arrêtée par le titulaire ne reprend jamais (lot G).
+  if (r.echec || r.arretee || !r.etat) return false;
   const items = m.sql<{ id: number; expire_le: number }>(
     "SELECT id, expire_le FROM a_valider WHERE etat = 'en_attente' AND tache IN (SELECT id FROM taches WHERE trace = ? OR id = ?) ORDER BY id",
     tache, tache,
   );
   const services = [...new Set(x.cartes.flatMap((c) => (c.genre === "connexion" ? [c.service] : [])))].filter((s) => !actif(m, s));
-  if (!items.length && !services.length) return false;
+  if (!items.length && !services.length && !r.question) return false;
   const avant = m.sql<{ nombre: number }>("SELECT nombre FROM reprises WHERE tache = ?", tache)[0];
   if ((avant?.nombre ?? 0) >= REPRISES_MAX) {
     m.compter("reprises_bornees");
@@ -124,8 +134,12 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
     return false;
   }
   const maintenant = Date.now();
-  const expire = Math.max(...items.map((i) => i.expire_le), services.length ? maintenant + CONNEXION_MS : 0);
-  const attend: Attend = { items: items.map((i) => i.id), services };
+  const expire = Math.max(...items.map((i) => i.expire_le), services.length ? maintenant + CONNEXION_MS : 0, r.question ? maintenant + QUESTION_MS : 0);
+  const attend: Attend = {
+    items: items.map((i) => i.id),
+    services,
+    ...(r.question ? { question: { appel: r.question.appel, autres: r.question.autres, n: r.question.options.length } } : {}),
+  };
   const etat: EtatFige = { ...r.etat, lu: r.lu ?? { aLu: true, aLuTiers: true }, faites: x.faites, demande: x.demande };
   m.sql(
     `INSERT INTO reprises (tache, attend_c, etat_c, etat, declencheur, nombre, cree_le, expire_le) VALUES (?, ?, ?, 'attend', NULL, 0, ?, ?)
@@ -133,6 +147,7 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
     tache, await m.c(JSON.stringify(attend), ctx("attend", tache)), await m.c(JSON.stringify(etat), ctx("etat", tache)), maintenant, expire,
   );
   m.compter("reprises_figees");
+  if (r.question) m.compter("questions_ouvertes");
   return true;
 }
 
@@ -140,7 +155,7 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
 const racine = (m: Magasin, tache: string) => m.sql<{ r: string }>("SELECT COALESCE(trace, id) AS r FROM taches WHERE id = ?", tache)[0]?.r ?? null;
 
 /** Prête : planifiée tout de suite, une seule fois (seule une ligne qui attend le devient). */
-async function prete(m: Magasin, tache: string, declencheur: "validation" | "connexion"): Promise<void> {
+async function prete(m: Magasin, tache: string, declencheur: "validation" | "connexion" | "question"): Promise<void> {
   // Son échéance repoussée : celle de la dernière proposition, qui vient peut-être de passer, ne vaut plus.
   m.sql(
     "UPDATE reprises SET etat = 'prete', declencheur = ?, expire_le = MAX(expire_le, ?) WHERE tache = ? AND etat = 'attend'",
@@ -171,6 +186,8 @@ export function apresDecision(m: Magasin, tache: string, envoi?: { item: number;
       attend = { ...attend, envois: { ...attend.envois, [envoi.item]: envoi.episode } };
       await ecrireAttend(m, r, attend);
     }
+    // Une question ouverte (lot G) : la demande attend le choix du titulaire, pas les décisions de la file.
+    if (attend.question) return;
     if (!attend.items.length || enAttente(m, attend.items)) return;
     const etats = m.sql<{ etat: string }>(`SELECT etat FROM a_valider WHERE id IN (${marques(attend.items.length)})`, ...attend.items).map((x) => x.etat);
     if (etats.some((e) => OUI.has(e))) return prete(m, r, "validation");
@@ -189,6 +206,8 @@ export function apresConnexion(m: Magasin): Promise<void> {
   return sansEchec(m, async () => {
     for (const ligne of m.sql<Ligne>("SELECT * FROM reprises WHERE etat = 'attend' AND expire_le > ?", Date.now())) {
       const attend = await lireAttend(m, ligne);
+      // Une question ouverte (lot G) : seul le choix la reprend.
+      if (attend.question) continue;
       const connectes = attend.services.filter((s) => actif(m, s));
       if (!connectes.length) continue;
       await ecrireAttend(m, ligne.tache, { ...attend, connectes: [...new Set([...(attend.connectes ?? []), ...connectes])] });
@@ -198,8 +217,20 @@ export function apresConnexion(m: Magasin): Promise<void> {
   });
 }
 
-/** Le seul message neuf de la reprise, écrit par MEGGA : des numéros, des issues, des identifiants de services. */
+/**
+ * Le seul message neuf de la reprise, écrit par MEGGA : des numéros, des issues, des identifiants de services. Après une
+ * question (lot G) : les résultats d'outils que le fil attend, le choix (un numéro) et, pour chaque autre appel du tour, qu'il
+ * n'est pas fait ; aucun texte du titulaire ni d'une option.
+ */
 function messageDe(m: Magasin, attend: Attend): Message {
+  if (attend.question?.choix)
+    return {
+      role: "titulaire",
+      blocs: [
+        { type: "resultat", id: attend.question.appel, contenu: JSON.stringify({ choice: attend.question.choix }) },
+        ...attend.question.autres.map((id) => ({ type: "resultat" as const, id, contenu: "Not done: you asked the user first.", erreur: true })),
+      ],
+    };
   const parts = ["MEGGA:"];
   if (attend.items.length) {
     const etats = new Map(m.sql<{ id: number; etat: string }>(`SELECT id, etat FROM a_valider WHERE id IN (${marques(attend.items.length)})`, ...attend.items).map((x) => [x.id, x.etat]));
@@ -261,6 +292,63 @@ export async function preparer(m: Magasin, tache: string): Promise<{ etat: EtatF
 export function finir(m: Magasin, tache: string): void {
   m.sql("UPDATE reprises SET etat = 'faite', nombre = nombre + 1 WHERE tache = ?", tache);
   m.compter("reprises_faites");
+}
+
+/**
+ * La question à choix (lot G) peut-elle être posée ? Une demande neuve, oui ; une reprise, si celle-ci n'est pas la dernière
+ * que la demande peut faire (REPRISES_MAX, partagé entre les trois déclencheurs).
+ */
+export function choixPermis(m: Magasin, tache: string, reprise: boolean): boolean {
+  const n = m.sql<{ nombre: number }>("SELECT nombre FROM reprises WHERE tache = ?", tache)[0]?.nombre ?? 0;
+  return n + (reprise ? 1 : 0) < REPRISES_MAX;
+}
+
+/** Le titulaire choisit une option : la reprise est prête (une seule fois), sinon pourquoi pas. */
+export async function choisir(m: Magasin, tache: string, option: number): Promise<{ ok: true } | { statut: 400 | 404 | 409; erreur: string }> {
+  const ligne = m.sql<Ligne>("SELECT * FROM reprises WHERE tache = ?", tache)[0];
+  if (!ligne) return { statut: 404, erreur: "question introuvable" };
+  const attend = await lireAttend(m, ligne).catch(() => null);
+  if (!attend?.question) return { statut: 404, erreur: "question introuvable" };
+  if (ligne.etat !== "attend" || attend.question.choix) return { statut: 409, erreur: "question close" };
+  if (!Number.isInteger(option) || option < 1 || option > attend.question.n) return { statut: 400, erreur: "option invalide" };
+  if (ligne.expire_le <= Date.now()) {
+    abandonner(m, tache, "expiree");
+    return { statut: 409, erreur: "question close" };
+  }
+  // Un clone arrêté (coupé, en pause, en attente, au plafond du jour) : le choix est refusé, la question reste ouverte jusqu'à
+  // son échéance (choix de Julien du 03.12.2026) ; prise maintenant, la reprise serait abandonnée et le choix perdu.
+  const pourquoi = arret(m);
+  if (pourquoi) return { statut: 409, erreur: `clone arrêté : ${pourquoi}` };
+  const chiffre = await m.c(JSON.stringify({ ...attend, question: { ...attend.question, choix: option } }), ctx("attend", tache));
+  // Relu après le chiffrement, sans attente jusqu'à l'écriture : deux choix simultanés n'en font qu'un.
+  if (m.sql<{ etat: string }>("SELECT etat FROM reprises WHERE tache = ?", tache)[0]?.etat !== "attend") return { statut: 409, erreur: "question close" };
+  m.sql("UPDATE reprises SET attend_c = ? WHERE tache = ?", chiffre, tache);
+  await prete(m, tache, "question");
+  m.compter("questions_choisies");
+  return { ok: true };
+}
+
+/** L'état d'une question gardée dans la conversation (lectures.ts) : elle attend, elle est choisie (et laquelle), ou close. */
+export async function etatQuestion(m: Magasin, tache: string): Promise<{ etat: "attend" | "choisie" | "close"; choisie?: number }> {
+  const ligne = m.sql<Ligne>("SELECT * FROM reprises WHERE tache = ?", tache)[0];
+  const attend = ligne ? await lireAttend(m, ligne).catch(() => null) : null;
+  if (!ligne || !attend?.question) return { etat: "close" };
+  if (attend.question.choix) return { etat: "choisie", choisie: attend.question.choix };
+  return { etat: ligne.etat === "attend" && ligne.expire_le > Date.now() ? "attend" : "close" };
+}
+
+/**
+ * Un message écrit au lieu d'un choix (lot G) : les questions encore ouvertes de cette conversation (1, le clone ; un autre,
+ * l'agent) sont closes, « remplacee » ; la demande neuve part avec le fil récent, qui montre la question.
+ */
+export async function fermerQuestions(m: Magasin, agent: number): Promise<void> {
+  await sansEchec(m, async () => {
+    const lignes = m.sql<Ligne>(
+      `SELECT r.* FROM reprises r JOIN taches t ON t.id = r.tache WHERE r.etat = 'attend' AND ${agent === 1 ? "(t.agent IS NULL OR t.agent = 1)" : "t.agent = ?"}`,
+      ...(agent === 1 ? [] : [agent]),
+    );
+    for (const l of lignes) if ((await lireAttend(m, l).catch(() => null))?.question) abandonner(m, l.tache, "remplacee");
+  });
 }
 
 /** Pour l'export du titulaire : ses reprises, sans leur état ni leur fil. */

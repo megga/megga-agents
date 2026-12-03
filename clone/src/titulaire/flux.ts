@@ -6,6 +6,7 @@
 // ouverte y passent (instance.ts, faireMessage). Jamais ses arguments, ni ce qu'il rend, ni la réponse d'un agent au clone : seulement
 // des identifiants de MEGGA, à la console du titulaire, et rien ne revient dans un modèle. La réponse du clone arrive d'un
 // bloc à la fin (la passerelle ne rend pas de jetons au fil de l'eau), avec ses cartes, puis le résultat sans sa réponse.
+// Au départ, l'identifiant de la tâche de départ (lot G, un événement « tache ») : la console arrête la bonne demande.
 
 import type { Carte } from "./outils";
 import type { EtapeSignalee } from "./trace";
@@ -19,7 +20,10 @@ const codeDe = (x: unknown) => ((x instanceof Error ? x.message : "").startsWith
  * Le flux d'une demande : `lancer` reçoit qui signaler à chaque étape et rend le résultat de la tâche. Les événements
  * s'écrivent dans l'ordre, sans attendre le lecteur : une console partie n'arrête pas la tâche.
  */
-export function fluxDemande<T extends Fin>(ids: { threadId: string; runId: string }, lancer: (signaler: (e: EtapeSignalee) => void) => Promise<T>): ReadableStream<Uint8Array> {
+export function fluxDemande<T extends Fin>(
+  ids: { threadId: string; runId: string },
+  lancer: (signaler: (e: EtapeSignalee) => void, annoncer: (tache: string) => void) => Promise<T>,
+): ReadableStream<Uint8Array> {
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const w = writable.getWriter();
   const code = new TextEncoder();
@@ -45,7 +49,7 @@ export function fluxDemande<T extends Fin>(ids: { threadId: string; runId: strin
   };
   void (async () => {
     try {
-      const r = await lancer(signaler);
+      const r = await lancer(signaler, (tache) => ev({ type: "CUSTOM", name: "tache", value: { tache } }));
       fermer();
       // Les cartes, comme celles de l'accueil : un appel d'outil « carte_… » et son résultat.
       for (const c of r.cartes ?? []) {

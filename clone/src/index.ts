@@ -40,6 +40,12 @@ class Refus extends Error {
   }
 }
 
+/** L'identifiant d'une tâche, lu dans un corps (lot G) : la même forme que pour GET /trace. */
+function idTache(v: unknown): string {
+  if (typeof v !== "string" || !/^[\w-]{1,100}$/.test(v)) throw new Refus("tache invalide");
+  return v;
+}
+
 /** Le corps d'une requête, lu morceau par morceau : au-delà de `max` octets, la lecture s'arrête (même sans content-length). */
 async function lireBorne(r: Request, max: number): Promise<string> {
   if (Number(r.headers.get("content-length") ?? 0) > max) throw new Refus("requête trop grande", 413);
@@ -791,6 +797,22 @@ async function route(env: Env, r: Request): Promise<Response> {
       const a = await entreeAgui(r);
       const flux = await moi.messageFlux(texte(a.brut, "texte"), a.ids);
       return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+    }
+    // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
+    // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
+    case "GET /taches/en-cours": {
+      const t = await moi.tacheEnCours();
+      return t ? reponse(t) : new Response(null, { status: 204 });
+    }
+    case "POST /taches/arreter": {
+      const x = await moi.arreterTache(idTache((await lireCorps(r)).tache));
+      return x ? reponse(x) : erreur("introuvable", 404);
+    }
+    case "POST /taches/choisir": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.option)) throw new Refus("option invalide");
+      const x = await moi.choisirOption(idTache(c.tache), c.option as number);
+      return "ok" in x ? reponse({ ok: true }) : erreur(x.erreur, x.statut);
     }
     // La trace d'une tâche (lot C) : ses étapes, la structure seule, pour le titulaire.
     case "GET /trace": {

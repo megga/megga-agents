@@ -21,6 +21,7 @@
 // ni spécialité libre), seulement les identifiants et le nom du spécialiste du catalogue. Les prénoms et les spécialités
 // libres vont dans la partie variable des consignes du clone (`consigne`), qui passe par le sas.
 
+import { arretee } from "./arret";
 import { POIDS } from "../../commun/offres";
 import { attente } from "./abonnement";
 import { lister, PREMIER, tacheDe } from "./agents";
@@ -102,6 +103,8 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES, deja = 0):
       // Avant le dossier de l'agent : rien n'est calculé pour une tâche qui ne se ferait pas, et aucune tranche de l'usage
       // n'est payée pour elle (le moteur la paierait).
       // Une délégation faite pendant une reprise (lot C) est gratuite : la demande est déjà payée.
+      // La demande arrêtée par le titulaire (lot G, arret.ts) : l'agent n'est pas lancé.
+      if (arretee(m, parent)) return echoue(id);
       if (m.reglage("coupe_megga") === "1" || m.depenseDuJour().atteint || attente(m, parent.reprise ? 0 : POIDS.tache) !== null) {
         m.compter("delegations_coupees");
         return echoue(id);

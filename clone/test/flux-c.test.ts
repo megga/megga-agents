@@ -37,7 +37,7 @@ describe("le flux de la conversation", () => {
     expect(f.ev.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
     expect(f.ev.filter((e) => e.type === "STEP_STARTED").map((e) => e.stepName)).toEqual(["agent:1", "agent:2", "agent:1"]);
     expect(f.ev.filter((e) => e.type === "STEP_FINISHED").map((e) => e.stepName)).toEqual(["agent:1", "agent:2", "agent:1"]);
-    expect(f.ev.filter((e) => e.type === "CUSTOM").map((e) => [e.value.agent, e.value.outil, e.value.decision])).toEqual([
+    expect(f.ev.filter((e) => e.type === "CUSTOM" && e.name === "decision").map((e) => [e.value.agent, e.value.outil, e.value.decision])).toEqual([
       [2, "chercher_mails", "lu"],
       [2, "envoyer_mail", "proposer"],
       [1, "confier", "agir"],
@@ -69,7 +69,7 @@ describe("le flux de la conversation", () => {
       }
     });
     const ev = brut.split("\n\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)) as Json);
-    expect(ev.filter((e) => e.type === "CUSTOM").map((e) => [e.value.agent, e.value.outil, e.value.decision])).toEqual([[1, "essai:lire", "lu"]]);
+    expect(ev.filter((e) => e.type === "CUSTOM" && e.name === "decision").map((e) => [e.value.agent, e.value.outil, e.value.decision])).toEqual([[1, "essai:lire", "lu"]]);
     expect(ev.filter((e) => e.type === "TOOL_CALL_START").map((e) => e.toolCallName)).toEqual(["essai:lire"]);
     expect(ev.filter((e) => e.type === "STEP_STARTED").map((e) => e.stepName)).toEqual(["agent:1"]);
   });

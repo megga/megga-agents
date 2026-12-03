@@ -65,6 +65,8 @@ import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } fr
 import { BORNES, delegation } from "./delegation";
 import { fluxDemande } from "./flux";
 import * as reprise from "./reprise";
+import * as arret from "./arret";
+import { cartesDeFin } from "./question";
 import * as trace from "./trace";
 import type { EtapeSignalee } from "./trace";
 import * as documents from "./documents";
@@ -424,6 +426,9 @@ export class Titulaire extends DurableObject<Env> {
     const coupe = this.m.reglage("coupe_megga") === "1";
     if (r.pause === false && coupe) throw new Error("clone coupé par MEGGA : relance impossible");
     if (r.pause !== undefined) this.m.poser("pause", r.pause ? 1 : 0);
+    // La pause arrête aussi la demande en cours, au prochain point de contrôle (lot G, choix de Julien du 03.12.2026) ; elle ne
+    // change rien à ce qu'elle fait des demandes suivantes.
+    if (r.pause === true && this.m.enCours) await this.arreterEnCours(this.m.enCours.tache);
     // Une pause demandée pendant la coupure est celle que la relance rendra.
     if (r.pause === true && coupe) this.m.poser("pause_avant_coupe", 1);
     if (r.niveau) {
@@ -816,10 +821,10 @@ export class Titulaire extends DurableObject<Env> {
    */
   async messageFlux(texte: string, ids: { threadId: string; runId: string }): Promise<ReadableStream<Uint8Array>> {
     this.debit();
-    return fluxDemande(ids, (signaler) =>
+    return fluxDemande(ids, (signaler, annoncer) =>
       this.enSerie(async () => {
         try {
-          return await this.faireMessage(texte, "app", signaler);
+          return await this.faireMessage(texte, "app", signaler, annoncer);
         } finally {
           this.m.signaler = undefined;
         }
@@ -851,7 +856,12 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** `signaler` : le flux ouvert (messageFlux), qui ne reçoit que les étapes de la trace de cette demande. */
-  private async faireMessage(texte: string, canal: "app" | "whatsapp", signaler?: (e: EtapeSignalee) => void): Promise<ResultatTache & { cartes?: Carte[] }> {
+  private async faireMessage(
+    texte: string,
+    canal: "app" | "whatsapp",
+    signaler?: (e: EtapeSignalee) => void,
+    annoncer?: (tache: string) => void,
+  ): Promise<ResultatTache & { cartes?: Carte[] }> {
     {
       const m = this.m;
       m.titulaire;
@@ -896,15 +906,19 @@ export class Titulaire extends DurableObject<Env> {
       }
       let r: ResultatTache;
       m.cartes = [];
-      // Son identifiant, pour la reprise (lot C, reprise.ts).
+      // Une demande écrite au lieu d'un choix ferme la question ouverte (lot G, reprise.ts).
+      await reprise.fermerQuestions(m, agents.PREMIER);
+      // Son identifiant, pour la reprise (lot C, reprise.ts), et pour l'arrêter (lot G) : le flux le donne dès le départ.
       const id = crypto.randomUUID();
       tache = id;
+      annoncer?.(id);
       let confier: Awaited<ReturnType<typeof delegation>>;
       if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
       try {
         const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal);
         confier = x.confier;
-        r = await executerTache(m, { ...x.tache, id, nouveaux: [demande], contexte });
+        // Une question à choix seulement dans l'app, où le titulaire peut répondre (lot G).
+        r = await executerTache(m, { ...x.tache, id, nouveaux: [demande], contexte, arretable: true, ...(canal === "app" ? { choix: { permis: true } } : {}) });
       } catch (e) {
         // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
         // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes.
@@ -915,12 +929,13 @@ export class Titulaire extends DurableObject<Env> {
         console.log(JSON.stringify({ instance: "tache-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
         throw new Error("panne de la tâche");
       }
-      const cartes = m.cartes;
+      // Une demande arrêtée (sa carte, sans texte) ou une question à choix (sa carte, chiffrée) : lot G.
+      const cartes = [...m.cartes, ...(await cartesDeFin(m, id, r))];
       m.cartes = [];
-      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes);
-      // Une demande de l'app qui s'arrête sur une action à valider ou une application à connecter reprendra (lot C).
+      await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes);
+      // Une demande de l'app qui s'arrête sur une action à valider, une application à connecter ou une question reprendra (lots C et G).
       if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, r, faites: confier?.faites() ?? 0, cartes });
-      return canal === "app" && cartes.length ? { ...pourClient(r), cartes } : pourClient(r);
+      return canal === "app" && cartes.length ? { ...pourClient(r), cartes: await lectures.cartesLues(m, cartes) } : pourClient(r);
     }
   }
 
@@ -938,21 +953,33 @@ export class Titulaire extends DurableObject<Env> {
     if (!p) return;
     m.cartes = [];
     let r: ResultatTache;
-    let confier: Awaited<ReturnType<typeof delegation>>;
+    let confier: Awaited<ReturnType<typeof delegation>> | undefined;
+    // La demande directe à un agent (lot G, choix de Julien du 03.12.2026) : sa tâche, sa conversation.
+    const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? agents.PREMIER;
+    // Après une question, le fil appelle l'outil de la question : il reste dans la liste, même si une autre n'est plus permise.
+    const choix = { permis: reprise.choixPermis(m, tache, true), garder: p.message.blocs.some((b) => b.type === "resultat") };
     try {
-      const x = await this.tacheClone(p.etat.demande, "app", p.etat.faites);
-      confier = x.confier;
-      r = await executerTache(m, {
-        ...x.tache, id: tache, cout: 0, nouveaux: [p.message], demande: [texteDe(p.etat.demande)], dejaLu: p.etat.lu, reprise: p.etat,
+      const commun = {
+        id: tache, cout: 0, nouveaux: [p.message], demande: [texteDe(p.etat.demande)], dejaLu: p.etat.lu, reprise: p.etat, arretable: true as const, choix,
         ...(p.etat.maison ? { niveau: "strict" as const } : {}),
-      });
+      };
+      if (agent === agents.PREMIER) {
+        const x = await this.tacheClone(p.etat.demande, "app", p.etat.faites);
+        confier = x.confier;
+        r = await executerTache(m, { ...x.tache, ...commun });
+      } else {
+        const t = await agents.tacheDe(m, agent, p.etat.demande, true);
+        const passe = await outilConversation(m, agent);
+        const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
+        r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), ...commun });
+      }
     } catch (e) {
       m.cartes = [];
       reprise.abandonner(m, tache, "panne");
       console.log(JSON.stringify({ instance: "reprise-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
       return;
     }
-    const cartes = m.cartes;
+    const cartes = [...m.cartes, ...(await cartesDeFin(m, tache, r))];
     m.cartes = [];
     // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation,
     // abandonnée, jamais comptée faite.
@@ -960,13 +987,19 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonner(m, tache, r.coupure === "jour" ? "jour" : "panne");
       return;
     }
-    // La réponse, comme une réponse du clone dans l'app (jamais redonnée au clone ensuite : fil = 0), avec ses cartes.
+    // La réponse, comme une réponse dans l'app (jamais redonnée ensuite : fil = 0), avec ses cartes, dans la conversation de
+    // l'agent qui l'a menée.
     if (r.reponse || cartes.length) {
       m.sql(
-        "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, 1, ?)",
-        await m.c((r.reponse ?? "").slice(0, 20_000), "echanges:texte"), Date.now(), cartes.length ? JSON.stringify(cartes) : null, tache,
+        "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, ?, ?)",
+        await m.c((r.reponse ?? "").slice(0, 20_000), "echanges:texte"), Date.now(), cartes.length ? JSON.stringify(cartes) : null, agent, tache,
       );
-      borner(m, agents.PREMIER);
+      borner(m, agent);
+    }
+    // Arrêtée par le titulaire (lot G) : la reprise est close, jamais comptée faite ni figée de nouveau.
+    if (r.arretee) {
+      reprise.abandonner(m, tache, "arret");
+      return;
     }
     reprise.finir(m, tache);
     await reprise.figer(m, { tache, demande: p.etat.demande, r, faites: confier?.faites() ?? 0, cartes });
@@ -1091,6 +1124,47 @@ export class Titulaire extends DurableObject<Env> {
       this.m.titulaire;
       return routines.supprimer(this.m, id);
     });
+  }
+
+  // ---------- Arrêter une demande, choisir une option (lot G du multi-agents, arret.ts et question.ts) ----------
+
+  /** La demande qui tourne (une demande, une reprise, une routine), ou null. Hors de la file : elle ne l'attend pas. */
+  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: string } | null> {
+    this.m.titulaire;
+    return this.m.enCours ? { ...this.m.enCours } : null;
+  }
+
+  /**
+   * Arrêter une demande, hors de la file (elle attendrait la fin de la tâche qu'elle veut arrêter) : la tâche qui tourne si
+   * c'est elle (elle s'arrête au prochain point de contrôle) ; sinon, la reprise qu'elle attend est abandonnée. Les mails
+   * qu'elle a envoyés seuls, encore dans leur fenêtre, sont annulés. null : ni l'une ni l'autre.
+   */
+  async arreterTache(tache: string): Promise<{ etat: "arretee" | "abandonnee"; annules: number } | null> {
+    const m = this.m;
+    m.titulaire;
+    const racine = arret.racineDe(m, tache);
+    if (!racine) return null;
+    if (m.enCours?.tache === racine) return { etat: "arretee", annules: await this.arreterEnCours(racine) };
+    const attend = m.sql<{ etat: string }>("SELECT etat FROM reprises WHERE tache = ? AND etat IN ('attend', 'prete')", racine)[0];
+    if (!attend) return null;
+    reprise.abandonner(m, racine, "arret");
+    arret.noterArret(m, racine);
+    m.compter("taches_arretees");
+    return { etat: "abandonnee", annules: await arret.annulerEnvois(m, racine) };
+  }
+
+  private async arreterEnCours(racine: string): Promise<number> {
+    arret.noterArret(this.m, racine);
+    return arret.annulerEnvois(this.m, racine);
+  }
+
+  /** Le choix d'une option d'une question (lot G), hors de la file : la reprise part par l'alarme, comme après un « Oui ». */
+  async choisirOption(tache: string, option: number) {
+    const m = this.m;
+    m.titulaire;
+    const racine = arret.racineDe(m, tache);
+    if (!racine) return { statut: 404 as const, erreur: "question introuvable" };
+    return reprise.choisir(m, racine, option);
   }
 
   /** La trace d'une tâche (lot C, trace.ts) : ses étapes, la structure seule ; null si la tâche n'existe pas. */

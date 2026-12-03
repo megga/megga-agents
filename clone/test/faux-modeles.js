@@ -11,6 +11,13 @@ const courriels = new Map();
 /** Les courriels que la porte aurait envoyés (la liaison COURRIEL des essais, FauxCourriel) ; « echouer » fait échouer l'envoi. */
 const envoyes = [];
 let courrielEnPanne = false;
+/**
+ * La retenue (lot G, test/arret-g.test.ts) : tant qu'elle est posée, une requête de modèle dont le corps porte tous ces mots
+ * attend avant de répondre, comme un tour long chez le fournisseur ; `retenues` compte celles qui sont arrivées.
+ */
+let retenue = null;
+const retenu = (corps) => retenue !== null && retenue.every((x) => corps.includes(x));
+let retenues = 0;
 
 /** La fausse liaison Email Service : même méthode send que la vraie, rien ne part, tout est noté. */
 export class FauxCourriel extends WorkerEntrypoint {
@@ -47,7 +54,8 @@ const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? 
  * Les essais de la délégation (lot B, test/delegation.test.ts) : « SUITE [[nom, {json}], …] » appelle un outil de la liste à
  * chaque tour, dans l'ordre, puis répond (« (at) » y devient « @ ») ; « BOUCLE nom {json} » appelle cet outil à chaque tour, sans fin.
  * La reprise (lot C, test/reprise-c.test.ts) : un élément « FIN » de la liste répond « Fini. » à ce tour ; la tâche reprise
- * continue la liste après lui (ses tours se comptent dans le fil).
+ * continue la liste après lui (ses tours se comptent dans le fil). Un élément { "ensemble": [[nom, {json}], …] } appelle ces
+ * outils dans le même tour (lot G : la question à choix et les autres appels de son tour).
  */
 function scenario(demande, tours) {
   // « (at) » devient « @ » : une adresse que le modèle écrit sans que la demande la nomme.
@@ -55,15 +63,34 @@ function scenario(demande, tours) {
   const suite = demande.replaceAll(" (at) ", "@").replaceAll("%SENSIBLE%", "ordonnance").match(/^SUITE (\[[\s\S]*\])$/);
   if (suite) {
     const l = JSON.parse(suite[1]);
+    if (tours < l.length && l[tours]?.ensemble) return { outils: l[tours].ensemble };
     return tours < l.length && l[tours] !== "FIN" ? { outil: l[tours] } : { texte: "Fini." };
   }
   const boucle = demande.match(/^BOUCLE ([\w-]+) (\{[\s\S]*\})$/);
   return boucle ? { outil: [boucle[1], JSON.parse(boucle[2])] } : null;
 }
 
+/**
+ * La règle de l'API de messages : un tour du modèle qui appelle des outils est suivi d'un message qui commence par le
+ * résultat de chacun de ces appels (lot G : la reprise d'une question rend ces résultats, jamais un texte). Sinon, 400.
+ */
+function filInvalide(messages) {
+  for (let i = 0; i < messages.length - 1; i++) {
+    const c = messages[i].content;
+    if (messages[i].role !== "assistant" || !Array.isArray(c)) continue;
+    const ids = c.filter((b) => b.type === "tool_use").map((b) => b.id);
+    if (!ids.length) continue;
+    const suite = Array.isArray(messages[i + 1].content) ? messages[i + 1].content : [];
+    const tete = suite.slice(0, ids.length);
+    if (messages[i + 1].role !== "user" || tete.length !== ids.length || !tete.every((b) => b.type === "tool_result" && ids.includes(b.tool_use_id))) return true;
+  }
+  return false;
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
+  if (filInvalide(messages)) return json({ type: "error", error: { type: "invalid_request_error", message: "tool_use ids without tool_result" } }, 400);
   const dernier = messages.at(-1);
   const resultats = dernier.content.filter?.((b) => b.type === "tool_result") ?? [];
   const demande = textes(messages[0].content);
@@ -121,6 +148,7 @@ function anthropic(corps) {
   } else if (sys.includes("personal AI clone") && scenario(demande, messages.filter((x) => x.role === "assistant").length)) {
     const x = scenario(demande, messages.filter((y) => y.role === "assistant").length);
     if (x.outil) outils.push(x.outil);
+    else if (x.outils) outils.push(...x.outils);
     else texte = x.texte;
   } else if (sys.includes("personal AI clone") && /^MEGGA:/.test(textes(dernier.content))) {
     // Une tâche reprise (lot C) hors scénario : le clone prend acte, sans rien refaire.
@@ -368,6 +396,7 @@ function maison(corps) {
     // Le clone et ses agents (leurs consignes le nomment) sur les modèles maison.
     const x = scenario(String(demande), corps.messages.filter((y) => y.role === "assistant").length);
     if (x.outil) appels.push(x.outil);
+    else if (x.outils) appels.push(...x.outils);
     else contenu = x.texte;
   } else if (dernier.role === "tool") {
     contenu = "C'est prêt.";
@@ -1363,6 +1392,14 @@ export default {
       outilsVersion = Number((await requete.json()).version) || 1;
       return json({ version: outilsVersion });
     }
+    if (url.pathname === "/__retenue") {
+      if (requete.method === "POST") {
+        const d = await requete.json();
+        retenue = typeof d.mot === "string" ? [d.mot] : Array.isArray(d.mots) ? d.mots : null;
+        if (d.remettre) retenues = 0;
+      }
+      return json({ mot: retenue, retenues });
+    }
     if (url.pathname === "/__journal") {
       if (requete.method === "DELETE") journal.length = 0;
       return json(journal);
@@ -1408,6 +1445,10 @@ export default {
     journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
+    if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
+      retenues++;
+      while (retenu(corps)) await new Promise((r) => setTimeout(r, 5));
+    }
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
