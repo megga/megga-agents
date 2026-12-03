@@ -17,9 +17,9 @@ if [[ -z "$cle" ]]; then
   echo "Aucune clé : rien n'est posé." >&2
   exit 1
 fi
-# Une clé d'API de Google commence par AIza et fait 39 caractères.
-if [[ ! "$cle" =~ ^AIza[0-9A-Za-z_-]{35}$ ]]; then
-  read -rp "Cette valeur n'a pas la forme d'une clé de Google (AIza…, 39 caractères). La poser quand même ? [o/N] " ok
+# Une clé d'API de Google : l'ancienne forme (AIza…, 39 caractères) ou celle d'AI Studio en décembre 2026 (AQ.…, 53).
+if [[ ! "$cle" =~ ^AIza[0-9A-Za-z_-]{35}$ && ! "$cle" =~ ^AQ\.[0-9A-Za-z_.-]{40,80}$ ]]; then
+  read -rp "Cette valeur n'a pas la forme d'une clé de Google (AIza… ou AQ.…). La poser quand même ? [o/N] " ok
   [[ "$ok" == "o" || "$ok" == "O" ]] || { echo "Rien n'est posé." >&2; exit 1; }
 fi
 
