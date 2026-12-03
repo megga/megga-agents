@@ -34,7 +34,7 @@ import { catalogue, composioPermis, estComposio, nettoyer, ouvrir, proposeur } f
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
-import { pendant } from "./arret";
+import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 
 /** Le premier agent : le clone. */
@@ -493,13 +493,16 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
   const demande = texteDe(garde);
   const texteDemande = (demande.blocs[0] as { texte: string }).texte;
   // La demande et la réponse (avec ses cartes), chiffrées d'abord puis écrites ensemble : jamais l'une sans l'autre.
-  const garder = async (reponse: string | null, fil: number, tache: string | null, cartes: Carte[] = []) => {
+  // `arreteeDepuis` (lot G) : relu après le chiffrement, sans attente jusqu'à l'écriture ; vrai, rien n'est écrit (faux rendu).
+  const garder = async (reponse: string | null, fil: number, tache: string | null, cartes: Carte[] = [], arreteeDepuis?: () => boolean) => {
     const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
     if (reponse || cartes.length) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), cartes.length ? JSON.stringify(cartes) : null]);
+    if (arreteeDepuis?.()) return false;
     const le = Date.now();
     for (const [auteur, c, k] of lignes)
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES (?, 'app', ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache);
     borner(m, id);
+    return true;
   };
   if (retire) {
     m.compter("secrets_retires");
@@ -547,12 +550,21 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
     // Un outil hors de sa liste, demandé par le modèle et refusé par le moteur : compté, pour le relevé.
     const hors = r.actions.filter((a) => a.decision === "refuser" && a.raison === "outil inconnu").length;
     if (hors) m.compter("agents_outils_refuses", hors);
-    const cartes = [...m.cartes, ...(await cartesDeFin(m, tache, r))];
+    // Comme une demande au clone (instance.ts, faireMessage) : arrêtée depuis la fin de sa boucle, elle se dit arrêtée.
+    const duTour = m.cartes;
     m.cartes = [];
-    await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes);
+    r = relire(m, tache, r);
+    let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
     // Comme une demande au clone (lot G, choix de Julien du 03.12.2026) : une action à valider, une application à connecter ou
-    // une question la reprendront, dans la conversation de l'agent.
+    // une question la reprendront, dans la conversation de l'agent ; figée avant que sa réponse ne soit écrite.
     await reprise.figer(m, { tache, demande: texteDemande, r, faites: 0, cartes });
+    while (!(await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes, () => !r.arretee && arretee(m, { id: tache })))) {
+      // Arrêtée pendant l'écriture : sa reprise figée est abandonnée, sa carte d'arrêt remplace la réponse du modèle.
+      reprise.abandonnerFigee(m, tache);
+      arreteeApres(m, tache);
+      r = relire(m, tache, r);
+      cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    }
     return cartes.length ? { ...pourClient(r), cartes: await cartesLues(m, cartes) } : pourClient(r);
   });
 }

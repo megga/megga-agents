@@ -6,6 +6,7 @@ import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
 import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
+import { CHERCHER_DOCUMENTS } from "./documents";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
@@ -42,6 +43,8 @@ export interface ActionMenee {
 export interface Lu {
   aLu: boolean;
   aLuTiers: boolean;
+  /** Un document du titulaire lu (lot D) : un contenu reçu ; la question à choix n'est plus offerte (lot G). */
+  aLuDocuments?: boolean;
 }
 
 /** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
@@ -213,12 +216,15 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // La réflexion approfondie n'est ouverte qu'en Pro et en Ultra ; ailleurs, la tâche se fait en gamme standard, au palier
   // standard, au poids d'une tâche (lot C4.4).
   const reflechie = tache.gamme === "difficile" && !OFFRES[(m.reglage("offre") ?? "free") as Offre]?.difficile;
-  const t = reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
+  // Arrêtée par le titulaire avant même de commencer (lot G, arret.ts) : rien n'est payé ni acheté (aucune tranche, aucune
+  // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour.
+  const arreteeAvant = !!tache.id && arretee(m, { id: tache.id, trace: tache.trace });
+  const t = arreteeAvant ? { ...tache, cout: 0 } : reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
   if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
   // Le clone qui attend (lot 3 de l'audit) : sans abonnement, en pause pour un impayé, ou sans assez de crédits ; rien n'est
   // facturé, la demande n'est pas faite.
-  let attend = attente(m, t.cout);
+  let attend = arreteeAvant ? null : attente(m, t.cout);
   // Les crédits épuisés d'un abonné à l'usage : les tranches qu'il faut, payées d'avance (Q3) ; jamais pour une tâche que le
   // plafond du jour empêcherait.
   if (attend === "credits" && m.reglage("usage_actif") === "1" && m.depenseDuJour().atteint) return { reponse: "J'ai atteint ma limite du jour.", actions: [], credits: 0, echec: true };
@@ -311,6 +317,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;
+  // Un document lu (lot D, choix de Julien : il vaut un contenu reçu) : la question à choix n'est plus offerte non plus.
+  let aLuDocuments = t.dejaLu?.aLuDocuments ?? false;
   const toursMax = t.toursMax ?? TOURS_MAX;
   let coupure: ResultatTache["coupure"];
   let depense = t.reprise?.depense ?? 0;
@@ -323,7 +331,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     }
     // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G). Une réponse d'un outil
     // tiers lue : la question n'est plus offerte non plus.
-    if (choix?.permis && (aLuTiers || (aLu && (await boiteConnue(m))))) {
+    if (choix?.permis && (aLuTiers || aLuDocuments || (aLu && (await boiteConnue(m))))) {
       choix.permis = false;
       if (!choix.garder && !fil?.includes(`"${DEMANDER_CHOIX}"`)) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
     }
@@ -441,6 +449,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         actions.push(...r.actions);
         aLu ||= r.lu.aLu;
         aLuTiers ||= r.lu.aLuTiers;
+        aLuDocuments ||= !!r.lu.aLuDocuments;
         // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
         if (r.route === "maison") [route, niveau] = ["maison", "strict"];
         noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
@@ -454,6 +463,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         const r = await propre.executer(a, id);
         actions.push(r.action);
         aLu ||= !!r.lu;
+        if (r.lu && a.nom === CHERCHER_DOCUMENTS) aLuDocuments = true;
         if (r.maison) [route, niveau] = ["maison", "strict"];
         noter({ genre: "outil", nom: a.nom, decision: r.action.decision });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
@@ -535,7 +545,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   }
   const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison" };
   return {
-    reponse, actions, route, credits, lu: { aLu, aLuTiers }, etat,
+    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),
   };
 }

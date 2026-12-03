@@ -8,12 +8,13 @@
 // Un appel de modèle déjà parti va jusqu'au bout (choix de Julien du 03.12.2026) : la passerelle règle elle-même sa
 // réservation, le tour est payé et compté au plafond du jour ; aucun de ses outils ne part, aucun tour ne le suit. Le crédit
 // de la tâche est rendu seulement si l'arrêt tombe avant son premier tour payé. Ce qui est fait reste fait (au journal), ce
-// qui attend dans « À valider » y reste sans reprise ; un mail envoyé seul par la demande et encore dans sa fenêtre
-// d'annulation est annulé, jamais un mail parti après un « Oui » du titulaire. La pause du titulaire arrête aussi la tâche
+// qui attend dans « À valider » y reste sans reprise ; un mail envoyé seul par la demande, encore dans sa fenêtre
+// d'annulation et jamais tenté (mains.ts, annuler), est annulé, jamais un mail parti après un « Oui » du titulaire. La pause du titulaire arrête aussi la tâche
 // en cours (instance.ts, regler).
 
 import { annuler, oublierTexte } from "./mains";
 import type { Magasin } from "./magasin";
+import type { ResultatTache } from "./moteur";
 
 /** La tâche de départ d'une tâche (la sienne pour une demande ; celle qui a confié, pour un agent), ou null. */
 export const racineDe = (m: Magasin, tache: string): string | null =>
@@ -56,6 +57,16 @@ export function arreteeApres(m: Magasin, racine: string): boolean {
   if (!arretee(m, { id: racine })) return false;
   m.sql("UPDATE taches SET etat = 'arretee', fil_c = NULL WHERE id = ?", racine);
   return true;
+}
+
+/**
+ * Le résultat d'une demande relu juste avant d'être gardé : arrêtée depuis la fin de sa boucle, elle se dit arrêtée (sans la
+ * réponse du modèle, qui peut annoncer un envoi que l'arrêt vient d'annuler ; sans question).
+ */
+export function relire<R extends ResultatTache>(m: Magasin, racine: string, r: R): R {
+  if (r.arretee || !arretee(m, { id: racine })) return r;
+  const { question: _q, echec: _e, coupure: _c, ...reste } = r;
+  return { ...reste, reponse: "", arretee: true } as R;
 }
 
 /** Les tâches d'une demande : la tâche de départ et celles qu'elle a confiées. */

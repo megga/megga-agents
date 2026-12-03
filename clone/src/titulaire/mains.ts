@@ -342,9 +342,13 @@ export async function relancerPerdus(m: Magasin): Promise<void> {
   }
 }
 
-/** Annuler un mail encore dans sa fenêtre, par sa ligne du journal. Vrai s'il ne partira pas. */
+/**
+ * Annuler un mail encore dans sa fenêtre, par sa ligne du journal. Vrai s'il ne partira pas. Jamais après un premier essai
+ * d'envoi (essais > 0 : une réponse perdue, une instance redémarrée) : il a pu partir, il suit son cours (vérifié, puis
+ * envoyé ou dit incertain).
+ */
 export function annuler(m: Magasin, episode: number): boolean {
-  const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente'", episode)[0];
+  const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente' AND essais = 0", episode)[0];
   if (!s || enVol.get(m)?.has(s.id)) return false;
   m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", s.id);
   m.compter("mails_annules");

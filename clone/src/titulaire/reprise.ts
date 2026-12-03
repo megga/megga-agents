@@ -89,8 +89,13 @@ const marques = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 /** Le chiffrement d'une reprise est lié à sa ligne : un état ne se recopie pas sur une autre tâche. */
 const ctx = (col: "attend" | "etat", tache: string) => `reprises:${col}:${tache}`;
 const lireAttend = async (m: Magasin, l: { tache: string; attend_c: string }) => JSON.parse(await m.d(l.attend_c, ctx("attend", l.tache))) as Attend;
-const ecrireAttend = async (m: Magasin, tache: string, a: Attend) => {
-  m.sql("UPDATE reprises SET attend_c = ? WHERE tache = ?", await m.c(JSON.stringify(a), ctx("attend", tache)), tache);
+/**
+ * Réécrire ce qu'une reprise attend seulement si sa ligne attend encore, telle qu'elle a été lue (`avant`) : le nouveau
+ * chiffré, ou null si elle a changé entre-temps.
+ */
+const ecrireSi = async (m: Magasin, tache: string, a: Attend, avant: string): Promise<string | null> => {
+  const chiffre = await m.c(JSON.stringify(a), ctx("attend", tache));
+  return m.sql("UPDATE reprises SET attend_c = ? WHERE tache = ? AND etat = 'attend' AND attend_c = ? RETURNING tache", chiffre, tache, avant).length ? chiffre : null;
 };
 const enAttente = (m: Magasin, items: number[]) =>
   items.length > 0 && m.compte(`SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND id IN (${marques(items.length)})`, ...items) > 0;
@@ -121,11 +126,12 @@ export async function figer(m: Magasin, x: { tache: string; demande: string; r: 
 async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: ResultatTache; faites: number; cartes: Carte[] }): Promise<boolean> {
   const { tache, r } = x;
   // Une demande arrêtée par le titulaire ne reprend jamais (lot G) : arrêtée pendant sa boucle, ou après, avant d'être figée.
-  if (r.echec || r.arretee || !r.etat) return false;
-  if (arreteeApres(m, tache)) {
+  const arreteeIci = () => {
+    if (!arreteeApres(m, tache)) return false;
     m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ? AND etat IN ('attend', 'prete', 'en_cours')", tache);
-    return false;
-  }
+    return true;
+  };
+  if (r.echec || !r.etat || arreteeIci() || r.arretee) return false;
   const items = m.sql<{ id: number; expire_le: number }>(
     "SELECT id, expire_le FROM a_valider WHERE etat = 'en_attente' AND tache IN (SELECT id FROM taches WHERE trace = ? OR id = ?) ORDER BY id",
     tache, tache,
@@ -158,10 +164,13 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
     ...(Object.keys(choisies).length ? { choisies } : {}),
   };
   const etat: EtatFige = { ...r.etat, lu: r.lu ?? { aLu: true, aLuTiers: true }, faites: x.faites, demande: x.demande };
+  const [attendC, etatC] = [await m.c(JSON.stringify(attend), ctx("attend", tache)), await m.c(JSON.stringify(etat), ctx("etat", tache))];
+  // L'arrêt relu après le chiffrement, sans attente jusqu'à l'écriture : arrêtée pendant, elle n'est pas figée.
+  if (arreteeIci()) return false;
   m.sql(
     `INSERT INTO reprises (tache, attend_c, etat_c, etat, declencheur, nombre, cree_le, expire_le) VALUES (?, ?, ?, 'attend', NULL, 0, ?, ?)
      ON CONFLICT(tache) DO UPDATE SET attend_c = excluded.attend_c, etat_c = excluded.etat_c, etat = 'attend', declencheur = NULL, expire_le = excluded.expire_le`,
-    tache, await m.c(JSON.stringify(attend), ctx("attend", tache)), await m.c(JSON.stringify(etat), ctx("etat", tache)), maintenant, expire,
+    tache, attendC, etatC, maintenant, expire,
   );
   m.compter("reprises_figees");
   if (r.question) m.compter("questions_ouvertes");
@@ -196,6 +205,16 @@ export function abandonner(m: Magasin, tache: string, raison: string): void {
   m.compter(`reprises_abandonnees_${raison}`);
 }
 
+/**
+ * Une demande arrêtée pendant qu'elle se termine (lot G) : sa reprise déjà figée, qui attend ou est prête, est abandonnée ;
+ * jamais celle qui tourne. Vrai si c'en était une.
+ */
+export function abandonnerFigee(m: Magasin, tache: string): boolean {
+  if (!m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ? AND etat IN ('attend', 'prete') RETURNING tache", tache).length) return false;
+  m.compter("reprises_abandonnees_arret");
+  return true;
+}
+
 /** Abandonner seulement une reprise qui attend encore : un choix accepté entre-temps (prête) n'est jamais jeté. */
 function abandonnerSiAttend(m: Magasin, tache: string, raison: string): boolean {
   if (!m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ? AND etat = 'attend' RETURNING tache", tache).length) return false;
@@ -212,22 +231,33 @@ export function apresDecision(m: Magasin, tache: string, envoi?: { item: number;
   return sansEchec(m, async () => {
     const r = racine(m, tache);
     if (!r) return;
-    const ligne = m.sql<Ligne>("SELECT * FROM reprises WHERE tache = ? AND etat = 'attend'", r)[0];
-    if (!ligne) return;
-    let attend = await lireAttend(m, ligne);
-    if (envoi && attend.items.includes(envoi.item)) {
-      attend = { ...attend, envois: { ...attend.envois, [envoi.item]: envoi.episode } };
-      await ecrireAttend(m, r, attend);
+    // Chaque écriture relue sur la ligne lue (comme apresConnexion) : un choix (lot G) ou une connexion notés pendant le
+    // déchiffrement ne sont jamais écrasés ; la ligne réécrite est relue, et ce qui a changé décide.
+    for (let essai = 0; essai < 3; essai++) {
+      const ligne = m.sql<Ligne>("SELECT * FROM reprises WHERE tache = ? AND etat = 'attend'", r)[0];
+      if (!ligne) return;
+      let attend = await lireAttend(m, ligne);
+      let courant = ligne.attend_c;
+      if (envoi && attend.items.includes(envoi.item) && attend.envois?.[envoi.item] !== envoi.episode) {
+        attend = { ...attend, envois: { ...attend.envois, [envoi.item]: envoi.episode } };
+        const c = await ecrireSi(m, r, attend, courant);
+        if (!c) continue;
+        courant = c;
+      }
+      // Une question ouverte (lot G) : la demande attend le choix du titulaire, pas les décisions de la file.
+      if (attend.question) return;
+      if (!attend.items.length || enAttente(m, attend.items)) return;
+      const etats = m.sql<{ etat: string }>(`SELECT etat FROM a_valider WHERE id IN (${marques(attend.items.length)})`, ...attend.items).map((x) => x.etat);
+      if (etats.some((e) => OUI.has(e))) return prete(m, r, "validation");
+      // Que des « non » ou des expirations : une connexion faite entre-temps la reprend ; une connexion encore attendue la garde.
+      if (attend.connectes?.length) return prete(m, r, "connexion");
+      if (attend.services.length) {
+        if (!(await ecrireSi(m, r, { ...attend, items: [] }, courant))) continue;
+        return;
+      }
+      abandonnerSiAttend(m, r, "non");
+      return;
     }
-    // Une question ouverte (lot G) : la demande attend le choix du titulaire, pas les décisions de la file.
-    if (attend.question) return;
-    if (!attend.items.length || enAttente(m, attend.items)) return;
-    const etats = m.sql<{ etat: string }>(`SELECT etat FROM a_valider WHERE id IN (${marques(attend.items.length)})`, ...attend.items).map((x) => x.etat);
-    if (etats.some((e) => OUI.has(e))) return prete(m, r, "validation");
-    // Que des « non » ou des expirations : une connexion faite entre-temps la reprend ; une connexion encore attendue la garde.
-    if (attend.connectes?.length) return prete(m, r, "connexion");
-    if (attend.services.length) return ecrireAttend(m, r, { ...attend, items: [] });
-    abandonner(m, r, "non");
   });
 }
 
@@ -389,7 +419,8 @@ export async function etatQuestion(m: Magasin, tache: string, rang: number): Pro
   if (!ligne || !attend) return { etat: "close" };
   const ici = !!attend.question && (attend.question.rang ?? 0) === rang;
   const choisie = ici ? attend.question?.choix : attend.choisies?.[rang];
-  if (choisie) return { etat: "choisie", choisie };
+  // Le choix de la question ouverte, jamais parti : sa reprise abandonnée ensuite (une pause, FIL_MAX, un arrêt) la clôt.
+  if (choisie && !(ici && ligne.etat === "abandonnee")) return { etat: "choisie", choisie };
   if (!ici) return { etat: "close" };
   return { etat: ligne.etat === "attend" && ligne.expire_le > Date.now() ? "attend" : "close" };
 }
