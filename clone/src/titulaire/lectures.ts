@@ -132,6 +132,27 @@ export const MISSIONS_MAX = 20;
 /** Les préférences d'écriture (dites au jeu) que les consignes portent au plus : les plus récentes. */
 export const PREFERENCES_MAX = 30;
 
+/**
+ * Le jour et l'heure chez le titulaire, dans son fuseau. Le jour (« Thursday 2026-12-03, time zone Europe/Paris ») va dans
+ * les consignes stables : il change une fois par jour, le cache tient. L'heure (« 17:04 ») va dans la partie variable. Un
+ * fuseau que le moteur refuse : l'heure UTC, dite comme telle.
+ */
+export function maintenantChez(fuseau: string, quand = new Date()): { jour: string; heure: string } {
+  const lire = (tz: string) => {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+        .formatToParts(quand)
+        .map((x) => [x.type, x.value]),
+    );
+    return { jour: `${p.weekday} ${p.year}-${p.month}-${p.day}, time zone ${tz}`, heure: `${p.hour}:${p.minute}` };
+  };
+  try {
+    return lire(fuseau);
+  } catch {
+    return lire("UTC");
+  }
+}
+
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
 export async function dossier(
   m: Magasin,
@@ -147,10 +168,11 @@ export async function dossier(
   // tirée d'un contenu lu deviendrait une consigne). Chaque valeur tient sur une ligne, pour qu'aucune ne forge une section.
   const confirmes = p.faits.filter((f) => !f.sensible && f.confirme);
   const stables = confirmes.slice(-FAITS_STABLES);
+  const maintenant = maintenantChez(config.fuseau);
   const stable = consignes({
     nomAgent: config.nom_agent,
     prenom: p.prenom,
-    aujourdhui: new Date().toISOString().slice(0, 10),
+    aujourdhui: maintenant.jour,
     faits: stables.map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
     // Ce que le titulaire lui a confié (les missions acceptées) et les applications qu'il dit utiliser (l'onboarding).
     // Une mission sensible (classe A) reste hors des consignes, comme un fait sensible : elle ne fait jamais passer tout le
@@ -214,7 +236,10 @@ export async function dossier(
   const dejaLa = new Set(stables.map((f) => f.id));
   const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id).map((f) => ligne(`${f.attribut}: ${f.valeur}`)));
 
-  return { stable, variable: dossierDuTour({ personnes, exemples, decisions, faits }, BUDGET_DOSSIER) };
+  // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
+  const heure = `Local time now: ${maintenant.heure}.`;
+  const tour = dossierDuTour({ personnes, exemples, decisions, faits }, BUDGET_DOSSIER - heure.length - 1);
+  return { stable, variable: tour ? `${heure}\n${tour}` : heure };
 }
 
 /** Les messages gardés au plus : au-delà, les plus anciens s'effacent (instance.ts). */
