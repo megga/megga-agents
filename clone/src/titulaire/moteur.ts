@@ -4,7 +4,7 @@
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
-import { annulerEnvois, arretee } from "./arret";
+import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
@@ -155,8 +155,6 @@ export interface Tache {
   reprise?: EtatBoucle;
   /** Une délégation faite pendant une reprise (lot C) : pas une tâche de plus au compteur. */
   gratuite?: boolean;
-  /** Une demande que le titulaire peut arrêter (lot G, arret.ts) : une demande de l'app ou de WhatsApp, une reprise, une routine. */
-  arretable?: true;
   /**
    * La question à choix (lot G, question.ts), à la profondeur 0 seulement : `permis`, le modèle peut la poser (le titulaire est
    * là, une reprise reste possible) ; `garder`, l'outil reste dans la liste même sans être permis (le fil d'une question
@@ -208,13 +206,7 @@ const nomEtape = (o: DefOutil | undefined, entree: Record<string, unknown>) =>
   !o ? undefined : estTiers(o.nom) ? `${o.nom.slice(2, o.nom.indexOf("__"))}:${genreDe(o, entree)}` : o.nom;
 
 export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatTache> {
-  const t = tache.arretable && !tache.id ? { ...tache, id: crypto.randomUUID() } : tache;
-  try {
-    return await boucle(m, t);
-  } finally {
-    // La demande n'est plus en cours (lot G) : elle ne s'arrête plus.
-    if (t.id && m.enCours?.tache === t.id) m.enCours = undefined;
-  }
+  return boucle(m, tache);
 }
 
 async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
@@ -257,9 +249,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     );
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
   if (!t.reprise && !t.gratuite) m.compter("taches");
-  // La demande en cours (lot G) : le titulaire peut l'arrêter dès que sa ligne existe.
   const profondeur = t.profondeur ?? 0;
-  if (t.arretable && profondeur === 0) m.enCours = { tache: id, agent: t.agent ?? 1, genre: t.reprise ? "reprise" : t.cause?.genre === "routine" ? "routine" : "demande" };
+  // Un arrêt demandé avant que sa ligne n'existe (lot G, arret.ts, pendant) : noté sur elle maintenant.
+  if (m.enCours?.tache === id && m.enCours.arret) noterArret(m, id);
   // Arrêtée par le titulaire (lot G, arret.ts) : relu à chaque point de contrôle, sur la tâche de départ.
   const stop = () => arretee(m, { id, trace: t.trace });
   let arret = false;
@@ -305,8 +297,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   const propose = t.tiers && t.cartes ? (lien ? lien.proposeur : proposeur(m)) : null;
   if (propose) offerts.push(propose);
   // La question à choix (lot G), à la profondeur 0 seulement.
-  const choix = t.choix && profondeur === 0 && (t.choix.permis || t.choix.garder) ? { ...t.choix } : undefined;
-  if (choix) offerts.push(OUTIL_CHOIX);
+  // Un fil qui appelle déjà l'outil (une question d'une étape d'avant de la demande) le garde dans la liste.
+  const choix = t.choix && profondeur === 0 ? { ...t.choix, garder: !!t.choix.garder || !!fil?.includes(`"${DEMANDER_CHOIX}"`) } : undefined;
+  if (choix && (choix.permis || choix.garder)) offerts.push(OUTIL_CHOIX);
   // Un outil tiers dont le service est permis à la tâche (sous-lot 26.3) ; hors de ses familles, il reste inconnu.
   const permis = (nom: string) => !lien || lien.permis(nom.slice(2, nom.indexOf("__")));
   // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
@@ -328,10 +321,11 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       arret = true;
       break;
     }
-    // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G).
-    if (choix?.permis && aLu && (await boiteConnue(m))) {
+    // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G). Une réponse d'un outil
+    // tiers lue : la question n'est plus offerte non plus.
+    if (choix?.permis && (aLuTiers || (aLu && (await boiteConnue(m))))) {
       choix.permis = false;
-      if (!choix.garder) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
+      if (!choix.garder && !fil?.includes(`"${DEMANDER_CHOIX}"`)) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
     }
     if (t.budget !== undefined && depense >= t.budget) {
       coupure = "budget";
@@ -502,6 +496,13 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     nouveaux = [{ role: "titulaire", blocs: resultats.map(sansMegga) }];
   }
   if (tour === toursMax) coupure = "tours";
+  // Arrêtée pendant le dernier tour, quelle que soit la sortie de la boucle (les tours épuisés, une question, une panne) :
+  // l'arrêt l'emporte, et un mail envoyé seul pendant ce tour est annulé plus bas.
+  if (!arret && stop()) {
+    arret = true;
+    echec = false;
+    coupure = undefined;
+  }
   if (arret) {
     // Rien à dire au titulaire : la conversation garde une carte (instance.ts). Le crédit est rendu avant le premier tour payé.
     reponse = "";
@@ -711,6 +712,8 @@ async function executerOutil(
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
   // (son résultat est un contenu reçu).
   if (tiers && genre === "lire" && d.decision === "agir") {
+    // Arrêtée pendant le filtre ou les règles : la lecture ne part pas (ses arguments sortiraient).
+    if (stop?.()) return arreteIci(a.nom);
     try {
       const contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
@@ -724,7 +727,7 @@ async function executerOutil(
 
   if (d.decision === "agir") {
     // Arrêtée pendant le contrôle de cohérence (un appel de plus) : l'action ne part pas (lot G).
-    if (stop?.()) return { contenu: "Not done: the user stopped this request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "arrêt" } };
+    if (stop?.()) return arreteIci(a.nom);
     try {
       oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);
@@ -759,14 +762,17 @@ async function executerOutil(
       [!dejaFait && genre !== "lire" && genre !== "preparer", "premiere"],
     ];
     const motif: Motif = motifs.find(([oui]) => oui)?.[1] ?? "reglage";
+    // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
+    const entree = await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree");
+    // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
+    if (stop?.()) return arreteIci(a.nom);
     m.sql(
       "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
       a.nom,
-      // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
-      await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree"),
+      entree,
       toujoursPropose ? "Des invités seront prévenus : cela attend toujours votre accord." : d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
@@ -790,6 +796,9 @@ async function executerOutil(
   );
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
+
+/** Un outil que l'arrêt du titulaire a retenu (lot G) : rien n'est parti, rien n'est proposé. */
+const arreteIci = (outil: string) => ({ contenu: "Not done: the user stopped this request.", erreur: true, action: { outil, decision: "refuser" as const, raison: "arrêt" } });
 
 /** Le clone agit-il vraiment chez Google pour ce domaine (le service autorisé à agir) ? */
 async function agitChezGoogle(m: Magasin, domaine: string): Promise<boolean> {

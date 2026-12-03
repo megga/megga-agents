@@ -19,14 +19,43 @@ import type { Magasin } from "./magasin";
 export const racineDe = (m: Magasin, tache: string): string | null =>
   m.sql<{ r: string }>("SELECT COALESCE(trace, id) AS r FROM taches WHERE id = ?", tache)[0]?.r ?? null;
 
-/** La demande de cette tâche est-elle arrêtée ? Une lecture, à chaque point de contrôle. */
-export function arretee(m: Magasin, t: { id: string; trace?: string }): boolean {
-  return (m.sql<{ a: number | null }>("SELECT arret_le AS a FROM taches WHERE id = ?", t.trace ?? t.id)[0]?.a ?? null) !== null;
+/**
+ * La demande qui tourne (Magasin.enCours), de l'annonce de son identifiant à sa fin (la reprise figée ou non) : un arrêt
+ * demandé à tout moment de ce temps est relu, par la boucle ou par reprise.figer, même avant que sa ligne de taches existe.
+ */
+export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; genre: "demande" | "reprise" | "routine" }, f: () => Promise<T>): Promise<T> {
+  m.enCours = { ...x };
+  try {
+    return await f();
+  } finally {
+    if (m.enCours?.tache === x.tache) m.enCours = undefined;
+  }
 }
 
-/** Noter l'arrêt sur la tâche de départ : la première heure reste. */
+/**
+ * La demande de cette tâche est-elle arrêtée ? Une lecture, à chaque point de contrôle : l'arrêt noté sur la tâche de départ,
+ * ou demandé pour la demande en cours avant que sa ligne n'existe.
+ */
+export function arretee(m: Magasin, t: { id: string; trace?: string }): boolean {
+  const racine = t.trace ?? t.id;
+  if (m.enCours?.tache === racine && m.enCours.arret) return true;
+  return (m.sql<{ a: number | null }>("SELECT arret_le AS a FROM taches WHERE id = ?", racine)[0]?.a ?? null) !== null;
+}
+
+/** Noter l'arrêt sur la tâche de départ : la première heure reste. Sur la demande en cours aussi, que sa ligne existe ou non. */
 export function noterArret(m: Magasin, racine: string): void {
+  if (m.enCours?.tache === racine) m.enCours.arret = true;
   m.sql("UPDATE taches SET arret_le = COALESCE(arret_le, ?) WHERE id = ?", Date.now(), racine);
+}
+
+/**
+ * Une demande dont la boucle a fini mais qui est arrêtée avant d'être close (sa reprise pas encore figée) : notée arrêtée,
+ * son fil retiré, rien ne la reprendra. Vrai si elle l'est.
+ */
+export function arreteeApres(m: Magasin, racine: string): boolean {
+  if (!arretee(m, { id: racine })) return false;
+  m.sql("UPDATE taches SET etat = 'arretee', fil_c = NULL WHERE id = ?", racine);
+  return true;
 }
 
 /** Les tâches d'une demande : la tâche de départ et celles qu'elle a confiées. */
@@ -48,18 +77,27 @@ export async function annulerEnvois(m: Magasin, racine: string): Promise<number>
       n++;
       await oublierTexte(m, id);
     }
-  if (n) m.compter("arrets_envois_annules", n);
+  if (n) {
+    m.compter("arrets_envois_annules", n);
+    // Pour la carte de la demande en cours : les seuls envois que cet arrêt a annulés.
+    if (m.enCours?.tache === racine) m.enCours.annules = (m.enCours.annules ?? 0) + n;
+  }
   return n;
 }
 
-/** La carte d'une demande arrêtée : ce qui est fait, ce qui attend, ce qui est incertain, les envois annulés ; des nombres. */
+/**
+ * La carte d'une demande arrêtée : ce qui est fait, ce qui attend, ce qui est incertain, les envois que l'arrêt a annulés
+ * (jamais ceux que le titulaire avait annulés lui-même) ; des nombres.
+ */
 export function bilanArret(m: Magasin, racine: string) {
   const faites = m.compte(`SELECT COUNT(*) AS n FROM episodes WHERE resultat = 'fait' AND genre <> 'lire' AND tache IN (${DE_LA_DEMANDE})`, racine, racine);
-  const annules = m.compte(
+  // Un mail annulé n'est pas fait, quel que soit qui l'a annulé.
+  const nonPartis = m.compte(
     `SELECT COUNT(*) AS n FROM sorties s JOIN episodes e ON s.episode = e.id WHERE s.etat = 'annule' AND e.resultat = 'fait' AND e.tache IN (${DE_LA_DEMANDE})`,
     racine, racine,
   );
+  const annules = m.enCours?.tache === racine ? (m.enCours.annules ?? 0) : 0;
   const attente = m.compte(`SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND tache IN (${DE_LA_DEMANDE})`, racine, racine);
   const incertaines = m.compte(`SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('incertain', 'echec') AND genre <> 'lire' AND tache IN (${DE_LA_DEMANDE})`, racine, racine);
-  return { genre: "arret" as const, tache: racine, faites: Math.max(0, faites - annules), attente, incertaines, annules };
+  return { genre: "arret" as const, tache: racine, faites: Math.max(0, faites - nonPartis), attente, incertaines, annules };
 }

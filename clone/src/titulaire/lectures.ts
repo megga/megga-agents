@@ -291,8 +291,9 @@ export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> 
       continue;
     }
     const q = c.choix_c ? await lireCarte(m, c.choix_c) : null;
-    const e = q ? await etatQuestion(m, c.tache) : { etat: "close" as const };
-    l.push({ genre: "choix", tache: c.tache, question: q?.question ?? "", options: q?.options ?? [], ...e });
+    const rang = c.rang ?? 0;
+    const e = q ? await etatQuestion(m, c.tache, rang) : { etat: "close" as const };
+    l.push({ genre: "choix", tache: c.tache, rang, question: q?.question ?? "", options: q?.options ?? [], ...e });
   }
   return l;
 }

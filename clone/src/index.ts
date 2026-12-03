@@ -811,7 +811,9 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /taches/choisir": {
       const c = await lireCorps(r);
       if (!Number.isInteger(c.option)) throw new Refus("option invalide");
-      const x = await moi.choisirOption(idTache(c.tache), c.option as number);
+      // La question visée par son rang dans la demande (la carte le porte) : une ancienne carte ne répond jamais à la suivante.
+      if (!Number.isInteger(c.rang) || (c.rang as number) < 0) throw new Refus("rang invalide");
+      const x = await moi.choisirOption(idTache(c.tache), c.rang as number, c.option as number);
       return "ok" in x ? reponse({ ok: true }) : erreur(x.erreur, x.statut);
     }
     // La trace d'une tâche (lot C) : ses étapes, la structure seule, pour le titulaire.

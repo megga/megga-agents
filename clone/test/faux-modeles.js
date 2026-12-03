@@ -18,6 +18,8 @@ let courrielEnPanne = false;
 let retenue = null;
 const retenu = (corps) => retenue !== null && retenue.every((x) => corps.includes(x));
 let retenues = 0;
+/** La retenue d'un envoi de Gmail (lot G) : le mail attend chez Gmail, comme un envoi lent, tant qu'elle est posée. */
+let retenueEnvoi = false;
 
 /** La fausse liaison Email Service : même méthode send que la vraie, rien ne part, tout est noté. */
 export class FauxCourriel extends WorkerEntrypoint {
@@ -1396,6 +1398,7 @@ export default {
       if (requete.method === "POST") {
         const d = await requete.json();
         retenue = typeof d.mot === "string" ? [d.mot] : Array.isArray(d.mots) ? d.mots : null;
+        retenueEnvoi = d.envoi === true;
         if (d.remettre) retenues = 0;
       }
       return json({ mot: retenue, retenues });
@@ -1448,6 +1451,10 @@ export default {
     if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
       retenues++;
       while (retenu(corps)) await new Promise((r) => setTimeout(r, 5));
+    }
+    if (url.pathname === "/gmail/v1/users/me/messages/send" && retenueEnvoi) {
+      retenues++;
+      while (retenueEnvoi) await new Promise((r) => setTimeout(r, 5));
     }
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));

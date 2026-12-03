@@ -27,6 +27,7 @@
 import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
 import { PREMIER, tacheDe } from "./agents";
+import { arreteeApres, pendant } from "./arret";
 import { rendre } from "./delegation";
 import { dossier, filRecent } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -323,8 +324,6 @@ async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise
   const base = {
     id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], cartes: false,
     toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE, ...(contexte ? { contexte } : {}),
-    // Le titulaire peut l'arrêter pendant qu'elle tourne (lot G).
-    arretable: true as const,
   };
   if (r.agent === PREMIER) {
     const d = await dossier(m, consigne);
@@ -388,6 +387,11 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
   }
   m.compter("routines_menees");
   m.sql("INSERT INTO routines_taches (routine, tache) VALUES (?, ?)", id, tache.id as string);
+  // Le titulaire peut l'arrêter pendant qu'elle tourne, jusqu'à ce que son occurrence soit notée (lot G).
+  await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine" }, () => mener(m, id, prevue, tache));
+}
+
+async function mener(m: Magasin, id: number, prevue: number, tache: Tache): Promise<void> {
   let res: ResultatTache;
   try {
     res = await executerTache(m, tache);
@@ -402,6 +406,6 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
   const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec') AND genre <> 'lire'", tache.id as string) > 0;
   if (res.coupure && res.credits && !douteux && res.actions.every((a) => a.decision === "refuser")) rendre(m, tache.id as string, res.credits);
   const etat: Etat =
-    res.arretee ? "arretee" : res.coupure === "jour" ? "plafond" : res.attente || (res.echec && !res.actions.length && m.jauge().reste < POIDS.tache) ? "attente" : res.echec && m.reglage("coupe_megga") === "1" ? "coupee" : res.echec ? "panne" : res.actions.some((a) => a.aValider) ? "a_valider" : "faite";
+    res.arretee || arreteeApres(m, tache.id as string) ? "arretee" : res.coupure === "jour" ? "plafond" : res.attente || (res.echec && !res.actions.length && m.jauge().reste < POIDS.tache) ? "attente" : res.echec && m.reglage("coupe_megga") === "1" ? "coupee" : res.echec ? "panne" : res.actions.some((a) => a.aValider) ? "a_valider" : "faite";
   await noter(m, id, prevue, etat, tache.id as string, res.echec ? "" : res.reponse);
 }

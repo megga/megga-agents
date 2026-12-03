@@ -113,10 +113,10 @@ export type Carte =
   /** Une demande arrêtée par le titulaire (lot G, arret.ts) : des nombres, jamais un texte. */
   | { genre: "arret"; tache: string; faites: number; attente: number; incertaines: number; annules: number }
   /**
-   * Une question à choix posée par le modèle (lot G, question.ts). Gardée avec `choix_c` seulement (la question et ses options,
-   * chiffrées) ; lue (lectures.ts) avec la question, ses options, son état et l'option choisie.
+   * Une question à choix posée par le modèle (lot G, question.ts). Gardée avec son rang dans la demande et `choix_c` seulement
+   * (la question et ses options, chiffrées) ; lue (lectures.ts) avec la question, ses options, son état et l'option choisie.
    */
-  | { genre: "choix"; tache: string; choix_c?: string; question?: string; options?: string[]; etat?: "attend" | "choisie" | "close"; choisie?: number };
+  | { genre: "choix"; tache: string; rang?: number; choix_c?: string; question?: string; options?: string[]; etat?: "attend" | "choisie" | "close"; choisie?: number };
 
 export const OUTILS_ACCUEIL: DefOutil[] = [
   {

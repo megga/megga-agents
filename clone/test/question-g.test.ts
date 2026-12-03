@@ -18,7 +18,7 @@ const lignes = (titulaire: string, requete: string, ...p: unknown[]) => dans(tit
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
 const utilises = async (titulaire: string) => Number((await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'credits_utilises'"))[0]?.valeur ?? 0);
 const message = async (jeton: string, texte: string) => (await appel("/messages", jeton, { texte })).corps as Json;
-const choisir = (jeton: string, tache: unknown, option: unknown) => appel("/taches/choisir", jeton, { tache, option });
+const choisir = (jeton: string, tache: unknown, option: unknown, rang: unknown = 0) => appel("/taches/choisir", jeton, { tache, option, rang });
 /** Les requêtes d'un tour chez un modèle (avec des outils). */
 const requetes = async () => (await journal()).filter((x) => (x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions")) && (JSON.parse(x.corps).tools ?? []).length > 0);
 const nomsOutils = (corps: string): string[] => (JSON.parse(corps).tools as Json[]).map((o) => o.name ?? o.function?.name);
@@ -107,7 +107,7 @@ describe("la question dans la boucle", () => {
     expect(await requetes()).toHaveLength(1);
     expect(r.actions).toEqual([]);
     expect(r.question).toBeUndefined();
-    expect(r.cartes).toEqual([{ genre: "choix", tache, ...QUESTION, etat: "attend" }]);
+    expect(r.cartes).toEqual([{ genre: "choix", tache, rang: 0, ...QUESTION, etat: "attend" }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM episodes")).toEqual([{ n: 0 }]);
     expect(await reprise(titulaire, tache)).toEqual({ etat: "attend", declencheur: null, nombre: 0 });
     expect((await lignes(titulaire, "SELECT genre FROM etapes WHERE trace = ? ORDER BY id", tache)).map((x) => x.genre)).toEqual(["tour", "question", "fin"]);
@@ -115,7 +115,7 @@ describe("la question dans la boucle", () => {
     const gardees = (await lignes(titulaire, "SELECT cartes FROM echanges WHERE cartes IS NOT NULL")).map((x) => x.cartes as string).join("\n");
     expect(gardees).toContain('"genre":"choix"');
     for (const t of [QUESTION.question, ...QUESTION.options, "devis"]) expect(gardees).not.toContain(t);
-    expect(await carte(jeton, tache)).toEqual({ genre: "choix", tache, ...QUESTION, etat: "attend" });
+    expect(await carte(jeton, tache)).toEqual({ genre: "choix", tache, rang: 0, ...QUESTION, etat: "attend" });
   });
 });
 

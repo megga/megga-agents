@@ -5,6 +5,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
+import type { Fournisseur } from "../passerelle/src/tresorerie";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
@@ -29,7 +30,9 @@ const tours = async () => (await journal()).filter((x) => (x.chemin === "/v1/mes
 const toursMenes = async (titulaire: string) => ((await lignes(titulaire, "SELECT COUNT(*) AS n FROM etapes WHERE genre = 'tour'"))[0].n as number);
 /** Les échanges d'une demande dans l'app (l'ouverture de l'accueil, posée à la première lecture, n'en est pas). */
 const echangesApp = async (jeton: string) => ((await appel("/conversation", jeton)).corps as Json[]).filter((x) => x.canal === "app");
-const caisse = (nom: string) => env.TRESORERIE_ESSAI.get(env.TRESORERIE_ESSAI.idFromName(nom));
+/** La caisse des tours partis vers l'extérieur (passerelle/src/tresorerie.ts), et sa part des gratuits. */
+const EXTERIEURE: Fournisseur = "anthropic";
+const caisse = (gratuit = false) => env.TRESORERIE_ESSAI.get(env.TRESORERIE_ESSAI.idFromName(gratuit ? `${EXTERIEURE}:gratuit` : EXTERIEURE));
 
 /** La retenue du faux fournisseur : les requêtes de modèle qui portent tous ces mots attendent. */
 const retenue = async (corps: Json) => (await (await env.FAUX.fetch("https://x/__retenue", { method: "POST", body: JSON.stringify(corps) })).json()) as { retenues: number };
@@ -79,7 +82,7 @@ describe("l'arrêt pendant un appel de modèle", () => {
   it("la route répond pendant que le tour attend ; le tour revient payé, sans outil ni autre tour ; la demande finit arrêtée", async () => {
     const { jeton, titulaire } = await inscrire("arret-pendant@exemple.fr");
     const avant = await utilises(titulaire);
-    const reserve = { anthropic: (await caisse("anthropic").etat()).reserve, gratuit: (await caisse("anthropic:gratuit").etat()).reserve };
+    const reserve = { exterieure: (await caisse().etat()).reserve, gratuit: (await caisse(true).etat()).reserve };
     await retenir("zz-arret-1");
     const p = lancer(jeton, suite([["chercher_mails", { requete: "zz-arret-1" }], ["chercher_mails", { requete: "deux" }]]));
     await attendreRetenue();
@@ -120,8 +123,8 @@ describe("l'arrêt pendant un appel de modèle", () => {
     expect(await lignes(titulaire, "SELECT fil FROM echanges WHERE tache = ?", tache)).toEqual([{ fil: 0 }, { fil: 0 }]);
     expect((await enCours(jeton)).statut).toBe(204);
     // La trésorerie : la réservation du tour est réglée, rien ne reste réservé.
-    expect((await caisse("anthropic").etat()).reserve).toBe(reserve.anthropic);
-    expect((await caisse("anthropic:gratuit").etat()).reserve).toBe(reserve.gratuit);
+    expect((await caisse().etat()).reserve).toBe(reserve.exterieure);
+    expect((await caisse(true).etat()).reserve).toBe(reserve.gratuit);
   });
 
   it("arrêtée avant son premier tour : aucun appel, le crédit est rendu", async () => {

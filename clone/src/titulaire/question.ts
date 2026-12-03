@@ -7,12 +7,13 @@
 // (choix de Julien du 03.12.2026 : un agent délégué rend la question au clone, qui la pose). Retirée dès qu'un mail de
 // Gmail est lu : le fil de la tâche ne serait pas gardé (moteur.ts), la question ne pourrait pas reprendre.
 //
-// Gardée dans la conversation par une carte qui ne porte que l'identifiant de la tâche et la question chiffrée (choix_c) :
-// aucun texte du modèle en clair dans echanges.cartes.
+// Gardée dans la conversation par une carte qui ne porte que l'identifiant de la tâche, le rang de la question dans la
+// demande (reprise.ts, rangDe) et la question chiffrée (choix_c) : aucun texte du modèle en clair dans echanges.cartes.
 
 import { bilanArret } from "./arret";
 import type { Magasin } from "./magasin";
 import type { Carte, DefOutil } from "./outils";
+import { rangDe } from "./reprise";
 
 export const DEMANDER_CHOIX = "demander_choix";
 export const QUESTION_MAX = 500;
@@ -60,9 +61,10 @@ export function valider(entree: Record<string, unknown> | undefined): Question |
 
 const CONTEXTE = "echanges:choix";
 
-/** La carte gardée dans la conversation : la question chiffrée. */
+/** La carte gardée dans la conversation : le rang de la question et la question chiffrée. */
 export async function carteGardee(m: Magasin, tache: string, q: Question): Promise<Carte> {
-  return { genre: "choix", tache, choix_c: await m.c(JSON.stringify({ question: q.question, options: q.options }), CONTEXTE) };
+  const rang = rangDe(m, tache);
+  return { genre: "choix", tache, rang, choix_c: await m.c(JSON.stringify({ question: q.question, options: q.options }), CONTEXTE) };
 }
 
 /** La question d'une carte gardée, déchiffrée ; null si elle ne se lit pas. */
