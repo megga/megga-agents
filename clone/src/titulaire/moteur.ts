@@ -4,7 +4,9 @@
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
+import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
+import { CHERCHER_DOCUMENTS } from "./documents";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
@@ -15,6 +17,7 @@ import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
 import { neutraliserMegga } from "./neutraliser";
+import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
 import { etape } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
@@ -40,6 +43,8 @@ export interface ActionMenee {
 export interface Lu {
   aLu: boolean;
   aLuTiers: boolean;
+  /** Un document du titulaire lu (lot D) : un contenu reçu ; la question à choix n'est plus offerte (lot G). */
+  aLuDocuments?: boolean;
 }
 
 /** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
@@ -73,6 +78,10 @@ export interface ResultatTache {
   coupure?: "tours" | "budget" | "jour";
   /** L'état de la boucle à la fin (lot C, reprise.ts) : ce qu'une reprise remet en place. */
   etat?: EtatBoucle;
+  /** Le titulaire a arrêté la demande (lot G, arret.ts) : la réponse est vide, rien ne reprendra. */
+  arretee?: true;
+  /** Le modèle a posé une question à choix (lot G, question.ts) : l'appel à qui répondre, et les autres appels du tour, pas faits. */
+  question?: Question & { appel: string; autres: string[] };
 }
 
 /** Ce qu'une reprise remet en place (lot C, reprise.ts) : les tours et la dépense faits, les services ouverts, la route maison. */
@@ -149,11 +158,17 @@ export interface Tache {
   reprise?: EtatBoucle;
   /** Une délégation faite pendant une reprise (lot C) : pas une tâche de plus au compteur. */
   gratuite?: boolean;
+  /**
+   * La question à choix (lot G, question.ts), à la profondeur 0 seulement : `permis`, le modèle peut la poser (le titulaire est
+   * là, une reprise reste possible) ; `garder`, l'outil reste dans la liste même sans être permis (le fil d'une question
+   * reprise l'appelle).
+   */
+  choix?: { permis: boolean; garder?: boolean };
 }
 
-/** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure). */
-export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat"> {
-  const { lu: _lu, coupure: _coupure, etat: _etat, ...x } = r;
+/** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure ; la question va dans sa carte). */
+export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat" | "question"> {
+  const { lu: _lu, coupure: _coupure, etat: _etat, question: _question, ...x } = r;
   return x;
 }
 
@@ -194,15 +209,22 @@ const nomEtape = (o: DefOutil | undefined, entree: Record<string, unknown>) =>
   !o ? undefined : estTiers(o.nom) ? `${o.nom.slice(2, o.nom.indexOf("__"))}:${genreDe(o, entree)}` : o.nom;
 
 export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatTache> {
+  return boucle(m, tache);
+}
+
+async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // La réflexion approfondie n'est ouverte qu'en Pro et en Ultra ; ailleurs, la tâche se fait en gamme standard, au palier
   // standard, au poids d'une tâche (lot C4.4).
   const reflechie = tache.gamme === "difficile" && !OFFRES[(m.reglage("offre") ?? "free") as Offre]?.difficile;
-  const t = reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
+  // Arrêtée par le titulaire avant même de commencer (lot G, arret.ts) : rien n'est payé ni acheté (aucune tranche, aucune
+  // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour.
+  const arreteeAvant = !!tache.id && arretee(m, { id: tache.id, trace: tache.trace });
+  const t = arreteeAvant ? { ...tache, cout: 0 } : reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
   if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
   // Le clone qui attend (lot 3 de l'audit) : sans abonnement, en pause pour un impayé, ou sans assez de crédits ; rien n'est
   // facturé, la demande n'est pas faite.
-  let attend = attente(m, t.cout);
+  let attend = arreteeAvant ? null : attente(m, t.cout);
   // Les crédits épuisés d'un abonné à l'usage : les tranches qu'il faut, payées d'avance (Q3) ; jamais pour une tâche que le
   // plafond du jour empêcherait.
   if (attend === "credits" && m.reglage("usage_actif") === "1" && m.depenseDuJour().atteint) return { reponse: "J'ai atteint ma limite du jour.", actions: [], credits: 0, echec: true };
@@ -233,6 +255,15 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     );
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
   if (!t.reprise && !t.gratuite) m.compter("taches");
+  const profondeur = t.profondeur ?? 0;
+  // Un arrêt demandé avant que sa ligne n'existe (lot G, arret.ts, pendant) : noté sur elle maintenant.
+  if (m.enCours?.tache === id && m.enCours.arret) noterArret(m, id);
+  // Arrêtée par le titulaire (lot G, arret.ts) : relu à chaque point de contrôle, sur la tâche de départ.
+  const stop = () => arretee(m, { id, trace: t.trace });
+  let arret = false;
+  // Un tour payé par cette tâche : après lui, l'arrêt ne rend plus son crédit (choix de Julien du 03.12.2026).
+  let paye = false;
+  let question: ResultatTache["question"];
   // Chaque étape, à la trace de la demande (lot C, trace.ts) : l'agent qui travaille, jamais un texte.
   const noter = (e: Omit<Parameters<typeof etape>[1], "trace" | "tache" | "agent">) => etape(m, { trace: t.trace ?? id, tache: id, agent: t.agent ?? 1, ...e });
 
@@ -271,6 +302,10 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
   const propose = t.tiers && t.cartes ? (lien ? lien.proposeur : proposeur(m)) : null;
   if (propose) offerts.push(propose);
+  // La question à choix (lot G), à la profondeur 0 seulement.
+  // Un fil qui appelle déjà l'outil (une question d'une étape d'avant de la demande) le garde dans la liste.
+  const choix = t.choix && profondeur === 0 ? { ...t.choix, garder: !!t.choix.garder || !!fil?.includes(`"${DEMANDER_CHOIX}"`) } : undefined;
+  if (choix && (choix.permis || choix.garder)) offerts.push(OUTIL_CHOIX);
   // Un outil tiers dont le service est permis à la tâche (sous-lot 26.3) ; hors de ses familles, il reste inconnu.
   const permis = (nom: string) => !lien || lien.permis(nom.slice(2, nom.indexOf("__")));
   // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
@@ -282,11 +317,24 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;
+  // Un document lu (lot D, choix de Julien : il vaut un contenu reçu) : la question à choix n'est plus offerte non plus.
+  let aLuDocuments = t.dejaLu?.aLuDocuments ?? false;
   const toursMax = t.toursMax ?? TOURS_MAX;
   let coupure: ResultatTache["coupure"];
   let depense = t.reprise?.depense ?? 0;
   let tour = t.reprise?.tours ?? 0;
   for (; tour < toursMax; tour++) {
+    // Arrêtée par le titulaire : plus aucun appel.
+    if (stop()) {
+      arret = true;
+      break;
+    }
+    // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G). Une réponse d'un outil
+    // tiers lue : la question n'est plus offerte non plus.
+    if (choix?.permis && (aLuTiers || aLuDocuments || (aLu && (await boiteConnue(m))))) {
+      choix.permis = false;
+      if (!choix.garder && !fil?.includes(`"${DEMANDER_CHOIX}"`)) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
+    }
     if (t.budget !== undefined && depense >= t.budget) {
       coupure = "budget";
       break;
@@ -337,6 +385,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     }
     m.depenser(rep.cout);
     depense += rep.cout;
+    paye = true;
     noter({ genre: "tour", nom: rep.palier ?? rep.route, decision: rep.arret, debut });
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
@@ -353,6 +402,11 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     m.compter("jetons_sortie", rep.usage.sortie);
     if (rep.motif?.startsWith("fuite-evitee")) m.compter("fuites_evitees");
     if (rep.identite) m.compter("identite_tue");
+    // Arrêtée pendant le tour : le tour est payé, aucun de ses outils ne part.
+    if (stop()) {
+      arret = true;
+      break;
+    }
 
     if (rep.arret === "erreur" || rep.arret === "refus") {
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
@@ -365,14 +419,37 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     const appels = rep.blocs.filter((b): b is Extract<Bloc, { type: "outil" }> => b.type === "outil");
     if (textes.length) reponse = textes.join("\n");
     if (!appels.length) break;
+    // Une question à choix valide (lot G) : la tâche s'arrête dessus, aucun autre appel du tour n'est fait, aucun tour ne suit.
+    const q = choix?.permis ? appels.find((a) => a.nom === DEMANDER_CHOIX && !("erreur" in validerChoix(a.entree))) : undefined;
+    if (q) {
+      question = { appel: q.id, autres: appels.filter((a) => a !== q).map((a) => a.id), ...(validerChoix(q.entree) as Question) };
+      noter({ genre: "question", nom: DEMANDER_CHOIX });
+      m.compter("questions");
+      break;
+    }
     const resultats: Bloc[] = [];
     for (const a of appels) {
+      // Arrêtée entre deux outils : le reste du tour ne part pas.
+      if (stop()) {
+        arret = true;
+        break;
+      }
+      // Une question invalide, ou qui ne peut pas reprendre : le modèle le lit et continue.
+      if (a.nom === DEMANDER_CHOIX && choix) {
+        const v = validerChoix(a.entree);
+        const contenu = !choix.permis ? "Not available now: ask the user in your answer instead." : "erreur" in v ? v.erreur : "Invalid.";
+        noter({ genre: "outil", nom: DEMANDER_CHOIX, decision: "refuser" });
+        actions.push({ outil: DEMANDER_CHOIX, decision: "refuser", raison: "entrée invalide" });
+        resultats.push({ type: "resultat", id: a.id, contenu, erreur: true });
+        continue;
+      }
       // Confier à un agent (lot B) : sa tâche tourne sous les mêmes gardes ; ce qu'il a lu passe à celle-ci.
       if (delegation && a.nom === delegation.outil.nom) {
         const r = await delegation.executer(a, { ...t, id }, { aLu, aLuTiers }, route);
         actions.push(...r.actions);
         aLu ||= r.lu.aLu;
         aLuTiers ||= r.lu.aLuTiers;
+        aLuDocuments ||= !!r.lu.aLuDocuments;
         // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
         if (r.route === "maison") [route, niveau] = ["maison", "strict"];
         noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
@@ -386,6 +463,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         const r = await propre.executer(a, id);
         actions.push(r.action);
         aLu ||= !!r.lu;
+        if (r.lu && a.nom === CHERCHER_DOCUMENTS) aLuDocuments = true;
         if (r.maison) [route, niveau] = ["maison", "strict"];
         noter({ genre: "outil", nom: a.nom, decision: r.action.decision });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
@@ -411,7 +489,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         for (const o of outilsDe(m, service).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
       }
       const ici = ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts;
-      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers, t.proposer);
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers, t.proposer, stop);
       actions.push(r.action);
       // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
       noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
@@ -424,19 +502,41 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       if (rendu && estTiers(a.nom)) aLuTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
+    if (arret) break;
     nouveaux = [{ role: "titulaire", blocs: resultats.map(sansMegga) }];
   }
   if (tour === toursMax) coupure = "tours";
-  noter({ genre: "fin", decision: echec ? "echec" : (coupure ?? "fin") });
+  // Arrêtée pendant le dernier tour, quelle que soit la sortie de la boucle (les tours épuisés, une question, une panne) :
+  // l'arrêt l'emporte, et un mail envoyé seul pendant ce tour est annulé plus bas.
+  if (!arret && stop()) {
+    arret = true;
+    echec = false;
+    coupure = undefined;
+  }
+  if (arret) {
+    // Rien à dire au titulaire : la conversation garde une carte (instance.ts). Le crédit est rendu avant le premier tour payé.
+    reponse = "";
+    if (!paye && credits) {
+      m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
+      credits = 0;
+    }
+    if (profondeur === 0) {
+      m.compter("taches_arretees");
+      // Un mail envoyé seul pendant ce dernier tour, après que l'arrêt a été lu par la route.
+      await annulerEnvois(m, t.trace ?? id);
+    }
+  }
+  noter({ genre: "fin", decision: arret ? "arret" : echec ? "echec" : question ? "question" : (coupure ?? "fin") });
   // Les services ouverts : ceux dont un outil est offert (lot C, reprise.ts).
   const ouverts = [...new Set(offerts.filter((o) => estTiers(o.nom)).map((o) => o.nom.slice(2, o.nom.indexOf("__"))))];
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
-  const garderFil = fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
+  // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé.
+  const garderFil = !arret && fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
   m.sql(
-    "UPDATE taches SET fil_c = ?, route = ?, etat = 'finie', credits = MAX(0, credits - ?) WHERE id = ?",
-    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, t.cout - credits, id,
+    "UPDATE taches SET fil_c = ?, route = ?, etat = ?, credits = MAX(0, credits - ?) WHERE id = ?",
+    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, arret ? "arretee" : "finie", t.cout - credits, id,
   );
   if (credits) {
     await m.alerteCredits();
@@ -444,7 +544,10 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
   const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison" };
-  return { reponse, actions, route, credits, lu: { aLu, aLuTiers }, etat, ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}) };
+  return {
+    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}) }, etat,
+    ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),
+  };
 }
 
 /**
@@ -470,6 +573,7 @@ async function executerOutil(
   aLu = false,
   aLuTiers = false,
   proposer?: string,
+  stop?: () => boolean,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -618,6 +722,8 @@ async function executerOutil(
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
   // (son résultat est un contenu reçu).
   if (tiers && genre === "lire" && d.decision === "agir") {
+    // Arrêtée pendant le filtre ou les règles : la lecture ne part pas (ses arguments sortiraient).
+    if (stop?.()) return arreteIci(a.nom);
     try {
       const contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
@@ -630,6 +736,8 @@ async function executerOutil(
   }
 
   if (d.decision === "agir") {
+    // Arrêtée pendant le contrôle de cohérence (un appel de plus) : l'action ne part pas (lot G).
+    if (stop?.()) return arreteIci(a.nom);
     try {
       oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);
@@ -664,14 +772,17 @@ async function executerOutil(
       [!dejaFait && genre !== "lire" && genre !== "preparer", "premiere"],
     ];
     const motif: Motif = motifs.find(([oui]) => oui)?.[1] ?? "reglage";
+    // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
+    const entree = await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree");
+    // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
+    if (stop?.()) return arreteIci(a.nom);
     m.sql(
       "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
       a.nom,
-      // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
-      await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree"),
+      entree,
       toujoursPropose ? "Des invités seront prévenus : cela attend toujours votre accord." : d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
@@ -695,6 +806,9 @@ async function executerOutil(
   );
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
+
+/** Un outil que l'arrêt du titulaire a retenu (lot G) : rien n'est parti, rien n'est proposé. */
+const arreteIci = (outil: string) => ({ contenu: "Not done: the user stopped this request.", erreur: true, action: { outil, decision: "refuser" as const, raison: "arrêt" } });
 
 /** Le clone agit-il vraiment chez Google pour ce domaine (le service autorisé à agir) ? */
 async function agitChezGoogle(m: Magasin, domaine: string): Promise<boolean> {

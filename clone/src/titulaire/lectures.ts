@@ -13,6 +13,8 @@ import { lireServices } from "./utilisation";
 import { theme } from "./theme";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
+import { lireCarte } from "./question";
+import { etatQuestion } from "./reprise";
 
 export async function portrait(m: Magasin, avecDecisions = true) {
   const faits = [];
@@ -271,9 +273,28 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
       canal: e.canal,
       texte: await m.d(e.texte_c, "echanges:texte"),
       le: new Date(e.le).toISOString(),
-      ...(e.cartes ? { cartes: JSON.parse(e.cartes) as Carte[] } : {}),
+      ...(e.cartes ? { cartes: await cartesLues(m, JSON.parse(e.cartes) as Carte[]) } : {}),
       ...(agent === null ? { agent: e.agent } : {}),
     });
+  return l;
+}
+
+/**
+ * Les cartes telles que l'app les lit (lot G) : une question à choix déchiffrée, avec son état et l'option choisie ; jamais
+ * son chiffré. Une question illisible est montrée close, sans texte.
+ */
+export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> {
+  const l: Carte[] = [];
+  for (const c of cartes) {
+    if (c.genre !== "choix") {
+      l.push(c);
+      continue;
+    }
+    const q = c.choix_c ? await lireCarte(m, c.choix_c) : null;
+    const rang = c.rang ?? 0;
+    const e = q ? await etatQuestion(m, c.tache, rang) : { etat: "close" as const };
+    l.push({ genre: "choix", tache: c.tache, rang, question: q?.question ?? "", options: q?.options ?? [], ...e });
+  }
   return l;
 }
 
@@ -291,7 +312,12 @@ export function couper(t: string, max: number): string {
  * est partie vers l'extérieur, donc sans donnée de classe A) ; un message qui en contiendrait une est écarté de plus.
  */
 export function filRecent(echanges: Echange[], fuseau = "UTC"): string {
-  const sures = echanges.filter((e) => !contientA(e.texte));
+  // Une question à choix du modèle (lot G) suit sa réponse : un message écrit à sa place la voit dans le fil.
+  const avecQuestion = (e: Echange) => {
+    const q = e.cartes?.find((c) => c.genre === "choix" && c.question);
+    return q && q.genre === "choix" ? { ...e, texte: `${e.texte}\n(Question: ${q.question} ${(q.options ?? []).map((o, i) => `${i + 1}. ${o}`).join(" ")})`.trim() } : e;
+  };
+  const sures = echanges.map(avecQuestion).filter((e) => !contientA(e.texte));
   if (!sures.length) return "";
   // Aucun chevron du fil n'arrive tel quel : ni une balise imbriquée (« </conversation_his</conversation_history>tory> »),
   // ni une autre ne peut fermer le bloc avant l'heure. Et chaque message tient sur sa ligne : un texte cité (un mail) ne

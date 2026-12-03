@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 22;
+export const VERSION_SCHEMA = 23;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -97,6 +97,8 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE echanges ADD COLUMN tache TEXT",
     "ALTER TABLE echanges ADD COLUMN pieces TEXT",
   ],
+  // Lot G du multi-agents : l'heure où le titulaire a arrêté une demande, sur sa tâche de départ (arret.ts).
+  23: ["ALTER TABLE taches ADD COLUMN arret_le INTEGER"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -137,6 +139,7 @@ export const PREUVES: [number, string, string][] = [
   [17, "taches", "agent"],
   [20, "taches", "parent"],
   [21, "echanges", "agent"],
+  [22, "taches", "arret_le"],
 ];
 
 export const SCHEMA = `
@@ -203,7 +206,7 @@ CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
   cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
-  services TEXT, agent INTEGER, parent TEXT, trace TEXT);
+  services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER);
 -- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
 -- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
 -- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.

@@ -12,7 +12,8 @@ export const TRACES_JOURS = 30;
 /** Les étapes d'une trace au plus : au-delà, rien n'est écrit (une boucle sans fin ne remplit pas l'instance). */
 export const ETAPES_MAX = 200;
 
-export type GenreEtape = "tour" | "outil" | "reprise" | "fin";
+/** « question » : le modèle a posé une question à choix (lot G) ; une demande arrêtée finit par « fin », décision « arret ». */
+export type GenreEtape = "tour" | "outil" | "reprise" | "fin" | "question";
 
 export interface Etape {
   trace: string;

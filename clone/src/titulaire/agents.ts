@@ -23,7 +23,7 @@ import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
-import { conversation, dossier, filRecent } from "./lectures";
+import { cartesLues, conversation, dossier, filRecent } from "./lectures";
 import { borner, FIL_RECENT, outilConversation } from "./conversations";
 import type { Magasin } from "./magasin";
 import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
@@ -33,6 +33,8 @@ import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
 import { catalogue, composioPermis, estComposio, nettoyer, ouvrir, proposeur } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
+import { cartesDeFin } from "./question";
+import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 
 /** Le premier agent : le clone. */
@@ -491,13 +493,16 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
   const demande = texteDe(garde);
   const texteDemande = (demande.blocs[0] as { texte: string }).texte;
   // La demande et la réponse (avec ses cartes), chiffrées d'abord puis écrites ensemble : jamais l'une sans l'autre.
-  const garder = async (reponse: string | null, fil: number, tache: string | null, cartes: Carte[] = []) => {
+  // `arreteeDepuis` (lot G) : relu après le chiffrement, sans attente jusqu'à l'écriture ; vrai, rien n'est écrit (faux rendu).
+  const garder = async (reponse: string | null, fil: number, tache: string | null, cartes: Carte[] = [], arreteeDepuis?: () => boolean) => {
     const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
     if (reponse || cartes.length) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), cartes.length ? JSON.stringify(cartes) : null]);
+    if (arreteeDepuis?.()) return false;
     const le = Date.now();
     for (const [auteur, c, k] of lignes)
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES (?, 'app', ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache);
     borner(m, id);
+    return true;
   };
   if (retire) {
     m.compter("secrets_retires");
@@ -512,33 +517,54 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
     await garder(reponse, 0, null);
     return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
+  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts).
+  await reprise.fermerQuestions(m, id);
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
   const contexte = filRecent(await conversation(m, FIL_RECENT, undefined, true, id), m.config().fuseau);
   const tache = crypto.randomUUID();
-  let r: ResultatTache;
-  // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
-  m.cartes = [];
-  try {
-    const t = await tacheDe(m, id, texteDemande, true);
-    // Sa conversation au-delà du fil récent : seulement dans une demande directe, jamais par tacheDe (délégation, routine).
-    const passe = await outilConversation(m, id);
-    const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
-    r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache, nouveaux: [demande], contexte });
-  } catch (e) {
+  // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
+  return pendant(m, { tache, agent: id, genre: "demande" }, async () => {
+    let r: ResultatTache;
+    // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
     m.cartes = [];
-    // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
-    if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
-    // Comme pour le clone : la demande est gardée hors du fil (des actions ont pu partir), jamais un refus lisible.
-    await garder(null, 0, tache);
-    console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, genre: e instanceof Error ? e.name : "inconnue" }));
-    throw new Error("panne de la tâche");
-  }
-  m.compter("agents_taches");
-  // Un outil hors de sa liste, demandé par le modèle et refusé par le moteur : compté, pour le relevé.
-  const hors = r.actions.filter((a) => a.decision === "refuser" && a.raison === "outil inconnu").length;
-  if (hors) m.compter("agents_outils_refuses", hors);
-  const cartes = m.cartes;
-  m.cartes = [];
-  await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes);
-  return cartes.length ? { ...pourClient(r), cartes } : pourClient(r);
+    try {
+      const t = await tacheDe(m, id, texteDemande, true);
+      // Sa conversation au-delà du fil récent : seulement dans une demande directe, jamais par tacheDe (délégation, routine).
+      const passe = await outilConversation(m, id);
+      const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
+      // Arrêtable, et la question à choix : le titulaire est dans l'app (lot G).
+      r = await executerTache(m, {
+        origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache, nouveaux: [demande], contexte,
+        choix: { permis: true },
+      });
+    } catch (e) {
+      m.cartes = [];
+      // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
+      if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
+      // Comme pour le clone : la demande est gardée hors du fil (des actions ont pu partir), jamais un refus lisible.
+      await garder(null, 0, tache);
+      console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, genre: e instanceof Error ? e.name : "inconnue" }));
+      throw new Error("panne de la tâche");
+    }
+    m.compter("agents_taches");
+    // Un outil hors de sa liste, demandé par le modèle et refusé par le moteur : compté, pour le relevé.
+    const hors = r.actions.filter((a) => a.decision === "refuser" && a.raison === "outil inconnu").length;
+    if (hors) m.compter("agents_outils_refuses", hors);
+    // Comme une demande au clone (instance.ts, faireMessage) : arrêtée depuis la fin de sa boucle, elle se dit arrêtée.
+    const duTour = m.cartes;
+    m.cartes = [];
+    r = relire(m, tache, r);
+    let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    // Comme une demande au clone (lot G, choix de Julien du 03.12.2026) : une action à valider, une application à connecter ou
+    // une question la reprendront, dans la conversation de l'agent ; figée avant que sa réponse ne soit écrite.
+    await reprise.figer(m, { tache, demande: texteDemande, r, faites: 0, cartes });
+    while (!(await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes, () => !r.arretee && arretee(m, { id: tache })))) {
+      // Arrêtée pendant l'écriture : sa reprise figée est abandonnée, sa carte d'arrêt remplace la réponse du modèle.
+      reprise.abandonnerFigee(m, tache);
+      arreteeApres(m, tache);
+      r = relire(m, tache, r);
+      cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    }
+    return cartes.length ? { ...pourClient(r), cartes: await cartesLues(m, cartes) } : pourClient(r);
+  });
 }
