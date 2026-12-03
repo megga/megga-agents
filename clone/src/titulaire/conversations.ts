@@ -15,7 +15,7 @@
 import { contientA } from "../../passerelle/src/classes";
 import type { Bloc } from "../../commun/modele";
 import { motsDe } from "./documents";
-import { couper, ECHANGES_GARDES } from "./lectures";
+import { couper, ECHANGES_GARDES, maintenantChez } from "./lectures";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
 import type { DefOutil } from "./outils";
@@ -126,7 +126,7 @@ export async function outilConversation(m: Magasin, agent: number): Promise<Prop
       const extraits = await chercher(m, agent, requete);
       m.compter("conversation_recherches");
       return {
-        contenu: JSON.stringify({ excerpts: extraits.map((x) => ({ date: x.le.slice(0, 10), from: x.auteur === "titulaire" ? "Owner" : "You", text: x.texte })) }),
+        contenu: JSON.stringify({ excerpts: extraits.map((x) => ({ date: maintenantChez(m.config().fuseau, new Date(x.le)).date, from: x.auteur === "titulaire" ? "Owner" : "You", text: x.texte })) }),
         action: { outil: CHERCHER_CONVERSATION, decision: "lu" } satisfies ActionMenee,
         // Une réponse d'avant peut citer un mail : ce qui suit attend l'accord, comme après un document lu.
         lu: extraits.length > 0,

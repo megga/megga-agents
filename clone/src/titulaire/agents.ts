@@ -513,7 +513,7 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
     return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
-  const contexte = filRecent(await conversation(m, FIL_RECENT, undefined, true, id));
+  const contexte = filRecent(await conversation(m, FIL_RECENT, undefined, true, id), m.config().fuseau);
   const tache = crypto.randomUUID();
   let r: ResultatTache;
   // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.

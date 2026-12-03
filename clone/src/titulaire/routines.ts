@@ -312,7 +312,7 @@ async function derniereReponse(m: Magasin, r: Ligne): Promise<string> {
   if (!r.derniere_reponse_c || !r.derniere_tache || r.derniere === null || (r.dernier_etat !== "faite" && r.dernier_etat !== "a_valider")) return "";
   if (!m.sql("SELECT 1 FROM taches WHERE id = ? AND route = 'exterieur' AND credits > 0", r.derniere_tache).length) return "";
   const texte = await m.d(r.derniere_reponse_c, "routines:reponse").catch(() => "");
-  return texte ? filRecent([{ id: 0, auteur: "clone", canal: "app", texte, le: new Date(r.derniere).toISOString() }]) : "";
+  return texte ? filRecent([{ id: 0, auteur: "clone", canal: "app", texte, le: new Date(r.derniere).toISOString() }], m.config().fuseau) : "";
 }
 
 /** La tâche d'une routine : celle de son agent, sans délégation, sans carte, bornée ; sa dernière réponse en contexte. */
