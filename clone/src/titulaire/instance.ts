@@ -63,6 +63,7 @@ import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, pourClient, type ResultatTache, texteDe } from "./moteur";
 import { delegation } from "./delegation";
+import * as documents from "./documents";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
 import * as onboarding from "./onboarding";
@@ -849,9 +850,12 @@ export class Titulaire extends DurableObject<Env> {
         const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
         // Confier à l'un de ses agents (lot B, delegation.ts) : seulement dans une demande du titulaire à son clone.
         const confier = await delegation(m);
+        // Ses propres documents (lot D, documents.ts) : ceux du premier agent, jamais ceux de ses agents.
+        const docs = await documents.outilDocuments(m, agents.PREMIER);
         r = await executerTache(m, {
           origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app", nouveaux: [demande], contexte,
           ...(confier ? { delegation: confier, variable: `${d.variable}\n${confier.consigne}` } : {}),
+          ...(docs ? { propres: [docs] } : {}),
         });
       } catch (e) {
         // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
@@ -904,6 +908,47 @@ export class Titulaire extends DurableObject<Env> {
   async imageAgent(id: number): Promise<{ type: string; image: string } | null> {
     this.m.titulaire;
     return agents.imageDe(this.m, id);
+  }
+
+  // ---------- Les documents des agents (lot D du multi-agents, documents.ts) ----------
+
+  /** Déposer un fichier chez un agent (le clone compris) : son nom, son type et ses octets, tels que la porte les a lus. */
+  async deposerDocument(agent: number, entree: { nom: string; type: string; octets: Uint8Array }): Promise<{ document: documents.Document } | documents.Refus> {
+    this.m.titulaire;
+    // L'extraction d'un fichier coûte : le même débit que les messages.
+    this.debit();
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return documents.deposer(this.m, agent, entree);
+    });
+  }
+
+  /** Les documents d'un agent ; null s'il n'existe pas. */
+  async documentsAgent(agent: number): Promise<documents.Document[] | null> {
+    this.m.titulaire;
+    return documents.lister(this.m, agent);
+  }
+
+  /** Ce que le téléchargement d'un document dit de lui (nom, type, taille, nombre de morceaux), ou null. */
+  async document(id: number): Promise<{ nom: string; type: string; taille: number; parts: number } | null> {
+    this.m.titulaire;
+    return documents.entete(this.m, id);
+  }
+
+  /** Un morceau du fichier d'origine d'un document, déchiffré (1 Mio au plus), ou null s'il ne se lit pas : la porte les tire un à un. */
+  async morceauDocument(id: number, rang: number): Promise<Uint8Array | null> {
+    this.m.titulaire;
+    return documents.morceau(this.m, id, rang).catch(() => {
+      this.m.compter("documents_illisibles");
+      return null;
+    });
+  }
+
+  async supprimerDocument(id: number): Promise<boolean> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return documents.supprimer(this.m, id);
+    });
   }
 
   /**
@@ -1698,7 +1743,8 @@ export class Titulaire extends DurableObject<Env> {
   async exporter() {
     this.m.titulaire;
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m) };
+    // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), documents: await documents.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
@@ -1844,6 +1890,8 @@ export class Titulaire extends DurableObject<Env> {
           m.compter("routines_pannes");
           await routines.secours(m, Number(donnees.id), Number(donnees.prevue) || Date.now()).catch(() => undefined);
         });
+      // La vectorisation des documents déposés (lot D), dans le plafond du jour.
+      else if (e.genre === "documents") await this.enSerie(() => documents.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));

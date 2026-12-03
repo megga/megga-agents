@@ -124,6 +124,15 @@ export class Magasin {
     return scelle ? (await this.ouvrir()).dechiffrer(scelle, ou) : "";
   }
 
+  /** Chiffrer des octets (lot D, les fichiers des documents) ; les mêmes données associées que `c`. */
+  async cOctets(clair: Uint8Array<ArrayBuffer>, ou: string): Promise<Uint8Array<ArrayBuffer>> {
+    return (await this.ouvrir()).chiffrerOctets(clair, ou);
+  }
+
+  async dOctets(scelle: Uint8Array, ou: string): Promise<Uint8Array<ArrayBuffer>> {
+    return (await this.ouvrir()).dechiffrerOctets(scelle, ou);
+  }
+
   /** Oublier la clé en mémoire (après l'effacement). */
   oublierCle(): void {
     this.coffre = null;

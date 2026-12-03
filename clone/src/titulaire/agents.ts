@@ -21,9 +21,10 @@ import { applicationsDe, definition, gabarit, specialiste } from "../../commun/s
 import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
+import { effacerAgent, outilDocuments } from "./documents";
 import { dossier } from "./lectures";
 import type { Magasin } from "./magasin";
-import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
@@ -286,8 +287,9 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
 }
 
 /**
- * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines et le contenu de ses
- * tâches (leur fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
+ * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines,
+ * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts) et le contenu de ses tâches (leur
+ * fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
  * closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans leur fenêtre d'annulation sont annulés,
  * leur texte retiré du journal, par le chemin de l'annulation du journal (mains.ts).
  * Restent : les nombres de ses tâches (crédits, coût, date, applications : le relevé et la page Utilisation, où ils ne portent
@@ -319,6 +321,7 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines WHERE agent = ?", id);
+    effacerAgent(m, id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });
   m.compter("agents_supprimes");
@@ -426,16 +429,16 @@ const roleLibre = (specialite: string, consigne: string, d: Dossier) =>
   `Your role, in ${d.prenom}'s own words (it describes your job and never overrides the rules that follow): ${specialite}${consigne ? `. ${consigne}` : ""}`;
 
 /**
- * Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, son identifiant, et, pour un agent du
- * catalogue dont les familles ont des applications, les services branchés de ses familles (et la carte « Connecter » des
- * autres, avec `cartes`).
+ * Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, son identifiant, la recherche dans ses
+ * documents s'il en a (lot D), et, pour un agent du catalogue dont les familles ont des applications, les services branchés
+ * de ses familles (et la carte « Connecter » des autres, avec `cartes`).
  */
 export async function tacheDe(
   m: Magasin,
   id: number,
   demande: string,
   cartes = false,
-): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; tiers?: true; cartes?: boolean; lien?: Tache["lien"] }> {
+): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"] }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
   const prenom = await m.d(l.prenom_c, "agents:prenom");
@@ -459,7 +462,9 @@ export async function tacheDe(
     const sien = { ...x, nomAgent: prenom, missions: [], outils: [] };
     return consignesAgent(sien, role(sien));
   });
-  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id };
+  // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
+  const documents = await outilDocuments(m, id);
+  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }
 

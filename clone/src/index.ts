@@ -16,6 +16,7 @@ import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
+import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { estTheme } from "./titulaire/theme";
 
 export { Titulaire } from "./titulaire/instance";
@@ -84,6 +85,59 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 };
 
 const instance = instanceDe;
+
+/**
+ * Le corps brut d'une requête, lu une fois : null au-delà de `max` octets, annoncés (content-length) ou reçus (la lecture
+ * s'arrête au premier morceau de trop).
+ */
+async function lireOctets(r: Request, max: number): Promise<Uint8Array | null> {
+  const annonce = Number(r.headers.get("content-length") ?? NaN);
+  if (annonce > max) return null;
+  if (!r.body) return new Uint8Array(0);
+  const lecteur = r.body.getReader();
+  // La taille annoncée n'est pas crue (elle ne sert qu'à refuser d'emblée) : le tampon part de 64 Kio et grandit par
+  // doublement jusqu'à `max`, au fil de ce qui arrive vraiment.
+  let tampon = new Uint8Array(Math.min(max, 64 * 1024));
+  let taille = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    if (taille + value.byteLength > max) {
+      await lecteur.cancel().catch(() => undefined);
+      return null;
+    }
+    if (taille + value.byteLength > tampon.length) {
+      const plus = new Uint8Array(Math.min(max, Math.max(tampon.length * 2, taille + value.byteLength)));
+      plus.set(tampon.subarray(0, taille));
+      tampon = plus;
+    }
+    tampon.set(value, taille);
+    taille += value.byteLength;
+  }
+  return taille === tampon.length ? tampon : tampon.slice(0, taille);
+}
+
+/**
+ * Les dépôts de documents en cours, par titulaire, dans cet isolat de la porte (partagé entre titulaires) : chacun garde
+ * jusqu'à 10 Mio en mémoire le temps d'être lu ; au-delà de ENVOIS_SIMULTANES, refusé (429).
+ */
+const envoisEnCours = new Map<string, number>();
+const ENVOIS_SIMULTANES = 2;
+
+/** Le nom d'un fichier dans l'en-tête x-nom, encodé en URI : null s'il manque, s'il est trop long ou mal encodé. */
+function nomEnTete(r: Request, max: number): string | null {
+  const brut = r.headers.get("x-nom");
+  // Un caractère encodé tient en douze signes au plus (quatre octets en %XX).
+  if (!brut || brut.length > max * 12) return null;
+  try {
+    return decodeURIComponent(brut);
+  } catch {
+    return null;
+  }
+}
+
+/** Un nom de fichier pour filename* (RFC 8187) : encodeURIComponent laisse ' ( ) *, qui n'y sont pas permis. */
+const nomRfc8187 = (nom: string) => encodeURIComponent(nom).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
  * La naissance d'un titulaire : son clone, sa zone, sa place dans l'annuaire. Appelée par la console (/interne/titulaires),
@@ -744,6 +798,59 @@ async function route(env: Env, r: Request): Promise<Response> {
         headers: { "content-type": a.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
       });
     }
+    // Les documents d'un agent (lot D du multi-agents) : le fichier brut dans le corps, son type en content-type, son nom
+    // encodé en URI dans x-nom ; 10 Mio au plus, refusé avant d'être lu en entier.
+    case "POST /agents/:id/documents": {
+      const nom = nomEnTete(r, BORNES_DOCUMENTS.nom);
+      if (nom === null) return reponse({ erreur: "nom invalide", champ: "nom" }, 400);
+      const enCours = envoisEnCours.get(ligne.id) ?? 0;
+      if (enCours >= ENVOIS_SIMULTANES) return erreur("trop de messages : réessayez dans une minute", 429);
+      envoisEnCours.set(ligne.id, enCours + 1);
+      try {
+        const octets = await lireOctets(r, BORNES_DOCUMENTS.fichier);
+        if (!octets) return reponse({ erreur: "fichier trop grand", champ: "fichier" }, 413);
+        const x = await moi.deposerDocument(id, { nom, type: r.headers.get("content-type") ?? "", octets });
+        return "document" in x ? reponse(x.document, 201) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+      } finally {
+        const reste = (envoisEnCours.get(ligne.id) ?? 1) - 1;
+        if (reste > 0) envoisEnCours.set(ligne.id, reste);
+        else envoisEnCours.delete(ligne.id);
+      }
+    }
+    case "GET /agents/:id/documents": {
+      const l = await moi.documentsAgent(id);
+      return l ? reponse(l) : erreur("agent introuvable", 404);
+    }
+    case "GET /documents/:id": {
+      const f = await moi.document(id);
+      if (!f) return erreur("introuvable", 404);
+      // Le fichier en flux, un morceau déchiffré à la fois (1 Mio), jamais en entier dans la porte.
+      let rang = 0;
+      const corps = new ReadableStream<Uint8Array>(
+        {
+          async pull(c) {
+            if (rang >= f.parts) return c.close();
+            const o = await moi.morceauDocument(id, rang++);
+            // Un morceau illisible, ou le document supprimé entre-temps : le téléchargement s'arrête là, en erreur.
+            if (!o) return c.error(new Error("document illisible"));
+            c.enqueue(o);
+            if (rang >= f.parts) c.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(corps, {
+        headers: {
+          "content-type": f.type,
+          "content-disposition": `attachment; filename*=UTF-8''${nomRfc8187(f.nom)}`,
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+    case "DELETE /documents/:id":
+      return (await moi.supprimerDocument(id)) ? reponse({ ok: true }) : erreur("introuvable", 404);
     case "POST /agents/:id/messages": {
       const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);

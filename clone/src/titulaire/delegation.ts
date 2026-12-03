@@ -3,7 +3,8 @@
 //
 // Une délégation ne donne jamais à un agent plus que le clone n'a dans cette tâche : ses outils sont ceux de sa liste que la
 // tâche du clone a aussi ; ses services, ceux que les deux permettent ; la lecture seule de l'un vaut pour lui ; jamais de
-// carte « Connecter ». L'autonomie, les règles, le sas et la file « À valider » sont ceux de toute tâche.
+// carte « Connecter ». L'autonomie, les règles, le sas et la file « À valider » sont ceux de toute tâche. Seule exception : ses
+// propres documents (lot D, documents.ts), qu'il cherche seul, jamais ceux du clone.
 //
 // Le texte que le clone écrit pour l'agent ne vaut jamais demande du titulaire : les contrôles (destinataires nommés, liens
 // donnés, données vers un outil tiers, cohérence) lisent les mots du titulaire, ceux de la tâche du clone. L'agent hérite de
@@ -116,6 +117,7 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
       try {
         r = await executerTache(m, tache);
       } catch (x) {
+        lusParLeClone(m, parent.id, tache.id as string);
         // Une panne de la tâche de l'agent ne fait pas tomber la demande. Sa ligne reste « en_cours », comme une tâche du clone
         // en panne ; des actions ont pu partir : le clone reçoit ce que le journal et la file en gardent, et ce qui suit dans
         // sa tâche attend l'accord.
@@ -132,6 +134,7 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
           route: "maison",
         };
       }
+      lusParLeClone(m, parent.id, tache.id as string);
       // Une écriture restée sans réponse, ou un appel tiers refusé dont les arguments sont partis : elle a pu se faire (une
       // lecture refusée, non : rien n'a pu se faire).
       const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec') AND genre <> 'lire'", tache.id as string) > 0;
@@ -147,6 +150,14 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
       };
     },
   };
+}
+
+/**
+ * Les documents que la tâche de l'agent a lus, inscrits aussi à la tâche du clone (documents_lus) : sa réponse, et donc leurs
+ * extraits, entrent dans le fil du clone ; supprimer le document ou l'agent vide alors ce fil aussi (documents.ts).
+ */
+function lusParLeClone(m: Magasin, clone: string, agent: string): void {
+  m.sql("INSERT OR IGNORE INTO documents_lus (tache, document, agent) SELECT ?, document, agent FROM documents_lus WHERE tache = ?", clone, agent);
 }
 
 /** La tâche de l'agent : la sienne, bornée par celle du clone. */
@@ -179,6 +190,8 @@ export function sousTache(parent: Tache & { id: string }, sienne: Awaited<Return
     // confié n'a plus les mots qui l'y avaient menée (la passerelle ne garde la route que dans le fil d'une même tâche).
     ...(parent.niveau === "strict" || route === "maison" ? { niveau: "strict" as const } : parent.niveau ? { niveau: parent.niveau } : {}),
     agent: sienne.agent,
+    // Ses documents (lot D) : son propre outil, hors du filtre des outils du clone ; jamais ceux du clone.
+    ...(sienne.propres ? { propres: sienne.propres } : {}),
     ...(tiers ? { tiers: true } : {}),
     cartes: false,
     ...(lien ? { lien } : {}),
