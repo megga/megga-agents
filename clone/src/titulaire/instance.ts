@@ -70,6 +70,7 @@ import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
+import * as routines from "./routines";
 import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
@@ -921,6 +922,34 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  // ---------- Les routines (lot E du multi-agents, routines.ts) ----------
+
+  async routines(agent?: number): Promise<routines.Routine[]> {
+    this.m.titulaire;
+    return routines.lister(this.m, agent);
+  }
+
+  async creerRoutine(corps: Record<string, unknown>): Promise<routines.Ecriture> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return routines.creer(this.m, corps);
+    });
+  }
+
+  async modifierRoutine(id: number, corps: Record<string, unknown>): Promise<routines.Ecriture> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return routines.modifier(this.m, id, corps);
+    });
+  }
+
+  async supprimerRoutine(id: number) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return routines.supprimer(this.m, id);
+    });
+  }
+
   /** La conversation : les 50 derniers messages, ou ceux d'avant un identifiant (pour remonter). */
   async conversation(avant?: number) {
     this.m.titulaire;
@@ -1669,7 +1698,7 @@ export class Titulaire extends DurableObject<Env> {
   async exporter() {
     this.m.titulaire;
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
@@ -1754,23 +1783,30 @@ export class Titulaire extends DurableObject<Env> {
     if (!m.reglage("titulaire")) return;
     // Coupé par MEGGA : le point du jour et l'ingestion sont mis de côté (marqués, et repoussés loin : l'instance ne se
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
-    if (m.brut("coupe_megga") === "1")
+    // Les routines mises de côté le notent (routines.ts) : à la relance, elles partent avec moins d'une heure de retard.
+    if (m.brut("coupe_megga") === "1") {
+      routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
         "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
+    }
     // La coupure générale : les mêmes échéances attendent une heure, sans marque ; elles reprennent seules quand MEGGA la lève.
-    else if (m.reglage("coupe_megga") === "1")
+    else if (m.reglage("coupe_megga") === "1") {
+      routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
       m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')", Date.now() + 3600_000, Date.now());
+    }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
-    else if (abonnement.arrete(m))
+    else if (abonnement.arrete(m)) {
+      routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
         "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'revocations', 'source')",
         Date.now() + 86_400_000,
         Date.now(),
       );
+    }
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
@@ -1801,6 +1837,13 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
       // Les rappels de l'abonnement (lot 3 de l'audit) : la fin de l'essai, le renouvellement de l'annuel, la pause d'un impayé.
       else if (e.genre === "abonnement") await this.enSerie(() => abonnement.echeance(m, donnees));
+      // Les routines (lot E, routines.ts) : leur prochaine occurrence est déjà planifiée quand elles tournent ; une panne ne la
+      // rejoue jamais.
+      else if (e.genre === "routine")
+        await this.enSerie(() => routines.executer(m, Number(donnees.id), Number(donnees.prevue) || Date.now())).catch(async () => {
+          m.compter("routines_pannes");
+          await routines.secours(m, Number(donnees.id), Number(donnees.prevue) || Date.now()).catch(() => undefined);
+        });
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));

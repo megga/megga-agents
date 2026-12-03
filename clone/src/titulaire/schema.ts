@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 18;
+export const VERSION_SCHEMA = 19;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -83,6 +83,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Lot A du multi-agents : les agents, une table neuve (SCHEMA) ; le clone d'avant devient le premier agent, sans rien
   // déplacer (son nom et son image restent au profil) ; chaque tâche garde l'agent qui l'a menée (NULL : le premier).
   18: ["ALTER TABLE taches ADD COLUMN agent INTEGER", PREMIER_AGENT],
+  // Lot E du multi-agents : les routines, une table neuve (SCHEMA) ; rien à migrer.
+  19: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -96,6 +98,8 @@ CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
 CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
 -- Les tâches d'un agent (lot A du multi-agents) : sa suppression, sa part de la page Utilisation.
 CREATE INDEX IF NOT EXISTS taches_agent ON taches (agent);
+-- Les tâches d'une routine (lot E) : sa suppression.
+CREATE INDEX IF NOT EXISTS routines_taches_routine ON routines_taches (routine);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -186,7 +190,7 @@ CREATE TABLE IF NOT EXISTS taches (
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
   cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
--- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
+-- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
@@ -210,6 +214,15 @@ CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NUL
   cartes TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
+-- Les routines (lot E du multi-agents, routines.ts) : une consigne du titulaire qu'un agent mène seul, à heure dite. consigne_c,
+-- chiffrée ; frequence, en JSON (une_fois, jour, semaine, mois ; des nombres et des heures seulement) ; prochaine, l'instant UTC
+-- de la prochaine occurrence (NULL : aucune) ; derniere, l'instant prévu de la dernière occurrence menée ou sautée, son état
+-- (dernier_etat), sa tâche et sa réponse (derniere_reponse_c, chiffrée). Le fuseau reste celui de la config, jamais copié ici.
+CREATE TABLE IF NOT EXISTS routines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+  prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+-- Les tâches menées par chaque routine : sa suppression ferme leurs propositions et vide leur fil.
+CREATE TABLE IF NOT EXISTS routines_taches (routine INTEGER NOT NULL, tache TEXT NOT NULL);
 
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.

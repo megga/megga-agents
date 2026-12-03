@@ -225,8 +225,8 @@ export async function bilan(m: Magasin, tache: string): Promise<{ status: "unkno
   }
 }
 
-/** Rendre les crédits d'une délégation qui n'a rien fait. */
-function rendre(m: Magasin, tache: string, credits: number): void {
+/** Rendre les crédits d'une délégation (ou d'une routine, routines.ts) qui n'a rien fait. */
+export function rendre(m: Magasin, tache: string, credits: number): void {
   m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
   m.sql("UPDATE taches SET credits = MAX(0, credits - ?) WHERE id = ?", credits, tache);
 }

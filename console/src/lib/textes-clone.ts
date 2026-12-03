@@ -386,6 +386,8 @@ export const TC = {
     mail: (de: string, sujet: string) => (sujet ? `Mail de ${de} : ${sujet}` : `Mail de ${de}`),
     mailRecu: "Un mail reçu",
     mission: "Une de vos missions",
+    // Brouillon, texte à écrire par Julien.
+    routine: "Une de vos routines",
     regle: "Une de vos règles",
   },
   a: "À",

@@ -748,6 +748,22 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }
+    // Les routines (lot E du multi-agents) : une consigne qu'un agent mène seul, à heure dite.
+    case "GET /routines": {
+      const agent = url.searchParams.get("agent");
+      if (agent !== null && !/^\d{1,9}$/.test(agent)) throw new Refus("agent invalide");
+      return reponse(await moi.routines(agent === null ? undefined : Number(agent)));
+    }
+    case "POST /routines":
+    case "PUT /routines/:id": {
+      const c = await lireCorps(r);
+      const x = cle === "POST /routines" ? await moi.creerRoutine(c) : await moi.modifierRoutine(id, c);
+      return "routine" in x ? reponse(x.routine, cle === "POST /routines" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    case "DELETE /routines/:id": {
+      const x = await moi.supprimerRoutine(id);
+      return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
     case "GET /a-valider":
       return reponse(await moi.aValider());
     case "POST /a-valider/lot": {

@@ -1,0 +1,388 @@
+// Les routines (lot E du multi-agents) : une consigne du titulaire qu'un de ses agents mène seul, à heure dite, menée par les
+// alarmes de l'instance (une échéance « routine » par routine active, echeances.ts et instance.ts).
+//
+// Une routine tourne sans le titulaire devant : sa consigne n'est jamais lue comme ses mots pour les contrôles (destinataires
+// nommés, liens donnés, données vers un outil tiers), son origine est « mission », et toute action autre qu'une lecture est
+// proposée (« À valider »), même curseur sur « agir » (Tache.proposer). Aucune routine ne délègue : la tâche n'a jamais
+// l'outil `confier`, celle du clone comprise. La mémoire ne s'écrit pas (le moteur la refuse hors d'une demande du titulaire).
+//
+// L'ordre, à l'échéance : la prochaine occurrence est planifiée d'abord (une panne ne perd jamais l'horaire et ne mène jamais
+// deux fois la même occurrence) ; puis une occurrence en retard de plus d'une heure est sautée ; puis la pause, la coupure par
+// MEGGA, le clone qui attend et le plafond du jour la sautent avant tout appel de modèle et tout crédit. Chaque fois, l'état
+// est noté (dernier_etat), sans notification.
+//
+// Les marques de l'alarme valent aussi pour une routine : coupée par MEGGA, ou le clone qui attend, son échéance est mise de
+// côté (instance.ts, alarm) et notée ici (mettreDeCote) ; à la relance ou au retour de l'abonnement (reprendreEcheances), elle
+// part si elle a moins d'une heure de retard, sinon elle est sautée. Pendant la coupure générale, l'échéance est repoussée d'une
+// heure à chaque fois, sans marque : à la fin de la coupure, son retard dépasse l'heure, elle est sautée (état « coupee »).
+// Une occurrence sautée pour son retard ne fait jamais sauter la suivante : celle de l'heure écoulée part encore.
+//
+// Supprimer une routine ferme ses propositions encore en attente (comme une proposition échue) et vide le fil de ses tâches
+// (routines_taches). Le fuseau n'est posé qu'à la naissance : aucun changement de fuseau n'a à replanifier les routines.
+//
+// La consigne est chiffrée, jamais dans une description d'outil ni dans une notification ; un secret n'y entre jamais. La cause
+// d'une tâche de routine est « routine », sans sa consigne. La dernière réponse est gardée chiffrée, bornée, dans la routine.
+// Une échéance périmée (la routine modifiée ou replanifiée depuis) est ignorée sans rien noter ni facturer.
+
+import { POIDS } from "../../commun/offres";
+import { arrete, attente } from "./abonnement";
+import { PREMIER, tacheDe } from "./agents";
+import { rendre } from "./delegation";
+import { dossier } from "./lectures";
+import type { Magasin } from "./magasin";
+import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { type RefusChamp, SECRET } from "./onboarding";
+import { OUTILS_CLONE } from "./outils";
+import { sansSecret } from "./secrets";
+import { expirer } from "./validation";
+
+/** Le brouillon de la raison montrée dans « À valider » : Julien l'écrira. */
+export const RAISON_ROUTINE = "Une routine attend toujours votre accord.";
+/** Les routines d'un titulaire au plus. */
+export const ROUTINES_MAX = 20;
+/** La consigne d'une routine, en caractères, au plus. */
+export const CONSIGNE_MAX = 2000;
+/** Les bornes d'une exécution, comme une délégation (lot B) : cinq tours, 0,15 $ en borne souple, une tâche. */
+export const BORNES_ROUTINE = { tours: 5, budget: 150_000 } as const;
+/** Une occurrence manquée (panne, coupure levée, retour de l'abonnement) part si son retard est sous ce seuil. */
+export const TOLERANCE_MS = 3600_000;
+/** La dernière réponse gardée, en caractères, au plus (comme la réponse d'une délégation, lot B). */
+export const REPONSE_MAX = 4000;
+
+/** Une fois (un instant UTC) ; chaque jour ; certains jours de la semaine (1 lundi … 7 dimanche) ; un jour du mois (1 à 28). */
+export type Frequence = { une_fois: number } | { jour: string } | { semaine: number[]; heure: string } | { mois: number; heure: string };
+
+/** Ce qui est arrivé à la dernière occurrence. */
+export type Etat = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "plafond" | "en_retard" | "panne" | "indisponible";
+
+export interface Routine {
+  id: number;
+  agent: number;
+  consigne: string;
+  frequence: Frequence;
+  active: boolean;
+  prochaine: number | null;
+  derniere: number | null;
+  dernier_etat: Etat | null;
+  derniere_tache: string | null;
+  /** La réponse de l'agent à la dernière occurrence menée ; null si elle n'a pas abouti. */
+  derniere_reponse: string | null;
+}
+
+type Ligne = {
+  id: number; agent: number; consigne_c: string; frequence: string; active: number; prochaine: number | null; derniere: number | null; dernier_etat: string | null; derniere_tache: string | null;
+  derniere_reponse_c: string | null;
+};
+const COLONNES = "id, agent, consigne_c, frequence, active, prochaine, derniere, dernier_etat, derniere_tache, derniere_reponse_c";
+const ligne = (m: Magasin, id: number) => m.sql<Ligne>(`SELECT ${COLONNES} FROM routines WHERE id = ?`, id)[0];
+const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// ---------- L'horaire ----------
+
+/** Le décalage du fuseau à l'instant t, en ms : l'heure locale lue moins l'heure UTC. */
+function decalage(t: number, fuseau: string): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+      .formatToParts(new Date(t))
+      .map((x) => [x.type, x.value]),
+  );
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute)) - Math.floor(t / 60_000) * 60_000;
+}
+
+/** L'instant UTC où il est `heure` le jour local (a, mo, j) dans ce fuseau (comme prochainHoraire, echeances.ts). */
+function instantLocal(a: number, mo: number, j: number, heure: string, fuseau: string): number {
+  const [h, mn] = heure.split(":").map(Number);
+  const naif = Date.UTC(a, mo - 1, j, h, mn);
+  const t = naif - decalage(naif, fuseau);
+  // Relu au décalage de l'instant trouvé : juste aussi le jour d'un changement d'heure.
+  return naif - decalage(t, fuseau);
+}
+
+/** La prochaine occurrence après `apres` (UTC, en ms), ou null s'il n'y en a plus. */
+export function prochainInstant(f: Frequence, fuseau: string, apres: number): number | null {
+  if ("une_fois" in f) return f.une_fois > apres ? f.une_fois : null;
+  const heure = "jour" in f ? f.jour : f.heure;
+  const local = new Date(apres + decalage(apres, fuseau));
+  // Les jours du calendrier local, à partir d'hier (un fuseau en retard sur UTC) : deux mois suffisent pour le 28.
+  for (let n = -1; n < 64; n++) {
+    const d = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + n));
+    const iso = d.getUTCDay() || 7;
+    if ("semaine" in f && !f.semaine.includes(iso)) continue;
+    if ("mois" in f && d.getUTCDate() !== f.mois) continue;
+    const t = instantLocal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), heure, fuseau);
+    if (t > apres) return t;
+  }
+  return null;
+}
+
+// ---------- Lire ----------
+
+async function vue(m: Magasin, l: Ligne): Promise<Routine> {
+  return {
+    id: l.id,
+    agent: l.agent,
+    consigne: await m.d(l.consigne_c, "routines:consigne"),
+    frequence: JSON.parse(l.frequence) as Frequence,
+    active: l.active === 1,
+    prochaine: l.prochaine,
+    derniere: l.derniere,
+    dernier_etat: l.dernier_etat as Etat | null,
+    derniere_tache: l.derniere_tache,
+    derniere_reponse: l.derniere_reponse_c ? await m.d(l.derniere_reponse_c, "routines:reponse") : null,
+  };
+}
+
+/** Les routines du titulaire, ou celles d'un agent. */
+export async function lister(m: Magasin, agent?: number): Promise<Routine[]> {
+  const l: Routine[] = [];
+  const lignes = agent === undefined ? m.sql<Ligne>(`SELECT ${COLONNES} FROM routines ORDER BY id`) : m.sql<Ligne>(`SELECT ${COLONNES} FROM routines WHERE agent = ? ORDER BY id`, agent);
+  for (const x of lignes) l.push(await vue(m, x));
+  return l;
+}
+
+// ---------- Écrire ----------
+
+type Entree = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean };
+const estRefus = (x: unknown): x is RefusChamp => typeof x === "object" && x !== null && "erreur" in x;
+
+/** Une fréquence relue sans confiance : une des quatre formes, des nombres et des heures seulement. */
+function lireFrequence(v: unknown, maintenant: number): Frequence | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const cles = Object.keys(o).sort().join(",");
+  if (cles === "une_fois") return Number.isSafeInteger(o.une_fois) && (o.une_fois as number) > maintenant && (o.une_fois as number) < maintenant + 5 * 366 * 86_400_000 ? { une_fois: o.une_fois as number } : null;
+  if (cles === "jour") return typeof o.jour === "string" && HEURE.test(o.jour) ? { jour: o.jour } : null;
+  if (cles === "heure,semaine") {
+    const s = o.semaine;
+    if (typeof o.heure !== "string" || !HEURE.test(o.heure) || !Array.isArray(s) || !s.length || s.length > 7) return null;
+    if (!s.every((x) => Number.isInteger(x) && x >= 1 && x <= 7) || new Set(s).size !== s.length) return null;
+    return { semaine: [...(s as number[])].sort(), heure: o.heure };
+  }
+  if (cles === "heure,mois") return typeof o.heure === "string" && HEURE.test(o.heure) && Number.isInteger(o.mois) && (o.mois as number) >= 1 && (o.mois as number) <= 28 ? { mois: o.mois as number, heure: o.heure } : null;
+  return null;
+}
+
+/** L'écriture d'une routine relue sans confiance : seulement des valeurs permises, sinon le premier champ refusé. */
+function lireEntree(m: Magasin, c: Record<string, unknown>, creation: boolean): Entree | ({ statut: 400 | 404 } & RefusChamp) {
+  const e: Entree = {};
+  if (c.agent !== undefined || creation) {
+    if (!Number.isSafeInteger(c.agent) || (c.agent as number) < 1) return { statut: 400, erreur: "agent invalide", champ: "agent" };
+    if (!m.sql("SELECT 1 FROM agents WHERE id = ?", c.agent as number).length) return { statut: 404, erreur: "agent introuvable", champ: "agent" };
+    e.agent = c.agent as number;
+  }
+  if (c.consigne !== undefined || creation) {
+    const t = typeof c.consigne === "string" ? c.consigne.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (x === "\n" ? x : " ")).trim() : "";
+    if (!t) return { statut: 400, erreur: "consigne invalide", champ: "consigne" };
+    if ([...t].length > CONSIGNE_MAX) return { statut: 400, erreur: "consigne trop longue", champ: "consigne" };
+    if (sansSecret(t, m.config().langue).retire) return { statut: 400, erreur: SECRET, champ: "consigne" };
+    e.consigne = t;
+  }
+  if (c.frequence !== undefined || creation) {
+    const f = lireFrequence(c.frequence, Date.now());
+    if (!f) return { statut: 400, erreur: "frequence invalide", champ: "frequence" };
+    e.frequence = f;
+  }
+  if (c.active !== undefined) {
+    if (typeof c.active !== "boolean") return { statut: 400, erreur: "active invalide", champ: "active" };
+    e.active = c.active;
+  }
+  return e;
+}
+
+export type Ecriture = { routine: Routine } | ({ statut: 400 | 404 | 409 } & RefusChamp);
+
+/** Planifier la prochaine occurrence d'une routine active (et seulement elle : l'ancienne échéance est retirée). */
+async function replanifier(m: Magasin, id: number, apres = Date.now()): Promise<void> {
+  m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id);
+  const l = ligne(m, id);
+  const prochaine = l && l.active === 1 ? prochainInstant(JSON.parse(l.frequence) as Frequence, m.config().fuseau, apres) : null;
+  m.sql("UPDATE routines SET prochaine = ? WHERE id = ?", prochaine, id);
+  if (prochaine !== null) await m.planifier("routine", prochaine, { id, prevue: prochaine });
+}
+
+export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
+  const e = lireEntree(m, corps, true);
+  if (estRefus(e)) return e;
+  if (m.compte("SELECT COUNT(*) AS n FROM routines") >= ROUTINES_MAX) return { statut: 409, erreur: "trop de routines", champ: "routines" };
+  const maintenant = Date.now();
+  m.sql(
+    "INSERT INTO routines (agent, consigne_c, frequence, active, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?)",
+    e.agent as number, await m.c(e.consigne as string, "routines:consigne"), JSON.stringify(e.frequence), e.active === false ? 0 : 1, maintenant, maintenant,
+  );
+  const id = m.dernier();
+  await replanifier(m, id);
+  m.compter("routines_creees");
+  return { routine: await vue(m, ligne(m, id)) };
+}
+
+/** Modifier une routine : seulement les champs donnés ; l'horaire est recalculé. */
+export async function modifier(m: Magasin, id: number, corps: Record<string, unknown>): Promise<Ecriture> {
+  if (!ligne(m, id)) return { statut: 404, erreur: "routine introuvable", champ: "id" };
+  const e = lireEntree(m, corps, false);
+  if (estRefus(e)) return e;
+  // Active sans plus aucune occurrence (une fois, dont la date est passée) : refusée.
+  const avant = ligne(m, id);
+  const f = e.frequence ?? (JSON.parse(avant.frequence) as Frequence);
+  if ((e.active ?? avant.active === 1) && prochainInstant(f, m.config().fuseau, Date.now()) === null) return { statut: 400, erreur: "frequence invalide", champ: "frequence" };
+  const poses: [string, string | number | null][] = [];
+  if (e.agent !== undefined) poses.push(["agent", e.agent]);
+  if (e.consigne !== undefined) poses.push(["consigne_c", await m.c(e.consigne, "routines:consigne")]);
+  if (e.frequence !== undefined) poses.push(["frequence", JSON.stringify(e.frequence)]);
+  if (e.active !== undefined) poses.push(["active", e.active ? 1 : 0]);
+  // Une autre consigne ou un autre agent : la réponse d'avant n'est plus la sienne.
+  if (e.consigne !== undefined || e.agent !== undefined) poses.push(["derniere_reponse_c", null]);
+  if (poses.length) m.sql(`UPDATE routines SET ${poses.map(([k]) => `${k} = ?`).join(", ")}, maj_le = ? WHERE id = ?`, ...poses.map(([, v]) => v), Date.now(), id);
+  // Toute modification retire la marque de mise de côté : une échéance déjà lue par l'alarme ne part pas avec la nouvelle
+  // consigne (executer la trouve périmée).
+  m.sql("UPDATE routines SET derniere = NULL, dernier_etat = NULL WHERE id = ? AND dernier_etat IN ('coupee', 'attente')", id);
+  // Désactivée, ou une autre consigne : ses propositions en attente sont closes.
+  if (e.active === false || e.consigne !== undefined) await fermer(m, id);
+  await replanifier(m, id);
+  return { routine: await vue(m, ligne(m, id)) };
+}
+
+/** Les propositions encore en attente des tâches de cette routine : closes, leur entrée vidée, comme une proposition échue. */
+async function fermer(m: Magasin, id: number): Promise<void> {
+  for (const v of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND tache IN (SELECT tache FROM routines_taches WHERE routine = ?)", id)) {
+    await expirer(m, v.id);
+    m.sql("DELETE FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", v.id);
+  }
+}
+
+/**
+ * Supprimer une routine : ses propositions encore en attente sont closes (leur entrée vidée, comme une proposition échue), le
+ * fil et la cause de ses tâches vidés. Restent leurs nombres (crédits, coût) et le journal, comme pour un agent supprimé.
+ */
+export async function supprimer(m: Magasin, id: number): Promise<{ supprime: true } | ({ statut: 404 } & RefusChamp)> {
+  if (!ligne(m, id)) return { statut: 404, erreur: "routine introuvable", champ: "id" };
+  await fermer(m, id);
+  m.ctx.storage.transactionSync(() => {
+    m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE id IN (SELECT tache FROM routines_taches WHERE routine = ?)", id);
+    m.sql("DELETE FROM routines_taches WHERE routine = ?", id);
+    m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id);
+    m.sql("DELETE FROM routines WHERE id = ?", id);
+  });
+  return { supprime: true };
+}
+
+// ---------- Mener ----------
+
+/** L'état de la dernière occurrence : sa tâche et sa réponse (chiffrée, bornée) seulement si elle a été menée. */
+async function noter(m: Magasin, id: number, prevue: number, etat: Etat, tache: string | null = null, reponse = ""): Promise<void> {
+  // Jamais un secret gardé : la réponse qui en porte un n'est gardée qu'expurgée.
+  const s = sansSecret(reponse, m.config().langue);
+  if (s.retire) m.compter("secrets_retires");
+  const r = s.texte.trim() ? await m.c(s.texte.slice(0, REPONSE_MAX), "routines:reponse") : null;
+  m.sql("UPDATE routines SET derniere = ?, dernier_etat = ?, derniere_tache = ?, derniere_reponse_c = ? WHERE id = ?", prevue, etat, tache, r, id);
+}
+
+/**
+ * L'alarme met de côté les échéances échues (instance.ts) : celles des routines sont notées, avec leur occurrence prévue, et
+ * leur prochaine occurrence montrée à l'instant où l'échéance reviendra (`quand`). Appelée avant la mise de côté.
+ */
+export function mettreDeCote(m: Magasin, etat: "coupee" | "attente", quand: number, maintenant = Date.now()): void {
+  for (const e of m.sql<{ donnees: string }>("SELECT donnees FROM echeances WHERE genre = 'routine' AND quand <= ?", maintenant)) {
+    const d = JSON.parse(e.donnees) as { id?: unknown; prevue?: unknown };
+    if (Number.isSafeInteger(d.id) && Number.isSafeInteger(d.prevue))
+      m.sql(
+        "UPDATE routines SET derniere = ?, dernier_etat = ?, derniere_tache = NULL, derniere_reponse_c = NULL, prochaine = ? WHERE id = ?",
+        d.prevue as number, etat, quand, d.id as number,
+      );
+  }
+}
+
+/**
+ * Après une panne de `executer` remontée jusqu'à l'alarme : l'occurrence prévue est notée « panne » ; si la routine active n'a plus d'échéance, la suivante est
+ * planifiée, toujours après l'occurrence prévue (jamais deux fois la même).
+ */
+export async function secours(m: Magasin, id: number, prevue: number): Promise<void> {
+  const r = ligne(m, id);
+  if (!r) return;
+  await noter(m, id, prevue, "panne");
+  if (r.active !== 1 || m.sql("SELECT 1 FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id).length) return;
+  await replanifier(m, id, Math.max(prevue, Date.now() - TOLERANCE_MS));
+}
+
+/** La tâche d'une routine : celle de son agent, sans délégation, sans carte, bornée. */
+async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise<Tache> {
+  const variable = "\nThis request is a routine the user scheduled earlier: they are not here now, and every action other than reading waits for their approval.";
+  const base = { id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], cartes: false, toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE };
+  if (r.agent === PREMIER) {
+    const d = await dossier(m, consigne);
+    return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true };
+  }
+  const t = await tacheDe(m, r.agent, consigne, false);
+  return { ...base, ...t, cartes: false, variable: `${t.variable}${variable}` };
+}
+
+/** L'échéance d'une routine (instance.ts, alarm), en série avec les autres tâches. */
+export async function executer(m: Magasin, id: number, prevue: number): Promise<void> {
+  const r = ligne(m, id);
+  if (!r || r.active !== 1) return;
+  // Une échéance périmée (la routine modifiée ou replanifiée depuis) : ignorée, rien n'est noté ni facturé. L'occurrence
+  // attendue est la prochaine, ou celle que l'alarme a mise de côté.
+  const attendue = r.prochaine === prevue || (r.derniere === prevue && (r.dernier_etat === "coupee" || r.dernier_etat === "attente"));
+  if (!attendue) {
+    m.compter("routines_perimees");
+    return;
+  }
+  const maintenant = Date.now();
+  // La prochaine occurrence d'abord ; une routine « une fois » s'arrête là.
+  const f = JSON.parse(r.frequence) as Frequence;
+  if ("une_fois" in f) m.sql("UPDATE routines SET active = 0 WHERE id = ?", id);
+  // Après l'occurrence prévue (jamais deux fois la même), mais au plus une heure en arrière : sautée pour son retard, elle ne
+  // fait pas sauter celle de l'heure écoulée.
+  await replanifier(m, id, Math.max(prevue, maintenant - TOLERANCE_MS));
+
+  if (maintenant - prevue > TOLERANCE_MS) {
+    // Mise de côté par l'alarme (coupée, le clone qui attend) : la cause reste notée.
+    const cause = r.derniere === prevue && (r.dernier_etat === "coupee" || r.dernier_etat === "attente") ? r.dernier_etat : "en_retard";
+    await noter(m, id, prevue, cause);
+    m.compter("routines_sautees");
+    return;
+  }
+  // Avant tout appel de modèle et tout crédit. Comme une délégation : sans crédit, rien n'est lancé, jamais une tranche de
+  // l'usage achetée sans le titulaire.
+  const saut: Etat | null =
+    m.reglage("pause") === "1" ? "pause" : m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
+  if (saut) {
+    await noter(m, id, prevue, saut);
+    m.compter("routines_sautees");
+    return;
+  }
+
+  let tache: Tache;
+  try {
+    tache = await tacheDeLaRoutine(m, r, await m.d(r.consigne_c, "routines:consigne"));
+  } catch (x) {
+    // Un agent disparu, ou dont le spécialiste a quitté le catalogue : la routine s'arrête, rien n'est lancé ni facturé.
+    if (x instanceof Error && (x.message === "agent introuvable" || x.message === "spécialiste introuvable")) {
+      m.sql("UPDATE routines SET active = 0 WHERE id = ?", id);
+      await replanifier(m, id);
+      await noter(m, id, prevue, "indisponible");
+      return;
+    }
+    // Une autre panne avant la tâche (le dossier) : rien n'est lancé ni facturé ; l'occurrence suivante reste planifiée.
+    m.compter("routines_pannes");
+    await noter(m, id, prevue, "panne");
+    return;
+  }
+  m.compter("routines_menees");
+  m.sql("INSERT INTO routines_taches (routine, tache) VALUES (?, ?)", id, tache.id as string);
+  let res: ResultatTache;
+  try {
+    res = await executerTache(m, tache);
+  } catch (x) {
+    // Des actions ont pu partir : la ligne de la tâche reste « en_cours », comme une tâche du clone en panne.
+    m.compter("routines_pannes");
+    console.log(JSON.stringify({ instance: "tache-en-panne", routine: true, genre: x instanceof Error ? x.name : "inconnue" }));
+    await noter(m, id, prevue, "panne", tache.id as string);
+    return;
+  }
+  // Une borne l'a arrêtée sur des refus seulement, et rien d'incertain : la tâche est rendue (comme une délégation, lot B).
+  const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec') AND genre <> 'lire'", tache.id as string) > 0;
+  if (res.coupure && res.credits && !douteux && res.actions.every((a) => a.decision === "refuser")) rendre(m, tache.id as string, res.credits);
+  const etat: Etat =
+    res.coupure === "jour" ? "plafond" : res.attente || (res.echec && !res.actions.length && m.jauge().reste < POIDS.tache) ? "attente" : res.echec && m.reglage("coupe_megga") === "1" ? "coupee" : res.echec ? "panne" : res.actions.some((a) => a.aValider) ? "a_valider" : "faite";
+  await noter(m, id, prevue, etat, tache.id as string, res.echec ? "" : res.reponse);
+}
