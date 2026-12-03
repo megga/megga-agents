@@ -46,6 +46,16 @@ export interface Delegation {
   executer: (appel: Extract<Bloc, { type: "outil" }>, parent: Tache & { id: string }, lu: Lu, route?: string) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu; route?: string }>;
 }
 
+/**
+ * Un outil propre à l'agent de la tâche (lot D, ses documents, documents.ts) : son agent fixé à la construction, jamais lu de
+ * l'entrée du modèle ; hors de la liste des outils du clone (une délégation le garde, delegation.ts). Il reçoit l'identifiant
+ * de la tâche. `lu` : un contenu a été lu ; `maison` : il garde la suite de la tâche sur les modèles maison.
+ */
+export interface Propre {
+  outil: DefOutil;
+  executer: (appel: Extract<Bloc, { type: "outil" }>, tache: string) => Promise<{ contenu: string; erreur?: boolean; action: ActionMenee; lu?: boolean; maison?: boolean }>;
+}
+
 export interface ResultatTache {
   reponse: string;
   actions: ActionMenee[];
@@ -118,6 +128,8 @@ export interface Tache {
   dejaLu?: Lu;
   /** Une tâche menée sans le titulaire (une routine, lot E) : toute action autre qu'une lecture interne est proposée (une lecture chez un outil tiers aussi), avec cette raison. */
   proposer?: string;
+  /** Les outils propres à son agent (lot D, ses documents). */
+  propres?: Propre[];
 }
 
 /** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure). */
@@ -221,6 +233,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   if (ouvreur) offerts.push(ouvreur);
   const delegation = t.delegation && (t.profondeur ?? 0) + 1 < PROFONDEUR_MAX ? t.delegation : undefined;
   if (delegation) offerts.push(delegation.outil);
+  for (const p of t.propres ?? []) offerts.push(p.outil);
   // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
   const propose = t.tiers && t.cartes ? (lien ? lien.proposeur : proposeur(m)) : null;
   if (propose) offerts.push(propose);
@@ -324,6 +337,17 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         aLuTiers ||= r.lu.aLuTiers;
         // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
         if (r.route === "maison") [route, niveau] = ["maison", "strict"];
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+        continue;
+      }
+      // Un outil propre à l'agent (lot D, ses documents) : ce qu'il rend est un contenu lu, comme un mail ; un document classé
+      // A garde la suite de la tâche sur les modèles maison.
+      const propre = t.propres?.find((p) => p.outil.nom === a.nom);
+      if (propre) {
+        const r = await propre.executer(a, id);
+        actions.push(r.action);
+        aLu ||= !!r.lu;
+        if (r.maison) [route, niveau] = ["maison", "strict"];
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
       }

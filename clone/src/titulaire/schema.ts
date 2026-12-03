@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 19;
+export const VERSION_SCHEMA = 20;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -85,6 +85,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   18: ["ALTER TABLE taches ADD COLUMN agent INTEGER", PREMIER_AGENT],
   // Lot E du multi-agents : les routines, une table neuve (SCHEMA) ; rien à migrer.
   19: [],
+  // Lot D du multi-agents : les documents des agents, des tables neuves (SCHEMA) ; rien à changer dans celles d'avant.
+  20: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -100,6 +102,10 @@ CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
 CREATE INDEX IF NOT EXISTS taches_agent ON taches (agent);
 -- Les tâches d'une routine (lot E) : sa suppression.
 CREATE INDEX IF NOT EXISTS routines_taches_routine ON routines_taches (routine);
+-- Les documents d'un agent (lot D du multi-agents) : la liste, la place prise, la recherche.
+CREATE INDEX IF NOT EXISTS documents_agent ON documents (agent);
+CREATE INDEX IF NOT EXISTS morceaux_agent ON morceaux (agent, document);
+CREATE INDEX IF NOT EXISTS documents_lus_document ON documents_lus (document);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -190,6 +196,19 @@ CREATE TABLE IF NOT EXISTS taches (
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
   cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+-- Les documents des agents (lot D du multi-agents, documents.ts), le clone compris (agent 1) : chacun ne sert qu'à son agent.
+-- nom_c ; type, le type reçu ; taille, en octets ; origine, qui l'a donné (titulaire) ; sensible, 1 s'il est classé A à son
+-- dépôt (sa lecture garde la tâche sur les modèles maison) ; texte, les caractères extraits (0 : une image, un PDF scanné).
+-- Un numéro ne resert jamais (AUTOINCREMENT). documents_parts : le fichier d'origine en morceaux chiffrés de 1 Mio. morceaux :
+-- le texte extrait, découpé, et son vecteur (v_c, NULL tant qu'il n'est pas calculé) ; à part de la table des vecteurs, que
+-- la recherche du dossier déchiffre en entier. Les données associées de chaque valeur chiffrée portent l'agent et le document.
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, nom_c TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL,
+  origine TEXT NOT NULL, sensible INTEGER NOT NULL DEFAULT 0, texte INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS documents_parts (document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, octets_c BLOB NOT NULL, PRIMARY KEY (document, rang));
+CREATE TABLE IF NOT EXISTS morceaux (id INTEGER PRIMARY KEY, document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, texte_c TEXT NOT NULL, v_c TEXT);
+-- Les documents dont une tâche a lu un extrait (il est dans son fil) : la suppression du document vide ce fil.
+CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER NOT NULL, agent INTEGER NOT NULL, PRIMARY KEY (tache, document));
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (
