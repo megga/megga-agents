@@ -75,6 +75,12 @@ export interface Tache {
   services?: string[];
   /** L'agent qui mène la tâche (lot A du multi-agents, agents.ts) ; absent : le premier, le clone. */
   agent?: number;
+  /**
+   * Un agent du catalogue (sous-lot 26.3, agents.ts) : l'ouvreur et la carte restreints aux applications de ses familles, et
+   * les services dont il peut appeler les outils ; avec `lecture`, leurs lectures seulement (sa liste n'a que des lectures).
+   * Absent : tous ceux du clone.
+   */
+  lien?: { ouvreur: DefOutil | null; proposeur: DefOutil | null; permis: (service: string) => boolean; lecture?: boolean };
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -166,11 +172,17 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Les outils offerts : ceux de la tâche, et l'outil qui ouvre un service branché ; ceux d'un service s'ajoutent quand le
   // modèle l'ouvre (lot C4.6, le chargement à la demande).
   const offerts = [...t.outils];
-  const ouvreur = t.tiers ? ouvrir(m) : null;
+  // Un agent autre que le premier (1, le clone) sans lien n'a aucun service : jamais plus que le clone par oubli d'un appelant.
+  const lien = t.lien ?? (t.agent !== undefined && t.agent !== 1 ? { ouvreur: null, proposeur: null, permis: () => false } : undefined);
+  const ouvreur = t.tiers ? (lien ? lien.ouvreur : ouvrir(m)) : null;
   if (ouvreur) offerts.push(ouvreur);
   // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
-  const propose = t.tiers && t.cartes ? proposeur(m) : null;
+  const propose = t.tiers && t.cartes ? (lien ? lien.proposeur : proposeur(m)) : null;
   if (propose) offerts.push(propose);
+  // Un outil tiers dont le service est permis à la tâche (sous-lot 26.3) ; hors de ses familles, il reste inconnu.
+  const permis = (nom: string) => !lien || lien.permis(nom.slice(2, nom.indexOf("__")));
+  // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
+  const tiersPermis = (o: DefOutil) => permis(o.nom) && !(lien?.lecture && o.genre !== "lire");
   // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = false;
@@ -251,7 +263,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       // Ouvrir un service : ses outils offerts aux tours suivants. Rien ne sort : c'est une liste gardée dans l'instance.
       if (ouvreur && a.nom === OUVRIR) {
         const service = String((a.entree ?? {}).service ?? "");
-        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service) : [];
+        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service).filter(tiersPermis) : [];
         for (const o of neufs) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
         resultats.push(
           neufs.length
@@ -262,11 +274,11 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       }
       // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert : le même sas, le même contrôle ; son service
       // est ouvert pour la suite (le fil ne garde jamais l'appel d'un outil absent de la liste).
-      if (ouvreur && estTiers(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
+      if (ouvreur && estTiers(a.nom) && permis(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
         const service = a.nom.slice(2, a.nom.indexOf("__"));
-        for (const o of outilsDe(m, service)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+        for (const o of outilsDe(m, service).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
       }
-      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m)] : offerts, t.origine, id, t.nouveaux, aLu, aLuTiers);
+      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts, t.origine, id, t.nouveaux, aLu, aLuTiers);
       actions.push(r.action);
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.
