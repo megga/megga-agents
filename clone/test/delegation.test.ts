@@ -329,7 +329,7 @@ describe("confier une demande à un agent", () => {
     expect(resultat(2, r, BORNES)).toEqual({ agent: 2, status: "cut", cut: "tours", done: ["archiver_mail"], pending: [7], answer: "Voilà." });
   });
 
-  it("une panne de la tâche de l'agent ne fait pas tomber la demande : un échec pour le clone, la suite attend l'accord", async () => {
+  it("une panne de la tâche de l'agent ne fait pas tomber la demande : un statut inconnu pour le clone, la suite attend l'accord", async () => {
     const { titulaire } = await titulaireAvecAgent("delegation-panne@exemple.fr");
     const r = await vrai(titulaire, async (m) => {
       const c = m.c.bind(m);
@@ -344,7 +344,7 @@ describe("confier une demande à un agent", () => {
       }
     });
     expect(r).toMatchObject({ erreur: true, actions: [], lu: { aLu: true, aLuTiers: true } });
-    expect(JSON.parse(r.contenu)).toMatchObject({ agent: 2, status: "failed" });
+    expect(JSON.parse(r.contenu)).toMatchObject({ agent: 2, status: "unknown" });
     expect(await compteur(titulaire, "delegations_pannes")).toBe(1);
   });
 
@@ -365,7 +365,7 @@ describe("confier une demande à un agent", () => {
     });
     const enAttente = (await lignes(titulaire, "SELECT id FROM a_valider")).map((v) => v.id);
     expect(enAttente).toHaveLength(1);
-    expect(JSON.parse(r.contenu)).toEqual({ agent: 2, status: "failed", done: [], pending: enAttente, answer: "" });
+    expect(JSON.parse(r.contenu)).toEqual({ agent: 2, status: "unknown", done: [], pending: enAttente, answer: "" });
     // La tâche du clone garde ce qui attend l'accord (elle n'est pas rendue) et reste sur les modèles maison.
     expect(r.actions).toEqual([{ outil: "envoyer_mail", decision: "proposer", aValider: enAttente[0], agent: 2 }]);
     expect(r.route).toBe("maison");
@@ -382,7 +382,7 @@ describe("confier une demande à un agent", () => {
       await episode(m, "t2", "envoyer", 'envoyer_mail {"a":"x"}', "incertain");
       return [await bilan(m, "t1"), await bilan(m, "t2")];
     });
-    expect(net).toEqual({ status: "failed", done: ["archiver_mail"], pending: [], actions: [{ outil: "archiver_mail", decision: "agir" }] });
+    expect(net).toEqual({ status: "unknown", done: ["archiver_mail"], pending: [], actions: [{ outil: "archiver_mail", decision: "agir" }] });
     expect(douteux).toEqual({ status: "unknown", done: [], pending: [], actions: [] });
     // Un résumé illisible, une lecture en panne : jamais une erreur, un statut inconnu.
     const illisible = await vrai(titulaire, async (m) => {

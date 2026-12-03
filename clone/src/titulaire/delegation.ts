@@ -132,8 +132,9 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES): Promise<(
           route: "maison",
         };
       }
-      // Une écriture restée sans réponse, ou un appel tiers refusé dont les arguments sont partis : elle a pu se faire.
-      const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec')", tache.id as string) > 0;
+      // Une écriture restée sans réponse, ou un appel tiers refusé dont les arguments sont partis : elle a pu se faire (une
+      // lecture refusée, non : rien n'a pu se faire).
+      const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec') AND genre <> 'lire'", tache.id as string) > 0;
       // Une borne l'a arrêté avant qu'il mène quoi que ce soit (ni action, ni proposition, ni lecture, ni observation : que des
       // refus, et rien d'incertain) : la délégation n'est pas facturée.
       if (r.coupure) m.compter("delegations_coupees");
@@ -200,20 +201,17 @@ export function resultat(agent: number, r: ResultatTache, bornes: Bornes, douteu
 
 /**
  * Ce qu'une tâche d'agent tombée en panne a laissé : les actions faites (le journal), celles qui attendent l'accord (la file),
- * et ces mêmes actions pour la tâche du clone. Une action qui a pu se faire (« incertaine », ou un appel tiers refusé dont
- * les arguments sont partis), un résumé illisible, une lecture en panne : le statut est « unknown ».
+ * et ces mêmes actions pour la tâche du clone. Le statut est toujours « unknown » : une panne a pu tomber entre une action
+ * faite et son inscription au journal.
  */
-export async function bilan(m: Magasin, tache: string): Promise<{ status: "failed" | "unknown"; done: string[]; pending: number[]; actions: ActionMenee[] }> {
+export async function bilan(m: Magasin, tache: string): Promise<{ status: "unknown"; done: string[]; pending: number[]; actions: ActionMenee[] }> {
   try {
     const done: string[] = [];
     const actions: ActionMenee[] = [];
-    let douteux = false;
     for (const e of m.sql<{ genre: string; resume_c: string; resultat: string }>("SELECT genre, resume_c, resultat FROM episodes WHERE tache = ? ORDER BY id", tache)) {
-      if (e.resultat === "incertain" || e.resultat === "echec") douteux = true;
-      else if (e.resultat === "fait" && e.genre !== "lire") {
+      if (e.resultat === "fait" && e.genre !== "lire") {
         const outil = (await m.d(e.resume_c, "episodes:resume").catch(() => "")).split(" ")[0];
-        if (!outil) douteux = true;
-        else {
+        if (outil) {
           done.push(outil);
           actions.push({ outil, decision: "agir" });
         }
@@ -221,7 +219,7 @@ export async function bilan(m: Magasin, tache: string): Promise<{ status: "faile
     }
     const file = m.sql<{ id: number; outil: string }>("SELECT id, outil FROM a_valider WHERE tache = ? ORDER BY id", tache);
     for (const v of file) actions.push({ outil: v.outil, decision: "proposer", aValider: v.id });
-    return { status: douteux ? "unknown" : "failed", done, pending: file.map((v) => v.id), actions };
+    return { status: "unknown", done, pending: file.map((v) => v.id), actions };
   } catch {
     return { status: "unknown", done: [], pending: [], actions: [] };
   }
