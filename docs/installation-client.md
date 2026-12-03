@@ -36,7 +36,7 @@ Les secrets restent chez lui : en variables, ou en fichiers montés par Docker, 
 | `META_TOKEN` | répondre sur WhatsApp |
 | `META_APP_SECRET` | vérifier que chaque webhook vient de Meta |
 | `META_VERIFY_TOKEN` | l'abonnement du webhook (choisi par le client) |
-| `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` (si le client est réglé sur Gemini), `DEEPSEEK_API_KEY` | les modèles |
+| `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `DEEPSEEK_API_KEY` | les modèles |
 | `ELEVENLABS_API_KEY` | facultatif : écouter les vocaux et répondre de vive voix |
 | `GESTIONNAIRES` | facultatif, avec des rôles (lot 7.1) : les numéros des gens du client et leur compte dans la gestion du site, en JSON `{"+41…": "compte"}` |
 | `GESTION_CLE` | facultatif, avec une gestion de site (lot 7.1) : la clé partagée avec ce site |

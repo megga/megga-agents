@@ -49,7 +49,7 @@ interface Fil {
   natif: Anthropic.Beta.Messages.BetaMessageParam[];
   /** Chez Google : les messages pseudonymisés à son format, ajoutés de même (google.ts). */
   google?: ContenuGoogle[];
-  /** Chez Google : le nom de chaque appel d'outil, par identifiant, pour lui rendre son résultat. */
+  /** Chez Google : le nom de chaque appel d'outil qui attend son résultat, par identifiant, pour le lui rendre. */
   appelsGoogle?: Record<string, AppelGoogle>;
   /** Ce que le détecteur d'entités a trouvé dans la tâche (lot C3.3), masqué à chaque tour, et les textes déjà lus. */
   detectes?: Connu[];
@@ -87,7 +87,9 @@ function versGoogle(fil: ContenuGoogle[], ajouts: Anthropic.Beta.Messages.BetaMe
     const parts: PartGoogle[] = blocs.flatMap((b): PartGoogle[] => {
       if (b.type === "text") return [{ text: b.text }];
       if (b.type === "tool_result") {
-        const a = appels[b.tool_use_id];
+        const a = Object.hasOwn(appels, b.tool_use_id) ? appels[b.tool_use_id] : undefined;
+        // Son résultat rendu, l'appel quitte la table : elle ne garde que ceux qui attendent encore.
+        delete appels[b.tool_use_id];
         const contenu = typeof b.content === "string" ? b.content : JSON.stringify(b.content ?? "");
         return [{ functionResponse: { ...(a?.natif ? { id: b.tool_use_id } : {}), name: a?.nom ?? "inconnu", response: b.is_error ? { error: contenu } : { output: contenu } } }];
       }
@@ -281,7 +283,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const appeler = async (p: Palier): Promise<Sortie> => {
           const s: Sortie =
             fournisseur === "google"
-              ? await appelerGoogle(this.env, p, systemeTour, fil.google ?? [], req.outils, moteur.reflexion[p])
+              ? await appelerGoogle(this.env, p, systemeTour, fil.google ?? [], req.outils, moteur.reflexion[p], fil.appelsGoogle ?? {})
               : await appelerExterieur(this.env, p, systemeTour, fil.natif, req.outils, moteur.reflexion[p]);
           paye = cout(prixDe(p, s.long), s.usage);
           appels.push({ palier: p, cout: paye });
@@ -359,6 +361,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // jamais montrée ni envoyée, n'est pas contrôlée. Le fil garde la réponse neutre : le modèle la relit ensuite.
     const tu = req.lecture ? { blocs, tu: false } : taire(blocs, req.langue, req.connus);
     if (tu.tu) {
+      // Les appels tus ne recevront jamais de résultat : ils quittent la table de Google.
+      for (const b of blocs) if (b.type === "outil" && fil.appelsGoogle) delete fil.appelsGoogle[b.id];
       blocs = tu.blocs;
       arret = "fin";
       if (route === "exterieur" && fournisseur === "google") {

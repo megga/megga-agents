@@ -52,8 +52,22 @@ export interface SortieGoogle {
 
 // Les fins qui sont un refus du modèle ou de ses filtres : la montée d'un palier peut les surmonter.
 const REFUS = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "LANGUAGE", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]);
-// Les statuts qu'on réessaie (deux fois au plus, comme le SDK de Claude) : trop de requêtes, une panne passagère.
+// Les statuts qu'on réessaie (deux fois au plus, comme le SDK de Claude) : trop de requêtes, une panne passagère. Seulement
+// sur un statut reçu : un délai dépassé ou une coupure du réseau a peut-être été traité, donc facturé, chez Google.
 const REESSAYER = new Set([408, 429, 500, 502, 503, 504]);
+// Le temps d'un essai et celui de tout l'appel, reprises comprises.
+const DELAI_ESSAI = 120_000;
+const DELAI_TOTAL = 180_000;
+// Un 429 qui demande d'attendre plus longtemps n'est pas réessayé.
+const ATTENTE_MAX = 10_000;
+
+/** L'attente demandée par Retry-After (en secondes ou en date), en millisecondes ; null si l'en-tête est absent ou illisible. */
+export function attenteDemandee(valeur: string | null, maintenant = Date.now()): number | null {
+  if (valeur === null || !valeur.trim()) return null;
+  if (/^\d+$/.test(valeur.trim())) return Number(valeur.trim()) * 1000;
+  const date = Date.parse(valeur);
+  return Number.isNaN(date) ? null : Math.max(0, date - maintenant);
+}
 
 interface ReponseGoogle {
   candidates?: { content?: { parts?: PartGoogle[] }; finishReason?: string }[];
@@ -61,15 +75,27 @@ interface ReponseGoogle {
   usageMetadata?: { promptTokenCount?: number; cachedContentTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
 }
 
-/** Les blocs neutres d'une réponse : le texte et les appels d'outils ; la réflexion et les signatures restent au fil. */
-function versBlocs(parts: PartGoogle[]): { blocs: Bloc[]; appels: Record<string, AppelGoogle> } {
+/** Un appel d'outil lisible : un nom non vide, des arguments en objet (absents : aucun). */
+const appelLisible = (f: unknown): boolean => {
+  if (!f || typeof f !== "object") return false;
+  const { name, args } = f as { name?: unknown; args?: unknown };
+  return typeof name === "string" && name.length > 0 && (args === undefined || (!!args && typeof args === "object" && !Array.isArray(args)));
+};
+
+/**
+ * Les blocs neutres d'une réponse : le texte et les appels d'outils ; la réflexion et les signatures restent au fil. Un
+ * identifiant déjà pris (dans la réponse, ou par un appel du fil qui attend son résultat) n'écrase rien : l'appel en reçoit
+ * un neuf, comme un appel sans identifiant.
+ */
+function versBlocs(parts: PartGoogle[], pris: Record<string, AppelGoogle>): { blocs: Bloc[]; appels: Record<string, AppelGoogle> } {
   const blocs: Bloc[] = [];
   const appels: Record<string, AppelGoogle> = {};
   for (const p of parts) {
     if (p.thought) continue;
     if (p.functionCall) {
-      const id = p.functionCall.id || `appel_${crypto.randomUUID()}`;
-      appels[id] = { nom: p.functionCall.name, natif: !!p.functionCall.id };
+      const recu = typeof p.functionCall.id === "string" && p.functionCall.id && !Object.hasOwn(pris, p.functionCall.id) && !Object.hasOwn(appels, p.functionCall.id) ? p.functionCall.id : null;
+      const id = recu ?? `appel_${crypto.randomUUID()}`;
+      appels[id] = { nom: p.functionCall.name, natif: recu !== null };
       blocs.push({ type: "outil", id, nom: p.functionCall.name, entree: (p.functionCall.args ?? {}) as Record<string, unknown> });
     } else if (typeof p.text === "string" && p.text) blocs.push({ type: "texte", texte: p.text });
   }
@@ -85,6 +111,8 @@ export async function appelerGoogle(
   contents: ContenuGoogle[],
   outils: OutilDef[],
   reflexion: Reflexion = "moyen",
+  /** Les appels du fil qui attendent encore leur résultat : leurs identifiants sont pris. */
+  pris: Record<string, AppelGoogle> = {},
 ): Promise<SortieGoogle> {
   const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
   const vide = (arret: SortieGoogle["arret"]): SortieGoogle => ({ contenu: [], blocs: [], arret, usage, long: false, appels: {} });
@@ -98,26 +126,41 @@ export async function appelerGoogle(
   });
 
   let reponse: ReponseGoogle | null = null;
-  let statut: number | "réseau" = "réseau";
+  let statut: number | "réseau" | "illisible" = "réseau";
+  const fin = Date.now() + DELAI_TOTAL;
   for (let essai = 0; essai < 3; essai++) {
-    if (essai) await attendre(300 * essai);
+    let r: Response;
     try {
-      const r = await fetch(`${base}/v1beta/models/${encodeURIComponent(modeleGoogle(env, palier))}:generateContent`, {
+      r = await fetch(`${base}/v1beta/models/${encodeURIComponent(modeleGoogle(env, palier))}:generateContent`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
         body: corps,
-        signal: AbortSignal.timeout(300_000),
+        signal: AbortSignal.timeout(Math.min(DELAI_ESSAI, Math.max(1, fin - Date.now()))),
       });
-      statut = r.status;
-      if (r.ok) {
-        reponse = (await r.json()) as ReponseGoogle;
-        break;
-      }
-      await r.body?.cancel();
-      if (!REESSAYER.has(r.status)) break;
     } catch {
+      // Un délai dépassé ou une coupure : la requête a peut-être été traitée, et facturée. Pas de reprise.
       statut = "réseau";
+      break;
     }
+    statut = r.status;
+    if (r.ok) {
+      // Une réponse 200 est déjà facturée : illisible, elle devient une erreur, jamais une seconde requête.
+      try {
+        const v: unknown = await r.json();
+        if (v && typeof v === "object" && !Array.isArray(v)) reponse = v as ReponseGoogle;
+        else statut = "illisible";
+      } catch {
+        statut = "illisible";
+      }
+      break;
+    }
+    const demandee = r.status === 429 ? attenteDemandee(r.headers.get("retry-after")) : null;
+    await r.body?.cancel();
+    if (!REESSAYER.has(r.status) || essai === 2) break;
+    const attente = demandee ?? 300 * (essai + 1);
+    // Une attente trop longue, ou qui ne laisse plus le temps d'un essai : l'appel s'arrête là.
+    if (attente > ATTENTE_MAX || Date.now() + attente >= fin) break;
+    await attendre(attente);
   }
   if (!reponse) {
     // Une erreur du fournisseur : son genre seulement, jamais le contenu de la requête.
@@ -131,19 +174,23 @@ export async function appelerGoogle(
   usage.entree = Math.max(0, (u.promptTokenCount ?? 0) - usage.cache);
   usage.sortie = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
 
-  const candidat = reponse.candidates?.[0];
-  if (!candidat) return vide(reponse.promptFeedback?.blockReason ? "refus" : "erreur");
-  const raison = candidat.finishReason ?? "";
-  let parts = candidat.content?.parts ?? [];
+  const candidat = Array.isArray(reponse.candidates) ? reponse.candidates[0] : undefined;
+  if (!candidat || typeof candidat !== "object") return vide(reponse.promptFeedback?.blockReason ? "refus" : "erreur");
+  const raison = typeof candidat.finishReason === "string" ? candidat.finishReason : "";
+  const brutes = candidat.content?.parts;
+  let parts = Array.isArray(brutes) ? brutes.filter((p): p is PartGoogle => !!p && typeof p === "object") : [];
+  // Un appel d'outil illisible (sans nom, des arguments qui ne sont pas un objet) : toute la réponse est une erreur.
+  const illisible = parts.some((p) => p.functionCall !== undefined && !appelLisible(p.functionCall));
   let arret: SortieGoogle["arret"];
-  if (raison === "STOP" || raison === "") arret = parts.some((p) => p.functionCall) ? "outils" : "fin";
+  if (illisible) arret = "erreur";
+  else if (raison === "STOP" || raison === "") arret = parts.some((p) => p.functionCall) ? "outils" : "fin";
   else if (REFUS.has(raison)) arret = "refus";
   else arret = "erreur";
   if (arret === "refus" || arret === "erreur") {
-    if (raison !== "MAX_TOKENS") console.log(JSON.stringify({ passerelle: "arret-exterieur", fournisseur: "google", raison: raison.slice(0, 40) }));
+    if (raison !== "MAX_TOKENS" || illisible) console.log(JSON.stringify({ passerelle: "arret-exterieur", fournisseur: "google", raison: illisible ? "appel-illisible" : raison.slice(0, 40) }));
     // Un appel d'outil d'une réponse interrompue n'aurait jamais de résultat : il ne part pas, et n'entre pas au fil.
-    parts = parts.filter((p) => !p.functionCall);
+    parts = parts.filter((p) => p.functionCall === undefined);
   }
-  const { blocs, appels } = versBlocs(parts);
+  const { blocs, appels } = versBlocs(parts, pris);
   return { contenu: parts, blocs, arret, usage, long: false, appels };
 }

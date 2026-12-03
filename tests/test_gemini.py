@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from atelier import regles
 from noyau import config as configuration
+from noyau.config import EFFORTS
 from noyau.agent import construire, modele
 from noyau.suivi import sortie_payee
 from test_lot2 import conf
@@ -30,15 +31,15 @@ def test_les_modeles_de_google_se_construisent(nom):
 
 def test_l_echelle_de_reflexion_est_commune():
     for francais, anglais in (("bas", "low"), ("moyen", "medium"), ("haut", "high")):
-        m = conf(modeles={"principal": "gemini-4-carbon", "effort": francais}).modeles
+        m = conf(modeles={"principal": "gemini-4-carbon", "effort": EFFORTS[francais]}).modeles
         assert m.effort == anglais
         assert modele(m.principal, CLE, m.jetons, m.reflexion, m.effort).thinking_level == anglais
-        c = conf(modeles={"effort": francais}).modeles  # le même réglage, chez Claude
+        c = conf(modeles={"effort": EFFORTS[francais]}).modeles  # le même réglage, chez Claude
         assert modele(c.principal, CLE, c.jetons, c.reflexion, c.effort).output_config == {"effort": anglais}
-    # La forme d'avant (low, medium, high) reste lue ; rien d'autre n'entre.
-    assert conf(modeles={"effort": "medium"}).modeles.effort == "medium"
-    with pytest.raises(ValidationError):
-        conf(modeles={"effort": "extreme"})
+    # La configuration garde la forme du schéma partagé avec le clone : rien d'autre n'entre, le français non plus.
+    for refuse in ("extreme", "moyen"):
+        with pytest.raises(ValidationError):
+            conf(modeles={"effort": refuse})
     # Four Seasons garde sa réflexion telle quelle.
     fsp = configuration.lire("clients/four-seasons-properties.yaml").modeles
     assert fsp.reflexion is True and fsp.effort == "medium" and fsp.principal.startswith("claude-")

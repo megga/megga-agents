@@ -45,8 +45,8 @@ class Strict(BaseModel):
 PETIT_CLAUDE = "claude-haiku-5-5"
 # Le petit modèle de Google : il lit le texte, les images et la vidéo, comme Claude Haiku (photos.decrire, le juge).
 PETIT_GEMINI = "gemini-3.5-flash-lite"
-# L'échelle de la réflexion, la même pour tous les fournisseurs : bas, moyen, haut (ou low, medium, high, la forme des
-# configurations écrites avant le 03.12.2026). Rangée sous sa forme anglaise, celle du schéma partagé avec le clone.
+# L'échelle de la réflexion, la même pour tous les fournisseurs : bas, moyen, haut à l'écran, low, medium, high dans la
+# configuration (la forme du schéma partagé avec le clone, clone/commun/config.schema.json).
 EFFORTS = {"bas": "low", "moyen": "medium", "haut": "high"}
 
 
@@ -74,17 +74,12 @@ class Modeles(Strict):
     # Le modèle du fil (noyau/fil.py) ; vide : celui de l'oral (petit()).
     fil: str | None = None
     # Le modèle principal : les jetons d'une réponse, la réflexion et son niveau (parité, D8). `effort` est l'échelle
-    # commune, bas, moyen ou haut (low, medium, high accepté) : output_config.effort chez Claude, thinking_level chez
+    # commune, low, medium ou high (bas, moyen, haut : EFFORTS) : output_config.effort chez Claude, thinking_level chez
     # Gemini. `reflexion` : la réflexion adaptative de Claude ; chez Gemini, qui réfléchit toujours, sans effort réglé,
     # faux le tient au plus bas, vrai le laisse à son niveau par défaut (noyau/agent.py, modele).
     jetons: int = Field(default=4096, ge=1024, le=64000)
     reflexion: bool = False
     effort: Literal["low", "medium", "high"] | None = None
-
-    @field_validator("effort", mode="before")
-    @classmethod
-    def effort_en_francais(cls, v):
-        return EFFORTS.get(v, v) if isinstance(v, str) else v
 
     def petit(self) -> str:
         """Le modèle de l'oral et du fil."""

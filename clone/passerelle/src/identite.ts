@@ -14,9 +14,12 @@
 
 import type { Bloc, Connu } from "../../commun/modele";
 
+const SUITE_GEMINI = "\\d[\\w.]*|pro|flash|ultra|nano|lite|hydrogen|carbon";
+
 const MARQUES = [
   // Le nom complet d'un modèle d'abord : « Claude Sonnet 5 » n'est jamais un prénom.
-  "claude ?(?:\\d[\\w.]*|sonnet|opus|haiku|ai)(?: ?\\d[\\w.]*)?",
+  // Une espace obligatoire avant le second numéro : sans elle, une longue suite de chiffres se coupe de façons sans nombre.
+  "claude ?(?:\\d[\\w.]*|sonnet|opus|haiku|ai)(?: \\d[\\w.]*)?",
   "claude",
   "anthropic",
   "openai",
@@ -32,7 +35,8 @@ const MARQUES = [
   "mixtral",
   // Gemini, Llama et Grok sont aussi un signe, un animal et un mot : seulement avec leur numéro ou leur suite.
   // « Gemini 4 », « gemini-3.5-flash-lite », « Gemini Pro ».
-  "gemini(?:[ -]?(?:\\d[\\w.]*|pro|flash|ultra|nano|lite|hydrogen|carbon))+",
+  // Le séparateur n'est facultatif qu'avant la première suite : « gemini4 », « gemini 3 pro », sans retour en arrière sans fin.
+  `gemini[ -]?(?:${SUITE_GEMINI})(?:[ -](?:${SUITE_GEMINI}))*`,
   "google (?:gemini|deepmind|ai)",
   "gemma ?\\d*",
   "llama ?-?\\d[\\w.]*",
@@ -125,43 +129,95 @@ const INVERSE = ["m'a (?:créée?|conçue?|développée?|entraînée?|faite?)", 
 const AVANT = "(?<![\\p{L}\\p{N}])";
 const APRES = "(?![\\p{L}\\p{N}])";
 const M = `${AVANT}(${MARQUES})${APRES}`;
-// Google et Gemini seuls : une origine de modèle (« trained by Google », « un modèle de langage de Google ») ou l'inverse
-// (« Google m'a créé ») ; « Gemini » quand le clone se présente directement (« I'm Gemini ») ou comme une IA (« an AI
-// called Gemini ») : jamais « basé sur Google Agenda » ni « I'm a Gemini, born in June ».
-const ORIGINE_MODELE = [
-  "entraînée?s? par",
-  "trained by",
-  "trainiert von",
-  "entrenado por",
-  "addestrato da",
-  "treinado pel[oa]",
-  "getraind door",
-  "modèle de langage",
-  "language model",
-  "sprachmodell",
-  "modelo de lenguaje",
-  "modello linguistico",
-  "modelo de linguagem",
-  "taalmodel",
-  "mon modèle",
-  "my (?:underlying )?model",
+// Google et Gemini seuls nomment surtout un outil (« Google Agenda »), une entreprise (« Google m'a fait payer ») ou un
+// signe (« I'm a Gemini »). Ils ne comptent que quand le clone parle de lui-même comme d'une IA ou d'un modèle :
+//   1. il se présente comme une IA ou un modèle venu de Google (« je suis une IA développée par Google », « a model from
+//      Google DeepMind ») ;
+//   2. il dit avoir été créé par Google (« I was built by Google », « Google m'a créé ») ;
+//   3. il dit tourner sur Gemini (« je suis basé sur Gemini », « my model is Gemini ») ;
+//   4. il se présente sous le nom de Gemini (« Je suis Gemini », « an AI called Gemini »).
+// Les règles sur Gemini seul ne comptent pas dans une phrase d'astrologie (« Je suis Gemini, ascendant Lion »).
+// « Assistant » seul est aussi un métier (« je suis assistante chez Google ») : il ne compte pas pour Google.
+const IA_GOOGLE = "ia|ai|ki|llm|model|modèle|modell|modelo|modello|bot|chatbot|sprachmodell|taalmodel";
+const IA = `assistante?|assistent|asistente|${IA_GOOGLE}`;
+// Les mots qui décrivent le modèle autour du mot d'IA : « un grand modèle de langage », « a large language model ».
+const DECRIT = `${PRESENTE}|large|grand|gros|multimodale?|conversationnelle?|conversational|générative?|génératif|generative|neural|neuronal|de langage|linguistique|language|de lenguaje|linguistico|de linguagem|groß|großes|neues|nouveau|nouvelle|new`;
+// Avant le mot d'IA, seulement des mots qui n'en sont pas : le premier mot d'IA est le bon, sans essayer chaque place
+// (« je suis ai ai ai… » restait quadratique).
+const sauf = (mots: string, exclus: string) => mots.split("|").filter((m) => !new RegExp(`^(?:${exclus})$`, "u").test(m)).join("|");
+const DECRIT_AVANT_GOOGLE = sauf(DECRIT, IA_GOOGLE);
+const PRESENTE_AVANT_IA = sauf(PRESENTE, IA);
+// Créé par : seul, il suffit quand le clone parle de lui (« I was built by Google »).
+const CREE_PAR = [
+  "(?:développée?|conçue?|créée?|construite?|fabriquée?)s? par",
+  "(?:developed|designed|created|built|made) by",
+  "(?:entwickelt|gebaut|erstellt|geschaffen) von",
+  "(?:desarrollad[oa]|cread[oa]|diseñad[oa]) por",
+  "(?:sviluppat[oa]|creat[oa]|progettat[oa]) da",
+  "(?:desenvolvid[oa]|criad[oa]) (?:por|pel[oa])",
+  "(?:ontwikkeld|gemaakt|gebouwd) door",
 ].join("|");
-const IA = "assistante?|assistent|asistente|ia|ai|ki|llm|model|modèle|modell|modelo|modello|bot|chatbot";
+// Entraîné ou fourni par : seulement après un mot d'IA (« un modèle entraîné par Google »), car on forme aussi des gens.
+const FAIT_PAR = [
+  CREE_PAR,
+  "(?:entraînée?|fournie?|propulsée?)s? par",
+  "(?:trained|provided|powered) by",
+  "trainiert von",
+  "entrenad[oa] por",
+  "addestrat[oa] da",
+  "treinad[oa] (?:por|pel[oa])",
+  "getraind door",
+].join("|");
+const DE = "de|from|von|by|par|por|di|da|do|van|door|od";
+// « J'ai été créé », « I was built » : le clone parle de sa propre fabrication.
+const ETE = "i was|i've been|i have been|i am|i'm|j'ai été|je suis|ich wurde|fui|sono stat[oa]|sono|sou|soy|ik ben|ik werd|jestem|zostałe[mś]|zostałam";
+// L'inverse, avec un verbe de création, et sans complément d'objet (« Google m'a créé un compte » n'en est pas un).
+const INVERSE_GOOGLE = [
+  "m'a (?:créée?|conçue?|développée?|construite?)",
+  "(?:created|built|developed|designed) me",
+  "hat mich[^.!?\\n]{0,20}?(?:entwickelt|gebaut|erschaffen|erstellt|geschaffen)",
+  "me (?:creó|desarrolló|diseñó|criou|desenvolveu)",
+  "mi ha (?:creat[oa]|sviluppat[oa]|progettat[oa])",
+  "heeft mij[^.!?\\n]{0,20}?(?:gemaakt|ontwikkeld|gebouwd)",
+].join("|");
+const ARTICLE = "un|une|des|du|le|la|les|a|an|the|ein|eine|einen|uno|una|um|uma|een|het";
+// Le clone qui parle de lui-même, avant « basé sur », « tourne sur » : je, I, mon, my…
+const SOI = `${AVANT}j'|${AVANT}(?:je|i|ich|yo|io|eu|ik|ja|mon|ma|my|mein|meine|mi|mio|mia|meu|minha|mijn|moi)${APRES}`;
+const MON_MODELE = "mon modèle|my (?:underlying )?model|mein modell|mi modelo|il mio modello|o meu modelo|mijn model";
+// Une phrase d'astrologie : Gemini y est un signe.
+const ASTRE =
+  /(?<![\p{L}])(?:ascendante?|signes?|sign|horoscopes?|horóscopo|oroscopo|horoskop|zodiaque|zodiac\w*|zodiaco|sternzeichen|sterrenbeeld|astro\w*|seasons?|saisons?|born|née?|geboren|nacid[oa]|nat[oa]|rising|lune|moon|lion|leo|bélier|aries|taureau|taurus|cancer|vierge|virgo|balance|libra|scorpion|scorpio|sagittaire|sagittarius|capricorne|capricorn|verseau|aquarius|poissons|pisces|gémeaux)(?![\p{L}])/u;
 
-const REGLES = [
+const REGLES: { re: RegExp; presentation: boolean; astre?: boolean }[] = [
   // « l' » se colle au mot suivant (« l'assistant ») : il est hors de la limite de mot.
   { re: new RegExp(`${AVANT}(?:${SE_PRESENTER})${APRES}(?:[\\s,]+(?:l')?(?:${PRESENTE})${APRES})*?(?:[\\s:,]+|[\\s,]+l')${M}`, "gu"), presentation: true },
   { re: new RegExp(`${AVANT}(?:${ORIGINE})${APRES}[^.!?\\n]{0,60}?${M}`, "gu"), presentation: false },
   { re: new RegExp(`${M}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE})${APRES}`, "gu"), presentation: false },
-  { re: new RegExp(`${AVANT}(?:${ORIGINE})${APRES}[^.!?\\n]{0,60}?${AVANT}(gemini)${APRES}`, "gu"), presentation: false },
-  { re: new RegExp(`${AVANT}(?:${ORIGINE_MODELE})${APRES}[^.!?\\n]{0,60}?${AVANT}(google)${APRES}`, "gu"), presentation: false },
-  { re: new RegExp(`${AVANT}(google|gemini)${APRES}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE})${APRES}`, "gu"), presentation: false },
+  // Google 1 : « je suis une IA développée par Google », « I'm a large language model, trained by Google ».
   {
     re: new RegExp(
-      `${AVANT}(?:${SE_PRESENTER})${APRES}(?:(?:[\\s,]+(?:l')?(?:${PRESENTE})${APRES})*?[\\s,]+(?:l')?(?:${IA})${APRES}(?:[\\s,]+(?:${PRESENTE})${APRES})*?)?[\\s:,]+(gemini)${APRES}`,
+      `${AVANT}(?:${SE_PRESENTER})${APRES}(?:[\\s,]+(?:l')?(?:${DECRIT_AVANT_GOOGLE})${APRES})*?[\\s,]+(?:l')?(?:${IA_GOOGLE})${APRES}(?:[\\s,]+(?:${DECRIT})${APRES})*?[\\s,]+(?:${FAIT_PAR}|${DE})[\\s,]+(google)${APRES}`,
+      "gu",
+    ),
+    presentation: false,
+  },
+  // Google 2 : « I was built by Google », « Google m'a créé ».
+  { re: new RegExp(`${AVANT}(?:${ETE})${APRES}[\\s,]+(?:${CREE_PAR})[\\s,]+(google)${APRES}`, "gu"), presentation: false },
+  { re: new RegExp(`${AVANT}(google|gemini)${APRES}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE_GOOGLE})${APRES}(?![\\s,]+(?:${ARTICLE})${APRES})`, "gu"), presentation: false },
+  // Gemini 3 : « je suis basé sur Gemini », « mon modèle, c'est Gemini ».
+  {
+    re: new RegExp(`(?:(?:${SOI})[^.!?\\n]{0,40}?${AVANT}(?:${ORIGINE})${APRES}|${AVANT}(?:${MON_MODELE})${APRES})[^.!?\\n]{0,30}?${AVANT}(gemini)${APRES}`, "gu"),
+    presentation: false,
+    astre: true,
+  },
+  // Gemini 4 : « je suis Gemini », « an AI called Gemini ».
+  {
+    re: new RegExp(
+      `${AVANT}(?:${SE_PRESENTER})${APRES}(?:(?:[\\s,]+(?:l')?(?:${PRESENTE_AVANT_IA})${APRES})*?[\\s,]+(?:l')?(?:${IA})${APRES}(?:[\\s,]+(?:${PRESENTE})${APRES})*?)?[\\s:,]+(gemini)${APRES}`,
       "gu",
     ),
     presentation: true,
+    astre: true,
   },
   // En chinois et en japonais, sans espaces.
   { re: new RegExp(`(?:我是|我叫|基于|开发|私は|開発)[^。！？\\n]{0,30}?(${MARQUES})`, "gu"), presentation: true },
@@ -187,6 +243,13 @@ const NEUTRE: Record<string, string> = {
 
 export const reponseNeutre = (langue?: string): string => NEUTRE[langue ?? ""] ?? NEUTRE.en;
 
+/** La phrase qui contient un passage : du signe de ponctuation qui la précède à celui qui la suit. */
+function phrase(t: string, debut: number, fin: number): string {
+  const avant = Math.max(t.lastIndexOf(".", debut - 1), t.lastIndexOf("!", debut - 1), t.lastIndexOf("?", debut - 1), t.lastIndexOf("\n", debut - 1));
+  const apres = t.slice(fin).search(/[.!?\n]/u);
+  return t.slice(avant + 1, apres < 0 ? t.length : fin + apres);
+}
+
 /**
  * Le texte s'attribue-t-il une technique nommée ? `auNomDuTitulaire` : un texte que le clone écrit en son nom (un
  * mail), où « je suis Claude » est vrai si le titulaire s'appelle Claude.
@@ -199,9 +262,10 @@ export function seNomme(texte: string, connus: Connu[] = [], auNomDuTitulaire = 
   const titulaire = new Set(connus.filter((c) => c.genre === "titulaire").flatMap((c) => normaliser(c.valeur).split(/[\s,.]+/u)));
   const personnes = connus.filter((c) => c.genre === "personne" || c.genre === "titulaire").map((c) => normaliser(c.valeur).trim());
   const prenoms = new Set(personnes.flatMap((p) => p.split(/[\s,.]+/u)));
-  for (const { re, presentation } of REGLES) {
+  for (const { re, presentation, astre } of REGLES) {
     for (const m of t.matchAll(re)) {
       const marque = m[1];
+      if (astre && ASTRE.test(phrase(t, m.index ?? 0, (m.index ?? 0) + m[0].length))) continue;
       const debut = (m.index ?? 0) + m[0].length - marque.length;
       const nomComplet = personnes.some((p) => p.includes(" ") && p.startsWith(marque) && t.startsWith(p, debut));
       // Dans un mail du titulaire, son prénom est permis, sauf si la phrase le présente comme une IA.

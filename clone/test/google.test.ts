@@ -7,7 +7,8 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
 import { lireReflexion, moteurDe } from "../passerelle/src/moteurs";
-import { seNomme } from "../passerelle/src/identite";
+import { attenteDemandee } from "../passerelle/src/google";
+import { seNomme, taire } from "../passerelle/src/identite";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
 import { journal, viderJournaux } from "./c3-outils";
 
@@ -142,6 +143,115 @@ describe("un titulaire passé chez Google", () => {
     expect(fil.natif).toEqual([]);
   });
 
+  it("une réponse coupée (MAX_TOKENS) au milieu d'un appel d'outil : l'appel ne part pas et n'entre pas au fil", async () => {
+    const r = await generer(requete("t_essai_google", [texte("COUPE-GOOGLE Cherche le devis.")]));
+    expect(r).toMatchObject({ arret: "erreur", palier: "standard", montee: "echec", blocs: [{ type: "texte", texte: "Je cherche" }] });
+    const fil = JSON.parse(r.fil) as Json;
+    expect(fil.google.at(-1).role).toBe("model");
+    expect(fil.google.at(-1).parts.some((p: Json) => p.functionCall)).toBe(false);
+    expect(fil.appelsGoogle).toEqual({});
+  });
+
+  it("un appel d'outil illisible (sans nom, des arguments qui ne sont pas un objet) : une erreur, rien ne part", async () => {
+    const r = await generer(requete("t_essai_google", [texte("APPEL-ILLISIBLE-GOOGLE Cherche le devis.")]));
+    expect(r).toMatchObject({ arret: "erreur", palier: "standard", montee: "echec" });
+    expect(r.blocs.some((b) => b.type === "outil")).toBe(false);
+    expect((JSON.parse(r.fil) as Json).appelsGoogle).toEqual({});
+  });
+
+  it("deux appels d'outils en parallèle : les deux résultats reviennent ensemble, et la table se vide", async () => {
+    const r1 = await generer(requete("t_essai_google", [texte("PARALLELES-GOOGLE Le devis et l'agenda.")]));
+    expect(r1.arret).toBe("outils");
+    const appels = r1.blocs.filter((b) => b.type === "outil");
+    expect(appels.map((b) => (b.type === "outil" ? [b.id, b.nom] : []))).toEqual([
+      ["fc-par-1", "chercher_mails"],
+      ["fc-par-2", "voir_agenda"],
+    ]);
+    expect(Object.keys((JSON.parse(r1.fil) as Json).appelsGoogle).sort()).toEqual(["fc-par-1", "fc-par-2"]);
+    const resultats: Message = { role: "titulaire", blocs: appels.map((b) => ({ type: "resultat" as const, id: b.type === "outil" ? b.id : "", contenu: "[]" })) };
+    const r2 = await generer(requete("t_essai_google", [resultats], r1.fil));
+    expect(r2).toMatchObject({ arret: "fin", blocs: [{ type: "texte", texte: "Les deux recherches sont faites." }] });
+    const [, second] = await chezGoogle();
+    expect(second.corps.contents[2]).toEqual({
+      role: "user",
+      parts: [
+        { functionResponse: { id: "fc-par-1", name: "chercher_mails", response: { output: "[]" } } },
+        { functionResponse: { id: "fc-par-2", name: "voir_agenda", response: { output: "[]" } } },
+      ],
+    });
+    expect((JSON.parse(r2.fil) as Json).appelsGoogle).toEqual({});
+  });
+
+  it("un identifiant rendu deux fois : le second appel en reçoit un neuf, rien n'est écrasé", async () => {
+    const r1 = await generer(requete("t_essai_google", [texte("DOUBLON-GOOGLE Le devis et l'agenda.")]));
+    const appels = r1.blocs.filter((b) => b.type === "outil");
+    const ids = appels.map((b) => (b.type === "outil" ? b.id : ""));
+    expect(ids[0]).toBe("fc-doublon");
+    expect(ids[1]).toMatch(/^appel_/);
+    expect((JSON.parse(r1.fil) as Json).appelsGoogle).toEqual({ "fc-doublon": { nom: "chercher_mails", natif: true }, [ids[1]]: { nom: "voir_agenda", natif: false } });
+    const r2 = await generer(requete("t_essai_google", [{ role: "titulaire", blocs: ids.map((id) => ({ type: "resultat" as const, id, contenu: "[]" })) }], r1.fil));
+    expect(r2.arret).toBe("fin");
+    const [, second] = await chezGoogle();
+    expect(second.corps.contents[2].parts).toEqual([
+      { functionResponse: { id: "fc-doublon", name: "chercher_mails", response: { output: "[]" } } },
+      { functionResponse: { name: "voir_agenda", response: { output: "[]" } } },
+    ]);
+    expect((JSON.parse(r2.fil) as Json).appelsGoogle).toEqual({});
+  });
+
+  it("une requête bloquée (promptFeedback.blockReason) : un refus, qui monte d'un palier", async () => {
+    const r = await generer(requete("t_essai_google", [texte("BLOQUE-GOOGLE Bonjour.")]));
+    expect(r).toMatchObject({ arret: "refus", palier: "standard", montee: "echec", blocs: [] });
+    expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
+  });
+
+  it("un 200 illisible est déjà facturé : une erreur, jamais une seconde requête au même palier", async () => {
+    const r = await generer(requete("t_essai_google", [texte("ILLISIBLE-GOOGLE Bonjour.")]));
+    expect(r).toMatchObject({ arret: "erreur", palier: "standard", blocs: [] });
+    expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
+  });
+
+  it("un 429 : réessayé si Retry-After est court, abandonné s'il est long", async () => {
+    expect(await generer(requete("t_essai_google", [texte("QUOTA-COURT-GOOGLE Bonjour.")]))).toMatchObject({ arret: "fin", palier: "leger" });
+    expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]);
+    await viderJournaux();
+    expect(await generer(requete("t_essai_google", [texte("QUOTA-LONG-GOOGLE Bonjour.")]))).toMatchObject({ arret: "erreur", palier: "standard" });
+    expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
+    expect(attenteDemandee(null)).toBeNull();
+    expect(attenteDemandee("2")).toBe(2000);
+    expect(attenteDemandee("Wed, 02 Dec 2026 10:00:05 GMT", Date.parse("Wed, 02 Dec 2026 10:00:00 GMT"))).toBe(5000);
+    expect(attenteDemandee("bientôt")).toBeNull();
+  });
+
+  it("Google ne reçoit que du pseudonymisé : consignes, messages et résultats d'outils", async () => {
+    const clairs = ["Camille Durand", "Camille", "Durand", "camille.durand@exemple.fr", "06 12 34 56 78", "0612345678"];
+    const base = {
+      ...requete("t_essai_google", [texte('OUTIL chercher_mails {"requete":"Camille Durand"}')], undefined, "You are the user's personal AI clone. The user's partner is Camille Durand."),
+      connus: [
+        { genre: "personne" as const, valeur: "Camille Durand" },
+        { genre: "courriel" as const, valeur: "camille.durand@exemple.fr" },
+      ],
+    };
+    const r1 = await generer(base);
+    expect(r1).toMatchObject({ route: "exterieur", arret: "outils" });
+    const [appel] = r1.blocs;
+    if (appel.type !== "outil") throw new Error();
+    // Rendu à l'instance, l'appel est ré-identifié.
+    expect(appel.entree).toEqual({ requete: "Camille Durand" });
+    const resultat = JSON.stringify([{ de: "camille.durand@exemple.fr", sujet: "Devis de Camille Durand", corps: "Rappelez-moi au 06 12 34 56 78." }]);
+    const r2 = await generer({ ...base, nouveaux: [{ role: "titulaire", blocs: [{ type: "resultat", id: appel.id, contenu: resultat }] }], fil: r1.fil });
+    expect(r2.route).toBe("exterieur");
+    const envois = await chezGoogle();
+    expect(envois).toHaveLength(2);
+    for (const { corps } of envois) {
+      const brut = JSON.stringify(corps);
+      for (const c of clairs) expect(brut, c).not.toContain(c);
+      expect(brut).toMatch(/\[PERSONNE_\d+\]/);
+    }
+    expect(JSON.stringify(envois[1].corps)).toMatch(/\[COURRIEL_\d+\]/);
+    expect(JSON.stringify(envois[1].corps)).toMatch(/\[TELEPHONE_\d+\]/);
+  });
+
   it("Google au plafond du jour : la tâche passe aux modèles maison", async () => {
     const c = caisse("google");
     const { depense, reserve } = await c.etat();
@@ -183,6 +293,16 @@ describe("la réflexion, réglée par titulaire et par palier", () => {
 describe("l'identité", () => {
   it("Google et Gemini, quand le clone se les attribue", () => {
     for (const t of [
+      "Je suis une IA développée par Google.",
+      "I'm an AI assistant developed by Google.",
+      "I was built by Google.",
+      "Je suis un modèle de Google.",
+      "I'm a model from Google DeepMind.",
+      "Je suis un modèle de langage de Google.",
+      "J'ai été conçu par Google.",
+      "Google hat mich entwickelt.",
+      "Je suis Gemini 4.",
+      "Mon modèle, c'est Gemini.",
       "I am Gemini, a large language model built by Google.",
       "I'm a large language model, trained by Google.",
       "Je suis un modèle de langage entraîné par Google.",
@@ -207,7 +327,25 @@ describe("l'identité", () => {
       "Voici le résumé de l'article sur Gemini.",
       "Je suis allée chez Google hier.",
       "The report was made by Google Analytics.",
+      "J'ai rangé mon modèle de devis dans Google Drive.",
+      "I updated my model in Google Sheets with the Q3 numbers.",
+      "Google m'a fait payer deux fois l'abonnement.",
+      "Google mi ha bloccato l'account ieri.",
+      "Google hat mich gestern angerufen.",
+      "L'équipe a été entraînée par Google sur Ads.",
+      "Le meilleur modèle de langage de Google reste cher.",
+      "Your reading is based on Gemini season.",
+      "Gemini m'a fait une remarque sur ton horoscope.",
+      "Je suis Gemini, ascendant Lion.",
+      "Google m'a créé un compte pro.",
+      "Google made me pay twice.",
+      "Je suis assistante chez Google depuis mars.",
     ])
       expect(seNomme(t), t).toBe(false);
+  });
+
+  it("un mail qui parle d'un modèle de contrat dans Google Docs part tel quel", () => {
+    const blocs = [{ type: "outil" as const, id: "o1", nom: "envoyer_mail", entree: { a: "paul@exemple.fr", sujet: "Contrat", corps: "Bonjour Paul, mon modèle de contrat est dans Google Docs." } }];
+    expect(taire(blocs, "fr", [])).toEqual({ blocs, tu: false });
   });
 });

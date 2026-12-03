@@ -202,18 +202,48 @@ function anthropic(corps) {
 // Le faux Google (generateContent) : la requête est traduite au format de Claude, jouée par les mêmes scénarios, et la
 // réponse rendue au format de Google, une signature de réflexion sur la première part. Chaque tour du modèle renvoyé doit
 // être celui qu'il a rendu, octet pour octet (sinon MISSING_THOUGHT_SIGNATURE, comme chez Google). « PANNE-GOOGLE » : 503 ;
-// « SANS-ID » dans les consignes : des appels d'outils sans identifiant.
+// « SANS-ID » dans les consignes : des appels d'outils sans identifiant. Les autres scénarios, au premier message :
+// « ILLISIBLE-GOOGLE » (un 200 qui n'est pas du JSON), « QUOTA-LONG-GOOGLE » (429, Retry-After d'une heure),
+// « QUOTA-COURT-GOOGLE » (429, Retry-After de 0 s, une fois par modèle), « BLOQUE-GOOGLE » (promptFeedback.blockReason),
+// « COUPE-GOOGLE » (MAX_TOKENS au milieu d'un appel d'outil), « APPEL-ILLISIBLE-GOOGLE » (un appel sans nom),
+// « PARALLELES-GOOGLE » (deux appels dans la même réponse), « DOUBLON-GOOGLE » (deux appels au même identifiant).
 const rendusGoogle = new Map();
+const quotasGoogle = new Set();
 async function gemini(modele, corps) {
   const sys = (corps.systemInstruction?.parts ?? []).map((p) => p.text).join("\n");
   const premier = (corps.contents[0]?.parts ?? []).map((p) => p.text ?? "").join("\n");
   if (/PANNE-GOOGLE/.test(premier)) return json({ error: { code: 503, status: "UNAVAILABLE" } }, 503);
+  if (/ILLISIBLE-GOOGLE/.test(premier) && !/APPEL-ILLISIBLE/.test(premier)) return new Response("{pas du json", { status: 200, headers: { "content-type": "application/json" } });
+  if (/QUOTA-LONG-GOOGLE/.test(premier)) return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } });
+  const quota = `${modele}|${premier}`;
+  if (/QUOTA-COURT-GOOGLE/.test(premier) && !quotasGoogle.has(quota)) {
+    quotasGoogle.add(quota);
+    return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "0" } });
+  }
   const ok = (finishReason, parts, usage = {}) =>
     json({ candidates: [{ ...(parts ? { content: { role: "model", parts } } : {}), finishReason }], usageMetadata: { promptTokenCount: 140, cachedContentTokenCount: 20, candidatesTokenCount: 30, thoughtsTokenCount: 10, ...usage }, modelVersion: modele });
+  if (/BLOQUE-GOOGLE/.test(premier)) return json({ promptFeedback: { blockReason: "SAFETY" }, usageMetadata: { promptTokenCount: 140, cachedContentTokenCount: 20 }, modelVersion: modele });
   for (const c of corps.contents) {
     if (c.role !== "model") continue;
     const sig = c.parts.find((p) => p.thoughtSignature)?.thoughtSignature;
     if (!sig || rendusGoogle.get(sig) !== JSON.stringify(c.parts)) return ok("MISSING_THOUGHT_SIGNATURE", null);
+  }
+  const signer = (finishReason, parts) => {
+    const sig = `gsig-${crypto.randomUUID()}`;
+    parts[0].thoughtSignature = sig;
+    rendusGoogle.set(sig, JSON.stringify(parts));
+    return ok(finishReason, parts);
+  };
+  if (/COUPE-GOOGLE/.test(premier)) return signer("MAX_TOKENS", [{ text: "Je cherche" }, { functionCall: { id: "fc-coupe", name: "chercher_mails", args: { requete: "dev" } } }]);
+  if (/APPEL-ILLISIBLE-GOOGLE/.test(premier)) return signer("STOP", [{ text: "Je cherche." }, { functionCall: { id: "fc-illisible", name: "", args: "requete" } }]);
+  const repondu = corps.contents.at(-1)?.parts.some((p) => p.functionResponse);
+  if (/PARALLELES-GOOGLE|DOUBLON-GOOGLE/.test(premier)) {
+    if (repondu) return signer("STOP", [{ text: "Les deux recherches sont faites." }]);
+    const doublon = /DOUBLON-GOOGLE/.test(premier);
+    return signer("STOP", [
+      { functionCall: { id: doublon ? "fc-doublon" : "fc-par-1", name: "chercher_mails", args: { requete: "devis" } } },
+      { functionCall: { id: doublon ? "fc-doublon" : "fc-par-2", name: "voir_agenda", args: { du: "2026-12-01" } } },
+    ]);
   }
   const messages = corps.contents.map((c) => ({
     role: c.role === "model" ? "assistant" : "user",
