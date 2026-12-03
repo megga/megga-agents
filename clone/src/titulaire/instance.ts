@@ -905,7 +905,7 @@ export class Titulaire extends DurableObject<Env> {
    * Une demande du titulaire à l'un de ses agents : la tâche tourne avec les consignes et les outils de cet agent, sous la
    * même décision d'autonomie. Le premier agent est le clone : sa demande est celle de la conversation.
    */
-  async messageAgent(id: number, texte: string): Promise<ResultatTache | { statut: 404 | 409; erreur: string }> {
+  async messageAgent(id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
     if (id === agents.PREMIER) return this.message(texte);
     this.m.titulaire;
     // Un agent qui n'existe pas ne compte pas dans le débit des messages.

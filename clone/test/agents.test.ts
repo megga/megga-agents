@@ -176,7 +176,8 @@ describe("un agent du catalogue", () => {
       expect(v.systeme).toContain("You are Margaux, an AI agent working for");
       expect(v.systeme).toContain(role);
       expect(v.systeme.indexOf("Identity rules, which always apply")).toBeGreaterThan(v.systeme.indexOf(role));
-      expect(v.outils).toEqual(["chercher_mails", "lire_mail"]);
+      // Ses outils : sa liste, et la carte « Connecter » des applications de ses familles (sous-lot 26.3).
+      expect(v.outils).toEqual(["chercher_mails", "lire_mail", "proposer_connexion"]);
     }
 
     // Le même appel, par le clone, qui a l'outil : il attend l'accord du titulaire.

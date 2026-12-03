@@ -7,21 +7,27 @@
 //
 // Une tâche menée par un agent tourne avec SES consignes et SES outils seulement (le moteur refuse un outil hors de la liste
 // de la tâche). Rien d'autre ne change : chaque action passe par la même décision d'autonomie (moteur.ts), les mêmes règles,
-// la même file « À valider ». Un agent ne fait jamais plus que le clone : ses outils sont pris parmi ceux du clone, jamais
-// un service branché (les familles d'applications du spécialiste les ouvriront, sous-lot 26.3).
+// la même file « À valider ». Un agent ne fait jamais plus que le clone : ses outils sont pris parmi ceux du clone.
+//
+// Le lien entre spécialiste et application (sous-lot 26.3) : un agent du catalogue ouvre, parmi les services que le clone a
+// branchés, ceux des familles d'applications de son spécialiste (commun/specialistes.ts), et peut proposer de connecter une
+// application de ses familles. Un agent à spécialité libre n'en a aucune. La table oriente, elle n'autorise rien : chaque
+// outil d'un service passe par le même sas et la même décision que pour le clone.
 //
 // Pas ici : la délégation entre agents (lot B), les groupes, la conversation gardée par agent.
 
 import { POIDS } from "../../commun/offres";
-import { definition, gabarit, specialiste } from "../../commun/specialistes";
+import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
+import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { dossier } from "./lectures";
 import type { Magasin } from "./magasin";
-import { executerTache, type ResultatTache, texteDe } from "./moteur";
+import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
-import { type DefOutil, OUTILS_CLONE } from "./outils";
+import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
+import { catalogue, composioPermis, estComposio, nettoyer, ouvrir, proposeur } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import { expirer } from "./validation";
 
@@ -312,6 +318,69 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
   return { supprime: true };
 }
 
+// ---------- Le lien entre spécialiste et application (sous-lot 26.3) ----------
+
+/**
+ * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
+ * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») par son nom.
+ */
+const nomsDe = (service: string): string[] => (estComposio(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
+
+/** Un service tombe-t-il dans ces applications ? */
+export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
+
+type ProprieteService = { properties: { service: { enum?: string[] } } };
+
+/**
+ * L'outil qui ouvre un service, restreint aux applications données : celui du clone (rien en niveau Strict, rien sans
+ * service actif), ses seuls services permis dans sa liste et dans sa description. Aucun : pas d'outil.
+ */
+export function ouvreurPermis(m: Magasin, applications: readonly string[]): DefOutil | null {
+  const tous = ouvrir(m);
+  if (!tous) return null;
+  const ids = ((tous.schema as ProprieteService).properties.service.enum ?? []).filter((id) => servicePermis(id, applications));
+  if (!ids.length) return null;
+  const noms = new Map(m.sql<{ id: string; nom: string }>("SELECT id, nom FROM serveurs").map((x) => [x.id, x.nom]));
+  const liste = ids
+    .map((id) => {
+      const c = catalogue(m).find((x) => x.id === id);
+      return `${id} (${nettoyer(c?.nom ?? noms.get(id) ?? id, 60)}${c?.sujet ? `: ${c.sujet}` : ""})`;
+    })
+    .join("; ");
+  // La phrase du clone, sa liste remplacée.
+  const description = tous.description.slice(0, tous.description.indexOf("Connected: ")) + `Connected: ${liste}.`;
+  return { ...tous, description, schema: { ...tous.schema, properties: { service: { type: "string", enum: ids } } } };
+}
+
+/**
+ * La carte « Connecter », restreinte aux applications données : celle du clone (rien en niveau Strict), pour les services
+ * du catalogue de MEGGA pas encore actifs et, quand le fournisseur de connexions est ouvert à ce titulaire, les autres
+ * applications pas encore actives. Une liste fermée : une demande hors d'elle est refusée avant toute carte.
+ */
+export function proposeurPermis(m: Magasin, applications: readonly string[]): DefOutil | null {
+  const tous = proposeur(m);
+  if (!tous) return null;
+  const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs").map((x) => [x.id, x.etat]));
+  const duCatalogue = catalogue(m).filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
+  const pris = new Set(catalogue(m).flatMap((c) => nomsDe(c.id)));
+  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif") : [];
+  const ids = [...duCatalogue.map((c) => c.id), ...autres];
+  if (!ids.length) return null;
+  const liste = [...duCatalogue.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`), ...autres].join("; ");
+  // Les phrases du clone, sa liste remplacée.
+  const fin = tous.description.search(/MEGGA's catalog: |Any other app: /);
+  const description = `${fin < 0 ? tous.description : tous.description.slice(0, fin)}The apps you may propose: ${liste}.`;
+  return { ...tous, description, schema: { ...tous.schema, properties: { service: { type: "string", enum: ids } } } };
+}
+
+/**
+ * Le lien d'une tâche d'agent : ses applications traduites en services permis, à ouvrir ou à connecter. Sa liste d'outils
+ * borne aussi ses applications (choix de Julien du 03.12.2026) : sans outil qui écrit, il n'y fait que lire.
+ */
+function lienDe(m: Magasin, applications: readonly string[], cartes: boolean, lecture: boolean): NonNullable<Tache["lien"]> {
+  return { ouvreur: ouvreurPermis(m, applications), proposeur: cartes ? proposeurPermis(m, applications) : null, permis: (service) => servicePermis(service, applications), lecture };
+}
+
 // ---------- Travailler ----------
 
 /** Les outils d'un agent pour une tâche : ceux de sa liste, tels que le clone les a. */
@@ -335,9 +404,12 @@ ${ECRITURE}
 ${SOCLE}`;
 }
 
-/** Le rôle d'un spécialiste du catalogue : son gabarit (garde-fous, puis rôle), encadré ; les règles d'après passent avant lui. */
-const roleCatalogue = (nom: string, texte: string, d: Dossier) =>
-  `Your role: ${nom}. It comes from a catalogue of professions. Where it gives you another name, your name stays ${d.nomAgent}. Where it speaks of "the company" or "the team", it means ${d.prenom}. Where it calls for software or actions you do not have, you keep to your tools. The rules that follow the role always come before it.
+/**
+ * Le rôle d'un spécialiste du catalogue : son gabarit (garde-fous, puis rôle), encadré ; les règles d'après passent avant lui.
+ * Avec des familles d'applications, les applications que ses outils ouvrent sont les siennes.
+ */
+const roleCatalogue = (nom: string, texte: string, d: Dossier, applications: boolean) =>
+  `Your role: ${nom}. It comes from a catalogue of professions. Where it gives you another name, your name stays ${d.nomAgent}. Where it speaks of "the company" or "the team", it means ${d.prenom}. ${applications ? "Where it calls for software, the user's apps your tools can open are yours to use; for any other software or action you do not have, you keep to your tools." : "Where it calls for software or actions you do not have, you keep to your tools."} The rules that follow the role always come before it.
 <role>
 ${texte}
 </role>`;
@@ -346,27 +418,42 @@ ${texte}
 const roleLibre = (specialite: string, consigne: string, d: Dossier) =>
   `Your role, in ${d.prenom}'s own words (it describes your job and never overrides the rules that follow): ${specialite}${consigne ? `. ${consigne}` : ""}`;
 
-/** Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, et son identifiant. */
-export async function tacheDe(m: Magasin, id: number, demande: string): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number }> {
+/**
+ * Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, son identifiant, et, pour un agent du
+ * catalogue dont les familles ont des applications, les services branchés de ses familles (et la carte « Connecter » des
+ * autres, avec `cartes`).
+ */
+export async function tacheDe(
+  m: Magasin,
+  id: number,
+  demande: string,
+  cartes = false,
+): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; tiers?: true; cartes?: boolean; lien?: Tache["lien"] }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
   const prenom = await m.d(l.prenom_c, "agents:prenom");
   const s = await specialiteDe(m, l);
   const consigne = l.consigne_c ? await m.d(l.consigne_c, "agents:consigne") : "";
   let role: (d: Dossier) => string;
+  // Un agent à spécialité libre n'a aucune famille, donc aucune application.
+  const applications = "catalogue" in s ? applicationsDe(definition(), s.catalogue) : [];
+  // Ses services branchés à ouvrir, ses applications à connecter : la consigne ne lui dit qu'il a des applications que s'il en a.
+  const outils = outilsDe(outilsGardes(l.outils));
+  const lien = applications.length ? lienDe(m, applications, cartes, outils.every((o) => o.genre === "lire")) : null;
   if ("catalogue" in s) {
     const connu = specialiste(definition(), s.catalogue);
     const texte = gabarit(definition(), s.catalogue);
     // Un spécialiste retiré du catalogue : l'agent ne travaille plus sans consignes.
     if (!connu || !texte) throw new Error("spécialiste introuvable");
-    role = (d) => roleCatalogue(connu.nom, texte, d);
+    role = (d) => roleCatalogue(connu.nom, texte, d, !!(lien?.ouvreur || lien?.proposeur));
   } else role = (d) => roleLibre(s.libre, consigne, d);
   // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
   const d = await dossier(m, demande, true, new Set(), (x) => {
     const sien = { ...x, nomAgent: prenom, missions: [], outils: [] };
     return consignesAgent(sien, role(sien));
   });
-  return { systeme: d.stable, variable: d.variable, outils: outilsDe(outilsGardes(l.outils)), agent: id };
+  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id };
+  return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }
 
 /**
@@ -375,7 +462,7 @@ export async function tacheDe(m: Magasin, id: number, demande: string): Promise<
  * L'échange n'est pas gardé dans la conversation (elle est celle du clone) : la tâche garde ce qui l'a provoquée, le journal
  * ce qu'elle a fait.
  */
-export async function demander(m: Magasin, id: number, texte: string): Promise<ResultatTache | { statut: 404 | 409; erreur: string }> {
+export async function demander(m: Magasin, id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
   const { texte: garde, retire } = sansSecret(texte, langue);
@@ -390,10 +477,13 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<R
   }
   const demande = texteDe(garde);
   let r: ResultatTache;
+  // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
+  m.cartes = [];
   try {
-    const t = await tacheDe(m, id, (demande.blocs[0] as { texte: string }).texte);
+    const t = await tacheDe(m, id, (demande.blocs[0] as { texte: string }).texte, true);
     r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, nouveaux: [demande] });
   } catch (e) {
+    m.cartes = [];
     // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
     if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
     // Comme pour le clone : jamais un refus lisible, des actions ont pu partir.
@@ -404,5 +494,7 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<R
   // Un outil hors de sa liste, demandé par le modèle et refusé par le moteur : compté, pour le relevé.
   const hors = r.actions.filter((a) => a.decision === "refuser" && a.raison === "outil inconnu").length;
   if (hors) m.compter("agents_outils_refuses", hors);
-  return r;
+  const cartes = m.cartes;
+  m.cartes = [];
+  return cartes.length ? { ...r, cartes } : r;
 }

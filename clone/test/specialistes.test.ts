@@ -2,7 +2,7 @@
 // verdict et le même gabarit des deux côtés (tests/test_specialistes.py joue le même fichier).
 
 import { describe, expect, it } from "vitest";
-import { DefinitionInvalide, definition, gabarit, lireDefinition, specialiste } from "../commun/specialistes";
+import { applicationsDe, DefinitionInvalide, definition, gabarit, lireDefinition, specialiste, VERSION } from "../commun/specialistes";
 import cas from "../commun/specialistes.cas.json";
 
 type Attendu = { nom: string; metier: string; categorie: string; garde_fous: string[]; familles_applications: string[]; gabarit_longueur: number; gabarit_empreinte: string };
@@ -16,7 +16,7 @@ async function empreinte(texte: string): Promise<string> {
 describe("la définition du spécialiste, comme le noyau la lit", () => {
   for (const c of cas.formes as { nom: string; valide: boolean; definition: unknown }[]) {
     it(c.nom, () => {
-      if (c.valide) expect(lireDefinition(c.definition)).toEqual({ ...(c.definition as object), version: 1 });
+      if (c.valide) expect(lireDefinition(c.definition)).toEqual({ ...(c.definition as object), version: VERSION });
       else expect(() => lireDefinition(c.definition)).toThrow(DefinitionInvalide);
     });
   }
@@ -42,9 +42,22 @@ describe("la définition du spécialiste, comme le noyau la lit", () => {
     });
   }
 
-  it("l'export porte tout le catalogue, et les familles d'applications attendent le lien (sous-lot 26.3)", () => {
+  it("l'export porte tout le catalogue, chaque spécialiste avec des familles connues (sous-lot 26.3)", () => {
     const d = definition();
     expect(d.specialistes).toHaveLength(cas.nombre);
-    expect(d.specialistes.every((s) => s.familles_applications.length === 0)).toBe(true);
+    expect(d.specialistes.every((s) => s.familles_applications.every((f) => Object.hasOwn(d.familles, f)))).toBe(true);
+  });
+
+  it("les applications d'un spécialiste : celles de ses familles, sans doublon", () => {
+    const d = definition();
+    const comptable = applicationsDe(d, "finance-bookkeeper-controller");
+    expect(comptable).toEqual([...new Set(["comptabilite", "facturation_paiement", "tableurs_bases"].flatMap((f) => d.familles[f]))]);
+    expect(comptable).toContain("stripe");
+    expect(comptable).not.toContain("linear");
+    expect(applicationsDe(d, "game-designer")).toEqual([]);
+    expect(applicationsDe(d, "comptable")).toEqual([]);
+    // Une application dans deux familles (atlassian) n'y est qu'une fois.
+    const pm = applicationsDe(d, "project-management-studio-producer");
+    expect(pm.filter((a) => a === "atlassian")).toHaveLength(1);
   });
 });
