@@ -1918,10 +1918,13 @@ export class Atelier extends Conteneur {
   /** L'état de la base, et celui du relais de ses alertes : actif, les genres signalés, le dernier envoi ou échec (jamais l'adresse). */
   async base() {
     const [adresse, relais, declencheur] = [await this.ctx.storage.get("relais_adresse"), await this.ctx.storage.get("relais_alertes"), await this.ctx.storage.get("declencheur")];
+    const [releveLe, releveEchec] = [await this.ctx.storage.get("releve_le"), await this.ctx.storage.get("releve_echec")];
     return {
       ...(await super.base()),
       relais: { actif: Boolean(adresse && this.env.COURRIEL && this.env.COURRIEL_DE), genres: relais?.genres ?? [], dernier: relais?.dernier ?? null,
         echec: relais?.echec ?? null, declencheur: declencheur ?? null },
+      // Le dernier essai de relevé (releves.js, releverAtelierSiDu) et son échec en cours : ce que lit scripts/verifier_remplacer.sh.
+      releve: { le: releveLe ?? null, echec: releveEchec ?? null },
     };
   }
 
@@ -2097,10 +2100,11 @@ export class Atelier extends Conteneur {
 
   /**
    * Le relevé de l'atelier (releves.js, releverAtelierSiDu), appelé par le déclencheur : seulement si le conteneur tourne
-   * déjà, hors gel, restauration et migration (ce qui tourne alors n'est pas le service normal). Jamais il ne le réveille.
+   * déjà, hors gel, restauration et migration (ce qui tourne alors n'est pas le service normal), ni pendant un arrêt doux ou
+   * un démarrage (/sante y échouerait et le quart d'heure serait perdu). Jamais il ne le réveille.
    */
   async relever(maintenant = Date.now()) {
-    if (!this.ctx.container?.running || (await this.gel()) || (await this.restaurationEnCours()) || (await this.migrationEnCours())) return false;
+    if (this.arret || this.demarrage || !this.ctx.container?.running || (await this.gel()) || (await this.restaurationEnCours()) || (await this.migrationEnCours())) return false;
     return releverAtelierSiDu(this, this.ctx.container.getTcpPort(this.constructor.port), maintenant);
   }
 

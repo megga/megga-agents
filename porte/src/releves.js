@@ -221,15 +221,17 @@ export async function lireReleves(db, jours, apres = "", maintenant = Date.now()
     .all();
   const clients = page.slice(0, CLIENTS_PAR_PAGE);
   const suivant = page.length > CLIENTS_PAR_PAGE ? clients.at(-1).id : null;
-  const a = await db.prepare("SELECT etat, maj_le FROM etats WHERE client = ?").bind(CLE_ATELIER).first();
-  const atelier = a ? { etat: JSON.parse(a.etat), releve_le: a.maj_le } : null;
-  if (!clients.length) return { depuis, jours, clients: [], suivant, atelier };
+  const ligneAtelier = () => db.prepare("SELECT etat, maj_le FROM etats WHERE client = ?").bind(CLE_ATELIER).first();
+  const deAtelier = (a) => (a ? { etat: JSON.parse(a.etat), releve_le: a.maj_le } : null);
+  if (!clients.length) return { depuis, jours, clients: [], suivant, atelier: deAtelier(await ligneAtelier()) };
   const ids = clients.map((c) => c.id);
   const places = ids.map(() => "?").join(", ");
-  const [etats, lignes] = await Promise.all([
+  const [etats, lignes, a] = await Promise.all([
     db.prepare(`SELECT client, etat, maj_le FROM etats WHERE client IN (${places})`).bind(...ids).all(),
     db.prepare(`SELECT client, jour, chiffres FROM releves WHERE client IN (${places}) AND jour >= ? ORDER BY jour`).bind(...ids, depuis).all(),
+    ligneAtelier(),
   ]);
+  const atelier = deAtelier(a);
   const parClient = new Map(clients.map((c) => [c.id, { ...c, actif: Boolean(c.actif), etat: null, releve_le: null, jours: {} }]));
   for (const e of etats.results ?? []) {
     const c = parClient.get(e.client);

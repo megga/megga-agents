@@ -85,7 +85,7 @@
 // Le routeur megga-whatsapp (megga-erp) et l'app « Alix FSP » ne passent pas ici.
 import { RefusAnnuaire, clientParId, clientParNumero, idValide, incarnationDe, inscrire, lister } from "./annuaire.js";
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
-import { adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
+import { EVALUATION_MAX_MS, adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
@@ -701,7 +701,12 @@ export function declencher(_controle, env, ctx) {
   const evaluation = evaluerAlertes(env, atelier);
   ctx.waitUntil(evaluation);
   ctx.waitUntil(relayerAlertesAtelier(atelier, evaluation));
-  if (atelier) ctx.waitUntil(Promise.resolve(evaluation).then(() => atelier.relever()).catch(() => null));
+  if (atelier) {
+    // Au plus EVALUATION_MAX_MS, comme le relais : une évaluation qui ne répond pas ne retient pas le relevé.
+    let minuteur;
+    const delai = new Promise((ok) => (minuteur = setTimeout(ok, EVALUATION_MAX_MS)));
+    ctx.waitUntil(Promise.race([evaluation, delai]).finally(() => clearTimeout(minuteur)).then(() => atelier.relever()).catch(() => null));
+  }
   ctx.waitUntil(evaluerRecharges(env, atelier));
 }
 

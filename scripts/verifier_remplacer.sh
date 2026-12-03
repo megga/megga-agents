@@ -77,8 +77,13 @@ while :; do
   if [ "$(date +%s)" -ge "$fin" ]; then
     unset admin
     echo "Au bout de $attente_min minutes, ceux-ci ne sont pas à jour :"
-    printf '%s\n' "$retard" | awk '{ if ($4 != "neuf") printf "  %s : aucun relevé depuis le lancement (dernier il y a %s min)\n", $1, $3; else printf "  %s : révision %s\n", $1, $2 }'
-    echo "Aucun relevé neuf : le conteneur ne relève pas, ce qui est normal pour un client gelé, en restauration ou en migration ; lire GET /admin/clients/<id>/base avant d'agir. Une autre révision : le conteneur a démarré avec l'environnement d'avant ; geler puis dégeler ce client seul (POST /admin/clients/<id>/base/geler, puis …/base/degeler ; docs/base-cloudflare/deroules.md) l'arrête en douceur et le relance avec l'environnement neuf, aux heures creuses. L'atelier : lire GET /admin/atelier/base ; sans relevé neuf, son conteneur est arrêté, gelé, en restauration ou en migration, ou le déclencheur ne passe plus ; avec une autre révision, POST /admin/atelier/base/geler puis …/base/degeler l'arrête en douceur, et le déclencheur suivant le relance avec l'environnement neuf."
+    printf '%s\n' "$retard" | awk '{ if ($4 != "neuf" && $3 == "jamais") printf "  %s : aucun relevé depuis le lancement (jamais relevé)\n", $1; else if ($4 != "neuf") printf "  %s : aucun relevé depuis le lancement (dernier il y a %s min)\n", $1, $3; else printf "  %s : révision %s\n", $1, $2 }'
+    if printf '%s\n' "$retard" | grep -v '^(atelier) ' >/dev/null; then
+      echo "Aucun relevé neuf : le conteneur ne relève pas, ce qui est normal pour un client gelé, en restauration ou en migration ; lire GET /admin/clients/<id>/base avant d'agir. Une autre révision : le conteneur a démarré avec l'environnement d'avant ; geler puis dégeler ce client seul (POST /admin/clients/<id>/base/geler, puis …/base/degeler ; docs/base-cloudflare/deroules.md) l'arrête en douceur et le relance avec l'environnement neuf, aux heures creuses."
+    fi
+    if printf '%s\n' "$retard" | grep '^(atelier) ' >/dev/null; then
+      echo "L'atelier : lire GET /admin/atelier/base ; sans relevé neuf, son conteneur est arrêté, gelé, en restauration ou en migration, ou le déclencheur ne passe plus ; avec une autre révision, POST /admin/atelier/base/geler puis …/base/degeler l'arrête en douceur, et le déclencheur suivant le relance avec l'environnement neuf. Le temps du gel, Stripe, les alertes et le pilotage sont coupés : aux heures creuses."
+    fi
     exit 1
   fi
   echo "$(date -u +%H:%M:%S) en attente : $(printf '%s\n' "$retard" | awk '{ printf "%s (%s, il y a %s min) ", $1, $2, $3 }')"

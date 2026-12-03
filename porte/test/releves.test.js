@@ -303,6 +303,19 @@ test("le relevé de l'atelier ne réveille jamais son conteneur, ni un service q
   assert.equal(await gele.a.relever(), false);
   assert.deepEqual(gele.vus, []);
   assert.equal(gele.stock.get("releve_le"), undefined); // le quart d'heure n'est pas consommé
+  // Une restauration, une migration, un arrêt doux ou un démarrage en cours : pas de /sante, le quart d'heure gardé.
+  for (const poser of [
+    (o) => (o.a.restaurationEnCours = async () => true),
+    (o) => (o.a.migrationEnCours = async () => true),
+    (o) => (o.a.arret = new Promise(() => {})),
+    (o) => (o.a.demarrage = new Promise(() => {})),
+  ]) {
+    const o = atelier({ ANNUAIRE: db });
+    poser(o);
+    assert.equal(await o.a.relever(), false);
+    assert.deepEqual(o.vus, []);
+    assert.equal(o.stock.get("releve_le"), undefined);
+  }
   assert.equal((await lireReleves(db, 1)).atelier, null);
 });
 
@@ -313,7 +326,12 @@ test("un relevé de l'atelier en échec ne range rien et garde son échec à par
   assert.equal(await panne.a.relever(t), false);
   assert.deepEqual(panne.stock.get("releve_echec"), { depuis: t, essais: 1, quand: t, message: "santé 503" });
   assert.equal(panne.stock.get("alertes"), undefined);
-  assert.equal((await panne.a.etat()).releve_echec.essais, 1);
+  assert.deepEqual((await panne.a.base()).releve, { le: t, echec: { depuis: t, essais: 1, quand: t, message: "santé 503" } }); // ce que lit l'opérateur
+  // L'échec consomme le quart d'heure : pas de nouvel essai avant RELEVE_MS.
+  assert.equal(await panne.a.relever(t + RELEVE_MS - 1), false);
+  assert.equal(panne.stock.get("releve_echec").essais, 1);
+  assert.equal(await panne.a.relever(t + RELEVE_MS), false);
+  assert.equal(panne.stock.get("releve_echec").essais, 2);
   // Une santé qui n'est pas celle de l'atelier (un autre service) n'est pas prise pour la sienne.
   const autre = atelier({ ANNUAIRE: db }, { sante: () => Response.json({ ...SANTE, service: "agent" }) });
   assert.equal(await autre.a.relever(), false);
