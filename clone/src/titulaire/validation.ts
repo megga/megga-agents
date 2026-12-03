@@ -9,6 +9,7 @@ import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
+import { apresDecision } from "./reprise";
 import { aEnvoyer, estTiers } from "./tiers";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
@@ -326,5 +327,7 @@ export async function expirer(m: Magasin, id: number): Promise<boolean> {
   );
   clore(m, id, "expire");
   m.compter("propositions_expirees");
+  // La demande reprend peut-être (lot C, reprise.ts) : sa dernière proposition close, s'il y a eu un oui.
+  await apresDecision(m, v.tache);
   return true;
 }

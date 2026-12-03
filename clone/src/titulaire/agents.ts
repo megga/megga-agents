@@ -30,6 +30,7 @@ import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
 import { catalogue, composioPermis, estComposio, nettoyer, ouvrir, proposeur } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
+import * as reprise from "./reprise";
 import { expirer } from "./validation";
 
 /** Le premier agent : le clone. */
@@ -314,6 +315,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     await expirer(m, v.id);
     m.sql("DELETE FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", v.id);
   }
+  // Les demandes du clone d'avant le schéma 21 qui lui ont confié (lot C) : lues avant la transaction.
+  const anciennes = await reprise.anciennesDemandes(m, id);
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE agent = ?", id);
     // Ses routines (lot E, routines.ts), le fil de leurs tâches et leurs échéances.
@@ -321,6 +324,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines WHERE agent = ?", id);
+    // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
+    reprise.effacerAgent(m, id, anciennes);
     effacerAgent(m, id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });

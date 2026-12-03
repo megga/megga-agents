@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 20;
+export const VERSION_SCHEMA = 21;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -87,6 +87,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   19: [],
   // Lot D du multi-agents : les documents des agents, des tables neuves (SCHEMA) ; rien à changer dans celles d'avant.
   20: [],
+  // Lot C du multi-agents : chaque tâche connaît celle qui l'a confiée (parent) et la tâche de départ (trace) ; les reprises
+  // et les étapes sont des tables neuves (SCHEMA).
+  21: ["ALTER TABLE taches ADD COLUMN parent TEXT", "ALTER TABLE taches ADD COLUMN trace TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -106,6 +109,10 @@ CREATE INDEX IF NOT EXISTS routines_taches_routine ON routines_taches (routine);
 CREATE INDEX IF NOT EXISTS documents_agent ON documents (agent);
 CREATE INDEX IF NOT EXISTS morceaux_agent ON morceaux (agent, document);
 CREATE INDEX IF NOT EXISTS documents_lus_document ON documents_lus (document);
+-- Les tâches d'une même demande (lot C) : la trace, la reprise, l'effacement avec un agent.
+CREATE INDEX IF NOT EXISTS taches_trace ON taches (trace);
+CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
+CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -119,6 +126,7 @@ export const PREUVES: [number, string, string][] = [
   [12, "taches", "masques"],
   [15, "taches", "services"],
   [17, "taches", "agent"],
+  [20, "taches", "parent"],
 ];
 
 export const SCHEMA = `
@@ -185,7 +193,20 @@ CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
   cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
-  services TEXT, agent INTEGER);
+  services TEXT, agent INTEGER, parent TEXT, trace TEXT);
+-- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
+-- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
+-- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.
+-- etat : attend, prete, en_cours, faite, abandonnee ; declencheur : validation ou connexion ; nombre : les reprises faites.
+CREATE TABLE IF NOT EXISTS reprises (
+  tache TEXT PRIMARY KEY, attend_c TEXT NOT NULL, etat_c TEXT NOT NULL, etat TEXT NOT NULL, declencheur TEXT,
+  nombre INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL);
+-- Les étapes d'une trace (lot C, trace.ts) : la structure seule (le genre, le nom d'un outil de MEGGA ou, pour un outil tiers,
+-- son service et son genre, un palier, la décision, les heures), jamais un texte, un argument ni un résultat. 30 jours, dans
+-- l'export du titulaire.
+CREATE TABLE IF NOT EXISTS etapes (
+  id INTEGER PRIMARY KEY, trace TEXT NOT NULL, tache TEXT NOT NULL, agent INTEGER, genre TEXT NOT NULL, nom TEXT, decision TEXT,
+  debut INTEGER NOT NULL, duree INTEGER);
 -- Les agents du titulaire (lot A du multi-agents, agents.ts). Le premier (id 1) est le clone : ses colonnes restent vides,
 -- son prénom et son image sont ceux du profil. Pour les autres : prenom_c ; specialite_c, un spécialiste du catalogue
 -- ({"catalogue": identifiant}) ou un texte libre ({"libre": texte}) ; consigne_c, le texte libre du titulaire (jamais le

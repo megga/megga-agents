@@ -46,6 +46,8 @@ const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? 
 /**
  * Les essais de la délégation (lot B, test/delegation.test.ts) : « SUITE [[nom, {json}], …] » appelle un outil de la liste à
  * chaque tour, dans l'ordre, puis répond (« (at) » y devient « @ ») ; « BOUCLE nom {json} » appelle cet outil à chaque tour, sans fin.
+ * La reprise (lot C, test/reprise-c.test.ts) : un élément « FIN » de la liste répond « Fini. » à ce tour ; la tâche reprise
+ * continue la liste après lui (ses tours se comptent dans le fil).
  */
 function scenario(demande, tours) {
   // « (at) » devient « @ » : une adresse que le modèle écrit sans que la demande la nomme.
@@ -53,7 +55,7 @@ function scenario(demande, tours) {
   const suite = demande.replaceAll(" (at) ", "@").replaceAll("%SENSIBLE%", "ordonnance").match(/^SUITE (\[[\s\S]*\])$/);
   if (suite) {
     const l = JSON.parse(suite[1]);
-    return tours < l.length ? { outil: l[tours] } : { texte: "Fini." };
+    return tours < l.length && l[tours] !== "FIN" ? { outil: l[tours] } : { texte: "Fini." };
   }
   const boucle = demande.match(/^BOUCLE ([\w-]+) (\{[\s\S]*\})$/);
   return boucle ? { outil: [boucle[1], JSON.parse(boucle[2])] } : null;
@@ -120,6 +122,9 @@ function anthropic(corps) {
     const x = scenario(demande, messages.filter((y) => y.role === "assistant").length);
     if (x.outil) outils.push(x.outil);
     else texte = x.texte;
+  } else if (sys.includes("personal AI clone") && /^MEGGA:/.test(textes(dernier.content))) {
+    // Une tâche reprise (lot C) hors scénario : le clone prend acte, sans rien refaire.
+    texte = "C'est noté.";
   } else if (sys.includes("personal AI clone")) {
     const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
     if (!resultats.length) {

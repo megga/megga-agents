@@ -10,6 +10,7 @@ import type { Env } from "../env";
 import * as abonnement from "./abonnement";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 import type { Carte } from "./outils";
+import type { EtapeSignalee } from "./trace";
 
 export type Ligne = Record<string, SqlStorageValue>;
 
@@ -27,6 +28,8 @@ export class Magasin {
   cartes: Carte[] = [];
   /** Qui veut voir chaque carte dès qu'elle est posée (le flux AG-UI de l'accueil), pendant ce tour seulement. */
   surCarte?: (c: Carte) => void;
+  /** Qui veut voir chaque étape d'une tâche dès qu'elle passe (le flux de la conversation, lot C), pendant ce tour seulement. */
+  signaler?: (e: EtapeSignalee) => void;
 
   /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
   carte(c: Carte): void {
