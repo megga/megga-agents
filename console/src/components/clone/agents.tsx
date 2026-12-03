@@ -1,0 +1,198 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type AgentVu, COULEUR_CLONE, couleurDe, PREMIER } from "@/lib/clone-agents";
+import type { Mascotte } from "@/lib/clone-premiers-pas";
+import { TC } from "@/lib/textes-clone";
+import { enteteCompte } from "./compte-onglet";
+import { VisageClone, visageMascotte } from "./mascotte";
+
+// Les agents du titulaire dans le logiciel (lot A du multi-agents) : la liste lue à la porte par la console
+// (/api/clone/agents), la fiche ouverte et la fenêtre « Nouvel agent ». La coquille les tient ; la barre, la fiche, la fenêtre
+// et les bulles du clone (sa couleur) les lisent. Chaque geste relit la réponse de la route, jamais une supposition.
+
+/** D'où la fiche naît (la toile : la bulle mesurée) ; à défaut, une pastille en haut, au milieu. */
+export type Depart = { bw: number; bh: number; by: number };
+type Issue = { ok: true; agent?: AgentVu } | { ok: false; erreur: string; champ?: string };
+
+type Contexte = {
+  /** null tant qu'elle n'est pas lue (ou en panne) : la barre ne montre alors que le clone. */
+  agents: AgentVu[] | null;
+  relire: () => Promise<void>;
+  /** Le numéro de l'image de chaque agent : une image importée changée se relit. */
+  versions: Record<number, number>;
+  /** La fiche ouverte ; n : son ouverture (une réouverture pendant la fermeture en est une autre). */
+  fiche: { id: number; depart: Depart; n: number } | null;
+  ouvrirFiche: (id: number, depart?: Depart) => void;
+  /** Fermer cette ouverture-là seulement (n), puis rendre le focus à ce qui l'a ouverte. */
+  fermerFiche: (n?: number) => void;
+  creation: boolean;
+  ouvrirCreation: () => void;
+  fermerCreation: () => void;
+  creer: (corps: unknown) => Promise<Issue>;
+  modifier: (id: number, corps: unknown) => Promise<Issue>;
+  supprimer: (id: number) => Promise<Issue>;
+};
+
+const DEPART: Depart = { bw: 160, bh: 48, by: 12 };
+const rien = async () => ({ ok: false as const, erreur: TC.erreurGenerale });
+const AgentsContexte = createContext<Contexte>({
+  agents: null,
+  relire: async () => {},
+  versions: {},
+  fiche: null,
+  ouvrirFiche: () => {},
+  fermerFiche: () => {},
+  creation: false,
+  ouvrirCreation: () => {},
+  fermerCreation: () => {},
+  creer: rien,
+  modifier: rien,
+  supprimer: rien,
+});
+
+export const useAgents = () => useContext(AgentsContexte);
+
+/** La couleur des bulles du clone : celle choisie dans sa fiche, sinon le bleu de la toile. */
+export function useCouleurClone(): string {
+  const { agents } = useAgents();
+  const clone = agents?.find((a) => a.id === PREMIER);
+  return clone ? couleurDe(clone) : COULEUR_CLONE;
+}
+
+async function envoyer(chemin: string, methode: "POST" | "PUT" | "DELETE", corps?: unknown): Promise<{ statut: number; corps: Record<string, unknown> }> {
+  const r = await fetch(chemin, {
+    method: methode,
+    headers: { ...(corps === undefined ? {} : { "content-type": "application/json" }), ...enteteCompte() },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+  }).catch(() => null);
+  const c = ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  return { statut: r?.status ?? 0, corps: c };
+}
+const echec = (c: Record<string, unknown>): Issue => ({ ok: false, erreur: typeof c.erreur === "string" ? c.erreur : TC.erreurGenerale, ...(typeof c.champ === "string" ? { champ: c.champ } : {}) });
+
+export function FournirAgents({ children, avantFiche }: { children: React.ReactNode; /** Téléphone : la liste se referme pour montrer la fiche. */ avantFiche: () => void }) {
+  const [agents, setAgents] = useState<AgentVu[] | null>(null);
+  const [versions, setVersions] = useState<Record<number, number>>({});
+  const [fiche, setFiche] = useState<Contexte["fiche"]>(null);
+  const [creation, setCreation] = useState(false);
+  const ouvertures = useRef(0);
+  // Ce qui avait le focus avant la fiche : il le retrouve à sa fermeture.
+  const origine = useRef<HTMLElement | null>(null);
+  // Une relecture partie plus tôt, arrivée après une plus récente, ne ramène pas une liste dépassée.
+  const demandee = useRef(0);
+  const appliquee = useRef(0);
+  const relire = useCallback(async () => {
+    const n = ++demandee.current;
+    const r = await fetch("/api/clone/agents", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+    const l = r?.ok ? ((await r.json().catch(() => null)) as AgentVu[] | null) : null;
+    if (Array.isArray(l) && n > appliquee.current) {
+      appliquee.current = n;
+      setAgents(l);
+    }
+  }, []);
+  useEffect(() => {
+    // La première lecture, au montage de la coquille.
+    void relire();
+  }, [relire]);
+  // Une première lecture en panne : relue au retour sur la fenêtre, plutôt que d'attendre un rechargement.
+  useEffect(() => {
+    if (agents) return;
+    const f = () => void relire();
+    window.addEventListener("focus", f);
+    return () => window.removeEventListener("focus", f);
+  }, [agents, relire]);
+
+  // Un agent rendu par une écriture remplace le sien dans la liste ; la relecture suit.
+  const poser = useCallback((a: AgentVu) => {
+    appliquee.current = ++demandee.current;
+    setAgents((l) => (l ? (l.some((x) => x.id === a.id) ? l.map((x) => (x.id === a.id ? a : x)) : [...l, a].sort((x, y) => x.id - y.id)) : [a]));
+  }, []);
+
+  const valeur = useMemo<Contexte>(
+    () => ({
+      agents,
+      relire,
+      versions,
+      fiche,
+      ouvrirFiche: (id, depart) => {
+        // La liste pas encore lue (ou en panne) : relue, la fiche s'ouvre dès qu'elle arrive.
+        if (!agents) void relire();
+        avantFiche();
+        const a = document.activeElement;
+        if (!fiche) origine.current = a instanceof HTMLElement && a !== document.body ? a : null;
+        setFiche({ id, depart: depart ?? DEPART, n: ++ouvertures.current });
+      },
+      fermerFiche: (n) => {
+        if (n !== undefined && fiche?.n !== n) return;
+        setFiche(null);
+        const o = origine.current;
+        origine.current = null;
+        if (o?.isConnected) o.focus({ preventScroll: true });
+      },
+      creation,
+      ouvrirCreation: () => {
+        if (!agents) void relire();
+        setFiche(null);
+        setCreation(true);
+      },
+      fermerCreation: () => setCreation(false),
+      creer: async (corps) => {
+        const r = await envoyer("/api/clone/agents", "POST", corps);
+        if (r.statut !== 201 || typeof r.corps.id !== "number") {
+          // Hors d'un champ refusé (délai dépassé, panne) : l'agent a pu naître quand même ; la liste relue le montre, et
+          // il n'est pas créé deux fois.
+          if (r.statut !== 400) void relire();
+          return echec(r.corps);
+        }
+        const a = r.corps as unknown as AgentVu;
+        poser(a);
+        return { ok: true, agent: a };
+      },
+      modifier: async (id, corps) => {
+        const r = await envoyer(`/api/clone/agents/${id}`, "PUT", corps);
+        if (r.statut !== 200 || r.corps.id !== id) {
+          void relire();
+          return echec(r.corps);
+        }
+        const a = r.corps as unknown as AgentVu;
+        poser(a);
+        if (corps && typeof corps === "object" && "image" in corps) setVersions((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }));
+        return { ok: true, agent: a };
+      },
+      supprimer: async (id) => {
+        const r = await envoyer(`/api/clone/agents/${id}`, "DELETE");
+        // Déjà supprimé ailleurs (404) : il n'est plus là, comme voulu.
+        if (r.statut !== 200 && r.statut !== 404) return echec(r.corps);
+        appliquee.current = ++demandee.current;
+        setAgents((l) => l?.filter((x) => x.id !== id) ?? l);
+        setFiche((f) => (f?.id === id ? null : f));
+        void relire();
+        return { ok: true };
+      },
+    }),
+    [agents, relire, versions, fiche, creation, poser, avantFiche],
+  );
+  return <AgentsContexte.Provider value={valeur}>{children}</AgentsContexte.Provider>;
+}
+
+/** Le visage d'un agent : le clone comme partout, une mascotte, ou son image importée dans un rond. */
+export function VisageAgent({ agent, className = "size-10", version = 0 }: { agent: AgentVu; className?: string; version?: number }) {
+  if (agent.premier) return <VisageClone className={className} />;
+  if (agent.image && "importee" in agent.image)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- l'image du titulaire, servie par la console depuis la porte
+      <img
+        src={`/api/clone/agents/${agent.id}/image${version ? `?v=${version}` : ""}`}
+        alt=""
+        aria-hidden
+        draggable={false}
+        className={`block flex-none rounded-full bg-c-champ object-cover select-none ${className}`}
+      />
+    );
+  const v = visageMascotte((agent.image && "mascotte" in agent.image ? agent.image.mascotte : "Zephi") as Mascotte);
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille
+    <img src={v.src} alt="" aria-hidden width={v.width} height={v.height} draggable={false} className={`block flex-none object-contain select-none ${className}`} />
+  );
+}
