@@ -127,7 +127,53 @@ export interface EvenementLu {
   reponse?: string;
 }
 
+/**
+ * Une arrivée dans la boîte de réception, lue depuis le curseur de la veille (lot 7) : un identifiant seulement ; le mail est
+ * relu ensuite, un par un, par mailGmail ou mailOutlook.
+ */
+export interface Arrivee {
+  id: string;
+  /** En millisecondes (Outlook : la date de réception, qui fait le curseur). */
+  date: number;
+}
+
 export interface RelaisRpc {
+  // ---------- La veille de la boîte (lot 7) : le clone lit seul ce qui arrive ----------
+  /**
+   * Gmail : surveiller la boîte de réception (users.watch) sur le sujet Pub/Sub de MEGGA. Rend le curseur (historyId) et la
+   * fin de la surveillance (7 jours au plus chez Google).
+   */
+  veillerGmail(d: { acces: string; sujet: string }): Promise<{ curseur: string; expire: number }>;
+  /** Gmail : arrêter la surveillance (users.stop). Vrai si Google l'a confirmé. */
+  cesserGmail(d: { acces: string }): Promise<boolean>;
+  /** Gmail : le curseur d'aujourd'hui (le historyId du profil), sans surveillance. */
+  curseurGmail(d: { acces: string }): Promise<string>;
+  /**
+   * Gmail : ce qui est arrivé dans la boîte de réception depuis le curseur (history.list), sans les envoyés ni les brouillons ;
+   * 200 au plus. Un curseur trop ancien (404 chez Google) : « perime », et le curseur d'aujourd'hui.
+   */
+  arrivesGmail(d: { acces: string; curseur: string }): Promise<{ arrivees: Arrivee[]; curseur: string; perime?: true }>;
+  /** Gmail : le nombre de mails non lus dans la boîte de réception (labels.get INBOX). */
+  nonLusGmail(d: { acces: string }): Promise<number>;
+  /**
+   * Outlook : un abonnement aux mails qui arrivent dans la boîte de réception (Graph), sans contenu ; `etat` est le
+   * clientState tiré au hasard par l'instance. Rend son identifiant et sa fin.
+   */
+  veillerOutlook(d: { acces: string; url: string; etat: string; expire: number }): Promise<{ abonnement: string; expire: number }>;
+  /** Outlook : prolonger un abonnement ; null s'il n'existe plus chez Microsoft (à recréer). */
+  prolongerOutlook(d: { acces: string; abonnement: string; expire: number }): Promise<{ expire: number } | null>;
+  /** Outlook : retirer un abonnement. Vrai si Microsoft l'a confirmé (ou s'il n'existait plus). */
+  cesserOutlook(d: { acces: string; abonnement: string }): Promise<boolean>;
+  /** Outlook : les mails arrivés dans la boîte de réception depuis cette date (comprise), les plus anciens d'abord ; 50 au plus. */
+  arrivesOutlook(d: { acces: string; depuis: number }): Promise<{ arrivees: Arrivee[] }>;
+  /** Outlook : le nombre de mails non lus dans la boîte de réception (unreadItemCount). */
+  nonLusOutlook(d: { acces: string }): Promise<number>;
+  /**
+   * Le jeton OIDC d'un message poussé par Pub/Sub (lot 7) : signé par Google, pour cette audience, émis pour ce compte de
+   * service à l'adresse vérifiée. Les clés publiques de Google sont lues par le relais, seul à parler à Google.
+   */
+  verifierPushGoogle(d: { jeton: string; audience: string; compte: string }): Promise<boolean>;
+
   /**
    * Les outils d'un serveur MCP (lot C4.6a) : la liste qu'il annonce, bornée. Le relais seul lui parle, et seulement à
    * cette adresse.

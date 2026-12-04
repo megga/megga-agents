@@ -891,8 +891,49 @@ function patchEvenement(url, methode, corps, autorisation) {
   return json({ ...ev, ...reste, ...(invites ? { attendees: invites } : {}), htmlLink: `https://www.google.com/calendar/event?eid=${ev.id}` });
 }
 
+// ---------- La veille des boîtes (lot 7) : watch, history.list, labels.get INBOX ; les abonnements de Graph ; les clés de Google. ----------
+// Réglée par les essais (POST /__veille) : les mails qui arrivent, le curseur, les non-lus, les pannes. Ce qui est demandé est noté.
+const veilleDefaut = () => ({
+  gmail: { historyId: 1000, ajouts: [], messages: {}, nonLus: 7, panne: false, perime: false, watches: [], stops: 0, watchPanne: false },
+  microsoft: { abonnements: {}, crees: 0, retires: [], prolongations: 0, nonLus: 4, panne: false, abonnementPanne: false },
+  cles: [],
+});
+let veille = veilleDefaut();
+function veilleGmail(url, methode, corps) {
+  const g = veille.gmail;
+  const p = url.pathname;
+  if (p === "/gmail/v1/users/me/watch" && methode === "POST") {
+    if (g.watchPanne) return json({ error: { code: 503 } }, 503);
+    g.watches.push(JSON.parse(corps || "{}"));
+    return json({ historyId: String(g.historyId), expiration: String(Date.now() + 7 * 86_400_000) });
+  }
+  if (p === "/gmail/v1/users/me/stop" && methode === "POST") {
+    g.stops++;
+    return new Response(null, { status: 204 });
+  }
+  if (p === "/gmail/v1/users/me/profile") return json({ emailAddress: "camille@gmail.example", historyId: String(g.historyId) });
+  if (p === "/gmail/v1/users/me/history") {
+    if (g.panne) return json({ error: { code: 503 } }, 503);
+    const depuis = Number(url.searchParams.get("startHistoryId"));
+    if (g.perime) return json({ error: { code: 404 } }, 404);
+    const h = g.ajouts.filter((a) => a.id > depuis).map((a) => ({ id: String(a.id), messagesAdded: [{ message: { id: a.message.id, threadId: a.message.threadId, labelIds: a.message.labelIds } }] }));
+    return json({ history: h, historyId: String(g.historyId) });
+  }
+  if (p === "/gmail/v1/users/me/labels/INBOX") {
+    if (g.panne) return json({ error: { code: 503 } }, 503);
+    return json({ id: "INBOX", name: "INBOX", type: "system", messagesUnread: g.nonLus, threadsUnread: g.nonLus });
+  }
+  const un = p.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)$/);
+  if (un && methode === "GET" && g.messages[decodeURIComponent(un[1])]) return json(g.messages[decodeURIComponent(un[1])]);
+  return null;
+}
+// Les clés publiques de Google (JWKS), posées par les essais.
+const clesGoogle = () => new Response(JSON.stringify({ keys: veille.cles }), { headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" } });
+
 function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   if (!/^Bearer at-/.test(autorisation)) return json({ error: { code: 401 } }, 401);
+  const v = veilleGmail(url, methode, corps);
+  if (v) return v;
   const ecrit = ecritureGoogle(url, methode, corps, autorisation);
   if (ecrit) return ecrit;
   const patch = patchEvenement(url, methode, corps, autorisation);
@@ -1172,8 +1213,36 @@ function graphe(url, methode, corps, autorisation) {
   const chemin = url.pathname.replace(/^\/v1\.0/, "");
   const q = url.searchParams;
   if (chemin === "/me" && methode === "GET") return json({ mail: MS_MOI, userPrincipalName: MS_MOI });
-  let m = chemin.match(/^\/me\/mailFolders\/(\w+)$/);
-  if (m && methode === "GET") return msDossiers[m[1]] ? json({ id: msDossiers[m[1]] }) : msErreur(404);
+  // La veille (lot 7) : les abonnements de Graph, sans contenu.
+  const vm = veille.microsoft;
+  if (chemin === "/subscriptions" && methode === "POST") {
+    if (vm.abonnementPanne) return msErreur(400);
+    const c = JSON.parse(corps);
+    vm.crees++;
+    const id = `abo-${vm.crees}-${crypto.randomUUID().slice(0, 8)}`;
+    vm.abonnements[id] = { ...c, id };
+    return json({ ...c, id, clientState: null }, 201);
+  }
+  let m = chemin.match(/^\/subscriptions\/([A-Za-z0-9-]+)$/);
+  if (m) {
+    const a = vm.abonnements[m[1]];
+    if (!a) return msErreur(404);
+    if (methode === "PATCH") {
+      vm.prolongations++;
+      a.expirationDateTime = JSON.parse(corps).expirationDateTime;
+      return json(a);
+    }
+    if (methode === "DELETE") {
+      delete vm.abonnements[m[1]];
+      vm.retires.push(m[1]);
+      return new Response(null, { status: 204 });
+    }
+  }
+  m = chemin.match(/^\/me\/mailFolders\/(\w+)$/);
+  if (m && methode === "GET") {
+    if (m[1] === "inbox" && /unreadItemCount/.test(q.get("$select") ?? "")) return vm.panne ? msErreur(503) : json({ id: msDossiers.inbox, unreadItemCount: vm.nonLus });
+    return msDossiers[m[1]] ? json({ id: msDossiers[m[1]] }) : msErreur(404);
+  }
   m = chemin.match(/^\/me(?:\/mailFolders\/(\w+))?\/messages$/);
   if (m && methode === "GET") {
     if (!lireMail) return msErreur(403);
@@ -1182,6 +1251,7 @@ function graphe(url, methode, corps, autorisation) {
       .filter((x) => !dossier || x.parentFolderId === dossier)
       .filter((x) => msFiltre(q.get("$filter"), x) && msRecherche(q.get("$search"), x))
       .sort((x, y) => Date.parse(y.receivedDateTime) - Date.parse(x.receivedDateTime));
+    if (q.get("$orderby") === "receivedDateTime asc") tous.reverse();
     const top = Number(q.get("$top") ?? 10);
     const debut = Number(q.get("$skiptoken") ?? 0);
     const page = tous.slice(debut, debut + top);
@@ -1477,6 +1547,22 @@ export default {
       taches = d.defaut ? tachesDefaut() : { ...taches, ...d };
       return json(taches);
     }
+    if (url.pathname === "/__veille") {
+      if (requete.method === "POST") {
+        const d = await requete.json();
+        if (d.defaut) {
+          veille = veilleDefaut();
+          // Les mails arrivés pendant un essai s'en vont avec lui.
+          for (let i = msMessages.length - 1; i >= 0; i--) if (msMessages[i].veille) msMessages.splice(i, 1);
+        }
+        if (d.gmail) Object.assign(veille.gmail, d.gmail);
+        if (d.microsoft) Object.assign(veille.microsoft, d.microsoft);
+        if (d.cles) veille.cles = d.cles;
+        // Un mail qui arrive dans la boîte Outlook (lot 7) : rangé avec les autres.
+        for (const x of d.outlook ?? []) msMessages.push({ ...x, veille: true });
+      }
+      return json(veille);
+    }
     if (url.pathname === "/__outils" && requete.method === "POST") {
       outilsVersion = Number((await requete.json()).version) || 1;
       return json({ version: outilsVersion });
@@ -1549,6 +1635,7 @@ export default {
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
+    if (url.host === "cles.google.example") return clesGoogle();
     if (url.host === "outils.example" && url.pathname === "/mcp") return serveurOutils(corps, requete.headers.get("mcp-session-id"));
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
