@@ -1,0 +1,3254 @@
+{
+  "formes": [
+    {
+      "nom": "la plus petite définition",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "deux spécialistes",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          },
+          {
+            "id": "finance-fiscaliste",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un garde-fou connu et des familles d'applications",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "banque_en_ligne": [
+            "notion"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [
+              "sante"
+            ],
+            "familles_applications": [
+              "comptabilite",
+              "banque_en_ligne"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la version écrite 2.0",
+      "valide": true,
+      "definition": {
+        "version": 2.0,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la version 1",
+      "valide": false,
+      "definition": {
+        "version": 1,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la version en texte",
+      "valide": false,
+      "definition": {
+        "version": "2",
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la version en booléen",
+      "valide": false,
+      "definition": {
+        "version": true,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un champ inconnu en haut",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ],
+        "fournisseur": "x"
+      }
+    },
+    {
+      "nom": "la version absente",
+      "valide": false,
+      "definition": {
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un champ inconnu dans un spécialiste",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books.",
+            "outils": []
+          }
+        ]
+      }
+    },
+    {
+      "nom": "les familles d'applications absentes",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "le rôle absent",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": []
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un identifiant avec une majuscule",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "Finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un identifiant avec un tiret bas",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance_comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un identifiant fini par un trait d'union",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un identifiant suivi d'un retour à la ligne",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable\n",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un identifiant de 80 caractères",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un identifiant de 81 caractères",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un identifiant en nombre",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": 12,
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "deux fois le même identifiant",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          },
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier inconnu",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "clone",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "le métier immobilier",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "immobilier",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une catégorie avec une espace",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "game development",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un garde-fou inconnu",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [
+              "juridique"
+            ],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un garde-fou en double",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [
+              "sante",
+              "sante"
+            ],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "des garde-fous en texte",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": "sante",
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un nom de garde-fou avec une majuscule",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "Sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un garde-fou vide",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "  "
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "les garde-fous en liste",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": [
+          "sante"
+        ],
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "aucun garde-fou",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {},
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille avec un trait d'union",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "banque-en-ligne"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille avec une majuscule",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "Banque"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille en nombre",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              3
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille en double",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "banque": [
+            "notion"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "banque",
+              "banque"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille de 41 caractères",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "vingt familles",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "famille_0": [
+            "notion"
+          ],
+          "famille_1": [
+            "notion"
+          ],
+          "famille_2": [
+            "notion"
+          ],
+          "famille_3": [
+            "notion"
+          ],
+          "famille_4": [
+            "notion"
+          ],
+          "famille_5": [
+            "notion"
+          ],
+          "famille_6": [
+            "notion"
+          ],
+          "famille_7": [
+            "notion"
+          ],
+          "famille_8": [
+            "notion"
+          ],
+          "famille_9": [
+            "notion"
+          ],
+          "famille_10": [
+            "notion"
+          ],
+          "famille_11": [
+            "notion"
+          ],
+          "famille_12": [
+            "notion"
+          ],
+          "famille_13": [
+            "notion"
+          ],
+          "famille_14": [
+            "notion"
+          ],
+          "famille_15": [
+            "notion"
+          ],
+          "famille_16": [
+            "notion"
+          ],
+          "famille_17": [
+            "notion"
+          ],
+          "famille_18": [
+            "notion"
+          ],
+          "famille_19": [
+            "notion"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "famille_0",
+              "famille_1",
+              "famille_2",
+              "famille_3",
+              "famille_4",
+              "famille_5",
+              "famille_6",
+              "famille_7",
+              "famille_8",
+              "famille_9",
+              "famille_10",
+              "famille_11",
+              "famille_12",
+              "famille_13",
+              "famille_14",
+              "famille_15",
+              "famille_16",
+              "famille_17",
+              "famille_18",
+              "famille_19"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "vingt et une familles",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "famille_0": [
+            "notion"
+          ],
+          "famille_1": [
+            "notion"
+          ],
+          "famille_2": [
+            "notion"
+          ],
+          "famille_3": [
+            "notion"
+          ],
+          "famille_4": [
+            "notion"
+          ],
+          "famille_5": [
+            "notion"
+          ],
+          "famille_6": [
+            "notion"
+          ],
+          "famille_7": [
+            "notion"
+          ],
+          "famille_8": [
+            "notion"
+          ],
+          "famille_9": [
+            "notion"
+          ],
+          "famille_10": [
+            "notion"
+          ],
+          "famille_11": [
+            "notion"
+          ],
+          "famille_12": [
+            "notion"
+          ],
+          "famille_13": [
+            "notion"
+          ],
+          "famille_14": [
+            "notion"
+          ],
+          "famille_15": [
+            "notion"
+          ],
+          "famille_16": [
+            "notion"
+          ],
+          "famille_17": [
+            "notion"
+          ],
+          "famille_18": [
+            "notion"
+          ],
+          "famille_19": [
+            "notion"
+          ],
+          "famille_20": [
+            "notion"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "famille_0",
+              "famille_1",
+              "famille_2",
+              "famille_3",
+              "famille_4",
+              "famille_5",
+              "famille_6",
+              "famille_7",
+              "famille_8",
+              "famille_9",
+              "famille_10",
+              "famille_11",
+              "famille_12",
+              "famille_13",
+              "famille_14",
+              "famille_15",
+              "famille_16",
+              "famille_17",
+              "famille_18",
+              "famille_19",
+              "famille_20"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "les familles absentes",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "les familles en liste",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": [
+          [
+            "comptabilite",
+            [
+              "xero"
+            ]
+          ]
+        ],
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "aucune famille",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {},
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille que personne n'a",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille inconnue du vocabulaire",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "comptabilite",
+              "crm"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille connue",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [
+              "comptabilite"
+            ],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille du vocabulaire avec un trait d'union",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "gestion-projet": [
+            "linear"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille du vocabulaire avec une majuscule",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "Crm": [
+            "hubspot"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille du vocabulaire de 41 caractères",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "fffffffffffffffffffffffffffffffffffffffff": [
+            "hubspot"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille du vocabulaire de 40 caractères",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "ffffffffffffffffffffffffffffffffffffffff": [
+            "hubspot"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une famille sans application",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": []
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "des applications en texte",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": "hubspot"
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application en double",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "hubspot",
+            "hubspot"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application dans deux familles",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "hubspot",
+            "xero"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application avec une majuscule",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "HubSpot"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application avec un trait d'union",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "hub-spot"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application préfixée",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "c-hubspot"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application en nombre",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            3
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application vide",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            ""
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application de 40 caractères",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une application de 41 caractères",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "cinquante applications",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "app_0",
+            "app_1",
+            "app_2",
+            "app_3",
+            "app_4",
+            "app_5",
+            "app_6",
+            "app_7",
+            "app_8",
+            "app_9",
+            "app_10",
+            "app_11",
+            "app_12",
+            "app_13",
+            "app_14",
+            "app_15",
+            "app_16",
+            "app_17",
+            "app_18",
+            "app_19",
+            "app_20",
+            "app_21",
+            "app_22",
+            "app_23",
+            "app_24",
+            "app_25",
+            "app_26",
+            "app_27",
+            "app_28",
+            "app_29",
+            "app_30",
+            "app_31",
+            "app_32",
+            "app_33",
+            "app_34",
+            "app_35",
+            "app_36",
+            "app_37",
+            "app_38",
+            "app_39",
+            "app_40",
+            "app_41",
+            "app_42",
+            "app_43",
+            "app_44",
+            "app_45",
+            "app_46",
+            "app_47",
+            "app_48",
+            "app_49"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "cinquante et une applications",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ],
+          "crm": [
+            "app_0",
+            "app_1",
+            "app_2",
+            "app_3",
+            "app_4",
+            "app_5",
+            "app_6",
+            "app_7",
+            "app_8",
+            "app_9",
+            "app_10",
+            "app_11",
+            "app_12",
+            "app_13",
+            "app_14",
+            "app_15",
+            "app_16",
+            "app_17",
+            "app_18",
+            "app_19",
+            "app_20",
+            "app_21",
+            "app_22",
+            "app_23",
+            "app_24",
+            "app_25",
+            "app_26",
+            "app_27",
+            "app_28",
+            "app_29",
+            "app_30",
+            "app_31",
+            "app_32",
+            "app_33",
+            "app_34",
+            "app_35",
+            "app_36",
+            "app_37",
+            "app_38",
+            "app_39",
+            "app_40",
+            "app_41",
+            "app_42",
+            "app_43",
+            "app_44",
+            "app_45",
+            "app_46",
+            "app_47",
+            "app_48",
+            "app_49",
+            "app_50"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "quarante familles",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "famille_0": [
+            "xero"
+          ],
+          "famille_1": [
+            "xero"
+          ],
+          "famille_2": [
+            "xero"
+          ],
+          "famille_3": [
+            "xero"
+          ],
+          "famille_4": [
+            "xero"
+          ],
+          "famille_5": [
+            "xero"
+          ],
+          "famille_6": [
+            "xero"
+          ],
+          "famille_7": [
+            "xero"
+          ],
+          "famille_8": [
+            "xero"
+          ],
+          "famille_9": [
+            "xero"
+          ],
+          "famille_10": [
+            "xero"
+          ],
+          "famille_11": [
+            "xero"
+          ],
+          "famille_12": [
+            "xero"
+          ],
+          "famille_13": [
+            "xero"
+          ],
+          "famille_14": [
+            "xero"
+          ],
+          "famille_15": [
+            "xero"
+          ],
+          "famille_16": [
+            "xero"
+          ],
+          "famille_17": [
+            "xero"
+          ],
+          "famille_18": [
+            "xero"
+          ],
+          "famille_19": [
+            "xero"
+          ],
+          "famille_20": [
+            "xero"
+          ],
+          "famille_21": [
+            "xero"
+          ],
+          "famille_22": [
+            "xero"
+          ],
+          "famille_23": [
+            "xero"
+          ],
+          "famille_24": [
+            "xero"
+          ],
+          "famille_25": [
+            "xero"
+          ],
+          "famille_26": [
+            "xero"
+          ],
+          "famille_27": [
+            "xero"
+          ],
+          "famille_28": [
+            "xero"
+          ],
+          "famille_29": [
+            "xero"
+          ],
+          "famille_30": [
+            "xero"
+          ],
+          "famille_31": [
+            "xero"
+          ],
+          "famille_32": [
+            "xero"
+          ],
+          "famille_33": [
+            "xero"
+          ],
+          "famille_34": [
+            "xero"
+          ],
+          "famille_35": [
+            "xero"
+          ],
+          "famille_36": [
+            "xero"
+          ],
+          "famille_37": [
+            "xero"
+          ],
+          "famille_38": [
+            "xero"
+          ],
+          "famille_39": [
+            "xero"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "quarante et une familles",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "famille_0": [
+            "xero"
+          ],
+          "famille_1": [
+            "xero"
+          ],
+          "famille_2": [
+            "xero"
+          ],
+          "famille_3": [
+            "xero"
+          ],
+          "famille_4": [
+            "xero"
+          ],
+          "famille_5": [
+            "xero"
+          ],
+          "famille_6": [
+            "xero"
+          ],
+          "famille_7": [
+            "xero"
+          ],
+          "famille_8": [
+            "xero"
+          ],
+          "famille_9": [
+            "xero"
+          ],
+          "famille_10": [
+            "xero"
+          ],
+          "famille_11": [
+            "xero"
+          ],
+          "famille_12": [
+            "xero"
+          ],
+          "famille_13": [
+            "xero"
+          ],
+          "famille_14": [
+            "xero"
+          ],
+          "famille_15": [
+            "xero"
+          ],
+          "famille_16": [
+            "xero"
+          ],
+          "famille_17": [
+            "xero"
+          ],
+          "famille_18": [
+            "xero"
+          ],
+          "famille_19": [
+            "xero"
+          ],
+          "famille_20": [
+            "xero"
+          ],
+          "famille_21": [
+            "xero"
+          ],
+          "famille_22": [
+            "xero"
+          ],
+          "famille_23": [
+            "xero"
+          ],
+          "famille_24": [
+            "xero"
+          ],
+          "famille_25": [
+            "xero"
+          ],
+          "famille_26": [
+            "xero"
+          ],
+          "famille_27": [
+            "xero"
+          ],
+          "famille_28": [
+            "xero"
+          ],
+          "famille_29": [
+            "xero"
+          ],
+          "famille_30": [
+            "xero"
+          ],
+          "famille_31": [
+            "xero"
+          ],
+          "famille_32": [
+            "xero"
+          ],
+          "famille_33": [
+            "xero"
+          ],
+          "famille_34": [
+            "xero"
+          ],
+          "famille_35": [
+            "xero"
+          ],
+          "famille_36": [
+            "xero"
+          ],
+          "famille_37": [
+            "xero"
+          ],
+          "famille_38": [
+            "xero"
+          ],
+          "famille_39": [
+            "xero"
+          ],
+          "famille_40": [
+            "xero"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un rôle fait d'espaces et de retours à la ligne",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": " \n\t\r "
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un rôle fait d'une espace insécable",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": " "
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un rôle de 8000 caractères",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un rôle de 8001 caractères",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un rôle nul",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": null
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un nom avec un tiret long",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable — contrôleur",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une description avec un point médian",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "Tient les comptes·",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un nom de 120 caractères dont un hors du plan de base",
+      "valide": true,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un nom de 121 caractères dont un hors du plan de base",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀",
+            "metier": "general",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "une description de 1001 caractères",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metier": "general",
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "aucun spécialiste",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": []
+      }
+    },
+    {
+      "nom": "les spécialistes en objet",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": {}
+      }
+    },
+    {
+      "nom": "un spécialiste en liste",
+      "valide": false,
+      "definition": {
+        "version": 2,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "specialistes": [
+          []
+        ]
+      }
+    },
+    {
+      "nom": "une définition en liste",
+      "valide": false,
+      "definition": []
+    }
+  ],
+  "lectures": [
+    {
+      "nom": "le comptable du catalogue",
+      "id": "finance-bookkeeper-controller",
+      "attendu": {
+        "nom": "Bookkeeper & Controller",
+        "metier": "general",
+        "categorie": "finance",
+        "garde_fous": [],
+        "familles_applications": [
+          "comptabilite",
+          "facturation_paiement",
+          "tableurs_bases"
+        ],
+        "gabarit_longueur": 6016,
+        "gabarit_empreinte": "f68d5f6350f8e4fdb3bef6e5ff2ff82f6637c6aa8aa1cddbecaafa1f2ca52146"
+      }
+    },
+    {
+      "nom": "un spécialiste à deux garde-fous",
+      "id": "healthcare-marketing-compliance",
+      "attendu": {
+        "nom": "Healthcare Marketing Compliance Specialist",
+        "metier": "general",
+        "categorie": "specialized",
+        "garde_fous": [
+          "sante",
+          "juridique"
+        ],
+        "familles_applications": [
+          "documents_notes"
+        ],
+        "gabarit_longueur": 5802,
+        "gabarit_empreinte": "c608c46b0d32be66443d4f195a425f5ec26d37ccae3027751b3c7f6581196db0"
+      }
+    },
+    {
+      "nom": "un spécialiste de sécurité",
+      "id": "security-architect",
+      "attendu": {
+        "nom": "Security Architect",
+        "metier": "general",
+        "categorie": "security",
+        "garde_fous": [
+          "securite"
+        ],
+        "familles_applications": [
+          "developpement",
+          "gestion_projet"
+        ],
+        "gabarit_longueur": 6037,
+        "gabarit_empreinte": "71d2b59db11e6869d31ee70f8c137cbf4136da414535b32abe07d0c36c9495ba"
+      }
+    },
+    {
+      "nom": "le premier du catalogue",
+      "id": "academic-anthropologist",
+      "attendu": {
+        "nom": "Anthropologist",
+        "metier": "general",
+        "categorie": "academic",
+        "garde_fous": [],
+        "familles_applications": [],
+        "gabarit_longueur": 5334,
+        "gabarit_empreinte": "29d9614c7648625e456f04066dc5542047037388e6d8d5beadf3eda77acd3e75"
+      }
+    },
+    {
+      "nom": "le dernier du catalogue",
+      "id": "testing-workflow-optimizer",
+      "attendu": {
+        "nom": "Workflow Optimizer",
+        "metier": "general",
+        "categorie": "testing",
+        "garde_fous": [],
+        "familles_applications": [
+          "gestion_projet",
+          "documents_notes"
+        ],
+        "gabarit_longueur": 5589,
+        "gabarit_empreinte": "e3abaf89e0e529f15827fb7b37c673203e428993a38c24ca8ad7c4c84e131463"
+      }
+    },
+    {
+      "nom": "un identifiant inconnu",
+      "id": "comptable",
+      "attendu": null
+    },
+    {
+      "nom": "la casse compte",
+      "id": "Finance-Bookkeeper-Controller",
+      "attendu": null
+    },
+    {
+      "nom": "un identifiant vide",
+      "id": "",
+      "attendu": null
+    },
+    {
+      "nom": "un identifiant en nombre",
+      "id": 3,
+      "attendu": null
+    },
+    {
+      "nom": "un identifiant nul",
+      "id": null,
+      "attendu": null
+    }
+  ],
+  "nombre": 283
+}

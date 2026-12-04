@@ -15,6 +15,7 @@ from noyau.garde import MASQUE, TROP, Debit, masquer_secrets
 from noyau.rappels import lire_quand, outils
 from noyau.tour import Conversations
 from noyau.whatsapp import Entrant
+from attente import finir
 
 FUSEAU = "Europe/Zurich"
 MOI = "+41790000000"
@@ -161,8 +162,7 @@ def entrant(texte="Bonjour", ident="w1"):
 async def tourner(c, *messages):
     for m in messages:
         c.recevoir(m)
-    while c.taches:
-        await asyncio.gather(*list(c.taches), return_exceptions=True)
+    await finir(c.taches)
 
 
 @pytest.mark.parametrize("dernier,modeles,attendu,etat", [

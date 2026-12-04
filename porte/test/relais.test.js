@@ -6,7 +6,7 @@
 // transmission non relayées.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ENVOI_MAX_MS, EVALUATION_MAX_MS, INJOIGNABLE, INJOIGNABLE_MS, courrielDuRelais, francais, heureUtc, relayerAlertesAtelier } from "../src/alertes.js";
+import { ENVOI_MAX_MS, EVALUATION_MAX_MS, INJOIGNABLE, INJOIGNABLE_MS, courrielDuRelais, heureUtc, relayerAlertesAtelier, rendreRelais } from "../src/alertes.js";
 import { Atelier } from "../src/agent.js";
 import { declencher, recevoir } from "../src/index.js";
 
@@ -53,6 +53,9 @@ function atelier({ adresse = ADRESSE, env = {} } = {}) {
 }
 
 const alerte = (quoi, message, quand = T0, resolue = null) => ({ quand, quoi, message, resolue });
+/** Un texte rendu par le gabarit, ses espaces insécables remises en espaces : les essais lisent les mots. */
+const brut = (s) => s.replace(/[\u00a0\u202f]/g, " ");
+const LIEN_BASE = "https://porte/admin/atelier/base";
 
 /** Ce que `f` écrit aux journaux (console.log, warn, error), sans rien afficher. */
 async function journaux(f) {
@@ -104,9 +107,12 @@ test("une alerte part une fois par genre tant qu'il reste en cours, puis une foi
   const m = o.envoyes[0];
   assert.equal(m.to, ADRESSE);
   assert.deepEqual(m.from, { email: "alertes@notifications.megga.ai", name: "MEGGA" });
-  assert.equal(m.subject, "Atelier : alerte de la base");
-  assert.equal(m.text, [`base_export : aucun export réussi depuis 49 h (${heureUtc(T0)})`, "Détail : GET /admin/atelier/base"].map(francais).join("\n"));
-  assert.ok(!m.text.includes("ancienne")); // une alerte déjà levée ne part pas
+  assert.equal(brut(m.subject), "Atelier : alerte de la base");
+  // Rendu par le gabarit, en clair : le genre, son message et son heure, et le lien vers l'état de la base.
+  assert.ok(brut(m.text).includes(`base_export : aucun export réussi depuis 49 h, ${heureUtc(T0)}`), m.text);
+  assert.ok(brut(m.text).includes(`Voir la base : ${LIEN_BASE}`) && m.html.includes(`href="${LIEN_BASE}"`));
+  assert.ok(m.html.includes("https://megga-ai.api-963.workers.dev/courriels/") && !/megga\.ch/.test(m.html + m.text));
+  assert.ok(!m.text.includes("ancienne") && !m.html.includes("ancienne")); // une alerte déjà levée ne part pas
 
   // La même alerte encore en cours, même répétée (son compte avance) : rien de plus.
   await o.a.noterAlerte("base_export", "aucun export réussi depuis 49 h");
@@ -120,15 +126,15 @@ test("une alerte part une fois par genre tant qu'il reste en cours, puis une foi
   await o.a.noterAlerte("recopie_migration", "migration en échec (copie) : raison");
   const r2 = await o.a.relayerAlertes(200, T0 + 15 * MINUTE);
   assert.deepEqual(r2.nouveaux, ["recopie_migration"]);
-  assert.equal(o.envoyes[1].subject, "Atelier : alerte de la base");
-  assert.ok(o.envoyes[1].text.includes("recopie_migration") && !o.envoyes[1].text.includes("base_export"));
+  assert.equal(brut(o.envoyes[1].subject), "Atelier : alerte de la base");
+  assert.ok(brut(o.envoyes[1].text).includes("recopie_migration") && !brut(o.envoyes[1].text).includes("base_export"));
 
   // Les deux levés : un e-mail les dit levés, une seule fois.
   o.stock.m.set("alertes", o.stock.m.get("alertes").map((a) => ({ ...a, resolue: a.resolue ?? T0 + 20 * MINUTE })));
   const r3 = await o.a.relayerAlertes(200, T0 + 20 * MINUTE);
   assert.deepEqual(r3.leves.sort(), ["base_export", "recopie_migration"]);
-  assert.equal(o.envoyes[2].subject, "Atelier : alertes levées");
-  assert.ok(o.envoyes[2].text.includes(francais("Levée : base_export")));
+  assert.equal(brut(o.envoyes[2].subject), "Atelier : alertes levées");
+  assert.ok(brut(o.envoyes[2].text).includes("Levée : base_export"));
   assert.equal((await o.a.relayerAlertes(200, T0 + 25 * MINUTE)).envoye, false);
   assert.equal(o.envoyes.length, 3);
 
@@ -146,7 +152,7 @@ test("dans la même passe, un genre levé et un genre nouveau partent dans le m�
   const r = await o.a.relayerAlertes(200, T0 + 5 * MINUTE);
   assert.deepEqual([r.nouveaux, r.leves], [["refus"], ["base_export"]]);
   assert.equal(o.envoyes.length, 2);
-  assert.ok(o.envoyes[1].text.includes("refus") && o.envoyes[1].text.includes(francais("Levée : base_export")));
+  assert.ok(brut(o.envoyes[1].text).includes("refus") && brut(o.envoyes[1].text).includes("Levée : base_export"));
 });
 
 test("un envoi refusé se reprend à la passe suivante et se voit dans l'état, sans journaliser l'adresse", async () => {
@@ -165,6 +171,19 @@ test("un envoi refusé se reprend à la passe suivante et se voit dans l'état, 
   assert.equal(o.envoyes.length, 1);
   assert.deepEqual(o.stock.m.get("relais_alertes"), { genres: ["refus"], dernier: T0 + 5 * MINUTE, echec: null });
   assert.ok(lignes2.length && lignes2.every((l) => !l.includes(ADRESSE))); // un envoi réussi ne journalise pas l'adresse non plus
+});
+
+test("un e-mail du relais impossible à rendre (l'adresse de la porte absente) compte comme refusé, et se reprend", async () => {
+  const o = atelier({ env: { PORTE_URL: undefined } });
+  o.stock.m.set("alertes", [alerte("refus", "image trop ancienne")]);
+  let r;
+  const lignes = await journaux(async () => (r = await o.a.relayerAlertes(200, T0)));
+  assert.deepEqual([r.envoye, o.envoyes.length], [false, 0]);
+  assert.deepEqual(o.stock.m.get("relais_alertes").echec, { quand: T0, code: "rendu" });
+  assert.ok(lignes.every((l) => !l.includes(ADRESSE) && !l.includes("image trop ancienne")));
+  o.a.env.PORTE_URL = "https://porte";
+  assert.equal((await o.a.relayerAlertes(200, T0 + 5 * MINUTE)).envoye, true);
+  assert.equal(o.envoyes.length, 1);
 });
 
 test("l'envoi ne rend que son issue : jamais l'adresse, même par l'appel de l'objet", async () => {
@@ -214,9 +233,9 @@ test("l'atelier sans réponse à son déclencheur 15 minutes : l'alerte « injoi
   await o.stock.put("gel", { raison: "migration de l atelier vers l option B", quand: T0 });
   const r = await o.a.relayerAlertes(503, T0 + INJOIGNABLE_MS);
   assert.deepEqual([r.envoye, r.nouveaux], [true, [INJOIGNABLE]]);
-  assert.equal(o.envoyes[0].subject, "Atelier : plus de réponse");
-  assert.ok(o.envoyes[0].text.includes(`aucune réponse au déclencheur depuis le ${heureUtc(T0)}`));
-  assert.ok(o.envoyes[0].text.includes("L'atelier est gelé."));
+  assert.equal(brut(o.envoyes[0].subject), "Atelier : plus de réponse");
+  assert.ok(brut(o.envoyes[0].text).includes(brut(`aucune réponse au déclencheur depuis le ${heureUtc(T0)}`)));
+  assert.ok(brut(o.envoyes[0].text).includes("Atelier : Gelé"));
   // Les passes suivantes : la même alerte, rien de plus.
   await o.a.relayerAlertes(0, T0 + INJOIGNABLE_MS + 5 * MINUTE);
   assert.equal(o.envoyes.length, 1);
@@ -228,7 +247,7 @@ test("l'atelier sans réponse à son déclencheur 15 minutes : l'alerte « injoi
   await o.stock.delete("gel");
   const r2 = await o.a.relayerAlertes(200, T0 + 30 * MINUTE);
   assert.deepEqual(r2.leves, [INJOIGNABLE]);
-  assert.equal(o.envoyes[1].subject, "Atelier : de nouveau joignable");
+  assert.equal(brut(o.envoyes[1].subject), "Atelier : de nouveau joignable");
   assert.equal(o.stock.m.get("alertes").find((a) => a.quoi === INJOIGNABLE).resolue, T0 + 30 * MINUTE);
   assert.deepEqual(o.stock.m.get("declencheur"), { echec_depuis: null, statut: 200 });
   // Un nouvel échec repart de zéro.
@@ -247,7 +266,7 @@ test("sous la borne de 30, la dernière alerte en cours d'un genre ne sort jamai
   assert.ok(alertes.some((a) => a.quoi === "base_export" && !a.resolue));
   assert.equal(alertes.filter((a) => a.quoi === INJOIGNABLE && !a.resolue).length, 1);
   assert.equal(alertes.filter((a) => a.quoi === "recopie_bail").length, 10); // aucune alerte à acquitter perdue non plus
-  assert.deepEqual(o.envoyes.map((m) => m.subject), ["Atelier : alertes de la base", "Atelier : alerte de la base", "Atelier : plus de réponse"]); // les dix, puis base_export, puis l'atelier injoignable
+  assert.deepEqual(o.envoyes.map((m) => brut(m.subject)), ["Atelier : alertes de la base", "Atelier : alerte de la base", "Atelier : plus de réponse"]); // les dix, puis base_export, puis l'atelier injoignable
   // Au-delà de dix, les doublons d'un genre qui se lève seul partent d'abord : une seule transmission reste.
   for (let i = 0; i < 5; i++) await o.a.noterAlerte("transmission", `réseau ${i}`);
   alertes = o.stock.m.get("alertes");
@@ -335,14 +354,14 @@ test("un genre levé dont l'entrée est sortie de la liste avant la passe est di
   assert.ok(!o.stock.m.get("alertes").some((a) => a.quoi === "base_export"));
   const r = await o.a.relayerAlertes(200, T0 + 5 * MINUTE);
   assert.deepEqual([r.nouveaux, r.leves], [["recopie_bail"], ["base_export"]]);
-  assert.ok(o.envoyes.at(-1).text.includes(francais("Levée : base_export")));
+  assert.ok(brut(o.envoyes.at(-1).text).includes("Levée : base_export"));
   assert.deepEqual(o.stock.m.get("relais_alertes").genres, ["recopie_bail"]);
   await o.a.acquitter();
   await o.a.relayerAlertes(200, T0 + 10 * MINUTE);
   await o.a.noterAlerte("base_export", "aucun export réussi depuis 49 h"); // deux jours plus tard
   const r2 = await o.a.relayerAlertes(200, T0 + 2 * 24 * 60 * MINUTE);
   assert.deepEqual(r2.nouveaux, ["base_export"]);
-  assert.equal(o.envoyes.at(-1).subject, "Atelier : alerte de la base");
+  assert.equal(brut(o.envoyes.at(-1).subject), "Atelier : alerte de la base");
 });
 
 test("une adresse posée de nouveau reçoit les alertes déjà en cours", async () => {
@@ -406,35 +425,42 @@ test("l'état du relais : les genres signalés, le dernier envoi gardé après u
     declencheur: { echec_depuis: T0, statut: 503 } });
 });
 
-test("l'e-mail du relais : des genres, des messages et des heures, borné, le gel, les levées et le détail toujours là", () => {
-  const c = courrielDuRelais({ nouvelles: [alerte("base_export", "x".repeat(500)), alerte("refus", "y")], leves: ["arret"], gel: true });
+test("l'e-mail du relais : des genres, des messages et des heures, borné, le gel et les levées toujours là, rendu par le gabarit", () => {
+  const c = courrielDuRelais({ nouvelles: [alerte("base_export", "x".repeat(500)), alerte("refus", "y")], leves: ["arret"], gel: true }, LIEN_BASE);
+  assert.equal(c.id, "i-relais");
   assert.equal(c.sujet, "Atelier : alertes de la base");
-  const lignes = c.texte.split("\n");
-  assert.equal(lignes[0], `base_export : ${"x".repeat(200)} (${heureUtc(T0)})`); // un message borné à 200 caractères
-  assert.deepEqual(lignes.slice(2), ["L'atelier est gelé.", "Levée : arret", "Détail : GET /admin/atelier/base"]);
-  assert.equal(courrielDuRelais({ leves: ["arret"] }).sujet, "Atelier : alerte levée");
-  assert.equal(courrielDuRelais({ nouvelles: [alerte(INJOIGNABLE, "z")], leves: ["arret"] }).sujet, "Atelier : alerte de la base");
-  // Trop d'alertes : celles qui ne tiennent plus sont comptées ; les levées et le détail restent.
+  assert.equal(c.lien, LIEN_BASE);
+  assert.deepEqual(c.lignes[0], ["base_export", `${"x".repeat(200)}, ${heureUtc(T0)}`]); // un message borné à 200 caractères
+  assert.deepEqual(c.lignes.slice(2), [["Atelier", "Gelé"], ["Levée", "arret"]]);
+  assert.equal(c.apercu, `base_export : ${"x".repeat(200)}`.slice(0, 140));
+  assert.equal(courrielDuRelais({ leves: ["arret"] }, LIEN_BASE).sujet, "Atelier : alerte levée");
+  assert.equal(courrielDuRelais({ nouvelles: [alerte(INJOIGNABLE, "z")], leves: ["arret"] }, LIEN_BASE).sujet, "Atelier : alerte de la base");
+  // Trop d'alertes : celles qui ne tiennent plus sont comptées ; le gel et les levées restent.
   const leves = Array.from({ length: 12 }, (_, i) => `genre_leve_${i}`);
-  const long = courrielDuRelais({ nouvelles: Array.from({ length: 40 }, (_, i) => alerte(`genre_${i}`, "m".repeat(200))), leves, gel: true });
-  assert.ok(long.texte.length <= 4000, String(long.texte.length));
-  const l = long.texte.split("\n");
-  assert.match(l.at(-15), /^Et [0-9]+ autre\(s\) alerte\(s\)\.$/);
-  assert.deepEqual(l.slice(-14), ["L'atelier est gelé.", ...leves.map((q) => `Levée : ${q}`), "Détail : GET /admin/atelier/base"]);
+  const long = courrielDuRelais({ nouvelles: Array.from({ length: 40 }, (_, i) => alerte(`genre_${i}`, "m".repeat(200))), leves, gel: true }, LIEN_BASE);
+  const l = long.lignes;
+  assert.equal(l.at(-14)[0], "Autres alertes");
+  assert.deepEqual(l.slice(-13), [["Atelier", "Gelé"], ...leves.map((q) => ["Levée", q])]);
   // Le compte des alertes en trop est juste.
-  const montrees = l.filter((x) => /^genre_[0-9]+ : /.test(x)).length;
-  assert.equal(Number(l.at(-15).match(/^Et ([0-9]+) /)[1]), 40 - montrees);
-  // Toutes les tailles : jamais plus de 4 000 caractères, la ligne de détail toujours la dernière.
+  const montrees = l.filter(([g]) => /^genre_[0-9]+$/.test(g)).length;
+  assert.equal(Number(l.at(-14)[1]), 40 - montrees);
+  // Toutes les tailles : le texte rendu ne dépasse jamais 4 000 caractères, le lien de la base toujours là.
   for (let m = 0; m <= 200; m += 13)
     for (let n = 1; n <= 40; n += 3)
       for (const nl of [0, 5, 40]) {
-        const x = courrielDuRelais({ nouvelles: Array.from({ length: n }, (_, i) => alerte(`recopie_genre_${i}`, "m".repeat(m))),
-          leves: Array.from({ length: nl }, (_, i) => `${"y".repeat(58)}${String(i).padStart(2, "0")}`), gel: true });
+        const x = rendreRelais({ nouvelles: Array.from({ length: n }, (_, i) => alerte(`recopie_genre_${i}`, "m".repeat(m))),
+          leves: Array.from({ length: nl }, (_, i) => `${"y".repeat(58)}${String(i).padStart(2, "0")}`), gel: true }, "https://porte/");
         assert.ok(x.texte.length <= 4000, `${m} ${n} ${nl} : ${x.texte.length}`);
-        assert.equal(x.texte.split("\n").at(-1), "Détail : GET /admin/atelier/base");
+        assert.ok(brut(x.texte).includes(`Voir la base : ${LIEN_BASE}`));
       }
   assert.equal(heureUtc(T0), "03.12.2026, 14 h 00 UTC");
-  for (const t of [c.sujet, c.texte, long.texte]) assert.ok(!/[\u2014\u2013\u00b7]/.test(t));
+  const r = rendreRelais({ nouvelles: [alerte("base_export", "<b>x</b> & y")], gel: true }, "https://porte");
+  assert.ok(r.html.includes("&lt;b&gt;x&lt;/b&gt; &amp; y") && !r.html.includes("<b>x</b>")); // échappé par le gabarit
+  assert.ok(!/megga\.ch/.test(r.html) && r.html.includes(`href="${LIEN_BASE}"`));
+  for (const t of [c.sujet, r.sujet, r.texte])
+    assert.ok(!/[\u2014\u2013\u00b7]/.test(t));
+  // Sans l'adresse de la porte, le gabarit refuse le lien : rien n'est rendu.
+  assert.throws(() => rendreRelais({ nouvelles: [alerte("a", "b")] }, undefined));
 });
 
 test("le déclencheur : le relais après l'évaluation, avec son statut ; sans réponse, un échec après l'attente", async () => {
@@ -469,7 +495,7 @@ test("le déclencheur : le relais après l'évaluation, avec son statut ; sans r
   await o.stock.put("declencheur", { echec_depuis: Date.now() - INJOIGNABLE_MS, statut: 503 });
   await passe();
   assert.equal(o.envoyes.length, 1);
-  assert.equal(o.envoyes[0].subject, "Atelier : plus de réponse");
+  assert.equal(brut(o.envoyes[0].subject), "Atelier : plus de réponse");
 });
 
 test("les routes du relais : le jeton exigé, l'adresse vérifiée avant l'objet, jamais rendue ni journalisée, l'essai", async () => {

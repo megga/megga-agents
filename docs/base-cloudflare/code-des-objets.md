@@ -94,7 +94,7 @@ Ce coût n'est pas nouveau : sans l'option, un objet qui ne s'endort pas est ré
 ## 6. Estimé et à vérifier
 
 - **L'hibernation d'une cellule calme après l'arrêt de son conteneur** (estimé, section 3) : non mesurée.
-- **L'atelier relancé par son objet ancien le 30.11.2026** (à vérifier) : sa révision dans un relevé de l'atelier, ou `MEGGA_REVISION` dans son conteneur, n'a pas été lue. Il a été remplacé de nouveau au moins par chaque déploiement suivant.
+- **L'atelier relancé par son objet ancien le 30.11.2026** (à vérifier) : sa révision dans un relevé de l'atelier, ou `MEGGA_REVISION` dans son conteneur, n'a pas été lue. Il a été remplacé de nouveau au moins par chaque déploiement suivant. Depuis le 03.12.2026 (PR #372), l'atelier a un relevé, rangé au déclencheur de la porte, que `scripts/verifier_remplacer.sh` attend avec ceux des cellules.
 - **Un conteneur qui garde l'interception de la réserve quand son objet est réinitialisé** (à vérifier) : la question se posait déjà à la fin de chaque report ; au banc de la console (B4), l'objet neuf a piloté l'ancien conteneur 13 à 50 s sans dommage visible, sans le verdict des révocations.
 - **`wrangler secret put`** reporté comme un déploiement (à vérifier) : si oui, un secret changé n'atteint pas un conteneur relancé pendant le report.
 - **La relance du webhook** : la forme exacte de l'erreur de réinitialisation en production (`durableObjectReset`, le message, `retryable`) n'est pas documentée et jamais vue dans nos journaux ; la ligne `webhook_relance` et les drapeaux de « transmission en échec » la montreront. Essayée avec de faux objets (`porte/test/porte.test.js`) ; le démarrage de la porte vérifié dans workerd, en local.
@@ -109,7 +109,7 @@ Ce coût n'est pas nouveau : sans l'option, un objet qui ne s'endort pas est ré
    4. comparer : la coupure, la révision, les messages tous lus ;
    deux déploiements du banc, environ 30 minutes.
 3. **Le déploiement des conteneurs** : le garder progressif, ou passer `--containers-rollout=immediate` comme la console. Avec deux cellules allumées, la différence est faible ; elle grandira avec le nombre de clients. **Décidé par Julien le 02.12.2026 : `immediate`**, dans le flux « remplacer ».
-4. **Un contrôle après « remplacer »** : la révision de chaque cellule allumée, lue dans les relevés ou par `GET /admin/clients/:id/base` ; il demanderait le jeton d'administration dans GitHub, ou une étape faite à la main après le flux. **Décidé par Julien le 02.12.2026 : le faire.** Fait comme une étape à la main, `scripts/verifier_remplacer.sh`, pour garder le jeton d'administration hors de GitHub (mon choix, à revoir si Julien le veut dans le flux). Elle lit les relevés, qui portent la révision remise au conteneur (`GET /admin/clients/:id/base` ne rend que celle de l'objet).
+4. **Un contrôle après « remplacer »** : la révision de chaque cellule allumée, lue dans les relevés ou par `GET /admin/clients/:id/base` ; il demanderait le jeton d'administration dans GitHub, ou une étape faite à la main après le flux. **Décidé par Julien le 02.12.2026 : le faire.** Fait comme une étape à la main, `scripts/verifier_remplacer.sh`, pour garder le jeton d'administration hors de GitHub (mon choix, à revoir si Julien le veut dans le flux). Elle lit les relevés, qui portent la révision remise au conteneur (`GET /admin/clients/:id/base` ne rend que celle de l'objet). Depuis le 03.12.2026 (PR #372), il attend aussi la révision de l'atelier, dans son propre relevé.
 
 ## 8. Le mode de défaillance que j'aurais manqué
 

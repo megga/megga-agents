@@ -2,22 +2,27 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
+import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { TC } from "@/lib/textes-clone";
+import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
+import { FicheAgent } from "./fiche-agent";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
+import { reprendreThemeAuCompte } from "./preferences";
 import { OuReglages } from "./reglages";
 import { HABITS_COMPTE } from "./styles";
 
 // La coquille du logiciel du titulaire (toile « Logiciel du clone », Rail et barre du bas ; lot 5 de l'audit). Sur ordinateur,
 // la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre), le clone, puis le titulaire en bas, qui
 // ouvre ses réglages ; elle se rabat. Sous 700 de large (le cadre, @container), la barre du bas : Conversations, À valider,
-// Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone et le titulaire. Ce qui n'a pas
-// encore de moteur (chercher, nouvel agent, la Marketplace, les autres agents et les groupes) n'y est pas (Q10).
+// Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone, ses agents et le titulaire. Le
+// « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. Ce qui n'a pas encore de moteur (chercher,
+// la Marketplace, les épinglés et les groupes, la conversation d'un agent) n'y est pas (Q10).
 
 type Raccourci = { href: string; nom: string; icone: NomIconeClone };
 const RACCOURCIS: Raccourci[] = [
@@ -29,6 +34,9 @@ const RACCOURCIS: Raccourci[] = [
 /** Téléphone : montrer la liste (la conversation l'ouvre depuis son en-tête, comme la toile). */
 const ListeContexte = createContext<() => void>(() => {});
 export const useOuvrirListe = () => useContext(ListeContexte);
+
+/** La fenêtre « Nouvel agent », chargée à sa première ouverture (le catalogue des spécialistes et ses icônes avec elle). */
+const NouvelAgent = lazy(() => import("./nouvel-agent"));
 
 /** La palette du logiciel et Poppins aussi pour ce qui s'ouvre hors de la coquille (fenêtres, listes), tant qu'elle est ouverte. */
 function ActiverLogiciel({ classes }: { classes: string }) {
@@ -120,6 +128,8 @@ export function Coquille({
   }, [utilisateur]);
   // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts).
   useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
+  useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();
@@ -129,6 +139,7 @@ export function Coquille({
   // Une valeur stable : une nouvelle à chaque rendu (le compte d'À valider qui arrive) obligerait React à refaire côté
   // navigateur l'écran encore en chargement (loading.tsx), et le contenu venu ensuite du serveur resterait caché dans la page.
   const ouvrirListe = useCallback(() => setListe(true), []);
+  const fermerListe = useCallback(() => setListe(false), []);
   const [cheminVu, setCheminVu] = useState(chemin);
   if (chemin !== cheminVu) {
     setCheminVu(chemin);
@@ -143,7 +154,8 @@ export function Coquille({
     <FournirProfil value={profil}>
     <FournirHabitsCompte habits={HABITS_COMPTE}>
       <ListeContexte.Provider value={ouvrirListe}>
-        <div className={`logiciel-clone ${police} @container h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
+      <FournirAgents avantFiche={fermerListe}>
+        <div className={`logiciel-clone ${police} @container relative h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
           <ActiverLogiciel classes={police} />
           <div className="flex h-full @max-[700px]:flex-col">
             <nav
@@ -152,13 +164,14 @@ export function Coquille({
               className={`group/barre flex h-full w-[272px] flex-none flex-col bg-c-barre text-[14px] leading-5 transition-[width] duration-250 ease-[cubic-bezier(.22,1,.36,1)] data-repliee:w-[72px] @max-[700px]:w-full @max-[700px]:data-repliee:w-full ${liste ? "@max-[700px]:min-h-0 @max-[700px]:flex-1" : "@max-[700px]:hidden"}`}
             >
               <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-3.5 pb-2.5 [scrollbar-width:none] group-data-repliee/barre:items-center group-data-repliee/barre:px-2 @max-[700px]:group-data-repliee/barre:items-stretch @max-[700px]:group-data-repliee/barre:px-2.5">
-                <div className="flex gap-1.5 px-1 pb-2.5 group-data-repliee/barre:px-0 @max-[700px]:hidden">
+                <div className="flex gap-1.5 px-1 pb-2.5 group-data-repliee/barre:flex-col group-data-repliee/barre:px-0 @max-[700px]:pt-1 @max-[700px]:group-data-repliee/barre:flex-row @max-[700px]:group-data-repliee/barre:px-1">
+                  <BoutonNouvelAgent />
                   <button
                     type="button"
                     onClick={replier}
                     aria-label={repliee ? TC.ouvrirBarre : TC.rabattreBarre}
                     aria-expanded={!repliee}
-                    className="ml-auto grid size-10 place-items-center rounded-xl text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:ml-0"
+                    className="ml-auto grid size-10 place-items-center rounded-xl text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:order-first group-data-repliee/barre:ml-0 @max-[700px]:hidden"
                   >
                     <IconeClone nom={repliee ? "chevronDroite" : "chevronGauche"} className="size-[18px]" />
                   </button>
@@ -179,18 +192,8 @@ export function Coquille({
                   );
                 })}
                 <div className="h-3 flex-none @max-[700px]:hidden" />
-                <Link
-                  href="/clone"
-                  aria-current={surConversation ? "page" : undefined}
-                  onClick={() => setListe(false)}
-                  className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-xl px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${surConversation && !liste ? "bg-c-champ" : "hover:bg-c-eleve"}`}
-                >
-                  <VisageClone className="size-9 group-data-repliee/barre:size-10" />
-                  <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
-                    <b className="text-[14px] leading-5 font-medium">{profil.nom}</b>
-                    <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{TC.votreClone}</span>
-                  </span>
-                </Link>
+                <LienClone conversation={surConversation} liste={liste} nom={profil.nom} fermerListe={() => setListe(false)} />
+                <ListeAgents />
               </div>
               <div className="flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
                 <Link
@@ -205,9 +208,10 @@ export function Coquille({
             </nav>
             {/* Avant l'écran : ses requêtes du premier rendu sont déjà surveillées (les effets passent dans cet ordre). */}
             <SessionExpiree />
-            <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>
+            <main className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>
               <AvisHorsLigne />
               <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
+              <FicheAgent />
             </main>
             <OuReglages.Provider value="case">{reglages}</OuReglages.Provider>
             <nav aria-label={TC.navigation} className="hidden h-[68px] flex-none bg-c-barre px-1 pb-[env(safe-area-inset-bottom)] @max-[700px]:flex">
@@ -225,10 +229,104 @@ export function Coquille({
               ))}
             </nav>
           </div>
+          <FenetreNouvelAgent />
         </div>
+      </FournirAgents>
       </ListeContexte.Provider>
     </FournirHabitsCompte>
     </FournirProfil>
+  );
+}
+
+/**
+ * Le clone dans la barre : il mène à sa conversation. Une seule ligne marquée : quand la fiche d'un autre agent est ouverte,
+ * c'est la sienne.
+ */
+function LienClone({ conversation, liste, nom, fermerListe }: { conversation: boolean; liste: boolean; nom: string; fermerListe: () => void }) {
+  const { fiche } = useAgents();
+  const marque = conversation && !liste && !(fiche && fiche.id !== PREMIER);
+  return (
+    <Link
+      href="/clone"
+      aria-current={conversation ? "page" : undefined}
+      onClick={fermerListe}
+      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-xl px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+    >
+      <VisageClone className="size-9 group-data-repliee/barre:size-10" />
+      <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
+        <b className="text-[14px] leading-5 font-medium">{nom}</b>
+        <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{TC.votreClone}</span>
+      </span>
+    </Link>
+  );
+}
+
+/** Le « + » de la barre (la toile, Rail, .b-outil) : il ouvre la fenêtre « Nouvel agent ». */
+function BoutonNouvelAgent() {
+  const { ouvrirCreation } = useAgents();
+  return (
+    <button
+      type="button"
+      onClick={ouvrirCreation}
+      aria-label={TC.agents.nouvelAgent}
+      title={TC.agents.nouvelAgent}
+      className="grid size-10 flex-none place-items-center rounded-xl bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <g transform="translate(2 2)">
+          <path d="M14.667,0H5.333C1.929,0,0,1.929,0,5.333v9.333C0,18.062,1.92,20,5.333,20h9.333C18.071,20,20,18.062,20,14.667V5.333C20,1.929,18.071,0,14.667,0Z" opacity="0.4" />
+          <path d="M7.32,4.708H4.75V7.257a.75.75,0,0,1-1.5,0V4.708H.68a.75.75,0,0,1,0-1.494H3.242V.674a.758.758,0,0,1,1.507,0V3.214H7.32a.75.75,0,0,1,0,1.494Z" transform="translate(6 6)" />
+        </g>
+      </svg>
+    </button>
+  );
+}
+
+/**
+ * Les agents du titulaire sous le clone (la toile, Rail, .b-ligne) : leur visage, leur prénom et leur spécialité. Un clic
+ * ouvre leur fiche (pas encore de conversation par agent). La barre ne grandit pas : elle défile.
+ */
+function ListeAgents() {
+  const { agents, fiche, ouvrirFiche, versions } = useAgents();
+  const autres = agents?.filter((a) => a.id !== PREMIER) ?? [];
+  if (!autres.length) return null;
+  return (
+    <>
+      <div className="h-3 flex-none" />
+      <ul className="m-0 flex list-none flex-col gap-0.5 p-0 group-data-repliee/barre:items-center @max-[700px]:group-data-repliee/barre:items-stretch">
+        {autres.map((a) => {
+          const on = fiche?.id === a.id;
+          return (
+            <li key={a.id} className="flex-none">
+              <button
+                type="button"
+                onClick={() => ouvrirFiche(a.id)}
+                aria-label={a.prenom}
+                aria-expanded={on}
+                className={`flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-eleve"}`}
+              >
+                <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
+                <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
+                  <b className="truncate text-[14.5px] leading-5 font-[600]">{a.prenom}</b>
+                  <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{specialiteDe(a)}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** La fenêtre « Nouvel agent », au-dessus des écrans, tant qu'elle est ouverte. */
+function FenetreNouvelAgent() {
+  const { creation } = useAgents();
+  if (!creation) return null;
+  return (
+    <Suspense fallback={null}>
+      <NouvelAgent />
+    </Suspense>
   );
 }
 

@@ -1,13 +1,15 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { changerCourrielALaPorte, cloneDe, revoquerClone, RefusPorte } from "@/lib/clone";
+import { changerCourrielALaPorte, cloneDe, revoquerClone, RefusPorte, themeCourrielDuTitulaire } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { actuelleVerifiee, changementDe, commencer, finir, masquer, nouvelleVerifiee, poserNouvelle } from "@/lib/clone-adresse";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { confirme } from "@/lib/donnees/recopie";
-import { contactSecurite, envoyer } from "@/lib/courriel";
+import { envoyerCourriel, lienEspace, momentCourriel } from "@/lib/courriel-modele";
+import type { ThemeCourriel } from "@/lib/clone-theme";
+import type { DonneesCourriel } from "@/lib/courriels-gabarit";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -20,8 +22,8 @@ import { TC } from "@/lib/textes-clone";
 //   dit ici si une adresse est inscrite.
 // - « verifier-nouvelle » : le code de la nouvelle adresse.
 // - « confirmer » : la porte d'abord (l'annuaire, où l'adresse reste unique, puis l'instance), puis le compte ; si le compte
-//   refuse, la porte reprend l'ancienne adresse. Puis les autres sessions se ferment, celles de la porte aussi, et un courriel
-//   prévient l'ancienne adresse.
+//   refuse, la porte reprend l'ancienne adresse. Puis les autres sessions se ferment, celles de la porte aussi ; un e-mail
+//   prévient l'ancienne adresse (s-adresse), un autre la nouvelle (s-nouvelle).
 // Tout se fait dans la même session, en 15 minutes au plus (lib/clone-adresse.ts). Les codes suivent les règles de celui de
 // l'inscription (lib/clone-code.ts), chacun lié au compte et à son adresse. Le code perdu à l'ancienne adresse n'a pas de
 // remplaçant : sans elle, le changement passe par MEGGA (décision de Thomas du 26.11.2026).
@@ -33,13 +35,6 @@ type Geste = (typeof GESTES)[number];
 const repondre = (statut: number, corps?: unknown) =>
   corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
 const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
-
-const echapper = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const html = (texte: string) => `<p style="font:16px/1.5 system-ui,sans-serif">${texte}</p>`;
-const avecCode = (texte: (code: string) => string, code: string) => ({
-  texte: texte(code),
-  html: html(texte(`<strong style="font-size:22px;letter-spacing:2px">${code}</strong>`)),
-});
 
 type Session = { user: { id: string; email: string }; session: { id: string; token: string; preuveLe?: unknown; forteLe?: unknown } };
 
@@ -55,6 +50,8 @@ export async function POST(requete: Request): Promise<Response> {
   const utilisateur = s.user.id;
   const actuelle = s.user.email.toLowerCase();
   const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
+  // Le thème des e-mails du compte (2 secondes au plus, clair sinon).
+  const theme = () => themeCourrielDuTitulaire(lien.titulaire);
 
   // La preuve d'identité de moins de 10 minutes, pour un compte qui a une clé d'accès ou l'application (lib/preuve.ts).
   const prouve = async () => {
@@ -68,7 +65,7 @@ export async function POST(requete: Request): Promise<Response> {
     if (!(await demandePermise(b, ip, actuelle))) return refus(429, TC.erreurTropDeDemandes);
     await commencer(b, utilisateur, s.session.id);
     const code = await nouveauCode(b, cleDeCode("actuelle", utilisateur, actuelle));
-    return (await envoyerSansBruit({ a: actuelle, sujet: TC.codeCourrielSujet, ...avecCode(TC.adresseCodeActuelleTexte, code) })) ? repondre(204) : refus(503, TC.erreurGenerale);
+    return (await envoyerSansBruit(actuelle, { id: "c-adresse", code }, await theme())) ? repondre(204) : refus(503, TC.erreurGenerale);
   }
 
   const changement = await changementDe(b, utilisateur, s.session.id);
@@ -90,7 +87,7 @@ export async function POST(requete: Request): Promise<Response> {
     if (!(await demandePermise(b, ip, nouvelle))) return refus(429, TC.erreurTropDeDemandes);
     await poserNouvelle(b, utilisateur, nouvelle);
     const n = await nouveauCode(b, cleDeCode("nouvelle", utilisateur, nouvelle));
-    return (await envoyerSansBruit({ a: nouvelle, sujet: TC.codeCourrielSujet, ...avecCode(TC.adresseCodeNouvelleTexte, n) })) ? repondre(204) : refus(503, TC.erreurGenerale);
+    return (await envoyerSansBruit(nouvelle, { id: "c-nouvelle", code: n }, await theme())) ? repondre(204) : refus(503, TC.erreurGenerale);
   }
 
   if (!changement.nouvelle) return refus(409, TC.adresseExpiree);
@@ -105,6 +102,8 @@ export async function POST(requete: Request): Promise<Response> {
   // Confirmer : les deux adresses vérifiées, et la preuve encore valable (elle a pu passer ses 10 minutes en chemin).
   if (!changement.nouvelleVerifiee) return refus(409, TC.adresseExpiree);
   if (!(await prouve())) return preuveAttendue();
+  // Lu pendant le changement : les deux e-mails de la fin ne l'attendent pas.
+  const themeFin = theme();
   const contexte = await auth().$context;
   const pris = await contexte.internalAdapter.findUserByEmail(nouvelle).catch(() => null);
   if (pris && pris.user.id !== utilisateur) return refus(409, TC.adresseIndisponible);
@@ -128,18 +127,23 @@ export async function POST(requete: Request): Promise<Response> {
   for (const autre of await contexte.internalAdapter.listSessions(utilisateur)) if (autre.id !== s.session.id) await contexte.internalAdapter.deleteSession(autre.token);
   await revoquerClone(b, utilisateur);
   await noterActivite(b, utilisateur, "courriel", contexteDe(requete.headers));
-  const alerte = TC.adresseAlerteTexte(masquer(nouvelle), contactSecurite());
-  await envoyerSansBruit({ a: actuelle, sujet: TC.adresseAlerteSujet, texte: alerte, html: html(echapper(alerte)) });
+  // « Votre e-mail a changé » à l'ancienne adresse, « Cet e-mail est celui de votre compte » à la nouvelle, ensemble.
+  const quand = momentCourriel();
+  const t = await themeFin;
+  await Promise.all([
+    envoyerSansBruit(actuelle, { id: "s-adresse", adresse: masquer(nouvelle), ...quand }, t),
+    envoyerSansBruit(nouvelle, { id: "s-nouvelle", ...quand, lien: lienEspace("/clone") }, t),
+  ]);
   // D3 (phase 6 de la base, lot 4) : la nouvelle adresse et les sessions fermées ne sont acquittées que recopiées, en
-  // dernier ; l'alerte part dans tous les cas (le changement est fait ici).
+  // dernier ; les e-mails partent dans tous les cas (le changement est fait ici).
   if (!(await confirme())) return refus(503, TC.erreurGenerale);
   return repondre(200, { courriel: nouvelle });
 }
 
-/** Un courriel envoyé ; false sur une panne, consignée sans l'adresse. */
-async function envoyerSansBruit(m: { a: string; sujet: string; texte: string; html: string }): Promise<boolean> {
+/** Un e-mail envoyé ; false sur une panne, consignée sans l'adresse. */
+async function envoyerSansBruit(a: string, donnees: DonneesCourriel, theme: ThemeCourriel): Promise<boolean> {
   try {
-    await envoyer(m);
+    await envoyerCourriel(a, donnees, theme);
     return true;
   } catch (e) {
     console.error("courriel du changement d'adresse :", e instanceof Error ? e.message : "panne");

@@ -2,7 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { pret } from "@/lib/base";
 import { cloneBranche } from "@/lib/clone";
 import { demandePermise, nouveauCode } from "@/lib/clone-code";
-import { envoyer } from "@/lib/courriel";
+import { envoyerCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 
 // Le code de vérification du courriel d'un clone (C1.4b) : envoyé avant toute naissance. La réponse est la même que le
@@ -23,12 +23,8 @@ export async function POST(requete: Request): Promise<Response> {
   if (!(await demandePermise(b, ip, courriel))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
   const code = await nouveauCode(b, courriel);
   try {
-    await envoyer({
-      a: courriel,
-      sujet: TC.codeCourrielSujet,
-      texte: TC.codeCourrielTexte(code),
-      html: `<p style="font:16px/1.5 system-ui,sans-serif">${TC.codeCourrielTexte(`<strong style="font-size:22px;letter-spacing:2px">${code}</strong>`)}</p>`,
-    });
+    // « Créer votre compte » (c-inscription), en clair : le compte n'existe pas encore.
+    await envoyerCourriel(courriel, { id: "c-inscription", code });
   } catch (e) {
     console.error("courriel du code :", e instanceof Error ? e.message : "panne");
     return repondre(503, { erreur: TC.erreurGenerale });

@@ -1,10 +1,10 @@
 // Le Worker de megga.ai, sans Cloudflare : un faux ASSETS qui lit public/, une fausse liaison d'envoi, une fausse limite.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { defautsDe, empreintesDe, FICHIERS } from "../reprendre-maquette.mjs";
+import { defautsDe, empreintesDe, FICHIERS, GARDES } from "../reprendre-maquette.mjs";
 import Worker, { cleVisiteur, entetesSecurite, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
@@ -284,6 +284,30 @@ test("public/ est la copie de la maquette : tous les fichiers, chaque script aut
     }
   }
   assert.deepEqual([...vues].sort(), [...EMPREINTES].sort(), "une empreinte ne sert plus");
+});
+
+test("les images et la police des e-mails sont servies par megga.ai/courriels/, gardées à la reprise de la maquette", async () => {
+  assert.ok(GARDES.includes("courriels"));
+  const fichiers = readdirSync(join(PUBLIC, "courriels"));
+  assert.ok(fichiers.length > 0);
+  for (const f of fichiers) {
+    if (f === "LICENCE-Figtree.txt") continue;
+    const octets = readFileSync(join(PUBLIC, "courriels", f));
+    if (f.endsWith(".woff2")) {
+      assert.match(f, /^figtree-[a-z-]+\.woff2$/, f);
+      assert.equal(octets.subarray(0, 4).toString("latin1"), "wOF2", `${f} : pas une police woff2`);
+      continue;
+    }
+    assert.match(f, /^[a-z0-9-]+\.png$/, f);
+    assert.deepEqual([...octets.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `${f} : pas un PNG`);
+  }
+  const r = await Worker.fetch(new Request("https://megga.ai/courriels/logo-clair.png"), environnement().env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("access-control-allow-origin"), "*");
+  const police = await Worker.fetch(new Request("https://megga.ai/polices/poppins-500.woff2"), environnement().env);
+  assert.equal(police.headers.get("access-control-allow-origin"), "*");
+  const page = await Worker.fetch(new Request("https://megga.ai/contact/"), environnement().env);
+  assert.equal(page.headers.get("access-control-allow-origin"), null);
 });
 
 test("les liens des pages restent sur megga.ai, app.megga.ai ou des adresses e-mail", () => {

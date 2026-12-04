@@ -557,7 +557,7 @@
   --c-rouge-texte: #c62e2e;
   --c-ambre: #b26a00;
   --c-avis: #d97a0b;
-  --c-voile: rgba(1, 7, 20, 0.22);
+  --c-voile: rgba(1, 7, 20, 0.36);
   --c-voile-fort: rgba(1, 7, 20, 0.36);
   --c-ombre: rgba(10, 30, 70, 0.18);
   --c-ombre-2: rgba(10, 30, 70, 0.16);
@@ -648,7 +648,7 @@
   --c-rouge-texte: #ff6b6f;
   --c-ambre: #ffb224;
   --c-avis: #f2a33a;
-  --c-voile: rgba(8, 9, 11, 0.38);
+  --c-voile: rgba(8, 9, 11, 0.56);
   --c-voile-fort: rgba(8, 9, 11, 0.66);
   --c-ombre: rgba(0, 0, 0, 0.5);
   --c-ombre-2: rgba(0, 0, 0, 0.45);
@@ -690,7 +690,7 @@
     --c-rouge-texte: #ff6b6f;
     --c-ambre: #ffb224;
     --c-avis: #f2a33a;
-    --c-voile: rgba(8, 9, 11, 0.38);
+    --c-voile: rgba(8, 9, 11, 0.56);
     --c-voile-fort: rgba(8, 9, 11, 0.66);
     --c-ombre: rgba(0, 0, 0, 0.5);
     --c-ombre-2: rgba(0, 0, 0, 0.45);
@@ -734,12 +734,12 @@
   --bulle-moi: color-mix(in srgb, var(--couleur-moi) var(--c-mix-bulle), var(--c-fond));
 }
 
-/* Les fenêtres du logiciel (la toile, .voile et .fen) : le voile floute l'écran derrière, la fenêtre monte en grandissant un peu,
-   sans liseré ; elle garde le focus et se ferme à Échap (Base UI). */
+/* Les fenêtres du logiciel (la toile, .voile et .fen) : le voile assombrit l'écran derrière, sans flou (Julien, 02.12.2026) ; la
+   fenêtre monte en grandissant un peu, sans liseré ; elle garde le focus et se ferme à Échap (Base UI). */
 :root.logiciel-actif [data-slot="dialog-overlay"] {
   background: var(--c-voile);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 :root.logiciel-actif [data-slot="dialog-overlay"][data-open] {
   --tw-animation-duration: 0.4s;
@@ -784,4 +784,169 @@
   --color-c-pastille-survol: var(--c-pastille-survol);
   --color-c-jauge: var(--c-jauge);
   --color-c-jauge-fond: var(--c-jauge-fond);
+}
+
+/*
+ * Les agents (lot A du multi-agents), repris de la toile « Logiciel du clone » : la fiche d'un agent (Main, .fiche : elle
+ * naît de la pastille, s'élargit puis descend, et revient par le chemin inverse) et la fenêtre « Nouvel agent » (Nouveau,
+ * .nv-*). Préfixées ag- et nv-, dans la coquille du logiciel seulement. Aucun liseré, aucun point d'état.
+ */
+.logiciel-clone .ag-zone {
+  position: absolute; z-index: 6; left: 50%; top: var(--by, 12px); bottom: 100px; width: min(440px, calc(100% - 32px));
+  transform: translateX(-50%); display: flex; flex-direction: column; pointer-events: none; filter: drop-shadow(0 18px 36px var(--c-ombre-2));
+}
+.logiciel-clone .ag-fiche {
+  pointer-events: auto; position: relative; width: 100%; flex: 0 1 auto; min-height: 0; max-height: 100%; overflow-y: auto; scrollbar-width: none;
+  background: var(--c-carte); padding: calc(var(--bh, 48px) + 12px) 12px 16px; display: flex; flex-direction: column; gap: 2px;
+  clip-path: inset(0 0 0 0 round 24px); animation: ag-fiche-ouvre 0.72s both; font: 400 14px/20px var(--font-poppins), system-ui, sans-serif; color: var(--c-texte-2);
+}
+.logiciel-clone .ag-fiche::-webkit-scrollbar { display: none; }
+.logiciel-clone .ag-fiche > * { animation: ag-contenu 0.42s 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.logiciel-clone .ag-fiche.sort { animation: ag-fiche-ferme 0.42s both; }
+.logiciel-clone .ag-fiche.sort > * { animation: ag-contenu-sort 0.14s both; }
+@keyframes ag-fiche-ouvre {
+  0% { clip-path: inset(0 calc(50% - var(--bw, 160px) / 2) calc(100% - var(--bh, 48px)) calc(50% - var(--bw, 160px) / 2) round calc(var(--bh, 48px) / 2)); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+  34% { clip-path: inset(0 0 calc(100% - var(--bh, 48px)) 0 round calc(var(--bh, 48px) / 2)); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  100% { clip-path: inset(0 0 0 0 round 24px); }
+}
+@keyframes ag-fiche-ferme {
+  0% { clip-path: inset(0 0 0 0 round 24px); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
+  58% { clip-path: inset(0 0 calc(100% - var(--bh, 48px)) 0 round calc(var(--bh, 48px) / 2)); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+  100% { clip-path: inset(0 calc(50% - var(--bw, 160px) / 2) calc(100% - var(--bh, 48px)) calc(50% - var(--bw, 160px) / 2) round calc(var(--bh, 48px) / 2)); }
+}
+@keyframes ag-contenu { from { opacity: 0; transform: translateY(10px); } }
+@keyframes ag-contenu-sort { to { opacity: 0; } }
+/* la pastille de l'agent, en haut de la fiche, là où elle naît (la toile, .qui-conv) */
+.logiciel-clone .ag-qui { position: absolute; top: 0; left: 0; right: 0; height: var(--bh, 48px); display: flex; align-items: center; justify-content: center; padding: 0 56px; pointer-events: none; }
+.logiciel-clone .ag-qui > span { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 18px 0 6px; color: var(--c-texte); }
+.logiciel-clone .ag-qui b { display: block; font: 600 15px/20px var(--font-poppins), sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logiciel-clone .ag-qui .r { display: block; font: 400 12.5px/16px var(--font-poppins), sans-serif; color: var(--c-texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logiciel-clone .ag-fermer { position: absolute; z-index: 1; right: 8px; top: calc((var(--bh, 48px) - 40px) / 2); display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--c-texte-2); cursor: pointer; }
+.logiciel-clone .ag-fermer:hover { background: var(--c-champ); color: var(--c-texte); }
+.logiciel-clone .ag-tete { align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
+.logiciel-clone .ag-act { display: flex; flex-direction: column; gap: 2px; }
+.logiciel-clone .ag-act button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; text-align: left; }
+.logiciel-clone .ag-act button:hover { background: var(--c-eleve); }
+.logiciel-clone .ag-act svg { color: var(--c-texte-2); }
+.logiciel-clone .ag-act .libelle { flex: 1; }
+.logiciel-clone .ag-act .val { color: var(--c-texte-2); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+.logiciel-clone .ag-act .fl { display: grid; place-items: center; color: var(--c-texte-3); }
+.logiciel-clone .ag-act button.rouge, .logiciel-clone .ag-act button.rouge svg { color: var(--c-rouge-texte); }
+.logiciel-clone .ag-pastille { display: block; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--t); }
+.logiciel-clone .ag-liste { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 8px; padding: 6px; border-radius: 14px; background: var(--c-eleve); }
+.logiciel-clone .ag-liste button { height: 40px; padding: 0 10px; gap: 10px; font-weight: 400; }
+.logiciel-clone .ag-liste button:hover { background: var(--c-champ-5); }
+.logiciel-clone .ag-nouveau { display: flex; gap: 6px; align-items: center; padding-top: 4px; }
+.logiciel-clone .ag-nouveau input { flex: 1; min-width: 0; height: 38px; border: 0; border-radius: 10px; background: var(--c-fond); padding: 0 12px; color: var(--c-texte); font: 400 14px var(--font-poppins), sans-serif; outline: none; }
+.logiciel-clone .ag-act .ag-nouveau button { width: auto; height: 36px; padding: 0 12px; border-radius: 40px; background: var(--c-accent); color: #ffffff; font-weight: 500; flex: none; }
+.logiciel-clone .ag-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.logiciel-clone .ag-act .ag-images .ag-img { width: auto; height: 84px; padding: 0; border-radius: 12px; display: grid; place-items: center; color: var(--c-texte-2); }
+.logiciel-clone .ag-act .ag-images .ag-img:hover { background: var(--c-champ-5); }
+.logiciel-clone .ag-act .ag-images .ag-img.on { background: var(--c-accent); }
+.logiciel-clone .ag-images .ag-img img { width: 64px; height: 64px; object-fit: contain; }
+.logiciel-clone .ag-images .ag-img img.photo { border-radius: 50%; object-fit: cover; }
+.logiciel-clone .ag-couleurs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+.logiciel-clone .ag-act .ag-couleurs button { width: 36px; height: 36px; padding: 0; justify-content: center; justify-self: center; border-radius: 50%; background: var(--t); color: #ffffff; transition: transform 0.15s ease; }
+.logiciel-clone .ag-act .ag-couleurs button:hover, .logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] { background: var(--t); transform: scale(1.08); }
+.logiciel-clone .ag-act .ag-couleurs button svg { color: #ffffff; opacity: 0; }
+.logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] svg { opacity: 1; }
+.logiciel-clone .ag-souci { margin: 4px 12px 0; font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
+.logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 2px solid var(--c-texte); outline-offset: 2px; }
+.logiciel-clone .ag-fiche .ag-nouveau input:focus-visible { outline: none; }
+@container (width < 700px) {
+  .logiciel-clone .ag-zone { width: calc(100% - 16px); bottom: 84px; }
+}
+
+/* Nouvel agent (la toile, Nouveau) : la fenêtre au-dessus des écrans ; plein écran sur un téléphone. */
+.logiciel-clone .nv-racine { position: absolute; inset: 0; z-index: 40; pointer-events: none; font: 400 15px/24px var(--font-poppins), system-ui, sans-serif; color: var(--c-texte-2); }
+.logiciel-clone .nv-racine * { box-sizing: border-box; }
+.logiciel-clone .nv-racine svg { display: block; flex: none; }
+.logiciel-clone .nv-voile { position: absolute; inset: 0; pointer-events: auto; background: var(--c-voile); animation: nv-voile 0.2s ease both; }
+.logiciel-clone .nv-fen {
+  position: absolute; left: 50%; top: max(32px, 7vh); width: min(560px, calc(100% - 32px)); max-height: calc(100% - max(32px, 7vh) - 24px);
+  display: flex; flex-direction: column; background: var(--c-fenetre); border-radius: 26px; box-shadow: 0 32px 90px var(--c-ombre), 0 2px 10px var(--c-ombre-2);
+  overflow: hidden; transform: translateX(-50%); animation: nv-entre 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.logiciel-clone .nv-voile.sort { animation: nv-voile-sort 0.18s ease both; pointer-events: none; }
+.logiciel-clone .nv-voile.sort .nv-fen { animation: nv-sort 0.18s ease both; }
+@keyframes nv-voile { from { opacity: 0; } }
+@keyframes nv-voile-sort { to { opacity: 0; } }
+@keyframes nv-entre { from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.98); } }
+@keyframes nv-sort { to { opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.99); } }
+@keyframes nv-entre-tel { from { opacity: 0; transform: translateY(12px); } }
+@keyframes nv-sort-tel { to { opacity: 0; transform: translateY(8px); } }
+@keyframes nv-pop { from { transform: scale(0.86); opacity: 0.4; } }
+@keyframes nv-liste { from { opacity: 0; transform: translateY(-4px); } }
+.logiciel-clone .nv-x { position: absolute; top: 14px; right: 14px; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--c-texte-3); cursor: pointer; }
+.logiciel-clone .nv-x:hover { background: var(--c-champ-5); color: var(--c-texte); }
+.logiciel-clone .nv-corps { flex: 1; min-height: 0; overflow-y: auto; padding: 30px 28px 6px; display: flex; flex-direction: column; align-items: center; gap: 12px; scrollbar-width: none; overscroll-behavior: contain; }
+.logiciel-clone .nv-corps::-webkit-scrollbar { display: none; }
+.logiciel-clone .nv-av { position: relative; width: 120px; height: 120px; flex: none; border-radius: 50%; background: var(--c-carte); display: grid; place-items: center; overflow: hidden; margin-bottom: 6px; }
+.logiciel-clone .nv-av > img { display: block; width: 104px; height: 104px; object-fit: contain; animation: nv-pop 0.38s cubic-bezier(0.34, 1.4, 0.64, 1) both; }
+.logiciel-clone .nv-av.cadre { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.logiciel-clone .nv-av.cadre:active { cursor: grabbing; }
+.logiciel-clone .nv-av.cadre > img { position: absolute; left: 50%; top: 50%; width: auto; height: auto; max-width: none; object-fit: fill; pointer-events: none; animation: none; }
+.logiciel-clone .nv-champ { width: min(320px, 100%); height: 48px; border: 0; border-radius: 24px; background: var(--c-champ-5); padding: 0 18px; color: var(--c-texte); font: 500 18px var(--font-poppins), sans-serif; text-align: center; outline: none; -webkit-appearance: none; appearance: none; }
+.logiciel-clone .nv-champ::placeholder { color: var(--c-texte-3); font-weight: 400; }
+.logiciel-clone .nv-champ:focus { background: var(--c-champ-survol); }
+.logiciel-clone .nv-spec { position: relative; width: min(320px, 100%); }
+.logiciel-clone .nv-spec .nv-champ { width: 100%; height: 44px; font-size: 15px; }
+.logiciel-clone .nv-choisie { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 6px 0 8px; border-radius: 22px; background: var(--c-champ-5); color: var(--c-texte); font: 500 15px var(--font-poppins), sans-serif; }
+.logiciel-clone .nv-choisie .nv-nom-spec { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+.logiciel-clone .nv-pastille { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 9px; background: color-mix(in srgb, var(--d, #7a4fd6) 22%, var(--c-fenetre)); }
+.logiciel-clone .nv-pastille img { width: 20px; height: 20px; object-fit: contain; }
+.logiciel-clone .nv-pastille.libre { background: var(--c-trait); color: var(--c-texte-2); }
+.logiciel-clone .nv-retirer { display: grid; place-items: center; width: 32px; height: 32px; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--c-texte-3); cursor: pointer; }
+.logiciel-clone .nv-retirer:hover { background: var(--c-trait); color: var(--c-texte); }
+.logiciel-clone .nv-liste { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 3; max-height: 276px; overflow-y: auto; padding: 6px; border-radius: 18px; background: var(--c-flottant); box-shadow: 0 18px 50px var(--c-ombre-2); scrollbar-width: none; animation: nv-liste 0.18s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.logiciel-clone .nv-liste::-webkit-scrollbar { display: none; }
+.logiciel-clone .nv-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 10px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); text-align: left; cursor: pointer; font: 500 14px/18px var(--font-poppins), sans-serif; }
+.logiciel-clone .nv-opt.actif { background: var(--c-champ-5); }
+.logiciel-clone .nv-opt .nv-o-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.logiciel-clone .nv-opt .nv-o-txt b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logiciel-clone .nv-opt .nv-o-txt span { font: 400 12.5px/17px var(--font-poppins), sans-serif; color: var(--c-texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* son image : une mascotte ou votre galerie (Générer viendra plus tard) ; le fond bleu glisse sous le choix (la toile, .glisse) */
+.logiciel-clone .nv-src { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 10px; padding: 4px; border-radius: 80px; background: var(--c-champ-5); }
+.logiciel-clone .nv-src::before { content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n, 2)); border-radius: 50px; background: var(--c-accent); transform: translateX(calc(100% * var(--i, 0))); transition: transform 0.35s cubic-bezier(0.34, 1.3, 0.64, 1); }
+.logiciel-clone .nv-src > button { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 12px; border: 0; border-radius: 50px; background: none; color: var(--c-texte-2); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; white-space: nowrap; transition: color 0.25s; }
+.logiciel-clone .nv-src > button:hover { color: var(--c-texte); }
+.logiciel-clone .nv-src > button[aria-selected="true"] { color: #ffffff; }
+.logiciel-clone .nv-panneau { width: 100%; height: 146px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.logiciel-clone .nv-mascottes { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; width: 100%; }
+.logiciel-clone .nv-masc { display: grid; place-items: center; height: 62px; padding: 0; border: 0; border-radius: 14px; background: none; cursor: pointer; }
+.logiciel-clone .nv-masc:hover { background: var(--c-champ-5); }
+.logiciel-clone .nv-masc[aria-checked="true"] { background: var(--c-accent); }
+.logiciel-clone .nv-masc img { width: 48px; height: 48px; object-fit: contain; transition: transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1); }
+.logiciel-clone .nv-masc:hover img { transform: scale(1.08); }
+.logiciel-clone .nv-choisir { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 0; border-radius: 40px; background: var(--c-champ-5); color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; }
+.logiciel-clone .nv-choisir:hover { background: var(--c-trait); }
+.logiciel-clone .nv-depot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 146px; border-radius: 20px; transition: background 0.2s ease; }
+.logiciel-clone .nv-depot.survol { background: var(--c-champ-5); }
+.logiciel-clone .nv-outils { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.logiciel-clone .nv-o { height: 36px; padding: 0 14px; border: 0; border-radius: 40px; background: var(--c-champ-5); color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; white-space: nowrap; }
+.logiciel-clone .nv-o:hover { background: var(--c-trait); }
+/* la jauge du zoom (la toile, .f-jauge) : sans rond ; le texte blanc découpé à la largeur du bleu */
+.logiciel-clone .nv-jauge { position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%; height: 48px; flex: none; padding: 0 14px; border-radius: 14px; background: var(--c-champ-5); overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.logiciel-clone .nv-jauge:active { cursor: grabbing; }
+.logiciel-clone .nv-jauge .remplir { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 14px; background: var(--c-accent); }
+.logiciel-clone .nv-jauge .lib, .logiciel-clone .nv-jauge .val { position: relative; font: 500 14px var(--font-poppins), sans-serif; color: var(--c-texte); pointer-events: none; font-variant-numeric: tabular-nums; }
+.logiciel-clone .nv-jauge .blanc { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; pointer-events: none; clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0 round 14px); }
+.logiciel-clone .nv-jauge .blanc span { color: #ffffff; }
+.logiciel-clone .nv-souci { margin: 0; font-size: 14px; line-height: 20px; color: var(--c-rouge-texte); text-align: center; }
+.logiciel-clone .nv-pied { flex: none; display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px 20px; }
+.logiciel-clone .nv-racine :is(button, textarea, [role="slider"]):focus-visible { outline: 2px solid var(--c-texte); outline-offset: 2px; }
+.logiciel-clone .nv-racine .nv-champ:focus-visible { outline: none; }
+@container (width < 700px) {
+  .logiciel-clone .nv-voile { background: var(--c-fond); }
+  .logiciel-clone .nv-fen { left: 0; top: 0; width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: none; background: var(--c-fond); transform: none; animation: nv-entre-tel 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .logiciel-clone .nv-voile.sort .nv-fen { animation: nv-sort-tel 0.18s ease both; }
+  .logiciel-clone .nv-x { top: 10px; right: 10px; }
+  .logiciel-clone .nv-corps { padding: 28px 16px 6px; }
+  .logiciel-clone .nv-mascottes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .logiciel-clone .nv-masc { height: 68px; }
+  .logiciel-clone .nv-pied { padding: 12px 16px 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logiciel-clone :is(.ag-fiche, .ag-fiche > *, .ag-fiche.sort, .ag-fiche.sort > *, .nv-voile, .nv-fen, .nv-voile.sort, .nv-voile.sort .nv-fen, .nv-av > img, .nv-liste) { animation: none; }
+  .logiciel-clone .nv-src::before { transition: none; }
 }

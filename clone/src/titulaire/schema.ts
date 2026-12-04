@@ -2,7 +2,14 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 17;
+export const VERSION_SCHEMA = 23;
+
+/**
+ * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
+ * profil choisi à l'onboarding (Zephi avant lui), écrits une seule fois. Posée à la naissance et par la migration 18 ;
+ * rejouée, elle ne change rien.
+ */
+export const PREMIER_AGENT = "INSERT OR IGNORE INTO agents (id, cree_le, maj_le) VALUES (1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000)";
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -73,6 +80,25 @@ export const MIGRATIONS: Record<number, string[]> = {
   16: ["ALTER TABLE taches ADD COLUMN services TEXT"],
   // Lot 6 de l'audit (l'onboarding de la console) : l'avatar importé, dans sa propre table (rien à migrer).
   17: [],
+  // Lot A du multi-agents : les agents, une table neuve (SCHEMA) ; le clone d'avant devient le premier agent, sans rien
+  // déplacer (son nom et son image restent au profil) ; chaque tâche garde l'agent qui l'a menée (NULL : le premier).
+  18: ["ALTER TABLE taches ADD COLUMN agent INTEGER", PREMIER_AGENT],
+  // Lot E du multi-agents : les routines, une table neuve (SCHEMA) ; rien à migrer.
+  19: [],
+  // Lot D du multi-agents : les documents des agents, des tables neuves (SCHEMA) ; rien à changer dans celles d'avant.
+  20: [],
+  // Lot C du multi-agents : chaque tâche connaît celle qui l'a confiée (parent) et la tâche de départ (trace) ; les reprises
+  // et les étapes sont des tables neuves (SCHEMA).
+  21: ["ALTER TABLE taches ADD COLUMN parent TEXT", "ALTER TABLE taches ADD COLUMN trace TEXT"],
+  // Lot F du multi-agents (posé une fois pour F, G et H) : chaque échange appartient à un agent (les lignes d'avant restent au
+  // clone), garde la tâche qui l'a produit et ses pièces jointes (lot H, des identifiants seulement).
+  22: [
+    "ALTER TABLE echanges ADD COLUMN agent INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE echanges ADD COLUMN tache TEXT",
+    "ALTER TABLE echanges ADD COLUMN pieces TEXT",
+  ],
+  // Lot G du multi-agents : l'heure où le titulaire a arrêté une demande, sur sa tâche de départ (arret.ts).
+  23: ["ALTER TABLE taches ADD COLUMN arret_le INTEGER"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -84,6 +110,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHE
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
 -- La page Utilisation (docs/clone-agent/25) lit les tâches de la période.
 CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
+-- Les tâches d'un agent (lot A du multi-agents) : sa suppression, sa part de la page Utilisation.
+CREATE INDEX IF NOT EXISTS taches_agent ON taches (agent);
+-- Les tâches d'une routine (lot E) : sa suppression.
+CREATE INDEX IF NOT EXISTS routines_taches_routine ON routines_taches (routine);
+-- Les documents d'un agent (lot D du multi-agents) : la liste, la place prise, la recherche.
+CREATE INDEX IF NOT EXISTS documents_agent ON documents (agent);
+CREATE INDEX IF NOT EXISTS morceaux_agent ON morceaux (agent, document);
+CREATE INDEX IF NOT EXISTS documents_lus_document ON documents_lus (document);
+-- Les tâches d'une même demande (lot C) : la trace, la reprise, l'effacement avec un agent.
+CREATE INDEX IF NOT EXISTS taches_trace ON taches (trace);
+CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
+CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
+-- La conversation d'un agent (lot F) : son fil, sa borne, l'effacement avec lui.
+CREATE INDEX IF NOT EXISTS echanges_agent ON echanges (agent, id);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -96,6 +136,10 @@ export const PREUVES: [number, string, string][] = [
   [11, "serveurs", "connexion_c"],
   [12, "taches", "masques"],
   [15, "taches", "services"],
+  [17, "taches", "agent"],
+  [20, "taches", "parent"],
+  [21, "echanges", "agent"],
+  [22, "taches", "arret_le"],
 ];
 
 export const SCHEMA = `
@@ -157,12 +201,49 @@ CREATE TABLE IF NOT EXISTS questions (
 
 -- Le travail du clone. services : les applications que la tâche a utilisées (gmail, google_agenda, un service tiers), en
 -- JSON, pour la page Utilisation ; des identifiants seulement ; NULL pour une tâche d'avant ce suivi (schéma 15 et avant).
+-- agent : l'agent qui a mené la tâche (lot A du multi-agents) ; NULL pour le premier, le clone.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
   cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
-  services TEXT);
--- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
+  services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER);
+-- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
+-- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
+-- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.
+-- etat : attend, prete, en_cours, faite, abandonnee ; declencheur : validation ou connexion ; nombre : les reprises faites.
+CREATE TABLE IF NOT EXISTS reprises (
+  tache TEXT PRIMARY KEY, attend_c TEXT NOT NULL, etat_c TEXT NOT NULL, etat TEXT NOT NULL, declencheur TEXT,
+  nombre INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL);
+-- Les étapes d'une trace (lot C, trace.ts) : la structure seule (le genre, le nom d'un outil de MEGGA ou, pour un outil tiers,
+-- son service et son genre, un palier, la décision, les heures), jamais un texte, un argument ni un résultat. 30 jours, dans
+-- l'export du titulaire.
+CREATE TABLE IF NOT EXISTS etapes (
+  id INTEGER PRIMARY KEY, trace TEXT NOT NULL, tache TEXT NOT NULL, agent INTEGER, genre TEXT NOT NULL, nom TEXT, decision TEXT,
+  debut INTEGER NOT NULL, duree INTEGER);
+-- Les agents du titulaire (lot A du multi-agents, agents.ts). Le premier (id 1) est le clone : ses colonnes restent vides,
+-- son prénom et son image sont ceux du profil. Pour les autres : prenom_c ; specialite_c, un spécialiste du catalogue
+-- ({"catalogue": identifiant}) ou un texte libre ({"libre": texte}) ; consigne_c, le texte libre du titulaire (jamais le
+-- gabarit d'un spécialiste, relu du catalogue à chaque tâche) ; outils, les noms des outils permis, en JSON (des
+-- identifiants de MEGGA seulement) ; couleur ; image, son genre en clair (mascotte, importee) pour ne pas ouvrir l'image
+-- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON. Un identifiant ne resert jamais (AUTOINCREMENT) :
+-- les tâches d'un agent supprimé ne passent pas à un autre.
+CREATE TABLE IF NOT EXISTS agents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+-- Les documents des agents (lot D du multi-agents, documents.ts), le clone compris (agent 1) : chacun ne sert qu'à son agent.
+-- nom_c ; type, le type reçu ; taille, en octets ; origine, qui l'a donné (titulaire) ; sensible, 1 s'il est classé A à son
+-- dépôt (sa lecture garde la tâche sur les modèles maison) ; texte, les caractères extraits (0 : une image, un PDF scanné).
+-- Un numéro ne resert jamais (AUTOINCREMENT). documents_parts : le fichier d'origine en morceaux chiffrés de 1 Mio. morceaux :
+-- le texte extrait, découpé, et son vecteur (v_c, NULL tant qu'il n'est pas calculé) ; à part de la table des vecteurs, que
+-- la recherche du dossier déchiffre en entier. Les données associées de chaque valeur chiffrée portent l'agent et le document.
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, nom_c TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL,
+  origine TEXT NOT NULL, sensible INTEGER NOT NULL DEFAULT 0, texte INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS documents_parts (document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, octets_c BLOB NOT NULL, PRIMARY KEY (document, rang));
+CREATE TABLE IF NOT EXISTS morceaux (id INTEGER PRIMARY KEY, document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, texte_c TEXT NOT NULL, v_c TEXT);
+-- Les documents dont une tâche a lu un extrait (il est dans son fil) : la suppression du document vide ce fil.
+CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER NOT NULL, agent INTEGER NOT NULL, PRIMARY KEY (tache, document));
+-- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
@@ -181,11 +262,22 @@ CREATE TABLE IF NOT EXISTS episodes (
 -- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
 -- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
--- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu.
+-- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu. agent : à qui appartient l'échange (lot F ;
+-- 1 le clone, accueil compris). tache : la tâche qui a produit la réponse ou que la demande a lancée. pieces : les pièces
+-- jointes (lot H), en JSON : des identifiants de documents seulement, jamais de contenu.
 CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL,
-  cartes TEXT);
+  cartes TEXT, agent INTEGER NOT NULL DEFAULT 1, tache TEXT, pieces TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
+-- Les routines (lot E du multi-agents, routines.ts) : une consigne du titulaire qu'un agent mène seul, à heure dite. consigne_c,
+-- chiffrée ; frequence, en JSON (une_fois, jour, semaine, mois ; des nombres et des heures seulement) ; prochaine, l'instant UTC
+-- de la prochaine occurrence (NULL : aucune) ; derniere, l'instant prévu de la dernière occurrence menée ou sautée, son état
+-- (dernier_etat), sa tâche et sa réponse (derniere_reponse_c, chiffrée). Le fuseau reste celui de la config, jamais copié ici.
+CREATE TABLE IF NOT EXISTS routines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+  prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+-- Les tâches menées par chaque routine : sa suppression ferme leurs propositions et vide leur fil.
+CREATE TABLE IF NOT EXISTS routines_taches (routine INTEGER NOT NULL, tache TEXT NOT NULL);
 
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.

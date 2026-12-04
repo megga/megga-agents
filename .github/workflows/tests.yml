@@ -11,6 +11,8 @@ permissions:
 jobs:
   noyau:
     runs-on: ubuntu-latest
+    # Le dernier passage vert a pris 9 min (pytest 7 min 45) : au-delà de 20, un essai bloqué, pas un essai lent.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17

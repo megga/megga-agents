@@ -172,9 +172,45 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
   }
 }
 
+// Le relevé de l'atelier (03.12.2026) : sa seule image (version, révision), pour prouver qu'il a repris après un
+// « remplacer » (scripts/verifier_remplacer.sh). Il n'est pas dans l'annuaire des clients : son état est rangé dans la
+// table etats sous une clé qu'aucun identifiant de client ne peut prendre (annuaire.js, idValide), sans migration.
+export const CLE_ATELIER = ":atelier";
+
+/**
+ * Au déclencheur (toutes les 5 minutes, après l'évaluation des alertes qui a réveillé son conteneur), au plus tous les
+ * quarts d'heure : l'objet de l'atelier lit /sante (la carte de l'image, noyau/version.py) et range sa version et sa
+ * révision. L'appelant ne le fait que pour un conteneur qui tourne déjà, en service normal : jamais il ne le réveille. Rien
+ * n'est levé ; un échec est gardé à part (releve_echec), comme pour un client. Rend vrai si un relevé a été rangé.
+ */
+export async function releverAtelierSiDu(objetAtelier, port, maintenant = Date.now()) {
+  const stock = objetAtelier.ctx.storage;
+  if (maintenant - ((await stock.get("releve_le")) ?? 0) < RELEVE_MS) return false;
+  await stock.put("releve_le", maintenant);
+  try {
+    const r = await port.fetch(new URL(objetAtelier.constructor.cheminSante, "http://container").href, { signal: AbortSignal.timeout(5_000) });
+    const texte = await r.text();
+    if (!r.ok) throw new Error(`santé ${r.status}`);
+    if (texte.length > TAILLE_MAX) throw new Error("santé trop grosse");
+    const sante = objet(JSON.parse(texte));
+    if (sante.service !== "atelier") throw new Error("santé mal formée");
+    const etat = { image: { version: ou(sante.version, NOM_COURT), revision: ou(sante.revision, REVISION) } };
+    await objetAtelier.env.ANNUAIRE.prepare(
+      "INSERT INTO etats (client, etat, maj_le) VALUES (?, ?, ?) ON CONFLICT(client) DO UPDATE SET etat = excluded.etat, maj_le = excluded.maj_le",
+    ).bind(CLE_ATELIER, JSON.stringify(etat), maintenant).run();
+    await stock.delete("releve_echec");
+    return true;
+  } catch (e) {
+    const avant = (await stock.get("releve_echec").catch(() => null)) ?? { depuis: maintenant, essais: 0 };
+    await stock.put("releve_echec", { depuis: avant.depuis, essais: avant.essais + 1, quand: maintenant, message: String(e?.message ?? e).slice(0, 200) }).catch(() => {});
+    return false;
+  }
+}
+
 /**
  * Les relevés des clients de l'annuaire sur les `jours` derniers jours (1 à 92), une page de 50 clients après `apres`
- * (dans l'ordre des identifiants) ; `suivant` donne la page suivante, null à la dernière.
+ * (dans l'ordre des identifiants) ; `suivant` donne la page suivante, null à la dernière. `atelier` : l'état du dernier
+ * relevé de l'atelier et son heure ({etat, releve_le}), null sans relevé, le même à chaque page.
  */
 export async function lireReleves(db, jours, apres = "", maintenant = Date.now()) {
   if (!Number.isInteger(jours) || jours < 1 || jours > JOURS_LUS_MAX) throw new RangeError(`jours : de 1 à ${JOURS_LUS_MAX}`);
@@ -185,13 +221,17 @@ export async function lireReleves(db, jours, apres = "", maintenant = Date.now()
     .all();
   const clients = page.slice(0, CLIENTS_PAR_PAGE);
   const suivant = page.length > CLIENTS_PAR_PAGE ? clients.at(-1).id : null;
-  if (!clients.length) return { depuis, jours, clients: [], suivant };
+  const ligneAtelier = () => db.prepare("SELECT etat, maj_le FROM etats WHERE client = ?").bind(CLE_ATELIER).first();
+  const deAtelier = (a) => (a ? { etat: JSON.parse(a.etat), releve_le: a.maj_le } : null);
+  if (!clients.length) return { depuis, jours, clients: [], suivant, atelier: deAtelier(await ligneAtelier()) };
   const ids = clients.map((c) => c.id);
   const places = ids.map(() => "?").join(", ");
-  const [etats, lignes] = await Promise.all([
+  const [etats, lignes, a] = await Promise.all([
     db.prepare(`SELECT client, etat, maj_le FROM etats WHERE client IN (${places})`).bind(...ids).all(),
     db.prepare(`SELECT client, jour, chiffres FROM releves WHERE client IN (${places}) AND jour >= ? ORDER BY jour`).bind(...ids, depuis).all(),
+    ligneAtelier(),
   ]);
+  const atelier = deAtelier(a);
   const parClient = new Map(clients.map((c) => [c.id, { ...c, actif: Boolean(c.actif), etat: null, releve_le: null, jours: {} }]));
   for (const e of etats.results ?? []) {
     const c = parClient.get(e.client);
@@ -201,5 +241,5 @@ export async function lireReleves(db, jours, apres = "", maintenant = Date.now()
     const c = parClient.get(l.client);
     if (c) c.jours[l.jour] = JSON.parse(l.chiffres);
   }
-  return { depuis, jours, clients: [...parClient.values()], suivant };
+  return { depuis, jours, clients: [...parClient.values()], suivant, atelier };
 }

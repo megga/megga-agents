@@ -4,7 +4,7 @@ import { TA } from "@/lib/admin/textes";
 import { auth, codeMailAttendu, facteursDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
-import { envoyer } from "@/lib/courriel";
+import { envoyerCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 
 // Le code reçu par e-mail d'un membre de l'équipe entré par son mot de passe seul (décision de Julien du 29.11.2026) : sa
@@ -35,12 +35,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (!(await demandePermise(b, ip, courriel))) return refus(429, TC.erreurTropDeDemandes);
     const code = await nouveauCode(b, cle);
     try {
-      await envoyer({
-        a: courriel,
-        sujet: TA.codeMailSujet,
-        texte: TA.codeMailTexte(code),
-        html: `<p style="font:16px/1.5 system-ui,sans-serif">${TA.codeMailTexte(`<strong style="font-size:22px;letter-spacing:2px">${code}</strong>`)}</p>`,
-      });
+      // « Connexion à la console » (c-equipe), en clair.
+      await envoyerCourriel(courriel, { id: "c-equipe", code });
     } catch (e) {
       console.error("courriel du code de connexion :", e instanceof Error ? e.message : "panne");
       return refus(503, TC.erreurGenerale);

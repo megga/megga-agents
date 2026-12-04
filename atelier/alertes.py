@@ -12,6 +12,7 @@ sans reprendre leur code.
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Literal
 
@@ -172,11 +173,35 @@ def nombre(v: float | None, unite: str) -> str:
     return texte.replace(".", ",") + {"%": " %", "s": " s"}.get(unite, "")
 
 
+# L'e-mail d'une alerte (`i-regle` de la maquette des e-mails), rendu par la porte avec le gabarit commun : son bouton
+# mène aux alertes de la console de MEGGA. Les comparaisons sont celles de la console (lib/admin/textes.ts, comparaisons).
+CONSOLE_ALERTES = "https://console.megga.ai/admin/alertes"
+ETATS_COURRIEL = {"alerte": "Alerte", "avertissement": "Avertissement", "sans_donnees": "Sans données", "ok": "Rétabli"}
+COMPARAISONS = {">": "Au-delà de", ">=": "À partir de", "<": "En dessous de", "<=": "Jusqu'à"}
+
+
+def une_ligne(texte: str, longueur: int) -> str:
+    """Un texte sur une ligne, sans caractère de commande ni caractère invisible, borné comme la porte compte (en unités
+    UTF-16, celles de String.length en JavaScript) : la porte refuse le reste."""
+    propre = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]", " ", texte).split())
+    sortie, unites = [], 0
+    for c in propre:
+        u = 2 if ord(c) > 0xFFFF else 1
+        if unites + u > longueur:
+            break
+        sortie.append(c)
+        unites += u
+    return "".join(sortie).strip()
+
+
 def message(r: Regle, genre: str, etat: str, client: dict, valeur: float | None, devise: str) -> dict:
-    """Le message d'un envoi : des chiffres et le nom de l'entreprise, jamais une conversation."""
+    """Le message d'un envoi : des chiffres et le nom de l'entreprise, jamais une conversation. « courriel » : les valeurs
+    de l'e-mail, que la porte rend avec le gabarit ; « sujet » et « texte » : Slack."""
     libelle, unite = MESURES[r.mesure]
     unite_lue = devise if unite == "devise" else unite
-    qui = " ".join(str(client.get("entreprise") or client.get("id")).split())[:80]  # une ligne : le sujet d'un courriel
+    # une ligne : le sujet d'un courriel ; un nom fait seulement d'espaces ou de caractères de commande ne laisse pas la
+    # porte refuser l'e-mail (champ vide) : l'identifiant du client le remplace, de même pour une règle sans nom lisible
+    qui = une_ligne(str(client.get("entreprise") or ""), 80) or une_ligne(str(client.get("id")), 80)
     titre = {"alerte": "Alerte", "avertissement": "Avertissement", "sans_donnees": "Sans données", "ok": "Rétabli"}[etat]
     if genre == "rappel":
         titre = f"Rappel, {titre.lower()}"
@@ -187,9 +212,21 @@ def message(r: Regle, genre: str, etat: str, client: dict, valeur: float | None,
     if unite == "devise" and valeur is not None:
         detail += f" {devise}"
     fenetre = "le jour en cours" if r.fenetre_jours == 1 else f"les {r.fenetre_jours} derniers jours"
+    en_devise = (lambda t: f"{t} {devise}" if unite == "devise" and devise else t)
+    valeur_lue = une_ligne(en_devise(nombre(valeur, unite_lue)) if valeur is not None else nombre(valeur, unite_lue), 40)
+    seuil_lu = None
+    if etat in ("alerte", "avertissement") and seuil is not None and unite != "oui ou non":
+        seuil_lu = une_ligne(f"{COMPARAISONS[r.comparaison]} {en_devise(nombre(seuil, unite_lue))}", 60)
+    periode = fenetre[0].upper() + fenetre[1:]
+    apercu = f"{libelle} {valeur_lue}" + (f", seuil {seuil_lu[0].lower()}{seuil_lu[1:]}" if seuil_lu else "") + \
+        f", {fenetre.removeprefix('le ').removeprefix('les ')}"
+    courriel = {"id": "i-regle", "etat": "Rappel" if genre == "rappel" else ETATS_COURRIEL[etat], "regle": une_ligne(r.nom, 80) or libelle,
+                "entreprise": qui, "mesure": libelle, "valeur": valeur_lue, **({"seuil": seuil_lu} if seuil_lu else {}),
+                "periode": periode, "apercu": une_ligne(apercu, 200), "lien": CONSOLE_ALERTES}
     return {
         "sujet": f"{titre} : {r.nom}, {qui}",
         "texte": f"{titre} : {r.nom}, {qui}.\n{detail}, sur {fenetre}.",
+        "courriel": courriel,
         "donnees": {"regle": r.id, "nom": r.nom, "client": client.get("id"), "entreprise": client.get("entreprise"),
                     "mesure": r.mesure, "valeur": valeur, "comparaison": r.comparaison, "alerte": r.alerte,
                     "avertissement": r.avertissement, "fenetre_jours": r.fenetre_jours, "etat": etat, "envoi": genre},

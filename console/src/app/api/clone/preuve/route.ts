@@ -1,11 +1,11 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, ECHECS_PREUVE_MAX, facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneDe, revoquerClone } from "@/lib/clone";
+import { cloneDe, revoquerClone, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, verifierCode } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
-import { envoyer } from "@/lib/courriel";
+import { envoyerCourriel } from "@/lib/courriel-modele";
 import { confirme } from "@/lib/donnees/recopie";
 import { TC } from "@/lib/textes-clone";
 
@@ -53,12 +53,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (!(await demandePermise(b, ip, courriel))) return refus(429, TC.erreurTropDeDemandes);
     const code = await nouveauCode(b, cle);
     try {
-      await envoyer({
-        a: courriel,
-        sujet: TC.codeCourrielSujet,
-        texte: TC.preuveCourrielTexte(code),
-        html: `<p style="font:16px/1.5 system-ui,sans-serif">${TC.preuveCourrielTexte(`<strong style="font-size:22px;letter-spacing:2px">${code}</strong>`)}</p>`,
-      });
+      // « Confirmer votre identité » (c-preuve), dans le thème du compte.
+      await envoyerCourriel(courriel, { id: "c-preuve", code }, await themeCourrielDuCompte(b, s.user.id));
     } catch (e) {
       console.error("courriel de la preuve :", e instanceof Error ? e.message : "panne");
       await oublierCode(b, cle, code);

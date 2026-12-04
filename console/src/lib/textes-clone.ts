@@ -2,9 +2,6 @@
 // textes à la fin des lots (décision de Julien du 22.11.2026). Règles : français, courts, ni point médian, ni tiret long
 // ou demi-cadratin, aucune phrase d'aide ou de réassurance.
 
-/** La fin d'une alerte de sécurité : l'adresse où écrire à MEGGA, si elle est connue (lib/courriel.ts, contactSecurite). */
-const enCasDeDoute = (contact: string | null) => (contact ? ` En cas de doute, écrivez à ${contact}.` : "");
-
 export const TC = {
   // L'inscription
   titre: "Créer mon compte",
@@ -20,8 +17,6 @@ export const TC = {
   creation: "Création en cours",
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
-  codeCourrielSujet: "Votre code MEGGA",
-  codeCourrielTexte: (code: string) => `Votre code : ${code}`,
   renvoyer: "Renvoyer le code",
   dejaUnCompte: "Déjà un compte ?",
   // Après Google, Microsoft ou Apple (toile Connexion, « Presque fini », 29.11.2026)
@@ -75,12 +70,6 @@ export const TC = {
   pasMoiEffetCreer: "Cet appareil est déconnecté tout de suite. Créez ensuite un mot de passe.",
   pasMoiFaitCreer: "Appareil déconnecté. Créez maintenant un mot de passe : vos autres appareils seront déconnectés aussi.",
   motDePasseChangeAutres: "Mot de passe changé. Vos autres appareils sont déconnectés.",
-  alerteAppareilSujet: "Nouvelle connexion à votre compte MEGGA",
-  alerteAppareilTexte: (appareil: string, ville: string | null, lien: string | null, contact: string | null = null) =>
-    `Votre compte MEGGA vient de s'ouvrir sur un nouvel appareil : ${appareil}${ville ? `, près de ${ville}` : ""}. Si c'est vous, rien à faire. Sinon, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils${lien ? ` : ${lien}` : ""}.${enCasDeDoute(contact)}`,
-  alerteModificationSujet: "Votre compte MEGGA a changé",
-  alerteModificationTexte: (geste: string, appareil: string | null, ville: string | null, lien: string | null, contact: string | null = null) =>
-    `Sur votre compte MEGGA : ${geste}${appareil ? `, depuis ${appareil}` : ""}${ville ? `, près de ${ville}` : ""}. Si c'est vous, rien à faire. Sinon, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils${lien ? ` : ${lien}` : ""}.${enCasDeDoute(contact)}`,
   // Changer de courriel (docs/clone-agent/24) : un code à l'adresse actuelle, un code à la nouvelle, la confirmation.
   adresseTitre: "Changer d'e-mail",
   adresseActuelle: "E-mail du compte",
@@ -95,11 +84,6 @@ export const TC = {
   adresseIdentique: "C'est déjà l'e-mail du compte.",
   adresseIndisponible: "Cet e-mail ne peut pas servir. Choisissez-en un autre.",
   adresseExpiree: "Le délai est passé. Recommencez.",
-  adresseCodeActuelleTexte: (code: string) => `Votre code pour changer l'e-mail de votre compte MEGGA : ${code}. Si ce n'est pas vous, ne le donnez à personne.`,
-  adresseCodeNouvelleTexte: (code: string) => `Votre code pour utiliser cet e-mail avec votre compte MEGGA : ${code}. Si vous n'avez rien demandé, ignorez ce message.`,
-  adresseAlerteSujet: "L'e-mail de votre compte MEGGA a changé",
-  adresseAlerteTexte: (nouvelle: string, contact: string | null = null) =>
-    `Votre compte MEGGA utilise maintenant ${nouvelle}. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre${contact ? ` : ${contact}` : ""}.`,
   // La page Sécurité (docs/clone-agent/24, étape 1).
   nomTitre: "Prénom",
   nomChamp: "Votre prénom",
@@ -146,7 +130,6 @@ export const TC = {
   deconnecterAutresEffet: "Ils devront se reconnecter. Celui-ci reste connecté.",
   appareilDeconnecte: "Appareil déconnecté.",
   autresDeconnectes: "Autres appareils déconnectés.",
-  preuveCourrielTexte: (code: string) => `Votre code pour confirmer votre identité sur MEGGA : ${code}. Si ce n'est pas vous, ne le donnez à personne.`,
   // Le mot de passe oublié (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
   oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)
   oubliTitre: "Mot de passe oublié",
@@ -154,10 +137,6 @@ export const TC = {
   oubliCodeParti: (courriel: string) => `Si ${courriel} a un compte, un code vient d'y partir.`,
   oubliChanger: "Changer le mot de passe",
   oubliFait: "Mot de passe changé. Tous vos appareils sont déconnectés.",
-  oubliCourrielTexte: (code: string) => `Votre code pour changer le mot de passe de votre compte MEGGA : ${code}. Si vous n'avez rien demandé, ignorez ce message : votre mot de passe ne change pas.`,
-  oubliAlerteSujet: "Le mot de passe de votre compte MEGGA a changé",
-  oubliAlerteTexte: (contact: string | null = null) =>
-    `Le mot de passe de votre compte MEGGA vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre${contact ? ` : ${contact}` : ""}.`,
   securiteTitre: "Double authentification",
   avecAppli: "Utiliser une application de codes",
   // La première protection, dans la nouvelle DA (toile Connexion, E. Double authentification, 29.11.2026)
@@ -198,6 +177,40 @@ export const TC = {
   rabattreBarre: "Rabattre la barre",
   ouvrirBarre: "Ouvrir la barre",
   toutesConversations: "Toutes les conversations",
+  // Les agents (lot A du multi-agents ; toile, Nouveau, Rail et la fiche de Main)
+  agents: {
+    nouvelAgent: "Nouvel agent",
+    fermer: "Fermer",
+    sonPrenom: "Son prénom",
+    saSpecialite: "Sa spécialité",
+    specialites: "Spécialités",
+    autre: "Autre",
+    /** La spécialité d'un agent créé sans en choisir une (la toile, Nouveau : son rôle). */
+    generaliste: "Généraliste",
+    retirer: (nom: string) => `Retirer «\u00A0${nom}\u00A0»`,
+    /** Vos propres mots, proposés en dernier dans la liste des spécialités. */
+    vosMots: (texte: string) => `«\u00A0${texte}\u00A0»`,
+    sonImage: "Son image",
+    sonImageMascotte: (nom: string) => `Son image\u00A0: ${nom}`,
+    aRecadrer: "Son image, à recadrer",
+    mascottes: "Mascottes",
+    votreGalerie: "Votre galerie",
+    choisirPhoto: "Choisir une photo",
+    zoom: "Zoom",
+    pivoter: "Pivoter",
+    changerPhoto: "Changer de photo",
+    creer: "Créer",
+    renommer: "Renommer",
+    sonNom: "Son nom",
+    image: "Image",
+    couleur: "Couleur",
+    supprimerConfirmer: (prenom: string) => `Supprimer ${prenom} et tout ce qu’il garde\u00A0?`,
+    // Les refus de la porte (pas dans la toile : à valider par Julien)
+    prenomRefuse: "Prénom refusé.",
+    specialiteRefusee: "Spécialité refusée.",
+    imageRefusee: "Image refusée.",
+    tropDAgents: (n: number) => `${n} agents au plus.`,
+  },
   // Les états communs (toile, Main, réglage « Réseau » ; lot 5 de l'audit)
   chargement: "Chargement",
   souci: "Un souci est survenu.",
@@ -373,6 +386,8 @@ export const TC = {
     mail: (de: string, sujet: string) => (sujet ? `Mail de ${de} : ${sujet}` : `Mail de ${de}`),
     mailRecu: "Un mail reçu",
     mission: "Une de vos missions",
+    // Brouillon, texte à écrire par Julien.
+    routine: "Une de vos routines",
     regle: "Une de vos règles",
   },
   a: "À",

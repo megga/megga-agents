@@ -92,6 +92,18 @@ describe("le code", () => {
 });
 
 describe("la naissance avec un code", () => {
+  it("l'e-mail du parrain part dans le thème qu'il a choisi dans l'app : Graphite pour le sombre", async () => {
+    const p = await parrain("theme-p@exemple.fr");
+    expect((await appel("/reglages/theme", { jeton: p.jeton, methode: "PUT", corps: { theme: "sombre" } })).statut).toBe(200);
+    await inscrire("theme-p-f@exemple.fr", { parrain: p.code });
+    const [c] = await vers("theme-p@exemple.fr");
+    expect(c.html).toContain('content="dark only"');
+    expect(c.html).toContain("#121416");
+    expect(c.html).toContain("https://megga-ai.api-963.workers.dev/courriels/logo-sombre.png");
+    expect(c.html).not.toContain("logo-clair.png");
+    expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
+  });
+
   it("un code bon : rattaché, le parrain prévenu (notification et courriel) sans le nom de personne", async () => {
     const p = await parrain("nai1@exemple.fr");
     const f = await inscrire("nai1-f@exemple.fr", { parrain: p.code, prenom: "Dominique" });
@@ -100,8 +112,12 @@ describe("la naissance avec un code", () => {
     expect(await notifications(p.jeton)).toContain("Une personne s'est inscrite avec votre lien de parrainage. Vous recevrez 100 crédits quand elle s'abonnera.");
     const [c] = await vers("nai1@exemple.fr");
     expect(c).toMatchObject({ de: "parrainage@notifications.megga.ai", sujet: "Quelqu'un a rejoint MEGGA grâce à vous" });
-    expect(c.texte).toMatch(/Bonjour Camille/);
-    expect(c.html).toMatch(/Quelqu'un a rejoint MEGGA/);
+    expect(c.texte).toContain("Vous recevrez 100\u00A0crédits quand elle s'abonnera.");
+    expect(c.html).toContain("Quelqu&#39;un a rejoint MEGGA grâce à vous");
+    // Le bouton mène à Parrainage ; le gabarit commun, dans le thème clair par défaut, sans les images de megga.ch.
+    expect(c.html).toContain('href="https://app.megga.ai/clone/parrainage"');
+    expect(c.html).toContain('content="light only"');
+    expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
     expect(`${c.texte}${c.html}`).not.toMatch(/Dominique|nai1-f/);
     // Le filleul, lui, ne reçoit rien à l'inscription.
     expect(await vers("nai1-f@exemple.fr")).toHaveLength(0);
@@ -181,11 +197,14 @@ describe("la récompense", () => {
     expect(await notifications(f.jeton)).toContain("Merci pour votre abonnement : 100 crédits offerts sont ajoutés à votre compte. Ils ne périment pas.");
     expect(await notifications(p.jeton)).toContain("Votre parrainage vous rapporte 100 crédits : la personne que vous avez invitée s'est abonnée.");
     const [cf1] = await vers("rec1-f@exemple.fr");
-    expect(cf1.sujet).toBe("100 crédits offerts pour votre premier abonnement");
+    expect(cf1.sujet).toBe("100\u00A0crédits offerts pour votre premier abonnement");
     expect(cf1.texte).toMatch(/ne périment pas/);
+    // « Voir mes crédits » mène à Forfait et crédits, « Parrainer à mon tour » à Parrainage.
+    expect(cf1.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
+    expect(cf1.html).toContain('href="https://app.megga.ai/clone/parrainage"');
     const [cp1] = await vers("rec1@exemple.fr");
-    expect(cp1.sujet).toBe("Votre parrainage vous rapporte 100 crédits");
-    expect(cp1.texte).toMatch(/Il vous reste 9 parrainages récompensés cette année/);
+    expect(cp1.sujet).toBe("Votre parrainage vous rapporte 100\u00A0crédits");
+    expect(cp1.texte).toContain("1 sur 10 cette année");
 
     const e = (await appel("/parrainage", { jeton: p.jeton })).corps;
     expect(e).toMatchObject({ inscrits: 1, recompenses: 1, annee: { recompenses: 1, restants: 9 } });

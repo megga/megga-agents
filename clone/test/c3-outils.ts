@@ -81,7 +81,10 @@ export async function toutDechiffre(titulaire: string): Promise<Record<string, s
           if (col.endsWith("_c") && typeof v === "string" && v) {
             try {
               // Le fil d'une tâche est scellé à son identifiant (moteur.ts), les jetons d'un compte à son fournisseur (comptes.ts).
-              parts.push(await m.d(v, t === "taches" && col === "fil_c" ? `taches:${ligne.id}` : t === "comptes" ? `comptes:${ligne.fournisseur}` : `${t}:${col.slice(0, -2)}`));
+              // Une reprise est scellée à sa tâche (reprise.ts).
+              parts.push(
+                await m.d(v, t === "taches" && col === "fil_c" ? `taches:${ligne.id}` : t === "comptes" ? `comptes:${ligne.fournisseur}` : t === "reprises" ? `reprises:${col.slice(0, -2)}:${ligne.tache}` : `${t}:${col.slice(0, -2)}`),
+              );
             } catch {
               parts.push(`[illisible ${t}.${col}]`);
             }

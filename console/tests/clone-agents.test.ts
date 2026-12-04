@@ -1,0 +1,292 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DELETE as supprimer, PUT as modifier } from "@/app/api/clone/agents/[id]/route";
+import { GET as image } from "@/app/api/clone/agents/[id]/image/route";
+import { GET as lister, POST as creer } from "@/app/api/clone/agents/route";
+import { oublierSessions } from "@/lib/clone";
+import { agentDe, agentsDe, couleurDe, creationDe, idAgent, modificationDe } from "@/lib/clone-agents";
+import { SPECIALISTES } from "@/lib/clone-specialistes";
+import { TC } from "@/lib/textes-clone";
+
+// Les agents du titulaire (lot A du multi-agents, l'écran) : la relecture des réponses de la porte, champ par champ, ce que le
+// navigateur peut envoyer, et les routes de la console. La porte est simulée.
+
+// La vraie garde du compte (lib/clone-session.ts) sur une session simulée : un onglet qui nomme un autre compte
+// (x-megga-compte) est refusé comme sans session.
+const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
+vi.mock("@/lib/auth", () => ({
+  sessionDe: async () => (etat.titulaire ? { user: { id: "u1" }, session: {} } : null),
+  facteursDe: async () => ({}),
+}));
+vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
+vi.mock("@/lib/clone", async (original) => ({
+  ...(await original<typeof import("@/lib/clone")>()),
+  cloneDe: async () => (etat.titulaire ? { titulaire: etat.titulaire, zone: "europe" } : undefined),
+}));
+
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+
+const porte = {
+  appels: [] as { methode: string; chemin: string; corps?: unknown }[],
+  statut: 200,
+  reponse: {} as unknown,
+  entetes: {} as Record<string, string>,
+  brut: null as Uint8Array | null,
+};
+
+beforeEach(() => {
+  oublierSessions();
+  etat.titulaire = "t_essai";
+  porte.appels.length = 0;
+  porte.statut = 200;
+  porte.reponse = {};
+  porte.entetes = {};
+  porte.brut = null;
+  vi.stubEnv("CLONE_URL", "http://porte.test");
+  vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
+  vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
+  vi.stubEnv("APP_URL", "https://app.megga.ai");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      const u = new URL(url);
+      if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte" });
+      porte.appels.push({ methode: init.method ?? "GET", chemin: u.pathname, corps: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (porte.brut) return new Response(porte.brut as BodyInit, { status: porte.statut, headers: porte.entetes });
+      return Response.json(porte.reponse, { status: porte.statut });
+    }),
+  );
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const spec = SPECIALISTES[0];
+const CLONE = { id: 1, premier: true, prenom: "Zephi", specialite: null, consigne: null, outils: ["lire_mails"], couleur: null, image: { mascotte: "Zephi" } };
+const NILO = { id: 2, premier: false, prenom: "Nilo", specialite: { catalogue: spec.id, nom: "Brand Guardian" }, consigne: "secret de fabrication", outils: ["lire_mails"], couleur: "#22C55E", image: { mascotte: "Nilo" } };
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+const requete = (chemin: string, methode: string, corps?: unknown, origine = "https://app.megga.ai", compte = "u1") =>
+  new Request(`https://app.megga.ai${chemin}`, {
+    method: methode,
+    headers: { "content-type": "application/json", origin: origine, "x-megga-compte": compte },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+  });
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+
+describe("la relecture d'un agent", () => {
+  it("ne garde que les champs de l'écran, le nom français du spécialiste, la couleur en minuscules", () => {
+    const a = agentDe(NILO, (id) => (id === spec.id ? spec.nom : undefined));
+    expect(a).toEqual({ id: 2, premier: false, prenom: "Nilo", specialite: { catalogue: spec.id, nom: spec.nom }, couleur: "#22c55e", image: { mascotte: "Nilo" } });
+    expect(a).not.toHaveProperty("consigne");
+    expect(a).not.toHaveProperty("outils");
+  });
+
+  it("refuse un agent illisible et nettoie ce qui est douteux", () => {
+    for (const v of [null, [], "x", { id: 0, prenom: "A" }, { id: 1.5, prenom: "A" }, { id: "2", prenom: "A" }, { id: 2 }, { id: 2, prenom: "   " }, { id: 2, prenom: "x".repeat(41) }])
+      expect(agentDe(v), JSON.stringify(v)).toBeNull();
+    const a = agentDe({ id: 3, prenom: " Al\u0000ix\n ", specialite: { libre: "x".repeat(81) }, couleur: "rouge", image: { mascotte: "Inconnu" } });
+    expect(a).toEqual({ id: 3, premier: false, prenom: "Al ix", specialite: null, couleur: null, image: null });
+    expect(agentDe({ id: 4, prenom: "A", image: { importee: true, url: "https://ailleurs.test" } })?.image).toEqual({ importee: true });
+    // Le clone n'a jamais de spécialité.
+    expect(agentDe({ ...CLONE, specialite: { libre: "x" } })?.specialite).toBeNull();
+  });
+
+  it("garde une liste propre : lisibles, un par identifiant, le clone d'abord", () => {
+    const l = agentsDe([NILO, "bruit", CLONE, { ...NILO, prenom: "Double" }]);
+    expect(l.map((a) => [a.id, a.prenom])).toEqual([
+      [1, "Zephi"],
+      [2, "Nilo"],
+    ]);
+    expect(agentsDe({ agents: [] })).toEqual([]);
+  });
+
+  it("donne au clone le bleu de la toile, aux autres leur couleur ou une teinte stable", () => {
+    expect(couleurDe({ id: 1, couleur: null })).toBe("#3b82f6");
+    expect(couleurDe({ id: 1, couleur: "#ef4444" })).toBe("#ef4444");
+    expect(couleurDe({ id: 7, couleur: null })).toBe(couleurDe({ id: 7, couleur: null }));
+  });
+});
+
+describe("ce que le navigateur envoie", () => {
+  const connu = (id: string) => id === spec.id;
+  it("une création : prénom, spécialité, image ; rien d'autre ne part", () => {
+    expect(creationDe({ prenom: " Léa ", specialite: { catalogue: spec.id }, image: { mascotte: "Kumo" }, outils: ["envoyer_mail"], consigne: "x" }, connu)).toEqual({
+      prenom: "Léa",
+      specialite: { catalogue: spec.id },
+      image: { mascotte: "Kumo" },
+    });
+    expect(creationDe({ prenom: "Léa", specialite: { libre: "  Fleuriste  " }, image: { type: "image/png", image: PNG } }, connu)).toEqual({
+      prenom: "Léa",
+      specialite: { libre: "Fleuriste" },
+      image: { type: "image/png", image: PNG },
+    });
+  });
+
+  it("refuse le premier champ douteux", () => {
+    expect(creationDe(null, connu)).toEqual({ champ: "corps" });
+    expect(creationDe({ prenom: "L3a", specialite: { libre: "x" }, image: { mascotte: "Kumo" } }, connu)).toEqual({ champ: "prenom" });
+    expect(creationDe({ prenom: "Léa", specialite: { catalogue: "inconnu" }, image: { mascotte: "Kumo" } }, connu)).toEqual({ champ: "specialite" });
+    expect(creationDe({ prenom: "Léa", specialite: { libre: "x".repeat(81) }, image: { mascotte: "Kumo" } }, connu)).toEqual({ champ: "specialite" });
+    expect(creationDe({ prenom: "Léa", specialite: { libre: "x" } }, connu)).toEqual({ champ: "image" });
+    expect(creationDe({ prenom: "Léa", specialite: { libre: "x" }, image: { type: "image/gif", image: PNG } }, connu)).toEqual({ champ: "image" });
+    expect(creationDe({ prenom: "Léa", specialite: { libre: "x" }, image: { type: "image/png", image: "pas du base64!" } }, connu)).toEqual({ champ: "image" });
+    expect(creationDe({ prenom: "Léa", specialite: { libre: "x" }, image: { type: "image/png", image: "A".repeat(540_000) } }, connu)).toEqual({ champ: "image" });
+  });
+
+  it("une modification : prénom, image ou couleur de la fiche, au moins un", () => {
+    expect(modificationDe({ couleur: "#8B5CF6", outils: [] })).toEqual({ couleur: "#8b5cf6" });
+    expect(modificationDe({ couleur: "#123456" })).toEqual({ champ: "couleur" });
+    expect(modificationDe({ prenom: "Nina", image: { mascotte: "Tilo" } })).toEqual({ prenom: "Nina", image: { mascotte: "Tilo" } });
+    expect(modificationDe({})).toEqual({ champ: "corps" });
+    expect(modificationDe({ specialite: { libre: "x" } })).toEqual({ champ: "corps" });
+  });
+
+  it("un identifiant d'adresse : un entier positif écrit simplement", () => {
+    expect(idAgent("12")).toBe(12);
+    for (const v of ["0", "012", "-1", "1.5", "1e3", "abc", "", "9999999999"]) expect(idAgent(v), v).toBeNull();
+  });
+});
+
+describe("api/clone/agents", () => {
+  it("la liste part de la porte et revient relue", async () => {
+    porte.reponse = [CLONE, NILO];
+    const r = await lister(requete("/api/clone/agents", "GET"));
+    expect(r.status).toBe(200);
+    expect(porte.appels).toEqual([{ methode: "GET", chemin: "/agents", corps: undefined }]);
+    const l = await r.json();
+    expect(l).toHaveLength(2);
+    expect(l[1].specialite).toEqual({ catalogue: spec.id, nom: spec.nom });
+    expect(JSON.stringify(l)).not.toContain("secret de fabrication");
+    expect(JSON.stringify(l)).not.toContain("lire_mails");
+  });
+
+  it("sans titulaire, rien ne part", async () => {
+    etat.titulaire = null;
+    expect((await lister(requete("/api/clone/agents", "GET"))).status).toBe(401);
+    expect((await creer(requete("/api/clone/agents", "POST", { prenom: "Léa" }))).status).toBe(401);
+    expect(porte.appels).toHaveLength(0);
+  });
+
+  it("une création part relue, sans outils, et revient en 201", async () => {
+    porte.statut = 201;
+    porte.reponse = { ...NILO, id: 5, prenom: "Léa" };
+    const r = await creer(requete("/api/clone/agents", "POST", { prenom: "Léa", specialite: { catalogue: spec.id }, image: { mascotte: "Nilo" }, outils: ["envoyer_mail"] }));
+    expect(r.status).toBe(201);
+    expect(porte.appels[0]).toEqual({ methode: "POST", chemin: "/agents", corps: { prenom: "Léa", specialite: { catalogue: spec.id }, image: { mascotte: "Nilo" } } });
+    expect((await r.json()).id).toBe(5);
+  });
+
+  it("refuse une autre origine, et un champ douteux avant la porte, avec son texte", async () => {
+    expect((await creer(requete("/api/clone/agents", "POST", {}, "https://ailleurs.test"))).status).toBe(403);
+    const r = await creer(requete("/api/clone/agents", "POST", { prenom: "<b>", specialite: { libre: "x" }, image: { mascotte: "Nilo" } }));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ erreur: TC.agents.prenomRefuse, champ: "prenom" });
+    expect(porte.appels).toHaveLength(0);
+  });
+
+  it("dit les refus de la porte avec ses propres textes", async () => {
+    const corps = { prenom: "Léa", specialite: { libre: "Fleuriste" }, image: { mascotte: "Nilo" } };
+    porte.statut = 409;
+    porte.reponse = { erreur: "trop d'agents", champ: "agents" };
+    let r = await creer(requete("/api/clone/agents", "POST", corps));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ erreur: TC.agents.tropDAgents(100), champ: "agents" });
+    porte.statut = 400;
+    porte.reponse = { erreur: "image invalide", champ: "image" };
+    r = await creer(requete("/api/clone/agents", "POST", corps));
+    expect(await r.json()).toEqual({ erreur: TC.agents.imageRefusee, champ: "image" });
+    porte.statut = 500;
+    porte.reponse = { erreur: "détail interne" };
+    r = await creer(requete("/api/clone/agents", "POST", corps));
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ erreur: TC.erreurGenerale });
+  });
+
+  it("une réponse illisible de la porte n'arrive pas au navigateur", async () => {
+    porte.statut = 201;
+    porte.reponse = { ok: true };
+    const r = await creer(requete("/api/clone/agents", "POST", { prenom: "Léa", specialite: { libre: "x" }, image: { mascotte: "Nilo" } }));
+    expect(r.status).toBe(502);
+  });
+});
+
+describe("api/clone/agents/[id]", () => {
+  it("une couleur part au clone ; son prénom ou son image, jamais", async () => {
+    porte.reponse = { ...CLONE, couleur: "#ef4444" };
+    const r = await modifier(requete("/api/clone/agents/1", "PUT", { couleur: "#EF4444" }), params("1"));
+    expect(r.status).toBe(200);
+    expect(porte.appels[0]).toEqual({ methode: "PUT", chemin: "/agents/1", corps: { couleur: "#ef4444" } });
+    expect((await r.json()).couleur).toBe("#ef4444");
+    expect((await modifier(requete("/api/clone/agents/1", "PUT", { prenom: "Autre" }), params("1"))).status).toBe(409);
+    expect(porte.appels).toHaveLength(1);
+  });
+
+  it("refuse une autre origine pour une modification", async () => {
+    expect((await modifier(requete("/api/clone/agents/2", "PUT", { couleur: "#ef4444" }, "https://ailleurs.test"), params("2"))).status).toBe(403);
+    expect(porte.appels).toHaveLength(0);
+  });
+
+  it("refuse un onglet qui nomme un autre compte, sur chaque route", async () => {
+    const autre = (chemin: string, methode: string, corps?: unknown) => requete(chemin, methode, corps, "https://app.megga.ai", "u2");
+    expect((await lister(autre("/api/clone/agents", "GET"))).status).toBe(401);
+    expect((await creer(autre("/api/clone/agents", "POST", { prenom: "Léa", specialite: { libre: "x" }, image: { mascotte: "Nilo" } }))).status).toBe(401);
+    expect((await modifier(autre("/api/clone/agents/2", "PUT", { couleur: "#ef4444" }), params("2"))).status).toBe(401);
+    expect((await supprimer(autre("/api/clone/agents/2", "DELETE"), params("2"))).status).toBe(401);
+    expect((await image(autre("/api/clone/agents/2/image", "GET"), params("2"))).status).toBe(401);
+    expect(porte.appels).toHaveLength(0);
+  });
+
+  it("refuse un corps trop lourd avant de le lire", async () => {
+    const lourd = new Request("https://app.megga.ai/api/clone/agents", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://app.megga.ai", "x-megga-compte": "u1" },
+      body: JSON.stringify({ prenom: "Léa", specialite: { libre: "x" }, image: { type: "image/png", image: "A".repeat(700_000) } }),
+    });
+    const r = await creer(lourd);
+    expect(r.status).toBe(413);
+    expect(await r.json()).toEqual({ erreur: TC.erreurChamps });
+    expect(porte.appels).toHaveLength(0);
+  });
+
+  it("rend les refus de la porte au plus juste : session (401), champ inconnu (400), corps (413)", async () => {
+    for (const [statut, reponse, attendu] of [
+      [401, { erreur: "session" }, 401],
+      [400, { erreur: "x" }, 400],
+      [413, { erreur: "trop lourd" }, 413],
+    ] as const) {
+      porte.statut = statut;
+      porte.reponse = reponse;
+      oublierSessions();
+      expect((await modifier(requete("/api/clone/agents/2", "PUT", { couleur: "#ef4444" }), params("2"))).status, String(statut)).toBe(attendu);
+    }
+  });
+
+  it("une adresse douteuse ne part pas", async () => {
+    expect((await modifier(requete("/api/clone/agents/x", "PUT", { couleur: "#ef4444" }), params("x"))).status).toBe(404);
+    expect((await supprimer(requete("/api/clone/agents/01", "DELETE"), params("01"))).status).toBe(404);
+    expect(porte.appels).toHaveLength(0);
+  });
+
+  it("supprimer part à la porte ; le clone ne se supprime pas", async () => {
+    porte.reponse = { ok: true };
+    expect((await supprimer(requete("/api/clone/agents/2", "DELETE"), params("2"))).status).toBe(200);
+    expect(porte.appels[0]).toEqual({ methode: "DELETE", chemin: "/agents/2", corps: undefined });
+    expect((await supprimer(requete("/api/clone/agents/1", "DELETE"), params("1"))).status).toBe(409);
+    expect((await supprimer(requete("/api/clone/agents/2", "DELETE", undefined, "https://ailleurs.test"), params("2"))).status).toBe(403);
+    expect(porte.appels).toHaveLength(1);
+  });
+
+  it("l'image importée passe par la console, jamais exécutable, et seulement une image", async () => {
+    porte.brut = Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0));
+    porte.entetes = { "content-type": "image/png" };
+    let r = await image(requete("/api/clone/agents/2/image", "GET"), params("2"));
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("image/png");
+    expect(r.headers.get("content-security-policy")).toContain("sandbox");
+    expect(porte.appels[0].chemin).toBe("/agents/2/image");
+    porte.entetes = { "content-type": "text/html" };
+    r = await image(requete("/api/clone/agents/2/image", "GET"), params("2"));
+    expect(r.status).toBe(404);
+  });
+});

@@ -275,8 +275,6 @@ export const TA = {
   renvoyerCode: "Renvoyer le code",
   codeRenvoye: "Code renvoyé",
   codeMailAttendu: "Entrez le code reçu par e-mail.",
-  codeMailSujet: "Votre code de connexion MEGGA",
-  codeMailTexte: (code: string) => `Votre code de connexion à la console MEGGA : ${code}. Si ce n'est pas vous, changez votre mot de passe.`,
 
   // Les onglets d'un client
   suivi: "Suivi",

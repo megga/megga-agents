@@ -9,6 +9,7 @@ import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
+import { apresDecision } from "./reprise";
 import { aEnvoyer, estTiers } from "./tiers";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
@@ -33,6 +34,7 @@ export type CauseLisible =
   | { genre: "mail"; de: Contact; sujet: string }
   | { genre: "mail" }
   | { genre: "mission" }
+  | { genre: "routine" }
   | { genre: "regle" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
@@ -155,6 +157,8 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
     const v = await mailVu(m, c.ref, annu);
     return v ? { genre: "mail", ...v } : { genre: "mail" };
   }
+  // Une routine (lot E) : sa cause propre, jamais le texte de sa consigne.
+  if (c?.genre === "routine") return { genre: "routine" };
   if (t.origine === "mission" || c?.genre === "mission") return { genre: "mission" };
   if (t.origine === "contenu") return { genre: "mail" };
   return null;
@@ -323,5 +327,7 @@ export async function expirer(m: Magasin, id: number): Promise<boolean> {
   );
   clore(m, id, "expire");
   m.compter("propositions_expirees");
+  // La demande reprend peut-être (lot C, reprise.ts) : sa dernière proposition close, s'il y a eu un oui.
+  await apresDecision(m, v.tache);
   return true;
 }

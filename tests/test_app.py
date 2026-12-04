@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from noyau import config as configuration
 from noyau import stockage
 from noyau.app import Deja, creer
+from attente import finir
 
 SECRET = "secret-essai"
 CONF = json.dumps(configuration.lire("clients/exemple.yaml").model_dump())
@@ -73,8 +74,7 @@ def serveur(agent=None):
 
 def attendre(app):
     async def tout():
-        while app.state.taches:
-            await asyncio.gather(*list(app.state.taches), return_exceptions=True)
+        await finir(app.state.taches)
     return tout
 
 
