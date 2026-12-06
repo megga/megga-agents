@@ -262,6 +262,7 @@ export const TA = {
     "compte.nom": "Changer son nom",
     "compte.motDePasse": "Changer son mot de passe",
     "compte.courriel": "Changer son e-mail", // nouveau
+    "compte.preuveFermee": "Session fermée après 5 codes faux", // nouveau, à valider par Julien
     "compte.autresAppareils": "Déconnecter ses autres appareils",
     "compte.doubleAuthentification": "Activer sa double authentification",
     "compte.sansDoubleAuthentification": "Retirer sa double authentification",
@@ -957,6 +958,7 @@ export const TA = {
   motDePasseChoisiLe: (jour: string) => `Choisi le ${jour}`,
   parApplication: "Par application",
   active: "Active",
+  inactive: "Inactive",
   plusDeGestes: "Plus de gestes",
   /** Deux clés d'accès au même nom (posées depuis le même navigateur) : chacune avec le jour où elle a été ajoutée. */
   cleDu: (nom: string, jour: string) => `${nom} du ${jour}`,

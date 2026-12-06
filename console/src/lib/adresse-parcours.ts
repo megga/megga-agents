@@ -17,7 +17,7 @@ import { TC } from "./textes-clone";
 // - « verifier-actuelle » { code } : 204.
 // - « nouvelle » { courriel } : un code part à la nouvelle adresse (c-nouvelle) : 204. Qu'elle ait déjà un compte ou non, la
 //   réponse est la même : rien ne dit ici si une adresse est inscrite.
-// - « verifier-nouvelle » { code } : 200 { actuelle, nouvelle }.
+// - « verifier-nouvelle » { code } : 200 { actuelle, nouvelle } ; 409 si une autre adresse l'a remplacée entre-temps.
 // - « confirmer » : la preuve encore valable ; l'adresse libre ; ce qui la garde ailleurs (ailleurs : l'annuaire d'un clone),
 //   puis le compte (si le compte refuse, ailleurs la reprend). Puis les autres sessions se ferment, apres note le geste, un
 //   e-mail prévient l'ancienne adresse (s-adresse), un autre la nouvelle (s-nouvelle) : 200 { courriel }.
@@ -102,7 +102,8 @@ export async function parcoursAdresse(o: OptionsParcours): Promise<Response> {
 
   if (geste === "verifier-nouvelle") {
     if (!(await verifierCode(b, cleDeCode("nouvelle", utilisateur, nouvelle), code))) return refus(400, TC.erreurCode);
-    await nouvelleVerifiee(b, utilisateur);
+    // Une autre adresse posée pendant la vérification (une requête « nouvelle » en même temps) : celle-ci ne vaut plus.
+    if (!(await nouvelleVerifiee(b, utilisateur, s.session.id, nouvelle))) return refus(409, TC.adresseExpiree);
     return repondre(200, { actuelle, nouvelle });
   }
 

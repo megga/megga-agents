@@ -3,16 +3,25 @@ import { TEXTE_ETAT } from "./pastille";
 // Un refus, tel que l'écran le montre : la phrase de la console (ou de l'atelier), et ses messages champ par champ ;
 // pour tout un écran, un bandeau (le moteur pas branché, l'atelier injoignable, la porte muette) ; la réussite d'un geste.
 
-export function ErreursChamps({ erreur, champs }: { erreur: string | null; champs?: { champ: string; message: string }[] }) {
+/** L'habit d'un refus sous un champ des fenêtres des Réglages (toile, .ko-texte-2.ko-panne.kr-erreur) : 13 px, graisse normale, en
+ * rouge, à 12 px du champ (la fenêtre espace de 20 px). */
+export const ERREUR_FENETRE = "-mt-2 text-[13px] leading-5 font-normal text-rouge";
+
+export function ErreursChamps({ erreur, champs, fenetre = false }: {
+  erreur: string | null;
+  champs?: { champ: string; message: string }[];
+  /** Sous un champ d'une fenêtre des Réglages : l'habit de la toile (ERREUR_FENETRE). */
+  fenetre?: boolean;
+}) {
   if (!erreur && !champs?.length) return null;
   return (
-    <div role="alert" className="flex flex-col gap-1 text-[13.5px] font-semibold text-marque">
+    <div role="alert" className={"flex flex-col gap-1 " + (fenetre ? ERREUR_FENETRE : "text-[13.5px] font-semibold text-marque")}>
       {erreur && <p className="m-0">{erreur}</p>}
       {!!champs?.length && (
-        <ul className="m-0 flex list-none flex-col gap-0.5 p-0 font-medium">
+        <ul className={"m-0 flex list-none flex-col gap-0.5 p-0 " + (fenetre ? "" : "font-medium")}>
           {champs.map((c, i) => (
             <li key={i}>
-              <b className="font-bold">{c.champ}</b> {c.message}
+              <b className={fenetre ? "font-[500]" : "font-bold"}>{c.champ}</b> {c.message}
             </li>
           ))}
         </ul>

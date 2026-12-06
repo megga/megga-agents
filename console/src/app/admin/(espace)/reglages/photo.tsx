@@ -10,7 +10,7 @@ import { useNote } from "@/components/admin/note";
 import { initiale } from "@/components/console/avatar";
 import { TA } from "@/lib/admin/textes";
 import { estAdressePhoto } from "@/lib/photo-adresse";
-import { usePreuveCompte } from "./preuve-compte";
+import { usePreuveCompte } from "@/components/admin/preuve-compte";
 
 // La photo de Mon compte (toile Console MEGGA, Reglages.dc.html, R-Photo, R-Photo-Recadrer, R-Photo-Retirer) : la photo dans
 // un rond de 200 px ; une photo choisie s'y déplace à la souris, au doigt ou aux flèches, et s'agrandit par la jauge sans
@@ -227,7 +227,7 @@ export function FenetrePhoto({ ouvert, fermer, nom, image }: { ouvert: boolean; 
           <input ref={champ} id="compte-photo" type="file" accept="image/webp,image/jpeg,image/png,image/*" className="sr-only" onChange={(e) => void choisir(e.target.files?.[0])} />
           {choisie || garde ? TA.changerPhoto : TA.choisirPhoto}
         </label>
-        <ErreursChamps erreur={erreur} />
+        <ErreursChamps erreur={erreur} fenetre />
         <Bas
           onAnnuler={fermer}
           bouton={TA.enregistrer}

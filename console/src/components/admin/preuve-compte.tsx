@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 
@@ -9,9 +9,12 @@ import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 // 10 minutes (lib/admin/preuve-equipe.ts, lib/auth.ts). Quand elle manque, « Confirmez votre identité » s'ouvre d'abord, puis
 // la fenêtre du geste (exiger) ; si le serveur la demande quand même (les 10 minutes passées en chemin), la fenêtre du geste
 // s'efface sous elle, et le geste repart une fois la preuve donnée (apresRefus). La preuve passe par la clé d'accès ou
-// l'application du compte ; sans l'une ni l'autre, par un code reçu à son e-mail (api/admin/compte/preuve).
+// l'application du compte ; sans l'une ni l'autre, par un code reçu à son e-mail (api/admin/compte/preuve). Les Réglages de
+// l'admin et Mon compte de l'espace d'un client (components/admin/mon-compte.tsx, pour un membre interne) s'en servent.
 
 type PreuveCompte = {
+  /** Vrai sous <PreuveCompte> : hors de lui (un externe), un refus du serveur se dit comme un autre. */
+  actif: boolean;
   facteurs: Facteurs;
   /** Le geste tout de suite si la preuve vaut encore, sinon après elle. */
   exiger: (geste: () => unknown) => void;
@@ -21,7 +24,7 @@ type PreuveCompte = {
   preuveOuverte: boolean;
 };
 
-const Contexte = createContext<PreuveCompte>({ facteurs: { cle: false, code: false }, exiger: (g) => void g(), apresRefus: () => {}, preuveOuverte: false });
+const Contexte = createContext<PreuveCompte>({ actif: false, facteurs: { cle: false, code: false }, exiger: (g) => void g(), apresRefus: () => {}, preuveOuverte: false });
 
 export const usePreuveCompte = () => useContext(Contexte);
 
@@ -30,6 +33,10 @@ const MARGE_MS = 15_000;
 
 export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: Facteurs; prouveJusqua: number | null; children: React.ReactNode }) {
   const jusqua = useRef(prouveJusqua ?? 0);
+  // La session relue par le serveur (router.refresh) dit jusqu'à quand la preuve vaut : elle fait foi.
+  useEffect(() => {
+    jusqua.current = prouveJusqua ?? 0;
+  }, [prouveJusqua]);
   const [apres, setApres] = useState<(() => unknown) | null>(null);
 
   const apresRefus = useCallback((refaire: () => unknown) => {
@@ -42,12 +49,12 @@ export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: F
   }, []);
 
   return (
-    <Contexte.Provider value={{ facteurs, exiger, apresRefus, preuveOuverte: apres !== null }}>
+    <Contexte.Provider value={{ actif: true, facteurs, exiger, apresRefus, preuveOuverte: apres !== null }}>
       {children}
       <FenetrePreuve
         facteurs={facteurs}
         parCourriel={!facteurs.cle && !facteurs.code}
-        route="/api/admin/compte/preuve"
+        route={ROUTE_PREUVE_EQUIPE}
         ouvert={apres !== null}
         fermer={() => setApres(null)}
         fait={async () => {
@@ -60,3 +67,6 @@ export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: F
     </Contexte.Provider>
   );
 }
+
+/** La route du code par e-mail de l'équipe (au contrat de celle du clone). */
+export const ROUTE_PREUVE_EQUIPE = "/api/admin/compte/preuve";

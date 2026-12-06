@@ -181,6 +181,16 @@ describe("la session forte, dans Better Auth", () => {
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
   });
 
+  it("cinq mauvais codes donnés ensemble dans une session ouverte la ferment aussi", async () => {
+    const inscrit = await inscrire();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), inscrit.id);
+    const { cookie } = await poserDouble(inscrit.cookie);
+    await Promise.all(Array.from({ length: ECHECS_PREUVE_MAX }, () => api().verifyTOTP({ body: { code: "000000" }, headers: entetes(cookie) }).catch(() => null)));
+    expect(await api().getSession({ headers: entetes(cookie) })).toBeNull();
+    expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
+  });
+
   it("une connexion par mot de passe puis code ouvre une session forte ; par code de secours, prouvée seulement", async () => {
     const { uri, secours } = await poserDouble((await inscrire()).cookie);
     for (const code of [() => codeDe(uri), async () => secours[0]]) {

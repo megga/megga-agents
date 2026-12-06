@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { renderSVG } from "uqr";
 import { useDemande } from "@/components/admin/demande";
-import { CaseLigne, LigneBloc } from "@/components/admin/dossiers";
+import { CaseLigne, EtatPlein, LigneBloc } from "@/components/admin/dossiers";
 import { envoyer, refusDe, refusPreuve } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { Bas, CHAMP, ETIQUETTE, Fenetre, MenuPlus, PETIT, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
@@ -17,7 +17,7 @@ import { PREUVE_ATTENDUE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { FenetreCourriel } from "./courriel";
 import { FenetrePhoto } from "./photo";
-import { usePreuveCompte } from "./preuve-compte";
+import { usePreuveCompte } from "@/components/admin/preuve-compte";
 
 /** Un jour, à la manière suisse (27.11.2026), à Zurich. */
 const JOUR = new Intl.DateTimeFormat("fr-CH", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Zurich" });
@@ -39,13 +39,16 @@ function Champ({ id, titre, children }: { id: string; titre: string; children: R
   );
 }
 
-/** Un refus sous la ligne de son geste. */
+/** Un refus sous la ligne de son geste, dans l'habit des refus des fenêtres (sans le retrait vers le champ). */
 function Refus({ texte }: { texte: string | null }) {
-  return texte ? <p role="alert" className="m-0 text-[13px] font-[500] text-rouge">{texte}</p> : null;
+  return texte ? <p role="alert" className="m-0 text-[13px] leading-5 font-normal text-rouge">{texte}</p> : null;
 }
 
-/** Le profil : la photo, le nom et l'e-mail, chacun avec « Changer » et sa fenêtre, après la preuve d'identité. */
-export function Profil({ nom, image, courriel }: { nom: string; image: string | null; courriel: string }) {
+/**
+ * Le profil : la photo, le nom et l'e-mail, chacun avec « Changer » et sa fenêtre, après la preuve d'identité. L'e-mail d'un
+ * membre qui a aussi un clone se lit sans « Changer » : il se change dans l'espace du clone (courrielModifiable à false).
+ */
+export function Profil({ nom, image, courriel, courrielModifiable = true }: { nom: string; image: string | null; courriel: string; courrielModifiable?: boolean }) {
   const { exiger } = usePreuveCompte();
   const [quoi, setQuoi] = useState<"photo" | "nom" | "courriel" | null>(null);
   const fermer = () => setQuoi(null);
@@ -58,12 +61,14 @@ export function Profil({ nom, image, courriel }: { nom: string; image: string | 
         <button type="button" aria-label={TA.changerNom} onClick={() => exiger(() => setQuoi("nom"))} className={PETIT}>{TA.changer}</button>
       </LigneBloc>
       <LigneBloc gauche={<CaseLigne nom="envoyer" />} nom={TA.courriel} sous={courriel}>
-        <button type="button" aria-label={TC.adresseChanger} onClick={() => exiger(() => setQuoi("courriel"))} className={PETIT}>{TA.changer}</button>
+        {courrielModifiable && (
+          <button type="button" aria-label={TC.adresseChanger} onClick={() => exiger(() => setQuoi("courriel"))} className={PETIT}>{TA.changer}</button>
+        )}
       </LigneBloc>
       {/* Montées à l'ouverture : chacune repart de l'état du compte, sans rien garder d'une fois d'avant. */}
       {quoi === "photo" && <FenetrePhoto ouvert fermer={fermer} nom={nom} image={image} />}
       {quoi === "nom" && <FenetreNom ouvert fermer={fermer} nom={nom} />}
-      {quoi === "courriel" && <FenetreCourriel ouvert fermer={fermer} courriel={courriel} />}
+      {quoi === "courriel" && courrielModifiable && <FenetreCourriel ouvert fermer={fermer} courriel={courriel} />}
     </>
   );
 }
@@ -95,7 +100,7 @@ function FenetreNom({ ouvert, fermer, nom: initial }: { ouvert: boolean; fermer:
     <Fenetre ouvert={ouvert && !preuveOuverte} onFermer={fermer} titre={TA.nom}>
       <form onSubmit={(e) => (e.preventDefault(), void enregistrer())} className="flex flex-col gap-5">
         <input aria-label={TA.nom} value={nom} maxLength={80} autoComplete="name" onChange={(e) => setNom(e.target.value)} className={CHAMP} />
-        <ErreursChamps erreur={erreur} />
+        <ErreursChamps erreur={erreur} fenetre />
         <Bas onAnnuler={fermer} bouton={TA.enregistrer} pret={!!nom.trim() && nom.trim() !== initial} envoi={envoi} />
       </form>
     </Fenetre>
@@ -160,7 +165,7 @@ export function MotDePasse({ sous }: { sous: string }) {
           {champ("mdp-actuel", TA.motDePasseActuel, actuel, setActuel, "current-password")}
           {champ("mdp-nouveau", TA.nouveauMotDePasse, nouveau, setNouveau, "new-password")}
           {champ("mdp-confirmation", TA.confirmerMotDePasse, confirmation, setConfirmation, "new-password")}
-          <ErreursChamps erreur={erreur} />
+          <ErreursChamps erreur={erreur} fenetre />
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.enregistrer} pret={!!actuel && !!nouveau && !!confirmation} envoi={envoi} />
         </form>
       </Fenetre>
@@ -173,12 +178,13 @@ type EtapeDouble = "mdp" | "qr" | "secours" | "retirer" | null;
 /**
  * La double authentification (proposée, jamais imposée) : Activer ouvre la fenêtre (le mot de passe, le code QR et le premier
  * code, puis les codes de secours, et les autres appareils déconnectés) ; une fois active, « Active » et « Retirer » sur la
- * ligne (le mot de passe, la question, puis la preuve d'identité si le serveur l'attend).
+ * ligne (le mot de passe, la question). Comme les autres lignes, la preuve d'identité d'abord (exiger), puis la fenêtre ; si le
+ * serveur la demande encore en chemin, elle s'ouvre par-dessus et le geste repart.
  */
 export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
   const { router } = useGeste();
   const { demander, fenetre } = useDemande();
-  const { apresRefus, preuveOuverte } = usePreuveCompte();
+  const { exiger, apresRefus, preuveOuverte } = usePreuveCompte();
   const dire = useNote();
   const [etape, setEtape] = useState<EtapeDouble>(null);
   const [motDePasse, setMotDePasse] = useState("");
@@ -262,7 +268,7 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
         className="flex flex-col gap-5"
       >
         {champMotDePasse}
-        <ErreursChamps erreur={erreur} />
+        <ErreursChamps erreur={erreur} fenetre />
         <Bas onAnnuler={fermer} bouton={retrait ? TS.retirer : TS.activer} pret={!!motDePasse} envoi={envoi} />
       </form>
     );
@@ -281,7 +287,7 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
             <input id="double-code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => (setCode(e.target.value), setErreur(null))} className={CHAMP + " tabular-nums"} />
           </Champ>
         </div>
-        <ErreursChamps erreur={erreur} />
+        <ErreursChamps erreur={erreur} fenetre />
         <Bas onAnnuler={fermer} bouton={TS.verifier} pret={!!code} envoi={envoi} />
       </form>
     );
@@ -316,10 +322,10 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
       <LigneBloc
         gauche={<CaseLigne nom="bouclier" />}
         nom={TS.titre}
-        sous={active ? TA.parApplication : undefined}
-        droite={active ? <span className="font-[500] text-ok">{TA.active}</span> : undefined}
+        sous={active ? TA.parApplication : TA.inactive}
       >
-        <button type="button" onClick={() => ouvrir(active ? "retirer" : "mdp")} className={PETIT}>{active ? TS.retirer : TS.activer}</button>
+        {active && <EtatPlein ton="bon">{TA.active}</EtatPlein>}
+        <button type="button" onClick={() => exiger(() => ouvrir(active ? "retirer" : "mdp"))} className={PETIT}>{active ? TS.retirer : TS.activer}</button>
       </LigneBloc>
       {/* Les codes de secours ne se perdent pas d'un clic au-dehors : la fenêtre se ferme par « J'ai noté mes codes ». */}
       <Fenetre ouvert={etape !== null && !preuveOuverte} onFermer={fermer} titre={etape === "secours" ? TS.codesSecours : TS.titre} fige={etape === "secours"}>
@@ -466,7 +472,7 @@ export function ClesLigne({ cles }: { cles: Cle[] }) {
               className={CHAMP}
             />
           </Champ>
-          <ErreursChamps erreur={erreur} />
+          <ErreursChamps erreur={erreur} fenetre />
           {reconnecter && <Reconnecter />}
           <Bas onAnnuler={fermer} bouton={fen?.id ? TS.renommerCle : TA.ajouter} pret={pret} envoi={envoi} />
         </form>

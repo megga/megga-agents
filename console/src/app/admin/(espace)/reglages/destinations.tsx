@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
-import { CaseLigne, LigneBloc } from "@/components/admin/dossiers";
+import { CaseLigne, CaseLogo, LigneBloc } from "@/components/admin/dossiers";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { Bas, CHAMP, ETIQUETTE, Fenetre, MenuPlus, PETIT, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
 import { Liste } from "@/components/admin/liste";
+import { LogoSlack } from "@/components/logos/slack";
 import { useNote } from "@/components/admin/note";
 import { SecretUnique } from "@/components/admin/secret";
 import type { Destination } from "@/lib/admin/atelier";
@@ -20,8 +21,17 @@ import { TA } from "@/lib/admin/textes";
 // et Retirer dans son « … », qui paraît au survol (confirmé). Ajouter : le genre et l'adresse, sans question ; l'identifiant se
 // tire du genre. La clé de signature d'une adresse web n'est montrée qu'une fois. Chaque geste se dit dans un toast.
 
-/** Une destination de la liste, telle que la ligne la dit : nom (« Genre, adresse ») pour les questions, genre et adresse pour la ligne. */
-export type DestinationVue = { id: string; nom: string; genre: string; adresse: string; sous: string };
+/**
+ * Une destination de la liste, telle que la ligne la dit : nom (« Genre, adresse ») pour les questions, genre et adresse pour
+ * la ligne, type pour son icône.
+ */
+export type DestinationVue = { id: string; type: Destination["genre"]; nom: string; genre: string; adresse: string; sous: string };
+
+/** L'icône d'une destination, selon son genre (toile, destsDepart) : l'avion pour l'e-mail, le vrai logo de Slack, le lien pour l'adresse web. */
+function CaseDestination({ type }: { type: Destination["genre"] }) {
+  if (type === "slack") return <CaseLogo><LogoSlack /></CaseLogo>;
+  return <CaseLigne nom={type === "web" ? "lien" : "envoyer"} />;
+}
 
 /**
  * « Genre, adresse » sur une ligne : l'adresse ne se coupe jamais en son milieu. Trop longue pour suivre le genre (au
@@ -48,7 +58,7 @@ export function LignesDestinations({ vues, modifiable }: { vues: DestinationVue[
   return (
     <>
       {vues.map((d) => (
-        <LigneBloc key={d.id} gauche={<CaseLigne nom="envoyer" />} nom={<GenreEtAdresse genre={d.genre} adresse={d.adresse} />} sous={d.sous}>
+        <LigneBloc key={d.id} gauche={<CaseDestination type={d.type} />} nom={<GenreEtAdresse genre={d.genre} adresse={d.adresse} />} sous={d.sous}>
           {modifiable && (
             <>
               <button
@@ -72,7 +82,7 @@ export function LignesDestinations({ vues, modifiable }: { vues: DestinationVue[
           )}
         </LigneBloc>
       ))}
-      {erreur && <p role="alert" className="m-0 text-[13px] font-[500] text-rouge">{erreur}</p>}
+      {erreur && <p role="alert" className="m-0 text-[13px] leading-5 font-normal text-rouge">{erreur}</p>}
       {fenetre}
     </>
   );
@@ -133,7 +143,7 @@ export function AjouterDestination({ pris }: { pris: string[] }) {
             <span className={ETIQUETTE}>{TA.adresse}</span>
             <input value={adresse} maxLength={500} autoComplete="off" onChange={(e) => setAdresse(e.target.value)} className={CHAMP} />
           </label>
-          <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
+          <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} fenetre />
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.ajouterDestination} pret={!!adresse.trim()} envoi={envoi} />
         </form>
       </Fenetre>

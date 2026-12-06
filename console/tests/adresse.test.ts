@@ -5,7 +5,7 @@ import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
 import { CHANGEMENT_MS, masquer } from "@/lib/clone-adresse";
 import { nouveauCode } from "@/lib/clone-code";
-import type { Base } from "@/lib/donnees/base";
+import type { Base, Valeur } from "@/lib/donnees/base";
 import { PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -146,6 +146,32 @@ describe("changer de courriel", () => {
     // Une autre session du même compte ne reprend pas le parcours.
     const autre = cookieDe(await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true }));
     expect((await geste(autre, { geste: "verifier-nouvelle", code: codeA("x@exemple.fr") })).status).toBe(409);
+    expect(appelsCourriel()).toHaveLength(0);
+  });
+
+  it("une nouvelle adresse posée pendant que le code de la précédente se vérifie n'est jamais marquée vérifiée", async () => {
+    const { cookie, id } = await inscrire();
+    expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
+    expect((await geste(cookie, { geste: "verifier-actuelle", code: codeA("ondine@exemple.fr") })).status).toBe(204);
+    expect((await geste(cookie, { geste: "nouvelle", courriel: "a@exemple.fr" })).status).toBe(204);
+    // La course : le code de a@ vient d'être consommé quand une requête « nouvelle » pose b@, avant que a@ soit marquée.
+    const ecrire = etat.db.ecrire;
+    let course = true;
+    etat.db.ecrire = async (sql: string, ...p: Valeur[]) => {
+      const r = await ecrire(sql, ...p);
+      if (course && sql.startsWith("DELETE FROM clone_code")) {
+        course = false;
+        expect((await geste(cookie, { geste: "nouvelle", courriel: "b@exemple.fr" })).status).toBe(204);
+      }
+      return r;
+    };
+    const v = await geste(cookie, { geste: "verifier-nouvelle", code: codeA("a@exemple.fr") });
+    etat.db.ecrire = ecrire;
+    expect(course).toBe(false);
+    expect([v.status, await v.json()]).toEqual([409, { erreur: TC.adresseExpiree }]);
+    // b@, dont aucun code n'a été donné, ne se confirme pas.
+    expect(await (await geste(cookie, { geste: "confirmer" })).json()).toEqual({ erreur: TC.adresseExpiree });
+    expect(await courrielDuCompte(id)).toBe("ondine@exemple.fr");
     expect(appelsCourriel()).toHaveLength(0);
   });
 

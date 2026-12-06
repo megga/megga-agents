@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
-import { CaseLigne, LigneBloc } from "@/components/admin/dossiers";
+import { CaseLigne, EtatPlein, LigneBloc, type TonEtat } from "@/components/admin/dossiers";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { Bas, Case, CHAMP, ETIQUETTE, Fenetre, LIEN, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
@@ -171,7 +171,7 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
             ))}
           </div>
         )}
-        <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
+        <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} fenetre />
         <Bas
           onAnnuler={fermer}
           bouton={TA.enregistrer}
@@ -201,6 +201,9 @@ export function AjouterRegle({ ctx }: { ctx: Contexte }) {
   );
 }
 
+/** L'état d'une règle en badge plein (toile : Alerte en panne, Avertissement en souci, Bon, En pause en silence), d'après sa classe. */
+const TON_ETAT: Record<string, TonEtat> = { "text-ok": "bon", "text-warn": "souci", "text-rouge": "panne", "text-faint": "silence" };
+
 /** Les règles : une ligne chacune, qui s'ouvre dans sa fenêtre pour qui peut les régler. */
 export function LignesRegles({ ctx, vues, modifiable }: { ctx: Contexte; vues: { regle: RegleAlerte; sous: string; etat: EtatVu }[]; modifiable: boolean }) {
   const [ouverte, setOuverte] = useState<RegleAlerte | null>(null);
@@ -210,7 +213,7 @@ export function LignesRegles({ ctx, vues, modifiable }: { ctx: Contexte; vues: {
       gauche={<CaseLigne nom="activite" />}
       nom={v.regle.nom}
       sous={v.sous}
-      droite={<span className={"font-[500] " + v.etat.classe}>{v.etat.texte}</span>}
+      droite={<EtatPlein ton={TON_ETAT[v.etat.classe] ?? "silence"}>{v.etat.texte}</EtatPlein>}
     />
   );
   if (!vues.length) return <p className="m-0 py-2 text-[14px] text-faint">{TA.videRegles}</p>;

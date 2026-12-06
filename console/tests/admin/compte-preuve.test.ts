@@ -9,8 +9,8 @@ import { POST as codeMail } from "@/app/api/equipe/code-mail/route";
 import { lireJournal } from "@/lib/admin/journal";
 import { listerMembres } from "@/lib/admin/membres";
 import { optionsAuth } from "@/lib/auth";
-import type { Base } from "@/lib/donnees/base";
-import { ECHECS_PREUVE_MAX } from "@/lib/auth";
+import type { Base, Valeur } from "@/lib/donnees/base";
+import { ECHECS_PREUVE_MAX, echecPreuve } from "@/lib/auth";
 import { PREUVE_ATTENDUE, PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -161,6 +161,26 @@ describe("la preuve d'un membre par le code reçu par e-mail", () => {
     expect(await session(c.cookie)).toBeNull();
   });
 
+  it("le compte des mauvais codes se fait dans la base : donnés ensemble, aucun ne se perd", async () => {
+    const c = await membreInscrit();
+    const jeton = (await session(c.cookie))!.session.token;
+    const comptes = await Promise.all(Array.from({ length: ECHECS_PREUVE_MAX }, () => echecPreuve(etat.db, jeton)));
+    expect([...comptes].sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(await echecPreuve(etat.db, "jeton-inconnu")).toBeNull();
+  });
+
+  it("cinq mauvais codes donnés ensemble ferment la session, une seule fois au journal", async () => {
+    const c = await membreInscrit();
+    await appel(preuve, c.cookie, { geste: "envoyer" });
+    const code = dernierCode("chef@megga.test");
+    const r = await Promise.all(Array.from({ length: ECHECS_PREUVE_MAX }, () => appel(preuve, c.cookie, { geste: "verifier", code: faux(code) })));
+    expect(r.map((x) => x.status)).toContain(401);
+    expect(await session(c.cookie)).toBeNull();
+    const fermees = (await lireJournal(etat.db, acces({ superadmin: true }), { page: 1 })).lignes.filter((l) => l.action === "compte.preuveFermee");
+    expect(fermees).toHaveLength(1);
+    expect(fermees[0]).toMatchObject({ qui: c.id, courriel: "chef@megga.test", resultat: "refuse code" });
+  });
+
   it("409 pour un compte qui a une clé ou l'application ; 400 pour un autre geste ; la garde de l'admin d'abord", async () => {
     const c = await membreInscrit();
     expect((await appel(preuve, c.cookie, { geste: "autre" })).status).toBe(400);
@@ -307,6 +327,30 @@ describe("changer l'adresse d'un membre", () => {
     // Un membre qui a aussi un clone change son adresse par son clone.
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", c.id);
     expect((await appel(changerCourriel, c.cookie, { geste: "actuelle" })).status).toBe(409);
+  });
+
+  it("une nouvelle adresse posée pendant que le code de la précédente se vérifie n'est jamais marquée vérifiée", async () => {
+    const c = await membreInscrit();
+    await prouverParCode(c.cookie, "chef@megga.test");
+    expect((await appel(changerCourriel, c.cookie, { geste: "actuelle" })).status).toBe(204);
+    expect((await appel(changerCourriel, c.cookie, { geste: "verifier-actuelle", code: dernierCode("chef@megga.test") })).status).toBe(204);
+    expect((await appel(changerCourriel, c.cookie, { geste: "nouvelle", courriel: "a@megga.test" })).status).toBe(204);
+    const ecrire = etat.db.ecrire;
+    let course = true;
+    etat.db.ecrire = async (sql: string, ...p: Valeur[]) => {
+      const r = await ecrire(sql, ...p);
+      if (course && sql.startsWith("DELETE FROM clone_code")) {
+        course = false;
+        expect((await appel(changerCourriel, c.cookie, { geste: "nouvelle", courriel: "b@megga.test" })).status).toBe(204);
+      }
+      return r;
+    };
+    const v = await appel(changerCourriel, c.cookie, { geste: "verifier-nouvelle", code: dernierCode("a@megga.test") });
+    etat.db.ecrire = ecrire;
+    expect(course).toBe(false);
+    expect([v.status, await v.json()]).toEqual([409, { erreur: TC.adresseExpiree }]);
+    expect(await (await appel(changerCourriel, c.cookie, { geste: "confirmer" })).json()).toEqual({ erreur: TC.adresseExpiree });
+    expect(await courrielDe(c.id)).toBe("chef@megga.test");
   });
 
   it("le parcours ne vaut que dans sa session ; la garde de l'admin d'abord", async () => {

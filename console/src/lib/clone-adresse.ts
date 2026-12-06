@@ -52,9 +52,16 @@ export async function poserNouvelle(b: Base, utilisateur: string, nouvelle: stri
   await b.ecrire("UPDATE clone_adresse SET nouvelle = ?, nouvelle_le = NULL WHERE utilisateur = ?", nouvelle, utilisateur);
 }
 
-/** Le code de la nouvelle adresse est bon. */
-export async function nouvelleVerifiee(b: Base, utilisateur: string, maintenant = new Date()): Promise<void> {
-  await b.ecrire("UPDATE clone_adresse SET nouvelle_le = ? WHERE utilisateur = ?", maintenant.toISOString(), utilisateur);
+/**
+ * Le code de la nouvelle adresse est bon : elle est vérifiée si elle est encore celle du changement de cette session. false
+ * quand une autre adresse l'a remplacée entre-temps (poserNouvelle), ou que le changement a recommencé ou fini.
+ */
+export async function nouvelleVerifiee(b: Base, utilisateur: string, session: string, nouvelle: string, maintenant = new Date()): Promise<boolean> {
+  const { changements } = await b.ecrire(
+    "UPDATE clone_adresse SET nouvelle_le = ? WHERE utilisateur = ? AND session = ? AND nouvelle = ?",
+    maintenant.toISOString(), utilisateur, session, nouvelle,
+  );
+  return changements === 1;
 }
 
 /** Le changement est fait, ou abandonné. */

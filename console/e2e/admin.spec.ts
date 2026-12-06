@@ -742,16 +742,17 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
 
   // La double authentification, posée depuis Mon compte : le mot de passe, le code, les codes de secours ; « Active » ensuite.
   // L'entrée de l'équipe finit alors sur son code, puis l'admin.
-  await page.getByRole("button", { name: TS.activer, exact: true }).click();
+  // Une session neuve : la preuve d'abord, comme sur les autres lignes, puis le mot de passe et le code QR.
+  await prouverSiDemande(() => page.getByRole("button", { name: TS.activer, exact: true }).click(), page.getByRole("dialog").getByLabel(TS.motDePasse, { exact: true }));
   await page.getByRole("dialog").getByLabel(TS.motDePasse, { exact: true }).fill(nouveau);
-  // Une session neuve : la preuve d'abord si le serveur la demande, puis le code QR.
-  await prouverSiDemande(() => page.getByRole("dialog").getByRole("button", { name: TS.activer, exact: true }).click(), page.getByRole("dialog").getByLabel(TS.code, { exact: true }));
+  await page.getByRole("dialog").getByRole("button", { name: TS.activer, exact: true }).click();
+  await expect(page.getByRole("dialog").getByLabel(TS.code, { exact: true })).toBeVisible();
   const cle = await page.getByRole("dialog").locator("code").first().innerText();
   await page.getByRole("dialog").getByLabel(TS.code, { exact: true }).fill(await codeDe(cle));
   await page.getByRole("dialog").getByRole("button", { name: TS.verifier, exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true }).click();
   await expect(toast(TS.activee)).toBeVisible();
-  // « Active » à droite de la ligne (sous la précision au téléphone : le même mot, l'un des deux caché).
+  // « Active » en badge plein sur la ligne, devant « Retirer ».
   await expect(page.getByText(TA.active, { exact: true }).filter({ visible: true })).toHaveCount(1);
   await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
   await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
@@ -779,6 +780,18 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   expect(await fond()).toBe("rgb(247, 250, 254)");
   expect(await deborde(vue)).toBe(false);
   await vue.screenshot({ path: "captures/admin-entree-telephone.png" });
+  // Rien de choisi : clair, même quand l'appareil est en sombre ; « Comme l'appareil » le suit, et un choix fait se garde.
+  await vue.emulateMedia({ colorScheme: "dark" });
+  await vue.reload();
+  await expect(vue.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await fond()).toBe("rgb(247, 250, 254)");
+  await vue.evaluate(() => localStorage.setItem("theme", "sombre"));
+  await vue.emulateMedia({ colorScheme: "light" });
+  await vue.reload();
+  await expect(vue.locator("html")).toHaveAttribute("data-theme", "douce");
+  await vue.evaluate(() => localStorage.setItem("theme", "appareil"));
+  await vue.reload();
+  await expect(vue.locator("html")).toHaveAttribute("data-theme", "light");
   await vue.emulateMedia({ colorScheme: "dark" });
   await vue.reload();
   await expect(vue.locator("html")).toHaveAttribute("data-theme", "douce");

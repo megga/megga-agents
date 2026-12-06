@@ -10,12 +10,13 @@ import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { navigateurDe } from "@/lib/navigateur";
-import { enMs, PREUVE_MS, recente } from "@/lib/preuve";
+import { prouveJusquaDe } from "@/components/admin/preuve-session";
+import { cloneDe } from "@/lib/clone";
 import { AjouterRegle, LignesRegles } from "./alertes";
 import { ChoixTheme } from "./apparence";
 import { AutresAppareils, ClesLigne, DoubleAuthentificationLigne, MotDePasse, Profil } from "./compte";
 import { AjouterDestination, LignesDestinations } from "./destinations";
-import { PreuveCompte } from "./preuve-compte";
+import { PreuveCompte } from "@/components/admin/preuve-compte";
 
 // Les dossiers des Réglages (toile Console MEGGA, C-Reglages, lot D5 ; sans sous-titre en tête, Julien 06.12.2026) : Mon
 // compte, Apparence, Alertes, Destinations. Chacun
@@ -34,23 +35,22 @@ export async function DossierCompte({ a, niveau }: { a: Acces; niveau: "h1" | "h
   );
   const courriel = u?.email ?? a.courriel;
   const nom = u?.name || a.nom || courriel;
-  const [mdp, appareils, facteurs, cles] = await Promise.all([
+  const [mdp, appareils, facteurs, cles, clone] = await Promise.all([
     motDePasseDe(db, a.utilisateur),
     appareilsDe(db, a.utilisateur, s?.session.id ?? null),
     facteursDe(db, a.utilisateur),
     clesDe(db, a.utilisateur),
+    cloneDe(db, a.utilisateur),
   ]);
   const maintenant = new Date();
-  // La preuve d'identité que la session porte déjà (preuve-compte.tsx) : jusqu'à quand elle ouvre les gestes sans la redemander.
-  const marques = s?.session as { preuveLe?: unknown; forteLe?: unknown } | undefined;
-  const preuveLe = [marques?.preuveLe, marques?.forteLe].filter((v) => recente(v, maintenant.getTime())).map((v) => enMs(v) ?? 0);
-  const prouveJusqua = preuveLe.length ? Math.max(...preuveLe) + PREUVE_MS : null;
+  const prouveJusqua = prouveJusquaDe(s?.session, maintenant.getTime());
   return (
     <Dossier retour={RETOUR} retourTexte={TA.retourReglages} visuel={<Visage nom={nom} image={u?.image} grand />} nom={nom} sous="" niveau={niveau}>
       <PreuveCompte facteurs={facteurs} prouveJusqua={prouveJusqua}>
       <Bloc>
         <HautBloc titre={TA.profil} />
-        <Profil nom={nom} image={u?.image ?? null} courriel={courriel} />
+        {/* Un membre qui a aussi un clone change son adresse dans l'espace du clone : la route la refuse ici (409). */}
+        <Profil nom={nom} image={u?.image ?? null} courriel={courriel} courrielModifiable={!clone} />
       </Bloc>
       <Bloc>
         <HautBloc titre={TA.securite} />
@@ -140,7 +140,7 @@ export async function DossierDestinations({ a }: { a: Acces }) {
       {d instanceof RefusChamps && <Bandeau>{d.message}</Bandeau>}
       {lu && (
         <Bloc>
-          <LignesDestinations modifiable={regler} vues={lu.destinations.map((x) => ({ id: x.id, nom: nomDestination(x), genre: genreDestination(x), adresse: x.adresse, sous: reglesVers(x.id, lu.regles) }))} />
+          <LignesDestinations modifiable={regler} vues={lu.destinations.map((x) => ({ id: x.id, type: x.genre, nom: nomDestination(x), genre: genreDestination(x), adresse: x.adresse, sous: reglesVers(x.id, lu.regles) }))} />
         </Bloc>
       )}
     </Dossier>

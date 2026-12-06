@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { envoyer, refusDe, refusPreuve } from "@/components/admin/envoyer";
-import { ErreursChamps } from "@/components/admin/erreurs";
+import { ERREUR_FENETRE, ErreursChamps } from "@/components/admin/erreurs";
 import { CHAMP, ETIQUETTE, Fenetre, LIEN, PLEIN, RANGEE_BAS, SOUS_TITRE, useGeste } from "@/components/admin/gestes-dossier";
 import { useNote } from "@/components/admin/note";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
 import { masquerAdresse } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { usePreuveCompte } from "./preuve-compte";
+import { usePreuveCompte } from "@/components/admin/preuve-compte";
 
 // Changer l'e-mail du compte (toile Console MEGGA, Reglages.dc.html, R-Email à R-Email-Prise), par api/admin/compte/courriel :
 // un code part à l'adresse actuelle dès l'ouverture, puis la nouvelle adresse, son code, et « Remplacer A par B ? ». Chaque
@@ -29,7 +29,6 @@ export function FenetreCourriel({ ouvert, fermer, courriel }: { ouvert: boolean;
   const [parti, setParti] = useState<{ renvoye: boolean } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
-  const lance = useRef(false);
 
   /** Un geste du parcours : vrai s'il a réussi ; un refus se dit, la preuve s'ouvre si le serveur l'attend. */
   async function geste<T>(corps: Record<string, unknown>, refaire: () => unknown): Promise<{ ok: true; r: T | null } | { ok: false }> {
@@ -87,10 +86,9 @@ export function FenetreCourriel({ ouvert, fermer, courriel }: { ouvert: boolean;
     router.refresh();
   };
 
-  // À l'ouverture, une fois : le code part à l'adresse actuelle.
+  // À l'ouverture, une fois : le code part à l'adresse actuelle. Le départ attend la fin du tour : en mode strict (next dev),
+  // le premier montage est défait aussitôt et son départ annulé, le second part ; en production, un seul montage, un seul code.
   useEffect(() => {
-    if (lance.current) return;
-    lance.current = true;
     const t = setTimeout(() => void demanderActuelle(), 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,7 +125,7 @@ export function FenetreCourriel({ ouvert, fermer, courriel }: { ouvert: boolean;
               className={CHAMP + " tabular-nums"}
             />
           </div>
-          <ErreursChamps erreur={erreur} />
+          <ErreursChamps erreur={erreur} fenetre />
           <div className={RANGEE_BAS}>
             <button type="button" disabled={envoi} onClick={() => void (etape === "actuelle" ? demanderActuelle(true) : demanderNouvelle(true))} className={LIEN + " mr-auto"}>
               {TC.renvoyer}
@@ -154,7 +152,7 @@ export function FenetreCourriel({ ouvert, fermer, courriel }: { ouvert: boolean;
               className={CHAMP}
             />
           </div>
-          <ErreursChamps erreur={erreur} />
+          <ErreursChamps erreur={erreur} fenetre />
           <div className={RANGEE_BAS}>
             <button type="button" onClick={fermer} className={LIEN}>{TA.annuler}</button>
             <button type="submit" disabled={!nouvelle.trim() || envoi} className={PLEIN}>{TC.continuer}</button>
@@ -163,7 +161,7 @@ export function FenetreCourriel({ ouvert, fermer, courriel }: { ouvert: boolean;
       )}
       {etape === "remplacer" && (
         <div className="flex flex-col gap-5">
-          {erreur && <p role="alert" className="m-0 text-center text-[13.5px] font-semibold text-marque">{erreur}</p>}
+          {erreur && <p role="alert" className={"m-0 text-center " + ERREUR_FENETRE}>{erreur}</p>}
           <div className={RANGEE_BAS}>
             <button type="button" onClick={fermer} className={LIEN}>{TA.annuler}</button>
             <button type="button" disabled={envoi} onClick={() => void remplacer()} className={PLEIN}>{TC.adresseRemplacer}</button>

@@ -194,6 +194,15 @@ const CHEMINS_CODE = [CODE_APPLI, CODE_SECOURS];
  * connexion, et un bon code y vaut maintenant une preuve d'identité.
  */
 export const ECHECS_PREUVE_MAX = 5;
+
+/**
+ * Un mauvais code de plus dans la session, compté par la base en une seule écriture (SQLite et Postgres) : N mauvais codes
+ * donnés ensemble en comptent N, jamais 1. Le compte d'après, ou null quand la session n'existe plus.
+ */
+export async function echecPreuve(b: Base, jeton: string): Promise<number | null> {
+  const l = await b.un<{ n: unknown }>('UPDATE session SET "echecsPreuve" = COALESCE("echecsPreuve", 0) + 1 WHERE token = ? RETURNING "echecsPreuve" AS n', jeton);
+  return l ? Number(l.n) : null;
+}
 /** Poser une clé d'accès. */
 const CHEMINS_NOUVELLE_CLE = ["/passkey/generate-register-options", "/passkey/verify-registration"];
 
@@ -707,22 +716,22 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         await noterConnexionRefusee(b, ctx);
         if (CHEMINS_CODE.includes(ctx.path)) {
           // Sans session ouverte (une connexion en cours), Better Auth compte lui-même les mauvais codes.
-          const s = (await getSessionFromCtx(ctx).catch(() => null)) as { user: { id: string }; session: { token: string; echecsPreuve?: unknown } } | null;
+          const s = (await getSessionFromCtx(ctx).catch(() => null)) as { user: { id: string }; session: { token: string } } | null;
           if (!s) return;
           if (!(ctx.context.returned instanceof Error)) {
             await ctx.context.internalAdapter.updateSession(s.session.token, { ...marquesDeSession(ctx.path), echecsPreuve: 0 });
             return;
           }
-          const echecs = (Number(s.session.echecsPreuve) || 0) + 1;
-          if (echecs < ECHECS_PREUVE_MAX) {
-            await ctx.context.internalAdapter.updateSession(s.session.token, { echecsPreuve: echecs });
-            return;
-          }
-          // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle. Puis, après la dernière
+          const echecs = await echecPreuve(b, s.session.token);
+          if (echecs !== null && echecs < ECHECS_PREUVE_MAX) return;
+          // Trop de mauvais codes (ou la session déjà fermée par un mauvais code donné en même temps) : la session se ferme,
+          // et celles de la porte du clone avec elle, révoquées et notées une fois, par le cinquième. Puis, après la dernière
           // écriture, la fermeture confirmée par la recopie (D3 ; lot 4, section 7, point 7) : sinon 503, jamais acquittée.
           await ctx.context.internalAdapter.deleteSession(s.session.token);
-          await revoquerClone(b, s.user.id);
-          await noterActivite(b, s.user.id, "codes_faux", contexteDe(ctx.headers));
+          if (echecs === ECHECS_PREUVE_MAX) {
+            await revoquerClone(b, s.user.id);
+            await noterActivite(b, s.user.id, "codes_faux", contexteDe(ctx.headers));
+          }
           return fermetureConfirmee(ctx.path);
         }
         if (!CHEMINS_REVOCATION.includes(ctx.path)) return;

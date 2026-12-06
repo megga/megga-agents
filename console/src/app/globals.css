@@ -472,6 +472,51 @@
 :root.dossiers-actif body {
   background: var(--bg);
 }
+/*
+ * Les badges d'état des Réglages (toile Console MEGGA, console.css, .ko-etat.ko-bon/.ko-souci/.ko-panne) : pleins, jamais
+ * transparents (règle n° 1 de Julien, 04.12.2026), texte blanc à 4,5:1 au moins ; des teintes un peu plus claires en Graphite.
+ */
+.dossiers,
+:root.dossiers-actif {
+  --etat-bon: #0f7a63;
+  --etat-souci: #b5531f;
+  --etat-panne: #c23a3a;
+  --etat-ecart: #5b52d6;
+  --etat-silence: #5e636c;
+  --sur-etat: #ffffff;
+}
+:root[data-theme="douce"] .dossiers,
+:root[data-theme="douce"].dossiers-actif {
+  --etat-bon: #14806a;
+  --etat-souci: #bd5a26;
+  --etat-panne: #c9403f;
+  --etat-ecart: #6159e0;
+  --etat-silence: #55595f;
+}
+.etat-plein {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--b, var(--etat-silence));
+  color: var(--sur-etat);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.etat-plein.etat-bon { --b: var(--etat-bon); }
+.etat-plein.etat-souci { --b: var(--etat-souci); }
+.etat-plein.etat-panne { --b: var(--etat-panne); }
+.etat-plein.etat-ecart { --b: var(--etat-ecart); }
+.etat-plein.etat-silence { --b: var(--etat-silence); }
+
 /* Poppins se lit plus fort que Figtree : les graisses de la maquette se ramènent à celles du logiciel (500 et 600). */
 :is(.dossiers, :root.dossiers-actif) .font-extrabold { font-weight: 500; }
 :is(.dossiers, :root.dossiers-actif) .font-bold { font-weight: 600; }

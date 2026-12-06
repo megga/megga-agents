@@ -35,10 +35,12 @@ const CONSOLE = {
  * motDePasse à false : un compte sans mot de passe (né de Google, Microsoft ou Apple) active ou retire la double authentification
  * sans en donner (lib/auth.ts, allowPasswordless) ; la preuve d'identité reste demandée.
  */
-export function DoubleAuthentification({ active, facteurs = { cle: false, code: active }, parCourriel = false, motDePasse: avecMotDePasse = true }: {
+export function DoubleAuthentification({ active, facteurs = { cle: false, code: active }, parCourriel = false, routePreuve, motDePasse: avecMotDePasse = true }: {
   active: boolean;
   facteurs?: Facteurs;
   parCourriel?: boolean;
+  /** La route du code par e-mail : celle du clone par défaut, celle de l'équipe pour un membre interne (Mon compte). */
+  routePreuve?: string;
   motDePasse?: boolean;
 }) {
   const router = useRouter();
@@ -171,6 +173,7 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
       <FenetrePreuve
         facteurs={facteurs}
         parCourriel={parCourriel}
+        route={routePreuve}
         ouvert={apresPreuve !== null}
         fermer={() => setApresPreuve(null)}
         fait={async () => {
