@@ -1203,6 +1203,15 @@ class PdfRecu:
 def _memoire_de_pointe() -> int:
     import resource
 
+    # Sous Linux, ru_maxrss garde le pic du processus qui l'a lancé (exec ne le remet pas à zéro) : VmHWM ne compte que
+    # celui-ci.
+    try:
+        with open("/proc/self/status") as f:
+            for ligne in f:
+                if ligne.startswith("VmHWM:"):
+                    return int(ligne.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
     m = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return m if sys.platform == "darwin" else m * 1024  # des octets sous macOS, des kilo-octets sous Linux
 
