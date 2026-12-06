@@ -8,15 +8,23 @@ import type { Recopie } from "./sante";
 
 const ATTENTE_SANTE_MS = 4_000;
 
+/** Une réponse « oui » de l'atelier vaut 15 s : chaque visite de Santé ne repaie pas l'aller-retour ; un « non » se revérifie à chaque fois. */
+export const SANTE_ATELIER_GARDEE_MS = 15_000;
+let repondu: { url: string; le: number } | null = null;
+
 /** L'atelier répond-il ? null s'il n'est pas branché (ATELIER_URL absente) : sa brique n'est pas montrée. */
-export async function atelierRepond(env: Record<string, string | undefined> = process.env): Promise<boolean | null> {
+export async function atelierRepond(env: Record<string, string | undefined> = process.env, maintenant = Date.now()): Promise<boolean | null> {
   const url = env.ATELIER_URL;
   if (!url) return null;
+  if (repondu && repondu.url === url && maintenant - repondu.le < SANTE_ATELIER_GARDEE_MS) return true;
+  repondu = null;
   try {
     const r = await fetch(url.replace(/\/+$/, "") + "/sante", { cache: "no-store", signal: AbortSignal.timeout(ATTENTE_SANTE_MS) });
     if (!r.ok) return false;
     const corps = (await r.json().catch(() => null)) as { ok?: unknown } | null;
-    return corps?.ok === true;
+    if (corps?.ok !== true) return false;
+    repondu = { url, le: maintenant };
+    return true;
   } catch {
     return false;
   }

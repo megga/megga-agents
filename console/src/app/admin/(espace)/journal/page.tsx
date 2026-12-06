@@ -230,7 +230,7 @@ export default async function PageJournal({ searchParams }: PageProps<"/admin/jo
         </div>
         {pages > 1 && (
           <div className="kj-pages">
-            <BarrePages page={page} pages={pages} lien={(n) => adresseJournal({ ...sans, p: n })} />
+            <BarrePages page={page} pages={pages} precedente={adresseJournal({ ...sans, p: page - 1 })} suivante={adresseJournal({ ...sans, p: page + 1 })} />
           </div>
         )}
       </section>

@@ -280,7 +280,7 @@ function Ecran({ membres, invitations, roles, inviter, peutCreerRole, children }
               ))}
             </TableauCarte>
           )}
-          <BarrePages page={p} pages={pages} lien={lienPage} />
+          <BarrePages page={p} pages={pages} precedente={lienPage(p - 1)} suivante={lienPage(p + 1)} />
         </div>
       </section>
       {/* Sans fiche, la page est rendue quand même : rien pour /admin/equipe, le renvoi des adresses d'avant (invitations, roles). */}

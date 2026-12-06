@@ -200,19 +200,22 @@ export function MenuLigne({ nom, gestes }: { nom: string; gestes: GesteLigne[] }
   );
 }
 
-/** La barre de pages (toile, Journal) : « Précédente » à gauche, « 2 sur 9 » au milieu, « Suivante » à droite. */
-export function BarrePages({ page, pages, lien }: { page: number; pages: number; lien: (p: number) => string }) {
+/**
+ * La barre de pages (toile, Journal) : « Précédente » à gauche, « 2 sur 9 » au milieu, « Suivante » à droite. Les deux
+ * adresses viennent toutes faites : une page serveur ne peut pas passer de fonction à ce composant du navigateur.
+ */
+export function BarrePages({ page, pages, precedente, suivante }: { page: number; pages: number; precedente: string; suivante: string }) {
   if (pages <= 1) return null;
   return (
     <nav className="ke-pages" aria-label={TA.pages}>
       {page > 1 && (
-        <Link href={lien(page - 1)} scroll={false} className={BOUTON2 + " ke-prec"}>
+        <Link href={precedente} scroll={false} className={BOUTON2 + " ke-prec"}>
           {TA.precedente}
         </Link>
       )}
       <span className="ke-page-n">{TA.pageNSurN(page, pages)}</span>
       {page < pages && (
-        <Link href={lien(page + 1)} scroll={false} className={BOUTON2 + " ke-suiv"}>
+        <Link href={suivante} scroll={false} className={BOUTON2 + " ke-suiv"}>
           {TA.suivante}
         </Link>
       )}
