@@ -2,10 +2,13 @@ import { cloneElement, createElement, isValidElement, type ReactElement, type Re
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PageSuivi from "@/app/admin/(espace)/clients/[id]/page";
-import PageMois from "@/app/admin/(espace)/argent/mois/page";
+import { EcranArgent } from "@/app/admin/(espace)/argent/cadre";
+import PageArgent from "@/app/admin/(espace)/argent/page";
+import { EcranTarifs } from "@/app/admin/(espace)/argent/tarifs/edition";
 import PageTarifs from "@/app/admin/(espace)/argent/tarifs/page";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import { FormTarifs } from "@/app/admin/(espace)/tarifs/tarifs";
+import { TAG } from "@/lib/admin/textes-argent";
 import type { Suivi, Tarifs } from "@/lib/admin/atelier";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
@@ -122,10 +125,15 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
 }
 
 
-const tarifs = () => PageTarifs();
+const tarifs = () => PageTarifs({ searchParams: Promise.resolve({}) } as never);
 const suiviDe = (id: string) => PageSuivi({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
-const mois = () => PageMois();
+const mois = () => PageArgent({ searchParams: Promise.resolve({}) } as never);
+/** La page « Tout voir » des abonnements du mois (Bientôt à court, En retard), dessinée comme à son ouverture. */
+const abonnements = async () => {
+  const [ecran] = elements(await resoudre(await mois()), EcranArgent);
+  return html((ecran.props.pages as Record<string, { contenu: unknown }>).abonnements.contenu);
+};
 
 beforeEach(async () => {
   etat.db = await baseEssai();
@@ -149,20 +157,24 @@ describe("l'écran Tarifs", () => {
     expect(simule.appels).toEqual([]);
   });
 
-  it("couts.voir sans tarifs.regler : en lecture seule, sans le composant du formulaire ni aucune props envoyée au navigateur", async () => {
+  it("couts.voir sans tarifs.regler : en lecture seule, sans « Modifier » ni aucun champ", async () => {
     etat.qui = "comptable";
     const arbre = await tarifs();
     expect(elements(arbre, FormTarifs)).toEqual([]);
+    expect(elements(arbre, EcranTarifs).map((e) => e.props.regler)).toEqual([false]);
     const h = await html(arbre);
     expect(h).toContain("claude-sonnet-5-5");
     expect(h).toContain(enHtml(TA.sansTarif("deepseek-v4-pro")));
-    expect(h).not.toMatch(/<(input|form|button)\b/);
+    expect(h).not.toMatch(/<(input|form)\b/);
+    expect(h).not.toContain(`>${TAG.modifier}<`);
   });
 
-  it("avec tarifs.regler : le formulaire reçoit les tarifs et les modèles vus sans tarif ; seuls les suivis sont lus, aucune alerte", async () => {
+  it("avec tarifs.regler : l'écran reçoit les tarifs et les modèles vus sans tarif ; seuls les suivis sont lus, aucune alerte", async () => {
     etat.qui = "finance";
-    const [form] = elements(await tarifs(), FormTarifs);
-    expect(form.props).toEqual({ tarifs: TARIFS, proposes: ["deepseek-v4-pro"] });
+    const arbre = await tarifs();
+    const [ecran] = elements(arbre, EcranTarifs);
+    expect(ecran.props).toEqual({ tarifs: TARIFS, proposes: ["deepseek-v4-pro"], regler: true });
+    expect(await html(arbre)).toContain(`>${TAG.modifier}<`);
     expect(simule.appels.sort()).toEqual(["clients", "suivi boulangerie-essai", "suivi chalet-essai", "tarifs"]);
   });
 
@@ -236,13 +248,13 @@ describe("le dossier du mois (Argent)", () => {
     expect(simule.appels).toEqual([]);
   });
 
-  it("avec couts.voir : le revenu, le coût, la marge, le coût par jour, les abonnés à court ; sans tarifs.regler, pas de recharge", async () => {
+  it("avec couts.voir : le revenu, le coût, la marge, les abonnés à court ; sans tarifs.regler, pas de recharge", async () => {
     etat.qui = "comptable";
     const h = await html(await mois());
-    expect(h).toContain(TA.montant(290));
-    expect(h).toContain(TA.montant(1.8507));
+    expect(h).toContain(`>${TA.nombre(290)}<small>USD</small>`);
+    expect(h).toContain(`${TA.nombre(2)} USD`);
     expect(h).toContain(TA.multipleDe(156.7));
-    expect(h).toContain(`<ul aria-label="${TA.coutParJourCourt}"`);
+    expect(h).toContain(`>${TAG.revenuParOffre}<`);
     expect(h).toContain(enHtml(TA.conversationsSur(960, 1000)));
     expect(h).not.toContain(`>${TA.recharger}<`);
     expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 31"]); // le mois civil entier, du 1er à aujourd'hui
@@ -255,11 +267,11 @@ describe("le dossier du mois (Argent)", () => {
     try {
       PAYANTS.clients[0] = enRetard();
       etat.qui = "comptable";
-      expect(await html(await mois())).not.toContain(`>${TA.lienPaiementCourt}<`);
+      expect(await abonnements()).not.toContain(`>${TA.lienPaiementCourt}<`);
       etat.qui = "finance";
-      expect(await html(await mois())).toContain(`>${TA.lienPaiementCourt}<`);
+      expect(await abonnements()).toContain(`>${TA.lienPaiementCourt}<`);
       PAYANTS.clients[0] = enRetard({ relie: true, recharge_en_cours: false });
-      const h = await html(await mois());
+      const h = await abonnements();
       expect(h).toContain(`>${TA.portailPaiementCourt}<`);
       expect(h).not.toContain(`>${TA.lienPaiementCourt}<`);
     } finally {

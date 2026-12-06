@@ -28,7 +28,14 @@ describe("les sections de la barre", () => {
     for (const h of ["/admin", "/admin/clones", "/admin/entreprises", "/admin/couts", "/admin/clients", "/admin/installations", "/admin/comptes", "/admin/payants", "/admin/tarifs", "/admin/equipe", "/admin/journal", "/admin/compte", "/admin/alertes", "/admin/reglages"]) {
       expect(pages, h).toContain(h);
     }
-    for (const e of s) expect(e.pages, e.section).toHaveLength(1);
+    for (const e of s) expect(e.pages, e.section).toHaveLength(e.section === "argent" ? 2 : 1);
+  });
+
+  it("Argent s'ouvre sur le mois avec couts.voir, sur le parrainage des clones avec clones.voir seul, jamais pour Lecture", () => {
+    const argent = (droits: Parameters<typeof acces>[0]) => sectionsRail(acces(droits)).find((e) => e.section === "argent")?.href ?? null;
+    expect(argent({ droits: ["clients.voir", "couts.voir", "tarifs.regler", "comptes.voir"] })).toBe("/admin/argent");
+    expect(argent({ droits: ["clients.voir", "clones.voir", "clones.gerer"] })).toBe("/admin/argent/parrainage");
+    expect(argent({ droits: ["clients.voir", "comptes.voir"] })).toBeNull();
   });
 
   it("un externe ne voit que ce que ses droits ouvrent, et jamais une section vide", () => {
