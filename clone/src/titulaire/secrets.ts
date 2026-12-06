@@ -11,12 +11,15 @@ import { suitesCarte, trouveCle } from "../../passerelle/src/classes";
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
 // Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
 // je les oublie » une plainte, « le Dr Pin à 14h30 » un rendez-vous, « le mot de passe est-il obligatoire ? » une question.
+// Une phrase coupée par des retours à la ligne est lue comme une seule : « mot de\npasse : chat123 », « mot de passe\nGmail\nest
+// Tournesol-8841 ». Un élément de liste (« - », « • », « 1. ») ouvre une autre phrase.
 
 /** Les mots qui ne laissent aucun doute : la valeur peut les suivre directement (« code PIN 4821 »). */
 const FORTS = String.raw`mot de passe|mdp|password|passwort|passcode|contrase[ñn]a|otp|code (?:d'acc[eè]s|secret|de connexion|pin|wi-?fi|de v[ée]rification|de validation|de confirmation|de s[ée]curit[ée]|de (?:ma |la )?carte|re[çc]u|sms|à usage unique)`;
 /** Les mêmes au pluriel, et « pin » ou « code » seuls : seulement avec « est », « : » ou « = », et une valeur à chiffres. */
 const FAIBLES = String.raw`mots de passe|passwords|pin|code`;
-const MOT = new RegExp(String.raw`\b(?:(${FORTS})|(${FAIBLES}))\b`, "gi");
+/** Entre les mots d'un même secret, une espace, une tabulation ou un retour à la ligne : « mot de\npasse ». */
+const MOT = new RegExp(String.raw`\b(?:(${FORTS})|(${FAIBLES}))\b`.replace(/ /g, String.raw`\s+`), "gi");
 /** Ce que « code » désigne sans être un secret. */
 const CODES_PUBLICS = /\b(?:postal|promo|promotionnel|source|naf|ape|couleur|barre|barres|route|civil|p[ée]nal|travail|vestimentaire)\b/i;
 /** Ce qui suit « : » ou « est » sans être une valeur : la suite d'une phrase. */
@@ -24,12 +27,32 @@ const MOTS_VIDES = new Set(["je", "j", "tu", "il", "elle", "on", "nous", "vous",
 
 const chiffre = (v: string) => /\d/.test(v);
 /** La valeur est-elle la fin de la phrase (rien qu'une ponctuation après) ? */
-const finDePhrase = (suite: string) => /^\s*(?:[.!?…,;)\]]|$)/.test(suite);
+const finDePhrase = (suite: string) => /^ *(?:[.!?…,;)\]]|$)/.test(suite);
+/** Ou la fin de sa ligne, la suivante ouvrant une autre phrase : « c'est tournesol », puis « Fais-moi le point. » à la ligne. */
+const finDeLigne = (suite: string) => /^ *\n(?!\p{Ll})/u.test(suite);
+/** Seule sur sa ligne : « Mot de passe », puis « Tournesol-8841 » à la ligne, comme dans une fiche copiée. */
+const seuleSurSaLigne = (suite: string) => /^["»'”]? *(?:\n|$)/.test(suite);
+/** Un élément de liste en tête de ligne : « - acheter du pain », « • appeler Marc », « 2. relancer ». */
+const LISTE = /\n(?=(?:[-*•·–—]|\d{1,2}[.)]|[a-z]\)) )/;
+
+/**
+ * Le texte en phrases : une suite d'espaces ou de tabulations vaut une espace, plusieurs retours à la ligne (« \r\n »
+ * compris) en valent un, et chaque élément de liste commence une autre phrase.
+ */
+function phrases(t: string): string[] {
+  return t
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n\s*/g, "\n")
+    .trim()
+    .split(LISTE);
+}
 
 function valeurApres(t: string, i: number, fort: boolean): boolean {
   const reste = t.slice(i, i + 120);
   // Avec « est », « c'est », « : » ou « = », après quatre mots au plus : « mot de passe de la banque est … ».
-  const avec = reste.match(/^((?:\s+[^\s:=.,;!?]+){0,4}?)(?:\s+(?:est|c'est|cest|sera|is|ist|es)\s+|\s*[:=]\s*)["«'“]?([^\s"»'”]+)(.*)$/i);
+  // Les mots entre deux peuvent passer à la ligne : « mot de passe\nGmail\nest Tournesol-8841 ».
+  const avec = reste.match(/^((?:\s+[^\s:=.,;!?]+){0,4}?)(?:\s+(?:est|c'est|cest|sera|is|ist|es)\s+|\s*[:=]\s*)["«'“]?([^\s"»'”]+)(.*)$/is);
   if (avec) {
     const entre = avec[1];
     const v = avec[2].replace(/[.,;!?…)\]]+$/, "");
@@ -37,20 +60,23 @@ function valeurApres(t: string, i: number, fort: boolean): boolean {
     if (v.length >= 3 && !v.startsWith("-") && !MOTS_VIDES.has(v.toLowerCase()) && !/^[jlnmtsd]'/i.test(v)) {
       if (chiffre(v) || /[@#$%&*!?+=_-]/.test(v)) return true;
       // Des lettres seules : une valeur seulement si la phrase s'arrête là (« mon mot de passe c'est tournesol »).
-      if (fort && finDePhrase(avec[3])) return true;
+      if (fort && (finDePhrase(avec[3]) || finDeLigne(avec[3]))) return true;
     }
   }
   if (!fort) return false;
   // Directement après le mot : « code PIN 4821 », « mot de passe Soleil ».
-  const direct = reste.match(/^\s+["«'“]?([^\s"»'”]+)(.*)$/);
+  const direct = reste.match(/^(\s+)["«'“]?([^\s"»'”]+)(.*)$/s);
   if (!direct) return false;
-  const v = direct[1].replace(/[.,;!?…)\]]+$/, "");
+  const v = direct[2].replace(/[.,;!?…)\]]+$/, "");
   if (v.length < 4 || MOTS_VIDES.has(v.toLowerCase())) return false;
-  return chiffre(v) ? /[A-Za-z]|^\d{4,8}$/.test(v) || v.length >= 6 : /^\p{Lu}/u.test(v) && finDePhrase(direct[2]);
+  const aChiffres = chiffre(v) && (/[A-Za-z]|^\d{4,8}$/.test(v) || v.length >= 6);
+  // À la ligne, sans « est » ni « : » : une valeur à chiffres, seule sur sa ligne. Une majuscule en tête de ligne ne dit rien.
+  if (direct[1].includes("\n")) return aChiffres && seuleSurSaLigne(direct[3]);
+  return chiffre(v) ? aChiffres : /^\p{Lu}/u.test(v) && finDePhrase(direct[3]);
 }
 
 function motSuiviDeValeur(t: string): boolean {
-  for (const m of t.matchAll(MOT)) if (valeurApres(t, m.index + m[0].length, !!m[1])) return true;
+  for (const p of phrases(t)) for (const m of p.matchAll(MOT)) if (valeurApres(p, m.index + m[0].length, !!m[1])) return true;
   return false;
 }
 
