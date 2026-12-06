@@ -74,3 +74,23 @@ export function ErreurEquipe({ texte }: { texte: string | null }) {
     </p>
   ) : null;
 }
+
+/**
+ * Le contenu d'un bouton qui attend une réponse : le texte laisse sa place (le bouton garde sa largeur) à une roue qui tourne,
+ * de la couleur du texte, pleine. etat : ce que lit un lecteur d'écran pendant l'attente (« Connexion en cours »…).
+ */
+export function EnAttente({ occupe, etat, children }: { occupe: boolean; etat?: string; children: React.ReactNode }) {
+  return (
+    <span className="grid place-items-center">
+      <span className={"col-start-1 row-start-1" + (occupe ? " invisible" : "")} aria-hidden={occupe || undefined}>{children}</span>
+      {occupe && (
+        <>
+          <svg aria-hidden viewBox="0 0 24 24" className="col-start-1 row-start-1 size-[18px] animate-spin motion-reduce:[animation-duration:2.4s]">
+            <path d="M12 3a9 9 0 1 1-9 9" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          </svg>
+          <span className="sr-only">{etat ?? children}</span>
+        </>
+      )}
+    </span>
+  );
+}

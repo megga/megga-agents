@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BasEquipe, BOUTON_EQUIPE, CODE_EQUIPE, ErreurEquipe, LIEN_EQUIPE, TITRE_EQUIPE } from "@/components/admin/cadre-equipe";
+import { BasEquipe, BOUTON_EQUIPE, CODE_EQUIPE, EnAttente, ErreurEquipe, LIEN_EQUIPE, TITRE_EQUIPE } from "@/components/admin/cadre-equipe";
 import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
 import { TC } from "@/lib/textes-clone";
@@ -100,7 +100,7 @@ export function CodeMailEquipe() {
             </button>
           }
         >
-          <button type="submit" disabled={envoi} className={BOUTON_EQUIPE}>{TC.verifier}</button>
+          <button type="submit" disabled={envoi} className={BOUTON_EQUIPE}><EnAttente occupe={envoi}>{TC.verifier}</EnAttente></button>
         </BasEquipe>
       </form>
     </>
