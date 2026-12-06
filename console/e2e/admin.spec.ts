@@ -7,6 +7,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { DROITS_EXTERNE } from "../src/lib/admin/droits";
 import { TS } from "../src/lib/admin/textes-securite";
 import { TA } from "../src/lib/admin/textes";
+import { TAG } from "../src/lib/admin/textes-argent";
 import { T } from "../src/lib/textes";
 import { TC } from "../src/lib/textes-clone";
 import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
@@ -162,11 +163,10 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(page.getByText(TA.cout, { exact: true })).toHaveCount(0);
   await page.screenshot({ path: "captures/admin-vue.png", fullPage: true });
 
-  // Le coût, dans Argent (lot D3) : le dossier du mois en cours s'ouvre à côté de la liste ; il se lit en entier, devise
-  // comprise.
+  // Le coût, dans Argent (toile Argent.dc.html) : la carte de tête du mois en cours ; il se lit en entier, devise comprise.
   await (await section(page, TA.argent)).click();
   await expect(titre(page, TA.argent)).toBeVisible();
-  const valeurCout = page.getByRole("article").getByText(TA.cout, { exact: true }).locator("xpath=following-sibling::span[1]");
+  const valeurCout = page.locator(".ag-hb").getByText(TA.cout, { exact: true }).locator("xpath=following-sibling::b[1]");
   await expect(valeurCout).toContainText(/\d/);
   expect(await valeurCout.evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true);
   await page.screenshot({ path: "captures/admin-argent.png", fullPage: true });
@@ -460,18 +460,24 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
       await sansDefilement(page1);
     }
 
-    // Les dossiers d'Argent (lot D3) : le mois en cours ; les forfaits (le catalogue, l'abonnement d'un client et la recharge
-    // se règlent sans défiler de côté, l'ancienne adresse y mène) ; les tarifs.
+    // Les vues d'Argent (toile Argent.dc.html) : le mois en cours (l'adresse d'avant y mène) ; les forfaits (le catalogue,
+    // l'abonnement d'un client et la recharge se règlent sans défiler de côté, l'ancienne adresse y mène) ; les tarifs ; le
+    // parrainage (les adresses d'avant y mènent).
     await page.goto("/admin/argent/mois");
-    await expect(page.getByRole("heading", { level: 1 }).filter({ hasText: /^\S+ \d{4}$/ })).toBeVisible({ timeout: 15_000 }); // « Novembre 2026 »
+    await expect(page).toHaveURL(/\/admin\/argent$/);
+    await expect(page.getByRole("heading", { level: 2 }).filter({ hasText: /^\S+ \d{4}$/ })).toBeVisible({ timeout: 15_000 }); // « Novembre 2026 »
     await sansDefilement(TA.mois);
     await page.goto("/admin/payants/forfaits");
     await expect(page).toHaveURL(/\/admin\/argent\/forfaits$/);
     await expect(page.getByRole("heading", { name: TA.abonnerClient })).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TA.forfaits);
     await page.goto("/admin/tarifs");
-    await expect(titre(page, TA.tarifs)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: TA.tarifs, level: 2, exact: true })).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TA.tarifs);
+    await page.goto("/admin/payants/parrainage");
+    await expect(page).toHaveURL(/\/admin\/argent\/parrainage$/);
+    await expect(page.getByRole("heading", { name: TAG.parrainage, level: 2, exact: true })).toBeVisible({ timeout: 15_000 });
+    await sansDefilement(TAG.parrainage);
 
     // Chaque onglet de la fiche d'un client installé hors Cloudflare mène à sa page. Trop nombreux pour un téléphone, ils
     // restent sur une seule ligne qui défile du doigt (toile ; choix de Julien, lot D6), sans faire défiler la page de côté.

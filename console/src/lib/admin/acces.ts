@@ -203,10 +203,12 @@ const SECTIONS: readonly {
   { section: "clones", groupe: "clients", texte: TA.clones, pages: [{ href: "/admin/clones", texte: TA.clones, droit: "clones.voir" }] },
   { section: "vue", groupe: "megga", texte: TA.vueEnsemble, pages: [{ href: "/admin", texte: TA.vueEnsemble, droit: null }] },
   { section: "sante", groupe: "megga", texte: TA.sante, pages: [{ href: "/admin/sante", texte: TA.sante, droit: "clients.voir" }], pret: false },
-  // Argent en Dossiers (lot D3) : les adresses d'avant (clients payants, coûts, tarifs, et ce qui vit encore sous
-  // /admin/payants) y restent rangées.
-  { section: "argent", groupe: "megga", texte: TA.argent, pages: [{ href: "/admin/argent", texte: TA.argent, droit: "couts.voir" }],
-    autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
+  // Argent (toile Argent.dc.html) : couts.voir l'ouvre sur le mois ; clones.voir seul, sur le parrainage des clones. Les
+  // adresses d'avant (clients payants, coûts, tarifs, et ce qui vit encore sous /admin/payants) y restent rangées.
+  { section: "argent", groupe: "megga", texte: TA.argent, pages: [
+    { href: "/admin/argent", texte: TA.argent, droit: "couts.voir" },
+    { href: "/admin/argent/parrainage", texte: TA.argent, droit: "clones.voir" },
+  ], autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
   { section: "journal", groupe: "megga", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
   { section: "equipe", groupe: "megga", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
   // Les Réglages (lot D5), ouverts à tout membre : le compte en bas de la barre y mène ; Mon compte et les alertes d'avant aussi.

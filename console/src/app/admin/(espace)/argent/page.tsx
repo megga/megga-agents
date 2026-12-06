@@ -1,11 +1,10 @@
-import { gardePage } from "@/lib/admin/garde";
-import { DossierMois } from "./mois/dossier";
+import { entreeArgent } from "./commun";
+import { VueMois } from "./mois/dossier";
 
-// L'arrivée dans Argent : sur un grand cadre, le mois en cours s'ouvre à côté de la liste (titré h2, la liste porte le h1) ;
-// sur un petit, la liste seule (cadre.tsx).
-export default async function PageArgent() {
-  const a = await gardePage("couts.voir");
-  return <DossierMois a={a} niveau="h2" />;
+// L'arrivée dans Argent : le mois en cours (toile, état Mois), des entreprises ou des clones (?qui=clones).
+export default async function PageArgent({ searchParams }: PageProps<"/admin/argent">) {
+  const { a, qui, vues, bascule } = await entreeArgent("mois", searchParams);
+  return <VueMois a={a} qui={qui} vues={vues} bascule={bascule} />;
 }
 
 export const instant = false;
