@@ -1,5 +1,5 @@
 import { Bandeau } from "@/components/admin/erreurs";
-import { peut } from "@/lib/admin/acces";
+import { peutReglerTarifs } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { lireRaisonnent, posteDuModele, postesDistincts } from "@/lib/admin/postes-modeles";
 import { lireSuivis, modelesSansTarif } from "@/lib/admin/suivi";
@@ -22,14 +22,15 @@ export default async function PageTarifs({ searchParams }: PageProps<"/admin/arg
   }
   // L'activité illisible n'empêche pas de lire ni de changer les tarifs : rien n'est alors proposé.
   const sansTarif = lu instanceof RefusChamps ? [] : modelesSansTarif(lu.lectures).filter((m) => !Object.hasOwn(t.modeles, m));
-  // Les configurations illisibles : chaque modèle compte alors pour le rapide.
+  // Les configurations illisibles : chaque modèle compte alors pour le rapide, et les tarifs se lisent sans se changer
+  // (une ligne de poste fausse donnerait son prix à des modèles d'un autre poste).
   const raisonnent = rs instanceof RefusChamps ? new Set<string>() : rs;
   const postes = Object.fromEntries([...Object.keys(t.modeles), ...sansTarif].map((m) => [m, posteDuModele(m, raisonnent)]));
   const sansTarifPostes = postesDistincts(sansTarif, raisonnent).map((p) => TE.postes[p]);
   return (
     <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues}>
       {sansTarifPostes.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarifPostes.join(", "))}</Bandeau>}
-      <EcranTarifs tarifs={t} proposes={sansTarif} postes={postes} regler={peut(a, "tarifs.regler")} />
+      <EcranTarifs tarifs={t} proposes={sansTarif} postes={postes} regler={peutReglerTarifs(a) && !(rs instanceof RefusChamps)} />
     </EcranArgent>
   );
 }

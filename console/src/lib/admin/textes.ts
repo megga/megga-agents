@@ -644,7 +644,7 @@ export const TA = {
   tarifEn: (devise: string) => `Tarif en ${devise}`,
   montant: (n: number) => MONTANT.format(n),
   montantEn: (n: number, devise: string) => `${MONTANT.format(n)} ${devise}`,
-  /** Un poste des coûts : un modèle par son identifiant, la voix et l'écoute dites en clair. */
+  /** Le bandeau des postes vus sans tarif (Raisonnement, Rapide, Voix, Écoute), jamais un modèle. */
   sansTarif: (postes: string) => `Sans tarif, donc pas compté : ${postes}.`,
   aucunPoste: "Rien de compté sur la période.",
   coutsIllisibles: (clients: string) => `Coûts illisibles, absents du total : ${clients}.`,

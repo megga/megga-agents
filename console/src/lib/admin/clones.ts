@@ -170,10 +170,9 @@ export async function pageClones(b: Base, a: Acces, demande: unknown, env: Env =
       detail: { ...(morceau ? { empreinte: empreinteCourriel(morceau, env), longueur: morceau.length } : {}), ...filtres, ...(total === undefined ? {} : { total }) },
     }, maintenant).catch((e) => console.error("journal de l'admin :", e));
 
-  // Un morceau qui est une adresse entière vaut une recherche exacte : il compte aussi dans les 30 de l'heure (recherchePermise),
-  // sinon la grille vérifierait la présence d'adresses plus vite que la recherche exacte.
-  const adresseEntiere = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(morceau);
-  if (!(await lecturePermise(b, a.utilisateur, env, maintenant)) || (adresseEntiere && !(await recherchePermise(b, a.utilisateur, env, maintenant)))) {
+  // Une recherche par morceau compte aussi dans les 30 recherches de l'heure (recherchePermise) : un morceau presque entier
+  // (une lettre ôtée) ramène la carte et son adresse, la grille ne doit pas vérifier des adresses plus vite que la recherche exacte.
+  if (!(await lecturePermise(b, a.utilisateur, env, maintenant)) || (morceau && !(await recherchePermise(b, a.utilisateur, env, maintenant)))) {
     await noterIssue("refuse 429");
     throw new Refus(429, TCA.tropDeRecherches);
   }

@@ -79,6 +79,7 @@ export function GrilleClones({ initiale, erreurInitiale, forfaits, gerer, onOuvr
     );
   }
   function aller(d: Demande) {
+    setReprendre(false); // une autre page demandée : la page 1 rendue au serveur ne la remplace pas
     setDemande(d);
     lire(d);
   }

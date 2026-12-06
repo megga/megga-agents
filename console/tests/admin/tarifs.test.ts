@@ -38,7 +38,7 @@ const TARIFS = {
 };
 const MONTANTS = ["0.5551", "2.1919", "3.1415", "27.1828", "0.4242", "9.8765", "0.1818"];
 /** Ce que le journal garde d'un réglage : ce qui a été réglé, sans aucun montant. */
-const RESUME = { devise: "USD", modeles: ["claude-sonnet-5-5", "deepseek-v4-pro"], voix: true, ecoute: false };
+const RESUME = { devise: "USD", modeles: 2, voix: true, ecoute: false };
 const tableJournal = async () => JSON.stringify((await etat.db.tous("SELECT * FROM admin_journal")));
 
 function regler(qui: string, corps: string) {
@@ -73,7 +73,7 @@ describe("régler les tarifs", () => {
       par_vocal_entendu: 0.4242 }));
     expect([r.status, await r.json()]).toEqual([422, { erreur: "tarifs invalides", champs }]);
     expect((await journal()).map((l) => [l.action, l.resultat, l.detail])).toEqual([["tarifs.regler", "refuse 422",
-      { devise: "usd", modeles: ["deepseek-v4-pro"], voix: true, ecoute: true }]]);
+      { devise: "usd", modeles: 1, voix: true, ecoute: true }]]);
     for (const m of [...MONTANTS, "1.2345"]) expect((await tableJournal()), m).not.toContain(m);
   });
 
@@ -82,6 +82,12 @@ describe("régler les tarifs", () => {
     expect((await regler("lecteur", JSON.stringify(TARIFS))).status).toBe(403);
     expect((await journal()).map((l) => [l.qui, l.resultat, l.detail])).toEqual([["lecteur", "refuse 403", RESUME]]);
     for (const m of MONTANTS) expect((await tableJournal()), m).not.toContain(m);
+    expect(reglerTarifs).not.toHaveBeenCalled();
+  });
+
+  it("refusé à un membre Finance limité à une liste d'entreprises : la grille vaut pour tous les clients", async () => {
+    await membre(etat.db, { utilisateur: "finance-liste", role: "finance", perimetre: ["a1"] });
+    expect((await regler("finance-liste", JSON.stringify(TARIFS))).status).toBe(403);
     expect(reglerTarifs).not.toHaveBeenCalled();
   });
 

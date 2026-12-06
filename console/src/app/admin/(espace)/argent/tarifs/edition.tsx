@@ -18,11 +18,12 @@ import { TE } from "@/lib/admin/textes-entreprises";
 // tarifs.regler, « Modifier » passe les valeurs en champs ; Annuler à gauche, Enregistrer à droite, derrière « Enregistrer
 // les tarifs ? », puis le toast. L'atelier valide le tout (PUT /api/admin/tarifs) et dit ce qui ne va pas, champ par champ.
 // Une ligne par poste (Raisonnement, Rapide), comme la toile : la page range chaque modèle dans son poste d'après la
-// configuration des agents. La ligne montre le tarif du premier modèle tarifé du poste ; Enregistrer donne ses valeurs à
-// tous les modèles du poste (tarifés et proposés). L'identifiant du modèle reste la clé des tarifs envoyés, jamais montré
+// configuration des agents. La ligne montre le tarif du premier modèle tarifé du poste. Une ligne changée donne ses valeurs
+// à ce modèle et aux modèles de son poste encore sans tarif, jamais à un autre modèle tarifé (le secours garde son prix) ;
+// une ligne inchangée n'envoie rien de neuf. L'identifiant du modèle reste la clé des tarifs envoyés, jamais montré
 // (ni texte, ni title, ni aria-label).
 
-type Ligne = { poste: Poste; entree: string; sortie: string; cache_lecture: string; cache_ecriture: string };
+export type Ligne = { poste: Poste; entree: string; sortie: string; cache_lecture: string; cache_ecriture: string };
 type CleTarif = Exclude<keyof Ligne, "poste">;
 
 const COLONNES: { cle: CleTarif; texte: string }[] = [
@@ -37,6 +38,37 @@ const nombre = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",
 const prix = (n: number | null, devise: string) => (n === null ? TA.sansTarifCourt : TA.montantEn(n, devise));
 const ORDRE: readonly Poste[] = ["raisonnement", "rapide"];
 
+const posteDuModele = (postes: Record<string, Poste>, m: string): Poste => postes[m] ?? "rapide";
+
+/** Une ligne par poste qui a au moins un modèle tarifé : les valeurs du premier dans la grille. */
+export function lignesDesTarifs(t: Tarifs, postes: Record<string, Poste>): Ligne[] {
+  return ORDRE.flatMap((poste) => {
+    const m = Object.keys(t.modeles).find((x) => posteDuModele(postes, x) === poste);
+    const x = m ? t.modeles[m] : null;
+    return x ? [{ poste, entree: texte(x.entree), sortie: texte(x.sortie), cache_lecture: texte(x.cache_lecture), cache_ecriture: texte(x.cache_ecriture) }] : [];
+  });
+}
+
+/**
+ * Les tarifs des modèles qu'Enregistrer envoie : chaque modèle garde le sien ; une ligne changée (ou ajoutée) donne ses
+ * valeurs au modèle qu'elle montre et aux modèles de son poste encore sans tarif, jamais à un autre modèle tarifé.
+ */
+export function modelesEnvoyes(t: Tarifs, lignes: Ligne[], proposes: string[], postes: Record<string, Poste>) {
+  const avant = lignesDesTarifs(t, postes);
+  const changee = (l: Ligne) => {
+    const a = avant.find((x) => x.poste === l.poste);
+    return !a || COLONNES.some((c) => a[c.cle] !== l[c.cle]);
+  };
+  const recoivent = (poste: Poste) => [
+    ...Object.keys(t.modeles).filter((m) => posteDuModele(postes, m) === poste).slice(0, 1),
+    ...proposes.filter((m) => posteDuModele(postes, m) === poste && !Object.hasOwn(t.modeles, m)),
+  ];
+  return Object.fromEntries([
+    ...Object.entries(t.modeles),
+    ...lignes.filter(changee).flatMap((l) => recoivent(l.poste).map((m) => [m, Object.fromEntries(COLONNES.map((c) => [c.cle, nombre(l[c.cle])]))])),
+  ]);
+}
+
 export function EcranTarifs({ tarifs, proposes, postes, regler }: {
   tarifs: Tarifs;
   proposes: string[];
@@ -46,15 +78,7 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
 }) {
   const posteDe = (m: string): Poste => postes[m] ?? "rapide";
   const tarifes = Object.keys(tarifs.modeles);
-  /** Une ligne par poste qui a au moins un modèle tarifé : les valeurs du premier. */
-  const lignesDe = (t: Tarifs): Ligne[] =>
-    ORDRE.flatMap((poste) => {
-      const m = Object.keys(t.modeles).find((x) => posteDe(x) === poste);
-      const x = m ? t.modeles[m] : null;
-      return x ? [{ poste, entree: texte(x.entree), sortie: texte(x.sortie), cache_lecture: texte(x.cache_lecture), cache_ecriture: texte(x.cache_ecriture) }] : [];
-    });
-  /** Tous les modèles d'un poste, tarifés ou proposés : chacun reçoit les valeurs de sa ligne. */
-  const modelesDu = (poste: Poste) => [...new Set([...tarifes, ...proposes])].filter((m) => posteDe(m) === poste);
+  const lignesDe = (t: Tarifs) => lignesDesTarifs(t, postes);
   /** Le champ refusé par l'atelier (modeles.<modèle>.entree…) dit son poste, jamais le modèle. */
   const sansModele = (champ: string) =>
     [...new Set([...tarifes, ...proposes])].sort((x, y) => y.length - x.length).reduce((t, m) => t.split(m).join(TE.postes[posteDe(m)]), champ);
@@ -83,11 +107,7 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
     try {
       await envoyer<Tarifs>("/api/admin/tarifs", "PUT", {
         devise: tarifs.devise,
-        // Un modèle hors des lignes garde son tarif tel quel ; ceux d'une ligne prennent ses valeurs.
-        modeles: Object.fromEntries([
-          ...Object.entries(tarifs.modeles).filter(([m]) => !ORDRE.includes(posteDe(m))),
-          ...lignes.flatMap((l) => modelesDu(l.poste).map((m) => [m, Object.fromEntries(COLONNES.map((c) => [c.cle, nombre(l[c.cle])]))])),
-        ]),
+        modeles: modelesEnvoyes(tarifs, lignes, proposes, postes),
         voix_par_1000_caracteres: nombre(voix) ?? null,
         par_vocal_entendu: nombre(ecoute) ?? null,
       });
@@ -171,7 +191,7 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
             ))}
           </div>
         )}
-        {edition && <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs.map((c) => ({ ...c, champ: sansModele(c.champ) }))} />}
+        {edition && <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs.map((c) => ({ ...c, champ: sansModele(c.champ) })).filter((c, i, l) => l.findIndex((x) => x.champ === c.champ && x.message === c.message) === i)} />}
       </section>
       {fenetre}
     </>

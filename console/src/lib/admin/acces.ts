@@ -159,6 +159,11 @@ export function peutReglerAlertes(a: Acces): boolean {
   return peut(a, "alertes.regler") && a.perimetre === "tous";
 }
 
+/** La grille des tarifs vaut pour tous les clients : un membre limité à une liste ne la règle pas (il ne voit pas tous les modèles). */
+export function peutReglerTarifs(a: Acces): boolean {
+  return peut(a, "tarifs.regler") && a.perimetre === "tous";
+}
+
 /** Le catalogue des forfaits vaut pour tous les clients : un membre limité à une liste ne le règle pas. */
 export function peutReglerForfaits(a: Acces): boolean {
   return peut(a, "tarifs.regler") && a.perimetre === "tous";
