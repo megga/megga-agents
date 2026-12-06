@@ -481,6 +481,17 @@ export async function tacheDe(
 }
 
 /**
+ * L'agent peut-il travailler tel qu'il est ? Non si son spécialiste n'est plus au catalogue (tacheDe lève, demander rend 409) :
+ * vérifié avant ce qui coûte (lot H, la description d'une image jointe).
+ */
+export async function peutTravailler(m: Magasin, id: number): Promise<boolean> {
+  const l = ligne(m, id);
+  if (!l) return false;
+  const s = await specialiteDe(m, l);
+  return !("catalogue" in s) || (!!specialiste(definition(), s.catalogue) && !!gabarit(definition(), s.catalogue));
+}
+
+/**
  * Une demande du titulaire à l'un de ses agents (pas le premier : le clone garde sa conversation, instance.ts). Les mêmes
  * gardes que pour le clone : un secret n'est jamais lu, un clone qui attend ne lance rien, la tâche coûte le même poids.
  * L'échange est gardé dans la conversation de l'agent (lot F, conversations.ts), aux mêmes règles que celle du clone : redonné
@@ -542,7 +553,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
         origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache,
         nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte,
         choix: { permis: true },
-        ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true } } : {}),
+        ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
       });
     } catch (e) {
       m.cartes = [];

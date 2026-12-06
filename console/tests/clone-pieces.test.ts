@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
+import { ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
+import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
 
@@ -33,7 +35,7 @@ type Recu = {
   pieces?: { nom: string; type: string; taille: number; octets: string }[];
   autres?: string[];
 };
-const porte = { appels: [] as Recu[], statut: 200, reponse: {} as unknown, refus401: 0, document: null as (() => Response) | null };
+const porte = { appels: [] as Recu[], statut: 200, reponse: {} as unknown, refus401: 0, document: null as (() => Response) | null, retenue: null as Promise<void> | null };
 
 beforeEach(() => {
   oublierSessions();
@@ -43,6 +45,7 @@ beforeEach(() => {
   porte.reponse = { reponse: "Bien reçu." };
   porte.refus401 = 0;
   porte.document = null;
+  porte.retenue = null;
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
   vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
@@ -66,6 +69,7 @@ beforeEach(() => {
         recu.autres = [...f.keys()].filter((k) => k !== "texte" && k !== "pieces");
       } else if (init.body !== undefined) recu.json = JSON.parse(String(init.body));
       porte.appels.push(recu);
+      if (porte.retenue) await porte.retenue;
       if (porte.refus401 > 0) {
         porte.refus401--;
         return Response.json({ erreur: "session" }, { status: 401 });
@@ -355,6 +359,97 @@ describe("un message avec ses pièces, au clone", () => {
     const r = await ecrire(json("/api/clone/messages", { texte: "  Bonjour  ", pieces: ["x"] }));
     expect([r.status, await r.json()]).toEqual([200, { reponse: "Bonjour.", cartes: [{ genre: "connexion", service: "notion", nom: "Notion" }], attente: "credits" }]);
     expect(versLaPorte()).toEqual([{ chemin: "/messages", type: "application/json", json: { texte: "Bonjour" } }]);
+  });
+});
+
+describe("un formulaire borné avant son analyse", () => {
+  /** Un corps multipart écrit à la main : `n` parties de texte, séparées par `fin` (CRLF, ou LF seul), envoyé en morceaux de `pas` octets. */
+  function brut(n: number, fin: string, pas = 1 << 16) {
+    const b = "frontiere-des-essais";
+    const partie = `--${b}${fin}Content-Disposition: form-data; name="texte"${fin}${fin}a${fin}`;
+    const octets = new TextEncoder().encode(partie.repeat(n) + `--${b}--${fin}`);
+    const flux = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < octets.length; i += pas) c.enqueue(octets.slice(i, i + pas));
+        c.close();
+      },
+    });
+    return new Request("https://app.megga.ai/api/clone/messages", {
+      method: "POST",
+      headers: { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": `multipart/form-data; boundary=${b}` },
+      body: flux,
+      duplex: "half",
+    } as RequestInit);
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("trop de parties : refusé avant l'analyse, les délimiteurs après CRLF comme après LF, même coupés entre deux morceaux", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    for (const [fin, pas] of [["\r\n", 1 << 16], ["\n", 1 << 16], ["\r\n", 3], ["\n", 5]] as const) {
+      const r = await ecrire(brut(PARTIES_MAX + 1, fin, pas));
+      expect([r.status, await r.json()], JSON.stringify([fin, pas])).toEqual([400, { erreur: TC.pieces.tropDePieces, code: CODES_PIECES.nombre }]);
+    }
+    expect(analyse).not.toHaveBeenCalled();
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("autant de parties que de pièces et le texte : le formulaire est analysé", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    // Six champs « texte » : lus, puis refusés pour le texte répété, pas pour leur nombre.
+    const r = await ecrire(brut(PARTIES_MAX, "\r\n", 7));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(analyse).toHaveBeenCalledTimes(1);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("une frontière hors des caractères admis : refusée sans lire le corps", async () => {
+    const f = formulaire("Bonjour", [fichier("a.txt", "a", "text/plain")]);
+    const corps = await new Response(f).arrayBuffer();
+    const r = await ecrire(
+      new Request("https://app.megga.ai/api/clone/messages", {
+        method: "POST",
+        headers: { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": 'multipart/form-data; boundary="a\\b"' },
+        body: corps,
+      }),
+    );
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it(`${ENVOIS_SIMULTANES} envois avec pièces à la fois par titulaire : le suivant est refusé (429), la place rendue à la fin`, async () => {
+    let lacher = () => {};
+    porte.retenue = new Promise<void>((r) => (lacher = r));
+    const envoi = () => ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])));
+    const enCours = Array.from({ length: ENVOIS_SIMULTANES }, envoi);
+    await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES));
+    const refuse = await envoi();
+    expect([refuse.status, await refuse.json()]).toEqual([429, { erreur: TC.erreurTropVite }]);
+    // Un message sans pièce ne prend pas de place.
+    const texte = ecrire(json("/api/clone/messages", { texte: "Bonjour" }));
+    await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES + 1));
+    lacher();
+    for (const r of await Promise.all([...enCours, texte])) expect(r.status).toBe(200);
+    porte.retenue = null;
+    expect((await envoi()).status).toBe(200);
+  });
+
+  it("un refus avant l'envoi rend aussi sa place", async () => {
+    for (let i = 0; i < ENVOIS_SIMULTANES + 1; i++) expect((await ecrire(brut(PARTIES_MAX + 1, "\r\n"))).status).toBe(400);
+    expect((await ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])))).status).toBe(200);
+  });
+});
+
+describe("la session expirée, vue par un envoi en XHR", () => {
+  it("un 401 ouvre la fenêtre « Session expirée » par son événement ; un autre statut, non", () => {
+    const fenetre = new EventTarget();
+    vi.stubGlobal("window", fenetre);
+    const vus: boolean[] = [];
+    fenetre.addEventListener(EVENEMENT_SESSION_EXPIREE, (e) => vus.push(e.cancelable));
+    for (const s of [200, 400, 403, 429, 503]) direSessionExpiree(s);
+    expect(vus).toEqual([]);
+    direSessionExpiree(401);
+    expect(vus).toEqual([true]);
   });
 });
 

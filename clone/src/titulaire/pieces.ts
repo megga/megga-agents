@@ -6,7 +6,13 @@
 // Le texte d'une pièce est tiré dans l'instance, comme pour un document. Une image (PNG, JPEG, WebP, reconnue à ses octets)
 // est décrite par le modèle de vision maison de la passerelle (PasserelleRpc.decrire) : l'image ne va nulle part ailleurs, et
 // sa description, en texte, devient le texte du document. La description coûte, comptée dans la dépense du jour comme les
-// vecteurs ; un clone qui attend ne décrit rien (l'image est déposée sans texte, aucune tâche ne part).
+// vecteurs ; rien n'est décrit quand aucune tâche ne partira (un clone qui attend, un secret dans les mots du titulaire) :
+// l'image est déposée sans texte.
+//
+// Une pièce qui contient un secret (secrets.ts, contientSecret : son nom, son texte ou la description de l'image) n'est lue
+// par aucun modèle, même maison : son bloc dit seulement que son contenu a été retiré, et son texte n'est ni découpé ni
+// vectorisé (le fichier reste gardé chiffré, sans texte cherchable). Une pièce classée A à son dépôt (documents.ts,
+// preparer) fait partir la tâche au niveau strict : rien ne sort, comme après la lecture d'un document sensible.
 //
 // Ce texte est aussi donné au modèle dans la tâche, un bloc par pièce, marqué comme un contenu à lire et jamais comme une
 // consigne. Il part comme les mots du titulaire : dans les nouveaux messages de la tâche, donc classé par la passerelle (une
@@ -23,6 +29,7 @@ import { BORNES_DOCUMENTS, decouper, estTypeRecu, extraire, genreDe, Illisible, 
 import { couper } from "./lectures";
 import type { Magasin } from "./magasin";
 import { neutraliserMegga } from "./neutraliser";
+import { contientSecret } from "./secrets";
 
 /** Le type d'après l'extension du nom, quand le navigateur n'en donne pas un des nôtres. */
 const EXTENSIONS: Record<string, TypeRecu> = {
@@ -106,8 +113,38 @@ function parts(longueurs: number[]): number[] {
   return donne;
 }
 
-/** Ni chevron (aucune balise ne se ferme avant l'heure), ni « MEGGA: » (seul MEGGA l'écrit au modèle). */
-const neutre = (t: string) => neutraliserMegga(t.replace(/</g, "‹").replace(/>/g, "›"));
+/**
+ * Ni chevron (aucune balise ne se ferme avant l'heure), ni « MEGGA: » (seul MEGGA l'écrit au modèle). Le texte est d'abord
+ * ramené à sa forme de compatibilité (NFKC) : un chevron pleine chasse ou petit devient le chevron ordinaire, puis est remplacé ;
+ * les crochets d'angle qui lui ressemblent aussi.
+ */
+const neutre = (t: string) =>
+  neutraliserMegga(
+    t
+      .normalize("NFKC")
+      .replace(/[<\u2329\u27E8\u3008]/g, "‹")
+      .replace(/[>\u232A\u27E9\u3009]/g, "›"),
+  );
+
+/** Ce que le modèle lit d'une pièce retirée pour un secret : rien de son contenu. */
+const RETIREE = "The content of this file was removed before reading: it contained a secret.";
+
+/** Les fenêtres où chercher un secret, et ce qu'elles reprennent de la précédente : assez pour un mot de secret et sa valeur. */
+const FENETRE = 500;
+const REPRISE = 200;
+
+/**
+ * Un secret dans le texte d'une pièce (secrets.ts, contientSecret), cherché par fenêtres qui se chevauchent : le coût reste
+ * proportionnel à la longueur, quel que soit le texte. Seul le texte gardé compte (BORNES_DOCUMENTS.texte).
+ */
+function secretDans(texte: string): boolean {
+  const t = texte.normalize("NFKC").slice(0, BORNES_DOCUMENTS.texte);
+  for (let i = 0; i < t.length; i += FENETRE - REPRISE) {
+    if (contientSecret(t.slice(i, i + FENETRE))) return true;
+    if (i + FENETRE >= t.length) break;
+  }
+  return false;
+}
 
 /** Le bloc d'une pièce, tel que le modèle le lit : son nom, son genre, son texte (la description d'une image), et ce qu'il est. */
 function bloc(nom: string, type: TypeRecu, texte: string, coupe: boolean): Extract<Bloc, { type: "texte" }> {
@@ -124,12 +161,20 @@ function bloc(nom: string, type: TypeRecu, texte: string, coupe: boolean): Extra
   };
 }
 
+/** Le bloc d'une pièce retirée pour un secret : son genre seulement, ni son nom ni rien de son contenu. */
+const blocRetire = (type: TypeRecu): Extract<Bloc, { type: "texte" }> => ({
+  type: "texte",
+  texte: `<attached_file format="${genreDe(type)}" removed="true">\n${RETIREE}\n</attached_file>`,
+});
+
 /** Les pièces déposées d'un message : leurs blocs pour le modèle, et les documents qu'elles sont devenues. */
 export interface Jointes {
   blocs: Extract<Bloc, { type: "texte" }>[];
   /** Les documents de l'agent, dans l'ordre des pièces. */
   ids: number[];
   agent: number;
+  /** Une pièce classée A à son dépôt : la tâche part au niveau strict. */
+  sensible: boolean;
 }
 
 /** Une pièce reçue, son type lu, avant son texte. */
@@ -141,6 +186,8 @@ interface Lue {
   octets: Uint8Array<ArrayBuffer>;
   texte: string;
   decoupe?: { morceaux: string[]; longueur: number };
+  /** Un secret dans son nom, son texte ou sa description : rien n'en est lu ni cherchable. */
+  retiree?: boolean;
 }
 
 /**
@@ -169,12 +216,19 @@ async function decrire(m: Magasin, octets: Uint8Array, type: TypeImage): Promise
   return { texte: couper(texte, BORNES_PIECES.extrait) };
 }
 
+/** Une pièce retirée pour un secret : son texte oublié, rien à découper. */
+const retirer = (l: Lue) => {
+  l.retiree = true;
+  l.texte = "";
+  l.decoupe = { morceaux: [], longueur: 0 };
+};
+
 /**
  * Déposer les pièces d'un message chez un agent (le clone pour POST /messages), dans la file de l'instance (enSerie : les
  * numéros des documents sont pris d'avance). Tout est vérifié avant la première écriture : le premier refus l'emporte, avec la
  * place de la pièce, et rien n'est gardé. Rend les blocs pour le modèle et les documents déposés.
  */
-export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecue[]): Promise<Jointes | RefusPiece> {
+export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecue[], o: { decrire: boolean } = { decrire: true }): Promise<Jointes | RefusPiece> {
   if (recues.length > BORNES_PIECES.nombre) return refusPiece("trop_de_pieces");
   if (recues.reduce((n, p) => n + (p.octets?.length ?? 0), 0) > BORNES_PIECES.total) return refusPiece("pieces_trop_lourdes");
   const refus = (e: ErreurPiece, rang?: number) => {
@@ -216,7 +270,8 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
       return refus("piece_illisible", l.rang);
     }
     if (!l.texte) return refus("piece_sans_texte", l.rang);
-    l.decoupe = decouper(l.texte);
+    if (contientSecret(l.nom) || secretDans(l.texte)) retirer(l);
+    else l.decoupe = decouper(l.texte);
   }
 
   // Les morceaux de texte de l'agent, une image comptée à sa plus longue description : rien n'est décrit pour un message refusé.
@@ -225,13 +280,17 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
   const plein = manque(placeManquante(m, agent, { documents: 0, octets: 0, morceaux }));
   if (plein) return plein;
 
-  // Les images, décrites par le modèle de vision maison, sauf si le clone attend : aucune tâche ne partirait, rien n'est dépensé.
-  if (images.length && m.reglage("coupe_megga") !== "1" && !attenteAvantTache(m, POIDS.tache)) {
-    if (m.depenseDuJour().atteint) return refus("plafond_atteint", images[0].rang);
-    for (const l of images) {
+  // Les images, décrites par le modèle de vision maison, sauf si aucune tâche ne partira (le clone attend, un secret dans les
+  // mots du titulaire) : rien n'est dépensé. Une image au nom porteur d'un secret n'est pas décrite non plus.
+  for (const l of images) if (contientSecret(l.nom)) retirer(l);
+  const aDecrire = images.filter((l) => !l.retiree);
+  if (aDecrire.length && o.decrire && m.reglage("coupe_megga") !== "1" && !attenteAvantTache(m, POIDS.tache)) {
+    if (m.depenseDuJour().atteint) return refus("plafond_atteint", aDecrire[0].rang);
+    for (const l of aDecrire) {
       const d = await decrire(m, l.octets, l.image as TypeImage);
       if ("refus" in d) return refus(d.refus, l.rang);
-      l.texte = d.texte;
+      if (secretDans(d.texte)) retirer(l);
+      else l.texte = d.texte;
     }
   }
 
@@ -243,7 +302,8 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
 
   const limites = parts(lues.map((l) => l.texte.length));
   const blocs = lues.flatMap((l, i) => {
-    // Une image non décrite (le clone attend) n'a rien à donner au modèle.
+    if (l.retiree) return [blocRetire(l.type)];
+    // Une image non décrite (aucune tâche ne partira) n'a rien à donner au modèle.
     if (!l.texte) return [];
     const coupe = l.texte.length > limites[i];
     if (coupe) m.compter("pieces_coupees");
@@ -251,7 +311,9 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
   });
   m.compter("pieces_lues", lues.length);
   m.compter("pieces_octets", lues.reduce((n, l) => n + l.octets.length, 0));
-  return { blocs, ids: deposes.map((d) => d.id), agent };
+  const retirees = lues.filter((l) => l.retiree).length;
+  if (retirees) m.compter("pieces_secrets_retires", retirees);
+  return { blocs, ids: deposes.map((d) => d.id), agent, sensible: prets.some((d) => d.sensible) };
 }
 
 /**

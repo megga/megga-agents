@@ -1,4 +1,4 @@
-import { envoyerAuClone, messageDe, refus } from "@/app/api/clone/messages/envoi";
+import { envoyerMessage, refus } from "@/app/api/clone/messages/envoi";
 import { origineAdmise } from "@/lib/admin/garde";
 import { idAgent } from "@/lib/clone-agents";
 import { titulaireDe } from "@/lib/clone-session";
@@ -13,7 +13,5 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
   if (!id) return refus(404);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const m = await messageDe(requete);
-  if (m instanceof Response) return m;
-  return envoyerAuClone(t.lien.titulaire, `/agents/${id}/messages`, m, { agent: true });
+  return envoyerMessage(requete, t.lien.titulaire, `/agents/${id}/messages`, { agent: true });
 }

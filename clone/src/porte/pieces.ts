@@ -22,20 +22,40 @@ function frontiere(type: string): string | null {
 
 /**
  * Les parties du corps, comptées à leurs délimiteurs sans rien découper : un corps fait de milliers de petites parties est
- * refusé avant que le moteur ne les lise. Un délimiteur suit un retour à la ligne (CRLF), sauf en tête du corps ; ses
- * caractères n'en contiennent aucun, la recherche reste linéaire.
+ * refusé avant que le moteur ne les lise. Un délimiteur suit une fin de ligne, CRLF ou LF seul (le moteur des Workers prend
+ * les deux), sauf en tête du corps ; ses caractères n'en contiennent aucune, la recherche reste linéaire.
  */
-function compterParties(o: Uint8Array, b: string): number {
-  const d = new TextEncoder().encode(`\r\n--${b}`);
-  const tete = d.subarray(2);
-  let n = tete.every((x, i) => o[i] === x) ? 1 : 0;
-  for (let i = o.indexOf(0x0d); i >= 0 && i <= o.length - d.length; i = o.indexOf(0x0d, i + 1)) {
-    let j = 1;
+export function compterParties(o: Uint8Array, b: string): number {
+  const d = new TextEncoder().encode(`--${b}`);
+  const ici = (i: number) => {
+    let j = 0;
     while (j < d.length && o[i + j] === d[j]) j++;
-    if (j === d.length) n++;
-  }
+    return j === d.length;
+  };
+  let n = ici(0) ? 1 : 0;
+  for (let i = o.indexOf(0x0a); i >= 0 && i + 1 <= o.length - d.length; i = o.indexOf(0x0a, i + 1)) if (ici(i + 1)) n++;
   // Le dernier délimiteur ferme le corps.
   return Math.max(0, n - 1);
+}
+
+/**
+ * Les octets des corps avec pièces que cet isolat de la porte (partagé entre titulaires) lit en même temps, au plus : un corps
+ * coûte jusqu'à deux fois sa taille le temps d'être découpé (le corps, puis ses fichiers). Au-delà, refusé (429), comme
+ * au-delà des envois simultanés d'un titulaire.
+ */
+export const PIECES_EN_VOL = 50 * 1024 * 1024;
+let enVol = 0;
+
+/** Réserver `octets` dans le budget de l'isolat : de quoi les rendre (une fois), ou null s'il n'y a pas la place. */
+export function reserverEnVol(octets: number): (() => void) | null {
+  if (enVol + octets > PIECES_EN_VOL) return null;
+  enVol += octets;
+  let rendu = false;
+  return () => {
+    if (rendu) return;
+    rendu = true;
+    enVol -= octets;
+  };
 }
 
 /**
@@ -43,16 +63,19 @@ function compterParties(o: Uint8Array, b: string): number {
  * texte est rendu tel quel, la porte le borne comme celui du JSON. Les pièces sont bornées en nombre, en taille, une à une et
  * ensemble ; leur nom est celui que le navigateur envoie, l'instance le nettoie et le borne.
  */
-export async function lireMultipart(octets: Uint8Array, type: string): Promise<{ texte: unknown; pieces: PieceRecue[] } | RefusPiece> {
+export async function lireMultipart(corps: { octets: Uint8Array | null }, type: string): Promise<{ texte: unknown; pieces: PieceRecue[] } | RefusPiece> {
   const b = frontiere(type);
-  if (!b) return refusPiece("corps_invalide");
+  if (!b || !corps.octets) return refusPiece("corps_invalide");
   // Le texte, et une partie de plus pour un champ en trop : au-delà, refusé avant la lecture.
-  if (compterParties(octets, b) > BORNES_PIECES.nombre + 1) return refusPiece("trop_de_pieces");
+  if (compterParties(corps.octets, b) > BORNES_PIECES.nombre + 1) return refusPiece("trop_de_pieces");
   let donnees: FormData;
   try {
-    donnees = await new Response(octets, { headers: { "content-type": type } }).formData();
+    donnees = await new Response(corps.octets, { headers: { "content-type": type } }).formData();
   } catch {
     return refusPiece("corps_invalide");
+  } finally {
+    // Le corps lu ne sert plus : seules ses parties restent (le corps est passé dans une boîte que l'appelant ne garde pas).
+    corps.octets = null;
   }
   let texte: unknown;
   let vu = false;

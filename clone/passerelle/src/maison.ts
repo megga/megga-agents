@@ -169,15 +169,18 @@ function base64(o: Uint8Array): string {
 
 /**
  * La description d'une image par le modèle de vision maison, et les jetons lus et écrits. Sa réflexion est coupée : elle ne
- * ferait que payer des jetons. Lève en panne (aucun modèle, une erreur, une réponse d'un autre format ou vide de tout).
+ * ferait que payer des jetons. Lève en panne (aucun modèle, une erreur, une réponse sans choix) ; une réponse vide rend
+ * `texte: ""`, que l'instance refuse en `image_illisible`.
  */
 export async function decrireMaison(env: EnvMaison, image: Uint8Array, type: TypeImage, langue: string): Promise<{ texte: string; entree: number; sortie: number }> {
   const modele = env.MAISON_MODELE_VISION;
   if (!modele) throw new Error("aucun modèle de vision");
   const corps = {
     model: modele,
-    max_completion_tokens: SORTIE_VISION,
-    // Le format des messages de Workers AI : l'image en URI data, la seule forme qu'il prend pour une image (vérifié le 06.12.2026).
+    // Le même champ que les autres appels maison qui marchent en production.
+    max_tokens: SORTIE_VISION,
+    // L'image en URI data dans une partie `image_url`, la forme que la doc de Workers AI donne pour ses modèles multimodaux ;
+    // la fiche du modèle ne la précise pas (06.12.2026).
     messages: [
       { role: "system", content: consigneVision(langue) },
       { role: "user", content: [{ type: "text", text: "Describe this image." }, { type: "image_url", image_url: { url: `data:${type};base64,${base64(image)}` } }] },

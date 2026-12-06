@@ -933,7 +933,8 @@ export class Titulaire extends DurableObject<Env> {
           lirePar(m, id, jointes);
           r = await executerTache(m, {
             ...x.tache, id, nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte, ...(canal === "app" ? { choix: { permis: true } } : {}),
-            ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true } } : {}),
+            // Une pièce classée A à son dépôt : la tâche part au niveau strict, rien ne sort.
+            ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
           });
         } catch (e) {
           // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
@@ -1162,11 +1163,19 @@ export class Titulaire extends DurableObject<Env> {
     if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
     // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
     this.debit();
+    // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
+    const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
     return this.enSerie(async () => {
       this.m.titulaire;
-      // L'agent a pu être supprimé pendant l'attente de la file.
+      const pieces = boite.pieces ?? [];
+      boite.pieces = null;
+      // L'agent a pu être supprimé pendant l'attente de la file ; un agent qui ne peut pas travailler (409) ne dépose rien.
       if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404 as const, erreur: "agent introuvable" };
-      const jointes = await deposerPieces(this.m, agent, recues);
+      if (agent !== agents.PREMIER && !(await agents.peutTravailler(this.m, agent))) return { statut: 409 as const, erreur: "spécialiste introuvable" };
+      // Un secret dans les mots du titulaire : aucune tâche ne partira, les images ne sont pas décrites (rien n'est dépensé).
+      const jointes = await deposerPieces(this.m, agent, pieces, { decrire: !contientSecret(texte) });
+      // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
+      pieces.length = 0;
       if ("erreur" in jointes) return jointes;
       if (agent === agents.PREMIER) return this.faireMessage(texte, "app", undefined, undefined, jointes);
       const r = await agents.demander(this.m, agent, texte, jointes);

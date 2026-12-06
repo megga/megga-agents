@@ -10,6 +10,7 @@ import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/c
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
+import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
 import { lireJson } from "./gestes";
@@ -55,6 +56,8 @@ function posterFormulaire(f: FormData, progres: (p: number) => void): Promise<Re
       } catch {
         // un corps illisible : le statut suffit
       }
+      // La session expirée ouvre sa fenêtre, comme un 401 reçu par fetch (components/clone/etats.tsx, SessionExpiree).
+      direSessionExpiree(x.status);
       fin({ status: x.status, ok: x.status >= 200 && x.status < 300, corps });
     };
     x.onerror = x.ontimeout = x.onabort = () => fin(null);

@@ -21,12 +21,74 @@ const refusPiece = (code: CodePiece, piece?: number) =>
 /** Le corps d'un formulaire au plus : les pièces ensemble, le texte et l'enveloppe du multipart. */
 export const CORPS_MAX = BORNES_PIECES.total + 64 * 1024;
 
+/** Les parties d'un formulaire au plus : une par pièce, et le texte. */
+export const PARTIES_MAX = BORNES_PIECES.nombre + 1;
+
+/**
+ * Les envois avec pièces en cours, par titulaire, dans ce processus : chacun garde son corps en mémoire le temps d'être relu
+ * et remis au clone. Au-delà, refusé (429), comme à la porte du clone.
+ */
+export const ENVOIS_SIMULTANES = 2;
+const envoisEnCours = new Map<string, number>();
+
 export type Message = { texte: string } | { formulaire: FormData };
 
-/** Le corps lu, jamais au-delà de `max` octets ; « trop » sinon, null s'il est illisible. */
-async function lireBorne(requete: Request, max: number): Promise<Blob | "trop" | null> {
+const estFormulaire = (entete: string) => entete.split(";")[0].trim().toLowerCase() === "multipart/form-data";
+
+/**
+ * La frontière du formulaire (RFC 2046 : 70 caractères au plus, parmi ceux qu'elle admet) ; null sinon. Elle est redonnée telle
+ * quelle à l'analyse du corps : le comptage des parties et l'analyse lisent les mêmes délimiteurs.
+ */
+function frontiere(entete: string): string | null {
+  const m = entete.match(/;\s*boundary=(?:"([^"\r\n]{1,70})"|([^\s;"]{1,70}))/i);
+  const b = m ? (m[1] ?? m[2]) : null;
+  return b && /^[0-9A-Za-z'()+_,\-./:=? ]*[0-9A-Za-z'()+_,\-./:=?]$/.test(b) ? b : null;
+}
+
+/** Les débuts du motif dans `o` (qui commence par un saut de ligne, absent du reste du motif : la recherche reste linéaire). */
+function compter(o: Uint8Array, motif: Uint8Array, debutsAvant = o.length): number {
+  let n = 0;
+  for (let i = o.indexOf(0x0a); i >= 0 && i < debutsAvant && i <= o.length - motif.length; i = o.indexOf(0x0a, i + 1)) {
+    let j = 1;
+    while (j < motif.length && o[i + j] === motif[j]) j++;
+    if (j === motif.length) n++;
+  }
+  return n;
+}
+
+/**
+ * Les délimiteurs du corps, comptés au fil des morceaux, sans rien découper : « --frontière » en tête du corps ou après un saut
+ * de ligne (CRLF, ou LF seul). Un délimiteur à cheval sur deux morceaux compte une fois.
+ */
+function compteurDeDelimiteurs(b: string): (morceau: Uint8Array) => number {
+  const motif = new TextEncoder().encode(`\n--${b}`);
+  // Le corps commence comme après un saut de ligne : son premier délimiteur compte aussi.
+  let reste: Uint8Array = Uint8Array.of(0x0a);
+  let n = 0;
+  return (morceau) => {
+    const jonction = new Uint8Array(reste.length + Math.min(morceau.length, motif.length - 1));
+    jonction.set(reste);
+    jonction.set(morceau.subarray(0, motif.length - 1), reste.length);
+    n += compter(jonction, motif, reste.length) + compter(morceau, motif);
+    const fin = new Uint8Array(reste.length + morceau.length > motif.length - 1 ? motif.length - 1 : reste.length + morceau.length);
+    if (morceau.length >= fin.length) fin.set(morceau.subarray(morceau.length - fin.length));
+    else {
+      fin.set(reste.subarray(reste.length - (fin.length - morceau.length)));
+      fin.set(morceau, fin.length - morceau.length);
+    }
+    reste = fin;
+    return n;
+  };
+}
+
+/**
+ * Le corps lu en morceaux, jamais au-delà de `max` octets ni de PARTIES_MAX parties (le dernier délimiteur ferme le corps) :
+ * « trop » ou « parties » sinon, dès que la borne est passée ; null s'il est illisible.
+ */
+async function lireBorne(requete: Request, max: number, b: string): Promise<Uint8Array<ArrayBuffer>[] | "trop" | "parties" | null> {
   if (!requete.body) return null;
   const lecteur = requete.body.getReader();
+  const delimiteurs = compteurDeDelimiteurs(b);
   const morceaux: Uint8Array<ArrayBuffer>[] = [];
   let n = 0;
   try {
@@ -34,36 +96,51 @@ async function lireBorne(requete: Request, max: number): Promise<Blob | "trop" |
       const { done, value } = await lecteur.read();
       if (done) break;
       n += value.byteLength;
-      if (n > max) {
+      const trop = n > max ? "trop" : delimiteurs(value) - 1 > PARTIES_MAX ? "parties" : null;
+      if (trop) {
         await lecteur.cancel().catch(() => {});
-        return "trop";
+        return trop;
       }
       morceaux.push(value as Uint8Array<ArrayBuffer>);
     }
   } catch {
     return null;
   }
-  return new Blob(morceaux);
+  return morceaux;
+}
+
+/** Les morceaux lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié d'un bloc). */
+function fluxDe(morceaux: Uint8Array<ArrayBuffer>[]): ReadableStream<Uint8Array<ArrayBuffer>> {
+  return new ReadableStream({
+    pull(c) {
+      const m = morceaux.shift();
+      if (m) c.enqueue(m);
+      else c.close();
+    },
+  });
 }
 
 /**
  * Le message envoyé par l'écran, relu avant de partir : { texte } (JSON, comme avant le lot H), ou le formulaire à remettre
  * au clone (un champ « texte », 4 000 signes au plus, vide seulement s'il y a une pièce ; un champ « pieces » par pièce). Sinon,
- * la réponse de refus, rien n'étant parti.
+ * la réponse de refus, rien n'étant parti. Les parties sont comptées dans les octets, avant l'analyse du formulaire.
  */
 export async function messageDe(requete: Request): Promise<Message | Response> {
   const entete = requete.headers.get("content-type") ?? "";
-  if (entete.split(";")[0].trim().toLowerCase() !== "multipart/form-data") {
+  if (!estFormulaire(entete)) {
     const c = (await requete.json().catch(() => null)) as { texte?: unknown } | null;
     const texte = typeof c?.texte === "string" ? c.texte.trim() : "";
     if (!texte || texte.length > BORNES_PIECES.texte) return refus(400, TC.erreurChamps);
     return { texte };
   }
-  // Annoncé trop lourd, il n'est pas lu ; lu, jamais au-delà de la borne.
+  const b = frontiere(entete);
+  if (!b) return refus(400, TC.erreurChamps);
+  // Annoncé trop lourd, il n'est pas lu ; lu, jamais au-delà des bornes.
   if (Number(requete.headers.get("content-length") ?? 0) > CORPS_MAX) return refusPiece(CODES_PIECES.total);
-  const corps = await lireBorne(requete, CORPS_MAX);
+  const corps = await lireBorne(requete, CORPS_MAX, b);
   if (corps === "trop") return refusPiece(CODES_PIECES.total);
-  const lu = corps ? await new Response(corps, { headers: { "content-type": entete } }).formData().catch(() => null) : null;
+  if (corps === "parties") return refusPiece(CODES_PIECES.nombre);
+  const lu = corps ? await new Response(fluxDe(corps), { headers: { "content-type": `multipart/form-data; boundary="${b}"` } }).formData().catch(() => null) : null;
   if (!lu) return refus(400, TC.erreurChamps);
   const textes = lu.getAll("texte");
   const fichiers = lu.getAll("pieces");
@@ -93,6 +170,29 @@ function refusDePiece(e: unknown, avecPieces: boolean): Response | null {
   if (!code) return null;
   // Les documents pleins, le plafond du jour, le modèle de vision en panne : aucune pièce n'en porte la marque.
   return refusPiece(code, !tientAuMessage(code) && e.piece !== undefined && e.piece < BORNES_PIECES.nombre ? e.piece : undefined);
+}
+
+/**
+ * Le message de la requête, relu puis remis au clone (`chemin` : /messages, ou /agents/:id/messages). Un envoi avec pièces
+ * prend une place parmi les ENVOIS_SIMULTANES du titulaire avant que son corps ne soit lu, et la rend à la fin.
+ */
+export async function envoyerMessage(requete: Request, titulaire: string, chemin: string, o: { agent?: boolean } = {}): Promise<Response> {
+  const avecPieces = estFormulaire(requete.headers.get("content-type") ?? "");
+  if (avecPieces) {
+    const n = envoisEnCours.get(titulaire) ?? 0;
+    if (n >= ENVOIS_SIMULTANES) return refus(429, TC.erreurTropVite);
+    envoisEnCours.set(titulaire, n + 1);
+  }
+  try {
+    const m = await messageDe(requete);
+    return m instanceof Response ? m : await envoyerAuClone(titulaire, chemin, m, o);
+  } finally {
+    if (avecPieces) {
+      const n = (envoisEnCours.get(titulaire) ?? 1) - 1;
+      if (n > 0) envoisEnCours.set(titulaire, n);
+      else envoisEnCours.delete(titulaire);
+    }
+  }
 }
 
 /**
