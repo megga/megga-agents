@@ -135,7 +135,7 @@ export function Rejoindre({ etat, jeton, courriel, equipe }: { etat: Etat; jeton
         )}
 
         {etat === "sans_session" && (
-          <form onSubmit={inscrire} className="flex flex-col gap-3.5">
+          <form onSubmit={inscrire} className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="invitation-nom" className={ETIQUETTE_EQUIPE}>{TA.votreNom}</Label>
               <input id="invitation-nom" required maxLength={120} autoComplete="name" value={nom} onChange={(e) => setNom(e.target.value)} className={CHAMP_EQUIPE} />
@@ -157,7 +157,7 @@ export function Rejoindre({ etat, jeton, courriel, equipe }: { etat: Etat; jeton
               />
             </div>
             <ErreurEquipe texte={erreur} />
-            <div className="mt-2">
+            <div className="mt-1.5">
               <BasEquipe
                 gauche={
                   <span className="text-[14px] text-muted-ink">

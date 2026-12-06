@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* La console de MEGGA (l'admin) : les pièces de la toile Console MEGGA, préfixées ko- (admin.css). */
+@import "./admin.css";
 
 /* Le sombre de la maquette s'appelle « Nuit douce » : data-theme="douce" (posé par le thème, ou par l'appareil). */
 @custom-variant dark (&:is([data-theme="douce"] *));
@@ -179,10 +181,10 @@
 }
 :root[data-theme="douce"] .dossiers,
 :root[data-theme="douce"].dossiers-actif {
-  --champ-5: #323338;
-  --champ-survol: #323338;
-  --trait-plein: #3a3b41;
-  --flottant: #2a2b30;
+  --champ-5: #2f3135;
+  --champ-survol: #2f3135;
+  --trait-plein: #37393e;
+  --flottant: #232528;
   --voile: rgba(8, 9, 11, 0.56);
   --ombre: rgba(0, 0, 0, 0.5);
   --note: #232528;
@@ -219,6 +221,8 @@
 .kr-recadre.tire > img { transition: none; }
 /* Le toast d'après un geste (toile, .ko-note) : sombre, en bas à droite, il paraît puis s'efface seul. */
 .ko-note { animation: ko-note 2.8s ease both; }
+/* Un geste qui se défait : « Annuler » reste 6 s (toile, .kt). */
+.ko-note.ko-note-annulable { animation-duration: 6s; }
 @keyframes ko-note { 0% { opacity: 0; transform: translateY(8px); } 10%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .kr-zoom, .kr-zoom > i, .kr-recadre > img { transition: none; }
@@ -402,8 +406,8 @@
   --ink: #010714;
   --muted: #5e636c;
   --faint: #6b717c;
-  /* Les boutons pleins gardent le rouge de la mascotte (règle de Julien du 17.11.2026) ; le bleu va aux onglets et à « Connecter ». */
-  --accent: #d2372d;
+  /* Tout bouton plein au bleu de la toile, shadcn compris (--primary) : plus jamais le rouge d'avant (Julien, 29.11.2026). */
+  --accent: #05379a;
   --on-accent: #ffffff;
   --bleu: #05379a;
   /* Un mot en bleu (l'écart de version) : le bleu en clair ; en sombre, le blanc cassé, car ce bleu en texte y est trop pâle. */
@@ -439,16 +443,17 @@
   --input: var(--trait);
   --ring: var(--ink);
 }
+/* Le sombre de l'admin : Graphite, celui de la toile (console.css, html[data-k-theme="sombre"]) et du logiciel du clone. */
 :root[data-theme="douce"] .dossiers,
 :root[data-theme="douce"].dossiers-actif {
-  --bg: #1a1b1e;
-  --side: #1e1f22;
-  --hover: #212226;
-  --line: #2c2d32;
+  --bg: #121416;
+  --side: #1b1d20;
+  --hover: #232528;
+  --line: #2e3034;
   --ink: #ecedef;
   --muted: #a0a3aa;
   --faint: #7c7f87;
-  --accent: #d2372d;
+  --accent: #0866ff;
   --on-accent: #ffffff;
   --bleu: #0866ff;
   --bleu-texte: var(--ink);
@@ -457,10 +462,10 @@
   --warn: #ffb224;
   --avis: #f2a33a;
   --soft: #2b2321;
-  --carte: #212226;
-  --champ: #2a2b30;
-  --eleve: #26272b;
-  --jauge-fond: #1a1b1e;
+  --carte: #1e2023;
+  --champ: #27292d;
+  --eleve: #1e2023;
+  --jauge-fond: #121416;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   --trait: rgba(255, 255, 255, 0.075);
   --trait-fort: rgba(255, 255, 255, 0.16);
@@ -516,6 +521,54 @@
 .etat-plein.etat-panne { --b: var(--etat-panne); }
 .etat-plein.etat-ecart { --b: var(--etat-ecart); }
 .etat-plein.etat-silence { --b: var(--etat-silence); }
+
+/*
+ * Le style HBoard de la toile (console.css, 04.12.2026) : l'entrée active en dégradé, les accents mesurés, les cartes douces de
+ * 24 et leurs tuiles de 20 (blanches en clair, le survol en Graphite). Couleurs pleines, jamais de transparence. --k-sur : la
+ * teinte des contrôles posés sur la surface courante (la page, une carte, une tuile).
+ */
+.dossiers,
+:root.dossiers-actif {
+  --c-hb-actif-1: #af8ff5;
+  --c-hb-actif-2: #8dabef;
+  --c-hb-actif-3: #66cbf2;
+  --c-hb-sur-actif: #ffffff;
+  --c-hb-violet: #5b52d6;
+  --c-hb-turquoise: #1fa98a;
+  --c-hb-orange: #c9622f;
+  --c-hb-rouge: #c94a48;
+  --c-hb-mauve: #8e4fe0;
+  --c-hb-carte: var(--carte);
+  --c-hb-tuile: var(--eleve);
+  --c-hb-sous: var(--carte);
+  --c-hb-droite: var(--side);
+  --c-hb-degrade: linear-gradient(90deg, var(--c-hb-actif-1), var(--c-hb-actif-2) 50%, var(--c-hb-actif-3));
+  --c-hb-degrade-rond: linear-gradient(135deg, var(--c-hb-actif-1), var(--c-hb-actif-3));
+  --k-sur: var(--c-hb-carte);
+}
+:root[data-theme="douce"] .dossiers,
+:root[data-theme="douce"].dossiers-actif {
+  --c-hb-violet: #675fe4;
+  --c-hb-turquoise: #5fe8ca;
+  --c-hb-orange: #e5835b;
+  --c-hb-rouge: #df5d5b;
+  --c-hb-mauve: #c183fa;
+  --c-hb-tuile: var(--hover);
+  --c-hb-sous: var(--champ);
+}
+@theme inline {
+  --color-hb-carte: var(--c-hb-carte);
+  --color-hb-tuile: var(--c-hb-tuile);
+  --color-hb-sous: var(--c-hb-sous);
+  --color-hb-droite: var(--c-hb-droite);
+  --color-hb-sur-actif: var(--c-hb-sur-actif);
+  --color-hb-violet: var(--c-hb-violet);
+  --color-hb-turquoise: var(--c-hb-turquoise);
+  --color-hb-orange: var(--c-hb-orange);
+  --color-hb-rouge: var(--c-hb-rouge);
+  --color-hb-mauve: var(--c-hb-mauve);
+  --color-k-sur: var(--k-sur);
+}
 
 /* Poppins se lit plus fort que Figtree : les graisses de la maquette se ramènent à celles du logiciel (500 et 600). */
 :is(.dossiers, :root.dossiers-actif) .font-extrabold { font-weight: 500; }

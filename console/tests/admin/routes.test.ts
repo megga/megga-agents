@@ -63,12 +63,15 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "clients/[id]/parrainage/refuser/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/parrainage/code/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clones/chercher/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
+  { fichier: "clones/liste/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
   { fichier: "compte/route.ts", methodes: ["PATCH"], droit: "membre", params: {}, client: false },
   { fichier: "compte/photo/route.ts", methodes: ["PUT", "DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/mot-de-passe/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
   { fichier: "compte/sessions/route.ts", methodes: ["DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/preuve/route.ts", methodes: ["GET", "POST"], droit: "membre", params: {}, client: false },
   { fichier: "compte/courriel/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
+  // La recherche (⌘K) : ouverte à tout membre, chaque groupe borné à ses droits (lib/admin/recherche.ts, essayée à part).
+  { fichier: "recherche/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
 ];
 
 /** Les fichiers d'un dossier, à toute profondeur, qui passent le filtre ; chemins relatifs (séparés par /) triés. Dossier absent : erreur. */

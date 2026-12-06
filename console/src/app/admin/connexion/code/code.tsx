@@ -55,11 +55,11 @@ export function CodeEquipe({ retour }: { retour: string }) {
 
   // Le code de secours (dix caractères) : moins d'espace entre les signes, comme dans le logiciel ; cn garde la plus petite
   // taille (sans lui, text-[26px] de CODE_EQUIPE l'emportait), et leading-none redit (cn le retire avant une taille).
-  const champ = secours ? cn(CODE_EQUIPE, "pl-[.16em] text-[22px] leading-none tracking-[.16em]") : CODE_EQUIPE;
+  const champ = secours ? cn(CODE_EQUIPE, "pl-[.16em] text-[20px] leading-none tracking-[.16em]") : CODE_EQUIPE;
   return (
     <>
       <h1 className={TITRE_EQUIPE}>{TC.codeTitre}</h1>
-      <form onSubmit={valider} className="flex flex-col gap-[22px]">
+      <form onSubmit={valider} className="flex flex-col gap-[18px]">
         <Label htmlFor="entree-code" className="sr-only">{secours ? TC.codeSecoursChamp : TC.codeAppli}</Label>
         <input
           id="entree-code"

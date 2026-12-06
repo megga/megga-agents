@@ -69,7 +69,7 @@ export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
       </button>
       <Ou texte={T.ou} />
 
-      <form onSubmit={valider} className="flex flex-col gap-3.5">
+      <form onSubmit={valider} className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="entree-courriel" className={ETIQUETTE_EQUIPE}>{T.courriel}</Label>
           <input id="entree-courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP_EQUIPE} />
@@ -87,7 +87,7 @@ export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
           />
         </div>
         <ErreurEquipe texte={erreur} />
-        <div className="mt-2">
+        <div className="mt-1.5">
           <BasEquipe>
             <button type="submit" disabled={etape !== "repos"} aria-live="polite" className={BOUTON_EQUIPE}>
               {etape === "connecte" ? T.connecte : etape === "envoi" ? T.connexionEnCours : T.seConnecter}
