@@ -14,7 +14,7 @@ import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
 import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
-import { releverAtelierSiDu, releverSiDu } from "./releves.js";
+import { releverAtelierSiDu, releverSiDu, signalerSommeil } from "./releves.js";
 
 // Le port du conteneur et le chemin de sa santé se lisent sur la classe (Conteneur.port, Conteneur.cheminSante) : le noyau
 // écoute sur 8080 et répond sur /sante ; la console de MEGGA, qui hérite de Conteneur dans son propre Worker, a les siens
@@ -89,11 +89,20 @@ const REESSAIS_ALARME_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 const GARDES_MAX = 200;
 const GARDE_MS = 24 * 3600 * 1000;
 const REJOUER_MS = 5_000;
-// Un client ne dort jamais (Julien, 17.11.2026 : un vocal attendait 2 minutes, le conteneur réveillé à froid ; l'ancien
-// Worker d'Alix ne dormait pas). L'alarme passe toutes les 4 minutes : elle relance le conteneur s'il s'est arrêté
-// (déploiement, panne, Cloudflare qui le déplace) et repousse son sommeil de 15 minutes. Environ 7 dollars par mois
-// et par client (mémoire et disque d'une instance « basic » ; le processeur ne compte que quand il travaille).
+// La veille d'un client éveillé : l'alarme passe toutes les 4 minutes, relance le conteneur s'il s'est arrêté
+// (déploiement, panne, Cloudflare qui le déplace) et repousse son sommeil de 15 minutes.
+//
+// Du 17.11 au 06.12.2026, un client ne dormait jamais (Julien : un vocal attendait 2 minutes, le conteneur réveillé à
+// froid). Cela coûtait environ 8 dollars par mois et par client (mémoire et disque d'une instance « basic » allumée en
+// continu), pour deux clients qui échangent quelques messages par jour, ou aucun ; le budget de Cloudflare est de 50
+// dollars par mois (Thomas, 06.12.2026). Depuis, un client dort : sans message depuis SOMMEIL_MS, l'alarme arrête son
+// conteneur en douceur (le dernier relevé, puis l'arrêt doux et la dernière recopie). Un message qui arrive pendant le
+// sommeil est gardé et rejoué au réveil, une à deux minutes plus tard (fetch). Endormi, l'objet repasse toutes les
+// PASSE_SOMMEIL_MS sans toucher au conteneur : il signale qu'il dort (signalerSommeil, pour la règle « Agent silencieux »)
+// et ne le réveille que pour ce qui est dû (un rappel, un webhook gardé, l'export du jour).
 const VEILLE_MS = 4 * 60 * 1000;
+const SOMMEIL_MS = 15 * 60 * 1000;
+const PASSE_SOMMEIL_MS = 15 * 60 * 1000;
 // L'atelier revenu sur Neon, une lignée abandonnée encore à supprimer : son alarme passe une fois par heure (phase 5).
 const PASSE_NEON_MS = 3_600_000;
 // Le temps laissé au conteneur pour démarrer à froid : il en met une à deux minutes (alertes du 17.11.2026). La
@@ -1347,6 +1356,8 @@ class AgentClient extends Conteneur {
 
   /** Un webhook de Meta : s'il n'arrive pas au conteneur, il est gardé pour être rejoué, rien ne se perd. */
   async fetch(requete) {
+    // Tout ce qui arrive ici est une conversation (WhatsApp, l'API, le site) : le conteneur reste éveillé SOMMEIL_MS de plus.
+    await this.ctx.storage.put("activite_le", Date.now());
     if (new URL(requete.url).pathname !== "/whatsapp" || requete.method !== "POST") return super.fetch(requete);
     const corps = await requete.text();
     const signature = requete.headers.get("x-hub-signature-256") ?? "";
@@ -1787,7 +1798,54 @@ class AgentClient extends Conteneur {
     if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
   }
 
+  /**
+   * Le sommeil d'un client (VEILLE_MS, plus haut). Rend faux s'il faut garder le conteneur ou le réveiller : une
+   * conversation depuis moins de SOMMEIL_MS, un webhook gardé, un rappel échu (qui compte comme une conversation : une
+   * réponse peut suivre). Sinon, l'arrête en douceur s'il tourne, après son dernier relevé, fait ce que l'option B demande
+   * (l'export du jour réveille le conteneur, seul), signale le sommeil, pose l'alarme suivante et rend vrai.
+   */
+  async endormir(maintenant = Date.now()) {
+    const stock = this.ctx.storage;
+    const activite = await stock.get("activite_le");
+    if (activite == null) {
+      // Un objet d'avant le sommeil (ou neuf) : compté comme actif à l'instant, il s'endort SOMMEIL_MS plus tard.
+      await stock.put("activite_le", maintenant);
+      return false;
+    }
+    if (maintenant - activite < SOMMEIL_MS) return false;
+    if (((await stock.get("webhooks")) ?? []).length) return false;
+    const rappel = (await stock.get("prochain_rappel")) ?? null;
+    if (rappel !== null && rappel <= maintenant + 1000) {
+      await stock.put("activite_le", maintenant);
+      return false;
+    }
+    const c = this.ctx.container;
+    if (c?.running) {
+      // Le dernier relevé d'abord : les chiffres du jour sont complets dans l'annuaire pendant le sommeil.
+      await stock.delete("releve_le");
+      await releverSiDu(this, c.getTcpPort(this.constructor.port), await this.jeton(), maintenant);
+      const arret = await this.arreterEnDouceur("sommeil");
+      console.log(JSON.stringify({ evt: "sommeil", objet: this.ctx.id.toString(), doux: arret?.doux ?? null }));
+    }
+    // Un redémarrage demandé (une configuration nouvelle) est fait : le prochain démarrage la prend.
+    await stock.delete("a_redemarrer");
+    if (await this.recopie().active()) {
+      await this.exporterSiDu(maintenant).catch(() => null);
+      await this.purgerLignees(maintenant).catch(() => null);
+      await this.evaluerBase(maintenant).catch(() => null);
+    } else if ((await this.recopie().charger()).abandonnees?.length) {
+      await this.purgerLignees(maintenant).catch(() => null);
+    }
+    await signalerSommeil(this, maintenant);
+    // Réveillé par l'export, il est rendormi à la veille suivante ; endormi, l'objet repasse plus tard, ou au rappel.
+    let suivante = maintenant + (c?.running ? VEILLE_MS : PASSE_SOMMEIL_MS);
+    if (rappel !== null) suivante = Math.min(suivante, Math.max(rappel, maintenant + 5000));
+    await stock.setAlarm(suivante);
+    return true;
+  }
+
   async traiterAlarme() {
+    if (await this.endormir()) return;
     const jeton = await this.jeton();
     if (await this.ctx.storage.get("a_redemarrer")) {
       // L'arrêt doux : les tours finis, SIGTERM, la dernière recopie sous l'option B ; plus jamais destroy() en routine.
@@ -1808,7 +1866,9 @@ class AgentClient extends Conteneur {
     });
     if (!r.ok) throw new Error(`rappels ${r.status}`); // l'alarme est retentée par la plateforme
     const { prochain } = await r.json();
-    // Le prochain rappel, ou la veille si elle vient avant : le conteneur ne s'endort pas entre les deux.
+    // Gardé pour le sommeil : endormi, l'objet sait quand réveiller le conteneur sans le lui demander.
+    await this.ctx.storage.put("prochain_rappel", prochain ? Math.round(prochain * 1000) : null);
+    // Le prochain rappel, ou la veille si elle vient avant.
     const veille = Date.now() + VEILLE_MS;
     await this.ctx.storage.setAlarm(prochain ? Math.min(Math.max(Math.round(prochain * 1000), Date.now() + 5000), veille) : veille);
     await releverSiDu(this, this.ctx.container.getTcpPort(this.constructor.port), jeton); // releves.js : ne lève rien, garde son échec à part

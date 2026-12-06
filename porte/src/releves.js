@@ -172,6 +172,32 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
   }
 }
 
+/**
+ * Endormi (agent.js, endormir), l'objet d'un client ne demande rien au conteneur : au même rythme que les relevés, il
+ * signale seulement qu'il dort, sur la ligne de son état (etats) : l'heure (maj_le, que la règle « Agent silencieux » lit),
+ * demarre à faux et endormi à vrai. Ses chiffres restent ceux du dernier relevé, pris avant le sommeil ; le premier
+ * relevé après le réveil reprend les jours manqués (joursARelire). Un objet sans ligne d'état (jamais relevé) n'en crée
+ * pas : il reste silencieux, ce qui est vrai. Rien n'est levé ; un échec est gardé comme celui d'un relevé.
+ */
+export async function signalerSommeil(objetClient, maintenant = Date.now()) {
+  const stock = objetClient.ctx.storage;
+  if (maintenant - ((await stock.get("releve_le")) ?? 0) < RELEVE_MS) return false;
+  const client = await objetClient.nom().catch(() => undefined);
+  if (!client || !objetClient.env.ANNUAIRE) return false;
+  await stock.put("releve_le", maintenant);
+  try {
+    await objetClient.env.ANNUAIRE.prepare(
+      "UPDATE etats SET maj_le = ?, etat = json_set(etat, '$.demarre', json('false'), '$.endormi', json('true')) WHERE client = ?",
+    ).bind(maintenant, client).run();
+    await stock.delete("releve_echec");
+    return true;
+  } catch (e) {
+    const avant = (await stock.get("releve_echec").catch(() => null)) ?? { depuis: maintenant, essais: 0 };
+    await stock.put("releve_echec", { depuis: avant.depuis, essais: avant.essais + 1, quand: maintenant, message: String(e?.message ?? e).slice(0, 200) }).catch(() => {});
+    return false;
+  }
+}
+
 // Le relevé de l'atelier (03.12.2026) : sa seule image (version, révision), pour prouver qu'il a repris après un
 // « remplacer » (scripts/verifier_remplacer.sh). Il n'est pas dans l'annuaire des clients : son état est rangé dans la
 // table etats sous une clé qu'aucun identifiant de client ne peut prendre (annuaire.js, idValide), sans migration.
