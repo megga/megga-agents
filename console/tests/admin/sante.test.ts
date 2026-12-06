@@ -72,7 +72,7 @@ describe("les points des entreprises", () => {
   it("une panne : depuis la plus ancienne panne en cours, et le lien vers le dossier", () => {
     const p = s.points[0];
     expect([p.cause, p.quoi, p.lien, p.regle]).toEqual([
-      `${TV.pannesDuConteneur} depuis 14:05`, TV.pannesEnCours(2), { href: "/admin/clients/hotel", texte: TV.ouvrirDossier }, null,
+      `${TV.pannesDuConteneur} depuis 14:05`, TV.pannesEnCours(2), { href: "/admin/entreprises/hotel", texte: TV.ouvrirDossier }, null,
     ]);
   });
 

@@ -20,14 +20,11 @@ export function pageDe(entree: EntreeSection, chemin: string): PageSection | nul
   return entree.pages.filter((p) => couvre(p.href, chemin)).sort((x, y) => y.href.length - x.href.length)[0] ?? null;
 }
 
-/**
- * Les adresses des fiches, au même endroit pour la recherche (⌘K) et les écrans : l'écran Entreprises les reprendra sous
- * /admin/entreprises quand il sera migré ; d'ici là, le dossier d'une entreprise est celui des Clients.
- */
 /** Le cookie de la barre repliée, lu par la coquille (layout.tsx) ; un an, sur l'admin seulement. Ici et non dans la barre :
  *  importée d'un module « use client », la constante ne serait côté serveur qu'une référence, jamais le texte. */
 export const COOKIE_RAIL = "admin-rail";
 
+/** Les adresses des fiches, au même endroit pour la recherche (⌘K) et les écrans. */
 export const adresses = {
   entreprise: (id: string) => `/admin/entreprises/${encodeURIComponent(id)}`,
   clone: (titulaire: string) => `/admin/clones?id=${encodeURIComponent(titulaire)}`,
