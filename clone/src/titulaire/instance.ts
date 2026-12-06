@@ -840,7 +840,7 @@ export class Titulaire extends DurableObject<Env> {
    * La tâche du clone pour une demande du titulaire : ses consignes et son dossier (lot C3.3), ses outils, ses agents à qui
    * confier (lot B ; `deja` : les délégations déjà faites, pour une reprise), ses documents (lot D).
    */
-  private async tacheClone(texte: string, canal: "app" | "whatsapp", deja = 0, montres: number[] = []) {
+  private async tacheClone(texte: string, canal: "app" | "whatsapp", deja = 0, montres: number[] = [], recherches = 0) {
     const m = this.m;
     // Le dossier du tour, cherché d'après la demande (lot C3.3).
     const d = await lectures.dossier(m, texte);
@@ -849,8 +849,8 @@ export class Titulaire extends DurableObject<Env> {
     // Ses propres documents (lot D, documents.ts) : ceux du premier agent, jamais ceux de ses agents.
     const docs = await documents.outilDocuments(m, agents.PREMIER);
     // Sa conversation au-delà du fil récent (lot F, conversations.ts) : la sienne seulement, et dans une demande directe ; sur
-    // WhatsApp, seulement ce qui peut y partir.
-    const passe = await outilConversation(m, agents.PREMIER, { canal, montres });
+    // WhatsApp, seulement ce qui peut y partir. `recherches` : celles qu'une reprise a déjà faites.
+    const passe = await outilConversation(m, agents.PREMIER, { canal, montres, deja: recherches });
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
     const tache: Omit<Tache, "nouveaux"> = {
       origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app",
@@ -1005,12 +1005,12 @@ export class Titulaire extends DurableObject<Env> {
         ...(p.etat.maison ? { niveau: "strict" as const } : {}),
       };
       if (agent === agents.PREMIER) {
-        const x = await this.tacheClone(p.etat.demande, "app", p.etat.faites);
+        const x = await this.tacheClone(p.etat.demande, "app", p.etat.faites, [], p.etat.recherches ?? 0);
         confier = x.confier;
         r = await executerTache(m, { ...x.tache, ...commun });
       } else {
         const t = await agents.tacheDe(m, agent, p.etat.demande, true);
-        const passe = await outilConversation(m, agent, { canal: "app" });
+        const passe = await outilConversation(m, agent, { canal: "app", deja: p.etat.recherches ?? 0 });
         const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
         r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), ...commun });
       }

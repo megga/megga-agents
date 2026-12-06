@@ -4,6 +4,7 @@
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
+import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, type Dossier, dossierDuTour } from "./identite";
@@ -262,10 +263,11 @@ const FIL_JOURS = 7;
 /**
  * La conversation d'un agent (lot F ; 1, le clone, accueil compris), du plus ancien au plus récent : les `limite` derniers
  * messages, ou ceux d'avant l'identifiant `avant`. seulementFil : ceux qui peuvent être redonnés à l'agent, des 7 derniers
- * jours. Un agent ne lit que les siens ; `agent` null (l'export seulement) : ceux de tous, chacun avec son agent.
+ * jours, jamais un échange que la recherche écarte (cherche = 0, conversations.ts). Un agent ne lit que les siens ; `agent`
+ * null (l'export seulement) : ceux de tous, chacun avec son agent.
  */
 export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false, agent: number | null = 1): Promise<Echange[]> {
-  const filtre = `${agent === null ? "1" : "agent = ?"}${seulementFil ? ` AND fil = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : ""}`;
+  const filtre = `${agent === null ? "1" : "agent = ?"}${seulementFil ? ` AND fil = 1 AND cherche = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : ""}`;
   const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null; agent: number; pieces: string | null }>(
     avant ? `SELECT * FROM echanges WHERE ${filtre} AND id < ? ORDER BY id DESC LIMIT ?` : `SELECT * FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
     ...(agent === null ? [] : [agent]),
@@ -316,22 +318,24 @@ export function couper(t: string, max: number): string {
 }
 
 /**
- * Les derniers échanges, pour que le clone suive la conversation : un bloc de texte balisé, placé avant la demande dans le
- * même message (moteur.ts, contexte), jamais dans les consignes. Seuls les échanges marqués « fil » y viennent (leur tâche
- * est partie vers l'extérieur, donc sans donnée de classe A) ; un message qui en contiendrait une est écarté de plus.
- */
-/**
  * Les échanges que le fil récent montre vraiment, une question à choix du modèle (lot G) avec sa réponse : un message écrit à
- * sa place la voit dans le fil. La recherche dans la conversation ne les rend pas (conversations.ts).
+ * sa place la voit dans le fil. Un message qui porte une donnée de classe A ou un secret est écarté, comme la recherche dans la
+ * conversation l'écarte ; celle-ci ne rend pas ceux qui sont montrés (conversations.ts).
  */
 export function montres(echanges: Echange[]): Echange[] {
   const avecQuestion = (e: Echange) => {
     const q = e.cartes?.find((c) => c.genre === "choix" && c.question);
     return q && q.genre === "choix" ? { ...e, texte: `${e.texte}\n(Question: ${q.question} ${(q.options ?? []).map((o, i) => `${i + 1}. ${o}`).join(" ")})`.trim() } : e;
   };
-  return echanges.map(avecQuestion).filter((e) => !contientA(e.texte));
+  return echanges.map(avecQuestion).filter((e) => !contientA(e.texte) && !contientSecret(e.texte));
 }
 
+/**
+ * Les derniers échanges, pour que le clone suive la conversation : un bloc de texte balisé, placé avant la demande dans le
+ * même message (moteur.ts, contexte), jamais dans les consignes. Seuls les échanges marqués « fil » y viennent (leur tâche
+ * est partie vers l'extérieur, donc sans donnée de classe A), et jamais un échange que la recherche écarte (`conversation`) ;
+ * un message qui porte une donnée de classe A ou un secret est écarté de plus (`montres`).
+ */
 export function filRecent(echanges: Echange[], fuseau = "UTC"): string {
   const sures = montres(echanges);
   if (!sures.length) return "";

@@ -3,15 +3,20 @@
 //
 // Le cloisonnement : un agent ne lit que ses échanges, jamais ceux d'un autre ni ceux du clone, et le clone ne lit pas ceux de
 // ses agents. Le fil récent (lectures.filRecent) et la recherche (outilConversation) lient chacun `agent = ?` à une valeur
-// fixée par l'appelant, jamais lue de l'entrée du modèle. Le vecteur d'un échange est chiffré avec l'agent et l'échange dans
-// ses données associées : une ligne recopiée chez un autre agent n'est jamais retrouvée par le sens.
+// fixée par l'appelant, jamais lue de l'entrée du modèle. Le texte d'un échange est chiffré avec « echanges:texte » pour
+// données associées, sans l'agent ni l'échange ; son vecteur, avec l'agent et l'échange (« echanges:<agent>:<id>:v ») : un
+// vecteur recopié sur une autre ligne ne se déchiffre pas, et cette ligne n'est jamais retrouvée par le sens.
 //
-// La recherche (choix de Julien du 06.12.2026) lit aussi les échanges gardés chez MEGGA (fil = 0) : un résultat qui en vient,
-// ou qui porte une donnée de classe A, garde la suite de la tâche sur les modèles maison, et sa réponse est gardée hors du fil.
+// La recherche (choix de Julien du 06.12.2026) lit aussi les échanges gardés chez MEGGA (fil = 0) : un résultat traité sur les
+// modèles maison (fil = 0, et sa tâche n'est pas partie vers l'extérieur, ou il n'a pas de tâche), ou qui porte une donnée de
+// classe A, garde la suite de la tâche sur les modèles maison, et sa réponse est gardée hors du fil.
 // Sur WhatsApp, où la réponse part chez la messagerie, elle ne lit que les échanges « fil » sans donnée de classe A. Un texte
-// qui contient un secret n'est jamais rendu ni vectorisé ; un échange qui citait un document supprimé non plus (cherche = 0).
+// qui contient un secret n'est jamais rendu ni vectorisé ; un échange qui citait un document supprimé, ou dont la tâche a fait
+// travailler un agent supprimé, non plus (cherche = 0, et le fil récent ne le redonne pas). Une tâche qui retrouve un passé
+// hérite des documents que ce passé avait lus (documents_lus) : leur suppression la touche aussi.
 // Elle n'est offerte que dans une demande directe du titulaire (au clone, instance.ts ; à un agent, agents.demander), jamais
-// dans une délégation ni une routine, et seulement quand l'agent a des échanges que le fil récent ne montre pas.
+// dans une délégation ni une routine, et seulement quand l'agent a, hors de l'accueil, des échanges que le fil récent ne
+// montre pas ; deux recherches au plus par demande, reprises comprises (moteur.ts, EtatBoucle.recherches).
 //
 // Par les mots et par le sens (bge-m3 par la passerelle, une échéance « conversations », dans le plafond du jour), comme les
 // documents. Un passé retrouvé est un contenu lu pour les décisions (moteur.ts, aLuPasse), sans toucher au fil gardé.
@@ -20,6 +25,7 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import type { Bloc } from "../../commun/modele";
+import { arrete } from "./abonnement";
 import { motsDe } from "./documents";
 import { couper, ECHANGES_GARDES, maintenantChez } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -101,31 +107,35 @@ const cosinus = (a: Float32Array, b: Float32Array) => {
 };
 
 /**
- * L'instant UTC où commence ce jour (AAAA-MM-JJ) dans le fuseau du titulaire ; null pour une date invalide. Un fuseau que le
- * moteur refuse : UTC, comme maintenantChez.
+ * L'instant UTC où commence ce jour (AAAA-MM-JJ) dans le fuseau du titulaire : minuit, ou la première heure qui existe quand
+ * l'heure d'été saute minuit (America/Santiago, en septembre) ; null pour une date invalide. Un fuseau que le moteur refuse :
+ * UTC, comme maintenantChez.
  */
 export function debutDuJour(date: string, fuseau: string): number | null {
   const x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!x) return null;
   const utc = Date.UTC(Number(x[1]), Number(x[2]) - 1, Number(x[3]));
   if (!Number.isFinite(utc) || new Date(utc).toISOString().slice(0, 10) !== date) return null;
-  const decalage = (tz: string, t: number) => {
+  // L'heure qu'il est chez le titulaire à l'instant t, lue comme si elle était UTC.
+  const local = (tz: string, t: number) => {
     const p = Object.fromEntries(
       new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
         .formatToParts(t)
         .map((y) => [y.type, y.value]),
     );
-    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second)) - t;
+    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
   };
   let tz = fuseau;
   try {
-    decalage(tz, utc);
+    local(tz, utc);
   } catch {
     tz = "UTC";
   }
-  // Deux passes : le décalage d'un fuseau change avec l'heure d'été.
-  const premier = utc - decalage(tz, utc);
-  return utc - decalage(tz, premier);
+  // Minuit sous chacun des deux décalages qui encadrent ce jour (l'heure d'été en change un).
+  const avant = utc - (local(tz, utc) - utc);
+  const candidats = [...new Set([avant, utc - (local(tz, avant) - avant)])].sort((a, b) => a - b);
+  // Minuit existe : le seul instant qui le donne. Sinon, le plus tôt des instants qui tombent déjà ce jour-là.
+  return candidats.find((t) => local(tz, t) === utc) ?? candidats.find((t) => local(tz, t) > utc && local(tz, t) < utc + 86_400_000) ?? candidats[candidats.length - 1];
 }
 
 /** Le jour qui suit (AAAA-MM-JJ), pour une date déjà valide. */
@@ -137,8 +147,13 @@ export interface MessageRetrouve {
   le: string;
   auteur: "titulaire" | "clone";
   texte: string;
-  /** Gardé chez MEGGA (fil = 0) ou porteur d'une donnée de classe A : la suite de la tâche reste sur les modèles maison. */
+  /**
+   * Traité sur les modèles maison (fil = 0, et sa tâche n'est pas partie vers l'extérieur, ou il n'a pas de tâche) ou porteur
+   * d'une donnée de classe A : la suite de la tâche reste sur les modèles maison.
+   */
   maison: boolean;
+  /** La tâche qui l'a écrit (aucune avant le schéma 22) : jamais rendue au modèle. */
+  tache: string | null;
 }
 
 export interface OptionsRecherche {
@@ -151,7 +166,7 @@ export interface OptionsRecherche {
   jusqua?: number;
 }
 
-type Ligne = { id: number; auteur: string; texte_c: string; le: number; fil: number; v_c: string | null };
+type Ligne = { id: number; auteur: string; texte_c: string; le: number; fil: number; tache: string | null; v_c: string | null };
 
 /** Le JSON rendu au modèle : chaque message avec sa date et son heure chez le titulaire, son auteur et son extrait. */
 export function rendu(fuseau: string, messages: MessageRetrouve[]): string {
@@ -199,7 +214,7 @@ export async function chercher(m: Magasin, agent: number, requete: string, o: Op
   };
   // Les vecteurs ne sont lus que si la demande en a un.
   const curseur = m.ctx.storage.sql.exec<Ligne>(
-    `SELECT id, auteur, texte_c, le, fil, ${q ? "v_c" : "NULL AS v_c"} FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
+    `SELECT id, auteur, texte_c, le, fil, tache, ${q ? "v_c" : "NULL AS v_c"} FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
     agent,
     ...bornes,
     ECHANGES_GARDES,
@@ -226,19 +241,23 @@ export async function chercher(m: Magasin, agent: number, requete: string, o: Op
     meilleurs.sort(avant);
     if (meilleurs.length > BORNES_CONVERSATION.extraits) meilleurs.pop();
   }
+  // Hors du fil, un échange n'a été traité à l'extérieur que si sa tâche y est partie (une réponse de reprise, une réponse sans
+  // crédit) ; sans tâche (un secret retiré, l'attente, un échange d'avant le schéma 22), il reste chez MEGGA.
+  const exterieur = (tache: string | null) => !!tache && m.sql<{ route: string | null }>("SELECT route FROM taches WHERE id = ?", tache)[0]?.route === "exterieur";
   const vers = (l: Ligne, texte: string): MessageRetrouve => ({
     id: l.id,
     le: new Date(l.le).toISOString(),
     auteur: l.auteur === "clone" ? "clone" : "titulaire",
     texte: neutre(extrait(texte, mots)),
-    maison: l.fil !== 1 || contientA(texte),
+    maison: contientA(texte) || (l.fil !== 1 && !exterieur(l.tache)),
+    tache: l.tache,
   });
   // L'autre moitié du tour : écrite juste avant ou juste après, au même instant, par l'autre auteur, du même agent.
   const moitie = async (l: Ligne): Promise<MessageRetrouve | null> => {
     const [id, auteur] = l.auteur === "titulaire" ? [l.id + 1, "clone"] : [l.id - 1, "titulaire"];
     if (exclus.has(id)) return null;
     const x = m.sql<Ligne>(
-      `SELECT id, auteur, texte_c, le, fil, NULL AS v_c FROM echanges WHERE id = ? AND auteur = ? AND le = ? AND agent = ? AND cherche = 1${whatsapp ? " AND fil = 1" : ""}`,
+      `SELECT id, auteur, texte_c, le, fil, tache, NULL AS v_c FROM echanges WHERE id = ? AND auteur = ? AND le = ? AND agent = ? AND cherche = 1${whatsapp ? " AND fil = 1" : ""}`,
       id, auteur, l.le, agent,
     )[0];
     if (!x) return null;
@@ -280,23 +299,27 @@ const OUTIL: DefOutil = {
 };
 
 /**
- * L'outil de recherche dans la conversation d'un agent, construit pour une tâche (ses appels sont comptés ici), offert seulement
- * quand l'agent a un échange cherchable que le fil récent ne montre pas (`montres`, passés par l'appelant). `agent` est fixé
- * ici : rien de l'entrée du modèle ne le change.
+ * L'outil de recherche dans la conversation d'un agent, construit pour une tâche (ses appels sont comptés ici, à partir de
+ * `deja` : ceux d'avant la reprise), offert seulement quand l'agent a, hors de l'accueil, un échange cherchable que le fil
+ * récent ne montre pas (`montres`, passés par l'appelant). `agent` est fixé ici : rien de l'entrée du modèle ne le change.
  */
-export async function outilConversation(m: Magasin, agent: number, o: { canal?: "app" | "whatsapp"; montres?: number[] } = {}): Promise<Propre | undefined> {
+export async function outilConversation(
+  m: Magasin,
+  agent: number,
+  o: { canal?: "app" | "whatsapp"; montres?: number[]; deja?: number } = {},
+): Promise<Propre | undefined> {
   const montres = (o.montres ?? []).filter((x) => Number.isInteger(x));
   const hors = montres.length ? ` AND id NOT IN (${montres.map(() => "?").join(", ")})` : "";
   const reste = m.compte(
-    `SELECT COUNT(*) AS n FROM (SELECT 1 FROM echanges WHERE agent = ? AND cherche = 1${o.canal === "whatsapp" ? " AND fil = 1" : ""}${hors} LIMIT 1)`,
+    `SELECT COUNT(*) AS n FROM (SELECT 1 FROM echanges WHERE agent = ? AND cherche = 1 AND canal <> 'accueil'${o.canal === "whatsapp" ? " AND fil = 1" : ""}${hors} LIMIT 1)`,
     agent,
     ...montres,
   );
   if (!reste) return undefined;
-  let appels = 0;
+  let appels = Math.max(0, Math.floor(o.deja ?? 0));
   return {
     outil: OUTIL,
-    executer: async (appel: Extract<Bloc, { type: "outil" }>) => {
+    executer: async (appel: Extract<Bloc, { type: "outil" }>, tache: string) => {
       const e = appel.entree ?? {};
       const requete = typeof e.requete === "string" ? e.requete.trim() : "";
       if (!requete || requete.length > BORNES_CONVERSATION.requete)
@@ -316,6 +339,18 @@ export async function outilConversation(m: Magasin, agent: number, o: { canal?: 
       // Le dernier jour compris : jusqu'au début du jour suivant.
       const jusqua = dernier === undefined ? undefined : (debutDuJour(lendemain(dernier), fuseau) ?? undefined);
       const messages = await chercher(m, agent, requete, { canal: o.canal, exclus: montres, depuis, jusqua });
+      // Ce que ces messages avaient lu, la tâche qui les retrouve l'a lu aussi : la suppression d'un de ces documents vide son
+      // fil et retire ses échanges de la recherche (documents.supprimer). Une délégation compte pour sa tâche de départ.
+      const lectrices = [...new Set(messages.flatMap((x) => (x.tache && x.tache !== tache ? [x.tache] : [])))];
+      if (lectrices.length) {
+        const liste = lectrices.map(() => "?").join(", ");
+        m.sql(
+          `INSERT OR IGNORE INTO documents_lus (tache, document, agent) SELECT ?, document, agent FROM documents_lus WHERE tache IN (${liste}) OR tache IN (SELECT id FROM taches WHERE trace IN (${liste}))`,
+          tache,
+          ...lectrices,
+          ...lectrices,
+        );
+      }
       m.compter("conversation_recherches");
       const maison = messages.some((x) => x.maison);
       if (maison) m.compter("conversation_recherches_maison");
@@ -337,8 +372,9 @@ export async function outilConversation(m: Magasin, agent: number, o: { canal?: 
  * Vectoriser les échanges qui ne le sont pas encore (l'échéance « conversations »), les plus récents d'abord : par la
  * passerelle (bge-m3, rien ne sort de MEGGA), leur coût dans le plafond du jour. Un texte trop court ou vide n'en reçoit pas ;
  * un texte qui contient un secret n'est jamais envoyé et n'est plus jamais rendu. Le vecteur n'est écrit que si la ligne
- * existe encore avec le même texte. Le plafond atteint ou une panne : la suite dans une heure ; il en reste : tout de suite
- * après.
+ * existe encore avec le même texte. Le clone coupé par MEGGA ou qui attend, le plafond atteint, une panne : la suite dans une
+ * heure ; il en reste : tout de suite après. La clé qui ne s'ouvre pas fait échouer l'échéance, reprise plus tard
+ * (instance.ts) ; un lot dont aucun texte ne se déchiffre n'est pas marqué, la suite dans une heure.
  */
 export async function vectoriser(m: Magasin): Promise<number> {
   const plus = (delai: number) => (m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'conversations'") ? Promise.resolve() : m.planifier("conversations", Date.now() + delai));
@@ -346,21 +382,33 @@ export async function vectoriser(m: Magasin): Promise<number> {
     "SELECT id, agent, texte_c FROM echanges WHERE v_c IS NULL AND cherche = 1 ORDER BY id DESC LIMIT ?",
     BORNES_CONVERSATION.vecteursParEcheance,
   );
+  if (!lignes.length) return 0;
+  // Hors de toute prise : une clé de zone absente remonte, rien n'est marqué illisible.
+  await m.cleCourante();
   let faits = 0;
   for (let i = 0; i < lignes.length; i += BORNES_CONVERSATION.vecteursParAppel) {
-    if (m.depenseDuJour().atteint) {
+    if (arrete(m) || m.depenseDuJour().atteint) {
+      await plus(3600_000);
+      return faits;
+    }
+    const tranche = lignes.slice(i, i + BORNES_CONVERSATION.vecteursParAppel);
+    const lus: { id: number; agent: number; texte_c: string; texte: string | null }[] = [];
+    for (const x of tranche) lus.push({ ...x, texte: await m.d(x.texte_c, "echanges:texte").catch(() => null) });
+    // Rien de lisible dans tout le lot : une panne, pas des textes abîmés.
+    if (lus.every((x) => x.texte === null)) {
+      m.compter("conversation_dechiffrements_en_panne");
       await plus(3600_000);
       return faits;
     }
     const lot: { id: number; agent: number; texte_c: string; texte: string }[] = [];
-    for (const x of lignes.slice(i, i + BORNES_CONVERSATION.vecteursParAppel)) {
-      const texte = await m.d(x.texte_c, "echanges:texte").catch(() => null);
+    for (const x of lus) {
+      const texte = x.texte;
       // Illisible ou porteur d'un secret : jamais rendu, jamais envoyé.
       if (texte === null || contientSecret(texte)) {
         m.sql("UPDATE echanges SET cherche = 0, v_c = '' WHERE id = ? AND agent = ? AND texte_c = ?", x.id, x.agent, x.texte_c);
         m.compter(texte === null ? "conversation_illisibles" : "conversation_secrets_ecartes");
       } else if (texte.trim().length < BORNES_CONVERSATION.texteVectorise) m.sql("UPDATE echanges SET v_c = '' WHERE id = ? AND agent = ? AND texte_c = ?", x.id, x.agent, x.texte_c);
-      else lot.push({ ...x, texte });
+      else lot.push({ id: x.id, agent: x.agent, texte_c: x.texte_c, texte });
     }
     if (!lot.length) continue;
     let r: { vecteurs: number[][]; cout: number };
@@ -388,13 +436,27 @@ export async function vectoriser(m: Magasin): Promise<number> {
 
 /**
  * Les échanges des tâches qui ont lu ces documents (documents_lus), et ceux de leur tâche de départ quand elles ont été
- * confiées (une délégation) : plus jamais rendus par la recherche. À appeler avant que documents_lus ne s'efface.
+ * confiées (une délégation) : plus jamais rendus par la recherche, ni redonnés par le fil récent, leur vecteur oublié. À
+ * appeler avant que documents_lus ne s'efface.
  */
 export function oublierLecteurs(m: Magasin, par: "document" | "agent", valeur: number): void {
   const lecteurs = `SELECT tache FROM documents_lus WHERE ${par === "document" ? "document" : "agent"} = ?`;
   m.sql(
-    `UPDATE echanges SET cherche = 0 WHERE cherche = 1 AND (tache IN (${lecteurs}) OR tache IN (SELECT trace FROM taches WHERE trace IS NOT NULL AND id IN (${lecteurs})))`,
+    `UPDATE echanges SET cherche = 0, v_c = '' WHERE cherche = 1 AND (tache IN (${lecteurs}) OR tache IN (SELECT trace FROM taches WHERE trace IS NOT NULL AND id IN (${lecteurs})))`,
     valeur,
     valeur,
   );
+}
+
+/**
+ * Un agent supprimé (agents.supprimer, dans sa transaction, avant que ses tâches ne perdent leur fil) : les échanges du clone
+ * dont la demande l'a fait travailler (par la trace, ou `anciennes` : celles d'avant le schéma 21, reprise.anciennesDemandes),
+ * où sa réponse a pu être recopiée, comme pour un document supprimé.
+ */
+export function oublierAgent(m: Magasin, agent: number, anciennes: string[] = []): void {
+  m.sql(
+    "UPDATE echanges SET cherche = 0, v_c = '' WHERE agent = 1 AND cherche = 1 AND tache IN (SELECT trace FROM taches WHERE agent = ? AND trace IS NOT NULL)",
+    agent,
+  );
+  for (const id of anciennes) m.sql("UPDATE echanges SET cherche = 0, v_c = '' WHERE agent = 1 AND cherche = 1 AND tache = ?", id);
 }

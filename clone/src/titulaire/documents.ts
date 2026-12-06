@@ -799,7 +799,7 @@ export async function fichier(m: Magasin, id: number): Promise<{ nom: string; ty
 /**
  * Supprimer un document : sa ligne, son fichier, ses morceaux et leurs vecteurs, et le fil des tâches qui l'ont lu (ses
  * extraits y sont, documents_lus) ; les échanges de ces tâches, qui ont pu le citer, ne sont plus rendus par la recherche dans
- * la conversation (conversations.ts). Vrai s'il existait.
+ * la conversation ni redonnés par le fil récent (conversations.ts). Vrai s'il existait.
  */
 export function supprimer(m: Magasin, id: number): boolean {
   const d = m.sql<{ agent: number }>("SELECT agent FROM documents WHERE id = ?", id)[0];
@@ -819,7 +819,7 @@ export function supprimer(m: Magasin, id: number): boolean {
 /**
  * Tous les documents d'un agent, effacés : à appeler dans la transaction qui supprime l'agent (agents.supprimer). Le fil de
  * chaque tâche qui a lu l'un d'eux est vidé, celles du clone comprises quand il les lui a confiées (delegation.ts), et leurs
- * échanges ne sont plus rendus par la recherche dans la conversation.
+ * échanges ne sont plus rendus par la recherche dans la conversation ni redonnés par le fil récent.
  */
 export function effacerAgent(m: Magasin, agent: number): void {
   m.sql("UPDATE taches SET fil_c = NULL WHERE id IN (SELECT tache FROM documents_lus WHERE agent = ?)", agent);

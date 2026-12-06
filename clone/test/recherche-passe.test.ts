@@ -2,13 +2,15 @@
 // et par le sens, dans la seule conversation de l'agent qui cherche ; les échanges gardés chez MEGGA retrouvés gardent la
 // tâche sur les modèles maison (pas sur WhatsApp) ; un secret n'est jamais rendu ni vectorisé ; un échange effacé, ou qui citait
 // un document supprimé, disparaît ; les moitiés de tour, l'heure, les dates, les bornes ; un passé retrouvé est un contenu lu.
+// Le fil récent ne redonne rien de ce que la recherche écarte, et la recherche ne rend rien de ce qu'il montre ; la borne des
+// recherches et le passé lu tiennent à travers la reprise.
 
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { lireConfig } from "../commun/config";
 import { instanceDe } from "../src/porte/instances";
 import { OUTILS_AGENT, supprimer as supprimerAgent, tacheDe } from "../src/titulaire/agents";
-import { BORNES_CONVERSATION, borner, CHERCHER_CONVERSATION, chercher, outilConversation, vectoriser } from "../src/titulaire/conversations";
+import { BORNES_CONVERSATION, borner, CHERCHER_CONVERSATION, chercher, debutDuJour, outilConversation, vectoriser } from "../src/titulaire/conversations";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { DEMANDER_CHOIX } from "../src/titulaire/question";
 import { INDEX, SCHEMA } from "../src/titulaire/schema";
@@ -72,6 +74,24 @@ async function avecVecteurs<T>(m: VraiMagasin, vecteurs: Vecteurs, f: () => Prom
 const UN = Array.from({ length: 64 }, (_, i) => (i === 0 ? 1 : 0));
 /** Le même vecteur pour tout texte : tout est proche de tout par le sens. */
 const identiques: Vecteurs = async (x) => ({ vecteurs: x.textes.map(() => UN), cout: 1 });
+
+/** Un document déposé chez cet agent ; rend son numéro. */
+async function deposer(jeton: string, agent: number, nom: string, texte: string): Promise<number> {
+  const d = await SELF.fetch(`https://clone.megga.ai/agents/${agent}/documents`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${jeton}`, "content-type": "text/plain", "x-nom": encodeURIComponent(nom) },
+    body: new TextEncoder().encode(texte),
+  });
+  expect(d.status).toBe(201);
+  return ((await d.json()) as Json).id as number;
+}
+
+/** Les résultats d'outils renvoyés au modèle extérieur, tels qu'ils sont partis. */
+const resultatsPartis = async () =>
+  (await exterieurs())
+    .flatMap((x) => (JSON.parse(x.corps).messages as Json[]).flatMap((y) => (Array.isArray(y.content) ? (y.content as Json[]) : [])))
+    .filter((b) => b.type === "tool_result")
+    .map((b) => JSON.stringify(b.content));
 
 /** L'outil construit pour cet agent, appelé tel que le modèle l'appellerait. */
 const appeler = (o: Awaited<ReturnType<typeof outilConversation>>, entree: Json) => o!.executer({ type: "outil", id: "appel", nom: CHERCHER_CONVERSATION, entree }, "tache-essai");
@@ -168,7 +188,7 @@ describe("le cloisonnement", () => {
 });
 
 describe("les secrets et la classe A", () => {
-  it("4. un secret retiré n'est jamais retrouvé, ni envoyé à la vectorisation", { timeout: 30_000 }, async () => {
+  it("4. un secret retiré à l'écriture n'est ni gardé, ni retrouvé, ni vectorisé ; une demande qui en porte un n'est pas vectorisée", { timeout: 30_000 }, async () => {
     const { jeton, titulaire: t } = await inscrire("passe-secret@exemple.fr");
     const a = await creer(jeton, "Margaux");
     await demander(jeton, a, "Mon mot de passe Gmail est Tournesol-8841.");
@@ -293,7 +313,7 @@ describe("l'effacement", () => {
     expect(r.sens.map((x) => x.texte)).toEqual(["Message récent sans rapport."]);
   });
 
-  it("10. un agent supprimé pendant que l'échéance vectorise : aucune ligne recréée, aucun vecteur écrit", async () => {
+  it("10. un agent supprimé pendant l'appel aux vecteurs : l'échéance va au bout, sa conversation reste effacée, aucun vecteur n'est écrit", async () => {
     const { jeton, titulaire: t } = await inscrire("passe-agent-supprime@exemple.fr");
     const a = await creer(jeton, "Margaux");
     await demander(jeton, a, "Le chantier Wombat avance bien.");
@@ -314,22 +334,13 @@ describe("l'effacement", () => {
   it("11. un document supprimé, ou une pièce jointe : les échanges qui les citaient ne sont plus rendus, délégation comprise", { timeout: 30_000 }, async () => {
     const { jeton, titulaire: t } = await inscrire("passe-document@exemple.fr");
     const a = await creer(jeton, "Margaux");
-    const deposer = async (nom: string, texte: string) => {
-      const d = await SELF.fetch(`https://clone.megga.ai/agents/${a}/documents`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${jeton}`, "content-type": "text/plain", "x-nom": encodeURIComponent(nom) },
-        body: new TextEncoder().encode(texte),
-      });
-      expect(d.status).toBe(201);
-      return ((await d.json()) as Json).id as number;
-    };
     // Un document cherché par l'agent : sa réponse le cite.
-    const doc = await deposer("Notes.txt", "Le fournisseur Zanzibar livre lundi.");
+    const doc = await deposer(jeton, a, "Notes.txt", "Le fournisseur Zanzibar livre lundi.");
     expect((await demander(jeton, a, "OUTIL chercher_documents {\"requete\":\"Zanzibar\"}")).reponse).toContain("Zanzibar");
     await demander(jeton, a, "Merci.");
     expect(JSON.stringify(await vrai(t, (m) => chercher(m, a, "fournisseur Zanzibar")))).toContain("livre lundi");
     // Une pièce jointe (lot H : un document, sa tâche lectrice) et une délégation du clone à cet agent qui l'a lue.
-    const piece = await deposer("Piece.txt", "Facture Okapi de 300 euros.");
+    const piece = await deposer(jeton, a, "Piece.txt", "Facture Okapi de 300 euros.");
     await vrai(t, async (m) => {
       await inserer(m, a, [
         ["titulaire", "Range la facture Okapi.", 1, ancien(), "tache-piece"],
@@ -554,10 +565,19 @@ describe("le sens, les mots, le coût", () => {
     expect(await lignes(t, "SELECT COUNT(*) AS n FROM taches WHERE agent = ?", a)).toEqual([{ n: 0 }]);
   });
 
-  it("18. un titulaire en Strict : l'outil est offert dès son premier échange, et trouve", async () => {
+  it("18. un titulaire en Strict : l'accueil seul n'ouvre pas l'outil ; dès son premier échange hors de l'accueil, il l'a, et trouve", async () => {
     const { jeton, titulaire: t } = await inscrire("passe-strict@exemple.fr");
     expect((await appel("/confidentialite", jeton, { niveau: "strict" })).statut).toBe(200);
+    // Des échanges de l'accueil, hors du fil : ils ne suffisent pas à offrir l'outil.
+    await vrai(t, async (m) => {
+      const le = ancien();
+      for (const [auteur, texte] of [["titulaire", "Bonjour, je suis notaire."], ["clone", "Enchanté."]])
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES (?, 'accueil', ?, 0, ?, 1)", auteur, await m.c(texte, "echanges:texte"), le);
+    });
     await message(jeton, "Le notaire Okapi viendra jeudi.");
+    const premier = await maisons();
+    expect(premier.length).toBeGreaterThan(0);
+    for (const x of premier) expect(outilsDe(x.corps)).not.toContain(CHERCHER_CONVERSATION);
     expect(await lignes(t, "SELECT DISTINCT fil FROM echanges")).toEqual([{ fil: 0 }]);
     await viderJournaux();
     const r = await message(jeton, suite([[CHERCHER_CONVERSATION, { requete: "notaire" }]]));
@@ -567,5 +587,229 @@ describe("le sens, les mots, le coût", () => {
     expect(outilsDe(m[0].corps)).toContain(CHERCHER_CONVERSATION);
     expect(m.map((x) => x.corps).join("\n")).toContain("Okapi");
     expect(await compteur(t, "conversation_recherches_maison")).toBe(1);
+  });
+});
+
+describe("le fil récent et la recherche, ensemble", () => {
+  it("19. le fil récent ne redonne jamais ce que la recherche écarte : un document supprimé qu'il citait, un code recopié", { timeout: 30_000 }, async () => {
+    const { jeton, titulaire: t } = await inscrire("passe-fil-ecarte@exemple.fr");
+    const a = await creer(jeton, "Margaux");
+    const doc = await deposer(jeton, a, "Notes.txt", "Le fournisseur Zanzibar livre lundi.");
+    expect((await demander(jeton, a, "OUTIL chercher_documents {\"requete\":\"Zanzibar\"}")).reponse).toContain("Zanzibar");
+    expect((await appel(`/documents/${doc}`, jeton, undefined, "DELETE")).statut).toBe(200);
+    // Une réponse récente du clone qui recopie un code de vérification, et une autre sans rien à écarter.
+    await vrai(t, (m) =>
+      inserer(m, a, [
+        ["clone", "Votre code de vérification est 482913.", 1, Date.now() - 3600_000],
+        ["clone", "Le chantier Wombat avance.", 1, Date.now() - 3600_000],
+      ]),
+    );
+    await viderJournaux();
+    await demander(jeton, a, "Bonjour.");
+    const partis = (await exterieurs()).map((x) => x.corps).join("\n");
+    expect(partis).toContain("Wombat");
+    expect(partis).not.toContain("Zanzibar");
+    expect(partis).not.toContain("482913");
+  });
+
+  it("20. de bout en bout : ce que le fil récent montre n'est jamais rendu par la recherche de la même demande", async () => {
+    const { jeton, titulaire: t } = await inscrire("passe-jonction@exemple.fr");
+    await vrai(t, (m) =>
+      inserer(m, 1, [
+        ["titulaire", "Le chantier Wombat a commencé.", 1, ancien()],
+        ["titulaire", "Le chantier Wombat avance vite.", 1, Date.now() - 3600_000],
+      ]),
+    );
+    await viderJournaux();
+    const r = await message(jeton, suite([[CHERCHER_CONVERSATION, { requete: "chantier Wombat" }]]));
+    expect(r.actions).toEqual([{ outil: CHERCHER_CONVERSATION, decision: "lu" }]);
+    // Le récent est dans le fil redonné au modèle, l'ancien seulement dans le résultat de l'outil.
+    expect((await exterieurs())[0].corps).toContain("avance vite");
+    const resultats = (await resultatsPartis()).join("\n");
+    expect(resultats).toContain("a commencé");
+    expect(resultats).not.toContain("avance vite");
+  });
+});
+
+describe("les suites de la relecture", () => {
+  it("21. une réponse qui recopie un passé retrouvé suit le document que ce passé citait : supprimé, elle n'est plus rendue", { timeout: 30_000 }, async () => {
+    const { jeton, titulaire: t } = await inscrire("passe-recopie@exemple.fr");
+    const a = await creer(jeton, "Margaux");
+    const doc = await deposer(jeton, a, "Notes.txt", "Le fournisseur Zanzibar livre lundi.");
+    // A cite le document ; puis A sort du fil récent.
+    await demander(jeton, a, "OUTIL chercher_documents {\"requete\":\"Zanzibar\"}");
+    await lignes(t, "UPDATE echanges SET le = ? WHERE agent = ?", ancien(), a);
+    // B retrouve A et le recopie.
+    expect((await demander(jeton, a, outil("fournisseur Zanzibar"))).reponse).toContain("Zanzibar");
+    const [{ tache: b }] = await lignes(t, "SELECT tache FROM echanges WHERE agent = ? ORDER BY id DESC LIMIT 1", a);
+    expect(await lignes(t, "SELECT document FROM documents_lus WHERE tache = ?", b)).toEqual([{ document: doc }]);
+    const reponseB = (await lignes(t, "SELECT id FROM echanges WHERE tache = ? AND auteur = 'clone'", b))[0].id as number;
+    expect((await vrai(t, (m) => chercher(m, a, "Zanzibar"))).map((x) => x.id)).toContain(reponseB);
+
+    expect((await appel(`/documents/${doc}`, jeton, undefined, "DELETE")).statut).toBe(200);
+    expect(JSON.stringify(await vrai(t, (m) => chercher(m, a, "Zanzibar")))).not.toContain("Zanzibar");
+    expect(await lignes(t, "SELECT DISTINCT cherche, v_c FROM echanges WHERE tache = ?", b)).toEqual([{ cherche: 0, v_c: "" }]);
+    expect(await lignes(t, "SELECT fil_c FROM taches WHERE id = ?", b)).toEqual([{ fil_c: null }]);
+  });
+
+  it("22. une panne de déchiffrement ne marque rien : l'échéance revient, puis tout se retrouve ; une clé absente fait échouer l'échéance ; un clone coupé s'arrête", async () => {
+    const { jeton, titulaire: t } = await inscrire("passe-panne-cle@exemple.fr");
+    await message(jeton, "Le chantier Wombat avance bien.");
+    const etat = () => lignes(t, "SELECT cherche, v_c IS NULL AS sans FROM echanges ORDER BY id");
+    const intacts = [{ cherche: 1, sans: 1 }, { cherche: 1, sans: 1 }];
+    expect(await etat()).toEqual(intacts);
+    const plusTard = async () => (await lignes(t, "SELECT quand FROM echeances WHERE genre = 'conversations'"))[0]?.quand as number;
+
+    // Chaque déchiffrement en panne : rien n'est marqué illisible, la suite dans une heure.
+    await lignes(t, "DELETE FROM echeances WHERE genre = 'conversations'");
+    const enPanne = await vrai(t, async (m) => {
+      const d = m.d;
+      (m as unknown as { d: unknown }).d = () => Promise.reject(new Error("panne"));
+      try {
+        return await avecVecteurs(m, identiques, () => vectoriser(m));
+      } finally {
+        (m as unknown as { d: unknown }).d = d;
+      }
+    });
+    expect(enPanne).toBe(0);
+    expect(await etat()).toEqual(intacts);
+    expect(await plusTard()).toBeGreaterThan(Date.now() + 3000_000);
+    expect(await compteur(t, "conversation_dechiffrements_en_panne")).toBe(1);
+    expect(await compteur(t, "conversation_illisibles")).toBe(0);
+
+    // La clé de zone absente : l'échéance échoue (l'alarme la reprend plus tard), rien n'est marqué.
+    const absente = await vrai(t, async (m) => {
+      const version = m.brut("cle_version");
+      m.poser("cle_version", "v-absente");
+      try {
+        return await vectoriser(m).then(() => "fait", (e: Error) => e.message);
+      } finally {
+        if (version === null) m.sql("DELETE FROM reglages WHERE cle = 'cle_version'");
+        else m.poser("cle_version", version);
+      }
+    });
+    expect(absente).toBe("clé de zone absente");
+    expect(await etat()).toEqual(intacts);
+
+    // MEGGA a coupé le clone : rien n'est calculé, la suite dans une heure.
+    await lignes(t, "DELETE FROM echeances WHERE genre = 'conversations'");
+    await vrai(t, async (m) => m.poser("coupe_megga", 1));
+    expect(await vrai(t, (m) => avecVecteurs(m, identiques, () => vectoriser(m)))).toBe(0);
+    expect(await etat()).toEqual(intacts);
+    expect(await plusTard()).toBeGreaterThan(Date.now() + 3000_000);
+    await vrai(t, async (m) => m.poser("coupe_megga", 0));
+
+    // Tout rétabli : vectorisé, et retrouvé par le sens.
+    const r = await vrai(t, (m) => avecVecteurs(m, identiques, async () => ({ faits: await vectoriser(m), sens: (await chercher(m, 1, "zzz qqq")).map((x) => x.texte) })));
+    // « D'accord. », trop court, n'a pas de vecteur : ses mots suffisent.
+    expect(r.faits).toBe(1);
+    expect(r.sens).toContain("Le chantier Wombat avance bien.");
+    expect(await lignes(t, "SELECT COUNT(*) AS n FROM echanges WHERE cherche = 1 AND v_c IS NOT NULL")).toEqual([{ n: 2 }]);
+  });
+
+  it("23. hors du fil, seul ce qui a été traité sur les modèles maison garde la tâche chez MEGGA ; une ligne sans tâche, par prudence", async () => {
+    const { titulaire: t } = await inscrire("passe-route@exemple.fr");
+    const r = await vrai(t, async (m) => {
+      const le = ancien();
+      for (const [id, route] of [["t-exterieur", "exterieur"], ["t-maison", "maison"], ["t-sans-route", null]] as const)
+        m.sql("INSERT INTO taches (id, origine, gamme, etat, cree_le, route) VALUES (?, 'titulaire', 'standard', 'finie', ?, ?)", id, le, route);
+      await inserer(m, 1, [
+        ["clone", "Okapi, réponse de reprise partie dehors.", 0, le, "t-exterieur"],
+        ["clone", "Okapi, réponse restée chez MEGGA.", 0, le + 1, "t-maison"],
+        ["clone", "Okapi, réponse d'une tâche en panne.", 0, le + 2, "t-sans-route"],
+        ["clone", "Okapi, réponse d'attente.", 0, le + 3],
+        ["clone", "Wapiti, réponse dans le fil.", 1, le + 4, "t-exterieur"],
+        ["clone", "Wapiti, IBAN FR76 3000 6000 0112 3456 7890 189.", 1, le + 5, "t-exterieur"],
+      ]);
+      const vu = async (requete: string) => (await chercher(m, 1, requete)).map((x) => [x.texte, x.maison]);
+      return [...(await vu("Okapi")), ...(await vu("Wapiti"))];
+    });
+    expect(r).toEqual([
+      ["Okapi, réponse de reprise partie dehors.", false],
+      ["Okapi, réponse restée chez MEGGA.", true],
+      ["Okapi, réponse d'une tâche en panne.", true],
+      ["Okapi, réponse d'attente.", true],
+      ["Wapiti, réponse dans le fil.", false],
+      ["Wapiti, IBAN FR76 3000 6000 0112 3456 7890 189.", true],
+    ]);
+  });
+
+  it("24. la borne de deux recherches et le passé lu tiennent à travers la reprise", { timeout: 30_000 }, async () => {
+    const { jeton, titulaire: t } = await inscrire("passe-reprise@exemple.fr");
+    for (const [code, ecriture] of [["code-gmail", false], ["code-ecriture", true]] as const) {
+      const lien = new URL((await appel("/comptes/lien", jeton, { service: "gmail", ...(ecriture ? { ecriture: true } : {}) })).corps.url);
+      expect((await appel("/comptes/retour", jeton, { code, etat: lien.searchParams.get("state") })).statut).toBe(200);
+    }
+    await vrai(t, async (m) => {
+      const le = ancien();
+      await inserer(m, 1, [["titulaire", "Le notaire Okapi a envoyé l'acte.", 1, le], ["clone", "Je l'ai rangé.", 1, le]]);
+    });
+    await viderJournaux();
+    const ENVOI2 = { ...ENVOI, sujet: "Acte signé" };
+    const r = await message(
+      jeton,
+      suite([
+        [CHERCHER_CONVERSATION, { requete: "notaire acte" }],
+        [CHERCHER_CONVERSATION, { requete: "notaire" }],
+        ["envoyer_mail", ENVOI],
+        "FIN",
+        [CHERCHER_CONVERSATION, { requete: "acte" }],
+        ["envoyer_mail", ENVOI2],
+        "FIN",
+      ]),
+    );
+    expect(r.actions.map((x: Json) => x.decision)).toEqual(["lu", "lu", "proposer"]);
+    const [tache] = await lignes(t, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le DESC LIMIT 1");
+    expect((await appel(`/a-valider/${r.actions[2].aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+    await jouer(t, "reprise");
+    expect(await lignes(t, "SELECT etat, nombre FROM reprises WHERE tache = ?", tache.id)).toEqual([{ etat: "attend", nombre: 1 }]);
+    // La troisième recherche, dans la reprise : refusée.
+    expect(await compteur(t, "conversation_recherches")).toBe(2);
+    expect(await compteur(t, "conversation_recherches_refusees")).toBe(1);
+    // Le passé lu avant le gel compte encore : l'envoi de la reprise attend l'accord, au motif « contenu » (jamais en lot), que
+    // seul un contenu lu donne à une demande du titulaire.
+    expect(await lignes(t, "SELECT outil, motif FROM a_valider ORDER BY id")).toEqual([
+      { outil: "envoyer_mail", motif: "contenu" },
+      { outil: "envoyer_mail", motif: "contenu" },
+    ]);
+  });
+
+  it("25. un agent supprimé : les échanges du clone dont la demande l'a fait travailler ne sont plus rendus", { timeout: 30_000 }, async () => {
+    const { jeton, titulaire: t } = await inscrire("passe-agent-oublie@exemple.fr");
+    const a = await creer(jeton, "Margaux");
+    await message(jeton, suite([["confier", { agent: a, demande: "Où en est le chantier Wombat ?" }]]));
+    const [{ trace }] = await lignes(t, "SELECT trace FROM taches WHERE agent = ?", a);
+    expect(await lignes(t, "SELECT COUNT(*) AS n FROM echanges WHERE agent = 1 AND tache = ?", trace)).toEqual([{ n: 2 }]);
+    await vrai(t, (m) => inserer(m, 1, [["titulaire", "Le chantier Wombat de la rue Haute.", 1, ancien(), "sans-rapport"]]));
+    expect((await vrai(t, (m) => chercher(m, 1, "chantier Wombat"))).length).toBe(3);
+    expect(await vrai(t, (m) => supprimerAgent(m, a))).toEqual({ supprime: true });
+    expect((await vrai(t, (m) => chercher(m, 1, "chantier Wombat"))).map((x) => x.texte)).toEqual(["Le chantier Wombat de la rue Haute."]);
+    expect(await lignes(t, "SELECT DISTINCT cherche, v_c FROM echanges WHERE tache = ?", trace)).toEqual([{ cherche: 0, v_c: "" }]);
+  });
+
+  it("26. le premier jour d'une période : minuit dans le fuseau, ou la première heure qui existe quand l'heure d'été saute minuit", () => {
+    expect(debutDuJour("2026-09-06", "America/Santiago")).toBe(Date.UTC(2026, 8, 6, 4));
+    expect(debutDuJour("2026-09-07", "America/Santiago")).toBe(Date.UTC(2026, 8, 7, 3));
+    expect(debutDuJour("2026-04-05", "America/Santiago")).toBe(Date.UTC(2026, 3, 5, 4));
+    expect(debutDuJour("2026-11-03", "Europe/Paris")).toBe(Date.UTC(2026, 10, 2, 23));
+    expect(debutDuJour("2026-03-29", "Europe/Paris")).toBe(Date.UTC(2026, 2, 28, 23));
+    expect(debutDuJour("2026-11-03", "Nulle/Part")).toBe(Date.UTC(2026, 10, 3));
+    expect(debutDuJour("2026-02-30", "Europe/Paris")).toBeNull();
+  });
+
+  it("27. une instance pas encore née, construite sous la version 23 : la colonne manquante dit sa version", async () => {
+    const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v23"));
+    await runInDurableObject(vierge, async (o, etat) => {
+      etat.storage.sql.exec("DROP INDEX echanges_sans_vecteur");
+      etat.storage.sql.exec("ALTER TABLE echanges DROP COLUMN v_c");
+      etat.storage.sql.exec("ALTER TABLE echanges DROP COLUMN cherche");
+      etat.storage.sql.exec(SCHEMA);
+      (o as unknown as { migrer(): void }).migrer();
+      etat.storage.sql.exec(INDEX);
+      const noms = etat.storage.sql.exec("SELECT name FROM pragma_table_info('echanges')").toArray().map((c) => c.name);
+      expect(noms).toEqual(expect.arrayContaining(["v_c", "cherche"]));
+      expect(etat.storage.sql.exec("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'echanges_sans_vecteur'").one().n).toBe(1);
+      expect(etat.storage.sql.exec("SELECT COUNT(*) AS n FROM reglages WHERE cle = 'schema'").one().n).toBe(0);
+    });
   });
 });

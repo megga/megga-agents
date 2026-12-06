@@ -24,7 +24,7 @@ import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
 import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
-import { borner, FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
+import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
 import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
@@ -329,6 +329,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines WHERE agent = ?", id);
+    // Les échanges du clone de ces mêmes demandes : plus rendus par la recherche dans la conversation (conversations.ts).
+    oublierAgent(m, id, anciennes);
     // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
     reprise.effacerAgent(m, id, anciennes);
     effacerAgent(m, id);
