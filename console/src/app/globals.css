@@ -569,6 +569,9 @@
   --c-flottant: #ffffff;
   --c-fenetre: #ffffff;
   --c-jauge-fond: #dce5f1;
+  /* Le papier d'une page et son ombre (la toile, .pj-ap et .doc-vue img), les mêmes dans les deux thèmes. */
+  --c-blanc: #ffffff;
+  --c-ombre-doc: rgba(1, 7, 20, 0.12);
   /* Les liserés : un seul point d'écran, d'une encre très légère. */
   --c-lisere: rgba(1, 7, 20, 0.065);
   color-scheme: light;
@@ -949,4 +952,48 @@
 @media (prefers-reduced-motion: reduce) {
   .logiciel-clone :is(.ag-fiche, .ag-fiche > *, .ag-fiche.sort, .ag-fiche.sort > *, .nv-voile, .nv-fen, .nv-voile.sort, .nv-voile.sort .nv-fen, .nv-av > img, .nv-liste) { animation: none; }
   .logiciel-clone .nv-src::before { transition: none; }
+}
+
+/*
+ * Les pièces jointes d'un message (lot H), reprises de la toile « Logiciel du clone » (Main : .joindre, .pj-*, .doc-msg) : le
+ * trombone à gauche du champ ; le plateau des pièces au-dessus, qui défile dans sa largeur ; chaque pièce dans sa bulle, sa
+ * vignette (l'image même pour une photo) et sa barre d'envoi ; un clic l'ouvre (components/clone/pieces.tsx). Aucun liseré,
+ * aucun point d'état.
+ */
+.logiciel-clone .joindre { margin-left: -12px; }
+.logiciel-clone .pj-plateau { max-width: 720px; margin: 0 auto 8px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.logiciel-clone .pj-plateau::-webkit-scrollbar { display: none; }
+.logiciel-clone .pj { flex: none; display: flex; align-items: center; gap: 10px; min-width: 200px; max-width: 280px; height: 56px; padding: 0 6px 0 8px; border-radius: 16px; background: var(--c-carte); }
+.logiciel-clone .pj-ap { flex: none; width: 32px; height: 40px; border-radius: 5px; background: var(--c-blanc); overflow: hidden; }
+.logiciel-clone .pj-ap img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.logiciel-clone .pj.err .pj-ap { opacity: 0.45; }
+.logiciel-clone .pj-x { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--c-texte-3); cursor: pointer; }
+.logiciel-clone .pj-x:hover { background: var(--c-champ); color: var(--c-texte); }
+.logiciel-clone .f-doc-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.logiciel-clone .f-doc-txt b { font: 500 14px/20px var(--font-poppins), sans-serif; color: var(--c-texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logiciel-clone .f-doc-txt > span { font: 400 12.5px/17px var(--font-poppins), sans-serif; color: var(--c-texte-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logiciel-clone .pj .f-doc-txt > span.err { color: var(--c-rouge-texte); }
+.logiciel-clone .doc-msg { position: relative; display: flex; flex-direction: column; width: 272px; max-width: 100%; border-radius: 16px; overflow: hidden; background: var(--c-carte); }
+.logiciel-clone .doc-ouvrir { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: none; cursor: zoom-in; }
+.logiciel-clone .doc-ouvrir:focus { outline: none; }
+.logiciel-clone .doc-ouvrir:focus-visible { box-shadow: 0 0 0 2px var(--c-texte); }
+.logiciel-clone .doc-vue { display: flex; justify-content: center; align-items: flex-start; height: 164px; padding-top: 16px; overflow: hidden; background: color-mix(in srgb, var(--c-texte) 7%, var(--c-carte)); }
+.logiciel-clone .doc-vue img { display: block; width: 172px; height: 172px; border-radius: 6px; background: var(--c-blanc); box-shadow: 0 8px 22px var(--c-ombre-doc); }
+.logiciel-clone .doc-msg.photo .doc-vue { height: 180px; padding: 0; }
+.logiciel-clone .doc-msg.photo .doc-vue img { width: 100%; height: 100%; border-radius: 0; object-fit: cover; box-shadow: none; }
+.logiciel-clone .doc-pied { padding: 10px 14px 11px; }
+.logiciel-clone .msg-moi .doc-msg { width: auto; min-width: 272px; max-width: calc(100% + 20px); background: var(--c-eleve); margin: 4px -10px -4px; }
+.logiciel-clone .msg-moi .doc-msg .doc-vue { background: color-mix(in srgb, var(--c-texte) 6%, var(--c-eleve)); }
+.logiciel-clone .msg-moi p + .doc-msg { margin-top: 10px; }
+.logiciel-clone .pj-barre { display: block; height: 3px; margin: 0; background: var(--c-champ); }
+.logiciel-clone .pj-barre i { display: block; height: 100%; width: var(--p, 0%); border-radius: 0 3px 3px 0; background: var(--c-accent); transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+@container (width < 700px) {
+  .logiciel-clone .pj-plateau { margin-bottom: 6px; }
+  .logiciel-clone .pj { min-width: 180px; max-width: 240px; }
+}
+@container (width <= 360px) {
+  .logiciel-clone .msg-moi .doc-msg { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logiciel-clone .pj-barre i { transition: none; }
 }

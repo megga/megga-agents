@@ -169,6 +169,31 @@ export const TC = {
   sansReponse: "Pas encore de réponse.",
   enAttente: "Votre clone écrit",
   reglages: "Réglages",
+  // Les pièces jointes d'un message (lot H ; toile, Main : .joindre, .pj-plateau, .doc-msg)
+  pieces: {
+    joindre: "Joindre un document",
+    plateau: "Pièces jointes",
+    retirer: (nom: string) => `Supprimer ${nom}`,
+    envoi: "Envoi",
+    /** Le bouton qui ouvre une pièce du fil, et celui qui ferme son aperçu (la toile, docOuvrirLib et .vd-x). */
+    ouvrir: (nom: string) => `Voir l’aperçu de ${nom}`,
+    fermerApercu: "Fermer l’aperçu",
+    /** Le genre affiché, tiré de l'extension (la toile, typeDoc) ; une autre extension s'affiche en capitales, 3 lettres au plus. */
+    genres: { pdf: "PDF", doc: "DOC", docx: "DOC", txt: "DOC", rtf: "DOC", odt: "DOC", xls: "XLS", xlsx: "XLS", csv: "XLS", png: "PNG", jpg: "JPG", jpeg: "JPG", webp: "JPG", gif: "JPG", heic: "JPG" } as Record<string, string>,
+    /** La toile sépare le genre et la taille d'un point médian, exclu des textes de la console : la virgule le remplace, à trancher. */
+    meta: (genre: string, taille: string) => `${genre}, ${taille}`,
+    /** La taille d'un fichier (la toile, tailleTxt). */
+    taille: (o: number) => (o < 1024 ? `${o} o` : o < 1048576 ? `${Math.round(o / 1024)} Ko` : `${(o / 1048576).toFixed(1).replace(".", ",")} Mo`),
+    tropLourde: (mo: number) => `Plus de ${mo} Mo`,
+    typeRefuse: "Type non pris en charge",
+    illisible: "Illisible",
+    // Pas dans la toile : à valider par Julien (repris de textes existants)
+    nomInvalide: "Vérifiez les champs.",
+    tropDePieces: "Vérifiez les champs.",
+    tropLourdes: "Vérifiez les champs.",
+    /** Les documents de l'agent, ou du compte, pleins (repris de etatsSource.plafond). */
+    documentsPleins: "Limite atteinte",
+  },
   // La coquille du logiciel (toile, Rail et barre du bas ; lot 5 de l'audit)
   vosAgents: "Vos agents",
   navigation: "Navigation",

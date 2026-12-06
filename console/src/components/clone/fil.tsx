@@ -5,6 +5,7 @@ import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
+import { BoutonJoindre } from "./pieces";
 import { PREMIER } from "@/lib/clone-agents";
 import { useAgents, useCouleurClone } from "./agents";
 import { useProfilClone, VisageClone } from "./mascotte";
@@ -33,9 +34,20 @@ export function MessageClone({ children, cartes }: { children?: React.ReactNode;
   );
 }
 
-/** Vous parlez : votre bulle, à droite. */
-export function MessageMoi({ children }: { children: React.ReactNode }) {
-  return <div className="max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">{children}</div>;
+/** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
+export function MessageMoi({ children, pieces }: { children: React.ReactNode; pieces?: React.ReactNode }) {
+  return (
+    <div className="msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">
+      {pieces ? (
+        <>
+          {children ? <p className="m-0">{children}</p> : null}
+          {pieces}
+        </>
+      ) : (
+        children
+      )}
+    </div>
+  );
 }
 
 /** Le clone écrit : ses trois points, dans sa bulle. */
@@ -51,14 +63,18 @@ export function CloneEcrit() {
   );
 }
 
-/** La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). */
+/**
+ * La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). joindre : le
+ * trombone à gauche (lot H) ; plateau : les pièces qui attendent, au-dessus du champ.
+ */
 export const Saisie = forwardRef<
   HTMLTextAreaElement,
-  { texte: string; ecrire: (t: string) => void; envoyer: () => void; peutEnvoyer: boolean }
->(function Saisie({ texte, ecrire, envoyer, peutEnvoyer }, zone) {
+  { texte: string; ecrire: (t: string) => void; envoyer: () => void; peutEnvoyer: boolean; joindre?: (fichiers: File[]) => void; plateau?: React.ReactNode }
+>(function Saisie({ texte, ecrire, envoyer, peutEnvoyer, joindre, plateau }, zone) {
   const orthographe = useOrthographe();
   return (
     <div className="flex-none px-6 pt-2 pb-6 @max-[700px]:px-3 @max-[700px]:pt-1 @max-[700px]:pb-3">
+      {plateau}
       <form
         className="mx-auto flex min-h-14 max-w-[720px] items-end gap-1.5 rounded-[28px] bg-c-carte py-2 pr-2 pl-5"
         onSubmit={(ev) => {
@@ -66,6 +82,7 @@ export const Saisie = forwardRef<
           envoyer();
         }}
       >
+        {joindre && <BoutonJoindre choisir={joindre} />}
         <textarea
           ref={zone}
           rows={1}

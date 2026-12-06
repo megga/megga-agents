@@ -25,7 +25,9 @@ export type NomIconeClone =
   | "coche"
   | "copier"
   | "avis"
-  | "fermer";
+  | "fermer"
+  | "trombone"
+  | "retirer";
 
 const C = "currentColor";
 
@@ -273,12 +275,28 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       <rect x="8" y="8" width="14" height="14" rx="4.2" fill={C} />
     </>
   ),
+  // Font Awesome 6 Solid, comme la toile depuis le 04.12.2026 (Main : .joindre et .pj-x), dans leur propre cadre (CADRES).
+  trombone: (
+    <path
+      d="M364.2 83.8c-24.4-24.4-64-24.4-88.4 0l-184 184c-42.1 42.1-42.1 110.3 0 152.4s110.3 42.1 152.4 0l152-152c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-152 152c-64 64-167.6 64-231.6 0s-64-167.6 0-231.6l184-184c46.3-46.3 121.3-46.3 167.6 0s46.3 121.3 0 167.6l-176 176c-28.6 28.6-75 28.6-103.6 0s-28.6-75 0-103.6l144-144c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-144 144c-6.7 6.7-6.7 17.7 0 24.4s17.7 6.7 24.4 0l176-176c24.4-24.4 24.4-64 0-88.4"
+      fill={C}
+    />
+  ),
+  retirer: (
+    <path
+      d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7L86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256L41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3l105.4 105.3c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256z"
+      fill={C}
+    />
+  ),
 };
+
+/** Le cadre d'une icône Font Awesome (la toile garde le sien) ; les autres sont dessinées sur 24 × 24. */
+const CADRES: Partial<Record<NomIconeClone, string>> = { trombone: "-96 -64 640 640", retirer: "-128 -64 640 640" };
 
 /** Une icône, carrée, à la taille donnée par sa classe (size-5 par défaut). */
 export function IconeClone({ nom, className = "size-5" }: { nom: NomIconeClone; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={`block flex-none ${className}`}>
+    <svg viewBox={CADRES[nom] ?? "0 0 24 24"} aria-hidden="true" focusable="false" className={`block flex-none ${className}`}>
       {TRACES[nom]}
     </svg>
   );

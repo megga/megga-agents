@@ -74,11 +74,19 @@ export class RefusPorte extends Error {
   readonly champ?: string;
   /** Un achat de crédits en panne, dont la porte sait que rien n'a été prélevé (une autre clé peut repartir). */
   readonly rienPreleve: boolean;
-  constructor(statut: number, message: string, champ?: string, rienPreleve = false) {
+  /**
+   * Le code du refus, quand la porte en donne un : une pièce jointe refusée (lot H) rend { erreur: <code>, champ: "pieces",
+   * rang } (clone/commun/pieces.ts) ; et le rang de la pièce en cause.
+   */
+  readonly code?: string;
+  readonly piece?: number;
+  constructor(statut: number, message: string, champ?: string, rienPreleve = false, detail: { code?: string; piece?: number } = {}) {
     super(message);
     this.statut = statut;
     this.champ = champ;
     this.rienPreleve = rienPreleve;
+    this.code = detail.code;
+    this.piece = detail.piece;
   }
 }
 
@@ -232,12 +240,26 @@ async function avecPreuve(titulaire: string, base: string, forte: number | undef
   return s.jeton;
 }
 
+/**
+ * Un formulaire au clone d'un titulaire (multipart/form-data : un message et ses pièces jointes, lot H), au nom du titulaire,
+ * avec la même session et la même preuve qu'auClone : seul le corps change, que fetch écrit avec sa frontière. Son corps JSON,
+ * ou RefusPorte.
+ */
+export function auCloneFormulaire<T>(titulaire: string, chemin: string, formulaire: FormData, env: Env = process.env, delaiMs = 20_000): Promise<T> {
+  return appel<T>(titulaire, chemin, formulaire, { env, delaiMs });
+}
+
 async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<T> {
   const r = await reponseDuClone(titulaire, chemin, corps, o);
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
-    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown };
-    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true);
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown };
+    const code = c.code ?? (c.champ === "pieces" ? c.erreur : undefined);
+    const detail = {
+      ...(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? { code } : {}),
+      ...(Number.isInteger(c.rang) && (c.rang as number) >= 0 && (c.rang as number) < 100 ? { piece: c.rang as number } : {}),
+    };
+    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true, detail);
   }
   return r.json() as Promise<T>;
 }
@@ -245,11 +267,13 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
 /** La réponse brute du clone à un appel au nom du titulaire, sa session redemandée une fois si elle est refusée. */
 async function reponseDuClone(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<Response> {
   const { env, delaiMs, methode, forte } = o;
+  // Un formulaire part tel quel : fetch pose son type, avec sa frontière ; il se relit à l'identique si la session est redemandée.
+  const formulaire = corps instanceof FormData;
   const appeler = (jeton: string) =>
     fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
       method: methode ?? (corps === undefined ? "GET" : "POST"),
-      headers: { authorization: `Bearer ${jeton}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
-      body: corps === undefined ? undefined : JSON.stringify(corps),
+      headers: { authorization: `Bearer ${jeton}`, ...(corps === undefined || formulaire ? {} : { "content-type": "application/json" }) },
+      body: corps === undefined ? undefined : formulaire ? corps : JSON.stringify(corps),
       signal: AbortSignal.timeout(delaiMs),
     });
   const jeton = await sessionDe(titulaire, env);
@@ -283,6 +307,35 @@ export async function imageDuClone(titulaire: string, chemin: string, env: Env =
   }
   const octets = await r.arrayBuffer();
   return octets.byteLength > 0 && octets.byteLength <= 400_000 ? { type, octets } : null;
+}
+
+/**
+ * Un document que le clone garde pour son titulaire (une pièce jointe, lot H : GET /documents/:id de la porte), en flux : ni
+ * gardé ni lu en entier ici. Son type et sa taille annoncés, avec le flux ; null s'il n'existe pas. RefusPorte sur un autre
+ * refus. Le délai couvre la lecture du flux entier, au pas du navigateur qui le reçoit (2 minutes).
+ */
+export async function documentDuClone(
+  titulaire: string,
+  chemin: string,
+  env: Env = process.env,
+  delaiMs = 120_000,
+): Promise<{ type: string; taille: number | null; disposition: string | null; flux: ReadableStream<Uint8Array> } | null> {
+  const r = await reponseDuClone(titulaire, chemin, undefined, { env, delaiMs });
+  if (r.status === 404) {
+    await r.body?.cancel();
+    return null;
+  }
+  if (!r.ok || !r.body) {
+    await r.body?.cancel();
+    throw new RefusPorte(r.status, `porte ${r.status}`);
+  }
+  const taille = Number(r.headers.get("content-length"));
+  return {
+    type: (r.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase(),
+    taille: Number.isSafeInteger(taille) && taille >= 0 ? taille : null,
+    disposition: r.headers.get("content-disposition"),
+    flux: r.body,
+  };
 }
 
 /** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte). */

@@ -1,19 +1,30 @@
 import { auClone, RefusPorte } from "@/lib/clone";
+import { piecesDe } from "@/lib/clone-pieces";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // La conversation du titulaire avec son clone (lot C1.5b) : lue à la porte, au nom du titulaire seul ; la console n'en garde
-// rien. ?avant=<id> pour remonter.
+// rien. ?avant=<id> pour remonter. Les pièces jointes d'un message (lot H) : leur nom, leur taille et leur type, relus
+// (lib/clone-pieces.ts) ; jamais leur contenu, que la porte ne rend pas.
 
-type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string };
+type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; pieces?: unknown };
 const refus = (statut: number) => Response.json({ erreur: TC.erreurGenerale }, { status: statut, headers: { "cache-control": "no-store" } });
+
+/** Un échange tel que la porte le rend, ses pièces relues ; sans pièce, le champ n'est pas rendu. */
+function avecPieces(e: Echange): Echange {
+  if (!e || typeof e !== "object" || e.pieces === undefined) return e;
+  const { pieces, ...reste } = e;
+  const l = piecesDe(pieces);
+  return l.length ? { ...reste, pieces: l } : reste;
+}
 
 export async function GET(requete: Request): Promise<Response> {
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   const avant = Number(new URL(requete.url).searchParams.get("avant"));
   try {
-    const echanges = await auClone<Echange[]>(t.lien.titulaire, `/conversation${Number.isInteger(avant) && avant > 0 ? `?avant=${avant}` : ""}`);
+    const lus = await auClone<Echange[]>(t.lien.titulaire, `/conversation${Number.isInteger(avant) && avant > 0 ? `?avant=${avant}` : ""}`);
+    const echanges = Array.isArray(lus) ? lus.map(avecPieces) : [];
     return Response.json({ echanges }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     console.error("conversation du clone :", e instanceof RefusPorte ? e.statut : "panne");
