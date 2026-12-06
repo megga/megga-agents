@@ -220,6 +220,14 @@ export const CHEMINS_FACTEURS = [
  */
 export const CHEMINS_PREUVE_CLONE = [...CHEMINS_FACTEURS, "/change-password", "/passkey/update-passkey"];
 
+/**
+ * Pour un membre de l'équipe de MEGGA (interne, sans clone), toute modification du compte attend sa preuve de moins de 10
+ * minutes, sans exception (décisions de Julien du 26.11.2026) : les facteurs forts, même le premier ; le mot de passe (l'actuel
+ * en plus) ; le nom et la photo (/update-user, que les routes de Mon compte appellent aussi) ; le nom d'une clé ; l'adresse
+ * (/change-email reste fermé par Better Auth : l'adresse change par api/admin/compte/courriel). Se déconnecter n'en demande pas.
+ */
+export const CHEMINS_PREUVE_EQUIPE = [...CHEMINS_PREUVE_CLONE, "/update-user", "/change-email"];
+
 /** Ce qu'un compte a comme facteurs forts : au moins une clé d'accès, la double authentification posée. */
 export async function facteursDe(b: Base, utilisateur: string): Promise<Facteurs> {
   const cle = !!(await b.un('SELECT id FROM passkey WHERE "userId" = ?', utilisateur));
@@ -239,16 +247,49 @@ export async function clesDe(b: Base, utilisateur: string): Promise<{ id: string
 type Preuves = { preuveLe?: unknown; forteLe?: unknown; createdAt?: unknown };
 
 /**
- * La preuve qu'attend un geste sur les facteurs forts (CHEMINS_FACTEURS), ou le refus PREUVE_ATTENDUE. Un compte de clone sans
- * clé ni application la donne par un code reçu à son courriel (api/clone/preuve, décision de Julien du 26.11.2026), ou par le
- * code de son inscription, juste vérifié ; un compte d'entreprise sans facteur fort n'en a pas besoin, sauf pour poser une clé
+ * À qui s'applique quelle règle de la preuve : un compte de clone, un membre de l'équipe de MEGGA (interne, sans clone), ou un
+ * autre compte (une entreprise, un externe de l'admin).
+ */
+export type ReglePreuve = "clone" | "equipe" | "autre";
+
+/** La règle de la preuve d'un compte (ReglePreuve) : le clone d'abord, puis l'équipe. */
+export async function reglePreuveDe(b: Base, utilisateur: string): Promise<ReglePreuve> {
+  if (await cloneDe(b, utilisateur)) return "clone";
+  return (await estMembreEquipe(b, utilisateur)) ? "equipe" : "autre";
+}
+
+/**
+ * La preuve qu'attend un geste sur le compte, ou le refus PREUVE_ATTENDUE. Un compte de clone sans clé ni application la donne
+ * par un code reçu à son courriel (api/clone/preuve, décision de Julien du 26.11.2026), ou par le code de son inscription,
+ * juste vérifié ; un membre de l'équipe sans clé ni application, par un code reçu à son adresse (api/admin/compte/preuve), et
+ * sans aucune exception (CHEMINS_PREUVE_EQUIPE) ; un autre compte sans facteur fort n'en a pas besoin, sauf pour poser une clé
  * plus de 10 minutes après sa connexion.
  */
-export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now(), clone = false): Promise<void> {
+export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now(), regle: ReglePreuve = "autre"): Promise<void> {
   if (recente(s.session.preuveLe, maintenant) || recente(s.session.forteLe, maintenant)) return;
-  const f = await facteursDe(b, s.user.id);
-  if (!clone && !f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
+  if (regle === "autre") {
+    const f = await facteursDe(b, s.user.id);
+    if (!f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
+  }
   throw new APIError("FORBIDDEN", { code: PREUVE_ATTENDUE, message: T.preuveAttendue });
+}
+
+/**
+ * Une session de ce compte déjà ouverte dans ce navigateur (le témoin de session de la requête, une session qui vit et
+ * n'attend pas le code reçu par e-mail) : une clé d'accès ou un code donnés là sont une preuve, pas une connexion. Lu dans la
+ * table, sans toucher au contexte de Better Auth.
+ */
+async function sessionOuverteDe(b: Base, utilisateur: string, ctx: { getSignedCookie?: unknown; context?: unknown } | null | undefined): Promise<boolean> {
+  try {
+    const c = ctx as { getSignedCookie: (nom: string, secret: string) => Promise<string | null | false>; context: { secret: string; authCookies: { sessionToken: { name: string } } } };
+    if (typeof c?.getSignedCookie !== "function" || !c.context?.authCookies) return false;
+    const jeton = await c.getSignedCookie(c.context.authCookies.sessionToken.name, c.context.secret);
+    if (!jeton) return false;
+    const l = await b.un<{ userId: string; expiresAt: unknown; codeAttendu: unknown }>('SELECT "userId", "expiresAt", "codeAttendu" FROM session WHERE token = ?', jeton);
+    return !!l && l.userId === utilisateur && (enMs(l.expiresAt) ?? 0) > Date.now() && !l.codeAttendu;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -600,7 +641,11 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
             // Les marques de la preuve, la ville de l'appareil ; jamais l'adresse IP (la limite de débit la lit dans la requête).
             const { ville } = contexteDe(ctx.headers ?? ctx.request?.headers);
             const attente = (await attendCodeMail(b, s.userId, ctx)) ? { codeAttendu: true } : {};
-            return { data: { ...s, ...marquesDeSession(ctx.path), ipAddress: null, ...(ville ? { ville } : {}), ...attente } };
+            // Pour un membre de l'équipe, la preuve de la connexion ne compte pas : une clé ou un code ne marquent la session
+            // neuve que donnés dans une session déjà ouverte (la fenêtre de la preuve), jamais à l'entrée.
+            const equipe = (await estMembreEquipe(b, s.userId)) && !(await cloneDe(b, s.userId));
+            const marques = equipe && !(await sessionOuverteDe(b, s.userId, ctx)) ? {} : marquesDeSession(ctx.path);
+            return { data: { ...s, ...marques, ipAddress: null, ...(ville ? { ville } : {}), ...attente } };
           },
           after: async (s) => noterSansBloquer(b, s.userId),
         },
@@ -633,21 +678,22 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           if (!s) return;
           if (await estMembreEquipe(b, s.user.id)) throw new APIError("FORBIDDEN", { code: EQUIPE_SANS_FOURNISSEUR, message: T.connexionParMotDePasse });
           if (!(await cloneDe(b, s.user.id))) throw new APIError("FORBIDDEN", { code: ADRESSE_DEJA_INSCRITE, message: TC.erreurGenerale });
-          await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), true);
+          await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), "clone");
           await addOAuthServerContext({ [LIEN_VOULU]: s.user.id });
           return;
         }
-        if (CHEMINS_PREUVE_CLONE.includes(ctx.path) || ctx.path === "/update-user") {
+        if (CHEMINS_PREUVE_EQUIPE.includes(ctx.path)) {
           const s = await getSessionFromCtx(ctx).catch(() => null);
           // Sans session, l'extension refuse d'elle-même.
           if (!s) return;
-          const clone = !!(await cloneDe(b, s.user.id));
+          const regle = await reglePreuveDe(b, s.user.id);
+          const preuves = s as { user: { id: string }; session: Preuves };
           // Le prénom d'un clone change aussi dans son instance : seulement par la console (api/clone/nom).
-          if (ctx.path === "/update-user") {
-            if (clone) throw new APIError("FORBIDDEN", { code: "PAR_LA_CONSOLE", message: TC.nomParSecurite });
-            return;
-          }
-          if (clone || CHEMINS_FACTEURS.includes(ctx.path)) await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), clone);
+          if (ctx.path === "/update-user" && regle === "clone") throw new APIError("FORBIDDEN", { code: "PAR_LA_CONSOLE", message: TC.nomParSecurite });
+          // Un membre de l'équipe : toujours sa preuve, même appelé directement (sans les routes de Mon compte).
+          if (regle === "equipe") return exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
+          if (!CHEMINS_PREUVE_CLONE.includes(ctx.path)) return;
+          if (regle === "clone" || CHEMINS_FACTEURS.includes(ctx.path)) await exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
           return;
         }
         if (ctx.path !== "/sign-out") return;

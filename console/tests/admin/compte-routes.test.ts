@@ -8,6 +8,7 @@ import { lireJournal } from "@/lib/admin/journal";
 import { lirePhoto } from "@/lib/admin/photo";
 import { TA } from "@/lib/admin/textes";
 import { optionsAuth } from "@/lib/auth";
+import { PREUVE_ATTENDUE, PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, membre } from "./aides";
@@ -60,10 +61,20 @@ async function connecterAvecCode(courriel: string): Promise<string> {
 
 const reussit = async (courriel: string, motDePasse: string) => connecter(courriel, motDePasse).then(() => true, () => false);
 
-/** Un membre de l'admin, inscrit par Better Auth. */
-async function membreInscrit(courriel = "chef@megga.test") {
+/**
+ * La preuve d'identité de moins de 10 minutes, donnée dans cette session (par la clé, le code de l'application ou de secours,
+ * ou le code reçu par e-mail : essayés dans compte-preuve.test.ts).
+ */
+async function prouver(cookie: string): Promise<void> {
+  const s = await etat.auth.api.getSession({ headers: new Headers({ cookie }) });
+  await (await etat.auth.$context).internalAdapter.updateSession(s!.session.token, { preuveLe: new Date() });
+}
+
+/** Un membre de l'admin, inscrit par Better Auth ; sa session prouvée, sauf sansPreuve. */
+async function membreInscrit(courriel = "chef@megga.test", o: { sansPreuve?: boolean } = {}) {
   const c = await inscrire(courriel);
   await membre(etat.db, { utilisateur: c.id, role: "superadmin" });
+  if (!o.sansPreuve) await prouver(c.cookie);
   return c;
 }
 
@@ -279,6 +290,107 @@ describe("les autres appareils", () => {
     expect(restantes.map((s) => s.userId).sort()).toEqual([c.id, autre.id].sort());
     const [ligne] = await journal();
     expect(ligne).toMatchObject({ qui: c.id, action: "compte.autresAppareils", resultat: "ok", detail: null });
+  });
+});
+
+describe("la preuve d'identité de l'équipe", () => {
+  const refus = { erreur: T.preuveAttendue, preuve: true };
+
+  it("nom, photo, retrait de la photo et mot de passe attendent la preuve, rien ne change ; se déconnecter n'en attend pas", async () => {
+    const c = await membreInscrit("chef@megga.test", { sansPreuve: true });
+    const gestes: [Route, string, unknown][] = [
+      [changerNom, "PATCH", { nom: "Intrus" }],
+      [poserPhoto, "PUT", photo],
+      [retirerPhoto, "DELETE", undefined],
+      [changerMotDePasse, "POST", { actuel: "ancien-mot-de-passe", nouveau: "nouveau-mot-de-passe" }],
+    ];
+    for (const [f, methode, corps] of gestes) {
+      const r = await appel(f, methode, c.cookie, corps);
+      expect(r.status, methode).toBe(403);
+      expect(await r.json(), methode).toEqual(refus);
+    }
+    expect(await nom(c.id)).toBe("Chef");
+    expect(await image(c.id)).toBeNull();
+    expect(await lirePhoto(etat.db, c.id)).toBeUndefined();
+    expect(await reussit("chef@megga.test", "ancien-mot-de-passe")).toBe(true);
+    // Les refus se notent au journal, sans le corps.
+    const lignes = (await journal()).filter((l) => l.action !== "compte.connexion" && l.action !== "compte.connexionRefusee");
+    expect(lignes.map((l) => [l.action, l.resultat])).toEqual([
+      ["compte.motDePasse", "refuse 403"],
+      ["compte.photoRetiree", "refuse 403"],
+      ["compte.photo", "refuse 403"],
+      ["compte.nom", "refuse 403"],
+    ]);
+    expect((await appel(deconnecterAutres, "DELETE", c.cookie)).status).toBe(200);
+  });
+
+  it("la preuve vaut 10 minutes, pour plusieurs modifications", async () => {
+    const c = await membreInscrit("chef@megga.test", { sansPreuve: true });
+    await prouver(c.cookie);
+    expect((await appel(changerNom, "PATCH", c.cookie, { nom: "Alix" })).status).toBe(200);
+    expect((await appel(poserPhoto, "PUT", c.cookie, photo)).status).toBe(200);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ?', new Date(Date.now() - PREUVE_MS - 1000).toISOString());
+    expect((await appel(changerNom, "PATCH", c.cookie, { nom: "Bob" })).status).toBe(403);
+    expect(await nom(c.id)).toBe("Alix");
+  });
+
+  it("la connexion ne vaut pas preuve : ni le mot de passe et le code reçu par e-mail, ni l'arrivée par une clé ou un code", async () => {
+    const c = await membreInscrit("chef@megga.test");
+    const cookie = await connecterAvecCode("chef@megga.test");
+    const r = await appel(changerNom, "PATCH", cookie, { nom: "Intrus" });
+    expect(r.status).toBe(403);
+    // Une session ouverte à l'entrée par une clé d'accès ou le code de l'application ne porte aucune marque.
+    const avant = optionsAuth(etat.db, { BETTER_AUTH_SECRET: SECRET }).databaseHooks!.session!.create!.before!;
+    for (const chemin of ["/passkey/verify-authentication", "/two-factor/verify-totp", "/two-factor/verify-backup-code"]) {
+      const { data } = (await avant({ userId: c.id, token: "t", expiresAt: new Date() } as never, { path: chemin, context: { session: null }, headers: new Headers() } as never)) as {
+        data: { preuveLe?: Date; forteLe?: Date };
+      };
+      expect([data.preuveLe, data.forteLe], chemin).toEqual([undefined, undefined]);
+    }
+    // Un client (pas membre) garde les marques de sa connexion, comme avant.
+    const client = await inscrire("client@exemple.fr");
+    const { data } = (await avant({ userId: client.id, token: "t", expiresAt: new Date() } as never, { path: "/two-factor/verify-totp", context: { session: null }, headers: new Headers() } as never)) as {
+      data: { preuveLe?: Date; forteLe?: Date };
+    };
+    expect(data.preuveLe).toBeInstanceOf(Date);
+    expect(data.forteLe).toBeInstanceOf(Date);
+  });
+
+  it("appelés directement chez Better Auth, le nom, le mot de passe et les facteurs forts attendent la même preuve, même sans facteur", async () => {
+    const c = await membreInscrit("chef@megga.test", { sansPreuve: true });
+    const direct = async (chemin: string, corps?: unknown) => {
+      const r = await etat.auth.handler(new Request(`http://localhost:3000/api/auth${chemin}`, {
+        method: corps === undefined ? "GET" : "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie: c.cookie },
+        body: corps === undefined ? undefined : JSON.stringify(corps),
+      }));
+      return [r.status, ((await r.json().catch(() => ({}))) as { code?: string }).code];
+    };
+    for (const [chemin, corps] of [
+      ["/update-user", { name: "Intrus" }],
+      ["/update-user", { image: null }],
+      ["/change-password", { currentPassword: "ancien-mot-de-passe", newPassword: "nouveau-mot-de-passe" }],
+      ["/two-factor/enable", { password: "ancien-mot-de-passe" }],
+      ["/passkey/generate-register-options", undefined],
+    ] as const) expect(await direct(chemin, corps), chemin).toEqual([403, PREUVE_ATTENDUE]);
+    expect(await nom(c.id)).toBe("Chef");
+    expect(await reussit("chef@megga.test", "ancien-mot-de-passe")).toBe(true);
+    // La preuve donnée : tout repasse.
+    await prouver(c.cookie);
+    expect((await direct("/update-user", { name: "Alix" }))[0]).toBe(200);
+    expect((await direct("/passkey/generate-register-options"))[0]).toBe(200);
+    expect(await nom(c.id)).toBe("Alix");
+  });
+
+  it("un compte qui n'est pas de l'équipe garde sa règle : /update-user sans preuve", async () => {
+    const autre = await inscrire("autre@megga.test");
+    const r = await etat.auth.handler(new Request("http://localhost:3000/api/auth/update-user", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie: autre.cookie },
+      body: JSON.stringify({ name: "Autre" }),
+    }));
+    expect(r.status).toBe(200);
+    expect(await nom(autre.id)).toBe("Autre");
   });
 });
 

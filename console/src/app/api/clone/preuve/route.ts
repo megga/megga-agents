@@ -1,12 +1,10 @@
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, ECHECS_PREUVE_MAX, facteursDe } from "@/lib/auth";
+import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, revoquerClone, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, verifierCode } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
-import { envoyerCourriel } from "@/lib/courriel-modele";
-import { confirme } from "@/lib/donnees/recopie";
+import { preuveParCourriel, refusPreuve, reponsePreuve } from "@/lib/preuve-courriel";
 import { TC } from "@/lib/textes-clone";
 
 // La preuve d'identité d'un compte de clone sans clé d'accès ni application (docs/clone-agent/24, décision de Julien du
@@ -25,65 +23,33 @@ import { TC } from "@/lib/textes-clone";
 // Julien du 27.11.2026, api/clone/effacer) et pour valider un engagement (décision du 29.11.2026, Q6 de l'audit ;
 // lib/clone-session.ts, preuvePlancher), par sa marque à lui (courrielLe), jamais par preuveLe.
 
-const repondre = (statut: number, corps?: unknown) =>
-  corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
-const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
-
 export async function GET(requete: Request): Promise<Response> {
   const s = await sessionDuCompte(requete);
   const b = await pret();
-  if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
-  return repondre(200, { facteurs: await facteursDe(b, s.user.id) });
+  if (!s || !(await cloneDe(b, s.user.id))) return refusPreuve(401, TC.erreurGenerale);
+  return reponsePreuve(200, { facteurs: await facteursDe(b, s.user.id) });
 }
 
 export async function POST(requete: Request): Promise<Response> {
-  if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
+  if (!origineAdmise(requete)) return refusPreuve(403, TC.erreurGenerale);
   const s = await sessionDuCompte(requete);
   const b = await pret();
-  if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
+  if (!s || !(await cloneDe(b, s.user.id))) return refusPreuve(401, TC.erreurGenerale);
   const f = await facteursDe(b, s.user.id);
-  if (f.cle || f.code) return refus(409, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; code?: unknown; renvoyer?: unknown } | null;
-  const courriel = s.user.email.toLowerCase();
-  const cle = cleDeCode("preuve", s.user.id, courriel);
-
-  if (c?.geste === "envoyer") {
-    if (c.renvoyer !== true && (await codeVivant(b, cle))) return repondre(200, { courriel, deja: true });
-    const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, courriel))) return refus(429, TC.erreurTropDeDemandes);
-    const code = await nouveauCode(b, cle);
-    try {
-      // « Confirmer votre identité » (c-preuve), dans le thème du compte.
-      await envoyerCourriel(courriel, { id: "c-preuve", code }, await themeCourrielDuCompte(b, s.user.id));
-    } catch (e) {
-      console.error("courriel de la preuve :", e instanceof Error ? e.message : "panne");
-      await oublierCode(b, cle, code);
-      return refus(503, TC.erreurGenerale);
-    }
-    return repondre(200, { courriel });
-  }
-
-  if (c?.geste === "verifier") {
-    const adaptateur = (await auth().$context).internalAdapter;
-    if (await verifierCode(b, cle, typeof c.code === "string" ? c.code : "")) {
-      const maintenant = new Date();
-      await adaptateur.updateSession(s.session.token, { preuveLe: maintenant, courrielLe: maintenant, echecsPreuve: 0 });
-      return repondre(204);
-    }
-    const echecs = (Number((s.session as { echecsPreuve?: unknown }).echecsPreuve) || 0) + 1;
-    if (echecs >= ECHECS_PREUVE_MAX) {
-      // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle (comme lib/auth.ts). Puis la
-      // fermeture confirmée par la recopie (D3 ; docs/base-cloudflare/phase-6-lot-4.md, section 7, point 7) : sinon 503,
-      // jamais le 401 que la fenêtre lit « session fermée ».
-      await adaptateur.deleteSession(s.session.token);
+  if (f.cle || f.code) return refusPreuve(409, TC.erreurGenerale);
+  return preuveParCourriel({
+    b,
+    requete,
+    session: s as Parameters<typeof preuveParCourriel>[0]["session"],
+    corps: await requete.json().catch(() => null),
+    // Dans le thème du compte.
+    theme: () => themeCourrielDuCompte(b, s.user.id),
+    // Prouvée (preuveLe) et prouvée par courriel (courrielLe), la seule marque que le plancher accepte d'un tel compte.
+    marques: (maintenant) => ({ preuveLe: maintenant, courrielLe: maintenant }),
+    // Les sessions de la porte du clone se ferment avec elle ; l'activité le note.
+    fermer: async () => {
       await revoquerClone(b, s.user.id);
       await noterActivite(b, s.user.id, "codes_faux", contexteDe(requete.headers));
-      if (!(await confirme())) return refus(503, TC.erreurGenerale);
-      return refus(401, TC.erreurCode);
-    }
-    await adaptateur.updateSession(s.session.token, { echecsPreuve: echecs });
-    return repondre(400, { erreur: TC.erreurCode, ...((await codeVivant(b, cle)) ? {} : { mort: true }) });
-  }
-
-  return refus(400, TC.erreurChamps);
+    },
+  });
 }

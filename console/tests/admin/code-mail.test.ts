@@ -7,6 +7,7 @@ import { gardePage } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 import { CODE_MAIL_ATTENDU, codeMailAttendu, optionsAuth, PAGE_CODE_MAIL } from "@/lib/auth";
 import type { Base } from "@/lib/donnees/base";
+import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { codeAffiche, sujetDe, themeDe } from "../courriels-aides";
 import { baseEssai, membre } from "./aides";
@@ -110,8 +111,12 @@ describe("le code reçu par e-mail de l'équipe", () => {
       ["compte.connexion", "ok", JSON.stringify({ moyen: TA.moyensConnexion.codeMail })],
     ]);
 
-    // L'admin s'ouvre ; le code ne vaut plus une seconde fois, la session ne l'attend plus.
-    expect((await nom(cookie)).status).toBe(200);
+    // L'admin s'ouvre ; le code de la connexion ne vaut jamais preuve d'identité (api/admin/compte/preuve la donne) ; il ne
+    // vaut plus une seconde fois, la session ne l'attend plus.
+    const sansPreuve = await nom(cookie);
+    expect(sansPreuve.status).toBe(403);
+    expect(await sansPreuve.json()).toEqual({ erreur: T.preuveAttendue, preuve: true });
+    expect((await lireSession(cookie))?.session).not.toHaveProperty("preuveLe", expect.any(Date));
     expect((await appel(cookie, { geste: "verifier", code })).status).toBe(409);
   });
 

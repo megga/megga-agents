@@ -261,6 +261,7 @@ export const TA = {
     "compte.photoRetiree": "Retirer sa photo",
     "compte.nom": "Changer son nom",
     "compte.motDePasse": "Changer son mot de passe",
+    "compte.courriel": "Changer son e-mail", // nouveau
     "compte.autresAppareils": "Déconnecter ses autres appareils",
     "compte.doubleAuthentification": "Activer sa double authentification",
     "compte.sansDoubleAuthentification": "Retirer sa double authentification",
