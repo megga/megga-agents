@@ -258,6 +258,9 @@ export const TA = {
     "accueil.brancher": "Connecter un outil, depuis l'espace du client",
     "accueil.stripe": "Ouvrir le paiement, depuis l'espace du client",
     "clients.pays": "Changer le pays d'un client",
+    "clients.fiche": "Changer l'identité d'un client", // nouveau, à valider par Julien
+    "clients.logo": "Changer le logo d'un client", // nouveau, à valider par Julien
+    "clients.logoSupprime": "Supprimer le logo d'un client", // nouveau, à valider par Julien
     "forfaits.regler": "Changer les forfaits",
     "abonnement.regler": "Régler un abonnement",
     "abonnement.retirer": "Retirer un abonnement",
@@ -938,6 +941,9 @@ export const TA = {
   // Mon compte (la photo, le nom, le mot de passe, les appareils connectés)
   photoInvalide: "Cette photo n'est pas une image WebP, JPEG ou PNG.",
   photoTropLourde: "Cette photo dépasse 200 Ko.",
+  // Le logo d'une entreprise (page Identité) : nouveaux, à valider par Julien.
+  logoInvalide: "Ce logo n'est pas une image WebP, JPEG ou PNG.",
+  logoTropLourd: "Ce logo dépasse 512 Ko.",
   nomCompteManquant: "Donnez un nom, en 80 caractères au plus.",
   ancienMotDePasseManquant: "Donnez votre mot de passe actuel.",
   ancienMotDePasseFaux: "Le mot de passe actuel ne correspond pas.",

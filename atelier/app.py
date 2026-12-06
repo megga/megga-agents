@@ -16,6 +16,7 @@ Rôles, par le jeton (Authorization: Bearer …) :
   MEGGA   ADMIN_TOKEN : tous les clients, tous les réglages
   client  un jeton délivré par MEGGA : son seul agent, les réglages simples
   client  aussi : ADMIN_TOKEN avec l'en-tête X-Megga-Client (la console, au nom d'un client, avec ses droits)
+  Avec ADMIN_TOKEN, X-Megga-Membre (facultatif) : l'identifiant du membre de la console qui agit, noté au journal du moteur
 
 Routes (toutes sous /atelier) :
   GET   /catalogue                              métiers, outils, zones, modèles, réglages du client
@@ -25,9 +26,14 @@ Routes (toutes sous /atelier) :
   POST  /clients                                MEGGA : un nouveau client, d'une configuration complète
                                                 ou d'un modèle par métier (gabarit, identité, prénom) ; « parrain » :
                                                 un code de parrainage facultatif, ignoré s'il ne vaut pas (dit dans
-                                                « parrainage » et « parrainage_motif »)
-  GET   /clients/{id}                           un client, sa version en service et sa configuration
+                                                « parrainage » et « parrainage_motif ») ; « fiche » et « pays » facultatifs,
+                                                vérifiés avant la création
+  GET   /clients/{id}                           un client, sa version en service, sa configuration, sa fiche et son logo
   PUT   /clients/{id}/pays                      MEGGA : le pays du client (code ISO à deux lettres, ou null)
+  PATCH /clients/{id}/fiche                     MEGGA : les champs donnés de la fiche de l'entreprise (atelier/fiche.py)
+  GET   /clients/{id}/logo                      le logo (l'image elle-même), MEGGA ou le client
+  PUT   /clients/{id}/logo                      MEGGA : {type, donnees} un logo PNG, JPEG ou WebP en base64, 512 Ko au plus
+  DELETE /clients/{id}/logo                     MEGGA : supprime le logo
   GET   /clients/{id}/versions                  l'historique
   GET   /clients/{id}/versions/{v}              une version et sa configuration
   POST  /clients/{id}/valider                   valide des changements sans rien enregistrer
@@ -73,6 +79,8 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
                                                 avec coûts, écart et agents silencieux (aucun conteneur réveillé)
   GET   /alertes, PUT /alertes/regles, …       MEGGA : les alertes envoyées (atelier/routes_alertes.py) : règles à
                                                 seuils sur le relevé, destinations, évaluation toutes les 5 minutes
+  GET   /moteur[?page=&resultats=&depuis=…]     MEGGA : le journal du moteur de tous les clients (installations, gestes
+                                                sur la base, envois refusés), par pages de 50 (atelier/moteur.py)
 
 Installations hors Cloudflare (chez le client, zone suisse), pilotées par un canal sortant et signé :
   GET   /installations                          MEGGA : les installations et leur dernier état
@@ -111,7 +119,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from noyau import pilotage as pilotages
@@ -119,8 +127,9 @@ from noyau import stockage
 from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
-from . import gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
+from . import fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
 from . import routes_parrainage
+from . import moteur as journal_moteur
 from . import routes_suivi
 from .alertes import Etats as EtatsAlertes
 from .couts import Tarifs
@@ -139,6 +148,8 @@ from .versions import Versions
 
 log = logging.getLogger("megga.atelier")
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+# L'identifiant du compte d'un membre de la console (Better Auth) : lettres, chiffres, « _ » et « - », 64 au plus.
+MEMBRE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 ESSAIS_PAR_JOUR = 200  # essais (mode d'essai) par agent et par jour
 # Le propriétaire de la base de l'atelier : le nom de son objet dans la porte (porte/src/index.js, atelierDe), réservé dans
 # l'annuaire (aucun client ne peut s'appeler ainsi).
@@ -158,6 +169,9 @@ class Identite:
     role: str  # « megga » ou « client »
     client: str | None = None
     console: bool = False  # le client à travers la console de MEGGA (X-Megga-Client), pas un jeton confié à un logiciel
+    # Le membre de la console qui agit (X-Megga-Membre, l'identifiant de son compte), noté au journal du moteur ; seulement
+    # avec le jeton de MEGGA. Vide pour un script ou un client.
+    membre: str | None = None
 
 
 async def bd(f, *a, **k):
@@ -185,6 +199,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     versions = Versions(db if db is not None else stockage.base_agno(env["DATABASE_URL"]))
     jetons = stockage.Jetons(env["DATABASE_URL"])
     reglages = stockage.Reglages(env["DATABASE_URL"])
+    fiches = fiche.Fiches(env["DATABASE_URL"])
     if porte is None and env.get("PORTE_URL"):
         porte = Porte(env["PORTE_URL"], admin)
     cles = {k: env.get(k, "") for k in CLES}
@@ -205,13 +220,16 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     def identite(requete: Request) -> Identite:
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if jeton and hmac.compare_digest(jeton.encode(), admin.encode()):
+            membre = requete.headers.get("x-megga-membre")
+            if membre is not None and not MEMBRE.fullmatch(membre):
+                raise Refus(400, "X-Megga-Membre : l'identifiant du compte d'un membre")
             # La console de MEGGA agit au nom d'un client (son espace client) : avec les droits de ce client, rien de plus.
             pour = requete.headers.get("x-megga-client")
             if pour is not None:
                 if not ID.fullmatch(pour):
                     raise Refus(400, "X-Megga-Client : l'identifiant d'un client")
-                return Identite("client", pour, console=True)
-            return Identite("megga")
+                return Identite("client", pour, console=True, membre=membre)
+            return Identite("megga", membre=membre)
         client = jetons.client(jeton)
         if client:
             return Identite("client", client)
@@ -380,7 +398,15 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     @r.post("/clients", status_code=201)
     async def creer_client(qui: Identite = Depends(identite), corps: dict = Body(...)):
         megga(qui)
+        # La fiche et le pays de la fenêtre « Nouvelle entreprise », vérifiés avant la création : un champ refusé ne laisse
+        # jamais un client créé à moitié.
+        la_fiche = fiche.valider(corps["fiche"]) if corps.get("fiche") is not None else {}
+        pays.verifier(corps.get("pays"))
         sortie = await bd(nouveau_client, corps)
+        if la_fiche:
+            sortie["fiche"] = await bd(fiches.changer, sortie["client"], la_fiche)
+        if corps.get("pays") is not None:
+            sortie["pays"] = await bd(pays.regler, reglages, sortie["client"], corps["pays"])
         if corps.get("parrain") in (None, ""):
             return sortie
         # Un code qui ne vaut pas n'empêche jamais la création : il est ignoré, et la réponse le dit.
@@ -397,10 +423,12 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         courante = c.get("current_version")
         config = (await bd(version_de, ident, courante))["config"] if courante else None
         derniere = (await bd(versions.dernieres, {ident})).get(ident)
-        le_pays = (await bd(pays.tous, reglages)).get(ident)
+        # Hors de la configuration : le pays, la fiche de l'entreprise et ce qu'on sait de son logo (sans ses octets).
+        autour = {"pays": (await bd(pays.tous, reglages)).get(ident), "fiche": await bd(fiches.lire, ident),
+                  "logo": await bd(fiches.logo, ident)}
         if ((config or {}).get("zone") or await bd(zone_de, ident)) in regles.ZONES_PORTE:
-            return {**resume(c, derniere, await etats_porte(ident)), "pays": le_pays, "config": config}
-        return {**resume(c, derniere, None, await bd(installation_de, ident, courante)), "pays": le_pays, "config": config}
+            return {**resume(c, derniere, await etats_porte(ident)), **autour, "config": config}
+        return {**resume(c, derniere, None, await bd(installation_de, ident, courante)), **autour, "config": config}
 
     @r.put("/clients/{ident}/pays")
     def regler_pays(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
@@ -408,6 +436,38 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         megga(qui)
         client_de(qui, ident)
         return {"client": ident, "pays": pays.regler(reglages, ident, corps.get("pays"))}
+
+    @r.patch("/clients/{ident}/fiche")
+    def regler_fiche(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
+        """MEGGA : les champs donnés de la fiche de l'entreprise (null ou "" les vide, les autres restent) ; aucune version."""
+        megga(qui)
+        client_de(qui, ident)
+        return {"client": ident, "fiche": fiches.changer(ident, fiche.valider(corps))}
+
+    @r.get("/clients/{ident}/logo")
+    def lire_logo(ident: str, qui: Identite = Depends(identite)):
+        """Le logo lui-même : son vrai type, jamais deviné par le navigateur (nosniff), incapable de rien charger ni exécuter."""
+        client_de(qui, ident)
+        lu = fiches.image(ident)
+        if lu is None:
+            raise Refus(404, "aucun logo")
+        return Response(lu[1], media_type=lu[0], headers={
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-cache"})
+
+    @r.put("/clients/{ident}/logo")
+    def poser_logo(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
+        """MEGGA : {type, donnees} pose ou remplace le logo ; rend {type, octets, version}."""
+        megga(qui)
+        client_de(qui, ident)
+        octets = fiche.verifier_logo(corps.get("type"), corps.get("donnees"))
+        return {"client": ident, "logo": fiches.poser_logo(ident, corps["type"], octets)}
+
+    @r.delete("/clients/{ident}/logo")
+    def retirer_logo(ident: str, qui: Identite = Depends(identite)):
+        megga(qui)
+        client_de(qui, ident)
+        return {"client": ident, "logo": None, "retire": fiches.retirer_logo(ident)}
 
     @r.get("/clients/{ident}/versions")
     def historique(ident: str, qui: Identite = Depends(identite)):
@@ -564,7 +624,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                 log.error("mise en service de %s v%s interrompue : %s", ident, numero, str(e)[:200])
                 raise Refus(500, "mise en service interrompue") from e
         try:
-            ordre = await bd(canal.deposer, ident, "config", {"version": numero, "config": pilotages.config_a_envoyer(conf)}, qui.role)
+            ordre = await bd(canal.deposer, ident, "config", {"version": numero, "config": pilotages.config_a_envoyer(conf)}, qui.role,
+                             qui.membre)
         except Exception as e:
             log.error("ordre de %s v%s non déposé : %s", ident, numero, str(e)[:200])
             raise Refus(500, "version mise en service dans l'atelier, mais l'ordre n'est pas parti : relancez la mise en service") from e
@@ -612,6 +673,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                         lire_tarifs=lire_tarifs)
     routes_installations.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, zone_de=zone_de, canal=canal,
                                 versions=versions, verrous=verrous)
+    journal_moteur.monter(r, identite=identite, megga=megga, bd=bd, canal=canal, porte=porte)
 
     @r.get("/releves")
     async def releves(requete: Request, qui: Identite = Depends(identite)):

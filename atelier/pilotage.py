@@ -85,20 +85,22 @@ class Pilotage:
 
     # Les clés des installations
 
-    def enregistrer(self, client: str, texte: str) -> str:
-        """La clé publique remise par l'installation (python -m pilote cle) ; rend son empreinte."""
+    def enregistrer(self, client: str, texte: str, qui: str | None = None) -> str:
+        """La clé publique remise par l'installation (python -m pilote cle) ; rend son empreinte. qui : l'identifiant du
+        membre de la console qui l'a enregistrée, s'il est connu."""
         ligne = pilotage.en_texte(pilotage.cle_publique(texte))
         autre = self.installations.client_de_cle(ligne)
         if autre not in (None, client):
             raise pilotage.PilotageRefuse("cette clé sert déjà une autre installation : chaque installation crée la sienne")
         self.installations.enregistrer(client, ligne, self.horloge())
-        self.journal.noter(client, "cle_enregistree", None, f"clé {pilotage.empreinte(ligne)}")
+        self.journal.noter(client, "cle_enregistree", None, f"clé {pilotage.empreinte(ligne)}", qui=qui,
+                           donnees={"empreinte": pilotage.empreinte(ligne)})
         return pilotage.empreinte(ligne)
 
-    def revoquer(self, client: str) -> bool:
+    def revoquer(self, client: str, qui: str | None = None) -> bool:
         if not self.installations.revoquer(client, self.horloge()):
             return False
-        self.journal.noter(client, "cle_revoquee", None, "plus aucun relevé accepté de cette installation")
+        self.journal.noter(client, "cle_revoquee", None, "plus aucun relevé accepté de cette installation", qui=qui)
         return True
 
     def _cle_de(self, client: str):
@@ -107,8 +109,9 @@ class Pilotage:
 
     # Les ordres
 
-    def deposer(self, client: str, genre: str, contenu: dict, auteur: str) -> dict:
-        """Un ordre signé pour l'installation de ce client ; il part à son prochain relevé."""
+    def deposer(self, client: str, genre: str, contenu: dict, auteur: str, qui: str | None = None) -> dict:
+        """Un ordre signé pour l'installation de ce client ; il part à son prochain relevé. auteur : le rôle (megga, client) ;
+        qui : l'identifiant du membre de la console qui l'a déposé, s'il est connu."""
         if self.cle is None:
             raise pilotage.PilotageRefuse("clé de pilotage absente : l'atelier ne peut pas signer d'ordre (scripts/pilotage.py poser)")
         # Jamais en dessous du dernier numéro que l'installation a reçu (une base de l'atelier restaurée
@@ -118,9 +121,13 @@ class Pilotage:
         o = self.ordres.deposer(client, genre, lambda n, q: pilotage.ordre(client, n, genre, contenu, self.cle, q),
                                 pilotage.DUREE_ORDRE, self.horloge(), minimum=recu if isinstance(recu, int) else 0)
         for n in o["remplaces"]:
-            self.journal.noter(client, "remplace", n, f"remplacé par l'ordre {o['numero']} avant d'être remis")
+            self.journal.noter(client, "remplace", n, f"remplacé par l'ordre {o['numero']} avant d'être remis",
+                               donnees={"remplace_par": o["numero"]})
         quoi = f"configuration, version {contenu.get('version')}" if genre == "config" else f"image {contenu.get('version')}"
-        self.journal.noter(client, "depose", o["numero"], f"{quoi}, par {auteur}")
+        donnees = {"genre": genre, "version": contenu.get("version"), "role": auteur}
+        if genre == "image":
+            donnees["image"] = contenu.get("image")
+        self.journal.noter(client, "depose", o["numero"], f"{quoi}, par {auteur}", qui=qui, donnees=donnees)
         return o
 
     def expirer(self, client: str) -> None:
