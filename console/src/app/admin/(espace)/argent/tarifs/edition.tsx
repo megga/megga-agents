@@ -17,11 +17,13 @@ import { TE } from "@/lib/admin/textes-entreprises";
 // de jetons, en CHF », la voix et l'écoute), le tableau par poste (l'entrée, la sortie, le cache lu et écrit). Avec
 // tarifs.regler, « Modifier » passe les valeurs en champs ; Annuler à gauche, Enregistrer à droite, derrière « Enregistrer
 // les tarifs ? », puis le toast. L'atelier valide le tout (PUT /api/admin/tarifs) et dit ce qui ne va pas, champ par champ.
-// Chaque ligne prend le nom de son poste (Raisonnement, Rapide), rangé par la page d'après la configuration des agents ;
-// l'identifiant du modèle reste la clé des tarifs envoyés, jamais montré (ni texte, ni title, ni aria-label).
+// Une ligne par poste (Raisonnement, Rapide), comme la toile : la page range chaque modèle dans son poste d'après la
+// configuration des agents. La ligne montre le tarif du premier modèle tarifé du poste ; Enregistrer donne ses valeurs à
+// tous les modèles du poste (tarifés et proposés). L'identifiant du modèle reste la clé des tarifs envoyés, jamais montré
+// (ni texte, ni title, ni aria-label).
 
-type Ligne = { modele: string; entree: string; sortie: string; cache_lecture: string; cache_ecriture: string };
-type CleTarif = Exclude<keyof Ligne, "modele">;
+type Ligne = { poste: Poste; entree: string; sortie: string; cache_lecture: string; cache_ecriture: string };
+type CleTarif = Exclude<keyof Ligne, "poste">;
 
 const COLONNES: { cle: CleTarif; texte: string }[] = [
   { cle: "entree", texte: TAG.entree },
@@ -32,10 +34,8 @@ const COLONNES: { cle: CleTarif; texte: string }[] = [
 
 const texte = (n: number | null | undefined) => (n == null ? "" : String(n));
 const nombre = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",", ".")));
-const lignesDe = (t: Tarifs): Ligne[] =>
-  Object.entries(t.modeles).map(([modele, x]) => ({ modele, entree: texte(x.entree), sortie: texte(x.sortie), cache_lecture: texte(x.cache_lecture), cache_ecriture: texte(x.cache_ecriture) }));
 const prix = (n: number | null, devise: string) => (n === null ? TA.sansTarifCourt : TA.montantEn(n, devise));
-const ORDRE: readonly Poste[] = ["raisonnement", "rapide", "voix", "ecoute"];
+const ORDRE: readonly Poste[] = ["raisonnement", "rapide"];
 
 export function EcranTarifs({ tarifs, proposes, postes, regler }: {
   tarifs: Tarifs;
@@ -44,6 +44,20 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
   postes: Record<string, Poste>;
   regler: boolean;
 }) {
+  const posteDe = (m: string): Poste => postes[m] ?? "rapide";
+  const tarifes = Object.keys(tarifs.modeles);
+  /** Une ligne par poste qui a au moins un modèle tarifé : les valeurs du premier. */
+  const lignesDe = (t: Tarifs): Ligne[] =>
+    ORDRE.flatMap((poste) => {
+      const m = Object.keys(t.modeles).find((x) => posteDe(x) === poste);
+      const x = m ? t.modeles[m] : null;
+      return x ? [{ poste, entree: texte(x.entree), sortie: texte(x.sortie), cache_lecture: texte(x.cache_lecture), cache_ecriture: texte(x.cache_ecriture) }] : [];
+    });
+  /** Tous les modèles d'un poste, tarifés ou proposés : chacun reçoit les valeurs de sa ligne. */
+  const modelesDu = (poste: Poste) => [...new Set([...tarifes, ...proposes])].filter((m) => posteDe(m) === poste);
+  /** Le champ refusé par l'atelier (modeles.<modèle>.entree…) dit son poste, jamais le modèle. */
+  const sansModele = (champ: string) =>
+    [...new Set([...tarifes, ...proposes])].sort((x, y) => y.length - x.length).reduce((t, m) => t.split(m).join(TE.postes[posteDe(m)]), champ);
   const router = useRouter();
   const dire = useNote();
   const { demander, fenetre } = useDemande();
@@ -69,7 +83,11 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
     try {
       await envoyer<Tarifs>("/api/admin/tarifs", "PUT", {
         devise: tarifs.devise,
-        modeles: Object.fromEntries(lignes.map((l) => [l.modele, Object.fromEntries(COLONNES.map((c) => [c.cle, nombre(l[c.cle])]))])),
+        // Un modèle hors des lignes garde son tarif tel quel ; ceux d'une ligne prennent ses valeurs.
+        modeles: Object.fromEntries([
+          ...Object.entries(tarifs.modeles).filter(([m]) => !ORDRE.includes(posteDe(m))),
+          ...lignes.flatMap((l) => modelesDu(l.poste).map((m) => [m, Object.fromEntries(COLONNES.map((c) => [c.cle, nombre(l[c.cle])]))])),
+        ]),
         voix_par_1000_caracteres: nombre(voix) ?? null,
         par_vocal_entendu: nombre(ecoute) ?? null,
       });
@@ -83,13 +101,12 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
     }
   }
 
-  const aAjouter = proposes.filter((m) => !lignes.some((l) => l.modele === m));
-  const posteDe = (m: string): Poste => postes[m] ?? "rapide";
-  const nomDe = (m: string) => TE.postes[posteDe(m)];
-  // Les lignes rangées par poste (l'ordre de la toile) ; i reste l'indice dans lignes, pour les changer.
+  // Un poste dont seuls des modèles proposés (sans tarif) existent : « Ajouter » sa ligne, une fois.
+  const aAjouter = ORDRE.filter((p) => !lignes.some((l) => l.poste === p) && proposes.some((m) => posteDe(m) === p));
+  // Les lignes dans l'ordre de la toile ; i reste l'indice dans lignes, pour les changer.
   const montrees = (edition ? lignes : lignesDe(tarifs))
     .map((l, i) => ({ l, i }))
-    .sort((x, y) => ORDRE.indexOf(posteDe(x.l.modele)) - ORDRE.indexOf(posteDe(y.l.modele)) || x.i - y.i);
+    .sort((x, y) => ORDRE.indexOf(x.l.poste) - ORDRE.indexOf(y.l.poste));
   const d = tarifs.devise;
   return (
     <>
@@ -131,12 +148,12 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
             <span className="t">{TAG.poste}</span>
             {COLONNES.map((c) => <span key={c.cle} className="t d">{c.texte}</span>)}
             {montrees.map(({ l, i }) => (
-              <div key={l.modele} className="contents">
-                <b className="ag-modele">{nomDe(l.modele)}</b>
+              <div key={l.poste} className="contents">
+                <b className="ag-modele">{TE.postes[l.poste]}</b>
                 {COLONNES.map((c) => (
                   <span key={c.cle} className="d">
                     {edition ? (
-                      <input inputMode="decimal" aria-label={`${nomDe(l.modele)}, ${c.texte}`} value={l[c.cle]} onChange={(e) => changer(i, c.cle, e.target.value)} />
+                      <input inputMode="decimal" aria-label={`${TE.postes[l.poste]}, ${c.texte}`} value={l[c.cle]} onChange={(e) => changer(i, c.cle, e.target.value)} />
                     ) : l[c.cle] === "" ? TA.sansTarifCourt : TA.montant(Number(l[c.cle]))}
                   </span>
                 ))}
@@ -147,14 +164,14 @@ export function EcranTarifs({ tarifs, proposes, postes, regler }: {
         </div>
         {edition && aAjouter.length > 0 && (
           <div className="ag-fin ag-ajouts">
-            {aAjouter.map((m) => (
-              <button key={m} type="button" className="ko-btn2" onClick={() => setLignes((l) => [...l, { modele: m, entree: "", sortie: "", cache_lecture: "", cache_ecriture: "" }])}>
-                {TAG.ajouterModele(nomDe(m))}
+            {aAjouter.map((p) => (
+              <button key={p} type="button" className="ko-btn2" onClick={() => setLignes((l) => [...l, { poste: p, entree: "", sortie: "", cache_lecture: "", cache_ecriture: "" }])}>
+                {TAG.ajouterModele(TE.postes[p])}
               </button>
             ))}
           </div>
         )}
-        {edition && <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />}
+        {edition && <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs.map((c) => ({ ...c, champ: sansModele(c.champ) }))} />}
       </section>
       {fenetre}
     </>

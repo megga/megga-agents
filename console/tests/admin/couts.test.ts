@@ -167,6 +167,17 @@ describe("l'écran Tarifs", () => {
     expect(simule.appels).toEqual([]);
   });
 
+  it("deux modèles sur un même poste : une seule ligne, les valeurs du premier tarifé, aucun modèle nommé", () => {
+    const t = { devise: "USD", modeles: { "modele-a": { entree: 3, sortie: 15 }, "modele-b": { entree: 1, sortie: 5 } }, voix_par_1000_caracteres: null, par_vocal_entendu: null } as unknown as Tarifs;
+    const h = renderToStaticMarkup(
+      createElement(EcranTarifs, { tarifs: t, proposes: ["modele-c"], postes: { "modele-a": "raisonnement", "modele-b": "raisonnement", "modele-c": "raisonnement" }, regler: true }),
+    );
+    expect(h.match(/class="ag-modele"/g)).toHaveLength(1);
+    expect(h).toContain(`<b class="ag-modele">${TE.postes.raisonnement}</b>`);
+    expect(h).toContain(TA.montant(3));
+    expect(h).not.toContain("modele-");
+  });
+
   it("couts.voir sans tarifs.regler : en lecture seule, sans « Modifier » ni aucun champ", async () => {
     etat.qui = "comptable";
     const arbre = await tarifs();
