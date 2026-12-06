@@ -149,8 +149,8 @@ export function debutInscription(periodes: Inscription[], maintenant = new Date(
  *  - Chaque page lue compte, recherches comprises : 120 dans l'heure par membre (lecturePermise), puis 429.
  *  - L'e-mail vit ici, jamais à la porte : le morceau est cherché dans la base de la console, puis la porte reçoit les
  *    identifiants opaques trouvés (au plus 1 000 ; au-delà, 400). Les adresses de la page sont lues ici.
- *  - Une recherche par morceau est notée au journal (clones.liste) : l'empreinte du morceau et sa longueur, jamais le
- *    morceau ; les filtres, la page et le total. Une page refusée pour la limite aussi.
+ *  - Chaque page lue est notée au journal (clones.liste, décision de Julien du 06.12.2026) : les filtres, la page et le
+ *    total ; pour une recherche, l'empreinte du morceau et sa longueur, jamais le morceau ni un e-mail. Un refus aussi.
  */
 export async function pageClones(b: Base, a: Acces, demande: unknown, env: Env = process.env, maintenant = new Date()): Promise<PageDeClones> {
   const d = (demande && typeof demande === "object" ? demande : {}) as Record<string, unknown>;
@@ -190,11 +190,11 @@ export async function pageClones(b: Base, a: Acces, demande: unknown, env: Env =
   try {
     g = await lire();
   } catch (e) {
-    if (morceau) await noterIssue(e instanceof Refus ? `refuse ${e.statut}` : "erreur");
+    await noterIssue(e instanceof Refus ? `refuse ${e.statut}` : "erreur");
     throw e;
   }
   const courriels = await courrielsDesTitulaires(b, g.lignes.map((l) => l.titulaire));
-  if (morceau) await noterIssue("ok", g.total);
+  await noterIssue("ok", g.total);
   return {
     total: g.total,
     page: g.page,

@@ -92,8 +92,10 @@ describe("la grille des clones", () => {
     expect(p1.cartes[2]).toEqual({ ...LIGNES[9], courriel: COURRIEL(9) });
     const p2 = await lire("exploitant", { page: 2 });
     expect(p2.cartes.map((c) => c.courriel)).toEqual([COURRIEL(2), COURRIEL(1), COURRIEL(0)]);
-    // Sans recherche, une page n'est pas notée au journal ; elle compte dans la limite.
-    expect(await journal()).toEqual([]);
+    // Sans recherche aussi, chaque page lue est notée au journal : les filtres, la page et le total, jamais un e-mail.
+    const filtres = { etats: [], forfaits: [], inscription: [] };
+    expect(await journal()).toEqual([["exploitant", "ok", { page: 1, ...filtres, total: 12 }], ["exploitant", "ok", { page: 2, ...filtres, total: 12 }]]);
+    expect(JSON.stringify(await journal())).not.toMatch(/@/);
     expect(await courrielDuTitulaire(etat.db, LIGNES[3].titulaire)).toBe(COURRIEL(3));
     expect(await courrielDuTitulaire(etat.db, LIGNES[11].titulaire)).toBeNull();
   });
@@ -133,7 +135,7 @@ describe("la grille des clones", () => {
     const trop = await appel("exploitant", { q: "martin" });
     expect([trop.status, await trop.json()]).toEqual([429, { erreur: TCA.tropDeRecherches }]);
     expect(porte.corps).toHaveLength(PAGES_CLONES_PAR_HEURE);
-    expect((await journal()).map((l) => [l[0], l[1]])).toEqual([["exploitant", "refuse 429"]]);
+    expect((await journal()).map((l) => [l[0], l[1]]).at(-1)).toEqual(["exploitant", "refuse 429"]);
     expect((await appel("second")).status).toBe(200);
   });
 
