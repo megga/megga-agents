@@ -7,6 +7,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { DROITS_EXTERNE } from "../src/lib/admin/droits";
 import { TS } from "../src/lib/admin/textes-securite";
 import { TA } from "../src/lib/admin/textes";
+import { TV } from "../src/lib/admin/textes-vue";
 import { T } from "../src/lib/textes";
 import { TC } from "../src/lib/textes-clone";
 import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
@@ -151,16 +152,43 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await page.screenshot({ path: "captures/admin-invitation.png", fullPage: true });
   await rejoindre(page, lien, SUPERADMIN_ESSAI);
 
-  // La vue d'ensemble en bento, d'après le relevé chiffré : la santé, dont les clients à surveiller mènent aux Clients ; jamais
-  // l'argent (lot D2).
+  // La vue d'ensemble (toile, Vue.dc.html), d'après le relevé chiffré : la santé, dont les clients à surveiller mènent à Santé ;
+  // ni la carte Console, ni l'argent.
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
-  const sante = carte(page, TA.sante);
+  const sante = carte(page, TV.sante);
   await expect(sante).toBeVisible({ timeout: 15_000 });
-  await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.panne() })).toHaveAttribute("href", "/admin/clients"); // une panne de transmission dure
+  await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.panne() })).toHaveAttribute("href", "/admin/sante"); // une panne de transmission dure
   await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.silencieux() })).toBeVisible();
-  await expect(carte(page, TA.conversations)).toBeVisible();
+  await expect(carte(page, TV.conversations)).toBeVisible();
+  await expect(carte(page, TA.console)).toHaveCount(0);
   await expect(page.getByText(TA.cout, { exact: true })).toHaveCount(0);
   await page.screenshot({ path: "captures/admin-vue.png", fullPage: true });
+
+  // « Tout voir » des outils : la liste entière, sa recherche, le retour à la vue.
+  const outils = carte(page, TV.outilsAppeles).getByRole("link", { name: TV.toutVoir, exact: true });
+  if (await outils.count()) {
+    await outils.click();
+    await expect(page.getByRole("list", { name: TV.outilsAppelesTitre, exact: true })).toBeVisible();
+    await page.getByRole("searchbox", { name: TV.chercherOutil }).fill("zzzz");
+    await expect(page.getByText(TV.aucunResultat, { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: TV.retourVue, exact: true }).click();
+    await expect(carte(page, TV.sante)).toBeVisible();
+  }
+
+  // Santé : la panne mène à sa page, dans la barre ; les entreprises s'ouvrent d'office, la plus mal en point d'abord.
+  await sante.getByRole("link").filter({ hasText: TA.etatsVue.panne() }).click();
+  await expect(titre(page, TV.sante)).toBeVisible();
+  await expect(rail(page).getByRole("link", { name: TA.sante, exact: true })).toHaveAttribute("aria-current", "page");
+  const entreprises = page.getByRole("button").filter({ hasText: TV.briques.entreprises });
+  await expect(entreprises).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button").filter({ hasText: TV.gravites.panne }).first()).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("link", { name: TV.reglesAlertes, exact: true })).toHaveAttribute("href", "/admin/reglages/alertes");
+  await page.screenshot({ path: "captures/admin-sante.png", fullPage: true });
+  // Les adresses d'avant (les liens des e-mails d'alerte) y mènent aussi.
+  await page.goto("/admin/alertes");
+  await expect(titre(page, TV.sante)).toBeVisible();
+  await (await section(page, TA.vueEnsemble)).click();
+  await expect(carte(page, TV.sante)).toBeVisible();
 
   // Le coût, dans Argent (lot D3) : le dossier du mois en cours s'ouvre à côté de la liste ; il se lit en entier, devise
   // comprise.

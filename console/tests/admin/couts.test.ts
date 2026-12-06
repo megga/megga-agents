@@ -9,6 +9,7 @@ import { FormTarifs } from "@/app/admin/(espace)/tarifs/tarifs";
 import type { Suivi, Tarifs } from "@/lib/admin/atelier";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
+import { TV } from "@/lib/admin/textes-vue";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, membre } from "./aides";
 
@@ -203,14 +204,16 @@ describe("la vue d'ensemble", () => {
     }
   });
 
-  it("une seule lecture, le relevé chiffré : aucun suivi ni aucune alerte de client ; la santé, la réponse", async () => {
+  it("le relevé chiffré seul : aucun suivi ni aucune alerte de client ; la santé, la réponse", async () => {
     etat.qui = "comptable";
     const h = await html(await vue());
-    expect(simule.appels.sort()).toEqual(["clients", "releves 30"]); // 30 jours d'abord ; la liste des clients ne réveille aucun conteneur non plus
+    // 30 jours d'abord ; le jour (la santé, maintenant) et deux périodes (la variation des personnes) ; la liste des clients
+    // ne réveille aucun conteneur non plus.
+    expect(simule.appels.sort()).toEqual(["clients", "releves 1", "releves 30", "releves 60"]);
     expect(h).toContain(TA.surEnForme(2)); // un des deux est silencieux
     expect(h).toContain(TA.etatsVue.silencieux());
-    expect(h).toContain(`>${TA.reponseMoyenne}<`);
-    expect(h).toContain(TA.secondes(4));
+    expect(h).toContain(`>${TV.reponse}<`);
+    expect(h).toContain(`${TV.uneDecimale(4)}<small>s</small>`);
   });
 });
 

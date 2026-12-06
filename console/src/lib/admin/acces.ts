@@ -202,15 +202,16 @@ const SECTIONS: readonly {
     autres: ["/admin/entreprises", "/admin/installations", "/admin/comptes"] },
   { section: "clones", groupe: "clients", texte: TA.clones, pages: [{ href: "/admin/clones", texte: TA.clones, droit: "clones.voir" }] },
   { section: "vue", groupe: "megga", texte: TA.vueEnsemble, pages: [{ href: "/admin", texte: TA.vueEnsemble, droit: null }] },
-  { section: "sante", groupe: "megga", texte: TA.sante, pages: [{ href: "/admin/sante", texte: TA.sante, droit: "clients.voir" }], pret: false },
+  // Santé (06.12.2026) : les alertes d'avant y mènent (alertes/page.tsx), les liens des e-mails d'alerte compris.
+  { section: "sante", groupe: "megga", texte: TA.sante, pages: [{ href: "/admin/sante", texte: TA.sante, droit: "clients.voir" }], autres: ["/admin/alertes"] },
   // Argent en Dossiers (lot D3) : les adresses d'avant (clients payants, coûts, tarifs, et ce qui vit encore sous
   // /admin/payants) y restent rangées.
   { section: "argent", groupe: "megga", texte: TA.argent, pages: [{ href: "/admin/argent", texte: TA.argent, droit: "couts.voir" }],
     autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
   { section: "journal", groupe: "megga", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
   { section: "equipe", groupe: "megga", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
-  // Les Réglages (lot D5), ouverts à tout membre : le compte en bas de la barre y mène ; Mon compte et les alertes d'avant aussi.
-  { section: "reglages", groupe: null, texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte", "/admin/alertes"] },
+  // Les Réglages (lot D5), ouverts à tout membre : le compte en bas de la barre y mène ; Mon compte aussi.
+  { section: "reglages", groupe: null, texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte"] },
 ];
 
 /** Les sections de la barre que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */

@@ -176,44 +176,29 @@ describe("les gestes sur un compte", () => {
   });
 });
 
-describe("la carte Console de la vue d'ensemble", () => {
-  /** Un chiffre de la carte Console, d'après son nom (le chiffre, puis son nom dessous). */
-  const chiffre = (h: string, nom: string) => new RegExp(`<b[^>]*>([^<]*)</b><span[^>]*>${nom}</span>`).exec(h)?.[1];
-  /** Les barres des messages, jour par jour. */
-  const messages = (h: string) => new RegExp(`<ul aria-label="${TA.messages}"[^>]*>(.*?)</ul>`).exec(h)?.[1];
+describe("la vue d'ensemble, sans la carte Console", () => {
+  // La toile (Vue.dc.html, 06.12.2026) a retiré la carte Console : ni comptes, ni agents, ni messages, ni inscriptions.
+  const sansConsole = (h: string) => {
+    expect(h).not.toContain(`aria-label="${TA.console}"`);
+    expect(h).not.toMatch(/\d+ inscriptions?</);
+  };
 
-  it("avec comptes.voir : comptes, agents, messages de la période, inscriptions, et les messages jour par jour", async () => {
+  it("avec comptes.voir et clients.voir : les cartes de l'activité, sans la carte Console", async () => {
     etat.qui = "lecteur";
-    const h = await html(await vue());
-    expect(chiffre(h, TA.comptes)).toBe("7");
-    expect(chiffre(h, TA.agents)).toBe("1");
-    expect(chiffre(h, TA.messages)).toBe("2");
-    expect(h).toContain(`aria-label="${TA.console}"`);
-    expect(h).toMatch(/\d+ inscriptions?</);
-    // Sept jours (?jours=7) ; aujourd'hui, deux messages, au jour de Zurich comme la page : entre minuit à Zurich et minuit UTC, le jour
-    // UTC serait celui de la veille.
-    const barres = messages(h) ?? "";
-    expect(barres.match(/<li[ >]/g)).toHaveLength(7);
-    const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date());
-    expect(barres).toContain(TA.jourBarre(TA.jour(aujourdhui), "2"));
+    sansConsole(await html(await vue()));
   });
 
-  it("comptes.voir sans clients.voir : la période et la carte Console, sans lire l'atelier", async () => {
+  it("comptes.voir sans clients.voir ni clones.voir : le titre seul, sans lire l'atelier", async () => {
     etat.qui = "compteur";
     const h = await html(await vue());
-    expect(chiffre(h, TA.comptes)).toBe("7");
-    expect(h).toContain(`aria-label="${TA.periode}"`);
+    expect(h).toContain(enHtml(TA.vueEnsemble));
+    sansConsole(h);
     expect(etat.appels).toEqual([]);
   });
 
-  it("sans comptes.voir (un membre limité aux clients) : ni carte, ni total, ni barres des messages", async () => {
+  it("un membre limité aux clients : sans carte Console non plus", async () => {
     etat.qui = "suiveur";
-    const h = await html(await vue());
-    expect(chiffre(h, TA.comptes)).toBeUndefined();
-    expect(chiffre(h, TA.agents)).toBeUndefined();
-    expect(h).not.toContain(`aria-label="${TA.console}"`);
-    expect(h).not.toMatch(/\d+ inscriptions?</);
-    expect(messages(h)).toBeUndefined();
+    sansConsole(await html(await vue()));
   });
 });
 

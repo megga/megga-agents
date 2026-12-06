@@ -80,8 +80,10 @@ describe("l'arrivée d'un client", () => {
     }
     etat.qui = "agence";
     // La vue d'ensemble, son titre en tête (son contenu est essayé dans admin/comptes-page.test.ts).
-    const [entete] = ((await page()) as ReactElement<{ children: ReactNode[] }>).props.children;
-    expect(renderToStaticMarkup(entete)).toContain(TA.vueEnsemble.replaceAll("'", "&#x27;"));
+    const el = (await page()) as ReactElement;
+    // La vue des entreprises est un composant async du serveur : il se rend d'abord, puis se dessine en HTML.
+    const vue = typeof el.type === "function" ? await (el.type as (p: unknown) => Promise<ReactNode>)(el.props) : el;
+    expect(renderToStaticMarkup(vue)).toContain(`<h1><span>${TA.vueEnsemble.replaceAll("'", "&#x27;")}</span></h1>`);
   });
 
   it("jamais vers une page introuvable : sans atelier branché, la vue d'ensemble, comme avant", async () => {
