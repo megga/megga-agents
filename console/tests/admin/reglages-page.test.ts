@@ -181,12 +181,19 @@ describe("le dossier des destinations", () => {
 });
 
 describe("les adresses d'avant des alertes", () => {
-  it("mènent aux Réglages pour un périmètre complet, aux Clients sinon", async () => {
-    for (const avant of [AvantAlertes, AvantRegles]) {
-      etat.qui = "exploitant";
-      await expect(avant()).rejects.toThrow("redirect:/admin/reglages/alertes");
-      etat.qui = "limite";
-      await expect(avant()).rejects.toThrow("redirect:/admin/clients");
+  it("les règles mènent aux Réglages pour un périmètre complet, aux Clients sinon", async () => {
+    etat.qui = "exploitant";
+    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/reglages/alertes");
+    etat.qui = "limite";
+    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/clients");
+  });
+
+  it("les alertes (les liens des e-mails) mènent à Santé pour qui voit les clients", async () => {
+    for (const qui of ["exploitant", "limite"]) {
+      etat.qui = qui;
+      await expect(AvantAlertes()).rejects.toThrow("redirect:/admin/sante");
     }
+    etat.qui = "vide";
+    await expect(AvantAlertes()).rejects.toThrow(/^redirect:\/admin$/);
   });
 });

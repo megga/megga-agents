@@ -7,7 +7,7 @@ import { acces } from "./aides";
 
 // La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : deux groupes (Clients : Entreprises, Clones ; MEGGA :
 // Vue d'ensemble, Santé, Argent, Journal, Équipe) et les Réglages en bas, chacune bornée aux droits du membre ; les adresses
-// d'avant rangées dans leur section. Santé attend sa page (pret: false) : elle n'est pas dans la barre.
+// d'avant rangées dans leur section. Santé a sa page (06.12.2026) : les alertes d'avant y mènent.
 
 describe("les sections de la barre", () => {
   it("un superadmin voit les deux groupes et les Réglages, dans l'ordre de la toile, chacune vers sa page", () => {
@@ -16,6 +16,7 @@ describe("les sections de la barre", () => {
       ["entreprises", "clients", "/admin/clients", TA.entreprises],
       ["clones", "clients", "/admin/clones", TA.clones],
       ["vue", "megga", "/admin", TA.vueEnsemble],
+      ["sante", "megga", "/admin/sante", TA.sante],
       ["argent", "megga", "/admin/argent", TA.argent],
       ["journal", "megga", "/admin/journal", TA.journal],
       ["equipe", "megga", "/admin/equipe", TA.equipe],
@@ -24,7 +25,6 @@ describe("les sections de la barre", () => {
     // chaque page de l'admin d'avant garde une place dans une section
     const pages = s.flatMap((e) => [...e.pages.map((p) => p.href), ...(e.autres ?? [])]);
     expect(pages).not.toContain("/admin/analyses");
-    expect(pages).not.toContain("/admin/sante");
     for (const h of ["/admin", "/admin/clones", "/admin/entreprises", "/admin/couts", "/admin/clients", "/admin/installations", "/admin/comptes", "/admin/payants", "/admin/tarifs", "/admin/equipe", "/admin/journal", "/admin/compte", "/admin/alertes", "/admin/reglages"]) {
       expect(pages, h).toContain(h);
     }
@@ -33,7 +33,7 @@ describe("les sections de la barre", () => {
 
   it("un externe ne voit que ce que ses droits ouvrent, et jamais une section vide", () => {
     const s = sectionsRail(acces({ externe: true, droits: DROITS, perimetre: ["garage-essai"] }));
-    expect(s.map((e) => e.section)).toEqual(["entreprises", "vue", "reglages"]);
+    expect(s.map((e) => e.section)).toEqual(["entreprises", "vue", "sante", "reglages"]);
     // sans aucun droit : la vue d'ensemble, et les Réglages, où est Mon compte
     expect(sectionsRail(acces({ droits: [] })).map((e) => e.section)).toEqual(["vue", "reglages"]);
   });
@@ -51,7 +51,9 @@ describe("les sections de la barre", () => {
     expect(de("/admin/payants/forfaits")).toBe("argent");
     expect(de("/admin/tarifs")).toBe("argent");
     expect(de("/admin/argent/tarifs")).toBe("argent");
-    expect(de("/admin/alertes/regles")).toBe("reglages");
+    expect(de("/admin/sante")).toBe("sante");
+    expect(de("/admin/alertes")).toBe("sante");
+    expect(de("/admin/alertes/regles")).toBe("sante"); // une adresse d'avant qui renvoie aux Réglages, le temps du renvoi
     expect(de("/admin/compte")).toBe("reglages");
     expect(de("/admin/reglages/destinations")).toBe("reglages");
     expect(de("/admin/equipe/roles")).toBe("equipe");
@@ -61,7 +63,7 @@ describe("les sections de la barre", () => {
     expect(pageDe(entreprises, "/admin/clients/garage-essai")?.href).toBe("/admin/clients");
     expect(pageDe(entreprises, "/admin/comptes/42")).toBeNull(); // une adresse d'avant, rangée dans autres
     const reglages = s.find((e) => e.section === "reglages")!;
-    expect([reglages.pages.map((p) => p.href), reglages.autres]).toEqual([["/admin/reglages"], ["/admin/compte", "/admin/alertes"]]);
+    expect([reglages.pages.map((p) => p.href), reglages.autres]).toEqual([["/admin/reglages"], ["/admin/compte"]]);
   });
 
   it("les adresses des résultats de la recherche", () => {

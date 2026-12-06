@@ -94,3 +94,21 @@ export function bento(v: VueReleves, r: Releves, liste: readonly ClientAtelier[]
     pays: liste ? vueMonde(v.lignes, liste) : null,
   };
 }
+
+/**
+ * Les personnes par jour de la période d'avant (Vue d'ensemble, la variation de la carte Personnes) : d'après un relevé de deux
+ * périodes (deux fois les jours, 92 au plus), les jours avant `debut` (le premier jour de la période affichée, exclu), en
+ * moyenne sur les jours relevés comme agregerReleves. null sans aucun jour relevé avant.
+ */
+export function personnesAvant(r: Releves, a: Acces, debut: string): number | null {
+  const jours = new Map<string, number>();
+  for (const c of filtrerClients(a, r.clients).filter((x) => x.actif)) {
+    for (const [jour, j] of Object.entries(c.jours)) if (jour < debut) jours.set(jour, (jours.get(jour) ?? 0) + j.personnes);
+  }
+  return jours.size ? Math.round([...jours.values()].reduce((n, p) => n + p, 0) / jours.size) : null;
+}
+
+/** La variation en pour cent, arrondie ; null sans période d'avant ou si elle était à zéro. */
+export function variation(actuel: number, avant: number | null): number | null {
+  return avant ? Math.round(((actuel - avant) / avant) * 100) : null;
+}

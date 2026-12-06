@@ -24,6 +24,7 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "invitation/route.ts", methodes: ["POST"], droit: "session", params: {}, client: false },
   { fichier: "tarifs/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: {}, client: false },
   { fichier: "alertes/regles/route.ts", methodes: ["PUT"], droit: "alertes.regler", params: {}, client: false },
+  { fichier: "sante/pause/route.ts", methodes: ["POST"], droit: "alertes.regler", params: {}, client: false },
   { fichier: "forfaits/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: {}, client: false },
   { fichier: "alertes/destinations/route.ts", methodes: ["POST"], droit: "alertes.regler", params: {}, client: false },
   { fichier: "alertes/destinations/[id]/route.ts", methodes: ["DELETE"], droit: "alertes.regler", params: { id: "slack" }, client: false },
