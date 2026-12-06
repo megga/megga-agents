@@ -69,6 +69,8 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "compte/sessions/route.ts", methodes: ["DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/preuve/route.ts", methodes: ["GET", "POST"], droit: "membre", params: {}, client: false },
   { fichier: "compte/courriel/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
+  // La recherche (⌘K) : ouverte à tout membre, chaque groupe borné à ses droits (lib/admin/recherche.ts, essayée à part).
+  { fichier: "recherche/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
 ];
 
 /** Les fichiers d'un dossier, à toute profondeur, qui passent le filtre ; chemins relatifs (séparés par /) triés. Dossier absent : erreur. */

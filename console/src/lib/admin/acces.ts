@@ -1,7 +1,7 @@
 import { Refus } from "@/lib/agents";
 import { DROITS, DROITS_EXTERNE, estDroit, SUPERADMIN, type Droit } from "./droits";
 import { TA } from "./textes";
-import type { EntreeSection, Section } from "./sections";
+import type { EntreeSection, Groupe, Section } from "./sections";
 
 // L'accès d'un membre : ses droits, son périmètre, et ce qu'il peut faire à l'équipe sans escalade.
 // Fonctions pures : la garde (garde.ts) les applique à chaque requête, l'écran ne fait que les suivre.
@@ -182,34 +182,44 @@ export function entreesRail(a: Acces): { href: string; texte: string }[] {
 }
 
 /**
- * Le rail « Dossiers » (toile Console MEGGA, choix de Julien du 27.11.2026) : cinq sections et les Réglages en bas. Chaque
- * section regroupe des pages de l'admin d'avant, qui y restent atteignables par ses onglets tant qu'elles n'y sont pas fondues.
+ * La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : « Clients » (Entreprises, Clones), « MEGGA » (Vue
+ * d'ensemble, Santé, Argent, Journal, Équipe), les Réglages en bas (le compte). Chaque section range aussi les adresses d'avant
+ * (autres), qui mènent à sa page sans entrée à elles.
+ * pret : false tant que la page de la section n'existe pas (Santé, que son lot créera) ; la section n'est pas dans la barre.
  */
-// autres : les adresses d'avant que la section range (elles mènent à sa page), sans onglet à elles.
-const SECTIONS: readonly { section: Section; texte: string; pages: readonly { href: string; texte: string; droit: Droit | null }[]; autres?: string[] }[] = [
-  // Comptes et Installations fondus dans le dossier du client (lot D5) : leurs adresses d'avant mènent aux Clients.
-  { section: "clients", texte: TA.clients, pages: [{ href: "/admin/clients", texte: TA.clients, droit: "clients.voir" }],
-    autres: ["/admin/installations", "/admin/comptes"] },
-  { section: "vue", texte: TA.vueEnsemble, pages: [
-    { href: "/admin", texte: TA.vueEnsemble, droit: null },
-  ] },
-  // Argent en Dossiers (lot D3) : le mois en cours, Forfaits et Tarifs dans une liste ; les adresses d'avant (clients
-  // payants, coûts, tarifs, et ce qui vit encore sous /admin/payants) y restent rangées.
-  { section: "argent", texte: TA.argent, pages: [{ href: "/admin/argent", texte: TA.argent, droit: "couts.voir" }],
+const SECTIONS: readonly {
+  section: Section;
+  groupe: Groupe;
+  texte: string;
+  pages: readonly { href: string; texte: string; droit: Droit | null }[];
+  autres?: string[];
+  pret?: false;
+}[] = [
+  // Entreprises : la barre mène droit aux Clients tant que l'écran n'est pas migré (une redirection coûterait un trajet de
+  // plus à chaque clic) ; /admin/entreprises y renvoie (entreprises/page.tsx). Comptes et Installations, fondus dans le dossier
+  // d'un client (lot D5), y sont rangés.
+  { section: "entreprises", groupe: "clients", texte: TA.entreprises, pages: [{ href: "/admin/clients", texte: TA.entreprises, droit: "clients.voir" }],
+    autres: ["/admin/entreprises", "/admin/installations", "/admin/comptes"] },
+  { section: "clones", groupe: "clients", texte: TA.clones, pages: [{ href: "/admin/clones", texte: TA.clones, droit: "clones.voir" }] },
+  { section: "vue", groupe: "megga", texte: TA.vueEnsemble, pages: [{ href: "/admin", texte: TA.vueEnsemble, droit: null }] },
+  { section: "sante", groupe: "megga", texte: TA.sante, pages: [{ href: "/admin/sante", texte: TA.sante, droit: "clients.voir" }], pret: false },
+  // Argent en Dossiers (lot D3) : les adresses d'avant (clients payants, coûts, tarifs, et ce qui vit encore sous
+  // /admin/payants) y restent rangées.
+  { section: "argent", groupe: "megga", texte: TA.argent, pages: [{ href: "/admin/argent", texte: TA.argent, droit: "couts.voir" }],
     autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
-  { section: "journal", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
-  { section: "equipe", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
-  // Les Réglages en Dossiers (lot D5) : Mon compte, ouvert à tout membre, Apparence, Alertes et Destinations ; Mon compte et les
-  // alertes d'avant y mènent.
-  { section: "reglages", texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte", "/admin/alertes"] },
+  { section: "journal", groupe: "megga", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
+  { section: "equipe", groupe: "megga", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
+  // Les Réglages (lot D5), ouverts à tout membre : le compte en bas de la barre y mène ; Mon compte et les alertes d'avant aussi.
+  { section: "reglages", groupe: null, texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte", "/admin/alertes"] },
 ];
 
-/** Les sections du rail que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
+/** Les sections de la barre que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
 export function sectionsRail(a: Acces): EntreeSection[] {
   return SECTIONS.flatMap((s) => {
+    if (s.pret === false) return [];
     const pages = s.pages.filter((p) => p.droit === null || peut(a, p.droit)).map(({ href, texte }) => ({ href, texte }));
     if (!pages.length) return [];
-    return [{ section: s.section, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
+    return [{ section: s.section, groupe: s.groupe, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
   });
 }
 

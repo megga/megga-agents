@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { LienIntention } from "@/components/admin/lien-en-route";
 import { Icone, type NomIcone } from "@/components/admin/icones";
-import { MarqueDossierOuvert } from "@/components/admin/rail-dossiers";
+import { MarqueDossierOuvert, MarquePagePleine } from "@/components/admin/rail-dossiers";
 import { initiale } from "@/components/console/avatar";
 import { estAdressePhoto } from "@/lib/photo-adresse";
 
@@ -29,7 +30,7 @@ export function CaseIcone({ nom, grand = false }: { nom: NomIcone; grand?: boole
       <Icone nom={nom} className="size-6" />
     </span>
   ) : (
-    <span aria-hidden className="grid size-10 flex-none place-items-center rounded-xl bg-carte text-muted-ink group-hover:bg-eleve group-aria-[current=page]:bg-eleve @min-[1000px]:group-data-[defaut]:bg-eleve">
+    <span aria-hidden className="grid size-10 flex-none place-items-center rounded-full bg-(--k-sur) text-muted-ink group-hover:bg-[color-mix(in_srgb,var(--k-sur)_88%,var(--ink))] group-aria-[current=page]:bg-[color-mix(in_srgb,var(--k-sur)_88%,var(--ink))] @min-[1000px]:group-data-[defaut]:bg-[color-mix(in_srgb,var(--k-sur)_88%,var(--ink))]">
       <Icone nom={nom} />
     </span>
   );
@@ -49,13 +50,15 @@ export function LigneDossier({ href, actif, parDefaut = false, gauche, nom, sous
   sousClasse?: string;
   droite?: string;
 }) {
+  // Préchargée à l'intention (survol, focus, doigt posé), pas dès l'affichage : une liste de 6 à 9 lignes ne lance plus autant de
+  // requêtes à l'ouverture de sa section (mesure du 06.12.2026).
   return (
-    <Link
+    <LienIntention
       href={href}
       scroll={false}
       aria-current={actif ? "page" : undefined}
       data-defaut={parDefaut ? "" : undefined}
-      className="group flex flex-none items-center gap-3.5 rounded-[14px] px-3 py-[11px] text-left transition-colors hover:bg-carte aria-[current=page]:bg-champ @min-[1000px]:data-[defaut]:bg-champ @max-[1000px]:aria-[current=page]:bg-transparent"
+      className="group flex min-h-[68px] flex-none items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-(--k-sur) aria-[current=page]:bg-(--k-sur) @min-[1000px]:data-[defaut]:bg-(--k-sur) @max-[1000px]:aria-[current=page]:bg-transparent"
     >
       {gauche}
       <span className="flex min-w-0 flex-1 flex-col">
@@ -63,12 +66,33 @@ export function LigneDossier({ href, actif, parDefaut = false, gauche, nom, sous
         {sous && <span className={"truncate text-[13px] leading-[18px] " + sousClasse}>{sous}</span>}
       </span>
       {droite && <span className="flex-none text-[13px] text-faint tabular-nums">{droite}</span>}
-    </Link>
+    </LienIntention>
   );
 }
 
-/** La colonne de la liste : son titre (h1 quand rien n'est choisi), des gestes à droite, le reste qui défile. */
-export function ListeDossiers({ titre, niveau, ouvert, actions, haut, bas, children }: {
+/**
+ * L'écran liste et dossier de la toile (ko-tete, ko-corps) : le titre en 46/54 sur toute la largeur, puis la liste de 440 dans
+ * sa carte et le dossier à côté. Sur un cadre étroit, quand un élément est ouvert, le titre s'efface avec la liste. Ses
+ * enfants : ListeDossiers et PlaceDossier, avec carte.
+ */
+export function EcranDossiers({ titre, ouvert, children }: { titre: string; ouvert: boolean; children: React.ReactNode }) {
+  return (
+    <div className="ko-ecran">
+      <MarquePagePleine />
+      <header className={"ko-tete " + (ouvert ? "@max-[1000px]:hidden" : "")}>
+        <h1>{titre}</h1>
+      </header>
+      <div className="ko-corps @max-[1000px]:pt-0">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * La colonne de la liste. Dans un EcranDossiers (carte) : la carte de 440 de la toile, ses lignes qui défilent, son pied ; le
+ * titre est celui de l'écran. Sinon (écrans pas encore migrés) : son titre (h1 quand rien n'est choisi), des gestes à droite,
+ * le reste qui défile.
+ */
+export function ListeDossiers({ titre, niveau, ouvert, actions, haut, bas, carte = false, children }: {
   titre: string;
   niveau: "h1" | "h2";
   /** Un élément est dans l'adresse : sur un cadre étroit, la liste s'efface devant le dossier. */
@@ -78,9 +102,24 @@ export function ListeDossiers({ titre, niveau, ouvert, actions, haut, bas, child
   haut?: React.ReactNode;
   /** Ce qui reste en bas de la colonne, sous la liste (Se déconnecter, dans les Réglages). */
   bas?: React.ReactNode;
+  carte?: boolean;
   children: React.ReactNode;
 }) {
   const Titre = niveau;
+  if (carte) {
+    return (
+      <section aria-label={titre} className={"ko-maitre @max-[1000px]:w-full @max-[1000px]:flex-1 " + (ouvert ? "@max-[1000px]:hidden" : "")}>
+        {(actions || haut) && (
+          <div className="flex flex-none flex-col gap-3 px-4 pt-4">
+            {actions && <div className="flex items-center justify-end gap-2">{actions}</div>}
+            {haut}
+          </div>
+        )}
+        <div className="ko-lignes">{children}</div>
+        {bas && <div className="ko-maitre-bas">{bas}</div>}
+      </section>
+    );
+  }
   return (
     <section aria-label={titre} className={"flex min-h-0 w-[344px] flex-none flex-col gap-3 px-3 pt-[22px] pb-3 @max-[1000px]:w-full " + (ouvert ? "@max-[1000px]:hidden" : "")}>
       <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[52px]">
@@ -98,9 +137,10 @@ export function ListeDossiers({ titre, niveau, ouvert, actions, haut, bas, child
  * La place du dossier, à droite de la liste ; sur un cadre étroit, elle ne se montre que si un élément est choisi. Ouverte, elle
  * le marque (MarqueDossierOuvert) : au téléphone, le visage du compte en haut à droite s'efface alors (lot D6).
  */
-export function PlaceDossier({ ouvert, children }: { ouvert: boolean; children: React.ReactNode }) {
+export function PlaceDossier({ ouvert, carte = false, children }: { ouvert: boolean; carte?: boolean; children: React.ReactNode }) {
+  const place = carte ? "flex min-h-0 min-w-0 flex-1 " : "flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 ";
   return (
-    <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>
+    <div className={place + (ouvert ? "" : "@max-[1000px]:hidden")}>
       {ouvert && <MarqueDossierOuvert />}
       {children}
     </div>
@@ -121,16 +161,16 @@ export function Dossier({ retour, retourTexte, visuel, nom, sous, niveau, action
 }) {
   const Titre = niveau;
   return (
-    <article aria-label={nom} className="kd-entre flex min-h-0 w-full flex-1 flex-col gap-[18px] rounded-3xl bg-carte px-7 pt-6 text-ink @max-[700px]:gap-3.5 @max-[700px]:px-3.5 @max-[700px]:pt-1.5">
-      <Link href={retour} scroll={false} className="-mb-1.5 -ml-2 hidden h-[38px] flex-none items-center gap-0.5 self-start rounded-full pr-3 pl-0.5 text-[15px] font-[500] text-ink hover:bg-champ @max-[1000px]:flex">
+    <article aria-label={nom} className="kd-entre flex min-h-0 w-full flex-1 flex-col gap-4 rounded-3xl bg-hb-carte px-7 pt-7 text-ink [--k-sur:var(--c-hb-tuile)] @max-[700px]:gap-3.5 @max-[700px]:rounded-[20px] @max-[700px]:px-4 @max-[700px]:pt-3">
+      <Link href={retour} scroll={false} className="-mb-1.5 -ml-2 hidden h-9 flex-none items-center gap-1 self-start rounded-lg pr-3 pl-1.5 text-[14px] font-[500] text-muted-ink hover:bg-(--k-sur) hover:text-ink @max-[1000px]:flex">
         <Icone nom="gauche" />
         {retourTexte}
       </Link>
       <header className="flex min-h-[60px] flex-wrap items-center gap-4 @max-[700px]:gap-3">
         {visuel}
         <div className="flex min-w-0 flex-1 flex-col">
-          <Titre className="m-0 truncate text-[22px] leading-[28px] font-[500] tracking-[-0.5px] @max-[700px]:text-[19px] @max-[700px]:leading-[25px]">{nom}</Titre>
-          {sous && <span className="truncate text-[14px] leading-[20px] text-muted-ink">{sous}</span>}
+          <Titre className="m-0 truncate text-[20px] leading-7 font-[600] tracking-[-0.3px]">{nom}</Titre>
+          {sous && <span className="truncate text-[13px] leading-5 text-muted-ink">{sous}</span>}
         </div>
         {actions && <div className="flex items-center gap-2 @max-[700px]:w-full">{actions}</div>}
       </header>
@@ -141,9 +181,9 @@ export function Dossier({ retour, retourTexte, visuel, nom, sous, niveau, action
   );
 }
 
-/** Un bloc du dossier, sur le fond de la page. */
+/** Un bloc du dossier : une tuile de 20 dans la carte (blanche en clair) ; ses contrôles prennent la teinte d'en dessous. */
 export function Bloc({ children, serre = false }: { children: React.ReactNode; serre?: boolean }) {
-  return <div className={"flex min-w-0 flex-col rounded-[18px] bg-bg px-5 py-[18px] @max-[700px]:p-4 " + (serre ? "gap-0.5" : "gap-2.5")}>{children}</div>;
+  return <div className={"flex min-w-0 flex-col rounded-[20px] bg-hb-tuile px-5 py-[18px] [--k-sur:var(--c-hb-sous)] @max-[700px]:p-4 " + (serre ? "gap-0.5" : "gap-2.5")}>{children}</div>;
 }
 
 /** Le haut d'un bloc (toile, .kd-bloc-haut) : son nom en petit, des gestes à droite. */

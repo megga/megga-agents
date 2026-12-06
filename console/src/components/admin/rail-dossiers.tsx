@@ -1,32 +1,41 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icone, type NomIcone } from "@/components/admin/icones";
-import { initiale } from "@/components/console/avatar";
-import { Tete } from "@/components/console/tete";
+import { LogoMegga } from "@/components/admin/logo-megga";
 import { actifSi, EnRoute, FournirBarre, useActif } from "@/components/admin/lien-en-route";
-import { pageDe, sectionDe, type EntreeSection, type Section } from "@/lib/admin/sections";
+import { basculerTheme, pivoterIcone, sombreDe, useThemeVise } from "@/components/admin/vague-theme";
+import { useTheme } from "@/app/admin/(espace)/reglages/theme";
+import { COOKIE_RAIL, sectionDe, type EntreeSection, type Section } from "@/lib/admin/sections";
 import { TA } from "@/lib/admin/textes";
-import { estAdressePhoto } from "@/lib/photo-adresse";
 
-// Le rail de la console Dossiers (toile Console MEGGA, choix de Julien du 27.11.2026) : la tête, les cinq sections en icônes
-// Iconly, l'engrenage des Réglages en bas (Mon compte, Apparence, Se déconnecter y sont ; plus de menu du compte, lot D5).
-// Sous 700 de large, il devient la barre du bas (libellés sous les icônes) et le visage du membre, en haut à droite, mène aux
-// Réglages. Les sections et leurs pages viennent du serveur (sectionsRail), bornées aux droits. Une section cliquée prend
-// l'allure de l'active tout de suite (EnRoute, data-actif ; aria-current reste à la page affichée) ; les liens ne préchargent
-// rien : les pages de l'admin se rendent à la demande (garde.ts).
+// La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : le logo et le bouton qui la replie, « Chercher ⌘K » en
+// tête, deux groupes (Clients : Entreprises, Clones ; MEGGA : Vue d'ensemble, Santé, Argent, Journal, Équipe), bornés aux
+// droits (sectionsRail) ; en bas, le compte (initiale, prénom, l'engrenage) mène aux Réglages, la bascule du thème à sa gauche.
+// 256 de large, repliée à 84 (les icônes seules, les noms en infobulle) : l'état est gardé dans un cookie que la coquille lit
+// (layout.tsx), la barre s'affiche donc d'emblée comme on l'a laissée. Sous 700 de large (le cadre), une barre de 64 en haut,
+// le logo et le menu qui déroule les entrées. L'entrée cliquée prend l'allure de l'active tout de suite (EnRoute, data-actif) ;
+// aria-current reste à la page affichée. Les liens préchargent ce que la page a de fixe (son code), jamais ses données : le
+// serveur les rend et revérifie le membre à chaque clic (gardePage), un droit retiré vaut donc tout de suite.
 
-const ICONES: Record<Section, NomIcone> = { clients: "clients", vue: "vue", argent: "argent", journal: "journal", equipe: "equipe", reglages: "reglages" };
+const ICONES: Record<Section, NomIcone> = {
+  entreprises: "clients",
+  clones: "utilisateur",
+  vue: "vue",
+  sante: "activite",
+  argent: "argent",
+  journal: "journal",
+  equipe: "equipe",
+  reglages: "reglages",
+};
 
-const ENTREE =
-  "grid size-[46px] flex-none place-items-center rounded-[14px] text-muted-ink transition-colors hover:bg-eleve hover:text-ink data-actif:bg-champ data-actif:text-ink";
-/** Sur un téléphone, une section de la barre du bas : l'icône, son nom dessous. */
-const BARRE =
-  " @max-[700px]:flex @max-[700px]:size-auto @max-[700px]:min-w-0 @max-[700px]:flex-1 @max-[700px]:flex-col @max-[700px]:items-center @max-[700px]:justify-center @max-[700px]:gap-1 @max-[700px]:rounded-none @max-[700px]:hover:bg-transparent @max-[700px]:data-actif:bg-transparent";
-/** Les Réglages, en bas du rail ; sur un téléphone, le visage en haut à droite les ouvre (cinq sections en bas). */
-const REGLAGES = " mt-auto @max-[700px]:hidden";
+const GROUPES = { clients: TA.groupeClients, megga: TA.groupeMegga } as const;
+
+// La recherche ne se charge qu'à sa première ouverture : rien de plus au premier affichage de la coquille.
+const Recherche = dynamic(() => import("@/components/admin/recherche").then((m) => m.Recherche), { ssr: false });
 
 /** La coquille est ouverte : les fenêtres et les menus en portail prennent aussi les couleurs et la police de l'admin. */
 export function ActiverDossiers({ classes }: { classes: string }) {
@@ -55,95 +64,180 @@ function Marque({ nom }: { nom: "data-dossier-ouvert" | "data-page-pleine" }) {
   return <span ref={marque} hidden {...{ [nom]: "" }} />;
 }
 
-/** Un dossier ouvert : au téléphone, le visage du compte en haut à droite s'efface devant lui (globals.css ; toile, lot D6). */
+/** Un dossier ouvert (au téléphone, la liste s'efface devant lui). */
 export const MarqueDossierOuvert = () => <Marque nom="data-dossier-ouvert" />;
 
-/** Une page qui prend toute la place (liste et dossier, ou le bento) : la coquille retire sa colonne centrée (layout). */
+/** Une page qui prend toute la place (liste et dossier, tableau) : la coquille retire sa colonne centrée (layout). */
 export const MarquePagePleine = () => <Marque nom="data-page-pleine" />;
 
-export function RailDossiers({ entrees, nom, image }: { entrees: EntreeSection[]; nom: string; image: string | null }) {
-  const chemin = usePathname();
-  const ici = sectionDe(entrees, chemin)?.section ?? null;
-  const [active, signaler] = useActif<Section>(ici);
-  const reglages = entrees.find((e) => e.section === "reglages");
+/** Le demi-cercle de la bascule du thème (toile, Font Awesome 6 Solid, circle-half-stroke), retourné en sombre. */
+function DemiCercle({ sombre }: { sombre: boolean }) {
   return (
-    <FournirBarre value={signaler}>
-      <nav
-        aria-label={TA.railAdmin}
-        className="flex w-[76px] flex-none flex-col items-center gap-1.5 bg-side pt-4 pb-3.5 @max-[700px]:h-[68px] @max-[700px]:w-full @max-[700px]:flex-row @max-[700px]:items-stretch @max-[700px]:gap-0 @max-[700px]:px-0.5 @max-[700px]:py-0"
-      >
-        <span className="mb-3 flex-none @max-[700px]:hidden">
-          <Tete couleur={0} yeux={0} className="w-[42px]" />
-        </span>
-        {entrees.map((e) => (
-          <Link
-            key={e.section}
-            href={e.href}
-            prefetch={false}
-            aria-label={e.texte}
-            title={e.texte}
-            aria-current={ici === e.section ? "page" : undefined}
-            data-actif={actifSi(active === e.section)}
-            className={ENTREE + (e.section === "reglages" ? REGLAGES : BARRE)}
-          >
-            <EnRoute cle={e.section} />
-            <Icone nom={ICONES[e.section]} className="size-6" />
-            <span aria-hidden className={"hidden text-[10.5px] leading-[14px] font-[500] tracking-[-0.15px] whitespace-nowrap" + (e.section === "reglages" ? "" : " @max-[700px]:block")}>{e.texte}</span>
-          </Link>
-        ))}
-        {/* Le compte au téléphone (toile, .kd-compte) : le visage du membre mène aux Réglages, sauf quand on y est déjà ; il
-            s'efface devant un dossier ouvert (globals.css). */}
-        {reglages && ici !== "reglages" && (
-          <Link
-            href={reglages.href}
-            prefetch={false}
-            aria-label={TA.reglages}
-            title={TA.reglages}
-            data-actif={actifSi(active === "reglages")}
-            className="kd-compte absolute top-3.5 right-3.5 z-20 hidden size-[38px] place-items-center overflow-hidden rounded-xl bg-ink text-[15px] font-[600] text-bg data-actif:invisible @max-[700px]:grid"
-          >
-            <EnRoute cle="reglages" />
-            {estAdressePhoto(image) ? (
-              // Une photo de la console, déjà réduite : next/image passerait sans le cookie de session.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={image!} alt="" className="size-full object-cover" />
-            ) : (
-              <span aria-hidden>{initiale(nom)}</span>
-            )}
-          </Link>
-        )}
-      </nav>
-    </FournirBarre>
+    <svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden fill="currentColor" style={sombre ? { transform: "scaleX(-1)" } : undefined}>
+      <path d="M448 256c0-106-86-192-192-192v384c106 0 192-86 192-192M0 256a256 256 0 1 1 512 0a256 256 0 1 1-512 0" />
+    </svg>
   );
 }
 
-/**
- * Les autres pages d'une section qui en a plusieurs (pas encore fondues dans ses dossiers), en raccourcis au-dessus de la page :
- * jamais celle où l'on est, que son titre nomme déjà. Celle qu'on clique prend l'allure du survol jusqu'à l'arrivée.
- */
-export function SousPages({ entrees }: { entrees: EntreeSection[] }) {
+function BasculeTheme() {
+  const theme = useTheme();
+  const vise = useThemeVise();
+  const bouton = useRef<HTMLButtonElement>(null);
+  // Le thème qu'on voit (ou que vise la vague en cours) ; avant le navigateur, le clair, comme la page.
+  const sombre = theme === undefined ? false : sombreDe(vise ?? theme);
+  const avant = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (theme === undefined) return;
+    // L'icône pivote quand elle change : au choix, au retour d'une vague, ou quand Apparence choisit ailleurs ; pas à
+    // l'arrivée de la page.
+    if (avant.current !== null && avant.current !== sombre) requestAnimationFrame(() => requestAnimationFrame(() => pivoterIcone(bouton.current)));
+    avant.current = sombre;
+  }, [sombre, theme]);
+  return (
+    <button
+      ref={bouton}
+      type="button"
+      className="ko-theme"
+      aria-label={sombre ? TA.versThemeClair : TA.versThemeSombre}
+      onClick={(e) => {
+        // Un clic de souris ne laisse pas de contour ; le clavier (detail 0) le garde.
+        if (e.detail !== 0) e.currentTarget.blur();
+        basculerTheme(sombre ? "clair" : "sombre", e.currentTarget);
+      }}
+    >
+      <DemiCercle sombre={sombre} />
+    </button>
+  );
+}
+
+export function RailDossiers({ entrees, prenom, initiale, replie: replieInitial, alertes }: {
+  entrees: EntreeSection[];
+  /** Le prénom du membre, en bas de la barre, et son initiale dans le carré. */
+  prenom: string;
+  initiale: string;
+  /** La barre repliée, telle que le cookie la garde (lue par la coquille). */
+  replie: boolean;
+  /** Les Alertes et les Destinations des Réglages, que seul un périmètre complet voit (pour la recherche). */
+  alertes: boolean;
+}) {
   const chemin = usePathname();
-  const [enRoute, signaler] = useActif<string>(null);
-  const e = sectionDe(entrees, chemin);
-  const ici = e && pageDe(e, chemin);
-  const autres = ici ? e.pages.filter((p) => p.href !== ici.href) : [];
-  if (!autres.length) return null;
+  const ici = sectionDe(entrees, chemin)?.section ?? null;
+  const [active, signaler] = useActif<Section>(ici);
+  const [replie, setReplie] = useState(replieInitial);
+  const [menu, setMenu] = useState(false);
+  const [cherche, setCherche] = useState(false);
+  const [chargee, setChargee] = useState(false);
+  const reglages = entrees.find((e) => e.section === "reglages");
+  const groupes = (["clients", "megga"] as const).map((g) => ({ g, liste: entrees.filter((e) => e.groupe === g) })).filter((x) => x.liste.length);
+
+  // Le menu du téléphone se referme à chaque page.
+  const [cheminVu, setCheminVu] = useState(chemin);
+  if (cheminVu !== chemin) {
+    setCheminVu(chemin);
+    setMenu(false);
+  }
+
+  function ouvrirRecherche() {
+    setChargee(true);
+    setCherche(true);
+    setMenu(false);
+  }
+
+  // Au téléphone, les entrées dorment dans le menu fermé (display: none) : leurs liens ne préchargent pas en entrant à l'écran.
+  // On demande donc le même préchargement une fois la page calme, pour toutes les tailles : le code et ce qui est fixe, jamais
+  // les données (staleTimes à 0, chaque clic repasse par gardePage).
+  const router = useRouter();
+  const hrefs = entrees.map((e) => e.href).join(" ");
+  useEffect(() => {
+    const charger = () => hrefs.split(" ").forEach((h) => router.prefetch(h));
+    if (typeof requestIdleCallback !== "function") {
+      const t = setTimeout(charger, 1000);
+      return () => clearTimeout(t);
+    }
+    const id = requestIdleCallback(charger, { timeout: 2000 });
+    return () => cancelIdleCallback(id);
+  }, [hrefs, router]);
+
+  // ⌘K ou Ctrl K, partout dans la console.
+  useEffect(() => {
+    function touche(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        setChargee(true);
+        setCherche(true);
+      }
+    }
+    document.addEventListener("keydown", touche);
+    return () => document.removeEventListener("keydown", touche);
+  }, []);
+
+  function replier() {
+    const r = !replie;
+    document.cookie = `${COOKIE_RAIL}=${r ? "replie" : "deplie"}; path=/admin; max-age=31536000; samesite=lax`;
+    setReplie(r);
+  }
+
+  const entree = (e: EntreeSection) => (
+    <Link
+      key={e.section}
+      href={e.href}
+      title={replie ? undefined : e.texte}
+      aria-current={ici === e.section ? "page" : undefined}
+      data-actif={actifSi(active === e.section)}
+      className="ko-r"
+    >
+      <EnRoute cle={e.section} />
+      <Icone nom={ICONES[e.section]} className="ko-ic" />
+      <span className="ko-lib">{e.texte}</span>
+    </Link>
+  );
+
   return (
     <FournirBarre value={signaler}>
-      <nav aria-label={TA.sousPages} className="flex flex-none flex-wrap gap-1.5 px-8 pt-5 @max-[700px]:px-4 @max-[700px]:pt-3 @max-[700px]:pr-[100px]">
-        {autres.map((p) => (
-          <Link
-            key={p.href}
-            href={p.href}
-            prefetch={false}
-            data-actif={actifSi(enRoute === p.href)}
-            className="flex h-9 items-center rounded-full bg-carte px-3.5 text-[14px] font-[500] whitespace-nowrap text-muted-ink transition-colors hover:bg-champ hover:text-ink data-actif:bg-champ data-actif:text-ink"
-          >
-            <EnRoute cle={p.href} />
-            {p.texte}
-          </Link>
-        ))}
+      <nav aria-label={TA.railConsole} className="ko-rail" data-replie={replie ? "" : undefined} data-ouvert={menu ? "" : undefined}>
+        <div className="ko-tete-rail">
+          <div className="ko-marque">
+            <LogoMegga />
+          </div>
+          <button type="button" className="ko-replier" aria-label={replie ? TA.deplierBarre : TA.replierBarre} aria-expanded={!replie} onClick={replier}>
+            <Icone nom="panneau" className="ko-ic" />
+          </button>
+        </div>
+        <button type="button" className="ko-burger" aria-label={TA.menu} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+          <Icone nom="menu" className="ko-ic" />
+        </button>
+        <div className="ko-entrees">
+          <button type="button" className="ko-r ko-r-chercher" aria-haspopup="dialog" onClick={ouvrirRecherche}>
+            <Icone nom="chercher" className="ko-ic" />
+            <span className="ko-lib">{TA.chercher}</span>
+            <kbd className="ko-kbd">{TA.raccourciChercher}</kbd>
+          </button>
+          {groupes.map(({ g, liste }) => (
+            <Fragment key={g}>
+              <span className="ko-section">{GROUPES[g]}</span>
+              {liste.map(entree)}
+            </Fragment>
+          ))}
+          {reglages && (
+            <div className="ko-bas">
+              <Link
+                href={reglages.href}
+                aria-current={ici === "reglages" ? "page" : undefined}
+                aria-label={replie ? TA.reglages : undefined}
+                data-actif={actifSi(active === "reglages")}
+                className="ko-moi"
+              >
+                <EnRoute cle="reglages" />
+                <span className="ko-moi-ini" aria-hidden>{initiale}</span>
+                <span className="ko-moi-nom">{prenom}</span>
+                <Icone nom="reglages" className="ko-ic" />
+              </Link>
+              <BasculeTheme />
+            </div>
+          )}
+        </div>
       </nav>
+      {chargee && <Recherche ouvert={cherche} onFermer={() => setCherche(false)} alertes={alertes} />}
     </FournirBarre>
   );
 }

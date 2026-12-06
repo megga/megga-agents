@@ -1,0 +1,1254 @@
+/*
+ * La console de MEGGA (l'admin), à l'habit de la toile Console MEGGA (console.css, partie HBoard, 06.12.2026) : la coquille,
+ * la barre, la forme des pages qui chargent, la recherche (⌘K), la vague du thème. Préfixe ko- (pièces de la console), ks-
+ * (recherche) comme la toile. Les jetons sont ceux de l'admin (globals.css, .dossiers) : --bg pour le fond, --ink, --muted et
+ * --faint pour les trois encres, --eleve pour le panneau, --champ, --hover, --trait-plein pour le seul trait (un point
+ * d'écran), --bleu pour l'accent, --c-hb-* pour le dégradé et les cartes. Couleurs pleines ; aucun contour au focus d'un champ.
+ */
+
+@layer components {
+  /* ---------- La coquille ---------- */
+  .ko-coquille {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--muted);
+    font: 400 13px/20px var(--font-poppins), system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    --k-sur: var(--c-hb-carte);
+  }
+  .ko-coquille :is(button, a):focus-visible {
+    outline: 2px solid var(--bleu);
+    outline-offset: 2px;
+  }
+  .ko-page {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--trait-plein) transparent;
+  }
+  .ko-ic {
+    display: block;
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  /* ---------- La barre : 256, repliée à 84 ---------- */
+  .ko-rail {
+    position: relative;
+    z-index: 30;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    width: 256px;
+    height: 100%;
+    padding: 28px 16px 16px 20px;
+    background: var(--bg);
+    transition: width 0.2s ease, padding 0.2s ease;
+  }
+  .ko-tete-rail {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    margin: 0 0 28px 10px;
+  }
+  .ko-marque {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    height: 40px;
+    overflow: hidden;
+    color: var(--ink);
+  }
+  .ko-marque svg {
+    display: block;
+    width: auto;
+    height: 19px;
+  }
+  .ko-replier,
+  .ko-burger {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--faint);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .ko-replier:hover {
+    background: var(--c-hb-carte);
+    color: var(--ink);
+  }
+  .ko-burger {
+    display: none;
+  }
+  .ko-entrees {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ko-section {
+    display: block;
+    margin: 22px 0 8px;
+    padding: 0 12px;
+    color: var(--faint);
+    font: 400 13px/18px var(--font-poppins), sans-serif;
+    white-space: nowrap;
+  }
+  .ko-r {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex: none;
+    height: 46px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    color: var(--muted);
+    font: 500 15px/1 var(--font-poppins), sans-serif;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .ko-r .ko-ic {
+    color: var(--faint);
+    transition: color 0.15s ease;
+  }
+  .ko-r:hover {
+    background: var(--c-hb-carte);
+    color: var(--ink);
+  }
+  .ko-r:hover .ko-ic {
+    color: var(--ink);
+  }
+  .ko-r[data-actif] {
+    background: var(--c-hb-degrade);
+    color: var(--c-hb-sur-actif);
+  }
+  .ko-r[data-actif] .ko-ic {
+    color: var(--c-hb-sur-actif);
+  }
+  .ko-lib {
+    white-space: nowrap;
+  }
+  .ko-kbd {
+    margin-left: auto;
+    padding: 2px 7px;
+    border-radius: 7px;
+    background: var(--c-hb-carte);
+    color: var(--faint);
+    font: 500 11px/16px var(--font-poppins), sans-serif;
+  }
+  .ko-r:hover .ko-kbd {
+    background: var(--c-hb-tuile);
+  }
+
+  /* Le bas : le compte mène aux Réglages, la bascule du thème à gauche de l'engrenage */
+  .ko-bas {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: auto;
+    padding-top: 8px;
+  }
+  .ko-moi {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 14px;
+    color: var(--ink);
+    font: 600 14.5px/20px var(--font-poppins), sans-serif;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .ko-moi:hover,
+  .ko-bas:has(.ko-theme:hover) .ko-moi:not([data-actif]) {
+    background: var(--c-hb-carte);
+  }
+  .ko-moi[data-actif] {
+    background: var(--c-hb-degrade);
+    color: var(--c-hb-sur-actif);
+  }
+  .ko-moi-ini {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    background: var(--ink);
+    color: var(--bg);
+    font: 600 14px/1 var(--font-poppins), sans-serif;
+  }
+  .ko-moi-nom {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ko-moi > .ko-ic {
+    margin-left: auto;
+    color: var(--faint);
+  }
+  .ko-moi[data-actif] > .ko-ic,
+  .ko-moi[data-actif] ~ .ko-theme {
+    color: var(--c-hb-sur-actif);
+  }
+  .ko-theme {
+    position: absolute;
+    right: 41px;
+    bottom: 9px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--faint);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .ko-theme:hover,
+  .ko-theme:focus-visible {
+    background: var(--trait-plein);
+    color: var(--ink);
+  }
+
+  /* Repliée : les icônes seules, le nom en infobulle */
+  .ko-rail[data-replie] {
+    width: 84px;
+    padding: 28px 14px 16px;
+  }
+  .ko-rail[data-replie] .ko-tete-rail {
+    justify-content: center;
+    margin-left: 0;
+  }
+  .ko-rail[data-replie] :is(.ko-marque, .ko-section, .ko-kbd, .ko-moi-nom, .ko-theme) {
+    display: none;
+  }
+  /* L'icône porte « block » (Icone), une classe utilitaire, qui l'emporte sur cette couche : il faut !important. */
+  .ko-rail[data-replie] .ko-moi > .ko-ic {
+    display: none !important;
+  }
+  .ko-rail[data-replie] .ko-entrees {
+    align-items: center;
+  }
+  .ko-rail[data-replie] .ko-r {
+    justify-content: center;
+    width: 56px;
+    padding: 0;
+  }
+  .ko-rail[data-replie] .ko-lib {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 10px);
+    z-index: 30;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--note);
+    color: var(--sur-note);
+    font: 500 12.5px/18px var(--font-poppins), sans-serif;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s ease;
+  }
+  .ko-rail[data-replie] .ko-r:is(:hover, :focus-visible) .ko-lib {
+    opacity: 1;
+  }
+  .ko-rail[data-replie] .ko-moi {
+    justify-content: center;
+    width: 56px;
+    padding: 8px;
+    gap: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ko-rail,
+    .ko-r,
+    .ko-moi,
+    .ko-theme {
+      transition: none;
+    }
+  }
+
+  /* ---------- La page : le titre très grand, les cartes douces ---------- */
+  .ko-ecran {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .ko-tete {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 44px 96px 28px 28px;
+  }
+  .ko-tete h1 {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin: 0;
+    color: var(--ink);
+    font: 600 46px/54px var(--font-poppins), sans-serif;
+    letter-spacing: -1.2px;
+  }
+  .ko-corps {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 16px;
+    padding: 0 28px 20px;
+  }
+  .ko-maitre,
+  .ko-detail {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 24px;
+    background: var(--c-hb-carte);
+    overflow: hidden;
+    --k-sur: var(--c-hb-tuile);
+  }
+  .ko-maitre {
+    flex: none;
+    width: 440px;
+  }
+  .ko-detail {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Un état au milieu (toile, Coquille : Erreur) */
+  .ko-centre {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 32px 16px;
+    text-align: center;
+  }
+  .ko-centre h2 {
+    margin: 0;
+    color: var(--ink);
+    font: 600 17px/26px var(--font-poppins), sans-serif;
+  }
+  .ko-centre-tuile {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: var(--c-hb-carte);
+    color: var(--muted);
+  }
+
+  /* Le bouton plein, au bleu de la toile */
+  .ko-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: none;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 40px;
+    background: var(--bleu);
+    color: var(--on-accent);
+    font: 500 14px/1 var(--font-poppins), sans-serif;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .ko-entre {
+    animation: ko-entre 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* ---------- La recherche (⌘K) ---------- */
+  .ks-voile {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 12vh 16px 16px;
+    background: var(--voile);
+    color: var(--muted);
+    font: 400 13px/20px var(--font-poppins), system-ui, sans-serif;
+    animation: ko-voile 0.2s ease both;
+  }
+  .ks-voile :is(button, a):focus-visible {
+    outline: 2px solid var(--bleu);
+    outline-offset: 2px;
+  }
+  .ks-fond {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: default;
+  }
+  .ks-fen {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    max-height: min(520px, 76vh);
+    border-radius: 24px;
+    background: var(--eleve);
+    box-shadow: 0 24px 48px -12px var(--ombre);
+    overflow: hidden;
+    animation: ko-fen 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+    --k-sur: var(--champ);
+  }
+  .ks-tete {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+  }
+  .ks-cherche {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 8px 0 12px;
+    border-radius: 40px;
+    background: var(--champ);
+    color: var(--faint);
+    cursor: text;
+  }
+  .ks-cherche input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    outline: none;
+    appearance: none;
+    color: var(--ink);
+    caret-color: var(--bleu);
+    font: 400 15px var(--font-poppins), sans-serif;
+  }
+  .ks-cherche input::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+  .ks-cherche input::-webkit-search-cancel-button,
+  .ks-cherche input::-webkit-search-decoration {
+    display: none;
+  }
+  .ks-liste {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 8px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--trait-plein) transparent;
+  }
+  .ks-groupe {
+    flex: none;
+    display: flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 20px;
+    color: var(--faint);
+    font: 500 12.5px/18px var(--font-poppins), sans-serif;
+  }
+  .ks-res {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+    min-height: 56px;
+    margin: 0 8px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .ks-res:hover,
+  .ks-res:focus-visible {
+    background: var(--k-sur);
+    outline: none;
+  }
+  .ks-ini {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--k-sur);
+    color: var(--ink);
+    font: 600 12px/1 var(--font-poppins), sans-serif;
+  }
+  .ks-txt {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .ks-txt b {
+    overflow: hidden;
+    color: var(--ink);
+    font: 500 13.5px/20px var(--font-poppins), sans-serif;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ks-txt b.ks-mono {
+    font: 500 13px/20px ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  .ks-txt > span {
+    overflow: hidden;
+    font-size: 12.5px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ks-rond {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: var(--faint);
+    cursor: pointer;
+  }
+  .ks-rond:hover {
+    background: var(--k-sur);
+    color: var(--ink);
+  }
+  .ks-res > svg {
+    color: var(--faint);
+  }
+  .ks-vide {
+    padding: 20px 16px;
+    color: var(--muted);
+  }
+}
+
+@keyframes ko-voile {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ko-fen {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes ko-entre {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ko-entre,
+  .ks-voile,
+  .ks-fen {
+    animation: none;
+  }
+}
+
+/* ---------- Le téléphone : sous 700 de large (le cadre de la coquille) ---------- */
+@container (max-width: 700px) {
+  .ko-coquille {
+    flex-direction: column;
+  }
+  .ko-rail,
+  .ko-rail[data-replie] {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 64px;
+    padding: 0 12px 0 16px;
+  }
+  .ko-tete-rail,
+  .ko-rail[data-replie] .ko-tete-rail {
+    height: auto;
+    margin: 0 auto 0 0;
+  }
+  .ko-rail[data-replie] .ko-marque {
+    display: flex;
+  }
+  .ko-replier {
+    display: none;
+  }
+  .ko-burger {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    color: var(--muted);
+  }
+  .ko-burger:hover,
+  .ko-burger[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .ko-entrees,
+  .ko-rail[data-replie] .ko-entrees {
+    display: none;
+  }
+  .ko-rail[data-ouvert] .ko-entrees {
+    position: absolute;
+    top: 64px;
+    right: 0;
+    left: 0;
+    z-index: 30;
+    display: flex;
+    align-items: stretch;
+    max-height: calc(100dvh - 64px);
+    padding: 12px 12px 16px;
+    overflow-y: auto;
+    border-radius: 0 0 24px 24px;
+    background: var(--bg);
+    box-shadow: 0 16px 24px -8px var(--ombre);
+  }
+  .ko-rail[data-replie] :is(.ko-section, .ko-kbd, .ko-moi-nom) {
+    display: block;
+  }
+  .ko-rail[data-replie] .ko-moi > .ko-ic {
+    display: block !important;
+  }
+  .ko-rail[data-replie] .ko-kbd {
+    display: inline;
+  }
+  .ko-rail[data-replie] .ko-theme {
+    display: grid;
+  }
+  .ko-rail[data-replie] .ko-r {
+    justify-content: flex-start;
+    width: auto;
+    padding: 0 14px;
+  }
+  .ko-rail[data-replie] .ko-lib {
+    position: static;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    transform: none;
+    opacity: 1;
+  }
+  .ko-rail[data-replie] .ko-moi {
+    justify-content: flex-start;
+    width: 100%;
+    padding: 8px 10px;
+    gap: 10px;
+  }
+  .ko-bas {
+    margin-top: 8px;
+  }
+  .ko-tete {
+    padding: 20px 16px;
+  }
+  .ko-tete h1 {
+    gap: 10px;
+    font-size: 32px;
+    line-height: 40px;
+    letter-spacing: -0.8px;
+  }
+  .ko-corps {
+    gap: 12px;
+    padding: 0 12px 12px;
+  }
+  .ko-maitre {
+    flex: 1;
+    width: 100%;
+  }
+  .ko-maitre,
+  .ko-detail {
+    border-radius: 20px;
+  }
+  .ks-voile {
+    padding: 8px;
+  }
+  .ks-fen {
+    max-height: calc(100dvh - 16px);
+  }
+}
+
+/* ---------- La vague du thème (vague-theme.ts) : la nouvelle page s'ouvre en cercle depuis le bouton ---------- */
+html.k-bascule::view-transition-old(root),
+html.k-bascule::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.k-bascule::view-transition-new(root) {
+  will-change: clip-path;
+  clip-path: circle(var(--k-vr, 0px) at var(--k-vx, 50%) var(--k-vy, 50%));
+}
+html.k-bascule,
+html.k-bascule *,
+html.k-bascule *::before,
+html.k-bascule *::after {
+  transition: none !important;
+}
+
+/* ---------- Les pièces partagées des écrans (toile, console.css : HBoard) ---------- */
+@layer components {
+  .ko-tete .ko-n {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Un champ de recherche en pilule, posé sur sa surface ; aucun contour bleu au focus */
+  .ko-cherche {
+    display: flex;
+    flex: 1 1 260px;
+    align-items: center;
+    gap: 8px;
+    min-width: 120px;
+    max-width: 300px;
+    height: 36px;
+    padding: 0 8px 0 12px;
+    border-radius: 40px;
+    background: var(--k-sur);
+    color: var(--faint);
+    cursor: text;
+    transition: background 0.15s ease;
+  }
+  .ko-cherche:hover {
+    background: color-mix(in srgb, var(--k-sur) 93%, var(--ink));
+  }
+  .ko-cherche:focus-within {
+    background: var(--eleve);
+    box-shadow: inset 0 0 0 1px var(--trait-plein);
+  }
+  .ko-cherche input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    outline: none;
+    appearance: none;
+    color: var(--ink);
+    caret-color: var(--bleu);
+    font: 400 14px var(--font-poppins), sans-serif;
+  }
+  .ko-cherche input::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+  .ko-cherche input::-webkit-search-decoration,
+  .ko-cherche input::-webkit-search-cancel-button {
+    display: none;
+  }
+  /* Le bouton second, plein, sur sa surface ; le lien discret ; la rangée de fin (lien à gauche, action à droite) */
+  .ko-btn2 {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: none;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 40px;
+    background: var(--k-sur);
+    color: var(--muted);
+    font: 500 14px/1 var(--font-poppins), sans-serif;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .ko-btn2:hover,
+  .ko-btn2[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--k-sur) 88%, var(--ink));
+    color: var(--ink);
+  }
+  .ko-btn:disabled,
+  .ko-btn2:disabled {
+    background: var(--champ);
+    color: var(--faint);
+    cursor: default;
+  }
+  .ko-lien {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: 500 14px var(--font-poppins), sans-serif;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .ko-lien:hover {
+    color: var(--ink);
+  }
+  .ko-fin {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+  }
+  .ko-fin .ko-gauche {
+    margin-right: auto;
+  }
+  .ko-rond {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: var(--faint);
+    cursor: pointer;
+  }
+  .ko-rond:hover,
+  .ko-rond[aria-expanded="true"],
+  .ko-rond[data-popup-open] {
+    background: var(--k-sur);
+    color: var(--ink);
+  }
+  .ko-fond {
+    position: fixed;
+    inset: 0;
+    z-index: 24;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: default;
+  }
+  .ko-vide {
+    padding: 40px 16px;
+    color: var(--faint);
+    font-size: 13px;
+    text-align: center;
+  }
+  .ko-et {
+    color: var(--ink);
+    font: 600 16px/24px var(--font-poppins), sans-serif;
+    letter-spacing: -0.2px;
+  }
+  .ko-badge {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--k-sur);
+    color: var(--ink);
+    font: 500 12.5px/1 var(--font-poppins), sans-serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Les Filtres : le bouton, son nombre, le panneau */
+  .ko-plus {
+    position: relative;
+  }
+  .kf-n {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    margin-left: 2px;
+    padding: 0 6px;
+    border-radius: 7px;
+    background: var(--bleu);
+    color: var(--on-accent);
+    font: 600 11.5px/1 var(--font-poppins), sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  .kf-pan {
+    position: absolute;
+    top: 48px;
+    right: 0;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 340px;
+    max-width: calc(100vw - 32px);
+    padding: 16px;
+    border-radius: 20px;
+    background: var(--flottant);
+    box-shadow: 0 12px 32px -8px var(--ombre);
+    --k-sur: var(--champ);
+  }
+  .kf-grp {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .kf-grp .ko-et {
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .ko-pils {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ko-pil {
+    height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 40px;
+    background: var(--k-sur);
+    color: var(--muted);
+    font: 500 14px/1 var(--font-poppins), sans-serif;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .ko-pil:hover {
+    background: color-mix(in srgb, var(--k-sur) 88%, var(--ink));
+    color: var(--ink);
+  }
+  .ko-pil[aria-pressed="true"] {
+    background: var(--bleu);
+    color: var(--on-accent);
+  }
+  .kf-pan .ko-fin {
+    padding-top: 12px;
+    box-shadow: inset 0 1px 0 var(--trait-plein);
+  }
+
+  /* Les onglets de la toile : des pilules de 36, l'actif au bleu */
+  .ko-glisse {
+    display: flex;
+    gap: 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ko-glisse > * {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 40px;
+    background: none;
+    color: var(--muted);
+    font: 500 14px/1 var(--font-poppins), sans-serif;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .ko-glisse > *:hover {
+    background: var(--k-sur);
+    color: var(--ink);
+  }
+  .ko-glisse > [data-actif] {
+    background: var(--bleu);
+    color: var(--on-accent);
+  }
+
+  /* La barre d'une liste, le tableau dans sa carte, la barre de pages */
+  .ke-barre {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 0 28px 20px;
+  }
+  .ke-toutes {
+    margin: 0;
+    color: var(--ink);
+    font: 600 20px/28px var(--font-poppins), sans-serif;
+  }
+  .ke-toutes span {
+    color: var(--faint);
+  }
+  .ke-actions {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    min-width: 0;
+  }
+  .ke-table {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    margin: 0 28px 20px;
+    padding: 8px;
+    border-radius: 24px;
+    background: var(--c-hb-carte);
+    --k-sur: var(--c-hb-tuile);
+  }
+  .ke-th,
+  .ke-ligne {
+    display: grid;
+    grid-template-columns: var(--ke-colonnes);
+    align-items: center;
+    gap: 0 12px;
+    padding: 0 12px;
+  }
+  .ke-th {
+    flex: none;
+    height: 40px;
+    color: var(--faint);
+    font: 400 12.5px/18px var(--font-poppins), sans-serif;
+  }
+  .ke-lignes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--trait-plein) transparent;
+  }
+  .ke-ligne {
+    flex: none;
+    min-height: 64px;
+    border-radius: 16px;
+    color: var(--muted);
+    font: 400 13px/20px var(--font-poppins), sans-serif;
+    transition: background 0.15s ease;
+  }
+  .ke-ligne:hover {
+    background: var(--c-hb-tuile);
+  }
+  .ke-ligne .ko-rond {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .ke-ligne:is(:hover, :focus-within) .ko-rond,
+  .ke-ligne .ko-rond[data-popup-open] {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .ke-ligne .ko-rond {
+      opacity: 1;
+    }
+  }
+  .ke-pages {
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
+    padding-top: 8px;
+  }
+  .ke-prec {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .ke-page-n {
+    grid-column: 2;
+    justify-self: center;
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ke-suiv {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  /* Le menu « … » d'une ligne (Base UI, en portail) */
+  .ko-menu {
+    display: flex;
+    flex-direction: column;
+    width: 248px;
+    padding: 6px 0;
+    border-radius: 16px;
+    background: var(--flottant);
+    box-shadow: 0 12px 32px -8px var(--ombre);
+    outline: none;
+    font-family: var(--font-poppins), sans-serif;
+    animation: ko-menu 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .ko-menu-geste {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    width: calc(100% - 12px);
+    height: 40px;
+    margin: 1px 6px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--muted);
+    font: 500 13.5px var(--font-poppins), sans-serif;
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+  }
+  .ko-menu-geste svg {
+    color: var(--faint);
+  }
+  .ko-menu-geste:hover,
+  .ko-menu-geste[data-highlighted] {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .ko-menu-geste.rouge,
+  .ko-menu-geste.rouge svg {
+    color: var(--c-hb-rouge);
+  }
+  .ko-sep {
+    flex: none;
+    height: 1px;
+    margin: 4px 0;
+    background: var(--trait-plein);
+  }
+
+  /* Le panneau glissé à droite, sur son voile */
+  .ko-glisse-voile {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    padding: 0;
+    border: 0;
+    background: var(--voile);
+    cursor: default;
+    animation: ko-voile 0.25s ease both;
+  }
+  .ko-panneau-droit {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 41;
+    display: flex;
+    flex-direction: column;
+    width: min(640px, 100%);
+    border-radius: 24px 0 0 24px;
+    background: var(--c-hb-droite);
+    box-shadow: -24px 0 48px -12px var(--ombre);
+    overflow: hidden;
+    animation: ke-glisse 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+    --k-sur: var(--c-hb-tuile);
+  }
+
+  /* La liste et le dossier côte à côte : les lignes de la carte de gauche, son pied */
+  .ko-lignes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 8px 12px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--trait-plein) transparent;
+  }
+  .ko-maitre-bas {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 8px 12px;
+  }
+}
+
+@keyframes ko-menu {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes ke-glisse {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ko-menu,
+  .ko-glisse-voile,
+  .ko-panneau-droit {
+    animation: none;
+  }
+}
+@container (max-width: 700px) {
+  .ke-barre {
+    padding: 0 16px 16px;
+  }
+  .ke-actions {
+    display: contents;
+  }
+  .ke-toutes {
+    flex: 1;
+  }
+  .ko-cherche {
+    order: 9;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .ke-table {
+    margin: 0 12px 12px;
+    padding: 6px;
+  }
+  .ke-th,
+  .ke-ligne {
+    grid-template-columns: var(--ke-colonnes-tel, var(--ke-colonnes));
+    padding: 0 4px;
+  }
+  .ke-tel-cache {
+    display: none;
+  }
+  .ko-panneau-droit {
+    top: 8px;
+    width: 100%;
+    border-radius: 20px 20px 0 0;
+  }
+}
