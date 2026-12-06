@@ -1,13 +1,24 @@
 import { gardePage } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 import { pret } from "@/lib/base";
-import { EcranEquipe } from "./cadre";
+import { EcranEquipe, PrechargeEquipe } from "./cadre";
 import { lireEquipe } from "./donnees";
 
 // L'Équipe (toile Console MEGGA, Equipe.dc.html), equipe.gerer : le tableau (membres, invitations, rôles) et, quand l'adresse
 // nomme une ligne (/admin/equipe/membres/<id>, /invitations/<id>, /roles/<id>), sa fiche glissée à droite. Le navigateur ne
 // reçoit que ce que le tableau montre et les gestes que la bibliothèque laissera passer (donnees.ts).
-export default async function ListeEquipe({ children }: LayoutProps<"/admin/equipe">) {
+// Le préchargement de la barre ne voit que ce qui se rend avant la garde : PrechargeEquipe y fait venir le code de l'écran, rien d'autre.
+// La garde et les données restent dans EquipeGardee, rendu à chaque requête (gardePage revérifie la session et le droit).
+export default function ListeEquipe({ children }: LayoutProps<"/admin/equipe">) {
+  return (
+    <>
+      <PrechargeEquipe />
+      <EquipeGardee>{children}</EquipeGardee>
+    </>
+  );
+}
+
+async function EquipeGardee({ children }: { children: React.ReactNode }) {
   const a = await gardePage("equipe.gerer");
   const e = await lireEquipe(await pret(), a);
   return (

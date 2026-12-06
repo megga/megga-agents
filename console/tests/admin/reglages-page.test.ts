@@ -106,7 +106,11 @@ beforeEach(async () => {
 });
 
 describe("la liste des Réglages", () => {
-  const cadre = async () => elements(await ListeReglages({ children: null } as never), CadreReglages)[0].props;
+  // La mise en page rend son préchargeur, puis la partie gardée (gardePage), appelée ici comme React le ferait.
+  const cadre = async () => {
+    const [, gardee] = (ListeReglages({ children: null } as never) as ReactElement<{ children: ReactElement<Record<string, unknown>>[] }>).props.children;
+    return elements(await (gardee.type as (p: unknown) => Promise<unknown>)(gardee.props), CadreReglages)[0].props;
+  };
 
   // Les lignes n'ont pas de sous-titre (Julien, 06.12.2026) : la liste ne lit jamais l'atelier.
   it("Mon compte pour tout membre, son nom ; les alertes et leurs destinations pour un périmètre complet, sans lire l'atelier", async () => {

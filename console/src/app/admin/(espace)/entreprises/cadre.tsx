@@ -26,6 +26,14 @@ export type { PaysVu } from "./choix-pays";
 /** La liste lue dans l'atelier (layout.tsx) ; erreur : l'atelier n'a pas répondu ; porteMuette : la porte non plus. */
 export type ListeLue = { cartes: CarteEntreprise[]; erreur: string | null; porteMuette: boolean };
 
+/**
+ * Rien à l'écran : layout.tsx le rend avant la garde, pour que le préchargement de la barre connaisse ce module et en fasse venir le
+ * code au repos. Ni propriété ni donnée : la garde et tout ce qui est propre au membre restent dans la partie rendue à la requête.
+ */
+export function PrechargeEntreprises() {
+  return null;
+}
+
 /** Le badge d'état d'une carte, le mot à la couleur de l'état ; plein dans l'en-tête du dossier. */
 export function BadgeEtat({ carte, plein = false }: { carte: Pick<CarteEntreprise, "etat" | "badge" | "icone">; plein?: boolean }) {
   return (

@@ -2,7 +2,8 @@ import { peutCreerClient } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { gardePage } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
-import { NouvelleEntreprise, type Creation } from "./nouvelle";
+import type { Creation } from "./nouvelle";
+import { NouvelleEntreprise, PrechargeNouvelle } from "./nouvelle-a-la-demande";
 
 // La place du dossier quand aucune entreprise n'est choisie (la liste est dans layout.tsx) : rien, ou la fenêtre « Nouvelle
 // entreprise » (?nouveau=1) pour qui peut créer.
@@ -14,7 +15,17 @@ async function creation(): Promise<Creation> {
   return { gabarits: g.gabarits.map((x) => ({ id: x.id, titre: x.titre })), zones: c.zones, avertissement: null };
 }
 
-export default async function PageEntreprises({ searchParams }: PageProps<"/admin/entreprises">) {
+// PrechargeNouvelle avant la garde, pour le préchargement de la barre ; NouvelleGardee revérifie le membre à la requête.
+export default function PageEntreprises({ searchParams }: PageProps<"/admin/entreprises">) {
+  return (
+    <>
+      <PrechargeNouvelle />
+      <NouvelleGardee searchParams={searchParams} />
+    </>
+  );
+}
+
+async function NouvelleGardee({ searchParams }: Pick<PageProps<"/admin/entreprises">, "searchParams">) {
   const a = await gardePage("clients.voir");
   const nouveau = (await searchParams).nouveau === "1" && peutCreerClient(a);
   return nouveau ? <NouvelleEntreprise creation={await creation()} /> : null;

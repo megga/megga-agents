@@ -26,6 +26,14 @@ export type MembreLigne = { id: string; nom: string; courriel: string; role: str
 export type InvitationLigne = { id: string; courriel: string; roleNom: string; envoyee: string; valable: string; expiree: boolean; retirable: boolean };
 export type RoleTableau = RoleLigne & { description: string; sous: string; modifiable: boolean };
 
+/**
+ * Rien à l'écran : layout.tsx le rend avant la garde, pour que le préchargement de la barre connaisse ce module et en fasse venir le
+ * code au repos. Ni propriété ni donnée : la garde et tout ce qui est propre au membre restent dans la partie rendue à la requête.
+ */
+export function PrechargeEquipe() {
+  return null;
+}
+
 /** Le rond d'une ligne : l'initiale d'un membre, ou l'icône d'une invitation, d'un rôle. */
 function Rond({ nom, icone }: { nom?: string; icone?: NomIcone }) {
   return <span className="kjq-ini">{icone ? <Icone nom={icone} className="kjq-rond-ic" /> : (nom ?? "").charAt(0).toLocaleUpperCase("fr")}</span>;

@@ -18,6 +18,14 @@ import { GrilleClones } from "./grille";
 // (au téléphone, à la place de la grille). Le dossier s'ouvre par l'adresse (?id=t_…, lu par le serveur) ; il se ferme sans
 // relire la page (l'adresse revient à /admin/clones, la grille reste où elle était). Échap ou le voile le ferment aussi.
 
+/**
+ * Rien à l'écran : page.tsx le rend avant la garde, pour que le préchargement de la barre connaisse ce module et en fasse venir le
+ * code au repos. Ni propriété ni donnée : la garde et tout ce qui est propre au membre restent dans la partie rendue à la requête.
+ */
+export function PrechargeClones() {
+  return null;
+}
+
 /** Le dossier fermé : l'adresse revient à la grille, sans relire la page (Next suit history.pushState). */
 export const fermerDossier = () => window.history.pushState(null, "", "/admin/clones");
 

@@ -49,6 +49,14 @@ function Refus({ texte }: { texte: string | null }) {
  * Le profil : la photo, le nom et l'e-mail, chacun avec « Changer » et sa fenêtre, après la preuve d'identité. L'e-mail d'un
  * membre qui a aussi un clone se lit sans « Changer » : il se change dans l'espace du clone (courrielModifiable à false).
  */
+/**
+ * Rien à l'écran : page.tsx le rend avant la garde, pour que le préchargement de la barre connaisse ce module et en fasse venir le
+ * code au repos. Ni propriété ni donnée : la garde et tout ce qui est propre au membre restent dans la partie rendue à la requête.
+ */
+export function PrechargeCompte() {
+  return null;
+}
+
 export function Profil({ nom, image, courriel, courrielModifiable = true }: { nom: string; image: string | null; courriel: string; courrielModifiable?: boolean }) {
   const { exiger } = usePreuveCompte();
   const [quoi, setQuoi] = useState<"photo" | "nom" | "courriel" | null>(null);

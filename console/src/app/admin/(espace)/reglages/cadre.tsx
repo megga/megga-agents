@@ -15,6 +15,14 @@ const auth = () => import("@/lib/auth-client").then((m) => m.authClient);
 // s'ouvrant en dossier, sans sous-titre (Julien, 06.12.2026) ; Se déconnecter tout en bas. Sur un grand cadre, Mon compte
 // s'ouvre d'office à côté (page.tsx). Les gestes des dossiers se disent dans un toast (NotesDossier).
 
+/**
+ * Rien à l'écran : layout.tsx le rend avant la garde, pour que le préchargement de la barre connaisse ce module et en fasse venir le
+ * code au repos. Ni propriété ni donnée : la garde et tout ce qui est propre au membre restent dans la partie rendue à la requête.
+ */
+export function PrechargeReglages() {
+  return null;
+}
+
 export function CadreReglages({ compte, alertes, children }: {
   compte: { nom: string; image: string | null };
   /** Les alertes et leurs destinations : seul un périmètre complet les voit. */

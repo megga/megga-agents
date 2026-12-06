@@ -5,7 +5,7 @@ import { gardePage } from "@/lib/admin/garde";
 import { TCA } from "@/lib/admin/textes-clones";
 import { Refus } from "@/lib/agents";
 import { pret } from "@/lib/base";
-import { EcranClones } from "./ecran";
+import { EcranClones, PrechargeClones } from "./ecran";
 import { FicheClone } from "./fiche";
 
 // Les clones vus de MEGGA, à l'habit de la toile (Clones.dc.html, 06.12.2026) : la grille des titulaires (9 par page : leur
@@ -16,7 +16,18 @@ import { FicheClone } from "./fiche";
 
 const message = (e: unknown) => (e instanceof Refus ? e.message : TCA.porteMuette);
 
-export default async function PageClones({ searchParams }: PageProps<"/admin/clones">) {
+// Le préchargement de la barre ne voit que ce qui se rend avant la garde : PrechargeClones y fait venir le code de l'écran, rien d'autre.
+// La garde et les données restent dans ClonesGardes, rendu à chaque requête (gardePage revérifie la session et le droit).
+export default function PageClones({ searchParams }: PageProps<"/admin/clones">) {
+  return (
+    <>
+      <PrechargeClones />
+      <ClonesGardes searchParams={searchParams} />
+    </>
+  );
+}
+
+async function ClonesGardes({ searchParams }: Pick<PageProps<"/admin/clones">, "searchParams">) {
   const a = await gardePage("clones.voir");
   const gerer = peut(a, "clones.gerer");
   if (!clonesBranches()) {

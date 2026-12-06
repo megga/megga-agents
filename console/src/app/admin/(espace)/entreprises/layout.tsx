@@ -6,7 +6,7 @@ import { gardePage } from "@/lib/admin/garde";
 import { paysTries } from "@/lib/admin/pays";
 import type { ClientReleve } from "@/lib/admin/releves";
 import { etatClient } from "@/lib/admin/suivi";
-import { CadreEntreprises, type ListeLue, type PaysVu } from "./cadre";
+import { CadreEntreprises, PrechargeEntreprises, type ListeLue, type PaysVu } from "./cadre";
 
 // Les entreprises (toile Console MEGGA, Entreprises.dc.html, 06.12.2026) : la liste en cartes, dix par page, son résumé à
 // droite, et le dossier de l'entreprise choisie en grande fenêtre au-dessus d'elle. La liste vient de l'atelier, bornée au
@@ -26,7 +26,18 @@ async function lireListe(a: Acces): Promise<ListeLue> {
 /** Les pays du filtre, avec leur drapeau rond (servi comme un fichier du build). */
 const paysVus = (): PaysVu[] => paysTries().map((p) => ({ ...p, drap: drapeau(p.code) }));
 
-export default async function ListeEtDossier({ children }: LayoutProps<"/admin/entreprises">) {
+// Le préchargement de la barre ne voit que ce qui se rend avant la garde : PrechargeEntreprises y fait venir le code de l'écran, rien d'autre.
+// La garde et les données restent dans ListeGardee, rendu à chaque requête (gardePage revérifie la session et le droit).
+export default function ListeEtDossier({ children }: LayoutProps<"/admin/entreprises">) {
+  return (
+    <>
+      <PrechargeEntreprises />
+      <ListeGardee>{children}</ListeGardee>
+    </>
+  );
+}
+
+async function ListeGardee({ children }: { children: React.ReactNode }) {
   const a = await gardePage("clients.voir");
   return (
     <CadreEntreprises liste={lireListe(a)} pays={paysVus()} peutCreer={peutCreerClient(a)}>
