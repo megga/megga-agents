@@ -87,15 +87,61 @@ const RECHERCHES_PAR_HEURE = 30;
  * des demandes de code (lib/clone-code.ts, qui en efface les lignes de plus d'une heure), sous une empreinte.
  */
 export async function recherchePermise(b: Base, membre: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
-  const cle = createHmac("sha256", `recherche:${env.BETTER_AUTH_SECRET ?? ""}`).update(membre).digest("base64url");
+  return permis(b, "recherche", RECHERCHES_PAR_HEURE, membre, env, maintenant);
+}
+
+/**
+ * La grille des clones (décision de Julien du 06.12.2026) montre 9 e-mails par page : au-delà de 120 pages lues dans l'heure
+ * (recherches comprises), soit 1 080 adresses, un membre attend l'heure suivante. L'annuaire ne s'aspire pas d'un coup.
+ */
+export const PAGES_CLONES_PAR_HEURE = 120;
+
+/** Une page de plus de la grille des clones pour ce membre ; false au-delà de 120 dans l'heure (comptées comme les recherches). */
+export async function lecturePermise(b: Base, membre: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  return permis(b, "liste", PAGES_CLONES_PAR_HEURE, membre, env, maintenant);
+}
+
+async function permis(b: Base, genre: string, max: number, membre: string, env: Env, maintenant: Date): Promise<boolean> {
+  const cle = createHmac("sha256", `${genre}:${env.BETTER_AUTH_SECRET ?? ""}`).update(membre).digest("base64url");
   const depuis = new Date(maintenant.getTime() - 3600_000).toISOString();
   return b.transaction(async (tx) => {
     await tx.ecrire("DELETE FROM clone_demande WHERE adresse = ? AND le < ?", cle, depuis);
     const n = await tx.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_demande WHERE adresse = ?", cle);
-    if (Number(n?.n ?? 0) >= RECHERCHES_PAR_HEURE) return false;
+    if (Number(n?.n ?? 0) >= max) return false;
     await tx.ecrire("INSERT INTO clone_demande (adresse, le) VALUES (?, ?)", cle, maintenant.toISOString());
     return true;
   });
+}
+
+/** Au-delà de 1 000 titulaires trouvés, un morceau d'e-mail est trop large (la porte n'en reçoit pas plus d'une fois). */
+export const MORCEAU_MAX = 1000;
+
+/** Un morceau d'e-mail tapé dans la grille, comme Better Auth garde les adresses (NFC, minuscules) ; vide : pas de recherche. */
+export function morceauCherche(x: unknown): string {
+  return typeof x === "string" ? x.trim().normalize("NFC").toLowerCase().slice(0, 254) : "";
+}
+
+/**
+ * Les titulaires dont l'adresse contient ce morceau (déjà passé par morceauCherche) : au plus MORCEAU_MAX, ou null au-delà.
+ * Better Auth garde les adresses en minuscules : LIKE suffit sous SQLite comme sous Postgres ; % et _ tapés sont pris tels quels.
+ */
+export async function titulairesParMorceau(b: Base, morceau: string): Promise<string[] | null> {
+  const motif = `%${morceau.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const l = await b.tous<{ titulaire: string }>(
+    `SELECT c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur WHERE u.email LIKE ? ESCAPE '\\' LIMIT ${MORCEAU_MAX + 1}`,
+    motif,
+  );
+  return l.length > MORCEAU_MAX ? null : l.map((x) => x.titulaire);
+}
+
+/** L'adresse de chacun de ces titulaires (une page de la grille, la fiche), lue ici : l'annuaire de la porte n'en a pas. */
+export async function courrielsDesTitulaires(b: Base, titulaires: string[]): Promise<Map<string, string>> {
+  if (!titulaires.length) return new Map();
+  const l = await b.tous<{ titulaire: string; email: string }>(
+    `SELECT c.titulaire, u.email FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur WHERE c.titulaire IN (${titulaires.map(() => "?").join(", ")})`,
+    ...titulaires,
+  );
+  return new Map(l.map((x) => [x.titulaire, x.email]));
 }
 
 /** L'empreinte d'une adresse cherchée par l'équipe, pour son journal : jamais l'adresse elle-même. */

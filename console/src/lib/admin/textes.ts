@@ -256,6 +256,7 @@ export const TA = {
     "accueil.parrainage_code": "Nouveau code de parrainage, depuis l'espace du client",
     "accueil.parrain": "Code d'un parrain saisi, depuis l'espace du client",
     "clones.cherche": "Chercher un titulaire",
+    "clones.liste": "Chercher dans la grille des clones",
     "comptes.sansDoubleAuthentification": "Retirer la double authentification d'un compte",
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",
