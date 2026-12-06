@@ -2,16 +2,20 @@
 
 import asyncio
 import base64
+import io
 import shutil
-import struct
 import zlib
 from pathlib import Path
 
 import httpx
 import pytest
 
+import plaquettes
+from PIL import Image
+
 from noyau import stockage
 from packs.immobilier import fiche as fiches
+from packs.immobilier import photos_pdf
 from packs.immobilier.annonces import Services, outils
 from packs.immobilier.gestion import Gestion
 from packs.immobilier.redaction import Choisisseuse, lire_choix
@@ -24,25 +28,26 @@ SERVICE_PRET = shutil.which("node") is not None and (Path(fiches.SERVICE).parent
 avec_service = pytest.mark.skipif(not SERVICE_PRET, reason="Node ou fiche/node_modules absents (cd fiche && npm ci)")
 
 
-def jpeg_factice(largeur: int, hauteur: int, composantes: int = 3) -> bytes:
-    """Un en-tête JPEG (SOI, SOF0) qui dit ses dimensions : ce que lit l'extraction, sans image décodable."""
-    sof = struct.pack(">BBHBHHB", 0xFF, 0xC0, 8 + 3 * composantes, 8, hauteur, largeur, composantes) + b"\x01\x22\x00" * composantes
-    return b"\xff\xd8" + sof + b"\xff\xd9"
+def jpeg_vrai(largeur: int, hauteur: int, graine: int = 1, gris: bool = False) -> bytes:
+    """Une vraie photo JPEG (plaquettes.photo), que Pillow décode."""
+    im = plaquettes.photo(graine, largeur, hauteur, 0.05)
+    return plaquettes.jpeg(im.convert("L") if gris else im)
 
 
 def pdf_avec_images() -> bytes:
-    """Un PDF avec quatre images : une photo JPEG, une photo en pixels (Flate), une vignette et une image grise."""
-    pixels = bytes([10, 120, 200]) * (700 * 500)
+    """Un PDF avec quatre images : une photo JPEG, une photo en pixels (Flate), une vignette et une photo en gris."""
+    pixels = plaquettes.photo(2, 700, 500, 0.05).tobytes()
     return pdf_de([
-        ("/Width 800 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(800, 600)),
+        ("/Width 800 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_vrai(800, 600)),
         ("/Width 700 /Height 500 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode", zlib.compress(pixels)),
-        ("/Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(100, 100)),
-        ("/Width 800 /Height 600 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(800, 600, 1)),
+        ("/Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_vrai(100, 100)),
+        ("/Width 800 /Height 600 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", jpeg_vrai(800, 600, gris=True)),
     ])
 
 
 def pdf_de(images: list[tuple[str, bytes]]) -> bytes:
-    """Un PDF fait de ces images (leur dictionnaire, leur flux)."""
+    """Un PDF fait de ces images (leur dictionnaire, leur flux), sans pages ni table de références : un PDF mal écrit
+    se lit quand même, d'après ses objets."""
     corps = b"%PDF-1.7\n"
     for i, (dico, flux) in enumerate(images, 1):
         corps += (f"{i} 0 obj\n<< /Type /XObject /Subtype /Image {dico} /Length {len(flux)} >>".encode()
@@ -50,22 +55,28 @@ def pdf_de(images: list[tuple[str, bytes]]) -> bytes:
     return corps + b"%%EOF\n"
 
 
+def dimensions(octets: bytes) -> tuple[int, int, str]:
+    im = Image.open(io.BytesIO(octets))
+    return im.width, im.height, im.format
+
+
 def test_les_photos_d_une_plaquette():
     pdf = pdf_avec_images()
-    images = fiches.images_du_pdf(pdf)
-    assert [(i["mode"], i["largeur"], i["hauteur"]) for i in images] == [("jpeg", 800, 600), ("flate", 700, 500)]
-    assert fiches.octets_image(pdf, images[0]).startswith(b"\xff\xd8")
-    png = fiches.octets_image(pdf, images[1])
-    assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (700, 500)
-    assert fiches.dimensions_jpeg(jpeg_factice(1024, 768)) == (1024, 768, 3)
+    p = photos_pdf.Plaquette(pdf)
+    # Une photo en gris reste une photo (relecture du 06.12.2026) : seule la vignette est écartée
+    assert [(x.cle, x.largeur, x.hauteur) for x in p.inventaire.photos] == [("o1", 800, 600), ("o2", 700, 500), ("o4", 800, 600)]
+    assert p.inventaire.ecartees == {"petite": 1} and not p.inventaire.perdues
+    assert p.octets("o1") == jpeg_vrai(800, 600)  # un JPEG en couleurs part tel quel
+    assert dimensions(p.octets("o2")) == (700, 500, "JPEG")  # des pixels : en JPEG
+    assert plaquettes.ecart(p.octets("o2"), plaquettes.photo(2, 700, 500, 0.05)) < 4
+    assert dimensions(p.vignette("o1"))[:2] == (512, 384)
 
 
 def test_les_photos_d_une_plaquette_de_reportlab():
     """La plaquette de Greg du 22.11.2026, faite par ReportLab : chaque image passe en texte (ASCII85) avant son filtre,
     et plus aucune photo n'en sortait."""
-    zeros = b"\xff\xe1" + struct.pack(">H", 2 + 40) + bytes(40)  # des « z » dans le texte, avant les dimensions
-    jpeg = b"\xff\xd8" + zeros + jpeg_factice(1600, 900)[2:-2] + bytes(range(256)) * 600 + b"\xff\xd9"  # plus long que l'en-tête lu
-    pixels = bytes([10, 120, 200]) * (700 * 500)
+    jpeg = jpeg_vrai(1600, 900, 3)
+    pixels = plaquettes.photo(4, 700, 500, 0.05).tobytes()
 
     def texte(d: bytes) -> bytes:  # comme ReportLab : des lignes, puis ~>
         return base64.a85encode(d, wrapcol=72) + b"~>"
@@ -73,26 +84,20 @@ def test_les_photos_d_une_plaquette_de_reportlab():
     pdf = pdf_de([
         ("/Width 1600 /Height 900 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [ /ASCII85Decode /DCTDecode ]", texte(jpeg)),
         ("/Width 700 /Height 500 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [ /ASCII85Decode /FlateDecode ]", texte(zlib.compress(pixels))),
-        ("/Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [ /ASCII85Decode /DCTDecode ]", texte(jpeg_factice(100, 100))),
+        ("/Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [ /ASCII85Decode /DCTDecode ]", texte(jpeg_vrai(100, 100))),
     ])
-    assert b"z" in texte(jpeg)[:200] and len(texte(jpeg)) > 131072
-    images = fiches.images_du_pdf(pdf)
-    assert [(i["mode"], i["largeur"], i["hauteur"]) for i in images] == [("jpeg", 1600, 900), ("flate", 700, 500)]
-    assert fiches.octets_image(pdf, images[0]) == jpeg
-    png = fiches.octets_image(pdf, images[1])
-    assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (700, 500)
-    # Un texte qui ferait plus de 25 Mo une fois décodé (des « z ») est refusé sans remplir la mémoire.
-    with pytest.raises(ValueError):
-        fiches.octets_image(b"z" * 7_000_000, {"debut": 0, "fin": 7_000_000, "mode": "jpeg", "texte": "/ASCII85Decode"})
+    p = photos_pdf.Plaquette(pdf)
+    assert [(x.largeur, x.hauteur) for x in p.inventaire.photos] == [(1600, 900), (700, 500)]
+    assert p.octets("o1") == jpeg
+    assert plaquettes.ecart(p.octets("o2"), plaquettes.photo(4, 700, 500, 0.05)) < 4
 
 
 def test_une_photo_passee_en_hexadecimal():
-    jpeg = jpeg_factice(1200, 800)[:-2] + bytes(range(256)) * 300 + b"\xff\xd9"
+    jpeg = jpeg_vrai(1200, 800)
     texte = b"\n".join(jpeg.hex().encode()[k:k + 80] for k in range(0, 2 * len(jpeg), 80)) + b">"
     pdf = pdf_de([("/Width 1200 /Height 800 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode]", texte)])
-    images = fiches.images_du_pdf(pdf)
-    assert [(i["mode"], i["largeur"], i["hauteur"]) for i in images] == [("jpeg", 1200, 800)]
-    assert fiches.octets_image(pdf, images[0]) == jpeg
+    p = photos_pdf.Plaquette(pdf)
+    assert [(x.largeur, x.hauteur) for x in p.inventaire.photos] == [(1200, 800)] and p.octets("o1") == jpeg
 
 
 PROTEGES = Path(__file__).parent / "donnees" / "pdf-proteges"
@@ -105,18 +110,18 @@ def test_les_photos_d_une_plaquette_protegee(nom):
     protégée par pypdf 7.1.0 (RC4 40 et 128 bits, AES 128 et 256 bits) et par Aperçu (PDFKit d'Apple)."""
     pdf = (PROTEGES / f"{nom}.pdf").read_bytes()
     assert b"/Encrypt" in pdf
-    images = fiches.images_du_pdf(pdf)
-    assert [(i["mode"], i["largeur"], i["hauteur"]) for i in images] == [("jpeg", 800, 600)]
-    photo = fiches.octets_image(pdf, images[0])
-    assert fiches.dimensions_jpeg(photo) == (800, 600, 3) and photo.endswith(b"\xff\xd9")
+    p = photos_pdf.Plaquette(pdf)
+    assert [(x.largeur, x.hauteur) for x in p.inventaire.photos] == [(800, 600)]
+    photo = p.octets(p.inventaire.photos[0].cle)
+    assert photo.startswith(b"\xff\xd8") and photo.endswith(b"\xff\xd9")
     if nom.startswith("pypdf"):  # la même photo que dans le PDF ouvert d'origine
-        ouvert = (PROTEGES / "ouvert.pdf").read_bytes()
-        assert photo == fiches.octets_image(ouvert, fiches.images_du_pdf(ouvert)[0])
+        ouvert = photos_pdf.Plaquette((PROTEGES / "ouvert.pdf").read_bytes())
+        assert photo == ouvert.octets(ouvert.inventaire.photos[0].cle)
 
 
 def test_une_plaquette_qui_demande_un_mot_de_passe():
     with pytest.raises(ValueError, match="mot de passe pour s'ouvrir"):
-        fiches.images_du_pdf((PROTEGES / "mot-de-passe.pdf").read_bytes())
+        photos_pdf.Plaquette((PROTEGES / "mot-de-passe.pdf").read_bytes())
 
 
 def test_la_fiche_libre_et_anonyme():
@@ -150,8 +155,11 @@ def test_le_choix_des_photos():
             return Reponse(self.texte)
 
     photos = [JPEG + bytes([i]) for i in range(3)]
-    assert run(Choisisseuse("cle", "Agence", client=Client('{"ordre": [3, 1]}')).choisir(photos, 2)) == [photos[2], photos[0]]
-    assert run(Choisisseuse("cle", "Agence", client=Client("illisible")).choisir(photos, 2)) == photos[:2]
+    # Le choix ne fait que l'ordre (vocal de Greg du 06.12.2026) : celles qu'il écarte suivent, aucune n'est perdue.
+    assert run(Choisisseuse("cle", "Agence", client=Client('{"ordre": [3, 1]}')).ordonner(photos)) == [photos[2], photos[0], photos[1]]
+    assert run(Choisisseuse("cle", "Agence", client=Client('{"ordre": [3, 1]}')).ordre(photos)) == [2, 0, 1]
+    assert run(Choisisseuse("cle", "Agence", client=Client("illisible")).ordonner(photos)) == photos
+    assert not hasattr(Choisisseuse, "choisir")
 
 
 class SiteAvecPhotos(FauxSite):
@@ -182,6 +190,9 @@ class ExpPdf(FauxExp):
     async def document(self, vers, nom, media_id="", lien="", legende=""):
         self.envois.append(("document", vers, nom, media_id, legende))
 
+    async def image(self, vers, media_id="", lien="", legende=""):
+        self.envois.append(("image", vers, media_id))
+
 
 @pytest.fixture
 def alix(tmp_path):
@@ -198,9 +209,11 @@ def test_les_photos_d_un_pdf_recu_deviennent_des_medias(alix):
     o, site, exp, medias = alix
     medias.noter(GREG, "document", "DOC1", "application/pdf", "plaquette.pdf")
     r = run(o["photos_du_pdf"](1, Tour(GREG, "t1")))
-    assert "2 photo(s) sortie(s) du PDF 1 (« plaquette.pdf ») : média(s) 2, 3" in r
-    assert medias.lire(GREG, 3)["media_id"] == "pdf:DOC1#1" and medias.lire(GREG, 3)["type"] == "image/png"
-    assert "déjà sorties" in run(o["photos_du_pdf"](1, Tour(GREG, "t2")))
+    # La photo en gris est une photo : trois sortent (relecture du 06.12.2026)
+    assert "Les 3 photo(s) du PDF 1 (« plaquette.pdf ») sont sorties et envoyées dans la conversation, la couverture d'abord : média(s) 2 à 4." in r
+    assert medias.lire(GREG, 3)["media_id"] == "pdf:DOC1#o2" and medias.lire(GREG, 3)["type"] == "image/jpeg"
+    assert [e[0] for e in exp.envois] == ["image"] * 3 and len(exp.deposes) == 3
+    assert "déjà envoyées" in run(o["photos_du_pdf"](1, Tour(GREG, "t2"))) and len(exp.deposes) == 3
     # Elles servent comme des photos reçues : ajoutées à une annonce, refaites depuis le PDF
     assert "2 photo(s) ajoutée(s)" in run(o["ajouter_photos"]("cologny-villa-lac", [2, 3], Tour(GREG, "t2")))
 

@@ -1,0 +1,1324 @@
+"""Les photos d'une plaquette PDF reçue, et sa copie allégée pour la lire.
+
+Vocal de Greg du 06.12.2026 : sur une trentaine de photos d'un chalet, deux seulement sortaient, et une plaquette de
+plus de 20 Mo ne se lisait pas. L'ancienne extraction (fiche.py, reprise d'Alix FSP) cherchait les images dans les
+octets du fichier : elle manquait les objets rangés dans des flux d'objets, les paramètres de décodage en référence,
+les prédicteurs, les couleurs indexées, le CMJN en pixels, le JPEG 2000, les 16 bits et les JPEG aux en-têtes lourds,
+et le choix du modèle en écartait. Ici, pypdf lit la structure du PDF (références croisées, flux d'objets,
+chiffrement, filtres et prédicteurs) et Pillow décode et réencode les images.
+
+Une photo sort en JPEG : telle quelle si elle en est déjà un en couleurs et pèse au plus ENVOI_MAX (ce que WhatsApp
+accepte pour une image), sans ses métadonnées (EXIF, lieu de la prise de vue, XMP, commentaires), sinon réencodée. Le PDF se parcourt page après page, formes imbriquées comprises ; chaque image
+garde la clé de son objet dans le PDF (« o12 »), qui ne dépend pas de l'ordre ni des autres images.
+
+Un PDF reçu vient de n'importe qui (relecture de sécurité du 06.12.2026) : il se traite dans un processus à part
+(PdfRecu, ce même fichier lancé seul), à la mémoire plafonnée (MEMOIRE_MAX), en priorité basse, un à la fois dans le
+conteneur, et au temps compté : ECHEANCE pour toute la tâche, attente du tour compris, et DELAI sans nouvelle d'une
+image. Un PDF piégé n'arrête que ce processus ; l'image en cours compte comme trop grande, les autres sortent. Quand
+l'échéance tombe, les images restantes sont dites « pas traitées à temps », et aucune n'est chargée de la faute. Dans le
+processus aussi, aucune image ne se décode au-delà de PIXELS_MAX pixels, quoi que le PDF déclare.
+
+Une photo reçue (du site, de la conversation) ne se décode jamais dans le processus de l'agent : seul son en-tête y
+est lu. Elle part telle quelle si elle est assez légère et que son décodage tiendrait dans DECODAGE_MAX octets (un JPEG
+progressif ou en plusieurs balayages garde tous ses coefficients, quelle que soit la réduction) ; sinon elle se réduit
+dans le processus à part (poser_recue, reduire_posees). Au-delà de DECODAGE_A_PART_MAX octets ou de BALAYAGES_MAX
+balayages, elle est refusée sans être décodée nulle part.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gc
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import sys
+import tempfile
+import threading
+import time
+import warnings
+import weakref
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PIL import Image, ImageCms, ImageOps, Jpeg2KImagePlugin, JpegImagePlugin, PngImagePlugin
+from pypdf import PdfReader, PdfWriter
+from pypdf.errors import DependencyError, LimitReachedError
+from pypdf.filters import decode_stream_data
+from pypdf.generic import (ArrayObject, DictionaryObject, IndirectObject, NameObject, NullObject, NumberObject,
+                           StreamObject)
+
+logging.getLogger("pypdf").setLevel(logging.ERROR)  # un PDF un peu abîmé n'emplit pas le journal
+journal = logging.getLogger("megga")
+
+class Refus(ValueError):
+    """Ce que le processus à part dit d'un PDF entier, mot pour mot : un message écrit ici, jamais le texte d'une
+    bibliothèque (relecture de sécurité du 06.12.2026)."""
+
+
+ABIME = "ce PDF ne s'ouvre pas : il est peut-être abîmé"
+MOT_DE_PASSE = "ce PDF demande un mot de passe pour s'ouvrir : demande-le au courtier, ou le PDF sans mot de passe"
+# Ce qui n'est pas une photo : une petite image (logo, icône, pictogramme, filet). Un panorama ou une photo en gris
+# reste une photo (relecture du 06.12.2026). Une plaquette exportée « pour le web » descend ses photos vers 600 pixels.
+MIN_COTE = 300
+MIN_PIXELS = 120_000
+# Les pixels qu'une image décode au plus : 50 mégapixels. Un JPEG plus grand se décode déjà réduit (Image.draft, jusqu'au
+# huitième) ; un JPEG 2000 plus grand, ou dont la taille réelle s'écarte de celle que le PDF déclare, ne se décode pas.
+# Une image en pixels bruts s'arrête à 25 mégapixels, avant même d'être décompressée.
+PIXELS_MAX = 50_000_000
+PIXELS_BRUTS_MAX = 25_000_000
+# Une image WhatsApp : 5 Mo au plus. Une photo plus lourde se réencode en dessous.
+ENVOI_MAX = 4_800_000
+COTE_ENVOI = 4096
+VIGNETTE = 512
+PROFONDEUR = 12  # des formes dans des formes
+# Le processus à part : sa mémoire (espace d'adresses, sous Linux) ; le temps de travail d'une tâche entière (l'inventaire,
+# les vignettes, les photos, la copie allégée), compté à part du temps passé à attendre son tour derrière un autre PDF
+# (ATTENTE_MAX au plus) ; le temps sans nouvelle d'une image ; combien de fois il peut tomber sur une même tâche avant que
+# le reste compte comme abîmé.
+MEMOIRE_MAX = int(os.environ.get("MEGGA_PDF_MEMOIRE") or 800_000_000)
+ECHEANCE = 240
+ATTENTE_MAX = 300
+DELAI = 90
+PLANTAGES_MAX = 5
+# La copie allégée : au plus tant d'images réduites, et tant de secondes ; puis MARGE_ECRITURE pour écrire la copie
+# avant l'échéance. Au-delà, elle reste trop lourde.
+IMAGES_MAX = 1000
+MARGE_ECRITURE = 90
+ECHEANCE_ALLEGER = ECHEANCE - MARGE_ECRITURE
+# Une photo reçue se décode dans le processus de l'agent jusqu'à 50 Mo décodés (12,5 mégapixels en couleurs, que Pillow
+# range sur 4 octets ; une photo de 48 mégapixels en JPEG ordinaire, réduite au décodage) ; au-delà, dans le processus à
+# part, et pas du tout au-delà de la moitié de sa mémoire. Mesuré le 06.12.2026 : 50 Mo décodés montent l'agent de 175 Mo
+# au plus (un PNG transparent : décodé, réduit, posé sur du blanc), une photo de 48 mégapixels de 95 Mo.
+DECODAGE_MAX = 50_000_000
+DECODAGE_A_PART_MAX = MEMOIRE_MAX // 2
+# Un JPEG en relit toutes ses données à chaque balayage : une photo en a une dizaine au plus.
+BALAYAGES_MAX = 100
+
+# Les causes : celles des photos qui ne sortent pas, puis ce qui n'est pas une photo.
+PERTES = {"format": "format d'image illisible", "abimee": "image abîmée dans le PDF", "trop_grande": "image trop grande",
+          "temps": "pas traitées à temps", "occupe": "un autre PDF en cours de traitement"}
+AUTRES = {"petite": "petites images, logos ou icônes", "grise": "images en noir et blanc, plans ou masques",
+          "double": "photos en double"}
+FORMATS = {"/DCTDecode": "JPEG", "/DCT": "JPEG", "/JPXDecode": "JPEG2000"}
+CLE = re.compile(r"o\d{1,9}(\.\d{1,5})?")
+
+Image.MAX_IMAGE_PIXELS = PIXELS_MAX
+
+
+@dataclass
+class Trouvee:
+    """Une photo du PDF : la clé de son objet (« o12 »), ses dimensions."""
+
+    cle: str
+    largeur: int
+    hauteur: int
+
+
+@dataclass
+class Inventaire:
+    photos: list[Trouvee] = field(default_factory=list)
+    ecartees: Counter = field(default_factory=Counter)  # ce qui n'est pas une photo, par cause (AUTRES)
+    perdues: Counter = field(default_factory=Counter)  # les photos qui ne sortiront pas, par cause (PERTES)
+
+
+def _r(v):
+    return v.get_object() if isinstance(v, IndirectObject) else v
+
+
+def _cause(e: BaseException) -> str:
+    """La cause (PERTES) d'une erreur sur une image. Sous la mémoire plafonnée du processus à part, une allocation refusée
+    est une image trop grande, pas une image abîmée : MemoryError, ou l'erreur « out of memory » d'un décodeur de Pillow."""
+    if isinstance(e, ValueError) and str(e) in PERTES:
+        return str(e)
+    if isinstance(e, MemoryError) or (isinstance(e, OSError) and "memory" in str(e).lower()):
+        return "trop_grande"
+    return "abimee"
+
+
+def _ouvrir(source: bytes | Path) -> PdfReader:
+    """Le PDF ouvert par pypdf, déchiffré s'il s'ouvre sans mot de passe ; ValueError sinon. Un fichier se lit sur le
+    disque au fil de l'eau. Un PDF sans table de références lisible (coupé, mal écrit) se relit en reconstruisant la
+    table d'après ses objets : c'est seulement alors qu'il est copié en mémoire."""
+
+    def lire(flux) -> PdfReader:
+        return PdfReader(flux, strict=False)
+
+    try:
+        # Un fichier ouvert, ou un BufferedReader : jamais getbuffer, que pypdf appelle sur un BytesIO et qui le recopie.
+        lecteur = lire(open(source, "rb") if isinstance(source, Path) else io.BufferedReader(io.BytesIO(source)))
+    except Exception:  # noqa: BLE001 - pypdf lève de tout sur un PDF abîmé
+        try:
+            donnees = source.read_bytes() if isinstance(source, Path) else source
+            lecteur = lire(io.BufferedReader(io.BytesIO(donnees + b"\nstartxref\n0\n%%EOF\n")))
+        except Exception:  # noqa: BLE001
+            raise Refus(ABIME) from None
+    if lecteur.is_encrypted:
+        try:
+            ouvert = lecteur.decrypt("")
+        except Exception:  # noqa: BLE001 - chiffrement par certificat, ou inconnu
+            raise Refus(MOT_DE_PASSE) from None
+        if not ouvert:
+            raise Refus(MOT_DE_PASSE)
+    return lecteur
+
+
+def _vrai(v) -> bool:
+    v = _r(v)
+    return v is not None and not isinstance(v, NullObject) and v == True  # noqa: E712 - BooleanObject se compare à True
+
+
+def _masques(ob: DictionaryObject) -> set:
+    """Les masques (SMask, Mask) qu'une image désigne : ce sont des images, mais pas des photos."""
+    refs = (ob.raw_get(m) if m in ob else None for m in ("/SMask", "/Mask"))
+    return {(x.idnum, x.generation) for x in refs if isinstance(x, IndirectObject)}
+
+
+def _nombre(v, defaut=None):
+    v = _r(v)
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return defaut
+
+
+def _donnees(ob: StreamObject) -> bytes:
+    """Le flux d'une image, ses filtres défaits. Sans filtre, tel quel (pypdf 7.2 refuse un flux sans /Filter)."""
+    return decode_stream_data(ob) if _filtres(ob) else bytes(ob._data or b"")
+
+
+def _filtres(ob: DictionaryObject) -> list[str]:
+    f = _r(ob.get("/Filter"))
+    if isinstance(f, ArrayObject):
+        return [str(_r(x)) for x in f]
+    return [str(f)] if f is not None and not isinstance(f, NullObject) else []
+
+
+@dataclass
+class Espace:
+    """L'espace de couleurs d'une image : le mode de Pillow, le nombre de composantes, la palette d'une image indexée
+    (en RVB), et s'il faut inverser (une séparation : 1 veut dire l'encre pleine)."""
+
+    mode: str | None  # "RGB", "L", "CMYK", "LAB", "P", ou None si inconnu
+    composantes: int
+    palette: bytes | None = None
+    inverse: bool = False
+
+
+def _palette_rgb(base: Espace, table: bytes, n: int) -> bytes:
+    """La palette d'une image indexée, refaite en RVB d'après son espace de base."""
+    if base.mode == "RGB":
+        return table[:3 * n].ljust(3 * n, b"\0")
+    if base.mode == "L":
+        return b"".join(bytes((v, v, v)) for v in table[:n].ljust(n, b"\0"))
+    if base.mode in ("CMYK", "LAB"):
+        im = Image.frombytes(base.mode, (n, 1), table[:base.composantes * n].ljust(base.composantes * n, b"\0"))
+        return _en_rgb(im).tobytes()
+    raise ValueError("format")
+
+
+def _espace(cs, profondeur: int = 0) -> Espace:
+    cs = _r(cs)
+    if profondeur > 4:
+        return Espace(None, 0)
+    if isinstance(cs, NameObject):
+        return {"/DeviceRGB": Espace("RGB", 3), "/CalRGB": Espace("RGB", 3), "/DeviceGray": Espace("L", 1),
+                "/CalGray": Espace("L", 1), "/DeviceCMYK": Espace("CMYK", 4), "/G": Espace("L", 1),
+                "/RGB": Espace("RGB", 3), "/CMYK": Espace("CMYK", 4)}.get(str(cs), Espace(None, 0))
+    if not isinstance(cs, ArrayObject) or not cs:
+        return Espace(None, 0)
+    famille = str(_r(cs[0]))
+    if famille in ("/CalRGB", "/CalGray") and len(cs) == 1:
+        return _espace(cs[0], profondeur + 1)
+    if famille == "/CalRGB":
+        return Espace("RGB", 3)
+    if famille == "/CalGray":
+        return Espace("L", 1)
+    if famille == "/Lab":
+        return Espace("LAB", 3)
+    if famille == "/ICCBased" and len(cs) > 1:
+        flux = _r(cs[1])
+        n = _nombre(flux.get("/N")) if isinstance(flux, DictionaryObject) else None
+        if n is None and isinstance(flux, DictionaryObject) and "/Alternate" in flux:
+            return _espace(flux["/Alternate"], profondeur + 1)
+        return {1: Espace("L", 1), 3: Espace("RGB", 3), 4: Espace("CMYK", 4)}.get(n, Espace(None, 0))
+    if famille in ("/Indexed", "/I") and len(cs) >= 4:
+        base = _espace(cs[1], profondeur + 1)
+        n = (_nombre(cs[2], 255) or 0) + 1
+        table = _r(cs[3])
+        if isinstance(table, StreamObject):
+            try:
+                table = table.get_data()
+            except Exception:  # noqa: BLE001 - pypdf lève de tout sur un flux abîmé
+                return Espace(None, 0)
+        elif hasattr(table, "original_bytes"):
+            table = table.original_bytes
+        elif isinstance(table, str):
+            table = table.encode("latin-1")
+        if base.mode is None or not isinstance(table, bytes | bytearray) or not 1 <= n <= 256:
+            return Espace(None, 0)
+        try:
+            return Espace("P", 1, _palette_rgb(base, bytes(table), n))
+        except ValueError:
+            return Espace(None, 0)
+    if famille == "/Separation":
+        return Espace("L", 1, inverse=True)
+    if famille == "/DeviceN" and len(cs) > 1 and isinstance(_r(cs[1]), ArrayObject):
+        n = len(_r(cs[1]))
+        return Espace("CMYK", 4) if n == 4 else Espace("L", 1, inverse=True) if n == 1 else Espace(None, n)
+    return Espace(None, 0)
+
+
+def _decode_inverse(ob: DictionaryObject, composantes: int) -> bool:
+    """/Decode [1 0 …] : les valeurs sont à lire à l'envers."""
+    d = _r(ob.get("/Decode"))
+    if not isinstance(d, ArrayObject) or len(d) < 2:
+        return False
+    try:
+        return float(_r(d[0])) > float(_r(d[1]))
+    except (TypeError, ValueError):
+        return False
+
+
+def _en_rgb(im: Image.Image) -> Image.Image:
+    if im.mode == "RGB":
+        return im
+    if im.mode == "LAB":
+        lab, srgb = ImageCms.createProfile("LAB"), ImageCms.createProfile("sRGB")
+        return ImageCms.applyTransform(im, ImageCms.buildTransform(lab, srgb, "LAB", "RGB"))
+    if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+        im = im.convert("RGBA")
+        fond = Image.new("RGB", im.size, (255, 255, 255))
+        fond.paste(im, mask=im.getchannel("A"))
+        return fond
+    if im.mode.startswith("I;16"):
+        im = im.convert("I")  # point ne lit pas le 16 bits gros-boutiste (I;16B)
+    if im.mode in ("I", "F"):
+        im = im.point(lambda v: v / 256).convert("L") if im.mode != "F" else im.convert("L")
+    return im.convert("RGB")
+
+
+def _pixels(ob: DictionaryObject, donnees: bytes, espace: Espace, largeur: int, hauteur: int, bpc: int) -> Image.Image:
+    """Une image en pixels bruts (après Flate, LZW, RunLength ou rien), selon son espace et ses bits par composante."""
+    if largeur <= 0 or hauteur <= 0:
+        raise ValueError("abimee")
+    if largeur * hauteur > PIXELS_BRUTS_MAX:
+        raise ValueError("trop_grande")
+    if espace.mode is None:
+        raise ValueError("format")
+    n = espace.composantes
+    if bpc == 16:
+        donnees = donnees[::2]  # l'octet de poids fort : 8 bits suffisent pour une photo
+        bpc = 8
+    if espace.mode == "P":
+        brut = {8: "P", 4: "P;4", 2: "P;2", 1: "P;1"}.get(bpc)
+    elif espace.mode == "L":
+        brut = {8: "L", 4: "L;4", 2: "L;2", 1: "1"}.get(bpc)
+    else:
+        brut = espace.mode if bpc == 8 else None
+    if brut is None:
+        raise ValueError("format")
+    ligne = (largeur * n * bpc + 7) // 8
+    attendu = ligne * hauteur
+    if len(donnees) < attendu:
+        if len(donnees) < attendu // 2:
+            raise ValueError("abimee")
+        donnees = donnees.ljust(attendu, b"\0")  # une fin de flux coupée : le bas de l'image en noir
+    im = Image.frombytes(espace.mode if espace.mode != "L" or bpc != 1 else "1", (largeur, hauteur), donnees, "raw", brut)
+    if espace.mode == "P":
+        im.putpalette(espace.palette)
+    elif espace.inverse != _decode_inverse(ob, n):
+        im = ImageOps.invert(im) if im.mode in ("L", "RGB") else im.point(lambda v: 255 - v)
+    return im
+
+
+def _ouvrir_image(donnees: bytes, format: str, declaree: tuple[int, int] | None = None) -> Image.Image:
+    """Une image compressée ouverte sans être décodée, par le seul lecteur de son format (JPEG, JPEG2000, PNG).
+    ValueError : trop grande (un JPEG 2000 au-delà de PIXELS_MAX, un PNG aussi), ou abîmée (un JPEG 2000 dont la taille
+    réelle s'écarte de plus du double de celle que le PDF déclare)."""
+    try:
+        if format == "JPEG":
+            im = JpegImagePlugin.JpegImageFile(io.BytesIO(donnees))  # sans le seuil d'Image.open : draft réduira
+        elif format == "JPEG2000":
+            im = Jpeg2KImagePlugin.Jpeg2KImageFile(io.BytesIO(donnees))
+        elif format == "PNG":
+            im = PngImagePlugin.PngImageFile(io.BytesIO(donnees))
+        else:
+            raise ValueError("format")
+    except Exception as e:  # noqa: BLE001 - un en-tête illisible ; MemoryError comprise
+        raise ValueError(_cause(e)) from None
+    l, h = im.size
+    if l <= 0 or h <= 0:
+        raise ValueError("abimee")
+    if format != "JPEG" and l * h > PIXELS_MAX:
+        raise ValueError("trop_grande")
+    if format == "JPEG2000" and declaree and all(x > 0 for x in declaree):
+        dl, dh = declaree
+        if l > 2 * dl or dl > 2 * l or h > 2 * dh or dh > 2 * h:
+            raise ValueError("abimee")
+    return im
+
+
+def _draft(im: Image.Image, cote: int) -> None:
+    """Un JPEG réduit dès le décodage (au demi, au quart ou au huitième), sans descendre sous ce que `cote` pixels de
+    long en garderont : la cible a les proportions de l'image (draft garde ses deux côtés au-dessus de la cible ; vers un
+    carré, une photo de 6000 × 4000 pixels ne se réduirait pas pour 2400)."""
+    l, h = im.size
+    im.draft(None, (cote, max(1, cote * h // l)) if l >= h else (max(1, cote * l // h), cote))
+
+
+def _charger(im: Image.Image, cote: int | None) -> Image.Image:
+    """L'image décodée, déjà réduite vers `cote` pixels quand son format le permet (draft pour un JPEG, reduce pour un JPEG
+    2000), jamais au-delà de PIXELS_MAX pixels. ValueError("trop_grande"|"abimee") : un JPEG tronqué est abîmé."""
+    try:
+        l, h = im.size
+        if cote and isinstance(im, JpegImagePlugin.JpegImageFile):
+            _draft(im, cote)
+            l, h = im.size
+        elif cote and isinstance(im, Jpeg2KImagePlugin.Jpeg2KImageFile):
+            k = 0
+            while k < 4 and max(im.size) >> (k + 1) >= cote:
+                k += 1
+            if k:
+                im.reduce = k
+                l, h = (l + (1 << k) - 1) >> k, (h + (1 << k) - 1) >> k
+        if l * h > PIXELS_MAX:
+            raise ValueError("trop_grande")
+        im.load()
+    except Exception as e:  # noqa: BLE001 - un JPEG tronqué, un flux que Pillow ne décode pas, la mémoire refusée
+        raise ValueError(_cause(e)) from None
+    return im
+
+
+def format_de(octets: bytes) -> str | None:
+    """Le format d'une photo reçue, d'après ses premiers octets : JPEG ou PNG."""
+    return "JPEG" if octets[:3] == b"\xff\xd8\xff" else "PNG" if octets[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
+def _octets_par_pixel(mode: str) -> int:
+    """Ce qu'un pixel occupe une fois décodé par Pillow : 1 octet en gris ou en palette, 2 en gris 16 bits, 4 sinon (le
+    RVB aussi)."""
+    return 1 if mode in ("1", "L", "P") else 2 if mode.startswith("I;16") else 4
+
+
+def _segments(jpeg: bytes) -> list[tuple[int, int, int]] | None:
+    """Les segments d'un JPEG jusqu'à sa fin (EOI comprise) : (marqueur, début, fin), les données d'un balayage comprises
+    dans son segment SOS. None s'il ne se lit pas jusqu'au bout : un octet en trop entre deux segments, une longueur qui
+    déborde, pas de fin."""
+    if jpeg[:2] != b"\xff\xd8":
+        return None
+    segments, i, n = [], 2, len(jpeg)
+    while i + 2 <= n:  # la fin (FFD9) tient sur les deux derniers octets
+        if jpeg[i] != 0xFF:
+            return None
+        m = jpeg[i + 1]
+        if m == 0xFF:  # un octet de remplissage
+            i += 1
+            continue
+        if m == 0xD9:
+            segments.append((m, i, i + 2))
+            return segments
+        if 0xD0 <= m <= 0xD7 or m == 0x01:
+            segments.append((m, i, i + 2))
+            i += 2
+            continue
+        if i + 4 > n:
+            return None
+        longueur = int.from_bytes(jpeg[i + 2:i + 4], "big")
+        fin = i + 2 + longueur
+        if longueur < 2 or fin > n:
+            return None
+        if m == 0xDA:  # les données du balayage : jusqu'au prochain marqueur qui n'en fait pas partie
+            j = fin
+            while True:
+                j = jpeg.find(b"\xff", j)
+                if j < 0 or j + 1 >= n:
+                    return None
+                suivant = jpeg[j + 1]
+                if suivant == 0x00 or 0xD0 <= suivant <= 0xD7 or suivant == 0xFF:
+                    j += 1 if suivant == 0xFF else 2
+                    continue
+                break
+            fin = j
+        segments.append((m, i, fin))
+        i = fin
+    return None
+
+
+def _balayages(jpeg: bytes) -> int:
+    """Le nombre de balayages (SOS) d'un JPEG ; s'il ne se lit pas jusqu'au bout, ses marqueurs SOS comptés tels quels."""
+    segments = _segments(jpeg)
+    return sum(1 for s in segments if s[0] == 0xDA) if segments is not None else jpeg.count(b"\xff\xda")
+
+
+def _cout(im: Image.Image, cote: int | None, balayages: int = 1) -> int:
+    """Les octets que décoder `im` (ouverte, pas encore décodée) demande, réduite vers `cote` : l'image décodée, et pour un
+    JPEG progressif, ou en plusieurs balayages, tous ses coefficients (2 octets chacun), que libjpeg garde en entier quelle
+    que soit la réduction (mesuré le 06.12.2026 : un JPEG gris progressif de 16 000 pixels de côté, 1 Mo, montait à
+    620 Mo ; un JPEG séquentiel de 12 000 pixels, une composante par balayage, à 1 Go)."""
+    cout = 0
+    if isinstance(im, JpegImagePlugin.JpegImageFile):
+        l, h = im.size
+        if (im.info.get("progressive") or balayages > 1) and im.layer:
+            hmax, vmax = max(c[1] for c in im.layer) or 1, max(c[2] for c in im.layer) or 1
+            cout += 2 * sum(-(-l * c[1] // hmax) * -(-h * c[2] // vmax) for c in im.layer)
+        if cote:
+            _draft(im, cote)
+    return cout + im.width * im.height * _octets_par_pixel(im.mode)
+
+
+def cout_photo(octets: bytes, cote: int | None) -> int | None:
+    """Ce que décoder une photo reçue (JPEG ou PNG) demande, réduite vers `cote`, d'après ses seuls en-têtes et marqueurs
+    (rien n'est décodé) ; None si elle ne s'ouvre pas, n'est ni JPEG ni PNG, annonce plus de PIXELS_MAX pixels sans
+    pouvoir se réduire (un PNG), ou porte plus de BALAYAGES_MAX balayages (chacun se relit en entier : un JPEG de 300 Ko
+    à 20 000 balayages prenait 27 secondes de processeur)."""
+    try:
+        fmt = format_de(octets)
+        balayages = _balayages(octets) if fmt == "JPEG" else 1
+        if balayages > BALAYAGES_MAX:
+            return None
+        return _cout(_ouvrir_image(octets, fmt or ""), cote, balayages)
+    except Exception:  # noqa: BLE001 - un en-tête illisible
+        return None
+
+
+def _masque(ob: DictionaryObject, im: Image.Image) -> Image.Image:
+    """Une photo à masque doux (SMask) : posée sur du blanc, comme sur la page. Un masque tout opaque ne change rien.
+    Le masque se contrôle comme la photo : jamais décodé au-delà de PIXELS_MAX, réduit vers la taille de la photo."""
+    sm = _r(ob.get("/SMask"))
+    if not isinstance(sm, StreamObject):
+        return im
+    try:
+        l, h = _nombre(sm.get("/Width"), 0), _nombre(sm.get("/Height"), 0)
+        filtres = _filtres(sm)
+        fmt = FORMATS.get(filtres[-1] if filtres else "")
+        if not l or not h or (fmt is None and l * h > PIXELS_BRUTS_MAX):
+            return im
+        donnees = _donnees(sm)
+        if fmt:
+            masque = _charger(_ouvrir_image(donnees, fmt, (l, h)), max(im.size)).convert("L")
+        else:
+            masque = _pixels(sm, donnees, Espace("L", 1), l, h, _nombre(sm.get("/BitsPerComponent"), 8))
+        del donnees
+        if masque.getextrema()[0] >= 250:
+            return im
+        if masque.size != im.size:
+            masque = masque.resize(im.size)
+        fond = Image.new("RGB", im.size, (255, 255, 255))
+        fond.paste(_en_rgb(im), mask=masque.convert("L"))
+        return fond
+    except MemoryError:
+        raise ValueError("trop_grande") from None
+    except Exception:  # noqa: BLE001 - un masque illisible, ou trop grand : la photo sans lui
+        return im
+
+
+def _jpeg(im: Image.Image, maximum: int, cote: int, qualite: int = 88) -> bytes:
+    """En JPEG (RVB), au plus `cote` pixels de long et `maximum` octets : la qualité baisse, puis la taille."""
+    im = _en_rgb(im)
+    if max(im.size) > cote:
+        im = im.copy()
+        im.thumbnail((cote, cote), Image.Resampling.LANCZOS)
+    while True:
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=qualite, optimize=False, comment=b"")  # jamais le commentaire de l'image lue (im.info)
+        if b.tell() <= maximum or max(im.size) <= 64:
+            return b.getvalue()
+        if qualite > 70:
+            qualite -= 9
+        else:
+            im = im.resize((max(1, im.width * 3 // 4), max(1, im.height * 3 // 4)), Image.Resampling.LANCZOS)
+
+
+def _photo_recue(octets: bytes, cote: int) -> Image.Image:
+    """Une photo reçue (JPEG ou PNG) décodée, réduite vers `cote` pixels dès le décodage (un PNG ne se réduit qu'après :
+    les copies qui suivent sont petites) et redressée (son orientation EXIF, celle du téléphone). Seulement dans le
+    processus à part (tâche « recues »)."""
+    im = _charger(_ouvrir_image(octets, format_de(octets) or ""), cote)
+    try:
+        if max(im.size) > cote:
+            im.thumbnail((cote, cote), Image.Resampling.LANCZOS)
+        return ImageOps.exif_transpose(im, in_place=True) or im
+    except Exception as e:  # noqa: BLE001 - la mémoire refusée
+        raise ValueError(_cause(e)) from None
+
+
+CLE_RECUE = re.compile(r"r\d{1,4}")
+
+
+async def poser_recue(octets: bytes | None, dossier: Path, cle: str, maximum: int, cote: int) -> bytes | str | None:
+    """Une photo reçue, triée d'après ses seuls en-têtes (rien n'est décodé dans l'agent) : telle quelle (ses octets) si
+    elle pèse au plus `maximum` et se décode légèrement (DECODAGE_MAX) ; sinon posée dans `dossier` sous `cle`, pour que
+    reduire_posees la réduise dans le processus à part (rend `cle`) ; None si elle ne se lit pas ou annonce trop
+    (DECODAGE_A_PART_MAX, BALAYAGES_MAX)."""
+    if not octets or format_de(octets) is None:
+        return None
+    cout = await asyncio.to_thread(cout_photo, octets, cote)
+    if cout is None or cout > DECODAGE_A_PART_MAX:
+        return None
+    if len(octets) <= maximum and cout <= DECODAGE_MAX:
+        return octets
+    await asyncio.to_thread((dossier / f"{cle}.img").write_bytes, octets)
+    return cle
+
+
+async def reduire_posees(dossier: Path, cles: list[str], maximum: int, cote: int, qualite: int = 88) -> dict[str, bytes | None]:
+    """Les photos posées par poser_recue, réduites en JPEG (au plus `maximum` octets et `cote` pixels) dans le processus à
+    part, d'un passage, avec ses limites et son échéance ; None pour celles qui n'y passent pas."""
+    if not cles:
+        return {}
+    b = await _travail({"tache": "recues", "dossier": str(dossier), "maximum": maximum, "cote": cote, "qualite": qualite},
+                       cles)
+    sortie = {}
+    for c in cles:
+        f = dossier / f"{c}.jpg"
+        sortie[c] = await asyncio.to_thread(f.read_bytes) if b.causes.get(c) is None and f.exists() else None
+    return sortie
+
+
+async def photos_recues(photos: list[bytes | None], maximum: int, cote: int, qualite: int = 88) -> list[bytes | None]:
+    """Des photos reçues déjà en mémoire, chacune sous `maximum` octets et `cote` pixels : telles quelles quand elles y
+    tiennent, sinon réduites dans le processus à part (un passage pour toutes) ; None pour celles qui ne passent pas."""
+    with tempfile.TemporaryDirectory(prefix=PREFIXE) as d:
+        posees = [await poser_recue(o, Path(d), f"r{i}", maximum, cote) for i, o in enumerate(photos)]
+        reduites = await reduire_posees(Path(d), [x for x in posees if isinstance(x, str)], maximum, cote, qualite)
+        return [reduites.get(x) if isinstance(x, str) else x for x in posees]
+
+
+async def photo_recue(octets: bytes, maximum: int, cote: int) -> bytes | None:
+    """Une photo reçue sous `maximum` octets et `cote` pixels (photos_recues)."""
+    return (await photos_recues([octets], maximum, cote))[0]
+
+
+async def vignettes_recues(photos: list[bytes | None]) -> list[bytes | None]:
+    """Les vignettes de photos reçues (VIGNETTE pixels, 200 Ko au plus), faites dans le processus à part."""
+    with tempfile.TemporaryDirectory(prefix=PREFIXE) as d:
+        posees = [await poser_recue(o, Path(d), f"r{i}", 0, VIGNETTE) for i, o in enumerate(photos)]
+        reduites = await reduire_posees(Path(d), [x for x in posees if isinstance(x, str)], 200_000, VIGNETTE, 75)
+        return [reduites.get(x) if isinstance(x, str) else None for x in posees]
+
+
+# Les segments d'un JPEG gardés tels quels : JFIF (APP0, sans sa miniature), le profil de couleurs (APP2 ICC_PROFILE) et
+# Adobe (APP14, qui dit comment lire les couleurs). Les autres APPn (EXIF et son lieu, XMP, IPTC, MPF, la miniature JFXX)
+# et les commentaires partent.
+_APP_GARDES = {0xE0: b"JFIF\0", 0xE2: b"ICC_PROFILE\0", 0xEE: b"Adobe"}
+
+
+def _sans_metadonnees(jpeg: bytes) -> bytes | None:
+    """Le JPEG sans ses métadonnées, sans le réencoder : les segments APPn et COM retirés (sauf _APP_GARDES), la miniature
+    du segment JFIF retirée, et rien après la fin de l'image (EOI). None s'il ne se lit pas jusqu'au bout : il faut alors
+    le réencoder. L'orientation n'est pas perdue : un JPEG ne part tel quel que sans orientation EXIF (_image)."""
+    segments = _segments(jpeg)
+    if segments is None:
+        return None
+    sortie = [b"\xff\xd8"]
+    for m, debut, fin in segments:
+        segment = jpeg[debut:fin]
+        if 0xE0 <= m <= 0xEF or m == 0xFE:
+            if m not in _APP_GARDES or not segment[4:].startswith(_APP_GARDES[m]):
+                continue
+            if m == 0xE0:
+                if len(segment) < 18:
+                    continue
+                segment = b"\xff\xe0\x00\x10" + segment[4:16] + b"\x00\x00"  # sans miniature : 0 × 0 pixels
+        sortie.append(segment)
+    return b"".join(sortie)
+
+
+def _image(ob: StreamObject, cote: int | None, masque: bool = True) -> tuple[Image.Image | None, bytes | None]:
+    """(l'image décodée, ou None ; le JPEG d'origine s'il peut partir tel quel). ValueError : sa cause (PERTES). Les
+    dimensions se contrôlent avant tout décodage : celles que le PDF déclare pour des pixels bruts, les vraies pour une
+    image compressée."""
+    filtres = _filtres(ob)
+    fmt = FORMATS.get(filtres[-1] if filtres else "")
+    largeur, hauteur = _nombre(ob.get("/Width"), 0), _nombre(ob.get("/Height"), 0)
+    if fmt is None:
+        if largeur <= 0 or hauteur <= 0:
+            raise ValueError("abimee")
+        if largeur * hauteur > PIXELS_BRUTS_MAX:
+            raise ValueError("trop_grande")
+    for nom in ("/DecodeParms", "/DP"):  # en référence, ou en tableau de références : pypdf veut du direct
+        if nom in ob:
+            v = _r(ob[nom])
+            ob[NameObject(nom)] = ArrayObject(_r(x) for x in v) if isinstance(v, ArrayObject) else v
+    try:
+        donnees = _donnees(ob)
+    except LimitReachedError:
+        raise ValueError("trop_grande") from None
+    except Exception as e:  # noqa: BLE001 - MemoryError comprise
+        raise ValueError("format" if isinstance(e, NotImplementedError | DependencyError) else _cause(e)) from None
+    if fmt:
+        im = _ouvrir_image(donnees, fmt, (largeur, hauteur))
+        # Tel quel : un JPEG en couleurs, sans masque ni inversion, qui tient dans un envoi. Pas s'il porte une
+        # orientation EXIF : la page ne la suit pas, WhatsApp si ; la photo se réencode alors comme la page la montre.
+        try:
+            orientation = im.getexif().get(0x0112, 1) if fmt == "JPEG" else 1
+        except Exception:  # noqa: BLE001
+            orientation = 1
+        if fmt == "JPEG" and im.mode == "RGB" and "/SMask" not in ob and not _decode_inverse(ob, 3) and orientation == 1 \
+                and len(donnees) <= ENVOI_MAX and im.width * im.height <= PIXELS_MAX:
+            # Décodé au huitième, pour rien : un JPEG tronqué ne part pas tel quel (WhatsApp l'afficherait cassé).
+            _charger(_ouvrir_image(donnees, "JPEG"), max(1, max(im.size) // 8))
+            return None, donnees
+        im = _charger(im, cote)
+        if im.mode == "CMYK" and _decode_inverse(ob, 4) and not im.info.get("adobe"):
+            im = im.point(lambda v: 255 - v)
+    else:
+        try:
+            im = _pixels(ob, donnees, _espace(ob.get("/ColorSpace")), largeur, hauteur, _nombre(ob.get("/BitsPerComponent"), 8))
+        except Exception as e:  # noqa: BLE001 - Pillow ne sait pas le lire, ou la mémoire refusée
+            raise ValueError(_cause(e)) from None
+    del donnees
+    return (_masque(ob, im) if masque else im), None
+
+
+class Plaquette:
+    """Un PDF ouvert une fois : l'inventaire de ses photos (à la première demande), puis chacune à la demande. Un verrou :
+    pypdf lit dans un seul flux. Elle travaille dans le processus à part (PdfRecu) ; les essais l'appellent aussi
+    directement."""
+
+    def __init__(self, pdf: bytes | Path):
+        self.taille = pdf.stat().st_size if isinstance(pdf, Path) else len(pdf)
+        self._r = _ouvrir(pdf)
+        self._verrou = threading.Lock()
+        self._inventaire: Inventaire | None = None
+
+    @property
+    def inventaire(self) -> Inventaire:
+        with self._verrou:
+            if self._inventaire is None:
+                self._inventaire = self._inventorier()
+            return self._inventaire
+
+    # L'inventaire
+
+    def _oublier(self, ref: IndirectObject) -> None:
+        """pypdf garde chaque objet lu : une image lue ne reste pas en mémoire."""
+        self._r.resolved_objects.pop((ref.generation, ref.idnum), None)
+
+    def _images_des_pages(self) -> tuple[list[IndirectObject], set]:
+        """Les images posées sur les pages, dans l'ordre des pages, formes imbriquées et motifs compris ; et les
+        masques (SMask, Mask) qu'elles désignent."""
+        images, masques, vues = [], set(), set()
+
+        def ressources(res, profondeur: int) -> None:
+            res = _r(res)
+            if not isinstance(res, DictionaryObject) or profondeur > PROFONDEUR:
+                return
+            for famille in ("/XObject", "/Pattern"):
+                table = _r(res.get(famille))
+                if not isinstance(table, DictionaryObject):
+                    continue
+                for ref in table.values():
+                    if not isinstance(ref, IndirectObject):
+                        continue
+                    cle = (ref.idnum, ref.generation)
+                    if cle in vues:
+                        continue
+                    vues.add(cle)
+                    ob = ref.get_object()
+                    if not isinstance(ob, DictionaryObject):
+                        continue
+                    if ob.get("/Subtype") == "/Image" and famille == "/XObject":
+                        images.append(ref)
+                        masques.update(_masques(ob))
+                        self._oublier(ref)
+                    elif "/Resources" in ob:
+                        ressources(ob.get("/Resources"), profondeur + 1)
+
+        for page in self._r.pages:
+            ressources(page.get("/Resources"), 0)
+        return images, masques
+
+    def _toutes_les_images(self, masques: set) -> list[IndirectObject]:
+        """Sans arbre des pages lisible : toutes les images du fichier, dans l'ordre de leurs numéros, sauf les masques.
+        Deux entrées de la table qui désignent le même endroit du fichier ne se lisent qu'une fois."""
+        images, endroits = [], set()
+        for generation, objets in sorted(self._r.xref.items()):
+            for idnum, endroit in sorted(objets.items()):
+                if endroit in endroits:
+                    continue
+                endroits.add(endroit)
+                ref = IndirectObject(idnum, generation, self._r)
+                try:
+                    ob = ref.get_object()
+                    if isinstance(ob, StreamObject) and ob.get("/Subtype") == "/Image":
+                        masques.update(_masques(ob))
+                        images.append(ref)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._oublier(ref)
+        return [x for x in images if (x.idnum, x.generation) not in masques]
+
+    def _inventorier(self) -> Inventaire:
+        inv = Inventaire()
+        try:
+            refs, masques = self._images_des_pages()
+        except Exception:  # noqa: BLE001 - un arbre des pages abîmé
+            refs, masques = [], set()
+        if not refs:
+            refs = self._toutes_les_images(masques)
+        empreintes = set()
+        for ref in refs:
+            try:
+                cause, trouvee, empreinte = self._classer(ref, ref.get_object())
+            except Exception:  # noqa: BLE001 - pypdf lève de tout sur un objet abîmé
+                cause, trouvee, empreinte = "abimee", None, b""
+            finally:
+                self._oublier(ref)
+            if cause in AUTRES:
+                inv.ecartees[cause] += 1
+            elif cause in PERTES:
+                inv.perdues[cause] += 1
+            elif empreinte in empreintes:
+                inv.ecartees["double"] += 1
+            else:
+                empreintes.add(empreinte)
+                inv.photos.append(trouvee)
+        return inv
+
+    def _classer(self, ref: IndirectObject, ob) -> tuple[str | None, Trouvee | None, bytes]:
+        """(cause d'écart ou None, la photo, son empreinte) d'après le dictionnaire de l'image, sans la décoder."""
+        if not isinstance(ob, StreamObject) or _vrai(ob.get("/ImageMask")):
+            return "grise", None, b""
+        largeur, hauteur = _nombre(ob.get("/Width"), 0), _nombre(ob.get("/Height"), 0)
+        filtres = _filtres(ob)
+        dernier = filtres[-1] if filtres else ""
+        if dernier in ("/JBIG2Decode", "/CCITTFaxDecode", "/CCF") or _nombre(ob.get("/BitsPerComponent"), 8) == 1:
+            return "grise", None, b""
+        if largeur <= 0 or hauteur <= 0:
+            return "abimee", None, b""
+        if min(largeur, hauteur) < MIN_COTE or largeur * hauteur < MIN_PIXELS:
+            return "petite", None, b""
+        fmt = FORMATS.get(dernier)
+        # Un JPEG se décode réduit jusqu'au huitième : 64 fois PIXELS_MAX au plus.
+        if largeur * hauteur > {"JPEG": PIXELS_MAX * 64, "JPEG2000": PIXELS_MAX}.get(fmt, PIXELS_BRUTS_MAX):
+            return "trop_grande", None, b""
+        if fmt is None and _espace(ob.get("/ColorSpace")).mode is None:
+            return "format", None, b""
+        cle = f"o{ref.idnum}" + (f".{ref.generation}" if ref.generation else "")
+        return None, Trouvee(cle, largeur, hauteur), hashlib.sha1(ob._data).digest()
+
+    # Une photo
+
+    def _ref(self, cle: str) -> IndirectObject:
+        if not CLE.fullmatch(cle or ""):
+            raise ValueError(f"photo inconnue dans ce PDF : {cle}")
+        numero, _, generation = cle.removeprefix("o").partition(".")
+        return IndirectObject(int(numero), int(generation or 0), self._r)
+
+    def _lire(self, cle: str, faire) -> bytes:
+        """Une image du PDF passée à `faire` ; toute erreur la classe dans une cause (PERTES), jamais plus loin."""
+        ref = self._ref(cle)
+        with self._verrou:
+            try:
+                ob = ref.get_object()
+                if not isinstance(ob, StreamObject):
+                    raise ValueError("abimee")
+                return faire(ob)
+            except Exception as e:  # noqa: BLE001 - un JPEG tronqué, un flux abîmé, la mémoire refusée : cette photo seule
+                raise ValueError(_cause(e)) from None
+            finally:
+                self._oublier(ref)
+
+    def octets(self, cle: str, maximum: int = ENVOI_MAX) -> bytes:
+        """Une photo du PDF en JPEG, au plus `maximum` octets, comme la page la montre. ValueError : sa cause (PERTES)."""
+
+        def faire(ob):
+            im, tel_quel = _image(ob, COTE_ENVOI)
+            if tel_quel is not None:
+                propre = _sans_metadonnees(tel_quel)  # None s'il ne se lit pas jusqu'au bout : réencodé, sans métadonnées
+                if propre is not None and len(propre) <= maximum:
+                    return propre
+            if im is None:
+                im = _charger(_ouvrir_image(tel_quel, "JPEG"), COTE_ENVOI)
+            return _jpeg(im, maximum, COTE_ENVOI)
+
+        return self._lire(cle, faire)
+
+    def vignette(self, cle: str) -> bytes:
+        """La photo en petit (VIGNETTE pixels), pour que le modèle choisisse la couverture et l'ordre."""
+
+        def faire(ob):
+            im, tel_quel = _image(ob, VIGNETTE)
+            if im is None:
+                im = _charger(_ouvrir_image(tel_quel, "JPEG"), VIGNETTE)
+            return _jpeg(im, 200_000, VIGNETTE, 75)
+
+        return self._lire(cle, faire)
+
+
+def _reduire(ob: StreamObject, cote: int) -> tuple[bytes, int, int, bool] | None:
+    """La copie réduite d'une image lourde, en JPEG : (octets, largeur, hauteur, en gris) ; None si elle ne se réduit pas."""
+    if _vrai(ob.get("/ImageMask")) or _nombre(ob.get("/BitsPerComponent"), 8) == 1:
+        return None
+    try:
+        im, tel_quel = _image(ob, cote, masque=False)
+        if im is None:
+            im = _charger(_ouvrir_image(tel_quel, "JPEG"), cote)
+        gris = im.mode in ("L", "1")
+        im = im.convert("L") if gris else _en_rgb(im)
+        im.thumbnail((cote, cote))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=60, comment=b"")
+    except Exception:  # noqa: BLE001 - MemoryError comprise : l'image reste comme elle est
+        return None
+    if b.tell() >= len(ob._data):
+        return None
+    return b.getvalue(), im.width, im.height, gris
+
+
+def _poser(ob: StreamObject, reduite: tuple[bytes, int, int, bool]) -> None:
+    donnees, largeur, hauteur, gris = reduite
+    ob._data = donnees
+    for nom in ("/DecodeParms", "/DP", "/Decode", "/SMaskInData"):
+        ob.pop(NameObject(nom), None)
+    ob[NameObject("/Filter")] = NameObject("/DCTDecode")
+    ob[NameObject("/ColorSpace")] = NameObject("/DeviceGray" if gris else "/DeviceRGB")
+    ob[NameObject("/BitsPerComponent")] = NumberObject(8)
+    ob[NameObject("/Width")], ob[NameObject("/Height")] = NumberObject(largeur), NumberObject(hauteur)
+    ob[NameObject("/Length")] = NumberObject(len(donnees))
+
+
+def alleger(pdf: bytes | Path, maximum: int, cote: int = 1400, seuil: int = 120_000, echeance: float = ECHEANCE_ALLEGER) -> bytes:
+    """Une copie du PDF que le modèle peut lire (moins de `maximum` octets) : ses pages, ses textes et ses images, mais les
+    images de plus de `seuil` octets réduites (`cote` pixels, JPEG). Les images se réduisent une à une dans les objets
+    que pypdf garde, et celles qui ne changent pas sont oubliées aussitôt ; la copie s'écrit d'après ces objets. Deux
+    entrées de la table qui désignent le même endroit ne se lisent qu'une fois, une image déjà réduite (même empreinte)
+    ne se réduit pas deux fois, et la réduction s'arrête à IMAGES_MAX images ou `echeance` secondes, pour laisser à la
+    copie le temps de s'écrire. ValueError si la copie reste trop lourde."""
+    lecteur = _ouvrir(pdf)
+    endroits, reduites, faites, fin = set(), {}, 0, time.monotonic() + echeance
+    for generation, objets in sorted(lecteur.xref.items()):
+        for idnum, endroit in sorted(objets.items()):
+            if endroit in endroits or faites >= IMAGES_MAX or time.monotonic() > fin:
+                continue
+            endroits.add(endroit)
+            try:
+                ob = IndirectObject(idnum, generation, lecteur).get_object()
+            except Exception:  # noqa: BLE001
+                continue
+            garder = False
+            if isinstance(ob, StreamObject) and ob.get("/Subtype") == "/Image" and len(ob._data or b"") >= seuil:
+                empreinte = hashlib.sha1(ob._data).digest()
+                if empreinte not in reduites:
+                    reduites[empreinte] = _reduire(ob, cote)
+                    faites += 1
+                if reduites[empreinte] is not None:
+                    _poser(ob, reduites[empreinte])
+                    garder = True
+            if not garder:
+                lecteur.resolved_objects.pop((generation, idnum), None)
+    del reduites
+    sortie = io.BytesIO()
+    PdfWriter(clone_from=lecteur).write(sortie)
+    del lecteur
+    gc.collect()  # les objets de pypdf se désignent les uns les autres : sans ramasse-miettes, le PDF resterait
+    if sortie.tell() > maximum:
+        raise Refus(f"PDF trop lourd pour être lu, même allégé ({sortie.tell() // 1_000_000} Mo)")
+    return sortie.getvalue()
+
+
+# Le processus à part
+
+_VERROUS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+PREFIXE = "megga-pdf-"
+OCCUPE = "un autre PDF est en cours de traitement : propose de réessayer dans un moment"
+# Les dossiers d'un PdfRecu (ou d'une photo reçue) restés sur le disque plus longtemps que cela sont effacés : ceux d'un
+# processus de l'agent arrêté net (le nettoyage ne s'est pas fait).
+ORPHELINS = 6 * 3600
+
+
+def _verrou() -> asyncio.Lock:
+    """Un PDF traité à la fois dans le conteneur (deux PDF de 100 Mo ensemble dépasseraient sa mémoire)."""
+    boucle = asyncio.get_running_loop()
+    if boucle not in _VERROUS:
+        _VERROUS[boucle] = asyncio.Lock()
+    return _VERROUS[boucle]
+
+
+@dataclass
+class Bilan:
+    """Ce qu'un passage du processus a rendu : la fin (le résultat d'une tâche entière), la cause par image (None si elle
+    est sortie), et la mémoire de pointe du processus (en octets ; 0 si elle n'est pas connue)."""
+
+    fin: dict | None = None
+    causes: dict = field(default_factory=dict)
+    memoire: int = 0
+
+
+@dataclass
+class Passage:
+    """Un passage du processus : son bilan, l'erreur qu'il a dite, l'image en cours s'il est tombé, son code de sortie,
+    s'il s'est arrêté sur l'échéance de la tâche (tué pour elle, ou par RLIMIT_CPU), s'il n'a pas eu son tour en
+    ATTENTE_MAX (un autre PDF en cours), et le temps de travail qu'il a pris (attente non comprise)."""
+
+    bilan: Bilan
+    erreur: str | None = None
+    en_cours: str | None = None
+    code: int | None = None
+    echeance: bool = False
+    occupe: bool = False
+    duree: float = 0.0
+
+
+def _environnement() -> dict:
+    """Ce que le processus reçoit : jamais les clés du conteneur. Sa mémoire (MEGGA_PDF_MEMOIRE) suit celle de l'agent."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TZ") if k in os.environ}
+    env["MEGGA_PDF_MEMOIRE"] = str(MEMOIRE_MAX)
+    return env
+
+
+async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
+    """Un passage du processus : son tour attendu (ATTENTE_MAX au plus, hors du temps de travail), puis `reste` secondes
+    de travail, ses lignes chacune en DELAI au plus s'il traite des images (`par_image`). Quand l'échéance tombe, ou
+    au-delà de DELAI sans nouvelle, ou si le tour est annulé, le processus est tué."""
+    bilan, erreur, en_cours = Bilan(), None, None
+    verrou = _verrou()
+    try:
+        await asyncio.wait_for(verrou.acquire(), ATTENTE_MAX)
+    except TimeoutError:
+        return Passage(bilan, occupe=True)
+    debut = time.monotonic()
+    fin = debut + reste
+    p = None
+    try:
+        # -I : ni variables PYTHON*, ni dossier courant dans le chemin des modules.
+        p = await asyncio.create_subprocess_exec(sys.executable, "-I", str(Path(__file__).resolve()), stdin=asyncio.subprocess.PIPE,
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                                 env=_environnement(), limit=1 << 22)
+        try:
+            p.stdin.write(json.dumps({**demande, "echeance": max(0.0, fin - time.monotonic())}).encode() + b"\n")
+            await p.stdin.drain()
+            p.stdin.close()
+            while True:
+                reste = fin - time.monotonic()
+                if reste <= 0:
+                    break
+                ligne = await asyncio.wait_for(p.stdout.readline(), min(DELAI, reste) if par_image else reste)
+                if not ligne:
+                    break
+                try:
+                    message = json.loads(ligne)
+                except ValueError:
+                    continue
+                if "debut" in message:
+                    en_cours = message["debut"]
+                elif "cle" in message:
+                    bilan.causes[message["cle"]] = message.get("cause")
+                    en_cours = None
+                elif "fin" in message:
+                    bilan.fin, bilan.memoire = message["fin"], int(message.get("memoire") or 0)
+                elif "erreur" in message:
+                    erreur = str(message["erreur"])[:300]
+            await asyncio.wait_for(p.wait(), max(0.1, min(DELAI, fin - time.monotonic())))
+        except (TimeoutError, BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            if p.returncode is None:  # l'échéance, DELAI sans nouvelle, ou le tour annulé : le processus ne survit pas
+                p.kill()
+                await p.wait()
+    finally:
+        verrou.release()
+    sigxcpu = getattr(signal, "SIGXCPU", None)
+    echeance = bilan.fin is None and (time.monotonic() >= fin or (sigxcpu is not None and p.returncode == -sigxcpu))
+    return Passage(bilan, erreur, en_cours, p.returncode, echeance, duree=time.monotonic() - debut)
+
+
+async def _travail(demande: dict, cles: list[str] | None = None, echec: str = "ce PDF n'a pas pu être traité",
+                   echec_temps: str = "ce PDF a pris trop de temps à traiter") -> Bilan:
+    """Une tâche du processus à part, en ECHEANCE secondes de travail au plus (l'attente de son tour n'en est pas). Pour
+    des images (`cles`) : s'il tombe (mémoire dépassée, DELAI sans nouvelle) sur l'une d'elles, elle compte comme trop
+    grande et un nouveau passage reprend les suivantes, PLANTAGES_MAX fois au plus ; quand l'échéance tombe, les
+    restantes comptent comme « temps », l'image en cours comprise (la faute n'est pas la sienne) ; sans tour en
+    ATTENTE_MAX, comme « occupe ». ValueError : le PDF lui-même ne se traite pas (`echec`, `echec_temps`, OCCUPE, ou ce
+    que le processus en dit)."""
+    reste = float(ECHEANCE)
+    total = Bilan()
+    restantes = list(dict.fromkeys(cles or []))
+    for _ in range(PLANTAGES_MAX):
+        p = await _passage({**demande, "cles": restantes}, reste, cles is not None)
+        reste -= p.duree
+        if p.occupe:
+            journal.warning("PDF reçu : pas de tour en %s s (un autre PDF en cours)", ATTENTE_MAX)
+            if cles is None:
+                raise ValueError(OCCUPE)
+            for c in [c for c in restantes if c not in total.causes]:
+                total.causes[c] = "occupe"
+            return total
+        total.causes.update(p.bilan.causes)
+        total.memoire = max(total.memoire, p.bilan.memoire)
+        if p.erreur:
+            raise ValueError(p.erreur)
+        if p.bilan.fin is not None:
+            total.fin = p.bilan.fin
+            return total
+        restantes = [c for c in restantes if c not in total.causes]
+        if p.echeance or reste <= 0:
+            journal.warning("PDF reçu : échéance de la tâche atteinte (code %s, image %s, %d restantes)", p.code, p.en_cours,
+                            len(restantes))
+            if cles is None:
+                raise ValueError(echec_temps)
+            for c in restantes:
+                total.causes[c] = "temps"
+            return total
+        journal.warning("PDF reçu : le processus à part s'est arrêté (code %s, image %s)", p.code, p.en_cours)
+        if cles is None:
+            raise ValueError(echec)
+        if p.en_cours in restantes:
+            total.causes[p.en_cours] = "trop_grande"
+            restantes.remove(p.en_cours)
+        if not restantes:
+            return total
+    for c in restantes:
+        total.causes.setdefault(c, "abimee")
+    return total
+
+
+# Les dossiers des PdfRecu encore en mémoire : jamais effacés comme orphelins, quel que soit leur âge (lire une photo ne
+# touche pas leur date).
+_VIVANTS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
+
+
+def nettoyer_orphelins(age: float = ORPHELINS) -> int:
+    """Efface les dossiers de PdfRecu restés dans le dossier temporaire plus de `age` secondes, sauf ceux d'un PdfRecu
+    encore en mémoire ; rend leur nombre."""
+    n, limite = 0, time.time() - age
+    try:
+        dossiers = list(Path(tempfile.gettempdir()).glob(PREFIXE + "*"))
+    except OSError:
+        return 0
+    for d in dossiers:
+        try:
+            if str(d) not in _VIVANTS and d.is_dir() and not d.is_symlink() and d.stat().st_mtime < limite:
+                shutil.rmtree(d, ignore_errors=True)
+                n += 1
+        except OSError:
+            continue
+    return n
+
+
+class PdfRecu:
+    """Un PDF reçu, posé sur le disque (jamais gardé entier en mémoire) et traité dans le processus à part. Les photos
+    qui en sortent restent dans son dossier, effacé avec lui (dès qu'il n'est plus désigné)."""
+
+    def __init__(self, pdf: bytes | None = None):
+        """`pdf` None : le dossier seul, pour un téléchargement écrit directement dans `chemin` (puis `taille` à poser)."""
+        nettoyer_orphelins()
+        self._tmp = tempfile.TemporaryDirectory(prefix=PREFIXE)
+        self.dossier = Path(self._tmp.name)
+        _VIVANTS[str(self.dossier)] = self
+        self.chemin = self.dossier / "recu.pdf"
+        self.taille = 0
+        if pdf is not None:
+            self.chemin.write_bytes(pdf)
+            self.taille = len(pdf)
+        self.memoire = 0  # la mémoire de pointe du processus à part, au dernier passage (pour les mesures)
+
+    def _demande(self, tache: str, **k) -> dict:
+        return {"tache": tache, "dossier": str(self.dossier), **k}
+
+    def lire(self) -> bytes:
+        return self.chemin.read_bytes()
+
+    @property
+    def present(self) -> bool:
+        """Le PDF est encore sur le disque (un nettoyage extérieur du dossier temporaire a pu l'effacer)."""
+        return self.chemin.exists()
+
+    async def inventorier(self, photos_max: int) -> Inventaire:
+        """Les `photos_max` premières photos du PDF ; celles d'au-delà comptent dans perdues (« au_dela »)."""
+        b = await _travail(self._demande("inventaire", photos_max=photos_max))
+        self.memoire = b.memoire
+        f = b.fin
+        inv = Inventaire([Trouvee(*x) for x in f["photos"]], Counter(f["ecartees"]), Counter(f["perdues"]))
+        if f.get("au_dela"):
+            inv.perdues["au_dela"] += int(f["au_dela"])
+        return inv
+
+    async def vignettes(self, cles: list[str]) -> dict[str, bytes | str]:
+        """La vignette de chaque photo, ou la cause qui l'empêche (PERTES)."""
+        b = await _travail(self._demande("vignettes"), cles)
+        self.memoire = b.memoire
+        sortie = {}
+        for c in cles:
+            f = self.dossier / f"v-{c}.jpg"
+            if CLE.fullmatch(c) and b.causes.get(c) is None and f.exists():
+                sortie[c] = f.read_bytes()
+                f.unlink()
+            else:
+                sortie[c] = b.causes.get(c) or "abimee"
+        return sortie
+
+    def _fichier(self, cle: str) -> Path | None:
+        return self.dossier / f"{cle}.jpg" if CLE.fullmatch(cle or "") else None
+
+    async def photos(self, cles: list[str]) -> dict[str, str | None]:
+        """Sort les photos (ENVOI_MAX au plus chacune) dans le dossier, celles qui n'y sont pas déjà : la cause de
+        chacune, None si elle est sortie."""
+        manquantes = [c for c in cles if self._fichier(c) is not None and not self._fichier(c).exists()]
+        causes = {}
+        if manquantes:
+            b = await _travail(self._demande("photos", maximum=ENVOI_MAX), manquantes)
+            self.memoire, causes = b.memoire, b.causes
+        return {c: None if self._fichier(c) is not None and self._fichier(c).exists() else (causes.get(c) or "abimee")
+                for c in cles}
+
+    def photo(self, cle: str) -> bytes:
+        return self._fichier(cle).read_bytes()
+
+    async def octets(self, cle: str, maximum: int = ENVOI_MAX, avec: list[str] | tuple = ()) -> bytes:
+        """Une photo, sortie au besoin (avec `avec`, les autres photos demandées en même temps : un seul passage pour
+        toutes)."""
+        if self._fichier(cle) is None:
+            raise ValueError(f"photo inconnue dans ce PDF : {cle}")
+        cause = (await self.photos(list(dict.fromkeys([cle, *avec]))))[cle]
+        if cause:
+            raise ValueError(cause)
+        o = await asyncio.to_thread(self.photo, cle)
+        if len(o) <= maximum:
+            return o
+        reduite = await photo_recue(o, maximum, COTE_ENVOI)
+        if reduite is None:
+            raise ValueError("trop_grande")
+        return reduite
+
+    async def alleger(self, maximum: int) -> bytes:
+        """La copie allégée du PDF (alleger), faite dans le processus à part."""
+        b = await _travail(self._demande("alleger", maximum=maximum), echec="PDF trop lourd pour être lu, même allégé",
+                           echec_temps="PDF trop long à alléger pour être lu")
+        self.memoire = b.memoire
+        f = self.dossier / "allege.pdf"
+        o = await asyncio.to_thread(f.read_bytes)
+        f.unlink()
+        return o
+
+
+def _memoire_de_pointe() -> int:
+    import resource
+
+    # Sous Linux, ru_maxrss garde le pic du processus qui l'a lancé (exec ne le remet pas à zéro) : VmHWM ne compte que
+    # celui-ci.
+    try:
+        with open("/proc/self/status") as f:
+            for ligne in f:
+                if ligne.startswith("VmHWM:"):
+                    return int(ligne.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    m = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return m if sys.platform == "darwin" else m * 1024  # des octets sous macOS, des kilo-octets sous Linux
+
+
+def _limiter() -> None:
+    """La mémoire, le temps et la priorité du processus à part. RLIMIT_AS borne l'espace d'adresses sous Linux (le
+    conteneur) ; macOS ne l'applique pas. RLIMIT_CPU n'est qu'un filet : l'agent le tue à l'échéance de la tâche. En
+    priorité basse (nice), il laisse le quart de processeur du conteneur aux conversations ; et le tueur de mémoire de
+    Linux l'arrête avant l'agent (oom_score_adj)."""
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (MEMOIRE_MAX, MEMOIRE_MAX))
+    except (ImportError, ValueError, OSError):
+        pass
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_CPU, (ECHEANCE + 30, ECHEANCE + 30))
+    except (ImportError, ValueError, OSError):
+        pass
+    try:
+        os.nice(10)
+    except (AttributeError, OSError):
+        pass
+    try:  # sous Linux, le tueur de mémoire du conteneur vise ce processus avant l'agent
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write("1000")
+    except OSError:
+        pass
+
+
+def _ecrire(fichier: Path, octets: bytes) -> None:
+    provisoire = fichier.with_suffix(".tmp")
+    provisoire.write_bytes(octets)
+    provisoire.replace(fichier)
+
+
+def _principal() -> None:
+    """Le processus à part : une demande JSON sur l'entrée, des lignes JSON en sortie, les images dans le dossier."""
+    _limiter()
+    warnings.simplefilter("error", Image.DecompressionBombWarning)
+
+    def dire(**k) -> None:
+        sys.stdout.write(json.dumps(k) + "\n")
+        sys.stdout.flush()
+
+    try:
+        demande = json.loads(sys.stdin.readline())
+        dossier = Path(demande["dossier"])
+        chemin, tache = dossier / "recu.pdf", demande["tache"]
+        # L'échéance que l'agent a donnée, moins de quoi lui répondre : au-delà, plus aucune image ne commence.
+        fin = time.monotonic() + float(demande.get("echeance", ECHEANCE)) - 2
+        if tache == "recues":  # des photos reçues, posées par poser_recue
+            for cle in demande["cles"]:
+                if not CLE_RECUE.fullmatch(str(cle)):
+                    dire(cle=cle, cause="abimee")
+                    continue
+                if time.monotonic() > fin:
+                    dire(cle=cle, cause="temps")
+                    continue
+                dire(debut=cle)
+                try:
+                    im = _photo_recue((dossier / f"{cle}.img").read_bytes(), int(demande["cote"]))
+                    _ecrire(dossier / f"{cle}.jpg", _jpeg(im, int(demande["maximum"]), int(demande["cote"]), int(demande["qualite"])))
+                    del im
+                    dire(cle=cle, cause=None)
+                except Exception as e:  # noqa: BLE001 - MemoryError comprise : cette photo seule
+                    dire(cle=cle, cause=_cause(e))
+            dire(fin={}, memoire=_memoire_de_pointe())
+            return
+        if tache == "alleger":
+            # Jamais moins d'un quart d'ECHEANCE_ALLEGER pour réduire : sinon la copie resterait lourde pour rien.
+            echeance = min(ECHEANCE_ALLEGER, max(ECHEANCE_ALLEGER / 4, fin - time.monotonic() - MARGE_ECRITURE))
+            _ecrire(dossier / "allege.pdf", alleger(chemin, int(demande["maximum"]), echeance=echeance))
+            dire(fin={}, memoire=_memoire_de_pointe())
+            return
+        p = Plaquette(chemin)
+        if tache == "inventaire":
+            inv, n = p.inventaire, int(demande["photos_max"])
+            dire(fin={"photos": [[t.cle, t.largeur, t.hauteur] for t in inv.photos[:n]], "au_dela": max(0, len(inv.photos) - n),
+                      "ecartees": dict(inv.ecartees), "perdues": dict(inv.perdues)}, memoire=_memoire_de_pointe())
+            return
+        for cle in demande["cles"]:
+            if not CLE.fullmatch(str(cle)):
+                dire(cle=cle, cause="abimee")
+                continue
+            if time.monotonic() > fin:
+                dire(cle=cle, cause="temps")
+                continue
+            dire(debut=cle)
+            try:
+                if tache == "vignettes":
+                    _ecrire(dossier / f"v-{cle}.jpg", p.vignette(cle))
+                else:
+                    _ecrire(dossier / f"{cle}.jpg", p.octets(cle, int(demande["maximum"])))
+                dire(cle=cle, cause=None)
+            except Exception as e:  # noqa: BLE001 - MemoryError comprise : cette image seule
+                dire(cle=cle, cause=_cause(e))
+        dire(fin={}, memoire=_memoire_de_pointe())
+    except Refus as e:
+        dire(erreur=str(e))
+    except MemoryError:
+        dire(erreur="ce PDF est trop lourd à traiter")
+    except Exception:  # noqa: BLE001 - jamais le texte d'une bibliothèque : une cause fixe
+        dire(erreur=ABIME)
+
+
+if __name__ == "__main__":
+    _principal()
