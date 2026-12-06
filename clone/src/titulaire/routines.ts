@@ -21,12 +21,17 @@
 // (routines_taches). Le fuseau n'est posé qu'à la naissance : aucun changement de fuseau n'a à replanifier les routines.
 //
 // La consigne est chiffrée, jamais dans une description d'outil ni dans une notification ; un secret n'y entre jamais. La cause
-// d'une tâche de routine est « routine », sans sa consigne. La dernière réponse est gardée chiffrée, bornée, dans la routine.
+// d'une tâche de routine est « routine », sans sa consigne ; « À valider » y lit son titre (validation.ts), chiffré ici, facultatif.
+// La dernière réponse est gardée chiffrée, bornée, dans la routine.
+//
+// Une routine naît par POST /routines, ou acceptée dans la conversation (la routine dite, routines-proposees.ts) : les deux
+// passent par `creer`, les mêmes contrôles et le même plafond. Un agent dont le spécialiste a quitté le catalogue n'en reçoit
+// aucune (409), comme il ne reçoit plus de demande.
 // Une échéance périmée (la routine modifiée ou replanifiée depuis) est ignorée sans rien noter ni facturer.
 
 import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
-import { PREMIER, tacheDe } from "./agents";
+import { PREMIER, peutTravailler, tacheDe } from "./agents";
 import { arreteeApres, pendant } from "./arret";
 import { rendre } from "./delegation";
 import { dossier, filRecent } from "./lectures";
@@ -34,7 +39,7 @@ import type { Magasin } from "./magasin";
 import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type RefusChamp, SECRET } from "./onboarding";
 import { OUTILS_CLONE } from "./outils";
-import { sansSecret } from "./secrets";
+import { contientSecret, sansSecret } from "./secrets";
 import { expirer } from "./validation";
 
 /** Le brouillon de la raison montrée dans « À valider » : Julien l'écrira. */
@@ -49,6 +54,9 @@ export const BORNES_ROUTINE = { tours: 5, budget: 150_000 } as const;
 export const TOLERANCE_MS = 3600_000;
 /** La dernière réponse gardée, en caractères, au plus (comme la réponse d'une délégation, lot B). */
 export const REPONSE_MAX = 4000;
+/** Le titre d'une routine, en caractères, au plus à l'entrée ; gardé coupé à TITRE_COUPE (la carte de la maquette). */
+export const TITRE_MAX = 80;
+export const TITRE_COUPE = 48;
 
 /** Une fois (un instant UTC) ; chaque jour ; certains jours de la semaine (1 lundi … 7 dimanche) ; un jour du mois (1 à 28). */
 export type Frequence = { une_fois: number } | { jour: string } | { semaine: number[]; heure: string } | { mois: number; heure: string };
@@ -60,6 +68,8 @@ export type Etat = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "pla
 export interface Routine {
   id: number;
   agent: number;
+  /** Son titre ; null pour une routine sans titre (celles d'avant le schéma 25). */
+  titre: string | null;
   consigne: string;
   frequence: Frequence;
   active: boolean;
@@ -73,9 +83,9 @@ export interface Routine {
 
 type Ligne = {
   id: number; agent: number; consigne_c: string; frequence: string; active: number; prochaine: number | null; derniere: number | null; dernier_etat: string | null; derniere_tache: string | null;
-  derniere_reponse_c: string | null;
+  derniere_reponse_c: string | null; titre_c: string | null;
 };
-const COLONNES = "id, agent, consigne_c, frequence, active, prochaine, derniere, dernier_etat, derniere_tache, derniere_reponse_c";
+const COLONNES = "id, agent, consigne_c, frequence, active, prochaine, derniere, dernier_etat, derniere_tache, derniere_reponse_c, titre_c";
 const ligne = (m: Magasin, id: number) => m.sql<Ligne>(`SELECT ${COLONNES} FROM routines WHERE id = ?`, id)[0];
 const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -92,7 +102,7 @@ function decalage(t: number, fuseau: string): number {
 }
 
 /** L'instant UTC où il est `heure` le jour local (a, mo, j) dans ce fuseau (comme prochainHoraire, echeances.ts). */
-function instantLocal(a: number, mo: number, j: number, heure: string, fuseau: string): number {
+export function instantLocal(a: number, mo: number, j: number, heure: string, fuseau: string): number {
   const [h, mn] = heure.split(":").map(Number);
   const naif = Date.UTC(a, mo - 1, j, h, mn);
   const t = naif - decalage(naif, fuseau);
@@ -123,6 +133,7 @@ async function vue(m: Magasin, l: Ligne): Promise<Routine> {
   return {
     id: l.id,
     agent: l.agent,
+    titre: l.titre_c ? await m.d(l.titre_c, "routines:titre") : null,
     consigne: await m.d(l.consigne_c, "routines:consigne"),
     frequence: JSON.parse(l.frequence) as Frequence,
     active: l.active === 1,
@@ -144,11 +155,23 @@ export async function lister(m: Magasin, agent?: number): Promise<Routine[]> {
 
 // ---------- Écrire ----------
 
-type Entree = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean };
+type Entree = { agent?: number; titre?: string | null; consigne?: string; frequence?: Frequence; active?: boolean };
 const estRefus = (x: unknown): x is RefusChamp => typeof x === "object" && x !== null && "erreur" in x;
 
+/** Un texte sans caractère de contrôle ni de mise en forme ; les retours à la ligne gardés seulement si `lignes`. */
+export const nettoyer = (t: string, lignes: boolean) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (lignes && x === "\n" ? x : " ")).trim();
+
+/** Un titre sur une ligne, coupé à TITRE_COUPE caractères sur un blanc, suivi de « … » (la carte de la maquette). */
+export function couperTitre(t: string): string {
+  const l = [...nettoyer(t, false).replace(/\s+/g, " ")];
+  if (l.length <= TITRE_COUPE) return l.join("");
+  const coupe = l.slice(0, TITRE_COUPE).join("");
+  const blanc = coupe.lastIndexOf(" ");
+  return `${(blanc > 0 ? coupe.slice(0, blanc) : coupe).trimEnd()}…`;
+}
+
 /** Une fréquence relue sans confiance : une des quatre formes, des nombres et des heures seulement. */
-function lireFrequence(v: unknown, maintenant: number): Frequence | null {
+export function lireFrequence(v: unknown, maintenant: number): Frequence | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
   const cles = Object.keys(o).sort().join(",");
@@ -172,11 +195,20 @@ function lireEntree(m: Magasin, c: Record<string, unknown>, creation: boolean): 
     if (!m.sql("SELECT 1 FROM agents WHERE id = ?", c.agent as number).length) return { statut: 404, erreur: "agent introuvable", champ: "agent" };
     e.agent = c.agent as number;
   }
+  // Le titre, facultatif : sur une ligne, sans secret ; null (ou vide) le retire.
+  if (c.titre !== undefined && c.titre !== null) {
+    if (typeof c.titre !== "string") return { statut: 400, erreur: "titre invalide", champ: "titre" };
+    const t = nettoyer(c.titre, false);
+    if ([...t].length > TITRE_MAX) return { statut: 400, erreur: "titre trop long", champ: "titre" };
+    if (sansSecret(t, m.config().langue).retire) return { statut: 400, erreur: SECRET, champ: "titre" };
+    e.titre = t ? couperTitre(t) : null;
+  } else if (c.titre === null) e.titre = null;
   if (c.consigne !== undefined || creation) {
-    const t = typeof c.consigne === "string" ? c.consigne.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (x === "\n" ? x : " ")).trim() : "";
+    const t = typeof c.consigne === "string" ? nettoyer(c.consigne, true) : "";
     if (!t) return { statut: 400, erreur: "consigne invalide", champ: "consigne" };
     if ([...t].length > CONSIGNE_MAX) return { statut: 400, erreur: "consigne trop longue", champ: "consigne" };
-    if (sansSecret(t, m.config().langue).retire) return { statut: 400, erreur: SECRET, champ: "consigne" };
+    // Relue aussi d'une seule ligne.
+    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " "))) return { statut: 400, erreur: SECRET, champ: "consigne" };
     e.consigne = t;
   }
   if (c.frequence !== undefined || creation) {
@@ -202,14 +234,30 @@ async function replanifier(m: Magasin, id: number, apres = Date.now()): Promise<
   if (prochaine !== null) await m.planifier("routine", prochaine, { id, prevue: prochaine });
 }
 
+/** Le même travail, au même rythme, déjà prévu : le même agent, la même fréquence, la même consigne (casse et blancs à part). */
+export const memeConsigne = (a: string, b: string) => a.toLowerCase().replace(/\s+/g, " ").trim() === b.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Une routine qui fait déjà exactement cela ? Rien de plus fin : deviner que deux consignes se valent serait faux. */
+export async function doublon(m: Magasin, agent: number, frequence: Frequence, consigne: string): Promise<boolean> {
+  for (const r of m.sql<{ consigne_c: string }>("SELECT consigne_c FROM routines WHERE agent = ? AND frequence = ?", agent, JSON.stringify(frequence)))
+    if (memeConsigne(await m.d(r.consigne_c, "routines:consigne").catch(() => ""), consigne)) return true;
+  return false;
+}
+
+/** Un agent qui ne peut plus travailler (son spécialiste a quitté le catalogue) ne reçoit aucune routine ; le clone, toujours. */
+const indisponible = { statut: 409 as const, erreur: "agent indisponible", champ: "agent" };
+export const travaille = (m: Magasin, agent: number) => agent === PREMIER || peutTravailler(m, agent);
+
 export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
   const e = lireEntree(m, corps, true);
   if (estRefus(e)) return e;
+  if (!(await travaille(m, e.agent as number))) return indisponible;
   if (m.compte("SELECT COUNT(*) AS n FROM routines") >= ROUTINES_MAX) return { statut: 409, erreur: "trop de routines", champ: "routines" };
   const maintenant = Date.now();
   m.sql(
-    "INSERT INTO routines (agent, consigne_c, frequence, active, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?)",
-    e.agent as number, await m.c(e.consigne as string, "routines:consigne"), JSON.stringify(e.frequence), e.active === false ? 0 : 1, maintenant, maintenant,
+    "INSERT INTO routines (agent, titre_c, consigne_c, frequence, active, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    e.agent as number, e.titre ? await m.c(e.titre, "routines:titre") : null, await m.c(e.consigne as string, "routines:consigne"), JSON.stringify(e.frequence), e.active === false ? 0 : 1,
+    maintenant, maintenant,
   );
   const id = m.dernier();
   await replanifier(m, id);
@@ -222,12 +270,14 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
   if (!ligne(m, id)) return { statut: 404, erreur: "routine introuvable", champ: "id" };
   const e = lireEntree(m, corps, false);
   if (estRefus(e)) return e;
+  if (e.agent !== undefined && !(await travaille(m, e.agent))) return indisponible;
   // Active sans plus aucune occurrence (une fois, dont la date est passée) : refusée.
   const avant = ligne(m, id);
   const f = e.frequence ?? (JSON.parse(avant.frequence) as Frequence);
   if ((e.active ?? avant.active === 1) && prochainInstant(f, m.config().fuseau, Date.now()) === null) return { statut: 400, erreur: "frequence invalide", champ: "frequence" };
   const poses: [string, string | number | null][] = [];
   if (e.agent !== undefined) poses.push(["agent", e.agent]);
+  if (e.titre !== undefined) poses.push(["titre_c", e.titre ? await m.c(e.titre, "routines:titre") : null]);
   if (e.consigne !== undefined) poses.push(["consigne_c", await m.c(e.consigne, "routines:consigne")]);
   if (e.frequence !== undefined) poses.push(["frequence", JSON.stringify(e.frequence)]);
   if (e.active !== undefined) poses.push(["active", e.active ? 1 : 0]);
