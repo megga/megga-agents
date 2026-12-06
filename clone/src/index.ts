@@ -973,6 +973,13 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = cle === "POST /routines" ? await moi.creerRoutine(c) : await moi.modifierRoutine(id, c);
       return "routine" in x ? reponse(x.routine, cle === "POST /routines" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // La routine dite : accepter (telle quelle, ou avec un autre agent ou une autre fréquence) ou refuser la carte. Sans
+    // preuve récente, comme POST /routines ; seuls ces trois champs passent.
+    case "POST /routines/proposees/:id": {
+      const c = await lireCorps(r);
+      const x = await moi.trancherRoutine(id, { decision: c.decision, agent: c.agent, frequence: c.frequence });
+      return "carte" in x ? reponse({ etat: x.etat, carte: x.carte }, x.statut) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
     case "DELETE /routines/:id": {
       const x = await moi.supprimerRoutine(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);

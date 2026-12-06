@@ -34,7 +34,8 @@ export type CauseLisible =
   | { genre: "mail"; de: Contact; sujet: string }
   | { genre: "mail" }
   | { genre: "mission" }
-  | { genre: "routine" }
+  /** Une routine (lot E) : son titre, s'il en a un (la routine dite, schéma 25), jamais sa consigne. */
+  | { genre: "routine"; titre?: string }
   | { genre: "regle" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
@@ -157,8 +158,13 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
     const v = await mailVu(m, c.ref, annu);
     return v ? { genre: "mail", ...v } : { genre: "mail" };
   }
-  // Une routine (lot E) : sa cause propre, jamais le texte de sa consigne.
-  if (c?.genre === "routine") return { genre: "routine" };
+  // Une routine (lot E) : sa cause propre, jamais le texte de sa consigne ; son titre, lu dans la routine de la tâche
+  // (routines_taches), tant qu'elle existe et qu'il se lit.
+  if (c?.genre === "routine") {
+    const r = m.sql<{ titre_c: string | null }>("SELECT r.titre_c FROM routines_taches rt JOIN routines r ON r.id = rt.routine WHERE rt.tache = ? LIMIT 1", tache)[0];
+    const titre = r?.titre_c ? await m.d(r.titre_c, "routines:titre").catch(() => "") : "";
+    return titre ? { genre: "routine", titre } : { genre: "routine" };
+  }
   if (t.origine === "mission" || c?.genre === "mission") return { genre: "mission" };
   if (t.origine === "contenu") return { genre: "mail" };
   return null;
