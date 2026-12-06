@@ -383,6 +383,9 @@ def creer_app() -> FastAPI:
         return await suite(requete)
 
     t = TestClient(app, headers={"authorization": f"Bearer {jeton}"})
+    if os.environ.get("ATELIER_VIDE") == "1":
+        # Un atelier sans aucun client ni tarif, comme MEGGA avant son premier client : chaque écran doit le dire.
+        return app
     if not attendu(t.get("/atelier/clients"))["clients"]:
         peupler(t, porte)
     brancher(t, pilote)
