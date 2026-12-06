@@ -4573,6 +4573,8 @@ html.k-bascule *::after {
 @layer components {
   .ken {
     position: relative;
+    /* Le dossier (z-index 40) reste au-dessus de la liste, jamais du menu de la barre au téléphone (z-index 30). */
+    isolation: isolate;
     flex: 1;
     min-height: 0;
     display: flex;

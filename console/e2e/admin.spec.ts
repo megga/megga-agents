@@ -471,8 +471,9 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
   // Sur un téléphone, la barre passe en haut, de toute la largeur, sur 64 px (toile Console MEGGA) ; ses sections sont derrière
   // le bouton du menu.
+  // La barre passe de 256 à toute la largeur par sa transition (0,2 s, comme la toile) : mesurée une fois arrivée.
+  await expect.poll(async () => Math.round((await rail(page).boundingBox())?.width ?? 0)).toBe(390);
   const barre = await rail(page).boundingBox();
-  expect(barre?.width).toBeCloseTo(390, 0);
   expect(barre?.y).toBeCloseTo(0, 0);
   expect(barre?.height).toBeCloseTo(64, 0);
   expect(await deborde(page)).toBe(false);
@@ -500,7 +501,8 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
     for (const [nom, page1] of sections) {
       await (await section(page, nom)).click();
       await expect(titre(page, page1)).toBeVisible({ timeout: 15_000 });
-      await expect(rail(page).getByRole("button", { name: TA.menu, exact: true }).filter({ visible: true })).not.toHaveAttribute("aria-expanded", "true");
+      // (à 800 px, la barre est celle de l'ordinateur, sans bouton du menu : la toile ne le montre que sous 700.)
+      await expect(rail(page).getByRole("button", { name: TA.menu, exact: true, expanded: true }).filter({ visible: true })).toHaveCount(0);
       await sansDefilement(page1);
     }
 
@@ -835,7 +837,7 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await vue.emulateMedia({ colorScheme: "dark" });
   await vue.reload();
   await expect(vue.locator("html")).toHaveAttribute("data-theme", "douce");
-  expect(await fond()).toBe("rgb(26, 27, 30)");
+  expect(await fond()).toBe("rgb(18, 20, 22)"); // Graphite, #121416 (toile)
   expect(await deborde(vue)).toBe(false);
   await vue.screenshot({ path: "captures/admin-entree-telephone-sombre.png" });
   await vue.setViewportSize({ width: 1440, height: 900 });

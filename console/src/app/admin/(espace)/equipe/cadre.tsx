@@ -283,10 +283,13 @@ function Ecran({ membres, invitations, roles, inviter, peutCreerRole, children }
           <BarrePages page={p} pages={pages} lien={lienPage} />
         </div>
       </section>
-      {choisi && (
+      {/* Sans fiche, la page est rendue quand même : rien pour /admin/equipe, le renvoi des adresses d'avant (invitations, roles). */}
+      {choisi ? (
         <PanneauDroit etiquette={etiquette} onFermer={() => router.push("/admin/equipe" + suite, { scroll: false })}>
           {children}
         </PanneauDroit>
+      ) : (
+        children
       )}
       <FenetreNomRole role={renommer} ouvert={!!renommer} onFermer={() => setRenommer(null)} />
       {g.fenetres}
