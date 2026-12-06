@@ -79,7 +79,7 @@ export function CodeMailEquipe() {
   return (
     <>
       <h1 className={TITRE_EQUIPE}>{TA.codeMailTitre}</h1>
-      <form onSubmit={valider} className="flex flex-col gap-[22px]">
+      <form onSubmit={valider} className="flex flex-col gap-[18px]">
         <Label htmlFor="entree-code-mail" className="sr-only">{TA.codeMailChamp}</Label>
         <input
           id="entree-code-mail"

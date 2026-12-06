@@ -31,6 +31,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/console/console", () => ({ Console: () => null }));
+// La coquille lit le cookie de la barre repliée : hors d'une requête, aucun cookie.
+vi.mock("next/headers", async (original) => ({ ...(await original<typeof import("next/headers")>()), cookies: async () => ({ get: () => undefined }) }));
 
 const ESPACE = JSON.stringify(["clients.voir", "versions.preparer"]);
 let lecteur = "";

@@ -30,7 +30,7 @@ Ses chiffres viennent du relevé chiffré : chaque agent envoie ses nombres tout
 
 | Sujet | Aujourd'hui | Avec le clone | Lot |
 |---|---|---|---|
-| L'échelle | une ligne par client, lue par pages de 50 | des dizaines de milliers de titulaires : des totaux par zone et par cellule, jamais une liste de personnes par défaut | C1 |
+| L'échelle | une ligne par client, lue par pages de 50 | des dizaines de milliers de titulaires : des totaux par zone et par cellule, et une grille paginée de 9 titulaires (06.12.2026) | C1 |
 | L'identité | le nom de l'entreprise | un identifiant opaque : ni nom, ni courriel, même pour MEGGA | C1 |
 | La santé | un conteneur par client : démarré, version, pannes | les pools (conteneurs, tours en cours, marge), la file (taille, retard), les cellules (remplissage), la version de l'image par pool | C1 |
 | L'unité vendue | la conversation : une personne servie sur une journée | l'action ou la mission, avec son coût | C4 |
@@ -51,7 +51,7 @@ Pools et cellules viennent de [09-infrastructure.md](09-infrastructure.md). Pour
 |---|---|
 | Vue d'ensemble | l'état de chaque pool et de chaque cellule, par zone ; titulaires inscrits, actifs du jour, en essai ; les soucis en cours de la plateforme |
 | Analyses | les mêmes courbes, comptées en actions et en missions ; la ressemblance et les mesures du produit |
-| Clients | pas de liste : une recherche par identifiant opaque, pour le support. La fiche montre les nombres du titulaire (pour sa facture) et son état, jamais son portrait ni son journal |
+| Clients | une grille de tous les titulaires, 9 par page (décision du 06.12.2026, plus bas). La fiche, titrée par l'e-mail, montre les nombres du titulaire (pour sa facture) et son état, jamais son portrait ni son journal |
 | Alertes | les mêmes règles, avec les nouvelles mesures de la plateforme et de la sécurité |
 | Clients payants | les cohortes, le revenu et la marge par forfait ; plus de ligne par personne |
 | Monde | les titulaires par pays, et les cellules de chaque zone |
@@ -91,3 +91,14 @@ Avant C1, rien à changer dans la console : elle sert les agents d'entreprise, e
 3. **Le contenu, seulement sur demande du titulaire** : il ouvre lui-même un accès depuis l'app, limité à ce qui pose problème (une action, une conversation) et à une durée courte (24 heures par exemple). L'accès est noté dans son journal, et il peut le fermer à tout moment. Sans ce geste, personne chez MEGGA ne lit rien.
 
 C'est la règle déjà posée pour les entreprises le 20.11.2026.
+
+## Décidé par Julien (06.12.2026) : tous les clones, en grille
+
+L'écran Clones suit la toile. Cette décision remplace la règle de C1.6 (des totaux, une recherche exacte, jamais de liste).
+
+- **Une grille de tous les titulaires**, 9 cartes par page, du plus récent au plus ancien. Chaque carte : l'e-mail, la date d'inscription, le forfait, le pays et l'état.
+- **Les filtres** : État (actif, inactif, coupé), Forfait, Inscription (cette semaine : les 7 derniers jours ; ce mois : depuis le 1er). Actif : venu dans les 7 derniers jours, comme « Actifs sur 7 jours » ; inactif : pas venu depuis, ou jamais ; coupé : coupé par MEGGA, quelle que soit sa dernière visite.
+- **La recherche** par morceau d'e-mail, sans les majuscules. La recherche exacte (identifiant, identifiant de support, e-mail entier) reste.
+- **La fiche** est titrée par l'e-mail et s'ouvre par l'identifiant opaque depuis la grille.
+
+Ce qui ne change pas : l'annuaire de la porte ne garde ni nom ni e-mail. La porte rend la page (`POST /interne/admin/titulaires`, à la clé d'administration) sans adresse ; la console lit les adresses dans sa propre base, y cherche le morceau d'e-mail et n'envoie à la porte que les identifiants opaques trouvés (au plus 1 000 ; au-delà, la recherche est refusée). Chaque page lue compte : 120 par heure et par membre, recherches comprises, puis refus. Chaque recherche par morceau est notée au journal (`clones.liste`), avec l'empreinte du morceau et sa longueur, jamais le morceau lui-même.
