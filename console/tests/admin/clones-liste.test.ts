@@ -147,7 +147,7 @@ describe("la grille des clones", () => {
   it("un morceau qui trouve plus de 1 000 titulaires : 400, sans appel à la porte", async () => {
     await etat.db.transaction(async (tx) => {
       for (let i = 0; i <= MORCEAU_MAX; i++) {
-        await tx.ecrire('INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', `m${i}`, "M", `m${i}@masse.test`, false, "x", "x");
+        await tx.ecrire('INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', `m${i}`, "M", `m${i}@masse.test`, false, "2026-11-01T00:00:00.000Z", "2026-11-01T00:00:00.000Z");
         await tx.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, ?, 'europe', 'x')", `m${i}`, `t_masse${i}`);
       }
     });
