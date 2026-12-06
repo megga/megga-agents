@@ -23,8 +23,8 @@ import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
-import { cartesLues, conversation, dossier, filRecent } from "./lectures";
-import { borner, FIL_RECENT, outilConversation } from "./conversations";
+import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
+import { borner, FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
 import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
@@ -516,6 +516,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     for (const [auteur, c, k, p] of lignes)
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p);
     borner(m, id);
+    await planifierVecteurs(m);
     return true;
   };
   if (retire) {
@@ -534,7 +535,8 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
   // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts).
   await reprise.fermerQuestions(m, id);
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
-  const contexte = filRecent(await conversation(m, FIL_RECENT, undefined, true, id), m.config().fuseau);
+  const recents = await conversation(m, FIL_RECENT, undefined, true, id);
+  const contexte = filRecent(recents, m.config().fuseau);
   const tache = crypto.randomUUID();
   // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
   return pendant(m, { tache, agent: id, genre: "demande" }, async () => {
@@ -544,7 +546,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     try {
       const t = await tacheDe(m, id, texteDemande, true);
       // Sa conversation au-delà du fil récent : seulement dans une demande directe, jamais par tacheDe (délégation, routine).
-      const passe = await outilConversation(m, id);
+      const passe = await outilConversation(m, id, { montres: montres(recents).map((e) => e.id) });
       const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
       // Arrêtable, et la question à choix : le titulaire est dans l'app (lot G).
       // Des pièces jointes (lot H) : comme pour le clone (instance.ts, faireMessage), dans le message, hors de la demande.

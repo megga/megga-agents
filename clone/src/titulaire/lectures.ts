@@ -320,13 +320,20 @@ export function couper(t: string, max: number): string {
  * même message (moteur.ts, contexte), jamais dans les consignes. Seuls les échanges marqués « fil » y viennent (leur tâche
  * est partie vers l'extérieur, donc sans donnée de classe A) ; un message qui en contiendrait une est écarté de plus.
  */
-export function filRecent(echanges: Echange[], fuseau = "UTC"): string {
-  // Une question à choix du modèle (lot G) suit sa réponse : un message écrit à sa place la voit dans le fil.
+/**
+ * Les échanges que le fil récent montre vraiment, une question à choix du modèle (lot G) avec sa réponse : un message écrit à
+ * sa place la voit dans le fil. La recherche dans la conversation ne les rend pas (conversations.ts).
+ */
+export function montres(echanges: Echange[]): Echange[] {
   const avecQuestion = (e: Echange) => {
     const q = e.cartes?.find((c) => c.genre === "choix" && c.question);
     return q && q.genre === "choix" ? { ...e, texte: `${e.texte}\n(Question: ${q.question} ${(q.options ?? []).map((o, i) => `${i + 1}. ${o}`).join(" ")})`.trim() } : e;
   };
-  const sures = echanges.map(avecQuestion).filter((e) => !contientA(e.texte));
+  return echanges.map(avecQuestion).filter((e) => !contientA(e.texte));
+}
+
+export function filRecent(echanges: Echange[], fuseau = "UTC"): string {
+  const sures = montres(echanges);
   if (!sures.length) return "";
   // Aucun chevron du fil n'arrive tel quel : ni une balise imbriquée (« </conversation_his</conversation_history>tory> »),
   // ni une autre ne peut fermer le bloc avant l'heure. Et chaque message tient sur sa ligne : un texte cité (un mail) ne

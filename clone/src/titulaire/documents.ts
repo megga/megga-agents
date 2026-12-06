@@ -24,6 +24,7 @@ import type { Bloc } from "../../commun/modele";
 import { classer } from "../../passerelle/src/classes";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
+import { oublierLecteurs } from "./conversations";
 import { signatureValide } from "./onboarding";
 import type { DefOutil } from "./outils";
 import { decoder, encoder } from "./sens";
@@ -797,13 +798,15 @@ export async function fichier(m: Magasin, id: number): Promise<{ nom: string; ty
 
 /**
  * Supprimer un document : sa ligne, son fichier, ses morceaux et leurs vecteurs, et le fil des tâches qui l'ont lu (ses
- * extraits y sont, documents_lus). Vrai s'il existait.
+ * extraits y sont, documents_lus) ; les échanges de ces tâches, qui ont pu le citer, ne sont plus rendus par la recherche dans
+ * la conversation (conversations.ts). Vrai s'il existait.
  */
 export function supprimer(m: Magasin, id: number): boolean {
   const d = m.sql<{ agent: number }>("SELECT agent FROM documents WHERE id = ?", id)[0];
   if (!d) return false;
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL WHERE id IN (SELECT tache FROM documents_lus WHERE document = ?)", id);
+    oublierLecteurs(m, "document", id);
     m.sql("DELETE FROM documents_lus WHERE document = ?", id);
     m.sql("DELETE FROM morceaux WHERE document = ? AND agent = ?", id, d.agent);
     m.sql("DELETE FROM documents_parts WHERE document = ? AND agent = ?", id, d.agent);
@@ -815,10 +818,12 @@ export function supprimer(m: Magasin, id: number): boolean {
 
 /**
  * Tous les documents d'un agent, effacés : à appeler dans la transaction qui supprime l'agent (agents.supprimer). Le fil de
- * chaque tâche qui a lu l'un d'eux est vidé, celles du clone comprises quand il les lui a confiées (delegation.ts).
+ * chaque tâche qui a lu l'un d'eux est vidé, celles du clone comprises quand il les lui a confiées (delegation.ts), et leurs
+ * échanges ne sont plus rendus par la recherche dans la conversation.
  */
 export function effacerAgent(m: Magasin, agent: number): void {
   m.sql("UPDATE taches SET fil_c = NULL WHERE id IN (SELECT tache FROM documents_lus WHERE agent = ?)", agent);
+  oublierLecteurs(m, "agent", agent);
   m.sql("DELETE FROM documents_lus WHERE agent = ?", agent);
   m.sql("DELETE FROM morceaux WHERE agent = ?", agent);
   m.sql("DELETE FROM documents_parts WHERE agent = ?", agent);
