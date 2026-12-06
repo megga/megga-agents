@@ -35,6 +35,8 @@ Routes :
   POST /api/messages  un logiciel parle à l'agent (clé du logiciel, noyau/api.py et docs/api.md)
   POST /site/bien      le site signale un bien entré en ligne {reference} : rapprochement et réseau (clé SITE_CLE)
   POST /site/demande   une demande d'information laissée sur une fiche du site (clé SITE_CLE)
+  POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
+                       refusés {evenement, id, site, t, echeance?, echecs?} ; le courtier prévenu (clé SITE_CLE)
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
@@ -796,6 +798,29 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         except GestionErreur:
             return erreur(502, "gestion du site injoignable")
         return JSONResponse({"transmise": n}, status_code=202)
+
+    @app.post("/site/acces")
+    async def site_acces(requete: Request):
+        """Un avis du site sur ses accès nominatifs (gestion/personnes.mjs du site, 06.12.2026) : le courtier prévenu par
+        WhatsApp, avec le nom de la personne relu dans la gestion (le site n'envoie que l'identifiant de l'accès)."""
+        donnees, refus = await site(requete)
+        if refus is not None:
+            return refus
+        acces = getattr(relations, "acces", None)
+        if acces is None:
+            return erreur(404, "introuvable")
+        from packs.immobilier.acces import AvisIllisible, SansCourtier
+
+        try:
+            n = await acces.avis(donnees)
+        except AvisIllisible as e:
+            return erreur(400, str(e)[:200])
+        except SansCourtier as e:
+            return erreur(503, str(e)[:200])
+        except Exception as e:  # l'envoi au courtier en échec : rien n'est noté, le même avis renvoyé repartira
+            log.error("avis d'accès non transmis (%s) : %s", conf.id, _message(e.__cause__ or e))
+            return erreur(502, "avis non transmis")
+        return JSONResponse({"prevenu": n}, status_code=202)
 
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):

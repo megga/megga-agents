@@ -2120,6 +2120,35 @@ class Fil:
         with self._e.connect() as c:
             return c.execute(select(self._t.c.id).limit(1)).first() is None
 
+    def masquer(self, personne: str, chaine: str, remplacement: str = "[masqué]") -> int:
+        """Une chaîne exacte (un mot de passe dicté) remplacée dans le fil de cette personne ; rend le nombre de messages
+        touchés."""
+        if not chaine:
+            return 0
+        t = self._t
+        with ecriture(self._e) as c:
+            lignes = list(c.execute(select(t.c.id, t.c.texte).where(t.c.personne == personne,
+                                                                     t.c.texte.contains(chaine, autoescape=True))))
+            for ident, texte in lignes:
+                c.execute(update(t).where(t.c.id == ident).values(texte=texte.replace(chaine, remplacement)))
+        return len(lignes)
+
+    def masquer_recus(self, personne: str, textes: list[str], depuis: float, remplacement: str = "[masqué]") -> int:
+        """Les messages reçus de cette personne depuis `depuis` dont le texte (sans le numéro d'un média) se lit dans
+        `textes` (ce que l'agent a entendu d'un tour), remplacés en entier ; rend leur nombre."""
+        import re as _re
+
+        t = self._t
+        with ecriture(self._e) as c:
+            lignes = list(c.execute(select(t.c.id, t.c.texte).where(t.c.personne == personne, t.c.sens == "recu",
+                                                                     t.c.quand >= depuis)))
+            touches = [i for i, texte in lignes
+                       if (coeur := _re.sub(r"^\[média \d+\]\s*", "", texte or "").strip()) and coeur != remplacement
+                       and any(coeur in x for x in textes)]
+            for ident in touches:
+                c.execute(update(t).where(t.c.id == ident).values(texte=remplacement))
+        return len(touches)
+
     def conversations(self, limite: int = 50) -> list[dict]:
         from sqlalchemy import func
 

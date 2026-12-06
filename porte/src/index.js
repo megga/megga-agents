@@ -7,9 +7,11 @@
 //                                  par le conteneur) : transmis tel quel, réponse rendue telle quelle.
 //                                  Adresse publique : https://api.megga.ai (API_HOTE), qui ne sert que
 //                                  cette route ; workers.dev la sert aussi, en secours
-//   POST /site/:client/(bien|demande)
+//   POST /site/:client/(bien|demande|acces)
 //                                  le site d'un client (lot 7.4) : un bien entré en ligne, une demande d'information
-//                                  d'une fiche ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le conteneur
+//                                  d'une fiche, un avis sur ses accès nominatifs (une entrée, la fin d'un accès, des
+//                                  mots de passe refusés) ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le
+//                                  conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
 //                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
@@ -127,7 +129,7 @@ export async function recevoir(requete, env, ctx) {
   }
   if (url.pathname === "/meta" && requete.method === "POST") return webhook(requete, env, ctx);
   if (api) return messageApi(requete, env, api[1]);
-  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande)$/);
+  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces)$/);
   if (site) return messageSite(requete, env, site[1], `/site/${site[2]}`);
   const vocal = url.pathname.match(/^\/vocal\/([^/]+)$/);
   if (vocal) return messageSite(requete, env, vocal[1], "/vocal");
@@ -202,8 +204,8 @@ async function pilote(requete, env) {
  * elle vérifie la forme (clé, taille), puis transmet au conteneur, qui vérifie la clé et répond.
  */
 /**
- * Le site d'un client : un bien entré en ligne, une demande d'information. La porte ne connaît pas la clé du site :
- * le conteneur la vérifie ; sans clé bien formée, rien ne réveille le conteneur.
+ * Le site d'un client : un bien entré en ligne, une demande d'information, un avis sur ses accès. La porte ne connaît
+ * pas la clé du site : le conteneur la vérifie ; sans clé bien formée, rien ne réveille le conteneur.
  */
 async function messageSite(requete, env, id, chemin) {
   if (requete.method !== "POST") return json({ erreur: "méthode : POST" }, 405);
