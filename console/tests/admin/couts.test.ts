@@ -60,7 +60,7 @@ vi.mock("@/lib/admin/atelier", async (original) => {
     atelier: {
       ...vrai.atelier,
       clients: async () => (noter("clients"), { clients, porte: true }),
-      client: async (id: string) => (noter(`client ${id}`), { ...clients.find((c) => c.id === id), config: {} }),
+      client: async (id: string) => (noter(`client ${id}`), { ...clients.find((c) => c.id === id), config: { modeles: { principal: "claude-sonnet-5-5" } } }),
       suivi: async (id: string) => (noter(`suivi ${id}`), simule.suivis[id]),
       alertes: async (id: string) => (noter(`alertes ${id}`), { periode_jours: 7, alertes: [] }),
       tarifs: async () => (noter("tarifs"), simule.tarifs),
@@ -173,8 +173,11 @@ describe("l'écran Tarifs", () => {
     expect(elements(arbre, FormTarifs)).toEqual([]);
     expect(elements(arbre, EcranTarifs).map((e) => e.props.regler)).toEqual([false]);
     const h = await html(arbre);
-    expect(h).toContain("claude-sonnet-5-5");
-    expect(h).toContain(enHtml(TA.sansTarif("deepseek-v4-pro")));
+    // Aucun modèle nommé : le principal des agents raisonne, le reste est le rapide (ni texte, ni title, ni aria-label).
+    expect(h).toContain(`<b class="ag-modele">${TE.postes.raisonnement}</b>`);
+    expect(h).toContain(enHtml(TA.sansTarif(TE.postes.rapide)));
+    expect(h).not.toContain("claude");
+    expect(h).not.toContain("deepseek");
     expect(h).not.toMatch(/<(input|form)\b/);
     expect(h).not.toContain(`>${TAG.modifier}<`);
   });
@@ -183,9 +186,15 @@ describe("l'écran Tarifs", () => {
     etat.qui = "finance";
     const arbre = await tarifs();
     const [ecran] = elements(arbre, EcranTarifs);
-    expect(ecran.props).toEqual({ tarifs: TARIFS, proposes: ["deepseek-v4-pro"], regler: true });
+    expect(ecran.props).toEqual({
+      tarifs: TARIFS,
+      proposes: ["deepseek-v4-pro"],
+      postes: { "claude-sonnet-5-5": "raisonnement", "deepseek-v4-pro": "rapide" },
+      regler: true,
+    });
     expect(await html(arbre)).toContain(`>${TAG.modifier}<`);
-    expect(simule.appels.sort()).toEqual(["clients", "suivi boulangerie-essai", "suivi chalet-essai", "tarifs"]);
+    // Les configurations des agents en service, pour ranger les modèles en postes.
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "client chalet-essai", "clients", "clients", "suivi boulangerie-essai", "suivi chalet-essai", "tarifs"]);
   });
 
   it("chaque modèle du formulaire se retire", async () => {
@@ -311,7 +320,9 @@ describe("le dossier du mois (Argent)", () => {
     expect(h).toContain(`>${TAG.revenuParOffre}<`);
     expect(h).toContain(enHtml(TA.conversationsSur(960, 1000)));
     expect(h).not.toContain(`>${TA.recharger}<`);
-    expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 31"]); // le mois civil entier, du 1er à aujourd'hui
+    expect(h).not.toContain("claude");
+    // Le mois civil entier, du 1er à aujourd'hui ; les configurations des agents en service, pour ranger les modèles en postes.
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "client chalet-essai", "clients", "clients", "payants", "releves 31"]);
   });
 
   it("un abonné en retard : le lien de paiement sans Stripe, le portail relié à Stripe, avec tarifs.regler seulement", async () => {

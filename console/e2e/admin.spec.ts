@@ -213,6 +213,8 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await carteDe(page, BOULANGERIE.entreprise).click();
   await expect(dossierDe(page, BOULANGERIE.entreprise)).toBeVisible();
   await page.screenshot({ path: "captures/admin-client.png", fullPage: true });
+  // La croix de la toile ferme le dossier (retour à la liste).
+  await expect(page.getByRole("region", { name: BOULANGERIE.entreprise }).getByRole("link", { name: TA.fermerDossier, exact: true })).toHaveAttribute("href", "/admin/entreprises");
   await page.getByRole("link", { name: TA.versions, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/entreprises/${BOULANGERIE.id}/versions$`));
 

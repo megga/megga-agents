@@ -3995,9 +3995,6 @@ html.k-bascule *::after {
     gap: 4px;
   }
   .ag-lt .ko-pil {
-    height: 30px;
-    padding: 0 10px;
-    font-size: 13px;
     white-space: nowrap;
   }
   .ag-liste .ag-th {

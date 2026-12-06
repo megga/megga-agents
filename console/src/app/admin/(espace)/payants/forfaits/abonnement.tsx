@@ -137,10 +137,7 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
         </div>
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
         <Fait texte={fait} />
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={!client} className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60">
-            {TA.enregistrer}
-          </button>
+        <div className="ko-fin flex-wrap">
           {choisi?.abonnement && (
             <Confirmation
               titre={TA.retirerAbonnementTitre}
@@ -155,6 +152,9 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
               {TA.retirer}
             </Confirmation>
           )}
+          <button type="submit" disabled={!client} className="ko-btn">
+            {TA.enregistrer}
+          </button>
         </div>
       </form>
       {choisi?.abonnement && <Paiement key={client} id={client} relie={choisi.stripeRelie} />}
@@ -206,8 +206,8 @@ export function FormRecharge({ clients }: { clients: ClientChoix[] }) {
         </div>
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
         <Fait texte={fait} />
-        <div>
-          <button type="submit" disabled={!client} className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60">
+        <div className="ko-fin">
+          <button type="submit" disabled={!client} className="ko-btn">
             {TA.ajouterRecharge}
           </button>
         </div>

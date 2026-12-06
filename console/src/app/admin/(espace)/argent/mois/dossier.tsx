@@ -3,10 +3,13 @@ import { peut, type Acces } from "@/lib/admin/acces";
 import { moisArgent, type LigneArgent, type MoisArgent } from "@/lib/admin/argent";
 import { arcsAnneau, meilleursClients, revenuParOffre, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
+import type { Poste } from "@/lib/admin/entreprises";
 import { bornerPayants } from "@/lib/admin/payants";
+import { coutsParPoste, lireRaisonnent, postesDistincts } from "@/lib/admin/postes-modeles";
 import { agregerReleves } from "@/lib/admin/releves";
 import { TA } from "@/lib/admin/textes";
 import { TAG } from "@/lib/admin/textes-argent";
+import { TE } from "@/lib/admin/textes-entreprises";
 import { jourZurich } from "@/lib/admin/usage";
 import { BoutonToutVoir, EcranArgent, type PageToutVoir } from "../cadre";
 import { RemboursementsDuMois } from "../clones";
@@ -58,14 +61,15 @@ function Retard({ l, lien }: { l: LigneArgent; lien: boolean }) {
   );
 }
 
-function Postes({ m }: { m: MoisArgent }) {
-  const max = Math.max(0, ...m.postes.map((p) => p.cout));
-  if (!m.postes.length) return <p className="ag-pj-vide">{TA.aucunPoste}</p>;
+/** Le coût par poste (Raisonnement, Rapide, Voix, Écoute), jamais un modèle nommé. */
+function Postes({ m, postes }: { m: MoisArgent; postes: { poste: Poste; cout: number }[] }) {
+  const max = Math.max(0, ...postes.map((p) => p.cout));
+  if (!postes.length) return <p className="ag-pj-vide">{TA.aucunPoste}</p>;
   return (
     <div className="ag-pj-liste">
-      {m.postes.map((p) => (
+      {postes.map((p) => (
         <div key={p.poste} className="ag-poste">
-          <span title={TA.nomPoste(p.poste)}>{TA.nomPoste(p.poste)}</span>
+          <span title={TE.postes[p.poste]}>{TE.postes[p.poste]}</span>
           <div className="ag-jauge"><i style={{ width: `${max > 0 ? Math.round((p.cout / max) * 100) : 0}%` }} /></div>
           <span>{TA.montantEn(deux(p.cout), m.deviseCouts)}</span>
         </div>
@@ -76,7 +80,12 @@ function Postes({ m }: { m: MoisArgent }) {
 
 async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[] }) {
   // 31 jours de relevé : le 1er du mois y est encore le 31.
-  const [lu, liste, r] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients()), ouRefus(atelier.releves(31))]);
+  const [lu, liste, r, rs] = await Promise.all([
+    ouRefus(atelier.payants()),
+    ouRefus(atelier.clients()),
+    ouRefus(atelier.releves(31)),
+    ouRefus(lireRaisonnent(a, atelier)),
+  ]);
   if (lu instanceof RefusChamps) {
     return (
       <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues}>
@@ -89,7 +98,10 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
   const m = moisArgent(v, r instanceof RefusChamps ? null : r, a, noms, jourZurich(new Date()));
   const regle = peut(a, "tarifs.regler");
   // Les postes sans tarif ne sont pas comptés : le coût serait sous-estimé sans le dire.
-  const sansTarif = r instanceof RefusChamps ? [] : agregerReleves(r, a).sansTarif;
+  // Les modèles rangés en postes d'après la configuration des agents (illisible : chacun compte pour le rapide).
+  const raisonnent = rs instanceof RefusChamps ? new Set<string>() : rs;
+  const sansTarif = r instanceof RefusChamps ? [] : postesDistincts(agregerReleves(r, a).sansTarif, raisonnent).map((p) => TE.postes[p]);
+  const postes = coutsParPoste(m.postes, raisonnent);
   const clients = meilleursClients(m.lignes);
   const offres = revenuParOffre(v);
   const arcs = arcsAnneau(offres);
@@ -116,7 +128,7 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
         </div>
       ),
     },
-    couts: { titre: TA.coutParPoste, contenu: <Postes m={m} /> },
+    couts: { titre: TA.coutParPoste, contenu: <Postes m={m} postes={postes} /> },
   };
   const panneau = (
     <>
@@ -146,7 +158,7 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
     <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} panneau={panneau} pages={pages}>
       {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
       {v.releve_lisible && m.marge === null && v.devise_couts && <Bandeau etat="warn">{TA.devisesDifferentes(v.devise, v.devise_couts)}</Bandeau>}
-      {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.map(TA.nomPoste).join(", "))}</Bandeau>}
+      {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.join(", "))}</Bandeau>}
       {r instanceof RefusChamps && <Bandeau etat="warn">{r.message}</Bandeau>}
       <section className="ag-hero" aria-label={m.nom}>
         <div className="ag-ht"><h2>{m.nom}</h2></div>

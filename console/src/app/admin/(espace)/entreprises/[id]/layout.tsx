@@ -74,6 +74,11 @@ export default async function DossierEntreprise({ children, params }: LayoutProp
             <BasculerMain id={id} gere={lu.gere_par_megga} entreprise={nom} agent={lu.nom_agent || nom} />
           </div>
         )}
+        {/* Toile : la croix ferme le dossier (cachée au téléphone, où le retour en tient lieu). Le « … » de la toile (Relancer,
+            Couper) attend ses routes : la console n'a aucun geste pour relancer ou couper le conteneur d'une entreprise. */}
+        <Link href="/admin/entreprises" scroll={false} className="ko-rond ken-fermer" aria-label={TA.fermerDossier}>
+          <Icone nom="fermer" className="size-[16px]" />
+        </Link>
       </header>
       <div className="ken-onglets">
         <OngletsClient onglets={ongletsClient(a, id, estHorsCloudflare)} />

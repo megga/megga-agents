@@ -619,7 +619,6 @@ export const TA = {
   aucuneDestination: "Aucune destination : rien n'est envoyé.",
   videRegles: "Aucune règle.",
   videDestinations: "Aucune destination.",
-  reglesProposees: "Règles proposées, pas encore enregistrées.",
   reglesEnregistrees: "Règles enregistrées.",
   confirmerRegles: "Enregistrer ces règles ?",
   confirmerDestination: "Ajouter cette destination ?",
@@ -646,7 +645,6 @@ export const TA = {
   montant: (n: number) => MONTANT.format(n),
   montantEn: (n: number, devise: string) => `${MONTANT.format(n)} ${devise}`,
   /** Un poste des coûts : un modèle par son identifiant, la voix et l'écoute dites en clair. */
-  nomPoste: (poste: string) => (poste === "ecoute" ? "écoute" : poste),
   sansTarif: (postes: string) => `Sans tarif, donc pas compté : ${postes}.`,
   aucunPoste: "Rien de compté sur la période.",
   coutsIllisibles: (clients: string) => `Coûts illisibles, absents du total : ${clients}.`,
@@ -702,7 +700,6 @@ export const TA = {
   dApresModele: "Un modèle par métier",
   changements: "Les changements",
   exempleChangements: '{"ton": "chaleureux"}',
-  changementsAide: "Un objet JSON : chaque clé est un réglage. Dans modeles, voix, whatsapp, roles et gestion, les changements se fusionnent clé par clé ; ailleurs, la valeur remplace l'ancienne.",
   reglagesSimples: (champs: string) => `Vous réglez seulement : ${champs}. La voix se donne par son identifiant.`,
   dApresVersion: (n: number) => `D'après la version ${n}, la dernière.`,
   dApresEnService: (n: number) => `D'après la version ${n}, en service.`,

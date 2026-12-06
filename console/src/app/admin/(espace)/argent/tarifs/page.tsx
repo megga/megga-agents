@@ -1,28 +1,35 @@
 import { Bandeau } from "@/components/admin/erreurs";
 import { peut } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
+import { lireRaisonnent, posteDuModele, postesDistincts } from "@/lib/admin/postes-modeles";
 import { lireSuivis, modelesSansTarif } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
+import { TE } from "@/lib/admin/textes-entreprises";
 import { EcranArgent } from "../cadre";
 import { entreeArgent } from "../commun";
 import { EcranTarifs } from "./edition";
 
 // Les tarifs des entreprises (toile Console MEGGA, Argent.dc.html ; couts.voir pour les lire, tarifs.regler pour les
 // changer). Les modèles vus sans tarif dans l'activité des 30 derniers jours (ceux du périmètre) sont signalés, et proposés
-// à l'ajout en modification. Côté clones, rien : la porte n'a pas de tarifs propres (commun.ts ne l'ouvre pas).
+// à l'ajout en modification. Côté clones, rien : la porte n'a pas de tarifs propres (commun.ts ne l'ouvre pas). Aucun modèle
+// n'est nommé : chacun prend le nom de son poste (lib/admin/postes-modeles.ts), d'après la configuration des agents.
 
 export default async function PageTarifs({ searchParams }: PageProps<"/admin/argent/tarifs">) {
   const { a, qui, vues, bascule } = await entreeArgent("tarifs", searchParams);
-  const [t, lu] = await Promise.all([ouRefus(atelier.tarifs()), ouRefus(lireSuivis(a, 30, atelier))]);
+  const [t, lu, rs] = await Promise.all([ouRefus(atelier.tarifs()), ouRefus(lireSuivis(a, 30, atelier)), ouRefus(lireRaisonnent(a, atelier))]);
   if (t instanceof RefusChamps) {
     return <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues}><Bandeau>{t.message}</Bandeau></EcranArgent>;
   }
   // L'activité illisible n'empêche pas de lire ni de changer les tarifs : rien n'est alors proposé.
   const sansTarif = lu instanceof RefusChamps ? [] : modelesSansTarif(lu.lectures).filter((m) => !Object.hasOwn(t.modeles, m));
+  // Les configurations illisibles : chaque modèle compte alors pour le rapide.
+  const raisonnent = rs instanceof RefusChamps ? new Set<string>() : rs;
+  const postes = Object.fromEntries([...Object.keys(t.modeles), ...sansTarif].map((m) => [m, posteDuModele(m, raisonnent)]));
+  const sansTarifPostes = postesDistincts(sansTarif, raisonnent).map((p) => TE.postes[p]);
   return (
     <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues}>
-      {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.join(", "))}</Bandeau>}
-      <EcranTarifs tarifs={t} proposes={sansTarif} regler={peut(a, "tarifs.regler")} />
+      {sansTarifPostes.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarifPostes.join(", "))}</Bandeau>}
+      <EcranTarifs tarifs={t} proposes={sansTarif} postes={postes} regler={peut(a, "tarifs.regler")} />
     </EcranArgent>
   );
 }

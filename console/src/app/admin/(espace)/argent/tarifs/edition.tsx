@@ -8,14 +8,17 @@ import { ErreursChamps } from "@/components/admin/erreurs";
 import { useNote } from "@/components/admin/note";
 import type { Tarifs } from "@/lib/admin/atelier";
 import type { ChampErreur } from "@/lib/admin/champs";
+import type { Poste } from "@/lib/admin/entreprises";
 import { TA } from "@/lib/admin/textes";
 import { TAG } from "@/lib/admin/textes-argent";
+import { TE } from "@/lib/admin/textes-entreprises";
 
 // Les tarifs (toile Console MEGGA, Argent.dc.html, états Tarifs et Tarifs en modification) : la carte de tête (« Par million
 // de jetons, en CHF », la voix et l'écoute), le tableau par poste (l'entrée, la sortie, le cache lu et écrit). Avec
 // tarifs.regler, « Modifier » passe les valeurs en champs ; Annuler à gauche, Enregistrer à droite, derrière « Enregistrer
 // les tarifs ? », puis le toast. L'atelier valide le tout (PUT /api/admin/tarifs) et dit ce qui ne va pas, champ par champ.
-// L'atelier ne range pas ses modèles en postes (Raisonnement, Rapide…) : chaque ligne garde l'identifiant du modèle.
+// Chaque ligne prend le nom de son poste (Raisonnement, Rapide), rangé par la page d'après la configuration des agents ;
+// l'identifiant du modèle reste la clé des tarifs envoyés, jamais montré (ni texte, ni title, ni aria-label).
 
 type Ligne = { modele: string; entree: string; sortie: string; cache_lecture: string; cache_ecriture: string };
 type CleTarif = Exclude<keyof Ligne, "modele">;
@@ -32,8 +35,15 @@ const nombre = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",
 const lignesDe = (t: Tarifs): Ligne[] =>
   Object.entries(t.modeles).map(([modele, x]) => ({ modele, entree: texte(x.entree), sortie: texte(x.sortie), cache_lecture: texte(x.cache_lecture), cache_ecriture: texte(x.cache_ecriture) }));
 const prix = (n: number | null, devise: string) => (n === null ? TA.sansTarifCourt : TA.montantEn(n, devise));
+const ORDRE: readonly Poste[] = ["raisonnement", "rapide", "voix", "ecoute"];
 
-export function EcranTarifs({ tarifs, proposes, regler }: { tarifs: Tarifs; proposes: string[]; regler: boolean }) {
+export function EcranTarifs({ tarifs, proposes, postes, regler }: {
+  tarifs: Tarifs;
+  proposes: string[];
+  /** Le poste de chaque modèle (des tarifs et des proposés). */
+  postes: Record<string, Poste>;
+  regler: boolean;
+}) {
   const router = useRouter();
   const dire = useNote();
   const { demander, fenetre } = useDemande();
@@ -74,6 +84,12 @@ export function EcranTarifs({ tarifs, proposes, regler }: { tarifs: Tarifs; prop
   }
 
   const aAjouter = proposes.filter((m) => !lignes.some((l) => l.modele === m));
+  const posteDe = (m: string): Poste => postes[m] ?? "rapide";
+  const nomDe = (m: string) => TE.postes[posteDe(m)];
+  // Les lignes rangées par poste (l'ordre de la toile) ; i reste l'indice dans lignes, pour les changer.
+  const montrees = (edition ? lignes : lignesDe(tarifs))
+    .map((l, i) => ({ l, i }))
+    .sort((x, y) => ORDRE.indexOf(posteDe(x.l.modele)) - ORDRE.indexOf(posteDe(y.l.modele)) || x.i - y.i);
   const d = tarifs.devise;
   return (
     <>
@@ -114,13 +130,13 @@ export function EcranTarifs({ tarifs, proposes, regler }: { tarifs: Tarifs; prop
           <div className="ag-tab2 ag-tr">
             <span className="t">{TAG.poste}</span>
             {COLONNES.map((c) => <span key={c.cle} className="t d">{c.texte}</span>)}
-            {(edition ? lignes : lignesDe(tarifs)).map((l, i) => (
+            {montrees.map(({ l, i }) => (
               <div key={l.modele} className="contents">
-                <b className="ag-modele" title={l.modele}>{l.modele}</b>
+                <b className="ag-modele">{nomDe(l.modele)}</b>
                 {COLONNES.map((c) => (
                   <span key={c.cle} className="d">
                     {edition ? (
-                      <input inputMode="decimal" aria-label={`${l.modele}, ${c.texte}`} value={l[c.cle]} onChange={(e) => changer(i, c.cle, e.target.value)} />
+                      <input inputMode="decimal" aria-label={`${nomDe(l.modele)}, ${c.texte}`} value={l[c.cle]} onChange={(e) => changer(i, c.cle, e.target.value)} />
                     ) : l[c.cle] === "" ? TA.sansTarifCourt : TA.montant(Number(l[c.cle]))}
                   </span>
                 ))}
@@ -133,7 +149,7 @@ export function EcranTarifs({ tarifs, proposes, regler }: { tarifs: Tarifs; prop
           <div className="ag-fin ag-ajouts">
             {aAjouter.map((m) => (
               <button key={m} type="button" className="ko-btn2" onClick={() => setLignes((l) => [...l, { modele: m, entree: "", sortie: "", cache_lecture: "", cache_ecriture: "" }])}>
-                {TAG.ajouterModele(m)}
+                {TAG.ajouterModele(nomDe(m))}
               </button>
             ))}
           </div>

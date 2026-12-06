@@ -111,7 +111,6 @@ export function Preparer({ id, externe, gabarits, champsSimples, base }: {
           <Label htmlFor="preparer-changements" className={etiquette}>{TA.changements}</Label>
           <textarea id="preparer-changements" value={texte} spellCheck={false} placeholder={TA.exempleChangements}
             onChange={(e) => { setTexte(e.target.value); setResultat(null); }} className={zoneTexte} />
-          <span className="text-[12.5px] text-faint">{TA.changementsAide}</span>
           {externe && champsSimples && <span className="text-[12.5px] font-semibold text-warn">{TA.reglagesSimples(champsSimples.join(", "))}</span>}
         </div>
       ) : (
@@ -137,13 +136,13 @@ export function Preparer({ id, externe, gabarits, champsSimples, base }: {
           {resultat.manques.length > 0 && <p className="m-0 text-[13.5px] font-semibold text-warn">{TA.manquesVersion(resultat.manques.join(" ; "))}</p>}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="ko-fin flex-wrap">
         {mode === "json" && (
-          <button type="button" onClick={valider} disabled={envoi} className="trait h-10 rounded-full bg-bg px-5 text-[14.5px] font-semibold text-ink hover:bg-hover disabled:opacity-60">
+          <button type="button" onClick={valider} disabled={envoi} className="ko-btn2">
             {TA.valider}
           </button>
         )}
-        <button type="submit" disabled={envoi} className="h-10 rounded-full bg-bleu px-5 text-[14.5px] font-bold text-on-bleu disabled:opacity-60">
+        <button type="submit" disabled={envoi} className="ko-btn">
           {TA.creerBrouillon}
         </button>
       </div>
