@@ -4,6 +4,7 @@ groupe ; les choix touchés traités sans le modèle ; ce qui se fait à l'heure
 
 from __future__ import annotations
 
+from .acces import Acces
 from .annonces import CONSIGNES as CONSIGNES_ANNONCES
 from .annonces import Services, contexte_annonces
 from .marche import CONSIGNES as CONSIGNES_MARCHE
@@ -34,6 +35,8 @@ class Relations:
     def __init__(self, s: Services):
         self.reseau = Reseau(s)
         self.visiteurs = Visiteurs(s, self.reseau)
+        # Les avis du site sur ses accès nominatifs (une entrée, la fin d'un accès, des mots de passe refusés), au courtier.
+        self.acces = Acces(s, self.reseau)
         # Le marché, si la configuration en a les régions (Config.marche).
         self.marche = Marche(s) if s.reglage_marche is not None else None
         self.travail = Travail(s) if s.regles is not None else None
@@ -43,7 +46,7 @@ class Relations:
         # Le mot du matin, si l'agence l'a (Config.bonjour) ; il passe avant les recherches de 8 h.
         self.bonjour = Bonjour(s)
         self.echeances = [self.visiteurs.suivre_questions, *([self.marche.echeance] if self.marche else []), self.bonjour.echeance,
-                          self.recherches.echeance]
+                          self.recherches.echeance, self.acces.echeance]
 
     async def seconde_passe(self, role: str, personne: str, reponse: str, depuis: float) -> str | None:
         """La consigne d'une seconde passe du même tour, ou None : un visiteur à qui la réponse annonce une transmission au

@@ -222,7 +222,12 @@ test("le site d'un client : transmis tel quel, refusé sans réveiller le conten
   assert.deepEqual(await r.json(), { signale: "G8LR2DW8" });
   assert.deepEqual(journal, [{ j: "eu", nom: "cabinet", chemin: "/site/bien", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ reference: "G8LR2DW8" }) }]);
   assert.equal((await duSite(e, "cabinet", "demande", { nom: "Anna" })).status, 202);
+  // Un avis sur les accès nominatifs du site (06.12.2026) : la même route, la même clé, transmis tel quel.
+  const avis = { evenement: "connexion", id: "0123456789ab", site: "geneve", t: 1765000000 };
+  assert.equal((await duSite(e, "cabinet", "acces", avis)).status, 202);
+  assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/acces", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify(avis) });
   journal.length = 0;
+  assert.equal((await duSite(e, "cabinet", "acces", avis, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", {}, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", {}, "")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", { x: "y".repeat(17 * 1024) })).status, 413);

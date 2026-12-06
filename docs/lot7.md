@@ -153,6 +153,7 @@ repart à neuf, le fil reste), `GET /admin/clients/:id/rappels?personne=` et `PO
 - Les modèles Meta (message, rappel, partenaire, livraison, demande, reponse_visiteur, suivi_visiteur, ouverture, veille, zone, rapprochement) : leurs noms dans `modeles_meta` quand le numéro de test existera (7.7). Sans eux, ce qui part hors des 24 heures attend le prochain message.
 - Le blocage chez Meta en plus de notre liste (Alix le fait quand Meta le permet) ; la vidéo reçue en fichier (7.2).
 - Le site de Four Seasons qui appelle la porte (`/site/…`) au lieu d'Alix : à la bascule (7.7), avec Julien.
+- Les avis du site sur ses accès nominatifs (`POST /site/acces`, 06.12.2026) se fient à la seule clé du site (`SITE_CLE`), commune à toutes ses routes : un avis forgé avec elle n'atteint le courtier que pour un accès que la gestion connaît, et chaque genre d'avis est plafonné par site et par heure (`packs/immobilier/acces.py`). Reste à faire, côté site et socle ensemble : la signature HMAC du corps (avec l'heure, contre le rejeu) et une clé par usage.
 - Les réactions et le vocal propres aux visiteurs et aux partenaires sont ceux du noyau (le 👀, un vocal pour un vocal) ; l'humeur d'un vocal n'est pas reprise (décision du 16.11.2026).
 
 ## Ce qui reste après le 7.1
