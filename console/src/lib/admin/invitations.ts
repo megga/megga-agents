@@ -52,6 +52,8 @@ type Ligne = {
 const JETON = /^[A-Za-z0-9_-]{43}$/;
 const COURRIEL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EN_ATTENTE = "acceptee_le IS NULL AND retiree_le IS NULL AND valable_jusqua >= ?";
+/** Ni acceptée ni retirée, expirée ou non : ce que l'écran Équipe montre (en attente ou expirée), qu'on renvoie ou retire. */
+const OUVERTE = "acceptee_le IS NULL AND retiree_le IS NULL";
 
 export function empreinte(jeton: string): string {
   return createHash("sha256").update(jeton).digest("hex");
@@ -118,6 +120,39 @@ export async function invitationsEnAttente(b: Base, maintenant = new Date()): Pr
   return lignes.map(versInvitation);
 }
 
+/** Les invitations ni acceptées ni retirées, expirées comprises, de la plus récente à la plus ancienne (l'écran Équipe). */
+export async function invitationsOuvertes(b: Base): Promise<Invitation[]> {
+  const lignes = await b.tous<Ligne>(`SELECT * FROM admin_invitation WHERE ${OUVERTE} ORDER BY creee_le DESC, id DESC`);
+  return lignes.map(versInvitation);
+}
+
+/**
+ * Renvoyer une invitation ni acceptée ni retirée, expirée ou non : un jeton neuf (l'ancien lien ne vaut plus rien) et 7 jours
+ * de validité depuis maintenant ; envoyée devient maintenant. Le lien n'est rendu qu'ici, une fois, comme à la création ; aucun
+ * e-mail ne part. Mêmes bornes que pour la retirer : l'invitation qu'on aurait pu faire, jamais celle d'un externe sans être
+ * superadmin ; le rôle qu'elle donne est relu dans la transaction.
+ */
+export function renouvelerInvitation(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<{ invitation: Invitation; jeton: string; lien: string }> {
+  return b.transaction(async (tx) => {
+    const l = await tx.un<Ligne>(`SELECT * FROM admin_invitation WHERE id = ? AND ${OUVERTE}`, id);
+    if (!l) throw new Refus(404, TA.invitationInvalide);
+    const i = versInvitation(l);
+    const role = await lireRole(tx, i.role);
+    if (!role) throw new Refus(404, TA.invitationInvalide);
+    if (!aPuDonner(a, role, i.perimetre)) throw new Refus(403, TA.escalade);
+    if (i.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
+    const jeton = randomBytes(32).toString("base64url");
+    const valable = new Date(maintenant.getTime() + DUREE_INVITATION_JOURS * 24 * 3600 * 1000);
+    await tx.ecrire(
+      `UPDATE admin_invitation SET empreinte = ?, valable_jusqua = ?, creee_le = ? WHERE id = ? AND ${OUVERTE}`,
+      empreinte(jeton), valable.toISOString(), maintenant.toISOString(), id,
+    );
+    const invitation = versInvitation((await tx.un<Ligne>("SELECT * FROM admin_invitation WHERE id = ?", id))!);
+    const app = i.externe ? origines().app : null;
+    return { invitation, jeton, lien: `${app ?? ""}/admin/invitation/${jeton}` };
+  });
+}
+
 export async function lireInvitation(b: Base, jeton: string, maintenant = new Date()): Promise<Invitation | undefined> {
   if (!JETON.test(jeton)) return undefined;
   const l = await b.un<Ligne>(`SELECT * FROM admin_invitation WHERE empreinte = ? AND ${EN_ATTENTE}`, empreinte(jeton), maintenant.toISOString());
@@ -143,10 +178,13 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
   });
 }
 
-/** Sans être superadmin, on ne retire que l'invitation qu'on aurait pu faire, jamais celle d'un externe. */
+/**
+ * Sans être superadmin, on ne retire que l'invitation qu'on aurait pu faire, jamais celle d'un externe. Une invitation expirée
+ * se retire aussi (l'écran Équipe la montre) ; une acceptée ou déjà retirée, non.
+ */
 export async function retirerInvitation(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
   await b.transaction(async (tx) => {
-    const l = await tx.un<Ligne>(`SELECT * FROM admin_invitation WHERE id = ? AND ${EN_ATTENTE}`, id, maintenant.toISOString());
+    const l = await tx.un<Ligne>(`SELECT * FROM admin_invitation WHERE id = ? AND ${OUVERTE}`, id);
     if (!l) throw new Refus(404, TA.invitationInvalide);
     const i = versInvitation(l);
     if (!aPuDonner(a, await lireRole(tx, i.role), i.perimetre)) throw new Refus(403, TA.escalade);

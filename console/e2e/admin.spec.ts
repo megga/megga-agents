@@ -5,6 +5,7 @@ import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { DROITS_EXTERNE } from "../src/lib/admin/droits";
+import { TQ } from "../src/lib/admin/textes-equipe";
 import { TS } from "../src/lib/admin/textes-securite";
 import { TA } from "../src/lib/admin/textes";
 import { T } from "../src/lib/textes";
@@ -210,19 +211,24 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(ligne(2)).toContainText(TA.enService);
   await expect(ligne(1)).not.toContainText(TA.enService);
 
-  // Le journal garde la mise en service, réussie, sur la boulangerie (nommée), faite par le superadmin ; son dossier mène au client.
+  // Le journal garde la mise en service sur la boulangerie, faite par le superadmin ; réussie, son dossier ne dit pas de résultat
+  // (toile : seulement pour un refus) et sa carte mène au client.
   await (await section(page, TA.journal)).click();
   await expect(titre(page, TA.journal)).toBeVisible();
-  const trace = page
-    .getByRole("link")
-    .filter({ hasText: TA.actionsJournal["clients.activer"] })
-    .filter({ hasText: BOULANGERIE.entreprise });
+  const trace = page.getByRole("link").filter({ hasText: TA.actionsJournal["clients.activer"] });
   await expect(trace).toHaveCount(1);
   await trace.click();
   await expect(titre(page, TA.actionsJournal["clients.activer"])).toBeVisible();
   const geste = page.getByRole("article", { name: TA.actionsJournal["clients.activer"] });
-  await expect(geste).toContainText(TA.reussi);
+  await expect(geste).not.toContainText(TA.reussi);
   await expect(geste.getByRole("link", { name: new RegExp(BOULANGERIE.entreprise) })).toHaveAttribute("href", `/admin/clients/${BOULANGERIE.id}`);
+  // Refusé seul, dans les Filtres : la mise en service, réussie, quitte la liste.
+  await page.getByRole("button", { name: TA.filtres }).click();
+  await page.getByRole("dialog", { name: TA.filtres }).getByRole("button", { name: TA.refuseCourt, exact: true }).click();
+  await page.getByRole("dialog", { name: TA.filtres }).getByRole("button", { name: TA.appliquer, exact: true }).click();
+  await expect(page).toHaveURL(/res=refuse/);
+  await expect(trace).toHaveCount(0);
+  await page.goto("/admin/journal");
   // La recherche passe par l'adresse ; un mot sans geste vide la liste.
   await page.getByRole("searchbox", { name: TA.chercherGeste }).fill("aucun-geste-ainsi");
   await expect(page.getByText(TA.aucunGesteTrouve)).toBeVisible();
@@ -246,9 +252,11 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const ailleurs = requetesAilleurs(page);
   await (await section(page, TA.equipe)).click();
   await expect(titre(page, TA.equipe)).toBeVisible();
-  // Les adresses d'avant mènent à l'Équipe, où invitations et rôles sont dans la liste.
+  // Les adresses d'avant mènent aux onglets du tableau de l'Équipe ; sans invitation, pas d'onglet Invitations.
   await page.goto("/admin/equipe/invitations");
-  await expect(page).toHaveURL(/\/admin\/equipe$/);
+  await expect(page).toHaveURL(/\/admin\/equipe\?vue=invitations$/);
+  await expect(page.getByRole("tab", { name: TA.invitations })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: TA.membres })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: TA.inviter, exact: true }).click();
   const fenetre = page.getByRole("dialog");
 
@@ -256,7 +264,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await expect(fenetre.getByRole("radio", { name: TA.roleLecture, exact: true })).toHaveAttribute("aria-checked", "true");
   await fenetre.getByLabel(TA.courriel, { exact: true }).fill(EXTERNE_ESSAI.courriel);
   await fenetre.getByRole("radio", { name: TA.roleExploitation, exact: true }).click();
-  await fenetre.getByRole("switch", { name: TA.externeCase }).click();
+  await fenetre.getByRole("checkbox", { name: TA.externeCase }).click();
   await expect(fenetre.getByText(TA.externeGarde)).toBeVisible();
   for (const d of DROITS_EXTERNE) await expect(fenetre).toContainText(TA.nomsDroits[d]);
   await expect(fenetre.getByRole("radio", { name: TA.tousLesClients })).toBeDisabled();
@@ -274,18 +282,18 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await secret.getByRole("button", { name: TA.fermer, exact: true }).click();
   await expect(secret).toBeHidden();
   await expect(page.getByText(lien)).toHaveCount(0);
-  // L'invitation en attente, dans la liste puis en dossier : externe, limitée au garage.
+  // L'invitation en attente, dans l'onglet Invitations puis en fiche glissée : son rôle, son état.
+  await page.getByRole("tab", { name: TA.invitations }).click();
   await page.getByRole("link").filter({ hasText: EXTERNE_ESSAI.courriel }).click();
-  const enAttente = page.getByRole("article", { name: EXTERNE_ESSAI.courriel });
+  const enAttente = page.getByRole("dialog", { name: TQ.invitation });
   await expect(enAttente).toContainText(TA.invitationEnAttente);
-  await expect(enAttente).toContainText(TA.externe);
-  await expect(enAttente).toContainText(GARAGE.id);
-  // À 800 px, le dossier de l'invitation prend la place de la liste, sans défilement de côté ; son retour ramène la liste.
-  await page.setViewportSize({ width: 800, height: 900 });
-  await expect(enAttente).toContainText(GARAGE.id);
+  await expect(enAttente).toContainText(TA.roleExploitation);
+  // Au téléphone, la fiche prend tout l'écran, sans défilement de côté ; son retour ramène le tableau, l'onglet gardé.
+  await page.setViewportSize({ width: 390, height: 844 });
   expect(await deborde(page)).toBe(false);
   await enAttente.getByRole("link", { name: TA.retourEquipe, exact: true }).click();
-  await expect(titre(page, TA.equipe)).toBeVisible();
+  await expect(enAttente).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/equipe\?vue=invitations$/);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // L'externe, dans son propre navigateur : il rejoint par le lien, qui mène à l'espace client (app.localhost, comme
@@ -613,9 +621,9 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await anonyme.close();
   await (await section(page, TA.equipe)).click();
   await expect(titre(page, TA.equipe)).toBeVisible();
-  // Son propre dossier s'ouvre à côté de la liste, sa photo en tête ; la liste la montre aussi.
-  await expect(page.getByRole("article").locator(`img[src="${adresse}"]`)).toBeVisible();
-  await expect(page.getByRole("link").filter({ hasText: "Chef Renommé" }).locator(`img[src="${adresse}"]`)).toBeVisible();
+  // Le tableau le nomme par son initiale (toile, Equipe.dc.html : pas de photo dans l'Équipe) ; sa fiche dit « Vous ».
+  await page.getByRole("link").filter({ hasText: "Chef Renommé" }).click();
+  await expect(page.getByRole("dialog", { name: "Chef Renommé" })).toContainText(TA.vous);
 
   // Le téléphone, en clair : le dossier en plein écran, la page ne défile pas de côté ; le compte, dans le menu de la barre, mène aux Réglages.
   await page.goto("/admin/reglages/compte");
