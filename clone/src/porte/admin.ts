@@ -4,6 +4,8 @@
 //  - GET /interne/admin/totaux : les titulaires par zone, pays et offre ; inscrits et actifs du jour et des 7 jours ;
 //  - GET /interne/admin/titulaire?id=… : la fiche d'un titulaire, cherché par son identifiant opaque (son état et les
 //    nombres de son relevé, jamais son portrait ni son journal) ;
+//  - POST /interne/admin/titulaires { page, etats, offres, depuis, jusqua, ids } : la grille de la console (décision de
+//    Julien du 06.12.2026), 9 titulaires par page et leur total ; sans e-mail, que l'annuaire n'a pas (grille, plus bas) ;
 //  - POST /interne/admin/couper et /interne/admin/relancer { titulaire } : couper un clone (mis en pause, le titulaire ne
 //    peut pas le relancer, il est prévenu) ou le relancer. La console décide qui peut le faire (une personne pour couper,
 //    deux pour relancer) et note le geste à son journal ;
@@ -104,6 +106,110 @@ export async function couper(env: Env, id: string, coupe: boolean): Promise<bool
   await (await instanceDe(env, f.id, f.zone)).couperParMegga(coupe);
   await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = ? WHERE id = ?").bind(coupe ? 1 : 0, f.id).run();
   return true;
+}
+
+/**
+ * La grille de la console de MEGGA (décision de Julien du 06.12.2026, docs/clone-agent/10-console.md, qui remplace la règle
+ * C1.6 « jamais une liste ») : une page de 9 titulaires, du plus récent au plus ancien. L'annuaire n'a ni nom ni e-mail :
+ * la console lit les adresses chez elle, et c'est elle qui cherche un morceau d'e-mail ; elle envoie ici les identifiants
+ * opaques trouvés (ids). Chaque ligne : l'identifiant, le pays, l'offre, l'inscription, la dernière visite, son état.
+ * Coupé se lit dans l'annuaire (la fiche, elle, le relit dans l'instance) : une page ne réveille aucune instance.
+ */
+export const PAR_PAGE = 9;
+/**
+ * Actif : venu dans les 7 derniers jours (comme actifs_7j des totaux) ; inactif : pas venu depuis, ou jamais ; coupé : coupé
+ * par MEGGA, quelle que soit sa dernière visite. Les trois ne se recouvrent pas.
+ */
+export const JOURS_ACTIF = 7;
+/** Au plus 1 000 identifiants par page demandée : la console refuse avant un morceau d'e-mail trop large. */
+export const IDS_MAX = 1000;
+const ETATS = ["actif", "inactif", "coupe"] as const;
+type EtatTitulaire = (typeof ETATS)[number];
+
+/** Une demande de grille mal formée : 400. */
+export class RefusPage extends Error {}
+
+function liste<T extends string>(v: unknown, nom: string, valable: (x: string) => boolean, max: number): T[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > max || !v.every((x) => typeof x === "string" && valable(x))) throw new RefusPage(`${nom} invalide`);
+  return [...new Set(v as T[])];
+}
+
+function instantOuNul(v: unknown, nom: string): number | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) throw new RefusPage(`${nom} : un instant en millisecondes`);
+  return v;
+}
+
+export type LigneTitulaire = { titulaire: string; pays: string; offre: string; inscrit_le: string; vu_le: string | null; etat: EtatTitulaire };
+export type PageTitulaires = { total: number; page: number; par_page: number; lignes: LigneTitulaire[] };
+
+/**
+ * c : { page (dès 1), etats (actif, inactif, coupe), offres, depuis et jusqua (l'inscription, en millisecondes, bornes
+ * comprises), ids (au plus 1 000 identifiants opaques ; absent : tous) }. Un filtre vide ne filtre rien ; plusieurs valeurs
+ * d'un même filtre s'additionnent (ou), les filtres se croisent (et).
+ */
+export async function pageTitulaires(env: Env, c: Record<string, unknown>, maintenant = Date.now()): Promise<PageTitulaires> {
+  const page = c.page ?? 1;
+  if (typeof page !== "number" || !Number.isInteger(page) || page < 1 || page > 1_000_000) throw new RefusPage("page : un entier dès 1");
+  const etats = liste<EtatTitulaire>(c.etats, "etats", (x) => (ETATS as readonly string[]).includes(x), ETATS.length);
+  const offres = liste<string>(c.offres, "offres", (x) => /^[a-z]{1,12}$/.test(x), 10);
+  const ids = c.ids === undefined ? null : liste<string>(c.ids, "ids", (x) => /^t_[A-Za-z0-9_-]{4,60}$/.test(x), IDS_MAX);
+  const depuis = instantOuNul(c.depuis, "depuis");
+  const jusqua = instantOuNul(c.jusqua, "jusqua");
+  const vide: PageTitulaires = { total: 0, page, par_page: PAR_PAGE, lignes: [] };
+  if (ids && !ids.length) return vide;
+
+  const conditions = ["t.etat = 'actif'"];
+  const params: (string | number)[] = ids ? [JSON.stringify(ids)] : [];
+  // Le seuil de l'activité part du début du jour, comme les totaux (vu_le n'est écrit qu'une fois par jour).
+  const seuil = debutDuJour(maintenant) - (JOURS_ACTIF - 1) * JOUR;
+  const parEtat: Record<EtatTitulaire, string> = {
+    actif: "(t.coupe = 0 AND t.vu_le >= ?)",
+    inactif: "(t.coupe = 0 AND (t.vu_le IS NULL OR t.vu_le < ?))",
+    coupe: "t.coupe = 1",
+  };
+  if (etats.length && etats.length < ETATS.length) {
+    conditions.push(`(${etats.map((e) => parEtat[e]).join(" OR ")})`);
+    for (const e of etats) if (e !== "coupe") params.push(seuil);
+  }
+  if (offres.length) {
+    conditions.push("t.offre IN (SELECT value FROM json_each(?))");
+    params.push(JSON.stringify(offres));
+  }
+  if (depuis !== null) {
+    conditions.push("t.cree_le >= ?");
+    params.push(depuis);
+  }
+  if (jusqua !== null) {
+    conditions.push("t.cree_le <= ?");
+    params.push(jusqua);
+  }
+  // Avec des identifiants : chacun lu par la clé primaire (au plus 1 000), puis trié. Sans : l'index (etat, cree_le, id)
+  // donne l'ordre, et la page ne lit pas au-delà d'elle-même (plus les pages qui la précèdent).
+  const depart = ids ? "json_each(?) AS j CROSS JOIN titulaires AS t ON t.id = j.value" : "titulaires AS t";
+  const ou = conditions.join(" AND ");
+  const a = env.ANNUAIRE;
+  const [compte, lignes] = await a.batch([
+    a.prepare(`SELECT COUNT(*) AS n FROM ${depart} WHERE ${ou}`).bind(...params),
+    a
+      .prepare(`SELECT t.id, t.pays, t.offre, t.cree_le, t.vu_le, t.coupe FROM ${depart} WHERE ${ou} ORDER BY t.cree_le DESC, t.id DESC LIMIT ? OFFSET ?`)
+      .bind(...params, PAR_PAGE, (page - 1) * PAR_PAGE),
+  ]);
+  type Brut = { id: string; pays: string; offre: string; cree_le: number; vu_le: number | null; coupe: number };
+  return {
+    total: Number((compte.results[0] as { n?: number } | undefined)?.n ?? 0),
+    page,
+    par_page: PAR_PAGE,
+    lignes: (lignes.results as Brut[]).map((l) => ({
+      titulaire: l.id,
+      pays: l.pays,
+      offre: l.offre,
+      inscrit_le: new Date(l.cree_le).toISOString(),
+      vu_le: l.vu_le ? new Date(l.vu_le).toISOString().slice(0, 10) : null,
+      etat: l.coupe === 1 ? "coupe" : l.vu_le !== null && l.vu_le >= seuil ? "actif" : "inactif",
+    })),
+  };
 }
 
 /** Une page de la rotation de la clé de zone : 100 titulaires, par identifiant croissant. Des nombres seulement. */
