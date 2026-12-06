@@ -18,7 +18,7 @@ type Methode = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "membre" | "session"; params: Record<string, string>; client: boolean }[] = [
   { fichier: "equipe/membres/[id]/route.ts", methodes: ["PATCH", "DELETE"], droit: "equipe.gerer", params: { id: "limite" }, client: false },
   { fichier: "equipe/invitations/route.ts", methodes: ["POST"], droit: "equipe.gerer", params: {}, client: false },
-  { fichier: "equipe/invitations/[id]/route.ts", methodes: ["DELETE"], droit: "equipe.gerer", params: { id: "in_x" }, client: false },
+  { fichier: "equipe/invitations/[id]/route.ts", methodes: ["POST", "DELETE"], droit: "equipe.gerer", params: { id: "in_x" }, client: false },
   { fichier: "equipe/roles/route.ts", methodes: ["POST"], droit: "equipe.gerer", params: {}, client: false },
   { fichier: "equipe/roles/[id]/route.ts", methodes: ["PATCH", "DELETE"], droit: "equipe.gerer", params: { id: "lecture" }, client: false },
   { fichier: "invitation/route.ts", methodes: ["POST"], droit: "session", params: {}, client: false },

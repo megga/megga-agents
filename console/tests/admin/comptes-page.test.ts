@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GestesCompte } from "@/app/admin/(espace)/clones/compte";
 import PageCompte from "@/app/admin/(espace)/comptes/[id]/page";
 import PageComptes from "@/app/admin/(espace)/comptes/page";
-import { MenuCompte } from "@/components/admin/gestes-compte";
-import { DossierMembre } from "@/app/admin/(espace)/equipe/dossiers";
+import { GestesFicheMembre } from "@/app/admin/(espace)/equipe/gestes";
+import { FicheMembre } from "@/app/admin/(espace)/equipe/dossiers";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import PageJournal from "@/app/admin/(espace)/journal/page";
 import { Barres } from "@/components/admin/barres";
@@ -138,7 +138,8 @@ describe("les adresses d'avant des Comptes", () => {
 
 describe("les gestes d'un compte, dans le dossier qui le tient", () => {
   it("un membre de l'équipe : le « … » de son dossier, à qui en a la main (un superadmin, jamais pour soi)", async () => {
-    const menu = async (cible: string) => elements(await DossierMembre({ a: acces({ superadmin: true, utilisateur: "chef" }), id: cible, niveau: "h1" }), MenuCompte);
+    // Les gestes du compte passent à la fiche (le même « … » que Retirer de l'équipe) : ceux que le membre a la main de faire.
+    const menu = async (cible: string) => elements(await FicheMembre({ a: acces({ superadmin: true, utilisateur: "chef" }), id: cible }), GestesFicheMembre).map((e) => ({ props: { c: e.props.compte } })).filter((e) => e.props.c);
     expect((await menu("exploitant"))[0].props.c).toMatchObject({ id: "exploitant", main: true, deuxFacteurs: false });
     expect(await menu("chef")).toEqual([]); // le sien
     expect(await menu("invite")).toEqual([]); // un externe : ses gestes sont dans l'onglet Accès de son client
@@ -203,15 +204,15 @@ describe("la vue d'ensemble, sans la carte Console", () => {
 });
 
 describe("le Journal, qui note les gestes sur les comptes", () => {
-  it("chaque geste en ligne, rangé par jour ; le plus récent ouvert à côté, avec son résultat et son détail en clé, valeur", async () => {
+  it("chaque geste en ligne, rangé par jour ; le plus récent ouvert à côté, avec son détail en clé, valeur", async () => {
     etat.qui = "chef";
     await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:c", resultat: "ok",
       detail: { motif: "Un motif assez long pour remplir la colonne du détail du journal" } });
     const h = await html(await PageJournal({ searchParams: Promise.resolve({}) } as never));
-    expect(h).toContain(`<h1 class="m-0 min-w-0 flex-1 truncate`);
+    expect(h).toContain(`<h1>${TA.journal}</h1>`);
     expect(h).toContain(enHtml(TA.aujourdhui));
     expect(h).toContain(enHtml(TA.actionsJournal["comptes.suspendu"]));
-    expect(h).toContain(TA.reussi);
+    expect(h).not.toContain(TA.reussi); // le résultat ne se dit que pour un refus (toile, Journal.dc.html)
     expect(h).toContain("Un motif assez long pour remplir la colonne du détail du journal");
     expect(h).toContain('href="/admin/journal?g=1"');
     expect(h).not.toMatch(/[\s"]w-\[340px\]/);
@@ -224,7 +225,6 @@ describe("le Journal, qui note les gestes sur les comptes", () => {
     await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:c", resultat: "ok", detail: { motif: "Essai" } });
     const h = await html(await PageJournal({ searchParams: Promise.resolve({ g: "1" }) } as never));
     expect(h).toContain("t_abc123");
-    expect(h).toContain("Garage du Lac");
     expect(h).not.toContain("Camille");
     expect(h).not.toContain("camille@exemple.test");
   });

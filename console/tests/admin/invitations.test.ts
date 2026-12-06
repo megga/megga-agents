@@ -8,7 +8,9 @@ import {
   etatInvitation,
   invitationsEnAttente,
   inviterSuperadmin,
+  invitationsOuvertes,
   lireInvitation,
+  renouvelerInvitation,
   retirerInvitation,
 } from "@/lib/admin/invitations";
 import { accesDe, membreEnCours } from "@/lib/admin/membres";
@@ -170,5 +172,46 @@ describe("la page du lien", () => {
     expect(etatInvitation(i, " Chef@Megga.TEST")).toBe("rejoindre");
     expect(etatInvitation(i, "x@y.z")).toBe("autre_courriel");
     expect(etatInvitation(i, null)).toBe("sans_session");
+  });
+});
+
+describe("renvoyer une invitation (Équipe, « Renvoyer »)", () => {
+  it("donne un jeton neuf et sept jours depuis maintenant ; l'ancien lien ne vaut plus rien, même expirée", async () => {
+    const s = await membre(db, { utilisateur: "s", role: "superadmin" });
+    const { invitation, jeton } = await creerInvitation(db, s, chef, T0);
+    const plusTard = apres(10 * JOUR); // expirée depuis trois jours
+    expect(await lireInvitation(db, jeton, plusTard)).toBeUndefined();
+    const r = await renouvelerInvitation(db, s, invitation.id, plusTard);
+    expect(r.jeton).not.toBe(jeton);
+    expect(r.lien).toBe("/admin/invitation/" + r.jeton);
+    expect(r.invitation).toMatchObject({ id: invitation.id, creeeLe: plusTard.toISOString(),
+      valableJusqua: apres(10 * JOUR + DUREE_INVITATION_JOURS * JOUR).toISOString() });
+    expect(await lireInvitation(db, jeton, plusTard)).toBeUndefined();
+    expect((await lireInvitation(db, r.jeton, plusTard))?.id).toBe(invitation.id);
+    // Une seule ligne : la même invitation, rajeunie.
+    expect(await db.tous("SELECT id FROM admin_invitation")).toHaveLength(1);
+  });
+
+  it("garde les bornes du retrait : ni acceptée ni retirée, l'invitation qu'on aurait pu faire, un externe par un superadmin", async () => {
+    const s = await membre(db, { utilisateur: "s", role: "superadmin" });
+    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "equipe.gerer"] });
+    const m = await membre(db, { utilisateur: "m", role: gestion.id });
+    const haute = await creerInvitation(db, s, chef, T0); // administration : plus que ce que m a
+    expect(await refusAsync(() => renouvelerInvitation(db, m, haute.invitation.id, T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    const externe = await creerInvitation(db, s, { courriel: "x@client.test", role: gestion.id, externe: true, perimetre: ["a1"], finAcces: null }, T0);
+    expect(await refusAsync(() => renouvelerInvitation(db, m, externe.invitation.id, T0))).toMatchObject({ statut: 403 });
+    expect((await renouvelerInvitation(db, s, externe.invitation.id, T0)).lien).toMatch(/\/admin\/invitation\/[A-Za-z0-9_-]{43}$/); // l'origine de l'app devant, quand elle est réglée
+    await retirerInvitation(db, s, haute.invitation.id, T0);
+    expect(await refusAsync(() => renouvelerInvitation(db, s, haute.invitation.id, T0))).toMatchObject({ statut: 404, message: TA.invitationInvalide });
+    expect(await refusAsync(() => renouvelerInvitation(db, s, "in_inconnue", T0))).toMatchObject({ statut: 404 });
+  });
+
+  it("une invitation expirée reste dans l'équipe : on la renvoie ou on la retire", async () => {
+    const s = await membre(db, { utilisateur: "s", role: "superadmin" });
+    const { invitation } = await creerInvitation(db, s, chef, T0);
+    expect((await invitationsOuvertes(db)).map((i) => i.id)).toEqual([invitation.id]);
+    expect(await invitationsEnAttente(db, apres(10 * JOUR))).toEqual([]);
+    await retirerInvitation(db, s, invitation.id, apres(10 * JOUR));
+    expect(await invitationsOuvertes(db)).toEqual([]);
   });
 });
