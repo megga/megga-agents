@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 
 export type NomIcone = "clients" | "vue" | "argent" | "journal" | "equipe" | "reglages" | "chercher" | "plus" | "alerte" | "gauche" | "droite"
   | "calendrier" | "forfait" | "barres" | "envoyer" | "bouclier" | "ok"
-  | "activite" | "sortir" | "plusDe" | "cadenas" | "document" | "lieu" | "modifier" | "utilisateur" | "palette";
+  | "activite" | "sortir" | "plusDe" | "cadenas" | "document" | "lieu" | "modifier" | "utilisateur" | "palette"
+  | "cle" | "corbeille" | "lien";
 
 const C = "currentColor";
 
@@ -99,6 +100,13 @@ const TRACES: Record<NomIcone, ReactNode> = {
       <path d="M4.765,7.626a.75.75,0,0,1,0-1.06L6.13,5.2A.75.75,0,0,1,7.191,6.26L5.825,7.626a.75.75,0,0,1-1.06,0ZM3.981,3.838a.75.75,0,0,1,0-1.06L5.346,1.411A.75.75,0,0,1,6.407,2.472L5.041,3.838a.75.75,0,0,1-1.06,0ZM.22,2.645a.75.75,0,0,1,0-1.06L1.585.219A.75.75,0,0,1,2.646,1.28L1.28,2.645a.75.75,0,0,1-1.06,0Z" transform="translate(0.261 11.943)" fill={C} opacity="0.4" />
     </g>
   ),
+  // Le lien (une adresse web) : celui de la toile (ic-lien), en deux tons comme les autres.
+  lien: (
+    <g transform="translate(1 3.2) scale(0.034375)">
+      <path d="M579.8 267.7c56.5-56.5 56.5-148 0-204.5c-50-50-128.8-56.5-186.3-15.4l-1.6 1.1c-14.4 10.3-17.7 30.3-7.4 44.6s30.3 17.7 44.6 7.4l1.6-1.1c32.1-22.9 76-19.3 103.8 8.6c31.5 31.5 31.5 82.5 0 114L422.3 334.8c-31.5 31.5-82.5 31.5-114 0c-27.9-27.9-31.5-71.8-8.6-103.8l1.1-1.6c10.3-14.4 6.9-34.4-7.4-44.6s-34.4-6.9-44.6 7.4l-1.1 1.6C206.5 251.2 213 330 263 380c56.5 56.5 148 56.5 204.5 0z" fill={C} />
+      <path d="M60.2 244.3c-56.5 56.5-56.5 148 0 204.5c50 50 128.8 56.5 186.3 15.4l1.6-1.1c14.4-10.3 17.7-30.3 7.4-44.6s-30.3-17.7-44.6-7.4l-1.6 1.1c-32.1 22.9-76 19.3-103.8-8.6C74 372 74 321 105.5 289.5l112.2-112.3c31.5-31.5 82.5-31.5 114 0c27.9 27.9 31.5 71.8 8.6 103.9l-1.1 1.6c-10.3 14.4-6.9 34.4 7.4 44.6s34.4 6.9 44.6-7.4l1.1-1.6C433.5 260.8 427 182 377 132c-56.5-56.5-148-56.5-204.5 0z" fill={C} opacity="0.4" />
+    </g>
+  ),
   bouclier: (
     <g transform="translate(3.5 2)">
       <path d="M8.586,20a.782.782,0,0,1-.359-.086l-3.6-1.864a8.453,8.453,0,0,1-2.445-1.816A8.243,8.243,0,0,1,.042,10.76L0,4.124A1.813,1.813,0,0,1,1.228,2.412L7.841.107A1.882,1.882,0,0,1,9.071.1l6.637,2.227a1.809,1.809,0,0,1,1.249,1.7L17,10.663a8.243,8.243,0,0,1-2.066,5.5A8.423,8.423,0,0,1,12.513,18L8.944,19.909A.764.764,0,0,1,8.586,20" fill={C} opacity="0.4" />
@@ -167,6 +175,18 @@ const TRACES: Record<NomIcone, ReactNode> = {
       <circle cx="7.4" cy="11" r="1.45" fill={C} />
       <circle cx="10.5" cy="7.1" r="1.45" fill={C} />
       <circle cx="15.2" cy="7.5" r="1.45" fill={C} />
+    </g>
+  ),
+  // Les icônes ajoutées après la planche (Julien, 04.12.2026 : Font Awesome 6 Solid pour toute icône nouvelle) : la clé
+  // d'accès (key) et la corbeille des menus (trash-can), ramenées dans le carré de 24.
+  cle: (
+    <g transform="translate(2.5 2.5) scale(0.0371)">
+      <path d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24V448h40c13.3 0 24-10.7 24-24V384h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3zM376 96a40 40 0 1 1 0 80 40 40 0 1 1 0-80z" fill={C} />
+    </g>
+  ),
+  corbeille: (
+    <g transform="translate(3.7 2.5) scale(0.0371)">
+      <path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z" fill={C} />
     </g>
   ),
   gauche: (

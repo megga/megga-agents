@@ -4,7 +4,7 @@ import { Menu } from "@base-ui/react/menu";
 import { useRouter } from "next/navigation";
 import { createContext, Fragment, useContext, useState } from "react";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
-import { Icone } from "@/components/admin/icones";
+import { Icone, type NomIcone } from "@/components/admin/icones";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TA } from "@/lib/admin/textes";
 
@@ -27,25 +27,33 @@ export function FenetresDossiers({ children }: { children: React.ReactNode }) {
 /** Vrai dans la coquille de l'admin. */
 export const useStyleDossiers = () => useContext(Dossiers);
 
-/** Un bouton plein, au bleu de la toile (règle ferme de Julien du 29.11.2026 : plus jamais le rouge d'avant). */
-export const PLEIN = "flex h-11 flex-none items-center justify-center rounded-full bg-bleu px-5 text-[14px] font-[500] text-on-bleu disabled:bg-champ-5 disabled:text-faint";
-/** Un bouton gris d'une fenêtre (.fen .btn2). */
-export const GRIS = "flex h-11 flex-none items-center justify-center rounded-full bg-champ-5 px-5 text-[14px] font-[500] text-ink hover:bg-trait-plein";
-/** Les mêmes, en petit (.kd-petit), sur une ligne ou dans le haut d'un bloc. */
-export const PETIT_PLEIN = "flex h-9 flex-none items-center justify-center rounded-full bg-bleu px-3.5 text-[13px] font-[500] text-on-bleu disabled:bg-champ disabled:text-faint";
-export const PETIT = "flex h-9 flex-none items-center justify-center rounded-full bg-champ px-3.5 text-[13px] font-[500] text-ink hover:bg-champ-survol disabled:text-faint";
-/** Un champ de fenêtre. */
-export const CHAMP = "h-[46px] w-full min-w-0 rounded-full bg-champ-5 px-[18px] text-[15px] text-ink outline-none placeholder:text-faint";
 /**
- * Une fenêtre comme celles de la toile (.fen) : sur l'élevé, 28 de marge, le titre en 22, l'ombre large ; plus haute que
- * l'écran, elle défile.
+ * Un bouton plein, au bleu de la toile (règle ferme de Julien du 29.11.2026 : plus jamais le rouge d'avant), aux mesures
+ * communes (28.11.2026) : 36 px de haut, 12 px de côté, Poppins 500 en 14 px.
  */
-export const FENETRE = "max-h-[calc(100dvh-2rem)] gap-[22px] overflow-y-auto rounded-2xl bg-eleve p-7 text-ink shadow-[0_40px_90px_var(--ombre)] sm:max-w-[400px]";
-export const TITRE = "text-[22px] leading-[28px] font-[500] tracking-[-0.6px]";
-/** Ce qu'une fenêtre dit sous son titre (la conséquence d'un geste, un secret montré une fois), en gris. */
-export const SOUS_TITRE = "-mt-3 text-[14px] leading-5 text-muted-ink";
+export const PLEIN = "flex h-9 flex-none items-center justify-center rounded-full bg-bleu px-3 text-[14px] font-[500] whitespace-nowrap text-on-bleu disabled:bg-champ-5 disabled:text-faint";
+/** Un bouton gris d'une fenêtre (.fen .ko-btn2), aux mêmes mesures. */
+export const GRIS = "flex h-9 flex-none items-center justify-center rounded-full bg-champ-5 px-3 text-[14px] font-[500] whitespace-nowrap text-ink hover:bg-trait-plein disabled:text-faint";
+/** Annuler, ou un geste discret à gauche du bas d'une fenêtre (.ko-lien) : un mot gris, sans fond. */
+export const LIEN = "flex h-9 flex-none items-center text-[14px] font-[500] whitespace-nowrap text-muted-ink hover:text-ink disabled:text-faint";
+/** Les mêmes sur une ligne ou dans le haut d'un bloc (.ko-btn2 sur une ligne) : aux mesures communes, sur l'aplat de la ligne. */
+export const PETIT_PLEIN = "flex h-9 flex-none items-center justify-center rounded-full bg-bleu px-3 text-[14px] font-[500] whitespace-nowrap text-on-bleu disabled:bg-champ disabled:text-faint";
+export const PETIT = "flex h-9 flex-none items-center justify-center rounded-full bg-champ px-3 text-[14px] font-[500] whitespace-nowrap text-ink hover:bg-champ-survol disabled:text-faint";
+/** Un champ de fenêtre (.ko-champ) : 40 px, arrondi 12, sans anneau au focus (console, Julien 02.12.2026). */
+export const CHAMP = "h-10 w-full min-w-0 rounded-xl bg-champ-5 px-3.5 text-[14px] text-ink outline-none placeholder:text-faint";
+/** Le nom d'un champ, au-dessus de lui (.kr-champ label). */
+export const ETIQUETTE = "text-[13px] leading-5 font-[500] text-muted-ink";
+/**
+ * Une fenêtre comme celles de la toile (.ko-fen) : 440 de large au plus, 28 de marge (22 et 18 au téléphone), arrondie de 24,
+ * 20 entre ses parties ; plus haute que l'écran, elle défile.
+ */
+export const FENETRE = "max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto rounded-[24px] bg-eleve p-7 text-ink shadow-[0_24px_48px_-12px_var(--ombre)] sm:max-w-[440px] max-[700px]:rounded-[20px] max-[700px]:px-[18px] max-[700px]:py-[22px]";
+/** Le titre d'une fenêtre, au milieu (titres centrés, Julien 02.12.2026). */
+export const TITRE = "text-center text-[20px] leading-7 font-[600] tracking-[-0.3px]";
+/** Ce qu'une fenêtre dit sous son titre (l'adresse où part un code), en gris. */
+export const SOUS_TITRE = "-mt-3 text-[13px] leading-5 text-muted-ink";
 /** Un bouton gris de la tête d'un dossier (Retirer, Renommer, Supprimer), comme .btn2 de la toile. */
-export const TETE = "flex h-11 flex-none items-center rounded-full bg-champ px-5 text-[14px] font-[500] hover:bg-champ-survol";
+export const TETE = "flex h-9 flex-none items-center rounded-full bg-champ px-3 text-[14px] font-[500] hover:bg-champ-survol";
 
 /**
  * Une fenêtre de la toile (.fen) : son titre, puis ce qu'elle porte (un formulaire et son bas). fige : elle ne se ferme ni par
@@ -62,7 +70,7 @@ export function Fenetre({ ouvert, onFermer, titre, fige = false, large = false, 
 }) {
   return (
     <Dialog open={ouvert} disablePointerDismissal={fige} onOpenChange={(o) => !o && !fige && onFermer()}>
-      <DialogContent showCloseButton={false} className={large ? FENETRE.replace("sm:max-w-[400px]", "sm:max-w-[560px]") : FENETRE}>
+      <DialogContent showCloseButton={false} className={large ? FENETRE.replace("sm:max-w-[440px]", "sm:max-w-[560px]") : FENETRE}>
         <DialogTitle className={TITRE}>{titre}</DialogTitle>
         {children}
       </DialogContent>
@@ -90,14 +98,14 @@ export function useGeste() {
 }
 
 /** La rangée du bas d'une fenêtre : les boutons à droite (règle de Julien du 27.11.2026), le bouton du geste au-dessus s'il faut passer à la ligne. */
-export const RANGEE_BAS = "flex flex-wrap-reverse items-center justify-end gap-2.5";
+export const RANGEE_BAS = "flex flex-wrap-reverse items-center justify-end gap-x-3 gap-y-2";
 
-/** Le bas d'une fenêtre : Annuler à gauche du geste, le geste plein à droite ; un lien discret tout à gauche (gauche). */
+/** Le bas d'une fenêtre (.ko-fin) : Annuler en mot gris à gauche du geste, le geste plein à droite ; un lien discret tout à gauche (gauche). */
 export function Bas({ onAnnuler, bouton, pret = true, envoi = false, gauche }: { onAnnuler: () => void; bouton: string; pret?: boolean; envoi?: boolean; gauche?: React.ReactNode }) {
   return (
     <div className={RANGEE_BAS}>
       {gauche && <div className="mr-auto">{gauche}</div>}
-      <button type="button" onClick={onAnnuler} className={GRIS}>{TA.annuler}</button>
+      <button type="button" onClick={onAnnuler} className={LIEN}>{TA.annuler}</button>
       <button type="submit" disabled={!pret || envoi} className={PLEIN}>{bouton}</button>
     </div>
   );
@@ -178,22 +186,28 @@ export function Pilules<T extends string>({ nom, valeurs, valeur, onChoix }: { n
   );
 }
 
-/** Un élément du menu « … » : un geste, en rouge s'il coupe ou retire ; separe : un trait avant lui. */
-export type ElementMenu = { texte: string; faire: () => void; rouge?: boolean; separe?: boolean };
+/** Un élément du menu « … » : un geste, en rouge s'il coupe ou retire ; separe : un trait avant lui ; son icône devant. */
+export type ElementMenu = { texte: string; faire: () => void; rouge?: boolean; separe?: boolean; icone?: NomIcone };
 
 /**
  * Le menu « … » d'une ligne ou d'une tête (toile, .kd-menu) : nos propres éléments, sans contour, ceux qui coupent en rouge
  * sous un trait. Le menu de Base UI le porte : au clavier, et à sa place à l'écran (au téléphone, une ligne range ses gestes
  * à gauche : le menu ne sort plus de l'écran). Choisir un élément le ferme avant le geste.
  */
-export function MenuPlus({ nom, elements }: { nom: string; elements: ElementMenu[] }) {
+/**
+ * survol : le « … » ne paraît qu'au survol de sa ligne (LigneBloc, group/ligne) ou au clavier, ouvert, et toujours sur un écran
+ * tactile (toile, .kr-plus ; Julien 17.11.2026 : les petites actions au survol).
+ */
+const AU_SURVOL = "opacity-0 transition-opacity duration-150 group-hover/ligne:opacity-100 group-focus-within/ligne:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 [@media(hover:none)]:opacity-100";
+
+export function MenuPlus({ nom, elements, survol = false }: { nom: string; elements: ElementMenu[]; survol?: boolean }) {
   if (!elements.length) return null;
   return (
     <Menu.Root>
       <Menu.Trigger
         aria-label={nom}
         title={nom}
-        className="grid size-10 flex-none place-items-center rounded-full text-muted-ink hover:bg-champ hover:text-ink data-popup-open:bg-champ data-popup-open:text-ink"
+        className={"grid size-9 flex-none place-items-center rounded-xl text-muted-ink hover:bg-champ hover:text-ink data-popup-open:bg-champ data-popup-open:text-ink " + (survol ? AU_SURVOL : "")}
       >
         <Icone nom="plusDe" />
       </Menu.Trigger>
@@ -208,8 +222,9 @@ export function MenuPlus({ nom, elements }: { nom: string; elements: ElementMenu
                 {x.separe && <Menu.Separator className="mx-2.5 my-1 h-(--fin) flex-none bg-(--trait)" />}
                 <Menu.Item
                   onClick={x.faire}
-                  className={"flex min-h-10 flex-none cursor-default items-center rounded-[10px] px-3 py-2 text-left text-[14px] outline-none select-none data-highlighted:bg-champ-5 " + (x.rouge ? "text-rouge" : "text-ink")}
+                  className={"flex min-h-10 flex-none cursor-default items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[14px] outline-none select-none data-highlighted:bg-champ-5 " + (x.rouge ? "text-rouge" : "text-ink")}
                 >
+                  {x.icone && <Icone nom={x.icone} className={"size-[18px] " + (x.rouge ? "" : "text-faint")} />}
                   {x.texte}
                 </Menu.Item>
               </Fragment>

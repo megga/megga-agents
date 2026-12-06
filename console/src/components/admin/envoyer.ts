@@ -6,10 +6,13 @@ export class RefusEnvoi extends Error {
   champs: ChampErreur[];
   /** Le statut de la réponse ; 0 sans réponse (le réseau) : l'issue du geste est alors inconnue. */
   statut: number;
-  constructor(message: string, champs: ChampErreur[] = [], statut = 0) {
+  /** Le geste attend la preuve d'identité de moins de 10 minutes (403 { preuve: true }) : la fenêtre de la preuve, puis le geste. */
+  preuve: boolean;
+  constructor(message: string, champs: ChampErreur[] = [], statut = 0, preuve = false) {
     super(message);
     this.champs = champs;
     this.statut = statut;
+    this.preuve = preuve;
   }
 }
 
@@ -29,10 +32,10 @@ export async function envoyer<T>(url: string, methode: "POST" | "PUT" | "PATCH" 
     throw new RefusEnvoi(TA.erreurInterne);
   }
   if (r.status === 204) return null;
-  const c = (await r.json().catch(() => null)) as { erreur?: unknown; champs?: unknown } | null;
+  const c = (await r.json().catch(() => null)) as { erreur?: unknown; champs?: unknown; preuve?: unknown } | null;
   if (!r.ok) {
     const champs = Array.isArray(c?.champs) ? c.champs.filter(estChamp) : [];
-    throw new RefusEnvoi(typeof c?.erreur === "string" && c.erreur ? c.erreur : TA.erreurInterne, champs, r.status);
+    throw new RefusEnvoi(typeof c?.erreur === "string" && c.erreur ? c.erreur : TA.erreurInterne, champs, r.status, r.status === 403 && c?.preuve === true);
   }
   return c as T;
 }
@@ -41,6 +44,9 @@ export async function envoyer<T>(url: string, methode: "POST" | "PUT" | "PATCH" 
 export function refusDe(e: unknown): { erreur: string; champs: ChampErreur[] } {
   return { erreur: e instanceof Error && e.message ? e.message : TA.erreurInterne, champs: e instanceof RefusEnvoi ? e.champs : [] };
 }
+
+/** Un refus qui attend la preuve d'identité (403 { preuve: true }). */
+export const refusPreuve = (e: unknown) => e instanceof RefusEnvoi && e.preuve;
 
 /** Un refus net (400 à 499) : rien n'a été fait ; sans réponse ou sur une panne (500 et plus), l'issue reste inconnue. */
 export const refusNet = (e: unknown) => e instanceof RefusEnvoi && e.statut >= 400 && e.statut < 500;
