@@ -1,11 +1,23 @@
-import { redirect } from "next/navigation";
+import { peutCreerClient } from "@/lib/admin/acces";
+import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { gardePage } from "@/lib/admin/garde";
+import { TA } from "@/lib/admin/textes";
+import { NouvelleEntreprise, type Creation } from "./nouvelle";
 
-// Entreprises (toile Console MEGGA) : l'adresse de la barre ; l'écran n'est pas encore migré, elle mène aux Clients d'ici là.
-// Le lot de l'écran Entreprises remplace cette page.
-export default async function PageEntreprises() {
-  await gardePage("clients.voir");
-  redirect("/admin/clients");
+// La place du dossier quand aucune entreprise n'est choisie (la liste est dans layout.tsx) : rien, ou la fenêtre « Nouvelle
+// entreprise » (?nouveau=1) pour qui peut créer.
+
+/** Ce que la fenêtre propose. Les modèles ou les zones illisibles : seule la configuration collée est offerte, et l'on dit pourquoi. */
+async function creation(): Promise<Creation> {
+  const [g, c] = await Promise.all([ouRefus(atelier.gabarits()), ouRefus(atelier.catalogue())]);
+  if (g instanceof RefusChamps || c instanceof RefusChamps) return { gabarits: [], zones: [], avertissement: TA.modelesIllisibles };
+  return { gabarits: g.gabarits.map((x) => ({ id: x.id, titre: x.titre })), zones: c.zones, avertissement: null };
+}
+
+export default async function PageEntreprises({ searchParams }: PageProps<"/admin/entreprises">) {
+  const a = await gardePage("clients.voir");
+  const nouveau = (await searchParams).nouveau === "1" && peutCreerClient(a);
+  return nouveau ? <NouvelleEntreprise creation={await creation()} /> : null;
 }
 
 export const instant = false;

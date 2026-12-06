@@ -186,7 +186,7 @@ describe("les adresses d'avant des alertes", () => {
       etat.qui = "exploitant";
       await expect(avant()).rejects.toThrow("redirect:/admin/reglages/alertes");
       etat.qui = "limite";
-      await expect(avant()).rejects.toThrow("redirect:/admin/clients");
+      await expect(avant()).rejects.toThrow("redirect:/admin/entreprises");
     }
   });
 });

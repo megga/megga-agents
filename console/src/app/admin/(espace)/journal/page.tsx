@@ -201,7 +201,7 @@ function DossierGeste({ l, noms, agents, niveau, retour, maintenant }: { l: Lign
       niveau={niveau}
     >
       {client && (
-        <Link href={`/admin/clients/${encodeURIComponent(client)}`} className="flex items-center gap-3.5 rounded-2xl bg-bg px-3.5 py-3 text-ink transition-colors hover:bg-champ">
+        <Link href={`/admin/entreprises/${encodeURIComponent(client)}`} className="flex items-center gap-3.5 rounded-2xl bg-bg px-3.5 py-3 text-ink transition-colors hover:bg-champ">
           <span aria-hidden className="grid size-11 flex-none place-items-center rounded-full bg-ink text-[16px] font-[600] text-bg">{initiale(noms.clients.get(client) ?? client)}</span>
           <span className="flex min-w-0 flex-1 flex-col">
             <b className="truncate text-[15px] leading-[22px] font-[500]">{noms.clients.get(client) ?? client}</b>

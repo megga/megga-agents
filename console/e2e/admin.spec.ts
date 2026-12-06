@@ -7,6 +7,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { DROITS_EXTERNE } from "../src/lib/admin/droits";
 import { TS } from "../src/lib/admin/textes-securite";
 import { TA } from "../src/lib/admin/textes";
+import { TE } from "../src/lib/admin/textes-entreprises";
 import { T } from "../src/lib/textes";
 import { TC } from "../src/lib/textes-clone";
 import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
@@ -114,7 +115,13 @@ async function section(page: Page, nom: string) {
 }
 /** Une carte du bento de la Vue d'ensemble, par son étiquette. */
 const carte = (page: Page, nom: string) => page.getByRole("region", { name: nom, exact: true });
-const titre = (page: Page, nom: string) => page.getByRole("heading", { name: nom, level: 1, exact: true });
+/** Le titre d'une page, que précède le nombre de ses éléments quand elle en a (« 6 Entreprises »). */
+const titre = (page: Page, nom: string) =>
+  page.getByRole("heading", { name: new RegExp(`^(?:[\\d']+ )?${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), level: 1 });
+/** Le nom d'une entreprise en tête de son dossier, qui s'ouvre au-dessus de la liste (son titre, « Entreprises », reste le h1). */
+const dossierDe = (page: Page, nom: string) => page.getByRole("heading", { name: nom, level: 2, exact: true });
+/** La carte d'une entreprise dans la liste : son nom, son agent, son état et son pays forment le lien. */
+const carteDe = (page: Page, nom: string) => page.getByRole("link").filter({ has: page.getByText(nom, { exact: true }) });
 
 /** La page ne défile pas de côté : ni le document, ni la zone de la page à droite du rail. */
 const deborde = (page: Page) =>
@@ -151,12 +158,12 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await page.screenshot({ path: "captures/admin-invitation.png", fullPage: true });
   await rejoindre(page, lien, SUPERADMIN_ESSAI);
 
-  // La vue d'ensemble en bento, d'après le relevé chiffré : la santé, dont les clients à surveiller mènent aux Clients ; jamais
+  // La vue d'ensemble en bento, d'après le relevé chiffré : la santé, dont les clients à surveiller mènent aux Entreprises ; jamais
   // l'argent (lot D2).
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
   const sante = carte(page, TA.sante);
   await expect(sante).toBeVisible({ timeout: 15_000 });
-  await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.panne() })).toHaveAttribute("href", "/admin/clients"); // une panne de transmission dure
+  await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.panne() })).toHaveAttribute("href", "/admin/entreprises"); // une panne de transmission dure
   await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.silencieux() })).toBeVisible();
   await expect(carte(page, TA.conversations)).toBeVisible();
   await expect(page.getByText(TA.cout, { exact: true })).toHaveCount(0);
@@ -173,12 +180,12 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
 
   // La boulangerie : sa fiche, puis ses versions.
   await (await section(page, TA.entreprises)).click();
-  await expect(titre(page, TA.clients)).toBeVisible();
-  await page.getByRole("link", { name: BOULANGERIE.entreprise, exact: true }).click();
-  await expect(titre(page, BOULANGERIE.entreprise)).toBeVisible();
+  await expect(titre(page, TA.entreprises)).toBeVisible();
+  await carteDe(page, BOULANGERIE.entreprise).click();
+  await expect(dossierDe(page, BOULANGERIE.entreprise)).toBeVisible();
   await page.screenshot({ path: "captures/admin-client.png", fullPage: true });
   await page.getByRole("link", { name: TA.versions, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/clients/${BOULANGERIE.id}/versions$`));
+  await expect(page).toHaveURL(new RegExp(`/admin/entreprises/${BOULANGERIE.id}/versions$`));
 
   // Un brouillon d'après la version en service : valider montre ce qui changerait, puis le créer l'ouvre.
   await expect(page.getByText(TA.dApresEnService(1))).toBeVisible();
@@ -222,7 +229,7 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(titre(page, TA.actionsJournal["clients.activer"])).toBeVisible();
   const geste = page.getByRole("article", { name: TA.actionsJournal["clients.activer"] });
   await expect(geste).toContainText(TA.reussi);
-  await expect(geste.getByRole("link", { name: new RegExp(BOULANGERIE.entreprise) })).toHaveAttribute("href", `/admin/clients/${BOULANGERIE.id}`);
+  await expect(geste.getByRole("link", { name: new RegExp(BOULANGERIE.entreprise) })).toHaveAttribute("href", `/admin/entreprises/${BOULANGERIE.id}`);
   // La recherche passe par l'adresse ; un mot sans geste vide la liste.
   await page.getByRole("searchbox", { name: TA.chercherGeste }).fill("aucun-geste-ainsi");
   await expect(page.getByText(TA.aucunGesteTrouve)).toBeVisible();
@@ -312,7 +319,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await expect(externe).toHaveURL(new RegExp(`^${new URL(baseURL!).origin}/admin/connexion$`));
 
   // L'admin lui est fermée : chaque page le renvoie à son espace, sans jamais dessiner le rail de l'admin ni rien d'un autre client.
-  for (const adresse of ["/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte", "/admin/reglages/compte"]) {
+  for (const adresse of ["/admin/entreprises", `/admin/entreprises/${BOULANGERIE.id}/argent`, "/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte", "/admin/reglages/compte"]) {
     await externe.goto(`${APP}${adresse}`);
     await expect(externe, adresse).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
     await expect(rail(externe)).toHaveCount(0);
@@ -381,11 +388,11 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   // double authentification, sa dernière connexion ; il le suspend par le « … » de sa ligne, avec un motif.
   const { contexte: chef, page } = await superadmin(browser, baseURL);
   await page.goto("/admin/comptes");
-  await expect(page).toHaveURL(/\/admin\/clients$/);
-  await page.getByRole("link", { name: GARAGE.entreprise, exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/entreprises$/);
+  await carteDe(page, GARAGE.entreprise).click();
   await page.getByRole("main").getByRole("link", { name: TA.acces, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/clients/${GARAGE.id}/acces$`));
-  const dossier = page.getByRole("article", { name: GARAGE.entreprise });
+  await expect(page).toHaveURL(new RegExp(`/admin/entreprises/${GARAGE.id}/acces$`));
+  const dossier = page.getByRole("region", { name: GARAGE.entreprise });
   await expect(dossier).toContainText(TA.compteEtat(EXTERNE_ESSAI.courriel, TA.sansDoubleAuthentification));
   await page.screenshot({ path: "captures/admin-acces.png", fullPage: true });
   await dossier.getByRole("button", { name: TA.gestesPour(EXTERNE_ESSAI.nom) }).click();
@@ -410,12 +417,13 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   await seConnecter();
   await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
 
-  // Le pays du garage, dans notre liste dessinée (lot D6) : « Changer », la Suisse dans la liste, la question, Enregistrer.
-  await dossier.getByRole("combobox", { name: TA.choisirPays }).click();
-  await page.getByRole("option", { name: "Suisse", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText(TA.paysQuestion("Suisse"));
-  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
-  await expect(dossier.getByText("Suisse", { exact: true }).first()).toBeVisible();
+  // Le pays du garage, en puce dans l'en-tête du dossier (toile, Entreprises) : la puce ouvre notre liste dessinée, la Suisse
+  // s'y choisit sans question (un simple choix), le toast le dit.
+  const puce = dossier.getByRole("button", { name: TE.paysDuClient, exact: true });
+  await puce.click();
+  await dossier.getByRole("option").filter({ hasText: /^Suisse$/ }).click();
+  await expect(page.getByText(TE.paysEnregistre, { exact: true })).toBeVisible();
+  await expect(puce).toHaveText("Suisse");
   await expect(dossier.getByText("France", { exact: true })).toHaveCount(0);
   await contexte.close();
   await chef.close();
@@ -432,9 +440,9 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   expect(barre?.y).toBeCloseTo(0, 0);
   expect(barre?.height).toBeCloseTo(64, 0);
   expect(await deborde(page)).toBe(false);
-  // Les sections de la barre, chacune vers sa page (Entreprises mène aux Clients tant que l'écran n'est pas migré).
+  // Les sections de la barre, chacune vers sa page.
   const sections: [string, string][] = [
-    [TA.entreprises, TA.clients],
+    [TA.entreprises, TA.entreprises],
     [TA.vueEnsemble, TA.vueEnsemble],
     [TA.argent, TA.argent],
     [TA.journal, TA.journal],
@@ -473,19 +481,19 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
     await expect(titre(page, TA.tarifs)).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TA.tarifs);
 
-    // Chaque onglet de la fiche d'un client installé hors Cloudflare mène à sa page. Trop nombreux pour un téléphone, ils
+    // Chaque onglet du dossier d'une entreprise installée hors Cloudflare mène à sa page. Trop nombreux pour un téléphone, ils
     // restent sur une seule ligne qui défile du doigt (toile ; choix de Julien, lot D6), sans faire défiler la page de côté.
-    await page.goto(`/admin/clients/${CHALET.id}`);
-    await expect(titre(page, CHALET.entreprise)).toBeVisible();
+    await page.goto(`/admin/entreprises/${CHALET.id}`);
+    await expect(dossierDe(page, CHALET.entreprise)).toBeVisible();
     const onglets = page.getByRole("main").getByRole("navigation").filter({ has: page.getByRole("link", { name: TA.installation, exact: true }) });
     expect((await onglets.boundingBox())?.height).toBeLessThan(50);
-    for (const onglet of [TA.suivi, TA.alertes, TA.versions, TA.acces, TA.installation]) {
+    for (const onglet of [TA.suivi, TE.agent, TA.versions, TA.acces, TE.applications, TA.argent, TA.installation]) {
       const lien = page.getByRole("main").getByRole("link", { name: onglet, exact: true });
       await lien.scrollIntoViewIfNeeded();
       await expect(lien).toBeInViewport();
       await lien.click();
       await expect(lien).toHaveAttribute("aria-current", "page");
-      await expect(titre(page, CHALET.entreprise)).toBeVisible();
+      await expect(dossierDe(page, CHALET.entreprise)).toBeVisible();
       await sansDefilement(onglet);
     }
   }

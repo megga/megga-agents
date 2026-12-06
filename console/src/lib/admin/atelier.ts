@@ -253,7 +253,7 @@ export function tailleGarde(): number {
  * valeur réussie est servie tout de suite et une seule relecture part derrière ; elle prend sa place si elle réussit, sinon
  * l'ancienne reste jusqu'à son âge maximal (ageMax). Une écriture faite pendant la relecture (oublier) écarte ce qu'elle rapporte.
  */
-async function lire<T>(chemin: string): Promise<T> {
+export async function lire<T>(chemin: string): Promise<T> {
   const url = adresse() + chemin;
   const maintenant = Date.now();
   for (const [cle, g] of gardees) if (maintenant - g.quand >= ageMax(cle)) gardees.delete(cle); // les périmées s'en vont
@@ -286,7 +286,7 @@ function relire(url: string, g: Gardee): void {
 }
 
 /** Une écriture : jamais gardée, et elle oublie les lectures gardées, réussie ou non. */
-async function ecrire<T>(chemin: string, methode: Exclude<Methode, "GET">, corps?: unknown, attente?: number): Promise<T> {
+export async function ecrire<T>(chemin: string, methode: Exclude<Methode, "GET">, corps?: unknown, attente?: number): Promise<T> {
   try {
     return await appel<T>(adresse() + chemin, methode, corps, attente);
   } finally {

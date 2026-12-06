@@ -48,7 +48,7 @@ function Court({ l, children, geste }: { l: LigneArgent; children: React.ReactNo
     <div className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
       <span aria-hidden className="grid size-9 place-items-center rounded-full bg-ink text-[14px] font-[600] text-bg">{initiale(l.nom)}</span>
       <span className="flex min-w-0 flex-col gap-1.5">
-        <Link href={`/admin/clients/${encodeURIComponent(l.client)}`} className="truncate text-[14px] leading-5 font-[500] text-ink hover:underline">{l.nom}</Link>
+        <Link href={`/admin/entreprises/${encodeURIComponent(l.client)}`} className="truncate text-[14px] leading-5 font-[500] text-ink hover:underline">{l.nom}</Link>
         {children}
       </span>
       {geste ?? <span />}
@@ -161,7 +161,7 @@ export async function DossierMois({ a, niveau }: { a: Acces; niveau: "h1" | "h2"
         {m.lignes.length ? m.lignes.map((l) => (
           <div key={l.client} className="grid min-h-11 grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] items-center gap-3 text-[14px] @max-[700px]:grid-cols-[minmax(0,1fr)_auto_auto]">
             <span className="flex min-w-0 flex-col">
-              <Link href={`/admin/clients/${encodeURIComponent(l.client)}`} className="truncate font-[500] text-ink hover:underline">{l.nom}</Link>
+              <Link href={`/admin/entreprises/${encodeURIComponent(l.client)}`} className="truncate font-[500] text-ink hover:underline">{l.nom}</Link>
               <span className={"truncate text-[12.5px] " + (l.forfait ? "text-muted-ink" : "text-warn")}>
                 {l.forfait ? `${l.forfait.nom}, ${TA.rythmes[l.rythme].toLowerCase()}, ${TA.statutsAbonnement[l.statut].toLowerCase()}` : TA.forfaitRetire}
               </span>

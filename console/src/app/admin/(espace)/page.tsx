@@ -56,7 +56,7 @@ async function CartesMoteur({ jours, a, carteConsole: avecConsole }: { jours: Jo
           {b.sante.etats.length > 0 && (
             <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
               {b.sante.etats.map((e) => (
-                <Link key={e.sante} href="/admin/clients" className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-bg px-3 text-[13px] text-muted-ink transition-colors hover:bg-champ">
+                <Link key={e.sante} href="/admin/entreprises" className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-bg px-3 text-[13px] text-muted-ink transition-colors hover:bg-champ">
                   <b className={"font-[600] tabular-nums " + COULEUR_ETAT[e.sante]}>{TA.nombre(e.nombre)}</b>
                   {TA.etatsVue[e.sante](e.nombre)}
                 </Link>

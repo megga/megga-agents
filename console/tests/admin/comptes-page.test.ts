@@ -109,11 +109,11 @@ describe("les adresses d'avant des Comptes", () => {
   it("la liste mène aux Clients ; un compte, au dossier qui le tient", async () => {
     await titulaireClone();
     etat.qui = "chef";
-    await expect(PageComptes()).rejects.toThrow("redirect:/admin/clients");
-    await expect(fiche("invite")).rejects.toThrow("redirect:/admin/clients/garage-essai/acces"); // un externe : l'onglet Accès de son client
+    await expect(PageComptes()).rejects.toThrow("redirect:/admin/entreprises");
+    await expect(fiche("invite")).rejects.toThrow("redirect:/admin/entreprises/garage-essai/acces"); // un externe : l'onglet Accès de son client
     await expect(fiche("exploitant")).rejects.toThrow("redirect:/admin/equipe/membres/exploitant"); // l'équipe : son dossier
     await expect(fiche("clone")).rejects.toThrow("redirect:/admin/clones?id=t_abc123"); // un clone : sa fiche
-    await expect(fiche("c")).rejects.toThrow("redirect:/admin/clients"); // sans dossier : les Clients
+    await expect(fiche("c")).rejects.toThrow("redirect:/admin/entreprises"); // sans dossier : les Clients
   });
 
   it("sans comptes.voir : 404 ; sans le droit du dossier qui le tient, les Clients", async () => {
@@ -128,9 +128,9 @@ describe("les adresses d'avant des Comptes", () => {
       await expect(fiche("c"), qui).rejects.toThrow("404");
     }
     const lecteur = acces({ droits: ["clients.voir", "comptes.voir"] });
-    expect(await maisonDuCompte(etat.db, lecteur, "exploitant")).toBe("/admin/clients"); // sans equipe.gerer
-    expect(await maisonDuCompte(etat.db, lecteur, "clone")).toBe("/admin/clients"); // sans clones.voir
-    expect(await maisonDuCompte(etat.db, acces({ droits: ["clients.voir", "comptes.voir"], perimetre: ["boulangerie-essai"] }), "invite")).toBe("/admin/clients");
+    expect(await maisonDuCompte(etat.db, lecteur, "exploitant")).toBe("/admin/entreprises"); // sans equipe.gerer
+    expect(await maisonDuCompte(etat.db, lecteur, "clone")).toBe("/admin/entreprises"); // sans clones.voir
+    expect(await maisonDuCompte(etat.db, acces({ droits: ["clients.voir", "comptes.voir"], perimetre: ["boulangerie-essai"] }), "invite")).toBe("/admin/entreprises");
     // Sans clients.voir, ni la liste ni les dossiers des clients : la vue d'ensemble.
     for (const id of ["invite", "exploitant", "c"]) expect(await maisonDuCompte(etat.db, acces({ droits: ["comptes.voir"] }), id), id).toBe("/admin");
   });
