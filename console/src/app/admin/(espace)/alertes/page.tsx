@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { voitReglesAlertes } from "@/lib/admin/acces";
+import { peut, voitReglesAlertes } from "@/lib/admin/acces";
 import { gardePage } from "@/lib/admin/garde";
 
-// L'adresse d'avant le lot D5 : les règles des alertes sont dans les Réglages (pour un périmètre complet) ; les alertes d'un
-// client, dans son dossier, et la liste des Clients met les soucis en tête.
-export default async function AvantD5() {
-  redirect(voitReglesAlertes(await gardePage()) ? "/admin/reglages/alertes" : "/admin/clients");
+// L'adresse d'avant : les liens des e-mails d'alerte (atelier) y mènent. Ce qui demande un regard est dans Santé
+// (06.12.2026) ; sans clients.voir, les règles des alertes dans les Réglages (périmètre complet), sinon la Vue d'ensemble.
+export default async function AlertesAvant() {
+  const a = await gardePage();
+  redirect(peut(a, "clients.voir") ? "/admin/sante" : voitReglesAlertes(a) ? "/admin/reglages/alertes" : "/admin");
 }
 
 export const instant = false;

@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GestesCompte } from "@/app/admin/(espace)/clones/compte";
 import PageCompte from "@/app/admin/(espace)/comptes/[id]/page";
 import PageComptes from "@/app/admin/(espace)/comptes/page";
-import { MenuCompte } from "@/components/admin/gestes-compte";
-import { DossierMembre } from "@/app/admin/(espace)/equipe/dossiers";
+import { GestesFicheMembre } from "@/app/admin/(espace)/equipe/gestes";
+import { FicheMembre } from "@/app/admin/(espace)/equipe/dossiers";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import PageJournal from "@/app/admin/(espace)/journal/page";
 import { Barres } from "@/components/admin/barres";
@@ -109,11 +109,11 @@ describe("les adresses d'avant des Comptes", () => {
   it("la liste mène aux Clients ; un compte, au dossier qui le tient", async () => {
     await titulaireClone();
     etat.qui = "chef";
-    await expect(PageComptes()).rejects.toThrow("redirect:/admin/clients");
-    await expect(fiche("invite")).rejects.toThrow("redirect:/admin/clients/garage-essai/acces"); // un externe : l'onglet Accès de son client
+    await expect(PageComptes()).rejects.toThrow("redirect:/admin/entreprises");
+    await expect(fiche("invite")).rejects.toThrow("redirect:/admin/entreprises/garage-essai/acces"); // un externe : l'onglet Accès de son client
     await expect(fiche("exploitant")).rejects.toThrow("redirect:/admin/equipe/membres/exploitant"); // l'équipe : son dossier
     await expect(fiche("clone")).rejects.toThrow("redirect:/admin/clones?id=t_abc123"); // un clone : sa fiche
-    await expect(fiche("c")).rejects.toThrow("redirect:/admin/clients"); // sans dossier : les Clients
+    await expect(fiche("c")).rejects.toThrow("redirect:/admin/entreprises"); // sans dossier : les Clients
   });
 
   it("sans comptes.voir : 404 ; sans le droit du dossier qui le tient, les Clients", async () => {
@@ -128,9 +128,9 @@ describe("les adresses d'avant des Comptes", () => {
       await expect(fiche("c"), qui).rejects.toThrow("404");
     }
     const lecteur = acces({ droits: ["clients.voir", "comptes.voir"] });
-    expect(await maisonDuCompte(etat.db, lecteur, "exploitant")).toBe("/admin/clients"); // sans equipe.gerer
-    expect(await maisonDuCompte(etat.db, lecteur, "clone")).toBe("/admin/clients"); // sans clones.voir
-    expect(await maisonDuCompte(etat.db, acces({ droits: ["clients.voir", "comptes.voir"], perimetre: ["boulangerie-essai"] }), "invite")).toBe("/admin/clients");
+    expect(await maisonDuCompte(etat.db, lecteur, "exploitant")).toBe("/admin/entreprises"); // sans equipe.gerer
+    expect(await maisonDuCompte(etat.db, lecteur, "clone")).toBe("/admin/entreprises"); // sans clones.voir
+    expect(await maisonDuCompte(etat.db, acces({ droits: ["clients.voir", "comptes.voir"], perimetre: ["boulangerie-essai"] }), "invite")).toBe("/admin/entreprises");
     // Sans clients.voir, ni la liste ni les dossiers des clients : la vue d'ensemble.
     for (const id of ["invite", "exploitant", "c"]) expect(await maisonDuCompte(etat.db, acces({ droits: ["comptes.voir"] }), id), id).toBe("/admin");
   });
@@ -138,7 +138,8 @@ describe("les adresses d'avant des Comptes", () => {
 
 describe("les gestes d'un compte, dans le dossier qui le tient", () => {
   it("un membre de l'équipe : le « … » de son dossier, à qui en a la main (un superadmin, jamais pour soi)", async () => {
-    const menu = async (cible: string) => elements(await DossierMembre({ a: acces({ superadmin: true, utilisateur: "chef" }), id: cible, niveau: "h1" }), MenuCompte);
+    // Les gestes du compte passent à la fiche (le même « … » que Retirer de l'équipe) : ceux que le membre a la main de faire.
+    const menu = async (cible: string) => elements(await FicheMembre({ a: acces({ superadmin: true, utilisateur: "chef" }), id: cible }), GestesFicheMembre).map((e) => ({ props: { c: e.props.compte } })).filter((e) => e.props.c);
     expect((await menu("exploitant"))[0].props.c).toMatchObject({ id: "exploitant", main: true, deuxFacteurs: false });
     expect(await menu("chef")).toEqual([]); // le sien
     expect(await menu("invite")).toEqual([]); // un externe : ses gestes sont dans l'onglet Accès de son client
@@ -176,57 +177,42 @@ describe("les gestes sur un compte", () => {
   });
 });
 
-describe("la carte Console de la vue d'ensemble", () => {
-  /** Un chiffre de la carte Console, d'après son nom (le chiffre, puis son nom dessous). */
-  const chiffre = (h: string, nom: string) => new RegExp(`<b[^>]*>([^<]*)</b><span[^>]*>${nom}</span>`).exec(h)?.[1];
-  /** Les barres des messages, jour par jour. */
-  const messages = (h: string) => new RegExp(`<ul aria-label="${TA.messages}"[^>]*>(.*?)</ul>`).exec(h)?.[1];
+describe("la vue d'ensemble, sans la carte Console", () => {
+  // La toile (Vue.dc.html, 06.12.2026) a retiré la carte Console : ni comptes, ni agents, ni messages, ni inscriptions.
+  const sansConsole = (h: string) => {
+    expect(h).not.toContain(`aria-label="${TA.console}"`);
+    expect(h).not.toMatch(/\d+ inscriptions?</);
+  };
 
-  it("avec comptes.voir : comptes, agents, messages de la période, inscriptions, et les messages jour par jour", async () => {
+  it("avec comptes.voir et clients.voir : les cartes de l'activité, sans la carte Console", async () => {
     etat.qui = "lecteur";
-    const h = await html(await vue());
-    expect(chiffre(h, TA.comptes)).toBe("7");
-    expect(chiffre(h, TA.agents)).toBe("1");
-    expect(chiffre(h, TA.messages)).toBe("2");
-    expect(h).toContain(`aria-label="${TA.console}"`);
-    expect(h).toMatch(/\d+ inscriptions?</);
-    // Sept jours (?jours=7) ; aujourd'hui, deux messages, au jour de Zurich comme la page : entre minuit à Zurich et minuit UTC, le jour
-    // UTC serait celui de la veille.
-    const barres = messages(h) ?? "";
-    expect(barres.match(/<li[ >]/g)).toHaveLength(7);
-    const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date());
-    expect(barres).toContain(TA.jourBarre(TA.jour(aujourdhui), "2"));
+    sansConsole(await html(await vue()));
   });
 
-  it("comptes.voir sans clients.voir : la période et la carte Console, sans lire l'atelier", async () => {
+  it("comptes.voir sans clients.voir ni clones.voir : le titre seul, sans lire l'atelier", async () => {
     etat.qui = "compteur";
     const h = await html(await vue());
-    expect(chiffre(h, TA.comptes)).toBe("7");
-    expect(h).toContain(`aria-label="${TA.periode}"`);
+    expect(h).toContain(enHtml(TA.vueEnsemble));
+    sansConsole(h);
     expect(etat.appels).toEqual([]);
   });
 
-  it("sans comptes.voir (un membre limité aux clients) : ni carte, ni total, ni barres des messages", async () => {
+  it("un membre limité aux clients : sans carte Console non plus", async () => {
     etat.qui = "suiveur";
-    const h = await html(await vue());
-    expect(chiffre(h, TA.comptes)).toBeUndefined();
-    expect(chiffre(h, TA.agents)).toBeUndefined();
-    expect(h).not.toContain(`aria-label="${TA.console}"`);
-    expect(h).not.toMatch(/\d+ inscriptions?</);
-    expect(messages(h)).toBeUndefined();
+    sansConsole(await html(await vue()));
   });
 });
 
 describe("le Journal, qui note les gestes sur les comptes", () => {
-  it("chaque geste en ligne, rangé par jour ; le plus récent ouvert à côté, avec son résultat et son détail en clé, valeur", async () => {
+  it("chaque geste en ligne, rangé par jour ; le plus récent ouvert à côté, avec son détail en clé, valeur", async () => {
     etat.qui = "chef";
     await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:c", resultat: "ok",
       detail: { motif: "Un motif assez long pour remplir la colonne du détail du journal" } });
     const h = await html(await PageJournal({ searchParams: Promise.resolve({}) } as never));
-    expect(h).toContain(`<h1 class="m-0 min-w-0 flex-1 truncate`);
+    expect(h).toContain(`<h1>${TA.journal}</h1>`);
     expect(h).toContain(enHtml(TA.aujourdhui));
     expect(h).toContain(enHtml(TA.actionsJournal["comptes.suspendu"]));
-    expect(h).toContain(TA.reussi);
+    expect(h).not.toContain(TA.reussi); // le résultat ne se dit que pour un refus (toile, Journal.dc.html)
     expect(h).toContain("Un motif assez long pour remplir la colonne du détail du journal");
     expect(h).toContain('href="/admin/journal?g=1"');
     expect(h).not.toMatch(/[\s"]w-\[340px\]/);
@@ -239,7 +225,6 @@ describe("le Journal, qui note les gestes sur les comptes", () => {
     await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:c", resultat: "ok", detail: { motif: "Essai" } });
     const h = await html(await PageJournal({ searchParams: Promise.resolve({ g: "1" }) } as never));
     expect(h).toContain("t_abc123");
-    expect(h).toContain("Garage du Lac");
     expect(h).not.toContain("Camille");
     expect(h).not.toContain("camille@exemple.test");
   });

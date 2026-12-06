@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { messageErreur } from "@/app/connexion/erreurs";
-import { BasEquipe, BOUTON2_EQUIPE, BOUTON_EQUIPE, CHAMP_EQUIPE, ErreurEquipe, ETIQUETTE_EQUIPE, Ou, TITRE_EQUIPE } from "@/components/admin/cadre-equipe";
+import { BasEquipe, BOUTON2_EQUIPE, BOUTON_EQUIPE, CHAMP_EQUIPE, EnAttente, ErreurEquipe, ETIQUETTE_EQUIPE, Ou, TITRE_EQUIPE } from "@/components/admin/cadre-equipe";
 import { Label } from "@/components/ui/label";
 import { authEquipe } from "@/lib/admin/auth-equipe";
 import { T } from "@/lib/textes";
@@ -22,6 +22,8 @@ export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
   // repos, puis envoi (« Connexion en cours »), puis connecte (« Connecté ») le temps que la page suivante arrive.
   const [etape, setEtape] = useState<"repos" | "envoi" | "connecte">("repos");
+  // La roue tourne dans le bouton du geste en cours : la clé d'accès, ou « Se connecter ».
+  const [cle, setCle] = useState(false);
   const router = useRouter();
   // Next garde la page quittée, cachée, avec son état : revenue à l'écran, ses boutons ne restent pas pris.
   useEffect(() => () => setEtape("repos"), []);
@@ -29,6 +31,7 @@ export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
   /** La clé d'accès : sans mot de passe ni code. Renoncer dans le navigateur ne dit rien. */
   async function avecCle() {
     setErreur(null);
+    setCle(true);
     setEtape("envoi");
     const { error } = await authEquipe.signIn.passkey();
     if (error) {
@@ -44,6 +47,7 @@ export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
   async function valider(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
+    setCle(false);
     setEtape("envoi");
     const { data, error } = await authEquipe.signIn.email({ email: courriel.trim(), password: motDePasse });
     if (error) {
@@ -65,11 +69,11 @@ export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
     <>
       <h1 className={TITRE_EQUIPE}>{T.connexionTitre}</h1>
       <button type="button" disabled={etape !== "repos"} className={BOUTON2_EQUIPE + " w-full"} onClick={avecCle}>
-        {T.avecCle}
+        <EnAttente occupe={etape !== "repos" && cle} etat={etape === "connecte" ? T.connecte : T.connexionEnCours}>{T.avecCle}</EnAttente>
       </button>
       <Ou texte={T.ou} />
 
-      <form onSubmit={valider} className="flex flex-col gap-3.5">
+      <form onSubmit={valider} className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="entree-courriel" className={ETIQUETTE_EQUIPE}>{T.courriel}</Label>
           <input id="entree-courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP_EQUIPE} />
@@ -87,10 +91,10 @@ export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
           />
         </div>
         <ErreurEquipe texte={erreur} />
-        <div className="mt-2">
+        <div className="mt-1.5">
           <BasEquipe>
             <button type="submit" disabled={etape !== "repos"} aria-live="polite" className={BOUTON_EQUIPE}>
-              {etape === "connecte" ? T.connecte : etape === "envoi" ? T.connexionEnCours : T.seConnecter}
+              <EnAttente occupe={etape !== "repos" && !cle} etat={etape === "connecte" ? T.connecte : T.connexionEnCours}>{T.seConnecter}</EnAttente>
             </button>
           </BasEquipe>
         </div>

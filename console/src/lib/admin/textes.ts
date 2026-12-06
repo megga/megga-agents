@@ -56,6 +56,36 @@ export const TA = {
   reglages: "Réglages",
   sousPages: "Pages de la section",
   retourClients: "Clients",
+  // La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026), mot pour mot : deux groupes, la recherche en tête, le
+  // compte et la bascule du thème en bas
+  railConsole: "La console",
+  entreprises: "Entreprises",
+  clones: "Clones",
+  groupeMegga: "MEGGA",
+  chercher: "Chercher",
+  raccourciChercher: "⌘K",
+  menu: "Menu",
+  replierBarre: "Replier la barre",
+  deplierBarre: "Déplier la barre",
+  versThemeClair: "Thème clair",
+  versThemeSombre: "Thème sombre",
+  // La recherche (toile, K-Recherche)
+  fermerRecherche: "Fermer la recherche",
+  // Les pièces partagées des écrans (toile : .ke-voile, .ko-fond des Filtres, .ke-pages)
+  fermerDossier: "Fermer le dossier",
+  fermerFiltres: "Fermer les filtres",
+  pages: "Pages",
+  aucunResultatRecherche: "Aucun résultat.",
+  // La coquille (toile, Coquille) : l'erreur d'une page
+  souciSurvenu: "Un souci est survenu.",
+  reessayer: "Réessayer",
+  // Les pièces partagées des écrans (toile, console.css : .ke-pages, Filtres, le toast qui garde « Annuler »)
+  precedente: "Précédente",
+  suivante: "Suivante",
+  pageNSurN: (page: number, pages: number) => `${page} sur ${pages}`,
+  filtres: "Filtres",
+  effacer: "Effacer",
+  appliquer: "Appliquer",
 
   // La page d'une invitation
   invitationTitre: "Rejoindre l'admin",
@@ -256,6 +286,7 @@ export const TA = {
     "accueil.parrainage_code": "Nouveau code de parrainage, depuis l'espace du client",
     "accueil.parrain": "Code d'un parrain saisi, depuis l'espace du client",
     "clones.cherche": "Chercher un titulaire",
+    "clones.liste": "Chercher dans la grille des clones",
     "comptes.sansDoubleAuthentification": "Retirer la double authentification d'un compte",
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",
@@ -588,7 +619,6 @@ export const TA = {
   aucuneDestination: "Aucune destination : rien n'est envoyé.",
   videRegles: "Aucune règle.",
   videDestinations: "Aucune destination.",
-  reglesProposees: "Règles proposées, pas encore enregistrées.",
   reglesEnregistrees: "Règles enregistrées.",
   confirmerRegles: "Enregistrer ces règles ?",
   confirmerDestination: "Ajouter cette destination ?",
@@ -614,8 +644,7 @@ export const TA = {
   tarifEn: (devise: string) => `Tarif en ${devise}`,
   montant: (n: number) => MONTANT.format(n),
   montantEn: (n: number, devise: string) => `${MONTANT.format(n)} ${devise}`,
-  /** Un poste des coûts : un modèle par son identifiant, la voix et l'écoute dites en clair. */
-  nomPoste: (poste: string) => (poste === "ecoute" ? "écoute" : poste),
+  /** Le bandeau des postes vus sans tarif (Raisonnement, Rapide, Voix, Écoute), jamais un modèle. */
   sansTarif: (postes: string) => `Sans tarif, donc pas compté : ${postes}.`,
   aucunPoste: "Rien de compté sur la période.",
   coutsIllisibles: (clients: string) => `Coûts illisibles, absents du total : ${clients}.`,
@@ -671,7 +700,6 @@ export const TA = {
   dApresModele: "Un modèle par métier",
   changements: "Les changements",
   exempleChangements: '{"ton": "chaleureux"}',
-  changementsAide: "Un objet JSON : chaque clé est un réglage. Dans modeles, voix, whatsapp, roles et gestion, les changements se fusionnent clé par clé ; ailleurs, la valeur remplace l'ancienne.",
   reglagesSimples: (champs: string) => `Vous réglez seulement : ${champs}. La voix se donne par son identifiant.`,
   dApresVersion: (n: number) => `D'après la version ${n}, la dernière.`,
   dApresEnService: (n: number) => `D'après la version ${n}, en service.`,

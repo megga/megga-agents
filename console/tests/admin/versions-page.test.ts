@@ -1,10 +1,10 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import PageVersions from "@/app/admin/(espace)/clients/[id]/versions/page";
-import { Essai } from "@/app/admin/(espace)/clients/[id]/versions/essai";
-import { Preparer } from "@/app/admin/(espace)/clients/[id]/versions/preparer";
-import { gesteDe, GestesVersion } from "@/app/admin/(espace)/clients/[id]/versions/versions";
+import PageVersions from "@/app/admin/(espace)/entreprises/[id]/versions/page";
+import { Essai } from "@/app/admin/(espace)/entreprises/[id]/versions/essai";
+import { Preparer } from "@/app/admin/(espace)/entreprises/[id]/versions/preparer";
+import { gesteDe, GestesVersion } from "@/app/admin/(espace)/entreprises/[id]/versions/versions";
 import { RefusChamps } from "@/lib/admin/atelier";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
@@ -111,7 +111,7 @@ beforeEach(async () => {
 describe("l'onglet Versions", () => {
   it("l'historique : chaque version ouvre ?v=, brouillon ou publiée, en service, préparée par MEGGA ou par le client", async () => {
     const h = html(await page());
-    expect([...h.matchAll(/href="([^"]*\?v=\d+)"/g)].map((m) => m[1])).toEqual([4, 3, 2, 1].map((n) => `/admin/clients/garage-essai/versions?v=${n}`));
+    expect([...h.matchAll(/href="([^"]*\?v=\d+)"/g)].map((m) => m[1])).toEqual([4, 3, 2, 1].map((n) => `/admin/entreprises/garage-essai/versions?v=${n}`));
     expect(h).toContain(TA.parLeClient);
     expect(h).toContain(TA.brouillon);
     expect(h).toContain(TA.enService);

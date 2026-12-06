@@ -253,7 +253,7 @@ export function tailleGarde(): number {
  * valeur réussie est servie tout de suite et une seule relecture part derrière ; elle prend sa place si elle réussit, sinon
  * l'ancienne reste jusqu'à son âge maximal (ageMax). Une écriture faite pendant la relecture (oublier) écarte ce qu'elle rapporte.
  */
-async function lire<T>(chemin: string): Promise<T> {
+export async function lire<T>(chemin: string): Promise<T> {
   const url = adresse() + chemin;
   const maintenant = Date.now();
   for (const [cle, g] of gardees) if (maintenant - g.quand >= ageMax(cle)) gardees.delete(cle); // les périmées s'en vont
@@ -286,7 +286,7 @@ function relire(url: string, g: Gardee): void {
 }
 
 /** Une écriture : jamais gardée, et elle oublie les lectures gardées, réussie ou non. */
-async function ecrire<T>(chemin: string, methode: Exclude<Methode, "GET">, corps?: unknown, attente?: number): Promise<T> {
+export async function ecrire<T>(chemin: string, methode: Exclude<Methode, "GET">, corps?: unknown, attente?: number): Promise<T> {
   try {
     return await appel<T>(adresse() + chemin, methode, corps, attente);
   } finally {
@@ -325,8 +325,11 @@ export const atelier = {
   enregistrerInstallation: (id: string, corps: Corps) => ecrire<{ client: string; cle: string }>(`${c(id)}/installation`, "PUT", corps),
   revoquerInstallation: (id: string) => ecrire<{ client: string; revoquee: boolean }>(`${c(id)}/installation`, "DELETE"),
   proposerImage: (id: string, corps: Corps) => ecrire<Corps>(`${c(id)}/installation/image`, "POST", corps),
-  /** Le relevé chiffré des `jours` derniers jours : 1, 7 ou 30 pour les périodes de l'écran ; 31 pour un mois civil entier. */
-  releves: (jours: Jours | 31) => lire<Releves>(`/releves?jours=${jours}`),
+  /**
+   * Le relevé chiffré des `jours` derniers jours : 1, 7 ou 30 pour les périodes de l'écran ; 31 pour un mois civil entier ;
+   * 2, 14 ou 60 pour une période et celle d'avant (la variation de la Vue d'ensemble). 92 au plus (atelier/releves.py).
+   */
+  releves: (jours: Jours | 2 | 14 | 31 | 60) => lire<Releves>(`/releves?jours=${jours}`),
   tarifs: () => lire<Tarifs>("/tarifs"),
   reglerTarifs: (corps: Corps) => ecrire<Tarifs>("/tarifs", "PUT", corps),
   alertesEnvoyees: () => lire<AlertesEnvoyees>("/alertes"),

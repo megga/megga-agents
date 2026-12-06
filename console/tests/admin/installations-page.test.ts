@@ -1,13 +1,14 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GesteCle, ProposerImage } from "@/app/admin/(espace)/clients/[id]/installation/installation";
-import PageInstallation from "@/app/admin/(espace)/clients/[id]/installation/page";
-import { NouveauClient } from "@/app/admin/(espace)/clients/clients";
-import PageClients from "@/app/admin/(espace)/clients/page";
+import { GesteCle, ProposerImage } from "@/app/admin/(espace)/entreprises/[id]/installation/installation";
+import PageInstallation from "@/app/admin/(espace)/entreprises/[id]/installation/page";
+import { NouvelleEntreprise } from "@/app/admin/(espace)/entreprises/nouvelle-a-la-demande";
+import PageEntreprises from "@/app/admin/(espace)/entreprises/page";
 import PageInstallations from "@/app/admin/(espace)/installations/page";
 import { RefusChamps } from "@/lib/admin/atelier";
 import { TA } from "@/lib/admin/textes";
+import { TE } from "@/lib/admin/textes-entreprises";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre } from "./aides";
 
@@ -93,7 +94,7 @@ beforeEach(async () => {
 
 describe("l'écran Installations d'avant", () => {
   it("mène aux Clients : chaque installation est dans le dossier de son client", () => {
-    expect(() => PageInstallations()).toThrow("redirect:/admin/clients");
+    expect(() => PageInstallations()).toThrow("redirect:/admin/entreprises");
   });
 });
 
@@ -138,23 +139,27 @@ describe("l'onglet Installation", () => {
   });
 });
 
-describe("le nouveau client", () => {
-  // Il s'ouvre à la place du dossier, par le « + » de la liste (?nouveau=1) ; la liste elle-même est dans clients/layout.tsx.
-  const page = (nouveau?: string) => PageClients({ searchParams: Promise.resolve(nouveau ? { nouveau } : {}) } as never);
+describe("la nouvelle entreprise", () => {
+  // Il s'ouvre à la place du dossier, par le « + » de la liste (?nouveau=1) ; la liste elle-même est dans entreprises/layout.tsx.
+  // La page rend son préchargeur, puis la partie gardée (gardePage), appelée ici comme React le ferait.
+  const page = (nouveau?: string) => {
+    const [, gardee] = (PageEntreprises({ searchParams: Promise.resolve(nouveau ? { nouveau } : {}) } as never) as ReactElement<{ children: ReactElement<Record<string, unknown>>[] }>).props.children;
+    return (gardee.type as (p: unknown) => Promise<unknown>)(gardee.props);
+  };
 
   it("proposé à qui peut créer (clients.creer et tous les clients), avec les modèles et les zones", async () => {
-    expect(elements(await page("1"), NouveauClient)[0].props.creation).toEqual({ gabarits: [{ id: "generaliste", titre: "Généraliste" }],
+    expect(elements(await page("1"), NouvelleEntreprise)[0].props.creation).toEqual({ gabarits: [{ id: "generaliste", titre: "Généraliste" }],
       zones: ["suisse", "europe", "client"], avertissement: null });
   });
 
   it("les modèles illisibles : toujours proposé, la configuration collée seule, avec l'avertissement qui dit pourquoi", async () => {
     simule.gabarits = new RefusChamps(502, TA.atelierInjoignable);
-    expect(elements(await page("1"), NouveauClient)[0].props.creation).toEqual({ gabarits: [], zones: [], avertissement: TA.modelesIllisibles });
+    expect(elements(await page("1"), NouvelleEntreprise)[0].props.creation).toEqual({ gabarits: [], zones: [], avertissement: TA.modelesIllisibles });
   });
 
   it("sans ?nouveau=1, la place reste calme et rien n'est lu", async () => {
     simule.appels = [];
-    expect(elements(await page(), NouveauClient)).toEqual([]);
+    expect(elements(await page(), NouvelleEntreprise)).toEqual([]);
     expect(simule.appels).toEqual([]);
   });
 
@@ -163,8 +168,8 @@ describe("le nouveau client", () => {
       etat.qui = qui;
       simule.appels = [];
       const arbre = await page("1");
-      expect(elements(arbre, NouveauClient), qui).toEqual([]);
-      expect(html(arbre)).not.toContain(TA.nouveauClient);
+      expect(elements(arbre, NouvelleEntreprise), qui).toEqual([]);
+      expect(html(arbre)).not.toContain(TE.nouvelleEntreprise);
       expect(simule.appels).toEqual([]);
     }
   });

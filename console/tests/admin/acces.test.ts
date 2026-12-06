@@ -23,6 +23,7 @@ import {
 import { avecPeriode } from "@/components/admin/onglets";
 import { DROITS, ROLES_DE_DEPART, SUPERADMIN } from "@/lib/admin/droits";
 import { TA } from "@/lib/admin/textes";
+import { TE } from "@/lib/admin/textes-entreprises";
 import { acces, refus } from "./aides";
 
 describe("les droits d'un membre", () => {
@@ -143,45 +144,45 @@ describe("le rôle proposé d'abord à une invitation", () => {
 
 describe("le rail", () => {
   it("le rail ne montre que les entrées ouvertes", () => {
-    expect(entreesRail(acces({ superadmin: true })).map((e) => e.href)).toEqual(["/admin", "/admin/analyses", "/admin/clients", "/admin/alertes",
+    expect(entreesRail(acces({ superadmin: true })).map((e) => e.href)).toEqual(["/admin", "/admin/analyses", "/admin/entreprises", "/admin/alertes",
       "/admin/installations", "/admin/comptes", "/admin/payants", "/admin/tarifs", "/admin/equipe", "/admin/journal"]);
     expect(entreesRail(acces({ externe: true, droits: DROITS, perimetre: ["garage-essai"] })).map((e) => e.href))
-      .toEqual(["/admin", "/admin/analyses", "/admin/clients", "/admin/alertes", "/admin/installations"]);
+      .toEqual(["/admin", "/admin/analyses", "/admin/entreprises", "/admin/alertes", "/admin/installations"]);
     expect(entreesRail(acces({ superadmin: true }))[0]).toEqual({ href: "/admin", texte: TA.vueEnsemble });
   });
 });
 
-describe("les onglets d'un client", () => {
+describe("les onglets d'une entreprise", () => {
   const textes = (o: { texte: string }[]) => o.map((x) => x.texte);
 
-  it("un externe voit Suivi, Alertes, Versions, et Installation hors Cloudflare seulement ; jamais de conversations", () => {
+  it("un externe voit Suivi, Agent, Versions, Applications, et Installation hors Cloudflare seulement ; jamais l'argent", () => {
     const e = acces({ externe: true, droits: DROITS, perimetre: ["garage-essai"] });
-    expect(textes(ongletsClient(e, "garage-essai", false))).toEqual([TA.suivi, TA.alertes, TA.versions]);
-    expect(textes(ongletsClient(e, "chalet-essai", true))).toEqual([TA.suivi, TA.alertes, TA.versions, TA.installation]);
+    expect(textes(ongletsClient(e, "garage-essai", false))).toEqual([TA.suivi, TE.agent, TA.versions, TE.applications]);
+    expect(textes(ongletsClient(e, "chalet-essai", true))).toEqual([TA.suivi, TE.agent, TA.versions, TE.applications, TA.installation]);
   });
 
-  it("Accès s'ouvre avec les comptes, les jetons ou le pays (lot D5) : Finance y voit les comptes ; la main est en tête du dossier", () => {
-    const finance = ROLES_DE_DEPART.find((r) => r.id === "finance")!;
-    expect(textes(ongletsClient(acces({ droits: finance.droits }), "garage-essai", false))).toEqual([TA.suivi, TA.alertes, TA.versions, TA.acces]);
-    for (const d of ["comptes.voir", "acces.gerer", "clients.creer"] as const)
+  it("Accès s'ouvre avec les comptes ou les jetons (lot D5), plus avec le pays seul ; Argent avec couts.voir : Finance voit les deux, Lecture aucun", () => {
+    const role = (id: string) => ROLES_DE_DEPART.find((r) => r.id === id)!.droits;
+    expect(textes(ongletsClient(acces({ droits: role("finance") }), "garage-essai", false)))
+      .toEqual([TA.suivi, TE.agent, TA.versions, TA.acces, TE.applications, TA.argent]);
+    expect(textes(ongletsClient(acces({ droits: role("lecture") }), "garage-essai", false))).not.toContain(TA.argent);
+    for (const d of ["comptes.voir", "acces.gerer"] as const)
       expect(textes(ongletsClient(acces({ droits: ["clients.voir", d] }), "garage-essai", false)), d).toContain(TA.acces);
-    expect(textes(ongletsClient(acces({ droits: ["clients.voir", "clients.piloter"] }), "garage-essai", false))).not.toContain(TA.acces);
-    // Le dossier du client demande clients.voir : sans lui, l'onglet ne s'ouvre pas, même avec les comptes.
+    for (const d of ["clients.piloter", "clients.creer"] as const)
+      expect(textes(ongletsClient(acces({ droits: ["clients.voir", d] }), "garage-essai", false)), d).not.toContain(TA.acces);
+    // Le dossier demande clients.voir : sans lui, aucun onglet ne s'ouvre, même avec les comptes ou les coûts.
     expect(voitAccesClient(acces({ droits: ["comptes.voir", "acces.gerer", "clients.creer"] }))).toBe(false);
+    expect(ongletsClient(acces({ droits: ["couts.voir"] }), "garage-essai", false)).toEqual([]);
     expect(ongletsClient(acces({ superadmin: true }), "garage-essai", true).map((o) => o.href)).toEqual([
-      "/admin/clients/garage-essai", "/admin/clients/garage-essai/alertes",
-      "/admin/clients/garage-essai/versions", "/admin/clients/garage-essai/acces", "/admin/clients/garage-essai/installation",
+      "/admin/entreprises/garage-essai", "/admin/entreprises/garage-essai/agent", "/admin/entreprises/garage-essai/versions",
+      "/admin/entreprises/garage-essai/acces", "/admin/entreprises/garage-essai/applications", "/admin/entreprises/garage-essai/argent",
+      "/admin/entreprises/garage-essai/installation",
     ]);
   });
 
-  it("Suivi et Alertes gardent la période de l'adresse ; les autres onglets n'en ont pas", () => {
+  it("aucun onglet ne garde la période de l'adresse : le Suivi porte ses 30 jours", () => {
     const o = ongletsClient(acces({ superadmin: true }), "garage-essai", true);
-    expect(o.filter((x) => x.periode).map((x) => x.texte)).toEqual([TA.suivi, TA.alertes]);
-    expect(avecPeriode(o, "30").map((x) => x.href)).toEqual([
-      "/admin/clients/garage-essai?jours=30", "/admin/clients/garage-essai/alertes?jours=30",
-      "/admin/clients/garage-essai/versions", "/admin/clients/garage-essai/acces", "/admin/clients/garage-essai/installation",
-    ]);
-    for (const j of [null, "abc", "999"]) expect(avecPeriode(o, j).map((x) => x.href), String(j)).toEqual(o.map((x) => x.href));
-    expect(avecPeriode(o, "1")[0]).toEqual({ href: "/admin/clients/garage-essai?jours=1", texte: TA.suivi });
+    expect(o.filter((x) => x.periode)).toEqual([]);
+    for (const j of [null, "1", "30", "abc"]) expect(avecPeriode(o, j).map((x) => x.href), String(j)).toEqual(o.map((x) => x.href));
   });
 });

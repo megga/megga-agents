@@ -211,16 +211,16 @@ export async function comptesDuClient(b: Base, a: Acces, client: string, mainten
 
 /**
  * Où vit un compte depuis que l'écran Comptes est fondu (lot D5) : l'onglet Accès du premier de ses clients que le membre voit
- * (un externe), le dossier Équipe (un membre de l'équipe), la fiche de son clone ; sinon la liste des clients, ou la vue
+ * (un externe), le dossier Équipe (un membre de l'équipe), la fiche de son clone ; sinon la liste des entreprises, ou la vue
  * d'ensemble à qui ne voit pas les clients (ni leur liste ni leurs dossiers ne lui sont ouverts).
  */
 export async function maisonDuCompte(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<string> {
   const clients = peut(a, "clients.voir");
-  const repli = clients ? "/admin/clients" : "/admin";
+  const repli = clients ? "/admin/entreprises" : "/admin";
   const m = await membreEnCours(b, id, maintenant);
   if (m && !m.externe) return peut(a, "equipe.gerer") ? `/admin/equipe/membres/${encodeURIComponent(id)}` : repli;
   const client = clients && m && m.perimetre !== "tous" ? m.perimetre.find((c) => voitClient(a, c)) : undefined;
-  if (client) return `/admin/clients/${encodeURIComponent(client)}/acces`;
+  if (client) return `/admin/entreprises/${encodeURIComponent(client)}/acces`;
   const clone = await cloneDe(b, id);
   if (clone && peut(a, "clones.voir")) return `/admin/clones?id=${encodeURIComponent(clone.titulaire)}`;
   return repli;

@@ -18,12 +18,13 @@ type Methode = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "membre" | "session"; params: Record<string, string>; client: boolean }[] = [
   { fichier: "equipe/membres/[id]/route.ts", methodes: ["PATCH", "DELETE"], droit: "equipe.gerer", params: { id: "limite" }, client: false },
   { fichier: "equipe/invitations/route.ts", methodes: ["POST"], droit: "equipe.gerer", params: {}, client: false },
-  { fichier: "equipe/invitations/[id]/route.ts", methodes: ["DELETE"], droit: "equipe.gerer", params: { id: "in_x" }, client: false },
+  { fichier: "equipe/invitations/[id]/route.ts", methodes: ["POST", "DELETE"], droit: "equipe.gerer", params: { id: "in_x" }, client: false },
   { fichier: "equipe/roles/route.ts", methodes: ["POST"], droit: "equipe.gerer", params: {}, client: false },
   { fichier: "equipe/roles/[id]/route.ts", methodes: ["PATCH", "DELETE"], droit: "equipe.gerer", params: { id: "lecture" }, client: false },
   { fichier: "invitation/route.ts", methodes: ["POST"], droit: "session", params: {}, client: false },
   { fichier: "tarifs/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: {}, client: false },
   { fichier: "alertes/regles/route.ts", methodes: ["PUT"], droit: "alertes.regler", params: {}, client: false },
+  { fichier: "sante/pause/route.ts", methodes: ["POST"], droit: "alertes.regler", params: {}, client: false },
   { fichier: "forfaits/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: {}, client: false },
   { fichier: "alertes/destinations/route.ts", methodes: ["POST"], droit: "alertes.regler", params: {}, client: false },
   { fichier: "alertes/destinations/[id]/route.ts", methodes: ["DELETE"], droit: "alertes.regler", params: { id: "slack" }, client: false },
@@ -44,6 +45,8 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "clients/[id]/cles/route.ts", methodes: ["POST"], droit: "acces.gerer", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/cles/[cle]/route.ts", methodes: ["DELETE"], droit: "acces.gerer", params: { id: "garage-essai", cle: "d15a76f57ee4" },
     client: true },
+  { fichier: "clients/[id]/applications/[outil]/lien/route.ts", methodes: ["POST"], droit: "acces.gerer", params: { id: "garage-essai", outil: "agenda" },
+    client: true },
   { fichier: "clients/route.ts", methodes: ["POST"], droit: "clients.creer", params: {}, client: false },
   { fichier: "clients/[id]/installation/route.ts", methodes: ["PUT", "DELETE"], droit: "installations.gerer", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/installation/image/route.ts", methodes: ["POST"], droit: "installations.gerer", params: { id: "garage-essai" }, client: true },
@@ -61,14 +64,17 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "clones/parrainage/code/route.ts", methodes: ["POST"], droit: "clones.gerer", params: {}, client: false },
   { fichier: "parrainage/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: {}, client: false },
   { fichier: "clients/[id]/parrainage/refuser/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
-  { fichier: "clients/[id]/parrainage/code/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
+  { fichier: "clients/[id]/parrainage/code/route.ts", methodes: ["POST", "PUT"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clones/chercher/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
+  { fichier: "clones/liste/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
   { fichier: "compte/route.ts", methodes: ["PATCH"], droit: "membre", params: {}, client: false },
   { fichier: "compte/photo/route.ts", methodes: ["PUT", "DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/mot-de-passe/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
   { fichier: "compte/sessions/route.ts", methodes: ["DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/preuve/route.ts", methodes: ["GET", "POST"], droit: "membre", params: {}, client: false },
   { fichier: "compte/courriel/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
+  // La recherche (⌘K) : ouverte à tout membre, chaque groupe borné à ses droits (lib/admin/recherche.ts, essayée à part).
+  { fichier: "recherche/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
 ];
 
 /** Les fichiers d'un dossier, à toute profondeur, qui passent le filtre ; chemins relatifs (séparés par /) triés. Dossier absent : erreur. */

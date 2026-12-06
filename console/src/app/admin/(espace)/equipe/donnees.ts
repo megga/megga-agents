@@ -2,16 +2,46 @@ import "server-only";
 import type { Vu } from "@/components/admin/formulaire";
 import { aPuDonner, peutDonnerRole, peutEcrireRole, peutToucherMembre, perimetreVu, roleLePlusEtroit, type Acces } from "@/lib/admin/acces";
 import type { Droit } from "@/lib/admin/droits";
-import { invitationsEnAttente } from "@/lib/admin/invitations";
+import { invitationsOuvertes } from "@/lib/admin/invitations";
+import { quandRelatif } from "@/lib/admin/journal-vue";
 import { listerMembres } from "@/lib/admin/membres";
 import { listerRoles, rolesDExternes } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 
-// L'équipe telle que le membre la voit, lue côté serveur après la garde (equipe.gerer) : les membres, les invitations en
-// attente, les rôles, et pour chacun les gestes que la bibliothèque laissera passer (la non-escalade, lib/admin/acces.ts).
-// Le navigateur ne reçoit du périmètre d'un autre que ce que le membre en voit (perimetreVu). La liste et chaque dossier la
-// relisent : une seule source pour les deux.
+// L'équipe telle que le membre la voit, lue côté serveur après la garde (equipe.gerer) : les membres, les invitations ni
+// acceptées ni retirées (en attente ou expirées), les rôles, et pour chacun les gestes que la bibliothèque laissera passer (la
+// non-escalade, lib/admin/acces.ts). Le navigateur ne reçoit du périmètre d'un autre que ce que le membre en voit
+// (perimetreVu). Le tableau et chaque fiche la relisent : une seule source pour les deux.
+
+/** La double authentification d'un membre (toile, Equipe.dc.html) : son application, sa clé d'accès, le code par e-mail, rien. */
+export type Double = "application" | "cle" | "codeMail" | "sans";
+
+/**
+ * La double authentification de chaque membre, en deux lectures pour toute l'équipe : l'application (un code, twoFactorEnabled)
+ * l'emporte, puis une clé d'accès ; sans l'une ni l'autre, un membre interne reçoit un code par e-mail à chaque connexion, un
+ * externe n'a rien de plus que son mot de passe.
+ */
+export async function doublesDe(db: Base, membres: readonly { utilisateur: string; externe: boolean }[]): Promise<Map<string, Double>> {
+  const n = new Map<string, Double>();
+  if (!membres.length) return n;
+  const ids = membres.map((m) => m.utilisateur);
+  const marques = ids.map(() => "?").join(", ");
+  const [cles, comptes] = await Promise.all([
+    db.tous<{ u: string }>(`SELECT DISTINCT "userId" AS u FROM passkey WHERE "userId" IN (${marques})`, ...ids),
+    db.tous<{ id: string; v: unknown }>(`SELECT id, "twoFactorEnabled" AS v FROM "user" WHERE id IN (${marques})`, ...ids),
+  ]);
+  const avecCle = new Set(cles.map((c) => c.u));
+  const avecCode = new Set(comptes.filter((c) => !!c.v && c.v !== "0").map((c) => c.id));
+  for (const m of membres) {
+    n.set(m.utilisateur, avecCode.has(m.utilisateur) ? "application" : avecCle.has(m.utilisateur) ? "cle" : m.externe ? "sans" : "codeMail");
+  }
+  return n;
+}
+
+const majuscule = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** « Aujourd'hui à 11:12 », « Hier à 17:48 », « Le 25.11.2026 à 18:30 » (toile). */
+const quandDe = (iso: string, maintenant: Date) => majuscule(quandRelatif(iso, maintenant));
 
 export type MembreVu = {
   utilisateur: string;
@@ -25,6 +55,7 @@ export type MembreVu = {
   finAcces: string | null;
   finAccesLisible: string;
   derniereConnexion: string;
+  double: Double;
   soi: boolean;
   /** Rôle, périmètre, fin d'accès, retrait : ce que le membre peut changer chez lui (jamais sur sa propre ligne). */
   modifiable: boolean;
@@ -38,9 +69,10 @@ export type InvitationVue = {
   externe: boolean;
   perimetre: Vu;
   finAccesLisible: string;
-  valableJusqua: string;
   valableJour: string;
   envoyee: string;
+  expiree: boolean;
+  /** Retirer ou renvoyer : la même borne (l'invitation qu'on aurait pu faire). */
   retirable: boolean;
 };
 
@@ -72,9 +104,12 @@ export type Equipe = {
 /** Un instant ISO, le jour seul à Zurich : « 02.12.2026 ». */
 const jourDe = (iso: string) => TA.instant(iso).slice(0, 10);
 
-export async function lireEquipe(db: Base, a: Acces): Promise<Equipe> {
-  const [roles, membres, invitations] = await Promise.all([listerRoles(db), listerMembres(db), invitationsEnAttente(db)]);
-  const nommes = new Set(invitations.map((i) => i.role));
+export async function lireEquipe(db: Base, a: Acces, maintenant = new Date()): Promise<Equipe> {
+  const [roles, membres, invitations] = await Promise.all([listerRoles(db), listerMembres(db), invitationsOuvertes(db)]);
+  const doubles = await doublesDe(db, membres);
+  const ici = maintenant.toISOString();
+  // Un rôle que nomme une invitation encore valable ne se supprime pas (retirerRole) ; une expirée ne le retient plus.
+  const nommes = new Set(invitations.filter((i) => i.valableJusqua >= ici).map((i) => i.role));
   const dExternes = a.superadmin ? new Set<string>() : await rolesDExternes(db); // comme roleAEcrire
   const donnables = roles.filter((r) => peutDonnerRole(a, r));
   return {
@@ -92,7 +127,8 @@ export async function lireEquipe(db: Base, a: Acces): Promise<Equipe> {
         perimetre: perimetreVu(a, m.perimetre),
         finAcces: m.finAcces,
         finAccesLisible: m.finAcces ? TA.jour(m.finAcces) : TA.sansFin,
-        derniereConnexion: m.derniereConnexion ? TA.instant(m.derniereConnexion) : TA.pasEncoreNotee,
+        derniereConnexion: m.derniereConnexion ? quandDe(m.derniereConnexion, maintenant) : TA.pasEncoreNotee,
+        double: doubles.get(m.utilisateur) ?? (m.externe ? "sans" : "codeMail"),
         soi,
         modifiable: !soi && peutToucherMembre(a, m) && aPuDonner(a, role, m.perimetre) && (!m.externe || a.superadmin),
       };
@@ -107,9 +143,9 @@ export async function lireEquipe(db: Base, a: Acces): Promise<Equipe> {
         externe: i.externe,
         perimetre: perimetreVu(a, i.perimetre),
         finAccesLisible: i.finAcces ? TA.jour(i.finAcces) : TA.sansFin,
-        valableJusqua: TA.instant(i.valableJusqua),
         valableJour: jourDe(i.valableJusqua),
-        envoyee: TA.instant(i.creeeLe),
+        envoyee: quandDe(i.creeeLe, maintenant),
+        expiree: i.valableJusqua < ici,
         retirable: aPuDonner(a, role, i.perimetre) && (!i.externe || a.superadmin),
       };
     }),

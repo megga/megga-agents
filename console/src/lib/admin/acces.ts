@@ -1,7 +1,8 @@
 import { Refus } from "@/lib/agents";
 import { DROITS, DROITS_EXTERNE, estDroit, SUPERADMIN, type Droit } from "./droits";
 import { TA } from "./textes";
-import type { EntreeSection, Section } from "./sections";
+import { TE } from "./textes-entreprises";
+import type { EntreeSection, Groupe, Section } from "./sections";
 
 // L'accès d'un membre : ses droits, son périmètre, et ce qu'il peut faire à l'équipe sans escalade.
 // Fonctions pures : la garde (garde.ts) les applique à chaque requête, l'écran ne fait que les suivre.
@@ -158,6 +159,11 @@ export function peutReglerAlertes(a: Acces): boolean {
   return peut(a, "alertes.regler") && a.perimetre === "tous";
 }
 
+/** La grille des tarifs vaut pour tous les clients : un membre limité à une liste ne la règle pas (il ne voit pas tous les modèles). */
+export function peutReglerTarifs(a: Acces): boolean {
+  return peut(a, "tarifs.regler") && a.perimetre === "tous";
+}
+
 /** Le catalogue des forfaits vaut pour tous les clients : un membre limité à une liste ne le règle pas. */
 export function peutReglerForfaits(a: Acces): boolean {
   return peut(a, "tarifs.regler") && a.perimetre === "tous";
@@ -166,7 +172,7 @@ export function peutReglerForfaits(a: Acces): boolean {
 const RAIL: readonly { href: string; texte: string; droit: Droit | null }[] = [
   { href: "/admin", texte: TA.vueEnsemble, droit: null },
   { href: "/admin/analyses", texte: TA.analyses, droit: "clients.voir" },
-  { href: "/admin/clients", texte: TA.clients, droit: "clients.voir" },
+  { href: "/admin/entreprises", texte: TA.clients, droit: "clients.voir" },
   { href: "/admin/alertes", texte: TA.alertes, droit: "clients.voir" },
   { href: "/admin/installations", texte: TA.installations, droit: "clients.voir" },
   { href: "/admin/comptes", texte: TA.comptes, droit: "comptes.voir" },
@@ -182,57 +188,74 @@ export function entreesRail(a: Acces): { href: string; texte: string }[] {
 }
 
 /**
- * Le rail « Dossiers » (toile Console MEGGA, choix de Julien du 27.11.2026) : cinq sections et les Réglages en bas. Chaque
- * section regroupe des pages de l'admin d'avant, qui y restent atteignables par ses onglets tant qu'elles n'y sont pas fondues.
+ * La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : « Clients » (Entreprises, Clones), « MEGGA » (Vue
+ * d'ensemble, Santé, Argent, Journal, Équipe), les Réglages en bas (le compte). Chaque section range aussi les adresses d'avant
+ * (autres), qui mènent à sa page sans entrée à elles.
+ * pret : false tant que la page de la section n'existe pas (Santé, que son lot créera) ; la section n'est pas dans la barre.
  */
-// autres : les adresses d'avant que la section range (elles mènent à sa page), sans onglet à elles.
-const SECTIONS: readonly { section: Section; texte: string; pages: readonly { href: string; texte: string; droit: Droit | null }[]; autres?: string[] }[] = [
-  // Comptes et Installations fondus dans le dossier du client (lot D5) : leurs adresses d'avant mènent aux Clients.
-  { section: "clients", texte: TA.clients, pages: [{ href: "/admin/clients", texte: TA.clients, droit: "clients.voir" }],
-    autres: ["/admin/installations", "/admin/comptes"] },
-  { section: "vue", texte: TA.vueEnsemble, pages: [
-    { href: "/admin", texte: TA.vueEnsemble, droit: null },
-  ] },
-  // Argent en Dossiers (lot D3) : le mois en cours, Forfaits et Tarifs dans une liste ; les adresses d'avant (clients
-  // payants, coûts, tarifs, et ce qui vit encore sous /admin/payants) y restent rangées.
-  { section: "argent", texte: TA.argent, pages: [{ href: "/admin/argent", texte: TA.argent, droit: "couts.voir" }],
-    autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
-  { section: "journal", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
-  { section: "equipe", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
-  // Les Réglages en Dossiers (lot D5) : Mon compte, ouvert à tout membre, Apparence, Alertes et Destinations ; Mon compte et les
-  // alertes d'avant y mènent.
-  { section: "reglages", texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte", "/admin/alertes"] },
+const SECTIONS: readonly {
+  section: Section;
+  groupe: Groupe;
+  texte: string;
+  pages: readonly { href: string; texte: string; droit: Droit | null }[];
+  autres?: string[];
+  pret?: false;
+}[] = [
+  // Entreprises (toile, Entreprises.dc.html) : les adresses d'avant (/admin/clients, qui y renvoie) y restent rangées, comme
+  // Comptes et Installations, fondus dans le dossier d'une entreprise (lot D5).
+  { section: "entreprises", groupe: "clients", texte: TA.entreprises, pages: [{ href: "/admin/entreprises", texte: TA.entreprises, droit: "clients.voir" }],
+    autres: ["/admin/clients", "/admin/installations", "/admin/comptes"] },
+  { section: "clones", groupe: "clients", texte: TA.clones, pages: [{ href: "/admin/clones", texte: TA.clones, droit: "clones.voir" }] },
+  { section: "vue", groupe: "megga", texte: TA.vueEnsemble, pages: [{ href: "/admin", texte: TA.vueEnsemble, droit: null }] },
+  // Santé (06.12.2026) : les alertes d'avant y mènent (alertes/page.tsx), les liens des e-mails d'alerte compris.
+  { section: "sante", groupe: "megga", texte: TA.sante, pages: [{ href: "/admin/sante", texte: TA.sante, droit: "clients.voir" }], autres: ["/admin/alertes"] },
+  // Argent (toile Argent.dc.html) : couts.voir l'ouvre sur le mois ; clones.voir seul, sur le parrainage des clones. Les
+  // adresses d'avant (clients payants, coûts, tarifs, et ce qui vit encore sous /admin/payants) y restent rangées.
+  { section: "argent", groupe: "megga", texte: TA.argent, pages: [
+    { href: "/admin/argent", texte: TA.argent, droit: "couts.voir" },
+    { href: "/admin/argent/parrainage", texte: TA.argent, droit: "clones.voir" },
+  ], autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
+  { section: "journal", groupe: "megga", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
+  { section: "equipe", groupe: "megga", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
+  // Les Réglages (lot D5), ouverts à tout membre : le compte en bas de la barre y mène ; Mon compte aussi.
+  { section: "reglages", groupe: null, texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte"] },
 ];
 
-/** Les sections du rail que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
+/** Les sections de la barre que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
 export function sectionsRail(a: Acces): EntreeSection[] {
   return SECTIONS.flatMap((s) => {
+    if (s.pret === false) return [];
     const pages = s.pages.filter((p) => p.droit === null || peut(a, p.droit)).map(({ href, texte }) => ({ href, texte }));
     if (!pages.length) return [];
-    return [{ section: s.section, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
+    return [{ section: s.section, groupe: s.groupe, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
   });
 }
 
 /**
- * L'onglet Accès d'un client (lot D5), dans son dossier que clients.voir ouvre (clients/[id]/layout.tsx) : ses comptes
- * (comptes.voir), ses jetons et ses clés (acces.gerer), son pays (clients.creer).
+ * L'onglet Accès d'une entreprise (lot D5), dans son dossier que clients.voir ouvre (entreprises/[id]/layout.tsx) : ses comptes
+ * (comptes.voir), ses jetons et ses clés (acces.gerer). Son pays est en tête du dossier (clients.creer pour le changer).
  */
 export function voitAccesClient(a: Acces): boolean {
-  return peut(a, "clients.voir") && (peut(a, "comptes.voir") || peut(a, "acces.gerer") || peut(a, "clients.creer"));
+  return peut(a, "clients.voir") && (peut(a, "comptes.voir") || peut(a, "acces.gerer"));
 }
 
 /**
- * Les onglets de la fiche d'un client que les droits du membre ouvrent. Installation : seulement hors Cloudflare (la zone
- * de sa configuration n'est pas servie par la porte). periode : l'onglet garde la période de l'adresse (avecPeriode).
+ * Les onglets du dossier d'une entreprise que les droits du membre ouvrent, dans l'ordre de la toile (Entreprises.dc.html) :
+ * Suivi (ses alertes comprises), Agent, Versions, Accès, Applications, Argent (couts.voir : jamais pour le rôle Lecture),
+ * Installation (seulement hors Cloudflare : la zone de sa configuration n'est pas servie par la porte). periode : l'onglet
+ * garde la période de l'adresse (avecPeriode) ; aucun n'en a plus, le Suivi porte ses 30 jours.
  */
 export function ongletsClient(a: Acces, id: string, horsCloudflare: boolean): { href: string; texte: string; periode: boolean }[] {
-  const fiche = `/admin/clients/${encodeURIComponent(id)}`;
+  const fiche = `/admin/entreprises/${encodeURIComponent(id)}`;
+  const voir = peut(a, "clients.voir");
   const onglets = [
-    { href: fiche, texte: TA.suivi, periode: true, ouvert: peut(a, "clients.voir") },
-    { href: `${fiche}/alertes`, texte: TA.alertes, periode: true, ouvert: peut(a, "clients.voir") },
-    { href: `${fiche}/versions`, texte: TA.versions, periode: false, ouvert: peut(a, "clients.voir") },
+    { href: fiche, texte: TA.suivi, periode: false, ouvert: voir },
+    { href: `${fiche}/agent`, texte: TE.agent, periode: false, ouvert: voir },
+    { href: `${fiche}/versions`, texte: TA.versions, periode: false, ouvert: voir },
     { href: `${fiche}/acces`, texte: TA.acces, periode: false, ouvert: voitAccesClient(a) },
-    { href: `${fiche}/installation`, texte: TA.installation, periode: false, ouvert: horsCloudflare && peut(a, "clients.voir") },
+    { href: `${fiche}/applications`, texte: TE.applications, periode: false, ouvert: voir },
+    { href: `${fiche}/argent`, texte: TA.argent, periode: false, ouvert: voir && peut(a, "couts.voir") },
+    { href: `${fiche}/installation`, texte: TA.installation, periode: false, ouvert: horsCloudflare && voir },
   ];
   return onglets.filter((o) => o.ouvert).map(({ href, texte, periode }) => ({ href, texte, periode }));
 }
