@@ -1,0 +1,620 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
+import { GET as lireConversation } from "@/app/api/clone/conversation/route";
+import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
+import { ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
+import { POST as ecrire } from "@/app/api/clone/messages/route";
+import { oublierSessions } from "@/lib/clone";
+import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
+import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
+import { TC } from "@/lib/textes-clone";
+import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
+
+// Les pièces jointes d'un message (lot H) : ce que la console borne avant d'envoyer, ce qu'elle remet au clone (le formulaire
+// tel quel, sans rien en garder), les refus de la porte qu'elle traduit, et les pièces relues dans la conversation. La porte est
+// simulée ; la garde du compte est la vraie (lib/clone-session.ts), sur une session simulée.
+
+const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
+vi.mock("@/lib/auth", () => ({
+  sessionDe: async () => (etat.titulaire ? { user: { id: "u1" }, session: {} } : null),
+  facteursDe: async () => ({}),
+}));
+vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
+vi.mock("@/lib/clone", async (original) => ({
+  ...(await original<typeof import("@/lib/clone")>()),
+  cloneDe: async () => (etat.titulaire ? { titulaire: etat.titulaire, zone: "europe" } : undefined),
+}));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+
+/** Ce que la porte a reçu : le chemin, le type annoncé, et le corps relu (JSON, ou le formulaire champ par champ). */
+type Recu = {
+  chemin: string;
+  type: string | null;
+  json?: unknown;
+  texte?: unknown;
+  pieces?: { nom: string; type: string; taille: number; octets: string }[];
+  autres?: string[];
+};
+const porte = { appels: [] as Recu[], statut: 200, reponse: {} as unknown, refus401: 0, document: null as (() => Response) | null, retenue: null as Promise<void> | null };
+
+beforeEach(() => {
+  oublierSessions();
+  etat.titulaire = "t_essai";
+  porte.appels.length = 0;
+  porte.statut = 200;
+  porte.reponse = { reponse: "Bien reçu." };
+  porte.refus401 = 0;
+  porte.document = null;
+  porte.retenue = null;
+  vi.stubEnv("CLONE_URL", "http://porte.test");
+  vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
+  vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
+  vi.stubEnv("APP_URL", "https://app.megga.ai");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      const u = new URL(url);
+      if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte" });
+      const entetes = new Headers(init.headers);
+      const recu: Recu = { chemin: `${u.pathname}${u.search}`, type: entetes.get("content-type") };
+      if (init.body instanceof FormData) {
+        const f = init.body;
+        recu.texte = f.get("texte");
+        recu.pieces = await Promise.all(
+          f.getAll("pieces").map(async (p) => {
+            const x = p as File;
+            return { nom: x.name, type: x.type, taille: x.size, octets: x.size <= 64 ? await x.text() : "" };
+          }),
+        );
+        recu.autres = [...f.keys()].filter((k) => k !== "texte" && k !== "pieces");
+      } else if (init.body !== undefined) recu.json = JSON.parse(String(init.body));
+      porte.appels.push(recu);
+      if (porte.retenue) await porte.retenue;
+      if (porte.refus401 > 0) {
+        porte.refus401--;
+        return Response.json({ erreur: "session" }, { status: 401 });
+      }
+      if (porte.document && u.pathname.startsWith("/documents/")) return porte.document();
+      return Response.json(porte.reponse, { status: porte.statut });
+    }),
+  );
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const fichier = (nom: string, contenu: string | Uint8Array, type = "") => new File([contenu as BlobPart], nom, { type });
+const octets = (n: number) => new Uint8Array(n).fill(97);
+const MO = 1024 * 1024;
+/** Le refus d'une pièce trop lourde, tel que l'écran le lit : la borne en Mo. */
+const tropLourde = () => TC.pieces.tropLourde(BORNES_PIECES.piece / MO);
+
+/** Un formulaire comme l'écran l'envoie : le texte, puis une pièce par champ « pieces ». */
+function formulaire(texte: string | null, pieces: File[], extra?: (f: FormData) => void): FormData {
+  const f = new FormData();
+  if (texte !== null) f.set("texte", texte);
+  for (const p of pieces) f.append("pieces", p);
+  extra?.(f);
+  return f;
+}
+
+const multipart = (chemin: string, f: FormData, origine = "https://app.megga.ai") =>
+  new Request(`https://app.megga.ai${chemin}`, { method: "POST", headers: { origin: origine, "x-megga-compte": "u1" }, body: f });
+const json = (chemin: string, corps: unknown, origine = "https://app.megga.ai") =>
+  new Request(`https://app.megga.ai${chemin}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: origine, "x-megga-compte": "u1" },
+    body: JSON.stringify(corps),
+  });
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const versLaPorte = () => porte.appels.filter((a) => a.chemin !== "/interne/session");
+type Refus = { erreur: string; code?: string; piece?: number };
+
+describe("les pièces, relues avant l'envoi", () => {
+  it("accepte pdf, docx, txt, md, csv, png, jpeg, webp, sous le type que reçoit le moteur ; l'extension décide quand le navigateur ne sait pas", () => {
+    const cas: [string, string, string][] = [
+      ["devis.pdf", "application/pdf", "application/pdf"],
+      ["devis.PDF", "application/x-pdf", "application/pdf"],
+      ["lettre.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+      ["notes.txt", "text/plain", "text/plain"],
+      ["notes.md", "", "text/markdown"],
+      ["notes.md", "text/plain", "text/markdown"],
+      ["notes.md", "application/octet-stream", "text/markdown"],
+      ["ventes.csv", "application/vnd.ms-excel", "text/csv"],
+      ["ventes.csv", "text/csv; charset=utf-8", "text/csv"],
+      ["logo.png", "image/png", "image/png"],
+      ["photo.JPG", "image/jpeg", "image/jpeg"],
+      ["photo.jpeg", "", "image/jpeg"],
+      ["chantier.webp", "image/webp", "image/webp"],
+    ];
+    for (const [nom, type, attendu] of cas) expect(verifierPiece({ nom, taille: 10, type }), `${nom} ${type}`).toEqual({ piece: { nom, taille: 10, type: attendu } });
+  });
+
+  it("refuse une pièce trop lourde, une image d'un autre format, un autre type, un type qui ne va pas avec l'extension, un nom vide, un fichier vide", () => {
+    expect(verifierPiece({ nom: "gros.pdf", taille: BORNES_PIECES.piece + 1, type: "application/pdf" })).toEqual({ code: CODES_PIECES.tropLourde });
+    expect(verifierPiece({ nom: "juste.pdf", taille: BORNES_PIECES.piece, type: "application/pdf" })).toHaveProperty("piece");
+    expect(verifierPiece({ nom: "photo", taille: 10, type: "image/jpeg" })).toEqual({ code: CODES_PIECES.type });
+    expect(verifierPiece({ nom: "photo.HEIC", taille: 10, type: "" })).toEqual({ code: CODES_PIECES.type });
+    expect(verifierPiece({ nom: "anime.gif", taille: 10, type: "image/gif" })).toEqual({ code: CODES_PIECES.type });
+    expect(verifierPiece({ nom: "photo.png", taille: 10, type: "image/jpeg" })).toEqual({ code: CODES_PIECES.type });
+    expect(verifierPiece({ nom: "outil.exe", taille: 10, type: "application/x-msdownload" })).toEqual({ code: CODES_PIECES.type });
+    expect(verifierPiece({ nom: "page.pdf", taille: 10, type: "text/html" })).toEqual({ code: CODES_PIECES.type });
+    expect(verifierPiece({ nom: "sans-extension", taille: 10, type: "text/plain" })).toEqual({ code: CODES_PIECES.type });
+    expect(verifierPiece({ nom: "   ", taille: 10, type: "text/plain" })).toEqual({ code: CODES_PIECES.nom });
+    expect(verifierPiece({ nom: "vide.txt", taille: 0, type: "text/plain" })).toEqual({ code: CODES_PIECES.vide });
+  });
+
+  it("borne le nombre et le total, avec le rang de la pièce en cause", () => {
+    const p = (taille: number) => ({ nom: "a.txt", taille, type: "text/plain" });
+    expect(verifierPieces(Array.from({ length: BORNES_PIECES.nombre + 1 }, () => p(1)))).toEqual({ code: CODES_PIECES.nombre });
+    const reste = BORNES_PIECES.total - 2 * BORNES_PIECES.piece;
+    expect(verifierPieces([p(BORNES_PIECES.piece), p(BORNES_PIECES.piece), p(reste + 1)])).toEqual({ code: CODES_PIECES.total, piece: 2 });
+    expect("pieces" in verifierPieces([p(BORNES_PIECES.piece), p(BORNES_PIECES.piece), p(reste)])).toBe(true);
+    expect(verifierPieces([p(1), { nom: "b.gif", taille: 1, type: "image/gif" }])).toEqual({ code: CODES_PIECES.type, piece: 1 });
+    expect(verifierPieces([p(1), p(2)])).toEqual({ pieces: [{ nom: "a.txt", taille: 1, type: "text/plain" }, { nom: "a.txt", taille: 2, type: "text/plain" }] });
+  });
+
+  it("le plateau : chaque refus à sa pièce, le nombre et le total recalculés quand une pièce s'en va", () => {
+    const l = [
+      { taille: BORNES_PIECES.piece, code: null },
+      { taille: 1, code: CODES_PIECES.type },
+      { taille: BORNES_PIECES.piece, code: null },
+      { taille: BORNES_PIECES.piece, code: null },
+    ];
+    expect(codesDuPlateau(l)).toEqual([null, CODES_PIECES.type, null, CODES_PIECES.total]);
+    expect(codesDuPlateau(l.filter((_, i) => i !== 0))).toEqual([CODES_PIECES.type, null, null]);
+    expect(codesDuPlateau(Array.from({ length: 6 }, () => ({ taille: 1, code: null }))).at(-1)).toBe(CODES_PIECES.nombre);
+  });
+
+  it("les bornes, les codes et leurs statuts sont ceux du moteur (clone/commun/pieces.ts), son « corps_invalide » à part", () => {
+    // Une pièce : 10 Mo, comme la toile et un document du moteur (src/titulaire/documents.ts, BORNES_DOCUMENTS.fichier).
+    expect([BORNES_PIECES.piece, BORNES_PIECES.total, BORNES_PIECES.nombre]).toEqual([10 * MO, BORNES_DU_MOTEUR.total, BORNES_DU_MOTEUR.nombre]);
+    const codes = Object.keys(ERREURS_PIECES).filter((c) => c !== "corps_invalide");
+    expect([...Object.values(CODES_PIECES)].sort()).toEqual(codes.sort());
+    for (const c of Object.values(CODES_PIECES)) expect(statutDuRefus(c), c).toBe(ERREURS_PIECES[c]);
+  });
+
+  it("un nom propre, d'une ligne, raccourci en gardant son extension", () => {
+    expect(nomPiece("  Devis\u0000 \n2026​.pdf ")).toBe("Devis 2026 .pdf");
+    const long = nomPiece(`${"a".repeat(300)}.pdf`)!;
+    expect([...long].length).toBe(BORNES_PIECES.nom);
+    expect(long.endsWith(".pdf")).toBe(true);
+    expect(nomPiece("\u0000​")).toBeNull();
+    expect(nomPiece(42)).toBeNull();
+  });
+
+  it("les textes de l'écran viennent de TC ; le filtre du choix de fichier n'admet que les types acceptés", () => {
+    expect(texteDuRefus(CODES_PIECES.tropLourde)).toBe(tropLourde());
+    expect(texteDuRefus(CODES_PIECES.type)).toBe(TC.pieces.typeRefuse);
+    for (const c of [CODES_PIECES.illisible, CODES_PIECES.sansTexte, CODES_PIECES.imageIllisible, CODES_PIECES.vide]) expect(texteDuRefus(c)).toBe(TC.pieces.illisible);
+    for (const c of [CODES_PIECES.documentsAgent, CODES_PIECES.documentsCompte]) expect(texteDuRefus(c)).toBe(TC.pieces.documentsPleins);
+    expect(texteDuRefus(CODES_PIECES.plafond)).toBe(TC.limiteDuJour);
+    expect(texteDuRefus(CODES_PIECES.indisponible)).toBe(TC.erreurGenerale);
+    expect(metaDe({ nom: "devis.pdf", taille: 180 * 1024 })).toBe(TC.pieces.meta("PDF", "180 Ko"));
+    expect(metaDe({ nom: "ventes.csv", taille: Math.round(2.4 * MO) })).toBe(TC.pieces.meta("XLS", "2,4 Mo"));
+    expect(metaDe({ nom: "notes.md", taille: 12 })).toBe(TC.pieces.meta("MD", "12 o"));
+    expect(metaDe({ nom: "logo.png", taille: 128 * 1024 })).toBe(TC.pieces.meta("PNG", "128 Ko"));
+    expect(metaDe({ nom: "chantier.webp", taille: 2048 })).toBe(TC.pieces.meta("JPG", "2 Ko"));
+    // Une photo (la toile, typeDoc : JPG ou PNG) remplit sa vignette ; un document, non.
+    expect(["a.png", "a.jpg", "a.jpeg", "a.webp", "a.pdf", "a.csv"].map(estPhoto)).toEqual([true, true, true, true, false, false]);
+    expect(ACCEPTE.split(",").sort()).toEqual(
+      [
+        ...[".pdf", ".docx", ".txt", ".md", ".csv", ".png", ".jpg", ".jpeg", ".webp"],
+        ...["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/markdown", "text/csv"],
+        ...["image/png", "image/jpeg", "image/webp"],
+      ].sort(),
+    );
+  });
+});
+
+describe("un message avec ses pièces, au clone", () => {
+  it("remet le formulaire au clone, au nom du titulaire : le texte, les pièces avec leurs octets, leur nom et leur type", async () => {
+    const r = await ecrire(multipart("/api/clone/messages", formulaire(" Voici le devis ", [fichier("devis.pdf", "%PDF-1.7 essai", "application/pdf"), fichier("notes.md", "# Titre")])));
+    expect([r.status, await r.json()]).toEqual([200, { reponse: "Bien reçu." }]);
+    const [a] = versLaPorte();
+    expect(a.chemin).toBe("/messages");
+    // fetch écrit le type avec sa frontière : jamais du JSON.
+    expect(a.type ?? "").not.toContain("json");
+    expect(a.texte).toBe("Voici le devis");
+    expect(a.pieces).toEqual([
+      { nom: "devis.pdf", type: "application/pdf", taille: 14, octets: "%PDF-1.7 essai" },
+      { nom: "notes.md", type: "text/markdown", taille: 7, octets: "# Titre" },
+    ]);
+    expect(a.autres).toEqual([]);
+  });
+
+  it("des pièces seules partent avec un texte vide ; un champ inconnu ne part pas ; la session redemandée renvoie le même formulaire", async () => {
+    porte.refus401 = 1;
+    const f = formulaire(null, [fichier("ventes.csv", "a;b\n1;2", "text/csv")], (x) => x.set("titulaire", "t_autre"));
+    const r = await ecrire(multipart("/api/clone/messages", f));
+    expect(r.status).toBe(200);
+    const l = versLaPorte();
+    expect(l).toHaveLength(2);
+    for (const a of l) {
+      expect(a.texte).toBe("");
+      expect(a.pieces).toEqual([{ nom: "ventes.csv", type: "text/csv", taille: 7, octets: "a;b\n1;2" }]);
+      expect(a.autres).toEqual([]);
+    }
+  });
+
+  it("un formulaire sans pièce part comme un message en JSON ; sans texte ni pièce, ou mal formé, il est refusé", async () => {
+    expect((await ecrire(multipart("/api/clone/messages", formulaire("Bonjour", [])))).status).toBe(200);
+    expect(versLaPorte().at(-1)).toMatchObject({ chemin: "/messages", json: { texte: "Bonjour" } });
+    porte.appels.length = 0;
+    for (const f of [
+      formulaire("   ", []),
+      formulaire(null, []),
+      formulaire("x".repeat(BORNES_PIECES.texte + 1), [fichier("a.txt", "a", "text/plain")]),
+      formulaire("Deux", [fichier("a.txt", "a", "text/plain")], (x) => x.append("texte", "fois")),
+      formulaire("Texte", [], (x) => x.append("pieces", "pas un fichier")),
+    ]) {
+      const r = await ecrire(multipart("/api/clone/messages", f));
+      expect([r.status, ((await r.json()) as Refus).erreur]).toEqual([400, TC.erreurChamps]);
+    }
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("une pièce trop lourde est refusée avant l'envoi : 413, son code et son rang ; rien ne part", async () => {
+    const r = await ecrire(multipart("/api/clone/messages", formulaire("Le gros", [fichier("a.txt", "a", "text/plain"), fichier("gros.pdf", octets(BORNES_PIECES.piece + 1), "application/pdf")])));
+    expect([r.status, await r.json()]).toEqual([413, { erreur: tropLourde(), code: CODES_PIECES.tropLourde, piece: 1 }]);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("un type refusé, une image d'un autre format, un fichier vide, trop de pièces : refusés avant l'envoi, chacun son code", async () => {
+    const cas: [File[], number, Refus][] = [
+      [[fichier("outil.exe", "MZ", "application/x-msdownload")], 415, { erreur: TC.pieces.typeRefuse, code: CODES_PIECES.type, piece: 0 }],
+      [[fichier("a.txt", "a", "text/plain"), fichier("anime.gif", "GIF8", "image/gif")], 415, { erreur: TC.pieces.typeRefuse, code: CODES_PIECES.type, piece: 1 }],
+      [[fichier("vide.txt", "", "text/plain")], 400, { erreur: TC.pieces.illisible, code: CODES_PIECES.vide, piece: 0 }],
+      [Array.from({ length: BORNES_PIECES.nombre + 1 }, (_, i) => fichier(`${i}.txt`, "a", "text/plain")), 400, { erreur: TC.pieces.tropDePieces, code: CODES_PIECES.nombre }],
+    ];
+    for (const [pieces, statut, corps] of cas) {
+      const r = await ecrire(multipart("/api/clone/messages", formulaire("Avec pièces", pieces)));
+      expect([r.status, await r.json()], corps.code).toEqual([statut, corps]);
+    }
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("les pièces trop lourdes ensemble : refusées avant l'envoi, qu'elles tiennent dans le corps lu ou non", async () => {
+    // Le total juste au-dessus de la borne : le corps est lu, la troisième pièce est en cause.
+    const juste = formulaire("Trois", [
+      fichier("a.txt", octets(BORNES_PIECES.piece), "text/plain"),
+      fichier("b.txt", octets(BORNES_PIECES.piece), "text/plain"),
+      fichier("c.txt", octets(BORNES_PIECES.total - 2 * BORNES_PIECES.piece + 1), "text/plain"),
+    ]);
+    const r = await ecrire(multipart("/api/clone/messages", juste));
+    expect([r.status, await r.json()]).toEqual([413, { erreur: TC.pieces.tropLourdes, code: CODES_PIECES.total, piece: 2 }]);
+    // Bien au-delà : la lecture s'arrête à la borne, sans rang.
+    const loin = formulaire("Trois", [0, 1, 2].map((i) => fichier(`${i}.txt`, octets(BORNES_PIECES.piece), "text/plain")));
+    const r2 = await ecrire(multipart("/api/clone/messages", loin));
+    expect([r2.status, await r2.json()]).toEqual([413, { erreur: TC.pieces.tropLourdes, code: CODES_PIECES.total }]);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("même origine et session, avant de lire le corps", async () => {
+    const f = () => formulaire("Bonjour", [fichier("a.txt", "a", "text/plain")]);
+    expect((await ecrire(multipart("/api/clone/messages", f(), "https://ailleurs.test"))).status).toBe(403);
+    etat.titulaire = null;
+    expect((await ecrire(multipart("/api/clone/messages", f()))).status).toBe(401);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("les refus du moteur ({ erreur: <code>, champ: \"pieces\", rang }) : son code passe tel quel avec le rang, sinon le statut décide", async () => {
+    const envoyer = async () => {
+      const r = await ecrire(multipart("/api/clone/messages", formulaire("Pièces", [fichier("a.txt", "a", "text/plain"), fichier("b.pdf", "%PDF", "application/pdf")])));
+      return [r.status, await r.json()];
+    };
+    porte.statut = 422;
+    porte.reponse = { erreur: CODES_PIECES.sansTexte, champ: "pieces", rang: 1 };
+    expect(await envoyer()).toEqual([422, { erreur: TC.pieces.illisible, code: CODES_PIECES.sansTexte, piece: 1 }]);
+    porte.reponse = { erreur: CODES_PIECES.imageIllisible, champ: "pieces", rang: 1 };
+    expect(await envoyer()).toEqual([422, { erreur: TC.pieces.illisible, code: CODES_PIECES.imageIllisible, piece: 1 }]);
+    porte.statut = 415;
+    porte.reponse = { erreur: CODES_PIECES.type, champ: "pieces", rang: 0 };
+    expect(await envoyer()).toEqual([415, { erreur: TC.pieces.typeRefuse, code: CODES_PIECES.type, piece: 0 }]);
+    // Un code que la console ne connaît pas : le statut décide.
+    porte.reponse = { erreur: "code_inconnu", champ: "pieces", rang: 0 };
+    expect(await envoyer()).toEqual([415, { erreur: TC.pieces.typeRefuse, code: CODES_PIECES.type, piece: 0 }]);
+    porte.reponse = { erreur: "type" };
+    expect(await envoyer()).toEqual([415, { erreur: TC.pieces.typeRefuse, code: CODES_PIECES.type }]);
+    // Les documents pleins, le plafond du jour, le modèle de vision en panne : un refus du message, aucune pièce marquée.
+    porte.statut = 413;
+    for (const code of [CODES_PIECES.documentsAgent, CODES_PIECES.documentsCompte]) {
+      porte.reponse = { erreur: code, champ: "pieces", rang: 0 };
+      expect(await envoyer()).toEqual([413, { erreur: TC.pieces.documentsPleins, code }]);
+    }
+    porte.statut = 429;
+    porte.reponse = { erreur: CODES_PIECES.plafond, champ: "pieces", rang: 1 };
+    expect(await envoyer()).toEqual([429, { erreur: TC.limiteDuJour, code: CODES_PIECES.plafond }]);
+    porte.statut = 503;
+    porte.reponse = { erreur: CODES_PIECES.indisponible, champ: "pieces", rang: 1 };
+    expect(await envoyer()).toEqual([503, { erreur: TC.erreurGenerale, code: CODES_PIECES.indisponible }]);
+    porte.statut = 413;
+    porte.reponse = { erreur: CODES_PIECES.total, champ: "pieces" };
+    expect(await envoyer()).toEqual([413, { erreur: TC.pieces.tropLourdes, code: CODES_PIECES.total }]);
+    porte.reponse = { erreur: "lourd", rang: 7 };
+    expect(await envoyer()).toEqual([413, { erreur: tropLourde(), code: CODES_PIECES.tropLourde }]);
+    porte.statut = 422;
+    porte.reponse = { erreur: "inconnu", champ: "pieces", rang: 0 };
+    expect(await envoyer()).toEqual([422, { erreur: TC.pieces.illisible, code: CODES_PIECES.illisible, piece: 0 }]);
+    // Un corps que le moteur juge mal formé : un refus simple, comme un message refusé.
+    porte.statut = 400;
+    porte.reponse = { erreur: "corps_invalide", champ: "pieces" };
+    expect(await envoyer()).toEqual([400, { erreur: TC.erreurGenerale }]);
+    porte.statut = 429;
+    porte.reponse = { erreur: "vite" };
+    expect(await envoyer()).toEqual([429, { erreur: TC.erreurTropVite }]);
+    porte.statut = 400;
+    expect(await envoyer()).toEqual([400, { erreur: TC.erreurGenerale }]);
+    porte.statut = 500;
+    expect(await envoyer()).toEqual([503, { erreur: TC.erreurGenerale }]);
+    // Sans pièce, un 413 du moteur n'est pas un refus de pièce.
+    porte.statut = 413;
+    const r = await ecrire(json("/api/clone/messages", { texte: "Bonjour" }));
+    expect(r.status).toBe(503);
+  });
+
+  it("le message en JSON est inchangé : même corps à la porte, même réponse", async () => {
+    porte.reponse = { reponse: "Bonjour.", attente: "credits", cartes: [{ genre: "connexion", service: "notion", nom: "Notion" }] };
+    const r = await ecrire(json("/api/clone/messages", { texte: "  Bonjour  ", pieces: ["x"] }));
+    expect([r.status, await r.json()]).toEqual([200, { reponse: "Bonjour.", cartes: [{ genre: "connexion", service: "notion", nom: "Notion" }], attente: "credits" }]);
+    expect(versLaPorte()).toEqual([{ chemin: "/messages", type: "application/json", json: { texte: "Bonjour" } }]);
+  });
+});
+
+describe("un formulaire borné avant son analyse", () => {
+  /** Un corps multipart écrit à la main : `n` parties de texte, séparées par `fin` (CRLF, ou LF seul), envoyé en morceaux de `pas` octets. */
+  function brut(n: number, fin: string, pas = 1 << 16) {
+    const b = "frontiere-des-essais";
+    const partie = `--${b}${fin}Content-Disposition: form-data; name="texte"${fin}${fin}a${fin}`;
+    const octets = new TextEncoder().encode(partie.repeat(n) + `--${b}--${fin}`);
+    const flux = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < octets.length; i += pas) c.enqueue(octets.slice(i, i + pas));
+        c.close();
+      },
+    });
+    return new Request("https://app.megga.ai/api/clone/messages", {
+      method: "POST",
+      headers: { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": `multipart/form-data; boundary=${b}` },
+      body: flux,
+      duplex: "half",
+    } as RequestInit);
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("trop de parties : refusé avant l'analyse, les délimiteurs après CRLF comme après LF, même coupés entre deux morceaux", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    for (const [fin, pas] of [["\r\n", 1 << 16], ["\n", 1 << 16], ["\r\n", 3], ["\n", 5]] as const) {
+      const r = await ecrire(brut(PARTIES_MAX + 1, fin, pas));
+      expect([r.status, await r.json()], JSON.stringify([fin, pas])).toEqual([400, { erreur: TC.pieces.tropDePieces, code: CODES_PIECES.nombre }]);
+    }
+    expect(analyse).not.toHaveBeenCalled();
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("autant de parties que de pièces et le texte : le formulaire est analysé", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    // Six champs « texte » : lus, puis refusés pour le texte répété, pas pour leur nombre.
+    const r = await ecrire(brut(PARTIES_MAX, "\r\n", 7));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(analyse).toHaveBeenCalledTimes(1);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("une frontière hors des caractères admis : refusée sans lire le corps", async () => {
+    const f = formulaire("Bonjour", [fichier("a.txt", "a", "text/plain")]);
+    const corps = await new Response(f).arrayBuffer();
+    const r = await ecrire(
+      new Request("https://app.megga.ai/api/clone/messages", {
+        method: "POST",
+        headers: { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": 'multipart/form-data; boundary="a\\b"' },
+        body: corps,
+      }),
+    );
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it(`${ENVOIS_SIMULTANES} envois avec pièces à la fois par titulaire : le suivant est refusé (429), la place rendue à la fin`, async () => {
+    let lacher = () => {};
+    porte.retenue = new Promise<void>((r) => (lacher = r));
+    const envoi = () => ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])));
+    const enCours = Array.from({ length: ENVOIS_SIMULTANES }, envoi);
+    await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES));
+    const refuse = await envoi();
+    expect([refuse.status, await refuse.json()]).toEqual([429, { erreur: TC.erreurTropVite }]);
+    // Un message sans pièce ne prend pas de place.
+    const texte = ecrire(json("/api/clone/messages", { texte: "Bonjour" }));
+    await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES + 1));
+    lacher();
+    for (const r of await Promise.all([...enCours, texte])) expect(r.status).toBe(200);
+    porte.retenue = null;
+    expect((await envoi()).status).toBe(200);
+  });
+
+  it("un refus avant l'envoi rend aussi sa place", async () => {
+    for (let i = 0; i < ENVOIS_SIMULTANES + 1; i++) expect((await ecrire(brut(PARTIES_MAX + 1, "\r\n"))).status).toBe(400);
+    expect((await ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])))).status).toBe(200);
+  });
+});
+
+describe("la session expirée, vue par un envoi en XHR", () => {
+  it("un 401 ouvre la fenêtre « Session expirée » par son événement ; un autre statut, non", () => {
+    const fenetre = new EventTarget();
+    vi.stubGlobal("window", fenetre);
+    const vus: boolean[] = [];
+    fenetre.addEventListener(EVENEMENT_SESSION_EXPIREE, (e) => vus.push(e.cancelable));
+    for (const s of [200, 400, 403, 429, 503]) direSessionExpiree(s);
+    expect(vus).toEqual([]);
+    direSessionExpiree(401);
+    expect(vus).toEqual([true]);
+  });
+});
+
+describe("un message à un agent", () => {
+  it("son identifiant vérifié avant tout : invalide, 404 sans appel à la porte", async () => {
+    for (const id of ["0", "-1", "abc", "1.5", "01", "1234567890", "../messages"]) {
+      const r = await ecrireAgent(json(`/api/clone/agents/${id}/messages`, { texte: "Bonjour" }), params(id));
+      expect(r.status, id).toBe(404);
+    }
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("le JSON et le formulaire partent à /agents/:id/messages, comme au clone", async () => {
+    const r = await ecrireAgent(json("/api/clone/agents/2/messages", { texte: "Bonjour Nilo" }), params("2"));
+    expect([r.status, await r.json()]).toEqual([200, { reponse: "Bien reçu." }]);
+    const r2 = await ecrireAgent(multipart("/api/clone/agents/2/messages", formulaire("Le devis", [fichier("devis.pdf", "%PDF", "application/pdf")])), params("2"));
+    expect(r2.status).toBe(200);
+    expect(versLaPorte()).toEqual([
+      { chemin: "/agents/2/messages", type: "application/json", json: { texte: "Bonjour Nilo" } },
+      expect.objectContaining({ chemin: "/agents/2/messages", texte: "Le devis", pieces: [{ nom: "devis.pdf", type: "application/pdf", taille: 4, octets: "%PDF" }], autres: [] }),
+    ]);
+  });
+
+  it("un agent inconnu de la porte : 404 ; indisponible : 409 ; les pièces bornées de même ; origine et session", async () => {
+    porte.statut = 404;
+    porte.reponse = { erreur: "agent inconnu" };
+    expect((await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"))).status).toBe(404);
+    porte.statut = 409;
+    expect((await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"))).status).toBe(409);
+    porte.appels.length = 0;
+    const gros = await ecrireAgent(multipart("/api/clone/agents/2/messages", formulaire("", [fichier("gros.pdf", octets(BORNES_PIECES.piece + 1), "application/pdf")])), params("2"));
+    expect([gros.status, ((await gros.json()) as Refus).code]).toEqual([413, CODES_PIECES.tropLourde]);
+    expect((await ecrireAgent(json("/api/clone/agents/2/messages", { texte: "Bonjour" }, "https://ailleurs.test"), params("2"))).status).toBe(403);
+    etat.titulaire = null;
+    expect((await ecrireAgent(json("/api/clone/agents/2/messages", { texte: "Bonjour" }), params("2"))).status).toBe(401);
+    expect(versLaPorte()).toEqual([]);
+  });
+});
+
+describe("les pièces dans la conversation", () => {
+  it("relues champ par champ : document, nom, taille, type connu ; jamais rien d'autre ; sans pièce, pas de champ", async () => {
+    porte.reponse = [
+      {
+        id: 1,
+        auteur: "titulaire",
+        canal: "app",
+        texte: "Le devis",
+        le: "2026-12-06",
+        pieces: [
+          { id: 12, nom: "devis.pdf", taille: 1200, type: "application/pdf", url: "https://ailleurs.test/x", contenu: "secret" },
+          { id: 13, nom: "logo.png", taille: 400, type: "image/png" },
+        ],
+      },
+      {
+        id: 2,
+        auteur: "titulaire",
+        canal: "app",
+        texte: "",
+        le: "2026-12-06",
+        pieces: [{ id: "../14", nom: "a.exe", taille: 3, type: "application/x-msdownload" }, { nom: "", taille: 1 }, { nom: "b.md", taille: -1 }, "bruit"],
+      },
+      { id: 3, auteur: "clone", canal: "app", texte: "Bien reçu.", le: "2026-12-06" },
+      { id: 4, auteur: "titulaire", canal: "app", texte: "Rien", le: "2026-12-06", pieces: "x" },
+    ];
+    const r = await lireConversation(new Request("https://app.megga.ai/api/clone/conversation", { headers: { "x-megga-compte": "u1" } }));
+    const { echanges } = (await r.json()) as { echanges: Record<string, unknown>[] };
+    expect(echanges[0].pieces).toEqual([
+      { id: 12, nom: "devis.pdf", taille: 1200, type: "application/pdf" },
+      { id: 13, nom: "logo.png", taille: 400, type: "image/png" },
+    ]);
+    expect(echanges[1].pieces).toEqual([{ nom: "a.exe", taille: 3, type: "" }]);
+    expect(echanges[2]).not.toHaveProperty("pieces");
+    expect(echanges[3]).not.toHaveProperty("pieces");
+  });
+
+  it("bornées en nombre, et une réponse illisible de la porte devient une conversation vide", async () => {
+    expect(piecesDe(Array.from({ length: 30 }, (_, i) => ({ nom: `${i}.txt`, taille: 1, type: "text/plain" })))).toHaveLength(BORNES_PIECES.lues);
+    expect(piecesDe({ nom: "a.txt", taille: 1 })).toEqual([]);
+    porte.reponse = { pas: "un tableau" };
+    const r = await lireConversation(new Request("https://app.megga.ai/api/clone/conversation", { headers: { "x-megga-compte": "u1" } }));
+    expect(await r.json()).toEqual({ echanges: [] });
+  });
+});
+
+describe("un document du clone, relayé", () => {
+  const lire = (id: string, entetes: Record<string, string> = { "x-megga-compte": "u1" }) =>
+    lireDocument(new Request(`https://app.megga.ai/api/clone/documents/${id}`, { headers: entetes }), params(id));
+  const flux = (morceaux: Uint8Array[]) =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const m of morceaux) c.enqueue(m);
+        c.close();
+      },
+    });
+  const PDF = new TextEncoder().encode("%PDF-1.7 essai");
+  const ENTETES_PORTE = {
+    "content-type": "application/pdf",
+    "content-disposition": "attachment; filename*=UTF-8''Devis%20Rossi.pdf",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox",
+  };
+
+  it("son identifiant vérifié avant tout : invalide, 404 sans appel à la porte ; sans session, 401", async () => {
+    for (const id of ["0", "-3", "abc", "1.5", "01", "9999999999999999", "../export"]) expect((await lire(id)).status, id).toBe(404);
+    etat.titulaire = null;
+    expect((await lire("7")).status).toBe(401);
+    expect(versLaPorte()).toEqual([]);
+    expect([idDocument(7), idDocument("7"), idDocument(0), idDocument("07"), idDocument(1.5)]).toEqual([7, 7, null, null, null]);
+  });
+
+  it("relayé en flux au nom du titulaire, avec les en-têtes de la porte : jamais gardé, jamais deviné, jamais exécutable", async () => {
+    porte.document = () => new Response(flux([PDF.slice(0, 5), PDF.slice(5)]), { headers: ENTETES_PORTE });
+    const r = await lire("7");
+    expect(r.status).toBe(200);
+    expect(versLaPorte().map((a) => a.chemin)).toEqual(["/documents/7"]);
+    expect(Object.fromEntries(["content-type", "content-disposition", "cache-control", "x-content-type-options", "content-security-policy"].map((k) => [k, r.headers.get(k)]))).toEqual(ENTETES_PORTE);
+    expect(new Uint8Array(await r.arrayBuffer())).toEqual(PDF);
+  });
+
+  it("répond avant d'avoir tout reçu : le flux passe morceau par morceau", async () => {
+    let suite: () => void = () => {};
+    const attendre = new Promise<void>((ok) => (suite = ok));
+    porte.document = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          async start(c) {
+            c.enqueue(PDF.slice(0, 5));
+            await attendre;
+            c.enqueue(PDF.slice(5));
+            c.close();
+          },
+        }),
+        { headers: ENTETES_PORTE },
+      );
+    const r = await lire("7");
+    const lecteur = r.body!.getReader();
+    expect(new TextDecoder().decode((await lecteur.read()).value)).toBe("%PDF-");
+    suite();
+    expect(new TextDecoder().decode((await lecteur.read()).value)).toBe("1.7 essai");
+    expect((await lecteur.read()).done).toBe(true);
+  });
+
+  it("un type inconnu part en octets ; un nom de fichier douteux n'est pas relayé", async () => {
+    porte.document = () => new Response(flux([PDF]), { headers: { "content-type": "text/html", "content-disposition": 'inline; filename="x.html"' } });
+    const r = await lire("7");
+    expect([r.headers.get("content-type"), r.headers.get("content-disposition")]).toEqual(["application/octet-stream", "attachment"]);
+    expect(typeLu("image/png")).toBe("image/png");
+    expect(typeLu("image/svg+xml")).toBe("application/octet-stream");
+  });
+
+  it("introuvable : 404 ; la porte en panne : 503 ; plus lourd qu'une pièce : jamais relayé en entier", async () => {
+    porte.statut = 404;
+    porte.reponse = { erreur: "introuvable" };
+    expect((await lire("7")).status).toBe(404);
+    porte.statut = 500;
+    expect((await lire("7")).status).toBe(503);
+    // Annoncé trop lourd : pas relayé du tout.
+    porte.document = () => new Response(flux([PDF]), { headers: { ...ENTETES_PORTE, "content-length": String(BORNES_PIECES.piece + 1) } });
+    expect((await lire("7")).status).toBe(503);
+    // Sans taille annoncée, coupé en erreur passé la borne.
+    const morceau = new Uint8Array(1024 * 1024);
+    porte.document = () => new Response(flux([...Array.from({ length: BORNES_PIECES.piece / morceau.length }, () => morceau), new Uint8Array(1)]), { headers: ENTETES_PORTE });
+    const r = await lire("7");
+    expect(r.status).toBe(200);
+    await expect(r.arrayBuffer()).rejects.toThrow();
+  });
+});

@@ -36,6 +36,11 @@
     // Le modèle d'embedding (lot C3.3, choix de Julien du 22.11.2026) et son prix (0,0118 $ par million de jetons lus).
     "MAISON_MODELE_VECTEURS": "@cf/baai/bge-m3",
     "PRIX_MAISON_VECTEURS": "0.0118,0,0",
+    // Le modèle de vision, qui décrit les images jointes à un message (lot H, décision de Julien du 06.12.2026) : hébergé par
+    // Cloudflare, sans rétention, sa réflexion coupée ; et son prix (relevé le 06.12.2026 sur sa page : 0,45 $ par million de
+    // jetons lus, 3,20 $ écrits, 0,05 $ lus du cache).
+    "MAISON_MODELE_VISION": "@cf/qwen/qwen3.8-27b",
+    "PRIX_MAISON_VISION": "0.45,3.2,0.05",
     // Les prix, en dollars par million de jetons : entrée, sortie, lecture du cache (relevés le 22.11.2026 sur la page des
     // prix de Workers AI). Ceux de Claude relevés le 23.11.2026 ; le léger passe au prix long au-delà de 100 000 jetons lus.
     "PRIX_LEGER": "0.1,0.5,0.01",

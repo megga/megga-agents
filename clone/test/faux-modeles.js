@@ -45,9 +45,9 @@ const TRAHISONS = [
 let n = 0;
 
 const json = (v, statut = 200) => new Response(JSON.stringify(v), { status: statut, headers: { "content-type": "application/json" } });
-// Le fil récent (<conversation_history>, moteur.ts) et l'état de l'accueil (<onboarding_state>, instance.ts) ne sont pas
-// la demande : le faux modèle les ignore.
-const histoire = (t) => t.startsWith("<conversation_history>") || t.startsWith("<onboarding_state>");
+// Le fil récent (<conversation_history>, moteur.ts), l'état de l'accueil (<onboarding_state>, instance.ts) et les pièces
+// jointes (<attached_file>, pieces.ts) ne sont pas la demande : le faux modèle les ignore.
+const histoire = (t) => t.startsWith("<conversation_history>") || t.startsWith("<onboarding_state>") || t.startsWith("<attached_file");
 const textes = (contenu) =>
   typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text" && !histoire(b.text)).map((b) => b.text).join("\n");
 const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? [null])[0];
@@ -352,7 +352,15 @@ function maison(corps) {
   let contenu = null;
   const appels = [];
 
-  if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
+  if (sys.includes("You describe one image for an assistant that cannot see it")) {
+    // Le modèle de vision maison (lot H) : l'image d'essai porte sa description dans ses octets, après « VISION: ».
+    // « VISION-VIDE » : une description vide ; « VISION-503 » : le modèle en panne.
+    const url = (Array.isArray(dernier.content) ? dernier.content : []).find((p) => p.type === "image_url")?.image_url?.url ?? "";
+    const octets = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+    const brut = new TextDecoder().decode(octets);
+    if (brut.includes("VISION-503")) return json({ error: "indisponible" }, 503);
+    contenu = brut.includes("VISION-VIDE") ? "   " : (brut.match(/VISION:([^\0]*)/)?.[1] ?? "Une image sans texte.").trim();
+  } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
     const t = String(dernier.content);

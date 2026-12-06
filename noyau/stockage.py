@@ -814,6 +814,13 @@ def preparer(url: str) -> None:
     creer = getattr(base, "_create_all_tables", None)  # Agno ne crée ses tables qu'au premier usage
     if creer:
         creer()
+    # Les traces d'Agno (noyau/traces.py) ne sont pas dans _create_all_tables : sans elles, la copie ou la restauration
+    # d'une base qui en a refuse l'import (« table absente de la base cible : agno_traces »). Les traces d'abord : les
+    # spans y renvoient par une clé étrangère.
+    lire_table = getattr(base, "_get_table", None)
+    if lire_table:
+        for genre in ("traces", "spans"):
+            lire_table(table_type=genre, create_table_if_not_found=True)
     # Toutes nos tables, celles du pack immobilier (lot 7) comprises : sans elles, l'import d'une base qui les a échoue
     # (relecture du 16.11.2026, I14). Un essai vérifie qu'aucune n'est oubliée (tests/test_noyau.py).
     for table in TABLES:

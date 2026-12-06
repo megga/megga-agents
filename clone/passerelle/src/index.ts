@@ -8,7 +8,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { Bloc, Classe, Connu, Message, Montee, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
+import type { Bloc, Classe, Connu, DemandeDescription, Message, Montee, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
 import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
@@ -18,7 +18,7 @@ import { appelerExterieur, type EnvExterieur, SEUIL_LONG } from "./exterieur";
 import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle, tableAppels } from "./google";
 import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
-import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
+import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_VISION, vecteursMaison } from "./maison";
 import { morceaux } from "./catalogue";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
@@ -30,6 +30,7 @@ type Env = EnvExterieur &
     /** « 0 » coupe le détecteur d'entités maison (les règles du sas restent) ; tout autre valeur le garde. */
     DETECTEUR?: string;
     PRIX_MAISON_VECTEURS?: string;
+    PRIX_MAISON_VISION?: string;
   };
 
 /** Le fil d'une tâche : opaque pour l'instance, qui le garde chiffré. */
@@ -406,6 +407,37 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       return { vecteurs: r.vecteurs, cout: reel };
     } finally {
       await reglerSur(this.env, "maison", resa, reel, d.gratuit === true);
+    }
+  }
+
+  /**
+   * La description d'une image (lot H), sur le modèle de vision maison : l'image ne prend aucune autre route, et rien n'en est
+   * gardé ni écrit au journal. Au plafond, rien n'est appelé. Une panne se rend lisible, avec ce que l'appel a coûté.
+   */
+  async decrire(d: DemandeDescription): Promise<{ texte: string; cout: number } | { refus: "plafond" | "panne"; cout: number }> {
+    if (!(d?.image instanceof Uint8Array) || !d.image.length || !["image/png", "image/jpeg", "image/webp"].includes(d.type)) throw new Error("demande invalide");
+    const langue = typeof d.langue === "string" && /^[a-z]{2}$/.test(d.langue) ? d.langue : "en";
+    const gratuit = d.gratuit === true;
+    const prix = lirePrix(this.env.PRIX_MAISON_VISION ?? "0.45,3.2,0.05");
+    // L'entrée au plus haut (ENTREE_VISION jetons, comptés en caractères à deux par jeton), la sortie à sa borne.
+    const resa = await reserverSur(this.env, "maison", coutMaximal(prix, ENTREE_VISION * 2, SORTIE_VISION), gratuit);
+    if (!resa) {
+      console.log(JSON.stringify({ passerelle: "decrire", titulaire: d.titulaire, refus: "plafond" }));
+      return { refus: "plafond", cout: 0 };
+    }
+    let reel = 0;
+    try {
+      const r = await decrireMaison(this.env, d.image, d.type, langue);
+      reel = cout(prix, { entree: r.entree, sortie: r.sortie, cache: 0 });
+      // Le journal : des nombres, jamais l'image ni sa description.
+      console.log(JSON.stringify({ passerelle: "decrire", titulaire: d.titulaire, type: d.type, octets: d.image.length, caracteres: r.texte.length, cout: reel }));
+      return { texte: r.texte, cout: reel };
+    } catch (e) {
+      // Le genre de l'erreur seulement : son message peut citer la réponse.
+      console.log(JSON.stringify({ passerelle: "decrire", titulaire: d.titulaire, refus: "panne", genre: e instanceof Error ? e.name : "inconnue" }));
+      return { refus: "panne", cout: reel };
+    } finally {
+      await reglerSur(this.env, "maison", resa, reel, gratuit);
     }
   }
 }

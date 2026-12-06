@@ -6,8 +6,11 @@ import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
+import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
+import { codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
+import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
 import { lireJson } from "./gestes";
@@ -15,12 +18,63 @@ import { lireJson } from "./gestes";
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
 // /api/clone/messages ; la réponse arrive d'un bloc, quand elle est prête (choix de Julien du 22.11.2026). Après un échec,
 // la conversation est relue à la porte, qui fait foi : un message déjà traité n'est jamais à renvoyer. Une réponse peut porter
-// des cartes : une application à connecter (connexion.tsx), avec son état relu dans la liste des outils.
+// des cartes : une application à connecter (connexion.tsx), avec son état relu dans la liste des outils. Un message peut porter
+// des pièces jointes (lot H, components/clone/pieces.tsx) : choisies au trombone, elles attendent au-dessus du champ et partent
+// avec lui dans un formulaire. Comme la toile, chaque pièce a sa bulle (sa barre d'envoi dedans), puis vient celle du texte ;
+// un clic ouvre son aperçu. Le clone les garde en documents de l'agent.
 
 /** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
 const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
 
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[] };
+type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[]; pieces?: PieceVue[] };
+
+/** Un message envoyé : son texte et ses pièces (un renvoi, après « Non envoyé », les reprend telles quelles). */
+type Envoi = { t: string; pieces: readonly PieceChoisie[] };
+
+/** La réponse d'un envoi : son statut et son corps lu ; null si rien n'est revenu (réseau, délai). */
+type Retour = { status: number; ok: boolean; corps: { reponse?: string; erreur?: string; cartes?: unknown; attente?: string; code?: unknown; piece?: unknown } | null } | null;
+
+/** Un message en JSON, comme avant le lot H. */
+async function posterTexte(t: string): Promise<Retour> {
+  const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify({ texte: t }) }).catch(() => null);
+  if (!r) return null;
+  return { status: r.status, ok: r.ok, corps: (await r.json().catch(() => null)) as NonNullable<Retour>["corps"] };
+}
+
+/** Un message et ses pièces, en formulaire : sa progression suit l'envoi des octets (fetch ne la donne pas). */
+function posterFormulaire(f: FormData, progres: (p: number) => void): Promise<Retour> {
+  return new Promise((fin) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/clone/messages");
+    for (const [k, v] of Object.entries(enteteCompte())) x.setRequestHeader(k, v);
+    x.upload.onprogress = (e) => e.lengthComputable && progres(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+    x.upload.onload = () => progres(100);
+    x.onload = () => {
+      let corps: NonNullable<Retour>["corps"] = null;
+      try {
+        corps = JSON.parse(x.responseText) as NonNullable<Retour>["corps"];
+      } catch {
+        // un corps illisible : le statut suffit
+      }
+      // La session expirée ouvre sa fenêtre, comme un 401 reçu par fetch (components/clone/etats.tsx, SessionExpiree).
+      direSessionExpiree(x.status);
+      fin({ status: x.status, ok: x.status >= 200 && x.status < 300, corps });
+    };
+    x.onerror = x.ontimeout = x.onabort = () => fin(null);
+    x.send(f);
+  });
+}
+
+/**
+ * Une pièce choisie, relue comme la route la relira : son nom propre, son propre refus (taille, type, nom, vide), et, pour une
+ * image que le navigateur dessine, son adresse locale (la toile : URL.createObjectURL), rendue quand la pièce s'en va.
+ */
+let rangPiece = 0;
+function choisie(f: File): PieceChoisie {
+  const v = verifierPiece({ nom: f.name, taille: f.size, type: f.type });
+  const src = IMAGES_VUES.includes(f.type) ? URL.createObjectURL(f) : undefined;
+  return { k: `p${++rangPiece}`, fichier: f, nom: "piece" in v ? v.piece.nom : (nomPiece(f.name) ?? f.name), taille: f.size, ...(src ? { src } : {}), code: "code" in v ? v.code : null };
+}
 
 /**
  * Une page de la conversation : les échanges à montrer, et, d'après la page brute, s'il y en a de plus anciens et d'où
@@ -30,11 +84,15 @@ type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: stri
 async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boolean; premier: number | string | null } | null> {
   const r = await fetch(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
   if (!r?.ok) return null;
-  const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown })[] } | null)?.echanges;
+  const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown; pieces?: unknown })[] } | null)?.echanges;
   if (!brut) return null;
   // Seules les cartes d'une réponse du clone qui proposent une application ; une réponse faite seulement d'elles se montre.
-  const l = brut.map((e): Echange => ({ id: e.id, auteur: e.auteur, texte: e.texte, ...(e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes) } : {}) }));
-  return { l: l.filter((e) => e.texte.trim() || e.cartes?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
+  // Les pièces d'un message du titulaire : leur nom et leur taille ; un message fait seulement d'elles se montre.
+  const l = brut.map((e): Echange => {
+    const pieces = e.auteur === "titulaire" ? piecesDe(e.pieces) : [];
+    return { id: e.id, auteur: e.auteur, texte: e.texte, ...(e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes) } : {}), ...(pieces.length ? { pieces } : {}) };
+  });
+  return { l: l.filter((e) => e.texte.trim() || e.cartes?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
 
 /** L'état de chaque application, relu dans la liste des outils : une carte sans état propose de la connecter. */
@@ -65,6 +123,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   // La conversation illisible au chargement (la porte n'a pas répondu) ; et les messages partis hors ligne, jamais arrivés.
   const [illisible, setIllisible] = useState(false);
   const [nonEnvoyes, setNonEnvoyes] = useState<ReadonlySet<string>>(new Set());
+  // Les pièces qui attendent au-dessus du champ ; la progression de l'envoi de chaque message qui en porte (0 à 100).
+  const [pieces, setPieces] = useState<PieceChoisie[]>([]);
+  const [progres, setProgres] = useState<Readonly<Record<string, number>>>({});
+  // La pièce dont l'aperçu est ouvert ; gardée pendant que la fenêtre se ferme.
+  const [apercu, setApercu] = useState<{ piece: PieceVue; ouvert: boolean } | null>(null);
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
   const defile = useRef<HTMLDivElement>(null);
@@ -73,8 +136,24 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const hauteurAvant = useRef<number | null>(null);
   const incertain = useRef(false);
   const envois = useRef(0);
-  const enAttente = useRef(new Map<string, { t: string; connu: number }>());
+  const enAttente = useRef(new Map<string, { t: string; n: number; connu: number; pieces: readonly PieceChoisie[] }>());
   const plusAncien = useRef<number | string | null>(null);
+  // Les pièces de chaque bulle locale, gardées le temps de l'envoi : un renvoi ou un refus les reprend.
+  const fichiers = useRef(new Map<string, readonly PieceChoisie[]>());
+  // Les adresses locales des images choisies : chacune rendue quand sa pièce s'en va, toutes quand la conversation se ferme.
+  const images = useRef(new Set<string>());
+  const codes = codesDuPlateau(pieces);
+  const rendre = useCallback((l: readonly { src?: string }[]) => {
+    for (const p of l)
+      if (p.src && images.current.delete(p.src)) URL.revokeObjectURL(p.src);
+  }, []);
+  useEffect(() => {
+    const l = images.current;
+    return () => {
+      for (const src of l) URL.revokeObjectURL(src);
+      l.clear();
+    };
+  }, []);
 
   const relireEtats = useCallback(async () => {
     const e = await lireEtats();
@@ -156,24 +235,28 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
 
   /**
    * La conversation relue à la porte, qui fait foi, et fusionnée à ce qui est à l'écran : les messages d'après le plus
-   * grand identifiant connu à l'envoi. Si la demande envoyée y est (reconnue à son texte), ils remplacent les bulles locales
-   * (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du clone la suit.
+   * grand identifiant connu à l'envoi. Si la demande envoyée y est (reconnue à son texte et à son nombre de pièces), ils
+   * remplacent les bulles locales (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du
+   * clone la suit.
    */
-  async function fusionner(t: string, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
+  async function fusionner(t: string, n: number, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
     const l = (await lire())?.l;
     if (!l) return { trouve: false, repondu: false };
     // Chaque envoi pas encore retrouvé à la porte (reconnu à son texte, après ce qui était connu à son envoi) : retrouvé,
     // ses bulles locales s'en vont ; sinon, elles restent visibles (un message jamais arrivé ne disparaît pas en silence).
     const retrouves = new Set<string>();
+    const meme = (x: Echange, t: string, n: number) => x.auteur === "titulaire" && x.texte === t && (x.pieces?.length ?? 0) === n;
     for (const [id, p] of enAttente.current)
-      if (l.some((x) => typeof x.id === "number" && x.id > p.connu && x.auteur === "titulaire" && x.texte === p.t)) {
+      if (l.some((x) => typeof x.id === "number" && x.id > p.connu && meme(x, p.t, p.n))) {
         retrouves.add(id);
         enAttente.current.delete(id);
+        rendre(p.pieces);
+        fichiers.current.delete(id);
       }
     const nouveaux = l.filter((x) => typeof x.id === "number" && x.id > connu);
     // Des cartes arrivées par la relecture : leur état, relu (une connexion perdue pendant le tour, par exemple).
     if (nouveaux.some((x) => x.cartes?.length)) void relireEtats();
-    const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t);
+    const demande = nouveaux.findLastIndex((x) => meme(x, t, n));
     if (demande < 0 && !retrouves.size) return { trouve: false, repondu: false };
     // Chaque message de la porte une seule fois, dans l'ordre ; puis les bulles locales encore en attente.
     setEchanges((e) => {
@@ -187,42 +270,62 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   }
 
   /** Après une réponse qui tarde : la porte est relue toutes les 20 secondes, 2 minutes au plus, jusqu'à la réponse. */
-  function guetter(t: string, connu: number, local: string, tour: number, reste = 6) {
+  function guetter(t: string, n: number, connu: number, local: string, tour: number, reste = 6) {
     if (reste <= 0) return;
     setTimeout(() => {
       // Un nouveau message est parti : on ne guette plus l'ancien (sa réponse viendra avec la relecture du nouveau).
       if (tour !== envois.current) return;
-      void fusionner(t, connu).then(({ repondu }) => {
+      void fusionner(t, n, connu).then(({ repondu }) => {
         if (tour !== envois.current) return;
         if (repondu) {
           setErreur((e) => (e === TC.sansReponse ? null : e));
           signalerReponse();
-        } else guetter(t, connu, local, tour, reste - 1);
+        } else guetter(t, n, connu, local, tour, reste - 1);
       });
     }, 20_000);
   }
 
-  /** Un message à la porte : celui du champ, ou un message parti hors ligne, renvoyé (Réessayer). */
-  async function envoyer(renvoi?: string) {
-    const t = (renvoi ?? texte).trim();
-    if (!t || !charge || attend || synchro) return;
+  /**
+   * Un message à la porte : celui du champ et les pièces du plateau qui n'ont pas de refus (la toile : celles en erreur
+   * restent de côté), ou un message parti hors ligne, renvoyé (Réessayer) avec ses pièces.
+   */
+  async function envoyer(renvoi?: Envoi) {
+    const t = (renvoi?.t ?? texte).trim();
+    const jointes = renvoi?.pieces ?? pieces.filter((_, i) => !codes[i]);
+    if ((!t && !jointes.length) || !charge || attend || synchro) return;
     // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
     const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
     const tour = ++envois.current;
     const local = `local-${tour}`;
     if (renvoi === undefined) {
       setTexte("");
+      // Les pièces refusées restent de côté (la toile) : le plateau se vide, leurs images sont rendues.
+      rendre(pieces.filter((_, i) => codes[i]));
+      setPieces([]);
       if (zone.current) zone.current.style.height = "auto";
     }
     setErreur(null);
-    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t }]);
+    const vues = jointes.map((p): PieceVue => ({ nom: p.nom, taille: p.taille, type: "", ...(p.src ? { src: p.src } : {}) }));
+    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, ...(vues.length ? { pieces: vues } : {}) }]);
+    if (jointes.length) fichiers.current.set(local, jointes);
     // Hors ligne, rien ne part : la bulle le dit, avec « Réessayer » (la toile, .non-envoye).
     if (!navigator.onLine) return setNonEnvoyes((n) => new Set(n).add(local));
-    enAttente.current.set(local, { t, connu });
+    enAttente.current.set(local, { t, n: jointes.length, connu, pieces: jointes });
     setAttend(true);
     setAnnonce(TC.enAttente);
-    const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify({ texte: t }) }).catch(() => null);
-    const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string; cartes?: unknown; attente?: string } | null;
+    let r: Retour;
+    if (jointes.length) {
+      // Le texte et les pièces dans un formulaire ; la barre de chaque pièce suit l'envoi, puis s'efface.
+      const f = new FormData();
+      f.set("texte", t);
+      for (const p of jointes) f.append("pieces", p.fichier, p.nom);
+      setProgres((x) => ({ ...x, [local]: 0 }));
+      r = await posterFormulaire(f, (v) => setProgres((x) => ({ ...x, [local]: v })));
+      setProgres((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== local)));
+    } else r = await posterTexte(t);
+    const corps = r?.corps ?? null;
+    // Un texte vide (des pièces seules) ne revient pas au champ : ce qui y a été tapé depuis reste tel quel.
+    const rendreTexte = () => setTexte((avant) => (t ? rendu(avant, t) : avant));
     // La session expirée (la fenêtre le dit) : rien n'est parti ; le texte revient au champ, sans écraser ce qui a été tapé
     // depuis, et se garde jusqu'au retour. Le réseau tombé en route n'est pas « Non envoyé » : la porte a pu recevoir le
     // message, la suite le relit (plus bas).
@@ -230,24 +333,33 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       setAttend(false);
       setAnnonce("");
       enAttente.current.delete(local);
+      fichiers.current.delete(local);
       setEchanges((e) => e.filter((x) => x.id !== local));
-      setTexte((avant) => rendu(avant, t));
+      rendreTexte();
+      // Les pièces reviennent au plateau, devant celles choisies depuis (elles vivent le temps de l'onglet).
+      if (jointes.length) setPieces((avant) => [...jointes, ...avant]);
       // Gardé tout de suite : la conversation peut être cachée (un autre écran ouvert), et son effet ne tourne plus.
       try {
-        if (!sessionStorage.getItem(SAISIE_GARDEE)) sessionStorage.setItem(SAISIE_GARDEE, t);
+        if (t && !sessionStorage.getItem(SAISIE_GARDEE)) sessionStorage.setItem(SAISIE_GARDEE, t);
       } catch {
         // le texte reste au moins dans le champ
       }
       return;
     }
-    // Un refus clair (texte refusé, trop de messages) : rien n'est parti. La bulle s'efface et le texte revient au champ.
-    if (r && (r.status === 400 || r.status === 429)) {
+    // Un refus clair (texte refusé, pièce refusée, trop de messages) : rien n'est parti. La bulle s'efface, le texte revient au
+    // champ et les pièces au plateau ; la pièce que le refus nomme porte son code, et le dit à sa place. Un refus des pièces
+    // (son code) en est un, quel que soit son statut : le moteur n'en garde rien (clone/commun/pieces.ts).
+    if (r && (r.status === 400 || r.status === 413 || r.status === 429 || estCodePiece(corps?.code))) {
       setAttend(false);
       setAnnonce("");
       setEchanges((e) => e.filter((x) => x.id !== local));
       enAttente.current.delete(local);
-      setTexte((avant) => rendu(avant, t));
-      return setErreur(corps?.erreur ?? TC.erreurGenerale);
+      fichiers.current.delete(local);
+      rendreTexte();
+      const code = estCodePiece(corps?.code) ? corps.code : null;
+      const rang = code && Number.isInteger(corps?.piece) && (corps?.piece as number) < jointes.length ? (corps?.piece as number) : -1;
+      if (jointes.length) setPieces((avant) => [...jointes.map((p, i) => (i === rang ? { ...p, code } : p)), ...avant]);
+      return setErreur(rang >= 0 ? null : (corps?.erreur ?? TC.erreurGenerale));
     }
     if (r?.ok) {
       // Le tour est fini (une réponse vide aussi : seules des actions) ; puis les identifiants de la porte, avant le suivant.
@@ -262,22 +374,25 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       if (cartes.length) void relireEtats();
       // Le clone attend désormais (crédits épuisés, plafond, essai fini) : l'écran se relit, avec l'avis et sans saisie.
       if (corps?.attente) router.refresh();
+      fichiers.current.delete(local);
       setSynchro(true);
       // Relecture manquée : des bulles gardent un identifiant local, et un échec suivant ne pourra rien en déduire.
-      incertain.current = !(await fusionner(t, connu)).trouve;
+      incertain.current = !(await fusionner(t, jointes.length, connu)).trouve;
       setSynchro(false);
       return;
     }
     // Sinon (délai, panne), la porte a pu traiter le message : on relit la conversation, qui fait foi, plutôt que d'inviter à
     // le renvoyer. La bulle reste tant que la porte n'a pas enregistré la demande, et l'erreur tant qu'aucune réponse ne la
-    // suit ; puis la porte est guettée. Après une relecture manquée, rien n'est déduit : la bulle reste, avec l'erreur.
-    const repondu = !incertain.current && (await fusionner(t, connu)).repondu;
+    // suit ; puis la porte est guettée. Après une relecture manquée, rien n'est déduit : la bulle reste, avec l'erreur. Ses
+    // pièces ne se renvoient pas (la porte a pu les recevoir) : leurs fichiers ne sont plus gardés.
+    fichiers.current.delete(local);
+    const repondu = !incertain.current && (await fusionner(t, jointes.length, connu)).repondu;
     setAttend(false);
     setAnnonce("");
     if (repondu) signalerReponse();
     else {
       setErreur(TC.sansReponse);
-      if (!incertain.current) guetter(t, connu, local, tour);
+      if (!incertain.current) guetter(t, jointes.length, connu, local, tour);
     }
   }
 
@@ -305,7 +420,13 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           {echanges.map((m) =>
             m.auteur === "titulaire" ? (
               <Fragment key={m.id}>
-                <MessageMoi>{m.texte}</MessageMoi>
+                {/* Comme la toile : chaque pièce dans sa bulle, puis celle du texte. */}
+                {m.pieces?.map((p, i) => (
+                  <MessageMoi key={i} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
+                    {null}
+                  </MessageMoi>
+                ))}
+                {(m.texte.trim() || !m.pieces?.length) && <MessageMoi>{m.texte}</MessageMoi>}
                 {nonEnvoyes.has(String(m.id)) && (
                   <p className="-mt-1 mb-0 flex items-center justify-end gap-2.5 text-[13px] leading-[18px] font-medium text-c-rouge">
                     {TC.nonEnvoye}
@@ -315,13 +436,15 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                       disabled={!charge || attend || synchro}
                       className="text-c-texte hover:underline disabled:opacity-40 disabled:hover:no-underline"
                       onClick={() => {
+                        const jointes = fichiers.current.get(String(m.id)) ?? [];
+                        fichiers.current.delete(String(m.id));
                         setEchanges((e) => e.filter((x) => x.id !== m.id));
                         setNonEnvoyes((n) => {
                           const reste = new Set(n);
                           reste.delete(String(m.id));
                           return reste;
                         });
-                        void envoyer(m.texte);
+                        void envoyer({ t: m.texte, pieces: jointes });
                       }}
                     >
                       {TC.reessayer}
@@ -340,12 +463,37 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               </MessageClone>
             ),
           )}
-          {attend && <CloneEcrit />}
+          {/* Le clone écrit une fois les pièces parties : pendant l'envoi, leur barre suffit. */}
+          {attend && !Object.values(progres).some((v) => v < 100) && <CloneEcrit />}
           {erreur && <p role="alert" className="m-0 text-center text-[13px] text-c-texte-2">{erreur}</p>}
           <div ref={fond} />
         </div>
       </div>
-      {!cloneAttend && <Saisie ref={zone} texte={texte} ecrire={setTexte} envoyer={() => void envoyer()} peutEnvoyer={!!texte.trim() && charge && !attend && !synchro} />}
+      {!cloneAttend && (
+        <Saisie
+          ref={zone}
+          texte={texte}
+          ecrire={setTexte}
+          envoyer={() => void envoyer()}
+          peutEnvoyer={(!!texte.trim() || codes.some((c) => !c)) && charge && !attend && !synchro}
+          joindre={(l) => {
+            const nouvelles = l.map(choisie);
+            for (const p of nouvelles) if (p.src) images.current.add(p.src);
+            setPieces((avant) => [...avant, ...nouvelles]);
+          }}
+          plateau={
+            <PlateauPieces
+              pieces={pieces}
+              codes={codes}
+              retirer={(k) => {
+                rendre(pieces.filter((p) => p.k === k));
+                setPieces((avant) => avant.filter((p) => p.k !== k));
+              }}
+            />
+          }
+        />
+      )}
+      <ApercuPiece piece={apercu?.piece ?? null} ouvert={!!apercu?.ouvert} fermer={() => setApercu((a) => a && { ...a, ouvert: false })} />
     </>
   );
 }
