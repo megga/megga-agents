@@ -103,9 +103,15 @@ async function rejoindre(page: Page, lien: string, compte: { nom: string; courri
   await expect(page).toHaveURL(arrivee);
 }
 
-const rail = (page: Page) => page.getByRole("navigation", { name: TA.railAdmin });
-/** Les autres pages de la section ouverte (pas encore fondues dans ses dossiers), au-dessus de la page. */
-const sousPages = (page: Page) => page.getByRole("navigation", { name: TA.sousPages });
+/** La barre de la console (toile Console MEGGA, K-Rail) : à gauche sur un grand cadre, en haut au téléphone (64 px). */
+const rail = (page: Page) => page.getByRole("navigation", { name: TA.railConsole });
+/** Le lien d'une section de la barre ; au téléphone, les sections sont derrière le bouton du menu, qu'on ouvre d'abord. */
+async function section(page: Page, nom: string) {
+  const menu = rail(page).getByRole("button", { name: TA.menu, exact: true });
+  if ((await menu.isVisible()) && (await menu.getAttribute("aria-expanded")) !== "true") await menu.click();
+  // Réglages : le compte en bas de la barre, nommé par le prénom du membre (son nom n'est « Réglages » que barre repliée).
+  return nom === TA.reglages ? rail(page).locator('a[href="/admin/reglages"]') : rail(page).getByRole("link", { name: nom, exact: true });
+}
 /** Une carte du bento de la Vue d'ensemble, par son étiquette. */
 const carte = (page: Page, nom: string) => page.getByRole("region", { name: nom, exact: true });
 const titre = (page: Page, nom: string) => page.getByRole("heading", { name: nom, level: 1, exact: true });
@@ -158,7 +164,7 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
 
   // Le coût, dans Argent (lot D3) : le dossier du mois en cours s'ouvre à côté de la liste ; il se lit en entier, devise
   // comprise.
-  await rail(page).getByRole("link", { name: TA.argent, exact: true }).click();
+  await (await section(page, TA.argent)).click();
   await expect(titre(page, TA.argent)).toBeVisible();
   const valeurCout = page.getByRole("article").getByText(TA.cout, { exact: true }).locator("xpath=following-sibling::span[1]");
   await expect(valeurCout).toContainText(/\d/);
@@ -166,7 +172,7 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await page.screenshot({ path: "captures/admin-argent.png", fullPage: true });
 
   // La boulangerie : sa fiche, puis ses versions.
-  await rail(page).getByRole("link", { name: TA.clients, exact: true }).click();
+  await (await section(page, TA.entreprises)).click();
   await expect(titre(page, TA.clients)).toBeVisible();
   await page.getByRole("link", { name: BOULANGERIE.entreprise, exact: true }).click();
   await expect(titre(page, BOULANGERIE.entreprise)).toBeVisible();
@@ -205,7 +211,7 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(ligne(1)).not.toContainText(TA.enService);
 
   // Le journal garde la mise en service, réussie, sur la boulangerie (nommée), faite par le superadmin ; son dossier mène au client.
-  await rail(page).getByRole("link", { name: TA.journal, exact: true }).click();
+  await (await section(page, TA.journal)).click();
   await expect(titre(page, TA.journal)).toBeVisible();
   const trace = page
     .getByRole("link")
@@ -238,7 +244,7 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
 test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const { contexte: chef, page } = await superadmin(browser, baseURL);
   const ailleurs = requetesAilleurs(page);
-  await rail(page).getByRole("link", { name: TA.equipe, exact: true }).click();
+  await (await section(page, TA.equipe)).click();
   await expect(titre(page, TA.equipe)).toBeVisible();
   // Les adresses d'avant mènent à l'Équipe, où invitations et rôles sont dans la liste.
   await page.goto("/admin/equipe/invitations");
@@ -419,23 +425,23 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   const { contexte: chef, page } = await superadmin(browser, baseURL);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
-  // Sur un téléphone, le rail devient la barre du bas, de toute la largeur ; le visage du membre, en haut à droite, mène aux
-  // Réglages (lot D5 : plus de menu du compte, l'engrenage reste en bas du rail sur un grand cadre).
+  // Sur un téléphone, la barre passe en haut, de toute la largeur, sur 64 px (toile Console MEGGA) ; ses sections sont derrière
+  // le bouton du menu.
   const barre = await rail(page).boundingBox();
   expect(barre?.width).toBeCloseTo(390, 0);
-  expect((barre?.y ?? 0) + (barre?.height ?? 0)).toBeCloseTo(844, 0);
+  expect(barre?.y).toBeCloseTo(0, 0);
+  expect(barre?.height).toBeCloseTo(64, 0);
   expect(await deborde(page)).toBe(false);
-  // Les sections du rail Dossiers : une page chacune, où les écrans d'avant sont fondus (Comptes et Installations dans le
-  // dossier du client, Mon compte et les alertes dans les Réglages).
-  const sections: [string, string[]][] = [
-    [TA.clients, [TA.clients]],
-    [TA.vueEnsemble, [TA.vueEnsemble]],
-    [TA.argent, [TA.argent]],
-    [TA.journal, [TA.journal]],
-    [TA.equipe, [TA.equipe]],
-    [TA.reglages, [TA.reglages]],
+  // Les sections de la barre, chacune vers sa page (Entreprises mène aux Clients tant que l'écran n'est pas migré).
+  const sections: [string, string][] = [
+    [TA.entreprises, TA.clients],
+    [TA.vueEnsemble, TA.vueEnsemble],
+    [TA.argent, TA.argent],
+    [TA.journal, TA.journal],
+    [TA.equipe, TA.equipe],
+    [TA.reglages, TA.reglages],
   ];
-  for (const [section] of sections) await expect(rail(page).getByRole("link", { name: section, exact: true }), section).toHaveCount(1);
+  for (const [nom] of sections) await expect(await section(page, nom), nom).toHaveCount(1);
   await expect(page.getByRole("button", { name: T.compteEtReglages })).toHaveCount(0);
 
   for (const largeur of [390, 800]) {
@@ -446,16 +452,12 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
       if (largeur === 800) expect(await tableauxQuiDefilent(page), `${ou}, ${largeur} px`).toEqual([]);
     };
 
-    // Chaque section du rail mène à sa première page, puis à chacune des autres par les raccourcis de la section.
-    for (const [section, [premiere, ...autres]] of sections) {
-      await rail(page).getByRole("link", { name: section, exact: true }).click();
-      await expect(titre(page, premiere)).toBeVisible({ timeout: 15_000 });
-      await sansDefilement(premiere);
-      for (const autre of autres) {
-        await sousPages(page).getByRole("link", { name: autre, exact: true }).click();
-        await expect(titre(page, autre)).toBeVisible({ timeout: 15_000 });
-        await sansDefilement(autre);
-      }
+    // Chaque section de la barre mène à sa page ; au téléphone, le menu se referme sur la page ouverte.
+    for (const [nom, page1] of sections) {
+      await (await section(page, nom)).click();
+      await expect(titre(page, page1)).toBeVisible({ timeout: 15_000 });
+      await expect(rail(page).getByRole("button", { name: TA.menu, exact: true }).filter({ visible: true })).not.toHaveAttribute("aria-expanded", "true");
+      await sansDefilement(page1);
     }
 
     // Les dossiers d'Argent (lot D3) : le mois en cours ; les forfaits (le catalogue, l'abonnement d'un client et la recharge
@@ -488,35 +490,23 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
     }
   }
 
-  // Au téléphone, le visage du compte (en haut à droite) s'efface devant un dossier ouvert, comme sur la toile (lot D6) ; il
-  // revient ailleurs, même juste après ce dossier, que la console garde caché pour un retour.
   await page.setViewportSize({ width: 390, height: 844 });
-  const visage = rail(page).getByRole("link", { name: TA.reglages, exact: true });
-  await page.goto(`/admin/clients/${CHALET.id}`);
-  await expect(titre(page, CHALET.entreprise)).toBeVisible();
-  await expect(visage).toBeHidden();
-  await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
-  await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
-  await expect(visage).toBeVisible();
-  await page.goBack();
-  await expect(titre(page, CHALET.entreprise)).toBeVisible();
-  await expect(visage).toBeHidden();
 
   // La vue d'ensemble à 390 px, en clair puis en Nuit douce : le thème se choisit dans Réglages, Apparence (lot D5).
-  await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
+  await (await section(page, TA.vueEnsemble)).click();
   await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const fond = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const clair = await fond();
   await page.screenshot({ path: "captures/admin-telephone.png", fullPage: true });
-  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await (await section(page, TA.reglages)).click();
   await page.getByRole("link").filter({ hasText: TA.apparence }).click();
   await expect(titre(page, TA.apparence)).toBeVisible();
   await page.getByRole("radio", { name: T.themeSombre, exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "douce");
   expect(await fond()).not.toBe(clair);
   expect(await deborde(page)).toBe(false);
-  await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
+  await (await section(page, TA.vueEnsemble)).click();
   await expect(carte(page, TA.sante)).toBeVisible();
   expect(await deborde(page)).toBe(false);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -562,7 +552,7 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   const question = (texte: string, bouton: string) => page.getByRole("dialog").filter({ hasText: texte }).getByRole("button", { name: bouton, exact: true });
 
   // L'engrenage du rail ouvre les Réglages ; sur un grand cadre, Mon compte s'ouvre à côté de la liste. L'adresse d'avant y mène.
-  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await (await section(page, TA.reglages)).click();
   await expect(titre(page, TA.reglages)).toBeVisible();
   const reglages = page.getByRole("region", { name: TA.reglages });
   for (const ligne of [T.monCompte, TA.apparence, TA.alertes, TA.destinations]) await expect(reglages.getByRole("link").filter({ hasText: ligne })).toHaveCount(1);
@@ -621,20 +611,20 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   const anonyme = await browser.newContext({ baseURL, extraHTTPHeaders: autreAdresse });
   expect((await anonyme.request.get(adresse)).status()).toBe(401);
   await anonyme.close();
-  await rail(page).getByRole("link", { name: TA.equipe, exact: true }).click();
+  await (await section(page, TA.equipe)).click();
   await expect(titre(page, TA.equipe)).toBeVisible();
   // Son propre dossier s'ouvre à côté de la liste, sa photo en tête ; la liste la montre aussi.
   await expect(page.getByRole("article").locator(`img[src="${adresse}"]`)).toBeVisible();
   await expect(page.getByRole("link").filter({ hasText: "Chef Renommé" }).locator(`img[src="${adresse}"]`)).toBeVisible();
 
-  // Le téléphone, en clair : le dossier en plein écran, la page ne défile pas de côté ; le visage du membre mène aux Réglages.
+  // Le téléphone, en clair : le dossier en plein écran, la page ne défile pas de côté ; le compte, dans le menu de la barre, mène aux Réglages.
   await page.goto("/admin/reglages/compte");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(titre(page, "Chef Renommé")).toBeVisible();
   expect(await deborde(page)).toBe(false);
   await page.screenshot({ path: "captures/admin-mon-compte-telephone.png", fullPage: true });
   await page.goto("/admin/journal");
-  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await (await section(page, TA.reglages)).click();
   await expect(titre(page, TA.reglages)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -754,7 +744,7 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await expect(toast(TS.activee)).toBeVisible();
   // « Active » en badge plein sur la ligne, devant « Retirer ».
   await expect(page.getByText(TA.active, { exact: true }).filter({ visible: true })).toHaveCount(1);
-  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await (await section(page, TA.reglages)).click();
   await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
   await question(T.confirmerDeconnexion, T.seDeconnecter).click();
   await expect(page).toHaveURL(/\/connexion$/);

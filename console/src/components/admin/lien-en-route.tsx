@@ -1,7 +1,21 @@
 "use client";
 
-import { useLinkStatus } from "next/link";
-import { createContext, useCallback, useContext, useLayoutEffect, useState } from "react";
+import Link, { useLinkStatus } from "next/link";
+import { useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useLayoutEffect, useState, type ComponentProps } from "react";
+
+/**
+ * Un lien préchargé à l'intention seulement (survol, focus, doigt posé) : la forme de la page et son code arrivent avant le
+ * clic, sans qu'une longue liste lance une requête par ligne dès son affichage. Comme tout préchargement de l'admin, jamais les
+ * données : le serveur les rend et revérifie le membre au clic (gardePage).
+ */
+export function LienIntention(props: Omit<ComponentProps<typeof Link>, "prefetch">) {
+  const routeur = useRouter();
+  const viser = () => {
+    if (typeof props.href === "string") routeur.prefetch(props.href);
+  };
+  return <Link {...props} prefetch={false} onPointerEnter={viser} onFocus={viser} onTouchStart={viser} />;
+}
 
 // Le retour du clic dans un groupe de liens de l'admin (le rail, des onglets, une liste, la période) : l'élément cliqué prend
 // l'allure de l'actif tout de suite, pendant que la page se prépare. Plus d'écran d'attente : une fois montré, React le garde

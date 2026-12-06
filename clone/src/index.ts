@@ -513,6 +513,16 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
   }
+  // La grille de la console (décision de Julien du 06.12.2026) : en POST, pour que les identifiants trouvés par une
+  // recherche d'e-mail ne passent jamais dans une adresse.
+  if (r.method === "POST" && chemin === "/interne/admin/titulaires") {
+    try {
+      return reponse(await admin.pageTitulaires(env, await lireCorps(r)));
+    } catch (e) {
+      if (e instanceof admin.RefusPage) return erreur(e.message, 400);
+      throw e;
+    }
+  }
   if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
     const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
     return (await admin.couper(env, titulaire, chemin.endsWith("couper"))) ? reponse({ coupe: chemin.endsWith("couper") }) : erreur("titulaire introuvable", 404);
