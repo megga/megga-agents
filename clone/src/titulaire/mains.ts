@@ -237,6 +237,9 @@ async function notifier(m: Magasin, texte: string): Promise<void> {
   m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
 }
 
+/** Les mails que partir est en train d'envoyer, par instance : hors de la file (un arrêt, lot G), annuler ne les touche pas. */
+const enVol = new WeakMap<Magasin, Set<number>>();
+
 /**
  * L'alarme d'un mail : envoyé chez Gmail, puis dit parti. Annulé si le clone est en pause ou coupé. Une panne passagère est
  * réessayée deux fois, après avoir vérifié chez Gmail que le mail n'est pas déjà parti (son identifiant de message) ; un
@@ -246,6 +249,17 @@ async function notifier(m: Magasin, texte: string): Promise<void> {
 export async function partir(m: Magasin, id: number): Promise<void> {
   const s = m.sql<{ etat: string; entree_c: string | null; essais: number; cree_le: number }>("SELECT etat, entree_c, essais, cree_le FROM sorties WHERE id = ? AND genre = 'mail'", id)[0];
   if (!s || s.etat !== "en_attente") return;
+  // En route, sans attente depuis la lecture : plus rien ne l'annule (annuler), il part ou échoue ici.
+  const vol = enVol.get(m) ?? new Set<number>();
+  enVol.set(m, vol.add(id));
+  try {
+    await partirSeul(m, id, s);
+  } finally {
+    vol.delete(id);
+  }
+}
+
+async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; essais: number; cree_le: number }): Promise<void> {
   const echouer = async (sujet: string) => {
     m.sql("UPDATE sorties SET etat = 'echec', entree_c = NULL WHERE id = ?", id);
     await effacerTexte(m, id);
@@ -328,10 +342,14 @@ export async function relancerPerdus(m: Magasin): Promise<void> {
   }
 }
 
-/** Annuler un mail encore dans sa fenêtre, par sa ligne du journal. Vrai s'il ne partira pas. */
+/**
+ * Annuler un mail encore dans sa fenêtre, par sa ligne du journal. Vrai s'il ne partira pas. Jamais après un premier essai
+ * d'envoi (essais > 0 : une réponse perdue, une instance redémarrée) : il a pu partir, il suit son cours (vérifié, puis
+ * envoyé ou dit incertain).
+ */
 export function annuler(m: Magasin, episode: number): boolean {
-  const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente'", episode)[0];
-  if (!s) return false;
+  const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente' AND essais = 0", episode)[0];
+  if (!s || enVol.get(m)?.has(s.id)) return false;
   m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", s.id);
   m.compter("mails_annules");
   return true;

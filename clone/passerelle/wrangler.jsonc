@@ -21,6 +21,15 @@
     "MODELE_LEGER": "claude-haiku-5-5",
     "MODELE_STANDARD": "claude-sonnet-5-5",
     "MODELE_DIFFICILE": "claude-opus-5-5",
+    // Les mêmes paliers chez Google, second fournisseur extérieur (décision de Julien du 03.12.2026), sans génération d'images.
+    "MODELE_GOOGLE_LEGER": "gemini-3.5-flash-lite",
+    "MODELE_GOOGLE_STANDARD": "gemini-4-hydrogen",
+    "MODELE_GOOGLE_DIFFICILE": "gemini-4-carbon",
+    // Le moteur de tous les titulaires (src/moteurs.ts) : le fournisseur extérieur, et la réflexion de chaque palier
+    // (léger, standard, difficile) sur l'échelle bas, moyen, haut. Les exceptions par titulaire sont dans le secret
+    // MOTEURS_TITULAIRES, jamais dans le dépôt.
+    "FOURNISSEUR": "anthropic",
+    "REFLEXION": "moyen,moyen,moyen",
     // Les modèles maison : Workers AI (décision de Julien du 22.11.2026, docs/clone-agent/14).
     "MAISON_MODELE_PETIT": "@cf/openai/gpt-oss-20b",
     "MAISON_MODELE_GRAND": "@cf/openai/gpt-oss-120b",
@@ -33,13 +42,20 @@
     "PRIX_LEGER_LONG": "0.5,2.5,0.05",
     "PRIX_STANDARD": "2,10,0.1",
     "PRIX_DIFFICILE": "4,20,0.2",
+    // Ceux de Google relevés le 03.12.2026 sur sa page des prix, sans seuil de contexte long ; la réflexion se paie en sortie.
+    "PRIX_GOOGLE_LEGER": "0.3,2.5,0.03",
+    "PRIX_GOOGLE_STANDARD": "1.5,7.5,0.075",
+    "PRIX_GOOGLE_DIFFICILE": "4,20,0.2",
     "PRIX_MAISON_PETIT": "0.2,0.3,0",
     "PRIX_MAISON_GRAND": "0.35,0.75,0",
     // Les plafonds de dépense du jour, en dollars, par fournisseur : à relever avec les titulaires payants.
     "PLAFOND_JOUR_ANTHROPIC": "50",
+    // Le même que Claude en attendant les factures de Google.
+    "PLAFOND_JOUR_GOOGLE": "50",
     "PLAFOND_JOUR_MAISON": "20",
     // La part de chaque plafond que les titulaires gratuits peuvent prendre à eux tous : le reste attend les payants.
     "PART_GRATUIT": "0.3"
   }
-  // Secret (clone/secrets.sh) : ANTHROPIC_API_KEY. Workers AI passe par la liaison AI, sans jeton.
+  // Secrets (clone/secrets.sh) : ANTHROPIC_API_KEY, GOOGLE_API_KEY, et MOTEURS_TITULAIRES (facultatif : les titulaires
+  // passés chez Google ou à une autre réflexion, src/moteurs.ts). Workers AI passe par la liaison AI, sans jeton.
 }

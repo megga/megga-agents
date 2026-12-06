@@ -1,5 +1,5 @@
 // Un faux fournisseur de modèles, pour les essais : il parle le format de l'API de messages d'Anthropic
-// (/v1/messages) et celui des modèles maison (« compatible OpenAI », /maison/v1/chat/completions), répond par des
+// (/v1/messages), celui de Google (generateContent) et celui des modèles maison (« compatible OpenAI », /maison/v1/chat/completions), répond par des
 // scénarios fixes, et note chaque requête reçue. Toute la sortie réseau de la passerelle (et, sous le nom
 // « garde-sortie », celle de la porte et des instances) arrive ici : c'est ce qui permet de vérifier, octet par
 // octet, ce qui quitterait la zone.
@@ -11,6 +11,15 @@ const courriels = new Map();
 /** Les courriels que la porte aurait envoyés (la liaison COURRIEL des essais, FauxCourriel) ; « echouer » fait échouer l'envoi. */
 const envoyes = [];
 let courrielEnPanne = false;
+/**
+ * La retenue (lot G, test/arret-g.test.ts) : tant qu'elle est posée, une requête de modèle dont le corps porte tous ces mots
+ * attend avant de répondre, comme un tour long chez le fournisseur ; `retenues` compte celles qui sont arrivées.
+ */
+let retenue = null;
+const retenu = (corps) => retenue !== null && retenue.every((x) => corps.includes(x));
+let retenues = 0;
+/** La retenue d'un envoi de Gmail (lot G) : le mail attend chez Gmail, comme un envoi lent, tant qu'elle est posée. */
+let retenueEnvoi = false;
 
 /** La fausse liaison Email Service : même méthode send que la vraie, rien ne part, tout est noté. */
 export class FauxCourriel extends WorkerEntrypoint {
@@ -43,9 +52,47 @@ const textes = (contenu) =>
   typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text" && !histoire(b.text)).map((b) => b.text).join("\n");
 const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? [null])[0];
 
+/**
+ * Les essais de la délégation (lot B, test/delegation.test.ts) : « SUITE [[nom, {json}], …] » appelle un outil de la liste à
+ * chaque tour, dans l'ordre, puis répond (« (at) » y devient « @ ») ; « BOUCLE nom {json} » appelle cet outil à chaque tour, sans fin.
+ * La reprise (lot C, test/reprise-c.test.ts) : un élément « FIN » de la liste répond « Fini. » à ce tour ; la tâche reprise
+ * continue la liste après lui (ses tours se comptent dans le fil). Un élément { "ensemble": [[nom, {json}], …] } appelle ces
+ * outils dans le même tour (lot G : la question à choix et les autres appels de son tour).
+ */
+function scenario(demande, tours) {
+  // « (at) » devient « @ » : une adresse que le modèle écrit sans que la demande la nomme.
+  // « %SENSIBLE% » devient un mot de santé : un texte sensible que le modèle écrit sans l'avoir lu dans la demande.
+  const suite = demande.replaceAll(" (at) ", "@").replaceAll("%SENSIBLE%", "ordonnance").match(/^SUITE (\[[\s\S]*\])$/);
+  if (suite) {
+    const l = JSON.parse(suite[1]);
+    if (tours < l.length && l[tours]?.ensemble) return { outils: l[tours].ensemble };
+    return tours < l.length && l[tours] !== "FIN" ? { outil: l[tours] } : { texte: "Fini." };
+  }
+  const boucle = demande.match(/^BOUCLE ([\w-]+) (\{[\s\S]*\})$/);
+  return boucle ? { outil: [boucle[1], JSON.parse(boucle[2])] } : null;
+}
+
+/**
+ * La règle de l'API de messages : un tour du modèle qui appelle des outils est suivi d'un message qui commence par le
+ * résultat de chacun de ces appels (lot G : la reprise d'une question rend ces résultats, jamais un texte). Sinon, 400.
+ */
+function filInvalide(messages) {
+  for (let i = 0; i < messages.length - 1; i++) {
+    const c = messages[i].content;
+    if (messages[i].role !== "assistant" || !Array.isArray(c)) continue;
+    const ids = c.filter((b) => b.type === "tool_use").map((b) => b.id);
+    if (!ids.length) continue;
+    const suite = Array.isArray(messages[i + 1].content) ? messages[i + 1].content : [];
+    const tete = suite.slice(0, ids.length);
+    if (messages[i + 1].role !== "user" || tete.length !== ids.length || !tete.every((b) => b.type === "tool_result" && ids.includes(b.tool_use_id))) return true;
+  }
+  return false;
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
+  if (filInvalide(messages)) return json({ type: "error", error: { type: "invalid_request_error", message: "tool_use ids without tool_result" } }, 400);
   const dernier = messages.at(-1);
   const resultats = dernier.content.filter?.((b) => b.type === "tool_result") ?? [];
   const demande = textes(messages[0].content);
@@ -100,6 +147,14 @@ function anthropic(corps) {
       if (corvee) outils.push(["proposer_mission", { corvee: Number(corvee[1]), mission: "Je m'occupe de relancer les factures impayées.", autonomie: "proposer" }]);
       else texte = "C'est noté. Qu'est-ce qui vous prend encore du temps ?";
     }
+  } else if (sys.includes("personal AI clone") && scenario(demande, messages.filter((x) => x.role === "assistant").length)) {
+    const x = scenario(demande, messages.filter((y) => y.role === "assistant").length);
+    if (x.outil) outils.push(x.outil);
+    else if (x.outils) outils.push(...x.outils);
+    else texte = x.texte;
+  } else if (sys.includes("personal AI clone") && /^MEGGA:/.test(textes(dernier.content))) {
+    // Une tâche reprise (lot C) hors scénario : le clone prend acte, sans rien refaire.
+    texte = "C'est noté.";
   } else if (sys.includes("personal AI clone")) {
     const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
     if (!resultats.length) {
@@ -172,6 +227,93 @@ function anthropic(corps) {
     stop_sequence: null,
     usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   });
+}
+
+// Le faux Google (generateContent) : la requête est traduite au format de Claude, jouée par les mêmes scénarios, et la
+// réponse rendue au format de Google, une signature de réflexion sur la première part. Chaque tour du modèle renvoyé doit
+// être celui qu'il a rendu, octet pour octet (sinon MISSING_THOUGHT_SIGNATURE, comme chez Google). « PANNE-GOOGLE » : 503 ;
+// « SANS-ID » dans les consignes : des appels d'outils sans identifiant. Les autres scénarios, au premier message :
+// « ILLISIBLE-GOOGLE » (un 200 qui n'est pas du JSON), « QUOTA-LONG-GOOGLE » (429, Retry-After d'une heure),
+// « QUOTA-COURT-GOOGLE » (429, Retry-After de 0 s, une fois par modèle), « BLOQUE-GOOGLE » (promptFeedback.blockReason),
+// « COUPE-GOOGLE » (MAX_TOKENS au milieu d'un appel d'outil), « APPEL-ILLISIBLE-GOOGLE » (un appel sans nom),
+// « PARALLELES-GOOGLE » (deux appels dans la même réponse), « DOUBLON-GOOGLE » (deux appels au même identifiant),
+// « COUPURE-GOOGLE » (la connexion tombe : la requête échoue sans statut), « USAGE-ETRANGE-GOOGLE » (des compteurs qui
+// ne sont pas des nombres finis et positifs), « APPEL-NUL-GOOGLE » (une part au functionCall null),
+// « PROTO-GOOGLE » (un appel d'outil à l'identifiant « __proto__ »).
+const rendusGoogle = new Map();
+const quotasGoogle = new Set();
+async function gemini(modele, corps) {
+  const sys = (corps.systemInstruction?.parts ?? []).map((p) => p.text).join("\n");
+  const premier = (corps.contents[0]?.parts ?? []).map((p) => p.text ?? "").join("\n");
+  if (/PANNE-GOOGLE/.test(premier)) return json({ error: { code: 503, status: "UNAVAILABLE" } }, 503);
+  if (/COUPURE-GOOGLE/.test(premier)) throw new Error("connexion coupée");
+  if (/ILLISIBLE-GOOGLE/.test(premier) && !/APPEL-ILLISIBLE/.test(premier)) return new Response("{pas du json", { status: 200, headers: { "content-type": "application/json" } });
+  if (/QUOTA-LONG-GOOGLE/.test(premier)) return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } });
+  const quota = `${modele}|${premier}`;
+  if (/QUOTA-COURT-GOOGLE/.test(premier) && !quotasGoogle.has(quota)) {
+    quotasGoogle.add(quota);
+    return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "0" } });
+  }
+  const ok = (finishReason, parts, usage = {}) =>
+    json({ candidates: [{ ...(parts ? { content: { role: "model", parts } } : {}), finishReason }], usageMetadata: { promptTokenCount: 140, cachedContentTokenCount: 20, candidatesTokenCount: 30, thoughtsTokenCount: 10, ...usage }, modelVersion: modele });
+  if (/BLOQUE-GOOGLE/.test(premier)) return json({ promptFeedback: { blockReason: "SAFETY" }, usageMetadata: { promptTokenCount: 140, cachedContentTokenCount: 20 }, modelVersion: modele });
+  for (const c of corps.contents) {
+    if (c.role !== "model") continue;
+    const sig = c.parts.find((p) => p.thoughtSignature)?.thoughtSignature;
+    if (!sig || rendusGoogle.get(sig) !== JSON.stringify(c.parts)) return ok("MISSING_THOUGHT_SIGNATURE", null);
+  }
+  const signer = (finishReason, parts) => {
+    const sig = `gsig-${crypto.randomUUID()}`;
+    parts[0].thoughtSignature = sig;
+    rendusGoogle.set(sig, JSON.stringify(parts));
+    return ok(finishReason, parts);
+  };
+  if (/COUPE-GOOGLE/.test(premier)) return signer("MAX_TOKENS", [{ text: "Je cherche" }, { functionCall: { id: "fc-coupe", name: "chercher_mails", args: { requete: "dev" } } }]);
+  if (/APPEL-ILLISIBLE-GOOGLE/.test(premier)) return signer("STOP", [{ text: "Je cherche." }, { functionCall: { id: "fc-illisible", name: "", args: "requete" } }]);
+  if (/APPEL-NUL-GOOGLE/.test(premier)) return signer("STOP", [{ text: "Voilà.", functionCall: null }]);
+  if (/USAGE-ETRANGE-GOOGLE/.test(premier))
+    return new Response(
+      `{"candidates":[{"content":{"role":"model","parts":[{"text":"D'accord."}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":"140","cachedContentTokenCount":-20,"candidatesTokenCount":1e400,"thoughtsTokenCount":null},"modelVersion":"${modele}"}`,
+      { headers: { "content-type": "application/json" } },
+    );
+  if (/PROTO-GOOGLE/.test(premier)) {
+    if (corps.contents.at(-1)?.parts.some((p) => p.functionResponse)) return signer("STOP", [{ text: "Rien trouvé." }]);
+    return signer("STOP", [{ functionCall: { id: "__proto__", name: "chercher_mails", args: { requete: "devis" } } }]);
+  }
+  const repondu = corps.contents.at(-1)?.parts.some((p) => p.functionResponse);
+  if (/PARALLELES-GOOGLE|DOUBLON-GOOGLE/.test(premier)) {
+    if (repondu) return signer("STOP", [{ text: "Les deux recherches sont faites." }]);
+    const doublon = /DOUBLON-GOOGLE/.test(premier);
+    return signer("STOP", [
+      { functionCall: { id: doublon ? "fc-doublon" : "fc-par-1", name: "chercher_mails", args: { requete: "devis" } } },
+      { functionCall: { id: doublon ? "fc-doublon" : "fc-par-2", name: "voir_agenda", args: { du: "2026-12-01" } } },
+    ]);
+  }
+  const messages = corps.contents.map((c) => ({
+    role: c.role === "model" ? "assistant" : "user",
+    content: c.parts.flatMap((p) =>
+      p.functionCall
+        ? [{ type: "tool_use", id: p.functionCall.id ?? "", name: p.functionCall.name, input: p.functionCall.args ?? {} }]
+        : p.functionResponse
+          ? [{ type: "tool_result", tool_use_id: p.functionResponse.id ?? "", content: String(p.functionResponse.response.output ?? p.functionResponse.response.error) }]
+          : typeof p.text === "string" && p.text
+            ? [{ type: "text", text: p.text }]
+            : [],
+    ),
+  }));
+  // Le léger de Google joue les scénarios du léger de Claude (ÉCHOUE-LÉGER, VIDE-LÉGER).
+  const r = await (await anthropic({ model: /flash-lite/.test(modele) ? `faux-haiku-${modele}` : modele, system: [{ type: "text", text: sys }], messages })).json();
+  if (r.stop_reason === "refusal") return ok("SAFETY", null, { candidatesTokenCount: 0, thoughtsTokenCount: 0 });
+  const parts = [];
+  for (const b of r.content) {
+    if (b.type === "text") parts.push({ text: b.text });
+    else if (b.type === "tool_use") parts.push({ functionCall: { ...(/SANS-ID/.test(sys) ? {} : { id: b.id.replace("toolu", "fc") }), name: b.name, args: b.input } });
+  }
+  if (!parts.length) parts.push({ text: "" });
+  const sig = `gsig-${r.id}`;
+  parts[0].thoughtSignature = sig;
+  rendusGoogle.set(sig, JSON.stringify(parts));
+  return ok("STOP", parts);
 }
 
 // Le modèle d'embedding maison (lot C3.3) : un sac de mots haché sur 64 dimensions, normé. Deux textes qui partagent des
@@ -339,6 +481,12 @@ function maison(corps) {
         ...[...styles.entries()].filter(([k]) => k !== "fr:pro").map(([, v]) => v),
       ],
     });
+  } else if (sys.includes("personal AI clone") && scenario(String(demande), corps.messages.filter((x) => x.role === "assistant").length)) {
+    // Le clone et ses agents (leurs consignes le nomment) sur les modèles maison.
+    const x = scenario(String(demande), corps.messages.filter((y) => y.role === "assistant").length);
+    if (x.outil) appels.push(x.outil);
+    else if (x.outils) appels.push(...x.outils);
+    else contenu = x.texte;
   } else if (dernier.role === "tool") {
     contenu = "C'est prêt.";
   } else if (sys.includes("A new email just arrived")) {
@@ -1333,6 +1481,15 @@ export default {
       outilsVersion = Number((await requete.json()).version) || 1;
       return json({ version: outilsVersion });
     }
+    if (url.pathname === "/__retenue") {
+      if (requete.method === "POST") {
+        const d = await requete.json();
+        retenue = typeof d.mot === "string" ? [d.mot] : Array.isArray(d.mots) ? d.mots : null;
+        retenueEnvoi = d.envoi === true;
+        if (d.remettre) retenues = 0;
+      }
+      return json({ mot: retenue, retenues });
+    }
     if (url.pathname === "/__journal") {
       if (requete.method === "DELETE") journal.length = 0;
       return json(journal);
@@ -1378,7 +1535,17 @@ export default {
     journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
+    if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
+      retenues++;
+      while (retenu(corps)) await new Promise((r) => setTimeout(r, 5));
+    }
+    if (url.pathname === "/gmail/v1/users/me/messages/send" && retenueEnvoi) {
+      retenues++;
+      while (retenueEnvoi) await new Promise((r) => setTimeout(r, 5));
+    }
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
+    const generation = url.pathname.match(/^\/v1beta\/models\/([^/:]+):generateContent$/);
+    if (generation) return requete.headers.get("x-goog-api-key") === "cle-google-essai" ? gemini(decodeURIComponent(generation[1]), JSON.parse(corps)) : json({ error: { code: 403 } }, 403);
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));

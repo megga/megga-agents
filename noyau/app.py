@@ -6,6 +6,7 @@ Variables d'environnement (jamais dans le dépôt) :
   META_TOKEN           le jeton de l'app Meta, pour répondre
   META_APP_SECRET      la clé secrète de l'app Meta, pour vérifier la signature
   ANTHROPIC_API_KEY    Claude
+  GOOGLE_API_KEY       Gemini, quand la configuration le choisit
   DEEPSEEK_API_KEY     le modèle de secours
   ELEVENLABS_API_KEY   facultatif : écouter les vocaux et répondre de vive voix
   JWT_VERIFICATION_KEY facultatif : ouvre l'API d'AgentOS, protégée par jeton (console, mode 2)
@@ -102,7 +103,7 @@ ECHANTILLON_S = 5.0
 # Le second passage d'un effacement (ce qui s'écrit encore pour la personne hors de son tour).
 EFFACEMENT_SECOND_S = 60.0
 EN_FOND: set = set()
-CLES = ("ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
+CLES = ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY")
 
 
 class Deja:

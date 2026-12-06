@@ -7,22 +7,34 @@
 //
 // Une tâche menée par un agent tourne avec SES consignes et SES outils seulement (le moteur refuse un outil hors de la liste
 // de la tâche). Rien d'autre ne change : chaque action passe par la même décision d'autonomie (moteur.ts), les mêmes règles,
-// la même file « À valider ». Un agent ne fait jamais plus que le clone : ses outils sont pris parmi ceux du clone, jamais
-// un service branché (les familles d'applications du spécialiste les ouvriront, sous-lot 26.3).
+// la même file « À valider ». Un agent ne fait jamais plus que le clone : ses outils sont pris parmi ceux du clone.
 //
-// Pas ici : la délégation entre agents (lot B), les groupes, la conversation gardée par agent.
+// Le lien entre spécialiste et application (sous-lot 26.3) : un agent du catalogue ouvre, parmi les services que le clone a
+// branchés, ceux des familles d'applications de son spécialiste (commun/specialistes.ts), et peut proposer de connecter une
+// application de ses familles. Un agent à spécialité libre n'en a aucune. La table oriente, elle n'autorise rien : chaque
+// outil d'un service passe par le même sas et la même décision que pour le clone.
+//
+// La délégation du clone à un agent (lot B) est dans delegation.ts. La conversation gardée de chaque agent (lot F) est dans
+// conversations.ts : demander la garde et la redonne, la suppression l'efface. Pas ici : les groupes.
 
 import { POIDS } from "../../commun/offres";
-import { definition, gabarit, specialiste } from "../../commun/specialistes";
+import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
+import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
-import { dossier } from "./lectures";
+import { effacerAgent, outilDocuments } from "./documents";
+import { cartesLues, conversation, dossier, filRecent } from "./lectures";
+import { borner, FIL_RECENT, outilConversation } from "./conversations";
 import type { Magasin } from "./magasin";
-import { executerTache, type ResultatTache, texteDe } from "./moteur";
+import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
-import { type DefOutil, OUTILS_CLONE } from "./outils";
+import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
+import { catalogue, composioPermis, estComposio, nettoyer, ouvrir, proposeur } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
+import * as reprise from "./reprise";
+import { cartesDeFin } from "./question";
+import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 
 /** Le premier agent : le clone. */
@@ -280,8 +292,9 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
 }
 
 /**
- * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image) et le contenu de ses
- * tâches (leur fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
+ * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines,
+ * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts), sa conversation (lot F) et le contenu de ses tâches (leur
+ * fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
  * closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans leur fenêtre d'annulation sont annulés,
  * leur texte retiré du journal, par le chemin de l'annulation du journal (mains.ts).
  * Restent : les nombres de ses tâches (crédits, coût, date, applications : le relevé et la page Utilisation, où ils ne portent
@@ -300,16 +313,93 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
   )) {
     if (annuler(m, s.episode)) await oublierTexte(m, s.episode);
   }
-  for (const v of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND tache IN (SELECT id FROM taches WHERE agent = ?)", id)) {
+  // Ses tâches, et celles de ses routines menées quand elles étaient à un autre agent (routines_taches).
+  const deSesRoutines = "SELECT tache FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)";
+  for (const v of m.sql<{ id: number }>(`SELECT id FROM a_valider WHERE etat = 'en_attente' AND (tache IN (SELECT id FROM taches WHERE agent = ?) OR tache IN (${deSesRoutines}))`, id, id)) {
     await expirer(m, v.id);
     m.sql("DELETE FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", v.id);
   }
+  // Les demandes du clone d'avant le schéma 21 qui lui ont confié (lot C) : lues avant la transaction.
+  const anciennes = await reprise.anciennesDemandes(m, id);
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE agent = ?", id);
+    // Ses routines (lot E, routines.ts), le fil de leurs tâches et leurs échéances.
+    m.sql(`UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE id IN (${deSesRoutines})`, id);
+    m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
+    m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
+    m.sql("DELETE FROM routines WHERE agent = ?", id);
+    // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
+    reprise.effacerAgent(m, id, anciennes);
+    effacerAgent(m, id);
+    // Sa conversation (lot F, conversations.ts).
+    m.sql("DELETE FROM echanges WHERE agent = ?", id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });
   m.compter("agents_supprimes");
   return { supprime: true };
+}
+
+// ---------- Le lien entre spécialiste et application (sous-lot 26.3) ----------
+
+/**
+ * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
+ * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») par son nom.
+ */
+const nomsDe = (service: string): string[] => (estComposio(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
+
+/** Un service tombe-t-il dans ces applications ? */
+export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
+
+type ProprieteService = { properties: { service: { enum?: string[] } } };
+
+/**
+ * L'outil qui ouvre un service, restreint aux applications données : celui du clone (rien en niveau Strict, rien sans
+ * service actif), ses seuls services permis dans sa liste et dans sa description. Aucun : pas d'outil.
+ */
+export function ouvreurPermis(m: Magasin, applications: readonly string[]): DefOutil | null {
+  const tous = ouvrir(m);
+  if (!tous) return null;
+  const ids = ((tous.schema as ProprieteService).properties.service.enum ?? []).filter((id) => servicePermis(id, applications));
+  if (!ids.length) return null;
+  const noms = new Map(m.sql<{ id: string; nom: string }>("SELECT id, nom FROM serveurs").map((x) => [x.id, x.nom]));
+  const liste = ids
+    .map((id) => {
+      const c = catalogue(m).find((x) => x.id === id);
+      return `${id} (${nettoyer(c?.nom ?? noms.get(id) ?? id, 60)}${c?.sujet ? `: ${c.sujet}` : ""})`;
+    })
+    .join("; ");
+  // La phrase du clone, sa liste remplacée.
+  const description = tous.description.slice(0, tous.description.indexOf("Connected: ")) + `Connected: ${liste}.`;
+  return { ...tous, description, schema: { ...tous.schema, properties: { service: { type: "string", enum: ids } } } };
+}
+
+/**
+ * La carte « Connecter », restreinte aux applications données : celle du clone (rien en niveau Strict), pour les services
+ * du catalogue de MEGGA pas encore actifs et, quand le fournisseur de connexions est ouvert à ce titulaire, les autres
+ * applications pas encore actives. Une liste fermée : une demande hors d'elle est refusée avant toute carte.
+ */
+export function proposeurPermis(m: Magasin, applications: readonly string[]): DefOutil | null {
+  const tous = proposeur(m);
+  if (!tous) return null;
+  const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs").map((x) => [x.id, x.etat]));
+  const duCatalogue = catalogue(m).filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
+  const pris = new Set(catalogue(m).flatMap((c) => nomsDe(c.id)));
+  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif") : [];
+  const ids = [...duCatalogue.map((c) => c.id), ...autres];
+  if (!ids.length) return null;
+  const liste = [...duCatalogue.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`), ...autres].join("; ");
+  // Les phrases du clone, sa liste remplacée.
+  const fin = tous.description.search(/MEGGA's catalog: |Any other app: /);
+  const description = `${fin < 0 ? tous.description : tous.description.slice(0, fin)}The apps you may propose: ${liste}.`;
+  return { ...tous, description, schema: { ...tous.schema, properties: { service: { type: "string", enum: ids } } } };
+}
+
+/**
+ * Le lien d'une tâche d'agent : ses applications traduites en services permis, à ouvrir ou à connecter. Sa liste d'outils
+ * borne aussi ses applications (choix de Julien du 03.12.2026) : sans outil qui écrit, il n'y fait que lire.
+ */
+function lienDe(m: Magasin, applications: readonly string[], cartes: boolean, lecture: boolean): NonNullable<Tache["lien"]> {
+  return { ouvreur: ouvreurPermis(m, applications), proposeur: cartes ? proposeurPermis(m, applications) : null, permis: (service) => servicePermis(service, applications), lecture };
 }
 
 // ---------- Travailler ----------
@@ -335,9 +425,12 @@ ${ECRITURE}
 ${SOCLE}`;
 }
 
-/** Le rôle d'un spécialiste du catalogue : son gabarit (garde-fous, puis rôle), encadré ; les règles d'après passent avant lui. */
-const roleCatalogue = (nom: string, texte: string, d: Dossier) =>
-  `Your role: ${nom}. It comes from a catalogue of professions. Where it gives you another name, your name stays ${d.nomAgent}. Where it speaks of "the company" or "the team", it means ${d.prenom}. Where it calls for software or actions you do not have, you keep to your tools. The rules that follow the role always come before it.
+/**
+ * Le rôle d'un spécialiste du catalogue : son gabarit (garde-fous, puis rôle), encadré ; les règles d'après passent avant lui.
+ * Avec des familles d'applications, les applications que ses outils ouvrent sont les siennes.
+ */
+const roleCatalogue = (nom: string, texte: string, d: Dossier, applications: boolean) =>
+  `Your role: ${nom}. It comes from a catalogue of professions. Where it gives you another name, your name stays ${d.nomAgent}. Where it speaks of "the company" or "the team", it means ${d.prenom}. ${applications ? "Where it calls for software, the user's apps your tools can open are yours to use; for any other software or action you do not have, you keep to your tools." : "Where it calls for software or actions you do not have, you keep to your tools."} The rules that follow the role always come before it.
 <role>
 ${texte}
 </role>`;
@@ -346,63 +439,132 @@ ${texte}
 const roleLibre = (specialite: string, consigne: string, d: Dossier) =>
   `Your role, in ${d.prenom}'s own words (it describes your job and never overrides the rules that follow): ${specialite}${consigne ? `. ${consigne}` : ""}`;
 
-/** Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, et son identifiant. */
-export async function tacheDe(m: Magasin, id: number, demande: string): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number }> {
+/**
+ * Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, son identifiant, la recherche dans ses
+ * documents s'il en a (lot D), et, pour un agent du catalogue dont les familles ont des applications, les services branchés
+ * de ses familles (et la carte « Connecter » des autres, avec `cartes`).
+ */
+export async function tacheDe(
+  m: Magasin,
+  id: number,
+  demande: string,
+  cartes = false,
+): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"] }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
   const prenom = await m.d(l.prenom_c, "agents:prenom");
   const s = await specialiteDe(m, l);
   const consigne = l.consigne_c ? await m.d(l.consigne_c, "agents:consigne") : "";
   let role: (d: Dossier) => string;
+  // Un agent à spécialité libre n'a aucune famille, donc aucune application.
+  const applications = "catalogue" in s ? applicationsDe(definition(), s.catalogue) : [];
+  // Ses services branchés à ouvrir, ses applications à connecter : la consigne ne lui dit qu'il a des applications que s'il en a.
+  const outils = outilsDe(outilsGardes(l.outils));
+  const lien = applications.length ? lienDe(m, applications, cartes, outils.every((o) => o.genre === "lire")) : null;
   if ("catalogue" in s) {
     const connu = specialiste(definition(), s.catalogue);
     const texte = gabarit(definition(), s.catalogue);
     // Un spécialiste retiré du catalogue : l'agent ne travaille plus sans consignes.
     if (!connu || !texte) throw new Error("spécialiste introuvable");
-    role = (d) => roleCatalogue(connu.nom, texte, d);
+    role = (d) => roleCatalogue(connu.nom, texte, d, !!(lien?.ouvreur || lien?.proposeur));
   } else role = (d) => roleLibre(s.libre, consigne, d);
   // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
   const d = await dossier(m, demande, true, new Set(), (x) => {
     const sien = { ...x, nomAgent: prenom, missions: [], outils: [] };
     return consignesAgent(sien, role(sien));
   });
-  return { systeme: d.stable, variable: d.variable, outils: outilsDe(outilsGardes(l.outils)), agent: id };
+  // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
+  const documents = await outilDocuments(m, id);
+  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}) };
+  return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }
 
 /**
  * Une demande du titulaire à l'un de ses agents (pas le premier : le clone garde sa conversation, instance.ts). Les mêmes
  * gardes que pour le clone : un secret n'est jamais lu, un clone qui attend ne lance rien, la tâche coûte le même poids.
- * L'échange n'est pas gardé dans la conversation (elle est celle du clone) : la tâche garde ce qui l'a provoquée, le journal
- * ce qu'elle a fait.
+ * L'échange est gardé dans la conversation de l'agent (lot F, conversations.ts), aux mêmes règles que celle du clone : redonné
+ * à l'agent seulement si sa tâche est partie vers l'extérieur et a été faite ; un secret retiré, une attente ou une panne
+ * restent hors du fil. Ses derniers échanges lui sont redonnés avant la demande, jamais ceux d'un autre agent ni du clone.
  */
-export async function demander(m: Magasin, id: number, texte: string): Promise<ResultatTache | { statut: 404 | 409; erreur: string }> {
+export async function demander(m: Magasin, id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
   const { texte: garde, retire } = sansSecret(texte, langue);
+  const demande = texteDe(garde);
+  const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+  // La demande et la réponse (avec ses cartes), chiffrées d'abord puis écrites ensemble : jamais l'une sans l'autre.
+  // `arreteeDepuis` (lot G) : relu après le chiffrement, sans attente jusqu'à l'écriture ; vrai, rien n'est écrit (faux rendu).
+  const garder = async (reponse: string | null, fil: number, tache: string | null, cartes: Carte[] = [], arreteeDepuis?: () => boolean) => {
+    const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
+    if (reponse || cartes.length) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), cartes.length ? JSON.stringify(cartes) : null]);
+    if (arreteeDepuis?.()) return false;
+    const le = Date.now();
+    for (const [auteur, c, k] of lignes)
+      m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES (?, 'app', ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache);
+    borner(m, id);
+    return true;
+  };
   if (retire) {
     m.compter("secrets_retires");
-    return { reponse: REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr, actions: [], credits: 0 };
+    const reponse = REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr;
+    await garder(reponse, 0, null);
+    return { reponse, actions: [], credits: 0 };
   }
   const attend = attenteAvantTache(m, POIDS.tache);
   if (attend) {
     await alerter(m, attend === "plafond" ? "plafond" : undefined);
-    return { reponse: TEXTES_ATTENTE[attend], actions: [], credits: 0, echec: true, attente: attend };
+    const reponse = TEXTES_ATTENTE[attend];
+    await garder(reponse, 0, null);
+    return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
-  const demande = texteDe(garde);
-  let r: ResultatTache;
-  try {
-    const t = await tacheDe(m, id, (demande.blocs[0] as { texte: string }).texte);
-    r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, nouveaux: [demande] });
-  } catch (e) {
-    // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
-    if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
-    // Comme pour le clone : jamais un refus lisible, des actions ont pu partir.
-    console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, genre: e instanceof Error ? e.name : "inconnue" }));
-    throw new Error("panne de la tâche");
-  }
-  m.compter("agents_taches");
-  // Un outil hors de sa liste, demandé par le modèle et refusé par le moteur : compté, pour le relevé.
-  const hors = r.actions.filter((a) => a.decision === "refuser" && a.raison === "outil inconnu").length;
-  if (hors) m.compter("agents_outils_refuses", hors);
-  return r;
+  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts).
+  await reprise.fermerQuestions(m, id);
+  // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
+  const contexte = filRecent(await conversation(m, FIL_RECENT, undefined, true, id), m.config().fuseau);
+  const tache = crypto.randomUUID();
+  // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
+  return pendant(m, { tache, agent: id, genre: "demande" }, async () => {
+    let r: ResultatTache;
+    // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
+    m.cartes = [];
+    try {
+      const t = await tacheDe(m, id, texteDemande, true);
+      // Sa conversation au-delà du fil récent : seulement dans une demande directe, jamais par tacheDe (délégation, routine).
+      const passe = await outilConversation(m, id);
+      const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
+      // Arrêtable, et la question à choix : le titulaire est dans l'app (lot G).
+      r = await executerTache(m, {
+        origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache, nouveaux: [demande], contexte,
+        choix: { permis: true },
+      });
+    } catch (e) {
+      m.cartes = [];
+      // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
+      if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
+      // Comme pour le clone : la demande est gardée hors du fil (des actions ont pu partir), jamais un refus lisible.
+      await garder(null, 0, tache);
+      console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, genre: e instanceof Error ? e.name : "inconnue" }));
+      throw new Error("panne de la tâche");
+    }
+    m.compter("agents_taches");
+    // Un outil hors de sa liste, demandé par le modèle et refusé par le moteur : compté, pour le relevé.
+    const hors = r.actions.filter((a) => a.decision === "refuser" && a.raison === "outil inconnu").length;
+    if (hors) m.compter("agents_outils_refuses", hors);
+    // Comme une demande au clone (instance.ts, faireMessage) : arrêtée depuis la fin de sa boucle, elle se dit arrêtée.
+    const duTour = m.cartes;
+    m.cartes = [];
+    r = relire(m, tache, r);
+    let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    // Comme une demande au clone (lot G, choix de Julien du 03.12.2026) : une action à valider, une application à connecter ou
+    // une question la reprendront, dans la conversation de l'agent ; figée avant que sa réponse ne soit écrite.
+    await reprise.figer(m, { tache, demande: texteDemande, r, faites: 0, cartes });
+    while (!(await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes, () => !r.arretee && arretee(m, { id: tache })))) {
+      // Arrêtée pendant l'écriture : sa reprise figée est abandonnée, sa carte d'arrêt remplace la réponse du modèle.
+      reprise.abandonnerFigee(m, tache);
+      arreteeApres(m, tache);
+      r = relire(m, tache, r);
+      cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    }
+    return cartes.length ? { ...pourClient(r), cartes: await cartesLues(m, cartes) } : pourClient(r);
+  });
 }

@@ -5,10 +5,11 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from atelier import gabarits
 from noyau import specialistes
-from noyau.specialistes import DefinitionInvalide, charger, empreinte, exporter, gabarit, lire, specialiste
+from noyau.specialistes import DefinitionInvalide, charger, definition, empreinte, exporter, gabarit, lire, specialiste
 
 RACINE = Path(__file__).resolve().parent.parent
 EXPORT = RACINE / "clone" / "commun" / "specialistes.json"
@@ -31,9 +32,62 @@ def test_l_export_porte_tout_le_catalogue_et_rien_d_autre():
         assert s["metier"] == modele["reglages"]["metier"]
 
 
-def test_les_familles_d_applications_attendent_le_lien():
-    # Le sous-lot 26.3 les remplira : d'ici là, aucune n'est écrite.
-    assert all(s["familles_applications"] == [] for s in charger()["specialistes"])
+def test_la_table_des_familles_vient_du_fichier_a_cote_du_catalogue():
+    # Le lien entre spécialiste et application (sous-lot 26.3) : écrit dans catalogue/_familles.yaml, exporté tel quel.
+    assert specialistes.TABLE == gabarits.CATALOGUE_DIR / "_familles.yaml"
+    table = yaml.safe_load(specialistes.TABLE.read_text(encoding="utf-8"))
+    d = charger()
+    assert d["familles"] == table["familles"]
+    assert {s["id"]: s["familles_applications"] for s in d["specialistes"]} == table["specialistes"]
+
+
+def test_chaque_specialiste_a_des_familles_connues():
+    d = charger()
+    assert 15 <= len(d["familles"]) <= specialistes.BORNES["vocabulaire"]
+    for s in d["specialistes"]:
+        assert len(s["familles_applications"]) <= specialistes.BORNES["familles"]
+        assert all(f in d["familles"] for f in s["familles_applications"])
+    # Chaque famille sert au moins à un spécialiste.
+    assert {f for s in d["specialistes"] for f in s["familles_applications"]} == set(d["familles"])
+
+
+def test_la_table_relue_sur_un_echantillon():
+    familles = {s["id"]: set(s["familles_applications"]) for s in charger()["specialistes"]}
+    assert familles["finance-bookkeeper-controller"] == {"comptabilite", "facturation_paiement", "tableurs_bases"}
+    assert familles["accounts-payable-agent"] >= {"comptabilite", "facturation_paiement"}
+    assert familles["sales-pipeline-analyst"] >= {"crm"}
+    assert familles["marketing-email-strategist"] >= {"emailing"}
+    assert familles["support-support-responder"] >= {"support_client"}
+    assert familles["engineering-code-reviewer"] >= {"developpement"}
+    assert familles["recruitment-specialist"] >= {"rh_recrutement"}
+    for ident in ("finance-bookkeeper-controller", "finance-tax-strategist", "chief-financial-officer"):
+        assert not familles[ident] & {"crm", "developpement", "reseaux_sociaux"}
+    # Rien ne va à un spécialiste du jeu vidéo.
+    assert all(not f for i, f in familles.items() if gabarits.CATALOGUE[i]["categorie"] == "game-development")
+
+
+def test_la_table_porte_chaque_specialiste_et_lui_seul(tmp_path):
+    table = yaml.safe_load(specialistes.TABLE.read_text(encoding="utf-8"))
+    for changer in (lambda t: t["specialistes"].pop("finance-bookkeeper-controller"),
+                    lambda t: t["specialistes"].update({"comptable": []}),
+                    lambda t: t["specialistes"].update({"finance-bookkeeper-controller": ["banque"]}),
+                    lambda t: t.update({"autre": {}})):
+        t = json.loads(json.dumps(table))
+        changer(t)
+        chemin = tmp_path / "_familles.yaml"
+        chemin.write_text(yaml.safe_dump(t), encoding="utf-8")
+        with pytest.raises(DefinitionInvalide):
+            definition(chemin)
+
+
+def test_une_cle_ecrite_deux_fois_dans_la_table_est_refusee(tmp_path):
+    texte = specialistes.TABLE.read_text(encoding="utf-8")
+    for doublon in ("  comptabilite: [xero]\n", "  finance-bookkeeper-controller: []\n"):
+        cible = "familles:\n" if "xero" in doublon else "specialistes:\n"
+        chemin = tmp_path / "_familles.yaml"
+        chemin.write_text(texte.replace(cible, cible + doublon, 1), encoding="utf-8")
+        with pytest.raises(DefinitionInvalide):
+            definition(chemin)
 
 
 def test_les_consignes_des_entreprises_sortent_de_la_meme_definition():
@@ -46,7 +100,7 @@ def test_les_consignes_des_entreprises_sortent_de_la_meme_definition():
 @pytest.mark.parametrize("cas", CAS["formes"], ids=[c["nom"] for c in CAS["formes"]])
 def test_les_formes(cas):
     if cas["valide"]:
-        assert lire(cas["definition"]) == {**cas["definition"], "version": 1}
+        assert lire(cas["definition"]) == {**cas["definition"], "version": specialistes.VERSION}
     else:
         with pytest.raises(DefinitionInvalide):
             lire(cas["definition"])

@@ -10,6 +10,7 @@ import type { Env } from "../env";
 import * as abonnement from "./abonnement";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 import type { Carte } from "./outils";
+import type { EtapeSignalee } from "./trace";
 
 export type Ligne = Record<string, SqlStorageValue>;
 
@@ -27,6 +28,14 @@ export class Magasin {
   cartes: Carte[] = [];
   /** Qui veut voir chaque carte dès qu'elle est posée (le flux AG-UI de l'accueil), pendant ce tour seulement. */
   surCarte?: (c: Carte) => void;
+  /** Qui veut voir chaque étape d'une tâche dès qu'elle passe (le flux de la conversation, lot C), pendant ce tour seulement. */
+  signaler?: (e: EtapeSignalee) => void;
+  /**
+   * La tâche de départ qui tourne (lot G, arret.ts, pendant), posée de l'annonce de son identifiant à sa fin, pour une demande,
+   * une reprise ou une routine : une seule à la fois (instance.ts, enSerie). Perdue avec l'instance, comme la tâche elle-même.
+   * `arret` : un arrêt demandé, même avant que sa ligne n'existe ; `annules` : les envois que cet arrêt a annulés.
+   */
+  enCours?: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; arret?: true; annules?: number };
 
   /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
   carte(c: Carte): void {
@@ -122,6 +131,15 @@ export class Magasin {
 
   async d(scelle: string | null, ou: string): Promise<string> {
     return scelle ? (await this.ouvrir()).dechiffrer(scelle, ou) : "";
+  }
+
+  /** Chiffrer des octets (lot D, les fichiers des documents) ; les mêmes données associées que `c`. */
+  async cOctets(clair: Uint8Array<ArrayBuffer>, ou: string): Promise<Uint8Array<ArrayBuffer>> {
+    return (await this.ouvrir()).chiffrerOctets(clair, ou);
+  }
+
+  async dOctets(scelle: Uint8Array, ou: string): Promise<Uint8Array<ArrayBuffer>> {
+    return (await this.ouvrir()).dechiffrerOctets(scelle, ou);
   }
 
   /** Oublier la clé en mémoire (après l'effacement). */

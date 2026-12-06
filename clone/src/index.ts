@@ -16,6 +16,7 @@ import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
+import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { estTheme } from "./titulaire/theme";
 
 export { Titulaire } from "./titulaire/instance";
@@ -37,6 +38,12 @@ class Refus extends Error {
   ) {
     super(message);
   }
+}
+
+/** L'identifiant d'une tâche, lu dans un corps (lot G) : la même forme que pour GET /trace. */
+function idTache(v: unknown): string {
+  if (typeof v !== "string" || !/^[\w-]{1,100}$/.test(v)) throw new Refus("tache invalide");
+  return v;
 }
 
 /** Le corps d'une requête, lu morceau par morceau : au-delà de `max` octets, la lecture s'arrête (même sans content-length). */
@@ -84,6 +91,74 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 };
 
 const instance = instanceDe;
+
+/**
+ * L'entrée d'un tour en AG-UI (CopilotKit renvoie toute la conversation, 80 messages d'accueil au plus, cartes comprises) :
+ * le texte du dernier message, qui doit être du titulaire (un tour relancé sans message neuf ne rejoue jamais l'ancien), et
+ * les identifiants du fil et du tour.
+ */
+async function entreeAgui(r: Request): Promise<{ brut: string; ids: { threadId: string; runId: string } }> {
+  const c = await lireCorps(r, 1024 * 1024);
+  const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
+  if (dernier?.role !== "user") throw new Refus("message attendu");
+  const contenu = dernier.content;
+  const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
+  const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
+  return { brut: brut.trim(), ids: { threadId: id(c.threadId), runId: id(c.runId) } };
+}
+
+/**
+ * Le corps brut d'une requête, lu une fois : null au-delà de `max` octets, annoncés (content-length) ou reçus (la lecture
+ * s'arrête au premier morceau de trop).
+ */
+async function lireOctets(r: Request, max: number): Promise<Uint8Array | null> {
+  const annonce = Number(r.headers.get("content-length") ?? NaN);
+  if (annonce > max) return null;
+  if (!r.body) return new Uint8Array(0);
+  const lecteur = r.body.getReader();
+  // La taille annoncée n'est pas crue (elle ne sert qu'à refuser d'emblée) : le tampon part de 64 Kio et grandit par
+  // doublement jusqu'à `max`, au fil de ce qui arrive vraiment.
+  let tampon = new Uint8Array(Math.min(max, 64 * 1024));
+  let taille = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    if (taille + value.byteLength > max) {
+      await lecteur.cancel().catch(() => undefined);
+      return null;
+    }
+    if (taille + value.byteLength > tampon.length) {
+      const plus = new Uint8Array(Math.min(max, Math.max(tampon.length * 2, taille + value.byteLength)));
+      plus.set(tampon.subarray(0, taille));
+      tampon = plus;
+    }
+    tampon.set(value, taille);
+    taille += value.byteLength;
+  }
+  return taille === tampon.length ? tampon : tampon.slice(0, taille);
+}
+
+/**
+ * Les dépôts de documents en cours, par titulaire, dans cet isolat de la porte (partagé entre titulaires) : chacun garde
+ * jusqu'à 10 Mio en mémoire le temps d'être lu ; au-delà de ENVOIS_SIMULTANES, refusé (429).
+ */
+const envoisEnCours = new Map<string, number>();
+const ENVOIS_SIMULTANES = 2;
+
+/** Le nom d'un fichier dans l'en-tête x-nom, encodé en URI : null s'il manque, s'il est trop long ou mal encodé. */
+function nomEnTete(r: Request, max: number): string | null {
+  const brut = r.headers.get("x-nom");
+  // Un caractère encodé tient en douze signes au plus (quatre octets en %XX).
+  if (!brut || brut.length > max * 12) return null;
+  try {
+    return decodeURIComponent(brut);
+  } catch {
+    return null;
+  }
+}
+
+/** Un nom de fichier pour filename* (RFC 8187) : encodeURIComponent laisse ' ( ) *, qui n'y sont pas permis. */
+const nomRfc8187 = (nom: string) => encodeURIComponent(nom).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
  * La naissance d'un titulaire : son clone, sa zone, sa place dans l'annuaire. Appelée par la console (/interne/titulaires),
@@ -529,14 +604,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       // L'accueil en AG-UI (lot C2.3) : la console y branche CopilotKit, avec la session du titulaire. Seul le dernier
       // message du titulaire compte ; le reste de la conversation est gardé ici, jamais repris de la console.
       // CopilotKit renvoie toute la conversation à chaque tour : 80 messages d'accueil au plus, cartes comprises.
-      const c = await lireCorps(r, 1024 * 1024);
-      // Le dernier message doit être du titulaire : un tour relancé sans message neuf (régénérer) ne rejoue jamais l'ancien.
-      const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
-      if (dernier?.role !== "user") throw new Refus("message attendu");
-      const contenu = dernier.content;
-      const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
-      const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
-      const flux = await moi.accueilFlux(texte(brut.trim(), "message"), { threadId: id(c.threadId), runId: id(c.runId) });
+      const a = await entreeAgui(r);
+      const flux = await moi.accueilFlux(texte(a.brut, "message"), a.ids);
       return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
     }
     case "GET /accueil":
@@ -722,6 +791,38 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /messages":
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
+    // La même demande en AG-UI (lot C du multi-agents) : qui travaille, outil par outil, puis la réponse ; seul le dernier
+    // message du titulaire compte, comme pour l'accueil.
+    case "POST /messages/agui": {
+      const a = await entreeAgui(r);
+      const flux = await moi.messageFlux(texte(a.brut, "texte"), a.ids);
+      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+    }
+    // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
+    // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
+    case "GET /taches/en-cours": {
+      const t = await moi.tacheEnCours();
+      return t ? reponse(t) : new Response(null, { status: 204 });
+    }
+    case "POST /taches/arreter": {
+      const x = await moi.arreterTache(idTache((await lireCorps(r)).tache));
+      return x ? reponse(x) : erreur("introuvable", 404);
+    }
+    case "POST /taches/choisir": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.option)) throw new Refus("option invalide");
+      // La question visée par son rang dans la demande (la carte le porte) : une ancienne carte ne répond jamais à la suivante.
+      if (!Number.isInteger(c.rang) || (c.rang as number) < 0) throw new Refus("rang invalide");
+      const x = await moi.choisirOption(idTache(c.tache), c.rang as number, c.option as number);
+      return "ok" in x ? reponse({ ok: true }) : erreur(x.erreur, x.statut);
+    }
+    // La trace d'une tâche (lot C) : ses étapes, la structure seule, pour le titulaire.
+    case "GET /trace": {
+      const tache = url.searchParams.get("tache") ?? "";
+      if (!/^[\w-]{1,100}$/.test(tache)) throw new Refus("tache invalide");
+      const t = await moi.etapes(tache);
+      return t ? reponse(t) : erreur("introuvable", 404);
+    }
     // Les agents du titulaire (lot A du multi-agents) : le clone d'abord, puis ceux qu'il crée.
     case "GET /agents":
       return reponse(await moi.agents());
@@ -744,9 +845,84 @@ async function route(env: Env, r: Request): Promise<Response> {
         headers: { "content-type": a.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
       });
     }
+    // Les documents d'un agent (lot D du multi-agents) : le fichier brut dans le corps, son type en content-type, son nom
+    // encodé en URI dans x-nom ; 10 Mio au plus, refusé avant d'être lu en entier.
+    case "POST /agents/:id/documents": {
+      const nom = nomEnTete(r, BORNES_DOCUMENTS.nom);
+      if (nom === null) return reponse({ erreur: "nom invalide", champ: "nom" }, 400);
+      const enCours = envoisEnCours.get(ligne.id) ?? 0;
+      if (enCours >= ENVOIS_SIMULTANES) return erreur("trop de messages : réessayez dans une minute", 429);
+      envoisEnCours.set(ligne.id, enCours + 1);
+      try {
+        const octets = await lireOctets(r, BORNES_DOCUMENTS.fichier);
+        if (!octets) return reponse({ erreur: "fichier trop grand", champ: "fichier" }, 413);
+        const x = await moi.deposerDocument(id, { nom, type: r.headers.get("content-type") ?? "", octets });
+        return "document" in x ? reponse(x.document, 201) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+      } finally {
+        const reste = (envoisEnCours.get(ligne.id) ?? 1) - 1;
+        if (reste > 0) envoisEnCours.set(ligne.id, reste);
+        else envoisEnCours.delete(ligne.id);
+      }
+    }
+    case "GET /agents/:id/documents": {
+      const l = await moi.documentsAgent(id);
+      return l ? reponse(l) : erreur("agent introuvable", 404);
+    }
+    case "GET /documents/:id": {
+      const f = await moi.document(id);
+      if (!f) return erreur("introuvable", 404);
+      // Le fichier en flux, un morceau déchiffré à la fois (1 Mio), jamais en entier dans la porte.
+      let rang = 0;
+      const corps = new ReadableStream<Uint8Array>(
+        {
+          async pull(c) {
+            if (rang >= f.parts) return c.close();
+            const o = await moi.morceauDocument(id, rang++);
+            // Un morceau illisible, ou le document supprimé entre-temps : le téléchargement s'arrête là, en erreur.
+            if (!o) return c.error(new Error("document illisible"));
+            c.enqueue(o);
+            if (rang >= f.parts) c.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(corps, {
+        headers: {
+          "content-type": f.type,
+          "content-disposition": `attachment; filename*=UTF-8''${nomRfc8187(f.nom)}`,
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+    case "DELETE /documents/:id":
+      return (await moi.supprimerDocument(id)) ? reponse({ ok: true }) : erreur("introuvable", 404);
+    // La conversation d'un agent (lot F) : la sienne seulement ; celle du premier est celle du clone.
+    case "GET /agents/:id/conversation": {
+      const avant = Number(url.searchParams.get("avant"));
+      const l = await moi.conversationAgent(id, Number.isInteger(avant) && avant > 0 ? avant : undefined);
+      return l ? reponse(l) : erreur("agent introuvable", 404);
+    }
     case "POST /agents/:id/messages": {
       const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+    }
+    // Les routines (lot E du multi-agents) : une consigne qu'un agent mène seul, à heure dite.
+    case "GET /routines": {
+      const agent = url.searchParams.get("agent");
+      if (agent !== null && !/^\d{1,9}$/.test(agent)) throw new Refus("agent invalide");
+      return reponse(await moi.routines(agent === null ? undefined : Number(agent)));
+    }
+    case "POST /routines":
+    case "PUT /routines/:id": {
+      const c = await lireCorps(r);
+      const x = cle === "POST /routines" ? await moi.creerRoutine(c) : await moi.modifierRoutine(id, c);
+      return "routine" in x ? reponse(x.routine, cle === "POST /routines" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    case "DELETE /routines/:id": {
+      const x = await moi.supprimerRoutine(id);
+      return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
     case "GET /a-valider":
       return reponse(await moi.aValider());

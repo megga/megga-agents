@@ -14,7 +14,7 @@ import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
 import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
-import { releverSiDu } from "./releves.js";
+import { releverAtelierSiDu, releverSiDu } from "./releves.js";
 
 // Le port du conteneur et le chemin de sa santé se lisent sur la classe (Conteneur.port, Conteneur.cheminSante) : le noyau
 // écoute sur 8080 et répond sur /sante ; la console de MEGGA, qui hérite de Conteneur dans son propre Worker, a les siens
@@ -142,10 +142,10 @@ export const SECRETS_CLIENT_REQUIS = ["DATABASE_URL"];
 // au service normal (plan de la base chez Cloudflare, 5.6 et 6.2).
 export const SECRETS_CLIENT = [...SECRETS_CLIENT_REQUIS, "DATABASE_URL_NEON", "GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE"];
 // COMPOSIO_API_KEY : le projet Composio de MEGGA, où chaque client connecte ses comptes (noyau/composio.py).
-const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY"];
+const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY"];
 // L'atelier a besoin des modèles (mode d'essai), de Composio (les liens de connexion) et d'ElevenLabs (les extraits des
 // voix que l'accueil fait écouter, lot E3) : il n'envoie rien sur WhatsApp.
-const SECRETS_ATELIER = ["ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "COMPOSIO_API_KEY", "ELEVENLABS_API_KEY"];
+const SECRETS_ATELIER = ["ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "COMPOSIO_API_KEY", "ELEVENLABS_API_KEY"];
 // Ceux qu'on pose dans l'objet de l'atelier : sa base, la clé qui signe les ordres de pilotage, et Stripe (sa clé, le
 // secret qui signe ses événements), que Julien pose lui-même.
 // DATABASE_URL_NEON : son adresse Neon gardée après sa bascule (phase 5), reposable comme celle d'un client (un mot de passe
@@ -1918,10 +1918,13 @@ export class Atelier extends Conteneur {
   /** L'état de la base, et celui du relais de ses alertes : actif, les genres signalés, le dernier envoi ou échec (jamais l'adresse). */
   async base() {
     const [adresse, relais, declencheur] = [await this.ctx.storage.get("relais_adresse"), await this.ctx.storage.get("relais_alertes"), await this.ctx.storage.get("declencheur")];
+    const [releveLe, releveEchec] = [await this.ctx.storage.get("releve_le"), await this.ctx.storage.get("releve_echec")];
     return {
       ...(await super.base()),
       relais: { actif: Boolean(adresse && this.env.COURRIEL && this.env.COURRIEL_DE), genres: relais?.genres ?? [], dernier: relais?.dernier ?? null,
         echec: relais?.echec ?? null, declencheur: declencheur ?? null },
+      // Le dernier essai de relevé (releves.js, releverAtelierSiDu) et son échec en cours : ce que lit scripts/verifier_remplacer.sh.
+      releve: { le: releveLe ?? null, echec: releveEchec ?? null },
     };
   }
 
@@ -2093,6 +2096,16 @@ export class Atelier extends Conteneur {
     }
     // Une restauration ou une migration demandée pendant ce passage : elle n'attend pas la veille.
     if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
+  }
+
+  /**
+   * Le relevé de l'atelier (releves.js, releverAtelierSiDu), appelé par le déclencheur : seulement si le conteneur tourne
+   * déjà, hors gel, restauration et migration (ce qui tourne alors n'est pas le service normal), ni pendant un arrêt doux ou
+   * un démarrage (/sante y échouerait et le quart d'heure serait perdu). Jamais il ne le réveille.
+   */
+  async relever(maintenant = Date.now()) {
+    if (this.arret || this.demarrage || !this.ctx.container?.running || (await this.gel()) || (await this.restaurationEnCours()) || (await this.migrationEnCours())) return false;
+    return releverAtelierSiDu(this, this.ctx.container.getTcpPort(this.constructor.port), maintenant);
   }
 
   async environnement() {

@@ -8,7 +8,8 @@
 #    pose qu'ensemble. --nouvelles-cles-console la remplace des deux côtés (après une fuite, par exemple).
 #  - Le relais (megga-clone-relais) : MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (lot C4.5), COMPOSIO_API_KEY (lot C4.6c)
 #  - La passerelle (megga-clone-passerelle) : ANTHROPIC_API_KEY, reprise de l'environnement (confirmée o/N sur un terminal)
-#    ou demandée en saisie masquée ; vide, elle passe son tour. Workers AI passe par la liaison AI, sans jeton.
+#    ou demandée en saisie masquée ; vide, elle passe son tour. GOOGLE_API_KEY, demandée en saisie masquée à la fin.
+#    Workers AI passe par la liaison AI, sans jeton.
 #  - Le relais (megga-clone-relais, lot C2.2) : GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET, le client OAuth de MEGGA chez
 #    Google, demandés en saisie masquée ; vides, ils passent leur tour.
 # Les Workers doivent exister (un premier déploiement) et wrangler être connecté au compte de MEGGA Inc.
@@ -134,4 +135,16 @@ read -rsp "$invite" valeur || true
 [ -t 0 ] && echo >&2
 if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
 else printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"; echo "→ $nom posé"; fi
+
+# La clé de Google pour la passerelle (second fournisseur extérieur, 03.12.2026) : saisie, jamais tirée au hasard ; vide,
+# elle passe son tour. Les titulaires passés chez Google se règlent à part, dans le secret MOTEURS_TITULAIRES
+# (passerelle/src/moteurs.ts), posé à la main : npx wrangler secret put MOTEURS_TITULAIRES -c passerelle/wrangler.jsonc
+nom=GOOGLE_API_KEY
+if pose "$passerelle" "$nom"; then invite="$nom (déjà posée : vide pour la garder) : "
+else invite="$nom (la clé de Google pour la passerelle, vide pour passer) : "; fi
+valeur=""
+read -rsp "$invite" valeur || true
+[ -t 0 ] && echo >&2
+if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
+else printf '%s' "$valeur" | poser "$nom" "${PASSERELLE[@]}"; echo "→ $nom posé"; fi
 unset valeur porte passerelle console relais

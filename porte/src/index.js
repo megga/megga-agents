@@ -23,7 +23,8 @@
 //   GET  /admin/clients[?id=]      les clients de l'annuaire et l'état de leur conteneur
 //   GET  /admin/releves[?jours=&apres=]
 //                                  le relevé chiffré des clients, jour par jour (92 jours au plus), par pages de 50,
-//                                  lu dans l'annuaire seul (jeton ADMIN_TOKEN) ; chaque objet l'y range à son alarme
+//                                  lu dans l'annuaire seul (jeton ADMIN_TOKEN) ; chaque objet l'y range à son alarme ;
+//                                  avec le dernier relevé de l'atelier (sa révision), rangé au déclencheur
 //   GET  /admin/clients/:id/suivi[/conversations[/:personne]|/alertes]
 //                                  le suivi d'un client, lu dans son conteneur (jeton ADMIN_TOKEN)
 //   POST /admin/clients/:id/oublier          {personne} sa conversation repart à neuf, le fil reste (jeton ADMIN_TOKEN)
@@ -84,7 +85,7 @@
 // Le routeur megga-whatsapp (megga-erp) et l'app « Alix FSP » ne passent pas ici.
 import { RefusAnnuaire, clientParId, clientParNumero, idValide, incarnationDe, inscrire, lister } from "./annuaire.js";
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
-import { adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
+import { EVALUATION_MAX_MS, adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
@@ -692,13 +693,20 @@ async function essaiRelais(requete, env) {
 
 /**
  * Toutes les 5 minutes (triggers.crons) : l'évaluation des alertes, le relais des alertes de l'atelier (après elle, ou
- * deux minutes sans réponse), puis les recharges sous le seuil (Stripe).
+ * deux minutes sans réponse), le relevé de l'atelier (après elle, qui a réveillé son conteneur ; au plus tous les quarts
+ * d'heure, releves.js), puis les recharges sous le seuil (Stripe).
  */
 export function declencher(_controle, env, ctx) {
   const atelier = atelierDe(env);
   const evaluation = evaluerAlertes(env, atelier);
   ctx.waitUntil(evaluation);
   ctx.waitUntil(relayerAlertesAtelier(atelier, evaluation));
+  if (atelier) {
+    // Au plus EVALUATION_MAX_MS, comme le relais : une évaluation qui ne répond pas ne retient pas le relevé.
+    let minuteur;
+    const delai = new Promise((ok) => (minuteur = setTimeout(ok, EVALUATION_MAX_MS)));
+    ctx.waitUntil(Promise.race([evaluation, delai]).finally(() => clearTimeout(minuteur)).then(() => atelier.relever()).catch(() => null));
+  }
   ctx.waitUntil(evaluerRecharges(env, atelier));
 }
 

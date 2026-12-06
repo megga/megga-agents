@@ -90,7 +90,7 @@ describe("la migration", () => {
   /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
   const tout = async (titulaire: string): Promise<Record<string, string>> => {
     const t = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^1[78]$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^(1[7-9]|2[0-3])$/m, "") };
   };
 
   it("un clone au schéma d'avant, migré, a un seul agent, le sien, et ses données sont intactes", async () => {
@@ -176,7 +176,9 @@ describe("un agent du catalogue", () => {
       expect(v.systeme).toContain("You are Margaux, an AI agent working for");
       expect(v.systeme).toContain(role);
       expect(v.systeme.indexOf("Identity rules, which always apply")).toBeGreaterThan(v.systeme.indexOf(role));
-      expect(v.outils).toEqual(["chercher_mails", "lire_mail"]);
+      // Ses outils : sa liste, et la carte « Connecter » des applications de ses familles (sous-lot 26.3) ; dans une demande
+      // directe, la question à choix (lot G).
+      expect(v.outils).toEqual(["chercher_mails", "lire_mail", "proposer_connexion", "demander_choix"]);
     }
 
     // Le même appel, par le clone, qui a l'outil : il attend l'accord du titulaire.
@@ -283,6 +285,8 @@ describe("supprimer un agent", () => {
   it("efface ses données : sa ligne, le contenu de ses tâches, ses propositions en attente", async () => {
     const { jeton, titulaire } = await inscrire("agents-supprimer@exemple.fr");
     await appel("/messages", jeton, { texte: "Bonjour." });
+    // La conversation du clone, avant que l'agent ne garde la sienne (lot F).
+    const echanges = (await toutDechiffre(titulaire)).echanges;
     await creer(jeton, { prenom: "Margaux", specialite: { libre: "Factures" }, consigne: "Relance les factures de novembre.", outils: ["envoyer_mail"] });
     const r = await demander(jeton, 2, MAIL);
     expect(r.actions).toMatchObject([{ outil: "envoyer_mail", decision: "proposer" }]);
@@ -291,7 +295,7 @@ describe("supprimer un agent", () => {
     expect((await toutDechiffre(titulaire)).taches).toContain("Facture de novembre");
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'expiration'")).toEqual([{ n: 1 }]);
     const duClone = await lignes(titulaire, "SELECT * FROM taches WHERE agent IS NULL");
-    const echanges = (await toutDechiffre(titulaire)).echanges;
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE agent = 2")).toEqual([{ n: 2 }]);
 
     expect(await appel("/agents/2", jeton, undefined, "DELETE")).toEqual({ statut: 200, corps: { ok: true } });
     expect(((await appel("/agents", jeton)).corps as Json[]).map((a) => a.id)).toEqual([1]);

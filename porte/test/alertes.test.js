@@ -172,14 +172,30 @@ test("le déclencheur demande l'évaluation à l'atelier, avec le jeton de MEGGA
   const attendus = [];
   const relais = [];
   atelier.relayerAlertes = async (statut) => (relais.push(statut), "relayé");
+  // Le relevé de l'atelier : après l'évaluation (lente ici), qui a réveillé son conteneur.
+  const releves = [];
+  const fetchAvant = atelier.fetch;
+  let evaluee = false;
+  atelier.fetch = async (r) => {
+    const rep = await fetchAvant(r);
+    if (new URL(r.url).pathname === "/atelier/alertes/evaluer") await new Promise((ok) => setTimeout(ok, 20)).then(() => (evaluee = true));
+    return rep;
+  };
+  atelier.relever = async () => (releves.push(evaluee), "relevé");
   const env = { ADMIN_TOKEN: "admin", ATELIER: { jurisdiction: () => ({ getByName: () => atelier }) } };
   declencher({}, env, { waitUntil: (p) => attendus.push(p) });
-  // L'évaluation, le relais des alertes de l'atelier (avec le statut de l'évaluation), les recharges.
-  assert.deepEqual(await Promise.all(attendus), [200, "relayé", 200]);
+  // L'évaluation, le relais des alertes de l'atelier (avec le statut de l'évaluation), son relevé, les recharges.
+  assert.deepEqual(await Promise.all(attendus), [200, "relayé", "relevé", 200]);
   assert.deepEqual(relais, [200]);
+  assert.deepEqual(releves, [true]);
   // Après les alertes, les recharges sous le seuil (Stripe).
   assert.deepEqual(vues.slice(1).map((v) => v[1]), ["/atelier/alertes/evaluer", "/atelier/recharges/evaluer"]);
   assert.equal(await evaluerRecharges({ ADMIN_TOKEN: "admin" }, null), null);
+  // Un relevé qui échoue (un objet encore ancien, sans relever) ne lève rien.
+  atelier.relever = async () => { throw new Error("objet ancien"); };
+  const autres = [];
+  declencher({}, env, { waitUntil: (p) => autres.push(p) });
+  assert.equal((await Promise.all(autres))[2], null);
 });
 
 test("un événement de Stripe : signature et longueur bien formées, sinon l'atelier ne se réveille pas", async () => {

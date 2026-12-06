@@ -5,7 +5,9 @@ import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
-import { COULEUR_CLONE, useProfilClone, VisageClone } from "./mascotte";
+import { PREMIER } from "@/lib/clone-agents";
+import { useAgents, useCouleurClone } from "./agents";
+import { useProfilClone, VisageClone } from "./mascotte";
 
 export { COLONNE, FIL } from "./styles";
 
@@ -14,12 +16,12 @@ export { COLONNE, FIL } from "./styles";
 // sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
 
 
-const STYLE_CLONE = { "--b": COULEUR_CLONE } as React.CSSProperties;
-
 /** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
 export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
+  // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
+  const couleur = useCouleurClone();
   return (
-    <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={STYLE_CLONE}>
+    <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={{ "--b": couleur } as React.CSSProperties}>
       <VisageClone className="mt-1.5 size-8" />
       <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
         {children && (
@@ -106,6 +108,7 @@ export const Saisie = forwardRef<
 export function EnTeteConversation() {
   const ouvrirListe = useOuvrirListe();
   const { nom } = useProfilClone();
+  const { agents, fiche, ouvrirFiche, fermerFiche } = useAgents();
   return (
     <header className="relative flex h-[72px] flex-none items-center justify-center px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2">
       <button
@@ -116,13 +119,25 @@ export function EnTeteConversation() {
       >
         <IconeClone nom="chevronGauche" className="size-5" />
       </button>
-      <div className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] bg-c-carte pr-[18px] pl-1.5 text-c-texte">
+      {/* Le titre de l'écran, lu par les lecteurs d'écran ; la pastille du clone, qui l'affiche, ouvre sa fiche (la toile, .qui-conv). */}
+      <h1 className="sr-only">{nom}</h1>
+      <button
+        type="button"
+        aria-expanded={agents ? fiche?.id === PREMIER : undefined}
+        onClick={(e) => {
+          if (fiche?.id === PREMIER) return fermerFiche(fiche.n);
+          const b = e.currentTarget.getBoundingClientRect();
+          const z = e.currentTarget.closest("main")?.getBoundingClientRect();
+          ouvrirFiche(PREMIER, { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) });
+        }}
+        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
+      >
         <VisageClone className="size-9" />
         <span className="min-w-0">
-          <h1 className="m-0 truncate text-[15px] leading-5 font-semibold">{nom}</h1>
+          <span className="block truncate text-[15px] leading-5 font-semibold">{nom}</span>
           <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
         </span>
-      </div>
+      </button>
     </header>
   );
 }
