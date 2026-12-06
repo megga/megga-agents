@@ -15,6 +15,10 @@ import { journal, viderJournaux } from "./c3-outils";
 const r = (motif: string, n: number) => motif.repeat(Math.ceil(n / motif.length)).slice(0, n);
 const PEM_DEBUT = "-----BEGIN " + "PRIVATE KEY-----";
 const PEM_CORPS = r("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7", 64);
+const SK_LIVE = "sk_" + "live_" + r("51Hx7Ab2Cd4Ef6Gh8Ij0Kl", 32);
+const JWT = "eyJ" + "hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".ey" + "JzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkNhbWlsbGUifQ" + "." + r("SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c", 43);
+/** En pleine chasse : chaque signe ASCII visible remplacé par sa forme large. */
+const large = (s: string) => s.replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
 
 /** Chaque forme retenue, avec son nom. */
 const CLES: [string, string][] = [
@@ -39,14 +43,43 @@ const CLES: [string, string][] = [
   ["SG.", "SG." + r("aB1cD2eF3gH4iJ5kL6mN7", 22) + "." + r("oP8qR9sT0uV1wX2yZ3aB4cD5eF6", 43)],
   ["shpat_", "shp" + "at_" + r("0123456789abcdef", 32)],
   ["EAA", "EAA" + r("BwzLixnjYBAO1ZCZBnZAh9", 140)],
-  ["JWT", "eyJ" + "hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".ey" + "JzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkNhbWlsbGUifQ" + "." + r("SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c", 43)],
+  ["EAA (60 signes)", "EAA" + r("BwzLixnjYBAO1ZCZBnZAh9", 60)],
+  ["gsk_", "gs" + "k_" + r("Gq4Wd8Fh2Jk6Lz0Xc3Vb7Nm1", 52)],
+  ["GOCSPX-", "GOC" + "SPX-" + r("Hy7_Tg5-Rf3Ed1Ws9Qa2Zx4C", 28)],
+  ["ya29.", "ya" + "29." + r("a0AfH6SMBx7Yk2Lp9Qr4St8Uv1Wx3Yz5_Ab-Cd6Ef", 160)],
+  ["xapp-", "xa" + "pp-" + "1-A0" + "4BCDE5FGH-" + "6172839405162-" + r("9f8e7d6c5b4a3f2e1d0c", 64)],
+  ["jeton de robot de messagerie", "81234" + "56789:AA" + r("Fq7Wd2Lk9Mz4Xc1Vb8Nh3Jg6", 33)],
+  ["JWT", JWT],
   ["bloc PEM", `${PEM_DEBUT}\n${PEM_CORPS}\n${PEM_CORPS}\n-----END PRIVATE KEY-----`],
   ["bloc PEM (OpenSSH)", "-----BEGIN OPENSSH " + `PRIVATE KEY-----\n${PEM_CORPS}\n-----END OPENSSH PRIVATE KEY-----`],
+  ["bloc PEM en base64", btoa(`${PEM_DEBUT}\n${PEM_CORPS}\n-----END PRIVATE KEY-----\n`)],
+  ["bloc PEM RSA en base64", btoa("-----BEGIN RSA " + `PRIVATE KEY-----\n${PEM_CORPS}\n-----END RSA PRIVATE KEY-----\n`)],
   ["chaîne de connexion", "postgres://camille:" + "Tr0ub4dor-88" + "@db.exemple.fr:5432/compta"],
+  ["chaîne de connexion, « @ » dans le mot de passe", "postgres://admin:" + "p@ssW0rd2026" + "@db.exemple.fr:5432/compta"],
+  ["chaîne de connexion sans nom", "redis://:" + "Tr0ub4dor88" + "@cache.exemple.fr:6379"],
+  ["chaîne de connexion, « / » et « + » dans le mot de passe", "mongodb+srv://app:" + "Ab3/xY9+q" + "@cluster0.exemple.mongodb.net/compta"],
   ["adresse avec mot de passe", "https://admin:" + "Soleil-2026!" + "@nas.exemple.fr/partage"],
+  ["adresse avec mot de passe, « / » dedans", "https://admin:" + "So/leil2026" + "@nas.exemple.fr/partage"],
   ["Authorization: Bearer", "Authorization: Bearer " + r("Xk2Lm9Pq4Rs7Tu1Vw", 40)],
   ["Bearer seul", "le jeton : Bearer " + r("q1W2e3R4t5Y6u7I8o9P0", 32)],
+  ["en-tête Bearer en minuscules", '{"authorization":"bearer ' + r("q1W2e3R4t5Y6u7I8o9P0", 32) + '"}'],
   ["Authorization: Basic", "Authorization: Basic " + btoa("camille:Tr0ub4dor-88")],
+  ["valeur nommée api_key", '"api_' + 'key": "' + r("a1B2c3D4e5F6g7H8", 32) + '"'],
+  ["valeur nommée apiKey", "apiK" + "ey=" + r("Zq9Xw8Ce7Vr6Bt5Ny4", 24)],
+  ["valeur nommée client_secret", "client_" + "secret: " + r("K7mP2xQ9rT4vW8yZ3b", 32)],
+  ["valeur nommée secret_access_key", "AWS_SECRET_" + "ACCESS_KEY=" + r("wJalrXUtnFEMI/K7MDENG/bPxRfiCY1x", 40)],
+  ["valeur nommée access_token", "access_" + "token=" + r("4f8b2c9d1e7a3f6b0c5d", 40)],
+  ["valeur nommée refresh_token", '{"refresh' + '_token":"' + r("1//09aB3cD5eF7gH9iJ", 48) + '"}'],
+  ["valeur nommée auth_token", "auth_" + "token = " + r("e5F6g7H8a1B2c3D4", 32)],
+  ["valeur nommée private_key", "private_" + "key: " + r("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", 48)],
+  ["valeur nommée AccountKey", "DefaultEndpointsProtocol=https;AccountName=compta;Account" + "Key=" + r("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6", 88)],
+  ["début encodé %3D", "token" + "%3D" + SK_LIVE],
+  ["début encodé %22", "%22" + SK_LIVE + "%22"],
+  ["début après token=", "?token=" + SK_LIVE],
+  ["début après \\u0022", "\\u0022" + SK_LIVE],
+  ["clé en pleine chasse", large(SK_LIVE)],
+  ["clé coupée par une espace de largeur nulle", SK_LIVE.slice(0, 14) + "\u200B" + SK_LIVE.slice(14)],
+  ["clé coupée par un trait d'union conditionnel", SK_LIVE.slice(0, 10) + "\u00AD" + SK_LIVE.slice(10)],
 ];
 
 /** Ce qui ne doit jamais passer en classe A. */
@@ -64,6 +97,55 @@ const ORDINAIRES: [string, string][] = [
   ["pseudonymes du sas", "[PERSONNE_1] a envoyé [LIEN_2] à [COURRIEL_1] pour [TITULAIRE] ([NUMERO_3], [ORGANISATION_1])"],
   // La clé publiable sert dans une page web : elle n'est pas un secret.
   ["clé publiable", "pk_" + "live_" + r("51Hx7Ab2Cd4Ef6Gh8Ij0Kl", 32)],
+  ["« Basic » suivi d'un mot", "Authorization: Basic information required for the trip"],
+  ["« bearer » dans une phrase", "The bearer 2026/2027-annual-membership-card"],
+  ["nom de fichier après sk-", "voir sk-2026-rapport-annuel-final.pdf"],
+  ["adresse avec port et « @ » dans le chemin", "http://hote:8080/chemin/@x"],
+  ["mot de passe masqué", "https://admin:•••••@nas.exemple.fr/partage"],
+  ["valeur nommée d'exemple", 'api_key = "YOUR_API_KEY_HERE" et access_token=<jeton>'],
+  ["mot « token » seul", "token=a8f3c2e1b7d9f0a4c6e2b8d1f3a5c7e9 et le token de suivi"],
+  ["préfixes seuls", "les clés gsk_, GOCSPX-, xapp- et ya29. se renouvellent ; le fichier xapp-settings-production"],
+  ["numéro et « AA »", "Le vol 12345678:AA12 part à 9h, le code AAB"],
+  ["EAA court", "La norme EAA2025 s'applique à EAAbcd1234"],
+  ["certificat public en base64", btoa("-----BEGIN " + "CERTIFICATE-----\n" + PEM_CORPS + "\n-----END CERTIFICATE-----\n")],
+  [
+    "mail en texte brut avec liens de suivi",
+    JSON.stringify({
+      de: "lettre@boutique.exemple.fr",
+      sujet: "Nos nouveautés de décembre",
+      mimeType: "text/plain",
+      corps:
+        "Bonjour Camille,\n\nDécouvrez nos nouveautés : https://click.boutique.exemple.fr/ls/click?upn=u001.Kd8Ls2Pq-7Hx3Mv&utm_source=lettre&utm_medium=email&utm_campaign=decembre-2026\n" +
+        "Voir la version en ligne : https://boutique.exemple.fr/lettres/2026-12/vue?id=8f3a2b1c4d5e6f70&liste=nouveautes\n" +
+        "Se désinscrire : https://boutique.exemple.fr/desinscription?liste=nouveautes&id=c9e2a71b\n\nÀ bientôt,\nL'équipe",
+    }),
+  ],
+  [
+    "événement d'agenda",
+    JSON.stringify({
+      id: "5ft4g7bq8djf0456afvbh5kds",
+      iCalUID: "5ft4g7bq8djf0456afvbh5kds@google.com",
+      etag: '"3412345678901234"',
+      summary: "Point hebdo compta",
+      start: { dateTime: "2026-12-08T10:00:00+01:00", timeZone: "Europe/Paris" },
+      end: { dateTime: "2026-12-08T10:30:00+01:00", timeZone: "Europe/Paris" },
+      htmlLink: "https://www.google.com/calendar/event?eid=NWZ0ZzRnN2JxOGRqZjA0NTZhZnZiaDVrZHMgY2FtaWxsZUBleGVtcGxlLmZy",
+      attendees: [{ email: "camille@exemple.fr", responseStatus: "accepted" }],
+    }),
+  ],
+  [
+    "liens de réunion",
+    "Rejoindre : https://meet.google.com/abc-defg-hij ou https://teams.microsoft.com/l/meetup-join/19%3ameeting_NjE2ZDQ3YjEtOGE5Mi00ZjRmLWI1YzUtOTk3MmQ2ZTU0MzIx%40thread.v2/0?context=%7b%22Tid%22%3a%2272f988bf-86f1-41af-91ab-2d7cd011db47%22%2c%22Oid%22%3a%22a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d%22%7d",
+  ],
+];
+
+/** Un lien de connexion porte un vrai accès : un jeton ou un identifiant de clé dans sa requête reste trouvé. */
+const LIENS_A_JETON: [string, string][] = [
+  ["lien de désinscription à JWT", "Se désinscrire : https://boutique.exemple.fr/desinscription?jeton=" + JWT],
+  [
+    "adresse présignée",
+    "https://depot.exemple.fr/releve.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=" + "AKIA" + r("Z7Q2XK4M9WPL3TNB", 16) + "%2F20261206%2Feu-west-3%2Fs3%2Faws4_request&X-Amz-Signature=" + r("4b6899e72780f8cc", 64),
+  ],
 ];
 
 describe("les clés d'API, jetons et clés privées", () => {
@@ -96,6 +178,10 @@ describe("les clés d'API, jetons et clés privées", () => {
     }
   });
 
+  it("un jeton ou un identifiant de clé dans la requête d'un lien reste en classe A", () => {
+    for (const [nom, t] of LIENS_A_JETON) expect(classer([t], true), nom).toEqual({ classe: "A", raisons: ["cle"] });
+  });
+
   it("un en-tête d'autorisation écrit en JSON, puis échappé, reste trouvé", () => {
     const entete = JSON.stringify({ headers: { Authorization: "Basic " + btoa("camille:Tr0ub4dor-88") } });
     expect(contientA(entete)).toBe(true);
@@ -105,25 +191,44 @@ describe("les clés d'API, jetons et clés privées", () => {
   it("un long texte fait de débuts de clés, sans clé entière, reste hors de la classe A (un mégaoctet)", () => {
     for (const t of [
       ("-eyJ" + "A".repeat(60)).repeat(16000),
+      "-eyJ".repeat(250000),
       ("-sk-" + "a".repeat(60)).repeat(16000),
+      "-sk-".repeat(250000),
       ("-xoxb-" + "a".repeat(60)).repeat(16000),
       ("Bearer " + "a/".repeat(30)).repeat(16000),
       ("http://u:" + "p".repeat(100)).repeat(8000),
+      ("a://b:" + "p/".repeat(50)).repeat(9000),
       (PEM_DEBUT + " a".repeat(150)).repeat(3000),
+      (PEM_DEBUT + ("A".repeat(39) + " ").repeat(8)).repeat(3000),
+      "Authorization" + " \n".repeat(500000),
+      "Authorization: Basic ".repeat(50000),
+      ("Authorization: Basic " + btoa("\u00ff:" + "b".repeat(380)) + " ").repeat(1900),
+      ("LS0tLS1CRUdJTi" + "A".repeat(82) + " ").repeat(10000),
+      ("api_key=" + "a-".repeat(20)).repeat(20000),
     ]) {
+      const debut = Date.now();
       expect(contientA(t)).toBe(false);
+      expect(Date.now() - debut).toBeLessThan(2000);
     }
-  });
+  }, 30_000);
 
   it("l'instance retire aussi ces clés d'un message", () => {
     for (const [nom, cle] of CLES) expect(contientSecret(`Tiens, ${cle}`), nom).toBe(true);
   });
+
+  it("un long message sans secret reste lu en entier, en un temps linéaire (un mégaoctet)", () => {
+    for (const t of ["a-".repeat(500000), "a.".repeat(500000), "Authorization" + " \n".repeat(500000), "-eyJ".repeat(250000)]) {
+      const debut = Date.now();
+      expect(contientSecret(t)).toBe(false);
+      expect(Date.now() - debut).toBeLessThan(2000);
+    }
+  }, 30_000);
 });
 
 const OUTILS = OUTILS_CLONE.map((o) => ({ nom: o.nom, description: o.description, schema: o.schema }));
-const requete = (nouveaux: Message[], fil?: string): RequeteModele => ({
+const requete = (tache: string, nouveaux: Message[], fil?: string): RequeteModele => ({
   titulaire: "t_essai_cles",
-  tache: `tache-${crypto.randomUUID()}`,
+  tache,
   gamme: "standard",
   niveau: "standard",
   systeme: "You are the user's personal AI clone.",
@@ -139,12 +244,13 @@ describe("une clé dans un résultat d'outil, à la passerelle", () => {
 
   it("la tâche passe aux modèles maison, motif « classe-A:cle », et la clé ne part jamais à l'extérieur", async () => {
     const cle = "AKIA" + r("Z7Q2XK4M9WPL3TNB", 16);
-    const r1 = await env.PASSERELLE.generer(requete([{ role: "titulaire", blocs: [{ type: "texte", texte: 'OUTIL chercher_mails {"requete":"serveur"}' }] }]));
+    const tache = `tache-${crypto.randomUUID()}`;
+    const r1 = await env.PASSERELLE.generer(requete(tache, [{ role: "titulaire", blocs: [{ type: "texte", texte: 'OUTIL chercher_mails {"requete":"serveur"}' }] }]));
     expect(r1).toMatchObject({ route: "exterieur", arret: "outils" });
     const [appel] = r1.blocs;
     if (appel.type !== "outil") throw new Error("un appel d'outil était attendu");
     const resultat = JSON.stringify([{ de: "ops@exemple.fr", sujet: "Accès", corps: `Bonjour,\nla clé du serveur : ${cle}\nBonne journée` }]);
-    const r2 = await env.PASSERELLE.generer(requete([{ role: "titulaire", blocs: [{ type: "resultat", id: appel.id, contenu: resultat }] }], r1.fil));
+    const r2 = await env.PASSERELLE.generer(requete(tache, [{ role: "titulaire", blocs: [{ type: "resultat", id: appel.id, contenu: resultat }] }], r1.fil));
     expect(r2).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:cle" });
     const dehors = (await journal()).filter((x) => x.chemin === "/v1/messages" || /:generateContent$/.test(x.chemin));
     expect(dehors).toHaveLength(1);

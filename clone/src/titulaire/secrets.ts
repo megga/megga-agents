@@ -2,10 +2,11 @@
 // l'accueil qui en contient un est remplacé en entier, avant tout : il n'entre ni dans le fil du modèle (même maison), ni
 // dans la conversation gardée, ni dans le modèle de soi. Le titulaire voit ce qui a été gardé à sa place.
 //
-// Les mêmes clés et jetons que le noyau Python (noyau/garde.py) ; les mots du noyau (noyau/memoire.py), mais suivis d'une
-// valeur : un message entier est en jeu ici, pas un souvenir.
+// Les clés et jetons de la passerelle (passerelle/src/classes.ts), plus les formes larges et le motif général du noyau
+// Python (noyau/garde.py) ; les mots du noyau (noyau/memoire.py), mais suivis d'une valeur : un message entier est en jeu
+// ici, pas un souvenir.
 
-import { MOTIFS_CLES, suitesCarte } from "../../passerelle/src/classes";
+import { suitesCarte, trouveCle } from "../../passerelle/src/classes";
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
 // Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
@@ -54,20 +55,34 @@ function motSuiviDeValeur(t: string): boolean {
 }
 
 /**
- * Les clés de la passerelle (passerelle/src/classes.ts), et des formes plus larges : ici, un faux positif retire un message,
- * il ne renvoie pas une tâche entière aux modèles maison.
+ * Avec les clés de la passerelle (trouveCle, passerelle/src/classes.ts), des formes plus larges : ici, un faux positif retire
+ * un message, il ne renvoie pas une tâche entière aux modèles maison.
  */
-const CLES = [
-  ...MOTIFS_CLES,
-  /\bsk-[A-Za-z0-9_-]{16,}/,
-  /\b(?:xi|sk|pk|rk)_[A-Za-z0-9]{20,}/,
-  /\bEAA[A-Za-z0-9]{30,}/,
-  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/\S+/i,
+const LARGES = [
+  /\bsk-[A-Za-z0-9_-]{16}/,
+  /\b(?:xi|sk|pk|rk)_[A-Za-z0-9]{20}/,
+  /\bEAA[A-Za-z0-9]{30}/,
+  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/\S/i,
 ];
-/** Une longue suite de lettres ET de chiffres, sans espace : un jeton, pas un mot. */
-const JETON = /\b(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{40,}\b/;
+/**
+ * Une longue suite de lettres ET de chiffres, sans espace : un jeton, pas un mot. Chaque suite est lue une fois, sans les
+ * tirets qui la bordent.
+ */
+function jeton(t: string): boolean {
+  for (const m of t.matchAll(/(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{40,}/g)) {
+    const s = m[0];
+    let i = 0;
+    let j = s.length;
+    while (s[i] === "-") i++;
+    while (j > i && s[j - 1] === "-") j--;
+    if (j - i < 40) continue;
+    const coeur = s.slice(i, j);
+    if (/[A-Za-z]/.test(coeur) && /\d/.test(coeur)) return true;
+  }
+  return false;
+}
 /** Une adresse de page, avec ou sans « https:// » : ses identifiants longs ne sont pas des jetons. */
-const ADRESSE = /(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\/[^\s?#]*/gi;
+const ADRESSE = /(?<![\w.-])(?:https?:\/\/)?(?:[\w-]{1,63}\.){1,20}[a-z]{2,63}\/[^\s?#]*/gi;
 
 /** Numéro de carte : 13 à 19 chiffres (comme la passerelle), commençant par 2 à 6 comme les cartes, et clé de Luhn. */
 function carte(t: string): boolean {
@@ -104,7 +119,7 @@ export const REPONSE_RETIRE: Record<string, string> = {
 export function contientSecret(brut: string): boolean {
   // L'apostrophe des claviers Apple (’) vaut l'autre.
   const t = brut.normalize("NFC").replace(/[’‘`]/g, "'");
-  return motSuiviDeValeur(t) || CLES.some((r) => r.test(t)) || JETON.test(t.replace(ADRESSE, " ")) || carte(t);
+  return motSuiviDeValeur(t) || trouveCle(t) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */
