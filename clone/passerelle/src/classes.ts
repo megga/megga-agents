@@ -123,7 +123,7 @@ const cle = (corps: string, drapeaux = "", debut = DEBUT) => new RegExp(debut + 
 /** Reprises par l'instance, qui retire aussi ces clés d'un message (src/titulaire/secrets.ts, par `trouveCle`). */
 export const MOTIFS_CLES: readonly RegExp[] = [
   // Clés à préfixe « sk- », suivi ou non d'un second préfixe.
-  cle(String.raw`sk-${suite("[A-Za-z0-9_-]", 20)}`, "", DEBUT_TIRET),
+  cle(String.raw`sk-${suite("[A-Za-z0-9_-]", 20)}`),
   // Clés secrètes et restreintes à préfixe « sk_ » ou « rk_ », et secrets de signature. La clé publiable (pk_live_, pk_test_)
   // est faite pour être servie dans une page web : publique, elle reste en dehors.
   cle(String.raw`(?:sk|rk)_(?:live_|test_)?[A-Za-z0-9]{24}`),
@@ -136,13 +136,13 @@ export const MOTIFS_CLES: readonly RegExp[] = [
   cle(String.raw`github_pat_[A-Za-z0-9_]{50}`),
   cle(String.raw`glpat-[A-Za-z0-9_-]{20}`, "", DEBUT_TIRET),
   // Jetons et liens d'entrée de messageries d'équipe, et jeton d'un robot de messagerie (son numéro, « : », puis « AA »).
-  cle(String.raw`(?:xox[abposre]|xapp)-${suite("[A-Za-z0-9-]", 20)}`, "", DEBUT_TIRET),
+  cle(String.raw`(?:xox[abposre]|xapp)-${suite("[A-Za-z0-9-]", 20)}`),
   /hooks\.slack\.com\/services\/T[A-Z0-9]{6,16}\/B[A-Z0-9]{6,16}\/[A-Za-z0-9]{20}/,
-  cle(String.raw`\d{8,10}:AA[A-Za-z0-9_-]{33}${FIN}`),
+  cle(String.raw`\d{8,10}:AA[A-Za-z0-9_-]{33}${FIN}`, "", `(?:${DEBUT}|(?<=bot))`),
   // Clés d'API, secrets et jetons d'accès à préfixe des grands services : 39 signes pour AIza, 36 après npm_.
-  cle(String.raw`AIza[A-Za-z0-9_-]{35}${FIN}`, "", DEBUT_TIRET),
-  cle(String.raw`GOCSPX-[A-Za-z0-9_-]{24}`, "", DEBUT_TIRET),
-  cle(String.raw`ya29\.[A-Za-z0-9_-]{30}`, "", DEBUT_TIRET),
+  cle(String.raw`AIza[A-Za-z0-9_-]{35}${FIN}`),
+  cle(String.raw`GOCSPX-[A-Za-z0-9_-]{24}`),
+  cle(String.raw`ya29\.[A-Za-z0-9_-]{30}`),
   cle(String.raw`hf_[A-Za-z0-9]{30}`),
   cle(String.raw`npm_[A-Za-z0-9]{36}${FIN}`),
   cle(String.raw`SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}${FIN}`),
@@ -152,19 +152,20 @@ export const MOTIFS_CLES: readonly RegExp[] = [
   cle(String.raw`eyJ(?=([A-Za-z0-9_-]{10,1000}))\1\.ey(?=([A-Za-z0-9_-]{10,20000}))\2\.[A-Za-z0-9_-]{16}`, "", DEBUT_TIRET),
   // Une clé privée en bloc PEM, suivie de son contenu (une ligne de base64).
   /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,300}?(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40}/,
+  // Une clé privée PEM encodée en base64, où qu'elle soit : « PRIVATE KEY----- » sous ses trois alignements.
+  /UFJJVkFURSBLRVktLS0tL|BSSVZBVEUgS0VZLS0tLS|QUklWQVRFIEtFWS0tLS0t/,
   // Une adresse avec identifiant (vide ou non) et mot de passe (schéma://nom:mot-de-passe@hôte), le mot de passe jusqu'au
-  // dernier « @ » devant un hôte ; hors d'un port suivi d'un chemin et des mots de passe d'exemple.
+  // dernier « @ » devant un hôte.
   cle(
-    String.raw`[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@"'<>\\]{0,64}:(?!\d{1,5}[/?#])(?!(?:password|passwd|pass|pwd|secret|motdepasse|mdp|changeme|\*{1,64}|x{1,64}|•{1,64}|<[^>]{0,64}>|\$\{?\w{1,64}\}?|\{\{?[^}]{0,64}\}?\})@)[^\s"'<>\\]{3,128}@[A-Za-z0-9]`,
+    String.raw`[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@"'<>\\]{0,64}:(?!\d{1,5}[/?])(?!(?:password|passwd|pass|pwd|secret|motdepasse|mdp|changeme|\*{1,64}|x{1,64}|•{1,64}|<[^>]{0,64}>|\$\{?\w{1,64}\}?|\{\{?[^}]{0,64}\}?\})@)[^\s"'<>\\]{3,128}@[A-Za-z0-9]`,
     "i",
   ),
-  // Une valeur d'en-tête d'autorisation : « Bearer » seul avec sa majuscule, ou après le nom de l'en-tête, en toutes casses.
-  cle(String.raw`Bearer\s{1,8}${suite("[A-Za-z0-9._~+/-]", 20)}`),
-  cle(String.raw`Authorization["'\\\s]{0,10}:["'\\\s]{0,10}Bearer\s{1,8}${suite("[A-Za-z0-9._~+/-]", 20)}`, "i"),
+  // Une valeur d'en-tête d'autorisation.
+  cle(String.raw`Bearer\s{1,8}${suite("[A-Za-z0-9._~+/-]", 20)}`, "i"),
   // Une valeur nommée comme un secret (« api_key », « client_secret », « access_token »…), en JSON, en variable ou dans une
   // adresse.
   cle(
-    String.raw`(?:api[_-]?key|client[_-]?secret|secret[_-]?access[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|AccountKey)["'\\\s]{0,10}[:=]["'\\\s]{0,10}${suite("[A-Za-z0-9_+/=.~-]", 16)}`,
+    String.raw`(?:api[_-]?key|client[_-]?secret|secret[_-]?access[_-]?key|secret[_-]?key|api[_-]?secret|app[_-]?secret|jwt[_-]?secret|npm[_-]?token|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|AccountKey)["'\\\s]{0,10}[:=]["'\\\s]{0,10}${suite("[A-Za-z0-9_+/=.~-]", 16)}`,
     "i",
     avant("[A-Za-z0-9]"),
   ),
@@ -180,31 +181,14 @@ function base64(s: string): string | null {
   }
 }
 
-const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-
-/** Le décodage en UTF-8 d'une suite d'octets, ou null. */
-function utf8(octets: string): string | null {
-  const o = new Uint8Array(octets.length);
-  for (let i = 0; i < octets.length; i++) o[i] = octets.charCodeAt(i);
-  try {
-    return UTF8.decode(o);
-  } catch {
-    return null;
-  }
-}
-
 /** Les formes vérifiées après coup : le motif trouve un candidat, `valide` décide sur sa valeur (le premier groupe). */
 const VERIFIES: readonly { motif: RegExp; valide: (v: string) => boolean }[] = [
-  // Un en-tête d'autorisation « Basic » : la valeur décodée est « nom:mot-de-passe ».
+  // Un en-tête d'autorisation « Basic » : les octets décodés sont « nom:mot-de-passe ».
   {
-    motif: /Authorization["'\\\s]{0,10}:["'\\\s]{0,10}Basic[ \t]{1,4}([A-Za-z0-9+/]{8,512}={0,2})/gi,
-    valide: (v) => {
-      const d = base64(v);
-      const texte = d === null || !d.includes(":") ? null : utf8(d);
-      return texte !== null && /^[^\x00-\x1F\x7F:]{1,256}:[^\x00-\x1F\x7F]{0,256}$/.test(texte);
-    },
+    motif: /Authorization["'\\\s]{0,10}:["'\\\s]{0,10}Basic[ \t]{1,4}([A-Za-z0-9+/]{8,2048}={0,2})/gi,
+    valide: (v) => /^[^\x00-\x1F\x7F:]{0,256}:[^\x00-\x1F\x7F]*$/.test(base64(v) ?? ""),
   },
-  // Une clé privée en bloc PEM, elle-même encodée en base64 (« -----BEGIN » donne « LS0tLS1CRUdJTi »).
+  // Une clé privée PEM encodée en base64 (« -----BEGIN » donne « LS0tLS1CRUdJTi »).
   {
     motif: /(LS0tLS1CRUdJTi[A-Za-z0-9+/]{30,82})/g,
     valide: (v) => /^-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY/.test(base64(v.slice(0, v.length - (v.length % 4))) ?? ""),

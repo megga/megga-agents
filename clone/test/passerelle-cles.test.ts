@@ -49,21 +49,34 @@ const CLES: [string, string][] = [
   ["ya29.", "ya" + "29." + r("a0AfH6SMBx7Yk2Lp9Qr4St8Uv1Wx3Yz5_Ab-Cd6Ef", 160)],
   ["xapp-", "xa" + "pp-" + "1-A0" + "4BCDE5FGH-" + "6172839405162-" + r("9f8e7d6c5b4a3f2e1d0c", 64)],
   ["jeton de robot de messagerie", "81234" + "56789:AA" + r("Fq7Wd2Lk9Mz4Xc1Vb8Nh3Jg6", 33)],
+  ["jeton de robot de messagerie dans l'adresse de son API", "https://api.exemple.org/bot" + "81234" + "56789:AA" + r("Fq7Wd2Lk9Mz4Xc1Vb8Nh3Jg6", 33) + "/sendMessage"],
   ["JWT", JWT],
   ["bloc PEM", `${PEM_DEBUT}\n${PEM_CORPS}\n${PEM_CORPS}\n-----END PRIVATE KEY-----`],
   ["bloc PEM (OpenSSH)", "-----BEGIN OPENSSH " + `PRIVATE KEY-----\n${PEM_CORPS}\n-----END OPENSSH PRIVATE KEY-----`],
   ["bloc PEM en base64", btoa(`${PEM_DEBUT}\n${PEM_CORPS}\n-----END PRIVATE KEY-----\n`)],
   ["bloc PEM RSA en base64", btoa("-----BEGIN RSA " + `PRIVATE KEY-----\n${PEM_CORPS}\n-----END RSA PRIVATE KEY-----\n`)],
+  [
+    "certificat suivi d'une clé, en base64",
+    btoa("-----BEGIN " + `CERTIFICATE-----\n${PEM_CORPS}\n-----END CERTIFICATE-----\n${PEM_DEBUT}\n${PEM_CORPS}\n-----END PRIVATE KEY-----\n`),
+  ],
+  ["clé après « Bag Attributes », en base64", btoa(`Bag Attributes\n    localKeyID: 01 02 03 04\n${PEM_DEBUT}\n${PEM_CORPS}\n-----END PRIVATE KEY-----\n`)],
   ["chaîne de connexion", "postgres://camille:" + "Tr0ub4dor-88" + "@db.exemple.fr:5432/compta"],
   ["chaîne de connexion, « @ » dans le mot de passe", "postgres://admin:" + "p@ssW0rd2026" + "@db.exemple.fr:5432/compta"],
   ["chaîne de connexion sans nom", "redis://:" + "Tr0ub4dor88" + "@cache.exemple.fr:6379"],
   ["chaîne de connexion, « / » et « + » dans le mot de passe", "mongodb+srv://app:" + "Ab3/xY9+q" + "@cluster0.exemple.mongodb.net/compta"],
   ["adresse avec mot de passe", "https://admin:" + "Soleil-2026!" + "@nas.exemple.fr/partage"],
   ["adresse avec mot de passe, « / » dedans", "https://admin:" + "So/leil2026" + "@nas.exemple.fr/partage"],
+  ["adresse avec mot de passe, chiffres puis « # »", "https://admin:" + "1234#Soleil" + "@nas.exemple.fr"],
+  ["en-tête Basic sans remplissage", "Authorization: Basic " + btoa("camille:").replace(/=+$/, "")],
   ["Authorization: Bearer", "Authorization: Bearer " + r("Xk2Lm9Pq4Rs7Tu1Vw", 40)],
   ["Bearer seul", "le jeton : Bearer " + r("q1W2e3R4t5Y6u7I8o9P0", 32)],
   ["en-tête Bearer en minuscules", '{"authorization":"bearer ' + r("q1W2e3R4t5Y6u7I8o9P0", 32) + '"}'],
+  ["Bearer seul en minuscules", "curl --oauth2-" + "bearer " + r("q1W2e3R4t5Y6u7I8o9P0", 32)],
+  ["Bearer seul en majuscules", "BEARER " + r("q1W2e3R4t5Y6u7I8o9P0", 32)],
   ["Authorization: Basic", "Authorization: Basic " + btoa("camille:Tr0ub4dor-88")],
+  ["Authorization: Basic, nom vide", "Authorization: Basic " + btoa(":" + r("q1W2e3R4t5Y6u7I8o9P0", 40))],
+  ["Authorization: Basic, mot de passe de 1 500 signes", "Authorization: Basic " + btoa("registre:" + r("q1W2e3R4t5Y6u7I8o9P0", 1500))],
+  ["Authorization: Basic, octets latin-1", "Authorization: Basic " + btoa("\u00ff:" + "b".repeat(380))],
   ["valeur nommée api_key", '"api_' + 'key": "' + r("a1B2c3D4e5F6g7H8", 32) + '"'],
   ["valeur nommée apiKey", "apiK" + "ey=" + r("Zq9Xw8Ce7Vr6Bt5Ny4", 24)],
   ["valeur nommée client_secret", "client_" + "secret: " + r("K7mP2xQ9rT4vW8yZ3b", 32)],
@@ -72,6 +85,11 @@ const CLES: [string, string][] = [
   ["valeur nommée refresh_token", '{"refresh' + '_token":"' + r("1//09aB3cD5eF7gH9iJ", 48) + '"}'],
   ["valeur nommée auth_token", "auth_" + "token = " + r("e5F6g7H8a1B2c3D4", 32)],
   ["valeur nommée private_key", "private_" + "key: " + r("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", 48)],
+  ["valeur nommée secret_key", "SECRET_" + "KEY=" + r("q8W7e6R5t4Y3u2I1o0P9", 40)],
+  ["valeur nommée api_secret", '"api_' + 'secret": "' + r("a1B2c3D4e5F6g7H8", 32) + '"'],
+  ["valeur nommée app_secret", "app_" + "secret: " + r("K7mP2xQ9rT4vW8yZ3b", 32)],
+  ["valeur nommée jwt_secret", "JWT_" + "SECRET=" + r("e5F6g7H8a1B2c3D4", 48)],
+  ["valeur nommée npm_token", "NPM_" + "TOKEN=" + r("Za9Yb8Xc7Wd6Ve5Uf4Tg3", 36)],
   ["valeur nommée AccountKey", "DefaultEndpointsProtocol=https;AccountName=compta;Account" + "Key=" + r("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6", 88)],
   ["début encodé %3D", "token" + "%3D" + SK_LIVE],
   ["début encodé %22", "%22" + SK_LIVE + "%22"],
@@ -101,8 +119,14 @@ const ORDINAIRES: [string, string][] = [
   ["« bearer » dans une phrase", "The bearer 2026/2027-annual-membership-card"],
   ["nom de fichier après sk-", "voir sk-2026-rapport-annuel-final.pdf"],
   ["adresse avec port et « @ » dans le chemin", "http://hote:8080/chemin/@x"],
+  ["adresse avec port et e-mail dans la requête", "https://exemple.fr:443?email=camille@exemple.fr"],
   ["mot de passe masqué", "https://admin:•••••@nas.exemple.fr/partage"],
   ["valeur nommée d'exemple", 'api_key = "YOUR_API_KEY_HERE" et access_token=<jeton>'],
+  ["valeur nommée secret_key d'exemple", 'secret_key = "YOUR_SECRET_KEY"'],
+  ["valeur nommée api_secret d'une variable", "api_secret: ${API_SECRET}"],
+  ["valeur nommée app_secret d'une variable", "app_secret=process.env.APP_SECRET"],
+  ["valeur nommée jwt_secret en phrase", "jwt_secret: une-phrase-de-passe-longue"],
+  ["valeur nommée npm_token d'un secret de CI", "npm_token: ${{ secrets.NPM_TOKEN }}"],
   ["mot « token » seul", "token=a8f3c2e1b7d9f0a4c6e2b8d1f3a5c7e9 et le token de suivi"],
   ["préfixes seuls", "les clés gsk_, GOCSPX-, xapp- et ya29. se renouvellent ; le fichier xapp-settings-production"],
   ["numéro et « AA »", "Le vol 12345678:AA12 part à 9h, le code AAB"],
@@ -202,7 +226,7 @@ describe("les clés d'API, jetons et clés privées", () => {
       (PEM_DEBUT + ("A".repeat(39) + " ").repeat(8)).repeat(3000),
       "Authorization" + " \n".repeat(500000),
       "Authorization: Basic ".repeat(50000),
-      ("Authorization: Basic " + btoa("\u00ff:" + "b".repeat(380)) + " ").repeat(1900),
+      ("Authorization: Basic " + btoa("\u00ff" + "b".repeat(1530)) + " ").repeat(480),
       ("LS0tLS1CRUdJTi" + "A".repeat(82) + " ").repeat(10000),
       ("api_key=" + "a-".repeat(20)).repeat(20000),
     ]) {
@@ -211,6 +235,12 @@ describe("les clés d'API, jetons et clés privées", () => {
       expect(Date.now() - debut).toBeLessThan(2000);
     }
   }, 30_000);
+
+  it("une clé après un tiret reste trouvée", () => {
+    const nommees = new Map(CLES);
+    for (const nom of ["sk- (projet)", "xoxb-", "xapp-", "AIza", "GOCSPX-", "ya29."]) expect(contientA("x-" + nommees.get(nom)), nom).toBe(true);
+    expect(contientA("OPENAI-" + nommees.get("sk- (projet)"))).toBe(true);
+  });
 
   it("l'instance retire aussi ces clés d'un message", () => {
     for (const [nom, cle] of CLES) expect(contientSecret(`Tiens, ${cle}`), nom).toBe(true);
