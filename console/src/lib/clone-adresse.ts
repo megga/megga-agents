@@ -42,14 +42,25 @@ export async function changementDe(b: Base, utilisateur: string, session: string
   return { actuelle: !!l.actuelle_le, nouvelle: l.nouvelle, nouvelleVerifiee: !!l.nouvelle && !!l.nouvelle_le };
 }
 
-/** Le code de l'adresse actuelle est bon. */
-export async function actuelleVerifiee(b: Base, utilisateur: string, maintenant = new Date()): Promise<void> {
-  await b.ecrire("UPDATE clone_adresse SET actuelle_le = ? WHERE utilisateur = ?", maintenant.toISOString(), utilisateur);
+/**
+ * Le code de l'adresse actuelle est bon : elle est vérifiée dans le changement de cette session. false quand le changement a
+ * recommencé entre-temps (une autre session du compte, qui n'a pas reçu ce code) ou qu'il a fini.
+ */
+export async function actuelleVerifiee(b: Base, utilisateur: string, session: string, maintenant = new Date()): Promise<boolean> {
+  const { changements } = await b.ecrire("UPDATE clone_adresse SET actuelle_le = ? WHERE utilisateur = ? AND session = ?", maintenant.toISOString(), utilisateur, session);
+  return changements === 1;
 }
 
-/** La nouvelle adresse saisie : elle remplace la précédente, qui n'est plus vérifiée. */
-export async function poserNouvelle(b: Base, utilisateur: string, nouvelle: string): Promise<void> {
-  await b.ecrire("UPDATE clone_adresse SET nouvelle = ?, nouvelle_le = NULL WHERE utilisateur = ?", nouvelle, utilisateur);
+/**
+ * La nouvelle adresse saisie : elle remplace la précédente, qui n'est plus vérifiée. false quand le changement de cette session
+ * n'a plus son adresse actuelle vérifiée (il a recommencé entre-temps, ou fini).
+ */
+export async function poserNouvelle(b: Base, utilisateur: string, session: string, nouvelle: string): Promise<boolean> {
+  const { changements } = await b.ecrire(
+    "UPDATE clone_adresse SET nouvelle = ?, nouvelle_le = NULL WHERE utilisateur = ? AND session = ? AND actuelle_le IS NOT NULL",
+    nouvelle, utilisateur, session,
+  );
+  return changements === 1;
 }
 
 /**

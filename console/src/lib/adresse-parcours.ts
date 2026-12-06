@@ -21,7 +21,8 @@ import { TC } from "./textes-clone";
 // - « confirmer » : la preuve encore valable ; l'adresse libre ; ce qui la garde ailleurs (ailleurs : l'annuaire d'un clone),
 //   puis le compte (si le compte refuse, ailleurs la reprend). Puis les autres sessions se ferment, apres note le geste, un
 //   e-mail prévient l'ancienne adresse (s-adresse), un autre la nouvelle (s-nouvelle) : 200 { courriel }.
-// Tout se fait dans la même session, en 15 minutes au plus (lib/clone-adresse.ts) : sinon 409. Les codes suivent les règles
+// Tout se fait dans la même session, en 15 minutes au plus (lib/clone-adresse.ts) : sinon 409, comme pour un changement
+// recommencé par une autre session du compte pendant un geste (aucune étape vérifiée ne passe de l'une à l'autre). Les codes suivent les règles
 // de celui de l'inscription (lib/clone-code.ts), chacun lié au compte et à son adresse : un mauvais code 400, trop de
 // demandes 429, un e-mail qui ne part pas 503.
 
@@ -81,7 +82,8 @@ export async function parcoursAdresse(o: OptionsParcours): Promise<Response> {
 
   if (geste === "verifier-actuelle") {
     if (!(await verifierCode(b, cleDeCode("actuelle", utilisateur, actuelle), code))) return refus(400, TC.erreurCode);
-    await actuelleVerifiee(b, utilisateur);
+    // Le changement recommencé pendant la vérification (une autre session du compte) : ce code ne vaut pas pour lui.
+    if (!(await actuelleVerifiee(b, utilisateur, s.session.id))) return refus(409, TC.adresseExpiree);
     return repondre(204);
   }
 
@@ -92,7 +94,7 @@ export async function parcoursAdresse(o: OptionsParcours): Promise<Response> {
     if (!COURRIEL.test(nouvelle)) return refus(400, TC.erreurChamps);
     if (nouvelle === actuelle) return refus(400, TC.adresseIdentique);
     if (!(await demandePermise(b, ip, nouvelle))) return refus(429, TC.erreurTropDeDemandes);
-    await poserNouvelle(b, utilisateur, nouvelle);
+    if (!(await poserNouvelle(b, utilisateur, s.session.id, nouvelle))) return refus(409, TC.adresseExpiree);
     const n = await nouveauCode(b, cleDeCode("nouvelle", utilisateur, nouvelle));
     return (await envoyerSansBruit(nouvelle, { id: "c-nouvelle", code: n }, await o.theme())) ? repondre(204) : refus(503, TC.erreurGenerale);
   }

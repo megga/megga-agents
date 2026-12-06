@@ -1,6 +1,7 @@
 import { gardeMembre } from "@/lib/admin/garde";
 import { noter } from "@/lib/admin/journal";
 import { facteursDe, sessionDe } from "@/lib/auth";
+import { revoquerClone } from "@/lib/clone";
 import { preuveParCourriel, refusPreuve, reponsePreuve } from "@/lib/preuve-courriel";
 import { TC } from "@/lib/textes-clone";
 
@@ -14,7 +15,7 @@ import { TC } from "@/lib/textes-clone";
 //   aucun code ne vaut) ; au cinquième mauvais code d'affilée, la session se ferme : 401 { erreur }.
 // 409 pour un compte qui a une clé ou l'application : c'est elle qui prouve. La garde de l'admin d'abord (gardeMembre) : sans
 // session 401, une session qui attend le code de connexion 401, pas membre 404, une autre origine 403. Rien au journal, sauf
-// la fermeture de la session (compte.preuveFermee), une fois.
+// la fermeture de la session (compte.preuveFermee), une fois, avec les sessions de la porte d'un clone.
 
 export const GET = gardeMembre({}, async ({ acces, db }) => reponsePreuve(200, { facteurs: await facteursDe(db, acces.utilisateur) }));
 
@@ -32,8 +33,10 @@ export const POST = gardeMembre({}, async ({ acces, corps, requete, db }) => {
     theme: async () => "clair",
     // Prouvée seulement : jamais forte, et rien pour le plancher d'un clone.
     marques: (maintenant) => ({ preuveLe: maintenant }),
-    // Au journal, comme un code de connexion faux (api/equipe/code-mail) ; une panne du journal ne change pas la réponse.
+    // Les sessions de la porte d'un clone se ferment avec elle (sans clone, rien), comme api/clone/preuve. Au journal, comme
+    // un code de connexion faux (api/equipe/code-mail) ; une panne du journal ne change pas la réponse.
     fermer: async () => {
+      await revoquerClone(db, s.user.id);
       const ville = (s.session as { ville?: unknown }).ville;
       try {
         await noter(db, { qui: s.user.id, courriel: s.user.email, action: "compte.preuveFermee", cible: null, resultat: "refuse code", detail: typeof ville === "string" && ville ? { ville } : null });

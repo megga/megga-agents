@@ -161,7 +161,7 @@ export function FenetreCourriel({ ouvert, fermer, courriel }: { ouvert: boolean;
       )}
       {etape === "remplacer" && (
         <div className="flex flex-col gap-5">
-          {erreur && <p role="alert" className={"m-0 text-center " + ERREUR_FENETRE}>{erreur}</p>}
+          {erreur && <p role="alert" className={"m-0 text-center " + ERREUR_FENETRE.replace("-mt-2 ", "")}>{erreur}</p>}
           <div className={RANGEE_BAS}>
             <button type="button" onClick={fermer} className={LIEN}>{TA.annuler}</button>
             <button type="button" disabled={envoi} onClick={() => void remplacer()} className={PLEIN}>{TC.adresseRemplacer}</button>

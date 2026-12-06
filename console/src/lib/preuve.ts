@@ -89,3 +89,6 @@ export function codeSecours(saisi: string): string {
 
 /** Ce qu'un compte peut donner comme preuve : une clé d'accès, le code de sa double authentification. */
 export type Facteurs = { cle: boolean; code: boolean };
+
+/** La route du code par e-mail de l'équipe (api/admin/compte/preuve), au contrat de celle du clone. */
+export const ROUTE_PREUVE_EQUIPE = "/api/admin/compte/preuve";

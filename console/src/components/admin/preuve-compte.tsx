@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FenetrePreuve } from "@/components/compte/preuve";
-import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
+import { type Facteurs, PREUVE_MS, ROUTE_PREUVE_EQUIPE } from "@/lib/preuve";
 
 // La preuve d'identité de Mon compte (toile Console MEGGA, Reglages.dc.html, exiger et finirPreuve) : chaque geste sur le compte
 // (la photo, le nom, l'e-mail, le mot de passe, une clé d'accès, la double authentification) attend une preuve de moins de
@@ -68,5 +68,3 @@ export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: F
   );
 }
 
-/** La route du code par e-mail de l'équipe (au contrat de celle du clone). */
-export const ROUTE_PREUVE_EQUIPE = "/api/admin/compte/preuve";

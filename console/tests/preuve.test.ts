@@ -3,7 +3,7 @@ import { createOTP } from "@better-auth/utils/otp";
 import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as valider } from "@/app/api/clone/a-valider/route";
-import { ECHECS_PREUVE_MAX, optionsAuth, rpIdDe } from "@/lib/auth";
+import { ECHECS_PREUVE_MAX, ESSAIS_EPUISES, optionsAuth, rpIdDe } from "@/lib/auth";
 import { auClone, auCloneFort, oublierSessions } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { estRefusSansPreuve, FORTE_MAX_MS, forteLe, PREUVE_ATTENDUE, PREUVE_MS, recente } from "@/lib/preuve";
@@ -98,6 +98,8 @@ async function reculer(colonne: "createdAt" | "forteLe" | "preuveLe", ms: number
 }
 
 const refusSansPreuve = { body: { code: PREUVE_ATTENDUE } };
+/** Combien de fois la porte a révoqué les sessions du clone. */
+const revocations = () => porte.appels.filter((a) => a.chemin === "/interne/revoquer").length;
 
 describe("forte_le et la fenêtre d'une preuve", () => {
   it("forte_le : moins de 12 heures, jamais dans le futur, sous toutes ses formes", () => {
@@ -175,10 +177,10 @@ describe("la session forte, dans Better Auth", () => {
     await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(cookie) });
     for (let i = 0; i < ECHECS_PREUVE_MAX - 1; i++) await mauvais();
     expect(await api().getSession({ headers: entetes(cookie) })).not.toBeNull();
-    expect(porte.appels.map((a) => a.chemin)).not.toContain("/interne/revoquer");
+    expect(revocations()).toBe(0);
     await mauvais();
     expect(await api().getSession({ headers: entetes(cookie) })).toBeNull();
-    expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
+    expect(revocations()).toBe(1);
   });
 
   it("cinq mauvais codes donnés ensemble dans une session ouverte la ferment aussi", async () => {
@@ -186,9 +188,25 @@ describe("la session forte, dans Better Auth", () => {
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
     await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), inscrit.id);
     const { cookie } = await poserDouble(inscrit.cookie);
-    await Promise.all(Array.from({ length: ECHECS_PREUVE_MAX }, () => api().verifyTOTP({ body: { code: "000000" }, headers: entetes(cookie) }).catch(() => null)));
+    await Promise.all(Array.from({ length: ECHECS_PREUVE_MAX * 2 }, () => api().verifyTOTP({ body: { code: "000000" }, headers: entetes(cookie) }).catch(() => null)));
     expect(await api().getSession({ headers: entetes(cookie) })).toBeNull();
-    expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
+    expect(revocations()).toBe(1);
+    expect(porte.appels.filter((a) => a.chemin === "/interne/activite" && (a.corps as { genre?: string } | undefined)?.genre === "codes_faux")).toHaveLength(1);
+  });
+
+  it("au-delà de cinq essais en cours dans une session ouverte, un code n'est plus vérifié, même bon", async () => {
+    const inscrit = await inscrire();
+    const { cookie, uri } = await poserDouble(inscrit.cookie);
+    const jeton = (await api().getSession({ headers: entetes(cookie) }))!.session.token;
+    // Quatre essais en cours : le cinquième se vérifie encore, et un bon code remet le compte à zéro.
+    await etat.db.ecrire('UPDATE session SET "echecsPreuve" = ? WHERE token = ?', ECHECS_PREUVE_MAX - 1, jeton);
+    await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(cookie) });
+    expect(Number((await etat.db.un<{ n: unknown }>('SELECT "echecsPreuve" AS n FROM session WHERE token = ?', jeton))?.n)).toBe(0);
+    // Cinq : le bon code n'est pas vérifié, la session ne se marque pas.
+    await etat.db.ecrire('UPDATE session SET "echecsPreuve" = ?, "forteLe" = NULL, "preuveLe" = NULL WHERE token = ?', ECHECS_PREUVE_MAX, jeton);
+    await expect(api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(cookie) })).rejects.toMatchObject({ statusCode: 401, body: { code: ESSAIS_EPUISES } });
+    expect(await forteDe(cookie)).toBeNull();
+    expect(await preuveDe(cookie)).toBeNull();
   });
 
   it("une connexion par mot de passe puis code ouvre une session forte ; par code de secours, prouvée seulement", async () => {
