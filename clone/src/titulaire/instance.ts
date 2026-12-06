@@ -85,7 +85,8 @@ import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
-import { borner, FIL_RECENT, outilConversation } from "./conversations";
+import { borner, FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
+import * as conversations from "./conversations";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
@@ -787,6 +788,7 @@ export class Titulaire extends DurableObject<Env> {
         m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent, tache) VALUES ('titulaire', 'accueil', ?, 0, ?, 1, ?)", titulaire, le, id);
         if (clone) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'accueil', ?, 0, ?, ?, 1, ?)", clone, le, cartes.length ? JSON.stringify(cartes) : null, id);
         borner(m, agents.PREMIER);
+        await planifierVecteurs(m);
       };
       m.cartes = [];
       let r: ResultatTache;
@@ -838,7 +840,7 @@ export class Titulaire extends DurableObject<Env> {
    * La tâche du clone pour une demande du titulaire : ses consignes et son dossier (lot C3.3), ses outils, ses agents à qui
    * confier (lot B ; `deja` : les délégations déjà faites, pour une reprise), ses documents (lot D).
    */
-  private async tacheClone(texte: string, canal: "app" | "whatsapp", deja = 0) {
+  private async tacheClone(texte: string, canal: "app" | "whatsapp", deja = 0, montres: number[] = [], recherches = 0) {
     const m = this.m;
     // Le dossier du tour, cherché d'après la demande (lot C3.3).
     const d = await lectures.dossier(m, texte);
@@ -846,8 +848,9 @@ export class Titulaire extends DurableObject<Env> {
     const confier = await delegation(m, BORNES, deja);
     // Ses propres documents (lot D, documents.ts) : ceux du premier agent, jamais ceux de ses agents.
     const docs = await documents.outilDocuments(m, agents.PREMIER);
-    // Sa conversation au-delà du fil récent (lot F, conversations.ts) : la sienne seulement, et dans une demande directe.
-    const passe = await outilConversation(m, agents.PREMIER);
+    // Sa conversation au-delà du fil récent (lot F, conversations.ts) : la sienne seulement, et dans une demande directe ; sur
+    // WhatsApp, seulement ce qui peut y partir. `recherches` : celles qu'une reprise a déjà faites.
+    const passe = await outilConversation(m, agents.PREMIER, { canal, montres, deja: recherches });
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
     const tache: Omit<Tache, "nouveaux"> = {
       origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app",
@@ -873,7 +876,8 @@ export class Titulaire extends DurableObject<Env> {
       const langue = m.config().langue;
       const { texte: garde, retire } = sansSecret(texte, langue);
       const demande = texteDe(garde);
-      const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true), m.config().fuseau);
+      const recents = await lectures.conversation(m, FIL_RECENT, undefined, true);
+      const contexte = lectures.filRecent(recents, m.config().fuseau);
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
       // Les pièces jointes (lot H, pieces.ts) : les numéros des documents qu'elles sont devenues, avec le message du titulaire.
       const idsPieces = piecesGardees(jointes);
@@ -894,6 +898,7 @@ export class Titulaire extends DurableObject<Env> {
         for (const [auteur, c, k, p] of lignes)
           m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", auteur, canal, c, fil, le, k, tache, p);
         borner(m, agents.PREMIER);
+        await planifierVecteurs(m);
         return true;
       };
       if (retire) {
@@ -925,7 +930,7 @@ export class Titulaire extends DurableObject<Env> {
         let confier: Awaited<ReturnType<typeof delegation>>;
         if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
         try {
-          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal);
+          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).map((e) => e.id));
           confier = x.confier;
           // Une question à choix seulement dans l'app, où le titulaire peut répondre (lot G).
           // Des pièces jointes (lot H) : leur texte entre dans le message, la demande des contrôles reste ses mots, et la tâche
@@ -1000,12 +1005,12 @@ export class Titulaire extends DurableObject<Env> {
         ...(p.etat.maison ? { niveau: "strict" as const } : {}),
       };
       if (agent === agents.PREMIER) {
-        const x = await this.tacheClone(p.etat.demande, "app", p.etat.faites);
+        const x = await this.tacheClone(p.etat.demande, "app", p.etat.faites, [], p.etat.recherches ?? 0);
         confier = x.confier;
         r = await executerTache(m, { ...x.tache, ...commun });
       } else {
         const t = await agents.tacheDe(m, agent, p.etat.demande, true);
-        const passe = await outilConversation(m, agent);
+        const passe = await outilConversation(m, agent, { canal: "app", deja: p.etat.recherches ?? 0 });
         const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
         r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), ...commun });
       }
@@ -1056,6 +1061,7 @@ export class Titulaire extends DurableObject<Env> {
         texte, fil, Date.now(), cartes.length ? JSON.stringify(cartes) : null, agent, tache,
       );
       borner(m, agent);
+      await planifierVecteurs(m);
       return;
     }
   }
@@ -2202,6 +2208,8 @@ export class Titulaire extends DurableObject<Env> {
         });
       // La vectorisation des documents déposés (lot D), dans le plafond du jour.
       else if (e.genre === "documents") await this.enSerie(() => documents.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
+      // La vectorisation des échanges (la recherche dans la conversation), dans le plafond du jour.
+      else if (e.genre === "conversations") await this.enSerie(() => conversations.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
       else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
     }
