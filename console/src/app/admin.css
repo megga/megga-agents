@@ -1252,3 +1252,833 @@ html.k-bascule *::after {
     border-radius: 20px 20px 0 0;
   }
 }
+
+/* ---------- L'écran Clones (toile Clones.dc.html, états K-*, 06.12.2026) ----------
+ * La grille des clones (9 par page), le résumé à droite (Activité, Forfaits, Pays), le dossier au milieu de l'écran sur son
+ * voile (au téléphone, à la place de la grille). Tout est rangé sous .kk-ecran : les classes de la toile (ke-carte, ko-panneau,
+ * ko-kv…) n'y valent que pour cet écran. Couleurs pleines ; un seul trait d'un point d'écran (--fin).
+ */
+@layer components {
+  .kk-ecran {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .kk-ecran .kk-page {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .kk-ecran .kk-corps-c {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .kk-ecran .kk-maitre {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    --k-sur: var(--c-hb-carte);
+  }
+  .kk-ecran .ke-actions {
+    justify-content: flex-start;
+  }
+  .kk-ecran .kk-form {
+    display: contents;
+  }
+  .kk-ecran .kf-pan {
+    right: auto;
+    left: 0;
+  }
+
+  /* La grille et ses cartes */
+  .kk-ecran .ke-grille {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(204px, 1fr));
+    grid-auto-rows: 252px;
+    gap: 16px;
+    align-content: start;
+    margin: 0 20px;
+    padding: 2px 8px 16px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--trait-plein) transparent;
+  }
+  .kk-ecran .ke-grille > .ko-vide {
+    grid-column: 1 / -1;
+  }
+  .kk-ecran .ke-carte {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    padding: 20px 16px 28px;
+    border-radius: 24px;
+    background: var(--c-hb-carte);
+    transition: background 0.15s ease;
+    animation: ko-entre 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    --k-sur: var(--c-hb-tuile);
+  }
+  .kk-ecran .ke-carte:hover {
+    background: color-mix(in srgb, var(--c-hb-carte) 92%, var(--ink));
+  }
+  .kk-ecran .ke-choisir {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: center;
+    cursor: pointer;
+  }
+  .kk-ecran .ke-choisir::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 24px;
+  }
+  .kk-ecran .ke-choisir:focus-visible {
+    outline: none;
+  }
+  .kk-ecran .ke-choisir:focus-visible::after {
+    outline: 2px solid var(--bleu);
+    outline-offset: 2px;
+  }
+  .kk-ecran .kk-ava {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 76px;
+    height: 76px;
+    margin: 0 0 16px;
+    padding: 4px;
+    border-radius: 50%;
+  }
+  .kk-ecran .kk-ini {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--k-sur);
+    color: var(--ink);
+    font: 600 22px/1 var(--font-poppins), sans-serif;
+    letter-spacing: 0.5px;
+  }
+  .kk-ecran .kk-ini .ko-ic {
+    width: 26px;
+    height: 26px;
+    color: var(--faint);
+  }
+  .kk-ecran .ke-cnom {
+    display: block;
+    max-width: 100%;
+    color: var(--ink);
+    font: 600 15px/22px var(--font-poppins), sans-serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kk-ecran .ke-agent {
+    display: block;
+    margin-top: 2px;
+    color: var(--faint);
+    font: 400 13px/20px var(--font-poppins), sans-serif;
+  }
+  .kk-ecran .ke-badges {
+    display: flex;
+    justify-content: center;
+    max-width: 100%;
+    margin-top: 8px;
+  }
+  .kk-ecran .ke-pied {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    max-width: 100%;
+    margin-top: auto;
+    padding-top: 18px;
+  }
+  .kk-ecran .ke-pays {
+    min-width: 0;
+    color: var(--faint);
+    font: 400 12.5px/18px var(--font-poppins), sans-serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kk-ecran .ke-gestes {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+  }
+  .kk-ecran .ke-gestes > .ko-rond {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .kk-ecran .ke-carte:hover .ke-gestes > .ko-rond,
+  .kk-ecran .ke-carte:focus-within .ke-gestes > .ko-rond,
+  .kk-ecran .ke-gestes > .ko-rond[data-popup-open] {
+    opacity: 1;
+  }
+
+  /* La barre de pages : Précédente, les numéros (ordinateur) ou « Page 1 sur 4 » (téléphone), Suivante */
+  .kk-ecran .kk-pages {
+    margin: 0 28px 20px;
+  }
+  .kk-ecran .kk-pages .ke-page-n {
+    display: none;
+  }
+  .kk-ecran .kk-nums {
+    grid-column: 2;
+    display: flex;
+    gap: 6px;
+  }
+  .kk-ecran .kk-nums button {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: var(--faint);
+    font: 500 13px/1 var(--font-poppins), sans-serif;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .kk-ecran .kk-nums button:hover,
+  .kk-ecran .kk-nums button[aria-current="page"] {
+    background: var(--c-hb-tuile);
+    color: var(--ink);
+  }
+
+  /* Les totaux du téléphone, au-dessus de la grille */
+  .kk-ecran .kk-stats {
+    display: none;
+  }
+
+  /* Le résumé à droite, repliable */
+  .kk-ecran .kk-cote {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    width: 320px;
+    min-height: 0;
+    padding: 44px 32px 24px;
+    background: var(--c-hb-droite);
+    overflow-y: auto;
+    scrollbar-width: none;
+    transition: width 0.2s ease, padding 0.2s ease;
+    --k-sur: var(--c-hb-tuile);
+  }
+  .kk-ecran .kk-cote::-webkit-scrollbar {
+    display: none;
+  }
+  .kk-ecran .kk-cote-tete {
+    display: flex;
+    justify-content: flex-end;
+    margin: -22px 0 10px;
+  }
+  .kk-ecran .kk-cote.replie {
+    width: 0;
+    padding: 0;
+    overflow: visible;
+    background: none;
+  }
+  .kk-ecran .kk-cote.replie .kk-cote-tete {
+    position: absolute;
+    top: 16px;
+    left: -52px;
+    z-index: 6;
+    margin: 0;
+  }
+  .kk-ecran .kk-cote.replie .ko-replier {
+    background: var(--c-hb-carte);
+  }
+  .kk-ecran .kk-cote.replie .kk-cote-corps {
+    display: none;
+  }
+  .kk-ecran .kk-sec {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 600 16px/24px var(--font-poppins), sans-serif;
+    text-align: left;
+    cursor: pointer;
+  }
+  .kk-ecran .kk-ch {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--faint);
+    transition: transform 0.2s ease;
+  }
+  .kk-ecran .kk-ch.ferme {
+    transform: rotate(-90deg);
+  }
+  .kk-ecran .kk-ch .ko-ic {
+    width: 16px;
+    height: 16px;
+  }
+  .kk-ecran .kk-sec-corps {
+    padding: 6px 0 22px;
+  }
+  .kk-ecran .ko-tuiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .kk-ecran .ko-tuile2 {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 14px 14px 12px 16px;
+    border-radius: 20px;
+    background: var(--c-hb-tuile);
+    animation: ko-entre 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .kk-ecran .ko-tuile2.large {
+    grid-column: span 2;
+  }
+  .kk-ecran .ko-tuile2 > span {
+    color: var(--faint);
+    font: 400 12.5px/18px var(--font-poppins), sans-serif;
+  }
+  .kk-ecran .ko-tuile2 b {
+    display: flex;
+    align-items: center;
+    margin-top: auto;
+    color: var(--ink);
+    font: 600 32px/36px var(--font-poppins), sans-serif;
+    letter-spacing: -0.8px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .kk-ecran .ko-tuile2.large b {
+    font-size: 40px;
+    line-height: 44px;
+  }
+  .kk-ecran .ko-tuile2 b::before {
+    content: "";
+    display: block;
+    flex: none;
+    width: 3px;
+    height: 28px;
+    margin-right: 12px;
+    background: var(--ko-t, var(--faint));
+  }
+  .kk-ecran .ko-tuile2.large b::before {
+    height: 34px;
+  }
+  .kk-ecran .t-turquoise {
+    --ko-t: var(--c-hb-turquoise);
+  }
+  .kk-ecran .t-violet {
+    --ko-t: var(--c-hb-violet);
+  }
+  .kk-ecran .t-orange {
+    --ko-t: var(--c-hb-orange);
+  }
+  .kk-ecran .kk-l {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    align-items: center;
+    margin-top: 14px;
+    font: 400 13px/20px var(--font-poppins), sans-serif;
+  }
+  .kk-ecran .kk-l:first-child {
+    margin-top: 0;
+  }
+  .kk-ecran .kk-l > span {
+    min-width: 0;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kk-ecran .kk-l > b {
+    color: var(--ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .kk-ecran .kk-l > i {
+    grid-column: 1 / -1;
+    display: block;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--k-sur);
+  }
+  .kk-ecran .kk-l > i > u {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--bleu);
+    text-decoration: none;
+    transform-origin: 0 50%;
+    animation: kk-barre 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Le dossier d'un clone */
+  .kk-ecran .kk-voile,
+  .kk-ecran .kk-detail {
+    display: none;
+  }
+  .kk-ecran.kk-ouvert .kk-voile {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    display: block;
+    padding: 0;
+    border: 0;
+    background: var(--voile);
+    cursor: default;
+    animation: ko-voile 0.25s ease both;
+  }
+  .kk-ecran.kk-ouvert .kk-detail {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    width: min(1040px, calc(100% - 64px));
+    height: calc(100% - 48px);
+    margin: auto;
+    border-radius: 24px;
+    background: var(--c-hb-droite);
+    box-shadow: 0 24px 48px -12px var(--ombre);
+    overflow: hidden;
+    animation: ko-fen 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+    --k-sur: var(--c-hb-tuile);
+  }
+  .kk-ecran .kk-retour {
+    display: none;
+  }
+  .kk-ecran .kk-dtete {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 24px 24px 20px;
+  }
+  .kk-ecran .kk-dtete .kk-ava {
+    width: 68px;
+    height: 68px;
+    margin: 0;
+    padding: 0;
+  }
+  .kk-ecran .kk-dtete .txt {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .kk-ecran .kk-dtete h2 {
+    margin: 0;
+    color: var(--ink);
+    font: 600 20px/28px var(--font-poppins), sans-serif;
+    letter-spacing: -0.3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kk-ecran .kk-dtete .actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .kk-ecran .kk-puces {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .kk-ecran .kk-puce,
+  .kk-ecran .kk-forf,
+  .kk-ecran .kk-puces .etat-plein {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 12px;
+    border-radius: 13px;
+    font: 600 12.5px/1 var(--font-poppins), sans-serif;
+  }
+  .kk-ecran .kk-puces .etat-plein {
+    border-radius: 8px;
+    padding: 0 12px 0 10px;
+  }
+  .kk-ecran .kk-puces .etat-plein .ko-ic {
+    width: 14px;
+    height: 14px;
+    margin-top: -1px;
+  }
+  .kk-ecran .kk-puce {
+    background: var(--c-hb-tuile);
+    color: var(--ink);
+  }
+  .kk-ecran .kk-forf {
+    background: var(--bleu);
+    color: var(--on-accent);
+  }
+  .kk-ecran .kk-onglets {
+    flex: none;
+    padding: 0 24px;
+  }
+  .kk-ecran .kk-dcorps {
+    flex: 1;
+    min-height: 0;
+    padding: 20px 24px 24px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--trait-plein) transparent;
+  }
+  .kk-ecran .ko-deux {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 16px;
+  }
+  .kk-ecran .ko-pile {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .kk-ecran .ko-panneau {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 20px 24px;
+    border-radius: 20px;
+    background: var(--c-hb-tuile);
+    color: var(--ink);
+    --k-sur: var(--c-hb-sous);
+  }
+  .kk-ecran .ko-ph {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 24px;
+    margin-bottom: 4px;
+  }
+  .kk-ecran .ko-ph > span:last-child:not(:first-child) {
+    color: var(--faint);
+    font-size: 13px;
+  }
+  .kk-ecran .kk-ei {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .kk-ecran .kk-ei .ko-ic {
+    width: 18px;
+    height: 18px;
+    color: var(--faint);
+  }
+  .kk-ecran .ko-kv {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 16px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .kk-ecran .ko-kv > * {
+    padding: 10px 0;
+    box-shadow: 0 var(--fin) 0 var(--trait-plein);
+  }
+  .kk-ecran .ko-kv > span {
+    color: var(--muted);
+  }
+  .kk-ecran .ko-kv > b {
+    color: var(--ink);
+    font-weight: 500;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .kk-ecran .ko-kv > b.souci {
+    color: var(--c-hb-orange);
+  }
+  .kk-ecran .ko-kv > b.mono {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    letter-spacing: 0.04em;
+    user-select: all;
+  }
+  .kk-ecran .kk-gros {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 8px 0 12px;
+  }
+  .kk-ecran .kk-gros b {
+    color: var(--ink);
+    font: 600 32px/40px var(--font-poppins), sans-serif;
+    letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .kk-ecran .kk-gros span {
+    color: var(--muted);
+    font: 400 14px/20px var(--font-poppins), sans-serif;
+  }
+  .kk-ecran .ko-jauge {
+    position: relative;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--k-sur);
+    overflow: hidden;
+  }
+  .kk-ecran .ko-jauge i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: inherit;
+    background: var(--c-hb-degrade);
+    transform-origin: 0 50%;
+    animation: kk-barre 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .kk-ecran .ko-jauge.limite i {
+    background: linear-gradient(90deg, var(--c-hb-orange), var(--c-hb-rouge));
+  }
+  .kk-ecran .kk-kv {
+    margin-top: 8px;
+  }
+  .kk-ecran .kk-pied {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 16px;
+  }
+  .kk-ecran .ko-l {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 60px;
+    padding: 8px 0;
+    font-size: 13px;
+  }
+  .kk-ecran .ko-l + .ko-l {
+    box-shadow: 0 calc(-1 * var(--fin)) 0 var(--trait-plein);
+  }
+  .kk-ecran .ko-l .txt {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .kk-ecran .ko-l b {
+    color: var(--ink);
+    font: 600 13.5px/20px var(--font-poppins), sans-serif;
+  }
+  .kk-ecran .ko-l .txt > span {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+  .kk-ecran .ko-l .txt > span.souci {
+    color: var(--c-hb-orange);
+  }
+  .kk-ecran .ko-l .txt > span.ecart {
+    color: var(--c-hb-mauve);
+  }
+  .kk-ecran .ko-texte-2 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .kk-ecran .kk-erreur {
+    margin: 0;
+    color: var(--c-hb-rouge);
+    font-size: 13px;
+    font-weight: 500;
+  }
+}
+@keyframes kk-barre {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kk-ecran .ke-carte,
+  .kk-ecran .ko-tuile2,
+  .kk-ecran .kk-cote,
+  .kk-ecran .kk-ch,
+  .kk-ecran .kk-l > i > u,
+  .kk-ecran .ko-jauge i,
+  .kk-ecran.kk-ouvert .kk-voile,
+  .kk-ecran.kk-ouvert .kk-detail {
+    animation: none;
+    transition: none;
+  }
+}
+@media (hover: none) {
+  .kk-ecran .ke-gestes > .ko-rond {
+    opacity: 1;
+  }
+}
+@media (max-width: 1100px) {
+  .kk-ecran .kk-cote {
+    display: none;
+  }
+}
+@container (min-width: 901px) {
+  .kk-ecran .kk-fo {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .kk-ecran .kk-fo > .kk-large {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width: 900px) {
+  .kk-ecran .ko-deux {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 700px) {
+  .kk-ecran .ko-cherche {
+    order: 9;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .kk-ecran .ke-grille {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 232px;
+    gap: 12px;
+    margin: 0 8px;
+    padding: 2px 4px 12px;
+  }
+  .kk-ecran .ke-carte {
+    padding: 22px 12px 14px;
+  }
+  .kk-ecran .ke-carte .kk-ava {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 12px;
+  }
+  .kk-ecran .ke-carte .kk-ini {
+    font-size: 19px;
+  }
+  .kk-ecran .kk-pages {
+    margin: 0 16px 16px;
+  }
+  .kk-ecran .kk-nums {
+    display: none;
+  }
+  .kk-ecran .kk-pages .ke-page-n {
+    display: block;
+  }
+  .kk-ecran .kk-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0 12px 16px;
+  }
+  .kk-ecran .kk-stats .ko-tuile2 {
+    padding: 12px;
+  }
+  .kk-ecran .kk-stats .ko-tuile2 > span {
+    white-space: normal;
+    line-height: 16px;
+  }
+  .kk-ecran .kk-stats .ko-tuile2.large {
+    grid-column: auto;
+  }
+  .kk-ecran .kk-stats .ko-tuile2 b,
+  .kk-ecran .kk-stats .ko-tuile2.large b {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .kk-ecran .kk-stats .ko-tuile2 b::before {
+    height: 20px;
+    margin-right: 8px;
+  }
+  /* Ouvert au téléphone : le dossier prend la place du titre et de la grille */
+  .kk-ecran.kk-ouvert .ko-tete,
+  .kk-ecran.kk-ouvert .kk-maitre,
+  .kk-ecran.kk-ouvert .kk-voile {
+    display: none;
+  }
+  .kk-ecran.kk-ouvert .kk-detail {
+    position: static;
+    flex: 1;
+    width: auto;
+    height: auto;
+    margin: 0 12px 12px;
+    border-radius: 20px;
+    background: var(--c-hb-carte);
+    box-shadow: none;
+    animation: none;
+  }
+  .kk-ecran .kk-retour {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    align-self: flex-start;
+    height: 36px;
+    margin: 12px 0 0 12px;
+    padding: 0 12px 0 6px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--muted);
+    font: 500 14px var(--font-poppins), sans-serif;
+    cursor: pointer;
+  }
+  .kk-ecran .kk-fermer {
+    display: none;
+  }
+  .kk-ecran .kk-dtete {
+    flex-wrap: wrap;
+    padding: 12px 16px 16px;
+  }
+  .kk-ecran .kk-dtete .kk-ava {
+    width: 48px;
+    height: 48px;
+  }
+  .kk-ecran .kk-dtete .kk-ini {
+    font-size: 15px;
+  }
+  .kk-ecran .kk-onglets {
+    padding: 0 16px;
+  }
+  .kk-ecran .kk-dcorps {
+    padding: 16px 16px 24px;
+  }
+  .kk-ecran .ko-panneau {
+    padding: 16px;
+  }
+}
