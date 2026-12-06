@@ -48,7 +48,7 @@ function cleSous(i: Objet | null): string {
   return TA.enregistreeLeJour(jour(i.enregistree));
 }
 
-export default async function PageInstallation({ params }: PageProps<"/admin/clients/[id]/installation">) {
+export default async function PageInstallation({ params }: PageProps<"/admin/entreprises/[id]/installation">) {
   const { id } = await params;
   const a = await gardePage("clients.voir", id);
   const [r, toutes] = await Promise.all([ouRefus(atelier.installation(id)), ouRefus(atelier.installations())]);

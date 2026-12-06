@@ -29,7 +29,7 @@ export function pageDe(entree: EntreeSection, chemin: string): PageSection | nul
 export const COOKIE_RAIL = "admin-rail";
 
 export const adresses = {
-  entreprise: (id: string) => `/admin/clients/${encodeURIComponent(id)}`,
+  entreprise: (id: string) => `/admin/entreprises/${encodeURIComponent(id)}`,
   clone: (titulaire: string) => `/admin/clones?id=${encodeURIComponent(titulaire)}`,
   membre: (utilisateur: string) => `/admin/equipe/membres/${encodeURIComponent(utilisateur)}`,
   geste: (id: number) => `/admin/journal?g=${id}`,

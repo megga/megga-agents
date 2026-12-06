@@ -1,6 +1,6 @@
 import "server-only";
 
-// Les drapeaux ronds des pays (flag-icons 7.6.0, licence MIT, repris de docs/maquettes/connexion/drapeaux) : un fichier par
+// Les drapeaux ronds des pays (flag-icons 7.6.0, licence MIT : drapeaux/LICENCE-flag-icons.txt, repris de docs/maquettes/connexion/drapeaux) : un fichier par
 // pays, importé ici pour que la construction le serve sous .next/static (l'image de la console ne porte pas de dossier
 // public). Généré depuis pays-codes.json ; lu côté serveur seulement, l'écran ne reçoit que l'adresse.
 
@@ -280,6 +280,7 @@ const DRAPEAUX: Record<string, { src: string }> = {
 };
 
 /** L'adresse du drapeau rond d'un pays (code ISO à deux lettres), ou null pour un code inconnu (« autres » des clones). */
-export function drapeau(code: string): string | null {
-  return Object.hasOwn(DRAPEAUX, code) ? DRAPEAUX[code].src : null;
+export function drapeau(code: string | null | undefined): string | null {
+  const c = code?.toUpperCase();
+  return c && Object.hasOwn(DRAPEAUX, c) ? DRAPEAUX[c].src : null;
 }

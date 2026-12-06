@@ -83,7 +83,7 @@ export function Preparer({ id, externe, gabarits, champsSimples, base }: {
   const creer = (corps: Record<string, unknown>) =>
     geste(async () => {
       const v = await envoyer<{ version: number }>(`/api/admin/clients/${encodeURIComponent(id)}/versions`, "POST", { ...avecBase, ...corps });
-      if (v) router.push(`/admin/clients/${encodeURIComponent(id)}/versions?v=${v.version}`);
+      if (v) router.push(`/admin/entreprises/${encodeURIComponent(id)}/versions?v=${v.version}`);
     });
 
   function soumettre(e: React.FormEvent) {

@@ -185,7 +185,7 @@ describe("les adresses d'avant des alertes", () => {
     etat.qui = "exploitant";
     await expect(AvantRegles()).rejects.toThrow("redirect:/admin/reglages/alertes");
     etat.qui = "limite";
-    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/clients");
+    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/entreprises");
   });
 
   it("les alertes (les liens des e-mails) mènent à Santé pour qui voit les clients", async () => {

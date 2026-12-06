@@ -29,7 +29,7 @@ describe("la recherche de la console", () => {
   it("trouve une entreprise sans accents, par son nom ou celui de son agent", async () => {
     const a = acces({ superadmin: true });
     const r = await chercher(db, a, "melezes");
-    expect(r.entreprises.map((e) => [e.nom, e.sous, e.lien, e.ini])).toEqual([["Les Mélèzes", "Max", "/admin/clients/les-melezes", "LM"]]);
+    expect(r.entreprises.map((e) => [e.nom, e.sous, e.lien, e.ini])).toEqual([["Les Mélèzes", "Max", "/admin/entreprises/les-melezes", "LM"]]);
     expect((await chercher(db, a, "LEA")).entreprises.map((e) => e.nom)).toEqual(["Garage du Lac"]);
   });
 

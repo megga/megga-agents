@@ -41,7 +41,7 @@ function Ouverte({ a, c, v, ordre }: { a: Acces; c: Client; v: Version; ordre: b
   return <DetailVersion v={v} enService={enService} configEnService={c.config} gestes={gestes} />;
 }
 
-export default async function PageVersions({ params, searchParams }: PageProps<"/admin/clients/[id]/versions">) {
+export default async function PageVersions({ params, searchParams }: PageProps<"/admin/entreprises/[id]/versions">) {
   const { id } = await params;
   const a = await gardePage("clients.voir", id);
   const { v, parrainage } = await searchParams;
@@ -76,7 +76,7 @@ export default async function PageVersions({ params, searchParams }: PageProps<"
       {vue instanceof RefusChamps ? <Bandeau>{vue.message}</Bandeau> : vue && <Ouverte a={a} c={c} v={vue} ordre={ordre} />}
       <h2 className="m-0 text-[18px] font-extrabold">{TA.versions}</h2>
       <Historique versions={h.versions} enService={c.version_en_service} choisie={choisie}
-        lien={(n) => `/admin/clients/${encodeURIComponent(id)}/versions?v=${n}`} />
+        lien={(n) => `/admin/entreprises/${encodeURIComponent(id)}/versions?v=${n}`} />
       {preparer && (
         <Preparer
           id={id}

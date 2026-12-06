@@ -13,7 +13,7 @@ describe("les sections de la barre", () => {
   it("un superadmin voit les deux groupes et les Réglages, dans l'ordre de la toile, chacune vers sa page", () => {
     const s = sectionsRail(acces({ superadmin: true }));
     expect(s.map((e) => [e.section, e.groupe, e.href, e.texte])).toEqual([
-      ["entreprises", "clients", "/admin/clients", TA.entreprises],
+      ["entreprises", "clients", "/admin/entreprises", TA.entreprises],
       ["clones", "clients", "/admin/clones", TA.clones],
       ["vue", "megga", "/admin", TA.vueEnsemble],
       ["sante", "megga", "/admin/sante", TA.sante],
@@ -51,7 +51,8 @@ describe("les sections de la barre", () => {
     expect(de("/admin")).toBe("vue");
     expect(de("/admin/clones")).toBe("clones");
     expect(de("/admin/entreprises")).toBe("entreprises");
-    expect(de("/admin/clients/garage-essai/versions")).toBe("entreprises");
+    expect(de("/admin/entreprises/garage-essai/versions")).toBe("entreprises");
+    expect(de("/admin/clients/garage-essai")).toBe("entreprises"); // une adresse d'avant, qui y renvoie
     expect(de("/admin/comptes/42")).toBe("entreprises");
     expect(de("/admin/installations")).toBe("entreprises");
     expect(de("/admin/couts")).toBe("argent");
@@ -67,14 +68,14 @@ describe("les sections de la barre", () => {
     expect(de("/admin/journal")).toBe("journal");
     expect(de("/accueil/garage-essai")).toBeNull();
     const entreprises = s.find((e) => e.section === "entreprises")!;
-    expect(pageDe(entreprises, "/admin/clients/garage-essai")?.href).toBe("/admin/clients");
+    expect(pageDe(entreprises, "/admin/entreprises/garage-essai")?.href).toBe("/admin/entreprises");
     expect(pageDe(entreprises, "/admin/comptes/42")).toBeNull(); // une adresse d'avant, rangée dans autres
     const reglages = s.find((e) => e.section === "reglages")!;
     expect([reglages.pages.map((p) => p.href), reglages.autres]).toEqual([["/admin/reglages"], ["/admin/compte"]]);
   });
 
   it("les adresses des résultats de la recherche", () => {
-    expect(adresses.entreprise("garage essai")).toBe("/admin/clients/garage%20essai");
+    expect(adresses.entreprise("garage essai")).toBe("/admin/entreprises/garage%20essai");
     expect(adresses.clone("t_abcd")).toBe("/admin/clones?id=t_abcd");
   });
 });

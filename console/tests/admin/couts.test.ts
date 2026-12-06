@@ -1,7 +1,8 @@
 import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import PageSuivi from "@/app/admin/(espace)/clients/[id]/page";
+import PageArgentEntreprise from "@/app/admin/(espace)/entreprises/[id]/argent/page";
+import PageSuivi from "@/app/admin/(espace)/entreprises/[id]/page";
 import { EcranArgent } from "@/app/admin/(espace)/argent/cadre";
 import PageArgent from "@/app/admin/(espace)/argent/page";
 import { EcranTarifs } from "@/app/admin/(espace)/argent/tarifs/edition";
@@ -13,10 +14,11 @@ import type { Suivi, Tarifs } from "@/lib/admin/atelier";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
 import { TV } from "@/lib/admin/textes-vue";
+import { TE } from "@/lib/admin/textes-entreprises";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, membre } from "./aides";
 
-// Les coûts et les tarifs à l'écran, sans réseau : l'écran Tarifs, l'onglet Suivi et la vue d'ensemble, appelés comme Next.js
+// Les coûts et les tarifs à l'écran, sans réseau : l'écran Tarifs, les onglets Suivi et Argent d'une entreprise, la vue d'ensemble, appelés comme Next.js
 // les rend (session, base et atelier simulés, un lien est un simple <a>), puis dessinés en HTML. Ce qu'un membre sans
 // couts.voir reçoit ne contient aucun coût, ni à l'écran ni dans les props d'un composant du navigateur.
 
@@ -64,9 +66,16 @@ vi.mock("@/lib/admin/atelier", async (original) => {
       tarifs: async () => (noter("tarifs"), simule.tarifs),
       releves: async (jours: number) => (noter(`releves ${jours}`), RELEVES),
       payants: async () => (noter("payants"), PAYANTS),
+      parrainages: async () => (noter("parrainages"), { parrainages: [{ filleul: "boulangerie-essai", parrain: "chalet-essai", code: "ABCDEFGH", etat: "inscrit" }] }),
     },
   };
 });
+vi.mock("@/lib/admin/atelier-entreprises", async (original) => ({
+  ...(await original<typeof import("@/lib/admin/atelier-entreprises")>()),
+  atelierEntreprises: {
+    parrainage: async (id: string) => (simule.appels.push(`parrainage ${id}`), { code: "BQ7Q2KXM", suspendu: false, inscrits: 3, recompenses: 1 }),
+  },
+}));
 
 const TARIFS: Tarifs = { devise: "USD", modeles: { "claude-sonnet-5-5": { entree: 3, sortie: 15, cache_lecture: 0.3, cache_ecriture: 3.75 } },
   voix_par_1000_caracteres: null, par_vocal_entendu: null };
@@ -79,7 +88,7 @@ const suivi = (id: string, couts: Suivi["couts"]): Suivi => ({
 const LISIBLES = { devise: "USD", postes: { "claude-sonnet-5-5": 1.8507 }, total: 1.8507, sans_tarif: ["deepseek-v4-pro", "voix"] };
 // Le relevé chiffré que lit la vue d'ensemble (GET /atelier/releves) : hissé, la simulation de l'atelier le rend.
 const RELEVES = vi.hoisted(() => {
-  const jour = (cout: number) => ({ tours: 5, tours_api: 0, tours_en_echec: 0, secours: 0, personnes: 1, cout,
+  const jour = (cout: number) => ({ tours: 5, tours_api: 0, tours_en_echec: 0, secours: 0, personnes: 1, cout, postes: { "claude-sonnet-5-5": cout * 0.75, voix: cout * 0.25 },
     delais: { lecture: { nombre: 0, moyenne: null }, reponse: { nombre: 1, moyenne: 4 }, lentes: 0 } });
   const client = (id: string, entreprise: string, cout: number, sansTarif: string[], autres = {}) => ({
     id, entreprise, zone: "europe", actif: true, version_en_service: 1, ecart: false, releve_le: 1, silencieux: false,
@@ -127,6 +136,7 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
 
 const tarifs = () => PageTarifs({ searchParams: Promise.resolve({}) } as never);
 const suiviDe = (id: string) => PageSuivi({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never);
+const argentDe = (id: string) => PageArgentEntreprise({ params: Promise.resolve({ id }) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
 const mois = () => PageArgent({ searchParams: Promise.resolve({}) } as never);
 /** La page « Tout voir » des abonnements du mois (Bientôt à court, En retard), dessinée comme à son ouverture. */
@@ -186,23 +196,67 @@ describe("l'écran Tarifs", () => {
 });
 
 describe("l'onglet Suivi", () => {
-  it("avec couts.voir : le coût par poste et le total ; des coûts illisibles se disent tels quels", async () => {
-    etat.qui = "comptable";
-    const lisible = await html(await suiviDe("boulangerie-essai"));
-    expect(lisible).toContain(`>${TA.couts}</h2>`);
-    expect(lisible).toContain(TA.montant(1.8507));
-    expect(lisible).toContain(enHtml(TA.sansTarif("deepseek-v4-pro, voix")));
-    const illisible = await html(await suiviDe("chalet-essai"));
-    expect(illisible).toContain(`>${TA.couts}</h2>`);
-    expect(illisible).toContain("activité illisible");
+  it("aucun coût, avec ou sans couts.voir : l'argent a son onglet", async () => {
+    for (const qui of ["comptable", "lecteur"]) {
+      etat.qui = qui;
+      const h = await html(await suiviDe("boulangerie-essai"));
+      for (const m of [TA.montant(1.8507), "USD", "deepseek"]) expect(h, `${qui} ${m}`).not.toContain(m);
+    }
+  });
+});
+
+describe("l'onglet Argent d'une entreprise", () => {
+  // Le mois des abonnés simulés (novembre 2026), figé à son dernier jour, comme le dossier du mois.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00+01:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("sans couts.voir : ni bloc des coûts, ni montant, ni devise", async () => {
-    etat.qui = "lecteur";
-    for (const id of ["boulangerie-essai", "chalet-essai"]) {
-      const h = await html(await suiviDe(id));
-      for (const m of [`>${TA.couts}</h2>`, TA.montant(1.8507), "USD", "activité illisible", "deepseek"]) expect(h, `${id} ${m}`).not.toContain(m);
+  it("sans couts.voir (Lecture, un externe quel que soit son rôle) : 404, l'atelier jamais lu", async () => {
+    for (const qui of ["lecteur", "invite"]) {
+      etat.qui = qui;
+      await expect(argentDe("boulangerie-essai"), qui).rejects.toThrow("404");
     }
+    expect(simule.appels).toEqual([]);
+  });
+
+  it("avec couts.voir : le revenu, le coût et la marge du mois, les conversations sur l'enveloppe, le paiement, l'abonnement, le parrainage", async () => {
+    etat.qui = "comptable";
+    const h = await html(await argentDe("boulangerie-essai"));
+    expect(h).toContain(TA.montant(290));
+    expect(h).toContain(TA.montant(1.85));
+    expect(h).toContain(TA.multipleDe(156.7));
+    expect(h).toContain(enHtml(TE.surN((1000).toLocaleString("fr-CH"))));
+    expect(h).toContain('aria-valuenow="960"');
+    expect(h).toContain("data-limite");
+    expect(h).toContain("01.12.2026"); // la prochaine facture, un mois après le début du mois de l'abonné
+    expect(h).toContain("01.11.2026");
+    expect(h).toContain("BQ7Q2KXM");
+    expect(h).toContain("Chalet des Essais"); // le parrain, par son nom
+    expect(h).toContain(TE.aucuneRecharge);
+    // le coût par poste, rangé comme la toile : jamais un modèle nommé
+    expect(h).toContain(`<span>${TE.postes.raisonnement}</span>`);
+    expect(h).toContain(`<span>${TE.postes.voix}</span>`);
+    expect(h).not.toContain("claude");
+    // sans tarifs.regler : aucun geste
+    for (const g of [TA.recharger, TE.changerCode, TA.lienPaiementCourt]) expect(h, g).not.toContain(`>${g}<`);
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "clients", "parrainage boulangerie-essai", "parrainages", "payants", "releves 31"]);
+  });
+
+  it("avec tarifs.regler : recharger hors Stripe, le lien de paiement, changer de code", async () => {
+    etat.qui = "finance";
+    const h = await html(await argentDe("boulangerie-essai"));
+    for (const g of [TA.recharger, TE.changerCode, TA.lienPaiementCourt]) expect(h, g).toContain(`>${g}<`);
+  });
+
+  it("une entreprise sans abonnement : « Aucun abonnement », sans chiffre du mois", async () => {
+    etat.qui = "comptable";
+    const h = await html(await argentDe("chalet-essai"));
+    expect(h).toContain(TE.aucunAbonnement);
+    expect(h).not.toContain(TA.montant(290));
   });
 });
 

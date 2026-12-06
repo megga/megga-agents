@@ -271,7 +271,7 @@ function DossierGeste({ l, t, noms, agents, voitClients, voitClones, niveau, ret
   // La carte du client ou du clone touché, qui mène à sa fiche : seulement pour qui peut l'ouvrir.
   const carte =
     t?.genre === "client" && voitClients
-      ? { href: `/admin/clients/${encodeURIComponent(t.id)}`, rond: <span aria-hidden className="kjq-ini kjq-ini-lien">{initiales(t.nom)}</span>, nom: t.nom, mono: false, sous: agents.get(t.id) ?? "" }
+      ? { href: `/admin/entreprises/${encodeURIComponent(t.id)}`, rond: <span aria-hidden className="kjq-ini kjq-ini-lien">{initiales(t.nom)}</span>, nom: t.nom, mono: false, sous: agents.get(t.id) ?? "" }
       : t?.genre === "clone" && voitClones
         ? {
             href: `/admin/clones?id=${encodeURIComponent(t.titulaire)}`,
