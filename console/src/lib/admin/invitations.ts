@@ -141,11 +141,16 @@ export function renouvelerInvitation(b: Base, a: Acces, id: string, maintenant =
     if (!role) throw new Refus(404, TA.invitationInvalide);
     if (!aPuDonner(a, role, i.perimetre)) throw new Refus(403, TA.escalade);
     if (i.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
+    // Le même contrôle qu'à la création : un ancien externe ne redevient pas membre interne par le renvoi d'un autre qu'un superadmin.
+    if (!a.superadmin && (await tx.un(
+      `SELECT 1 AS n FROM admin_membre m JOIN "user" u ON u.id = m.utilisateur WHERE m.externe = 1 AND lower(u.email) = ?`, i.courriel,
+    ))) throw new Refus(403, TA.clientParSuperadmin);
     const jeton = randomBytes(32).toString("base64url");
     const valable = new Date(maintenant.getTime() + DUREE_INVITATION_JOURS * 24 * 3600 * 1000);
+    // creee_par passe à l'auteur du renvoi : le jeton qui servira est le sien (ajoutePar à l'acceptation).
     await tx.ecrire(
-      `UPDATE admin_invitation SET empreinte = ?, valable_jusqua = ?, creee_le = ? WHERE id = ? AND ${OUVERTE}`,
-      empreinte(jeton), valable.toISOString(), maintenant.toISOString(), id,
+      `UPDATE admin_invitation SET empreinte = ?, valable_jusqua = ?, creee_le = ?, creee_par = ? WHERE id = ? AND ${OUVERTE}`,
+      empreinte(jeton), valable.toISOString(), maintenant.toISOString(), a.utilisateur, id,
     );
     const invitation = versInvitation((await tx.un<Ligne>("SELECT * FROM admin_invitation WHERE id = ?", id))!);
     const app = i.externe ? origines().app : null;

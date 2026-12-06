@@ -137,6 +137,13 @@ describe("la grille des clones", () => {
     expect((await appel("second")).status).toBe(200);
   });
 
+  it("un morceau qui est une adresse entière compte aussi dans les 30 recherches exactes de l'heure", async () => {
+    for (let i = 0; i < 30; i++) expect((await appel("exploitant", { q: COURRIEL(1) })).status).toBe(200);
+    expect((await appel("exploitant", { q: COURRIEL(3) })).status).toBe(429);
+    // Un morceau qui n'est pas une adresse entière reste dans les 120 pages.
+    expect((await appel("exploitant", { q: "paul.martin" })).status).toBe(200);
+  });
+
   it("un morceau qui trouve plus de 1 000 titulaires : 400, sans appel à la porte", async () => {
     await etat.db.transaction(async (tx) => {
       for (let i = 0; i <= MORCEAU_MAX; i++) {

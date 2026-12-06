@@ -44,7 +44,7 @@ function reglagesFixes(alertes: boolean): Ligne[] {
   return r.map((x) => ({ ...x, icone: "reglages" as const }));
 }
 
-export function Recherche({ ouvert, onFermer, alertes }: { ouvert: boolean; onFermer: () => void; alertes: boolean }) {
+export function Recherche({ ouvert, onFermer, alertes, clones: voitClones }: { ouvert: boolean; onFermer: () => void; alertes: boolean; clones: boolean }) {
   const [q, setQ] = useState("");
   const [serveur, setServeur] = useState<{ q: string; g: Groupes } | null>(null);
   const [clones, setClones] = useState<Map<string, string | null>>(() => new Map());
@@ -86,8 +86,9 @@ export function Recherche({ ouvert, onFermer, alertes }: { ouvert: boolean; onFe
     };
   }, [ouvert, texte]);
 
-  // Un clone : une valeur entière, une seule fois, après une pause plus longue (jamais à chaque frappe).
-  const valeur = valeurClone(q);
+  // Un clone : une valeur entière, une seule fois, après une pause plus longue (jamais à chaque frappe), pour qui voit les
+  // clones seulement (sans clones.voir, ni appel refusé ni ligne au journal).
+  const valeur = voitClones ? valeurClone(q) : null;
   useEffect(() => {
     if (!ouvert || !valeur || clones.has(valeur)) return;
     const arret = new AbortController();

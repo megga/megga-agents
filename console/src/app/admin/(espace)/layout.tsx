@@ -3,7 +3,7 @@ import { poppins } from "@/app/admin/police";
 import { FenetresDossiers } from "@/components/admin/gestes-dossier";
 import { ActiverDossiers, RailDossiers } from "@/components/admin/rail-dossiers";
 import { initiale } from "@/components/console/avatar";
-import { sectionsRail, voitReglesAlertes } from "@/lib/admin/acces";
+import { peut, sectionsRail, voitReglesAlertes } from "@/lib/admin/acces";
 import { gardePage } from "@/lib/admin/garde";
 import { COOKIE_RAIL } from "@/lib/admin/sections";
 
@@ -29,7 +29,7 @@ export default async function CoquilleAdmin({ children }: LayoutProps<"/admin">)
     <div className={`dossiers ${poppins.variable} @container h-dvh bg-bg text-ink`}>
       <div className="ko-coquille">
         <ActiverDossiers classes={poppins.variable} />
-        <RailDossiers entrees={entrees} prenom={nom.split(/\s+/)[0]} initiale={initiale(nom)} replie={replie} alertes={voitReglesAlertes(a)} />
+        <RailDossiers entrees={entrees} prenom={nom.split(/\s+/)[0]} initiale={initiale(nom)} replie={replie} alertes={voitReglesAlertes(a)} clones={peut(a, "clones.voir")} />
         <main className="ko-page has-[[data-page-pleine]]:overflow-hidden">
           <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-8 pt-7 pb-14 @max-[700px]:px-4 @max-[700px]:pt-5 has-[[data-page-pleine]]:min-h-0 has-[[data-page-pleine]]:max-w-none has-[[data-page-pleine]]:flex-1 has-[[data-page-pleine]]:p-0">
             <FenetresDossiers>

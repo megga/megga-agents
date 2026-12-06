@@ -206,6 +206,18 @@ describe("renvoyer une invitation (Équipe, « Renvoyer »)", () => {
     expect(await refusAsync(() => renouvelerInvitation(db, s, "in_inconnue", T0))).toMatchObject({ statut: 404 });
   });
 
+  it("ne rend pas membre interne un ancien externe, sauf par un superadmin ; l'auteur du renvoi devient celui de l'invitation", async () => {
+    const s = await membre(db, { utilisateur: "s", role: "superadmin" });
+    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "equipe.gerer"] });
+    const petit = await creerRole(db, s, { nom: "Petit", droits: ["clients.voir"] });
+    const m = await membre(db, { utilisateur: "m", role: gestion.id, perimetre: ["a1"] });
+    const corps = { courriel: "x@megga.test", role: petit.id, externe: false, perimetre: ["a1"], finAcces: null };
+    const { invitation } = await creerInvitation(db, m, corps, T0);
+    await membre(db, { utilisateur: "x", role: petit.id, externe: true, perimetre: ["a1"], finAcces: "2026-11-19" });
+    expect(await refusAsync(() => renouvelerInvitation(db, m, invitation.id, T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect((await renouvelerInvitation(db, s, invitation.id, T0)).invitation).toMatchObject({ creeePar: "s" });
+  });
+
   it("une invitation expirée reste dans l'équipe : on la renvoie ou on la retire", async () => {
     const s = await membre(db, { utilisateur: "s", role: "superadmin" });
     const { invitation } = await creerInvitation(db, s, chef, T0);

@@ -7,6 +7,7 @@ import {
   identifiantSupport,
   lecturePermise,
   morceauCherche,
+  recherchePermise,
   titulaireParCourriel,
   titulaireParSupport,
   titulairesParMorceau,
@@ -169,7 +170,10 @@ export async function pageClones(b: Base, a: Acces, demande: unknown, env: Env =
       detail: { ...(morceau ? { empreinte: empreinteCourriel(morceau, env), longueur: morceau.length } : {}), ...filtres, ...(total === undefined ? {} : { total }) },
     }, maintenant).catch((e) => console.error("journal de l'admin :", e));
 
-  if (!(await lecturePermise(b, a.utilisateur, env, maintenant))) {
+  // Un morceau qui est une adresse entière vaut une recherche exacte : il compte aussi dans les 30 de l'heure (recherchePermise),
+  // sinon la grille vérifierait la présence d'adresses plus vite que la recherche exacte.
+  const adresseEntiere = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(morceau);
+  if (!(await lecturePermise(b, a.utilisateur, env, maintenant)) || (adresseEntiere && !(await recherchePermise(b, a.utilisateur, env, maintenant)))) {
     await noterIssue("refuse 429");
     throw new Refus(429, TCA.tropDeRecherches);
   }

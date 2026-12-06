@@ -110,7 +110,7 @@ function BasculeTheme() {
   );
 }
 
-export function RailDossiers({ entrees, prenom, initiale, replie: replieInitial, alertes }: {
+export function RailDossiers({ entrees, prenom, initiale, replie: replieInitial, alertes, clones }: {
   entrees: EntreeSection[];
   /** Le prénom du membre, en bas de la barre, et son initiale dans le carré. */
   prenom: string;
@@ -119,6 +119,7 @@ export function RailDossiers({ entrees, prenom, initiale, replie: replieInitial,
   replie: boolean;
   /** Les Alertes et les Destinations des Réglages, que seul un périmètre complet voit (pour la recherche). */
   alertes: boolean;
+  clones: boolean;
 }) {
   const chemin = usePathname();
   const ici = sectionDe(entrees, chemin)?.section ?? null;
@@ -237,7 +238,7 @@ export function RailDossiers({ entrees, prenom, initiale, replie: replieInitial,
           )}
         </div>
       </nav>
-      {chargee && <Recherche ouvert={cherche} onFermer={() => setCherche(false)} alertes={alertes} />}
+      {chargee && <Recherche ouvert={cherche} onFermer={() => setCherche(false)} alertes={alertes} clones={clones} />}
     </FournirBarre>
   );
 }

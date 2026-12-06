@@ -96,9 +96,25 @@ export function GrilleClones({ initiale, erreurInitiale, forfaits, gerer, onOuvr
     { cle: "inscription", nom: TKE.inscription, choix: [{ cle: "semaine", nom: TKE.cetteSemaine }, { cle: "mois", nom: TKE.ceMois }] },
   ];
 
+  // Après un geste sur la première page sans filtre, router.refresh() rend déjà cette page au serveur (une lecture comptée) :
+  // la grille la reprend de là, sans la relire ici une seconde fois.
+  const [reprendre, setReprendre] = useState(false);
+  const [rendue, setRendue] = useState(initiale);
+  if (rendue !== initiale) {
+    setRendue(initiale);
+    if (reprendre) {
+      setReprendre(false);
+      setGrille(initiale);
+      setErreur(erreurInitiale);
+    }
+  }
+
   /** Un geste fait sur une carte : la page relue (sa carte change d'état), les totaux du résumé aussi, puis le toast. */
   const apres = (texte: string | null) => {
-    lire(demande);
+    // Le serveur ne rend la grille que sans dossier ouvert (initiale) ; sinon, elle se relit ici.
+    const auDepart = initiale !== null && !demande.q && demande.page === 1 && !Object.values(demande.filtres).some((l) => l.length > 0);
+    if (auDepart) setReprendre(true);
+    else lire(demande);
     router.refresh();
     if (texte) dire(texte);
   };
