@@ -17,7 +17,7 @@ export type ApercuReponse = { outil: "repondre_invitation"; evenement: Evenement
 export type ApercuTiers = { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> };
 export type Apercu = ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
 
-export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine" } | { genre: "regle" } | null;
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string } | { genre: "regle" } | null;
 
 export type Carte = {
   id: number;
@@ -136,7 +136,8 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   if (!c) return null;
   if (c.genre === "demande") return TC.causes.demande(c.texte.length > 140 ? `${c.texte.slice(0, 140).trimEnd()}…` : c.texte);
   if (c.genre === "mission") return TC.causes.mission;
-  if (c.genre === "routine") return TC.causes.routine;
+  // Une routine qui a un titre (la routine dite) : « Routine « titre » » ; sans titre, le brouillon.
+  if (c.genre === "routine") return typeof c.titre === "string" && c.titre.trim() ? TC.causes.routineTitre(c.titre.trim()) : TC.causes.routine;
   if (c.genre === "regle") return TC.causes.regle;
   if (!c.de) return TC.causes.mailRecu;
   if ((estArchive(a) || estEtiquette(a)) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
@@ -145,9 +146,16 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   return TC.causes.mail(qui(c.de), c.sujet ?? "");
 }
 
+/** La cause d'une routine relue : son titre, une ligne de 80 signes au plus, et rien d'autre ; les autres causes, telles quelles. */
+function causeLue(c: Cause): Cause {
+  if (!c || c.genre !== "routine") return c;
+  const titre = typeof c.titre === "string" ? c.titre.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  return titre ? { genre: "routine", titre } : { genre: "routine" };
+}
+
 /** Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). */
 export function carte(x: Carte): Carte {
-  return { id: x.id, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: x.cause, motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
+  return { id: x.id, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */
