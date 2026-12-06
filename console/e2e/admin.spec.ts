@@ -77,12 +77,13 @@ async function entree(page: Page) {
 }
 
 /** Le dernier code reçu par e-mail à cette adresse (le faux service d'e-mails des parcours, playwright.config.ts). */
-async function codeRecu(courriel: string): Promise<string> {
+async function codeRecu(courriel: string, sauf?: string): Promise<string> {
   const faux = process.env.CLONE_DIR ? "http://127.0.0.1:8788" : "http://127.0.0.1:8789";
   for (let i = 0; i < 20; i++) {
     const r = await fetch(`${faux}/courriel/dernier?a=${encodeURIComponent(courriel)}`);
     const code = ((await r.json()) as { texte: string | null }).texte?.match(/\d{6}/)?.[0];
-    if (code) return code;
+    // sauf : le code d'un e-mail d'avant (une preuve d'identité), pas encore remplacé par le nouveau.
+    if (code && code !== sauf) return code;
     await new Promise((f) => setTimeout(f, 250));
   }
   throw new Error("aucun code reçu");
@@ -572,19 +573,45 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await expect(page.getByText(SUPERADMIN_ESSAI.courriel, { exact: true })).toBeVisible();
   await expect(page.getByText(TA.maintenantCetAppareil)).toBeVisible();
 
-  // Le nom, dans sa fenêtre : la question, puis la tête du dossier et la liste le montrent aussitôt.
-  await page.getByRole("button", { name: TA.changerNom }).click();
-  await page.getByRole("dialog").getByLabel(TA.nomAffiche, { exact: true }).fill("Chef Renommé");
-  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
-  await question(TA.confirmerNom, TA.enregistrer).click(); // chaque geste se confirme
-  await expect(titre(page, "Chef Renommé")).toBeVisible();
-  await expect(reglages.getByRole("link").filter({ hasText: TA.nomEtRole("Chef Renommé", TA.roleSuperadmin) })).toHaveCount(1);
+  /**
+   * La preuve d'identité, si elle s'ouvre (la dernière a plus de 10 minutes) : sans clé ni application, le code reçu par
+   * e-mail, lu une fois la ligne « Code envoyé à » écrite ; puis la fenêtre du geste (attendu) s'ouvre d'elle-même.
+   */
+  const prouverSiDemande = async (geste: () => Promise<void>, attendu: ReturnType<Page["getByRole"]>) => {
+    const avant = await codeRecu(SUPERADMIN_ESSAI.courriel).catch(() => undefined); // le code d'un e-mail d'avant
+    await geste();
+    const preuve = page.getByRole("dialog").filter({ hasText: TS.preuveTitre });
+    await expect(preuve.or(attendu).first()).toBeVisible();
+    if (await preuve.isVisible()) {
+      await expect(preuve.getByText(TC.codeEnvoyeA, { exact: false })).toBeVisible();
+      await preuve.getByLabel(TS.codeRecu, { exact: true }).fill(await codeRecu(SUPERADMIN_ESSAI.courriel, avant));
+      await preuve.getByRole("button", { name: TC.valider, exact: true }).click();
+    }
+    await expect(attendu).toBeVisible();
+  };
+  /** Les fenêtres finissent d'entrer ou de sortir avant une capture. */
+  const calme = () => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
+  /** Le toast d'après un geste. */
+  const toast = (texte: string) => page.getByRole("status").filter({ hasText: texte });
 
-  // La photo : recadrée et réduite dans le navigateur, puis en tête du dossier et dans la liste de l'équipe.
-  await page.getByRole("button", { name: TA.changerPhoto }).click();
-  await page.locator("#compte-photo").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png(640, 400) });
+  // Le nom, dans sa fenêtre (après la preuve) : sans question, le toast, puis la tête du dossier le montre.
+  await prouverSiDemande(() => page.getByRole("button", { name: TA.changerNom }).click(), page.getByRole("dialog").filter({ hasText: TA.nom }).getByLabel(TA.nom, { exact: true }));
+  await page.getByRole("dialog").getByLabel(TA.nom, { exact: true }).fill("Chef Renommé");
   await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
-  await question(TA.confirmerPhoto, TA.enregistrerPhoto).click(); // chaque geste se confirme
+  await expect(toast(TA.nomEnregistre)).toBeVisible();
+  await expect(titre(page, "Chef Renommé")).toBeVisible();
+
+  // La photo : dans le rond, agrandie à la jauge, déplacée aux flèches ; le cadre vu, réduit dans le navigateur, puis en tête du
+  // dossier et dans la liste de l'équipe. La preuve vaut encore : la fenêtre s'ouvre tout de suite.
+  await page.getByRole("button", { name: TA.changerPhoto }).click();
+  await expect(page.getByRole("dialog").getByRole("slider", { name: TA.zoom })).toBeDisabled();
+  await page.locator("#compte-photo").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png(640, 400) });
+  await page.getByRole("dialog").getByRole("slider", { name: TA.zoom }).fill("200");
+  await page.getByRole("dialog").getByRole("group", { name: TA.photo }).press("ArrowLeft");
+  await calme();
+  await page.screenshot({ path: "captures/admin-photo-recadrer.png" });
+  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await expect(toast(TA.photoEnregistree)).toBeVisible();
   const photo = page.getByRole("article").locator("header img");
   await expect(photo).toHaveAttribute("src", /^\/api\/compte\/photo\/[^/?]+\?v=[0-9a-f]{12}$/);
   await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(256);
@@ -610,6 +637,78 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
   await expect(titre(page, TA.reglages)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Les alertes : une règle neuve dans sa fenêtre (la mesure sur toute la largeur), enregistrée sans question, le toast.
+  await page.goto("/admin/reglages/alertes");
+  await expect(titre(page, TA.alertes)).toBeVisible();
+  await page.getByRole("button", { name: TA.ajouterRegle, exact: true }).click();
+  const regle = page.getByRole("dialog").filter({ hasText: TA.nouvelleRegle });
+  await expect(regle.getByRole("combobox", { name: TA.mesure })).toBeVisible();
+  await calme();
+  await page.screenshot({ path: "captures/admin-regle.png" });
+  await regle.getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await expect(toast(TA.reglesEnregistrees)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Les destinations : un e-mail ajouté sans question (le toast) ; une adresse web, et sa clé de signature montrée une fois ;
+  // puis l'e-mail retiré par le « … » de sa ligne, après la question.
+  await page.goto("/admin/reglages/destinations");
+  await expect(titre(page, TA.destinations)).toBeVisible();
+  const nouvelle = page.getByRole("dialog").filter({ hasText: TA.nouvelleDestination });
+  await page.getByRole("button", { name: TA.ajouter, exact: true }).click();
+  await nouvelle.getByLabel(TA.adresse, { exact: true }).fill("veille@megga.test");
+  await nouvelle.getByRole("button", { name: TA.ajouterDestination, exact: true }).click();
+  await expect(toast(TA.destinationAjoutee)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("veille@megga.test")).toBeVisible();
+  await page.getByRole("button", { name: TA.ajouter, exact: true }).click();
+  await nouvelle.getByRole("combobox", { name: TA.genre }).click();
+  await page.getByRole("option", { name: TA.genresDestination.web, exact: true }).click();
+  await nouvelle.getByLabel(TA.adresse, { exact: true }).fill("https://veille.megga.test/alertes");
+  await nouvelle.getByRole("button", { name: TA.ajouterDestination, exact: true }).click();
+  const secret = page.getByRole("dialog").filter({ hasText: TA.secretTitre });
+  await expect(secret.getByText(TA.cleSignatureCourte, { exact: true })).toBeVisible();
+  await expect(secret.getByText(TA.secretUneFois)).toHaveCount(0);
+  await calme();
+  await page.screenshot({ path: "captures/admin-destination-secret.png" });
+  await secret.getByRole("button", { name: TA.fermer, exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: TA.gestesPour("E-mail, veille@megga.test"), exact: true }).click();
+  await page.getByRole("menuitem", { name: TA.retirer, exact: true }).click();
+  await question("veille@megga.test", TA.retirer).click();
+  await expect(toast(TA.destinationRetiree)).toBeVisible();
+  await expect(page.getByText("veille@megga.test")).toHaveCount(0);
+
+  // En Graphite et au téléphone : la fenêtre d'une destination, puis celle d'une règle ; le clair revient ensuite.
+  await page.goto("/admin/reglages/apparence");
+  await page.getByRole("radio", { name: T.themeSombre, exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "douce");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/reglages/destinations");
+  await page.getByRole("button", { name: TA.ajouter, exact: true }).click();
+  await expect(nouvelle).toBeVisible();
+  expect(await deborde(page)).toBe(false);
+  await calme();
+  await page.screenshot({ path: "captures/admin-destination-telephone-sombre.png" });
+  await nouvelle.getByRole("button", { name: TA.annuler, exact: true }).click();
+  await page.goto("/admin/reglages/alertes");
+  await page.getByRole("button", { name: TA.ajouterRegle, exact: true }).click();
+  await expect(regle).toBeVisible();
+  await calme();
+  await page.screenshot({ path: "captures/admin-regle-telephone-sombre.png" });
+  await regle.getByRole("button", { name: TA.annuler, exact: true }).click();
+  await page.goto("/admin/reglages/compte");
+  await page.getByRole("button", { name: TA.changerPhoto }).click();
+  await expect(page.getByRole("dialog").getByRole("slider", { name: TA.zoom })).toBeVisible();
+  await calme();
+  await page.screenshot({ path: "captures/admin-photo-telephone-sombre.png" });
+  await page.getByRole("dialog").getByRole("button", { name: TA.annuler, exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await calme();
+  await page.screenshot({ path: "captures/admin-mon-compte-sombre.png" });
+  await page.goto("/admin/reglages/apparence");
+  await page.getByRole("radio", { name: T.themeClair, exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.goto("/admin/reglages/compte");
 
   // Le mot de passe, dans sa fenêtre : l'ancien exigé ; puis se déconnecter (en bas des Réglages) et revenir avec le nouveau.
@@ -620,7 +719,7 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await fenetre.getByLabel(TA.nouveauMotDePasse).fill(nouveau);
   await fenetre.getByLabel(TA.confirmerMotDePasse).fill(nouveau);
   await fenetre.getByRole("button", { name: TA.enregistrer, exact: true }).click();
-  await question(TA.confirmerChangementMotDePasse, TA.changerMotDePasse).click(); // chaque geste se confirme
+  await expect(toast(TA.motDePasseChange)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
   await question(T.confirmerDeconnexion, T.seDeconnecter).click(); // chaque geste se confirme
@@ -629,11 +728,12 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   // L'entrée de l'équipe, puis tout droit à l'admin, sans passer par la console des agents.
   await entree(page);
   await page.screenshot({ path: "captures/admin-entree.png" });
+  const codePreuve = await codeRecu(SUPERADMIN_ESSAI.courriel); // celui de la preuve d'identité, plus haut
   expect(await connexion(page, SUPERADMIN_ESSAI.courriel, nouveau)).toBe(200);
   // Sans clé d'accès ni application : le code reçu par e-mail, puis l'admin (décision de Julien du 29.11.2026).
   await expect(page).toHaveURL(/\/admin\/connexion\/code-mail$/);
   await expect(page.getByRole("heading", { name: TA.codeMailTitre, level: 1 })).toBeVisible();
-  await page.getByLabel(TA.codeMailChamp, { exact: true }).fill(await codeRecu(SUPERADMIN_ESSAI.courriel));
+  await page.getByLabel(TA.codeMailChamp, { exact: true }).fill(await codeRecu(SUPERADMIN_ESSAI.courriel, codePreuve));
   await page.getByRole("button", { name: TC.verifier, exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
@@ -644,13 +744,13 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   // L'entrée de l'équipe finit alors sur son code, puis l'admin.
   await page.getByRole("button", { name: TS.activer, exact: true }).click();
   await page.getByRole("dialog").getByLabel(TS.motDePasse, { exact: true }).fill(nouveau);
-  await page.getByRole("dialog").getByRole("button", { name: TS.activer, exact: true }).click();
-  await question(TS.activerConfirmer, TS.activer).click(); // chaque geste se confirme
+  // Une session neuve : la preuve d'abord si le serveur la demande, puis le code QR.
+  await prouverSiDemande(() => page.getByRole("dialog").getByRole("button", { name: TS.activer, exact: true }).click(), page.getByRole("dialog").getByLabel(TS.code, { exact: true }));
   const cle = await page.getByRole("dialog").locator("code").first().innerText();
   await page.getByRole("dialog").getByLabel(TS.code, { exact: true }).fill(await codeDe(cle));
   await page.getByRole("dialog").getByRole("button", { name: TS.verifier, exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true }).click();
-  await question(TS.codesNotesConfirmer, TS.codesNotes).click();
+  await expect(toast(TS.activee)).toBeVisible();
   // « Active » à droite de la ligne (sous la précision au téléphone : le même mot, l'un des deux caché).
   await expect(page.getByText(TA.active, { exact: true }).filter({ visible: true })).toHaveCount(1);
   await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();

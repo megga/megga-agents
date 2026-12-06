@@ -5,6 +5,7 @@ import PageMonCompte from "@/app/admin/(espace)/reglages/compte/page";
 import AvantD5 from "@/app/admin/(espace)/compte/page";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
+import { TC } from "@/lib/textes-clone";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, compte, membre, roleVide, T0 } from "./aides";
 
@@ -90,6 +91,8 @@ describe("Mon compte dans les Réglages", () => {
     expect(h).toContain(TA.ilYaHeures(2));
     expect(h.indexOf("Chrome sur macOS")).toBeLessThan(h.indexOf("Safari sur iPhone")); // celle-ci d'abord
     expect(h).toContain(TA.deconnecterAutres);
+    // l'e-mail se change depuis sa ligne (R-Email)
+    expect(h).toContain(`aria-label="${enHtml(TC.adresseChanger)}"`);
     for (const secret of ["jeton-", "203.0.113.42", "s-autre"]) expect(h).not.toContain(secret);
     // sans mot de passe ici, ni mot de passe à changer ni double authentification, comme avant
     expect(h).not.toContain(enHtml(TA.motDePasse));
@@ -113,6 +116,8 @@ describe("Mon compte dans les Réglages", () => {
     expect(h).toContain(TA.parApplication);
     expect(h).toContain(`>${TA.active}</span>`);
     expect(h).not.toContain(`>${TS.activer}</button>`);
+    // active : « Retirer » sur la ligne, à la place du « … » (R-Retirer)
+    expect(h).toContain(`>${TS.retirer}</button>`);
   });
 
   it("sans autre appareil, pas de bouton pour les déconnecter ; avec une photo, la photo en tête", async () => {

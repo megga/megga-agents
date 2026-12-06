@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 
 export type NomIcone = "clients" | "vue" | "argent" | "journal" | "equipe" | "reglages" | "chercher" | "plus" | "alerte" | "gauche" | "droite"
   | "calendrier" | "forfait" | "barres" | "envoyer" | "bouclier" | "ok"
-  | "activite" | "sortir" | "plusDe" | "cadenas" | "document" | "lieu" | "modifier" | "utilisateur" | "palette";
+  | "activite" | "sortir" | "plusDe" | "cadenas" | "document" | "lieu" | "modifier" | "utilisateur" | "palette"
+  | "cle" | "corbeille";
 
 const C = "currentColor";
 
@@ -167,6 +168,18 @@ const TRACES: Record<NomIcone, ReactNode> = {
       <circle cx="7.4" cy="11" r="1.45" fill={C} />
       <circle cx="10.5" cy="7.1" r="1.45" fill={C} />
       <circle cx="15.2" cy="7.5" r="1.45" fill={C} />
+    </g>
+  ),
+  // Les icônes ajoutées après la planche (Julien, 04.12.2026 : Font Awesome 6 Solid pour toute icône nouvelle) : la clé
+  // d'accès (key) et la corbeille des menus (trash-can), ramenées dans le carré de 24.
+  cle: (
+    <g transform="translate(2.5 2.5) scale(0.0371)">
+      <path d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24V448h40c13.3 0 24-10.7 24-24V384h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3zM376 96a40 40 0 1 1 0 80 40 40 0 1 1 0-80z" fill={C} />
+    </g>
+  ),
+  corbeille: (
+    <g transform="translate(3.7 2.5) scale(0.0371)">
+      <path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z" fill={C} />
     </g>
   ),
   gauche: (

@@ -45,7 +45,7 @@ export function LigneDossier({ href, actif, parDefaut = false, gauche, nom, sous
   parDefaut?: boolean;
   gauche: React.ReactNode;
   nom: string;
-  sous: string;
+  sous?: string;
   sousClasse?: string;
   droite?: string;
 }) {
@@ -185,7 +185,7 @@ export function LigneBloc({ gauche, nom, sous, sousClasse = "text-muted-ink", dr
 }) {
   const Racine = element;
   return (
-    <Racine className="flex min-h-14 items-center gap-3.5 @max-[700px]:flex-wrap @max-[700px]:gap-3">
+    <Racine className="group/ligne flex min-h-14 items-center gap-3.5 @max-[700px]:flex-wrap @max-[700px]:gap-3">
       {gauche}
       <span className="flex min-w-0 flex-1 flex-col @max-[700px]:min-w-[150px]">
         <b className="text-[15px] leading-[22px] font-[500] wrap-break-word text-ink">{nom}</b>

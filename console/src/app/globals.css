@@ -170,8 +170,12 @@
   --champ-survol: #d5dfec;
   --trait-plein: #c9d6e6;
   --flottant: #ffffff;
-  --voile: rgba(1, 7, 20, 0.22);
-  --ombre: rgba(10, 30, 70, 0.18);
+  /* Le voile des fenêtres, sans flou et plus sombre (Julien, 02.12.2026) ; le toast d'après un geste (.ko-note). */
+  --voile: rgba(1, 7, 20, 0.36);
+  --ombre: rgba(10, 30, 70, 0.14);
+  --note: #010714;
+  --sur-note: #f7fafe;
+  --jauge: #05379a;
 }
 :root[data-theme="douce"] .dossiers,
 :root[data-theme="douce"].dossiers-actif {
@@ -179,19 +183,46 @@
   --champ-survol: #323338;
   --trait-plein: #3a3b41;
   --flottant: #2a2b30;
-  --voile: rgba(8, 9, 11, 0.38);
+  --voile: rgba(8, 9, 11, 0.56);
   --ombre: rgba(0, 0, 0, 0.5);
+  --note: #232528;
+  --sur-note: #ecedef;
+  --jauge: #ecedef;
 }
 @theme inline {
   --color-champ-5: var(--champ-5);
   --color-champ-survol: var(--champ-survol);
   --color-trait-plein: var(--trait-plein);
   --color-flottant: var(--flottant);
+  --color-note: var(--note);
+  --color-sur-note: var(--sur-note);
 }
 :root.dossiers-actif [data-slot="dialog-overlay"] {
   background: var(--voile);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/*
+ * Le zoom de la photo (toile, .kr-zoom) : une jauge pleine sans poignée, qui suit le doigt avec un ressort et grossit un peu
+ * quand on la saisit (Julien, 17.11.2026). Le curseur du navigateur, invisible par-dessus, porte le clavier et les lecteurs
+ * d'écran ; le contour clavier se pose sur la jauge.
+ */
+.kr-zoom { position: relative; flex: none; height: 40px; border-radius: 12px; background: var(--champ-5); overflow: hidden; transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.kr-zoom > i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 12px; background: var(--jauge); transition: width 0.34s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.kr-zoom:active { transform: scaleY(1.12); }
+.kr-zoom:active > i { transition: width 0.06s linear; }
+.kr-zoom > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.kr-zoom > input:disabled { cursor: default; }
+.kr-zoom:has(> input:focus-visible) { outline: 2px solid var(--bleu); outline-offset: 2px; }
+/* La photo dans son rond : elle suit le doigt sans retard, et revient en place avec un ressort après le zoom. */
+.kr-recadre > img { transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.kr-recadre.tire > img { transition: none; }
+/* Le toast d'après un geste (toile, .ko-note) : sombre, en bas à droite, il paraît puis s'efface seul. */
+.ko-note { animation: ko-note 2.8s ease both; }
+@keyframes ko-note { 0% { opacity: 0; transform: translateY(8px); } 10%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .kr-zoom, .kr-zoom > i, .kr-recadre > img { transition: none; }
+  .ko-note { animation: none; }
 }
 /* À l'ouverture seulement : à la fermeture, le voile part avec la fenêtre (Base UI retire tout à la fin de sa sortie). */
 :root.dossiers-actif [data-slot="dialog-overlay"][data-open] {

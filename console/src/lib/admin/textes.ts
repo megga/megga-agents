@@ -987,6 +987,14 @@ export const TA = {
   genreEtAdresse: (genre: string, adresse: string) => `${genre}, ${adresse}`,
   nouvelleDestination: "Nouvelle destination",
   ajouter: "Ajouter",
+  // Les toasts d'après un geste et les mots des fenêtres des Réglages (toile Console MEGGA, Reglages.dc.html, 06.12.2026)
+  zoom: "Zoom", // repris du logiciel du clone (TC.agents.zoom)
+  courrielChange: "E-mail changé.", // nouveau, à valider par Julien
+  cleSupprimee: "Clé d'accès supprimée.", // nouveau, à valider par Julien
+  regleSupprimee: "Règle supprimée.", // nouveau, à valider par Julien
+  destinationAjoutee: "Destination ajoutée.", // nouveau, à valider par Julien
+  destinationRetiree: "Destination retirée.", // nouveau, à valider par Julien
+  cleSignatureCourte: "Clé de signature", // nouveau, à valider par Julien
 
   // Le dossier d'un client, onglets Accès et Installation (lot D5) : ses comptes, ses jetons, ses clés, son pays, son installation
   gestesPour: (nom: string) => `Gestes pour ${nom}`,

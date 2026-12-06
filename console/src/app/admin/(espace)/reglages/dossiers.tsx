@@ -10,12 +10,15 @@ import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { navigateurDe } from "@/lib/navigateur";
+import { enMs, PREUVE_MS, recente } from "@/lib/preuve";
 import { AjouterRegle, LignesRegles } from "./alertes";
 import { ChoixTheme } from "./apparence";
 import { AutresAppareils, ClesLigne, DoubleAuthentificationLigne, MotDePasse, Profil } from "./compte";
 import { AjouterDestination, LignesDestinations } from "./destinations";
+import { PreuveCompte } from "./preuve-compte";
 
-// Les dossiers des Réglages (toile Console MEGGA, C-Reglages, lot D5) : Mon compte, Apparence, Alertes, Destinations. Chacun
+// Les dossiers des Réglages (toile Console MEGGA, C-Reglages, lot D5 ; sans sous-titre en tête, Julien 06.12.2026) : Mon
+// compte, Apparence, Alertes, Destinations. Chacun
 // relit ce qu'il montre côté serveur ; le navigateur ne reçoit que ce que l'écran dit (jamais un jeton, une adresse IP, ni
 // l'adresse complète d'un webhook, que l'atelier masque).
 
@@ -38,8 +41,13 @@ export async function DossierCompte({ a, niveau }: { a: Acces; niveau: "h1" | "h
     clesDe(db, a.utilisateur),
   ]);
   const maintenant = new Date();
+  // La preuve d'identité que la session porte déjà (preuve-compte.tsx) : jusqu'à quand elle ouvre les gestes sans la redemander.
+  const marques = s?.session as { preuveLe?: unknown; forteLe?: unknown } | undefined;
+  const preuveLe = [marques?.preuveLe, marques?.forteLe].filter((v) => recente(v, maintenant.getTime())).map((v) => enMs(v) ?? 0);
+  const prouveJusqua = preuveLe.length ? Math.max(...preuveLe) + PREUVE_MS : null;
   return (
-    <Dossier retour={RETOUR} retourTexte={TA.retourReglages} visuel={<Visage nom={nom} image={u?.image} grand />} nom={nom} sous={a.role.nom} niveau={niveau}>
+    <Dossier retour={RETOUR} retourTexte={TA.retourReglages} visuel={<Visage nom={nom} image={u?.image} grand />} nom={nom} sous="" niveau={niveau}>
+      <PreuveCompte facteurs={facteurs} prouveJusqua={prouveJusqua}>
       <Bloc>
         <HautBloc titre={TA.profil} />
         <Profil nom={nom} image={u?.image ?? null} courriel={courriel} />
@@ -48,8 +56,8 @@ export async function DossierCompte({ a, niveau }: { a: Acces; niveau: "h1" | "h
         <HautBloc titre={TA.securite} />
         {/* Sans mot de passe (Google, Microsoft), ni mot de passe à changer ni double authentification, comme avant. */}
         {mdp && <MotDePasse sous={dateMotDePasse(mdp.creeLe, mdp.majLe)} />}
-        {mdp && <DoubleAuthentificationLigne active={!!u?.twoFactorEnabled} facteurs={facteurs} />}
-        <ClesLigne cles={cles} facteurs={facteurs} />
+        {mdp && <DoubleAuthentificationLigne active={!!u?.twoFactorEnabled} />}
+        <ClesLigne cles={cles} />
       </Bloc>
       <Bloc>
         <HautBloc titre={TA.appareils}>{appareils.some((x) => !x.courant) && <AutresAppareils />}</HautBloc>
@@ -62,6 +70,7 @@ export async function DossierCompte({ a, niveau }: { a: Acces; niveau: "h1" | "h
           />
         ))}
       </Bloc>
+      </PreuveCompte>
     </Dossier>
   );
 }
@@ -94,7 +103,7 @@ export async function DossierAlertes({ a }: { a: Acces }) {
       retourTexte={TA.retourReglages}
       visuel={<CaseIcone nom="alerte" grand />}
       nom={TA.alertes}
-      sous={lu ? TA.nombreRegles(lu.regles.length) : ""}
+      sous=""
       niveau="h1"
       actions={ctx && regler ? <AjouterRegle ctx={ctx} /> : undefined}
     >
@@ -124,7 +133,7 @@ export async function DossierDestinations({ a }: { a: Acces }) {
       retourTexte={TA.retourReglages}
       visuel={<CaseIcone nom="envoyer" grand />}
       nom={TA.destinations}
-      sous={lu ? TA.nombreDestinations(lu.destinations.length) : ""}
+      sous=""
       niveau="h1"
       actions={lu && regler ? <AjouterDestination pris={lu.destinations.map((x) => x.id)} /> : undefined}
     >

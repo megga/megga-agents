@@ -108,20 +108,18 @@ beforeEach(async () => {
 describe("la liste des Réglages", () => {
   const cadre = async () => elements(await ListeReglages({ children: null } as never), CadreReglages)[0].props;
 
-  it("Mon compte pour tout membre, son nom et son rôle ; les alertes et leurs destinations, d'après l'atelier", async () => {
-    expect(await cadre()).toMatchObject({ compte: { nom: "exploitant", sous: TA.nomEtRole("exploitant", "Exploitation") },
-      alertes: { sous: TA.nombreRegles(2) }, destinations: { sous: "E-mail, Slack" } });
+  // Les lignes n'ont pas de sous-titre (Julien, 06.12.2026) : la liste ne lit jamais l'atelier.
+  it("Mon compte pour tout membre, son nom ; les alertes et leurs destinations pour un périmètre complet, sans lire l'atelier", async () => {
+    expect(await cadre()).toMatchObject({ compte: { nom: "exploitant" }, alertes: true });
+    expect(simule.appels).toEqual([]);
   });
 
-  it("sans périmètre complet ou sans droit : Mon compte seul, et l'atelier n'est pas lu ; l'atelier muet : les lignes, sans précision", async () => {
+  it("sans périmètre complet ou sans droit : Mon compte seul", async () => {
     for (const qui of ["limite", "vide"]) {
       etat.qui = qui;
-      expect(await cadre(), qui).toMatchObject({ alertes: null, destinations: null });
+      expect(await cadre(), qui).toMatchObject({ alertes: false });
     }
     expect(simule.appels).toEqual([]);
-    etat.qui = "exploitant";
-    simule.alertes = new RefusChamps(502, TA.atelierInjoignable);
-    expect(await cadre()).toMatchObject({ alertes: { sous: "" }, destinations: { sous: "" } });
   });
 });
 
@@ -147,7 +145,6 @@ describe("le dossier des alertes", () => {
       { regle: { id: "cout" }, sous: `Coût des modèles et de la voix ${TA.comparaisons[">"]} 200 CHF`, etat: { texte: TA.etatsAlerte.ok, classe: "text-ok" } },
     ]);
     expect(elements(arbre, AjouterRegle)).toHaveLength(1);
-    expect(renderToStaticMarkup(arbre as ReactNode)).toContain(TA.nombreRegles(2));
   });
 
   it("en lecture (clients.voir, périmètre complet) : les règles sans geste ; un périmètre limité : 404 sans lire l'atelier", async () => {
