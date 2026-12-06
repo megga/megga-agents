@@ -101,6 +101,55 @@ function mrz(t: string): boolean {
   return false;
 }
 
+// Les clés d'API, jetons et clés privées : seulement des formes à préfixe ou à structure reconnaissable, chacune avec sa
+// longueur réelle. Un faux positif renvoie une tâche entière aux modèles maison : aucune longue suite sans préfixe n'en est
+// une (un identifiant de fichier, une empreinte, un identifiant d'appel d'outil), et un préfixe seul (« ma clé sk- a
+// expiré ») non plus. Le début d'une clé se compte aussi après un retour à la ligne échappé (« \n » en deux signes) : le
+// contrôle de sortie lit le JSON de ce qui part.
+const DEBUT = String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))`;
+const FIN = String.raw`(?![A-Za-z0-9_-])`;
+/** Après un préfixe suivi de séparateurs possibles : au moins `n` signes, dont un chiffre (un mot composé n'en a pas). */
+const suite = (signes: string, n: number) => String.raw`(?=${signes}{0,256}\d)${signes}{${n},}`;
+const cle = (corps: string, drapeaux = "") => new RegExp(DEBUT + corps, drapeaux);
+
+/** Reprises par l'instance, qui retire aussi ces clés d'un message (src/titulaire/secrets.ts). */
+export const MOTIFS_CLES: readonly RegExp[] = [
+  // Clés à préfixe « sk- », suivi ou non d'un second préfixe.
+  cle(String.raw`sk-${suite("[A-Za-z0-9_-]", 20)}`),
+  // Clés secrètes et restreintes à préfixe « sk_ » ou « rk_ », et secrets de signature. La clé publiable (pk_live_, pk_test_)
+  // est faite pour être servie dans une page web : publique, elle reste en dehors.
+  cle(String.raw`(?:sk|rk)_(?:live_|test_)?[A-Za-z0-9]{24,}`),
+  cle(String.raw`whsec_[A-Za-z0-9]{24,}`),
+  // Identifiants de clés d'accès d'infrastructure : 20 signes exactement.
+  cle(String.raw`(?:AKIA|ASIA)[A-Z0-9]{16}${FIN}`),
+  // Jetons de dépôts de code.
+  cle(String.raw`gh[pousr]_[A-Za-z0-9]{36,}`),
+  cle(String.raw`github_pat_[A-Za-z0-9_]{50,}`),
+  cle(String.raw`glpat-[A-Za-z0-9_-]{20,}`),
+  // Jetons et liens d'entrée de messageries d'équipe.
+  cle(String.raw`xox[abposre]-${suite("[A-Za-z0-9-]", 20)}`),
+  /hooks\.slack\.com\/services\/T[A-Z0-9]{6,}\/B[A-Z0-9]{6,}\/[A-Za-z0-9]{20,}/,
+  // Clés d'API à préfixe des grands services : 39 signes pour AIza, 36 après npm_.
+  cle(String.raw`AIza[A-Za-z0-9_-]{35}${FIN}`),
+  cle(String.raw`hf_[A-Za-z0-9]{30,}`),
+  cle(String.raw`npm_[A-Za-z0-9]{36}${FIN}`),
+  cle(String.raw`SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}${FIN}`),
+  cle(String.raw`shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}${FIN}`),
+  cle(String.raw`EAA[A-Za-z0-9]{100,}`),
+  // Un jeton signé (JWT) : trois parties en base64url, l'en-tête et le contenu en JSON.
+  cle(String.raw`eyJ[A-Za-z0-9_-]{10,1000}\.ey[A-Za-z0-9_-]{10,20000}\.[A-Za-z0-9_-]{16,}`),
+  // Une clé privée en bloc PEM, suivie de son contenu (une ligne de base64).
+  /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,300}?[A-Za-z0-9+/]{40}/,
+  // Une adresse avec identifiant et mot de passe (schéma://nom:mot-de-passe@hôte), hors des mots de passe d'exemple.
+  cle(
+    String.raw`[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@"'<>\\]{1,64}:(?!(?:password|passwd|pass|pwd|secret|motdepasse|mdp|changeme|\*+|x+|<[^>]*>|\$\{?\w+\}?|\{\{?[^}]*\}?\})@)[^\s/@"'<>\\]{3,128}@[A-Za-z0-9.-]+`,
+    "i",
+  ),
+  // Une valeur d'en-tête d'autorisation.
+  cle(String.raw`Bearer\s+${suite("[A-Za-z0-9._~+/-]", 20)}`, "i"),
+  /Authorization\s*\\?["']?\s*:\s*\\?["']?\s*Basic\s+[A-Za-z0-9+/]{8,}={0,2}/i,
+];
+
 const DETECTEURS: Detecteur[] = [
   {
     raison: "iban",
@@ -112,6 +161,7 @@ const DETECTEURS: Detecteur[] = [
   { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
   { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },
   { raison: "mrz", trouve: mrz },
+  { raison: "cle", trouve: (t) => MOTIFS_CLES.some((r) => r.test(t)) },
   { raison: "vocabulaire", trouve: (t) => MOTS_A.some((r) => r.test(t)) },
 ];
 

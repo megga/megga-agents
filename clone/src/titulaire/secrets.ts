@@ -5,7 +5,7 @@
 // Les mêmes clés et jetons que le noyau Python (noyau/garde.py) ; les mots du noyau (noyau/memoire.py), mais suivis d'une
 // valeur : un message entier est en jeu ici, pas un souvenir.
 
-import { suitesCarte } from "../../passerelle/src/classes";
+import { MOTIFS_CLES, suitesCarte } from "../../passerelle/src/classes";
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
 // Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
@@ -53,7 +53,17 @@ function motSuiviDeValeur(t: string): boolean {
   return false;
 }
 
-const CLES = [/\bsk-[A-Za-z0-9_-]{16,}/, /\b(?:xi|sk|pk|rk)_[A-Za-z0-9]{20,}/, /\bEAA[A-Za-z0-9]{30,}/, /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/\S+/i];
+/**
+ * Les clés de la passerelle (passerelle/src/classes.ts), et des formes plus larges : ici, un faux positif retire un message,
+ * il ne renvoie pas une tâche entière aux modèles maison.
+ */
+const CLES = [
+  ...MOTIFS_CLES,
+  /\bsk-[A-Za-z0-9_-]{16,}/,
+  /\b(?:xi|sk|pk|rk)_[A-Za-z0-9]{20,}/,
+  /\bEAA[A-Za-z0-9]{30,}/,
+  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/\S+/i,
+];
 /** Une longue suite de lettres ET de chiffres, sans espace : un jeton, pas un mot. */
 const JETON = /\b(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{40,}\b/;
 /** Une adresse de page, avec ou sans « https:// » : ses identifiants longs ne sont pas des jetons. */
