@@ -307,16 +307,23 @@ def test_le_plafond_du_jour():
 
 def test_une_plaquette_piegee_est_refusee():
     """Relecture du 16.11.2026 (I6) : une image de PDF qui se décompresse en centaines de Mo est refusée sans remplir la
-    mémoire."""
+    mémoire (pypdf s'arrête à 75 Mo décompressés) ; une image qui annonce plus de pixels qu'un conteneur n'en décode
+    n'est même pas lue. Chacune est comptée, et la plaquette donne ses autres photos."""
     import zlib
 
-    from packs.immobilier import fiche as fiches
+    from packs.immobilier import photos_pdf
+    from plaquettes import Pdf, jpeg, photo
 
-    bombe = zlib.compress(b"\0" * 60_000_000, 9)
-    pdf = b"%PDF" + bombe
-    with pytest.raises(ValueError, match="trop lourde"):
-        fiches.octets_image(pdf, {"mode": "flate-jpeg", "debut": 4, "fin": 4 + len(bombe)})
-    with pytest.raises(ValueError, match="trop lourde"):
-        fiches.octets_image(pdf, {"mode": "flate", "debut": 4, "fin": 4 + len(bombe), "largeur": 100, "hauteur": 100, "predicteur": 1})
-    petite = zlib.compress(b"\xff\xd8" + b"x" * 1000)
-    assert fiches.octets_image(b"%PDF" + petite, {"mode": "flate-jpeg", "debut": 4, "fin": 4 + len(petite)}).startswith(b"\xff\xd8")
+    p = Pdf()
+    bonne = p.jpeg(jpeg(photo(1, 600, 400)), 600, 400)
+    bombe = p.image("/Width 1000 /Height 1000 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode",
+                    zlib.compress(b"\0" * 100_000_000, 9))
+    geante = p.image("/Width 20000 /Height 20000 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode",
+                     zlib.compress(b"\0" * 1000))
+    p.page([bonne, bombe, geante])
+    plaquette = photos_pdf.Plaquette(p.octets())
+    assert [x.cle for x in plaquette.inventaire.photos] == [f"o{bonne}", f"o{bombe}"]
+    assert plaquette.inventaire.perdues == {"trop_grande": 1}
+    with pytest.raises(ValueError, match="trop_grande"):
+        plaquette.octets(f"o{bombe}")
+    assert plaquette.octets(f"o{bonne}").startswith(b"\xff\xd8")
