@@ -90,7 +90,7 @@ describe("la migration", () => {
   /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
   const tout = async (titulaire: string): Promise<Record<string, string>> => {
     const t = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^(1[7-9]|2[0-4])$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^(1[7-9]|2[0-5])$/m, "") };
   };
 
   it("un clone au schéma d'avant, migré, a un seul agent, le sien, et ses données sont intactes", async () => {
@@ -177,8 +177,8 @@ describe("un agent du catalogue", () => {
       expect(v.systeme).toContain(role);
       expect(v.systeme.indexOf("Identity rules, which always apply")).toBeGreaterThan(v.systeme.indexOf(role));
       // Ses outils : sa liste, et la carte « Connecter » des applications de ses familles (sous-lot 26.3) ; dans une demande
-      // directe, la question à choix (lot G).
-      expect(v.outils).toEqual(["chercher_mails", "lire_mail", "proposer_connexion", "demander_choix"]);
+      // directe, la question à choix (lot G) et la routine dite.
+      expect(v.outils).toEqual(["chercher_mails", "lire_mail", "proposer_connexion", "demander_choix", "proposer_routine"]);
     }
 
     // Le même appel, par le clone, qui a l'outil : il attend l'accord du titulaire.

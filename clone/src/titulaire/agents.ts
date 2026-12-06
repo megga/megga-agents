@@ -37,6 +37,7 @@ import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
+import { oublierAgent as oublierPropositions } from "./routines-proposees";
 
 /** Le premier agent : le clone. */
 export const PREMIER = 1;
@@ -334,8 +335,10 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
     reprise.effacerAgent(m, id, anciennes);
     effacerAgent(m, id);
-    // Sa conversation (lot F, conversations.ts).
+    // Sa conversation (lot F, conversations.ts), avec les routines qui y étaient proposées ; celles qui le visent ailleurs
+    // et attendent encore sont closes (routines-proposees.ts).
     m.sql("DELETE FROM echanges WHERE agent = ?", id);
+    oublierPropositions(m, id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });
   m.compter("agents_supprimes");
@@ -557,6 +560,8 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
         origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache,
         nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte,
         choix: { permis: true },
+        // Proposer une routine (la routine dite) : pour lui-même seulement ; il ne connaît pas les autres agents.
+        routine: { conversation: id, agents: [id] },
         ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
       });
     } catch (e) {

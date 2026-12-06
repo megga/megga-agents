@@ -16,6 +16,7 @@ import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
 import { etatQuestion } from "./reprise";
+import { lireCarte as carteRoutine } from "./routines-proposees";
 import type { VuePiece } from "../../commun/pieces";
 import { piecesLues } from "./pieces";
 
@@ -292,11 +293,16 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
 
 /**
  * Les cartes telles que l'app les lit (lot G) : une question à choix déchiffrée, avec son état et l'option choisie ; jamais
- * son chiffré. Une question illisible est montrée close, sans texte.
+ * son chiffré. Une question illisible est montrée close, sans texte. Une routine proposée (routines-proposees.ts), relue dans
+ * sa table : son titre, son agent, sa fréquence, sa prochaine occurrence, son état ; jamais sa consigne.
  */
 export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> {
   const l: Carte[] = [];
   for (const c of cartes) {
+    if (c.genre === "routine") {
+      l.push(await carteRoutine(m, c.id));
+      continue;
+    }
     if (c.genre !== "choix") {
       l.push(c);
       continue;

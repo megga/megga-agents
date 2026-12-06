@@ -80,6 +80,7 @@ import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
 import * as routines from "./routines";
+import * as routinesProposees from "./routines-proposees";
 import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
@@ -852,10 +853,14 @@ export class Titulaire extends DurableObject<Env> {
     // WhatsApp, seulement ce qui peut y partir. `recherches` : celles qu'une reprise a déjà faites.
     const passe = await outilConversation(m, agents.PREMIER, { canal, montres, deja: recherches });
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
+    // Proposer une routine (la routine dite) : dans l'app seulement, pour lui-même ou l'un de ses agents (leurs prénoms sont
+    // dans la consigne de `confier`, jamais dans l'outil).
+    const routine = canal === "app" ? { conversation: agents.PREMIER, agents: m.sql<{ id: number }>("SELECT id FROM agents ORDER BY id").map((a) => a.id) } : undefined;
     const tache: Omit<Tache, "nouveaux"> = {
       origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app",
       ...(confier ? { delegation: confier, variable: `${d.variable}\n${confier.consigne}` } : {}),
       ...(propres.length ? { propres } : {}),
+      ...(routine ? { routine } : {}),
     };
     return { tache, confier };
   }
@@ -1012,7 +1017,7 @@ export class Titulaire extends DurableObject<Env> {
         const t = await agents.tacheDe(m, agent, p.etat.demande, true);
         const passe = await outilConversation(m, agent, { canal: "app", deja: p.etat.recherches ?? 0 });
         const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
-        r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), ...commun });
+        r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), routine: { conversation: agent, agents: [agent] }, ...commun });
       }
     } catch (e) {
       m.cartes = [];
@@ -1216,6 +1221,14 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       this.m.titulaire;
       return routines.supprimer(this.m, id);
+    });
+  }
+
+  /** Accepter ou refuser une routine proposée dans la conversation (routines-proposees.ts), en série avec les tâches. */
+  async trancherRoutine(id: number, corps: Record<string, unknown>): Promise<routinesProposees.Tranchee> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return routinesProposees.trancher(this.m, id, corps);
     });
   }
 
@@ -2053,7 +2066,7 @@ export class Titulaire extends DurableObject<Env> {
     this.m.titulaire;
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), etapes: trace.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), etapes: trace.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
