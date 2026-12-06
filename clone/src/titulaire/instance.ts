@@ -70,6 +70,8 @@ import { cartesDeFin } from "./question";
 import * as trace from "./trace";
 import type { EtapeSignalee } from "./trace";
 import * as documents from "./documents";
+import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
+import type { PieceRecue, RefusPiece } from "../../commun/pieces";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
 import * as onboarding from "./onboarding";
@@ -861,6 +863,7 @@ export class Titulaire extends DurableObject<Env> {
     canal: "app" | "whatsapp",
     signaler?: (e: EtapeSignalee) => void,
     annoncer?: (tache: string) => void,
+    jointes?: Jointes,
   ): Promise<ResultatTache & { cartes?: Carte[] }> {
     {
       const m = this.m;
@@ -872,6 +875,8 @@ export class Titulaire extends DurableObject<Env> {
       const demande = texteDe(garde);
       const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true), m.config().fuseau);
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+      // Les pièces jointes (lot H, pieces.ts) : les numéros des documents qu'elles sont devenues, avec le message du titulaire.
+      const idsPieces = piecesGardees(jointes);
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
       // l'autre. Redonnées au clone seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de
       // classe A, ni une réponse toute faite. Une tâche en panne garde sa demande (des actions ont pu partir), hors du fil.
@@ -882,12 +887,12 @@ export class Titulaire extends DurableObject<Env> {
       // `arreteeDepuis` (lot G) : relu après le chiffrement, sans attente jusqu'à l'écriture ; vrai, rien n'est écrit (faux rendu).
       const garder = async (reponse: string | null, fil: number, cartes: Carte[] = [], arreteeDepuis?: () => boolean) => {
         const avecCartes = canal === "app" && cartes.length > 0;
-        const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
-        if (reponse || avecCartes) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), avecCartes ? JSON.stringify(cartes) : null]);
+        const lignes: [string, string, string | null, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null, idsPieces]];
+        if (reponse || avecCartes) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), avecCartes ? JSON.stringify(cartes) : null, null]);
         if (arreteeDepuis?.()) return false;
         const le = Date.now();
-        for (const [auteur, c, k] of lignes)
-          m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES (?, ?, ?, ?, ?, ?, 1, ?)", auteur, canal, c, fil, le, k, tache);
+        for (const [auteur, c, k, p] of lignes)
+          m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", auteur, canal, c, fil, le, k, tache, p);
         borner(m, agents.PREMIER);
         return true;
       };
@@ -923,7 +928,14 @@ export class Titulaire extends DurableObject<Env> {
           const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal);
           confier = x.confier;
           // Une question à choix seulement dans l'app, où le titulaire peut répondre (lot G).
-          r = await executerTache(m, { ...x.tache, id, nouveaux: [demande], contexte, ...(canal === "app" ? { choix: { permis: true } } : {}) });
+          // Des pièces jointes (lot H) : leur texte entre dans le message, la demande des contrôles reste ses mots, et la tâche
+          // part comme après un contenu lu, lectrice de leurs documents.
+          lirePar(m, id, jointes);
+          r = await executerTache(m, {
+            ...x.tache, id, nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte, ...(canal === "app" ? { choix: { permis: true } } : {}),
+            // Une pièce classée A à son dépôt : la tâche part au niveau strict, rien ne sort.
+            ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
+          });
         } catch (e) {
           // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
           // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes.
@@ -1138,6 +1150,38 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       this.m.titulaire;
       return agents.demander(this.m, id, texte);
+    });
+  }
+
+  /**
+   * Une demande avec des pièces jointes (lot H, pieces.ts), au clone (le premier agent) ou à l'un de ses agents : chaque pièce
+   * devient un document de cet agent, dans la file comme tout dépôt, juste avant la demande. Une pièce refusée ne lance rien
+   * et ne garde rien. Les documents sont dans la fiche de cet agent seulement, et sa conversation les montre.
+   */
+  async messagePieces(agent: number, texte: string, recues: PieceRecue[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
+    this.m.titulaire;
+    if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
+    // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
+    this.debit();
+    // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
+    const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      const pieces = boite.pieces ?? [];
+      boite.pieces = null;
+      // L'agent a pu être supprimé pendant l'attente de la file ; un agent qui ne peut pas travailler (409) ne dépose rien.
+      if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404 as const, erreur: "agent introuvable" };
+      if (agent !== agents.PREMIER && !(await agents.peutTravailler(this.m, agent))) return { statut: 409 as const, erreur: "spécialiste introuvable" };
+      // Un secret dans les mots du titulaire : aucune tâche ne partira, les images ne sont pas décrites (rien n'est dépensé).
+      const jointes = await deposerPieces(this.m, agent, pieces, { decrire: !contientSecret(texte) });
+      // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
+      pieces.length = 0;
+      if ("erreur" in jointes) return jointes;
+      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", undefined, undefined, jointes);
+      const r = await agents.demander(this.m, agent, texte, jointes);
+      // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
+      if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
+      return r;
     });
   }
 

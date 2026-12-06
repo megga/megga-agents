@@ -27,6 +27,7 @@ import { cartesLues, conversation, dossier, filRecent } from "./lectures";
 import { borner, FIL_RECENT, outilConversation } from "./conversations";
 import type { Magasin } from "./magasin";
 import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
@@ -480,27 +481,40 @@ export async function tacheDe(
 }
 
 /**
+ * L'agent peut-il travailler tel qu'il est ? Non si son spécialiste n'est plus au catalogue (tacheDe lève, demander rend 409) :
+ * vérifié avant ce qui coûte (lot H, la description d'une image jointe).
+ */
+export async function peutTravailler(m: Magasin, id: number): Promise<boolean> {
+  const l = ligne(m, id);
+  if (!l) return false;
+  const s = await specialiteDe(m, l);
+  return !("catalogue" in s) || (!!specialiste(definition(), s.catalogue) && !!gabarit(definition(), s.catalogue));
+}
+
+/**
  * Une demande du titulaire à l'un de ses agents (pas le premier : le clone garde sa conversation, instance.ts). Les mêmes
  * gardes que pour le clone : un secret n'est jamais lu, un clone qui attend ne lance rien, la tâche coûte le même poids.
  * L'échange est gardé dans la conversation de l'agent (lot F, conversations.ts), aux mêmes règles que celle du clone : redonné
  * à l'agent seulement si sa tâche est partie vers l'extérieur et a été faite ; un secret retiré, une attente ou une panne
  * restent hors du fil. Ses derniers échanges lui sont redonnés avant la demande, jamais ceux d'un autre agent ni du clone.
  */
-export async function demander(m: Magasin, id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
+export async function demander(m: Magasin, id: number, texte: string, jointes?: Jointes): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
   const { texte: garde, retire } = sansSecret(texte, langue);
   const demande = texteDe(garde);
   const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+  // Les pièces jointes (lot H, pieces.ts) : les documents de cet agent qu'elles sont devenues, dans sa conversation seulement.
+  const idsPieces = piecesGardees(jointes);
   // La demande et la réponse (avec ses cartes), chiffrées d'abord puis écrites ensemble : jamais l'une sans l'autre.
   // `arreteeDepuis` (lot G) : relu après le chiffrement, sans attente jusqu'à l'écriture ; vrai, rien n'est écrit (faux rendu).
   const garder = async (reponse: string | null, fil: number, tache: string | null, cartes: Carte[] = [], arreteeDepuis?: () => boolean) => {
-    const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
-    if (reponse || cartes.length) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), cartes.length ? JSON.stringify(cartes) : null]);
+    const lignes: [string, string, string | null, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null, idsPieces]];
+    if (reponse || cartes.length) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), cartes.length ? JSON.stringify(cartes) : null, null]);
     if (arreteeDepuis?.()) return false;
     const le = Date.now();
-    for (const [auteur, c, k] of lignes)
-      m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES (?, 'app', ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache);
+    for (const [auteur, c, k, p] of lignes)
+      m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p);
     borner(m, id);
     return true;
   };
@@ -533,9 +547,13 @@ export async function demander(m: Magasin, id: number, texte: string): Promise<(
       const passe = await outilConversation(m, id);
       const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
       // Arrêtable, et la question à choix : le titulaire est dans l'app (lot G).
+      // Des pièces jointes (lot H) : comme pour le clone (instance.ts, faireMessage), dans le message, hors de la demande.
+      lirePar(m, tache, jointes);
       r = await executerTache(m, {
-        origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache, nouveaux: [demande], contexte,
+        origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache,
+        nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte,
         choix: { permis: true },
+        ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
       });
     } catch (e) {
       m.cartes = [];

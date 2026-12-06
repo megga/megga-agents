@@ -2,13 +2,14 @@ name: console
 
 # La console MEGGA (console/) : à part de tests.yml, que d'autres lots modifient.
 # L'atelier d'essai de l'admin (console/agents/atelier_essai.py) lance le vrai atelier, lit le noyau, les gabarits (packs/) et les dépendances Python (pyproject.toml) : leurs changements la relancent.
+# Les bornes et les codes des pièces jointes (clone/commun/pieces.ts) sont comparés par tests/clone-pieces.test.ts : leurs changements la relancent.
 # Les sauvegardes de la console (console/sauvegarde) s'essaient contre la vraie entrée des exports de la porte (porte/src) et le vrai outil du noyau (noyau/sauvegarde.py) : leurs changements la relancent aussi.
 on:
   pull_request:
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
   push:
     branches: [main]
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
 
 permissions:
   contents: read
