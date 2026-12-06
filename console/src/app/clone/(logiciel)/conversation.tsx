@@ -10,9 +10,11 @@ import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/c
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
+import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
+import { CarteRoutine } from "./routine";
 import { lireJson } from "./gestes";
 
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
@@ -21,12 +23,13 @@ import { lireJson } from "./gestes";
 // des cartes : une application à connecter (connexion.tsx), avec son état relu dans la liste des outils. Un message peut porter
 // des pièces jointes (lot H, components/clone/pieces.tsx) : choisies au trombone, elles attendent au-dessus du champ et partent
 // avec lui dans un formulaire. Comme la toile, chaque pièce a sa bulle (sa barre d'envoi dedans), puis vient celle du texte ;
-// un clic ouvre son aperçu. Le clone les garde en documents de l'agent.
+// un clic ouvre son aperçu. Le clone les garde en documents de l'agent. Une réponse peut aussi proposer une routine (la
+// routine dite, routine.tsx) : sa carte, et dans la bulle, la borne de la demande ou les 20 routines atteintes (la toile).
 
 /** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
 const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
 
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[]; pieces?: PieceVue[] };
+type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[] };
 
 /** Un message envoyé : son texte et ses pièces (un renvoi, après « Non envoyé », les reprend telles quelles). */
 type Envoi = { t: string; pieces: readonly PieceChoisie[] };
@@ -86,13 +89,15 @@ async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boo
   if (!r?.ok) return null;
   const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown; pieces?: unknown })[] } | null)?.echanges;
   if (!brut) return null;
-  // Seules les cartes d'une réponse du clone qui proposent une application ; une réponse faite seulement d'elles se montre.
+  // Seules les cartes d'une réponse du clone qui proposent une application ou une routine ; une réponse faite seulement d'elles
+  // se montre.
   // Les pièces d'un message du titulaire : leur nom et leur taille ; un message fait seulement d'elles se montre.
   const l = brut.map((e): Echange => {
     const pieces = e.auteur === "titulaire" ? piecesDe(e.pieces) : [];
-    return { id: e.id, auteur: e.auteur, texte: e.texte, ...(e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes) } : {}), ...(pieces.length ? { pieces } : {}) };
+    const cartes = e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes), routines: cartesRoutine(e.cartes) } : {};
+    return { id: e.id, auteur: e.auteur, texte: e.texte, ...cartes, ...(pieces.length ? { pieces } : {}) };
   });
-  return { l: l.filter((e) => e.texte.trim() || e.cartes?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
+  return { l: l.filter((e) => e.texte.trim() || e.cartes?.length || e.routines?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
 
 /** L'état de chaque application, relu dans la liste des outils : une carte sans état propose de la connecter. */
@@ -158,6 +163,13 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const relireEtats = useCallback(async () => {
     const e = await lireEtats();
     if (e) setEtats(e);
+  }, []);
+
+  /** Une routine tranchée : sa carte relue remplace l'ancienne, où qu'elle soit dans le fil. */
+  const remplacerRoutine = useCallback((c: Routine) => {
+    setEchanges((l) =>
+      l.map((x) => (x.routines?.some((r) => r.genre === "routine" && r.id === c.id) ? { ...x, routines: x.routines.map((r) => (r.genre === "routine" && r.id === c.id ? c : r)) } : x)),
+    );
   }, []);
 
   useEffect(() => {
@@ -366,8 +378,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       setAttend(false);
       setAnnonce(corps?.reponse ?? "");
       const cartes = cartesConnexion(corps?.cartes);
-      if (corps?.reponse || cartes.length) {
-        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes }]);
+      const routines = cartesRoutine(corps?.cartes);
+      if (corps?.reponse || cartes.length || routines.length) {
+        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes, routines }]);
         signalerReponse();
       }
       // Une application proposée : son état, avant qu'on n'y touche.
@@ -455,11 +468,19 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
             ) : (
               <MessageClone
                 key={m.id}
-                cartes={m.cartes?.map((c) => (
-                  <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
-                ))}
+                cartes={
+                  m.cartes?.length || m.routines?.length ? (
+                    <>
+                      {m.cartes?.map((c) => (
+                        <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
+                      ))}
+                      {m.routines?.map((c) => c.genre === "routine" && <CarteRoutine key={c.id} carte={c} remplacer={remplacerRoutine} />)}
+                    </>
+                  ) : undefined
+                }
               >
-                {m.texte.trim() ? m.texte : null}
+                {/* La réponse, puis ce que la toile écrit avec la carte (la borne de la demande, les 20 routines atteintes). */}
+                {[m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n") || null}
               </MessageClone>
             ),
           )}

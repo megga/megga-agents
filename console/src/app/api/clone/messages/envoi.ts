@@ -1,13 +1,14 @@
 import { auClone, auCloneFormulaire, RefusPorte } from "@/lib/clone";
 import { BORNES_PIECES, CODES_PIECES, type CodePiece, estCodePiece, statutDuRefus, texteDuRefus, tientAuMessage, verifierPieces } from "@/lib/clone-pieces";
-import { cartesConnexion } from "@/lib/clone-outils";
+import { cartesDuFil } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
 
 // Un message du titulaire, au clone (/messages) ou à l'un de ses agents (/agents/:id/messages) : du JSON { texte }, ou un
 // formulaire multipart (lot H) avec ses pièces jointes. Les pièces sont bornées ici avant de partir (taille, nombre, total,
 // type), puis remises au clone telles quelles, sous le type que le moteur reçoit ; la console n'en lit ni n'en garde rien, et
-// le moteur reste juge. Seule la réponse revient (ni la route ni le détail des actions), avec ses cartes d'applications à
-// connecter, relues (lib/clone-outils.ts). Un tour peut prendre du temps : 2 minutes au plus.
+// le moteur reste juge. Seule la réponse revient (ni la route ni le détail des actions), avec ses cartes relues : les
+// applications à connecter (lib/clone-outils.ts) et les routines proposées (lib/clone-routines.ts). Un tour peut prendre du
+// temps : 2 minutes au plus.
 
 const SANS_CACHE = { "cache-control": "no-store" };
 const DELAI_MS = 120_000;
@@ -207,7 +208,7 @@ export async function envoyerAuClone(titulaire: string, chemin: string, m: Messa
       "formulaire" in m
         ? await auCloneFormulaire<Reponse>(titulaire, chemin, m.formulaire, process.env, DELAI_MS)
         : await auClone<Reponse>(titulaire, chemin, { texte: m.texte }, process.env, DELAI_MS);
-    const cartes = cartesConnexion(r.cartes).map((c) => ({ genre: "connexion" as const, ...c }));
+    const cartes = cartesDuFil(r.cartes);
     // Le clone qui attend (lot 3 de l'audit, 3.5) : l'écran se relit, l'avis de l'argent en tête et sans saisie.
     const attente = typeof r.attente === "string" && /^[a-z]{1,20}$/.test(r.attente) ? { attente: r.attente } : {};
     return Response.json({ reponse: typeof r.reponse === "string" ? r.reponse : "", ...(cartes.length ? { cartes } : {}), ...attente }, { headers: SANS_CACHE });

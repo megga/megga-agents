@@ -27,7 +27,10 @@ export type NomIconeClone =
   | "avis"
   | "fermer"
   | "trombone"
-  | "retirer";
+  | "retirer"
+  | "calendrier"
+  | "angleDroite"
+  | "valide";
 
 const C = "currentColor";
 
@@ -288,10 +291,35 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       fill={C}
     />
   ),
+  // La carte d'une routine proposée (la toile, Main : .ro-tuile, .ro-l, .ro-menu), Font Awesome 6 Solid aussi.
+  calendrier: (
+    <path
+      d="M96 32v32H48C21.5 64 0 85.5 0 112v48h448v-48c0-26.5-21.5-48-48-48h-48V32c0-17.7-14.3-32-32-32s-32 14.3-32 32v32H160V32c0-17.7-14.3-32-32-32S96 14.3 96 32m352 160H0v272c0 26.5 21.5 48 48 48h352c26.5 0 48-21.5 48-48z"
+      fill={C}
+    />
+  ),
+  angleDroite: (
+    <path
+      d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"
+      fill={C}
+    />
+  ),
+  valide: (
+    <path
+      d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"
+      fill={C}
+    />
+  ),
 };
 
 /** Le cadre d'une icône Font Awesome (la toile garde le sien) ; les autres sont dessinées sur 24 × 24. */
-const CADRES: Partial<Record<NomIconeClone, string>> = { trombone: "-96 -64 640 640", retirer: "-128 -64 640 640" };
+const CADRES: Partial<Record<NomIconeClone, string>> = {
+  trombone: "-96 -64 640 640",
+  retirer: "-128 -64 640 640",
+  calendrier: "-96 -64 640 640",
+  angleDroite: "-160 -64 640 640",
+  valide: "-96 -64 640 640",
+};
 
 /** Une icône, carrée, à la taille donnée par sa classe (size-5 par défaut). */
 export function IconeClone({ nom, className = "size-5" }: { nom: NomIconeClone; className?: string }) {
