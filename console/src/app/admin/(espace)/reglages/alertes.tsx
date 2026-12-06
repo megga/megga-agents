@@ -201,8 +201,6 @@ export function AjouterRegle({ ctx }: { ctx: Contexte }) {
   );
 }
 
-/** L'état d'une règle en badge plein (toile : Alerte en panne, Avertissement en souci, Bon, En pause en silence), d'après sa classe. */
-
 /** Les règles : une ligne chacune, qui s'ouvre dans sa fenêtre pour qui peut les régler. */
 export function LignesRegles({ ctx, vues, modifiable }: { ctx: Contexte; vues: { regle: RegleAlerte; sous: string; etat: EtatVu }[]; modifiable: boolean }) {
   const [ouverte, setOuverte] = useState<RegleAlerte | null>(null);

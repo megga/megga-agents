@@ -1,8 +1,7 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneDe, revoquerClone, themeCourrielDuCompte } from "@/lib/clone";
-import { contexteDe, noterActivite } from "@/lib/clone-activite";
+import { cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { preuveParCourriel, refusPreuve, reponsePreuve } from "@/lib/preuve-courriel";
 import { TC } from "@/lib/textes-clone";
@@ -46,10 +45,5 @@ export async function POST(requete: Request): Promise<Response> {
     theme: () => themeCourrielDuCompte(b, s.user.id),
     // Prouvée (preuveLe) et prouvée par courriel (courrielLe), la seule marque que le plancher accepte d'un tel compte.
     marques: (maintenant) => ({ preuveLe: maintenant, courrielLe: maintenant }),
-    // Les sessions de la porte du clone se ferment avec elle ; l'activité le note.
-    fermer: async () => {
-      await revoquerClone(b, s.user.id);
-      await noterActivite(b, s.user.id, "codes_faux", contexteDe(requete.headers));
-    },
   });
 }

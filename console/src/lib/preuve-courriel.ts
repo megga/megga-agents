@@ -1,5 +1,5 @@
 import "server-only";
-import { auth, ECHECS_PREUVE_MAX, echecPreuve } from "./auth";
+import { auth, fermerSiEpuisee, reserverEssai, type SessionDuCode } from "./auth";
 import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, verifierCode } from "./clone-code";
 import type { ThemeCourriel } from "./clone-theme";
 import { envoyerCourriel } from "./courriel-modele";
@@ -14,8 +14,9 @@ import { TC } from "./textes-clone";
 //   part ; « renvoyer » en envoie toujours un neuf, qui remplace l'autre : 200 { courriel }. 5 envois par heure et par adresse
 //   IP, et par adresse e-mail (429). Un e-mail qui ne part pas emporte son code (503).
 // - « verifier » : le bon code marque la session (marques), 204. Un mauvais code : 400 { erreur }, avec mort: true quand plus
-//   aucun code ne vaut (expiré, ou ses 5 essais passés). 5 mauvais codes d'affilée dans la session la ferment (fermer, puis
-//   401 { erreur } ; 503 si la recopie ne confirme pas la fermeture).
+//   aucun code ne vaut (expiré, ou ses 5 essais passés). 5 mauvais codes d'affilée dans la session la ferment, comptés avec
+//   ceux de l'application et de secours, par la même règle (lib/auth.ts : reserverEssai, puis fermerSiEpuisee) : 401 { erreur },
+//   503 si la recopie ne confirme pas la fermeture.
 // - un autre geste : 400 { erreur }.
 // Qui a droit à ce code (la session, le compte, ses facteurs) se vérifie avant, dans la route.
 
@@ -27,14 +28,12 @@ export const refusPreuve = (statut: number, erreur: string) => reponsePreuve(sta
 export type OptionsPreuveCourriel = {
   b: Base;
   requete: Request;
-  session: { user: { id: string; email: string }; session: { token: string } };
+  session: SessionDuCode;
   corps: unknown;
   /** Le thème de l'e-mail du code. */
   theme: () => Promise<ThemeCourriel>;
   /** Les marques que pose un bon code, à cette heure-là. */
   marques: (maintenant: Date) => Record<string, unknown>;
-  /** Après la fermeture de la session au cinquième mauvais code : ce que le compte ferme ou note en plus, une seule fois. */
-  fermer: () => Promise<void>;
 };
 
 export async function preuveParCourriel(o: OptionsPreuveCourriel): Promise<Response> {
@@ -61,22 +60,23 @@ export async function preuveParCourriel(o: OptionsPreuveCourriel): Promise<Respo
 
   if (c?.geste === "verifier") {
     const adaptateur = (await auth().$context).internalAdapter;
-    if (await verifierCode(b, cle, typeof c.code === "string" ? c.code : "")) {
-      await adaptateur.updateSession(s.session.token, { ...o.marques(new Date()), echecsPreuve: 0 });
-      return reponsePreuve(204);
+    // L'essai réservé avant la vérification, comme un code de l'application (lib/auth.ts, reserverEssai) : des mauvais
+    // codes donnés ensemble, par l'e-mail ou l'application, comptent chacun, jamais plus de cinq vérifiés.
+    if (await reserverEssai(b, s.session.token)) {
+      if (await verifierCode(b, cle, typeof c.code === "string" ? c.code : "")) {
+        await adaptateur.updateSession(s.session.token, { ...o.marques(new Date()), echecsPreuve: 0 });
+        return reponsePreuve(204);
+      }
+      if (!(await fermerSiEpuisee(b, s, requete.headers))) return reponsePreuve(400, { erreur: TC.erreurCode, ...((await codeVivant(b, cle)) ? {} : { mort: true }) });
+    } else if (!(await fermerSiEpuisee(b, s, requete.headers))) {
+      // Un bon code d'un autre onglet a remis le compte à zéro entre-temps : ce code-ci n'a pas été vérifié.
+      return reponsePreuve(400, { erreur: TC.erreurCode });
     }
-    // Compté par la base (echecPreuve) : des mauvais codes donnés ensemble comptent chacun.
-    const echecs = await echecPreuve(b, s.session.token);
-    if (echecs === null || echecs >= ECHECS_PREUVE_MAX) {
-      // Trop de mauvais codes (ou la session déjà fermée par un mauvais code donné en même temps) : la session se ferme (comme
-      // lib/auth.ts), fermer passe une fois, au cinquième. Puis la fermeture confirmée par la recopie (D3 ;
-      // docs/base-cloudflare/phase-6-lot-4.md, section 7, point 7) : sinon 503, jamais le 401 que la fenêtre lit « session fermée ».
-      await adaptateur.deleteSession(s.session.token);
-      if (echecs === ECHECS_PREUVE_MAX) await o.fermer();
-      if (!(await confirme())) return refusPreuve(503, TC.erreurGenerale);
-      return refusPreuve(401, TC.erreurCode);
-    }
-    return reponsePreuve(400, { erreur: TC.erreurCode, ...((await codeVivant(b, cle)) ? {} : { mort: true }) });
+    // Les essais épuisés : la session est fermée (fermerSiEpuisee, qui révoque et note une fois en tout). Puis la fermeture
+    // confirmée par la recopie (D3 ; docs/base-cloudflare/phase-6-lot-4.md, section 7, point 7) : sinon 503, jamais le 401
+    // que la fenêtre lit « session fermée ».
+    if (!(await confirme())) return refusPreuve(503, TC.erreurGenerale);
+    return refusPreuve(401, TC.erreurCode);
   }
 
   return refusPreuve(400, TC.erreurChamps);

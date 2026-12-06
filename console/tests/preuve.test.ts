@@ -1,9 +1,11 @@
 import { base32 } from "@better-auth/utils/base32";
+import { createHMAC } from "@better-auth/utils/hmac";
 import { createOTP } from "@better-auth/utils/otp";
 import { betterAuth } from "better-auth";
+import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as valider } from "@/app/api/clone/a-valider/route";
-import { ECHECS_PREUVE_MAX, ESSAIS_EPUISES, optionsAuth, rpIdDe } from "@/lib/auth";
+import { APPAREIL_DE_CONFIANCE, ECHECS_PREUVE_MAX, ESSAIS_EPUISES, optionsAuth, rpIdDe } from "@/lib/auth";
 import { auClone, auCloneFort, oublierSessions } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { estRefusSansPreuve, FORTE_MAX_MS, forteLe, PREUVE_ATTENDUE, PREUVE_MS, recente } from "@/lib/preuve";
@@ -100,6 +102,9 @@ async function reculer(colonne: "createdAt" | "forteLe" | "preuveLe", ms: number
 const refusSansPreuve = { body: { code: PREUVE_ATTENDUE } };
 /** Combien de fois la porte a révoqué les sessions du clone. */
 const revocations = () => porte.appels.filter((a) => a.chemin === "/interne/revoquer").length;
+/** Combien de fois l'activité du clone a noté une session fermée par des codes faux. */
+const codesFaux = () => porte.appels.filter((a) => a.chemin === "/interne/activite" && (a.corps as { genre?: string } | undefined)?.genre === "codes_faux").length;
+const echecsDe = async (jeton: string) => (await etat.db.un<{ n: unknown }>('SELECT "echecsPreuve" AS n FROM session WHERE token = ?', jeton))?.n;
 
 describe("forte_le et la fenêtre d'une preuve", () => {
   it("forte_le : moins de 12 heures, jamais dans le futur, sous toutes ses formes", () => {
@@ -194,19 +199,40 @@ describe("la session forte, dans Better Auth", () => {
     expect(porte.appels.filter((a) => a.chemin === "/interne/activite" && (a.corps as { genre?: string } | undefined)?.genre === "codes_faux")).toHaveLength(1);
   });
 
-  it("au-delà de cinq essais en cours dans une session ouverte, un code n'est plus vérifié, même bon", async () => {
+  it("au-delà de cinq essais en cours dans une session ouverte, un code n'est plus vérifié, même bon, et la session se ferme", async () => {
     const inscrit = await inscrire();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), inscrit.id);
     const { cookie, uri } = await poserDouble(inscrit.cookie);
     const jeton = (await api().getSession({ headers: entetes(cookie) }))!.session.token;
     // Quatre essais en cours : le cinquième se vérifie encore, et un bon code remet le compte à zéro.
     await etat.db.ecrire('UPDATE session SET "echecsPreuve" = ? WHERE token = ?', ECHECS_PREUVE_MAX - 1, jeton);
     await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(cookie) });
-    expect(Number((await etat.db.un<{ n: unknown }>('SELECT "echecsPreuve" AS n FROM session WHERE token = ?', jeton))?.n)).toBe(0);
-    // Cinq : le bon code n'est pas vérifié, la session ne se marque pas.
+    expect(Number(await echecsDe(jeton))).toBe(0);
+    // Cinq essais réservés dont les requêtes sont mortes (base en panne, Worker coupé) : le bon code n'est pas vérifié, la
+    // session ne se marque pas, elle se ferme, avec les sessions de la porte, révoquées et notées une fois.
     await etat.db.ecrire('UPDATE session SET "echecsPreuve" = ?, "forteLe" = NULL, "preuveLe" = NULL WHERE token = ?', ECHECS_PREUVE_MAX, jeton);
     await expect(api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(cookie) })).rejects.toMatchObject({ statusCode: 401, body: { code: ESSAIS_EPUISES } });
-    expect(await forteDe(cookie)).toBeNull();
-    expect(await preuveDe(cookie)).toBeNull();
+    expect(await echecsDe(jeton)).toBeUndefined();
+    expect(await api().getSession({ headers: entetes(cookie) })).toBeNull();
+    expect([revocations(), codesFaux()]).toEqual([1, 1]);
+  });
+
+  it("une fermeture prise dont l'effacement a échoué (le compte à six, la session vivante) : le code suivant la ferme, notée une fois", async () => {
+    const inscrit = await inscrire();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), inscrit.id);
+    const { cookie, secours } = await poserDouble(inscrit.cookie);
+    const jeton = (await api().getSession({ headers: entetes(cookie) }))!.session.token;
+    await etat.db.ecrire('UPDATE session SET "echecsPreuve" = ? WHERE token = ?', ECHECS_PREUVE_MAX + 1, jeton);
+    // Plusieurs codes ensemble, un bon code de secours parmi eux : aucun n'est vérifié, une seule requête note la fermeture.
+    const r = await Promise.allSettled([
+      api().verifyBackupCode({ body: { code: secours[0] }, headers: entetes(cookie) }),
+      ...Array.from({ length: 3 }, () => api().verifyTOTP({ body: { code: "000000" }, headers: entetes(cookie) })),
+    ]);
+    expect(r.every((x) => x.status === "rejected")).toBe(true);
+    expect(await api().getSession({ headers: entetes(cookie) })).toBeNull();
+    expect([revocations(), codesFaux()]).toEqual([1, 1]);
   });
 
   it("une connexion par mot de passe puis code ouvre une session forte ; par code de secours, prouvée seulement", async () => {
@@ -260,6 +286,48 @@ describe("la session forte, dans Better Auth", () => {
     await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: h });
     await expect(api().deletePasskey({ body: { id: "cle1" }, headers: h })).resolves.toBeTruthy();
     await expect(api().disableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: h })).resolves.toBeTruthy();
+  });
+});
+
+describe("l'appareil de confiance de Better Auth", () => {
+  /** Le mot de passe donné : l'étape du code (twoFactorRedirect), ou la session ouverte sans code. */
+  const motDePasse = async (cookie = "") => {
+    const r = await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, headers: entetes(cookie), asResponse: true });
+    return { r, code: ((await r.json()) as { twoFactorRedirect?: boolean }).twoFactorRedirect === true };
+  };
+  const temoinConfiance = (r: Response) => r.headers.getSetCookie().some((c) => /trust_device=[^;]/.test(c));
+
+  it("un code donné avec trustDevice est refusé, sans témoin ; le mot de passe seul redemande toujours le code", async () => {
+    const { uri, secours } = await poserDouble((await inscrire()).cookie);
+    for (const donner of [
+      async (h: Headers) => api().verifyTOTP({ body: { code: await codeDe(uri), trustDevice: true }, headers: h, asResponse: true }),
+      async (h: Headers) => api().verifyBackupCode({ body: { code: secours[0], trustDevice: true }, headers: h, asResponse: true }),
+    ]) {
+      const { r, code } = await motDePasse();
+      expect(code).toBe(true);
+      // Refusé avant tout (le crochet before) : aucune session, aucun témoin.
+      const fin = await donner(entetes(cookieDe(r))).catch((e: unknown) => e);
+      expect(fin).toMatchObject({ statusCode: 400, body: { code: APPAREIL_DE_CONFIANCE } });
+      // Le navigateur garde ce qu'il a reçu : le mot de passe seul demande encore le code.
+      expect((await motDePasse(cookieDe(r))).code).toBe(true);
+    }
+  });
+
+  it("un témoin d'appareil de confiance posé avant (signé, en base) n'ouvre plus la session par le mot de passe seul", async () => {
+    const inscrit = await inscrire();
+    await poserDouble(inscrit.cookie);
+    // Ce que Better Auth 1.7.25 pose pour trustDevice (two-factor/verify-two-factor) : la ligne de verification et le témoin signé.
+    const contexte = (await (etat.auth as A).$context) as unknown as {
+      internalAdapter: { createVerificationValue: (v: { value: string; identifier: string; expiresAt: Date }) => Promise<unknown> };
+      createAuthCookie: (nom: string) => { name: string };
+    };
+    const identifiant = "trust-device-essai0123456789abcdefghijklmnopq";
+    await contexte.internalAdapter.createVerificationValue({ value: inscrit.id, identifier: identifiant, expiresAt: new Date(Date.now() + 86_400_000) });
+    const valeur = `${await createHMAC("SHA-256", "base64urlnopad").sign(SECRET, `${inscrit.id}!${identifiant}`)}!${identifiant}`;
+    const signe = encodeURIComponent(`${valeur}.${createHmac("sha256", SECRET).update(valeur).digest("base64")}`);
+    const { r, code } = await motDePasse(`${contexte.createAuthCookie("trust_device").name}=${signe}`);
+    expect(code).toBe(true);
+    expect(temoinConfiance(r)).toBe(false);
   });
 });
 

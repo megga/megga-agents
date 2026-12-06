@@ -5,7 +5,8 @@ import { TEXTE_ETAT } from "./pastille";
 
 /** L'habit d'un refus sous un champ des fenêtres des Réglages (toile, .ko-texte-2.ko-panne.kr-erreur) : 13 px, graisse normale, en
  * rouge, à 12 px du champ (la fenêtre espace de 20 px). */
-export const ERREUR_FENETRE = "-mt-2 text-[13px] leading-5 font-normal text-rouge";
+export const ERREUR_TEXTE = "text-[13px] leading-5 font-normal text-rouge";
+export const ERREUR_FENETRE = "-mt-2 " + ERREUR_TEXTE;
 
 export function ErreursChamps({ erreur, champs, fenetre = false }: {
   erreur: string | null;

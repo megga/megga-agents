@@ -10,7 +10,7 @@ import { lireJournal } from "@/lib/admin/journal";
 import { listerMembres } from "@/lib/admin/membres";
 import { optionsAuth } from "@/lib/auth";
 import type { Base, Valeur } from "@/lib/donnees/base";
-import { ECHECS_PREUVE_MAX, echecPreuve, reserverEssai } from "@/lib/auth";
+import { ECHECS_PREUVE_MAX, reserverEssai } from "@/lib/auth";
 import { PREUVE_ATTENDUE, PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -161,14 +161,6 @@ describe("la preuve d'un membre par le code reçu par e-mail", () => {
     expect(await session(c.cookie)).toBeNull();
   });
 
-  it("le compte des mauvais codes se fait dans la base : donnés ensemble, aucun ne se perd", async () => {
-    const c = await membreInscrit();
-    const jeton = (await session(c.cookie))!.session.token;
-    const comptes = await Promise.all(Array.from({ length: ECHECS_PREUVE_MAX }, () => echecPreuve(etat.db, jeton)));
-    expect([...comptes].sort()).toEqual([1, 2, 3, 4, 5]);
-    expect(await echecPreuve(etat.db, "jeton-inconnu")).toBeNull();
-  });
-
   it("l'essai d'un code se réserve dans la base : donnés ensemble, jamais plus de cinq passent", async () => {
     const c = await membreInscrit();
     const jeton = (await session(c.cookie))!.session.token;
@@ -206,6 +198,48 @@ describe("la preuve d'un membre par le code reçu par e-mail", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("l'e-mail et l'application comptent par la même règle : un essai en cours de l'application, puis un cinquième code par e-mail, ferment la session une fois", async () => {
+    const c = await membreInscrit();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", c.id);
+    const appels: string[] = [];
+    vi.stubEnv("CLONE_URL", "http://porte.test");
+    vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (appels.push(new URL(url).pathname), Response.json({ revoque: true }))));
+    try {
+      await appel(preuve, c.cookie, { geste: "envoyer" });
+      const code = dernierCode("chef@megga.test");
+      for (let i = 0; i < ECHECS_PREUVE_MAX - 1; i++) expect((await appel(preuve, c.cookie, { geste: "verifier", code: faux(code) })).status).toBe(400);
+      // Un code de l'application réserve le cinquième essai (/two-factor/verify-totp, crochet before) ; sa requête n'a pas
+      // encore fini, ou ne finira jamais.
+      const jeton = (await session(c.cookie))!.session.token;
+      expect(await reserverEssai(etat.db, jeton)).toBe(true);
+      const fin = await appel(preuve, c.cookie, { geste: "verifier", code: faux(code) });
+      expect([fin.status, await fin.json()]).toEqual([401, { erreur: TC.erreurCode }]);
+      expect(await session(c.cookie)).toBeNull();
+      expect(appels.filter((a) => a === "/interne/revoquer")).toHaveLength(1);
+      const fermees = (await lireJournal(etat.db, acces({ superadmin: true }), { page: 1 })).lignes.filter((l) => l.action === "compte.preuveFermee");
+      expect(fermees).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("un code de l'application et un cinquième code par e-mail donnés ensemble ferment la session, une seule fois au journal", async () => {
+    const c = await membreInscrit();
+    await appel(preuve, c.cookie, { geste: "envoyer" });
+    const code = dernierCode("chef@megga.test");
+    for (let i = 0; i < ECHECS_PREUVE_MAX - 1; i++) await appel(preuve, c.cookie, { geste: "verifier", code: faux(code) });
+    const api = etat.auth.api as unknown as Record<string, (o: { body?: unknown; headers: Headers }) => Promise<unknown>>;
+    await Promise.all([
+      // Sans l'application posée : TOTP_NOT_ENABLED, après avoir réservé son essai.
+      api.verifyTOTP({ body: { code: "000000" }, headers: new Headers({ cookie: c.cookie }) }).catch(() => null),
+      appel(preuve, c.cookie, { geste: "verifier", code: faux(code) }),
+    ]);
+    expect(await session(c.cookie)).toBeNull();
+    const fermees = (await lireJournal(etat.db, acces({ superadmin: true }), { page: 1 })).lignes.filter((l) => l.action === "compte.preuveFermee");
+    expect(fermees).toHaveLength(1);
   });
 
   it("cinq mauvais codes de l'application dans une session ouverte la ferment, une seule fois au journal", async () => {
