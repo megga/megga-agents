@@ -262,7 +262,7 @@ export const TA = {
     "compte.nom": "Changer son nom",
     "compte.motDePasse": "Changer son mot de passe",
     "compte.courriel": "Changer son e-mail", // nouveau
-    "compte.preuveFermee": "Session fermée après 5 codes faux", // nouveau, à valider par Julien
+    "compte.preuveFermee": "Session fermée après 5 codes faux", // nouveau, validé par Julien le 06.12.2026
     "compte.autresAppareils": "Déconnecter ses autres appareils",
     "compte.doubleAuthentification": "Activer sa double authentification",
     "compte.sansDoubleAuthentification": "Retirer sa double authentification",
@@ -991,12 +991,12 @@ export const TA = {
   ajouter: "Ajouter",
   // Les toasts d'après un geste et les mots des fenêtres des Réglages (toile Console MEGGA, Reglages.dc.html, 06.12.2026)
   zoom: "Zoom", // repris du logiciel du clone (TC.agents.zoom)
-  courrielChange: "E-mail changé.", // nouveau, à valider par Julien
-  cleSupprimee: "Clé d'accès supprimée.", // nouveau, à valider par Julien
-  regleSupprimee: "Règle supprimée.", // nouveau, à valider par Julien
-  destinationAjoutee: "Destination ajoutée.", // nouveau, à valider par Julien
-  destinationRetiree: "Destination retirée.", // nouveau, à valider par Julien
-  cleSignatureCourte: "Clé de signature", // nouveau, à valider par Julien
+  courrielChange: "E-mail changé.", // nouveau, validé par Julien le 06.12.2026
+  cleSupprimee: "Clé d'accès supprimée.", // nouveau, validé par Julien le 06.12.2026
+  regleSupprimee: "Règle supprimée.", // nouveau, validé par Julien le 06.12.2026
+  destinationAjoutee: "Destination ajoutée.", // nouveau, validé par Julien le 06.12.2026
+  destinationRetiree: "Destination retirée.", // nouveau, validé par Julien le 06.12.2026
+  cleSignatureCourte: "Clé de signature", // nouveau, validé par Julien le 06.12.2026
 
   // Le dossier d'un client, onglets Accès et Installation (lot D5) : ses comptes, ses jetons, ses clés, son pays, son installation
   gestesPour: (nom: string) => `Gestes pour ${nom}`,
