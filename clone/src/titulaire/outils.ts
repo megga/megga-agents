@@ -120,9 +120,9 @@ export type Carte =
   | { genre: "choix"; tache: string; rang?: number; choix_c?: string; question?: string; options?: string[]; etat?: "attend" | "choisie" | "close"; choisie?: number }
   /**
    * Une routine proposée dans la conversation (routines-proposees.ts). Gardée avec son identifiant seulement ; lue (lectures.ts)
-   * avec son titre, son agent, sa fréquence, sa prochaine occurrence (ISO), son état et sa borne.
+   * avec son titre, son agent, sa fréquence, le fuseau du titulaire, sa prochaine occurrence (ISO), son état et sa borne.
    */
-  | { genre: "routine"; id: number; titre?: string; agent?: number; frequence?: Frequence; prochaine?: string | null; etat?: "attente" | "acceptee" | "refusee" | "close"; borne?: "jour" | "mois" }
+  | { genre: "routine"; id: number; titre?: string; agent?: number; frequence?: Frequence; fuseau?: string; prochaine?: string | null; etat?: "attente" | "acceptee" | "refusee" | "close"; borne?: "jour" | "mois" }
   /** Le plafond des routines atteint quand le modèle en proposait une : aucune carte de routine, celle-ci à la place. */
   | { genre: "routines_pleines" };
 

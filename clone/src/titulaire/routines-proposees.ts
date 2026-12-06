@@ -201,10 +201,14 @@ export async function proposer(m: Magasin, ici: { tache: string; conversation: n
 
 // ---------- Lire ----------
 
-/** La carte telle que l'app la lit. Illisible ou effacée : close, sans titre. */
+/**
+ * La carte telle que l'app la lit, avec le fuseau du titulaire (celui de la config) : l'écran y lit l'heure et y recalcule la
+ * prochaine occurrence quand le titulaire change l'horaire. Illisible ou effacée : close, sans titre.
+ */
 export async function lireCarte(m: Magasin, id: number, maintenant = Date.now()): Promise<Carte> {
   const l = ligne(m, id);
-  if (!l) return { genre: "routine", id, titre: "", agent: 0, frequence: { jour: "00:00" }, prochaine: null, etat: "close" };
+  const fuseau = m.config().fuseau;
+  if (!l) return { genre: "routine", id, titre: "", agent: 0, frequence: { jour: "00:00" }, fuseau, prochaine: null, etat: "close" };
   let frequence: Frequence;
   let titre: string | null;
   try {
@@ -218,12 +222,12 @@ export async function lireCarte(m: Magasin, id: number, maintenant = Date.now())
   // En attente : calculée à la lecture ; acceptée : celle de la routine, tant qu'elle existe et tourne.
   const quand =
     etat === "attente"
-      ? prochainInstant(frequence, m.config().fuseau, maintenant)
+      ? prochainInstant(frequence, fuseau, maintenant)
       : etat === "acceptee" && l.routine !== null
         ? (m.sql<{ prochaine: number | null }>("SELECT prochaine FROM routines WHERE id = ?", l.routine)[0]?.prochaine ?? null)
         : null;
   return {
-    genre: "routine", id, titre: titre ?? "", agent: l.agent, frequence, prochaine: quand === null ? null : new Date(quand).toISOString(), etat,
+    genre: "routine", id, titre: titre ?? "", agent: l.agent, frequence, fuseau, prochaine: quand === null ? null : new Date(quand).toISOString(), etat,
     ...(l.borne === "jour" || l.borne === "mois" ? { borne: l.borne } : {}),
   };
 }

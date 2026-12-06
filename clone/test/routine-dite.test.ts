@@ -153,8 +153,9 @@ describe("la carte", () => {
     const r = await message(jeton, suite([proposer(LUNDI)]));
     expect(r.reponse).toBe("Fini.");
     expect(r.actions).toEqual([{ outil: "proposer_routine", decision: "agir" }]);
-    const prochaine = await vrai(titulaire, async (m) => new Date(prochainInstant(FREQ_LUNDI, m.config().fuseau, Date.now()) as number).toISOString());
-    const attendue = { genre: "routine", id: 1, titre: "Le point du lundi", agent: 1, frequence: FREQ_LUNDI, prochaine, etat: "attente" };
+    const fuseau = await vrai(titulaire, async (m) => m.config().fuseau);
+    const prochaine = new Date(prochainInstant(FREQ_LUNDI, fuseau, Date.now()) as number).toISOString();
+    const attendue = { genre: "routine", id: 1, titre: "Le point du lundi", agent: 1, frequence: FREQ_LUNDI, fuseau, prochaine, etat: "attente" };
     expect(r.cartes).toEqual([attendue]);
     expect(await cartes(jeton)).toEqual([attendue]);
     // Le modèle sait que la carte parle pour lui.
@@ -312,7 +313,7 @@ describe("accepter, refuser", () => {
     const r = await trancher(jeton, id, { decision: "accepter" });
     expect(r.statut).toBe(201);
     const [routine] = (await appel("/routines", jeton)).corps as Json[];
-    expect(r.corps).toEqual({ etat: "acceptee", carte: { genre: "routine", id, titre: "Le point du lundi", agent: 1, frequence: FREQ_LUNDI, prochaine: new Date(routine.prochaine).toISOString(), etat: "acceptee" } });
+    expect(r.corps).toEqual({ etat: "acceptee", carte: { genre: "routine", id, titre: "Le point du lundi", agent: 1, frequence: FREQ_LUNDI, fuseau: await vrai(titulaire, async (m) => m.config().fuseau), prochaine: new Date(routine.prochaine).toISOString(), etat: "acceptee" } });
     // La même routine, créée par la route.
     const { jeton: j2 } = await inscrire("routine-dite-accepter-route@exemple.fr");
     const directe = (await appel("/routines", j2, { agent: 1, titre: "Le point du lundi", consigne: "Fais-moi le point de la semaine.", frequence: FREQ_LUNDI })).corps as Json;
@@ -370,7 +371,7 @@ describe("accepter, refuser", () => {
     const { jeton, titulaire } = await inscrire("routine-dite-refuser@exemple.fr");
     const id = await proposee(jeton);
     const r = await trancher(jeton, id, { decision: "refuser" });
-    expect(r).toEqual({ statut: 200, corps: { etat: "refusee", carte: { genre: "routine", id, titre: "Le point du lundi", agent: 1, frequence: FREQ_LUNDI, prochaine: null, etat: "refusee" } } });
+    expect(r).toEqual({ statut: 200, corps: { etat: "refusee", carte: { genre: "routine", id, titre: "Le point du lundi", agent: 1, frequence: FREQ_LUNDI, fuseau: await vrai(titulaire, async (m) => m.config().fuseau), prochaine: null, etat: "refusee" } } });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM routines")).toEqual([{ n: 0 }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'routine'")).toEqual([{ n: 0 }]);
     expect(await lignes(titulaire, "SELECT consigne_c FROM routines_proposees")).toEqual([{ consigne_c: "" }]);
