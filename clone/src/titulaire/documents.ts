@@ -8,7 +8,8 @@
 //
 // Le fichier d'origine est gardé (documents_parts, des morceaux chiffrés de 1 Mio : une ligne de SQLite reste petite) et se
 // télécharge. Son texte est extrait ici, dans l'instance, sans aucun appel extérieur : PDF à couche texte, docx, texte brut,
-// Markdown, CSV. Une image (PNG, JPEG, WebP) est gardée sans texte. Le texte est découpé en morceaux, cherchés par leurs mots,
+// Markdown, CSV. Une image (PNG, JPEG, WebP) est gardée sans texte ; jointe à un message (lot H, pieces.ts), elle a pour texte
+// sa description par le modèle de vision maison. Le texte est découpé en morceaux, cherchés par leurs mots,
 // et par le sens une fois vectorisés (bge-m3 par la passerelle, une échéance « documents », dans le plafond du jour).
 //
 // Un document lu est un contenu reçu (moteur.ts) : les actions qui suivent attendent l'accord du titulaire, et la tâche ne
@@ -86,8 +87,10 @@ const TYPES = {
   "image/jpeg": "image",
   "image/webp": "image",
 } as const;
-type TypeRecu = keyof typeof TYPES;
-const estTypeRecu = (t: string): t is TypeRecu => Object.hasOwn(TYPES, t);
+export type TypeRecu = keyof typeof TYPES;
+export const estTypeRecu = (t: string): t is TypeRecu => Object.hasOwn(TYPES, t);
+/** Le genre d'un type reçu : pdf, docx, texte ou image. */
+export const genreDe = (t: TypeRecu) => TYPES[t];
 
 export const CHERCHER_DOCUMENTS = "chercher_documents";
 
@@ -100,7 +103,7 @@ const ou = {
 };
 
 /** Un fichier que l'instance ne sait pas lire, ou qu'elle refuse de lire (une bombe zip). */
-class Illisible extends Error {}
+export class Illisible extends Error {}
 
 export interface Document {
   id: number;
@@ -558,8 +561,11 @@ export async function textePdf(o: Uint8Array): Promise<string> {
   }
 }
 
-/** Le texte d'un fichier reçu, dans l'instance seulement ; une image n'en a pas. Illisible si ses octets ne sont pas son type. */
-async function extraire(o: Uint8Array<ArrayBuffer>, type: TypeRecu): Promise<string> {
+/**
+ * Le texte d'un fichier reçu, dans l'instance seulement ; une image n'en a pas. Illisible si ses octets ne sont pas son type.
+ * Les pièces jointes d'un message passent par ici aussi (pieces.ts).
+ */
+export async function extraire(o: Uint8Array<ArrayBuffer>, type: TypeRecu): Promise<string> {
   const genre = TYPES[type];
   const debut = (...b: number[]) => b.every((x, i) => o[i] === x);
   if (genre === "image") {
@@ -588,7 +594,7 @@ async function extraire(o: Uint8Array<ArrayBuffer>, type: TypeRecu): Promise<str
 }
 
 /** Le texte en morceaux qui se chevauchent, les blancs resserrés, et sa longueur gardée (bornée). */
-function decouper(texte: string): { morceaux: string[]; longueur: number } {
+export function decouper(texte: string): { morceaux: string[]; longueur: number } {
   const t = texte
     .replace(/\r\n?/g, "\n")
     .replace(/[^\S\n]+/g, " ")
@@ -607,7 +613,7 @@ function decouper(texte: string): { morceaux: string[]; longueur: number } {
 // ---------- Déposer, lire, supprimer ----------
 
 /** Le nom d'un fichier, sur une ligne, borné. */
-const nomPropre = (v: unknown) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/gu, " ").replace(/\s+/g, " ").trim() : "");
+export const nomPropre = (v: unknown) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/gu, " ").replace(/\s+/g, " ").trim() : "");
 
 const vue = (d: { id: number; agent: number; type: string; taille: number; origine: string; texte: number; cree_le: number }, nom: string): Document => ({
   id: d.id,
@@ -619,6 +625,91 @@ const vue = (d: { id: number; agent: number; type: string; taille: number; origi
   texte: d.texte > 0,
   le: new Date(d.cree_le).toISOString(),
 });
+
+/** Ce qu'un dépôt ajoute chez un agent : des documents, des octets, des morceaux de texte. */
+export interface Ajout {
+  documents: number;
+  octets: number;
+  morceaux: number;
+}
+
+/**
+ * La place qui manque pour un ajout chez un agent : la sienne (ses documents, leurs octets, leurs morceaux de texte, que la
+ * recherche parcourt tous) ou celle du compte (les octets de tous ses agents) ; null s'il y en a assez.
+ */
+export function placeManquante(m: Magasin, agent: number, a: Ajout): "agent" | "compte" | null {
+  if (
+    m.compte("SELECT COUNT(*) AS n FROM documents WHERE agent = ?", agent) + a.documents > BORNES_DOCUMENTS.documentsAgent ||
+    m.compte("SELECT COALESCE(SUM(taille), 0) AS n FROM documents WHERE agent = ?", agent) + a.octets > BORNES_DOCUMENTS.agent
+  )
+    return "agent";
+  if (m.compte("SELECT COALESCE(SUM(taille), 0) AS n FROM documents") + a.octets > BORNES_DOCUMENTS.titulaire) return "compte";
+  if (a.morceaux && m.compte("SELECT COUNT(*) AS n FROM morceaux WHERE agent = ?", agent) + a.morceaux > BORNES_DOCUMENTS.morceauxAgent) return "agent";
+  return null;
+}
+
+const refusPlace = (place: "agent" | "compte") => refus(413, place === "agent" ? "trop de documents pour cet agent" : "trop de documents pour ce compte", "fichier");
+
+/**
+ * Le numéro du prochain document, pris d'avance pour les données associées : les dépôts passent un à un (instance.ts,
+ * enSerie), et AUTOINCREMENT ne redonne jamais un numéro. Les pièces d'un message prennent les suivants (pieces.ts).
+ */
+export const prochainDocument = (m: Magasin) => (m.sql<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'documents'")[0]?.seq ?? 0) + 1;
+
+/** Un document prêt à écrire : chiffré pour son agent, sous un numéro pris d'avance ; rien n'est encore écrit. */
+export interface DocumentPret {
+  doc: number;
+  agent: number;
+  nom: string;
+  nomC: string;
+  type: TypeRecu;
+  taille: number;
+  sensible: boolean;
+  longueur: number;
+  parts: ArrayBuffer[];
+  textes: string[];
+}
+
+/** Chiffrer un document (son nom, son fichier en morceaux de 1 Mio, son texte découpé) sous le numéro `doc`. */
+export async function preparer(
+  m: Magasin,
+  agent: number,
+  doc: number,
+  f: { nom: string; type: TypeRecu; octets: Uint8Array; decoupe: { morceaux: string[]; longueur: number } },
+): Promise<DocumentPret> {
+  // Classé A au dépôt : son nom ou son texte porte une donnée sensible (classes.ts de la passerelle, les mêmes détecteurs).
+  const sensible = classer([f.nom, f.decoupe.morceaux.join("\n")], true).classe === "A";
+  const nomC = await m.c(f.nom, ou.nom(agent, doc));
+  const parts: ArrayBuffer[] = [];
+  for (let i = 0, rang = 0; i < f.octets.length; i += BORNES_DOCUMENTS.part, rang++)
+    parts.push((await m.cOctets(f.octets.slice(i, i + BORNES_DOCUMENTS.part), ou.part(agent, doc, rang))).buffer);
+  const textes: string[] = [];
+  for (const [rang, t] of f.decoupe.morceaux.entries()) textes.push(await m.c(t, ou.texte(agent, doc, rang)));
+  return { doc, agent, nom: f.nom, nomC, type: f.type, taille: f.octets.length, sensible, longueur: f.decoupe.longueur, parts, textes };
+}
+
+/** Écrire des documents prêts, tous ou aucun (une seule transaction), puis planifier leurs vecteurs. */
+export async function inscrire(m: Magasin, prets: DocumentPret[]): Promise<Document[]> {
+  const maintenant = Date.now();
+  m.ctx.storage.transactionSync(() => {
+    for (const d of prets) {
+      m.sql(
+        "INSERT INTO documents (id, agent, nom_c, type, taille, origine, sensible, texte, cree_le) VALUES (?, ?, ?, ?, ?, 'titulaire', ?, ?, ?)",
+        d.doc, d.agent, d.nomC, d.type, d.taille, d.sensible ? 1 : 0, d.longueur, maintenant,
+      );
+      for (const [rang, p] of d.parts.entries()) m.sql("INSERT INTO documents_parts (document, agent, rang, octets_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, p);
+      for (const [rang, t] of d.textes.entries()) m.sql("INSERT INTO morceaux (document, agent, rang, texte_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, t);
+    }
+  });
+  for (const d of prets) {
+    m.compter("documents_deposes");
+    m.compter("documents_octets", d.taille);
+    if (d.sensible) m.compter("documents_sensibles");
+  }
+  if (prets.some((d) => d.textes.length) && !m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'documents'"))
+    await m.planifier("documents", maintenant + BORNES_DOCUMENTS.delaiVecteurs);
+  return prets.map((d) => vue({ id: d.doc, agent: d.agent, type: d.type, taille: d.taille, origine: "titulaire", texte: d.textes.length, cree_le: maintenant }, d.nom));
+}
 
 /**
  * Déposer un fichier chez un agent : son nom, son type et ses octets, reçus tels quels de la porte (aucun base64). Le dépôt
@@ -634,12 +725,8 @@ export async function deposer(m: Magasin, agent: number, entree: { nom: unknown;
   if (entree.octets.length > BORNES_DOCUMENTS.fichier) return refus(413, "fichier trop grand", "fichier");
   // Un tampon à soi, de la taille du fichier (les octets reçus peuvent n'être qu'une vue d'un plus grand).
   const octets = entree.octets.byteOffset === 0 && entree.octets.byteLength === entree.octets.buffer.byteLength ? (entree.octets as Uint8Array<ArrayBuffer>) : entree.octets.slice();
-  if (
-    m.compte("SELECT COUNT(*) AS n FROM documents WHERE agent = ?", agent) >= BORNES_DOCUMENTS.documentsAgent ||
-    m.compte("SELECT COALESCE(SUM(taille), 0) AS n FROM documents WHERE agent = ?", agent) + octets.length > BORNES_DOCUMENTS.agent
-  )
-    return refus(413, "trop de documents pour cet agent", "fichier");
-  if (m.compte("SELECT COALESCE(SUM(taille), 0) AS n FROM documents") + octets.length > BORNES_DOCUMENTS.titulaire) return refus(413, "trop de documents pour ce compte", "fichier");
+  const place = placeManquante(m, agent, { documents: 1, octets: octets.length, morceaux: 0 });
+  if (place) return refusPlace(place);
 
   let texte: string;
   try {
@@ -648,36 +735,11 @@ export async function deposer(m: Magasin, agent: number, entree: { nom: unknown;
     m.compter(e instanceof Illisible && e.message === "bombe" ? "documents_bombes" : "documents_illisibles");
     return refus(400, "fichier illisible", "fichier");
   }
-  const { morceaux, longueur } = decouper(texte);
-  // La recherche parcourt tous les morceaux d'un agent : leur nombre est borné.
-  if (m.compte("SELECT COUNT(*) AS n FROM morceaux WHERE agent = ?", agent) + morceaux.length > BORNES_DOCUMENTS.morceauxAgent)
-    return refus(413, "trop de documents pour cet agent", "fichier");
-  // Classé A au dépôt : son nom ou son texte porte une donnée sensible (classes.ts de la passerelle, les mêmes détecteurs).
-  const sensible = classer([nom, morceaux.join("\n")], true).classe === "A";
-
-  // Le numéro du document, pris d'avance pour les données associées : les dépôts passent un à un (instance.ts, enSerie), et
-  // AUTOINCREMENT ne redonne jamais un numéro.
-  const doc = (m.sql<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'documents'")[0]?.seq ?? 0) + 1;
-  const nomC = await m.c(nom, ou.nom(agent, doc));
-  const parts: ArrayBuffer[] = [];
-  for (let i = 0, rang = 0; i < octets.length; i += BORNES_DOCUMENTS.part, rang++)
-    parts.push((await m.cOctets(octets.slice(i, i + BORNES_DOCUMENTS.part), ou.part(agent, doc, rang))).buffer);
-  const textes: string[] = [];
-  for (const [rang, t] of morceaux.entries()) textes.push(await m.c(t, ou.texte(agent, doc, rang)));
-  const maintenant = Date.now();
-  m.ctx.storage.transactionSync(() => {
-    m.sql(
-      "INSERT INTO documents (id, agent, nom_c, type, taille, origine, sensible, texte, cree_le) VALUES (?, ?, ?, ?, ?, 'titulaire', ?, ?, ?)",
-      doc, agent, nomC, type, octets.length, sensible ? 1 : 0, longueur, maintenant,
-    );
-    for (const [rang, p] of parts.entries()) m.sql("INSERT INTO documents_parts (document, agent, rang, octets_c) VALUES (?, ?, ?, ?)", doc, agent, rang, p);
-    for (const [rang, t] of textes.entries()) m.sql("INSERT INTO morceaux (document, agent, rang, texte_c) VALUES (?, ?, ?, ?)", doc, agent, rang, t);
-  });
-  m.compter("documents_deposes");
-  m.compter("documents_octets", octets.length);
-  if (sensible) m.compter("documents_sensibles");
-  if (textes.length && !m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'documents'")) await m.planifier("documents", maintenant + BORNES_DOCUMENTS.delaiVecteurs);
-  return { document: vue({ id: doc, agent, type, taille: octets.length, origine: "titulaire", texte: textes.length, cree_le: maintenant }, nom) };
+  const decoupe = decouper(texte);
+  const plus = placeManquante(m, agent, { documents: 0, octets: 0, morceaux: decoupe.morceaux.length });
+  if (plus) return refusPlace(plus);
+  const [document] = await inscrire(m, [await preparer(m, agent, prochainDocument(m), { nom, type, octets, decoupe })]);
+  return { document };
 }
 
 type LigneDocument = { id: number; agent: number; nom_c: string; type: string; taille: number; origine: string; texte: number; cree_le: number };
@@ -689,6 +751,16 @@ export async function lister(m: Magasin, agent: number): Promise<Document[] | nu
   const l: Document[] = [];
   // Un nom qui ne se déchiffre pas (une ligne abîmée) ne fait pas tomber la liste.
   for (const d of m.sql<LigneDocument>(`SELECT ${COLONNES} FROM documents WHERE agent = ? ORDER BY id DESC`, agent)) l.push(vue(d, await m.d(d.nom_c, ou.nom(d.agent, d.id)).catch(() => "")));
+  return l;
+}
+
+/** Les documents d'un agent parmi `ids`, dans leur ordre ; ceux qui n'existent plus, ou sont à un autre agent, n'y sont pas. */
+export async function parmi(m: Magasin, agent: number, ids: number[]): Promise<Document[]> {
+  const l: Document[] = [];
+  for (const id of ids) {
+    const d = m.sql<LigneDocument>(`SELECT ${COLONNES} FROM documents WHERE id = ? AND agent = ?`, id, agent)[0];
+    if (d) l.push(vue(d, await m.d(d.nom_c, ou.nom(d.agent, d.id)).catch(() => "")));
+  }
   return l;
 }
 

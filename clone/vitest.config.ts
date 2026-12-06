@@ -80,6 +80,8 @@ export default defineConfig(async () => ({
               MAISON_URL: "https://maison.exemple/maison/v1",
               MAISON_MODELE_PETIT: "petit",
               MAISON_MODELE_GRAND: "grand",
+              MAISON_MODELE_VISION: "vision",
+              PRIX_MAISON_VISION: "0.45,3.2,0.05",
               PRIX_LEGER: "0.1,0.5,0.01",
               PRIX_LEGER_LONG: "0.5,2.5,0.05",
               PRIX_STANDARD: "2,10,0.1",

@@ -17,6 +17,9 @@ import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
+import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
+import { estMultipart, lireMultipart, MARGE_MULTIPART } from "./porte/pieces";
+import type { Titulaire } from "./titulaire/instance";
 import { estTheme } from "./titulaire/theme";
 
 export { Titulaire } from "./titulaire/instance";
@@ -154,6 +157,41 @@ function nomEnTete(r: Request, max: number): string | null {
     return decodeURIComponent(brut);
   } catch {
     return null;
+  }
+}
+
+/** Le refus d'une pièce jointe (lot H, commun/pieces.ts) : son code, le champ, et la place de la pièce quand il la vise. */
+const refusDePiece = (x: RefusPiece) => reponse({ erreur: x.erreur, champ: x.champ, ...(x.rang === undefined ? {} : { rang: x.rang }) }, x.statut);
+
+/**
+ * Une demande avec des pièces jointes (lot H, commun/pieces.ts), au clone (l'agent 1) ou à l'un de ses agents : le corps
+ * multipart lu et borné avant d'être découpé, puis passé tel quel à l'instance, qui seule en tire le texte et les dépose. Le texte suit les
+ * règles du JSON ; vide, il faut au moins une pièce. Comme un dépôt de document, il compte dans les envois en cours.
+ */
+async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, titulaire: string, agent: number): Promise<Response> {
+  const enCours = envoisEnCours.get(titulaire) ?? 0;
+  if (enCours >= ENVOIS_SIMULTANES) return erreur("trop de messages : réessayez dans une minute", 429);
+  envoisEnCours.set(titulaire, enCours + 1);
+  try {
+    const octets = await lireOctets(r, BORNES_PIECES.total + MARGE_MULTIPART);
+    if (!octets) return refusDePiece(refusPiece("pieces_trop_lourdes"));
+    const lu = await lireMultipart(octets, r.headers.get("content-type") ?? "");
+    if ("erreur" in lu) return refusDePiece(lu);
+    if (!lu.pieces.length) {
+      const t = texte(lu.texte, "texte");
+      if (agent === 1) return reponse(await moi.message(t));
+      const x = await moi.messageAgent(agent, t);
+      return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+    }
+    const brut = typeof lu.texte === "string" ? lu.texte : "";
+    if (brut.length > 4000) throw new Refus("texte trop long");
+    const x = await moi.messagePieces(agent, brut.trim(), lu.pieces);
+    if ("statut" in x) return "champ" in x ? refusDePiece(x) : erreur(x.erreur, x.statut);
+    return reponse(x);
+  } finally {
+    const reste = (envoisEnCours.get(titulaire) ?? 1) - 1;
+    if (reste > 0) envoisEnCours.set(titulaire, reste);
+    else envoisEnCours.delete(titulaire);
   }
 }
 
@@ -790,6 +828,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       );
     }
     case "POST /messages":
+      // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant.
+      if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
     // La même demande en AG-UI (lot C du multi-agents) : qui travaille, outil par outil, puis la réponse ; seul le dernier
     // message du titulaire compte, comme pour l'accueil.
@@ -905,6 +945,7 @@ async function route(env: Env, r: Request): Promise<Response> {
       return l ? reponse(l) : erreur("agent introuvable", 404);
     }
     case "POST /agents/:id/messages": {
+      if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, id);
       const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }

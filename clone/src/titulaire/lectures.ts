@@ -15,6 +15,8 @@ import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
 import { etatQuestion } from "./reprise";
+import type { VuePiece } from "../../commun/pieces";
+import { piecesLues } from "./pieces";
 
 export async function portrait(m: Magasin, avecDecisions = true) {
   const faits = [];
@@ -248,7 +250,11 @@ export async function dossier(
 /** Les messages gardés au plus, pour chaque agent : au-delà, les plus anciens de cet agent s'effacent (conversations.ts). */
 export const ECHANGES_GARDES = 2000;
 
-export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: Carte[]; agent?: number };
+/**
+ * `pieces` : les pièces jointes au message du titulaire (lot H, pieces.ts), les documents de l'agent qu'elles sont devenues
+ * (numéro, nom, taille, type) ; un document supprimé depuis n'y est plus.
+ */
+export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: Carte[]; agent?: number; pieces?: VuePiece[] };
 
 /** Le fil ne remonte pas plus loin : au-delà, un échange n'est plus « récent » pour le clone. */
 const FIL_JOURS = 7;
@@ -260,13 +266,14 @@ const FIL_JOURS = 7;
  */
 export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false, agent: number | null = 1): Promise<Echange[]> {
   const filtre = `${agent === null ? "1" : "agent = ?"}${seulementFil ? ` AND fil = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : ""}`;
-  const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null; agent: number }>(
+  const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null; agent: number; pieces: string | null }>(
     avant ? `SELECT * FROM echanges WHERE ${filtre} AND id < ? ORDER BY id DESC LIMIT ?` : `SELECT * FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
     ...(agent === null ? [] : [agent]),
     ...(avant ? [avant, limite] : [limite]),
   );
   const l: Echange[] = [];
-  for (const e of lignes.reverse())
+  for (const e of lignes.reverse()) {
+    const pieces = e.auteur === "titulaire" ? await piecesLues(m, e.agent, e.pieces) : undefined;
     l.push({
       id: e.id,
       auteur: e.auteur as Echange["auteur"],
@@ -275,7 +282,9 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
       le: new Date(e.le).toISOString(),
       ...(e.cartes ? { cartes: await cartesLues(m, JSON.parse(e.cartes) as Carte[]) } : {}),
       ...(agent === null ? { agent: e.agent } : {}),
+      ...(pieces ? { pieces } : {}),
     });
+  }
   return l;
 }
 

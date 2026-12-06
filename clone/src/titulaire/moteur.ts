@@ -45,6 +45,12 @@ export interface Lu {
   aLuTiers: boolean;
   /** Un document du titulaire lu (lot D) : un contenu reçu ; la question à choix n'est plus offerte (lot G). */
   aLuDocuments?: boolean;
+  /**
+   * Une pièce jointe au message du titulaire (lot H, pieces.ts) : un contenu reçu comme un document lu, pour les décisions
+   * (une action qui suit attend l'accord, ni délégation, ni mémoire, ni question à choix). Le fil de la tâche reste gardé :
+   * le texte de la pièce y vit, chiffré, et une reprise le retrouve.
+   */
+  aLuPieces?: boolean;
 }
 
 /** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
@@ -319,6 +325,10 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;
   // Un document lu (lot D, choix de Julien : il vaut un contenu reçu) : la question à choix n'est plus offerte non plus.
   let aLuDocuments = t.dejaLu?.aLuDocuments ?? false;
+  // Une pièce jointe au message (lot H) : un contenu reçu dès le premier tour, sans toucher au fil gardé (garderFil).
+  const aLuPieces = t.dejaLu?.aLuPieces ?? false;
+  // Ce qui compte comme un contenu lu pour les décisions : un mail, l'agenda, un document, une pièce jointe.
+  const contenuLu = () => aLu || aLuPieces;
   const toursMax = t.toursMax ?? TOURS_MAX;
   let coupure: ResultatTache["coupure"];
   let depense = t.reprise?.depense ?? 0;
@@ -331,7 +341,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     }
     // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G). Une réponse d'un outil
     // tiers lue : la question n'est plus offerte non plus.
-    if (choix?.permis && (aLuTiers || aLuDocuments || (aLu && (await boiteConnue(m))))) {
+    if (choix?.permis && (aLuTiers || aLuDocuments || aLuPieces || (aLu && (await boiteConnue(m))))) {
       choix.permis = false;
       if (!choix.garder && !fil?.includes(`"${DEMANDER_CHOIX}"`)) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
     }
@@ -445,7 +455,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       }
       // Confier à un agent (lot B) : sa tâche tourne sous les mêmes gardes ; ce qu'il a lu passe à celle-ci.
       if (delegation && a.nom === delegation.outil.nom) {
-        const r = await delegation.executer(a, { ...t, id }, { aLu, aLuTiers }, route);
+        const r = await delegation.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers }, route);
         actions.push(...r.actions);
         aLu ||= r.lu.aLu;
         aLuTiers ||= r.lu.aLuTiers;
@@ -489,7 +499,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         for (const o of outilsDe(m, service).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
       }
       const ici = ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts;
-      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, aLu, aLuTiers, t.proposer, stop);
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop);
       actions.push(r.action);
       // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
       noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
@@ -545,7 +555,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   }
   const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison" };
   return {
-    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}) }, etat,
+    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),
   };
 }
