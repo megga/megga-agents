@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adresseEntreprises, dateCourte, initiales, prochaineFacture } from "@/lib/admin/entreprises";
+import { adresseEntreprises, dateCourte, depuisQuand, initiales, prochaineFacture } from "@/lib/admin/entreprises";
 
 // Les fonctions pures de l'écran Entreprises (lib/admin/entreprises.ts) : les adresses d'avant, les initiales, les dates.
 
@@ -45,5 +45,13 @@ describe("les dates de l'onglet Argent", () => {
     expect(prochaineFacture("annuel", "2026-03-10", "2026-11-10", "2026-12-06")).toBe("2027-03-10");
     expect(prochaineFacture("annuel", "2024-02-29", "2026-11-29", "2026-12-06")).toBe("2027-02-28");
     expect(prochaineFacture("mensuel", "", "illisible", "2026-12-06")).toBeNull();
+  });
+});
+
+describe("depuis quand une entreprise est en panne", () => {
+  it("lit l'heure du relevé en millisecondes : l'heure aujourd'hui, le jour avant", () => {
+    const maintenant = new Date("2026-12-06T19:30:00Z");
+    expect(depuisQuand(Date.parse("2026-12-06T13:02:00Z"), maintenant)).toBe("14:02");
+    expect(depuisQuand(Date.parse("2026-12-03T10:00:00Z"), maintenant)).toBe("03.12");
   });
 });

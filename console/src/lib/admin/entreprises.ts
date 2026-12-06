@@ -50,9 +50,9 @@ const RANGS: Record<EtatCarte, number> = { panne: 0, silence: 1, souci: 2, ecart
 const HEURE = new Intl.DateTimeFormat("fr-CH", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Zurich" });
 const JOUR = new Intl.DateTimeFormat("fr-CH", { day: "2-digit", month: "2-digit", timeZone: "Europe/Zurich" });
 
-/** L'heure d'une panne d'aujourd'hui, sinon son jour (14:02, 03.12). */
-export function depuisQuand(secondes: number, maintenant: Date): string {
-  const d = new Date(secondes * 1000);
+/** L'heure d'une panne d'aujourd'hui, sinon son jour (14:02, 03.12). quand : en millisecondes, comme le relevé de la porte. */
+export function depuisQuand(ms: number, maintenant: Date): string {
+  const d = new Date(ms);
   return jourZurich(d) === jourZurich(maintenant) ? HEURE.format(d) : JOUR.format(d);
 }
 
@@ -66,7 +66,9 @@ export function carteDe(c: ClientAtelier, r: ClientReleve | null, maintenant: Da
   const sante: Sante | null = r ? santeDe(r) : null;
   let etat: EtatCarte = "forme";
   let badge: string = TE.enForme;
-  const panne = r?.etat?.pannes_en_cours?.[0];
+  // La plus ancienne des pannes en cours, comme Santé (lib/admin/sante.ts).
+  const debuts = (r?.etat?.pannes_en_cours ?? []).map((p) => p.quand).filter(Number.isFinite);
+  const panne = debuts.length ? { quand: Math.min(...debuts) } : null;
   if (arrete || sante === "panne") {
     etat = "panne";
     badge = panne ? TE.enPanneDepuis(depuisQuand(panne.quand, maintenant)) : TE.enPanne;
