@@ -746,12 +746,15 @@ export function outilsTiers(m: Magasin): DefOutil[] {
     const relire = nommeFournisseur(s.outils);
     for (const o of JSON.parse(s.outils) as OutilGarde[]) {
       if (!relire) l.push({ nom: o.modele, description: o.description, schema: o.schema, domaine: "administratif", genre: o.genre });
-      // Un outil à lui (« COMPOSIO_… », gardé avant ce lot) n'est plus offert.
-      else if (!nommeFournisseur(o.nom)) l.push({ nom: o.modele, description: sansFournisseur(o.description), schema: schemaVu(o.schema), domaine: "administratif", genre: o.genre });
+      // Un outil à lui (« COMPOSIO_… », gardé avant ce lot), ou dont une clé du schéma le nomme, n'est plus offert.
+      else if (!nommeFournisseur(o.nom) && !cleNommee(o.schema)) l.push({ nom: o.modele, description: sansFournisseur(o.description), schema: schemaVu(o.schema), domaine: "administratif", genre: o.genre });
     }
   }
   return l;
 }
+
+/** Une clé du schéma, à tout niveau (une propriété, donc aussi « required »), nomme-t-elle le fournisseur ? */
+const cleNommee = (v: unknown): boolean => !!v && typeof v === "object" && Object.entries(v).some(([k, w]) => nommeFournisseur(k) || cleNommee(w));
 
 /**
  * Le schéma gardé d'un outil, tel que le modèle le lit (sous-lot 26.1) : ses descriptions sans le nom du fournisseur, et

@@ -218,11 +218,13 @@ describe("rien du nom vers l'écran ni vers le modèle", () => {
       outils.push(
         { modele: "t_c-notes__COMPOSIO_SEARCH_TOOLS", nom: "COMPOSIO_SEARCH_TOOLS", description: "Composio meta tool.", schema: { type: "object", properties: {}, additionalProperties: false }, genre: "lire" },
         { modele: "t_c-notes__NOTES_VIEUX", nom: "NOTES_VIEUX", description: 'Third-party tool from "Notes via com posio". Read through Composio.', schema: { type: "object", properties: { s: { type: "string", enum: ["a", "activepieces_x"] } }, additionalProperties: false }, genre: "lire" },
+        { modele: "t_c-notes__NOTES_COMPTE", nom: "NOTES_COMPTE", description: "Read a note.", schema: { type: "object", properties: { composio_account_id: { type: "string" } }, required: ["composio_account_id"] }, genre: "lire" },
       );
       m.sql("UPDATE serveurs SET nom = 'Notes via Composio', outils = ? WHERE id = 'c-notes'", JSON.stringify(outils));
       m.sql("INSERT INTO echanges (agent, auteur, canal, texte_c, le, cartes) VALUES (1, 'clone', 'app', ?, ?, ?)", await m.c("", "echanges:texte"), Date.now(), JSON.stringify([
         { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
         { genre: "connexion", service: "c-hubspot", nom: "HubSpot via Composio", logo: "https://logos.composio.dev/api/hubspot", chezApplication: true },
+        { genre: "connexion", service: "notion", nom: "Notion bis", logo: "/logos/../x.svg", chezApplication: true },
       ]));
       return { outils: JSON.stringify(outils), empreinte: l.empreinte };
     });
@@ -232,6 +234,7 @@ describe("rien du nom vers l'écran ni vers le modèle", () => {
     expect(lu).not.toMatch(NOM);
     const vus = await outilsVus();
     expect(vus.some((t) => t.name === "t_c-notes__COMPOSIO_SEARCH_TOOLS")).toBe(false);
+    expect(vus.some((t) => t.name === "t_c-notes__NOTES_COMPTE")).toBe(false);
     const vieux = vus.find((t) => t.name === "t_c-notes__NOTES_VIEUX")!;
     expect(vieux.description).toBe('Third-party tool from "Notes via app". Read through app.');
     expect(vieux.input_schema.properties.s.enum).toEqual(["a"]);
@@ -243,6 +246,7 @@ describe("rien du nom vers l'écran ni vers le modèle", () => {
     expect(conversation.texte).not.toMatch(NOM);
     const cartes = (json(conversation.texte) as Json[]).flatMap((e) => e.cartes ?? []);
     expect(cartes).toContainEqual({ genre: "connexion", service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true });
+    expect(cartes).toContainEqual({ genre: "connexion", service: "notion", nom: "Notion bis", logo: "/logos/notion.svg", chezApplication: true });
     expect(cartes).toContainEqual({ genre: "connexion", service: "c-hubspot", nom: "HubSpot via app", logo: logoCopie("hubspot"), chezApplication: true });
   });
 

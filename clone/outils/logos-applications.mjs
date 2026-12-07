@@ -71,7 +71,7 @@ const PNG_INTEGRE = /^data:image\/png;base64,[A-Za-z0-9+/=\s]+$/;
  */
 const URL_INTERNE = /^url\(\s*(["']?)#[A-Za-z0-9_.:-]+\1\s*\)/i;
 function valeurSure(v) {
-  if (/@|image-set\s*\(|expression\s*\(|javascript:|vbscript:|data:/i.test(v)) return false;
+  if (/@|image-set\s*\(|image\s*\(|src\s*\(|expression\s*\(|javascript:|vbscript:|data:/i.test(v)) return false;
   for (const m of v.matchAll(/url\s*\(/gi)) if (!URL_INTERNE.test(v.slice(m.index))) return false;
   return true;
 }
@@ -87,7 +87,7 @@ const NOM_XML = /^[A-Za-z_][A-Za-z0-9._-]*(?::[A-Za-z_][A-Za-z0-9._-]*)?/;
  * Rend le texte gardé, ou null.
  */
 export function svgPropre(t) {
-  if (t.includes("&") || t.includes("\\")) return null;
+  if (t.includes("&") || t.includes("\\") || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(t)) return null;
   const retraits = []; // [début, fin) des morceaux d'éditeur à retirer
   let i = 0;
   const espaces = () => {
@@ -106,6 +106,8 @@ export function svgPropre(t) {
   if (t.startsWith("<?xml", i)) {
     const f = t.indexOf("?>", i);
     if (f < 0 || !/^<\?xml(\s+(version|encoding|standalone)\s*=\s*("[A-Za-z0-9._-]*"|'[A-Za-z0-9._-]*'))*\s*$/.test(t.slice(i, f))) return null;
+    // Un seul encodage admis : l'UTF-8, dans lequel le fichier est lu.
+    for (const e of t.slice(i, f).matchAll(/encoding\s*=\s*["']([^"']*)["']/g)) if (!/^utf-8$/i.test(e[1])) return null;
     i = f + 2;
   }
   if (!commentaires()) return null;
@@ -119,8 +121,10 @@ export function svgPropre(t) {
     const texte = t.slice(i, lt);
     if (texte.trim()) {
       const parent = pile.at(-1);
-      if (!parent || !AVEC_TEXTE.has(parent.nom) || (parent.nom === "style" && !valeurSure(texte))) return null;
+      if (!parent || !AVEC_TEXTE.has(parent.nom)) return null;
     }
+    // La feuille de style jugée entière, à sa fermeture : le navigateur recolle ses morceaux (autour d'un commentaire).
+    if (pile.at(-1)?.brut === "style") pile.at(-1).texte += texte;
     i = lt;
     if (t.startsWith("<!--", i)) {
       if (!commentaires()) return null;
@@ -129,7 +133,7 @@ export function svgPropre(t) {
     if (t.startsWith("</", i)) {
       const m = /^<\/([A-Za-z_][A-Za-z0-9._:-]*)\s*>/.exec(t.slice(i, i + 200));
       const ouvert = pile.pop();
-      if (!m || !ouvert || m[1] !== ouvert.brut) return null;
+      if (!m || !ouvert || m[1] !== ouvert.brut || (ouvert.brut === "style" && !valeurSure(ouvert.texte))) return null;
       i += m[0].length;
       if (ouvert.retire !== undefined && !pile.some((x) => x.retire !== undefined)) retraits.push([ouvert.retire, i]);
       continue;
@@ -148,6 +152,8 @@ export function svgPropre(t) {
     const dansEditeur = editeur || pile.some((x) => x.retire !== undefined);
     if (!dansEditeur && (prefixe !== null || !ELEMENTS.has(nom))) return null;
     if (!racine && nom !== "svg") return null;
+    // Aucun élément dans style, title ou desc : ni balise qui couperait leur texte, ni élément d'éditeur retiré qui le recollerait.
+    if (AVEC_TEXTE.has(pile.at(-1)?.brut)) return null;
     const vus = new Set();
     let ferme = false;
     for (;;) {
@@ -209,7 +215,7 @@ export function svgPropre(t) {
     // Une image sans son PNG intégré n'est rien.
     if (!dansEditeur && nom === "image" && !(vus.has("href") || vus.has("xlink:href"))) return null;
     racine = true;
-    const element = { brut, nom, ...(editeur && !pile.some((x) => x.retire !== undefined) ? { retire: debut } : {}) };
+    const element = { brut, nom, texte: "", ...(editeur && !pile.some((x) => x.retire !== undefined) ? { retire: debut } : {}) };
     if (ferme) {
       if (element.retire !== undefined) retraits.push([debut, i]);
       continue;
