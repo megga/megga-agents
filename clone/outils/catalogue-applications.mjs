@@ -48,7 +48,14 @@ export const contenu = (applications, date) =>
 
 async function lire(cle, chemin) {
   const r = await fetch(`${URL_API}${chemin}`, { headers: { "x-api-key": cle, accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(30_000) });
-  if (!r.ok) throw new Error(`Le catalogue a répondu ${r.status} pour ${chemin.split("?")[0]}`);
+  if (!r.ok) {
+    // La raison donnée par le fournisseur (son code d'erreur, jamais la clé) : une clé inconnue, d'un autre genre, expirée.
+    const raison = await r
+      .json()
+      .then((c) => (typeof c?.error?.slug === "string" ? c.error.slug.replace(/[^A-Za-z0-9_]/g, "").slice(0, 60) : ""))
+      .catch(() => "");
+    throw new Error(`Le catalogue a répondu ${r.status}${raison ? ` (${raison})` : ""} pour ${chemin.split("?")[0]}`);
+  }
   return r.json();
 }
 

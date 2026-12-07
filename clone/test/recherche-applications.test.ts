@@ -155,6 +155,12 @@ describe("la recherche par nom (fonction pure)", () => {
 
   it("la copie gardée dans le dépôt est lisible, et chaque entrée a un nom court valable", () => {
     for (const a of APPLICATIONS_BOUTON) expect(a.slug).toMatch(/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/);
+    // La copie livrée : une application courante s'y trouve par son nom ; une boîte mail et un service du catalogue, jamais.
+    const livree: Sources = { catalogue: CATALOGUE, cles: [], bouton: APPLICATIONS_BOUTON };
+    expect(voie("HubSpot", livree)).toBe("bouton:hubspot");
+    expect(voie("Slack", livree)).toBe("bouton:slack");
+    expect(voie("Gmail", livree)).toBe("directe");
+    expect(voie("Notion", livree)).toBe("catalogue:notion");
   });
 });
 
@@ -184,7 +190,9 @@ const chezFournisseur = async () => (await journal()).filter((x) => x.hote === "
 beforeEach(async () => {
   await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
   await env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify({ defaut: true }) });
-  APPLICATIONS_BOUTON.push(...JEU);
+  // Seulement ce que la copie livrée n'a pas déjà : une application en double serait un choix, pas une carte.
+  const deja = new Set(APPLICATIONS_BOUTON.map((a) => a.slug));
+  APPLICATIONS_BOUTON.push(...JEU.filter((a) => !deja.has(a.slug)));
 });
 afterEach(() => {
   APPLICATIONS_BOUTON.splice(0, APPLICATIONS_BOUTON.length, ...APPLICATIONS_BOUTON.filter((a) => !JEU.includes(a)));
