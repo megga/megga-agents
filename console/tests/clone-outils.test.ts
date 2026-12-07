@@ -181,13 +181,13 @@ describe("le retour de l'éditeur", () => {
     expect((await revenir("?code=abc&state=e")).headers.get("location")).toBe("https://app.megga.ai/connexion");
   });
 
-  // Composio (lot C4.6c du clone) revient à la même adresse : l'état du clone dans « composio », puis « status » et
+  // Composio (lot C4.6c du clone) revient à la même adresse : l'état du clone dans « application », puis « status » et
   // « connected_account_id » que Composio ajoute. Ni code ni « state ».
   const ETAT = "e".repeat(32);
   const branche = "https://app.megga.ai/clone/reglages/applications?outils=branche";
   const refuse = "https://app.megga.ai/clone/reglages/applications?outils=refuse";
   it("Composio : l'état, le compte et le statut à la porte, puis Mes comptes", async () => {
-    const r = await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc-123`);
+    const r = await revenir(`?application=${ETAT}&status=success&connected_account_id=ca_abc-123`);
     expect(r.status).toBe(303);
     expect(r.headers.get("location")).toBe(branche);
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/applications/retour", corps: { etat: ETAT, compte: "ca_abc-123", statut: "success" } }]);
@@ -197,11 +197,11 @@ describe("le retour de l'éditeur", () => {
     // La porte refuse tout retour qui n'est pas une réussite (400) : l'essai est clos, le compte retiré chez Composio.
     porte.statut = 400;
     porte.reponse = { erreur: "application : connexion refusée" };
-    expect((await revenir(`?composio=${ETAT}&status=failed`)).headers.get("location")).toBe(refuse);
-    expect((await revenir(`?composio=${ETAT}`)).headers.get("location")).toBe(refuse);
-    expect((await revenir(`?composio=${ETAT}&status=SUCCESS&connected_account_id=ca_abc`)).headers.get("location")).toBe(refuse);
+    expect((await revenir(`?application=${ETAT}&status=failed`)).headers.get("location")).toBe(refuse);
+    expect((await revenir(`?application=${ETAT}`)).headers.get("location")).toBe(refuse);
+    expect((await revenir(`?application=${ETAT}&status=SUCCESS&connected_account_id=ca_abc`)).headers.get("location")).toBe(refuse);
     // Un compte qui n'en est pas un ne part jamais.
-    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=..%2Fautre`)).headers.get("location")).toBe(refuse);
+    expect((await revenir(`?application=${ETAT}&status=success&connected_account_id=..%2Fautre`)).headers.get("location")).toBe(refuse);
     expect(porte.appels.map((a) => a.corps)).toEqual([
       { etat: ETAT, compte: "", statut: "failed" },
       { etat: ETAT, compte: "", statut: "failed" },
@@ -211,9 +211,17 @@ describe("le retour de l'éditeur", () => {
     expect(porte.appels.every((a) => a.chemin === "/applications/retour")).toBe(true);
   });
 
+  // Sous-lot 26.1 : le relais n'écrit plus que « application » ; un lien ouvert avant porte encore « composio », lu le temps
+  // que ces liens échoient.
+  it("l'ancien paramètre « composio » : lu encore, comme le nouveau", async () => {
+    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe(branche);
+    expect((await revenir("?composio=court&status=success")).headers.get("location")).toBe(refuse);
+    expect(porte.appels).toEqual([{ methode: "POST", chemin: "/applications/retour", corps: { etat: ETAT, compte: "ca_abc", statut: "success" } }]);
+  });
+
   it("parti d'une carte de la conversation : retour sur cette carte, et le témoin s'efface", async () => {
     const avec = (q: string, carte = "c-notes") => retour(new Request(`https://app.megga.ai/api/clone/outils${q}`, { headers: { cookie: `autre=1; clone-retour-outils=conversation.${carte}` } }));
-    const r = await avec(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`);
+    const r = await avec(`?application=${ETAT}&status=success&connected_account_id=ca_abc`);
     expect(r.headers.get("location")).toBe("https://app.megga.ai/clone?outils=branche&service=c-notes");
     expect(r.headers.get("set-cookie")).toBe("clone-retour-outils=; Path=/api/clone/outils; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
     expect((await avec("?error=access_denied&state=e", "notion")).headers.get("location")).toBe("https://app.megga.ai/clone?outils=refuse&service=notion");
@@ -226,29 +234,29 @@ describe("le retour de l'éditeur", () => {
   });
 
   it("Composio : un état qui n'en est pas un ne va pas à la porte ; une panne se dit ; sans session, la connexion", async () => {
-    expect((await revenir("?composio=court&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
-    expect((await revenir("?composio=&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
+    expect((await revenir("?application=court&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
+    expect((await revenir("?application=&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
     expect(porte.appels).toEqual([]);
     // Composio en panne (502 à la porte) ou la porte elle-même : un souci, pas un refus.
     porte.statut = 502;
-    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=erreur");
-    // « composio » présent : jamais pris pour le retour d'un éditeur, même avec un code.
+    expect((await revenir(`?application=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=erreur");
+    // « application » présent : jamais pris pour le retour d'un éditeur, même avec un code.
     porte.statut = 200;
     porte.appels.length = 0;
-    await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc&code=abc&state=etat-1`);
+    await revenir(`?application=${ETAT}&status=success&connected_account_id=ca_abc&code=abc&state=etat-1`);
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/applications/retour"]);
     etat.titulaire = null;
     porte.appels.length = 0;
-    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/connexion");
+    expect((await revenir(`?application=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/connexion");
     expect(porte.appels).toEqual([]);
   });
 });
 
 describe("les cartes de la conversation", () => {
-  it("seulement une application à connecter, bien formée ; un logo seulement de Composio", () => {
+  it("seulement une application à connecter, bien formée ; un logo seulement de notre domaine (sous-lot 26.1)", () => {
     expect(
       cartesConnexion([
-        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+        { genre: "connexion", service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true },
         { genre: "connexion", service: "c-notes", nom: " Notes ", logo: "https://pirate.example/notes.png" },
         { genre: "connexion", service: "notion", nom: "Notion encore" },
         { genre: "compte", service: "google" },
@@ -257,12 +265,15 @@ describe("les cartes de la conversation", () => {
         null,
       ]),
     ).toEqual([
-      { service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+      { service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true },
       { service: "c-notes", nom: "Notes" },
     ]);
     expect(cartesConnexion("x")).toEqual([]);
     expect(cartesConnexion(undefined)).toEqual([]);
-    for (const u of ["http://logos.composio.dev/api/x", "https://logos.composio.dev.pirate.example/x", "https://a:b@logos.composio.dev/x", "javascript:alert(1)", 3]) expect(logoAdmis(u)).toBeNull();
+    // Plus aucune adresse du fournisseur, ni ailleurs ; seulement un fichier de /logos/, sans détour.
+    for (const u of ["https://logos.composio.dev/api/notion", "http://logos.composio.dev/api/x", "https://app.megga.ai/logos/notion.svg", "//pirate.example/logos/x.svg", "/logos/../x.svg", "/logos/x.svg?a", "/logos/x.html", "/logos/X.svg", "javascript:alert(1)", 3])
+      expect(logoAdmis(u)).toBeNull();
+    expect(logoAdmis("/logos/google_sheets.png")).toBe("/logos/google_sheets.png");
   });
 });
 

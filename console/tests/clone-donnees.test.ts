@@ -352,7 +352,7 @@ describe("la conversation dans l'app", () => {
 
   it("un message : ses cartes d'applications à connecter reviennent avec la réponse, relues ; aucune autre", async () => {
     porte.cartes = [
-      { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+      { genre: "connexion", service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true },
       { genre: "connexion", service: "c-x", nom: "X", logo: "https://pirate.example/x.png" },
       { genre: "compte", service: "gmail" },
       { genre: "connexion", service: "../y", nom: "Y" },
@@ -361,7 +361,7 @@ describe("la conversation dans l'app", () => {
     expect(await r.json()).toEqual({
       reponse: "Bonjour Ondine.",
       cartes: [
-        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+        { genre: "connexion", service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true },
         { genre: "connexion", service: "c-x", nom: "X" },
       ],
     });

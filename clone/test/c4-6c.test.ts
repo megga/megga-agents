@@ -46,7 +46,7 @@ async function brancherNotes(jeton: string) {
   const r = await appel("/applications", jeton, { slug: "notes" });
   expect(r.statut).toBe(200);
   const compte = new URL(r.corps.url).pathname.split("ln_")[1];
-  const etat = new URLSearchParams(JSON.parse((await chezComposio()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!.corps).callback_url.split("?")[1]).get("composio")!;
+  const etat = new URLSearchParams(JSON.parse((await chezComposio()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!.corps).callback_url.split("?")[1]).get("application")!;
   return { compte, etat, retour: (statut = "success", c = compte) => appel("/applications/retour", jeton, { etat, compte: c, statut }) };
 }
 
@@ -54,7 +54,7 @@ describe("brancher une application (C4.6c)", () => {
   it("le catalogue de Composio, le lien au nom d'un identifiant opaque, le compte relu au retour, les outils gardés", async () => {
     const { jeton, titulaire } = await inscrire("c46c-brancher@exemple.fr");
     const cat = (await appel("/applications?recherche=no", jeton)).corps;
-    expect(cat).toEqual({ applications: [{ slug: "notes", nom: "Notes", description: "Notes app.", logo: "https://logos.example/notes.png", etat: "non_branche" }] });
+    expect(cat).toEqual({ applications: [{ slug: "notes", nom: "Notes", description: "Notes app.", etat: "non_branche" }] });
     const { compte, retour } = await brancherNotes(jeton);
     // Rien du titulaire ne part chez Composio : ni son nom, ni son adresse, ni son identifiant chez MEGGA.
     const parti = JSON.stringify(await chezComposio());

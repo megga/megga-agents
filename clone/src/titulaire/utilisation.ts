@@ -9,6 +9,7 @@
 import { AGENDA, type Fournisseur, MAIL } from "../../commun/relais";
 import { applicationCle } from "../../commun/applications";
 import { CATALOGUE, LOGO_DE, logoDe } from "../../commun/tiers";
+import { logoCopie } from "../../commun/logos";
 import { NOMS } from "./comptes";
 import type { Magasin } from "./magasin";
 
@@ -120,11 +121,9 @@ function nomDe(id: string, tiers: Map<string, string>): string {
  * ou celui d'une application à clé (au même endroit).
  */
 function logoTiers(id: string): string | undefined {
-  if (id.startsWith("c-")) return `https://logos.composio.dev/api/${id.slice(2)}`;
-  if (id.startsWith("k-")) {
-    const a = applicationCle(id.slice(2));
-    return a ? `https://logos.composio.dev/api/${a.logo}` : undefined;
-  }
+  // Les copies sur notre domaine (commun/logos.ts, sous-lot 26.1) : jamais une adresse du fournisseur.
+  if (id.startsWith("c-")) return logoCopie(id.slice(2));
+  if (id.startsWith("k-")) return logoCopie(applicationCle(id.slice(2))?.logo);
   return Object.hasOwn(LOGO_DE, id) ? logoDe(id) : undefined;
 }
 

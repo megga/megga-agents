@@ -204,10 +204,10 @@ describe("proposer de connecter une application par son nom", () => {
     for (const service of ["Bexio", "bexio", "BEXIO"]) {
       const r = await message(jeton, { service });
       expect(r.actions).toEqual([{ outil: "proposer_connexion", decision: "lu" }]);
-      expect(r.cartes).toEqual([{ genre: "connexion", service: "c-bexio", nom: "Bexio", logo: "https://logos.composio.dev/api/bexio", chezApplication: true }]);
+      expect(r.cartes).toEqual([{ genre: "connexion", service: "c-bexio", nom: "Bexio", chezApplication: true }]);
     }
     expect((await message(jeton, { service: "monday.com" })).cartes).toEqual([
-      { genre: "connexion", service: "c-monday", nom: "Monday", logo: "https://logos.composio.dev/api/monday", chezApplication: true },
+      { genre: "connexion", service: "c-monday", nom: "Monday", logo: "/logos/monday.svg", chezApplication: true },
     ]);
     expect(await chezFournisseur()).toEqual([]);
   });
@@ -222,7 +222,7 @@ describe("proposer de connecter une application par son nom", () => {
   it("hors de la copie : la recherche en direct en dernier, comparée de la même façon", async () => {
     const { jeton } = await inscrire("recherche-direct@exemple.fr");
     const r = await message(jeton, { service: "NOTES" });
-    expect(r.cartes).toEqual([{ genre: "connexion", service: "c-notes", nom: "Notes", logo: "https://logos.example/notes.png", chezApplication: true }]);
+    expect(r.cartes).toEqual([{ genre: "connexion", service: "c-notes", nom: "Notes", chezApplication: true }]);
     expect(await chezFournisseur()).toEqual(["GET /toolkits"]);
     // La demande relue part encodée dans la recherche, jamais le texte du modèle tel quel.
     const q = new URLSearchParams(((await journal()).find((x) => x.hote === "composio.example") as Ligne & { q: string }).q);

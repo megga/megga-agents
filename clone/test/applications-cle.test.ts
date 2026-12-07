@@ -248,7 +248,7 @@ describe("proposer de connecter", () => {
     expect(description).toContain("k-notion (Notion: pages, databases, comments)");
     expect(description).toContain("k-stripe (Stripe: ");
     const r = await outil(jeton, "proposer_connexion", { service: "notion" });
-    expect(r.cartes).toContainEqual({ genre: "connexion", service: "k-notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", parCle: true });
+    expect(r.cartes).toContainEqual({ genre: "connexion", service: "k-notion", nom: "Notion", logo: "/logos/notion.svg", parCle: true });
     // Une fois branchée, elle n'est plus proposée.
     await appel("/applications/cle", jeton, { application: "notion", cle: NOTION });
     expect(await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposeur(m)?.description ?? "")).not.toContain("k-notion");
@@ -270,7 +270,7 @@ describe("proposer de connecter", () => {
       m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, services) VALUES ('t-k', 'titulaire', 'standard', 'finie', 5, ?, ?)", Date.now(), JSON.stringify(["k-stripe"]));
       return (await import("../src/titulaire/utilisation")).utilisation(m);
     });
-    expect(u.services).toContainEqual(expect.objectContaining({ id: "k-stripe", nom: "Stripe", logo: "https://logos.composio.dev/api/stripe" }));
+    expect(u.services).toContainEqual(expect.objectContaining({ id: "k-stripe", nom: "Stripe", logo: "/logos/stripe.svg" }));
   });
 
   it("un spécialiste voit l'application à clé par son nom court", () => {
