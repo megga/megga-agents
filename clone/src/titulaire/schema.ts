@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 24;
+export const VERSION_SCHEMA = 25;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -102,6 +102,18 @@ export const MIGRATIONS: Record<number, string[]> = {
   // La recherche dans le passé de la conversation (conversations.ts) : le vecteur de chaque échange, et s'il peut être rendu.
   // Les échanges d'avant restent cherchables par leurs mots ; l'échéance « conversations » calcule leur vecteur.
   24: ["ALTER TABLE echanges ADD COLUMN v_c TEXT", "ALTER TABLE echanges ADD COLUMN cherche INTEGER NOT NULL DEFAULT 1"],
+  // Tous les outils (sous-lot 26.2) : une ligne par outil, dans une table neuve (SCHEMA). Les listes gardées et celles qui
+  // attendent un accord y sont recopiées outil par outil ; serveurs.attente ne garde plus que l'empreinte de la liste en
+  // attente, serveurs.outils plus rien. Rejouée, elle ne change rien (l'attente n'est relue que si elle est encore en JSON).
+  // Les vecteurs viendront de l'échéance « outils » : jusque-là, la recherche se fait par les mots. Une attente d'avant est
+  // une pause (ajouts à 0) : le serveur reste en pause.
+  25: [
+    "ALTER TABLE serveurs ADD COLUMN ajouts INTEGER NOT NULL DEFAULT 0",
+    "INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important) SELECT s.id, 'gardee', json_extract(j.value, '$.modele'), j.value, 0 FROM serveurs s, json_each(s.outils) j WHERE json_valid(s.outils) AND j.type = 'object'",
+    "INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important) SELECT s.id, 'attente', json_extract(j.value, '$.modele'), j.value, 0 FROM serveurs s, json_each(s.attente, '$.outils') j WHERE s.attente LIKE '{%' AND json_valid(s.attente) AND j.type = 'object'",
+    "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
+    "UPDATE serveurs SET outils = '[]'",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -146,6 +158,7 @@ export const PREUVES: [number, string, string][] = [
   [21, "echanges", "agent"],
   [22, "taches", "arret_le"],
   [23, "echanges", "v_c"],
+  [24, "serveurs", "ajouts"],
 ];
 
 export const SCHEMA = `
@@ -308,13 +321,24 @@ CREATE TABLE IF NOT EXISTS sources (
   estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL);
 
 -- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
--- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; outils : la
--- liste gardée (noms, descriptions bornées, schémas, genres), publique, sans donnée du titulaire ; attente : en pause, la
--- nouvelle liste annoncée et son empreinte, que le titulaire accepte telle qu'il l'a vue. C4.6b : etat a_rebrancher (la
+-- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; attente : en
+-- pause, l'empreinte de la nouvelle liste annoncée, que le titulaire accepte telle qu'il l'a vue ; ajouts : 1 si elle n'ajoute
+-- que des outils à la liste gardée (le serveur reste actif, ses outils ajoutés attendent l'accord), 0 si c'est une pause
+-- (sous-lot 26.2, choix de Julien : « ajouts en attente »). Les deux listes sont dans
+-- serveur_outils, un outil par ligne (sous-lot 26.2) ; outils n'est plus écrit (« [] »). C4.6b : etat a_rebrancher (la
 -- connexion retirée chez l'éditeur) ; connexion_c : où se connecter, le client et les jetons, chiffrés.
 CREATE TABLE IF NOT EXISTS serveurs (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, url TEXT NOT NULL, etat TEXT NOT NULL, empreinte TEXT NOT NULL, outils TEXT NOT NULL,
-  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT);
+  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT, ajouts INTEGER NOT NULL DEFAULT 0);
+
+-- Les outils des serveurs (sous-lot 26.2) : une ligne par outil, publique comme la liste d'où il vient, sans donnée du
+-- titulaire. liste : gardee (la liste figée) ou attente (celle qui attend l'accord du titulaire) ; modele : son nom pour le
+-- modèle ; outil : l'outil gardé en JSON (nom, description bornée, schéma de 4 000 signes au plus, genre) ; important : la
+-- marque du fournisseur, qui ne choisit que les outils montrés d'abord ; vecteur : bge-m3 de son nom et de sa description
+-- (un octet signé par dimension), NULL tant que l'échéance « outils » ne l'a pas calculé.
+CREATE TABLE IF NOT EXISTS serveur_outils (
+  serveur TEXT NOT NULL, liste TEXT NOT NULL, modele TEXT NOT NULL, outil TEXT NOT NULL, important INTEGER NOT NULL DEFAULT 0, vecteur BLOB,
+  PRIMARY KEY (serveur, liste, modele));
 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);

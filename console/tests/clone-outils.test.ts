@@ -1,10 +1,13 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SectionOutils } from "@/app/clone/(logiciel)/comptes/outils";
 import { POST as file } from "@/app/api/clone/a-valider/route";
 import { POST as geste } from "@/app/api/clone/outils/geste/route";
 import { GET as liste } from "@/app/api/clone/outils/liste/route";
 import { GET as retour } from "@/app/api/clone/outils/route";
 import { oublierSessions } from "@/lib/clone";
-import { cartesConnexion, connexionAdmise, logoAdmis } from "@/lib/clone-outils";
+import { cartesConnexion, connexionAdmise, logoAdmis, serveur } from "@/lib/clone-outils";
 import { type Apercu, estTiers, phrase, valeurArgument, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 
@@ -313,5 +316,32 @@ describe("un appel tiers à valider", () => {
       porte.reponse = { erreur };
       expect(await (await valider()).json()).toEqual({ erreur: attendu });
     }
+  });
+});
+
+describe("les changements d'un grand service (sous-lot 26.2)", () => {
+  it("toute la liste qui attend l'accord, jusqu'à 1 000 outils par liste ; au-delà, coupée", () => {
+    const outils = (n: number) => Array.from({ length: n }, (_, i) => ({ nom: `OUTIL_${i}`, description: "Fait.", genre: "lire" }));
+    const s = serveur({ id: "c-notes", nom: "Notes", etat: "pause", outils: 1000, changements: { empreinte: "e".repeat(64), ajoutes: outils(1000), retires: outils(1001).map((o) => o.nom), modifies: outils(1001) } });
+    expect(s.changements?.ajoutes).toHaveLength(1000);
+    expect(s.changements?.retires).toHaveLength(1000);
+    expect(s.changements?.modifies).toHaveLength(1000);
+    expect(s.changements?.ajoutes.at(-1)?.nom).toBe("OUTIL_999");
+  });
+});
+
+describe("un service actif avec des outils ajoutés qui attendent (sous-lot 26.2)", () => {
+  it("l'écran montre les ajouts et « Accepter », dans une liste qui défile à hauteur fixe", () => {
+    const ajoutes = Array.from({ length: 800 }, (_, i) => ({ nom: `OUTIL_${i}`, description: "Fait.", genre: "lire" }));
+    const s = serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100, changements: { empreinte: "e".repeat(64), ajoutes, retires: [], modifies: [] } });
+    const h = renderToStaticMarkup(createElement(SectionOutils, { initial: [s], retour: null }));
+    expect(h).toContain(TC.outilsAjoutes);
+    expect(h).toContain(`>${TC.accepter}<`);
+    expect(h.match(/OUTIL_\d+/g)).toHaveLength(800);
+    expect(h).toMatch(/class="[^"]*max-h-\[420px\][^"]*overflow-y-auto[^"]*" data-testid="changements-c-notes"/);
+    // Sans changements, un service actif n'a ni liste ni bouton.
+    const seul = renderToStaticMarkup(createElement(SectionOutils, { initial: [serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100 })], retour: null }));
+    expect(seul).not.toContain("changements-c-notes");
+    expect(seul).not.toContain(`>${TC.accepter}<`);
   });
 });

@@ -19,7 +19,7 @@ import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import { servicePermis } from "../src/titulaire/agents";
 import type { Magasin } from "../src/titulaire/magasin";
-import { clesPermises, type OutilGarde } from "../src/titulaire/tiers";
+import { clesPermises, gardesDe } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 
@@ -49,7 +49,7 @@ type Ligne = { methode: string; hote: string; chemin: string; corps: string; q: 
 const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as Ligne[];
 const viderJournal = () => env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
 const regler = (d: Json) => env.FAUX.fetch("https://x/__applications", { method: "POST", body: JSON.stringify(d) });
-const outilsDe = async (titulaire: string, id: string) => dans(titulaire, async (m) => JSON.parse(String(m.sql("SELECT outils FROM serveurs WHERE id = ?", id)[0].outils)) as OutilGarde[]);
+const outilsDe = async (titulaire: string, id: string) => dans(titulaire, async (m) => gardesDe(m, id));
 const auModele = async () => (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join();
 
 // Les deux serveurs du catalogue qui cachent les applications à clé du même nom, retirés le temps de ce fichier.

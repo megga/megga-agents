@@ -19,7 +19,8 @@ const DELAI = 20_000;
 /** Un outil peut agir longtemps chez l'éditeur : au-delà, l'appel est dit incertain, jamais refait. */
 const DELAI_APPEL = 60_000;
 const TEXTE_MAX = 20_000;
-const OUTILS_MAX = 100;
+/** Les outils gardés d'une application, au plus (sous-lot 26.2) : toute sa liste, cinq pages de 200. */
+export const OUTILS_MAX = 1000;
 
 /** Une application : des mots en minuscules liés par un seul « _ », 40 caractères au plus (jamais « __ », qui sépare le
  * service de l'outil dans le nom que voit le modèle). */
@@ -143,11 +144,12 @@ export async function supprimerCompteComposio(env: EnvComposio, d: { compte: str
  * Les outils d'une application. Les indications de Composio (lecture seule, destructif) sont rendues comme des annotations :
  * l'instance n'en fait une lecture que si Composio dit « lecture seule » et rien de destructif (choix de Julien du 25.11.2026).
  */
-export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): Promise<{ outils: OutilTiers[] }> {
+export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number }> {
   if (!SLUG.test(d.toolkit)) throw new Error("demande invalide");
-  // Toute la liste, page par page (cinq au plus), puis les 100 premiers dans l'ordre de leur nom : la même liste donne la même
-  // empreinte, quel que soit l'ordre où Composio la rend. Une page illisible ou trop grande : rien n'est rendu, jamais une
-  // liste vide prise pour vraie.
+  // Toute la liste, page par page (cinq au plus), dans l'ordre de leur nom, 1 000 au plus (sous-lot 26.2) : la même liste donne
+  // la même empreinte, quel que soit l'ordre où Composio la rend. Au-delà, les 1 000 premiers par leur nom ; l'écart est rendu
+  // en nombre (une page de plus restée à lire compte pour un). Une page illisible ou trop grande : rien n'est rendu, jamais
+  // une liste vide prise pour vraie.
   const lus: Corps[] = [];
   let curseur: string | undefined;
   for (let page = 0; page < 5; page++) {
@@ -161,11 +163,19 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
   }
   const outils: OutilTiers[] = [];
   const items = lus.filter((x) => typeof x.slug === "string").sort((a, b) => ((a.slug as string) < (b.slug as string) ? -1 : 1));
+  let ecart = curseur ? 1 : 0;
   for (const x of items) {
     // Un outil qui porte son nom (ses outils à lui) est écarté par l'instance (tiers.ts, garder), qui décide de tout.
     if (typeof x.slug !== "string" || !OUTIL.test(x.slug) || x.is_deprecated === true) continue;
     const tags = Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === "string") : [];
     const schema = x.input_parameters && typeof x.input_parameters === "object" && !Array.isArray(x.input_parameters) ? (x.input_parameters as Corps) : { type: "object" };
+    if (outils.length >= OUTILS_MAX) {
+      ecart++;
+      continue;
+    }
+    // La marque « important » : un tag, ou un booléen sur l'outil. Son nom exact chez Composio est à vérifier en 26.0 ; rien
+    // d'autre n'en est supposé (elle ne choisit que les outils montrés d'abord).
+    const important = tags.some((t) => t.toLowerCase() === "important") || x.important === true || x.is_important === true;
     outils.push({
       nom: x.slug,
       // Brute : le sas de l'instance (genre, plancher) la lit telle quelle ; le masque ne joue qu'à la sortie (sous-lot 26.1).
@@ -176,10 +186,10 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
         ...(tags.includes("readOnlyHint") && !tags.some((t) => ["createHint", "updateHint", "destructiveHint"].includes(t)) ? { readOnlyHint: true } : {}),
         ...(tags.includes("destructiveHint") ? { destructiveHint: true } : {}),
       },
+      ...(important ? { important: true } : {}),
     });
-    if (outils.length >= OUTILS_MAX) break;
   }
-  return { outils };
+  return { outils, ...(ecart ? { ecart } : {}) };
 }
 
 /** Appeler un outil, au nom du titulaire opaque, par son compte branché ; le résultat en texte, borné. */

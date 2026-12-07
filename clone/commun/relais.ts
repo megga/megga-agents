@@ -133,7 +133,7 @@ export interface RelaisRpc {
    * Les outils d'un serveur MCP (lot C4.6a) : la liste qu'il annonce, bornée. Le relais seul lui parle, et seulement à
    * cette adresse.
    */
-  listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[] }>;
+  listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[]; ecart?: number }>;
   /** Appeler un outil d'un serveur MCP, avec ses arguments ; le texte de sa réponse, borné. */
   appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** Où se connecter à un serveur du catalogue, et un client enregistré pour ce titulaire (lot C4.6b). */
@@ -155,7 +155,7 @@ export interface RelaisRpc {
   /** Retirer un compte branché chez Composio ; vrai s'il n'y est plus. */
   supprimerCompteComposio(d: { compte: string }): Promise<boolean>;
   /** Les outils d'une application de Composio. */
-  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[] }>;
+  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number }>;
   /** Appeler un outil de Composio par le compte branché du titulaire. */
   appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** Les actions d'une application à clé (sous-lot 26.4), lues dans son Worker d'applications. */

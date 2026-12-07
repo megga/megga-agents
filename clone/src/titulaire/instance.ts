@@ -2223,6 +2223,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "documents") await this.enSerie(() => documents.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La vectorisation des échanges (la recherche dans la conversation), dans le plafond du jour.
       else if (e.genre === "conversations") await this.enSerie(() => conversations.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
+      // La vectorisation des outils gardés (sous-lot 26.2, la recherche d'un outil), dans le plafond du jour.
+      else if (e.genre === "outils") await this.enSerie(() => tiers.vectoriserOutils(m)).catch(() => this.reprendre(e.genre, donnees));
       // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
       else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
     }

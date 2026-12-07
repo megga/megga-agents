@@ -23,10 +23,8 @@ const vrai = <T>(titulaire: string, f: (m: VraiMagasin) => T) => dans(titulaire,
 const brancher = (titulaire: string, id: string, nom: string, lire: string, engager: string) =>
   dans(titulaire, async (m) => {
     const o = (n: string, genre: string) => ({ modele: `t_${id}__${n}`, nom: n, description: `Third-party tool from "${nom}".`, schema: { type: "object", properties: { texte: { type: "string" } } }, genre });
-    m.sql(
-      "INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES (?, ?, ?, 'actif', 'x', ?, ?, ?)",
-      id, nom, `https://${id}.example/mcp`, JSON.stringify([o(lire, "lire"), o(engager, "engager")]), Date.now(), Date.now(),
-    );
+    m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES (?, ?, ?, 'actif', 'x', '[]', ?, ?)", id, nom, `https://${id}.example/mcp`, Date.now(), Date.now());
+    for (const x of [o(lire, "lire"), o(engager, "engager")]) m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil) VALUES (?, 'gardee', ?, ?)", id, x.modele, JSON.stringify(x));
   });
 
 /** Les outils offerts au modèle par chaque tour d'une tâche d'agent, avec leurs descriptions. */
