@@ -251,7 +251,10 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
 /** Les états d'une mission que le titulaire peut poser. */
 export const ETATS_MISSION = ["proposee", "acceptee", "refusee"] as const;
 
-/** Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé. */
+/**
+ * Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé, sauf
+ * une personne qui a une adresse (le Portrait ne la montre pas).
+ */
 export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
   const table = ({ fait: "faits", personne: "personnes", regle: "regles", mission: "missions" } as const)[c.genre];
   if (!table) throw new Error("genre inconnu");

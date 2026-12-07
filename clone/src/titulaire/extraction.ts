@@ -323,8 +323,9 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
       // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
       // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
       const adresse = !recus && courriel && !x.courriel ? courriel : null;
+      // « confirme = 0 » relu dans la requête : une personne confirmée pendant le lot (un geste du Portrait) ne change plus.
       m.sql(
-        "UPDATE personnes SET vu = ?, certitude = ?, lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ?",
+        "UPDATE personnes SET vu = ?, certitude = ?, lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0",
         x.vu,
         certitudeDe(x.vu),
         lien ? await m.c(lien, "personnes:lien") : null,
