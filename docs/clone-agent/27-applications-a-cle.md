@@ -60,7 +60,19 @@ Chaque intégration se charge à la demande (`import()` dans `familles/a.ts`), �
 | famille a, chargement à la demande | 4,1 Mo | 637 Ko | 21 à 30 ms |
 | essai à sept intégrations, chargement à la demande | 15,1 Mo | 2,5 Mo | 15 ms |
 
-Un Worker payant accepte 10 Mo compressés. La taille fixe donc le nombre d'intégrations par famille, pas le démarrage. La mesure sur un Worker déployé à part attend l'accord de Julien (voir plus bas).
+Le 07.12.2026, avec l'accord de Julien, les deux mêmes Workers ont été déployés à part (`megga-essai-demarrage-a` et `-sept`, sans secret, supprimés le jour même). Cloudflare a mesuré 11 ms de démarrage pour la famille a et 10 ms pour sept intégrations. Mesurée depuis le Mac de développement, la réponse sans intégration arrive en 0,09 à 0,16 s. Le premier chargement d'une intégration, liste des actions comprise, répond en 0,1 à 0,9 s ; les appels suivants en 0,1 à 0,6 s, selon l'isolat qui répond :
+
+| Intégration | Actions offertes | Réponses mesurées (3 appels) |
+|---|---|---|
+| Stripe | 79 | 0,17 à 0,66 s |
+| Notion | 22 | 0,09 à 0,63 s |
+| HubSpot | 9 | 0,31 à 0,86 s |
+| QuickBooks | 7 | 0,10 à 0,18 s |
+| Shopify | 264 | 0,17 à 0,24 s |
+| Slack | 43 | 0,18 à 0,28 s |
+| Pipedrive | 32 | 0,10 à 0,27 s |
+
+Un Worker payant accepte 10 Mo compressés. La taille fixe donc le nombre d'intégrations par famille, pas le démarrage.
 
 ## Les licences
 
@@ -76,7 +88,6 @@ Versions exactes dans `clone/package.json`. `npm audit` trouvait 8 failles haute
 
 ## Ce qui attend
 
-- La mesure du démarrage sur un Worker déployé à part (`megga-essai-demarrage-a` et `-sept`, sans secret, supprimés après) : accord de Julien.
 - Un appel réel avec une clé de test Stripe (`rk_test_…`, lecture) et un secret d'intégration Notion de test, fournis par Julien hors du dépôt.
 - Les textes de la fenêtre de clé et les écrans de 26.8 : ceux de Julien. La carte de connexion porte `parCle: true` pour que l'app ouvre la fenêtre de clé au lieu du bouton.
 - Les logos viennent de la même adresse que ceux des autres applications : à confirmer.
