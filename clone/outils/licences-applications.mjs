@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ICI = join(dirname(fileURLToPath(import.meta.url)), "..");
-const FAMILLES = ["a"];
+const FAMILLES = ["a", "b"];
 const PERMISES = new Set(["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "0BSD"]);
 
 /** Les paquets pris par le bundler pour une famille. */

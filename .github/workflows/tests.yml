@@ -78,6 +78,7 @@ jobs:
       - run: npx wrangler deploy --dry-run -c passerelle/wrangler.jsonc --outdir /tmp/clone-passerelle
       - run: npx wrangler deploy --dry-run -c relais/wrangler.jsonc --outdir /tmp/clone-relais
       - run: npx wrangler deploy --dry-run -c applications/a.jsonc --outdir /tmp/clone-applications-a
+      - run: npx wrangler deploy --dry-run -c applications/b.jsonc --outdir /tmp/clone-applications-b
 
   image:
     runs-on: ubuntu-latest

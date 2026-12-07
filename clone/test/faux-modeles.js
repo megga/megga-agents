@@ -1475,7 +1475,9 @@ function faussesApplis(url, methode, corps, entetes) {
 // ---------- De faux Stripe et Notion (sous-lot 26.4) : les applications à clé, appelées par le Worker d'applications ----------
 // Réglable depuis les essais (/__applications) : une clé retirée chez l'éditeur, un accès que la clé n'a pas, une panne.
 const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.notion.com": "ntn_cle-essai-notion" };
-const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false };
+// La famille « b » lit aussi : `attendre` (un hôte qui ne répond qu'une fois un autre hôte de la famille « b » joint, pour
+// deux appels qui se chevauchent) et `redirection` (un hôte qui renvoie ailleurs, en 302).
+const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null };
 let applis = { ...APPLIS_DEFAUT };
 function faussesApplicationsCle(url, methode, entetes) {
   const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
@@ -1535,6 +1537,79 @@ function editeursLot(url, methode, entetes) {
   if (lu && url.host === "api.clockify.me" && p === "/api/v1/workspaces") return json([{ id: "ESPACE_ESSAI_CLOCKIFY", name: "Atelier" }]);
   if (methode === "POST" && p === "/v2/translate") return json({ translations: [{ detected_source_language: "EN", text: "TRADUCTION_ESSAI_DEEPL" }] });
   return json({ message: "Not found" }, 404);
+}
+
+// ---------- La famille « b » (sous-lot 26.4) : l'adresse du service est dans la clé du titulaire ----------
+// Des serveurs de titulaires d'essai, chacun avec sa clé à la place où l'éditeur l'attend : Invoice Ninja (en-tête
+// X-API-TOKEN), Odoo (XML-RPC, la clé dans les paramètres), WooCommerce (clé et secret en Basic). Une autre clé : refusée.
+const WOO_A = { ck: "ck_" + "a1".repeat(20), cs: "cs_" + "b2".repeat(20) };
+const WOO_B = { ck: "ck_" + "c3".repeat(20), cs: "cs_" + "d4".repeat(20) };
+const LOT_B = {
+  "factures.exemple-client.ch": { editeur: "invoiceninja", cle: "CleEssaiNinjaA1", marque: "CLIENT_ESSAI_NINJA_A" },
+  "ninja.autre-client.ch": { editeur: "invoiceninja", cle: "CleEssaiNinjaB2", marque: "CLIENT_ESSAI_NINJA_B" },
+  "odoo.exemple.ch": { editeur: "odoo", cle: "CleEssaiOdooA1cafe", base: "essai_sa", identifiant: "ada@exemple.ch", marque: "PARTENAIRE_ESSAI_ODOO" },
+  "boutique.exemple-client.ch": { editeur: "woocommerce", cle: `${WOO_A.ck}:${WOO_A.cs}`, marque: "COMMANDE_ESSAI_WOO_A" },
+  "boutique.autre-client.ch": { editeur: "woocommerce", cle: `${WOO_B.ck}:${WOO_B.cs}`, marque: "COMMANDE_ESSAI_WOO_B" },
+};
+
+const xml = (corps, statut = 200) => new Response(`<?xml version="1.0"?>\n<methodResponse>${corps}</methodResponse>`, { status: statut, headers: { "content-type": "text/xml" } });
+function valeurXml(v) {
+  if (v === null || v === undefined || v === false) return "<value><boolean>0</boolean></value>";
+  if (v === true) return "<value><boolean>1</boolean></value>";
+  if (typeof v === "number") return Number.isInteger(v) ? `<value><int>${v}</int></value>` : `<value><double>${v}</double></value>`;
+  if (typeof v === "string") return `<value><string>${v.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</string></value>`;
+  if (Array.isArray(v)) return `<value><array><data>${v.map(valeurXml).join("")}</data></array></value>`;
+  return `<value><struct>${Object.entries(v).map(([k, x]) => `<member><name>${k}</name>${valeurXml(x)}</member>`).join("")}</struct></value>`;
+}
+const reponseXml = (v) => xml(`<params><param>${valeurXml(v)}</param></params>`);
+const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString: texte })}</fault>`);
+
+/** Un faux Odoo : version, authenticate, et execute_kw (fields_get, search_read, read, search_count), clé vérifiée à chaque appel. */
+function fauxOdoo(e, url, corps) {
+  const methode = (corps.match(/<methodName>([^<]+)<\/methodName>/) ?? [])[1];
+  const chaines = [...corps.matchAll(/<string>([^<]*)<\/string>/g)].map((x) => x[1]);
+  if (url.pathname === "/xmlrpc/2/common" && methode === "version") return reponseXml({ server_version: "18.0", server_serie: "18.0", protocol_version: 1 });
+  if (url.pathname === "/xmlrpc/2/common" && methode === "authenticate") {
+    const [base, identifiant, cle] = chaines;
+    return reponseXml(base === e.base && identifiant === e.identifiant && cle === e.cle && !applis.retiree ? 7 : false);
+  }
+  if (url.pathname === "/xmlrpc/2/object" && methode === "execute_kw") {
+    // [base, uid, clé, modèle, méthode, …] : la base, la clé, puis le modèle et la méthode, en chaînes.
+    const [base, cle, , quoi] = chaines;
+    if (base !== e.base || cle !== e.cle || applis.retiree) return fauteXml("Access Denied");
+    if (quoi === "fields_get") return reponseXml(Object.fromEntries(["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"].map((n) => [n, { type: "char", string: n }])));
+    if (quoi === "search_count") return reponseXml(1);
+    if (quoi === "search_read" || quoi === "read") return reponseXml([{ id: 42, name: e.marque, email: "contact@exemple.ch", phone: "+41 21 000 00 00", is_company: true, parent_id: false, country_id: [43, "Suisse"] }]);
+    return reponseXml([]);
+  }
+  return fauteXml("unknown");
+}
+
+async function editeursB(url, methode, entetes, corps) {
+  const e = LOT_B[url.host];
+  if (applis.panne) return json({ message: "panne" }, 502);
+  // Deux appels qui se chevauchent : cet hôte attend qu'un autre serveur de la famille « b » ait été joint.
+  if (applis.attendre === url.host) {
+    const fin = Date.now() + 5000;
+    while (Date.now() < fin && !journal.some((x) => x.hote !== url.host && Object.hasOwn(LOT_B, x.hote))) await new Promise((r) => setTimeout(r, 5));
+    // Personne d'autre : les appels ne se sont pas chevauchés, l'essai doit le voir.
+    if (Date.now() >= fin) return json({ message: "pas de chevauchement" }, 504);
+  }
+  if (applis.redirection && applis.redirection.de === url.host) return new Response(null, { status: 302, headers: { location: applis.redirection.vers } });
+  if (e.editeur === "odoo") return methode === "POST" ? fauxOdoo(e, url, corps) : json({ message: "Not found" }, 404);
+  const p = url.pathname;
+  const lu = methode === "GET";
+  if (e.editeur === "invoiceninja") {
+    if (applis.retiree || entetes.get("x-api-token") !== e.cle) return json({ message: "Invalid token" }, 401);
+    if (lu && p === "/api/v1/ping") return json({ company_name: "Essai SA", user_name: "Ada" });
+    if (lu && p === "/api/v1/clients") return json({ data: [{ id: "VolejRejNm", name: e.marque, balance: 0 }], meta: { pagination: { total: 1, total_pages: 1 } } });
+    return json({ message: "Not found" }, 404);
+  }
+  const b = (entetes.get("authorization") ?? "").match(/^Basic (.+)$/);
+  if (applis.retiree || !b || atob(b[1]) !== e.cle) return json({ code: "woocommerce_rest_cannot_view", message: "Sorry, you cannot list resources.", data: { status: 401 } }, 401);
+  if (lu && p === "/wp-json/wc/v3/products") return json([{ id: 1 }]);
+  if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);
+  return json({ code: "rest_no_route", message: "No route was found." }, 404);
 }
 
 export default {
@@ -1632,6 +1707,7 @@ export default {
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers);
+    if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);
     if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));
     if (url.host === "graph.microsoft.example" || (env.NOM === "e2e" && url.pathname.startsWith("/v1.0/"))) return graphe(url, requete.method, corps, requete.headers.get("authorization") ?? "");
     if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);

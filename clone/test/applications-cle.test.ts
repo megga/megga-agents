@@ -13,7 +13,8 @@
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { applicationCle, cleValide, type ApplicationsRpc } from "../commun/applications";
+import { adresseSure, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
+import { sortieFiltree } from "../applications/src/sortie";
 import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import { servicePermis } from "../src/titulaire/agents";
@@ -25,6 +26,7 @@ type Json = Record<string, any>;
 const STRIPE = { secret_text: "rk_test_CleEssaiStripe1" };
 const NOTION = { accessToken: "ntn_cle-essai-notion" };
 const worker = () => (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI;
+const workerB = () => (env as unknown as { APPLICATIONS_ESSAI_B: ApplicationsRpc }).APPLICATIONS_ESSAI_B;
 
 async function appel(chemin: string, jeton?: string, corps?: unknown) {
   const r = await SELF.fetch(`https://clone.megga.ai${chemin}`, {
@@ -562,5 +564,311 @@ describe("le lot du 07.12.2026 : Brevo, MailerLite, Klaviyo, Close, folk, Clocki
 
   it("aucune application du lot ne prend l'identifiant d'un serveur du catalogue", () => {
     for (const c of LOT) expect(CATALOGUE.some((s) => s.id === c.id)).toBe(false);
+  });
+});
+
+// La famille « b » (lot du 07.12.2026) : Invoice Ninja, Odoo et WooCommerce. L'adresse du service est dans la clé du
+// titulaire ; le Worker de la famille ne joint, à chaque appel, que l'hôte de la clé de cet appel. Leurs faux serveurs
+// (test/faux-modeles.js, LOT_B) n'acceptent la clé qu'à la place où l'éditeur l'attend.
+const WOO_A = { ck: `ck_${"a1".repeat(20)}`, cs: `cs_${"b2".repeat(20)}` };
+const WOO_B = { ck: `ck_${"c3".repeat(20)}`, cs: `cs_${"d4".repeat(20)}` };
+const NINJA_A = { base_url: "https://factures.exemple-client.ch", access_token: "CleEssaiNinjaA1" };
+const NINJA_B = { base_url: "https://ninja.autre-client.ch/", access_token: "CleEssaiNinjaB2" };
+const ODOO = { base_url: "https://odoo.exemple.ch", database: "essai_sa", username: "ada@exemple.ch", api_key: "CleEssaiOdooA1cafe" };
+const WOO = { baseUrl: "https://boutique.exemple-client.ch", consumerKey: WOO_A.ck, consumerSecret: WOO_A.cs };
+const WOO_AUTRE = { baseUrl: "https://boutique.autre-client.ch", consumerKey: WOO_B.ck, consumerSecret: WOO_B.cs };
+
+/** Des adresses piégées : jamais acceptées, refusées avant tout appel. */
+const PIEGES = [
+  "http://boutique.exemple-client.ch",
+  "https://127.0.0.1",
+  "https://10.0.0.1/boutique",
+  "https://[::1]",
+  "https://[fd00::1]/",
+  "https://2130706433",
+  "https://0x7f000001",
+  "https://0177.0.0.1",
+  "https://127.1",
+  "https://localhost",
+  "https://boutique.localhost",
+  "https://odoo.local",
+  "https://erp.internal",
+  "https://nas.lan",
+  "https://routeur.home",
+  "https://1.0.0.127.in-addr.arpa",
+  "https://site.test",
+  "https://site.example",
+  "https://site.invalid",
+  "https://boutique.exemple-client.ch:8443",
+  "https://boutique.exemple-client.ch:443",
+  "https://ada:motdepasse@boutique.exemple-client.ch",
+  "https://boutique.exemple-client.ch@autre.ch",
+  "https://boutique.exemple-client.ch/a@b",
+  "https://boutique.exemple-client.ch/../admin",
+  "https://boutique.exemple-client.ch/a/./b",
+  "https://boutique.exemple-client.ch\\@autre.ch",
+  "https://boutique.exemple-client.ch/%2e%2e/",
+  "https://boutique.exemple-client.ch?x=1",
+  "https://boutique.exemple-client.ch#x",
+  "https://xn--bcher-kva.ch",
+  "https://bücher.ch",
+  " https://boutique.exemple-client.ch",
+  "https://boutique.exemple-client.ch.",
+  "https://clone.megga.ai",
+  "https://megga-ai.api-963.workers.dev",
+  "boutique.exemple-client.ch",
+  `https://${"a".repeat(300)}.ch`,
+];
+
+type CasB = {
+  id: string;
+  cle: Record<string, string>;
+  /** Bien formée, mais pas la bonne : l'éditeur la refuse. */
+  autre: Record<string, string>;
+  hote: string;
+  verification: string;
+  offertes: number;
+  lectures: number;
+  lecture: { action: string; arguments: Json; chemin: string; marque: string };
+  /** Les actions qui bougent de l'argent ou le promettent : jamais une lecture. */
+  argent: string[];
+  champAdresse: string;
+};
+const LOT_B: CasB[] = [
+  {
+    id: "invoiceninja",
+    cle: NINJA_A,
+    autre: { ...NINJA_A, access_token: "CleEssaiNinjaZ9" },
+    hote: "factures.exemple-client.ch",
+    verification: "/api/v1/ping",
+    offertes: 59,
+    lectures: 22,
+    lecture: { action: "find_clients", arguments: { search: "essai" }, chemin: "/api/v1/clients", marque: "CLIENT_ESSAI_NINJA_A" },
+    argent: ["create_payment", "refund_payment", "delete_payment", "mark_invoice_paid", "email_invoice", "send_recurring_invoice_now", "start_recurring_invoice", "create_recurring_invoice_ai", "create_invoice_ai", "create_credit", "convert_quote_to_invoice", "approve_quote"],
+    champAdresse: "base_url",
+  },
+  {
+    id: "odoo",
+    cle: ODOO,
+    autre: { ...ODOO, api_key: "CleEssaiOdooZ9" },
+    hote: "odoo.exemple.ch",
+    verification: "/xmlrpc/2/common",
+    offertes: 33,
+    lectures: 17,
+    lecture: { action: "odoo_find_partners", arguments: { query: "essai" }, chemin: "/xmlrpc/2/object", marque: "PARTENAIRE_ESSAI_ODOO" },
+    argent: ["odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order", "odoo_call_method", "odoo_update_records", "odoo_create_record", "odoo_delete_records"],
+    champAdresse: "base_url",
+  },
+  {
+    id: "woocommerce",
+    cle: WOO,
+    autre: { ...WOO, consumerSecret: `cs_${"ee".repeat(20)}` },
+    hote: "boutique.exemple-client.ch",
+    verification: "/wp-json/wc/v3/products",
+    offertes: 39,
+    lectures: 12,
+    lecture: { action: "list_orders", arguments: { per_page: 5 }, chemin: "/wp-json/wc/v3/orders", marque: "COMMANDE_ESSAI_WOO_A" },
+    argent: ["create_order_refund", "create_order", "update_order", "create_coupon", "update_coupon", "update_product", "batch_update_products"],
+    champAdresse: "baseUrl",
+  },
+];
+const secretsB = (c: CasB) => applicationCle(c.id)!.champs.filter((x) => x.secret).map((x) => c.cle[x.nom]);
+/** Ce qui est sorti vers autre chose que les modèles (le faux modèle, la passerelle maison) : les serveurs des applications. */
+const horsModeles = async () => (await journal()).filter((x) => !/(^\/v1\/messages|\/chat\/completions|\/embeddings|:generateContent)$/.test(x.chemin));
+
+describe("l'adresse du service dans la clé (famille b)", () => {
+  it("adresseSure : https, un nom public, ni IP, ni nom local, ni port, ni identifiants, ni chemin piégé", () => {
+    expect(adresseSure("https://boutique.exemple-client.ch")).toBe("https://boutique.exemple-client.ch");
+    expect(adresseSure("https://Boutique.Exemple-Client.CH/")).toBe("https://boutique.exemple-client.ch");
+    expect(adresseSure("https://exemple.ch/boutique/")).toBe("https://exemple.ch/boutique");
+    expect(adresseSure("https://invoicing.co")).toBe("https://invoicing.co");
+    expect(adresseSure("https://ma-societe.odoo.com")).toBe("https://ma-societe.odoo.com");
+    for (const p of PIEGES) expect(adresseSure(p), p).toBeNull();
+    for (const p of [undefined, null, 42, {}, ["https://exemple.ch"]]) expect(adresseSure(p)).toBeNull();
+  });
+
+  it("cleValide : l'adresse et l'e-mail ont leur forme ; les autres champs gardent la leur", () => {
+    const odoo = applicationCle("odoo")!;
+    const woo = applicationCle("woocommerce")!;
+    expect(cleValide(odoo, ODOO)).toBe(true);
+    expect(cleValide(odoo, { ...ODOO, username: "admin" })).toBe(true);
+    for (const username of ['ada"@exemple.ch', "ada @exemple.ch", "ada@exemple.ch\\", "ada@@exemple.ch", "ada@", "<ada@exemple.ch>", ""]) expect(cleValide(odoo, { ...ODOO, username }), username).toBe(false);
+    // Le port de l'intégration n'est pas un champ : toujours 443.
+    expect(cleValide(odoo, { ...ODOO, port: "8069" })).toBe(false);
+    expect(cleValide(odoo, { ...ODOO, database: "essai sa" })).toBe(false);
+    // L'adresse n'élargit pas les autres champs : ni « / » ni « @ » dans une clé.
+    expect(cleValide(woo, WOO)).toBe(true);
+    expect(cleValide(woo, { ...WOO, consumerKey: "ck_https://x.ch" })).toBe(false);
+    expect(cleValide(woo, { ...WOO, consumerSecret: WOO_A.ck })).toBe(false);
+    expect(cleValide(applicationCle("invoiceninja")!, { ...NINJA_A, access_token: "Cle/Essai@Ninja" })).toBe(false);
+    for (const p of PIEGES) expect(cleValide(woo, { ...WOO, baseUrl: p }), p).toBe(false);
+    // Les hôtes d'un appel : seulement celui de sa clé.
+    expect([...hotesDeLaCle(woo, WOO)!]).toEqual(["boutique.exemple-client.ch"]);
+    expect([...hotesDeLaCle(woo, WOO_AUTRE)!]).toEqual(["boutique.autre-client.ch"]);
+    expect(hotesDeLaCle(woo, { ...WOO, baseUrl: "https://127.0.0.1" })).toBeNull();
+  });
+
+  it("la sortie par appel : deux appels simultanés ne joignent chacun que leur hôte, rien hors d'un appel", async () => {
+    const parties: { url: string; redirect?: string }[] = [];
+    const natif = (async (e: RequestInfo | URL, init?: RequestInit) => {
+      parties.push({ url: String(e), redirect: init?.redirect });
+      return new Response("ok");
+    }) as typeof fetch;
+    const { appel, fetch: f } = sortieFiltree(natif, null);
+    const essai = (u: string) => f(u).then(() => "ok", (x: Error) => x.message);
+    let ouvrirA!: () => void;
+    const bPret = new Promise<void>((r) => (ouvrirA = r));
+    const a = appel.run({ panne: false, hotes: new Set(["a.exemple-client.ch"]) }, async () => {
+      // A attend que B soit en cours : les deux contextes vivent ensemble.
+      await bPret;
+      return [await essai("https://a.exemple-client.ch/x"), await essai("https://b.autre-client.ch/x")];
+    });
+    const b = appel.run({ panne: false, hotes: new Set(["b.autre-client.ch"]) }, async () => {
+      const r1 = await essai("https://b.autre-client.ch/y");
+      ouvrirA();
+      await a;
+      return [r1, await essai("https://a.exemple-client.ch/y")];
+    });
+    expect(await a).toEqual(["ok", "sortie refusée"]);
+    expect(await b).toEqual(["ok", "sortie refusée"]);
+    // Hors d'un appel, rien ; ni http, ni port, ni identifiants, même vers un hôte permis.
+    expect(await essai("https://a.exemple-client.ch/z")).toBe("sortie refusée");
+    const permis = await appel.run({ panne: false, hotes: new Set(["a.exemple-client.ch"]) }, () =>
+      Promise.all(["http://a.exemple-client.ch/", "https://a.exemple-client.ch:8443/", "https://u:p@a.exemple-client.ch/"].map(essai)),
+    );
+    expect(permis).toEqual(["sortie refusée", "sortie refusée", "sortie refusée"]);
+    expect(parties.map((p) => new URL(p.url).host)).toEqual(["b.autre-client.ch", "a.exemple-client.ch"]);
+    // Jamais une redirection suivie en douce.
+    expect(parties.every((p) => p.redirect === "manual")).toBe(true);
+  });
+
+  it("refuse les adresses piégées avant tout appel, à la porte et dans le Worker", async () => {
+    const { jeton, titulaire } = await inscrire("cle-b-pieges@exemple.fr");
+    await viderJournal();
+    for (const baseUrl of PIEGES) expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: { ...WOO, baseUrl } })).statut, baseUrl).toBe(400);
+    for (const base_url of PIEGES.slice(0, 8)) expect((await appel("/applications/cle", jeton, { application: "odoo", cle: { ...ODOO, base_url } })).statut, base_url).toBe(400);
+    expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
+    // Le Worker refait le contrôle, même appelé en direct.
+    for (const baseUrl of ["https://127.0.0.1", "https://erp.internal", "http://boutique.exemple-client.ch"]) {
+      const refus = await workerB()
+        .executer({ application: "woocommerce", action: "list_orders", cle: { ...WOO, baseUrl }, arguments: {} })
+        .then(
+          () => "",
+          (e: Error) => e.message,
+        );
+      expect(refus).toBe("clé invalide");
+    }
+    expect(await horsModeles()).toEqual([]);
+  });
+
+  for (const c of LOT_B) {
+    it(`${c.id} : la clé vérifiée sur le serveur du titulaire, refusée, mal formée ; les outils ; une lecture avec la clé à sa place`, async () => {
+      const { jeton, titulaire } = await inscrire(`cle-b-${c.id}@exemple.fr`);
+      // Mal formée (une adresse piégée) : refusée avant tout appel.
+      expect((await appel("/applications/cle", jeton, { application: c.id, cle: { ...c.cle, [c.champAdresse]: "https://10.0.0.1" } })).statut).toBe(400);
+      expect(await horsModeles()).toEqual([]);
+      // Bien formée, refusée par le serveur : rien n'est gardé.
+      const refus = await appel("/applications/cle", jeton, { application: c.id, cle: c.autre });
+      expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+      expect(JSON.stringify(refus.corps)).not.toContain(Object.values(c.autre).find((v) => v.startsWith("Cle") || v.startsWith("cs_")));
+      expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+      // Acceptée : vérifiée sur le serveur du titulaire, gardée chiffrée.
+      await viderJournal();
+      const r = await appel("/applications/cle", jeton, { application: c.id, cle: c.cle });
+      expect(r.statut).toBe(201);
+      expect((await horsModeles()).every((x) => x.hote === c.hote)).toBe(true);
+      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === c.verification)).toBe(true);
+      const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
+      for (const s of secretsB(c)) expect(brut).not.toContain(s);
+
+      // Les outils : une lecture n'est « lire » que marquée lecture par l'intégration ; ce qui bouge de l'argent, jamais.
+      const outils = await outilsDe(titulaire, `k-${c.id}`);
+      const marques = new Map((await workerB().outils({ application: c.id })).outils.map((o) => [o.nom, o.annotations]));
+      expect(r.corps.outils).toBe(c.offertes);
+      expect(outils.filter((o) => o.genre === "lire")).toHaveLength(c.lectures);
+      for (const o of outils.filter((x) => x.genre === "lire")) expect(marques.get(o.nom)).toEqual({ readOnlyHint: true, destructiveHint: false });
+      for (const [nom, a] of marques) if (a?.readOnlyHint === false) expect(outils.find((o) => o.nom === nom)?.genre).toBe("engager");
+      for (const nom of c.argent) expect(outils.find((o) => o.nom === nom)?.genre, nom).toBe("engager");
+      expect(outils.some((o) => o.nom === "custom_api_call")).toBe(false);
+
+      // Une lecture par le sas : sur le serveur du titulaire, avec sa clé à sa place ; la clé n'arrive jamais au modèle.
+      await viderJournal();
+      expect((await outil(jeton, `t_k-${c.id}__${c.lecture.action}`, c.lecture.arguments)).actions[0]).toMatchObject({ decision: "lu" });
+      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === c.lecture.chemin)).toBe(true);
+      expect((await horsModeles()).every((x) => x.hote === c.hote)).toBe(true);
+      const texte = await auModele();
+      expect(texte).toContain(c.lecture.marque);
+      for (const s of secretsB(c)) expect(texte).not.toContain(s);
+    });
+  }
+
+  it("une redirection vers un autre hôte n'est pas suivie : rien n'y arrive", async () => {
+    await regler({ redirection: { de: "boutique.exemple-client.ch", vers: "https://boutique.autre-client.ch/wp-json/wc/v3/orders" } });
+    const r = await workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: {} });
+    expect(r.erreur).toBe(true);
+    for (const s of [WOO_A.ck, WOO_A.cs]) expect(r.texte).not.toContain(s);
+    const hotes = (await horsModeles()).map((x) => x.hote);
+    expect(hotes).toContain("boutique.exemple-client.ch");
+    expect(hotes).not.toContain("boutique.autre-client.ch");
+  });
+
+  it("deux titulaires en même temps, deux serveurs : chaque appel arrive chez le sien, avec sa clé, sans mélange", async () => {
+    // Le serveur A ne répond qu'une fois le serveur B joint : les deux appels se chevauchent dans le même Worker.
+    await regler({ attendre: "factures.exemple-client.ch" });
+    const [a, b] = await Promise.all([
+      workerB().executer({ application: "invoiceninja", action: "find_clients", cle: NINJA_A, arguments: {} }),
+      (async () => {
+        // B part après A.
+        while (!(await journal()).some((x) => x.hote === "factures.exemple-client.ch")) await new Promise((r) => setTimeout(r, 5));
+        return workerB().executer({ application: "invoiceninja", action: "find_clients", cle: NINJA_B, arguments: {} });
+      })(),
+    ]);
+    expect(a).toMatchObject({ erreur: false });
+    expect(b).toMatchObject({ erreur: false });
+    expect(a.texte).toContain("CLIENT_ESSAI_NINJA_A");
+    expect(a.texte).not.toContain("CLIENT_ESSAI_NINJA_B");
+    expect(b.texte).toContain("CLIENT_ESSAI_NINJA_B");
+    expect(b.texte).not.toContain("CLIENT_ESSAI_NINJA_A");
+    const vus = (await horsModeles()).map((x) => `${x.hote}${x.chemin}`);
+    expect(vus.sort()).toEqual(["factures.exemple-client.ch/api/v1/clients", "ninja.autre-client.ch/api/v1/clients"]);
+    // Les mêmes, en même temps, en WooCommerce et Odoo (node:https) : chacun chez lui.
+    const [w1, w2, o] = await Promise.all([
+      workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: {} }),
+      workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO_AUTRE, arguments: {} }),
+      workerB().executer({ application: "odoo", action: "odoo_find_partners", cle: ODOO, arguments: {} }),
+    ]);
+    expect(w1.texte).toContain("COMMANDE_ESSAI_WOO_A");
+    expect(w2.texte).toContain("COMMANDE_ESSAI_WOO_B");
+    expect(o.texte).toContain("PARTENAIRE_ESSAI_ODOO");
+  });
+
+  it("une clé retirée sur le serveur du titulaire : à rebrancher (WooCommerce)", async () => {
+    const { jeton, titulaire } = await inscrire("cle-b-retiree@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: WOO })).statut).toBe(201);
+    await regler({ retiree: true });
+    expect((await outil(jeton, "t_k-woocommerce__list_orders", {})).actions[0]).toMatchObject({ decision: "refuser" });
+    expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-woocommerce'")[0].connexion_c)).toBeNull();
+  });
+
+  it("une panne pendant un remboursement WooCommerce : incertain, même quand l'intégration perd le statut HTTP", async () => {
+    await regler({ panne: true });
+    const r = await workerB()
+      .executer({ application: "woocommerce", action: "create_order_refund", cle: WOO, arguments: { order_id: 501, amount: "10.00" } })
+      .then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    expect(r).toBe("incertain : l'application n'a pas répondu");
+  });
+
+  it("une panne sur le serveur pendant la vérification : injoignable, rien de compté", async () => {
+    const { jeton, titulaire } = await inscrire("cle-b-panne@exemple.fr");
+    await regler({ panne: true });
+    for (const c of LOT_B) expect(await appel("/applications/cle", jeton, { application: c.id, cle: c.cle }), c.id).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
+  });
+
+  it("aucune application de la famille b ne prend l'identifiant d'un serveur du catalogue", () => {
+    for (const c of LOT_B) expect(CATALOGUE.some((s) => s.id === c.id)).toBe(false);
   });
 });

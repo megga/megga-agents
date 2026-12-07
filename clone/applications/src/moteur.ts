@@ -251,7 +251,13 @@ function lisible(r: unknown): string | null {
   }
 }
 
-export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>): Promise<ReponseTiers> {
+/**
+ * Ce que la sortie du Worker a vu pendant l'appel (src/sortie.ts) : une panne, le statut de la dernière réponse. Il complète
+ * l'erreur d'une intégration qui perd le statut HTTP en la réécrivant (WooCommerce : « WooCommerce returned 401… »).
+ */
+export type VuSortie = { panne: boolean; statut?: number };
+
+export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>, vu?: VuSortie): Promise<ReponseTiers> {
   if (!NOM.test(nom) || EXCLUES.has(nom)) throw new Error("outil tiers inconnu");
   // Seulement une action offerte au sas : la même règle que la liste.
   if (!outils(i).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
@@ -269,11 +275,14 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   try {
     r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), DELAI);
   } catch (x) {
-    const statut = statutDe(x);
+    const propre = statutDe(x);
+    // Une erreur sans statut : celui de la dernière réponse que la sortie a vue, s'il dit une erreur.
+    const statut = propre ?? (vu?.statut !== undefined && vu.statut >= 400 ? vu.statut : undefined);
     const message = (x as Error)?.message ?? String(x);
     // Parti sans réponse (le délai, une coupure du réseau), ou une panne chez l'éditeur pendant l'appel : il a pu se faire.
-    // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire.
-    if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504) throw new Error("incertain : l'application n'a pas répondu");
+    // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire. Une erreur
+    // sans statut propre après une panne vue par la sortie : incertaine aussi.
+    if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)) throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé.
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");

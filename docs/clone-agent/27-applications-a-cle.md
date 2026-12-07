@@ -7,13 +7,13 @@ Ni Composio ni Activepieces ne sont nommés dans un texte vu par le client. Le c
 ## Le chemin d'un appel
 
 ```
-instance du titulaire ──RPC──▶ relais ──RPC──▶ megga-clone-applications-a (Applications)
+instance du titulaire ──RPC──▶ relais ──RPC──▶ megga-clone-applications-a ou -b (Applications)
       (clé chiffrée)          (contrôle,         (intégration chargée à la demande,
                                journal court)     clé le temps d'un appel)
 ```
 
 - `clone/commun/applications.ts` tient le catalogue (`APPLICATIONS_CLE`) : l'identifiant, le nom, la famille, le genre de clé (`SECRET_TEXT` ou `CUSTOM_AUTH`), les champs, le sujet donné au modèle, `lectureSeule`. Une application n'y entre qu'avec son intégration dans un Worker d'applications.
-- Un Worker d'applications par famille (`clone/applications/a.jsonc`, `familles/a.ts`). Seul le relais le lie (service binding `APPLICATIONS_A`, point d'entrée `Applications`) ; il n'a ni adresse publique (`workers_dev` et `preview_urls` à `false`), ni journal (`observability` coupée), ni secret. Sa sortie est filtrée : le code d'une intégration ne joint que les hôtes déclarés de sa famille (`ApplicationCle.hotes`), en https. `node:http` et `node:https` passent par le même `fetch` filtré dans workerd.
+- Un Worker d'applications par famille (`clone/applications/<famille>.jsonc`, `familles/<famille>.ts`). Seul le relais le lie (service bindings `APPLICATIONS_A` et `APPLICATIONS_B`, point d'entrée `Applications`), et choisit le Worker par la famille de l'application ; il n'a ni adresse publique (`workers_dev` et `preview_urls` à `false`), ni journal (`observability` coupée), ni secret. Sa sortie est filtrée (`applications/src/sortie.ts`), en https, sur le port par défaut, sans identifiants dans l'adresse, sans suivre de redirection. La famille « a » ne joint que les hôtes déclarés de ses applications (`ApplicationCle.hotes`). La famille « b » ne joint, à chaque appel, que l'hôte lu dans la clé de cet appel (voir plus bas). `node:http` et `node:https` passent par le même `fetch` filtré dans workerd.
 - Le relais (`clone/relais/src/applications.ts`) refait chaque contrôle (nom d'action, forme de la clé, taille des arguments), ne laisse passer que les messages d'erreur connus, et ne journalise que `{application, appel, issue}`. Jamais la clé, jamais les arguments, jamais la réponse.
 
 ## La clé du titulaire
@@ -22,15 +22,36 @@ instance du titulaire ──RPC──▶ relais ──RPC──▶ megga-clone-a
 - `cleValide` refuse tout ce qui n'a pas exactement les champs de l'application, chaque champ selon sa règle (`ChampCle`) :
   - toute valeur n'a que des lettres, des chiffres et « _ - . : », 2 000 au plus. Jamais de guillemet, de barre oblique inverse, d'espace ni de retour à la ligne, qui s'échapperaient dans un texte et déjoueraient le masquage ;
   - un champ secret a sa `forme`, longueur comprise, et au moins 8 caractères. Sans forme publiée par l'éditeur, la forme commune : de 8 à 500 lettres, chiffres, « _ » ou « - ». Le point et le deux-points ne passent que dans la forme d'une application qui les demande (Close, MailerLite, DeepL) ;
-  - un champ à choix, non secret (le plan d'un compte DeepL), a sa liste de `valeurs`, et rien d'autre ne passe.
+  - un champ à choix, non secret (le plan d'un compte DeepL), a sa liste de `valeurs`, et rien d'autre ne passe ;
+  - un champ d'une autre sorte (`ChampCle.sorte`), jamais secret, suit sa propre règle hors des lettres communes : l'adresse du service (`adresse`, règle de `adresseSure` plus bas), ou l'identifiant de connexion d'un compte (`identifiant`) : un e-mail ou un nom de connexion, de lettres, chiffres et « . _ + - », un seul « @ » suivi d'un domaine, 254 caractères au plus. Ni espace, ni guillemet, ni barre oblique inverse. Les autres champs ne gagnent ni « / » ni « @ ».
 
   Pour Stripe, seulement une clé restreinte (`rk_test_…` ou `rk_live_…`) : ses droits se règlent chez Stripe, alors qu'une clé secrète ouvre tout le compte.
-- Avant d'être gardée, elle est vérifiée chez l'éditeur par l'intégration (`auth.validate`, 20 s). Brevo, MailerLite et DeepL n'en ont pas : `applications/src/sondes.ts` fait une lecture sans effet, la clé posée comme l'intégration la pose (Brevo `GET /v3/account`, MailerLite `GET /api/groups`, DeepL `GET /v2/usage` sur l'hôte du plan). 2xx : acceptée ; 401 ou 403 : refusée ; une erreur de serveur : « injoignable ». Refusée : rien n'est gardé, le compteur `cles_refusees` monte, la réponse dit seulement « clé refusée par l'application ». Au-delà de 10 refus en 24 h, le titulaire reçoit « trop d'essais » (429). Une panne chez l'éditeur pendant la vérification n'est pas un refus : « application : injoignable » (502), rien n'est compté.
+- Avant d'être gardée, elle est vérifiée chez l'éditeur par l'intégration (`auth.validate`, 20 s). Brevo, MailerLite et DeepL n'en ont pas, et celle de WooCommerce ne regarde que le début de l'adresse, sans requête : `applications/src/sondes.ts` fait une lecture sans effet, la clé posée comme l'intégration la pose (Brevo `GET /v3/account`, MailerLite `GET /api/groups`, DeepL `GET /v2/usage` sur l'hôte du plan, WooCommerce `GET /wp-json/wc/v3/products?per_page=1&_fields=id` sur la boutique, clé et secret en Basic). La nôtre remplace celle de WooCommerce. 2xx : acceptée ; 401 ou 403 : refusée ; une erreur de serveur : « injoignable ». Refusée : rien n'est gardé, le compteur `cles_refusees` monte, la réponse dit seulement « clé refusée par l'application ». Au-delà de 10 refus en 24 h, le titulaire reçoit « trop d'essais » (429). Une panne chez l'éditeur pendant la vérification n'est pas un refus : « application : injoignable » (502), rien n'est compté.
 - Gardée chiffrée dans `serveurs.connexion_c`, avec la clé de chiffrement du titulaire (AES-GCM, étiquette `serveurs:connexion`), comme les connexions des serveurs MCP. Ligne `k-<application>` dans la table des serveurs.
 - Relue et déchiffrée à chaque appel, passée au relais pour cet appel seul. Le Worker d'applications ne garde rien.
+- Une intégration qui réécrit l'erreur de l'éditeur sans son statut HTTP (WooCommerce : « WooCommerce returned 401… ») : le moteur prend le statut de la dernière réponse que la sortie a vue pendant l'appel. Une erreur sans statut propre après une panne vue par la sortie (une erreur de serveur, pas de réponse) est « incertain ».
 - Une réponse 401 de l'éditeur efface la clé (`connexion_c` à `NULL`), passe la ligne à rebrancher, prévient le titulaire (« Stripe : la connexion est à refaire. ») et repose la carte de connexion. Un 403 rend « accès refusé » sans rien effacer.
 - Retirer l'application efface la ligne. Rien à révoquer chez l'éditeur : la clé appartient au titulaire, qui la retire chez lui.
 - Aucun morceau de la clé ne revient : le moteur remplace chaque valeur secrète de la clé, telle quelle et encodée pour une adresse, par `[clé]` dans les réponses et les messages d'erreur (une recherche de texte, pas une expression régulière : le point et le deux-points n'y comptent pas), et la console du Worker est coupée.
+
+## L'adresse dans la clé (famille b)
+
+Invoice Ninja, Odoo et WooCommerce tournent souvent sur le serveur du titulaire (sa boutique, son Odoo, son Invoice Ninja) ou sur un sous-domaine chez l'éditeur. Leur hôte ne peut pas être une liste fixe : il vient de la clé. `ApplicationCle.hoteDe` nomme le champ de la clé qui porte l'adresse (de la sorte `adresse`) ; `hotes` garde les hôtes fixes de l'application, vides pour ces trois.
+
+`adresseSure` (`clone/commun/applications.ts`), une fonction pure, accepte une adresse ou la refuse :
+
+- `https://` seulement, sans identifiants (`user:pass@`), sans port (443, celui des intégrations ; le champ `port` d'Odoo n'est pas repris), sans requête ni fragment ;
+- un chemin facultatif de segments en lettres, chiffres et « . _ ~ - », jamais « . » ni « .. » seuls ; donc ni « @ », ni « \ », ni « % » ;
+- un nom d'hôte public, en ASCII : au moins un point, des étiquettes de lettres, chiffres et tirets, un domaine final en lettres. Une adresse IP ne passe donc sous aucune écriture (IPv4, IPv6 entre crochets, décimale, octale, hexadécimale) ;
+- aucune étiquette en punycode (`xn--`) : un nom qui imiterait un autre par ses lettres ne passe pas ;
+- hors des noms qui ne sont pas publics (`localhost`, `.local`, `.localdomain`, `.internal`, `.intranet`, `.private`, `.corp`, `.lan`, `.home`, `.arpa`, `.test`, `.example`, `.invalid`, `.onion`) et hors des domaines de MEGGA et de ses Workers (`megga.ai`, `megga.dev`, `megga.sh`, `workers.dev`) ;
+- 300 caractères au plus.
+
+Elle est appelée trois fois : par `cleValide` dans l'instance (la clé refusée avant tout appel, sans compter de refus), par le relais, puis par le Worker d'applications, qui en tire les hôtes de l'appel (`hotesDeLaCle`). Un nom public qui pointe vers une adresse privée n'est pas vu ici : le DNS n'est pas lu.
+
+Le filtre de la famille « b » est fait par appel. Chaque appel RPC (`verifier`, `executer`) ouvre son propre contexte (`AsyncLocalStorage`) avec les hôtes de sa clé, et le `fetch` filtré les relit dans ce contexte à chaque requête. Deux appels simultanés de deux titulaires vivent dans deux contextes : l'un ne peut joindre l'hôte de l'autre, et rien ne reste après l'appel. Hors d'un appel (`outils`, le chargement d'une intégration), rien ne sort. Une redirection n'est jamais suivie par le filtre : elle revient au client HTTP de l'intégration, et une requête suivante repasserait par le filtre, avec les hôtes du même appel. La famille « a » garde son filtre fixe.
+
+Invoice Ninja passe à son client HTTP un `dispatcher` d'undici ; le `fetch` de workerd l'ignore, la requête passe par le filtre. Odoo parle en XML-RPC par `node:https`, que workerd envoie par le même `fetch` filtré, dans le contexte de l'appel.
 
 ## Le sas
 
@@ -71,8 +92,13 @@ La copie vit dans `clone/commun/applications-bouton.json` : par application, son
 | folk | `@activepieces/piece-folk` 0.2.2 | clé d'API, forme commune | lecture ; écriture proposée |
 | Clockify | `@activepieces/piece-clockify` 0.3.4 | clé d'API, forme commune | lecture ; écriture proposée |
 | DeepL | `@activepieces/piece-deepl` 0.3.1 | UUID, `:fx` pour le plan gratuit, et le plan (`free` ou `paid`) | traduction proposée |
+| Invoice Ninja | `@activepieces/piece-invoiceninja` 0.5.4 (famille b) | adresse (`https://invoicing.co` ou le serveur du titulaire) et jeton d'API, forme commune | lecture ; écriture proposée |
+| Odoo | `@activepieces/piece-odoo` 0.3.5 (famille b) | adresse, base, identifiant (e-mail ou nom de connexion) et clé d'API, forme commune ; port 443 | lecture ; écriture proposée |
+| WooCommerce | `@activepieces/piece-woocommerce` 0.5.2 (famille b) | adresse de la boutique, `ck_` et `cs_` suivis de 40 caractères hexadécimaux, tous deux masqués | lecture ; écriture proposée |
 
 Les sept dernières sont des paquets publiés, tels quels. Leurs hôtes (`ApplicationCle.hotes`) sont ceux que leur code joint : `api.brevo.com`, `connect.mailerlite.com`, `a.klaviyo.com`, `api.close.com`, `api.folk.app`, `api.clockify.me` et `reports.api.clockify.me`, `api.deepl.com` et `api-free.deepl.com`. Leurs actions d'envoi en masse ou d'argent (campagne envoyée, SMS, import de contacts, taux de facturation, entrées marquées facturées) ne sont pas classées en lecture : elles sont proposées au titulaire. Le plancher retient aussi quelques lectures, proposées à leur tour : les rapports de Clockify (`generate`), deux listes de Brevo, et la seule action de DeepL (traduire n'est pas un verbe de lecture).
+
+Dans la famille « b », tout ce qui bouge de l'argent ou l'engage est une écriture, donc proposée au titulaire : chez Invoice Ninja, les paiements (créer, rembourser, supprimer), une facture marquée payée, envoyée, créée, une facture récurrente lancée ou envoyée tout de suite, un avoir, un devis accepté ou converti ; chez WooCommerce, le remboursement d'une commande, une commande créée ou modifiée, un code de réduction, un prix ; chez Odoo, une facture créée ou validée, une commande confirmée, et ses actions génériques (appeler une méthode, créer, modifier ou supprimer des enregistrements de n'importe quel modèle). Le plancher retient aussi quelques lectures, proposées à leur tour : les rapports d'Invoice Ninja (`run_report`), le téléchargement d'une pièce jointe d'Odoo, et chez WooCommerce une commande, les remboursements, les notes, les codes de réduction, les moyens de paiement et les rapports de ventes. Les lectures génériques d'Odoo (`odoo_search_records`, `odoo_get_records`) lisent tout modèle que l'utilisateur de la clé peut lire : ses droits se règlent dans Odoo.
 
 Notion publiée ne tourne pas dans workerd : `@notionhq/client` appelle `node-fetch`, et le cadre publié 0.32.0 n'exporte pas quatre noms que la piece lit (`AppConnectionType`, `isNil`, `MarkdownVariant`, `PieceCategory`) et perd le classement des actions. Les sources sont gardées dans `clone/applications/sources/notion/` (commit `ecf66c6bd89d2179c2d6898cfbb7c86eeb399ce4` d'Activepieces, sans les essais ni les traductions). Deux alias de wrangler suffisent :
 
@@ -81,11 +107,11 @@ Notion publiée ne tourne pas dans workerd : `@notionhq/client` appelle `node-fe
 
 ## Le démarrage
 
-Chaque intégration se charge à la demande (`import()` dans `familles/a.ts`), à son premier appel : le démarrage du Worker reste court quel que soit le nombre d'intégrations. Un Worker payant accepte 10 Mo compressés ; la taille fixe donc le nombre d'intégrations par famille. Les applications dont l'hôte viendrait de la clé (un sous-domaine chez l'éditeur, le serveur du titulaire) n'entrent pas dans la famille a : son filtre de sortie est une liste fixe.
+Chaque intégration se charge à la demande (`import()` dans `familles/<famille>.ts`), à son premier appel : le démarrage du Worker reste court quel que soit le nombre d'intégrations. Un Worker payant accepte 10 Mo compressés ; la taille fixe donc le nombre d'intégrations par famille. Les applications dont l'hôte vient de la clé (un sous-domaine chez l'éditeur, le serveur du titulaire) vont dans la famille « b », jamais dans la « a » : leur filtre de sortie est celui de l'appel, et elles n'élargissent pas la liste fixe de la « a ». La famille « b » n'a pas d'alias : ses trois intégrations sont des paquets publiés, qui n'importent ni `node-fetch` ni le cadre.
 
 ## Les licences
 
-`clone/outils/licences-applications.mjs` construit chaque famille avec le métafichier d'esbuild et liste les paquets vraiment pris. Il écrit `clone/applications/LICENCES.md` et `clone/applications/src/licences.ts` (les avis entiers, servis par `licences()` du Worker). Seules MIT, ISC, BSD-2, BSD-3, Apache-2.0 et 0BSD passent. Les paquets d'Activepieces n'ont pas de fichier de licence : leur avis est celui du dépôt d'origine (`sources/LICENSE-activepieces`), hors `packages/ee`, que nous n'utilisons pas. `--verifier` tourne dans les essais et échoue si l'un des deux fichiers n'est plus à jour.
+`clone/outils/licences-applications.mjs` construit chaque famille (« a » et « b ») avec le métafichier d'esbuild et liste les paquets vraiment pris. Il écrit `clone/applications/LICENCES.md` et `clone/applications/src/licences.ts` (les avis entiers, servis par `licences()` du Worker). Seules MIT, ISC, BSD-2, BSD-3, Apache-2.0 et 0BSD passent. Les paquets d'Activepieces n'ont pas de fichier de licence : leur avis est celui du dépôt d'origine (`sources/LICENSE-activepieces`), hors `packages/ee`, que nous n'utilisons pas. `--verifier` tourne dans les essais et échoue si l'un des deux fichiers n'est plus à jour.
 
 ## Les dépendances
 
@@ -93,7 +119,7 @@ Versions exactes dans `clone/package.json`, avec des `overrides` pour les dépen
 
 ## Le déploiement
 
-`deployer-clone.yml` déploie `applications/a.jsonc` avant le relais, qui le lie. Les essais construisent la famille (`npm run construire-applications`) et la font tourner dans vitest derrière de faux éditeurs (`test/faux-modeles.js`), qui n'acceptent la clé qu'à la place où l'éditeur l'attend. `test/applications-cle.test.ts` couvre le branchement, le refus, le plafond, la lecture seule (instance et Worker), la lecture et l'écriture proposée de Notion, le 401 et le 403, la panne, les identifiants piégés, le catalogue qui passe d'abord, l'interrupteur fermé de bout en bout, le retrait, la carte, les licences, et pour chacune des sept dernières : le branchement, le refus, la forme de sa clé, ses outils et une lecture.
+`deployer-clone.yml` déploie `applications/a.jsonc` puis `applications/b.jsonc` avant le relais, qui les lie. Les essais construisent les deux familles (`npm run construire-applications`) et la font tourner dans vitest derrière de faux éditeurs (`test/faux-modeles.js`), qui n'acceptent la clé qu'à la place où l'éditeur l'attend. `test/applications-cle.test.ts` couvre le branchement, le refus, le plafond, la lecture seule (instance et Worker), la lecture et l'écriture proposée de Notion, le 401 et le 403, la panne, les identifiants piégés, le catalogue qui passe d'abord, l'interrupteur fermé de bout en bout, le retrait, la carte, les licences, pour chacune des sept de la famille « a » : le branchement, le refus, la forme de sa clé, ses outils et une lecture ; pour la famille « b » : les adresses piégées refusées avant tout appel (à la porte et dans le Worker), la forme de l'identifiant, la sortie par appel (deux contextes simultanés, rien hors d'un appel), et pour chacune des trois, face au faux serveur d'un titulaire : le branchement, le refus, ses outils, ce qui bouge de l'argent, une lecture arrivée au bon hôte avec la clé à sa place ; puis une redirection vers un autre hôte non suivie, deux titulaires appelés en même temps chacun chez lui, une clé retirée, une panne.
 
 ## Ce qui attend
 
@@ -101,3 +127,5 @@ Versions exactes dans `clone/package.json`, avec des `overrides` pour les dépen
 - Les logos viennent de la même adresse que ceux des autres applications : à confirmer.
 - La console : la carte `parCle` et la fenêtre de clé (26.8), avant toute ouverture.
 - Ouvrir `APPLICATIONS_CLE` en `essai`, puis en `ouvert` : décision de Julien.
+- Odoo répond à une clé retirée par un refus de connexion en XML-RPC, sans statut 401 : l'appel rend une erreur, la clé n'est pas effacée ni l'application passée à rebrancher.
+- La fenêtre de clé de la famille « b » demande une adresse : son texte et son contrôle à l'écran (26.8), ceux de Julien.

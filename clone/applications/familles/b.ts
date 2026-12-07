@@ -1,0 +1,23 @@
+// La famille « b » des applications à clé (sous-lot 26.4), chacune chargée à la demande : celles dont l'adresse est dans la
+// clé du titulaire (sa boutique, son serveur), au lieu d'une liste fixe d'hôtes. Le filtre de sortie de cette famille ne
+// permet, à chaque appel, que l'hôte lu dans la clé de cet appel (src/creer.ts, commun/applications.ts, hotesDeLaCle). Des
+// paquets publiés, tels quels. WooCommerce reçoit notre vérification de la clé (src/sondes.ts) : la sienne accepte toute
+// clé sans requête.
+
+import { creerApplications } from "../src/creer";
+import type { Integration } from "../src/moteur";
+import { avecSonde, sondeWooCommerce } from "../src/sondes";
+
+const piece = (x: unknown) => x as Integration;
+
+export const Applications = creerApplications("b", {
+  invoiceninja: async () => piece((await import("@activepieces/piece-invoiceninja")).invoiceninja),
+  odoo: async () => piece((await import("@activepieces/piece-odoo")).odoo),
+  woocommerce: async () => avecSonde(piece((await import("@activepieces/piece-woocommerce")).woocommerce), "CUSTOM_AUTH", sondeWooCommerce, true),
+});
+
+export default {
+  async fetch() {
+    return new Response(null, { status: 404 });
+  },
+};

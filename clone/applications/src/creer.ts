@@ -1,11 +1,11 @@
 // Un Worker d'applications, pour une famille d'intégrations (sous-lot 26.4) : sans adresse publique, appelé par le relais
 // seul, par RPC. Il ne garde rien entre deux appels.
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { APPLICATIONS_CLE, applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { APPLICATIONS_CLE, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
 import { LICENCES } from "./licences";
 import { executer, outils, verifier, type Integration } from "./moteur";
+import { sortieFiltree, type Appel } from "./sortie";
 
 /**
  * Rien d'une intégration n'est écrit au journal : leur client HTTP y met l'erreur de l'éditeur, qui peut reprendre un bout de
@@ -14,36 +14,22 @@ import { executer, outils, verifier, type Integration } from "./moteur";
 const muet = () => {};
 for (const k of ["log", "info", "warn", "error", "debug", "trace"] as const) console[k] = muet;
 
-/** Ce que la sortie a vu pendant une vérification : une panne (pas de réponse, ou une erreur de serveur chez l'éditeur). */
-const vu = new AsyncLocalStorage<{ panne: boolean }>();
-
 /**
- * Le filtre de sortie : le code d'une intégration ne joint que les hôtes de sa famille (ApplicationCle.hotes), en https, sur
- * le port par défaut. Tout passe par ce `globalThis.fetch` : le client HTTP des intégrations (pieces-common), celui de Notion
- * (src/fetch-natif.ts), et `node:http` et `node:https` de nodejs_compat, que workerd envoie par ce même `globalThis.fetch`
- * (vérifié le 07.12.2026 sur workerd 2026-11-19 : un hôte hors liste est refusé, rien ne sort). Le SDK de Stripe passe par
+ * Le filtre de sortie (src/sortie.ts) : le code d'une intégration ne joint que les hôtes permis. Famille à hôtes fixes
+ * (« a ») : les hôtes de la famille, pour tout l'isolat. Famille dont l'hôte vient de la clé (« b ») : ceux de l'appel en
+ * cours (hotesDeLaCle sur la clé de cet appel) ; hors d'un appel, rien ne sort.
+ *
+ * Tout passe par ce `globalThis.fetch` : le client HTTP des intégrations (pieces-common, qui y passe aussi l'option
+ * `dispatcher` d'undici, sans effet ici), celui de Notion (src/fetch-natif.ts), et `node:http` et `node:https` de
+ * nodejs_compat, que workerd envoie par ce même `globalThis.fetch` (vérifié le 07.12.2026 sur workerd 2026-11-19 : un hôte
+ * hors liste est refusé, rien ne sort ; Odoo, en XML-RPC par `node:https`, y passe). Le SDK de Stripe passe par
  * `node:https`, mais n'y envoie rien : il attend un événement « socket » que workerd n'émet pas. Ses trois actions sont des
- * écritures, refusées en lecture seule (src/moteur.ts). Une redirection n'est pas suivie en douce : elle revient au client
- * HTTP de l'intégration, dont la requête suivante repasse par ce filtre. Les options de la requête passent telles quelles.
+ * écritures, refusées en lecture seule (src/moteur.ts).
  */
-function filtrerSortie(hotes: Set<string>): void {
-  const natif = globalThis.fetch;
-  globalThis.fetch = async function fetchFiltre(entree: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const url = new URL(entree instanceof Request ? entree.url : String(entree));
-    if (url.protocol !== "https:" || url.port !== "" || url.username || url.password || !hotes.has(url.hostname)) throw new Error("sortie refusée");
-    try {
-      const r = await natif(entree, { ...init, redirect: "manual" });
-      if (r.status >= 500) {
-        const v = vu.getStore();
-        if (v) v.panne = true;
-      }
-      return r;
-    } catch (x) {
-      const v = vu.getStore();
-      if (v) v.panne = true;
-      throw x;
-    }
-  } as typeof fetch;
+function filtrerSortie(fixes: ReadonlySet<string> | null) {
+  const s = sortieFiltree(globalThis.fetch, fixes);
+  globalThis.fetch = s.fetch;
+  return s.appel;
 }
 
 /**
@@ -51,7 +37,10 @@ function filtrerSortie(hotes: Set<string>): void {
  * une famille de plusieurs intégrations ne coûte au réveil que celle qui sert.
  */
 export function creerApplications(famille: FamilleApplications, integrations: Record<string, () => Promise<Integration>>) {
-  filtrerSortie(new Set(APPLICATIONS_CLE.filter((a) => a.famille === famille).flatMap((a) => a.hotes)));
+  const membres = APPLICATIONS_CLE.filter((a) => a.famille === famille);
+  // Une famille dont une application lit son hôte dans la clé : le filtre par appel pour toute la famille.
+  const parAppel = membres.some((a) => a.hoteDe);
+  const appel = filtrerSortie(parAppel ? null : new Set(membres.flatMap((a) => a.hotes)));
   const chargees = new Map<string, Promise<Integration>>();
   const trouver = async (id: string) => {
     const a = applicationCle(id);
@@ -68,28 +57,32 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
     }
     return { a, i: await i };
   };
+  /** L'application et sa clé, contrôlée une seconde fois ici (cleValide, adresseSure), et les hôtes permis pour cet appel. */
   const cle = async (id: string, c: Cle) => {
     const t = await trouver(id);
-    if (!cleValide(t.a, c)) throw new Error("clé invalide");
-    return t;
+    const hotes = cleValide(t.a, c) ? hotesDeLaCle(t.a, c) : null;
+    if (!hotes) throw new Error("clé invalide");
+    return { ...t, hotes };
   };
   return class Applications extends WorkerEntrypoint implements ApplicationsRpc {
     async outils(d: { application: string }) {
-      return { outils: outils((await trouver(d.application)).i) };
+      // Aucune sortie : l'appel n'a aucun hôte permis.
+      return appel.run({ panne: false, hotes: new Set() }, async () => ({ outils: outils((await trouver(d.application)).i) }));
     }
     async verifier(d: { application: string; cle: Cle }) {
-      const { a, i } = await cle(d.application, d.cle);
+      const { a, i, hotes } = await cle(d.application, d.cle);
       // Les intégrations avalent l'erreur de leur vérification (Stripe et Notion rendent « non valide » sur toute erreur) : la
       // sortie, elle, voit une panne. Une clé « refusée » pendant une panne n'est pas un refus.
-      const v = { panne: false };
-      const valide = await vu.run(v, () => verifier(i, a, d.cle));
+      const v: Appel = { panne: false, hotes };
+      const valide = await appel.run(v, () => verifier(i, a, d.cle));
       if (!valide && v.panne) throw new Error("application : injoignable");
       return { valide };
     }
     async executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
-      const { a, i } = await cle(d.application, d.cle);
+      const { a, i, hotes } = await cle(d.application, d.cle);
       if (!d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments) || JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
-      return executer(i, a, d.action, d.cle, d.arguments);
+      const v: Appel = { panne: false, hotes };
+      return appel.run(v, () => executer(i, a, d.action, d.cle, d.arguments, v));
     }
     async licences() {
       return LICENCES;
