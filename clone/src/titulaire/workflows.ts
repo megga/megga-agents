@@ -201,11 +201,11 @@ export async function lancer(
   if (!g || !dansLesDroits(g, o.droits)) return { refus: "inconnu" };
   const e = entreeValide(g, entree);
   if (!e) return { refus: "entree" };
+  const pourquoi = arret(m);
+  if (pourquoi) return { refus: pourquoi };
   // Un graphe qui écrit au titulaire lui-même (« titulaire: courriel ») : sans adresse à son compte, il échouerait en route,
   // après avoir lu et rédigé. Refusé ici, sans rien écrire.
   if (utiliseLeTitulaire(g) && !adresseSeule(await m.courriel())) return { refus: "adresse_titulaire" };
-  const pourquoi = arret(m);
-  if (pourquoi) return { refus: pourquoi };
   // Les crédits de toutes ses rédactions (un abonné à l'usage les paie au premier appel, comme une demande).
   const cout = redactionsDe(g) * POIDS.style;
   if (cout && m.reglage("usage_actif") !== "1" && m.jauge().reste < cout) return { refus: "credits" };
@@ -957,7 +957,8 @@ function dansLesDroits(g: Graphe, d?: Droits): boolean {
  */
 async function adressesDeLEntreeSures(m: Magasin, g: Graphe, entree: Record<string, unknown>): Promise<boolean> {
   const sures = unefois(m);
-  for (const k of adressesControlees(g)) if (Object.hasOwn(entree, k) && !(await adresseSure(entree[k], sures))) return false;
+  // Un champ contrôlé absent n'est pas sûr : le workflow échouerait en route.
+  for (const k of adressesControlees(g)) if (!Object.hasOwn(entree, k) || !(await adresseSure(entree[k], sures))) return false;
   return true;
 }
 
@@ -1026,14 +1027,13 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
       // Sans lui, un workflow dont l'entrée remplit une date ou un identifiant échouerait en route, après avoir lu : refusé
       // ici, avant le tour et le compte des lancements, sans rien écrire.
       if (!parLeTitulaire && besoinDuTitulaire(g)) return refus(wf, "titulaire");
-      if (!parLeTitulaire) {
-        // Une entrée invalide reçoit son propre refus, avant le contrôle des adresses.
-        const valide = entreeValide(g, e.entree);
-        if (!valide) return refus(wf, "entree");
-        // Sans lui, une adresse de l'entrée qui n'est ni la sienne ni celle d'une personne confirmée, reprise vers une clé
-        // hors texte libre, arrêterait le workflow en route (correspondre) : refusée ici aussi, par la même règle.
-        if (!(await adressesDeLEntreeSures(m, g, valide))) return refus(wf, "titulaire");
-      }
+      // Une entrée invalide reçoit son propre refus, avant le contrôle des adresses ; aucun refus ne prend le tour.
+      const valide = entreeValide(g, e.entree);
+      if (!valide) return refus(wf, "entree");
+      // Sans lui, une adresse de l'entrée qui n'est ni la sienne ni celle d'une personne confirmée, reprise vers une clé
+      // hors texte libre, arrêterait le workflow en route (correspondre) : refusée ici aussi, par la même règle.
+      if (!parLeTitulaire && !(await adressesDeLEntreeSures(m, g, valide))) return refus(wf, "titulaire");
+      if (utiliseLeTitulaire(g) && !adresseSeule(await m.courriel())) return refus(wf, "adresse_titulaire");
       if (tour !== undefined && tours.get(parent.id) === tour) return refus(wf, "tour");
       if (tour !== undefined) tours.set(parent.id, tour);
       // Les lancements de cette tâche, reprises comprises : ses workflows gardent leur tâche mère.

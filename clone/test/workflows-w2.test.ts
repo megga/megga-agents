@@ -910,4 +910,76 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     const demande = (await journal()).filter((x) => x.chemin === "/v1/messages").flatMap((x) => ((JSON.parse(x.corps).tools ?? []) as Json[]).map((o) => o.name));
     expect(demande).toContain("lancer_workflow");
   });
+
+  it("un outil en première étape reçoit l'entrée : sans le titulaire, une adresse non confirmée est refusée, confirmée l'envoi est proposé", async () => {
+    const champs = { a: { type: "string", format: "email" }, sujet: { type: "string" }, corps: { type: "string" } };
+    const { titulaire } = await inscrire("w2-premiere-outil@exemple.fr");
+    await personne(titulaire, "julie@exemple.fr", 1);
+    const tache = { origine: "mission", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID(), cause: { genre: "routine" } };
+    const r = await avecGraphe(
+      [envoi],
+      async (id) => {
+        const g = WORKFLOWS.get(id)!;
+        expect(adressesControlees(g)).toEqual(["a"]);
+        expect(besoinDuTitulaire(g)).toBe(false);
+        return dans(titulaire, async (m) => {
+          const lance = workflows.lanceur(vrai(m))!;
+          const lancer = async (a: string) =>
+            JSON.parse((await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: id, entree: { a, sujet: "Bonjour", corps: "À mardi." } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1)).contenu) as Json;
+          return { inconnue: await lancer("inconnu@exemple.fr"), confirmee: await lancer("julie@exemple.fr") };
+        });
+      },
+      champs,
+    );
+    expect(r.inconnue).toEqual({ workflow: ESSAI, status: "refused", reason: "only when the user asks for it, before anything is read" });
+    expect(r.confirmee).toMatchObject({ workflow: ESSAI, status: "started" });
+    const [w] = await lignes(titulaire, "SELECT id, etat FROM workflows");
+    expect(w.etat).toBe("en_pause");
+    const [proposee] = await propositions(titulaire, w.id);
+    expect(proposee).toMatchObject({ outil: "envoyer_mail", motif: "routine" });
+    expect(await entreeProposee(titulaire, proposee.id)).toMatchObject({ a: "julie@exemple.fr" });
+    // Un champ reçu par l'outil, hors texte libre et sans « format: email » : besoin du titulaire.
+    await avecGraphe([envoi], async (id) => expect(besoinDuTitulaire(WORKFLOWS.get(id)!)).toBe(true), { ...champs, en_reponse_a: { type: "number" } });
+  });
+
+  it("sans le titulaire, une adresse contrôlée absente de l'entrée est refusée au lancement", async () => {
+    const { titulaire } = await inscrire("w2-adresse-absente@exemple.fr");
+    const g = verifier({
+      id: ESSAI, metadata: { specialiste: "specialized-chief-of-staff", version: 1, source: "MEGGA" },
+      inputSchema: { type: "object", properties: { courriel: { type: "string", format: "email" }, sujet: { type: "string" } }, required: ["sujet"] }, outputSchema: { type: "object" }, graph: ADRESSE_SEULE,
+    });
+    expect(adressesControlees(g)).toEqual(["courriel"]);
+    WORKFLOWS.set(ESSAI, g);
+    const tache = { origine: "mission", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID(), cause: { genre: "routine" } };
+    try {
+      const r = await dans(titulaire, async (m) =>
+        JSON.parse((await workflows.lanceur(vrai(m))!.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree: { sujet: "Bonjour" } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1)).contenu) as Json,
+      );
+      expect(r).toEqual({ workflow: ESSAI, status: "refused", reason: "only when the user asks for it, before anything is read" });
+    } finally {
+      WORKFLOWS.delete(ESSAI);
+    }
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
+  });
+
+  it("l'adresse du titulaire n'est reprise par aucune référence, ni par une étape ni par un gabarit", () => {
+    const g = (etapes: Json[]) => verifier({ ...structuredClone(WORKFLOWS.get(F5)!), graph: etapes });
+    const prep = correspondanceDe("prep", { a: { titulaire: "courriel" }, sujet: { template: "Bonjour" } });
+    expect(() => g([prep, envoi, correspondanceDe("apres", { sujet: { step: "prep", path: "sujet" } })])).not.toThrow();
+    expect(() => g([prep, envoi, correspondanceDe("apres", { corps: { step: "prep", path: "a" } })])).toThrow(/l'adresse du titulaire n'est pas reprise/);
+    expect(() => g([prep, envoi, correspondanceDe("apres", { corps: { template: "${stepResults.prep.a}" } })])).toThrow(/l'adresse du titulaire n'est pas reprise/);
+  });
+
+  it("par le titulaire : une entrée invalide est refusée sans prendre le tour, le lancement valide part au même tour", async () => {
+    const { titulaire } = await preparer("w2-tour-entree@exemple.fr");
+    const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID() };
+    const r = await dans(titulaire, async (m) => {
+      const lance = workflows.lanceur(vrai(m))!;
+      const lancer = async (entree: unknown) =>
+        JSON.parse((await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: F9, entree } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1)).contenu) as Json;
+      return { invalide: await lancer({ ...ENTREE_F9, courriel: "pas une adresse" }), valide: await lancer(ENTREE_F9) };
+    });
+    expect(r.invalide).toEqual({ workflow: F9, status: "refused", reason: "the input does not match the workflow's fields" });
+    expect(r.valide).toMatchObject({ workflow: F9, status: "started" });
+  });
 });

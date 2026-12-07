@@ -21,6 +21,7 @@ import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
 import { CHAMP_APPLICATION, gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
+import { OUTILS_CLONE } from "../src/titulaire/outils";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
 export const OUTILS_WORKFLOW = ["chercher_mails", "lire_mail", "envoyer_mail", "archiver_mail", "creer_evenement", "voir_agenda"] as const;
@@ -217,6 +218,9 @@ export function verifier(g: unknown): Graphe {
   const souillees = new Set<string>();
   /** Les champs déclarés « format: email » de chaque étape d'extraction (W1) : les seuls d'une étape souillée à pouvoir remplir une adresse. */
   const adressesExtraites = new Map<string, string[]>();
+  /** Les clés que l'adresse du titulaire remplit, par correspondance (W2) : aucune référence ne les lit. */
+  const duTitulaire = new Map<string, string[]>();
+  const versLeTitulaire = (step: unknown, path: unknown) => typeof path === "string" && !!duTitulaire.get(step as string)?.includes(path.split(".")[0]);
   let precedente: string | null = null;
   // Un geste est une lecture si la table le dit « lire » (W1, lecture) : ce genre ne sert qu'ici, à durcir (le sas garde le sien).
   /** Une étape simple est souillée si elle lit, ou si l'agent rédige à partir d'une entrée souillée. */
@@ -264,6 +268,7 @@ export function verifier(g: unknown): Graphe {
             if ("invalide" in r) refus(`${id} : référence « ${r.invalide} » invalide`);
             else if ("initData" in r && !champs.includes(r.initData)) refus(`${id} : entrée « ${r.initData} » inconnue`);
             else if ("step" in r && !avant(r.step)) refus(`${id} : étape « ${r.step} » inconnue`);
+            else if ("step" in r && versLeTitulaire(r.step, r.path)) refus(`${id} : l'adresse du titulaire n'est pas reprise`);
             else if ("step" in r) {
               sources.push(r.step);
               // La consigne de la rédaction : un contenu lu n'y entre que dans un bloc balisé (« <x>…</x> »), où il arrive échappé.
@@ -275,6 +280,7 @@ export function verifier(g: unknown): Graphe {
         } else if (clesExactes(src, ["step", "path"])) {
           if (!avant(src.step)) refus(`${id} : étape « ${String(src.step)} » inconnue`);
           if (!cheminSur(src.path)) refus(`${id} : chemin invalide`);
+          if (versLeTitulaire(src.step, src.path)) refus(`${id} : l'adresse du titulaire n'est pas reprise`);
           sources.push(src.step);
         } else if (clesExactes(src, ["titulaire"])) {
           // L'adresse du titulaire lui-même (W2) : rien d'autre ne se lit de son compte, et elle ne remplit qu'une clé d'adresse
@@ -283,6 +289,7 @@ export function verifier(g: unknown): Graphe {
           const suivante = (g.graph as unknown[])[(g.graph as unknown[]).indexOf(brute) + 1];
           if (!Object.hasOwn(CLES_DU_TITULAIRE, cle) || !objet(suivante) || suivante.type !== "tool" || suivante.toolId !== CLES_DU_TITULAIRE[cle])
             refus(`${id} : l'adresse du titulaire ne remplit pas « ${cle} »`);
+          duTitulaire.set(e.id as string, [...(duTitulaire.get(e.id as string) ?? []), cle]);
         } else refus(`${id} : correspondance invalide`);
         if (sources.some((x) => souillees.has(x as string))) {
           // Une adresse déclarée d'une extraction, reprise telle quelle (jamais par un gabarit) : contrôlée à l'exécution (W1).
@@ -353,20 +360,6 @@ export const FICHIERS: Record<string, unknown> = {
   "finance-bookkeeper-controller": relanceFacture,
 };
 
-/**
- * Le graphe a-t-il besoin du titulaire ? Vrai si, lancé sans lui (une routine, une demande où quelque chose a déjà été lu), il
- * peut échouer en cours de route, après avoir lu et compté son lancement. La règle est prudente : elle compte comme un échec
- * ce qui n'échoue que dans certains cas. Sans vraie boîte branchée, la pause n'efface pas l'entrée (pourBase). Une
- * « application » déclarée dans l'entrée mais laissée vide (absente) n'est pas un choix : le pont choisit seul. Sans lui, l'entrée est un contenu reçu
- * (src/titulaire/workflows.ts, correspondre) : elle ne remplit pas une clé hors TEXTE_LIBRE (par « initData », hors d'un champ
- * « format: email », ou par un gabarit « ${initData.x} »), ce qui en vient ne décide pas d'une condition et ne choisit pas
- * l'application d'un geste (pont : la correspondance juste avant le geste, souillée, qui porte « application » ; ou l'entrée
- * elle-même, pour un geste en première étape, si elle déclare « application »). Et avec une vraie boîte branchée, la pause
- * efface de l'état l'entrée et tout ce qui porte l'entrée ou un contenu lu (pourBase) : après une étape qui peut se mettre en
- * pause (peutPause), une référence à l'entrée ou à l'une de ces étapes d'avant la pause échoue. Le même suivi que l'interprète :
- * une correspondance qui reprend l'entrée ou un contenu lu le porte, la rédaction et l'extraction le gardent, une lecture le
- * rend, un autre outil ne le rend pas.
- */
 /** Le graphe écrit-il au titulaire lui-même : une correspondance qui prend son adresse de son compte (« titulaire: courriel ») ? */
 export const utiliseLeTitulaire = (g: Graphe): boolean => g.graph.some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
 
@@ -382,9 +375,36 @@ export function adressesControlees(g: Graphe): string[] {
     if (e.type === "mapping")
       for (const [cle, s] of Object.entries(correspondance(e)))
         if ("initData" in s && props[s.path]?.format === "email" && !TEXTE_LIBRE.includes(cle)) champs.add(s.path);
+  for (const k of recuesParLaPremiere(g)) if (props[k].format === "email") champs.add(k);
   return [...champs];
 }
 
+/**
+ * Les champs de l'entrée qu'un outil ou un geste en première étape reçoit tels quels (src/titulaire/workflows.ts, outilDuClone
+ * et pont) : les clés de son schéma, hors TEXTE_LIBRE. Sans le titulaire, comme une correspondance « initData ».
+ */
+function recuesParLaPremiere(g: Graphe): string[] {
+  const e = g.graph[0];
+  if (e.type !== "tool") return [];
+  const schema = gesteDe(e.toolId)?.geste.entree ?? (OUTILS_CLONE.find((o) => `clone_${o.nom}` === e.toolId)?.schema as { properties?: Record<string, unknown> } | undefined);
+  const cles = Object.keys(schema?.properties ?? {});
+  return Object.keys(g.inputSchema.properties).filter((k) => cles.includes(k) && !TEXTE_LIBRE.includes(k));
+}
+
+/**
+ * Le graphe a-t-il besoin du titulaire ? Vrai si, lancé sans lui (une routine, une demande où quelque chose a déjà été lu), il
+ * peut échouer en cours de route, après avoir lu et compté son lancement. La règle est prudente : elle compte comme un échec
+ * ce qui n'échoue que dans certains cas. Sans vraie boîte branchée, la pause n'efface pas l'entrée (pourBase). Une
+ * « application » déclarée dans l'entrée mais laissée vide (absente) n'est pas un choix : le pont choisit seul. Sans lui, l'entrée est un contenu reçu
+ * (src/titulaire/workflows.ts, correspondre) : elle ne remplit pas une clé hors TEXTE_LIBRE (par « initData », hors d'un champ
+ * « format: email », ou par un gabarit « ${initData.x} »), ce qui en vient ne décide pas d'une condition et ne choisit pas
+ * l'application d'un geste (pont : la correspondance juste avant le geste, souillée, qui porte « application » ; ou l'entrée
+ * elle-même, pour un geste en première étape, si elle déclare « application »). Et avec une vraie boîte branchée, la pause
+ * efface de l'état l'entrée et tout ce qui porte l'entrée ou un contenu lu (pourBase) : après une étape qui peut se mettre en
+ * pause (peutPause), une référence à l'entrée ou à l'une de ces étapes d'avant la pause échoue. Le même suivi que l'interprète :
+ * une correspondance qui reprend l'entrée ou un contenu lu le porte, la rédaction et l'extraction le gardent, une lecture le
+ * rend, un autre outil ne le rend pas.
+ */
 export function besoinDuTitulaire(g: Graphe): boolean {
   const props = g.inputSchema.properties;
   /** Les étapes qui portent l'entrée ou un contenu lu ; la première étape reçoit l'entrée elle-même. */
@@ -450,6 +470,9 @@ export function besoinDuTitulaire(g: Graphe): boolean {
     } else {
       // Un geste en première étape reçoit l'entrée elle-même : son « application » viendrait d'un contenu reçu.
       if (precedente === null && estGeste(e.toolId) && Object.hasOwn(props, CHAMP_APPLICATION)) return true;
+      // Un outil ou un geste en première étape reçoit l'entrée elle-même : hors d'un champ « format: email », elle ne remplit
+      // pas une clé hors TEXTE_LIBRE.
+      if (precedente === null && recuesParLaPremiere(g).some((k) => props[k].format !== "email")) return true;
       if (lecture(e)) portent.add(e.id);
       if (peutPause(e)) pause();
     }
