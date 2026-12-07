@@ -233,6 +233,13 @@ CREATE TABLE IF NOT EXISTS taches (
 CREATE TABLE IF NOT EXISTS reprises (
   tache TEXT PRIMARY KEY, attend_c TEXT NOT NULL, etat_c TEXT NOT NULL, etat TEXT NOT NULL, declencheur TEXT,
   nombre INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL);
+-- Les workflows des spécialistes (plan 26, sous-lot W0, workflows.ts), une ligne par workflow lancé, du même identifiant que
+-- sa tâche. etape : le rang de la prochaine étape ; attend : la proposition de « À valider » qui le tient en pause ; etat_c,
+-- chiffré et lié à la ligne : l'entrée, les résultats des étapes, ce qui a été lu (vidé à la fin). etat : en_cours,
+-- en_pause, prete, finie, echec, abandonnee. Une table neuve, posée ici sans migration : le SCHEMA est rejoué à chaque réveil.
+CREATE TABLE IF NOT EXISTS workflows (
+  id TEXT PRIMARY KEY, workflow TEXT NOT NULL, etape INTEGER NOT NULL DEFAULT 0, attend INTEGER, etat TEXT NOT NULL, etat_c TEXT NOT NULL,
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
 -- Les étapes d'une trace (lot C, trace.ts) : la structure seule (le genre, le nom d'un outil de MEGGA ou, pour un outil tiers,
 -- son service et son genre, un palier, la décision, les heures), jamais un texte, un argument ni un résultat. 30 jours, dans
 -- l'export du titulaire.
