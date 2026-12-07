@@ -41,6 +41,7 @@ import { type RefusChamp, SECRET } from "./onboarding";
 import { OUTILS_CLONE } from "./outils";
 import { contientSecret, sansSecret } from "./secrets";
 import { expirer } from "./validation";
+import { lanceur } from "./workflows";
 
 /** Le brouillon de la raison montrée dans « À valider » : Julien l'écrira. */
 export const RAISON_ROUTINE = "Une routine attend toujours votre accord.";
@@ -377,7 +378,9 @@ async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise
   };
   if (r.agent === PREMIER) {
     const d = await dossier(m, consigne);
-    return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true };
+    // Lancer un workflow (sous-lot W1) : son entrée est un contenu reçu, un seul par passage (workflows.ts).
+    const lance = lanceur(m);
+    return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true, ...(lance ? { workflow: lance } : {}) };
   }
   const t = await tacheDe(m, r.agent, consigne, false);
   return { ...base, ...t, cartes: false, variable: `${t.variable}${variable}` };

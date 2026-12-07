@@ -177,7 +177,8 @@ describe("un agent du catalogue", () => {
       expect(v.systeme).toContain(role);
       expect(v.systeme.indexOf("Identity rules, which always apply")).toBeGreaterThan(v.systeme.indexOf(role));
       // Ses outils : sa liste, et la carte « Connecter » des applications de ses familles (sous-lot 26.3) ; dans une demande
-      // directe, la question à choix (lot G) et la routine dite.
+      // directe, la question à choix (lot G) et la routine dite. Aucun workflow de son spécialiste ne tient dans sa liste
+      // (sous-lot W1).
       expect(v.outils).toEqual(["chercher_mails", "lire_mail", "proposer_connexion", "demander_choix", "proposer_routine"]);
     }
 
