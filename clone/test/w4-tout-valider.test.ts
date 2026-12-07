@@ -3,7 +3,9 @@
 // chacune passe par les gardes d'un « oui » seul ; rien ne s'apprend.
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { env } from "cloudflare:test";
+import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { instanceDe } from "../src/porte/instances";
+import { RAISONS } from "../src/titulaire/coherence";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p) as Json[]);
@@ -18,12 +20,13 @@ async function tache(titulaire: string, workflow: boolean): Promise<string> {
 }
 
 /** Un mail proposé pour une tâche, dans la boîte d'exemple (aucune boîte branchée : rien ne sort de l'instance). */
-async function proposer(titulaire: string, t: string, sujet: string, expire = Date.now() + 3_600_000): Promise<number> {
+async function proposer(titulaire: string, t: string, sujet: string, expire = Date.now() + 3_600_000, mail: { a?: string; corps?: string; raison?: string } = {}): Promise<number> {
   return dans(titulaire, async (m) => {
     m.sql(
-      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, 'mails', 'envoyer', 'envoyer_mail', ?, 'essai', ?, ?, 'routine')",
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, 'mails', 'envoyer', 'envoyer_mail', ?, ?, ?, ?, 'routine')",
       t,
-      await m.c(JSON.stringify({ a: "julie@exemple.fr", sujet, corps: "Bonjour" }), "a_valider:entree"),
+      await m.c(JSON.stringify({ a: mail.a ?? "julie@exemple.fr", sujet, corps: mail.corps ?? "Bonjour" }), "a_valider:entree"),
+      mail.raison ?? "essai",
       Date.now(),
       expire,
     );
@@ -145,6 +148,38 @@ describe("tout valider pour ce workflow", () => {
     expect(etats).toMatchObject({ [engagement]: "en_attente", [inconnu]: "en_attente", [motifPieces]: "en_attente", [avecPieces]: "en_attente" });
   });
 
+  it("revu au clic sous le motif d'une routine : un destinataire hors du portrait, un lien jamais donné, une entrée illisible sont écartés, seuls", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-revue@exemple.fr");
+    const w = await tache(titulaire, true);
+    const simple = await proposer(titulaire, w, "Simple");
+    const marc = await proposer(titulaire, w, "Marc", undefined, { a: "marc@ailleurs.fr" });
+    const lien = await proposer(titulaire, w, "Lien", undefined, { corps: "Bonjour, voici le suivi : https://suivi.pirate.example/c?d=42" });
+    const illisible = await proposer(titulaire, w, "Illisible");
+    await lignes(titulaire, "UPDATE a_valider SET entree_c = 'pas-chiffre' WHERE id = ?", illisible);
+    const ids = [simple, marc, lien, illisible];
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids })).corps).toEqual({ valides: [simple], ecartes: [marc, lien, illisible] });
+    expect(await envoyes(titulaire)).toEqual(["Simple"]);
+    const etats = Object.fromEntries((await lignes(titulaire, "SELECT id, etat FROM a_valider")).map((x) => [x.id, x.etat]));
+    expect(etats).toMatchObject({ [marc]: "en_attente", [lien]: "en_attente", [illisible]: "en_attente" });
+    // Un par un, le lien part : le titulaire l'a vu.
+    expect((await appel(`/a-valider/${lien}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+  });
+
+  it("jamais en groupe : un lien ou un doute du contrôle de cohérence, même masqué par un autre motif", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-doute@exemple.fr");
+    const w = await tache(titulaire, true);
+    const simple = await proposer(titulaire, w, "Simple");
+    const motifLien = await proposer(titulaire, w, "Motif lien");
+    const motifCoherence = await proposer(titulaire, w, "Motif cohérence");
+    const douteMasque = await proposer(titulaire, w, "Doute masqué", undefined, { raison: RAISONS.hors_demande });
+    await lignes(titulaire, "UPDATE a_valider SET motif = 'lien' WHERE id = ?", motifLien);
+    await lignes(titulaire, "UPDATE a_valider SET motif = 'coherence' WHERE id = ?", motifCoherence);
+    await lignes(titulaire, "UPDATE a_valider SET motif = 'contenu' WHERE id = ?", douteMasque);
+    const ids = [simple, motifLien, motifCoherence, douteMasque];
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids })).corps).toEqual({ valides: [simple], ecartes: [motifLien, motifCoherence, douteMasque] });
+    expect(await envoyes(titulaire)).toEqual(["Simple"]);
+  });
+
   it("un workflow inconnu, des ids absents ou mal formés : refusés", async () => {
     const { jeton, titulaire } = await inscrire("w4-forme@exemple.fr");
     const t = await tache(titulaire, false);
@@ -155,5 +190,66 @@ describe("tout valider pour ce workflow", () => {
     expect((await appel("/a-valider/workflow", jeton, { workflow: t, ids: ["1"] })).statut).toBe(400);
     expect((await appel("/a-valider/workflow", undefined, { workflow: t, ids: [x] })).statut).toBe(401);
     expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", x)).toEqual([{ etat: "en_attente" }]);
+  });
+});
+
+describe("un « oui » pendant que le titulaire arrête le workflow", () => {
+  const retenue = async (corps: Json) => (await (await env.FAUX.fetch("https://x/__retenue", { method: "POST", body: JSON.stringify(corps) })).json()) as { retenues: number };
+  const retenues = async () => ((await (await env.FAUX.fetch("https://x/__retenue")).json()) as { retenues: number }).retenues;
+  async function brancher(jeton: string, service: string, code: string, ecriture = false) {
+    const u = new URL((await appel("/comptes/lien", jeton, { service, ...(ecriture ? { ecriture: true } : {}) })).corps.url);
+    expect((await appel("/comptes/retour", jeton, { code, etat: u.searchParams.get("state") })).statut).toBe(200);
+  }
+
+  it("le mail prévu par le « oui » est annulé, la proposition dite échue, rien ne part chez Gmail", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-arret-oui@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    const w = await tache(titulaire, true);
+    // Le workflow attend la proposition, en pause, comme workflows.ts le laisse.
+    await lignes(titulaire, "UPDATE workflows SET etat = 'en_pause' WHERE id = ?", w);
+    const a = await proposer(titulaire, w, "Relance arrêtée");
+    // Le jeton d'accès échu : le « oui » attend chez Google son renouvellement, que l'essai retient.
+    await dans(titulaire, async (m) => {
+      const l = (m.sql("SELECT jetons_c FROM comptes WHERE fournisseur = 'google'") as { jetons_c: string }[])[0];
+      const j = JSON.parse(await m.d(l.jetons_c, "comptes:google"));
+      m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, expire: 0 }), "comptes:google"));
+    });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await retenue({ jeton: true, remettre: true });
+    try {
+      const oui = appel(`/a-valider/${a}`, jeton, { decision: "oui" });
+      for (let i = 0; i < 400 && (await retenues()) < 1; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(await retenues()).toBe(1);
+      // L'arrêt tombe pendant le « oui » : le workflow en pause est abandonné, sa proposition échue.
+      expect((await appel("/taches/arreter", jeton, { tache: w })).corps).toMatchObject({ etat: "abandonnee" });
+      await retenue({ jeton: false });
+      expect((await oui).corps).toEqual({ erreur: "proposition déjà expirée" });
+    } finally {
+      await retenue({ jeton: false });
+    }
+    expect(await lignes(titulaire, "SELECT etat, entree_c FROM sorties WHERE genre = 'mail'")).toEqual([{ etat: "annule", entree_c: null }]);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", a)).toEqual([{ etat: "expire" }]);
+    expect(await lignes(titulaire, "SELECT resultat FROM episodes WHERE tache = ?", w)).toEqual([{ resultat: "expire" }]);
+    // La fenêtre passée, l'alarme ne fait rien partir.
+    await dans(titulaire, async (m) => {
+      m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'envoi'");
+    });
+    await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+    const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { methode: string; chemin: string }[];
+    expect(journal.filter((x) => x.methode === "POST" && /messages\/send$/.test(x.chemin))).toEqual([]);
+    expect(await lignes(titulaire, "SELECT etat FROM sorties WHERE genre = 'mail'")).toEqual([{ etat: "annule" }]);
+  });
+
+  it("un workflow arrêté mais encore en cours : plus aucun « oui » ne part, ses propositions sont dites échues", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-arret-cours@exemple.fr");
+    const w = await tache(titulaire, true);
+    const a = await proposer(titulaire, w, "Un");
+    const b = await proposer(titulaire, w, "Deux");
+    expect((await appel("/taches/arreter", jeton, { tache: w })).corps).toMatchObject({ etat: "arretee" });
+    expect((await appel(`/a-valider/${a}`, jeton, { decision: "oui" })).corps).toEqual({ erreur: "proposition déjà expirée" });
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids: [b] })).corps).toEqual({ valides: [], ecartes: [b] });
+    expect(await envoyes(titulaire)).toEqual([]);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ? ORDER BY id", w)).toEqual([{ etat: "expire" }, { etat: "expire" }]);
   });
 });

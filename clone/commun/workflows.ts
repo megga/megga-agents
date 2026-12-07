@@ -288,12 +288,9 @@ function schemaSur(s: unknown): boolean {
   return Object.values((s as { properties: Record<string, { type?: unknown }> }).properties).filter((p) => p.type === "array").length <= 1;
 }
 
-/** Toutes les étapes d'un graphe, celles des conditions et des boucles comprises. */
-const etapesDe = (g: Graphe): (Entree | EtapeCorps)[] => g.graph.flatMap((e) => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
-
 /** Le format déclaré d'un champ rendu par l'étape d'extraction `etape` de ce graphe (conditions et boucles comprises), s'il en a un. */
 export function formatExtrait(g: Graphe, etape: string, champ: string): string | undefined {
-  for (const s of etapesDe(g))
+  for (const s of toutesLesEtapes(g))
     if (s.id === etape) return s.type === "agent" && s.schema && Object.hasOwn(s.schema.properties, champ) ? (s.schema.properties[champ] as { format?: string }).format : undefined;
   return undefined;
 }
@@ -308,7 +305,7 @@ export function schemaElements(g: Graphe, boucle: Boucle): SchemaElement | undef
     const p = Object.hasOwn(g.inputSchema.properties, it.path) ? (g.inputSchema.properties[it.path] as { items?: { type?: string } }) : undefined;
     return p?.items?.type === "object" ? (p.items as SchemaElement) : undefined;
   }
-  for (const s of etapesDe(g))
+  for (const s of toutesLesEtapes(g))
     if (s.id === it.step) {
       const p = s.type === "agent" && s.schema && Object.hasOwn(s.schema.properties, it.path) ? s.schema.properties[it.path] : undefined;
       return p?.type === "array" ? p.items : undefined;

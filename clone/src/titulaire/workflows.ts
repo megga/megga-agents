@@ -26,7 +26,8 @@
 // Les bornes : un clone arrêté (coupé par MEGGA, en pause, en attente d'un abonnement ou de crédits, au plafond du jour) ne
 // lance rien et abandonne ses reprises ; le titulaire arrête un workflow comme une demande (lot G, instance.arreterTache), et
 // arrêter la demande qui l'a lancé l'arrête aussi (la tâche de départ de cette demande, gardée dans l'état, est relue à chaque
-// point de contrôle ; ses mails dans leur fenêtre sont ceux de la demande, arret.annulerEnvois) ;
+// point de contrôle ; ses mails dans leur fenêtre sont ceux de la demande, arret.annulerEnvois, et ceux écrits après cet
+// arrêt sont annulés à sa clôture, fermerAttentes) ;
 // au plus `tachesSimultanees` workflows qui tournent par titulaire (commun/offres.ts). Le corps d'un mail de Gmail ne reste
 // jamais dans l'instance (choix de Julien du 22.11.2026) : ce qui vient d'une lecture faite dans une vraie boîte n'est jamais
 // écrit dans l'état, même si la boîte est retirée entre-temps, et une étape d'après la pause qui en aurait besoin échoue.
@@ -267,7 +268,7 @@ export async function lancer(
 function balayerPerdus(m: Magasin, maintenant: number): void {
   for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat = 'en_cours' AND maj_le < ?", maintenant - PERDU_MS)) {
     m.compter("workflows_perdus");
-    clore(m, id, "echec");
+    oublierApres(m, clore(m, id, "echec"));
   }
 }
 
@@ -338,12 +339,12 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>): Promise<I
 /**
  * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). En échec ou
  * abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte reste à
- * retirer du journal (oublier).
+ * retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
  */
-function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie"): number[] {
+function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true): number[] {
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
   m.sql("UPDATE taches SET etat = ? WHERE id = ?", tache, id);
-  const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee");
+  const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee", envois);
   noter(m, id, { genre: "fin", decision: etat });
   return annules;
 }
@@ -353,13 +354,16 @@ function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: 
  * d'avant ont proposé. Ses propositions encore en attente sont échues tout de suite : plus de « oui », ni seul ni pour tout le
  * workflow (instance.trancherUn et validerWorkflow refusent une proposition échue), et validation.expirerEchues les écrit au
  * journal et les clôt sans rien faire partir. Ses mails envoyés seuls, encore dans leur fenêtre d'annulation et jamais tentés,
- * sont annulés (mains.annuler), jamais un mail parti après un « oui ». Arrêté par le titulaire, c'est l'arrêt de la demande
- * qui les annule et les compte (arret.annulerEnvois) : ils ne le sont pas ici. Rend les mails annulés.
+ * sont annulés (mains.annuler), jamais un mail parti après un « oui ». Arrêté par le titulaire aussi : un mail écrit après le
+ * passage de l'arrêt de la demande (arret.annulerEnvois, qui tourne hors de la file) partirait sinon. Ceux-là sont comptés
+ * avec les envois que cet arrêt a annulés, sur la carte de la demande en cours ; annuler ne touche qu'un mail encore en
+ * attente, aucun n'est donc compté deux fois. `envois` faux (arreter) : l'arrêt qui suit les annule et les compte lui-même.
+ * Rend les mails annulés.
  */
-function fermerAttentes(m: Magasin, id: string, parLArret: boolean): number[] {
+function fermerAttentes(m: Magasin, id: string, parLArret: boolean, envois: boolean): number[] {
   const n = m.sql("UPDATE a_valider SET expire_le = MIN(expire_le, ?) WHERE tache = ? AND etat = 'en_attente' RETURNING id", Date.now(), id).length;
   if (n) m.compter("workflows_propositions_closes", n);
-  if (parLArret) return [];
+  if (!envois) return [];
   const annules = m
     .sql<{ episode: number }>(
       `SELECT s.episode FROM sorties s JOIN episodes e ON e.id = s.episode
@@ -368,7 +372,16 @@ function fermerAttentes(m: Magasin, id: string, parLArret: boolean): number[] {
     )
     .map((x) => x.episode)
     .filter((episode) => annuler(m, episode));
-  if (annules.length) m.compter("workflows_envois_annules", annules.length);
+  if (!annules.length) return annules;
+  if (!parLArret) {
+    m.compter("workflows_envois_annules", annules.length);
+    return annules;
+  }
+  m.compter("arrets_envois_annules", annules.length);
+  // La carte de la demande en cours (arret.bilanArret), si ce workflow est l'une de ses tâches.
+  const c = m.enCours;
+  if (c && m.compte(`SELECT COUNT(*) AS n FROM taches WHERE id = ?1 AND (id = ?2 OR trace = ?2 OR parent IN (SELECT id FROM taches WHERE trace = ?2 OR id = ?2))`, id, c.tache))
+    c.annules = (c.annules ?? 0) + annules.length;
   return annules;
 }
 
@@ -377,7 +390,17 @@ function fermerAttentes(m: Magasin, id: string, parLArret: boolean): number[] {
  * l'appelant : le journal ne montre jamais le texte d'un mail qui n'est pas parti (validation.journal).
  */
 async function oublier(m: Magasin, episodes: number[]): Promise<void> {
-  for (const e of episodes) await oublierTexte(m, e).catch(() => m.compter("workflows_pannes"));
+  for (const e of episodes)
+    await Promise.resolve()
+      .then(() => oublierTexte(m, e))
+      .catch(() => m.compter("workflows_pannes"));
+}
+
+/** Le même retrait, pour une clôture qui reste synchrone : fait juste après, sans rien faire échouer. */
+function oublierApres(m: Magasin, episodes: number[]): void {
+  if (!episodes.length) return;
+  const p = oublier(m, episodes).catch(() => undefined);
+  m.ctx?.waitUntil?.(p);
 }
 
 /**
@@ -1229,7 +1252,8 @@ export async function apresDecision(m: Magasin, tache: string, envoi?: { item: n
   try {
     const l = m.sql<{ attend: number | null; etat_c: string }>("SELECT attend, etat_c FROM workflows WHERE id = ? AND etat = 'en_pause'", tache)[0];
     if (!l || l.attend === null) return;
-    if (envoi) await noterEnvoi(m, tache, l.etat_c, envoi);
+    // Une panne ici (un état illisible) est comptée, et la reprise suit : elle lira le « oui » de cette proposition.
+    if (envoi) await noterEnvoi(m, tache, l.etat_c, envoi).catch(() => m.compter("workflows_pannes"));
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE id = ? AND tache = ? AND etat <> 'en_attente'", l.attend, tache) === 0) return;
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE tache = ? AND etat = 'en_attente'", tache) > 0) return;
     if (!m.sql("UPDATE workflows SET etat = 'prete', maj_le = ? WHERE id = ? AND etat = 'en_pause' RETURNING id", Date.now(), tache).length) return;
@@ -1367,7 +1391,9 @@ export function arreter(m: Magasin, id: string, compteur = "taches_arretees"): "
   noterArret(m, id);
   m.compter(compteur);
   if (l.etat === "en_cours") return "arretee";
-  clore(m, id, "abandonnee", "arretee");
+  // Ses mails dans leur fenêtre : annulés et comptés par l'arrêt qui suit toujours celui-ci (instance.arreterTache,
+  // arret.annulerEnvois).
+  clore(m, id, "abandonnee", "arretee", false);
   return "abandonnee";
 }
 
@@ -1395,7 +1421,7 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
     const id = (JSON.parse(e.donnees) as { id?: unknown }).id;
     if (typeof id === "string" && m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat = 'prete'", id)) {
       m.compter(`workflows_abandonnes_${raison}`);
-      clore(m, id, "abandonnee");
+      oublierApres(m, clore(m, id, "abandonnee"));
     }
   }
 }
@@ -1406,7 +1432,7 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
  */
 export function purger(m: Magasin, maintenant = Date.now()): void {
   balayerPerdus(m, maintenant);
-  for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ?", maintenant - PAUSE_MAX_MS)) clore(m, id, "abandonnee");
+  for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ?", maintenant - PAUSE_MAX_MS)) oublierApres(m, clore(m, id, "abandonnee"));
   m.sql("DELETE FROM workflows WHERE etat IN ('finie', 'echec', 'abandonnee') AND maj_le < ?", maintenant - 30 * 86_400_000);
 }
 

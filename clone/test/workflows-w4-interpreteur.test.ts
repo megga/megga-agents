@@ -13,6 +13,7 @@ import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as documents from "../src/titulaire/documents";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
+import * as arret from "../src/titulaire/arret";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 import { pdf } from "./documents-fichiers";
@@ -45,6 +46,8 @@ const envoyes = async (titulaire: string) => (await lignes(titulaire, "SELECT CO
 const crees = (titulaire: string) => lignes(titulaire, "SELECT debut, fin FROM evenements WHERE externe IS NULL ORDER BY id");
 /** Les appels aux modèles (extérieur et maison) : rédactions et extractions. */
 const appelsModeles = async () => (await journal()).filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions"));
+/** Les écritures reçues par le faux Google (un mail parti). */
+const ecrituresGmail = async () => (await journal()).filter((x) => x.methode === "POST" && /google\.example$/.test(x.hote) && /messages\/send/.test(x.chemin));
 const redactions = async () => (await journal()).filter((x) => x.chemin === "/v1/messages" && x.corps.includes("You write short, clear messages"));
 
 /** Un graphe d'essai sous le chef de cabinet, avec son entrée. */
@@ -107,6 +110,34 @@ const relances = (max = 5) =>
     ENTREE_CLIENTS,
   );
 const clients = (n: number) => Array.from({ length: n }, (_, i) => ({ nom: `Client ${i + 1}`, courriel: `client${i + 1}@exemple.fr` }));
+/** Un titulaire dont le clone envoie vraiment seul : Gmail branché en écriture, l'autonomie « agir », un envoi déjà validé. */
+async function boiteQuiEnvoieSeule(courriel: string) {
+  const t = await inscrire(courriel);
+  for (const [code, ecriture] of [["code-gmail", false], ["code-ecriture", true]] as const) {
+    const u = new URL((await appel("/comptes/lien", t.jeton, { service: "gmail", ...(ecriture ? { ecriture } : {}) })).corps.url);
+    expect((await appel("/comptes/retour", t.jeton, { code, etat: u.searchParams.get("state") })).statut).toBe(200);
+  }
+  expect((await appel("/autonomie", t.jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT")).statut).toBe(200);
+  await dans(t.titulaire, async (m) => {
+    m.sql("INSERT INTO episodes (domaine, genre, resume_c, resultat, le) VALUES ('mails', 'envoyer', ?, 'valide', ?)", await m.c("envoyer_mail {}", "episodes:resume"), Date.now());
+    vrai(m).poser("envois_autonomes", "1");
+  });
+  return t;
+}
+/** Les mails écrits au journal : l'état de leur sortie et leur résumé déchiffré. */
+const mailsEcrits = (titulaire: string) =>
+  dans(titulaire, async (m) =>
+    Promise.all(
+      (m.sql("SELECT s.etat, s.entree_c, e.resume_c FROM sorties s JOIN episodes e ON e.id = s.episode WHERE s.genre = 'mail' ORDER BY s.id") as Json[]).map(async (l) => ({
+        etat: l.etat, entree: l.entree_c, resume: await m.d(l.resume_c, "episodes:resume"),
+      })),
+    ),
+  );
+/** Attendre ce qui se fait juste après un appel synchrone (le retrait du texte du journal). */
+async function bientot(f: () => Promise<boolean>) {
+  for (let i = 0; i < 50 && !(await f()); i++) await new Promise((r) => setTimeout(r, 20));
+  expect(await f()).toBe(true);
+}
 
 beforeEach(viderJournaux);
 
@@ -469,6 +500,21 @@ describe("le chevauchement dans F9 : aucune double réservation", () => {
     expect(await compteur(pris.titulaire, "workflows_echecs_creneau_pris")).toBe(1);
   });
 
+  it("F9 chez un titulaire à l'ouest d'UTC (America/New_York) : un rendez-vous dans le créneau local est vu, rien n'est proposé", async () => {
+    const LOCAL = { ...ENTREE_F9, debut: "2026-12-15T10:00:00", fin: "2026-12-15T11:00:00" };
+    const { titulaire } = await preparer("w4-f9-new-york@exemple.fr");
+    await dans(titulaire, async (m) => {
+      vrai(m).poserConfig({ ...vrai(m).config(), fuseau: "America/New_York" });
+    });
+    // 10:15 à 10:45 à New York, 15:15 à 15:45 UTC : après 11:00 lu sans fuseau, mais dans le créneau.
+    await occupe(titulaire, "2026-12-15T15:15:00Z", "2026-12-15T15:45:00Z");
+    const r = await lancer(titulaire, LOCAL, true, F9);
+    expect(r.etat).toBe("echec");
+    expect(await trace(titulaire, r.id)).toEqual(["outil:chercher_mails:lu", "outil:voir_agenda:lu", "fin::echec"]);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await compteur(titulaire, "workflows_echecs_creneau_pris")).toBe(1);
+  });
+
   it("un agenda illisible compte comme pris, jamais comme libre", async () => {
     const { titulaire } = await inscrire("w4-agenda-illisible@exemple.fr");
     // Un événement aux heures illisibles.
@@ -674,26 +720,28 @@ describe("un élément qui échoue après une proposition", () => {
     ENTREE_DATES,
   );
 
-  it("le workflow en échec : la proposition du premier élément n'est plus validable, ni seule ni pour tout le workflow ; son mail parti seul est annulé", async () => {
-    const { jeton, titulaire } = await inscrire("w4-echec-apres-proposition@exemple.fr");
-    await personne(titulaire, "client1@exemple.fr", 1);
-    // Le premier élément propose ; un mail du même workflow envoyé seul, encore dans sa fenêtre, écrit avec la proposition.
-    await lignes(
-      titulaire,
-      `CREATE TRIGGER envoi_seul AFTER INSERT ON a_valider BEGIN
-         INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (NEW.tache, 'mails', 'envoyer', 'x', 'fait', NEW.cree_le);
-         INSERT INTO sorties (episode, genre, part_le, etat, cree_le) VALUES (last_insert_rowid(), 'mail', NEW.cree_le + 3600000, 'en_attente', NEW.cree_le);
-       END`,
-    );
+  it("le workflow en échec : la proposition d'un élément n'est plus validable, ni seule ni pour tout le workflow ; le mail parti seul est annulé, son texte retiré du journal", async () => {
+    const courriel = "w4-echec-apres-proposition@exemple.fr";
+    const { jeton, titulaire } = await boiteQuiEnvoieSeule(courriel);
+    // Le premier élément écrit au titulaire lui-même : son mail part seul, dans sa fenêtre. Le deuxième propose (un destinataire
+    // inconnu) ; le troisième échoue (une date illisible).
     const liste = [
-      { nom: "Julie", courriel: "client1@exemple.fr", quand: "2026-12-20" },
-      { nom: "Paul", courriel: "client2@exemple.fr", quand: "bientôt" },
+      { nom: "Julie", courriel, quand: "2026-12-20" },
+      { nom: "Paul", courriel: "client2@exemple.fr", quand: "2026-12-21" },
+      { nom: "Zoé", courriel: "client3@exemple.fr", quand: "bientôt" },
     ];
     const r = await injecte(parDate, () => lancer(titulaire, { clients: liste }));
     expect(r.etat).toBe("echec");
+    expect(await trace(titulaire, r.id)).toEqual(["outil:envoyer_mail:agir", "outil:envoyer_mail:proposer", "fin::echec"]);
     const [p] = await propositions(titulaire, r.id);
     expect(p).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
-    expect(await lignes(titulaire, "SELECT etat, entree_c FROM sorties")).toEqual([{ etat: "annule", entree_c: null }]);
+    expect((await entreeProposee(titulaire, p.id)).a).toBe("client2@exemple.fr");
+    // Le vrai mail parti seul : annulé dans sa fenêtre, son texte retiré du journal (le reste de son résumé gardé).
+    const [mail] = await mailsEcrits(titulaire);
+    expect(mail).toMatchObject({ etat: "annule", entree: null });
+    expect(mail.resume).toMatch(/^envoyer_mail \{/);
+    expect(mail.resume).not.toContain("À demain");
+    expect(JSON.parse(mail.resume.slice(mail.resume.indexOf(" ") + 1))).not.toHaveProperty("corps");
     expect(await compteur(titulaire, "workflows_propositions_closes")).toBe(1);
     expect(await compteur(titulaire, "workflows_envois_annules")).toBe(1);
     // « Tout valider pour ce workflow » l'écarte ; un « oui » seul est refusé ; elle n'est plus dans « À valider ».
@@ -702,6 +750,106 @@ describe("un élément qui échoue après une proposition", () => {
     expect(((await appel("/a-valider", jeton)).corps as Json[]).some((x) => x.id === p.id)).toBe(false);
     expect((await propositions(titulaire, r.id)).map((x) => x.etat)).toEqual(["expire"]);
     expect(await envoyes(titulaire)).toBe(0);
+    expect(await ecrituresGmail()).toEqual([]);
+  });
+});
+
+describe("les clôtures d'un workflow et les mails envoyés seuls", () => {
+  /** Un mail par client, envoyé seul quand il va au titulaire lui-même. */
+  const parClient = graphe(
+    [
+      {
+        type: "foreach",
+        id: "chaque",
+        max: 5,
+        items: { initData: true, path: "clients" },
+        steps: [mapping("prep", { a: { element: true, path: "courriel" }, sujet: { template: "Note" }, corps: { template: "Note privée pour ${element.nom}." } }), envoi()],
+      },
+    ],
+    ENTREE_CLIENTS,
+  );
+
+  it("arrêté après le passage de l'arrêt de la demande : le mail écrit entre-temps est annulé, compté une fois sur la carte", async () => {
+    const courriel = "w4-arret-apres@exemple.fr";
+    const { titulaire } = await boiteQuiEnvoieSeule(courriel);
+    const DEMANDE = "demande-w4-arret";
+    await lignes(titulaire, "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, trace) VALUES (?, 'titulaire', 'standard', 'en_cours', 0, ?, ?)", DEMANDE, Date.now(), DEMANDE);
+    // L'arrêt de la demande noté juste après le premier mail, comme si arret.annulerEnvois venait de passer sans le voir.
+    await lignes(titulaire, `CREATE TRIGGER arret_apres AFTER INSERT ON sorties BEGIN UPDATE taches SET arret_le = 1 WHERE id = '${DEMANDE}'; END`);
+    const liste = [{ nom: "Julie", courriel }, { nom: "Paul", courriel }];
+    const bilan = await dans(titulaire, async (m) => {
+      const v = vrai(m);
+      v.enCours = { tache: DEMANDE, agent: 1, genre: "demande" };
+      try {
+        const r = (await injecte(parClient, () => workflows.lancer(v, ESSAI, { clients: liste }, { parLeTitulaire: true, parent: DEMANDE }))) as Json;
+        // L'arrêt de la demande, rejoué après : plus rien à annuler.
+        const encore = await arret.annulerEnvois(v, DEMANDE);
+        return { r, encore, carte: arret.bilanArret(v, DEMANDE) };
+      } finally {
+        vrai(m).enCours = undefined;
+      }
+    });
+    expect(bilan.r.etat).toBe("abandonnee");
+    expect(await trace(titulaire, bilan.r.id)).toEqual(["outil:envoyer_mail:agir", "fin::abandonnee"]);
+    const [mail] = await mailsEcrits(titulaire);
+    expect(mail).toMatchObject({ etat: "annule", entree: null });
+    expect(mail.resume).not.toContain("Note privée");
+    expect(bilan.encore).toBe(0);
+    expect(bilan.carte.annules).toBe(1);
+    expect(await compteur(titulaire, "arrets_envois_annules")).toBe(1);
+    expect(await compteur(titulaire, "workflows_envois_annules")).toBe(0);
+    expect(await ecrituresGmail()).toEqual([]);
+  });
+
+  it("arrêté par le titulaire en pause : ses mails sont annulés et comptés par l'arrêt de la route, une seule fois", async () => {
+    const courriel = "w4-arret-route@exemple.fr";
+    const { jeton, titulaire } = await boiteQuiEnvoieSeule(courriel);
+    const r = await injecte(parClient, () => lancer(titulaire, { clients: [{ nom: "Julie", courriel }] }));
+    expect(r.etat).toBe("en_pause");
+    expect((await appel("/taches/arreter", jeton, { tache: r.id })).corps).toEqual({ etat: "abandonnee", annules: 1 });
+    expect((await mailsEcrits(titulaire)).map((x) => x.etat)).toEqual(["annule"]);
+    expect(await compteur(titulaire, "arrets_envois_annules")).toBe(1);
+  });
+
+  it("clos par la nuit ou par un clone arrêté (appels synchrones) : le mail annulé, son texte retiré du journal juste après", async () => {
+    const courriel = "w4-clotures-synchrones@exemple.fr";
+    const { titulaire } = await boiteQuiEnvoieSeule(courriel);
+    // Un clone arrêté : la reprise due du premier abandonnée.
+    const a = await injecte(parClient, () => lancer(titulaire, { clients: [{ nom: "Julie", courriel }] }));
+    expect((await etat(titulaire, a.id)).etat).toBe("prete");
+    await dans(titulaire, async (m) => {
+      const [{ id }] = m.sql("SELECT id FROM echeances WHERE genre = 'workflow' AND donnees LIKE ?", `%${a.id}%`) as { id: number }[];
+      m.sql("UPDATE echeances SET quand = 0 WHERE id = ?", id);
+      workflows.abandonnerDues(vrai(m), "coupure");
+    });
+    expect((await etat(titulaire, a.id)).etat).toBe("abandonnee");
+    // La nuit : le second, en pause depuis trop longtemps.
+    const b = await injecte(parClient, () => lancer(titulaire, { clients: [{ nom: "Paul", courriel }] }));
+    expect((await etat(titulaire, b.id)).etat).toBe("prete");
+    await dans(titulaire, async (m) => workflows.purger(vrai(m), Date.now() + 8 * 86_400_000));
+    expect((await etat(titulaire, b.id)).etat).toBe("abandonnee");
+    const ecrits = await mailsEcrits(titulaire);
+    expect(ecrits.map((x) => x.etat)).toEqual(["annule", "annule"]);
+    await bientot(async () => (await mailsEcrits(titulaire)).every((x) => !x.resume.includes("Note privée")));
+    expect(await compteur(titulaire, "workflows_envois_annules")).toBe(2);
+    expect(await ecrituresGmail()).toEqual([]);
+  });
+
+  it("une panne en notant le mail d'une proposition de la boucle : comptée, la reprise suit", async () => {
+    const { titulaire } = await inscrire("w4-noter-envoi-panne@exemple.fr");
+    const r = await injecte(relances(), () => lancer(titulaire, { clients: clients(1) }));
+    expect(r.etat).toBe("en_pause");
+    const [p] = await propositions(titulaire, r.id);
+    const pannes = await compteur(titulaire, "workflows_pannes");
+    await dans(titulaire, async (m) => {
+      // Un état illisible, la proposition close par un « oui ».
+      m.sql("UPDATE workflows SET etat_c = 'illisible' WHERE id = ?", r.id);
+      m.sql("UPDATE a_valider SET etat = 'valide' WHERE id = ?", p.id);
+      await workflows.apresDecision(vrai(m), r.id!, { item: p.id, episode: 999_999 });
+    });
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(pannes + 1);
+    expect((await etat(titulaire, r.id)).etat).toBe("prete");
+    expect((await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'workflow'"))[0].n).toBe(1);
   });
 });
 

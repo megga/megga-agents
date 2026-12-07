@@ -11,7 +11,7 @@
     ],
     "workflow": {
       "description": "Fixer un rendez-vous demandé par e-mail : lire la demande, vérifier que le créneau de l'entrée est libre dans l'agenda, le proposer par e-mail, le revérifier, créer l'événement à ce créneau.",
-      "metadata": { "version": 2, "source": "MEGGA" },
+      "metadata": { "version": 3, "source": "MEGGA" },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -39,9 +39,15 @@
           "args": { "instant": { "initData": true, "path": "debut" }, "minutes": { "const": -1440 } }
         },
         {
+          "type": "calcul",
+          "id": "fenetre-fin",
+          "op": "instant_plus_minutes",
+          "args": { "instant": { "initData": true, "path": "fin" }, "minutes": { "const": 1440 } }
+        },
+        {
           "type": "mapping",
           "id": "agenda-prepare",
-          "mapConfig": "{\"du\":{\"step\":\"fenetre\",\"path\":\"valeur\"},\"au\":{\"initData\":true,\"path\":\"fin\"}}"
+          "mapConfig": "{\"du\":{\"step\":\"fenetre\",\"path\":\"valeur\"},\"au\":{\"step\":\"fenetre-fin\",\"path\":\"valeur\"}}"
         },
         { "type": "tool", "id": "agenda", "toolId": "clone_voir_agenda" },
         {
@@ -65,7 +71,7 @@
         {
           "type": "mapping",
           "id": "agenda-avant-prepare",
-          "mapConfig": "{\"du\":{\"step\":\"fenetre\",\"path\":\"valeur\"},\"au\":{\"initData\":true,\"path\":\"fin\"}}"
+          "mapConfig": "{\"du\":{\"step\":\"fenetre\",\"path\":\"valeur\"},\"au\":{\"step\":\"fenetre-fin\",\"path\":\"valeur\"}}"
         },
         { "type": "tool", "id": "agenda-avant", "toolId": "clone_voir_agenda" },
         {

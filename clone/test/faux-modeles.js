@@ -20,6 +20,10 @@ const retenu = (corps) => retenue !== null && retenue.every((x) => corps.include
 let retenues = 0;
 /** La retenue d'un envoi de Gmail (lot G) : le mail attend chez Gmail, comme un envoi lent, tant qu'elle est posée. */
 let retenueEnvoi = false;
+/** La retenue du renouvellement d'un jeton de Google (W4) : un « oui » attend chez Google, le temps qu'un arrêt tombe. */
+let retenueJeton = false;
+/** Les prochains téléversements de pièces chez Microsoft qui échouent (503), un par tranche (W4). */
+let pannesTeleversement = 0;
 
 /** La fausse liaison Email Service : même méthode send que la vraie, rien ne part, tout est noté. */
 export class FauxCourriel extends WorkerEntrypoint {
@@ -1184,6 +1188,10 @@ const msSessions = new Map();
 function televersement(url, octets, plage, autorisation) {
   const s = msSessions.get(url.pathname.split("/")[2]);
   if (!s || url.searchParams.get("jeton") !== "essai") return msErreur(404);
+  if (pannesTeleversement > 0) {
+    pannesTeleversement--;
+    return msErreur(503);
+  }
   if (autorisation) return msErreur(401);
   const p = (plage ?? "").match(/^bytes (\d+)-(\d+)\/(\d+)$/);
   if (!p || Number(p[1]) !== s.recu || Number(p[2]) - Number(p[1]) + 1 !== octets.length || Number(p[3]) !== s.size || octets.length > 4 * 1024 * 1024) return msErreur(400);
@@ -1835,11 +1843,16 @@ export default {
         const d = await requete.json();
         retenue = typeof d.mot === "string" ? [d.mot] : Array.isArray(d.mots) ? d.mots : null;
         retenueEnvoi = d.envoi === true;
+        retenueJeton = d.jeton === true;
         if (d.remettre) retenues = 0;
       }
       return json({ mot: retenue, retenues });
     }
     // Les pièces jointes d'un mail parti chez Microsoft (sous-lot W4) : leur nom, leur type, leur taille et leurs octets en base64.
+    if (url.pathname === "/__pieces-outlook" && requete.method === "POST") {
+      pannesTeleversement = Number((await requete.json()).pannes) || 0;
+      return json({ pannes: pannesTeleversement });
+    }
     if (url.pathname === "/__pieces-outlook") {
       const x = msMessages.find((y) => y.id === url.searchParams.get("id"));
       return json((x?.attachments ?? []).map((p) => ({ name: p.name, contentType: p.contentType, size: p.size, contentBytes: btoa(Array.from(p.octets, (o) => String.fromCharCode(o)).join("")) })));
@@ -1898,6 +1911,10 @@ export default {
     if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
       retenues++;
       while (retenu(corps)) await new Promise((r) => setTimeout(r, 5));
+    }
+    if (url.host === "oauth2.google.example" && url.pathname === "/token" && retenueJeton) {
+      retenues++;
+      while (retenueJeton) await new Promise((r) => setTimeout(r, 5));
     }
     if (url.pathname === "/gmail/v1/users/me/messages/send" && retenueEnvoi) {
       retenues++;

@@ -102,8 +102,8 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       expect(specs.length).toBeGreaterThan(1);
       const copies = specs.map((s) => WORKFLOWS.get(`${s}.${nom}`)! as unknown as Json);
       for (const [i, g] of copies.entries()) {
-        // F9 en est à sa version 2 (W4 : le créneau vérifié dans l'agenda).
-        expect(g.metadata).toEqual({ specialiste: specs[i], version: nom === FIXER ? 2 : 1, source: "MEGGA" });
+        // F9 en est à sa version 3 (W4 : le créneau vérifié dans l'agenda, une fenêtre de lecture qui dit son fuseau).
+        expect(g.metadata).toEqual({ specialiste: specs[i], version: nom === FIXER ? 3 : 1, source: "MEGGA" });
         // Le même graphe pour tous, chacun son objet.
         expect(g.graph).toEqual(copies[0].graph);
         if (i) expect(g.graph).not.toBe(copies[0].graph);
@@ -177,13 +177,15 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
   });
 
   it("les dates et les créneaux ne viennent que de l'entrée : un créneau tiré de l'agenda ou du mail lu est refusé au chargement", () => {
-    // F9 (W4) : la fenêtre de l'agenda lu commence la veille du créneau, par un calcul sur l'entrée, et finit avec lui.
-    const permis = (cle: string) => [{ initData: true, path: cle }, ...(cle === "du" ? [{ step: "fenetre", path: "valeur" }] : []), ...(cle === "au" ? [{ initData: true, path: "fin" }] : [])];
+    // F9 (W4) : la fenêtre de l'agenda lu va de la veille du créneau au lendemain de sa fin, par deux calculs sur l'entrée qui
+    // rendent des instants avec leur fuseau.
+    const permis = (cle: string) => [{ initData: true, path: cle }, ...(cle === "du" ? [{ step: "fenetre", path: "valeur" }] : []), ...(cle === "au" ? [{ step: "fenetre-fin", path: "valeur" }] : [])];
     for (const id of [F9, F5]) {
       for (const cfg of correspondances(WORKFLOWS.get(id) as unknown as Json))
         for (const cle of ["du", "au", "debut", "fin"]) if (cle in cfg) expect(permis(cle), `${id} ${cle}`).toContainEqual(cfg[cle]);
     }
     expect((WORKFLOWS.get(F9)!.graph as Json[]).find((e) => e.id === "fenetre")).toMatchObject({ type: "calcul", args: { instant: { initData: true, path: "debut" }, minutes: { const: -1440 } } });
+    expect((WORKFLOWS.get(F9)!.graph as Json[]).find((e) => e.id === "fenetre-fin")).toMatchObject({ type: "calcul", args: { instant: { initData: true, path: "fin" }, minutes: { const: 1440 } } });
     const g = structuredClone(WORKFLOWS.get(F9)!) as unknown as Json;
     const evenement = (g.graph as Json[]).findIndex((e) => e.id === "evenement-prepare");
     const cfg = JSON.parse(g.graph[evenement].mapConfig);

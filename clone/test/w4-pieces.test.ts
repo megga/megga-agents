@@ -228,16 +228,18 @@ describe("un mail avec pièces jointes chez Outlook", () => {
     const tranches = Math.ceil(gros.length / (9 * 320 * 1024));
     expect(chemins).toEqual([
       "POST /v1.0/me/messages",
+      // Notre identifiant posé avant les pièces : un essai qui échoue en route retrouve ce brouillon.
+      "PATCH /v1.0/me/messages/B",
       "POST /v1.0/me/messages/B/attachments",
       "POST /v1.0/me/messages/B/attachments/createUploadSession",
       ...Array.from({ length: tranches }, () => "PUT /televersement/S"),
-      "PATCH /v1.0/me/messages/B",
       "POST /v1.0/me/messages/B/send",
     ]);
-    expect(JSON.parse(w[1].corps)).toMatchObject({ "@odata.type": "#microsoft.graph.fileAttachment", name: "releve.csv", contentType: "text/csv" });
-    expect(JSON.parse(w[2].corps)).toEqual({ AttachmentItem: { attachmentType: "file", name: "photo.jpg", size: gros.length, contentType: "image/jpeg" } });
+    expect(JSON.parse(w[1].corps)).toEqual({ internetMessageId: expect.stringMatching(/@clone\.megga\.ai>$/) });
+    expect(JSON.parse(w[2].corps)).toMatchObject({ "@odata.type": "#microsoft.graph.fileAttachment", name: "releve.csv", contentType: "text/csv" });
+    expect(JSON.parse(w[3].corps)).toEqual({ AttachmentItem: { attachmentType: "file", name: "photo.jpg", size: gros.length, contentType: "image/jpeg" } });
     expect(w.filter((x) => x.methode === "PUT").map((x) => x.plage)[0]).toBe(`bytes 0-${9 * 320 * 1024 - 1}/${gros.length}`);
-    const brouillon = w[1].chemin.split("/")[4];
+    const brouillon = w[2].chemin.split("/")[4];
     const pieces = (await (await env.FAUX.fetch(`https://x/__pieces-outlook?id=${brouillon}`)).json()) as Json[];
     expect(pieces.map((p) => [p.name, p.contentType, p.size])).toEqual([
       ["releve.csv", "text/csv", petit.length],
@@ -246,6 +248,40 @@ describe("un mail avec pièces jointes chez Outlook", () => {
     expect(deBase64(pieces[0].contentBytes)).toEqual(petit);
     expect(deBase64(pieces[1].contentBytes)).toEqual(gros);
     expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti" });
+  });
+});
+
+describe("Outlook : un téléversement en panne", () => {
+  it("le nouvel essai reprend le même brouillon, sans en créer un second ni joindre une pièce deux fois", async () => {
+    const { jeton, titulaire } = await inscrire("w4-outlook-panne@exemple.fr");
+    await outlook(jeton);
+    const petit = new TextEncoder().encode("date,montant\n2026-12-01,120\n");
+    const gros = octets(3 * 1024 * 1024 + 100_000, 5);
+    const ids = [await deposer(titulaire, "releve.csv", "text/csv", petit), await deposer(titulaire, "photo.jpg", "image/jpeg", gros)];
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Relevé repris", corps: "Bonjour", pieces: ids });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await env.FAUX.fetch("https://x/__pieces-outlook", { method: "POST", body: JSON.stringify({ pannes: 1 }) });
+    try {
+      await fenetrePassee(titulaire);
+    } finally {
+      await env.FAUX.fetch("https://x/__pieces-outlook", { method: "POST", body: JSON.stringify({ pannes: 0 }) });
+    }
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "en_attente", essais: 1 }]);
+    await fenetrePassee(titulaire);
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "parti" }]);
+    const w = await ecrituresMicrosoft();
+    // Un seul brouillon créé, envoyé une fois.
+    expect(w.filter((x) => x.methode === "POST" && x.chemin === "/v1.0/me/messages")).toHaveLength(1);
+    expect(w.filter((x) => x.methode === "POST" && /\/send$/.test(x.chemin))).toHaveLength(1);
+    const brouillon = w.find((x) => /\/attachments$/.test(x.chemin))!.chemin.split("/")[4];
+    expect(w.every((x) => !x.chemin.startsWith("/v1.0/me/messages/") || x.chemin.split("/")[4] === brouillon)).toBe(true);
+    const pieces = (await (await env.FAUX.fetch(`https://x/__pieces-outlook?id=${brouillon}`)).json()) as Json[];
+    expect(pieces.map((p) => [p.name, p.size])).toEqual([
+      ["releve.csv", petit.length],
+      ["photo.jpg", gros.length],
+    ]);
+    expect(deBase64(pieces[1].contentBytes)).toEqual(gros);
   });
 });
 
@@ -268,6 +304,7 @@ describe("Outlook : la frontière de l'appel direct", () => {
     const chemins = w.map((x) => `${x.methode} ${x.chemin.replace(/ms-brouillon-\d+/, "B").replace(/session-\d+/, "S")}`);
     expect(chemins).toEqual([
       "POST /v1.0/me/messages",
+      "PATCH /v1.0/me/messages/B",
       "POST /v1.0/me/messages/B/attachments",
       // Un octet de plus : la session d'abord, refusée sous 3 Mio, puis l'appel direct (sous 4 Mio).
       "POST /v1.0/me/messages/B/attachments/createUploadSession",
@@ -275,15 +312,14 @@ describe("Outlook : la frontière de l'appel direct", () => {
       // 3 Mio tout juste : une session, jamais un appel de plus de 4 Mio.
       "POST /v1.0/me/messages/B/attachments/createUploadSession",
       ...Array.from({ length: Math.ceil(a3.length / (9 * 320 * 1024)) }, () => "PUT /televersement/S"),
-      "PATCH /v1.0/me/messages/B",
       "POST /v1.0/me/messages/B/send",
     ]);
     const taille = (x: Ligne) => new TextEncoder().encode(x.corps).length;
-    expect(taille(w[1])).toBeLessThanOrEqual(4_000_000);
-    expect(taille(w[1]) + 4).toBeGreaterThan(4_000_000);
-    expect(taille(w[3])).toBeGreaterThan(4_000_000);
-    expect(taille(w[3])).toBeLessThanOrEqual(4 * 1024 * 1024);
-    const brouillon = w[1].chemin.split("/")[4];
+    expect(taille(w[2])).toBeLessThanOrEqual(4_000_000);
+    expect(taille(w[2]) + 4).toBeGreaterThan(4_000_000);
+    expect(taille(w[4])).toBeGreaterThan(4_000_000);
+    expect(taille(w[4])).toBeLessThanOrEqual(4 * 1024 * 1024);
+    const brouillon = w[2].chemin.split("/")[4];
     const pieces = (await (await env.FAUX.fetch(`https://x/__pieces-outlook?id=${brouillon}`)).json()) as Json[];
     expect(pieces.map((p) => [p.name, p.size])).toEqual([
       ["a.png", a1.length],
@@ -370,6 +406,69 @@ describe("une lecture en panne au départ", () => {
     const [envoi] = await ecrituresGoogle();
     expect(envoi.chemin).toBe("/upload/gmail/v1/users/me/messages/send");
     expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "parti" }]);
+  });
+});
+
+describe("une panne de lecture n'est pas une tentative d'envoi", () => {
+  const abimer = (titulaire: string, id: number) =>
+    dans(titulaire, async (m) => {
+      const [p] = m.sql("SELECT octets_c FROM documents_parts WHERE document = ? AND rang = 0", id) as { octets_c: ArrayBuffer }[];
+      const bon = new Uint8Array(p.octets_c).slice();
+      const abime = bon.slice();
+      abime[abime.length - 1] ^= 0xff;
+      m.sql("UPDATE documents_parts SET octets_c = ? WHERE document = ? AND rang = 0", abime, id);
+      return bon;
+    });
+  const tente = (titulaire: string) =>
+    dans(titulaire, async (m) => {
+      const l = m.sql("SELECT entree_c FROM sorties WHERE etat = 'en_attente'") as { entree_c: string }[];
+      return l.length ? (JSON.parse(await m.d(l[0].entree_c, "sorties:entree")) as Json).tente : null;
+    });
+
+  it("une seconde relance au même client et au même sujet part vraiment, jamais dite partie à tort", async () => {
+    const { jeton, titulaire } = await inscrire("w4-seconde@exemple.fr");
+    await gmail(jeton);
+    const mail = { a: "client-w4-seconde@exemple.fr", sujet: "Relance facture", corps: "Bonjour" };
+    // La première relance, sans pièce, part.
+    const un = await outil(jeton, "envoyer_mail", mail);
+    expect((await appel(`/a-valider/${un.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toHaveLength(1);
+    // La seconde, avec sa pièce : la lecture tombe en panne au départ, avant toute tentative.
+    const id = await deposer(titulaire, "facture.pdf", "application/pdf", pdf(["Facture"]));
+    const deux = await outil(jeton, "envoyer_mail", { ...mail, corps: "Bonjour, la facture est jointe.", pieces: [id] });
+    expect((await appel(`/a-valider/${deux.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    const bon = await abimer(titulaire, id);
+    await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toHaveLength(1);
+    expect(await tente(titulaire)).toBe(false);
+    await dans(titulaire, async (m) => {
+      m.sql("UPDATE documents_parts SET octets_c = ? WHERE document = ? AND rang = 0", bon, id);
+    });
+    await fenetrePassee(titulaire);
+    // Elle part vraiment : un second envoi chez Gmail, avec sa pièce.
+    const w = await ecrituresGoogle();
+    expect(w).toHaveLength(2);
+    expect(w[1].chemin).toBe("/upload/gmail/v1/users/me/messages/send");
+    expect(await lignes(titulaire, "SELECT etat FROM sorties ORDER BY id")).toEqual([{ etat: "parti" }, { etat: "parti" }]);
+  });
+
+  it("après un essai sans réponse, un document supprimé : la boîte dit d'abord que le mail est parti, jamais « en échec »", async () => {
+    const { jeton, titulaire } = await inscrire("w4-perdu@exemple.fr");
+    await gmail(jeton);
+    const id = await deposer(titulaire, "devis.pdf", "application/pdf", pdf(["Devis"]));
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis PERDU", corps: "Bonjour", pieces: [id] });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    // Gmail l'envoie, mais sa réponse se perd.
+    await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toHaveLength(1);
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "en_attente", essais: 1 }]);
+    expect(await tente(titulaire)).toBe(true);
+    await dans(titulaire, async (m) => documents.supprimer(m as unknown as VraiMagasin, id));
+    await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toHaveLength(1);
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "parti" }]);
+    expect(((await appel("/notifications", jeton)).corps as Json[]).map((n) => n.texte)).not.toContain("Un mail n'est pas parti : Devis PERDU");
   });
 });
 

@@ -493,9 +493,13 @@ export async function envoyerOutlook(env: EnvMicrosoft, d: { acces: string; a: s
       : await ecrire<Message>(`${base}/me/messages`, d.acces, "POST", contenu);
   }
   if (!brouillon || typeof brouillon.id !== "string" || !ID.test(brouillon.id)) throw new Error("Microsoft n'a pas confirmé le brouillon");
+  // Notre identifiant posé tout de suite sur un brouillon neuf, avant les pièces : si l'une échoue, le nouvel essai le
+  // retrouve et le reprend, sans en créer un second.
+  if (!deja) await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...(d.enReponseA ? contenu : {}), internetMessageId: d.messageId });
   // Les pièces jointes (sous-lot W4), avant l'envoi : un mail ne part jamais sans elles.
   if (d.pieces?.length) await joindre(base, d.acces, brouillon.id, d.pieces, !!deja);
-  await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...(d.enReponseA || deja ? contenu : {}), internetMessageId: d.messageId });
+  // Un brouillon repris : son contenu remis tel que cet essai l'envoie.
+  if (deja) await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...contenu, internetMessageId: d.messageId });
   await ecrire(`${base}/me/messages/${segment(brouillon.id)}/send`, d.acces, "POST", undefined);
   // L'identifiant immuable du brouillon reste celui du mail parti, rangé dans les envoyés.
   return { id: brouillon.id, fil: brouillon.conversationId ?? brouillon.id };

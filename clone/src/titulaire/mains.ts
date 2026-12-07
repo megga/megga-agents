@@ -222,7 +222,9 @@ export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>, joint
   const enReponse = e.en_reponse_a !== undefined ? gmailDe(m, e.en_reponse_a, e.gmail_reponse)?.externe : null;
   // Un identifiant de message propre à cet envoi : un nouvel essai vérifie d'abord chez Gmail qu'il n'est pas déjà parti.
   const messageId = `<${crypto.randomUUID()}@${DOMAINE_MESSAGE}>`;
+  // tente : faux jusqu'à la première vraie tentative d'envoi (partir) ; une panne de lecture avant elle n'en est pas une.
   const mail = {
+    tente: false,
     a: String(e.a ?? ""),
     sujet: String(e.sujet ?? "").slice(0, 500),
     corps: signer(String(e.corps ?? "").slice(0, 20000), signature(m)),
@@ -277,7 +279,7 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     m.compter("mails_en_echec");
     await notifier(m, sujet ? `Un mail n'est pas parti : ${sujet.slice(0, 120)}` : "Un mail n'est pas parti.");
   };
-  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: number[]; agent?: number };
+  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: number[]; agent?: number; tente?: boolean };
   try {
     if (!s.entree_c) throw new Error("entrée vide");
     mail = JSON.parse(await m.d(s.entree_c, "sorties:entree"));
@@ -291,24 +293,36 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     await notifier(m, m.reglage("coupe_megga") === "1" ? "Un mail n'est pas parti : votre clone est arrêté par MEGGA." : "Un mail n'est pas parti : votre clone est en pause.");
     return;
   }
+  // Une vraie tentative d'envoi a déjà eu lieu : notée dans la sortie juste avant l'appel au fournisseur. Une sortie écrite
+  // avant cette note (sans « tente ») suit l'ancienne règle : tout essai d'avant compte.
+  const tente = typeof mail.tente === "boolean" ? mail.tente : s.essais > 0;
   let r: { id: string; fil: string } | null = null;
   try {
-    // Les pièces jointes (sous-lot W4) : leurs règles relues et leurs fichiers recousus au départ. Un document supprimé, passé
-    // sensible ou trop lourd depuis le « oui » : le mail ne part pas, sans nouvel essai. Une lecture en panne est réessayée.
-    let pieces: { nom: string; type: string; octets: Uint8Array }[] = [];
-    if (mail.pieces?.length) {
-      const f = typeof mail.agent === "number" ? await fichiersPieces(m, mail.agent, mail.pieces) : ({ refus: "introuvable" } as const);
-      if ("refus" in f) {
-        m.compter("pieces_refusees");
-        throw new Error(f.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
-      }
-      pieces = f.fichiers;
-    }
     const acces = await accesPour(m, "mail", true);
-    // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). La boîte le dit.
-    if (s.essais > 0) r = await dejaParti(m, acces, mail, s.cree_le);
-    const { pieces: _p, agent: _a, ...envoi } = mail;
-    r ??= await boite.envoyer(m, acces, pieces.length ? { ...envoi, pieces } : envoi);
+    // Un nouvel essai après une vraie tentative : le mail est peut-être parti (une réponse perdue). La boîte le dit, avant de
+    // relire les pièces : parti, il l'est avec elles, même si un document a changé depuis.
+    if (tente) r = await dejaParti(m, acces, mail, s.cree_le);
+    if (!r) {
+      // Les pièces jointes (sous-lot W4) : leurs règles relues et leurs fichiers recousus au départ. Un document supprimé,
+      // passé sensible ou trop lourd depuis le « oui » : le mail ne part pas, sans nouvel essai. Une lecture en panne est
+      // réessayée, sans compter comme une tentative d'envoi.
+      let pieces: { nom: string; type: string; octets: Uint8Array }[] = [];
+      if (mail.pieces?.length) {
+        const f = typeof mail.agent === "number" ? await fichiersPieces(m, mail.agent, mail.pieces) : ({ refus: "introuvable" } as const);
+        if ("refus" in f) {
+          m.compter("pieces_refusees");
+          throw new Error(f.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
+        }
+        pieces = f.fichiers;
+      }
+      // La tentative notée avant l'appel : une instance redémarrée pendant l'envoi vérifie aussi au nouvel essai.
+      if (mail.tente !== true) {
+        mail.tente = true;
+        m.sql("UPDATE sorties SET entree_c = ? WHERE id = ?", await m.c(JSON.stringify(mail), "sorties:entree"), id);
+      }
+      const { pieces: _p, agent: _a, tente: _t, ...envoi } = mail;
+      r = await boite.envoyer(m, acces, pieces.length ? { ...envoi, pieces } : envoi);
+    }
   } catch (x) {
     const message = (x as Error).message;
     const definitif = /non autorisées|rebrancher|non branché|invalide|refusé|introuvable/.test(message);
@@ -398,6 +412,24 @@ export const oublierTexte = (m: Magasin, episode: number) => {
 export function lier(m: Magasin, episode: number): void {
   for (const id of neuves.get(m) ?? []) m.sql("UPDATE sorties SET episode = ? WHERE id = ? AND episode IS NULL", episode, id);
   neuves.delete(m);
+}
+
+/**
+ * Le « oui » qui n'a plus lieu d'être (la proposition échue ou close, son workflow arrêté pendant qu'il se faisait) : les
+ * mails que l'action vient de prévoir, encore dans leur fenêtre et jamais tentés, sont annulés. Vrai si l'action n'a rien
+ * laissé d'autre (rien d'autre n'est parti) ; faux sinon, et rien n'est annulé : ce qui est fait reste fait.
+ */
+export function annulerNeuves(m: Magasin): boolean {
+  const ids = neuves.get(m) ?? [];
+  if (!ids.length) return false;
+  for (const id of ids) {
+    const s = m.sql<{ genre: string; etat: string; essais: number }>("SELECT genre, etat, essais FROM sorties WHERE id = ?", id)[0];
+    if (!s || s.genre !== "mail" || s.etat !== "en_attente" || s.essais > 0 || enVol.get(m)?.has(id)) return false;
+  }
+  for (const id of ids) m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
+  neuves.delete(m);
+  m.compter("mails_annules_echus", ids.length);
+  return true;
 }
 
 /** Avant une action : aucune sortie d'une action d'avant (qui aurait échoué en route) ne se rattache à elle. */
