@@ -9,6 +9,7 @@ import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
+import { adresseSeule } from "./moteur";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
@@ -198,16 +199,20 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
         maintenant,
       );
       return "Noted.";
-    case "noter_personne":
+    case "noter_personne": {
+      // Une seule adresse, ou rien : une personne confirmée rend son adresse sûre (adressesConfirmees).
+      const courriel = e.courriel ? adresseSeule(s("courriel")) : null;
+      if (e.courriel && !courriel) throw new Error("invalid email address: give one address only");
       m.sql(
         "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'accueil', 1, ?)",
         await m.c(s("nom"), "personnes:nom"),
-        e.courriel ? await m.c(s("courriel"), "personnes:courriel") : null,
+        courriel ? await m.c(courriel, "personnes:courriel") : null,
         e.lien ? await m.c(s("lien").slice(0, 80), "personnes:lien") : null,
         e.tutoiement ? 1 : 0,
         maintenant,
       );
       return "Noted.";
+    }
     case "noter_corvee": {
       const domaine = DOMAINES_CURSEUR.includes(s("domaine") as "mails") ? s("domaine") : "mails";
       const corvee = await m.c(s("description").slice(0, 500), "missions:corvee");

@@ -8,6 +8,7 @@ import { instanceDe } from "../src/porte/instances";
 import { faire } from "../src/titulaire/faire";
 import { VERSION_SCHEMA } from "../src/titulaire/schema";
 import { dossier, PERSONNES_DEDUITES } from "../src/titulaire/lectures";
+import { consolider } from "../src/titulaire/consolidation";
 
 type Json = Record<string, any>;
 type Magasin = { c(t: string, ou: string): Promise<string>; d(t: string | null, ou: string): Promise<string>; sql(q: string, ...p: unknown[]): any[] };
@@ -125,6 +126,61 @@ describe("les sources de l'ingestion", () => {
     expect((await journal()).filter((x) => x.chemin === "/gmail/v1/users/me/messages")).toHaveLength(2);
     expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes'")[0].n)).toBe(25);
     expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
+  });
+
+  it("les mails envoyés par le clone n'entrent pas dans l'ingestion des envoyés : ni personne, ni question, ni style", async () => {
+    const { jeton, titulaire } = await inscrire("sources10@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    // Les 25 envoyés de la boîte, partis du clone : la moitié retenue par ses outils (source 'outil'), l'autre dans ses sorties seulement.
+    await dans(titulaire, async (m) => {
+      for (let i = 0; i < 25; i++) {
+        m.sql("INSERT INTO sorties (genre, part_le, etat, externe, fil, cree_le) VALUES ('mail', ?, 'parti', ?, ?, ?)", Date.now(), `env-${i}`, `fil-${i}`, Date.now());
+        if (i % 2)
+          m.sql(
+            "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, externe, fil, source) VALUES ('envoye', ?, ?, ?, ?, ?, 1, ?, ?, 'outil')",
+            await m.c("camille@gmail.example", "mails:de"),
+            await m.c("Inconnu <inconnu@exemple.fr>", "mails:a"),
+            await m.c(`Devis ${i}`, "mails:sujet"),
+            await m.c("", "mails:corps"),
+            Date.now(),
+            `env-${i}`,
+            `fil-${i}`,
+          );
+      }
+    });
+    await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
+    await jouer(titulaire);
+    expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
+    expect((await journal()).filter((x) => x.chemin.endsWith("/chat/completions") && x.corps.includes("Extract from these emails"))).toEqual([]);
+    const etat = await dans(titulaire, async (m) => {
+      await consolider(m as never);
+      return {
+        repris: m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes'")[0].n,
+        outils: m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'outil'")[0].n,
+        personnes: m.sql("SELECT COUNT(*) AS n FROM personnes")[0].n,
+        questions: m.sql("SELECT COUNT(*) AS n FROM questions")[0].n,
+        styles: m.sql("SELECT COUNT(*) AS n FROM styles")[0].n,
+        exemples: m.sql("SELECT COUNT(*) AS n FROM exemples")[0].n,
+      };
+    });
+    expect(etat).toEqual({ repris: 0, outils: 12, personnes: 0, questions: 0, styles: 0, exemples: 0 });
+  });
+
+  it("noter_personne refuse plusieurs adresses, sans rien noter ; une adresse seule est notée, normalisée", async () => {
+    const { titulaire } = await inscrire("sources11@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      const refus = await faire(m as never, "noter_personne", { nom: "Marc", courriel: "a@x.fr, b@y.fr" }).then(
+        () => "",
+        (x: Error) => x.message,
+      );
+      const apres = m.sql("SELECT COUNT(*) AS n FROM personnes")[0].n;
+      await faire(m as never, "noter_personne", { nom: "Marc", courriel: "Marc <Marc@Exemple.fr>" });
+      const l = m.sql("SELECT courriel_c FROM personnes");
+      return { refus, apres, courriels: await Promise.all(l.map((x) => m.d(x.courriel_c, "personnes:courriel"))) };
+    });
+    expect(r.refus).toMatch(/invalid email address/);
+    expect(r.apres).toBe(0);
+    expect(r.courriels).toEqual(["marc@exemple.fr"]);
   });
 
   it("lit les mails reçus, en tire qui écrit, les services et ce qui attend, puis efface leur corps ; l'agenda sur une période bornée", async () => {
