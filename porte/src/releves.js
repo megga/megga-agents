@@ -6,6 +6,8 @@
 // de la liste permise (fournisseur, genre du journal, version de l'image) est écarté, quoi qu'envoie le conteneur ; un
 // modèle au nom non permis garde ses jetons sous « inconnu », que les coûts signalent sans tarif.
 
+import { nettoyerEnvois, rangerEnvois } from "./journal.js";
+
 export const RELEVE_MS = 15 * 60 * 1000;
 // Un an et un mois d'historique, puis les jours les plus anciens s'effacent.
 const JOURS_GARDES = 400;
@@ -90,12 +92,15 @@ export function nettoyer(brut) {
     jours[base.jour].base = { base_octets: base.octets, restauration_s: base.restauration_s, ecart_recopie_s: base.ecart_recopie_s.p95,
       ecart_recopie_max_s: base.ecart_recopie_s.max, verrou_max_ms: base.verrou.max_ms, boucle_max_ms: base.boucle.max_ms };
   }
+  // Les envois refusés par Meta (noyau/suivi.py) : rangés au journal central, jamais dans le relevé chiffré de l'annuaire.
+  const envois = nettoyerEnvois(r.envois_refuses);
   return {
     image: { version: ou(image.version, NOM_COURT), revision: ou(image.revision, REVISION) },
     rappels_en_attente: nombre(r.rappels_en_attente),
     derniere_activite: r.derniere_activite == null ? null : nombre(r.derniere_activite),
     jours,
     ...(base ? { base } : {}),
+    ...(envois.length ? { envois_refuses: envois } : {}),
   };
 }
 
@@ -115,6 +120,8 @@ export function etatRange(etat, releve, maintenant) {
 /** Range le relevé d'un client : un rang par jour, son état, et l'effacement des jours trop anciens. */
 export async function ranger(db, client, releve, etat, maintenant = Date.now()) {
   const limite = new Date(maintenant - JOURS_GARDES * 86400 * 1000).toISOString().slice(0, 10);
+  // Le journal central d'abord, à part : il ne bloque jamais le relevé (rangerEnvois ne lève rien).
+  if (releve.envois_refuses?.length) await rangerEnvois(db, client, releve.envois_refuses, maintenant);
   const ecritures = Object.entries(releve.jours).map(([jour, chiffres]) =>
     db.prepare(
       "INSERT INTO releves (client, jour, chiffres, maj_le) VALUES (?, ?, ?, ?) " +

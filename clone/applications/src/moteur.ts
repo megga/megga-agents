@@ -1,0 +1,276 @@
+// Le moteur d'un Worker d'applications (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : il fait tourner des
+// intégrations libres (licence MIT, applications/LICENCES.md) avec la clé que le relais lui passe pour un seul appel. Il ne
+// garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
+
+import type { ApplicationCle, Cle } from "../../commun/applications";
+import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+
+/** Ce qu'une intégration expose, au plus juste : ses actions et sa connexion. */
+interface Prop {
+  type: string;
+  displayName?: string;
+  description?: string;
+  required?: boolean;
+  options?: { options?: { label?: unknown; value?: unknown }[] };
+  properties?: Record<string, Prop>;
+}
+interface Action {
+  name: string;
+  displayName?: string;
+  description?: string;
+  props?: Record<string, Prop>;
+  audience?: string;
+  classification?: string;
+  aiMetadata?: { description?: string };
+  run(ctx: unknown): Promise<unknown>;
+}
+interface Auth {
+  type: string;
+  validate?: (d: { auth: unknown; server?: unknown }) => Promise<{ valid: boolean; error?: string }>;
+}
+export interface Integration {
+  actions(): Record<string, Action>;
+  auth?: Auth | Auth[];
+}
+
+/** Le texte rendu au plus long, comme pour les autres outils tiers. */
+const TEXTE_MAX = 20_000;
+/** Une action qui ne répond pas en une minute : elle a pu se faire. */
+const DELAI = 60_000;
+/** Les noms d'action que le sas accepte. */
+const NOM = /^[A-Za-z0-9_-]{1,100}$/;
+/** Les actions jamais offertes : un appel HTTP libre vers l'application (n'importe quelle méthode, n'importe quel chemin). */
+const EXCLUES = new Set(["custom_api_call"]);
+
+const texte = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/** Le schéma d'un champ, en JSON Schema ; null : un champ que le modèle ne peut pas remplir (une liste lue chez l'éditeur, un fichier). */
+function schemaChamp(p: Prop, profondeur = 0): Record<string, unknown> | null {
+  const description = texte(p.description || p.displayName, 300);
+  const d = description ? { description } : {};
+  switch (p.type) {
+    case "SHORT_TEXT":
+    case "LONG_TEXT":
+      return { type: "string", ...d };
+    case "DATE_TIME":
+      return { type: "string", description: `${description} (ISO 8601 date and time)`.trim() };
+    case "NUMBER":
+      return { type: "number", ...d };
+    case "CHECKBOX":
+      return { type: "boolean", ...d };
+    case "STATIC_DROPDOWN":
+    case "STATIC_MULTI_SELECT_DROPDOWN": {
+      const valeurs = (p.options?.options ?? []).map((o) => o.value).filter((v): v is string | number => typeof v === "string" || typeof v === "number");
+      const un = valeurs.length ? { type: typeof valeurs[0] === "number" ? "number" : "string", enum: valeurs } : { type: "string" };
+      return p.type === "STATIC_DROPDOWN" ? { ...un, ...d } : { type: "array", items: un, ...d };
+    }
+    // Du JSON : un texte, relu ici avant l'appel. Le sas n'a pas à deviner une forme libre.
+    case "JSON":
+    case "OBJECT":
+      return { type: "string", description: `${description} (JSON text)`.trim() };
+    case "ARRAY": {
+      if (!p.properties || profondeur > 0) return { type: "array", items: { type: "string" }, ...d };
+      const items = schemaObjet(p.properties, profondeur + 1);
+      return items ? { type: "array", items, ...d } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+function schemaObjet(props: Record<string, Prop>, profondeur = 0): Record<string, unknown> | null {
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  for (const [k, p] of Object.entries(props)) {
+    // Un texte d'aide à l'écran : rien à remplir.
+    if (p.type === "MARKDOWN") continue;
+    const s = schemaChamp(p, profondeur);
+    if (!s) {
+      // Un champ obligatoire que le modèle ne peut pas remplir : l'action n'est pas offerte.
+      if (p.required) return null;
+      continue;
+    }
+    properties[k] = s;
+    if (p.required) required.push(k);
+  }
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+/**
+ * Les actions d'une intégration, prêtes pour le sas du clone. Celles faites pour un agent quand l'intégration en a (champs
+ * simples, sans liste lue chez l'éditeur) ; sinon toutes celles que le modèle peut remplir. Leur classement (lecture,
+ * recherche, écriture, destruction) devient les marques que le sas lit, comme celles d'un serveur MCP : jamais une garantie
+ * seule (genreTiers, clone/src/titulaire/tiers.ts).
+ */
+export function outils(i: Integration): OutilTiers[] {
+  const toutes = Object.values(i.actions()).filter((a) => NOM.test(a.name) && !EXCLUES.has(a.name));
+  const pourAgent = toutes.filter((a) => a.audience === "ai");
+  const l: OutilTiers[] = [];
+  for (const a of pourAgent.length ? pourAgent : toutes) {
+    const schema = schemaObjet(a.props ?? {});
+    if (!schema) continue;
+    const c = a.classification;
+    l.push({
+      nom: a.name,
+      description: texte(a.aiMetadata?.description || a.description || a.displayName, 2000),
+      schema,
+      annotations: { readOnlyHint: c === "READ" || c === "SEARCH", destructiveHint: c === "DESTRUCTIVE" },
+    });
+  }
+  return l.sort((a, b) => (a.nom < b.nom ? -1 : 1));
+}
+
+/** La connexion de l'intégration qui prend ce genre de clé. */
+function authDe(i: Integration, a: ApplicationCle): Auth | undefined {
+  return (Array.isArray(i.auth) ? i.auth : i.auth ? [i.auth] : []).find((x) => x.type === a.genreCle);
+}
+
+/** La clé telle qu'une action la lit (context.auth). */
+function valeurAuth(a: ApplicationCle, cle: Cle): unknown {
+  return a.genreCle === "SECRET_TEXT" ? { type: "SECRET_TEXT", secret_text: cle[a.champs[0].nom] } : { type: "CUSTOM_AUTH", props: { ...cle } };
+}
+
+/** La clé telle que la vérification de l'intégration la lit : le secret seul, ou ses champs. */
+const valeurVerifiee = (a: ApplicationCle, cle: Cle): unknown => (a.genreCle === "SECRET_TEXT" ? cle[a.champs[0].nom] : { ...cle });
+
+/** Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. */
+function sansCle(t: string, cle: Cle): string {
+  let x = t;
+  for (const v of Object.values(cle)) if (v.length >= 8) x = x.split(v).join("[clé]");
+  return x;
+}
+
+/**
+ * La clé est-elle acceptée ? Une panne n'est pas un refus : sans réponse, ou une erreur de serveur chez l'éditeur, la
+ * vérification lève « application : injoignable ». Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
+ * vérification et rendent « non valide » (applications/sources/notion/src/lib/auth.ts, non modifié) ; c'est la sortie du
+ * Worker (src/creer.ts) qui voit alors la panne.
+ */
+export async function verifier(i: Integration, a: ApplicationCle, cle: Cle): Promise<boolean> {
+  const auth = authDe(i, a);
+  if (!auth?.validate) throw new Error("application : vérification impossible");
+  try {
+    return (await avecDelai(auth.validate({ auth: valeurVerifiee(a, cle), server: SERVEUR }), 20_000)).valid === true;
+  } catch (x) {
+    const statut = statutDe(x);
+    if ((x as Error)?.message === "délai" || (statut === undefined && coupure(x)) || (statut !== undefined && statut >= 500)) throw new Error("application : injoignable");
+    return false;
+  }
+}
+
+/** Une exception sans réponse de l'éditeur : le réseau coupé, la connexion perdue, le délai passé. */
+function coupure(x: unknown): boolean {
+  if (x instanceof TypeError) return true;
+  const m = (x as Error)?.message ?? String(x);
+  return /network|fetch failed|connection|socket|ECONN|reset|timed out/i.test(m);
+}
+
+/** Le statut HTTP d'une erreur d'intégration : son client (pieces-common) ou le SDK de l'éditeur. */
+function statutDe(x: unknown): number | undefined {
+  const e = x as { response?: { status?: unknown }; statusCode?: unknown; status?: unknown };
+  const s = e?.response?.status ?? e?.statusCode ?? e?.status;
+  return typeof s === "number" ? s : undefined;
+}
+
+async function avecDelai<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<never>((_, non) => (t = setTimeout(() => non(new Error("délai")), ms)))]);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Un identifiant chez l'éditeur : des lettres, des chiffres, « _ » et « - ». Les intégrations le mettent dans le chemin. */
+const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id » ou « …_id »)
+ * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
+ * (notion_query_database), et « ../comments# » y changerait la requête.
+ */
+function arguments_(a: Action, e: Record<string, unknown>): Record<string, unknown> {
+  const props = a.props ?? {};
+  const r: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(e)) {
+    const p = props[k];
+    if (!p) continue;
+    if ((p.type === "SHORT_TEXT" || p.type === "LONG_TEXT") && (k === "id" || k.endsWith("_id")) && typeof v === "string" && !IDENTIFIANT.test(v)) throw new Error(`champ ${k} : identifiant invalide`);
+    if ((p.type === "JSON" || p.type === "OBJECT") && typeof v === "string") {
+      try {
+        r[k] = JSON.parse(v);
+      } catch {
+        throw new Error(`champ ${k} : JSON illisible`);
+      }
+    } else r[k] = v;
+  }
+  return r;
+}
+
+/** Une adresse de serveur que les actions ne doivent jamais joindre : elles ne tournent pas dans la plateforme d'origine. */
+const SERVEUR = { apiUrl: "https://invalide.example/", publicUrl: "https://invalide.example/", token: "" };
+
+/** Le contexte d'une action, au plus juste : sa clé, ses champs, une mémoire le temps d'un appel, aucun fichier. */
+function contexte(auth: unknown, propsValue: Record<string, unknown>) {
+  const memoire = new Map<string, unknown>();
+  const refuse = async () => {
+    throw new Error("non disponible");
+  };
+  return {
+    auth,
+    propsValue,
+    store: { get: async (k: string) => memoire.get(k) ?? null, put: async (k: string, v: unknown) => (memoire.set(k, v), v), delete: async (k: string) => void memoire.delete(k) },
+    files: { write: refuse },
+    server: SERVEUR,
+    run: { id: "1", stop: () => {}, pause: () => {} },
+    connections: { get: async () => null },
+    tags: { add: async () => {} },
+    output: { update: async () => {} },
+    executionType: "BEGIN",
+    flows: { current: { id: "1", version: { id: "1" } } },
+    project: { id: "1", externalId: async () => null },
+    generateResumeUrl: () => "",
+  };
+}
+
+/** Le texte d'un résultat ; null s'il ne se lit pas en JSON (une boucle, un nombre trop grand). */
+function lisible(r: unknown): string | null {
+  try {
+    return JSON.stringify(r ?? null) ?? "null";
+  } catch {
+    return null;
+  }
+}
+
+export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>): Promise<ReponseTiers> {
+  if (!NOM.test(nom) || EXCLUES.has(nom)) throw new Error("outil tiers inconnu");
+  // Seulement une action offerte au sas : la même règle que la liste.
+  if (!outils(i).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
+  const action = i.actions()[nom];
+  // Une application en lecture seule (Stripe) : seulement une lecture ou une recherche, quoi que demande l'instance. Le
+  // Worker tient la règle lui-même, en plus du sas.
+  if (a.lectureSeule && action.classification !== "READ" && action.classification !== "SEARCH") throw new Error("outil tiers inconnu");
+  let props: Record<string, unknown>;
+  try {
+    props = arguments_(action, e);
+  } catch (x) {
+    return { texte: (x as Error).message, erreur: true };
+  }
+  let r: unknown;
+  try {
+    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), DELAI);
+  } catch (x) {
+    const statut = statutDe(x);
+    const message = (x as Error)?.message ?? String(x);
+    // Parti sans réponse (le délai, une coupure du réseau), ou une panne chez l'éditeur pendant l'appel : il a pu se faire.
+    // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire.
+    if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504) throw new Error("incertain : l'application n'a pas répondu");
+    // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé.
+    if (statut === 401) throw new Error("application : connexion à refaire");
+    if (statut === 403) throw new Error("application : accès refusé");
+    return { texte: sansCle(texte(message, TEXTE_MAX), cle), erreur: true };
+  }
+  // L'action a réussi : un résultat illisible ne la rend pas ratée.
+  const t = lisible(r);
+  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle).slice(0, TEXTE_MAX), erreur: false };
+}

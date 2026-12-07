@@ -48,6 +48,12 @@ export interface Env {
   GMAIL_PUSH_COMPTE?: string;
   /** La veille d'Outlook (lot 7) : l'adresse publique où Graph signale les mails (https://clone.megga.ai/entrant/microsoft). Sans elle, la veille lit toutes les 15 minutes. */
   MICROSOFT_PUSH_URL?: string;
+  /**
+   * Les applications à clé d'API (sous-lot 26.4) : « ferme » (par défaut), « essai » (les seuls titulaires de
+   * APPLICATIONS_CLE_TITULAIRES) ou « ouvert ».
+   */
+  APPLICATIONS_CLE?: string;
+  APPLICATIONS_CLE_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
   /**

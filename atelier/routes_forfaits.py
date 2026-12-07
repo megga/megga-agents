@@ -5,7 +5,9 @@
   GET    /abonnements                      les clients payants et leur mois en cours, d'après le relevé chiffré
   PUT    /clients/{id}/abonnement          l'abonnement du client (forfait, rythme, statut, début, seuil de recharge)
   DELETE /clients/{id}/abonnement          retire un abonnement saisi par erreur (un client qui part passe « parti »)
-  POST   /clients/{id}/recharges           {conversations, prix} une recharge achetée hors Stripe
+  POST   /clients/{id}/recharges           {conversations, prix} une recharge achetée hors Stripe, dans la devise du client
+
+Chaque client a sa devise (atelier/devises.py) : son forfait, ses recharges et ses factures y restent.
 """
 
 from __future__ import annotations
@@ -26,7 +28,11 @@ from .releves import JOURS_LUS_MAX
 JOURS_DU_MOIS = 31
 
 
-def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout) -> None:
+def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
+           devises=lambda: {}, figer_devise=lambda ident, devise=None: None, figer_devises_des_payeurs=lambda: None) -> None:
+    """`devises()` : la devise de chaque client ({client: CHF, EUR ou USD}), celle de sa fiche ou de son pays.
+    `figer_devise(ident)` l'écrit dans sa fiche dès qu'il paie ; `figer_devises_des_payeurs()` le fait pour tous les payeurs,
+    avant un changement de devise du catalogue."""
     assert JOURS_DU_MOIS <= JOURS_LUS_MAX
 
     def invalide(e: ValidationError, quoi: str) -> Refus:
@@ -48,6 +54,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         pris = sorted({a.forfait for a in abonnements.tous().values()} - gardes)
         if pris:
             raise Refus(409, "forfait encore pris par un client : " + ", ".join(pris))
+        if c.devise != lire_catalogue(reglages).devise:
+            figer_devises_des_payeurs()
         reglages.ecrire(CLE, c.model_dump())
         return c.model_dump()
 
@@ -60,7 +68,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             releve, lisible = await rassembler_tout(JOURS_DU_MOIS), True
         except Refus:  # la porte ne répond pas : les abonnements restent, sans les conversations ni les coûts
             releve, lisible = {}, False
-        sortie = vue(catalogue, tous, recharges, releve, datetime.now(timezone.utc).date(), await bd(abonnements.tous_stripe))
+        sortie = vue(catalogue, tous, recharges, releve, datetime.now(timezone.utc).date(), await bd(abonnements.tous_stripe),
+                     await bd(devises))
         return {**sortie, "releve_lisible": lisible}
 
     @r.get("/clients/{ident}/abonnement")
@@ -78,17 +87,19 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         except (Refus, TimeoutError):
             releve, lisible = {}, False
         s = await bd(abonnements.stripe, ident)
+        devise = (await bd(devises)).get(ident) or catalogue.devise
         ligne = vue(catalogue, {ident: tous[ident]}, recharges, releve, datetime.now(timezone.utc).date(),
-                    {ident: s})["clients"][0]
+                    {ident: s}, {ident: devise})["clients"][0]
         a = tous[ident]
         f = next((x for x in catalogue.forfaits if x.id == a.forfait), None)
         return {"client": ident, "forfait": f.nom if f else None, "rythme": a.rythme, "statut": a.statut,
-                "prix_du_mois": prix_du_mois(f, a.rythme) if f else None, "devise": catalogue.devise,
+                "prix_du_mois": prix_du_mois(f, a.rythme, devise) if f else None, "devise": devise,
                 "mois": ligne["mois"], "enveloppe": ligne["enveloppe"], "consommees": ligne["consommees"] if lisible else None,
                 "reste": ligne["reste"] if lisible else None, "recharges": ligne["recharges"]["nombre"],
                 "stripe": {"relie": ligne["stripe"]["relie"]},
                 # Payer par carte : pas encore d'abonnement Stripe, en essai ou parti, un forfait connu ; gérer : déjà client de Stripe.
-                "peut_payer": f is not None and not s.get("abonnement") and a.statut in ("essai", "parti"),
+                "peut_payer": f is not None and prix_du_mois(f, a.rythme, devise) is not None and not s.get("abonnement")
+                and a.statut in ("essai", "parti"),
                 "peut_gerer": bool(s.get("client")) and (bool(s.get("abonnement")) or a.statut == "parti")}
 
     @r.put("/clients/{ident}/abonnement")
@@ -101,6 +112,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             raise invalide(e, "abonnement") from e
         if a.forfait not in {f.id for f in lire_catalogue(reglages).forfaits}:
             raise Refus(422, f"forfait inconnu : {a.forfait}")
+        figer_devise(ident)
         abonnements.regler(ident, a)
         return {"client": ident, **a.model_dump()}
 
@@ -122,4 +134,4 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             p = Recharge.model_validate(corps)
         except ValidationError as e:
             raise invalide(e, "recharge") from e
-        return abonnements.recharger(ident, p.conversations, p.prix, "manuel")
+        return abonnements.recharger(ident, p.conversations, p.prix, "manuel", devise=devises().get(ident) or lire_catalogue(reglages).devise)

@@ -41,7 +41,7 @@ export async function POST(requete: Request): Promise<Response> {
     const nouveau = typeof c.nouveau === "string" ? c.nouveau : "";
     if (nouveau.length < 8 || nouveau.length > 128) return refus(400, TC.erreurMotDePasseCourt);
     try {
-      await exigerPreuve(b, s as Parameters<typeof exigerPreuve>[1], "/set-password", Date.now(), true);
+      await exigerPreuve(b, s as Parameters<typeof exigerPreuve>[1], "/set-password", Date.now(), "clone");
       await auth().api.setPassword({ body: { newPassword: nouveau }, headers: requete.headers });
     } catch (e) {
       if (codeDe(e) === PREUVE_ATTENDUE) return repondre(403, { erreur: T.preuveAttendue, preuve: true });

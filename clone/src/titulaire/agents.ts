@@ -23,15 +23,15 @@ import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
-import { cartesLues, conversation, dossier, filRecent } from "./lectures";
-import { borner, FIL_RECENT, outilConversation } from "./conversations";
+import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
+import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
 import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
-import { catalogue, composioPermis, estComposio, nettoyer, ouvrir, proposeur } from "./tiers";
+import { catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
@@ -329,6 +329,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines WHERE agent = ?", id);
+    // Les échanges du clone de ces mêmes demandes : plus rendus par la recherche dans la conversation (conversations.ts).
+    oublierAgent(m, id, anciennes);
     // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
     reprise.effacerAgent(m, id, anciennes);
     effacerAgent(m, id);
@@ -344,9 +346,10 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
 
 /**
  * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
- * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») par son nom.
+ * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») ou une application à clé
+ * (« k-<nom> ») par son nom.
  */
-const nomsDe = (service: string): string[] => (estComposio(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
+const nomsDe = (service: string): string[] => (estComposio(service) || estCle(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
 
 /** Un service tombe-t-il dans ces applications ? */
 export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
@@ -376,15 +379,17 @@ export function ouvreurPermis(m: Magasin, applications: readonly string[]): DefO
 
 /**
  * La carte « Connecter », restreinte aux applications données : celle du clone (rien en niveau Strict), pour les services
- * du catalogue de MEGGA pas encore actifs et, quand le fournisseur de connexions est ouvert à ce titulaire, les autres
- * applications pas encore actives. Une liste fermée : une demande hors d'elle est refusée avant toute carte.
+ * du catalogue de MEGGA et les applications à clé offertes pas encore actifs et, quand le fournisseur de connexions est
+ * ouvert à ce titulaire, les autres applications pas encore actives. Une liste fermée : une demande hors d'elle est refusée
+ * avant toute carte.
  */
 export function proposeurPermis(m: Magasin, applications: readonly string[]): DefOutil | null {
   const tous = proposeur(m);
   if (!tous) return null;
   const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs").map((x) => [x.id, x.etat]));
-  const duCatalogue = catalogue(m).filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
-  const pris = new Set(catalogue(m).flatMap((c) => nomsDe(c.id)));
+  const offerts = [...catalogue(m), ...serveursCle(m)];
+  const duCatalogue = offerts.filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
+  const pris = new Set(offerts.flatMap((c) => nomsDe(c.id)));
   const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif") : [];
   const ids = [...duCatalogue.map((c) => c.id), ...autres];
   if (!ids.length) return null;
@@ -516,6 +521,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     for (const [auteur, c, k, p] of lignes)
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p);
     borner(m, id);
+    await planifierVecteurs(m);
     return true;
   };
   if (retire) {
@@ -534,7 +540,8 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
   // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts).
   await reprise.fermerQuestions(m, id);
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
-  const contexte = filRecent(await conversation(m, FIL_RECENT, undefined, true, id), m.config().fuseau);
+  const recents = await conversation(m, FIL_RECENT, undefined, true, id);
+  const contexte = filRecent(recents, m.config().fuseau);
   const tache = crypto.randomUUID();
   // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
   return pendant(m, { tache, agent: id, genre: "demande" }, async () => {
@@ -544,7 +551,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     try {
       const t = await tacheDe(m, id, texteDemande, true);
       // Sa conversation au-delà du fil récent : seulement dans une demande directe, jamais par tacheDe (délégation, routine).
-      const passe = await outilConversation(m, id);
+      const passe = await outilConversation(m, id, { montres: montres(recents).map((e) => e.id) });
       const propres = [...(t.propres ?? []), ...(passe ? [passe] : [])];
       // Arrêtable, et la question à choix : le titulaire est dans l'app (lot G).
       // Des pièces jointes (lot H) : comme pour le clone (instance.ts, faireMessage), dans le message, hors de la demande.

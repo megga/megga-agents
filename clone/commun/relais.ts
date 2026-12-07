@@ -3,6 +3,7 @@
 // il détient seul les clés de MEGGA chez eux, ne garde rien, et ne parle qu'aux adresses de sa liste. Les jetons d'un
 // titulaire lui reviennent, à lui seul, qui les garde chiffrés.
 
+import type { Cle } from "./applications";
 import type { ApplicationComposio, ConfigOAuth, JetonsOutils, OutilTiers, ReponseTiers } from "./tiers";
 
 /** Les comptes Google qu'un titulaire branche lui-même (docs/clone-agent/03, « Brancher les comptes »). */
@@ -203,6 +204,12 @@ export interface RelaisRpc {
   outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[] }>;
   /** Appeler un outil de Composio par le compte branché du titulaire. */
   appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  /** Les actions d'une application à clé (sous-lot 26.4), lues dans son Worker d'applications. */
+  outilsApplication(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
+  /** La clé du titulaire est-elle acceptée par l'application ? Vrai ou faux, rien d'autre. */
+  verifierCle(d: { application: string; cle: Cle }): Promise<boolean>;
+  /** Faire une action d'une application à clé, avec la clé du titulaire, pour ce seul appel. */
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */

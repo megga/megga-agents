@@ -551,8 +551,11 @@ def test_le_visiteur_prevenu_apres_six_heures(monde):
     suivis = [e[2] for e in monde.exp.pour(VISITEUR, "texte")]
     # Le courtier par son prénom (Config.gestion.courtier), comme avant la bascule (visiteurs/suivi.js).
     assert suivis == ["Greg a bien reçu votre demande concernant la villa de Cologny et reviendra vers vous personnellement demain."]
-    # Plus de suivi en attente : seul reste le passage des recherches clients.
-    assert tard["prochain"] == encore["prochain"] == prochain_passage(q1["prevenir"] + 1, "Europe/Zurich") and monde.s.questions.lire(q1["id"])["prevenu"]
+    # Plus de suivi en attente : seuls restent le passage des recherches clients et la veille des accès. Cette gestion n'a
+    # pas d'accès nominatifs (404) : lue une fois au premier réveil, puis plus avant un jour, quels que soient les réveils.
+    assert sum(1 for a in monde.site.appels if a[:2] == ("GET", "/personnes")) == 1
+    assert tard["prochain"] == encore["prochain"] == min(prochain_passage(q1["prevenir"] + 1, "Europe/Zurich"), debut + 24 * 3600)
+    assert monde.s.questions.lire(q1["id"])["prevenu"]
 
 
 def test_un_visiteur_venu_par_api(monde):

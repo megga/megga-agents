@@ -69,7 +69,7 @@ class SiteEssai(FauxSite):
         return super().__call__(r)
 
 
-class ClaudeDuChoix:
+class ModeleDuChoix:
     """Claude qui choisit les photos d'une fiche comme sa consigne le demande : « au plus N photos ». `garde` : les numéros
     qu'il rend (il écarte les autres) ; par défaut, toutes les photos montrées, dans leur ordre, jusqu'au plafond."""
 
@@ -87,11 +87,11 @@ class ClaudeDuChoix:
         return type("R", (), {"content": [type("B", (), {"text": '{"ordre": %s}' % ordre})()]})()
 
 
-def services(site, claude=None, exp=None):
+def services(site, choisisseur=None, exp=None):
     personnes = Personnes(CONF, lire_gestionnaires('{"' + GREG + '": "greg@agence.ch"}'))
     url = f"sqlite:///{tempfile.mkdtemp()}/fsp.db"
     exp = exp or ExpPdf()
-    choix = Choisisseuse("cle", CONF.entreprise, client=claude or ClaudeDuChoix())
+    choix = Choisisseuse("cle", CONF.entreprise, client=choisisseur or ModeleDuChoix())
     s = Services(Gestion(CONF.gestion, "cle-gestion", transport=httpx.MockTransport(site)), personnes, stockage.Medias(url),
                  stockage.Etats(url), exp, FausseRedactrice(), CONF.gestion.noms_interdits, None, choix, CONF.gestion.fiche, CONF.entreprise)
     return s, {f.__name__: f for f in outils(s)}, exp
@@ -127,13 +127,13 @@ def rangs(photos, noms=PHOTOS_ESSAI, lourde=None):
 def test_le_dossier_du_bien_d_essai_part_avec_toutes_ses_photos():
     """Le vocal de Greg, rejoué sur le bien d'essai : « le dossier de la maison », sans nombre de photos. Le PDF composé
     par le vrai service de fiche porte les 15 photos de l'annonce (il en portait 11), et l'outil le dit."""
-    site, claude = SiteEssai(), ClaudeDuChoix()
-    _, o, exp = services(site, claude)
+    site, choisisseur = SiteEssai(), ModeleDuChoix()
+    _, o, exp = services(site, choisisseur)
     r = run(o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "t1"), slug=ESSAI))
     pdf = exp.deposes[0][0]
     assert pdf.startswith(b"%PDF") and len(re.findall(rb"/Subtype\s*/Image", pdf)) == 15
     assert r.endswith(f"15 photo(s), toutes celles de l'annonce). {FIN}")
-    assert claude.demandes == [(15, 15)]  # Claude choisit la couverture et l'ordre de toutes, sans plafond plus bas
+    assert choisisseur.demandes == [(15, 15)]  # le modèle choisit la couverture et l'ordre de toutes, sans plafond plus bas
 
 
 @avec_service
@@ -153,31 +153,34 @@ def test_une_photo_que_pdf_lib_ne_pose_pas_est_comptee():
 
 
 def test_le_choix_de_claude_n_ecarte_aucune_photo(composees):
-    """Claude rend la couverture et quatre photos (il écarte les autres) : elles passent d'abord, puis celle qu'il n'a pas
-    vue (trop lourde pour lui être montrée), puis celles qu'il a écartées, dans l'ordre de l'annonce."""
+    """Le modèle rend la couverture et quatre photos (il écarte les autres) : elles passent d'abord, puis celles qu'il a
+    écartées, dans l'ordre de l'annonce. Une photo trop lourde pour lui être montrée telle quelle (plus de 3 Mo) est
+    réduite pour la fiche, et il la voit (06.12.2026 : avant, il ne la voyait pas)."""
     lourde = "cologny-15-cuisine.jpg"
-    _, o, _ = services(SiteEssai(lourdes={lourde: POIDS_PHOTO}), ClaudeDuChoix(garde=[2, 8, 1, 13, 12]))
+    choix = ModeleDuChoix(garde=[2, 8, 1, 13, 12])
+    _, o, _ = services(SiteEssai(lourdes={lourde: POIDS_PHOTO}), choix)
     r = run(o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "t1"), slug=ESSAI))
-    assert "15 photo(s), toutes celles de l'annonce" in r
-    assert rangs(composees[0], lourde=lourde) == [1, 7, 0, 12, 11, 14, 2, 3, 4, 5, 6, 8, 9, 10, 13]
+    assert "15 photo(s), toutes celles de l'annonce" in r and choix.demandes == [(15, 15)]
+    assert rangs(composees[0], lourde=lourde) == [1, 7, 0, 12, 11, 2, 3, 4, 5, 6, 8, 9, 10, 13, 14]
+    assert max(map(len, composees[0])) <= module_annonces.POIDS_PHOTO_FICHE
 
 
 def test_photos_max_ne_donne_jamais_moins_que_demande(composees):
     """Relecture du 27.11.2026 : avec photos_max, Claude pouvait en écarter (10 gardées sur 15), et l'outil disait « comme
     demandé ». Au moins autant de photos que les photos du bien : toutes ; moins : les plus belles, complétées des autres."""
-    claude = ClaudeDuChoix(garde=list(range(1, 11)))
-    _, o, _ = services(SiteEssai(), claude)
+    choisisseur = ModeleDuChoix(garde=list(range(1, 11)))
+    _, o, _ = services(SiteEssai(), choisisseur)
     for demande in (15, 80):
         r = run(o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "t1"), slug=ESSAI, photos_max=demande))
         assert len(composees[-1]) == 15 and "15 photo(s), toutes celles de l'annonce" in r and "Il en manque" not in r
     assert rangs(composees[-1]) == list(range(15))  # les 10 de Claude, puis les 5 écartées
     noms = [f"photo-{i:02d}.jpg" for i in range(60)]
-    _, o, _ = services(SiteEssai(photos=noms), claude)
+    _, o, _ = services(SiteEssai(photos=noms), choisisseur)
     r = run(o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "t1"), slug=ESSAI, photos_max=40))
     assert len(composees[-1]) == 40 and "40 photo(s) sur les 60 de l'annonce, comme demandé" in r
-    # Les 10 de Claude parmi les 20 qu'il voit, puis celles qu'il n'a pas vues (de la 21e à la 40e), puis les 10 écartées
-    assert rangs(composees[-1], noms)[:30] == list(range(10)) + list(range(20, 40))
-    assert claude.demandes[-1] == (20, 40)
+    # Les 10 du modèle parmi les 30 qu'il voit, puis celles qu'il n'a pas vues (de la 31e à la 40e), puis les écartées
+    assert rangs(composees[-1], noms)[:20] == list(range(10)) + list(range(30, 40))
+    assert choisisseur.demandes[-1] == (30, 40)
 
 
 def test_moins_de_photos_seulement_sur_demande(composees):
@@ -247,15 +250,37 @@ def test_une_composition_a_la_fois(monkeypatch):
     """Deux fiches demandées en même temps se composent l'une après l'autre : la mémoire du conteneur est petite."""
     en_cours, plus = [0], [0]
 
+    class Flux:
+        def __init__(self, contenu=b""):
+            self.contenu, self.ecrit = contenu, bytearray()
+
+        def write(self, d):
+            self.ecrit += d
+
+        async def drain(self):
+            await asyncio.sleep(0)
+
+        def close(self):
+            pass
+
+        async def read(self):
+            return self.contenu
+
+    demandes = []
+
     class Processus:
         returncode = 0
 
-        async def communicate(self, demande):
+        def __init__(self):
+            self.stdin, self.stdout = Flux(), Flux(b"%PDF-1.7")
+            self.stderr = Flux(b'fiche : image illisible\n{"photos": 1}\n')
+            demandes.append(self.stdin.ecrit)
+
+        async def wait(self):
             en_cours[0] += 1
             plus[0] = max(plus[0], en_cours[0])
             await asyncio.sleep(0.01)
             en_cours[0] -= 1
-            return b"%PDF-1.7", b'fiche : image illisible\n{"photos": 1}\n'
 
     async def lancer(*_, **__):
         return Processus()
@@ -267,6 +292,12 @@ def test_une_composition_a_la_fois(monkeypatch):
 
     a, b = asyncio.run(deux())
     assert plus[0] == 1 and a == b"%PDF-1.7" and a.photos == 1 and b.photos == 1
+    # La demande, écrite photo par photo, est le même JSON qu'avant
+    import base64
+    import json
+
+    assert json.loads(bytes(demandes[0])) == {"modele": "m", "fiche": {}, "version": "marque", "sans_prix": False, "marque": "",
+                                               "photos": [base64.b64encode(JPEG).decode()] * 2}
 
 
 class ExpPhotos(ExpPdf):
@@ -277,16 +308,16 @@ class ExpPhotos(ExpPdf):
 
 
 def test_un_bien_hors_du_site_garde_toutes_les_photos_recues_dans_l_ordre(composees):
-    """22 photos reçues : Claude en voit 20, garde la 5e en couverture, puis la 2e et la 9e, et écarte les autres. Toutes
-    sont dans la fiche : son choix, puis les deux qu'il n'a pas vues, puis celles qu'il a écartées, dans leur ordre."""
-    claude = ClaudeDuChoix(garde=[5, 2, 9])
-    s, o, _ = services(SiteEssai(), claude, ExpPhotos())
+    """22 photos reçues : le modèle les voit toutes, garde la 5e en couverture, puis la 2e et la 9e, et écarte les autres.
+    Toutes sont dans la fiche : son choix, puis celles qu'il a écartées, dans leur ordre."""
+    choisisseur = ModeleDuChoix(garde=[5, 2, 9])
+    s, o, _ = services(SiteEssai(), choisisseur, ExpPhotos())
     noms = [f"IMG{i}" for i in range(22)]
     numeros = [s.medias.noter(GREG, "image", n, "image/jpeg") for n in noms]
     r = run(o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "t1"), medias=numeros, titre="Maison de maître avec vue sur le lac",
                            description="Une maison de maître face au lac, avec son parc et sa piscine.", adresse="Cologny"))
-    assert r.endswith(f"22 photo(s), toutes celles reçues). {FIN}") and claude.demandes == [(20, 22)]
-    assert rangs(composees[0], noms) == [4, 1, 8, 20, 21, 0, 2, 3, 5, 6, 7, *range(9, 20)]
+    assert r.endswith(f"22 photo(s), toutes celles reçues). {FIN}") and choisisseur.demandes == [(22, 22)]
+    assert rangs(composees[0], noms) == [4, 1, 8, 0, 2, 3, 5, 6, 7, *range(9, 22)]
     assert photo("IMG0") in composees[0]  # écartée par Claude, et pourtant dans la fiche
 
 

@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 23;
+export const VERSION_SCHEMA = 24;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -99,6 +99,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   ],
   // Lot G du multi-agents : l'heure où le titulaire a arrêté une demande, sur sa tâche de départ (arret.ts).
   23: ["ALTER TABLE taches ADD COLUMN arret_le INTEGER"],
+  // La recherche dans le passé de la conversation (conversations.ts) : le vecteur de chaque échange, et s'il peut être rendu.
+  // Les échanges d'avant restent cherchables par leurs mots ; l'échéance « conversations » calcule leur vecteur.
+  24: ["ALTER TABLE echanges ADD COLUMN v_c TEXT", "ALTER TABLE echanges ADD COLUMN cherche INTEGER NOT NULL DEFAULT 1"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -124,6 +127,8 @@ CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
 CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
 -- La conversation d'un agent (lot F) : son fil, sa borne, l'effacement avec lui.
 CREATE INDEX IF NOT EXISTS echanges_agent ON echanges (agent, id);
+-- Les échanges qui attendent leur vecteur (l'échéance « conversations »).
+CREATE INDEX IF NOT EXISTS echanges_sans_vecteur ON echanges (id) WHERE v_c IS NULL AND cherche = 1;
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -140,6 +145,7 @@ export const PREUVES: [number, string, string][] = [
   [20, "taches", "parent"],
   [21, "echanges", "agent"],
   [22, "taches", "arret_le"],
+  [23, "echanges", "v_c"],
 ];
 
 export const SCHEMA = `
@@ -264,9 +270,12 @@ CREATE TABLE IF NOT EXISTS episodes (
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
 -- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu. agent : à qui appartient l'échange (lot F ;
 -- 1 le clone, accueil compris). tache : la tâche qui a produit la réponse ou que la demande a lancée. pieces : les pièces
--- jointes (lot H), en JSON : des identifiants de documents seulement, jamais de contenu.
+-- jointes (lot H), en JSON : des identifiants de documents seulement, jamais de contenu. v_c : le vecteur du texte (un octet
+-- signé par dimension, en base64), chiffré avec l'agent et l'échange dans ses données associées ; NULL, à calculer ; vide,
+-- rien à calculer (un texte trop court). cherche : 0, jamais rendu par la recherche (un secret, un document supprimé qu'il
+-- citait) ; ne repasse jamais à 1.
 CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL,
-  cartes TEXT, agent INTEGER NOT NULL DEFAULT 1, tache TEXT, pieces TEXT);
+  cartes TEXT, agent INTEGER NOT NULL DEFAULT 1, tache TEXT, pieces TEXT, v_c TEXT, cherche INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
 -- Les routines (lot E du multi-agents, routines.ts) : une consigne du titulaire qu'un agent mène seul, à heure dite. consigne_c,

@@ -19,6 +19,7 @@ export default defineConfig(async () => ({
         bindings: {
           MODE: "essai",
           COMPOSIO: "ouvert",
+          APPLICATIONS_CLE: "ouvert",
           PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
@@ -52,6 +53,8 @@ export default defineConfig(async () => ({
           FAUX: "faux-modeles",
           GARDE: "garde-sortie",
           COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" },
+          // Pour les essais seulement : le Worker d'applications à clé, joint en direct (ses avis de licence).
+          APPLICATIONS_ESSAI: { name: "megga-clone-applications-a", entrypoint: "Applications" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
@@ -128,6 +131,17 @@ export default defineConfig(async () => ({
               MICROSOFT_JETONS_URL: "https://login.microsoft.example/common/oauth2/v2.0/token",
               MICROSOFT_GRAPH_URL: "https://graph.microsoft.example",
             },
+            // Les applications à clé (sous-lot 26.4) : le Worker de la famille « a », joint par le relais seul.
+            serviceBindings: { APPLICATIONS_A: { name: "megga-clone-applications-a", entrypoint: "Applications" } },
+            outboundService: "faux-modeles",
+          },
+          {
+            // Le Worker d'applications à clé de la famille « a » (Stripe, Notion), construit d'avance par wrangler dans
+            // .essai/ ; Stripe et Notion sont le faux fournisseur.
+            name: "megga-clone-applications-a",
+            modules: true,
+            scriptPath: "./.essai/applications-a/a.js",
+            ...COMPAT,
             outboundService: "faux-modeles",
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },

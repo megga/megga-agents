@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FENETRE, GRIS, PLEIN, RANGEE_BAS, SOUS_TITRE, TITRE, useStyleDossiers } from "@/components/admin/gestes-dossier";
+import { ETIQUETTE, FENETRE, GRIS, PLEIN, RANGEE_BAS, SOUS_TITRE, TITRE, useStyleDossiers } from "@/components/admin/gestes-dossier";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { TA } from "@/lib/admin/textes";
 
@@ -31,7 +31,12 @@ const TOILE = {
  * onFermer : fermée, la fenêtre l'oublie, et rien ne la remontre. Elle ne se ferme que par « Fermer » : ni un clic au-dehors
  * ni Échap ne font perdre un secret qu'on ne reverra plus.
  */
-export function SecretUnique({ valeur, onFermer }: { valeur: string | null; onFermer: () => void }) {
+export function SecretUnique({ valeur, onFermer, etiquette }: {
+  valeur: string | null;
+  onFermer: () => void;
+  /** Le nom du secret, au-dessus de lui (la clé de signature d'une destination, R-Dest-Secret) : la fenêtre de la toile, sans phrase. */
+  etiquette?: string;
+}) {
   const [copie, setCopie] = useState(false);
   const s = useStyleDossiers() ? TOILE : ANCIEN;
 
@@ -49,8 +54,17 @@ export function SecretUnique({ valeur, onFermer }: { valeur: string | null; onFe
     <Dialog open={valeur !== null} disablePointerDismissal onOpenChange={() => {}}>
       <DialogContent showCloseButton={false} className={s.fenetre}>
         <DialogTitle className={s.titre}>{TA.secretTitre}</DialogTitle>
-        <DialogDescription className={s.sous}>{TA.secretUneFois}</DialogDescription>
-        <p className={s.valeur}>{valeur}</p>
+        {etiquette ? (
+          <div className="flex flex-col gap-1.5">
+            <span id="secret-etiquette" className={ETIQUETTE}>{etiquette}</span>
+            <code aria-labelledby="secret-etiquette" className="m-0 block rounded-xl bg-champ-5 px-3.5 py-3 font-mono text-[13.5px] leading-5 font-[500] break-all text-ink select-all">{valeur}</code>
+          </div>
+        ) : (
+          <>
+            <DialogDescription className={s.sous}>{TA.secretUneFois}</DialogDescription>
+            <p className={s.valeur}>{valeur}</p>
+          </>
+        )}
         <div className={s.bas}>
           <button type="button" onClick={copier} className={s.copier}>
             {copie ? TA.copie : TA.copier}

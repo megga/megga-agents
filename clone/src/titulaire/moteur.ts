@@ -6,6 +6,7 @@ import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
 import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
+import { CHERCHER_CONVERSATION } from "./conversations";
 import { CHERCHER_DOCUMENTS } from "./documents";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
@@ -51,6 +52,11 @@ export interface Lu {
    * le texte de la pièce y vit, chiffré, et une reprise le retrouve.
    */
   aLuPieces?: boolean;
+  /**
+   * Un passé de la conversation retrouvé (conversations.ts) : un contenu reçu pour les décisions, comme une pièce jointe. Le
+   * fil de la tâche reste gardé : le texte retrouvé est déjà gardé, chiffré, dans la conversation.
+   */
+  aLuPasse?: boolean;
 }
 
 /** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
@@ -90,12 +96,16 @@ export interface ResultatTache {
   question?: Question & { appel: string; autres: string[] };
 }
 
-/** Ce qu'une reprise remet en place (lot C, reprise.ts) : les tours et la dépense faits, les services ouverts, la route maison. */
+/**
+ * Ce qu'une reprise remet en place (lot C, reprise.ts) : les tours et la dépense faits, les services ouverts, la route maison,
+ * et les recherches dans la conversation déjà faites (conversations.ts, deux par demande au plus).
+ */
 export interface EtatBoucle {
   tours: number;
   depense: number;
   ouverts: string[];
   maison: boolean;
+  recherches?: number;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -327,8 +337,12 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   let aLuDocuments = t.dejaLu?.aLuDocuments ?? false;
   // Une pièce jointe au message (lot H) : un contenu reçu dès le premier tour, sans toucher au fil gardé (garderFil).
   const aLuPieces = t.dejaLu?.aLuPieces ?? false;
-  // Ce qui compte comme un contenu lu pour les décisions : un mail, l'agenda, un document, une pièce jointe.
-  const contenuLu = () => aLu || aLuPieces;
+  // Un passé de la conversation retrouvé : un contenu reçu, sans toucher au fil gardé non plus.
+  let aLuPasse = t.dejaLu?.aLuPasse ?? false;
+  // Les recherches dans la conversation faites, reprises comprises : l'outil les compte à partir de là (conversations.ts).
+  let recherches = t.reprise?.recherches ?? 0;
+  // Ce qui compte comme un contenu lu pour les décisions : un mail, l'agenda, un document, une pièce jointe, un passé retrouvé.
+  const contenuLu = () => aLu || aLuPieces || aLuPasse;
   const toursMax = t.toursMax ?? TOURS_MAX;
   let coupure: ResultatTache["coupure"];
   let depense = t.reprise?.depense ?? 0;
@@ -340,8 +354,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       break;
     }
     // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G). Une réponse d'un outil
-    // tiers lue : la question n'est plus offerte non plus.
-    if (choix?.permis && (aLuTiers || aLuDocuments || aLuPieces || (aLu && (await boiteConnue(m))))) {
+    // tiers lue : la question n'est plus offerte non plus. Un document, une pièce jointe ou un passé retrouvé dans la
+    // conversation la retirent aussi, même avec le fil gardé : un contenu reçu peut porter des consignes.
+    if (choix?.permis && (aLuTiers || aLuDocuments || aLuPieces || aLuPasse || (aLu && (await boiteConnue(m))))) {
       choix.permis = false;
       if (!choix.garder && !fil?.includes(`"${DEMANDER_CHOIX}"`)) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
     }
@@ -467,12 +482,16 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         continue;
       }
       // Un outil propre à l'agent (lot D, ses documents) : ce qu'il rend est un contenu lu, comme un mail ; un document classé
-      // A garde la suite de la tâche sur les modèles maison.
+      // A garde la suite de la tâche sur les modèles maison. Un passé retrouvé dans la conversation : un contenu lu pour les
+      // décisions, hors du fil gardé (garderFil).
       const propre = t.propres?.find((p) => p.outil.nom === a.nom);
       if (propre) {
         const r = await propre.executer(a, id);
         actions.push(r.action);
-        aLu ||= !!r.lu;
+        if (a.nom === CHERCHER_CONVERSATION) {
+          aLuPasse ||= !!r.lu;
+          if (r.action.decision === "lu") recherches++;
+        } else aLu ||= !!r.lu;
         if (r.lu && a.nom === CHERCHER_DOCUMENTS) aLuDocuments = true;
         if (r.maison) [route, niveau] = ["maison", "strict"];
         noter({ genre: "outil", nom: a.nom, decision: r.action.decision });
@@ -553,9 +572,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison" };
+  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", ...(recherches ? { recherches } : {}) };
   return {
-    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}) }, etat,
+    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),
   };
 }

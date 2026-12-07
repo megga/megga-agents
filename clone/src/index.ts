@@ -514,6 +514,16 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
   }
+  // La grille de la console (décision de Julien du 06.12.2026) : en POST, pour que les identifiants trouvés par une
+  // recherche d'e-mail ne passent jamais dans une adresse.
+  if (r.method === "POST" && chemin === "/interne/admin/titulaires") {
+    try {
+      return reponse(await admin.pageTitulaires(env, await lireCorps(r)));
+    } catch (e) {
+      if (e instanceof admin.RefusPage) return erreur(e.message, 400);
+      throw e;
+    }
+  }
   if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
     const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
     return (await admin.couper(env, titulaire, chemin.endsWith("couper"))) ? reponse({ coupe: chemin.endsWith("couper") }) : erreur("titulaire introuvable", 404);
@@ -801,6 +811,12 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /applications":
       return reponse(await moi.brancherApplication(texte((await lireCorps(r)).slug, "slug", 60)));
+    case "POST /applications/cle": {
+      // La clé d'une application (sous-lot 26.4) : collée dans la fenêtre de l'app, jamais dans la conversation. Elle passe
+      // à l'instance telle quelle, qui la vérifie, la chiffre et ne la rend jamais.
+      const c = await lireCorps(r);
+      return reponse(await moi.brancherCle(texte(c.application, "application", 60), c.cle), 201);
+    }
     case "POST /applications/retour": {
       const c = await lireCorps(r);
       // Un échec chez Composio peut revenir sans compte : l'essai est quand même clos (et son compte retiré).
@@ -1088,8 +1104,10 @@ export default {
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
-      // Composio en panne, ou la clé de MEGGA refusée : la faute n'est pas au titulaire (502).
-      if (/^application : (Composio indisponible|Composio injoignable|clé de MEGGA refusée)/.test(m)) return erreur(m, 502);
+      // Trop de clés refusées en 24 h (sous-lot 26.4, tiers.ts, brancherCle) : 429.
+      if (m.startsWith("trop d'essais")) return erreur(m, 429);
+      // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
+      if (/^application : (Composio indisponible|Composio injoignable|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);

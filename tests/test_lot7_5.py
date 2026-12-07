@@ -288,7 +288,10 @@ def test_la_configuration_du_marche(tmp_path):
     app = creer(env)
     noms = {getattr(t, "__name__", "") for t in app.state.conversations.agents["gestionnaire"].tools}
     assert {"chercher_marche", "surveiller_marche", "noter_marche", "analyser_marche", "suivre_zone", "comparer_bien", "clients_pour_bien"} <= noms
-    assert len(app.state.conversations.echeances) == 4  # les questions, le marché, le mot du matin, les recherches clients
+    # Les questions, le marché, le mot du matin, les recherches clients, la veille des accès (sans en figer le nombre)
+    echeances = app.state.conversations.echeances
+    assert any(type(getattr(f, "__self__", None)).__name__ == "Marche" for f in echeances)
+    assert any(type(getattr(f, "__self__", None)).__name__ == "Acces" and f.__name__ == "echeance" for f in echeances)
     doc = next(t for t in app.state.conversations.agents["gestionnaire"].tools if getattr(t, "__name__", "") == "chercher_marche").__doc__
     assert "espagne (Espagne, Marbella)" in doc  # les régions viennent de la configuration
 

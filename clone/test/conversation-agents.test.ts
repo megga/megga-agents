@@ -24,7 +24,8 @@ const demander = async (jeton: string, id: number, texte: string) => {
   return r.corps as Json;
 };
 const lignes = (titulaire: string, q: string) => dans(titulaire, async (m) => m.sql(q));
-const chercherDans = (titulaire: string, agent: number, requete: string) => dans(titulaire, async (m) => chercher(m as unknown as VraiMagasin, agent, requete));
+const chercherDans = (titulaire: string, agent: number, requete: string, canal?: "app" | "whatsapp") =>
+  dans(titulaire, async (m) => chercher(m as unknown as VraiMagasin, agent, requete, { canal }));
 
 /** Les tours de tâche partis chez le modèle extérieur : leurs messages en un texte, leurs outils par leur nom. */
 const tours = async () =>
@@ -131,7 +132,7 @@ describe("la recherche dans la conversation", () => {
     expect(premier.messages).not.toContain("Ma couleur préférée");
     expect(FIL_RECENT).toBe(12);
     expect(r.actions).toEqual([{ outil: CHERCHER_CONVERSATION, decision: "lu" }]);
-    expect(r.reponse).toMatch(/"date":"\d{4}-\d{2}-\d{2}","from":"Owner","text":"Ma couleur préférée est le turquoise\."/);
+    expect(r.reponse).toMatch(/"date":"\d{4}-\d{2}-\d{2}","time":"\d{2}:\d{2}","from":"Owner","text":"Ma couleur préférée est le turquoise\."/);
     expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'conversation_recherches'")).toEqual([{ valeur: 1 }]);
     // La tâche d'un agent pour une délégation ou une routine (tacheDe) ne le porte jamais.
     const propres = await dans(titulaire, async (m) => (await tacheDe(m as unknown as VraiMagasin, id, "couleur turquoise")).propres ?? []);
@@ -142,7 +143,10 @@ describe("la recherche dans la conversation", () => {
     for (const t of await tours()) expect(t.outils).not.toContain(CHERCHER_CONVERSATION);
   });
 
-  it("une ligne de classe A n'est jamais rendue ; seulement les échanges « fil »", async () => {
+  // Choix de Julien du 06.12.2026 (recherche-passe.test.ts) : les échanges gardés chez MEGGA et ceux de classe A sont rendus,
+  // marqués pour que la suite de la tâche reste sur les modèles maison ; sur WhatsApp, seulement les échanges « fil » sans
+  // donnée de classe A, comme au lot F.
+  it("dans l'app, un échange gardé chez MEGGA ou de classe A est rendu, marqué maison ; sur WhatsApp, seulement les échanges « fil » sans classe A", async () => {
     const { jeton, titulaire } = await inscrire("lotf-classe@exemple.fr");
     const id = await creer(jeton, "Margaux");
     await demander(jeton, id, "Le dossier citron avance.");
@@ -151,7 +155,13 @@ describe("la recherche dans la conversation", () => {
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('titulaire', 'app', ?, 1, ?, ?)", await m.c("Citron : IBAN FR76 3000 6000 0112 3456 7890 189", "echanges:texte"), le, id);
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('titulaire', 'app', ?, 0, ?, ?)", await m.c("Citron hors du fil.", "echanges:texte"), le, id);
     });
-    expect((await chercherDans(titulaire, id, "citron")).map((x) => x.texte)).toEqual(["Le dossier citron avance."]);
+    expect((await chercherDans(titulaire, id, "citron")).map((x) => [x.texte, x.maison])).toEqual([
+      ["Le dossier citron avance.", false],
+      ["D'accord.", false],
+      ["Citron : IBAN FR76 3000 6000 0112 3456 7890 189", true],
+      ["Citron hors du fil.", true],
+    ]);
+    expect((await chercherDans(titulaire, id, "citron", "whatsapp")).map((x) => x.texte)).toEqual(["Le dossier citron avance.", "D'accord."]);
   });
 });
 

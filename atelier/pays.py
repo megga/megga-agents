@@ -31,10 +31,15 @@ def _propres(lus: Any) -> dict[str, str]:
     return {k: v for k, v in lus.items() if v in CODES} if isinstance(lus, dict) else {}
 
 
-def regler(reglages: Any, client: str, code: Any) -> str | None:
-    """Le pays du client, ou aucun (null) ; un code inconnu est refusé."""
+def verifier(code: Any) -> None:
+    """Un code connu, ou null ; refusé sinon (aussi avant la création d'un client, qui le porte)."""
     if code is not None and (not isinstance(code, str) or code.upper() not in CODES):
         raise Refus(422, "pays : un code ISO à deux lettres (CH, FR, ES…), ou null")
+
+
+def regler(reglages: Any, client: str, code: Any) -> str | None:
+    """Le pays du client, ou aucun (null) ; un code inconnu est refusé."""
+    verifier(code)
     for _ in range(5):  # lu puis écrit seulement s'il n'a pas changé entre-temps (deux membres, deux clients)
         avant = reglages.lire(CLE)
         pays = _propres(avant)

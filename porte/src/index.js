@@ -7,9 +7,11 @@
 //                                  par le conteneur) : transmis tel quel, réponse rendue telle quelle.
 //                                  Adresse publique : https://api.megga.ai (API_HOTE), qui ne sert que
 //                                  cette route ; workers.dev la sert aussi, en secours
-//   POST /site/:client/(bien|demande)
+//   POST /site/:client/(bien|demande|acces)
 //                                  le site d'un client (lot 7.4) : un bien entré en ligne, une demande d'information
-//                                  d'une fiche ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le conteneur
+//                                  d'une fiche, un avis sur ses accès nominatifs (une entrée, la fin d'un accès, des
+//                                  mots de passe refusés) ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le
+//                                  conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
 //                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
@@ -25,6 +27,9 @@
 //                                  le relevé chiffré des clients, jour par jour (92 jours au plus), par pages de 50,
 //                                  lu dans l'annuaire seul (jeton ADMIN_TOKEN) ; chaque objet l'y range à son alarme ;
 //                                  avec le dernier relevé de l'atelier (sa révision), rangé au déclencheur
+//   GET  /admin/journal[?depuis=&jusqua=&clients=&perimetre=&membre=&genres=&resultats=&limite=&bornes=]
+//                                  le journal central du moteur (src/journal.js) : gestes sur la base des cellules et envois
+//                                  refusés par Meta, lus dans l'annuaire seul (jeton ADMIN_TOKEN), 90 jours gardés
 //   GET  /admin/clients/:id/suivi[/conversations[/:personne]|/alertes]
 //                                  le suivi d'un client, lu dans son conteneur (jeton ADMIN_TOKEN)
 //   POST /admin/clients/:id/oublier          {personne} sa conversation repart à neuf, le fil reste (jeton ADMIN_TOKEN)
@@ -35,7 +40,9 @@
 //   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
 //   PUT  /admin/atelier/relais {a} l'adresse où l'atelier relaie les alertes de sa base (src/alertes.js), écriture seule ;
 //                                  une adresse vide la retire ; POST /admin/atelier/relais/essai envoie un e-mail d'essai
-//   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions
+//   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions ;
+//                                  sur chaque geste de la base, X-Megga-Qui (facultatif) : l'identifiant du membre qui agit,
+//                                  noté au journal central
 //   POST /admin/clients/:id/base/geler {raison}
 //                                  le gel (docs/base-cloudflare/README.md, 5.6) puis l'arrêt doux : aucun service normal,
 //                                  webhooks gardés, autres routes en 503 ; refusé (409) si l'objet n'a pas encore le
@@ -87,6 +94,8 @@ import { RefusAnnuaire, clientParId, clientParNumero, idValide, incarnationDe, i
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
 import { EVALUATION_MAX_MS, adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
+import { lireJournal as lireJournalCentral, quiValide } from "./journal.js";
+import { detailExport } from "./agent.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
 import { drapeaux, transmettreWebhook } from "./webhook.js";
@@ -127,7 +136,7 @@ export async function recevoir(requete, env, ctx) {
   }
   if (url.pathname === "/meta" && requete.method === "POST") return webhook(requete, env, ctx);
   if (api) return messageApi(requete, env, api[1]);
-  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande)$/);
+  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces)$/);
   if (site) return messageSite(requete, env, site[1], `/site/${site[2]}`);
   const vocal = url.pathname.match(/^\/vocal\/([^/]+)$/);
   if (vocal) return messageSite(requete, env, vocal[1], "/vocal");
@@ -139,6 +148,7 @@ export async function recevoir(requete, env, ctx) {
   if (admin && requete.method === "PUT") return admin[2] === "secrets" ? secrets(requete, env, admin[1]) : configuration(requete, env, admin[1]);
   if (url.pathname === "/admin/clients" && requete.method === "GET") return clients(requete, env, url.searchParams.get("id"));
   if (url.pathname === "/admin/releves" && requete.method === "GET") return releves(requete, env, url.searchParams);
+  if (url.pathname === "/admin/journal" && requete.method === "GET") return journal(requete, env, url.searchParams);
   if (url.pathname === "/admin/courriel" && requete.method === "POST") {
     return autorise(requete, env) ? envoyerCourriel(requete, env) : texte("refusé", 401);
   }
@@ -202,8 +212,8 @@ async function pilote(requete, env) {
  * elle vérifie la forme (clé, taille), puis transmet au conteneur, qui vérifie la clé et répond.
  */
 /**
- * Le site d'un client : un bien entré en ligne, une demande d'information. La porte ne connaît pas la clé du site :
- * le conteneur la vérifie ; sans clé bien formée, rien ne réveille le conteneur.
+ * Le site d'un client : un bien entré en ligne, une demande d'information, un avis sur ses accès. La porte ne connaît
+ * pas la clé du site : le conteneur la vérifie ; sans clé bien formée, rien ne réveille le conteneur.
  */
 async function messageSite(requete, env, id, chemin) {
   if (requete.method !== "POST") return json({ erreur: "méthode : POST" }, 405);
@@ -403,6 +413,20 @@ async function releves(requete, env, params) {
   return json(await lireReleves(env.ANNUAIRE, Number(jours), apres));
 }
 
+/**
+ * Le journal central du moteur (src/journal.js) : les gestes sur la base de chaque cellule et les envois refusés, lus dans
+ * l'annuaire seul, sans réveiller aucun conteneur. L'atelier le lit pour l'onglet Moteur de la console.
+ */
+async function journal(requete, env, params) {
+  if (!autorise(requete, env)) return texte("refusé", 401);
+  try {
+    return json(await lireJournalCentral(env.ANNUAIRE, params));
+  } catch (e) {
+    if (e instanceof RangeError) return texte(`paramètre mal formé : ${e.message}`, 400);
+    throw e;
+  }
+}
+
 /** Le suivi d'un client : la porte ne lit rien elle-même, elle transmet à son conteneur et rend la réponse. */
 /**
  * L'entretien d'une conversation (jeton ADMIN_TOKEN, audit du 17.11.2026) : POST …/oublier {personne}, GET
@@ -487,18 +511,22 @@ async function baseCellule(requete, env, id, action, suite = "") {
   const ici = env.VERSION_PORTE?.id ?? null;
   if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans quelques instants (jusqu'à 5 minutes)", objet: objet.porte, porte: ici }, 409);
   // Chaque action d'administration sur la base entre au journal de la cellule (plan, 5.10 ; troisième relecture : le
-  // gel, le dégel, l'acquittement et l'export à la demande n'y entraient pas).
-  const auditer = async (quoi, resultat) => {
+  // gel, le dégel, l'acquittement et l'export à la demande n'y entraient pas). Qui a agi : l'identifiant du membre que
+  // l'appelant donne (X-Megga-Qui), noté au journal central ; un en-tête mal formé est ignoré.
+  const qui = quiValide(requete.headers.get("x-megga-qui"));
+  const auditer = async (quoi, resultat, detail = null) => {
     try {
-      await agent.auditer(quoi, resultat);
+      await agent.auditer(quoi, resultat, { qui, detail });
     } catch {
       // le journal ne bloque jamais l'action
     }
   };
   if (action === "degeler") {
     try {
+      // Le compte ne bloque jamais le dégel (un objet d'avant ce code ne sait pas le donner).
+      const gardes = await Promise.resolve().then(() => agent.webhooksGardesAuGel()).catch(() => null);
       const r = await agent.degeler();
-      await auditer("dégeler", r.degele ? "dégelée" : "pas gelée");
+      await auditer("dégeler", r.degele ? "dégelée" : "pas gelée", { webhooks_a_rejouer: r.degele ? gardes : 0 });
       return json(r);
     } catch (e) {
       await auditer("dégeler", `refusé : ${String(e?.message ?? e)}`);
@@ -507,7 +535,7 @@ async function baseCellule(requete, env, id, action, suite = "") {
   }
   if (action === "acquitter") {
     const r = await agent.acquitter();
-    await auditer("acquitter", `${r.acquittees} alerte(s)`);
+    await auditer("acquitter", `${r.acquittees} alerte(s)`, { alertes: r.acquittees });
     return json(r);
   }
   let corps = {};
@@ -524,13 +552,13 @@ async function baseCellule(requete, env, id, action, suite = "") {
       return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
     }
   };
-  if (action === "activer") return essayer(() => agent.activerOptionB());
+  if (action === "activer") return essayer(() => agent.activerOptionB(qui));
   // La migration depuis Neon et son retour arrière (phase 4 ; plan, 6.2) : la cellule gelée d'abord, par une personne. Un
   // refus entre aussi au journal de la cellule (seconde relecture de la phase 4).
   if (action === "migrer" || action === "revenir") {
     return essayer(async () => {
       try {
-        return await (action === "migrer" ? agent.migrer() : agent.revenir());
+        return await (action === "migrer" ? agent.migrer(qui) : agent.revenir(qui));
       } catch (e) {
         await auditer(action, `refusé : ${String(e?.message ?? e)}`);
         throw e;
@@ -541,20 +569,20 @@ async function baseCellule(requete, env, id, action, suite = "") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;
       if (!Number.isFinite(quand)) return json({ erreur: "quand : un instant ISO 8601 en UTC (2026-11-28T10:00:00Z)" }, 400);
-      return essayer(() => agent.restaurer({ quand }));
+      return essayer(() => agent.restaurer({ quand }, qui));
     }
-    return essayer(() => agent.restaurer({ export: String(corps.export ?? ""), cle_donnees: String(corps.cle_donnees ?? "") }));
+    return essayer(() => agent.restaurer({ export: String(corps.export ?? ""), cle_donnees: String(corps.cle_donnees ?? "") }, qui));
   }
-  if (action === "effacer") return essayer(() => agent.effacerPersonne(String(corps.personne ?? "")));
+  if (action === "effacer") return essayer(() => agent.effacerPersonne(String(corps.personne ?? ""), qui));
   if (action === "exporter") {
     const genre = String(corps.genre ?? "quotidien");
     return essayer(async () => {
       try {
         const r = await agent.exporter(genre);
-        await auditer("exporter", `${genre}, ${r.octets ?? "?"} octets`);
+        await auditer("exporter", `${genre}, ${r.octets ?? "?"} octets`, detailExport(genre, "a_la_demande", r));
         return r;
       } catch (e) {
-        await auditer("exporter", `${genre}, échec : ${String(e?.message ?? e)}`);
+        await auditer("exporter", `${genre}, échec : ${String(e?.message ?? e)}`, detailExport(genre, "a_la_demande"));
         throw e;
       }
     });
@@ -563,11 +591,11 @@ async function baseCellule(requete, env, id, action, suite = "") {
   // (CLIENT_EXERCICES, vide par défaut : la route refuse tout).
   if (action === "exercice") {
     if (!env.CLIENT_EXERCICES || id !== env.CLIENT_EXERCICES) return texte("seulement pour le client des exercices", 403);
-    return essayer(() => agent.exercice(String(corps.action ?? "")));
+    return essayer(() => agent.exercice(String(corps.action ?? ""), qui));
   }
   const raison = String(corps.raison ?? "").slice(0, 200);
   const r = await agent.geler(raison);
-  await auditer("geler", raison || "sans raison écrite");
+  await auditer("geler", raison || "sans raison écrite", { raison: raison || null });
   return json(r);
 }
 

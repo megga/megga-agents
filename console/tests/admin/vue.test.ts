@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agregerReleves, type ClientReleve, type JourReleve, type Releves } from "@/lib/admin/releves";
-import { bento } from "@/lib/admin/vue";
+import { bento, personnesAvant, variation } from "@/lib/admin/vue";
 import { acces } from "./aides";
 
 // Le bento de la Vue d'ensemble (lot D2), d'après le relevé chiffré, sans réseau.
@@ -59,5 +59,29 @@ describe("le bento de la vue d'ensemble", () => {
     const v = bento(agregerReleves(r, limite), r, null, limite);
     expect(v.conversations.total).toBe(2);
     expect(v.sante.enService).toBe(1);
+  });
+});
+
+describe("la variation des personnes sur la période d'avant", () => {
+  const a = acces({ superadmin: true });
+  // deux périodes de 2 jours : le 17 et le 18 avant, le 19 et le 20 dedans
+  const double: Releves = { depuis: "2026-11-17", periode_jours: 4, devise: "USD", clients: [
+    client("garage-essai", { "2026-11-17": jour(4, null), "2026-11-18": jour(6, null), "2026-11-19": jour(50, null) }),
+    client("agence-essai", { "2026-11-18": jour(2, null) }),
+    client("parti-essai", { "2026-11-17": jour(99, null) }, { actif: false }),
+  ] };
+
+  it("les personnes par jour d'avant le début, en moyenne sur les jours relevés, sans les inactifs", () => {
+    expect(personnesAvant(double, a, "2026-11-19")).toBe(6); // (4 + 6 + 2) / 2 jours
+    expect(personnesAvant(double, a, "2026-11-17")).toBeNull();
+    const limite = acces({ externe: true, droits: ["clients.voir"], perimetre: ["agence-essai"] });
+    expect(personnesAvant(double, limite, "2026-11-19")).toBe(2);
+  });
+
+  it("la variation arrondie, null sans période d'avant ou depuis zéro", () => {
+    expect(variation(114, 100)).toBe(14);
+    expect(variation(91, 100)).toBe(-9);
+    expect(variation(5, null)).toBeNull();
+    expect(variation(5, 0)).toBeNull();
   });
 });

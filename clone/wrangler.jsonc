@@ -65,6 +65,11 @@
     // « ouvert ». Choix de Julien du 25.11.2026 : comptes d'essai seulement tant que la question des données n'est pas réglée.
     "COMPOSIO": "ferme",
     "COMPOSIO_TITULAIRES": "",
+    // Les applications à clé d'API (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : « ferme », « essai » (les
+    // seuls titulaires de APPLICATIONS_CLE_TITULAIRES, séparés par des virgules) ou « ouvert ». Fermées jusqu'à l'accord de
+    // Julien, après les essais sur nos propres comptes.
+    "APPLICATIONS_CLE": "ferme",
+    "APPLICATIONS_CLE_TITULAIRES": "",
     // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console
     // dit (forte_le) : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu
     // à son courriel (décision de Julien du 29.11.2026, Q6 de l'audit).
