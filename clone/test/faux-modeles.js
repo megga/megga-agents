@@ -20,6 +20,10 @@ const retenu = (corps) => retenue !== null && retenue.every((x) => corps.include
 let retenues = 0;
 /** La retenue d'un envoi de Gmail (lot G) : le mail attend chez Gmail, comme un envoi lent, tant qu'elle est posée. */
 let retenueEnvoi = false;
+/** La retenue du renouvellement d'un jeton de Google (W4) : un « oui » attend chez Google, le temps qu'un arrêt tombe. */
+let retenueJeton = false;
+/** Les prochains téléversements de pièces chez Microsoft qui échouent (503), un par tranche (W4). */
+let pannesTeleversement = 0;
 
 /** La fausse liaison Email Service : même méthode send que la vraie, rien ne part, tout est noté. */
 export class FauxCourriel extends WorkerEntrypoint {
@@ -848,9 +852,13 @@ let ecrits = 0;
 // Les mails partis, par identifiant de message : un nouvel essai les retrouve (« rfc822msgid: »). Un sujet « PERDU » part
 // vraiment, mais sa réponse se perd (503) : le clone ne doit pas l'envoyer deux fois.
 const partis = new Map();
+// Les prochains envois chez Gmail qui tombent en panne (503) avant de partir, quel que soit le sujet (sous-lot W4).
+let pannesEnvoiGmail = 0;
 function ecritureGoogle(url, methode, corps, autorisation) {
   if (methode !== "POST") return null;
-  const envoi = url.pathname === "/gmail/v1/users/me/messages/send";
+  // Un mail avec ses pièces jointes (sous-lot W4) passe par l'adresse de téléversement : multipart/related, le fil puis le mail.
+  const televerse = url.pathname === "/upload/gmail/v1/users/me/messages/send";
+  const envoi = url.pathname === "/gmail/v1/users/me/messages/send" || televerse;
   const archive = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)\/modify$/);
   const evenement = url.pathname === "/calendar/v3/calendars/primary/events";
   const etiquettes = url.pathname === "/gmail/v1/users/me/labels";
@@ -858,9 +866,23 @@ function ecritureGoogle(url, methode, corps, autorisation) {
   if (!/ecriture$/.test(autorisation) || /refusee$/.test(autorisation)) return json({ error: { code: 403, message: "insufficient scopes" } }, 403);
   ecrits++;
   if (envoi) {
-    const c = JSON.parse(corps);
-    const brut = new TextDecoder().decode(Uint8Array.from(atob(c.raw.replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)));
+    let c, brut;
+    if (televerse) {
+      if (url.searchParams.get("uploadType") !== "multipart") return json({ error: { code: 400 } }, 400);
+      const f = corps.match(/^--([^\r\n]+)\r\n/)?.[1];
+      const parties = f ? corps.split(`--${f}`) : [];
+      if (parties.length < 4) return json({ error: { code: 400 } }, 400);
+      c = JSON.parse(parties[1].slice(parties[1].indexOf("\r\n\r\n") + 4));
+      brut = parties[2].slice(parties[2].indexOf("\r\n\r\n") + 4).replace(/\r\n$/, "");
+    } else {
+      c = JSON.parse(corps);
+      brut = new TextDecoder().decode(Uint8Array.from(atob(c.raw.replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)));
+    }
     if (/^Subject: .*PANNE/m.test(brut)) return json({ error: { code: 503 } }, 503);
+    if (pannesEnvoiGmail > 0) {
+      pannesEnvoiGmail--;
+      return json({ error: { code: 503 } }, 503);
+    }
     const sujet = brut.match(/^Subject: (.*)$/m)?.[1] ?? "";
     const a = brut.match(/^To: (.*)$/m)?.[1] ?? "";
     const envoye = { id: `parti-${ecrits}`, threadId: c.threadId ?? `fil-parti-${ecrits}`, labelIds: ["SENT"], a, sujet };
@@ -1165,6 +1187,32 @@ const msEvenements = [
 ];
 const msTransactions = new Map();
 let msEcrits = 0;
+/** Les sessions de téléversement des pièces jointes (sous-lot W4), par leur numéro. */
+const msSessions = new Map();
+
+/** Une tranche téléversée : sans le jeton du titulaire (l'adresse porte son propre accès), dans l'ordre, à la bonne taille. */
+function televersement(url, octets, plage, autorisation) {
+  const s = msSessions.get(url.pathname.split("/")[2]);
+  if (!s || url.searchParams.get("jeton") !== "essai") return msErreur(404);
+  if (pannesTeleversement > 0) {
+    pannesTeleversement--;
+    return msErreur(503);
+  }
+  if (autorisation) return msErreur(401);
+  const p = (plage ?? "").match(/^bytes (\d+)-(\d+)\/(\d+)$/);
+  if (!p || Number(p[1]) !== s.recu || Number(p[2]) - Number(p[1]) + 1 !== octets.length || Number(p[3]) !== s.size || octets.length > 4 * 1024 * 1024) return msErreur(400);
+  s.morceaux.push(octets);
+  s.recu += octets.length;
+  if (s.recu < s.size) return json({ nextExpectedRanges: [`${s.recu}-`] });
+  const tout = new Uint8Array(s.size);
+  let i = 0;
+  for (const x of s.morceaux) {
+    tout.set(x, i);
+    i += x.length;
+  }
+  s.message.attachments.push({ name: s.name, contentType: s.contentType, size: s.size, octets: tout });
+  return json({}, 201);
+}
 
 /** Un filtre de Graph, pour les seules formes que la passerelle écrit. */
 function msFiltre(filtre, x) {
@@ -1218,6 +1266,33 @@ function graphe(url, methode, corps, autorisation) {
       ...(debut + top < tous.length ? { "@odata.nextLink": `https://graph.microsoft.example/v1.0${chemin}?${suite.searchParams}` } : {}),
     });
   }
+  // Les pièces jointes d'un brouillon (sous-lot W4) : d'un seul appel sous 4 Mo, sinon par une session de téléversement.
+  m = chemin.match(/^\/me\/messages\/([^/]+)\/attachments(?:\/(createUploadSession))?$/);
+  if (m) {
+    const x = msMessages.find((y) => y.id === decodeURIComponent(m[1]));
+    if (!x) return msErreur(404);
+    x.attachments ??= [];
+    if (methode === "GET" && !m[2]) return json({ value: x.attachments.map(({ name, contentType, size }) => ({ name, contentType, size })) });
+    if (!a("Mail.ReadWrite") || methode !== "POST") return msErreur(403);
+    if (!x.isDraft) return msErreur(400);
+    // Un refus définitif de Graph sur une pièce (sous-lot W4) : le sujet le demande.
+    if (/REFUS-PIECE/.test(x.subject ?? "")) return msErreur(400);
+    const c = JSON.parse(corps);
+    if (m[2]) {
+      const i = c.AttachmentItem ?? {};
+      // Une pièce de moins de 3 Mo est refusée (ErrorAttachmentSizeShouldNotBeLessThanMinimumSize), comptée ici en Mio.
+      if (i.attachmentType !== "file" || !(i.size >= 3 * 1024 * 1024)) return msErreur(400);
+      const session = `session-${msSessions.size + 1}`;
+      msSessions.set(session, { message: x, name: i.name, contentType: i.contentType, size: i.size, recu: 0, morceaux: [] });
+      return json({ uploadUrl: `https://graph.microsoft.example/televersement/${session}?jeton=essai` }, 201);
+    }
+    if (c["@odata.type"] !== "#microsoft.graph.fileAttachment" || typeof c.contentBytes !== "string") return msErreur(400);
+    // Un appel de plus de 4 Mo est refusé, compté ici en Mio : la pièce en base64 dans son enveloppe.
+    if (new TextEncoder().encode(corps).length > 4 * 1024 * 1024) return msErreur(413);
+    const octets = Uint8Array.from(atob(c.contentBytes), (y) => y.charCodeAt(0));
+    x.attachments.push({ name: c.name, contentType: c.contentType, size: octets.length, octets });
+    return json({ id: `piece-${x.attachments.length}`, name: c.name }, 201);
+  }
   m = chemin.match(/^\/me\/messages\/([^/]+)(?:\/(\w+))?$/);
   if (m) {
     const id = decodeURIComponent(m[1]);
@@ -1256,6 +1331,12 @@ function graphe(url, methode, corps, autorisation) {
       Object.assign(x, { isDraft: false, parentFolderId: "dossier-envoyes", sentDateTime: new Date().toISOString(), receivedDateTime: new Date().toISOString() });
       if (/PERDU/.test(x.subject)) return msErreur(503);
       return new Response(null, { status: 202 });
+    }
+    // Supprimer un message (un brouillon laissé par un envoi refusé, sous-lot W4) ; en panne quand le sujet le demande.
+    if (methode === "DELETE" && !m[2]) {
+      if (/SUPPRESSION-PANNE/.test(x.subject ?? "")) return msErreur(503);
+      msMessages.splice(msMessages.indexOf(x), 1);
+      return new Response(null, { status: 204 });
     }
     if (methode === "POST" && m[2] === "move") {
       if (id === "ms-disparu") return msErreur(404);
@@ -1776,9 +1857,26 @@ export default {
         const d = await requete.json();
         retenue = typeof d.mot === "string" ? [d.mot] : Array.isArray(d.mots) ? d.mots : null;
         retenueEnvoi = d.envoi === true;
+        retenueJeton = d.jeton === true;
         if (d.remettre) retenues = 0;
       }
       return json({ mot: retenue, retenues });
+    }
+    // Les pièces jointes d'un mail parti chez Microsoft (sous-lot W4) : leur nom, leur type, leur taille et leurs octets en base64.
+    if (url.pathname === "/__pieces-outlook" && requete.method === "POST") {
+      pannesTeleversement = Number((await requete.json()).pannes) || 0;
+      return json({ pannes: pannesTeleversement });
+    }
+    if (url.pathname === "/__envois-gmail" && requete.method === "POST") {
+      pannesEnvoiGmail = Number((await requete.json()).pannes) || 0;
+      return json({ pannes: pannesEnvoiGmail });
+    }
+    // Les brouillons encore chez Microsoft dont le sujet contient ce texte : leur numéro (sous-lot W4).
+    if (url.pathname === "/__brouillons-outlook")
+      return json(msMessages.filter((y) => y.isDraft && String(y.subject ?? "").includes(url.searchParams.get("sujet") ?? "")).map((y) => y.id));
+    if (url.pathname === "/__pieces-outlook") {
+      const x = msMessages.find((y) => y.id === url.searchParams.get("id"));
+      return json((x?.attachments ?? []).map((p) => ({ name: p.name, contentType: p.contentType, size: p.size, contentBytes: btoa(Array.from(p.octets, (o) => String.fromCharCode(o)).join("")) })));
     }
     if (url.pathname === "/__journal") {
       if (requete.method === "DELETE") journal.length = 0;
@@ -1821,6 +1919,12 @@ export default {
       }
       if (url.pathname === "/courriel/dernier") return json({ texte: courriels.get(url.searchParams.get("a")) ?? null });
     }
+    // Une tranche de pièce jointe téléversée chez Microsoft (sous-lot W4) : des octets, jamais lus comme un texte.
+    if (url.host === "graph.microsoft.example" && url.pathname.startsWith("/televersement/")) {
+      const octets = new Uint8Array(await requete.arrayBuffer());
+      journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps: "", plage: requete.headers.get("content-range") });
+      return requete.method === "PUT" ? televersement(url, octets, requete.headers.get("content-range"), requete.headers.get("authorization")) : msErreur(405);
+    }
     const corps = await requete.text();
     journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
@@ -1828,6 +1932,10 @@ export default {
     if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
       retenues++;
       while (retenu(corps)) await new Promise((r) => setTimeout(r, 5));
+    }
+    if (url.host === "oauth2.google.example" && url.pathname === "/token" && retenueJeton) {
+      retenues++;
+      while (retenueJeton) await new Promise((r) => setTimeout(r, 5));
     }
     if (url.pathname === "/gmail/v1/users/me/messages/send" && retenueEnvoi) {
       retenues++;

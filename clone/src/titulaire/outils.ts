@@ -32,8 +32,18 @@ export const OUTILS_CLONE: DefOutil[] = [
   },
   {
     nom: "envoyer_mail",
-    description: "Send an email from the user's mailbox, written as the user. May wait for the user's approval.",
-    schema: objet({ a: texte("Recipient email address"), sujet: texte("Subject"), corps: texte("Body"), en_reponse_a: { type: "integer" } }, ["a", "sujet", "corps"]),
+    description: "Send an email from the user's mailbox, written as the user. May wait for the user's approval. With attachments, it always waits for it.",
+    // Les pièces jointes (sous-lot W4) : des documents déjà gardés par l'agent qui envoie, par leur numéro (documents.ts).
+    schema: objet(
+      {
+        a: texte("Recipient email address"),
+        sujet: texte("Subject"),
+        corps: texte("Body"),
+        en_reponse_a: { type: "integer" },
+        pieces: { type: "array", items: { type: "integer" }, maxItems: 3, description: "Numbers of the user's stored documents to attach (pdf, png, jpeg or csv; at most 3)" },
+      },
+      ["a", "sujet", "corps"],
+    ),
     domaine: "mails",
     genre: "envoyer",
   },

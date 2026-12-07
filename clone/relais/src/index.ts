@@ -7,7 +7,7 @@
 // journal ne contient que des genres et des nombres, jamais un jeton, une clé, un code ni une adresse de courriel.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
+import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, type PieceJointe, piecesConformes, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
 import * as mcp from "./mcp";
 import * as oauth from "./oauth-outils";
 import * as composio from "./composio";
@@ -110,13 +110,14 @@ async function lireApi<T>(url: string, acces: string): Promise<T> {
 const DELAI = 10_000;
 
 /** Une écriture chez Google (lot C4.2) : son statut au journal, jamais son contenu ; rendue seulement si Google l'a acceptée. */
-async function ecrireApi<T>(url: string, acces: string, methode: string, corps: unknown): Promise<T> {
+async function ecrireApi<T>(url: string, acces: string, methode: string, corps: unknown, brut?: { type: string; delai: number }): Promise<T> {
   // Une réponse qui ne vient pas : Google a pu faire l'écriture. Jamais « rien n'est fait » : « incertain ».
+  // `brut` : un corps déjà formé (un mail avec ses pièces jointes, sous-lot W4), envoyé tel quel avec son type et son délai.
   const r = await fetch(url, {
     method: methode,
-    headers: { authorization: `Bearer ${acces}`, "content-type": "application/json" },
-    body: JSON.stringify(corps),
-    signal: AbortSignal.timeout(DELAI),
+    headers: { authorization: `Bearer ${acces}`, "content-type": brut ? brut.type : "application/json" },
+    body: brut ? (corps as string) : JSON.stringify(corps),
+    signal: AbortSignal.timeout(brut ? brut.delai : DELAI),
   }).catch(() => {
     throw new Error("incertain : réponse de Google perdue");
   });
@@ -143,9 +144,39 @@ function entete(v: string): string {
 }
 
 function base64(octets: Uint8Array): string {
+  // Par tranches : une pièce jointe de 10 Mio ne se lit pas octet par octet.
   let b = "";
-  for (const o of octets) b += String.fromCharCode(o);
+  for (let i = 0; i < octets.length; i += 0x8000) b += String.fromCharCode(...octets.subarray(i, i + 0x8000));
   return btoa(b);
+}
+
+/** Des octets en base64, en lignes de 76 signes (MIME). */
+const base64Lignes = (octets: Uint8Array) => base64(octets).replace(/.{76}/g, "$&\r\n");
+
+/** Un nom de fichier dans un paramètre MIME (RFC 2231) : en UTF-8, chaque signe hors de la liste sûre encodé. */
+const nomRfc2231 = (nom: string) => encodeURIComponent(nom).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/**
+ * Le corps MIME d'un mail avec ses pièces jointes (sous-lot W4) : le texte, puis chaque pièce en base64, sous une frontière
+ * tirée au hasard (aucun contenu ne la reprend : tout y est en base64). Le nom de la pièce passe par entete (jamais un retour
+ * à la ligne) et par la forme de la RFC 2231 ; son type est l'un des quatre permis.
+ */
+export function corpsMime(texte: string, pieces: PieceJointe[]): { type: string; corps: string } {
+  const frontiere = `megga-${crypto.randomUUID()}`;
+  const parties = [
+    ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", base64Lignes(new TextEncoder().encode(texte.replace(/\r?\n/g, "\r\n")))].join("\r\n"),
+    ...pieces.map((p) => {
+      const nom = entete(p.nom).replace(/["\\]/g, "_");
+      return [
+        `Content-Type: ${p.type}; name="${nom}"`,
+        `Content-Disposition: attachment; filename="${nom}"; filename*=UTF-8''${nomRfc2231(p.nom)}`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        base64Lignes(p.octets),
+      ].join("\r\n");
+    }),
+  ];
+  return { type: `multipart/mixed; boundary="${frontiere}"`, corps: `${parties.map((x) => `--${frontiere}\r\n${x}`).join("\r\n")}\r\n--${frontiere}--\r\n` };
 }
 
 const base64url = (t: string) => base64(new TextEncoder().encode(t)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -322,12 +353,15 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     };
   }
 
-  async envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti> {
+  async envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }): Promise<MailParti> {
     const a = adresse(d.a ?? "");
     if (!d.acces || !a || d.sujet.length > 500 || d.corps.length > 50_000 || !/^<[A-Za-z0-9.-]{1,100}@clone\.megga\.ai>$/.test(d.messageId)) throw new Error("demande invalide");
+    if (d.pieces !== undefined && !piecesConformes(d.pieces)) throw new Error("demande invalide");
     if (d.enReponseA !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(d.enReponseA)) throw new Error("demande invalide");
     const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
-    const lignes = [`To: ${a}`, `Subject: ${entete(d.sujet)}`, `Message-ID: ${d.messageId}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
+    const pieces = d.pieces ?? [];
+    const mime = pieces.length ? corpsMime(d.corps, pieces) : null;
+    const lignes = [`To: ${a}`, `Subject: ${entete(d.sujet)}`, `Message-ID: ${d.messageId}`, "MIME-Version: 1.0", ...(mime ? [`Content-Type: ${mime.type}`] : ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"])];
     let fil: string | undefined;
     if (d.enReponseA) {
       // La réponse reste dans son fil : l'identifiant du mail d'origine et son fil, lus chez Gmail, jamais donnés par un modèle.
@@ -342,9 +376,17 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
       }
       fil = o.threadId;
     }
-    const corps = base64(new TextEncoder().encode(d.corps.replace(/\r?\n/g, "\r\n"))).replace(/.{76}/g, "$&\r\n");
+    const corps = mime ? mime.corps : base64(new TextEncoder().encode(d.corps.replace(/\r?\n/g, "\r\n"))).replace(/.{76}/g, "$&\r\n");
     const brut = `${lignes.join("\r\n")}\r\n\r\n${corps}`;
-    const r = await ecrireApi<{ id?: string; threadId?: string }>(`${base}/gmail/v1/users/me/messages/send`, d.acces, "POST", { raw: base64url(brut), ...(fil ? { threadId: fil } : {}) });
+    // Avec des pièces jointes : par l'adresse de téléversement de Gmail (le mail entier jusqu'à 35 Mo), en deux parties, le
+    // fil d'abord, puis le mail tel quel.
+    const r = mime
+      ? await (() => {
+          const f = `megga-${crypto.randomUUID()}`;
+          const envoi = `--${f}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(fil ? { threadId: fil } : {})}\r\n--${f}\r\nContent-Type: message/rfc822\r\n\r\n${brut}\r\n--${f}--\r\n`;
+          return ecrireApi<{ id?: string; threadId?: string }>(`${base}/upload/gmail/v1/users/me/messages/send?uploadType=multipart`, d.acces, "POST", envoi, { type: `multipart/related; boundary=${f}`, delai: 60_000 });
+        })()
+      : await ecrireApi<{ id?: string; threadId?: string }>(`${base}/gmail/v1/users/me/messages/send`, d.acces, "POST", { raw: base64url(brut), ...(fil ? { threadId: fil } : {}) });
     if (typeof r.id !== "string") throw new Error("Google n'a pas confirmé l'envoi");
     return { id: r.id, fil: typeof r.threadId === "string" ? r.threadId : r.id };
   }
@@ -528,7 +570,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   lotAgendaMicrosoft(d: { acces: string; depuis: string; jusqua: string; page?: string; moi?: string }) {
     return ms.lotAgendaMicrosoft(this.env, d);
   }
-  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }) {
+  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }) {
     return ms.envoyerOutlook(this.env, d);
   }
   archiverOutlook(d: { acces: string; id: string }) {

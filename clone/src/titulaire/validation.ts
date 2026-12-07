@@ -5,6 +5,7 @@
 
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
+import { type Piece, piecesVues } from "./documents";
 import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
@@ -20,7 +21,8 @@ export type MailVu = { de: Contact; sujet: string } | null;
 export type EvenementVu = { titre: string; debut: string; fin: string; avec: string[] } | null;
 
 export type Apercu =
-  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string }
+  /** pieces (sous-lot W4) : les pièces jointes, chacune par son nom, son type et sa taille en octets. */
+  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string; pieces?: Omit<Piece, "id">[] }
   | { outil: "archiver_mail"; mail: MailVu }
   | { outil: "creer_evenement"; titre: string; debut: string; fin: string; avec: Contact[] }
   | { outil: "etiqueter_mail"; mail: MailVu; etiquette: string }
@@ -105,10 +107,18 @@ export function sansTexte(e: Record<string, unknown>): Record<string, unknown> {
   return reste;
 }
 
-/** Ce qui partira, tel quel : pour un mail, l'adresse, le sujet et le texte entiers. */
-export async function apercu(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>): Promise<Apercu> {
+/** L'agent qui a mené une tâche (lot A du multi-agents) : le clone (1) pour une tâche sans agent ou introuvable. */
+export const agentDeTache = (m: Magasin, tache: string | null): number =>
+  (tache ? m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent : null) ?? 1;
+
+/**
+ * Ce qui partira, tel quel : pour un mail, l'adresse, le sujet et le texte entiers, et ses pièces jointes (sous-lot W4) lues
+ * chez `agent`, celui qui envoie.
+ */
+export async function apercu(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>, agent = 1): Promise<Apercu> {
   switch (outil) {
-    case "envoyer_mail":
+    case "envoyer_mail": {
+      const pieces = Array.isArray(e.pieces) && e.pieces.length ? (await piecesVues(m, agent, e.pieces)).map(({ nom, type, taille }) => ({ nom, type, taille })) : [];
       return {
         outil,
         a: contact(s(e.a), annu),
@@ -117,7 +127,9 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
         reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
         // Chez Gmail (lot C4.2), la signature discrète part avec le texte : l'aperçu la montre.
         ...((await ecritureBoite(m, "mail")) ? { signature: signature(m) } : {}),
+        ...(pieces.length ? { pieces } : {}),
       };
+    }
     case "archiver_mail":
       return { outil, mail: await mailVu(m, e.id, annu) };
     case "etiqueter_mail":
@@ -207,7 +219,8 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
     await reglesDures(m),
     m.reglage("pause") === "1",
   );
-  return { decision: d.decision, raison: d.raison, inconnus };
+  // provisoire : une règle dite en mots, pas encore confirmée, la toucherait (« Tout valider pour ce workflow » l'écarte).
+  return { decision: d.decision, raison: d.raison, inconnus, provisoire: d.decision === "proposer" && !!d.provisoire };
 }
 
 /** Une proposition peut-elle partir en lot : son motif est un réglage du titulaire, et son genre est sûr. */
@@ -225,7 +238,7 @@ export async function attente(m: Magasin) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = await apercu(m, v.outil, entree, annu).catch((): Apercu => ({ outil: v.outil }));
+    const apercuLu = await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil }));
     l.push({
       id: v.id,
       domaine: v.domaine,
@@ -261,8 +274,8 @@ async function sortieDe(m: Magasin, episode: number) {
 }
 
 /** L'aperçu d'une ligne du journal : la signature est celle partie avec le mail, ou aucune. */
-async function apercuJournal(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>, signe: string | null): Promise<Apercu> {
-  const a = await apercu(m, outil, e, annu).catch((): Apercu => ({ outil }));
+async function apercuJournal(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>, signe: string | null, agent: number): Promise<Apercu> {
+  const a = await apercu(m, outil, e, annu, agent).catch((): Apercu => ({ outil }));
   if (a.outil !== "envoyer_mail") return a;
   const { signature: _actuelle, ...reste } = a as Extract<Apercu, { outil: "envoyer_mail" }>;
   return signe ? { ...reste, signature: signe } : reste;
@@ -294,7 +307,7 @@ export async function journal(m: Magasin, limite = 100) {
       id: e.id,
       domaine: e.domaine,
       genre: e.genre,
-      apercu: await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null),
+      apercu: await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null, agentDeTache(m, e.tache)),
       cause: await causeDe(m, e.tache, annu).catch(() => null),
       resultat: e.resultat,
       // Ce que Google en dit (lot C4.2) : en_attente (annulable), parti, annule, echec ; et le lien vers l'objet.

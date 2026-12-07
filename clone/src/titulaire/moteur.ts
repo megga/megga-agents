@@ -7,7 +7,7 @@ import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_A
 import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
 import { CHERCHER_CONVERSATION } from "./conversations";
-import { CHERCHER_DOCUMENTS } from "./documents";
+import { CHERCHER_DOCUMENTS, verifierPieces } from "./documents";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
@@ -29,6 +29,8 @@ export const TOURS_MAX = 8;
 export const PROFONDEUR_MAX = 2;
 /** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
 const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
+/** Un mail avec des pièces jointes (sous-lot W4) : toujours proposé. Brouillon, à écrire par Julien ; le workflow le reprend. */
+export const RAISON_PIECES = "Des pièces jointes partiraient : cela attend votre accord.";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
 /** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
 export const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
@@ -129,7 +131,7 @@ export type Origine = "titulaire" | "mission" | "contenu";
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number } | { genre: "routine" };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence" | "routine";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence" | "routine" | "pieces";
 
 export interface Tache {
   id?: string;
@@ -718,7 +720,8 @@ export async function executerOutil(
     if (origine === "contenu") m.compter("injections_suspectees");
     return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
   }
-  const e = a.entree ?? {};
+  // Une copie : les pièces jointes y sont remises en numéros, sans toucher au bloc du modèle gardé dans le fil.
+  const e: Record<string, unknown> = { ...(a.entree ?? {}) };
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
   // Une valeur hors de sa liste (une réponse à une invitation, un niveau) : refusée avant toute proposition.
@@ -761,6 +764,22 @@ export async function executerOutil(
     (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
   )
     return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
+  // Les pièces jointes d'un mail (sous-lot W4, documents.ts) : des documents de l'agent qui mène la tâche, non sensibles, d'un
+  // type permis, 10 Mio et 3 au plus. Refusées ici, avant toute proposition ; avec elles, le mail est toujours proposé.
+  let avecPieces = false;
+  if (a.nom === "envoyer_mail" && e.pieces !== undefined) {
+    const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? 1;
+    const p = await verifierPieces(m, agent, e.pieces);
+    if ("refus" in p)
+      return {
+        contenu: p.refus === "introuvable" ? "Invalid attachment: no such document." : "Invalid attachment: only your own non-sensitive pdf, png, jpeg or csv documents, 10 MiB and 3 at most.",
+        erreur: true,
+        action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" },
+      };
+    if (p.pieces.length) e.pieces = p.pieces.map((x) => x.id);
+    else delete e.pieces;
+    avecPieces = p.pieces.length > 0;
+  }
   const genre = genreDe(def, e);
   // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
   // titulaire ne part qu'avec son accord, l'appel montré tel quel.
@@ -844,6 +863,8 @@ export async function executerOutil(
   // Une routine (lot E, routines.ts) : ce qui partirait encore seul est proposé, après les raisons plus précises. Chez un
   // outil tiers, une lecture aussi (ses arguments partent au dehors), jusqu'au sas commun.
   if (proposer && (genre !== "lire" || tiers) && d.decision === "agir") d = { decision: "proposer", raison: proposer };
+  // Un mail avec des pièces jointes (sous-lot W4) : jamais envoyé d'office, quel que soit le réglage.
+  if (avecPieces && d.decision === "agir") d = { decision: "proposer", raison: RAISON_PIECES };
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
   // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
   let doute = false;
@@ -895,8 +916,9 @@ export async function executerOutil(
     // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
     // Le premier qui vaut, dans cet ordre ; seul « reglage » se valide en lot.
     const motifs: [boolean, Motif][] = [
-      // Une routine (lot E) : jamais en lot, quelle que soit la raison.
-      [!!proposer, "routine"],
+      // Une routine (lot E) : jamais en lot, quelle que soit la raison. Un mail avec des pièces jointes proposé par un workflow
+      // (sous-lot W4) garde son motif « pieces », hors lot lui aussi.
+      [!!proposer && !avecPieces, "routine"],
       [origine === "contenu" || aLu, "contenu"],
       [inconnus.length > 0, "inconnu"],
       [!!d.renforcee, "engagement"],
@@ -906,6 +928,8 @@ export async function executerOutil(
       [lien, "lien"],
       // Un doute du contrôle de cohérence (C4.3).
       [doute, "coherence"],
+      // Des pièces jointes (sous-lot W4) : jamais en lot.
+      [avecPieces, "pieces"],
       [toujoursPropose || tiers, "tiers"],
       [!dejaFait && genre !== "lire" && genre !== "preparer", "premiere"],
     ];

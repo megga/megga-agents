@@ -1010,6 +1010,15 @@ async function route(env: Env, r: Request): Promise<Response> {
         throw new Refus("ids : la liste des propositions vues");
       return reponse(await moi.validerLot(c.domaine, c.genre, c.ids as number[]));
     }
+    // « Tout valider pour ce workflow » (plan 26, sous-lot W4) : les propositions vues (ids) d'une même exécution de workflow,
+    // chacune gardée comme un « oui » seul ; rien ne s'apprend. L'identifiant du workflow va dans le corps.
+    case "POST /a-valider/workflow": {
+      const c = await lireCorps(r);
+      if (!Array.isArray(c.ids) || !c.ids.length || c.ids.length > 200 || !c.ids.every((x) => Number.isInteger(x) && (x as number) > 0))
+        throw new Refus("ids : la liste des propositions vues");
+      const x = await moi.validerWorkflow(idTache(c.workflow), c.ids as number[], preuveRecente(session));
+      return x ? reponse(x) : erreur("introuvable", 404);
+    }
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
       if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");

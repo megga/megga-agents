@@ -3,11 +3,28 @@
 // workflows partagés entre plusieurs spécialistes (_workflows/_partages.json, sous-lot W2, recopiés sous chacun). Écrits et
 // relus par MEGGA, livrés avec le code : jamais le texte d'un fournisseur ni d'un modèle, jamais enregistrés à la volée.
 //
-// La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à quatre entrées : « mapping » (une correspondance),
+// La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à six entrées : « mapping » (une correspondance),
 // « tool » (un outil du clone, ou un geste d'une famille d'applications, sous-lot W1 : commun/gestes.ts), « agent » (la rédaction, ou
-// l'extraction vers un schéma déclaré, sous-lot W1, par la passerelle) et « conditional » (un seul niveau). Ni boucle,
-// ni workflow imbriqué, ni attente datée ; ETAPES_MAX étapes au plus. Ce fichier ne fait que les lire et les vérifier :
-// un graphe invalide est refusé, jamais réparé.
+// l'extraction vers un schéma déclaré, sous-lot W1, par la passerelle), « conditional » (un seul niveau), et depuis le
+// sous-lot W4 « foreach » (une boucle d'un seul niveau sur une liste, BOUCLE_MAX éléments au plus) et « calcul » (une
+// opération d'une liste fermée, OPERATIONS). Ni workflow imbriqué, ni attente datée ; ETAPES_MAX étapes au plus. Ce fichier
+// ne fait que les lire et les vérifier : un graphe invalide est refusé, jamais réparé.
+//
+// La boucle (W4) : { "type": "foreach", "id", "max", "items", "steps" }. « items » est une liste de l'entrée (un champ
+// « array » d'objets plats) ou le champ liste d'une extraction ; « max » (1 à BOUCLE_MAX) est déclaré, au moins aussi grand
+// que le « maxItems » de la liste (sinon le graphe est refusé), et une liste plus longue fait échouer le workflow, jamais
+// tronquée. Son corps : des correspondances, des outils, des agents et des calculs,
+// jamais une condition ni une autre boucle ; un outil qui peut se mettre en pause n'en est que la dernière étape. Dans le
+// corps, « ${element.x} » ou « { "element": true, "path": "x" } » lit l'élément courant : il est souillé si la liste l'est.
+// Les étapes du corps ne se lisent pas hors de la boucle : la boucle rend « elements » (le résultat de la dernière étape du
+// corps, pour chaque élément) et « nombre ». Ses agents comptent « max » fois dans les crédits demandés au lancement.
+//
+// Le calcul (W4) : { "type": "calcul", "id", "op", "args" }, qui rend « valeur ». Chaque argument est une constante
+// (« const »), l'entrée, une étape d'avant, l'élément d'une boucle ou l'horloge (« horloge » : « aujourdhui », la date du
+// jour dans le fuseau du titulaire, ou « maintenant »). La valeur est souillée si l'un de ses arguments l'est : une date
+// tirée de l'horloge et de constantes ne l'est pas, et peut remplir « debut » ou « fin » ; un montant ou une date tirés
+// d'un contenu lu le restent. Seule exception, l'agenda du chevauchement : il ne peut qu'arrêter le workflow, sa valeur
+// n'en garde rien.
 //
 // Ce qu'un outil lit (un mail, l'agenda, la réponse d'un outil tiers) est écrit par d'autres : ce qui en vient est « souillé », jusqu'au bout du graphe. Il
 // n'alimente que des clés de texte libre (TEXTE_LIBRE), jamais un identifiant ni une date, et ne décide jamais d'une condition.
@@ -20,6 +37,11 @@
 // la seule étape qui contrôle à l'exécution ce qu'un contenu reçu remplit. Dans une branche, l'outil reçoit ce que la
 // condition a reçu : l'étape d'avant la condition est alors une correspondance. Un outil en tête du graphe, après un agent
 // (une extraction comprise) ou après une condition est refusé au chargement.
+//
+// La clé « pieces » (les pièces jointes d'un mail, W4 : des numéros de documents du titulaire, PIECES_MAX au plus) n'est
+// permise que dans la correspondance juste avant « clone_envoyer_mail », et ne vient que de l'entrée ou d'une constante du
+// graphe : jamais d'une étape, d'un gabarit ni d'un élément de boucle. L'interprète
+// refuse aussi l'entrée d'un workflow que le titulaire n'a pas lancé, et propose toujours un mail qui en porte.
 //
 // Ils sont exécutés par un seul interprète, dans l'instance du titulaire (src/titulaire/workflows.ts).
 
@@ -70,13 +92,59 @@ const GABARIT_MAX = 4000;
 const CLES_MAX = 20;
 /** Un champ texte d'une extraction, en signes au plus : son schéma le borne lui-même (maxLength), jamais au-delà. */
 export const EXTRAIT_TEXTE_MAX = 2000;
+/** Les éléments d'une boucle au plus (W4) : son « max » déclaré ne dépasse jamais ce nombre, une liste non plus. */
+export const BOUCLE_MAX = 20;
+/** Les champs d'un élément de liste au plus (une liste de l'entrée ou d'une extraction, W4). */
+export const ELEMENT_CLES_MAX = 10;
+/** Les pièces jointes d'un mail au plus (W4) : des numéros de documents du titulaire. */
+export const PIECES_MAX = 3;
+/** La clé des pièces jointes d'un mail : remplie seulement par l'entrée ou par une constante du graphe. */
+export const CLE_PIECES = "pieces";
+/** Les devises d'un montant (W4) : jamais converties, deux devises différentes font échouer le calcul. */
+export const DEVISES = ["CHF", "EUR", "USD"] as const;
+/**
+ * Les opérations d'un calcul (W4), chacune avec ses arguments ; rien d'autre. Des nombres ; des montants (« { centimes,
+ * devise } », en centimes entiers) ; des dates AAAA-MM-JJ ; des instants (ISO, avec leur fuseau) et des heures (HH:MM, dans
+ * le fuseau du titulaire) ; le chevauchement d'un créneau et de l'agenda lu (voir_agenda), qui arrête le workflow si le
+ * créneau est pris.
+ */
+export const OPERATIONS = {
+  addition: ["a", "b"],
+  soustraction: ["a", "b"],
+  multiplication: ["a", "b"],
+  superieur: ["a", "b"],
+  montant_addition: ["a", "b"],
+  montant_soustraction: ["a", "b"],
+  montant_fois: ["montant", "facteur"],
+  date_plus_jours: ["date", "jours"],
+  jours_entre: ["du", "au"],
+  instant: ["date", "heure"],
+  instant_plus_minutes: ["instant", "minutes"],
+  chevauchement: ["debut", "fin", "agenda"],
+} as const satisfies Record<string, readonly string[]>;
+export type Operation = keyof typeof OPERATIONS;
+/** Les arguments qui sont des montants : une source qui rend « { centimes, devise } », ou la paire de leurs sources. */
+export const ARGS_MONTANT: Partial<Record<Operation, readonly string[]>> = { montant_addition: ["a", "b"], montant_soustraction: ["a", "b"], montant_fois: ["montant"] };
+/** L'argument du chevauchement qui lit l'agenda : il ne peut qu'arrêter le workflow, la valeur du calcul n'en garde rien. */
+export const ARG_AGENDA = "agenda";
 
 export type Valeur = string | number | boolean | null;
 /**
  * Une source de correspondance : un gabarit, une valeur de l'entrée, une valeur rendue par une étape d'avant, ou l'adresse du
  * titulaire lui-même (W2), lue de son compte.
  */
-export type Source = { template: string } | { initData: true; path: string } | { step: string; path: string } | { titulaire: "courriel" };
+export type Source =
+  | { template: string }
+  | { initData: true; path: string }
+  | { step: string; path: string }
+  | { titulaire: "courriel" }
+  // W4 : l'élément courant d'une boucle (dans son corps seulement), et une constante du graphe.
+  | { element: true; path: string }
+  | { const: Valeur | Valeur[] };
+/** Un argument d'un calcul (W4) : une constante, l'entrée, une étape d'avant, l'élément d'une boucle, ou l'horloge. */
+export type Operande = { const: Valeur } | { initData: true; path: string } | { step: string; path: string } | { element: true; path: string } | { horloge: "aujourdhui" | "maintenant" };
+/** Un argument montant : une source qui rend « { centimes, devise } », ou la paire de leurs sources. */
+export type OperandeMontant = Operande | { centimes: Operande; devise: Operande };
 export type Predicat =
   | { op: "in"; value: { path: string }; set: Valeur[] }
   | { op: "eq" | "ne"; value: { path: string }; equals: Valeur }
@@ -84,9 +152,18 @@ export type Predicat =
 
 export type Correspondance = { type: "mapping"; id: string; mapConfig: string };
 export type EtapeOutil = { type: "tool"; id: string; toolId: string };
-/** Un champ d'une extraction : un texte borné, un nombre, oui/non, une date (AAAA-MM-JJ) ou une adresse. */
-export type ChampExtrait = { type: "string"; maxLength: number } | { type: "string"; format: "date" | "email" } | { type: "number" } | { type: "boolean" };
-/** Le schéma qu'une étape d'extraction déclare : un objet plat, CLES_MAX champs au plus. */
+/** Un champ plat d'une extraction : un texte borné, un nombre, oui/non, une date (AAAA-MM-JJ) ou une adresse. */
+export type ChampPlat = { type: "string"; maxLength: number } | { type: "string"; format: "date" | "email" } | { type: "number" } | { type: "boolean" };
+/** Un élément de liste (W4) : un objet plat, ELEMENT_CLES_MAX champs au plus. */
+export interface SchemaElement {
+  type: "object";
+  properties: Record<string, ChampPlat>;
+  required?: string[];
+}
+/** Une liste d'objets plats (W4), BOUCLE_MAX éléments au plus : un seul champ liste par extraction. */
+export type ChampListe = { type: "array"; maxItems: number; items: SchemaElement };
+export type ChampExtrait = ChampPlat | ChampListe;
+/** Le schéma qu'une étape d'extraction déclare : un objet plat (une liste d'objets plats au plus, W4), CLES_MAX champs au plus. */
 export interface SchemaExtraction {
   type: "object";
   properties: Record<string, ChampExtrait>;
@@ -94,14 +171,25 @@ export interface SchemaExtraction {
 }
 /** `schema` : seulement pour l'agent « extraction », et alors obligatoire. */
 export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction };
+/** Un calcul (W4) : une opération de la liste fermée, ses arguments nommés ; il rend « valeur ». */
+export type EtapeCalcul = { type: "calcul"; id: string; op: Operation; args: Record<string, OperandeMontant> };
 export type Condition = { type: "conditional"; id: string; steps: (EtapeOutil | EtapeAgent)[]; predicates: Predicat[] };
-export type Entree = Correspondance | EtapeOutil | EtapeAgent | Condition;
+/** Une étape du corps d'une boucle : ni condition, ni boucle. */
+export type EtapeCorps = Correspondance | EtapeOutil | EtapeAgent | EtapeCalcul;
+/** Une boucle (W4) : un niveau, sur une liste de l'entrée ou d'une extraction, `max` éléments au plus. */
+export type Boucle = { type: "foreach"; id: string; max: number; items: { initData: true; path: string } | { step: string; path: string }; steps: EtapeCorps[] };
+export type Entree = Correspondance | EtapeOutil | EtapeAgent | Condition | EtapeCalcul | Boucle;
+/** Un champ de l'entrée : un scalaire, une liste de numéros (des pièces jointes), ou une liste d'objets plats (W4). */
+export type ChampEntree =
+  | { type: string; format?: "email" }
+  | { type: "array"; maxItems: number; items: { type: "integer" } }
+  | { type: "array"; maxItems: number; items: SchemaElement };
 
 export interface Graphe {
   id: string;
   description?: string;
   metadata: { specialiste: string; version: number; source: "MEGGA" };
-  inputSchema: { type: "object"; properties: Record<string, { type: string; format?: "email" }>; required?: string[] };
+  inputSchema: { type: "object"; properties: Record<string, ChampEntree>; required?: string[] };
   outputSchema: { type: "object" };
   graph: Entree[];
 }
@@ -120,16 +208,40 @@ export function correspondance(e: Correspondance): Record<string, Source> {
   return Object.assign(Object.create(null), JSON.parse(e.mapConfig)) as Record<string, Source>;
 }
 
-/** Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un brouillon. */
+/**
+ * Toutes les étapes d'un graphe, à plat : celles du premier niveau, celles de chaque branche d'une condition et celles du corps
+ * de chaque boucle (W4). Les contrôles faits au lancement (droits, adresses, titulaire) les parcourent toutes : rien ne leur
+ * échappe dans une branche ou dans une boucle.
+ */
+export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
+  g.graph.flatMap((e): (Entree | EtapeCorps)[] => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
+
+/**
+ * Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un
+ * brouillon. Celles du corps d'une boucle comptent « max » fois (W4) : les crédits sont demandés pour la liste la plus longue.
+ */
 export const redactionsDe = (g: Graphe): number =>
-  g.graph.reduce((n, e) => n + (e.type === "agent" ? 1 : e.type === "conditional" ? e.steps.filter((s) => s.type === "agent").length : 0), 0);
+  g.graph.reduce(
+    (n, e) =>
+      n +
+      (e.type === "agent" ? 1
+      : e.type === "conditional" ? e.steps.filter((s) => s.type === "agent").length
+      : e.type === "foreach" ? e.max * e.steps.filter((s) => s.type === "agent").length
+      : 0),
+    0,
+  );
 
-export type Reference = { initData: string } | { step: string; path: string } | { invalide: string };
+export type Reference = { initData: string } | { step: string; path: string } | { element: string } | { invalide: string };
 
-/** Une référence lue (le texte entre « ${ » et « } ») : l'entrée (une clé) ou une étape (son identifiant et le chemin dans son résultat). */
+/**
+ * Une référence lue (le texte entre « ${ » et « } ») : l'entrée (une clé), une étape (son identifiant et le chemin dans son
+ * résultat), ou un champ de l'élément courant d'une boucle (W4).
+ */
 export function lireReference(r: string): Reference {
   const init = /^initData\.([a-z_][a-z0-9_]*)$/.exec(r);
   if (init) return { initData: init[1] };
+  const element = /^element\.([a-z_][a-z0-9_]*)$/.exec(r);
+  if (element && !INTERDITS.has(element[1])) return { element: element[1] };
   const etape = /^stepResults\.([a-z0-9]+(?:-[a-z0-9]+)*)\.(.+)$/.exec(r);
   if (etape && cheminSur(etape[2])) return { step: etape[1], path: etape[2] };
   return { invalide: r };
@@ -144,28 +256,60 @@ function dansUneBalise(gabarit: string, debut: number, longueur: number): boolea
   return !!ouvre && new RegExp(`^[^<>]*</${ouvre[1]}>`).test(gabarit.slice(debut + longueur));
 }
 
-/** Le schéma d'une extraction, vérifié : un objet plat, des champs nommés de l'un des types permis, chacun borné. */
-function schemaSur(s: unknown): boolean {
+/** Un champ plat, vérifié : un texte borné, une date ou une adresse, un nombre, oui/non. */
+const champPlat = (p: unknown): boolean =>
+  objet(p) &&
+  ((p.type === "string" && clesExactes(p, ["type", "maxLength"]) && Number.isInteger(p.maxLength) && (p.maxLength as number) >= 1 && (p.maxLength as number) <= EXTRAIT_TEXTE_MAX) ||
+    (p.type === "string" && clesExactes(p, ["type", "format"]) && (p.format === "date" || p.format === "email")) ||
+    ((p.type === "number" || p.type === "boolean") && clesExactes(p, ["type"])));
+
+/** Un objet plat déclaré, vérifié : des champs nommés de l'un des types permis, `max` au plus, les requis en font partie. */
+function objetPlatSur(s: unknown, max: number, champ: (p: unknown) => boolean = champPlat): boolean {
   if (!objet(s) || !clesExactes(s, ["type", "properties"], ["required"]) || s.type !== "object" || !objet(s.properties)) return false;
   const champs = Object.keys(s.properties);
-  if (!champs.length || champs.length > CLES_MAX) return false;
-  for (const k of champs) {
-    const p = (s.properties as Record<string, unknown>)[k];
-    if (!cleSure(k) || !objet(p)) return false;
-    const ok =
-      (p.type === "string" && clesExactes(p, ["type", "maxLength"]) && Number.isInteger(p.maxLength) && (p.maxLength as number) >= 1 && (p.maxLength as number) <= EXTRAIT_TEXTE_MAX) ||
-      (p.type === "string" && clesExactes(p, ["type", "format"]) && (p.format === "date" || p.format === "email")) ||
-      ((p.type === "number" || p.type === "boolean") && clesExactes(p, ["type"]));
-    if (!ok) return false;
-  }
+  if (!champs.length || champs.length > max) return false;
+  for (const k of champs) if (!cleSure(k) || !champ((s.properties as Record<string, unknown>)[k])) return false;
   return s.required === undefined || (Array.isArray(s.required) && s.required.every((k, i, l) => typeof k === "string" && champs.includes(k) && l.indexOf(k) === i));
 }
 
-/** Le format déclaré d'un champ rendu par l'étape d'extraction `etape` de ce graphe (conditions comprises), s'il en a un. */
+/** Une liste d'objets plats (W4), vérifiée : BOUCLE_MAX éléments au plus, ELEMENT_CLES_MAX champs par élément. */
+const listeSure = (p: unknown): boolean =>
+  objet(p) &&
+  p.type === "array" &&
+  clesExactes(p, ["type", "maxItems", "items"]) &&
+  Number.isInteger(p.maxItems) &&
+  (p.maxItems as number) >= 1 &&
+  (p.maxItems as number) <= BOUCLE_MAX &&
+  objetPlatSur(p.items, ELEMENT_CLES_MAX);
+
+/** Le schéma d'une extraction, vérifié : un objet plat, des champs nommés de l'un des types permis, chacun borné ; une liste au plus (W4). */
+function schemaSur(s: unknown): boolean {
+  if (!objetPlatSur(s, CLES_MAX, (p) => champPlat(p) || listeSure(p))) return false;
+  return Object.values((s as { properties: Record<string, { type?: unknown }> }).properties).filter((p) => p.type === "array").length <= 1;
+}
+
+/** Le format déclaré d'un champ rendu par l'étape d'extraction `etape` de ce graphe (conditions et boucles comprises), s'il en a un. */
 export function formatExtrait(g: Graphe, etape: string, champ: string): string | undefined {
-  for (const e of g.graph)
-    for (const s of e.type === "conditional" ? e.steps : [e])
-      if (s.id === etape) return s.type === "agent" && s.schema && Object.hasOwn(s.schema.properties, champ) ? (s.schema.properties[champ] as { format?: string }).format : undefined;
+  for (const s of toutesLesEtapes(g))
+    if (s.id === etape) return s.type === "agent" && s.schema && Object.hasOwn(s.schema.properties, champ) ? (s.schema.properties[champ] as { format?: string }).format : undefined;
+  return undefined;
+}
+
+/**
+ * Le schéma d'un élément de la boucle `boucle` (W4) : celui de la liste de l'entrée, ou du champ liste de l'extraction, que
+ * ses « items » nomment. Lu au chargement (verifier) et à l'exécution, pour le format d'un champ.
+ */
+export function schemaElements(g: Graphe, boucle: Boucle): SchemaElement | undefined {
+  const it = boucle.items;
+  if ("initData" in it) {
+    const p = Object.hasOwn(g.inputSchema.properties, it.path) ? (g.inputSchema.properties[it.path] as { items?: { type?: string } }) : undefined;
+    return p?.items?.type === "object" ? (p.items as SchemaElement) : undefined;
+  }
+  for (const s of toutesLesEtapes(g))
+    if (s.id === it.step) {
+      const p = s.type === "agent" && s.schema && Object.hasOwn(s.schema.properties, it.path) ? s.schema.properties[it.path] : undefined;
+      return p?.type === "array" ? p.items : undefined;
+    }
   return undefined;
 }
 
@@ -191,23 +335,31 @@ export function verifier(g: unknown): Graphe {
   if (!id.startsWith(`${spec}.`) || !nomSur(spec) || !nomSur(id.slice(spec.length + 1))) refus(`${id} : identifiant invalide`);
   if (g.description !== undefined && (typeof g.description !== "string" || g.description.length > 500)) refus(`${id} : description invalide`);
 
-  // L'entrée : des champs simples, nommés ; ceux qui sont requis en font partie.
+  // L'entrée : des champs simples, nommés ; ceux qui sont requis en font partie. Depuis W4, une liste aussi : de numéros (des
+  // pièces jointes) ou d'objets plats (ce qu'une boucle parcourt).
   const ent = g.inputSchema;
   if (!objet(ent) || !clesExactes(ent, ["type", "properties"], ["required"]) || ent.type !== "object" || !objet(ent.properties)) return refus(`${id} : entrée invalide`);
   const champs = Object.keys(ent.properties);
   if (champs.length > CLES_MAX || champs.some((k) => !cleSure(k) || !objet((ent.properties as Record<string, unknown>)[k])))
     refus(`${id} : entrée invalide`);
+  const props = ent.properties as Record<string, Record<string, unknown>>;
   for (const k of champs) {
-    const p = (ent.properties as Record<string, Record<string, unknown>>)[k];
+    const p = props[k];
     // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée.
-    const ok = clesExactes(p, ["type"], ["format"]) && TYPES_ENTREE.has(String(p.type)) && (p.format === undefined || (p.format === "email" && p.type === "string"));
+    const ok =
+      (clesExactes(p, ["type"], ["format"]) && TYPES_ENTREE.has(String(p.type)) && (p.format === undefined || (p.format === "email" && p.type === "string"))) ||
+      (p.type === "array" && clesExactes(p, ["type", "maxItems", "items"]) && Number.isInteger(p.maxItems) && (p.maxItems as number) >= 1 && (p.maxItems as number) <= BOUCLE_MAX && objet(p.items) && clesExactes(p.items, ["type"]) && p.items.type === "integer") ||
+      listeSure(p);
     if (!ok) refus(`${id} : entrée « ${k} » invalide`);
   }
+  /** Un champ liste de l'entrée (W4) : il ne se reprend pas comme une valeur, seulement par une boucle, ou vers « pieces ». */
+  const liste = (k: string) => props[k]?.type === "array";
+  const numeros = (k: string) => liste(k) && (props[k].items as { type?: unknown }).type === "integer";
   if (ent.required !== undefined && (!Array.isArray(ent.required) || ent.required.some((k) => typeof k !== "string" || !champs.includes(k)))) refus(`${id} : entrée invalide`);
   if (!objet(g.outputSchema) || g.outputSchema.type !== "object") refus(`${id} : sortie invalide`);
 
   if (!Array.isArray(g.graph) || !g.graph.length) return refus(`${id} : aucune étape`);
-  // Toutes les étapes comptent, celles d'une condition comprises.
+  // Toutes les étapes comptent, celles d'une condition ou d'une boucle comprises.
   const total = g.graph.reduce((n: number, e: unknown) => n + 1 + (objet(e) && Array.isArray(e.steps) ? e.steps.length : 0), 0);
   if (total > ETAPES_MAX) refus(`${id} : ${ETAPES_MAX} étapes au plus`);
 
@@ -215,9 +367,12 @@ export function verifier(g: unknown): Graphe {
   // ne vise qu'une étape d'avant.
   const pris = new Set<string>();
   const vus = new Set<string>();
+  /** Les étapes vues, par identifiant : la liste qu'une boucle parcourt, l'agenda d'un chevauchement. */
+  const parId = new Map<string, Record<string, unknown>>();
   const nouvelle = (e: Record<string, unknown>) => {
     if (!nomSur(e.id) || pris.has(e.id)) refus(`${id} : identifiant d'étape invalide ou repris`);
     pris.add(e.id as string);
+    parId.set(e.id as string, e);
   };
   // Les étapes souillées (un contenu lu, ou ce qui en vient), et l'étape d'avant, dont la suivante reçoit le résultat.
   const souillees = new Set<string>();
@@ -226,6 +381,13 @@ export function verifier(g: unknown): Graphe {
   /** Les clés que l'adresse du titulaire remplit, par correspondance (W2) : aucune référence ne les lit. */
   const duTitulaire = new Map<string, string[]>();
   const versLeTitulaire = (step: unknown, path: unknown) => typeof path === "string" && !!duTitulaire.get(step as string)?.includes(path.split(".")[0]);
+  /**
+   * L'élément courant, dans le corps d'une boucle (W4) : son schéma, et ELEMENT, l'étape fictive que la première étape du
+   * corps reçoit, souillée si la liste l'est.
+   */
+  let element: SchemaElement | null = null;
+  const ELEMENT = "@element";
+  const champElement = (k: unknown) => element !== null && typeof k === "string" && Object.hasOwn(element.properties, k);
   let precedente: string | null = null;
   /** Le type de l'étape d'avant (null en tête) : un outil ne suit qu'une correspondance. */
   let typePrecedent: unknown = null;
@@ -233,7 +395,7 @@ export function verifier(g: unknown): Graphe {
   /** Une étape simple est souillée si elle lit, ou si l'agent rédige à partir d'une entrée souillée. */
   const souillee = (s: Record<string, unknown>) => lecture(s) || (s.type === "agent" && precedente !== null && souillees.has(precedente));
   const avant = (etape: unknown) => typeof etape === "string" && vus.has(etape);
-  const simple = (e: Record<string, unknown>, dedans: boolean) => {
+  const simple = (e: Record<string, unknown>, dedans: string) => {
     if (e.type === "tool") {
       if (!clesExactes(e, ["type", "id", "toolId"])) refus(`${id} : étape outil invalide`);
       // Un outil du clone de la liste, ou un geste de la table des gestes (W1) : rien d'autre.
@@ -250,66 +412,148 @@ export function verifier(g: unknown): Graphe {
         const p = (e.schema as SchemaExtraction).properties;
         adressesExtraites.set(e.id as string, Object.keys(p).filter((k) => (p[k] as { format?: string }).format === "email"));
       }
-    } else refus(`${id} : entrée « ${String(e.type)} » non permise${dedans ? " dans une condition" : ""}`);
+    } else refus(`${id} : entrée « ${String(e.type)} » non permise${dedans}`);
   };
-  for (const brute of g.graph as unknown[]) {
+
+  /** Une correspondance ; `suivante`, l'étape qui la suit (dans le corps d'une boucle, la suivante du corps). */
+  const mapping = (e: Record<string, unknown>, suivante: unknown) => {
+    if (!clesExactes(e, ["type", "id", "mapConfig"]) || typeof e.mapConfig !== "string") refus(`${id} : correspondance invalide`);
+    let cfg: unknown;
+    try {
+      cfg = JSON.parse(e.mapConfig as string);
+    } catch {
+      refus(`${id} : correspondance illisible`);
+    }
+    if (!objet(cfg) || !Object.keys(cfg).length || Object.keys(cfg).length > CLES_MAX) return refus(`${id} : correspondance invalide`);
+    for (const [cle, s] of Object.entries(cfg)) {
+      if (!cleSure(cle) || !objet(s)) refus(`${id} : correspondance invalide`);
+      const src = s as Record<string, unknown>;
+      // Les pièces jointes d'un mail (W4) : une liste de numéros de l'entrée, ou une constante du graphe ; rien d'autre.
+      if (cle === CLE_PIECES) {
+        // Seulement devant l'envoi d'un mail : un autre outil ne les déclare pas, et rien ne part à moitié.
+        if (!objet(suivante) || suivante.type !== "tool" || suivante.toolId !== "clone_envoyer_mail") refus(`${id} : « ${CLE_PIECES} » ne précède que l'envoi d'un mail`);
+        const deLEntree = clesExactes(src, ["initData", "path"]) && src.initData === true && typeof src.path === "string" && numeros(src.path) && (props[src.path].maxItems as number) <= PIECES_MAX;
+        const constante =
+          clesExactes(src, ["const"]) &&
+          Array.isArray(src.const) &&
+          src.const.length <= PIECES_MAX &&
+          src.const.every((x, i, l) => Number.isSafeInteger(x) && (x as number) > 0 && l.indexOf(x) === i);
+        if (!deLEntree && !constante) refus(`${id} : « ${CLE_PIECES} » ne vient que de l'entrée ou du graphe`);
+        continue;
+      }
+      // Les étapes d'où la clé tire sa valeur (ELEMENT pour l'élément courant d'une boucle).
+      const sources: unknown[] = [];
+      if (clesExactes(src, ["template"])) {
+        if (typeof src.template !== "string" || src.template.length > GABARIT_MAX) refus(`${id} : gabarit invalide`);
+        const gabarit = src.template as string;
+        for (const x of gabarit.matchAll(REFERENCE)) {
+          const r = lireReference(x[1]);
+          if ("invalide" in r) refus(`${id} : référence « ${r.invalide} » invalide`);
+          else if ("initData" in r && (!champs.includes(r.initData) || liste(r.initData))) refus(`${id} : entrée « ${r.initData} » inconnue`);
+          else if ("element" in r && !champElement(r.element)) refus(`${id} : élément « ${r.element} » hors d'une boucle ou inconnu`);
+          else if ("step" in r && !avant(r.step)) refus(`${id} : étape « ${r.step} » inconnue`);
+          else if ("step" in r && versLeTitulaire(r.step, r.path)) refus(`${id} : l'adresse du titulaire n'est pas reprise`);
+          else if ("step" in r || "element" in r) {
+            const de = "step" in r ? r.step : ELEMENT;
+            sources.push(de);
+            // La consigne de la rédaction : un contenu lu n'y entre que dans un bloc balisé (« <x>…</x> »), où il arrive échappé.
+            if (cle === "prompt" && souillees.has(de) && !dansUneBalise(gabarit, x.index, x[0].length)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
+          }
+        }
+      } else if (clesExactes(src, ["initData", "path"])) {
+        if (src.initData !== true || typeof src.path !== "string" || !champs.includes(src.path) || liste(src.path)) refus(`${id} : entrée « ${String(src.path)} » inconnue`);
+      } else if (clesExactes(src, ["step", "path"])) {
+        if (!avant(src.step)) refus(`${id} : étape « ${String(src.step)} » inconnue`);
+        if (!cheminSur(src.path)) refus(`${id} : chemin invalide`);
+        if (versLeTitulaire(src.step, src.path)) refus(`${id} : l'adresse du titulaire n'est pas reprise`);
+        sources.push(src.step);
+      } else if (clesExactes(src, ["element", "path"])) {
+        // L'élément courant d'une boucle (W4) : un de ses champs déclarés, dans le corps seulement.
+        if (src.element !== true || !champElement(src.path)) refus(`${id} : élément « ${String(src.path)} » hors d'une boucle ou inconnu`);
+        sources.push(ELEMENT);
+      } else if (clesExactes(src, ["const"])) {
+        // Une constante du graphe (W4) : un scalaire, ou une liste courte de scalaires ; jamais souillée.
+        if (!scalaire(src.const) && !(Array.isArray(src.const) && src.const.length <= BOUCLE_MAX && src.const.every(scalaire))) refus(`${id} : constante invalide`);
+      } else if (clesExactes(src, ["titulaire"])) {
+        // L'adresse du titulaire lui-même (W2) : rien d'autre ne se lit de son compte, et elle ne remplit qu'une clé d'adresse
+        // de l'outil du clone qui suit.
+        if (src.titulaire !== "courriel") refus(`${id} : correspondance invalide`);
+        if (!Object.hasOwn(CLES_DU_TITULAIRE, cle) || !objet(suivante) || suivante.type !== "tool" || suivante.toolId !== CLES_DU_TITULAIRE[cle])
+          refus(`${id} : l'adresse du titulaire ne remplit pas « ${cle} »`);
+        duTitulaire.set(e.id as string, [...(duTitulaire.get(e.id as string) ?? []), cle]);
+      } else refus(`${id} : correspondance invalide`);
+      if (sources.some((x) => souillees.has(x as string))) {
+        // Une adresse déclarée d'une extraction ou d'un élément, reprise telle quelle (jamais par un gabarit) : contrôlée à
+        // l'exécution (W1).
+        const adresse =
+          (clesExactes(src, ["step", "path"]) && !!adressesExtraites.get(src.step as string)?.includes(src.path as string)) ||
+          (clesExactes(src, ["element", "path"]) && (element!.properties[src.path as string] as { format?: string }).format === "email");
+        if (!TEXTE_LIBRE.includes(cle) && !adresse) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
+        if (cle === "prompt" && !("template" in src)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
+        souillees.add(e.id as string);
+      }
+    }
+  };
+
+  /**
+   * Un calcul (W4) : une opération de la liste fermée, chacun de ses arguments vérifié. Vrai s'il est souillé : l'un de ses
+   * arguments l'est, sauf l'agenda du chevauchement, qui ne peut qu'arrêter le workflow.
+   */
+  const calcul = (e: Record<string, unknown>): boolean => {
+    if (!clesExactes(e, ["type", "id", "op", "args"]) || typeof e.op !== "string" || !Object.hasOwn(OPERATIONS, e.op) || !objet(e.args)) return refus(`${id} : calcul invalide`);
+    const op = e.op as Operation;
+    const noms: readonly string[] = OPERATIONS[op];
+    if (!clesExactes(e.args, [...noms])) refus(`${id} : arguments du calcul invalides`);
+    let souille = false;
+    const operande = (o: unknown, nom: string) => {
+      if (!objet(o)) return refus(`${id} : argument « ${nom} » invalide`);
+      if (clesExactes(o, ["const"])) {
+        if (!scalaire(o.const)) refus(`${id} : argument « ${nom} » invalide`);
+      } else if (clesExactes(o, ["horloge"])) {
+        if (o.horloge !== "aujourdhui" && o.horloge !== "maintenant") refus(`${id} : argument « ${nom} » invalide`);
+      } else if (clesExactes(o, ["initData", "path"])) {
+        if (o.initData !== true || typeof o.path !== "string" || !champs.includes(o.path) || liste(o.path)) refus(`${id} : entrée « ${String(o.path)} » inconnue`);
+      } else if (clesExactes(o, ["step", "path"])) {
+        if (!avant(o.step)) refus(`${id} : étape « ${String(o.step)} » inconnue`);
+        if (!cheminSur(o.path) || versLeTitulaire(o.step, o.path)) refus(`${id} : chemin invalide`);
+        if (souillees.has(o.step as string) && nom !== ARG_AGENDA) souille = true;
+      } else if (clesExactes(o, ["element", "path"])) {
+        if (o.element !== true || !champElement(o.path)) refus(`${id} : élément « ${String(o.path)} » hors d'une boucle ou inconnu`);
+        if (souillees.has(ELEMENT)) souille = true;
+      } else refus(`${id} : argument « ${nom} » invalide`);
+    };
+    for (const nom of noms) {
+      const a = (e.args as Record<string, unknown>)[nom];
+      if (ARGS_MONTANT[op]?.includes(nom) && objet(a) && clesExactes(a, ["centimes", "devise"])) {
+        operande(a.centimes, nom);
+        operande(a.devise, nom);
+      } else operande(a, nom);
+    }
+    // L'agenda d'un chevauchement : ce qu'une étape voir_agenda d'avant a lu, jamais une constante ni l'entrée.
+    if (op === "chevauchement") {
+      const a = (e.args as Record<string, Record<string, unknown>>)[ARG_AGENDA];
+      const lu = typeof a.step === "string" ? parId.get(a.step) : undefined;
+      if (!lu || lu.type !== "tool" || lu.toolId !== "clone_voir_agenda" || a.path !== "contenu") refus(`${id} : l'agenda du chevauchement n'est pas une lecture de l'agenda`);
+    }
+    return souille;
+  };
+
+  /** Une étape simple, une correspondance ou un calcul, à sa place : en tête du graphe, ou dans le corps d'une boucle. */
+  const traiter = (e: Record<string, unknown>, suivante: unknown, dedans: string) => {
+    if (e.type === "mapping") mapping(e, suivante);
+    else if (e.type === "calcul") {
+      if (calcul(e)) souillees.add(e.id as string);
+    } else {
+      simple(e, dedans);
+      if (souillee(e)) souillees.add(e.id as string);
+    }
+  };
+
+  for (const [i, brute] of (g.graph as unknown[]).entries()) {
     if (!objet(brute)) return refus(`${id} : étape invalide`);
     const e = brute;
     nouvelle(e);
-    if (e.type === "mapping") {
-      if (!clesExactes(e, ["type", "id", "mapConfig"]) || typeof e.mapConfig !== "string") refus(`${id} : correspondance invalide`);
-      let cfg: unknown;
-      try {
-        cfg = JSON.parse(e.mapConfig as string);
-      } catch {
-        refus(`${id} : correspondance illisible`);
-      }
-      if (!objet(cfg) || !Object.keys(cfg).length || Object.keys(cfg).length > CLES_MAX) return refus(`${id} : correspondance invalide`);
-      for (const [cle, s] of Object.entries(cfg)) {
-        if (!cleSure(cle) || !objet(s)) refus(`${id} : correspondance invalide`);
-        const src = s as Record<string, unknown>;
-        // Les étapes d'où la clé tire sa valeur.
-        const sources: unknown[] = [];
-        if (clesExactes(src, ["template"])) {
-          if (typeof src.template !== "string" || src.template.length > GABARIT_MAX) refus(`${id} : gabarit invalide`);
-          const gabarit = src.template as string;
-          for (const x of gabarit.matchAll(REFERENCE)) {
-            const r = lireReference(x[1]);
-            if ("invalide" in r) refus(`${id} : référence « ${r.invalide} » invalide`);
-            else if ("initData" in r && !champs.includes(r.initData)) refus(`${id} : entrée « ${r.initData} » inconnue`);
-            else if ("step" in r && !avant(r.step)) refus(`${id} : étape « ${r.step} » inconnue`);
-            else if ("step" in r && versLeTitulaire(r.step, r.path)) refus(`${id} : l'adresse du titulaire n'est pas reprise`);
-            else if ("step" in r) {
-              sources.push(r.step);
-              // La consigne de la rédaction : un contenu lu n'y entre que dans un bloc balisé (« <x>…</x> »), où il arrive échappé.
-              if (cle === "prompt" && souillees.has(r.step) && !dansUneBalise(gabarit, x.index, x[0].length)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
-            }
-          }
-        } else if (clesExactes(src, ["initData", "path"])) {
-          if (src.initData !== true || typeof src.path !== "string" || !champs.includes(src.path)) refus(`${id} : entrée « ${String(src.path)} » inconnue`);
-        } else if (clesExactes(src, ["step", "path"])) {
-          if (!avant(src.step)) refus(`${id} : étape « ${String(src.step)} » inconnue`);
-          if (!cheminSur(src.path)) refus(`${id} : chemin invalide`);
-          if (versLeTitulaire(src.step, src.path)) refus(`${id} : l'adresse du titulaire n'est pas reprise`);
-          sources.push(src.step);
-        } else if (clesExactes(src, ["titulaire"])) {
-          // L'adresse du titulaire lui-même (W2) : rien d'autre ne se lit de son compte, et elle ne remplit qu'une clé d'adresse
-          // de l'outil du clone qui suit.
-          if (src.titulaire !== "courriel") refus(`${id} : correspondance invalide`);
-          const suivante = (g.graph as unknown[])[(g.graph as unknown[]).indexOf(brute) + 1];
-          if (!Object.hasOwn(CLES_DU_TITULAIRE, cle) || !objet(suivante) || suivante.type !== "tool" || suivante.toolId !== CLES_DU_TITULAIRE[cle])
-            refus(`${id} : l'adresse du titulaire ne remplit pas « ${cle} »`);
-          duTitulaire.set(e.id as string, [...(duTitulaire.get(e.id as string) ?? []), cle]);
-        } else refus(`${id} : correspondance invalide`);
-        if (sources.some((x) => souillees.has(x as string))) {
-          // Une adresse déclarée d'une extraction, reprise telle quelle (jamais par un gabarit) : contrôlée à l'exécution (W1).
-          const adresse = clesExactes(src, ["step", "path"]) && !!adressesExtraites.get(src.step as string)?.includes(src.path as string);
-          if (!TEXTE_LIBRE.includes(cle) && !adresse) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
-          if (cle === "prompt" && !("template" in src)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
-          souillees.add(e.id as string);
-        }
-      }
-    } else if (e.type === "conditional") {
+    if (e.type === "conditional") {
       if (!clesExactes(e, ["type", "id", "steps", "predicates"]) || !Array.isArray(e.steps) || !Array.isArray(e.predicates) || !e.steps.length || e.steps.length !== e.predicates.length)
         refus(`${id} : condition invalide`);
       for (const p of e.predicates as unknown[]) {
@@ -330,7 +574,7 @@ export function verifier(g: unknown): Graphe {
       for (const s of e.steps as unknown[]) {
         if (!objet(s)) return refus(`${id} : condition invalide`);
         nouvelle(s);
-        simple(s, true);
+        simple(s, " dans une condition");
       }
       // Plusieurs branches dont une peut se mettre en pause (un outil qui n'est pas une lecture) : la reprise ne saurait laquelle.
       // Un geste peut toujours se mettre en pause, même pour lire (une lecture tierce est proposée après un contenu reçu).
@@ -343,10 +587,53 @@ export function verifier(g: unknown): Graphe {
         }
         vus.add(s.id as string);
       }
-    } else {
-      simple(e, false);
-      if (souillee(e)) souillees.add(e.id as string);
-    }
+    } else if (e.type === "foreach") {
+      // Une boucle (W4) : un seul niveau, « max » déclaré (BOUCLE_MAX au plus), sur une liste d'objets plats de l'entrée ou
+      // d'une extraction d'avant.
+      if (!clesExactes(e, ["type", "id", "max", "items", "steps"]) || !Number.isInteger(e.max) || (e.max as number) < 1 || !objet(e.items) || !Array.isArray(e.steps) || !e.steps.length)
+        refus(`${id} : boucle invalide`);
+      if ((e.max as number) > BOUCLE_MAX) refus(`${id} : une boucle a ${BOUCLE_MAX} éléments au plus`);
+      const it = e.items as Record<string, unknown>;
+      let schema: unknown;
+      let maxItems: unknown;
+      let listeSouillee = false;
+      if (clesExactes(it, ["initData", "path"]) && it.initData === true && typeof it.path === "string" && champs.includes(it.path)) {
+        schema = props[it.path].items;
+        maxItems = props[it.path].maxItems;
+      } else if (clesExactes(it, ["step", "path"]) && avant(it.step) && typeof it.path === "string") {
+        const x = parId.get(it.step as string) as { type?: unknown; schema?: { properties?: Record<string, { type?: unknown; items?: unknown; maxItems?: unknown }> } };
+        const p = x.type === "agent" && x.schema?.properties && Object.hasOwn(x.schema.properties, it.path) ? x.schema.properties[it.path] : undefined;
+        schema = p?.type === "array" ? p.items : undefined;
+        maxItems = p?.maxItems;
+        listeSouillee = souillees.has(it.step as string);
+      }
+      if (!objet(schema) || schema.type !== "object") return refus(`${id} : la boucle ne parcourt pas une liste déclarée`);
+      // Une liste déclarée plus longue que la boucle : refusée ici, plutôt qu'un échec en route, après des étapes déjà faites.
+      if ((maxItems as number) > (e.max as number)) refus(`${id} : la liste parcourue peut dépasser les ${String(e.max)} éléments de la boucle`);
+      element = schema as unknown as SchemaElement;
+      if (listeSouillee) souillees.add(ELEMENT);
+      precedente = ELEMENT;
+      typePrecedent = null;
+      const corps = e.steps as unknown[];
+      for (const [j, s] of corps.entries()) {
+        if (!objet(s)) return refus(`${id} : boucle invalide`);
+        if (s.type === "foreach") refus(`${id} : une boucle dans une boucle est refusée`);
+        if (s.type === "conditional") refus(`${id} : une condition dans une boucle est refusée`);
+        nouvelle(s);
+        traiter(s, corps[j + 1], " dans une boucle");
+        // Une décision attendue (une action proposée) ferme le corps : rien ne la suit dans l'élément, la boucle les attend toutes.
+        if (peutPause(s) && j !== corps.length - 1) refus(`${id} : dans une boucle, une action est la dernière étape`);
+        vus.add(s.id as string);
+        precedente = s.id as string;
+        typePrecedent = s.type;
+      }
+      const ids = (corps as Record<string, unknown>[]).map((s) => s.id as string);
+      if (listeSouillee || ids.some((x) => souillees.has(x))) souillees.add(e.id as string);
+      // Les étapes du corps ne se lisent pas hors de la boucle : seulement son résultat.
+      for (const x of ids) vus.delete(x);
+      souillees.delete(ELEMENT);
+      element = null;
+    } else traiter(e, (g.graph as unknown[])[i + 1], "");
     vus.add(e.id as string);
     precedente = e.id as string;
     typePrecedent = e.type;
@@ -372,7 +659,7 @@ export const FICHIERS: Record<string, unknown> = {
 };
 
 /** Le graphe écrit-il au titulaire lui-même : une correspondance qui prend son adresse de son compte (« titulaire: courriel ») ? */
-export const utiliseLeTitulaire = (g: Graphe): boolean => g.graph.some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
+export const utiliseLeTitulaire = (g: Graphe): boolean => toutesLesEtapes(g).some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
 
 /**
  * Les champs « format: email » de l'entrée qu'une correspondance reprend tels quels (« initData ») vers une clé hors
@@ -384,10 +671,10 @@ export const utiliseLeTitulaire = (g: Graphe): boolean => g.graph.some((e) => e.
 export function adressesControlees(g: Graphe): string[] {
   const props = g.inputSchema.properties;
   const champs = new Set<string>();
-  for (const e of g.graph)
+  for (const e of toutesLesEtapes(g))
     if (e.type === "mapping")
       for (const [cle, s] of Object.entries(correspondance(e)))
-        if ("initData" in s && props[s.path]?.format === "email" && !TEXTE_LIBRE.includes(cle)) champs.add(s.path);
+        if ("initData" in s && (props[s.path] as { format?: string } | undefined)?.format === "email" && !TEXTE_LIBRE.includes(cle)) champs.add(s.path);
   return [...champs];
 }
 
@@ -402,10 +689,13 @@ export function adressesControlees(g: Graphe): string[] {
  * efface de l'état l'entrée et tout ce qui porte l'entrée ou un contenu lu (pourBase) : après une étape qui peut se mettre en
  * pause (peutPause), une référence à l'entrée ou à l'une de ces étapes d'avant la pause échoue. Le même suivi que l'interprète :
  * une correspondance qui reprend l'entrée ou un contenu lu le porte, la rédaction et l'extraction le gardent, une lecture le
- * rend, un autre outil ne le rend pas.
+ * rend, un autre outil ne le rend pas. Depuis W4 : un calcul porte ce que portent ses arguments (l'agenda d'un chevauchement
+ * excepté), l'élément d'une boucle ce que porte sa liste, et les actions d'une boucle mettent en pause après son dernier
+ * élément. Une liste plus longue que « max » et un créneau déjà pris font échouer le workflow, sans rien devoir au titulaire :
+ * ils ne comptent pas ici.
  */
 export function besoinDuTitulaire(g: Graphe): boolean {
-  const props = g.inputSchema.properties;
+  const formatEntree = (k: string) => (Object.hasOwn(g.inputSchema.properties, k) ? (g.inputSchema.properties[k] as { format?: string }).format : undefined);
   /** Les étapes qui portent l'entrée ou un contenu lu ; la première étape reçoit l'entrée elle-même. */
   const portent = new Set<string>();
   /** Après une pause : l'entrée effacée, et les étapes qui la portaient, ou portaient un contenu lu, à ce moment-là. */
@@ -415,63 +705,119 @@ export function besoinDuTitulaire(g: Graphe): boolean {
     entreeEffacee = true;
     effacees = new Set(portent);
   };
+  /** Le graphe a besoin du titulaire : la lecture s'arrête là. */
+  const BESOIN = Symbol("besoin");
+  const besoin = (): never => {
+    throw BESOIN;
+  };
   /** L'étape suivante appelle un geste, seule ou dans une branche : elle reçoit cette correspondance (pont). */
-  const versUnGeste = (s: Entree | undefined) => !!s && (s.type === "conditional" ? s.steps.some((b) => b.type === "tool" && estGeste(b.toolId)) : s.type === "tool" && estGeste(s.toolId));
+  const versUnGeste = (s: Entree | EtapeCorps | undefined) =>
+    !!s && (s.type === "conditional" ? s.steps.some((b) => b.type === "tool" && estGeste(b.toolId)) : s.type === "tool" && estGeste(s.toolId));
+  /** Dans le corps d'une boucle (W4) : l'élément porte ce que porte sa liste ; ELEMENT, l'étape fictive que reçoit la première étape du corps. */
+  const ELEMENT = "@element";
+  let element: { porte: boolean; schema?: SchemaElement } | null = null;
   let precedente: string | null = null;
   const recoit = () => precedente === null || portent.has(precedente);
-  for (const [i, e] of g.graph.entries()) {
-    if (e.type === "mapping") {
-      const cfg = correspondance(e);
-      let porte = false;
-      for (const [cle, s] of Object.entries(cfg)) {
-        let vient = false;
-        let adresse = false;
-        if ("template" in s) {
-          for (const x of s.template.matchAll(REFERENCE)) {
-            const r = lireReference(x[1]);
-            if ("initData" in r) {
-              if (entreeEffacee) return true;
-              vient = true;
-            } else if ("step" in r && portent.has(r.step)) {
-              if (effacees.has(r.step)) return true;
-              vient = true;
-            }
-          }
-        } else if ("initData" in s) {
-          if (entreeEffacee) return true;
-          vient = true;
-          adresse = props[s.path]?.format === "email";
-        } else if ("step" in s && portent.has(s.step)) {
-          if (effacees.has(s.step)) return true;
-          vient = true;
-          adresse = formatExtrait(g, s.step, s.path) === "email";
+  /** Une source porte-t-elle l'entrée ou un contenu lu ? Reprise après la pause qui l'a effacée : le graphe a besoin du titulaire. */
+  const vient = (s: object): boolean => {
+    if ("initData" in s) {
+      if (entreeEffacee) besoin();
+      return true;
+    }
+    if ("step" in s && typeof s.step === "string") {
+      if (!portent.has(s.step)) return false;
+      if (effacees.has(s.step)) besoin();
+      return true;
+    }
+    if ("element" in s) return !!element?.porte;
+    // Une constante, l'horloge, l'adresse du titulaire : rien de reçu.
+    return false;
+  };
+
+  const mapping = (e: Correspondance, suivante: Entree | EtapeCorps | undefined) => {
+    const cfg = correspondance(e);
+    let porte = false;
+    for (const [cle, s] of Object.entries(cfg)) {
+      let recu = false;
+      let adresse = false;
+      if ("template" in s) {
+        for (const x of s.template.matchAll(REFERENCE)) {
+          const r = lireReference(x[1]);
+          if (("initData" in r && vient({ initData: true })) || ("step" in r && vient(r)) || ("element" in r && vient(r))) recu = true;
         }
-        if (!vient) continue;
-        if (!TEXTE_LIBRE.includes(cle) && !adresse) return true;
-        porte = true;
+      } else if ("initData" in s) {
+        recu = vient(s);
+        adresse = formatEntree(s.path) === "email";
+      } else if ("step" in s) {
+        recu = vient(s);
+        adresse = formatExtrait(g, s.step, s.path) === "email";
+      } else if ("element" in s) {
+        recu = vient(s);
+        adresse = (element?.schema?.properties[s.path] as { format?: string } | undefined)?.format === "email";
       }
-      if (porte) {
-        portent.add(e.id);
-        // L'application d'un geste n'est jamais choisie par un contenu reçu : le pont refuse toute correspondance souillée qui
-        // porte « application », juste avant le geste.
-        if (Object.hasOwn(cfg, CHAMP_APPLICATION) && versUnGeste(g.graph[i + 1])) return true;
-      }
-    } else if (e.type === "conditional") {
-      if (recoit()) return true;
-      for (const s of e.steps)
-        if (lecture(s)) {
-          portent.add(s.id);
-          portent.add(e.id);
-        }
-      if (e.steps.some(peutPause)) pause();
-    } else if (e.type === "agent") {
+      if (!recu) continue;
+      if (!TEXTE_LIBRE.includes(cle) && !adresse) besoin();
+      porte = true;
+    }
+    if (porte) {
+      portent.add(e.id);
+      // L'application d'un geste n'est jamais choisie par un contenu reçu : le pont refuse toute correspondance souillée qui
+      // porte « application », juste avant le geste.
+      if (Object.hasOwn(cfg, CHAMP_APPLICATION) && versUnGeste(suivante)) besoin();
+    }
+  };
+  /** Un calcul (W4) porte ce que portent ses arguments, sauf l'agenda du chevauchement, qui ne peut qu'arrêter le workflow. */
+  const calcul = (e: EtapeCalcul) => {
+    let porte = false;
+    for (const [nom, a] of Object.entries(e.args)) {
+      if (nom === ARG_AGENDA && e.op === "chevauchement") continue;
+      for (const o of "centimes" in a ? [a.centimes, a.devise] : [a]) if (vient(o)) porte = true;
+    }
+    if (porte) portent.add(e.id);
+  };
+  /** Une étape simple, une correspondance ou un calcul ; `pauseIci`, une action en pause efface tout de suite (hors d'une boucle). */
+  const traiter = (e: EtapeCorps, suivante: Entree | EtapeCorps | undefined, pauseIci: boolean) => {
+    if (e.type === "mapping") mapping(e, suivante);
+    else if (e.type === "calcul") calcul(e);
+    else if (e.type === "agent") {
       if (recoit()) portent.add(e.id);
     } else {
       // Un outil suit toujours une correspondance (verifier) : ce qu'il reçoit a déjà été suivi plus haut.
       if (lecture(e)) portent.add(e.id);
-      if (peutPause(e)) pause();
+      if (pauseIci && peutPause(e)) pause();
     }
-    precedente = e.id;
+  };
+
+  try {
+    for (const [i, e] of g.graph.entries()) {
+      if (e.type === "conditional") {
+        if (recoit()) return true;
+        for (const s of e.steps)
+          if (lecture(s)) {
+            portent.add(s.id);
+            portent.add(e.id);
+          }
+        if (e.steps.some(peutPause)) pause();
+      } else if (e.type === "foreach") {
+        // La boucle (W4) : chaque élément porte ce que porte la liste. Ses actions sont attendues ensemble, après le dernier
+        // élément : la pause n'efface rien avant la fin du corps.
+        element = { porte: vient(e.items), schema: schemaElements(g, e) };
+        precedente = ELEMENT;
+        if (element.porte) portent.add(ELEMENT);
+        for (const [j, s] of e.steps.entries()) {
+          traiter(s, e.steps[j + 1], false);
+          precedente = s.id;
+        }
+        if (portent.has(ELEMENT) || e.steps.some((s) => portent.has(s.id))) portent.add(e.id);
+        portent.delete(ELEMENT);
+        element = null;
+        if (e.steps.some(peutPause)) pause();
+      } else traiter(e, g.graph[i + 1], true);
+      precedente = e.id;
+    }
+  } catch (x) {
+    if (x === BESOIN) return true;
+    throw x;
   }
   return false;
 }

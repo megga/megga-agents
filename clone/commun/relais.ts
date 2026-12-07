@@ -83,6 +83,46 @@ export interface MailParti {
   fil: string;
 }
 
+/**
+ * Une pièce jointe d'un mail envoyé (sous-lot W4) : un document du titulaire, déjà vérifié par l'instance (son agent, non
+ * sensible). Le relais revérifie la forme : 3 au plus, 10 Mio au plus chacune, pdf, png, jpeg ou csv.
+ */
+export interface PieceJointe {
+  nom: string;
+  type: string;
+  octets: Uint8Array;
+}
+
+/** Les bornes des pièces jointes, les mêmes pour l'instance et le relais : 3 pièces, 10 Mio chacune, 20 Mio par mail. */
+export const BORNES_PIECES = {
+  nombre: 3,
+  taille: 10 * 1024 * 1024,
+  total: 20 * 1024 * 1024,
+  types: ["application/pdf", "image/png", "image/jpeg", "text/csv"] as readonly string[],
+} as const;
+
+/** Des pièces jointes dans leur forme : 3 au plus, chacune avec un nom, un type permis et 1 octet à 10 Mio, 20 Mio en tout. */
+export function piecesConformes(l: unknown): l is PieceJointe[] {
+  return (
+    Array.isArray(l) &&
+    l.length <= BORNES_PIECES.nombre &&
+    l.reduce((n: number, p) => n + (p?.octets instanceof Uint8Array ? p.octets.length : 0), 0) <= BORNES_PIECES.total &&
+    l.every(
+      (p) =>
+        p &&
+        typeof p === "object" &&
+        typeof p.nom === "string" &&
+        p.nom.length > 0 &&
+        p.nom.length <= 200 &&
+        !/[\p{Cc}]/u.test(p.nom) &&
+        BORNES_PIECES.types.includes(p.type) &&
+        p.octets instanceof Uint8Array &&
+        p.octets.length > 0 &&
+        p.octets.length <= BORNES_PIECES.taille,
+    )
+  );
+}
+
 /** Un événement créé, confirmé par l'agenda. */
 export interface EvenementCree {
   id: string;
@@ -181,7 +221,7 @@ export interface RelaisRpc {
   filOutlook(d: { acces: string; fil: string }): Promise<MailLu[]>;
   /** Un lot d'événements de l'agenda Outlook ; `moi` : l'adresse du titulaire, retirée des invités. */
   lotAgendaMicrosoft(d: { acces: string; depuis: string; jusqua: string; page?: string; moi?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
-  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
+  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }): Promise<MailParti>;
   archiverOutlook(d: { acces: string; id: string }): Promise<boolean>;
   etiqueterOutlook(d: { acces: string; id: string; etiquette: string }): Promise<boolean>;
   creerEvenementMicrosoft(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
@@ -206,7 +246,7 @@ export interface RelaisRpc {
    * Envoyer un mail (lot C4.2) : un seul destinataire, le sujet et le texte tels quels ; en réponse à un mail Gmail, dans son
    * fil. Rendu seulement une fois Gmail l'a accepté.
    */
-  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
+  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }): Promise<MailParti>;
   /** Archiver un mail Gmail (retirer la boîte de réception). Vrai si Gmail l'a confirmé ; faux s'il n'existe plus. */
   archiverGmail(d: { acces: string; id: string }): Promise<boolean>;
   /** Créer un événement dans l'agenda principal ; avec des invités, Google leur envoie l'invitation. */
