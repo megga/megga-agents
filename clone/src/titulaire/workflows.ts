@@ -46,7 +46,7 @@
 
 import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
 import {
-  correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, formatExtrait, type Graphe, nomPartage, type Predicat, redactionsDe, remplir, type SchemaExtraction, TEXTE_LIBRE,
+  besoinDuTitulaire, correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Predicat, redactionsDe, remplir, type SchemaExtraction, TEXTE_LIBRE,
   type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
@@ -912,6 +912,7 @@ const REFUS: Record<string, string> = {
   routine: `at most ${BORNES_LANCEMENT.parRoutine} workflow per routine run`,
   contenu: "not available after a received email",
   arret: "the clone cannot act now",
+  titulaire: "only when the user asks for it, before anything is read",
 };
 const decrireType = (p: { type: string; format?: string }) => (p.format === "email" ? "email address" : p.type);
 
@@ -939,16 +940,10 @@ function dansLesDroits(g: Graphe, d?: Droits): boolean {
  * le titulaire, dans sa propre demande et avant tout contenu lu.
  */
 export function lanceur(m: Magasin, specialiste?: string, droits?: Droits): Delegation | undefined {
-  const pris = new Set<string>();
-  // Le clone voit un workflow partagé une seule fois (sa première copie), jamais une fois par spécialiste (W2).
-  const graphes = [...WORKFLOWS.values()].filter((g) => {
-    if ((specialiste !== undefined && g.metadata.specialiste !== specialiste) || !dansLesDroits(g, droits)) return false;
-    if (specialiste !== undefined) return true;
-    const nom = nomPartage(g);
-    if (pris.has(nom)) return false;
-    pris.add(nom);
-    return true;
-  });
+  // Le clone voit un workflow partagé une seule fois (la copie de son premier spécialiste), jamais une fois par spécialiste (W2).
+  const graphes = [...WORKFLOWS.values()].filter(
+    (g) => (specialiste === undefined ? copieDuClone(g) : g.metadata.specialiste === specialiste) && dansLesDroits(g, droits),
+  );
   if (!graphes.length) return undefined;
   const ids = graphes.map((g) => g.id);
   // Chaque workflow : son identifiant, sa description (un texte de MEGGA) et ses champs d'entrée.
@@ -993,18 +988,22 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits): Dele
       const wf = e.workflow;
       // Une tâche née d'un mail reçu n'a pas l'outil (moteur.ts) ; refusé ici aussi, sans rien lancer.
       if (parent.origine === "contenu") return refus(wf, "contenu");
-      if (typeof wf !== "string" || !ids.includes(wf)) return refus(wf, "inconnu");
+      const g = typeof wf === "string" && ids.includes(wf) ? workflowDe(wf) : null;
+      if (!g) return refus(wf, "inconnu");
+      // Un document lu compte aussi : seuls les mots du titulaire, sans rien de lu, font un lancement par lui.
+      const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments;
+      // Sans lui, un workflow dont l'entrée remplit une date ou un identifiant échouerait en route, après avoir lu : refusé
+      // ici, avant le tour et le compte des lancements, sans rien écrire.
+      if (!parLeTitulaire && besoinDuTitulaire(g)) return refus(wf, "titulaire");
       if (tour !== undefined && tours.get(parent.id) === tour) return refus(wf, "tour");
       if (tour !== undefined) tours.set(parent.id, tour);
       // Les lancements de cette tâche, reprises comprises : ses workflows gardent leur tâche mère.
       const faits = m.compte("SELECT COUNT(*) AS n FROM workflows w JOIN taches t ON t.id = w.id WHERE t.parent = ?", parent.id);
       const routine = parent.cause?.genre === "routine";
       if (faits >= (routine ? BORNES_LANCEMENT.parRoutine : BORNES_LANCEMENT.parTache)) return refus(wf, routine ? "routine" : "tache");
-      // Un document lu compte aussi : seuls les mots du titulaire, sans rien de lu, font un lancement par lui.
-      const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments;
       // Une demande restée sur les modèles maison y garde ses rédactions (comme une délégation, delegation.ts).
       const strict = parent.niveau === "strict" || route === "maison";
-      const r = await lancer(m, wf, e.entree, { parLeTitulaire, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
+      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
       if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");
       return rendu(wf, { status: "started", outcome: ISSUES[r.etat] }, [{ outil: LANCER_WORKFLOW, decision: "agir" }], false);

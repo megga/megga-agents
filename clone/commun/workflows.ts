@@ -17,7 +17,7 @@
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
-import { gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
+import { CHAMP_APPLICATION, gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
@@ -327,10 +327,67 @@ export const FICHIERS: Record<string, unknown> = {
 };
 
 /**
+ * Le graphe a-t-il besoin du titulaire ? Vrai si, lancé sans lui (une routine, une demande où quelque chose a déjà été lu), il
+ * échouerait à coup sûr en cours de route, après avoir lu et compté son lancement : l'entrée y est alors un contenu reçu
+ * (src/titulaire/workflows.ts, correspondre), et elle remplit une clé hors TEXTE_LIBRE (par « initData », hors d'un champ
+ * « format: email », ou par un gabarit « ${initData.x} »), ou ce qui en vient décide d'une condition, ou choisit l'application
+ * d'un geste. Le même suivi que l'interprète : une correspondance qui reprend l'entrée la porte, la rédaction et l'extraction
+ * la gardent, un outil ne la rend pas.
+ */
+export function besoinDuTitulaire(g: Graphe): boolean {
+  const props = g.inputSchema.properties;
+  /** Les étapes qui portent l'entrée ; la première étape reçoit l'entrée elle-même. */
+  const portent = new Set<string>();
+  let precedente: string | null = null;
+  const recoit = () => precedente === null || portent.has(precedente);
+  for (const e of g.graph) {
+    if (e.type === "mapping") {
+      const cfg = correspondance(e);
+      let porte = false;
+      for (const [cle, s] of Object.entries(cfg)) {
+        const libre = TEXTE_LIBRE.includes(cle);
+        let vient = false;
+        let adresse = false;
+        if ("template" in s) {
+          for (const x of s.template.matchAll(REFERENCE)) {
+            const r = lireReference(x[1]);
+            if ("initData" in r || ("step" in r && portent.has(r.step))) vient = true;
+          }
+        } else if ("initData" in s) {
+          vient = true;
+          adresse = props[s.path]?.format === "email";
+        } else if (portent.has(s.step)) {
+          vient = true;
+          adresse = formatExtrait(g, s.step, s.path) === "email";
+        }
+        if (!vient) continue;
+        if (!libre && !adresse) return true;
+        porte = true;
+      }
+      if (porte) {
+        portent.add(e.id);
+        // L'application d'un geste n'est jamais choisie par un contenu reçu (pont).
+        if (Object.hasOwn(cfg, CHAMP_APPLICATION)) return true;
+      }
+    } else if (e.type === "conditional") {
+      if (recoit()) return true;
+    } else if (e.type === "agent") {
+      if (recoit()) portent.add(e.id);
+    }
+    precedente = e.id;
+  }
+  return false;
+}
+
+/**
  * Les workflows partagés (W2) : un workflow écrit une fois (_workflows/_partages.json), rattaché à plusieurs spécialistes.
  * Chaque entrée : son nom, la liste de ses spécialistes, et le workflow sans identifiant ni spécialiste. Il est recopié
  * sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment), puis chaque copie est vérifiée comme un workflow d'un
  * fichier de spécialiste : l'identifiant reste unique, le lancement et les droits ne changent pas.
+ *
+ * Le clone lance la copie du premier spécialiste de chaque entrée (copieDuClone), et un workflow en pause se reprend par son
+ * identifiant : ne jamais retirer ni déplacer le premier spécialiste d'une entrée de _partages.json (le JSON n'admet pas de
+ * commentaire, la règle est ici). Un essai fixe la copie retenue de chaque workflow partagé.
  */
 export function deplier(contenu: unknown): Record<string, Graphe[]> {
   if (!Array.isArray(contenu)) throw new WorkflowInvalide("partagés : une liste attendue");
@@ -373,10 +430,11 @@ export const PARTAGES: unknown = partages;
 
 export const WORKFLOWS = charger(FICHIERS, PARTAGES);
 
-/** Le nom partagé d'un workflow (« <spécialiste>.<nom> » d'une entrée de _partages.json), ou son identifiant. */
-export const nomPartage = (g: Graphe): string => {
+/** La copie que le clone voit et lance : tout workflow d'un fichier de spécialiste, et d'un partagé celle de son premier spécialiste. */
+export const copieDuClone = (g: Graphe): boolean => {
   const nom = g.id.slice(g.metadata.specialiste.length + 1);
-  return Array.isArray(PARTAGES) && PARTAGES.some((x) => objet(x) && x.nom === nom && Array.isArray(x.specialistes) && x.specialistes.includes(g.metadata.specialiste)) ? nom : g.id;
+  const x = Array.isArray(PARTAGES) ? PARTAGES.find((y) => objet(y) && y.nom === nom && Array.isArray(y.specialistes) && y.specialistes.includes(g.metadata.specialiste)) : undefined;
+  return !x || (x as { specialistes: string[] }).specialistes[0] === g.metadata.specialiste;
 };
 
 export function workflowDe(id: string): Graphe | null {
