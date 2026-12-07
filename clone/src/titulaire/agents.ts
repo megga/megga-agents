@@ -31,7 +31,7 @@ import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./piece
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
-import { catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle } from "./tiers";
+import { catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle, texteVu } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
@@ -369,7 +369,8 @@ export function ouvreurPermis(m: Magasin, applications: readonly string[]): DefO
   const liste = ids
     .map((id) => {
       const c = catalogue(m).find((x) => x.id === id);
-      return `${id} (${nettoyer(c?.nom ?? noms.get(id) ?? id, 60)}${c?.sujet ? `: ${c.sujet}` : ""})`;
+      // Le nom gardé d'une application : sans celui du fournisseur de connexions (sous-lot 26.1).
+      return `${id} (${texteVu(c?.nom ?? noms.get(id) ?? id, 60)}${c?.sujet ? `: ${c.sujet}` : ""})`;
     })
     .join("; ");
   // La phrase du clone, sa liste remplacée.

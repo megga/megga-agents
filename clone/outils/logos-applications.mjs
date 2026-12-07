@@ -6,11 +6,11 @@
 //
 // Les noms copiés : les applications à bouton (commun/applications-bouton.json), les applications à clé
 // (commun/applications.ts), les serveurs du catalogue (LOGO_DE, commun/tiers.ts) et les comptes directs (Gmail, Google Agenda,
-// Outlook). À relancer quand l'une de ces listes change ; l'essai du clone (test/logos.test.ts) le rappelle.
+// Outlook). À relancer quand l'une de ces listes change ; l'essai du clone (test/secret-26-1.test.ts) le rappelle.
 //   node outils/logos-applications.mjs
 // Aucune clé : l'adresse des logos est publique. Chaque fichier est relu avant d'être gardé : une image PNG, WebP ou JPEG
-// reconnue à ses premiers octets, ou un SVG sans script, sans gestionnaire d'évènement, sans lien ni ressource externe. Un
-// logo refusé ou introuvable va dans « absents » : la carte montre l'initiale.
+// reconnue à ses premiers octets, ou un SVG analysé comme du XML et admis élément par élément, attribut par attribut, sur
+// des listes fermées (svgPropre). Un logo refusé ou introuvable va dans « absents » : la carte montre l'initiale.
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
@@ -37,22 +37,197 @@ export async function noms() {
   return [...new Set([...bouton, ...APPLICATIONS_CLE.map((a) => a.logo), ...logoDe, ...DIRECTS])].filter((n) => NOM.test(n)).sort();
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+/** Les espaces de noms qu'un logo peut déclarer : le SVG, xlink ; ceux d'un éditeur (Inkscape) sont retirés au passage. */
+const ESPACES = { svg: SVG_NS, xlink: "http://www.w3.org/1999/xlink" };
+const EDITEURS = { sodipodi: "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd", inkscape: "http://www.inkscape.org/namespaces/inkscape" };
+
+/** Les éléments admis, par leur nom (jamais préfixé) : ceux des logos copiés. Ni set, ni animate*, ni a, ni use, ni feImage. */
+const ELEMENTS = new Set([
+  "svg", "g", "path", "rect", "circle", "ellipse", "line", "polygon", "polyline", "defs", "linearGradient", "radialGradient", "stop",
+  "clipPath", "mask", "filter", "image", "style", "title", "desc",
+  "feBlend", "feColorMatrix", "feComponentTransfer", "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap",
+  "feDistantLight", "feDropShadow", "feFlood", "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur", "feMerge", "feMergeNode",
+  "feMorphology", "feOffset", "fePointLight", "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence",
+]);
+/** Les seuls éléments qui portent du texte. */
+const AVEC_TEXTE = new Set(["style", "title", "desc"]);
+
+/** Les attributs admis, par leur nom (sans préfixe) : la géométrie, la peinture, les dégradés, les filtres. Jamais « on… ». */
+const ATTRIBUTS = new Set([
+  "id", "class", "style", "transform", "version", "viewBox", "preserveAspectRatio", "width", "height", "x", "y", "x1", "x2", "y1", "y2",
+  "cx", "cy", "r", "rx", "ry", "fx", "fy", "d", "points", "fill", "fill-opacity", "fill-rule", "clip-rule", "clip-path", "clipPathUnits",
+  "mask", "maskUnits", "maskContentUnits", "mask-type", "filter", "filterUnits", "primitiveUnits", "opacity", "color", "display", "visibility",
+  "overflow", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset",
+  "stroke-opacity", "vector-effect", "offset", "stop-color", "stop-opacity", "gradientUnits", "gradientTransform", "spreadMethod",
+  "result", "in", "in2", "mode", "stdDeviation", "flood-color", "flood-opacity", "color-interpolation-filters", "values", "operator",
+  "k1", "k2", "k3", "k4", "dx", "dy", "type", "data-name", "enable-background", "href", "role", "aria-label", "aria-labelledby", "aria-hidden",
+]);
+/** Une image intégrée : du PNG en base64, rien d'autre. */
+const PNG_INTEGRE = /^data:image\/png;base64,[A-Za-z0-9+/=\s]+$/;
 /**
- * Un SVG sûr à servir depuis notre domaine : il s'ouvre sur <svg>, sans script ni gestionnaire d'évènement, sans objet
- * étranger, sans déclaration de document, et chaque lien ou ressource est interne (« #… ») ou une image intégrée en base64.
+ * Dans une valeur ou une feuille de style : une référence interne « url(#id) » seulement ; jamais une règle « @ » (import,
+ * police, espace de noms), ni image-set, ni expression, ni un schéma d'adresse exécutable.
  */
-export function svgSur(t) {
-  if (!/^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t)) return false;
-  if (/<script|<foreignObject|<iframe|<embed|<object|<!DOCTYPE|<!ENTITY|@import|javascript:/i.test(t)) return false;
-  if (/\son[a-z]+\s*=/i.test(t)) return false;
-  for (const m of t.matchAll(/(?:href|src)\s*=\s*["']([^"']*)["']/gi)) if (!/^#|^data:image\/(png|jpeg|webp|gif);base64,/i.test(m[1].trim())) return false;
-  for (const m of t.matchAll(/url\(\s*["']?([^"')]*)/gi)) if (!m[1].trim().startsWith("#")) return false;
+const URL_INTERNE = /^url\(\s*(["']?)#[A-Za-z0-9_.:-]+\1\s*\)/i;
+function valeurSure(v) {
+  if (/@|image-set\s*\(|expression\s*\(|javascript:|vbscript:|data:/i.test(v)) return false;
+  for (const m of v.matchAll(/url\s*\(/gi)) if (!URL_INTERNE.test(v.slice(m.index))) return false;
   return true;
 }
 
+const NOM_XML = /^[A-Za-z_][A-Za-z0-9._-]*(?::[A-Za-z_][A-Za-z0-9._-]*)?/;
+
+/**
+ * Un SVG lu comme du XML, strictement : une déclaration XML (version, encodage, autonomie) et des commentaires au plus, puis
+ * un seul élément racine <svg> dans l'espace de noms du SVG. Refusés d'emblée : toute entité ou référence de caractère
+ * (« & »), toute barre oblique inverse, toute déclaration de document, section CDATA ou instruction. Chaque élément et
+ * chaque attribut, par son nom, doit être dans les listes ci-dessus ; un élément ou un attribut préfixé n'est admis que pour
+ * xlink:href, xml:space et les déclarations d'espaces connus. Ce qu'un éditeur ajoute (sodipodi:, inkscape:) est retiré.
+ * Rend le texte gardé, ou null.
+ */
+export function svgPropre(t) {
+  if (t.includes("&") || t.includes("\\")) return null;
+  const retraits = []; // [début, fin) des morceaux d'éditeur à retirer
+  let i = 0;
+  const espaces = () => {
+    while (i < t.length && /\s/.test(t[i])) i++;
+  };
+  const commentaires = () => {
+    for (;;) {
+      espaces();
+      if (!t.startsWith("<!--", i)) return true;
+      const f = t.indexOf("-->", i + 4);
+      if (f < 0 || t.slice(i + 4, f).includes("--")) return false;
+      i = f + 3;
+    }
+  };
+  espaces();
+  if (t.startsWith("<?xml", i)) {
+    const f = t.indexOf("?>", i);
+    if (f < 0 || !/^<\?xml(\s+(version|encoding|standalone)\s*=\s*("[A-Za-z0-9._-]*"|'[A-Za-z0-9._-]*'))*\s*$/.test(t.slice(i, f))) return null;
+    i = f + 2;
+  }
+  if (!commentaires()) return null;
+  const pile = [];
+  let racine = false;
+  for (;;) {
+    if (!pile.length && racine) break;
+    const lt = t.indexOf("<", i);
+    if (lt < 0) return null;
+    // Le texte entre deux balises : seulement dans style, title et desc ; ailleurs, des espaces.
+    const texte = t.slice(i, lt);
+    if (texte.trim()) {
+      const parent = pile.at(-1);
+      if (!parent || !AVEC_TEXTE.has(parent.nom) || (parent.nom === "style" && !valeurSure(texte))) return null;
+    }
+    i = lt;
+    if (t.startsWith("<!--", i)) {
+      if (!commentaires()) return null;
+      continue;
+    }
+    if (t.startsWith("</", i)) {
+      const m = /^<\/([A-Za-z_][A-Za-z0-9._:-]*)\s*>/.exec(t.slice(i, i + 200));
+      const ouvert = pile.pop();
+      if (!m || !ouvert || m[1] !== ouvert.brut) return null;
+      i += m[0].length;
+      if (ouvert.retire !== undefined && !pile.some((x) => x.retire !== undefined)) retraits.push([ouvert.retire, i]);
+      continue;
+    }
+    // Une déclaration, une section CDATA, une instruction : refusées.
+    if (t[i + 1] === "!" || t[i + 1] === "?") return null;
+    const debut = i;
+    i++;
+    const n = NOM_XML.exec(t.slice(i, i + 200));
+    if (!n) return null;
+    const brut = n[0];
+    i += brut.length;
+    const [prefixe, nom] = brut.includes(":") ? brut.split(":", 2) : [null, brut];
+    // Un élément d'éditeur (sodipodi:namedview) : retiré avec ce qu'il contient, ses attributs lus sans être jugés.
+    const editeur = prefixe !== null && Object.hasOwn(EDITEURS, prefixe);
+    const dansEditeur = editeur || pile.some((x) => x.retire !== undefined);
+    if (!dansEditeur && (prefixe !== null || !ELEMENTS.has(nom))) return null;
+    if (!racine && nom !== "svg") return null;
+    const vus = new Set();
+    let ferme = false;
+    for (;;) {
+      const avant = i;
+      espaces();
+      if (t.startsWith("/>", i)) {
+        i += 2;
+        ferme = true;
+        break;
+      }
+      if (t[i] === ">") {
+        i++;
+        break;
+      }
+      if (i === avant) return null; // un attribut sans espace avant lui
+      const a = NOM_XML.exec(t.slice(i, i + 200));
+      if (!a) return null;
+      const debutAttribut = avant;
+      i += a[0].length;
+      espaces();
+      if (t[i] !== "=") return null;
+      i++;
+      espaces();
+      const q = t[i];
+      if (q !== '"' && q !== "'") return null;
+      const f = t.indexOf(q, i + 1);
+      if (f < 0) return null;
+      const valeur = t.slice(i + 1, f);
+      i = f + 1;
+      if (valeur.includes("<") || vus.has(a[0])) return null;
+      vus.add(a[0]);
+      if (dansEditeur) continue;
+      const [pa, la] = a[0].includes(":") ? a[0].split(":", 2) : [null, a[0]];
+      // Ce qu'un éditeur ajoute à un élément du SVG, et la déclaration de son espace : retirés.
+      if ((pa !== null && Object.hasOwn(EDITEURS, pa)) || (pa === "xmlns" && Object.hasOwn(EDITEURS, la) && valeur === EDITEURS[la])) {
+        retraits.push([debutAttribut, i]);
+        continue;
+      }
+      if (pa === null && la === "xmlns") {
+        if (valeur !== SVG_NS) return null;
+        continue;
+      }
+      if (pa === "xmlns") {
+        if (!Object.hasOwn(ESPACES, la) || valeur !== ESPACES[la]) return null;
+        continue;
+      }
+      if (pa === "xml" && la === "space" && /^(default|preserve)$/.test(valeur)) continue;
+      if (pa !== null && !(pa === "xlink" && la === "href")) return null;
+      if (!ATTRIBUTS.has(la)) return null;
+      // Un lien : seulement l'image intégrée d'un élément image, en PNG.
+      if (la === "href") {
+        if (nom !== "image" || !PNG_INTEGRE.test(valeur)) return null;
+        continue;
+      }
+      if (!valeurSure(valeur)) return null;
+    }
+    // La racine dans l'espace de noms du SVG, déclaré.
+    if (!racine && !vus.has("xmlns")) return null;
+    // Une image sans son PNG intégré n'est rien.
+    if (!dansEditeur && nom === "image" && !(vus.has("href") || vus.has("xlink:href"))) return null;
+    racine = true;
+    const element = { brut, nom, ...(editeur && !pile.some((x) => x.retire !== undefined) ? { retire: debut } : {}) };
+    if (ferme) {
+      if (element.retire !== undefined) retraits.push([debut, i]);
+      continue;
+    }
+    pile.push(element);
+  }
+  if (!commentaires() || i !== t.length) return null;
+  let r = t;
+  for (const [d, f] of retraits.sort((x, y) => y[0] - x[0])) r = r.slice(0, d) + r.slice(f);
+  return r;
+}
+
+/** Un SVG sûr à servir depuis notre domaine (svgPropre). */
+export const svgSur = (t) => svgPropre(t) !== null;
+
 /**
  * Un SVG tel qu'il est gardé : sans la déclaration de document standard du SVG 1.1 (que la plupart portent, et qu'aucun
- * navigateur ne va chercher), ni commentaire. Une autre déclaration reste, et le SVG est refusé (svgSur).
+ * navigateur ne va chercher), ni commentaire. Une autre déclaration reste, et le SVG est refusé (svgPropre).
  */
 export const svgGarde = (t) => t.replace(/<!DOCTYPE svg PUBLIC "[^"<>[\]]*" "[^"<>[\]]*">/i, "").replace(/<!--[\s\S]*?-->/g, "");
 
@@ -66,8 +241,8 @@ export function image(octets, type) {
   if (b.length > 12 && String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP") return /webp/.test(type) ? { ext: "webp", octets: b } : null;
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return /jpe?g/.test(type) ? { ext: "jpg", octets: b } : null;
   if (!/svg/.test(type)) return null;
-  const t = svgGarde(new TextDecoder("utf-8", { fatal: true }).decode(b));
-  return svgSur(t) && !NOMME.test(t) ? { ext: "svg", octets: new TextEncoder().encode(t) } : null;
+  const t = svgPropre(svgGarde(new TextDecoder("utf-8", { fatal: true }).decode(b)));
+  return t !== null && !NOMME.test(t) ? { ext: "svg", octets: new TextEncoder().encode(t) } : null;
 }
 
 async function principal() {

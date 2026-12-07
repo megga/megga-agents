@@ -658,11 +658,26 @@ export function cheminInterne(chemin) {
   return formes.some((c) => /^\/+interne(\/|$)/i.test(c.replace(/\\/g, "/")));
 }
 
+/**
+ * La politique d'une image SVG ou d'un document XML, quel que soit son chemin (sous-lot 26.1 du plan 26) : ni script, ni
+ * cadre, ni requête, même ouverte à part. Next sert un fichier de public/ d'après son chemin décodé, quand sa propre règle
+ * (next.config.ts, « /logos/:fichier ») compare le chemin encodé : « /logos%2Fx.svg » lui échappe, pas à ce Worker, qui
+ * juge sur le type que le navigateur lira.
+ */
+export const POLITIQUE_SVG = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; sandbox";
+export function avecPolitiqueSvg(r) {
+  if (!/svg|xml/i.test(r.headers.get("content-type") ?? "")) return r;
+  const entetes = new Headers(r.headers);
+  entetes.set("content-security-policy", POLITIQUE_SVG);
+  entetes.set("x-content-type-options", "nosniff");
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: entetes });
+}
+
 const objetConsole = (env) => env.CONSOLE.jurisdiction("eu").getByName(NOM);
 
 async function versObjet(requete, env) {
   try {
-    return await objetConsole(env).fetch(requete);
+    return avecPolitiqueSvg(await objetConsole(env).fetch(requete));
   } catch (e) {
     console.error("objet de la console injoignable :", String(e?.message ?? e).slice(0, 200));
     return pageAttente();
@@ -844,7 +859,7 @@ const worker = {
     const cache = globalThis.caches?.default;
     if (!cache || !estStatique(requete)) return versObjet(requete, env);
     const garde = await cache.match(requete);
-    if (garde) return garde;
+    if (garde) return avecPolitiqueSvg(garde);
     const r = await versObjet(requete, env);
     if (r.status === 200 && /immutable/.test(r.headers.get("cache-control") ?? "")) ctx?.waitUntil(cache.put(requete, r.clone()));
     return r;
