@@ -53,7 +53,7 @@ beforeEach(async () => {
     const chemin = new URL(url).pathname;
     porte.appels.push({ chemin: chemin + new URL(url).search, entete: String((init.headers as Record<string, string>)?.authorization ?? ""), ...(init.body ? { corps: String(init.body) } : {}) });
     if (chemin === "/conversation" && porte.conversation !== 200) return Response.json({ erreur: "x" }, { status: porte.conversation });
-    if (chemin === "/conversation") return Response.json([{ id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" }]);
+    if (chemin === "/conversation") return Response.json([{ id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" }, ...(porte.cartes ? [{ id: 2, auteur: "clone", canal: "app", texte: "", le: "x", cartes: porte.cartes }] : [])]);
     if (chemin === "/messages")
       return porte.messages === 200
         ? Response.json({ reponse: "Bonjour Ondine.", actions: [{ outil: "x" }], route: "exterieur", credits: 1, ...(porte.cartes ? { cartes: porte.cartes } : {}) })
@@ -348,6 +348,23 @@ describe("la conversation dans l'app", () => {
     porte.conversation = 500;
     const panne = await lire();
     expect([panne.status, ((await panne.json()) as { erreur: string }).erreur]).toEqual([503, TC.erreurGenerale]);
+  });
+
+  // Sous-lot 26.1 : une carte gardée avant portait le logo du fournisseur de connexions ; relue ici, jamais au navigateur.
+  it("la conversation relue : les cartes gardées passent par le même tri que celles d'un message, logo compris", async () => {
+    porte.cartes = [
+      { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+      { genre: "connexion", service: "c-hubspot", nom: "HubSpot", logo: "/logos/hubspot.svg" },
+      { genre: "choix", tache: "t", question: "?" },
+    ];
+    const r = await lireConversation(new Request("http://localhost/api/clone/conversation", { headers: { cookie } }));
+    const { echanges } = (await r.json()) as { echanges: Record<string, unknown>[] };
+    expect(echanges[1].cartes).toEqual([
+      { genre: "connexion", service: "notion", nom: "Notion", chezApplication: true },
+      { genre: "connexion", service: "c-hubspot", nom: "HubSpot", logo: "/logos/hubspot.svg" },
+    ]);
+    expect(JSON.stringify(echanges)).not.toMatch(/composio/i);
+    expect(echanges[0]).not.toHaveProperty("cartes");
   });
 
   it("un message : ses cartes d'applications à connecter reviennent avec la réponse, relues ; aucune autre", async () => {

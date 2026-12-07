@@ -1,12 +1,41 @@
 // Le secret (sous-lot 26.1 du plan 26) : le nom du fournisseur de connexions aux applications, et celui des intégrations des
-// applications à clé, n'atteignent jamais le titulaire ni le modèle. Le code garde ces noms dans ses identifiants internes ;
-// tout texte venu d'un tiers ou d'une erreur qui part vers l'écran ou vers le modèle passe par sansFournisseur.
+// applications à clé, n'atteignent jamais le titulaire ni le modèle. Le code garde ces noms dans ses identifiants internes.
+//
+// Le masque ne joue qu'à la sortie, vers le modèle ou l'écran, et seulement sur ce qui vient du fournisseur et des
+// intégrations (leurs descriptions, leurs noms d'applications, leurs erreurs) ou des erreurs du relais et de l'instance :
+// jamais sur une donnée du titulaire rendue par un outil, jamais avant une décision du sas (genre, plancher, preuve,
+// empreinte), qui se prend toujours sur le texte brut.
 
-/** Les deux noms, avec ce qui les entoure (un domaine, un paquet, un identifiant). */
-const FOURNISSEUR = /[\w.@/-]*(?:composio|activepieces)[\w.@/-]*/gi;
+/** Une lettre du nom, puis au plus une espace : le texte gardé avant ce lot a changé un invisible en espace (« com posio »). */
+const lettres = (mot: string) => mot.split("").join("\\s?");
 
-/** Le texte nomme-t-il le fournisseur ? */
-export const nommeFournisseur = (t: string): boolean => new RegExp(FOURNISSEUR.source, "i").test(t);
+/**
+ * Le nom seul, avec son domaine éventuel : rien de ce qui l'entoure. Des littéraux et des « \s? » sans quantificateur
+ * imbriqué : un temps linéaire, quelle que soit l'entrée.
+ */
+const NOM = `(?:${lettres("composio")}|${lettres("activepieces")})(?:\\.(?:dev|com|io))?`;
+const NOM_G = new RegExp(NOM, "gi");
+const NOM_1 = new RegExp(NOM, "i");
 
-/** Le texte sans ces noms : chacun devient « app ». */
-export const sansFournisseur = (t: string): string => t.replace(FOURNISSEUR, "app");
+/** Les invisibles (trait d'union conditionnel, espaces de largeur nulle, sélecteurs de variante, étiquettes…). */
+const INVISIBLES = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
+/** Le texte ramené à ses formes simples (NFKC : « ｃｏｍｐｏｓｉｏ » devient « composio »), sans invisible, jamais remplacé par une espace. */
+const simple = (t: string) => t.normalize("NFKC").replace(INVISIBLES, "");
+
+/** Ce qu'un texte coupé garde en plus de sa longueur finale : le nom entier à la coupure se voit encore, et se masque. */
+const MARGE = 64;
+
+/** Le texte nomme-t-il le fournisseur ou les intégrations ? */
+export const nommeFournisseur = (t: string): boolean => NOM_1.test(simple(t));
+
+/**
+ * Le texte sans ces noms, pour la sortie : chacun devient « app », les mots voisins restent. Coupé à `max` (avant le
+ * masque, avec une marge, puis après) : le coût suit la longueur gardée, jamais celle reçue.
+ */
+export function sansFournisseur(t: string, max?: number): string {
+  if (max === undefined) return simple(t).replace(NOM_G, "app");
+  return simple(t.slice(0, max + MARGE))
+    .replace(NOM_G, "app")
+    .slice(0, max);
+}

@@ -10,7 +10,8 @@ import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, type Dossier, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
-import { lireServices } from "./utilisation";
+import { lireServices, logoTiers } from "./utilisation";
+import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
@@ -297,6 +298,14 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
 export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> {
   const l: Carte[] = [];
   for (const c of cartes) {
+    if (c.genre === "connexion") {
+      // Gardée avant le sous-lot 26.1, elle a pu porter un logo chez le fournisseur de connexions, ou son nom : le logo est
+      // repris de notre domaine (/logos/), le nom relu.
+      const { logo: _, ...reste } = c;
+      const logo = c.logo?.startsWith("/logos/") ? c.logo : logoTiers(c.service);
+      l.push({ ...reste, nom: sansFournisseur(c.nom, 60), ...(logo ? { logo } : {}) });
+      continue;
+    }
     if (c.genre !== "choix") {
       l.push(c);
       continue;

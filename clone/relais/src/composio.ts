@@ -4,7 +4,7 @@
 // contient que des statuts.
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
-import { nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
+import { nommeFournisseur } from "../../commun/fournisseur";
 import { lireBorne } from "./mcp";
 
 export interface EnvComposio {
@@ -70,15 +70,16 @@ export async function applicationsComposio(env: EnvComposio, d: { recherche?: st
   if (statut !== 200) throw new Error(`application : service indisponible (${statut})`);
   const items = Array.isArray(c.items) ? (c.items as Corps[]) : [];
   return {
-    // Ni ses propres applications (son nom y est), ni son logo (l'instance donne sa copie sur notre domaine, sous-lot 26.1).
+    // Jamais son logo : l'instance donne sa copie sur notre domaine (sous-lot 26.1). Ses propres applications et son nom dans
+    // un nom ou une description sont écartés ou masqués par l'instance, à la sortie (tiers.ts, applications).
     applications: items
-      .filter((x) => typeof x.slug === "string" && SLUG.test(x.slug) && !nommeFournisseur(`${x.slug} ${texte(x.name, 80)}`))
+      .filter((x) => typeof x.slug === "string" && SLUG.test(x.slug))
       .map((x) => {
         const meta = (x.meta ?? {}) as Corps;
         return {
           slug: x.slug as string,
           nom: texte(x.name, 80) || (x.slug as string),
-          description: sansFournisseur(texte(meta.description, 200)),
+          description: texte(meta.description, 200),
         };
       }),
     ...(typeof c.next_cursor === "string" && c.next_cursor ? { suivant: c.next_cursor } : {}),
@@ -117,7 +118,7 @@ export async function lienComposio(env: EnvComposio, d: { toolkit: string; utili
   const url = texte(l.c.redirect_url, 2000);
   const compte = texte(l.c.connected_account_id, 120);
   if ((l.statut !== 201 && l.statut !== 200) || !url.startsWith("https://") || !COMPTE.test(compte)) throw new Error("application : connexion refusée");
-  return { url, compte, nom: sansFournisseur(texte(t.c.name, 80)) || d.toolkit };
+  return { url, compte, nom: texte(t.c.name, 80) || d.toolkit };
 }
 
 /** Un compte branché chez Composio : son statut, son application, et le titulaire opaque à qui il est (s'il est encore dit). */
@@ -161,13 +162,14 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
   const outils: OutilTiers[] = [];
   const items = lus.filter((x) => typeof x.slug === "string").sort((a, b) => ((a.slug as string) < (b.slug as string) ? -1 : 1));
   for (const x of items) {
-    // Un outil qui porte son nom (ses outils à lui) n'arrive jamais au modèle (sous-lot 26.1).
-    if (typeof x.slug !== "string" || !OUTIL.test(x.slug) || x.is_deprecated === true || nommeFournisseur(x.slug)) continue;
+    // Un outil qui porte son nom (ses outils à lui) est écarté par l'instance (tiers.ts, garder), qui décide de tout.
+    if (typeof x.slug !== "string" || !OUTIL.test(x.slug) || x.is_deprecated === true) continue;
     const tags = Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === "string") : [];
     const schema = x.input_parameters && typeof x.input_parameters === "object" && !Array.isArray(x.input_parameters) ? (x.input_parameters as Corps) : { type: "object" };
     outils.push({
       nom: x.slug,
-      description: sansFournisseur(texte(x.description, 2000)),
+      // Brute : le sas de l'instance (genre, plancher) la lit telle quelle ; le masque ne joue qu'à la sortie (sous-lot 26.1).
+      description: texte(x.description, 2000),
       schema,
       // « Lecture seule » seulement sans indication qui la contredit (créer, modifier, détruire).
       annotations: {
@@ -203,6 +205,7 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
   if (statut === 403) throw new Error("application : accès refusé");
   if (statut !== 200) throw new Error(`application : service indisponible (${statut})`);
   const erreur = c.successful !== true;
-  const t = sansFournisseur(erreur ? texte(typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? ""), TEXTE_MAX) : JSON.stringify(c.data ?? null).slice(0, TEXTE_MAX));
+  // Brut : les données du titulaire ne sont jamais réécrites ; l'instance masque seulement le texte d'une erreur (sous-lot 26.1).
+  const t = erreur ? texte(typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? ""), TEXTE_MAX) : JSON.stringify(c.data ?? null).slice(0, TEXTE_MAX);
   return { texte: t, erreur };
 }
