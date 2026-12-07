@@ -183,6 +183,15 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     // Les reçus : tout ce qui n'est pas envoyé (archivés compris), sans les discussions ni les brouillons.
     // Depuis le début du jour de la période (comme avant le lot C4.5).
     const depuis = Date.parse(new Date(s.depuis).toISOString().slice(0, 10));
+    // Un mail du clone peut-être parti sans que le fournisseur l'ait confirmé (incertain, ou rejoué après un redémarrage) :
+    // son identifiant chez le fournisseur est cherché par son identifiant de message, une seule fois, cinq par lot au plus.
+    if (!recus)
+      for (const o of m.sql<{ id: number; message_id: string }>(
+        "SELECT id, message_id FROM sorties WHERE genre = 'mail' AND externe IS NULL AND message_id IS NOT NULL AND (etat = 'incertain' OR (etat = 'en_attente' AND essais > 0)) LIMIT 5",
+      )) {
+        const x = (await boite.lot(m, acces, { dossier: "envoyes", messageId: o.message_id }, { nombre: 1, corps: false })).mails[0];
+        m.sql("UPDATE sorties SET externe = ?, fil = ?, message_id = NULL WHERE id = ?", x?.id ?? null, x?.fil ?? null, o.id);
+      }
     const r = await boite.lot(m, acces, { dossier: recus ? "recus" : "envoyes", depuis }, { nombre: Math.min(LOT_INGESTION, max - s.lus), ...(s.page ? { page: s.page } : {}) });
     for (const x of r.mails) {
       // Un mail envoyé par le clone (ses sorties) : jamais extrait comme si le titulaire l'avait écrit.

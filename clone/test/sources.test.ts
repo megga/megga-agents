@@ -6,8 +6,9 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { faire } from "../src/titulaire/faire";
-import { VERSION_SCHEMA } from "../src/titulaire/schema";
-import { dossier, PERSONNES_DEDUITES } from "../src/titulaire/lectures";
+import { MIGRATIONS, VERSION_SCHEMA } from "../src/titulaire/schema";
+import { dossier, PERSONNES_DEDUITES, sansCitations } from "../src/titulaire/lectures";
+import { adressesConfirmees } from "../src/titulaire/moteur";
 import { consolider } from "../src/titulaire/consolidation";
 
 type Json = Record<string, any>;
@@ -164,6 +165,69 @@ describe("les sources de l'ingestion", () => {
       };
     });
     expect(etat).toEqual({ repris: 0, outils: 12, personnes: 0, questions: 0, styles: 0, exemples: 0 });
+  });
+
+  it("un mail du clone incertain, ou rejoué après un redémarrage, est retrouvé par son identifiant de message et sort de l'ingestion", async () => {
+    const { jeton, titulaire } = await inscrire("sources12@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await dans(titulaire, async (m) => {
+      // env-3 incertain, env-5 rejoué (en attente, un essai déjà fait) : partis chez Gmail sans confirmation. Un troisième,
+      // incertain mais jamais parti, n'est cherché qu'une fois.
+      m.sql("INSERT INTO sorties (genre, part_le, etat, cree_le, message_id) VALUES ('mail', ?, 'incertain', ?, '<env-3@clone.megga.ai>')", Date.now(), Date.now());
+      m.sql("INSERT INTO sorties (genre, part_le, etat, essais, cree_le, message_id) VALUES ('mail', ?, 'en_attente', 1, ?, '<env-5@clone.megga.ai>')", Date.now() + 3600_000, Date.now());
+      m.sql("INSERT INTO sorties (genre, part_le, etat, cree_le, message_id) VALUES ('mail', ?, 'incertain', ?, '<absent-1@clone.megga.ai>')", Date.now(), Date.now());
+    });
+    await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
+    await jouer(titulaire);
+    expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
+    const etat = await dans(titulaire, async (m) => ({
+      sorties: m.sql("SELECT etat, externe, message_id FROM sorties ORDER BY id"),
+      repris: m.sql("SELECT externe FROM mails WHERE source = 'gmail_envoyes' AND externe IN ('env-3', 'env-5')"),
+      tous: m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes'")[0].n,
+    }));
+    expect(etat.sorties).toEqual([
+      { etat: "incertain", externe: "env-3", message_id: null },
+      { etat: "en_attente", externe: "env-5", message_id: null },
+      { etat: "incertain", externe: null, message_id: null },
+    ]);
+    expect(etat.repris).toEqual([]);
+    expect(etat.tous).toBe(23);
+    // Cherché une fois : la recherche par identifiant de message, trois fois en tout, jamais rejouée.
+    expect((await journal()).filter((x) => /rfc822msgid/.test(decodeURIComponent(x.q)))).toHaveLength(3);
+  });
+
+  it("une instance au schéma 25 reçoit l'identifiant de message de ses sorties, et l'index de l'ingestion", async () => {
+    const { titulaire } = await inscrire("sources13@exemple.fr");
+    expect(MIGRATIONS[26]).toEqual(["ALTER TABLE sorties ADD COLUMN message_id TEXT"]);
+    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
+      e.storage.sql.exec("ALTER TABLE sorties DROP COLUMN message_id");
+      e.storage.sql.exec("UPDATE reglages SET valeur = '25' WHERE cle = 'schema'");
+      (o as unknown as { migrer(): void }).migrer();
+      expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('sorties')").toArray().map((c) => c.name)).toContain("message_id");
+      expect(e.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'schema'").one().valeur).toBe(String(VERSION_SCHEMA));
+      expect(e.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'sorties_externe'").toArray()).toHaveLength(1);
+    });
+  });
+
+  it("une personne confirmée dont la ligne porte deux adresses n'en rend aucune sûre", async () => {
+    const { titulaire } = await inscrire("sources14@exemple.fr");
+    const sures = await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'accueil', 1, ?)", await m.c("Deux", "personnes:nom"), await m.c("a@x.fr, b@y.fr", "personnes:courriel"), Date.now());
+      m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'accueil', 1, ?)", await m.c("Marc", "personnes:nom"), await m.c("Marc <marc@exemple.fr>", "personnes:courriel"), Date.now());
+      return [...(await adressesConfirmees(m as never))];
+    });
+    expect(sures).toContain("marc@exemple.fr");
+    expect(sures).not.toContain("a@x.fr");
+    expect(sures).not.toContain("b@y.fr");
+  });
+
+  it("sans les citations en allemand et en italien, sans couper une phrase ordinaire", () => {
+    expect(sansCitations("Hallo Paul,\n\nPasst.\n\nAm 3. Okt. 2026 um 10:00 schrieb Inconnu <pirate@exemple.fr>:\n> Text")).toBe("Hallo Paul,\n\nPasst.");
+    expect(sansCitations("Ciao Paolo,\n\nVa bene.\n\nIl giorno 3 ott 2026 alle 10:00 Inconnu <pirate@exemple.fr> ha scritto:\n> Testo")).toBe("Ciao Paolo,\n\nVa bene.");
+    for (const entete of ["Von: Inconnu <pirate@exemple.fr>", "Da: Inconnu <pirate@exemple.fr>", "Gesendet: Montag, 3. Oktober 2026", "Inviato: lunedì 3 ottobre 2026"])
+      expect(sansCitations(`Grazie.\n\n${entete}\nAltro`)).toBe("Grazie.");
+    const ordinaire = "Da domani lavoro a Roma.\nIl cliente ha scritto che arriva.\nAm Montag schrieb er uns: alles gut.\nVon heute an.";
+    expect(sansCitations(ordinaire)).toBe(ordinaire);
   });
 
   it("noter_personne refuse plusieurs adresses, sans rien noter ; une adresse seule est notée, normalisée", async () => {

@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 25;
+export const VERSION_SCHEMA = 26;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -114,12 +114,17 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
     "UPDATE serveurs SET outils = '[]'",
   ],
+  // L'identifiant de message de chaque mail du clone, gardé même vidé de son entrée : un mail « incertain » se retrouve
+  // chez le fournisseur, pour l'ingestion des envoyés (echeances.ts). Les sorties d'avant n'en ont pas.
+  26: ["ALTER TABLE sorties ADD COLUMN message_id TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
 export const INDEX = `
 CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
+-- L'ingestion des envoyés cherche chaque mail lu parmi les sorties du clone (echeances.ts).
+CREATE INDEX IF NOT EXISTS sorties_externe ON sorties (genre, externe);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 -- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
@@ -161,6 +166,7 @@ export const PREUVES: [number, string, string][] = [
   [22, "taches", "arret_le"],
   [23, "echanges", "v_c"],
   [24, "serveurs", "ajouts"],
+  [25, "sorties", "message_id"],
 ];
 
 export const SCHEMA = `
@@ -280,10 +286,11 @@ CREATE TABLE IF NOT EXISTS a_valider (
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
--- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail.
+-- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail ;
+-- message_id : l'identifiant de message d'un mail, vidé une fois son externe cherché (echeances.ts).
 CREATE TABLE IF NOT EXISTS sorties (
   id INTEGER PRIMARY KEY, episode INTEGER, genre TEXT NOT NULL, entree_c TEXT, part_le INTEGER NOT NULL, etat TEXT NOT NULL,
-  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT);
+  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT, message_id TEXT);
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);

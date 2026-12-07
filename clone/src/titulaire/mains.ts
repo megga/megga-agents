@@ -221,11 +221,12 @@ export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Prom
   };
   const part = Date.now() + FENETRE_ENVOI_MS;
   m.sql(
-    "INSERT INTO sorties (genre, entree_c, part_le, etat, cree_le, signature) VALUES ('mail', ?, ?, 'en_attente', ?, ?)",
+    "INSERT INTO sorties (genre, entree_c, part_le, etat, cree_le, signature, message_id) VALUES ('mail', ?, ?, 'en_attente', ?, ?, ?)",
     await m.c(JSON.stringify(mail), "sorties:entree"),
     part,
     Date.now(),
     signature(m),
+    messageId,
   );
   const id = m.dernier();
   noter(m);

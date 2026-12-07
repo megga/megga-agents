@@ -914,7 +914,8 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   // La recherche d'un mail parti par son identifiant de message (lot C4.2).
   const mid = (url.searchParams.get("q") ?? "").match(/rfc822msgid:(\S+)/)?.[1];
   if (url.pathname === "/gmail/v1/users/me/messages" && mid) {
-    const p = partis.get(mid);
+    // « env-3@clone.megga.ai » : un des envoyés de la boîte, parti du clone sans confirmation (sources.test.ts).
+    const p = partis.get(mid) ?? (/^env-\d+@clone\.megga\.ai$/.test(mid) ? { id: mid.split("@")[0] } : undefined);
     return json({ messages: p ? [{ id: p.id }] : [], resultSizeEstimate: p ? 1 : 0 });
   }
   // Les envoyés à une adresse (« in:sent to:… »).
