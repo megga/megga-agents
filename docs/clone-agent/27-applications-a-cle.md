@@ -1,0 +1,76 @@
+# 27. Les applications à clé d'API
+
+Sous-lot 26.4 du plan 26, repris par nous le 07.12.2026 (décision de Julien). Beaucoup d'applications ne se branchent que par une clé d'API. Les intégrations libres d'Activepieces (licence MIT) deviennent la seconde voie pour ces applications : le titulaire colle sa clé, nos Workers la passent à l'intégration le temps d'un appel. Les applications à bouton (OAuth) restent chez Composio.
+
+Ni Composio ni Activepieces ne sont nommés dans un texte vu par le client. Le client ne voit que le nom de l'application.
+
+## Le chemin d'un appel
+
+```
+instance du titulaire ──RPC──▶ relais ──RPC──▶ megga-clone-applications-a (Applications)
+      (clé chiffrée)          (contrôle,         (intégration chargée à la demande,
+                               journal court)     clé le temps d'un appel)
+```
+
+- `clone/commun/applications.ts` tient le catalogue (`APPLICATIONS_CLE`) : l'identifiant, le nom, la famille, le genre de clé (`SECRET_TEXT` ou `CUSTOM_AUTH`), les champs, le sujet donné au modèle, `lectureSeule`. Une application n'y entre qu'avec son intégration dans un Worker d'applications.
+- Un Worker d'applications par famille (`clone/applications/a.jsonc`, `familles/a.ts`). Seul le relais le lie (service binding `APPLICATIONS_A`, point d'entrée `Applications`) ; il n'a ni adresse publique (`workers_dev` et `preview_urls` à `false`), ni journal (`observability` coupée), ni secret. Sa sortie est filtrée : le code d'une intégration ne joint que les hôtes déclarés de sa famille (`ApplicationCle.hotes`), en https. `node:http` et `node:https` passent par le même `fetch` filtré dans workerd.
+- Le relais (`clone/relais/src/applications.ts`) refait chaque contrôle (nom d'action, forme de la clé, taille des arguments), ne laisse passer que les messages d'erreur connus, et ne journalise que `{application, appel, issue}`. Jamais la clé, jamais les arguments, jamais la réponse.
+
+## La clé du titulaire
+
+- Elle arrive par `POST /applications/cle` (`{application, cle}`) (refusée au niveau Strict), une fois l'application permise (`APPLICATIONS_CLE` : `ferme` aujourd'hui, `essai` pour la liste `APPLICATIONS_CLE_TITULAIRES`, `ouvert` pour tous).
+- `cleValide` refuse tout ce qui n'a pas exactement les champs de l'application, chacun de 8 à 500 lettres, chiffres, « _ » ou « - », et de la forme que l'application demande. Pour Stripe, seulement une clé restreinte (`rk_test_…` ou `rk_live_…`) : ses droits se règlent chez Stripe, alors qu'une clé secrète ouvre tout le compte.
+- Avant d'être gardée, elle est vérifiée chez l'éditeur par l'intégration (`auth.validate`, 20 s). Refusée : rien n'est gardé, le compteur `cles_refusees` monte, la réponse dit seulement « clé refusée par l'application ». Au-delà de 10 refus en 24 h, le titulaire reçoit « trop d'essais » (429). Une panne chez l'éditeur pendant la vérification n'est pas un refus : « application : injoignable » (502), rien n'est compté.
+- Gardée chiffrée dans `serveurs.connexion_c`, avec la clé de chiffrement du titulaire (AES-GCM, étiquette `serveurs:connexion`), comme les connexions des serveurs MCP. Ligne `k-<application>` dans la table des serveurs.
+- Relue et déchiffrée à chaque appel, passée au relais pour cet appel seul. Le Worker d'applications ne garde rien.
+- Une réponse 401 de l'éditeur efface la clé (`connexion_c` à `NULL`), passe la ligne à rebrancher, prévient le titulaire (« Stripe : la connexion est à refaire. ») et repose la carte de connexion. Un 403 rend « accès refusé » sans rien effacer.
+- Retirer l'application efface la ligne. Rien à révoquer chez l'éditeur : la clé appartient au titulaire, qui la retire chez lui.
+- Aucun morceau de la clé ne revient : le moteur remplace chaque valeur de la clé par `[clé]` dans les réponses et les messages d'erreur, et la console du Worker est coupée.
+
+## Le sas
+
+Chaque action devient un outil `t_…`, servi par `executerOutil` et le même sas que les serveurs MCP et Composio.
+
+- Le classement d'Activepieces (`READ`, `SEARCH`, `WRITE`, `DESTRUCTIVE`) devient les marques `readOnlyHint` et `destructiveHint`. `genreTiers` les lit comme celles de Composio : une lecture marquée passe encore par `lectureComposio` (le plancher de MEGGA), qui renvoie vers « engager » tout nom qui ressemble à un paiement, un remboursement, un virement, une suppression.
+- Les écritures et les destructions sont proposées au titulaire, jamais faites seules.
+- `lectureSeule` ne garde que les lectures, dans l'instance et dans le Worker, qui refuse lui-même toute action qui n'est ni lecture ni recherche. Stripe est en lecture seule, comme le service Stripe décidé le 23.11.2026 : `list_customers`, `get_invoice` et les autres lectures passent ; le solde, les remboursements, les virements et les paiements tombent sous le plancher et sont retirés.
+- Seulement les actions faites pour un agent quand l'intégration en a (`audience: "ai"`), jamais `custom_api_call` (un appel HTTP libre vers l'éditeur). Une action dont un champ obligatoire ne se remplit pas en JSON Schema (liste lue chez l'éditeur, fichier) n'est pas offerte.
+- Les résultats passent par la passerelle comme les autres : les noms propres sont pseudonymisés avant le modèle. Texte rendu au plus long : 20 000 caractères.
+- Une action sans réponse en 60 s, coupée par le réseau, ou un 408, 500, 502, 504 de l'éditeur, rend « incertain » : le modèle ne la refait pas.
+- Un identifiant donné par le modèle (champ `id` ou `…_id`) n'a que des lettres, des chiffres, « _ » et « - » : certaines intégrations le collent dans le chemin de la requête.
+- Une application à clé dont l'identifiant existe déjà dans le catalogue des serveurs MCP (aujourd'hui Stripe et Notion) n'est ni listée ni proposée : le catalogue passe d'abord. Les deux restent dans le Worker comme intégrations éprouvées.
+
+## Les intégrations portées
+
+| Application | Intégration | Clé | Accès |
+|---|---|---|---|
+| Stripe | `@activepieces/piece-stripe` 0.9.2 (paquet publié) | clé restreinte (`rk_…`) | lecture seule |
+| Notion | sources de la piece Notion 0.8.4, refaites ici | secret d'intégration interne | lecture ; écriture proposée |
+
+Notion publiée ne tourne pas dans workerd : `@notionhq/client` appelle `node-fetch`, et le cadre publié 0.32.0 n'exporte pas quatre noms que la piece lit (`AppConnectionType`, `isNil`, `MarkdownVariant`, `PieceCategory`) et perd le classement des actions. Les sources sont gardées dans `clone/applications/sources/notion/` (commit `ecf66c6bd89d2179c2d6898cfbb7c86eeb399ce4` d'Activepieces, sans les essais ni les traductions). Deux alias de wrangler suffisent :
+
+- `node-fetch` vers `src/fetch-natif.ts`, le `fetch` de workerd ;
+- `@activepieces/pieces-framework` vers `src/cadre.ts`, le cadre publié plus les quatre noms et un `createAction` qui garde `classification`.
+
+## Le démarrage
+
+Chaque intégration se charge à la demande (`import()` dans `familles/a.ts`), à son premier appel : le démarrage du Worker reste court quel que soit le nombre d'intégrations. Un Worker payant accepte 10 Mo compressés ; la taille fixe donc le nombre d'intégrations par famille.
+
+## Les licences
+
+`clone/outils/licences-applications.mjs` construit chaque famille avec le métafichier d'esbuild et liste les paquets vraiment pris. Il écrit `clone/applications/LICENCES.md` et `clone/applications/src/licences.ts` (les avis entiers, servis par `licences()` du Worker). Seules MIT, ISC, BSD-2, BSD-3, Apache-2.0 et 0BSD passent. Les paquets d'Activepieces n'ont pas de fichier de licence : leur avis est celui du dépôt d'origine (`sources/LICENSE-activepieces`), hors `packages/ee`, que nous n'utilisons pas. `--verifier` tourne dans les essais et échoue si l'un des deux fichiers n'est plus à jour.
+
+## Les dépendances
+
+Versions exactes dans `clone/package.json`, avec des `overrides` pour les dépendances d'Activepieces que `npm audit` signale. Une piece refaite depuis ses sources, comme Notion, se relit et se corrige ; une piece publiée déjà assemblée, non.
+
+## Le déploiement
+
+`deployer-clone.yml` déploie `applications/a.jsonc` avant le relais, qui le lie. Les essais construisent la famille (`npm run construire-applications`) et la font tourner dans vitest derrière de faux Stripe et Notion (`test/faux-modeles.js`). `test/applications-cle.test.ts` couvre le branchement, le refus, le plafond, la lecture seule (instance et Worker), la lecture et l'écriture proposée de Notion, le 401 et le 403, la panne, les identifiants piégés, le catalogue qui passe d'abord, l'interrupteur fermé de bout en bout, le retrait, la carte et les licences.
+
+## Ce qui attend
+
+- Les textes de la fenêtre de clé et les écrans de 26.8 : ceux de Julien. La carte de connexion porte `parCle: true` pour que l'app ouvre la fenêtre de clé au lieu du bouton.
+- Les logos viennent de la même adresse que ceux des autres applications : à confirmer.
+- La console : la carte `parCle` et la fenêtre de clé (26.8), avant toute ouverture.
+- Ouvrir `APPLICATIONS_CLE` en `essai`, puis en `ouvert` : décision de Julien.
