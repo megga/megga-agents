@@ -115,6 +115,8 @@ export interface MailLu {
   /** En millisecondes. */
   date: number;
   corps: string;
+  /** L'identifiant de message (« <…@…> ») ; absent d'un relais d'avant, ou d'un mail qui n'en a pas. */
+  messageId?: string;
 }
 
 /** Un événement lu dans Google Agenda. */

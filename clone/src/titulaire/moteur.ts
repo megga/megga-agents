@@ -940,8 +940,11 @@ export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
  */
 export async function adressesConfirmees(m: Magasin): Promise<Set<string>> {
   const sures = new Set<string>(adresses(await m.courriel()));
-  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL"))
-    for (const a of adresses(await m.d(p.courriel_c, "personnes:courriel"))) sures.add(a);
+  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL")) {
+    // Une adresse seule, ou rien : une ligne qui en porte plusieurs n'en rend aucune sûre.
+    const a = adresseSeule(await m.d(p.courriel_c, "personnes:courriel"));
+    if (a) sures.add(a);
+  }
   return sures;
 }
 

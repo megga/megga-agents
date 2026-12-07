@@ -13,6 +13,7 @@ import * as boite from "./boite";
 import { brancheDe, jetonsBoite } from "./comptes";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
+import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
 import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
@@ -141,6 +142,8 @@ export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye:
   const mails = await boite.fil(m, acces, fil);
   const i = mails.findIndex((x) => x.id === envoye);
   if (i <= 0) return null;
+  // Un mail envoyé par le clone n'est jamais sa réponse, ni un exemple de son style.
+  if (duClone(mails[i].messageId) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", envoye).length) return null;
   const nous = await moi(m);
   const de = (t: string) => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase();
   // Le mail reçu : d'un autre que le titulaire (ni ses adresses, ni celle d'où part sa réponse, un alias compris).

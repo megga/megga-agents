@@ -120,6 +120,8 @@ export const MIGRATIONS: Record<number, string[]> = {
 export const INDEX = `
 CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
+-- L'ingestion des envoyés cherche chaque mail lu parmi les sorties du clone (echeances.ts).
+CREATE INDEX IF NOT EXISTS sorties_externe ON sorties (genre, externe);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 -- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);

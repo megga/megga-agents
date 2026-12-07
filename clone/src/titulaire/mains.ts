@@ -203,6 +203,14 @@ export async function lireMail(m: Magasin, id: number): Promise<string> {
   return JSON.stringify({ id, de: lu.de, a: lu.a, sujet: lu.sujet, date: new Date(lu.date).toISOString(), corps: lu.corps });
 }
 
+/** Le domaine des identifiants de message des mails du clone. */
+const DOMAINE_MESSAGE = "clone.megga.ai";
+
+/** Un mail parti du clone, reconnu à son identifiant de message (« <…@clone.megga.ai> »). */
+export function duClone(messageId: string | undefined): boolean {
+  return !!messageId && messageId.replace(/[<>]/g, "").trim().toLowerCase().endsWith(`@${DOMAINE_MESSAGE}`);
+}
+
 /**
  * Un mail à envoyer : gardé dans sa fenêtre d'annulation, puis envoyé par l'alarme (partir). La réponse à un mail lu chez
  * Gmail reste dans son fil.
@@ -211,7 +219,7 @@ export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Prom
   await accesPour(m, "mail", true);
   const enReponse = e.en_reponse_a !== undefined ? gmailDe(m, e.en_reponse_a, e.gmail_reponse)?.externe : null;
   // Un identifiant de message propre à cet envoi : un nouvel essai vérifie d'abord chez Gmail qu'il n'est pas déjà parti.
-  const messageId = `<${crypto.randomUUID()}@clone.megga.ai>`;
+  const messageId = `<${crypto.randomUUID()}@${DOMAINE_MESSAGE}>`;
   const mail = {
     a: String(e.a ?? ""),
     sujet: String(e.sujet ?? "").slice(0, 500),
