@@ -73,14 +73,15 @@ export function LigneDossier({ href, actif, parDefaut = false, gauche, nom, sous
 /**
  * L'écran liste et dossier de la toile (ko-tete, ko-corps) : le titre en 46/54 sur toute la largeur, puis la liste de 440 dans
  * sa carte et le dossier à côté. Sur un cadre étroit, quand un élément est ouvert, le titre s'efface avec la liste. Ses
- * enfants : ListeDossiers et PlaceDossier, avec carte.
+ * enfants : ListeDossiers et PlaceDossier, avec carte. droite : ce qui se range à droite du titre (les onglets du Journal).
  */
-export function EcranDossiers({ titre, ouvert, children }: { titre: string; ouvert: boolean; children: React.ReactNode }) {
+export function EcranDossiers({ titre, ouvert, droite, children }: { titre: string; ouvert: boolean; droite?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="ko-ecran">
       <MarquePagePleine />
       <header className={"ko-tete " + (ouvert ? "@max-[1000px]:hidden" : "")}>
         <h1>{titre}</h1>
+        {droite && <div className="ko-tete-droite">{droite}</div>}
       </header>
       <div className="ko-corps @max-[1000px]:pt-0">{children}</div>
     </div>

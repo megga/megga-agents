@@ -6,7 +6,8 @@ import { useDemande } from "@/components/admin/demande";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { useNote } from "@/components/admin/note";
-import type { CatalogueForfaits, Forfait } from "@/lib/admin/atelier";
+import { DEVISES, ecrire, prixDe, type Devise } from "@/lib/admin/argent-devises";
+import type { CatalogueForfaits, Forfait, PrixDevises } from "@/lib/admin/atelier";
 import type { ChampErreur } from "@/lib/admin/champs";
 import { TA } from "@/lib/admin/textes";
 import { TAG } from "@/lib/admin/textes-argent";
@@ -16,34 +17,61 @@ import { TAG } from "@/lib/admin/textes-argent";
 // (tarifs.regler sur un périmètre complet) passe le tableau en modification, comme Tarifs : chaque forfait se change, un
 // forfait vide s'ajoute, Annuler à gauche, Enregistrer à droite, derrière une confirmation (PUT /api/admin/forfaits, qui
 // remplace le catalogue entier ; l'atelier le valide champ par champ et refuse de retirer un forfait pris).
+//
+// Plusieurs devises (toile, « Forfaits, prix par devise », 07.12.2026) : chaque forfait et sa recharge ont un prix saisi
+// pour chaque devise (CHF, EUR, USD), jamais converti ; une devise laissée vide n'a pas de prix. Le champ « Devise » du
+// catalogue n'est plus montré : un catalogue d'avant garde la sienne, son seul prix y reste jusqu'à ce que d'autres soient saisis.
 
-type Ligne = { id: string; nom: string; prix_mensuel: string; conversations: string; remise_annuelle: string; recharge_conversations: string; recharge_prix: string };
-type Cle = keyof Ligne;
+type Ligne = {
+  id: string; nom: string; conversations: string; remise_annuelle: string; recharge_conversations: string;
+  prix: Record<Devise, string>; recharge: Record<Devise, string>;
+};
+type Cle = "id" | "nom" | "conversations" | "remise_annuelle" | "recharge_conversations" | `prix_${Devise}` | `recharge_${Devise}`;
 
 const texte = (n: number | null | undefined) => (n == null ? "" : String(n));
 const nombre = (s: string) => (s.trim() === "" ? undefined : Number(s));
-const VIDE: Ligne = { id: "", nom: "", prix_mensuel: "", conversations: "", remise_annuelle: "", recharge_conversations: "", recharge_prix: "" };
+const parDevise = (f: (d: Devise) => string) => Object.fromEntries(DEVISES.map((d) => [d, f(d)])) as Record<Devise, string>;
+const VIDE: Ligne = { id: "", nom: "", conversations: "", remise_annuelle: "", recharge_conversations: "", prix: parDevise(() => ""), recharge: parDevise(() => "") };
 
-const ligneDe = (f: Forfait): Ligne => ({
-  id: f.id, nom: f.nom, prix_mensuel: texte(f.prix_mensuel), conversations: texte(f.conversations), remise_annuelle: texte(f.remise_annuelle),
-  recharge_conversations: texte(f.recharge?.conversations), recharge_prix: texte(f.recharge?.prix),
-});
+const lire = (l: Ligne, c: Cle): string => {
+  if (c.startsWith("prix_")) return l.prix[c.slice(5) as Devise];
+  if (c.startsWith("recharge_") && c !== "recharge_conversations") return l.recharge[c.slice(9) as Devise];
+  return l[c as "id"];
+};
+const poser = (l: Ligne, c: Cle, v: string): Ligne => {
+  if (c.startsWith("prix_")) return { ...l, prix: { ...l.prix, [c.slice(5)]: v } };
+  if (c.startsWith("recharge_") && c !== "recharge_conversations") return { ...l, recharge: { ...l.recharge, [c.slice(9)]: v } };
+  return { ...l, [c]: v };
+};
+
+const ligneDe = (f: Forfait, devise: string): Ligne => {
+  const prix = prixDe(f, f.prix_mensuel, devise);
+  const recharge = prixDe(f.recharge, f.recharge?.prix, devise);
+  return {
+    id: f.id, nom: f.nom, conversations: texte(f.conversations), remise_annuelle: texte(f.remise_annuelle),
+    recharge_conversations: texte(f.recharge?.conversations), prix: parDevise((d) => texte(prix[d])), recharge: parDevise((d) => texte(recharge[d])),
+  };
+};
 
 const COLONNES: { cle: Cle; titre: string; nombre: boolean }[] = [
   { cle: "id", titre: TA.identifiant, nombre: false },
   { cle: "nom", titre: TA.nomForfait, nombre: false },
-  { cle: "prix_mensuel", titre: TA.prixMensuel, nombre: true },
+  ...DEVISES.map((d) => ({ cle: `prix_${d}` as Cle, titre: TAG.parMois(d), nombre: true })),
   { cle: "conversations", titre: TA.conversations, nombre: true },
   { cle: "remise_annuelle", titre: TA.remiseAnnuelle, nombre: true },
   { cle: "recharge_conversations", titre: TA.rechargeConversations, nombre: true },
-  { cle: "recharge_prix", titre: TA.rechargePrix, nombre: true },
+  ...DEVISES.map((d) => ({ cle: `recharge_${d}` as Cle, titre: TAG.rechargeEn(d), nombre: true })),
 ];
+
+/** Les prix saisis : une devise vide n'en a pas. */
+const prixSaisis = (p: Record<Devise, string>): PrixDevises =>
+  Object.fromEntries(DEVISES.flatMap((d) => (p[d].trim() === "" ? [] : [[d, Number(p[d])]])));
 
 export type ResumeForfaits = {
   /** « Multiple visé ×5, remise à l'année 15 % », ou le multiple seul si les remises diffèrent. */
   lib: string;
-  /** La recharge commune à tous les forfaits, et quand elle est proposée ; null si elle diffère ou manque. */
-  recharge: { conversations: string; prix: string; sous: string } | null;
+  /** La recharge commune à tous les forfaits, son prix écrit dans chaque devise, et quand elle est proposée ; null si elle diffère ou manque. */
+  recharge: { conversations: string; prix: Partial<Record<Devise, string>>; sous: string } | null;
 };
 
 export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
@@ -58,7 +86,6 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
   const dire = useNote();
   const { demander, fenetre } = useDemande();
   const [edition, setEdition] = useState(false);
-  const [devise, setDevise] = useState(catalogue.devise);
   const [multiplicateur, setMultiplicateur] = useState(texte(catalogue.multiplicateur));
   const [retour, setRetour] = useState(catalogue.retour_paiement ?? "");
   const [lignes, setLignes] = useState<Ligne[]>([]);
@@ -66,31 +93,36 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
   const [envoi, setEnvoi] = useState(false);
 
   const ouvrir = () => {
-    setDevise(catalogue.devise);
     setMultiplicateur(texte(catalogue.multiplicateur));
     setRetour(catalogue.retour_paiement ?? "");
-    setLignes([...catalogue.forfaits.map(ligneDe), { ...VIDE }]);
+    setLignes([...catalogue.forfaits.map((f) => ligneDe(f, catalogue.devise)), { ...VIDE }]);
     setRefus(null);
     setEdition(true);
   };
-  const changer = (i: number, cle: Cle, v: string) => setLignes((l) => l.map((x, j) => (j === i ? { ...x, [cle]: v } : x)));
+  const changer = (i: number, cle: Cle, v: string) => setLignes((l) => l.map((x, j) => (j === i ? poser(x, cle, v) : x)));
 
   async function enregistrer() {
     setEnvoi(true);
     setRefus(null);
     // Une ligne laissée vide (le forfait ajouté sans rien) ne part pas.
-    const pleines = lignes.filter((l) => Object.values(l).some((v) => v.trim() !== ""));
+    const pleines = lignes.filter((l) => COLONNES.some((c) => lire(l, c.cle).trim() !== ""));
+    // L'ancien prix suit celui de la devise du catalogue (les lecteurs d'avant) : l'atelier l'y reporte aussi.
+    const ancien = (p: PrixDevises) => p[catalogue.devise as Devise] ?? 0;
     try {
       await envoyer<CatalogueForfaits>("/api/admin/forfaits", "PUT", {
-        devise: devise.trim(),
+        devise: catalogue.devise,
         multiplicateur: nombre(multiplicateur),
         ...(retour.trim() ? { retour_paiement: retour.trim() } : {}),
-        forfaits: pleines.map((l) => ({
-          id: l.id.trim(), nom: l.nom.trim(), prix_mensuel: nombre(l.prix_mensuel), conversations: nombre(l.conversations),
-          remise_annuelle: nombre(l.remise_annuelle) ?? 0,
-          recharge: l.recharge_conversations.trim() || l.recharge_prix.trim()
-            ? { conversations: nombre(l.recharge_conversations), prix: nombre(l.recharge_prix) } : null,
-        })),
+        forfaits: pleines.map((l) => {
+          const prix = prixSaisis(l.prix);
+          const recharge = prixSaisis(l.recharge);
+          return {
+            id: l.id.trim(), nom: l.nom.trim(), prix_mensuel: ancien(prix), prix_devises: prix, conversations: nombre(l.conversations),
+            remise_annuelle: nombre(l.remise_annuelle) ?? 0,
+            recharge: l.recharge_conversations.trim() || Object.keys(recharge).length
+              ? { conversations: nombre(l.recharge_conversations), prix: ancien(recharge), prix_devises: recharge } : null,
+          };
+        }),
       });
       setEdition(false);
       dire(TA.forfaitsEnregistres);
@@ -120,9 +152,6 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
         </div>
         {edition ? (
           <div className="ag-kp">
-            <label className="ag-k"><span className="lib">{TA.devise}</span>
-              <input className="ag-saisie-note" value={devise} maxLength={3} autoComplete="off" onChange={(e) => setDevise(e.target.value.toUpperCase())} />
-            </label>
             <label className="ag-k"><span className="lib">{TA.multiplicateur}</span>
               <input className="ag-saisie-note" inputMode="decimal" value={multiplicateur} onChange={(e) => setMultiplicateur(e.target.value)} />
             </label>
@@ -134,9 +163,11 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
           <>
             <span className="ag-lib">{resume.lib}</span>
             {resume.recharge && (
-              <div className="ag-kp">
+              <div className="ag-kp ag-kp5">
                 <div className="ag-k"><span className="lib">{TAG.rechargeEnConversations}</span><b>{resume.recharge.conversations}</b></div>
-                <div className="ag-k"><span className="lib">{TAG.prix}</span><b>{resume.recharge.prix}</b></div>
+                {DEVISES.map((d) => (
+                  <div key={d} className="ag-k"><span className="lib">{d}</span><b>{resume.recharge!.prix[d] ?? TA.inconnu}</b></div>
+                ))}
                 <div className="ag-k"><span className="lib">{TAG.proposee}</span><b>{resume.recharge.sous}</b></div>
               </div>
             )}
@@ -154,7 +185,7 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
                   <div key={i} className="contents">
                     {COLONNES.map((c) => (
                       <span key={c.cle} className={c.nombre ? "d" : undefined}>
-                        <input aria-label={c.titre} inputMode={c.nombre ? "decimal" : undefined} autoComplete="off" value={l[c.cle]}
+                        <input aria-label={c.titre} inputMode={c.nombre ? "decimal" : undefined} autoComplete="off" value={lire(l, c.cle)}
                           className={c.nombre ? undefined : "gauche"} onChange={(e) => changer(i, c.cle, e.target.value)} />
                       </span>
                     ))}
@@ -169,15 +200,18 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
           </>
         ) : (
           <div className="ag-defile">
-            <div className="ag-tab2 ag-e">
+            <div className="ag-tab2 ag-e6">
               <span className="t">{TA.entreprises}</span>
-              <span className="t d">{TA.prixMensuel}</span>
+              {DEVISES.map((d) => <span key={d} className="t d">{TAG.parMois(d)}</span>)}
               <span className="t d">{TA.conversations}</span>
               <span className="t d">{TA.clients}</span>
               {catalogue.forfaits.map((f) => (
                 <div key={f.id} className="contents">
                   <b>{f.nom}</b>
-                  <span className="d">{TA.montantEn(f.prix_mensuel, catalogue.devise)}</span>
+                  {DEVISES.map((d) => {
+                    const p = prixDe(f, f.prix_mensuel, catalogue.devise)[d];
+                    return <span key={d} className="d">{p === undefined ? TA.inconnu : ecrire(p, Number.isInteger(p) ? 0 : 2)}</span>;
+                  })}
                   <span className="d">{TA.nombre(f.conversations)}</span>
                   <span className="d">{TA.nombre(abonnes[f.id] ?? 0)}</span>
                 </div>

@@ -834,7 +834,7 @@ def preparer(url: str) -> None:
 # export. Un essai vérifie qu'aucune table de l'atelier n'est oubliée ici (tests/test_atelier_base.py).
 TABLES_D_AILLEURS = {nom: "atelier.tables" for nom in (
     "megga_abonnements", "megga_recharges", "megga_alertes_etats", "megga_parrainage_codes", "megga_parrainages",
-    "megga_stripe_evenements")}
+    "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos", "megga_factures")}
 
 
 def preparer_d_ailleurs(url: str, noms) -> list[str]:
@@ -2086,6 +2086,15 @@ class Journal:
                                .order_by(t.c.quand.desc()).limit(limite))
             return [dict(l._mapping) for l in lignes]
 
+    def evenements(self, genre: str, depuis: float, limite: int = 100) -> list[dict]:
+        """Les entrées d'un genre depuis `depuis`, la plus récente d'abord, avec leur clé (id) : le relevé les donne à la porte,
+        qui les range une seule fois chacune au journal central (porte/src/journal.js)."""
+        t = self._t
+        with self._e.connect() as c:
+            lignes = c.execute(select(t.c.id, t.c.quand, t.c.detail).where(t.c.genre == genre, t.c.quand >= depuis)
+                               .order_by(t.c.quand.desc()).limit(limite))
+            return [dict(l._mapping) for l in lignes]
+
 
 class Fil:
     """Le fil de chaque conversation, tel que la personne l'a vécu (table megga_fil).
@@ -2511,7 +2520,15 @@ class Ordres:
 
 class JournalPilotage:
     """Le journal du pilotage (table megga_pilotage), des deux côtés : chaque ordre et ce qu'il devient,
-    chaque clé enregistrée ou révoquée, chaque accord du client. Jamais de conversation."""
+    chaque clé enregistrée ou révoquée, chaque accord du client. Jamais de conversation.
+
+    Depuis le 06.12.2026, qui a agi (l'identifiant du membre de la console, vide pour le moteur ou une ligne d'avant) et un
+    détail en champs séparés (donnees, JSON) ; detail reste la phrase d'avant, que les lignes anciennes gardent seule. L'atelier
+    lit ce journal pour tous les clients à la fois (lire_tous, compter), l'onglet Moteur du journal de la console."""
+
+    # Le résultat d'un événement, tel que l'onglet Moteur le filtre : refusé (ou en échec chez l'installation), expiré, sinon réussi.
+    REFUSES = ("refuse", "echec")
+    EXPIRES = ("expire",)
 
     def __init__(self, url: str):
         self._e, self._t = _table(
@@ -2523,12 +2540,75 @@ class JournalPilotage:
             Column("numero", Integer, nullable=True),
             Column("evenement", String(30), nullable=False),
             Column("detail", String(300), nullable=False, default=""),
+            # Ajoutées le 06.12.2026, vides pour les lignes d'avant (_completer les ajoute à une table déjà là).
+            Column("qui", String(64), nullable=True),
+            Column("donnees", Text, nullable=True, info={"json": True}),
         )
 
-    def noter(self, client: str, evenement: str, numero: int | None = None, detail: str = "", quand: float | None = None) -> None:
+    def noter(self, client: str, evenement: str, numero: int | None = None, detail: str = "", quand: float | None = None,
+              qui: str | None = None, donnees: dict | None = None) -> None:
+        # Un détail démesuré n'est pas coupé (un JSON coupé serait illisible) : il n'est pas gardé, la phrase reste.
+        lu = json.dumps(donnees, ensure_ascii=False) if donnees else None
         with ecriture(self._e) as c:
             c.execute(insert(self._t).values(id=uuid.uuid4().hex, quand=time.time() if quand is None else quand, client=client,
-                                             numero=numero, evenement=evenement[:30], detail=str(detail)[:300]))
+                                             numero=numero, evenement=evenement[:30], detail=str(detail)[:300],
+                                             qui=qui[:64] if qui else None, donnees=lu if lu and len(lu) <= 2000 else None))
+
+    def _resultat(self):
+        t = self._t
+        from sqlalchemy import case
+
+        return case((t.c.evenement.in_(self.REFUSES), "refuse"), (t.c.evenement.in_(self.EXPIRES), "expire"), else_="ok")
+
+    def _filtres(self, depuis: float | None, jusqu_a: float | None, clients: list[str] | None, perimetre: list[str] | None,
+                 membre: str | None, resultats: list[str] | None) -> list:
+        """Les conditions de l'onglet Moteur. perimetre (avec membre) : un membre limité à une liste voit ses clients et ses
+        propres gestes ; clients : la sélection (vide, rien) ; resultats : ok, refuse, expire."""
+        t = self._t
+        f = []
+        if depuis is not None:
+            f.append(t.c.quand >= depuis)
+        if jusqu_a is not None:
+            f.append(t.c.quand < jusqu_a)
+        if clients is not None:
+            f.append(t.c.client.in_(clients) if clients else text("1 = 0"))
+        if perimetre is not None:
+            ou = ([t.c.client.in_(perimetre)] if perimetre else []) + ([t.c.qui == membre] if membre else [])
+            f.append(or_(*ou) if ou else text("1 = 0"))
+        if resultats is not None and set(resultats) != {"ok", "refuse", "expire"}:
+            f.append(self._resultat().in_(resultats) if resultats else text("1 = 0"))
+        return f
+
+    def lire_tous(self, limite: int, **filtres) -> tuple[list[dict], int]:
+        """Les `limite` événements les plus récents de tous les clients (filtres : voir _filtres), et leur nombre total."""
+        t = self._t
+        f = self._filtres(**filtres)
+        with self._e.connect() as c:
+            total = c.execute(select(func.count()).select_from(t).where(*f)).scalar_one()
+            lignes = c.execute(select(t, self._resultat().label("resultat")).where(*f)
+                               .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)) if limite else []
+            return [dict(l._mapping) for l in lignes], int(total)
+
+    def compter(self, bornes: list[float], **filtres) -> list[int]:
+        """Le nombre d'événements entre chaque paire de bornes successives (des instants croissants, en secondes)."""
+        if len(bornes) < 2:
+            return []
+        from sqlalchemy import case
+
+        t = self._t
+        sommes = [func.sum(case((and_(t.c.quand >= a, t.c.quand < b), 1), else_=0)) for a, b in zip(bornes, bornes[1:])]
+        with self._e.connect() as c:
+            return [int(n or 0) for n in c.execute(select(*sommes).where(*self._filtres(**filtres))).one()]
+
+    def des_ordres(self, paires: set[tuple[str, int]]) -> list[dict]:
+        """Tous les événements de ces ordres (client, numéro), le plus ancien d'abord : la vie de chacun, pour le dossier."""
+        if not paires:
+            return []
+        t = self._t
+        with self._e.connect() as c:
+            lignes = c.execute(select(t).where(or_(*[and_(t.c.client == cl, t.c.numero == n) for cl, n in paires]))
+                               .order_by(t.c.quand, t.c.id))
+            return [dict(l._mapping) for l in lignes]
 
     def lire(self, client: str, limite: int = 50) -> list[dict]:
         """Les derniers événements, le plus récent d'abord."""

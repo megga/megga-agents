@@ -35,6 +35,8 @@ export function sansNomDeService<T>(lecture: Promise<T>): Promise<T> {
 export const atelierEntreprises = {
   parrainage: (id: string) => lire<Corps>(`${c(id)}/parrainage`),
   changerCodeParrainage: (id: string) => ecrire<Corps>(`${c(id)}/parrainage/code`, "POST"),
+  /** Rattacher le client à un parrain par son code (PUT /clients/{id}/parrain), tant qu'il n'a ni parrain ni paiement. */
+  rattacherParrain: (id: string, code: string) => ecrire<Corps>(`${c(id)}/parrain`, "PUT", { code }),
   applications: (id: string) => sansNomDeService(lire<Corps>(`${c(id)}/outils`)).then(applicationsDe),
   lienApplication: (id: string, outil: string) =>
     sansNomDeService(ecrire<{ client: string; outil: string; lien: string; expire?: unknown }>(`${c(id)}/outils/${encodeURIComponent(outil)}/lien`, "POST", {})),

@@ -48,7 +48,8 @@ Routes :
   GET  /interne/rappels/{personne}   ses rappels en attente (jeton INTERNE_TOKEN)
   POST /interne/rappels/annuler      {personne, id} annule l'un d'eux (jeton INTERNE_TOKEN)
   GET  /interne/suivi[?depuis=]                 volumes, modèles, échecs (jeton INTERNE_TOKEN)
-  GET  /interne/releve[?jours=]                 le relevé chiffré, jour par jour, sans texte ni numéro (jeton INTERNE_TOKEN)
+  GET  /interne/releve[?jours=]                 le relevé chiffré, jour par jour, sans texte ni numéro, et les envois refusés
+                                                (code et titre de Meta) (jeton INTERNE_TOKEN)
   GET  /interne/suivi/conversations[?limite=]   les personnes qui ont écrit
   GET  /interne/suivi/conversations/{personne}  ses derniers messages, reçus et envoyés
   GET  /interne/suivi/alertes[?depuis=]         les échecs récents
@@ -1021,6 +1022,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         valeurs = {j: {g: await asyncio.to_thread(journal.valeurs, g, debut, fin) for g in suivi_agent.DELAIS} for j, debut, fin in jours}
         attente = await asyncio.to_thread(rappels.en_attente) if rappels is not None else 0
         releve = suivi_agent.releve(conf, tours, journaux, jours, attente, version_image.carte(), valeurs)
+        # Les envois refusés par Meta de la période, chacun avec sa clé : la porte les range au journal central du moteur.
+        releve["envois_refuses"] = suivi_agent.envois_refuses(await asyncio.to_thread(journal.evenements, "envoi_refuse", jours[0][1], 100))
         if sous_litestream:  # les SLI de la base du jour (plan, 5.12) : des nombres seulement
             base = base_locale.RELEVE.carte()
             with contextlib.suppress(Exception):

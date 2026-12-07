@@ -8,7 +8,7 @@ import { TA } from "@/lib/admin/textes";
 import { adresseJournal, nombreDeFiltres, PERIODES, type ParamsJournal, type Periode, type Resultat } from "./adresse";
 
 // Le haut de la liste du journal (toile Console MEGGA, Journal.dc.html, .kj-haut) : la recherche, puis le bouton Filtres et son
-// panneau (Résultat, Période, Client). Le texte cherché part dans l'adresse (?q=) un instant après la frappe ; les filtres, à
+// panneau (Résultat, Période, Client ; dans le Moteur, Résultat compte aussi Expiré et Client devient Entreprise). Le texte cherché part dans l'adresse (?q=) un instant après la frappe ; les filtres, à
 // Appliquer. L'un comme l'autre ramènent à la première page et ferment le geste ouvert ; le reste de l'adresse demeure. Rien ne
 // part tant que le texte est celui de l'adresse : au retour sur une page que la console gardait cachée (ses effets se
 // rejouent), le geste ouvert et la page restent. Une adresse changée d'ailleurs (le rail, un lien) se reprend.
@@ -17,7 +17,7 @@ export type ClientFiltre = { cle: string; nom: string; mono: boolean };
 
 const NOMS_PERIODES: Record<Periode, string> = { 1: TA.aujourdhui, 7: TA.periode7j, 30: TA.periode30j };
 
-export function OutilsJournal({ p, clients }: { p: ParamsJournal; clients: ClientFiltre[] }) {
+export function OutilsJournal({ p, clients, moteur = false }: { p: ParamsJournal; clients: ClientFiltre[]; moteur?: boolean }) {
   const router = useRouter();
   const [texte, setTexte] = useState(p.q);
   const [qVu, setQVu] = useState(p.q);
@@ -42,14 +42,14 @@ export function OutilsJournal({ p, clients }: { p: ParamsJournal; clients: Clien
         <span className="sr-only">{TA.chercherGeste}</span>
         <input type="search" autoComplete="off" spellCheck={false} placeholder={TA.chercherGeste} value={texte} onChange={(e) => setTexte(e.target.value)} />
       </label>
-      <FiltresJournal p={p} clients={clients} onAppliquer={(f) => router.push(adresseJournal({ ...p, ...f, p: 1, g: null }), { scroll: false })} />
+      <FiltresJournal p={p} clients={clients} moteur={moteur} onAppliquer={(f) => router.push(adresseJournal({ ...p, ...f, p: 1, g: null }), { scroll: false })} />
     </div>
   );
 }
 
 type Choix = Pick<ParamsJournal, "res" | "per" | "cli">;
 
-function FiltresJournal({ p, clients, onAppliquer }: { p: ParamsJournal; clients: ClientFiltre[]; onAppliquer: (c: Choix) => void }) {
+function FiltresJournal({ p, clients, moteur, onAppliquer }: { p: ParamsJournal; clients: ClientFiltre[]; moteur: boolean; onAppliquer: (c: Choix) => void }) {
   const [ouvert, setOuvert] = useState(false);
   const [brouillon, setBrouillon] = useState<Choix>({ res: p.res, per: p.per, cli: p.cli });
   const [cherche, setCherche] = useState("");
@@ -63,6 +63,7 @@ function FiltresJournal({ p, clients, onAppliquer }: { p: ParamsJournal; clients
   const resultats: { cle: Resultat; nom: string }[] = [
     { cle: "ok", nom: TA.reussi },
     { cle: "refuse", nom: TA.refuseCourt },
+    ...(moteur ? [{ cle: "expire" as const, nom: TA.expireCourt }] : []),
   ];
   const motif = cherche.trim().toLocaleLowerCase("fr");
   const vus = motif ? clients.filter((c) => c.nom.toLocaleLowerCase("fr").includes(motif)) : clients;
@@ -109,7 +110,7 @@ function FiltresJournal({ p, clients, onAppliquer }: { p: ParamsJournal; clients
             </div>
             {clients.length > 0 && (
               <div className="kf-grp">
-                <span className="ko-et" id="kj-clients">{TA.client}</span>
+                <span className="ko-et" id="kj-clients">{moteur ? TA.entreprise : TA.client}</span>
                 <div className="kj-pays">
                   <input
                     className="kj-pays-cherche"
@@ -131,7 +132,7 @@ function FiltresJournal({ p, clients, onAppliquer }: { p: ParamsJournal; clients
                         </button>
                       );
                     })}
-                    {vus.length === 0 && <p className="kj-pays-vide">{TA.aucunClient}</p>}
+                    {vus.length === 0 && <p className="kj-pays-vide">{moteur ? TA.aucuneEntreprise : TA.aucunClient}</p>}
                   </div>
                 </div>
               </div>

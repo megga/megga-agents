@@ -43,7 +43,7 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, zone_de, canal, vers
         megga(qui)
         hors_porte(qui, ident)
         try:
-            empreinte = canal.enregistrer(ident, corps.get("cle_publique"))
+            empreinte = canal.enregistrer(ident, corps.get("cle_publique"), qui.membre)
         except pilotages.PilotageRefuse as e:
             raise Refus(400, str(e)) from e
         return {"client": ident, "cle": empreinte}
@@ -52,7 +52,7 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, zone_de, canal, vers
     def revoquer_installation(ident: str, qui=Depends(identite)):
         megga(qui)
         hors_porte(qui, ident)
-        return {"client": ident, "revoquee": canal.revoquer(ident)}
+        return {"client": ident, "revoquee": canal.revoquer(ident, qui.membre)}
 
     @r.post("/clients/{ident}/installation/image", status_code=201)
     async def proposer_image(ident: str, qui=Depends(identite), corps: dict = Body(...)):
@@ -67,6 +67,6 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, zone_de, canal, vers
         if canal.cle is None:
             raise Refus(503, "clé de pilotage absente : l'atelier ne peut pas signer d'ordre (scripts/pilotage.py poser)")
         async with verrous[ident]:
-            ordre = await bd(canal.deposer, ident, "image", contenu, qui.role)
+            ordre = await bd(canal.deposer, ident, "image", contenu, qui.role, qui.membre)
         return {"client": ident, "ordre": ordre["numero"], **contenu}
 

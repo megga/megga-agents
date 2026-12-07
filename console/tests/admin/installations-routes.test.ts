@@ -111,7 +111,8 @@ describe("l'installation d'un client", () => {
   it("enregistrer la clé publique : elle part à l'atelier, le journal n'en garde rien", async () => {
     const r = await appeler(enregistrer, "PUT", CHALET, "exploitant", { cle_publique: CLE_PUBLIQUE, autre: 1 });
     expect([r.status, await r.json()]).toEqual([200, { client: "chalet-essai", cle: "263dfa8b264b31a1" }]);
-    expect(simule.enregistrerInstallation.mock.calls).toEqual([["chalet-essai", { cle_publique: CLE_PUBLIQUE }]]);
+    // L'identifiant du membre part avec la demande : le journal du moteur le note (X-Megga-Membre).
+    expect(simule.enregistrerInstallation.mock.calls).toEqual([["chalet-essai", { cle_publique: CLE_PUBLIQUE }, "exploitant"]]);
     expect((await journal()).map((l) => [l.action, l.cible, l.resultat, l.detail])).toEqual([["installation.enregistree", "client:chalet-essai", "ok", null]]);
     expect(await tableJournal()).not.toContain("cleDePilotage");
   });
@@ -119,13 +120,14 @@ describe("l'installation d'un client", () => {
   it("révoquer la clé ; la réponse de l'atelier", async () => {
     const r = await appeler(revoquer, "DELETE", CHALET, "exploitant");
     expect([r.status, await r.json()]).toEqual([200, { client: "chalet-essai", revoquee: true }]);
+    expect(simule.revoquerInstallation.mock.calls).toEqual([["chalet-essai", "exploitant"]]);
     expect((await journal()).map((l) => [l.action, l.resultat, l.detail])).toEqual([["installation.revoquee", "ok", null]]);
   });
 
   it("proposer une image : la version et l'image partent, et se notent", async () => {
     const r = await appeler(proposerImage, "POST", CHALET, "exploitant", { version: "0.3.0", image: IMAGE, ordre: 9 });
     expect([r.status, await r.json()]).toEqual([201, { client: "chalet-essai", ordre: 3, version: "0.3.0", image: IMAGE }]);
-    expect(simule.proposerImage.mock.calls).toEqual([["chalet-essai", { version: "0.3.0", image: IMAGE }]]);
+    expect(simule.proposerImage.mock.calls).toEqual([["chalet-essai", { version: "0.3.0", image: IMAGE }, "exploitant"]]);
     expect((await journal()).map((l) => [l.action, l.resultat, l.detail])).toEqual([["installation.image", "ok", { version: "0.3.0", image: IMAGE }]]);
   });
 
@@ -134,7 +136,7 @@ describe("l'installation d'un client", () => {
     simule.proposerImage.mockRejectedValueOnce(new RefusChamps(400, phrase));
     const r = await appeler(proposerImage, "POST", CHALET, "exploitant", { version: "v3", image: "docker.io/autre:latest" });
     expect([r.status, await r.json()]).toEqual([400, { erreur: phrase }]);
-    expect(simule.proposerImage.mock.calls).toEqual([["chalet-essai", { version: "v3", image: "docker.io/autre:latest" }]]);
+    expect(simule.proposerImage.mock.calls).toEqual([["chalet-essai", { version: "v3", image: "docker.io/autre:latest" }, "exploitant"]]);
     expect((await journal()).map((l) => [l.resultat, l.detail])).toEqual([["refuse 400", { version: "v3", image: "docker.io/autre:latest" }]]);
   });
 

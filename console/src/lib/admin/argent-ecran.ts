@@ -31,40 +31,64 @@ export function vuesOuvertes(a: Acces, branches: boolean): Record<Qui, VueArgent
   };
 }
 
-/** L'adresse d'une vue d'un côté : /admin/argent pour le mois, /admin/argent/<vue> sinon ; ?qui=clones pour les clones. */
-export function adresseArgent(vue: VueArgent, qui: Qui): string {
-  return (vue === "mois" ? "/admin/argent" : `/admin/argent/${vue}`) + (qui === "clones" ? "?qui=clones" : "");
+/**
+ * L'adresse d'une vue d'un côté : /admin/argent pour le mois, /admin/argent/<vue> sinon ; ?qui=clones pour les clones. La
+ * devise de lecture choisie (?devise=EUR) suit d'une vue à l'autre ; CHF, celle par défaut, n'écrit rien.
+ */
+export function adresseArgent(vue: VueArgent, qui: Qui, devise?: string | null): string {
+  const q = [...(qui === "clones" ? ["qui=clones"] : []), ...(devise && devise !== "CHF" ? [`devise=${encodeURIComponent(devise)}`] : [])];
+  return (vue === "mois" ? "/admin/argent" : `/admin/argent/${vue}`) + (q.length ? `?${q.join("&")}` : "");
 }
+
+/** Le mois lu dans une devise (la liste « Devise de lecture »). */
+export const adresseLecture = (qui: Qui, devise: string) => adresseArgent("mois", qui, devise);
 
 /**
  * La vue demandée, si elle est ouverte de ce côté ; sinon l'adresse où aller : la même vue de l'autre côté, puis la première
  * vue ouverte d'un côté (celui demandé d'abord). null : rien d'ouvert, la page n'existe pas pour ce membre.
  */
-export function routeArgent(ouvertes: Record<Qui, VueArgent[]>, vue: VueArgent, qui: Qui): { vue: VueArgent; qui: Qui } | { vers: string } | null {
+export function routeArgent(
+  ouvertes: Record<Qui, VueArgent[]>, vue: VueArgent, qui: Qui, devise?: string | null,
+): { vue: VueArgent; qui: Qui } | { vers: string } | null {
   if (ouvertes[qui].includes(vue)) return { vue, qui };
   const autre: Qui = qui === "clones" ? "entreprises" : "clones";
-  if (ouvertes[autre].includes(vue)) return { vers: adresseArgent(vue, autre) };
-  for (const q of [qui, autre]) if (ouvertes[q].length) return { vers: adresseArgent(ouvertes[q][0], q) };
+  if (ouvertes[autre].includes(vue)) return { vers: adresseArgent(vue, autre, devise) };
+  for (const q of [qui, autre]) if (ouvertes[q].length) return { vers: adresseArgent(ouvertes[q][0], q, devise) };
   return null;
 }
 
 /** La bascule : chaque côté ouvert, vers la même vue s'il l'a, sinon vers sa première. Un seul côté : pas de bascule. */
-export function bascule(ouvertes: Record<Qui, VueArgent[]>, vue: VueArgent): { qui: Qui; href: string }[] {
+export function bascule(ouvertes: Record<Qui, VueArgent[]>, vue: VueArgent, devise?: string | null): { qui: Qui; href: string }[] {
   const cotes = (["entreprises", "clones"] as const).filter((q) => ouvertes[q].length);
   if (cotes.length < 2) return [];
-  return cotes.map((q) => ({ qui: q, href: adresseArgent(ouvertes[q].includes(vue) ? vue : ouvertes[q][0], q) }));
+  return cotes.map((q) => ({ qui: q, href: adresseArgent(ouvertes[q].includes(vue) ? vue : ouvertes[q][0], q, devise) }));
 }
 
-/** Un client en tête du mois : son revenu et sa part du revenu de tous, en %, à une décimale. */
-export type ClientDuMois = { client: string; nom: string; offre: string | null; revenu: number; part: number };
+/**
+ * Un client en tête du mois : son revenu, dans sa devise (toile : « 540 € »), et sa part du revenu de tous, en %, à une
+ * décimale, comptée dans la devise de lecture (null sans taux pour le lire).
+ */
+export type ClientDuMois = {
+  client: string; nom: string; offre: string | null; revenu: number; devise: string; part: number | null;
+  /** Le revenu dans la devise de lecture (le total de la page) ; null sans taux. */
+  lecture: number | null;
+};
 
-/** Les clients du mois, du plus gros revenu au plus petit ; ceux sans revenu n'y sont pas. */
-export function meilleursClients(lignes: readonly LigneArgent[]): ClientDuMois[] {
-  const total = lignes.reduce((n, l) => n + Math.max(0, l.revenu), 0);
+/**
+ * Les clients du mois, du plus gros revenu au plus petit, comparés dans la devise de lecture (dans la leur, sans taux) ;
+ * ceux sans revenu n'y sont pas.
+ */
+export function meilleursClients(lignes: readonly Pick<LigneArgent, "client" | "nom" | "forfait" | "revenu" | "devise" | "revenuLecture">[]): ClientDuMois[] {
+  const lu = (l: (typeof lignes)[number]) => l.revenuLecture ?? l.revenu;
+  const sansTaux = lignes.some((l) => l.revenu > 0 && l.revenuLecture === null);
+  const total = lignes.reduce((n, l) => n + Math.max(0, lu(l)), 0);
   return lignes
     .filter((l) => l.revenu > 0)
-    .sort((x, y) => y.revenu - x.revenu || x.nom.localeCompare(y.nom, "fr"))
-    .map((l) => ({ client: l.client, nom: l.nom, offre: l.forfait?.nom ?? null, revenu: l.revenu, part: total > 0 ? Math.round((l.revenu / total) * 1000) / 10 : 0 }));
+    .sort((x, y) => lu(y) - lu(x) || x.nom.localeCompare(y.nom, "fr"))
+    .map((l) => ({
+      client: l.client, nom: l.nom, offre: l.forfait?.nom ?? null, revenu: l.revenu, devise: l.devise, lecture: l.revenuLecture,
+      part: !sansTaux && total > 0 ? Math.round((lu(l) / total) * 1000) / 10 : null,
+    }));
 }
 
 /** Une part de l'anneau « Revenu par offre » : son nom, son montant, sa part en % entier, sa couleur. */
@@ -79,13 +103,19 @@ const COULEUR_RECHARGES = "var(--c-hb-orange)";
  * (dans l'ordre du catalogue, puis les forfaits retirés sous leur identifiant), et toutes les recharges ensemble, à la fin.
  * Une part nulle n'y est pas.
  */
-export function revenuParOffre(v: Pick<VuePayants, "catalogue" | "clients">): PartOffre[] {
+export function revenuParOffre(
+  v: Pick<VuePayants, "catalogue" | "clients">,
+  /** Plusieurs devises : le revenu et les recharges de chaque client dans la devise de lecture (moisArgent). */
+  lus?: ReadonlyMap<string, { revenu: number | null; recharges: number | null }>,
+): PartOffre[] {
   const montants = new Map<string, number>();
   let recharges = 0;
   for (const l of v.clients) {
-    const r = Math.max(0, l.recharges?.prix ?? 0);
+    const x = lus?.get(l.client);
+    if (lus && (!x || x.revenu === null || x.recharges === null)) continue; // sans taux : ni compté, ni converti
+    const r = Math.max(0, x ? x.recharges! : (l.recharges?.prix ?? 0));
     recharges += r;
-    montants.set(l.abonnement.forfait, (montants.get(l.abonnement.forfait) ?? 0) + Math.max(0, l.revenu - r));
+    montants.set(l.abonnement.forfait, (montants.get(l.abonnement.forfait) ?? 0) + Math.max(0, (x ? x.revenu! : l.revenu) - r));
   }
   const noms = new Map(v.catalogue.forfaits.map((f) => [f.id, f.nom]));
   const ordre = [...v.catalogue.forfaits.map((f) => f.id), ...[...montants.keys()].filter((id) => !noms.has(id)).sort()];
@@ -150,7 +180,7 @@ export const remiseCommune = (forfaits: readonly Forfait[]) => commune(forfaits,
 
 /** La recharge de tous les forfaits, quand elle est la même pour tous et qu'ils en ont une. */
 export const rechargeCommune = (forfaits: readonly Forfait[]) =>
-  commune(forfaits, (x) => x.recharge, (r) => (r ? `${r.conversations}|${r.prix}` : "")) ?? null;
+  commune(forfaits, (x) => x.recharge, (r) => (r ? `${r.conversations}|${r.prix}|${JSON.stringify(Object.entries(r.prix_devises ?? {}).sort())}` : "")) ?? null;
 
 /**
  * La part de l'enveloppe sous laquelle l'atelier propose la recharge, en % : PROCHE_PART d'atelier/forfaits.py (0,10), quand

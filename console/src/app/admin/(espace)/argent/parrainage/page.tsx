@@ -12,6 +12,7 @@ import { TAG } from "@/lib/admin/textes-argent";
 import { TP } from "@/lib/admin/textes-parrainage";
 import { Refus } from "@/lib/agents";
 import { vueAdmin, type LigneParrainage, type VueAdminParrainage } from "@/lib/parrainage";
+import type { Devise } from "@/lib/admin/argent-devises";
 import { EcranArgent } from "../cadre";
 import { entreeArgent } from "../commun";
 import { Pastille } from "../mois/pastille";
@@ -24,7 +25,7 @@ import { CodeDUnClient, Reglage, Refuser, type Produit } from "./gestes";
 // clones.voir pour lire, clones.gerer pour les gestes ; des identifiants opaques seulement, jamais un nom. L'onglet Codes
 // de la toile n'est pas là : ni l'atelier ni la porte ne rendent la liste des codes (seulement leur nombre).
 
-type Entree = { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[] };
+type Entree = { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[]; devise: Devise | null };
 
 function Etat({ l }: { l: LigneParrainage }) {
   if (!l.etat) return <EtatPlein ton="silence">{TP.etatInconnu}</EtatPlein>;
@@ -43,7 +44,7 @@ function Personne({ nom, produit }: { nom: string | null; produit: Produit }) {
   );
 }
 
-function Parrainage({ entree: { qui, vues, bascule }, produit, v, nom, gerer, panneau }: {
+function Parrainage({ entree: { qui, vues, bascule, devise }, produit, v, nom, gerer, panneau }: {
   entree: Entree;
   produit: Produit;
   v: VueAdminParrainage;
@@ -59,7 +60,7 @@ function Parrainage({ entree: { qui, vues, bascule }, produit, v, nom, gerer, pa
     [produit === "atelier" ? TAG.conversationsOffertes : TAG.creditsOfferts, f.offerts],
   ];
   return (
-    <EcranArgent key={qui} qui={qui} vue="parrainage" bascule={bascule} vues={vues} panneau={panneau}>
+    <EcranArgent key={qui} qui={qui} vue="parrainage" bascule={bascule} vues={vues} devise={devise} panneau={panneau}>
       <section className="ag-hero" aria-label={TAG.parrainage}>
         <div className="ag-ht"><h2>{TAG.parrainage}</h2></div>
         <div className="ag-fn">
@@ -97,10 +98,10 @@ function Parrainage({ entree: { qui, vues, bascule }, produit, v, nom, gerer, pa
 }
 
 async function Entreprises(e: Entree) {
-  const { a, qui, vues, bascule } = e;
+  const { a, qui, vues, bascule, devise } = e;
   const [lu, liste] = await Promise.all([ouRefus(atelier.parrainages()), ouRefus(atelier.clients())]);
   if (lu instanceof RefusChamps) {
-    return <EcranArgent key={qui} qui={qui} vue="parrainage" bascule={bascule} vues={vues}><Bandeau>{lu.message}</Bandeau></EcranArgent>;
+    return <EcranArgent key={qui} qui={qui} vue="parrainage" bascule={bascule} vues={vues} devise={devise}><Bandeau>{lu.message}</Bandeau></EcranArgent>;
   }
   const v = bornerParrainages(a, vueAdmin(lu));
   const clients = liste instanceof RefusChamps ? [] : filtrerClients(a, liste.clients).map((c) => ({ id: c.id, nom: c.entreprise || c.id }));
@@ -117,13 +118,13 @@ async function Entreprises(e: Entree) {
 }
 
 async function Clones(e: Entree) {
-  const { a, qui, vues, bascule } = e;
+  const { a, qui, vues, bascule, devise } = e;
   let v: VueAdminParrainage;
   try {
     v = vueAdmin(await parrainagesClones());
   } catch (x) {
     return (
-      <EcranArgent key={qui} qui={qui} vue="parrainage" bascule={bascule} vues={vues}>
+      <EcranArgent key={qui} qui={qui} vue="parrainage" bascule={bascule} vues={vues} devise={devise}>
         <Bandeau>{x instanceof Refus ? x.message : TCA.porteMuette}</Bandeau>
       </EcranArgent>
     );

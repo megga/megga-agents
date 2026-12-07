@@ -1,6 +1,8 @@
 import { peutCreerClient } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
+import { drapeau } from "@/lib/admin/drapeaux";
 import { gardePage } from "@/lib/admin/garde";
+import { paysTries } from "@/lib/admin/pays";
 import { TA } from "@/lib/admin/textes";
 import type { Creation } from "./nouvelle";
 import { NouvelleEntreprise, PrechargeNouvelle } from "./nouvelle-a-la-demande";
@@ -11,8 +13,9 @@ import { NouvelleEntreprise, PrechargeNouvelle } from "./nouvelle-a-la-demande";
 /** Ce que la fenêtre propose. Les modèles ou les zones illisibles : seule la configuration collée est offerte, et l'on dit pourquoi. */
 async function creation(): Promise<Creation> {
   const [g, c] = await Promise.all([ouRefus(atelier.gabarits()), ouRefus(atelier.catalogue())]);
-  if (g instanceof RefusChamps || c instanceof RefusChamps) return { gabarits: [], zones: [], avertissement: TA.modelesIllisibles };
-  return { gabarits: g.gabarits.map((x) => ({ id: x.id, titre: x.titre })), zones: c.zones, avertissement: null };
+  const pays = paysTries().map((p) => ({ ...p, drap: drapeau(p.code) }));
+  if (g instanceof RefusChamps || c instanceof RefusChamps) return { gabarits: [], zones: [], pays, avertissement: TA.modelesIllisibles };
+  return { gabarits: g.gabarits.map((x) => ({ id: x.id, titre: x.titre })), zones: c.zones, pays, avertissement: null };
 }
 
 // PrechargeNouvelle avant la garde, pour le préchargement de la barre ; NouvelleGardee revérifie le membre à la requête.

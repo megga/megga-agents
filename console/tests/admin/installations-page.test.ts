@@ -149,12 +149,12 @@ describe("la nouvelle entreprise", () => {
 
   it("proposé à qui peut créer (clients.creer et tous les clients), avec les modèles et les zones", async () => {
     expect(elements(await page("1"), NouvelleEntreprise)[0].props.creation).toEqual({ gabarits: [{ id: "generaliste", titre: "Généraliste" }],
-      zones: ["suisse", "europe", "client"], avertissement: null });
+      zones: ["suisse", "europe", "client"], pays: expect.any(Array), avertissement: null });
   });
 
   it("les modèles illisibles : toujours proposé, la configuration collée seule, avec l'avertissement qui dit pourquoi", async () => {
     simule.gabarits = new RefusChamps(502, TA.atelierInjoignable);
-    expect(elements(await page("1"), NouvelleEntreprise)[0].props.creation).toEqual({ gabarits: [], zones: [], avertissement: TA.modelesIllisibles });
+    expect(elements(await page("1"), NouvelleEntreprise)[0].props.creation).toEqual({ gabarits: [], zones: [], pays: expect.any(Array), avertissement: TA.modelesIllisibles });
   });
 
   it("sans ?nouveau=1, la place reste calme et rien n'est lu", async () => {

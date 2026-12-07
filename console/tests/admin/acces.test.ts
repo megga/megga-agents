@@ -155,16 +155,16 @@ describe("le rail", () => {
 describe("les onglets d'une entreprise", () => {
   const textes = (o: { texte: string }[]) => o.map((x) => x.texte);
 
-  it("un externe voit Suivi, Agent, Versions, Applications, et Installation hors Cloudflare seulement ; jamais l'argent", () => {
+  it("un externe voit Suivi, Identité, Agent, Versions, Applications, et Installation hors Cloudflare seulement ; jamais l'argent", () => {
     const e = acces({ externe: true, droits: DROITS, perimetre: ["garage-essai"] });
-    expect(textes(ongletsClient(e, "garage-essai", false))).toEqual([TA.suivi, TE.agent, TA.versions, TE.applications]);
-    expect(textes(ongletsClient(e, "chalet-essai", true))).toEqual([TA.suivi, TE.agent, TA.versions, TE.applications, TA.installation]);
+    expect(textes(ongletsClient(e, "garage-essai", false))).toEqual([TA.suivi, TE.identite, TE.agent, TA.versions, TE.applications]);
+    expect(textes(ongletsClient(e, "chalet-essai", true))).toEqual([TA.suivi, TE.identite, TE.agent, TA.versions, TE.applications, TA.installation]);
   });
 
   it("Accès s'ouvre avec les comptes ou les jetons (lot D5), plus avec le pays seul ; Argent avec couts.voir : Finance voit les deux, Lecture aucun", () => {
     const role = (id: string) => ROLES_DE_DEPART.find((r) => r.id === id)!.droits;
     expect(textes(ongletsClient(acces({ droits: role("finance") }), "garage-essai", false)))
-      .toEqual([TA.suivi, TE.agent, TA.versions, TA.acces, TE.applications, TA.argent]);
+      .toEqual([TA.suivi, TE.identite, TE.agent, TA.versions, TA.acces, TE.applications, TA.argent]);
     expect(textes(ongletsClient(acces({ droits: role("lecture") }), "garage-essai", false))).not.toContain(TA.argent);
     for (const d of ["comptes.voir", "acces.gerer"] as const)
       expect(textes(ongletsClient(acces({ droits: ["clients.voir", d] }), "garage-essai", false)), d).toContain(TA.acces);
@@ -174,7 +174,7 @@ describe("les onglets d'une entreprise", () => {
     expect(voitAccesClient(acces({ droits: ["comptes.voir", "acces.gerer", "clients.creer"] }))).toBe(false);
     expect(ongletsClient(acces({ droits: ["couts.voir"] }), "garage-essai", false)).toEqual([]);
     expect(ongletsClient(acces({ superadmin: true }), "garage-essai", true).map((o) => o.href)).toEqual([
-      "/admin/entreprises/garage-essai", "/admin/entreprises/garage-essai/agent", "/admin/entreprises/garage-essai/versions",
+      "/admin/entreprises/garage-essai", "/admin/entreprises/garage-essai/identite", "/admin/entreprises/garage-essai/agent", "/admin/entreprises/garage-essai/versions",
       "/admin/entreprises/garage-essai/acces", "/admin/entreprises/garage-essai/applications", "/admin/entreprises/garage-essai/argent",
       "/admin/entreprises/garage-essai/installation",
     ]);

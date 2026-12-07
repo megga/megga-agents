@@ -2,17 +2,19 @@ import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Icone } from "@/components/admin/icones";
-import { atelier, ouRefus, RefusChamps, type Alerte } from "@/lib/admin/atelier";
+import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
+import { ligneOuverte, lignesAlertes } from "@/lib/admin/causes";
 import { jourEnLettres, suiviDe } from "@/lib/admin/entreprises";
 import { gardePage } from "@/lib/admin/garde";
-import { estEnCours, texteGenre, trierAlertes } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
 import { TE } from "@/lib/admin/textes-entreprises";
 import { Depliable } from "../depliable";
+import { AlertesSuivi } from "./alertes-suivi";
 
 // L'onglet Suivi d'une entreprise (toile, Entreprises.dc.html) : ses 30 derniers jours, lus dans le relevé chiffré (tours,
 // personnes par jour, échecs et secours, réponse et cas lents ; les tours jour par jour ; ses outils), son agent (le prénom,
-// les rappels prévus), sa voix, puis ses alertes, qui remplacent l'onglet Alertes d'avant. Aucune conversation n'est lue.
+// les rappels prévus), sa voix, puis ses alertes (causes.ts, alertes-suivi.tsx) : par gravité, un refus de Meta rangé par code
+// et ouvert sur sa cause (?alerte=haut : la plus grave). Aucune conversation n'est lue.
 
 const N = (n: number) => n.toLocaleString("fr-CH");
 
@@ -38,29 +40,9 @@ function Titre({ icone, children, droite }: { icone: React.ReactNode; children: 
   );
 }
 
-/** Une alerte : quoi (dit en clair), quand, et « En cours » quand le souci dure. Le détail technique n'est pas montré. */
-function LigneAlerte({ a }: { a: Alerte }) {
-  return (
-    <div className="ken-l">
-      <span className="ken-l-txt">
-        <b>{texteGenre(a.genre)}</b>
-        <span>{a.quand != null ? TA.moment(a.quand) : TA.inconnu}</span>
-      </span>
-      {estEnCours(a) ? (
-        <span className="ken-etat" data-etat="souci" data-plein="">
-          {TA.enCours}
-        </span>
-      ) : a.resolue ? (
-        <span className="ken-etat" data-etat="forme" data-plein="">
-          {TA.resolueLe(TA.moment(a.resolue))}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-export default async function PageSuivi({ params }: PageProps<"/admin/entreprises/[id]">) {
-  const { id } = await params;
+export default async function PageSuivi({ params, searchParams }: PageProps<"/admin/entreprises/[id]">) {
+  const [{ id }, recherche] = await Promise.all([params, searchParams]);
+  const demande = typeof recherche.alerte === "string" ? recherche.alerte : null;
   await gardePage("clients.voir", id);
   const [c, releves, activite] = await Promise.all([ouRefus(atelier.client(id)), ouRefus(atelier.releves(30)), ouRefus(atelier.suivi(id, 30))]);
   if (c instanceof RefusChamps && c.statut === 404) notFound();
@@ -72,7 +54,7 @@ export default async function PageSuivi({ params }: PageProps<"/admin/entreprise
   const s = suiviDe(r, new Date());
   const rappels = activite instanceof RefusChamps ? null : (activite.activite.rappels_en_attente ?? 0);
   const voix = typeof (lu?.config?.voix as { voix?: unknown } | undefined)?.voix === "string" || s.entendus + s.dits + s.caracteres > 0;
-  const liste = alertes && !(alertes instanceof RefusChamps) ? trierAlertes(alertes.alertes.map((x) => ({ ...x, client: id })), "quand") : [];
+  const liste = alertes && !(alertes instanceof RefusChamps) ? lignesAlertes(alertes.alertes).map((l) => ({ ...l, moment: l.quand != null ? TA.moment(l.quand) : TA.inconnu })) : [];
   const dernier = s.barres.length - 1;
   return (
     <>
@@ -150,22 +132,23 @@ export default async function PageSuivi({ params }: PageProps<"/admin/entreprise
             <Kpi lib={TA.voixCaracteres} val={N(s.caracteres)} />
           </div>
         )}
-        <section className="ken-panneau ken-large">
-          <Titre icone={<Icone nom="alerte" className="size-[18px]" />} droite={alertes ? N(liste.length) : undefined}>
-            {TA.alertes}
-          </Titre>
-          {alertes instanceof RefusChamps ? (
+        {alertes instanceof RefusChamps ? (
+          <section className="ken-panneau ken-large">
+            <Titre icone={<Icone nom="alerte" className="size-[18px]" />}>{TA.alertes}</Titre>
             <Bandeau>{alertes.message}</Bandeau>
-          ) : liste.length ? (
-            <Depliable classe="flex flex-col">
-              {liste.map((a, i) => (
-                <LigneAlerte key={`${a.genre}-${a.quand ?? i}-${i}`} a={a} />
-              ))}
-            </Depliable>
-          ) : (
-            <p className="ken-vide">{TE.aucuneAlerte}</p>
-          )}
-        </section>
+          </section>
+        ) : (
+          <AlertesSuivi
+            key={demande ?? ""}
+            lignes={liste}
+            ouverteInit={ligneOuverte(liste, demande)}
+            titre={
+              <Titre icone={<Icone nom="alerte" className="size-[18px]" />} droite={alertes ? N(liste.length) : undefined}>
+                {TA.alertes}
+              </Titre>
+            }
+          />
+        )}
       </div>
     </>
   );

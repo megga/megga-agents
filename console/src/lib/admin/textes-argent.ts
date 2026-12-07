@@ -30,9 +30,30 @@ export const TAG = {
   sansOffre: "-",
   conversationsAjoutees: (n: number) => `${NOMBRE.format(n)} ${n === 1 ? "conversation ajoutée" : "conversations ajoutées"}`,
 
+  // Les devises (toile, 07.12.2026) : la devise de lecture, les rentrées, le filtre Devise, le dossier d'une facture
+  deviseDeLecture: "Devise de lecture",
+  fermerLaListe: "Fermer la liste",
+  rentrees: "Rentrées",
+  date: "Date",
+  type: "Type",
+  montant: "Montant",
+  total: "Total",
+  pilsRentrees: ["Tout", "Reçus", "Refusés"] as const,
+  genres: { abonnement: "Paiement reçu", recharge: "Recharge", refusee: "Prélèvement refusé" },
+  devise: "Devise",
+  facture: "Facture",
+  forfait: "Forfait",
+  le: "Le",
+  numero: "Numéro",
+  fermerLaFacture: "Fermer la facture",
+  ouvrirLaFacture: (nom: string, date: string) => `Ouvrir la facture de ${nom}, ${date}`,
+
   // Les forfaits
   multipleEtRemise: (multiple: number, remise: number) => `Multiple visé ×${NOMBRE.format(multiple)}, remise à l'année ${NOMBRE.format(remise)} %`,
   rechargeEnConversations: "Recharge, en conversations",
+  parMois: (devise: string) => `${devise} par mois`,
+  /** hors toile : la colonne du prix de la recharge dans une devise, en mode Modifier (la toile ne dessine pas la saisie). */
+  rechargeEn: (devise: string) => `Recharge, ${devise}`,
   prix: "Prix",
   proposee: "Proposée",
   sousPart: (n: number) => `sous ${NOMBRE.format(n)} %`,

@@ -1,7 +1,8 @@
 import { Bandeau } from "@/components/admin/erreurs";
-import { peut, type Acces } from "@/lib/admin/acces";
-import { moisArgent, type LigneArgent, type MoisArgent } from "@/lib/admin/argent";
-import { arcsAnneau, meilleursClients, revenuParOffre, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
+import { peut, voitClient, type Acces } from "@/lib/admin/acces";
+import { moisArgent, moisCourant, type LigneArgent, type MoisArgent } from "@/lib/admin/argent";
+import { DEVISES, montantDevise, rentrees, signe, tauxDesFactures, type Devise } from "@/lib/admin/argent-devises";
+import { adresseLecture, arcsAnneau, meilleursClients, revenuParOffre, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import type { Poste } from "@/lib/admin/entreprises";
 import { bornerPayants } from "@/lib/admin/payants";
@@ -17,6 +18,7 @@ import { LienPaiement } from "../paiement";
 import { BoutonRecharge } from "../recharge";
 import { CarteSuivre, TousLesClients } from "./listes";
 import { Pastille } from "./pastille";
+import { Rentrees } from "./rentrees";
 
 // Le mois en cours dans Argent (toile Console MEGGA, Argent.dc.html, état Mois). L'atelier ne garde que ce mois-ci : ni
 // onglets des mois passés, ni variation sur le mois d'avant, ni courbe du revenu jour par jour (blocs C, absents).
@@ -24,14 +26,21 @@ import { Pastille } from "./pastille";
 // les meilleurs clients (revenu et part, sans évolution) ; au panneau, l'anneau du revenu par offre et la carte Bientôt à
 // court / En retard. « Tout voir » ouvre les clients, les abonnements (leurs statuts, les recharges, les liens de paiement),
 // le coût par poste. Clones : les remboursements du mois seulement (le revenu, le coût, la marge des clones : blocs C).
+//
+// Plusieurs devises (toile, 07.12.2026) : la devise de lecture se choisit en haut (?devise=, sinon celle du catalogue) ; les totaux
+// (revenu, coût, marge, revenu par offre) s'y lisent, au taux réglé par le paiement de chaque facture (atelier, GET
+// /factures) ; chaque entreprise garde la sienne dans les listes. « Rentrées », à côté de « Coût par poste », ouvre les
+// factures du mois (filtre Devise, dossier d'une facture avec sa conversion et son taux). Sans taux : un tiret court.
 
+/** Les factures lues pour les taux : trois mois, pour qu'une devise peu payée ce mois-ci ait encore un taux proche. */
+const JOURS_TAUX = 92;
 const deux = (n: number) => Math.round(n * 100) / 100;
 const STATUTS = [["actif", ""], ["essai", ""], ["retard", "souci"], ["parti", "silence"]] as const;
 /** Les meilleurs clients montrés dans la carte ; les autres dans « Tout voir ». */
 const EN_CARTE = 6;
 
 /** Un abonné près de son enveloppe vide : la jauge de ce qu'il a consommé, la recharge (ou ce qui l'empêche). */
-function Court({ l, devise, recharger }: { l: LigneArgent; devise: string; recharger: boolean }) {
+function Court({ l, recharger }: { l: LigneArgent; recharger: boolean }) {
   const part = l.enveloppe > 0 ? Math.min(100, Math.round((l.consommees / l.enveloppe) * 100)) : 0;
   return (
     <div className="ag-court">
@@ -40,9 +49,9 @@ function Court({ l, devise, recharger }: { l: LigneArgent; devise: string; recha
         <div className="ag-jauge limite"><i style={{ width: `${part}%` }} /></div>
         <span className="s">{TA.conversationsSur(l.consommees, l.enveloppe)}</span>
       </div>
-      {recharger && l.forfait?.recharge && !l.rechargeEnCours && !l.stripeRelie ? (
-        <BoutonRecharge client={l.client} nom={l.nom} conversations={l.forfait.recharge.conversations} prix={l.forfait.recharge.prix}
-          prixTexte={TA.montantEn(l.forfait.recharge.prix, devise)} />
+      {recharger && l.recharge && !l.rechargeEnCours && !l.stripeRelie ? (
+        <BoutonRecharge client={l.client} nom={l.nom} conversations={l.recharge.conversations} prix={l.recharge.prix}
+          prixTexte={TA.montantEn(l.recharge.prix, l.devise)} />
       ) : l.rechargeEnCours ? <span className="s">{TA.rechargeEnCours}</span> : null}
     </div>
   );
@@ -71,31 +80,43 @@ function Postes({ m, postes }: { m: MoisArgent; postes: { poste: Poste; cout: nu
         <div key={p.poste} className="ag-poste">
           <span title={TE.postes[p.poste]}>{TE.postes[p.poste]}</span>
           <div className="ag-jauge"><i style={{ width: `${max > 0 ? Math.round((p.cout / max) * 100) : 0}%` }} /></div>
-          <span>{TA.montantEn(deux(p.cout), m.deviseCouts)}</span>
+          <span>{TA.montantEn(deux(p.cout), m.postesEnLecture ? m.devise : m.deviseCouts)}</span>
         </div>
       ))}
     </div>
   );
 }
 
-async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[] }) {
+type Entree = { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[]; devise: Devise | null; lecture: Devise };
+
+async function MoisEntreprises({ a, qui, vues, bascule, devise, lecture }: Entree) {
   // 31 jours de relevé : le 1er du mois y est encore le 31.
-  const [lu, liste, r, rs] = await Promise.all([
+  const [lu, liste, r, rs, fa] = await Promise.all([
     ouRefus(atelier.payants()),
     ouRefus(atelier.clients()),
     ouRefus(atelier.releves(31)),
     ouRefus(lireRaisonnent(a, atelier)),
+    ouRefus(atelier.factures(JOURS_TAUX)),
   ]);
+  const choixLecture = { code: lecture, choix: DEVISES.map((d) => ({ code: d, href: adresseLecture(qui, d) })) };
   if (lu instanceof RefusChamps) {
     return (
-      <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues}>
+      <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} devise={devise} lecture={choixLecture}>
         <Bandeau>{lu.message}</Bandeau>
       </EcranArgent>
     );
   }
   const v = bornerPayants(a, lu);
   const noms = new Map(liste instanceof RefusChamps ? [] : liste.clients.map((c) => [c.id, c.entreprise]));
-  const m = moisArgent(v, r instanceof RefusChamps ? null : r, a, noms, jourZurich(new Date()));
+  const aujourdhui = jourZurich(new Date());
+  // Les taux viennent de toutes les factures lues (un taux n'est pas une donnée d'un client) ; les rentrées montrées, du
+  // périmètre du membre seulement.
+  const factures = fa instanceof RefusChamps ? [] : fa.factures;
+  const connus = tauxDesFactures(factures);
+  const m = moisArgent(v, r instanceof RefusChamps ? null : r, a, noms, aujourdhui, lecture, factures, connus);
+  const debutS = Date.parse(`${moisCourant(aujourdhui).debut}T00:00:00Z`) / 1000;
+  const nomsForfaits = new Map(v.catalogue.forfaits.map((f) => [f.id, f.nom]));
+  const lesRentrees = rentrees(factures.filter((f) => voitClient(a, f.client)), debutS, lecture, connus, noms, nomsForfaits);
   const regle = peut(a, "tarifs.regler");
   // Les postes sans tarif ne sont pas comptés : le coût serait sous-estimé sans le dire.
   // Les modèles rangés en postes d'après la configuration des agents (illisible : chacun compte pour le rapide).
@@ -103,17 +124,18 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
   const sansTarif = r instanceof RefusChamps ? [] : postesDistincts(agregerReleves(r, a).sansTarif, raisonnent).map((p) => TE.postes[p]);
   const postes = coutsParPoste(m.postes, raisonnent);
   const clients = meilleursClients(m.lignes);
-  const offres = revenuParOffre(v);
+  const offres = revenuParOffre(v, new Map(m.lignes.map((l) => [l.client, { revenu: l.revenuLecture, recharges: l.rechargesLecture }])));
   const arcs = arcsAnneau(offres);
-  const revenu = TA.nombre(Math.round(m.revenu));
+  const revenu = m.revenu === null ? TA.inconnu : TA.nombre(Math.round(m.revenu));
   const courts = m.courts.length
-    ? m.courts.map((l) => <Court key={l.client} l={l} devise={m.devise} recharger={regle} />)
+    ? m.courts.map((l) => <Court key={l.client} l={l} recharger={regle} />)
     : <p className="ag-vide">{TA.aucunACourt}</p>;
   const retards = m.retards.length
     ? m.retards.map((l) => <Retard key={l.client} l={l} lien={regle} />)
     : <p className="ag-vide">{TA.aucunEnRetard}</p>;
   const pages: Record<string, PageToutVoir> = {
-    clients: { titre: TAG.meilleursClients, nombre: clients.length, contenu: <TousLesClients clients={clients} devise={m.devise} /> },
+    clients: { titre: TAG.meilleursClients, nombre: clients.length, contenu: <TousLesClients clients={clients} lecture={lecture} devises={DEVISES} /> },
+    rentrees: { titre: TAG.rentrees, nombre: lesRentrees.length, nu: true, contenu: <Rentrees lignes={lesRentrees} lecture={lecture} devises={DEVISES} /> },
     abonnements: {
       titre: TA.abonnements,
       contenu: (
@@ -142,7 +164,7 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
                   style={{ stroke: x.couleur, strokeDasharray: x.dasharray, strokeDashoffset: x.dashoffset }} />
               ))}
             </svg>
-            <div className="centre"><b>{revenu}</b><span>{m.devise}</span></div>
+            <div className="centre"><b>{revenu}</b><span>{signe(m.devise)}</span></div>
           </div>
           <div className="ag-leg">
             {offres.map((o) => (
@@ -155,16 +177,16 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
     </>
   );
   return (
-    <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} panneau={panneau} pages={pages}>
+    <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} devise={devise} panneau={panneau} pages={pages} lecture={choixLecture}>
       {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
-      {v.releve_lisible && m.marge === null && v.devise_couts && <Bandeau etat="warn">{TA.devisesDifferentes(v.devise, v.devise_couts)}</Bandeau>}
+      {fa instanceof RefusChamps && <Bandeau etat="warn">{fa.message}</Bandeau>}
       {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.join(", "))}</Bandeau>}
       {r instanceof RefusChamps && <Bandeau etat="warn">{r.message}</Bandeau>}
       <section className="ag-hero" aria-label={m.nom}>
         <div className="ag-ht"><h2>{m.nom}</h2></div>
-        <div className="ag-val"><b>{revenu}<small>{m.devise}</small></b></div>
+        <div className="ag-val"><b>{revenu}<small>{signe(m.devise)}</small></b></div>
         <div className="ag-hb">
-          <span><i>{TA.cout}</i><b>{`${TA.nombre(Math.round(m.cout))} ${m.deviseCouts}`}</b></span>
+          <span><i>{TA.cout}</i><b>{m.cout === null ? montantDevise(Math.round(m.coutBrut), m.deviseCouts) : montantDevise(Math.round(m.cout), m.devise)}</b></span>
           <span>
             <i>{TA.marge}</i>
             <b className={m.multiple !== null && m.multiple < m.vise ? "souci" : undefined}>
@@ -173,6 +195,7 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
             </b>
           </span>
           <span><i>{TA.conversations}</i><b>{TA.nombre(m.consommees)}</b></span>
+          <BoutonToutVoir page="rentrees" texte={TAG.rentrees} classe="ag-cout" />
           <BoutonToutVoir page="couts" texte={TA.coutParPoste} classe="ag-cout" />
         </div>
       </section>
@@ -186,8 +209,8 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
             {clients.slice(0, EN_CARTE).map((c) => (
               <div key={c.client}>
                 <div className="ag-cl"><Pastille nom={c.nom} /><b>{c.nom}</b></div>
-                <span className="ag-n">{`${TA.nombre(Math.round(c.revenu))} ${m.devise}`}</span>
-                <span className="ag-n">{`${TA.nombre(c.part)} %`}</span>
+                <span className="ag-n">{montantDevise(Math.round(c.revenu), c.devise)}</span>
+                <span className="ag-n">{c.part === null ? TA.inconnu : `${TA.nombre(c.part)} %`}</span>
               </div>
             ))}
           </div>
@@ -197,14 +220,14 @@ async function MoisEntreprises({ a, qui, vues, bascule }: { a: Acces; qui: Qui; 
   );
 }
 
-async function MoisClones({ a, qui, vues, bascule }: { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[] }) {
+async function MoisClones({ a, qui, vues, bascule, devise }: Entree) {
   return (
-    <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues}>
+    <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} devise={devise}>
       <RemboursementsDuMois a={a} jour={jourZurich(new Date())} />
     </EcranArgent>
   );
 }
 
-export async function VueMois(p: { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[] }) {
+export async function VueMois(p: Entree) {
   return p.qui === "clones" ? <MoisClones {...p} /> : <MoisEntreprises {...p} />;
 }

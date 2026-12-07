@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Icone } from "@/components/admin/icones";
 import { MarquePagePleine } from "@/components/admin/rail-dossiers";
+import type { Devise } from "@/lib/admin/argent-devises";
 import { adresseArgent, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { TA } from "@/lib/admin/textes";
 import { TAG } from "@/lib/admin/textes-argent";
@@ -18,7 +19,13 @@ import { TAG } from "@/lib/admin/textes-argent";
 const NOMS_VUES: Record<VueArgent, string> = { mois: TA.mois, forfaits: TA.forfaits, tarifs: TA.tarifs, parrainage: TAG.parrainage };
 
 /** Une page « Tout voir » : son titre, le nombre de ses lignes devant (s'il y en a un), son contenu rendu par le serveur. */
-export type PageToutVoir = { titre: string; nombre?: number; contenu: React.ReactNode };
+export type PageToutVoir = {
+  titre: string;
+  nombre?: number;
+  contenu: React.ReactNode;
+  /** Le contenu pose lui-même sa carte (les rentrées, avec le dossier d'une facture à côté). */
+  nu?: boolean;
+};
 
 const ToutVoir = createContext<(cle: string) => void>(() => {});
 
@@ -32,16 +39,55 @@ export function BoutonToutVoir({ page, texte = TAG.toutVoir, classe = "ag-voir" 
   );
 }
 
-export function EcranArgent({ qui, vue, bascule, vues, panneau, pages = {}, children }: {
+/** La devise de lecture des totaux du mois (toile : en haut d'Argent, une liste dessinée) : chaque choix est une adresse (?devise=). */
+export type ChoixLecture = { code: Devise; choix: { code: Devise; href: string }[] };
+
+function DeviseDeLecture({ code, choix }: ChoixLecture) {
+  const [ouvert, setOuvert] = useState(false);
+  useEffect(() => {
+    if (!ouvert) return;
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && setOuvert(false);
+    document.addEventListener("keydown", echap);
+    return () => document.removeEventListener("keydown", echap);
+  }, [ouvert]);
+  return (
+    <div className="ko-plus ag-dl">
+      <button type="button" className="ko-btn2 ag-dl-choix" aria-label={TAG.deviseDeLecture} aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
+        <span>{code}</span>
+        <Icone nom="droite" className="size-[14px]" />
+      </button>
+      {ouvert && (
+        <>
+          <button type="button" className="ko-fond" aria-label={TAG.fermerLaListe} tabIndex={-1} onClick={() => setOuvert(false)} />
+          <div className="ko-menu ag-dl-menu" role="listbox" aria-label={TAG.deviseDeLecture}>
+            {choix.map((c) => (
+              <Link key={c.code} href={c.href} prefetch={false} role="option" aria-selected={c.code === code} className="ko-menu-geste"
+                data-choisi={c.code === code ? "" : undefined} onClick={() => setOuvert(false)}>
+                {c.code}
+                {c.code === code && <Icone nom="ok" className="ag-coche size-[14px]" />}
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function EcranArgent({ qui, vue, bascule, vues, devise, panneau, pages = {}, lecture, children }: {
   qui: Qui;
   vue: VueArgent;
   /** La bascule Entreprises / Clones (bascule() d'argent-ecran.ts) ; vide avec un seul côté ouvert. */
   bascule: { qui: Qui; href: string }[];
   /** Les vues ouvertes du côté montré, dans l'ordre de la navigation. */
   vues: VueArgent[];
+  /** La devise de lecture de l'adresse (?devise=), gardée par chaque lien de la navigation. */
+  devise?: Devise | null;
   /** Les cartes du panneau, sous la navigation. */
   panneau?: React.ReactNode;
   pages?: Record<string, PageToutVoir>;
+  /** La devise de lecture, sur le mois des entreprises seulement (ses totaux). */
+  lecture?: ChoixLecture;
   children: React.ReactNode;
 }) {
   const [replie, setReplie] = useState(false);
@@ -59,7 +105,7 @@ export function EcranArgent({ qui, vue, bascule, vues, panneau, pages = {}, chil
   const navigation = (classe: string) => (
     <nav className={classe} aria-label={TA.argent}>
       {vues.map((v) => (
-        <Link key={v} href={adresseArgent(v, qui)} prefetch={false} aria-current={v === vue ? "page" : undefined} data-actif={v === vue ? "" : undefined}>
+        <Link key={v} href={adresseArgent(v, qui, devise)} prefetch={false} aria-current={v === vue ? "page" : undefined} data-actif={v === vue ? "" : undefined}>
           {NOMS_VUES[v]}
         </Link>
       ))}
@@ -81,7 +127,7 @@ export function EcranArgent({ qui, vue, bascule, vues, panneau, pages = {}, chil
             </button>
           </header>
           <div className="ag-pj-corps">
-            <div className="ag-pj-pan">{page.contenu}</div>
+            {page.nu ? page.contenu : <div className="ag-pj-pan">{page.contenu}</div>}
           </div>
         </section>
       ) : (
@@ -89,8 +135,9 @@ export function EcranArgent({ qui, vue, bascule, vues, panneau, pages = {}, chil
           <div className="ag-page">
             <header className="ko-tete">
               <h1>{TA.argent}</h1>
+              {lecture && <div className="ml-auto"><DeviseDeLecture {...lecture} /></div>}
               {bascule.length > 1 && (
-                <nav className="ko-glisse ml-auto" aria-label={TAG.qui}>
+                <nav className={"ko-glisse" + (lecture ? "" : " ml-auto")} aria-label={TAG.qui}>
                   {bascule.map((c) => (
                     <Link key={c.qui} href={c.href} prefetch={false} aria-current={c.qui === qui ? "page" : undefined} data-actif={c.qui === qui ? "" : undefined}>
                       {c.qui === "entreprises" ? TA.entreprises : TA.clones}
