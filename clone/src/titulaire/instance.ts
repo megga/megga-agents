@@ -109,8 +109,12 @@ export interface Initialisation {
 /** Les messages de l'accueil au plus, par titulaire. */
 const ACCUEIL_MAX = 80;
 
-/** Les motifs qui ne partent jamais par « Tout valider pour ce workflow » (sous-lot W4) : un par un seulement. */
-const HORS_GROUPE = new Set(["inconnu", "pieces", "lien", "coherence"]);
+/**
+ * Les motifs qui ne partent jamais par « Tout valider pour ce workflow » (sous-lot W4) : un par un seulement. « regle » : une
+ * règle dite en mots, pas encore confirmée, pourrait l'interdire ; « tiers » : des données partent vers un outil tiers, ou des
+ * tiers sont prévenus (Julien, 07.12.2026).
+ */
+const HORS_GROUPE = new Set(["inconnu", "pieces", "lien", "coherence", "regle", "tiers"]);
 /** Les raisons d'un doute du contrôle de cohérence (coherence.ts), telles qu'une proposition les garde. */
 const DOUTES = new Set<string>(Object.values(RAISONS_COHERENCE));
 
@@ -1969,8 +1973,10 @@ export class Titulaire extends DurableObject<Env> {
           continue;
         }
         // Un destinataire retiré du portrait depuis la proposition la fait écarter, comme dans le lot d'un genre.
-        const r = await this.revoirProposition(id);
-        if (!r || r.inconnus.length) {
+        // Une règle dite en mots, pas encore confirmée, qui la toucherait aujourd'hui (même masquée par le motif « routine ») :
+        // un par un aussi.
+        const r = await this.revoirProposition(id).catch(() => null);
+        if (!r || r.inconnus.length || r.provisoire) {
           ecartes.push(id);
           continue;
         }
@@ -1995,25 +2001,28 @@ export class Titulaire extends DurableObject<Env> {
   private async workflowEnGroupe(v: { genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }): Promise<boolean> {
     const m = this.m;
     if (v.genre === "engager" || (v.motif !== null && HORS_GROUPE.has(v.motif))) return false;
+    // Un outil tiers, quel que soit le motif (celui d'une routine masque « tiers ») : ses données partiraient hors de MEGGA.
+    if (tiers.estTiers(v.outil)) return false;
     // Un doute du contrôle de cohérence, masqué par un motif d'avant (un contenu lu, un inconnu...) : sa raison le garde.
     if (v.raison !== null && DOUTES.has(v.raison)) return false;
-    let e: Record<string, unknown>;
+    // Tout ce qui suit dans le même try : une entrée illisible, ou une valeur illisible dans les faits, les règles ou les
+    // missions relues par liensInconnus, écarte cette proposition seule, jamais tout le lot.
     try {
       const x = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as unknown;
       if (!x || typeof x !== "object" || Array.isArray(x)) return false;
-      e = x as Record<string, unknown>;
+      const e = x as Record<string, unknown>;
+      if (v.outil === "envoyer_mail" && Array.isArray(e.pieces) && e.pieces.length) return false;
+      // Un lien jamais donné par le titulaire, revu comme moteur.ts le voit pour un envoi, sans les clés internes posées à la
+      // proposition (mains.figer). Aucune demande du titulaire n'est relue : comme pour une routine, ses mots ne couvrent
+      // aucun lien ici.
+      if (v.genre === "envoyer") {
+        const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, boite: _b, ...propre } = e;
+        if ((await liensInconnus(m, textesDe(propre), "")).length) return false;
+      }
+      return true;
     } catch {
       return false;
     }
-    if (v.outil === "envoyer_mail" && Array.isArray(e.pieces) && e.pieces.length) return false;
-    // Un lien jamais donné par le titulaire, revu comme moteur.ts le voit (un envoi, un outil tiers), sans les clés internes
-    // posées à la proposition (mains.figer). Aucune demande du titulaire n'est relue : comme pour une routine, ses mots
-    // ne couvrent aucun lien ici.
-    if (v.genre === "envoyer" || tiers.estTiers(v.outil)) {
-      const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, boite: _b, ...propre } = e;
-      if ((await liensInconnus(m, textesDe(propre), "")).length) return false;
-    }
-    return true;
   }
 
   /** La tâche de départ de cette tâche est un workflow arrêté (son arrêt noté, workflows.arreter) : plus rien n'en part. */
@@ -2111,11 +2120,13 @@ export class Titulaire extends DurableObject<Env> {
         );
       throw x;
     }
-    // Pendant l'action (une attente chez le fournisseur), la proposition a pu être échue ou close, ou son workflow arrêté
-    // (arreterTache tourne hors de la file). Le mail qu'elle vient de prévoir est alors annulé, jamais écrit « valide ». Ce
-    // qui est déjà fait chez le fournisseur (archiver, un événement, un outil tiers) reste fait, et écrit comme tel.
+    // Pendant l'action (une attente chez le fournisseur), la proposition a pu être close, rendue échue par son workflow
+    // (fermerAttentes ramène son échéance à maintenant : plus tôt que celle lue avant l'action), ou son workflow arrêté
+    // (arreterTache tourne hors de la file). Le mail qu'elle vient de prévoir est alors annulé, jamais écrit « valide ». Un
+    // « oui » donné avant les 48 h tient, même si l'action déborde l'échéance. Ce qui est déjà fait chez le fournisseur
+    // (archiver, un événement, un outil tiers) reste fait, et écrit comme tel.
     const apres = m.sql<{ etat: string; expire_le: number }>("SELECT etat, expire_le FROM a_valider WHERE id = ?", id)[0];
-    if ((!apres || apres.etat !== "en_attente" || apres.expire_le <= Date.now() || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
+    if ((!apres || apres.etat !== "en_attente" || apres.expire_le < v.expire_le || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
       if (apres?.etat === "en_attente") await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }

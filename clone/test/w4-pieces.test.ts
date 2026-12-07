@@ -400,7 +400,8 @@ describe("une lecture en panne au départ", () => {
     const bon = await abimer(titulaire, id);
     await fenetrePassee(titulaire);
     expect(await ecrituresGoogle()).toEqual([]);
-    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "en_attente", essais: 1 }]);
+    // Jamais tenté : l'essai est compté dans l'entrée, pas dans « essais ».
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "en_attente", essais: 0 }]);
     await reparer(titulaire, id, bon);
     await fenetrePassee(titulaire);
     const [envoi] = await ecrituresGoogle();
@@ -453,6 +454,68 @@ describe("une panne de lecture n'est pas une tentative d'envoi", () => {
     expect(await lignes(titulaire, "SELECT etat FROM sorties ORDER BY id")).toEqual([{ etat: "parti" }, { etat: "parti" }]);
   });
 
+  it("un mail dont seule la lecture d'une pièce a échoué reste annulable ; deux pannes de lecture, puis l'échec", async () => {
+    const { jeton, titulaire } = await inscrire("w4-annulable@exemple.fr");
+    await gmail(jeton);
+    const id = await deposer(titulaire, "devis.pdf", "application/pdf", pdf(["Devis"]));
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis annulable", corps: "Bonjour", pieces: [id] });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    const bon = await abimer(titulaire, id);
+    await fenetrePassee(titulaire);
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "en_attente", essais: 0 }]);
+    expect(await tente(titulaire)).toBe(false);
+    const [{ episode }] = (await lignes(titulaire, "SELECT episode FROM sorties")) as { episode: number }[];
+    expect((await appel(`/journal/${episode}/annuler`, jeton, {})).corps).toEqual({ annule: true });
+    expect(await lignes(titulaire, "SELECT etat, entree_c FROM sorties")).toEqual([{ etat: "annule", entree_c: null }]);
+    await dans(titulaire, async (m) => {
+      m.sql("UPDATE documents_parts SET octets_c = ? WHERE document = ? AND rang = 0", bon, id);
+    });
+    await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toEqual([]);
+
+    // Une lecture qui reste en panne : deux nouveaux essais, puis l'échec, sans jamais rien envoyer.
+    const b = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis illisible", corps: "Bonjour", pieces: [id] });
+    expect((await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await abimer(titulaire, id);
+    for (let i = 0; i < 3; i++) await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toEqual([]);
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties ORDER BY id")).toEqual([
+      { etat: "annule", essais: 0 },
+      { etat: "echec", essais: 0 },
+    ]);
+  });
+
+  it("une seconde relance au même client et au même sujet, en panne à sa vraie tentative : jamais confondue avec la première", async () => {
+    const { jeton, titulaire } = await inscrire("w4-confondue@exemple.fr");
+    await gmail(jeton);
+    const mail = { a: "client-w4-confondue@exemple.fr", sujet: "Relance facture", corps: "Bonjour" };
+    const un = await outil(jeton, "envoyer_mail", mail);
+    expect((await appel(`/a-valider/${un.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toHaveLength(1);
+    const deux = await outil(jeton, "envoyer_mail", { ...mail, corps: "Bonjour, je me permets de vous relancer." });
+    expect((await appel(`/a-valider/${deux.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    // Sa vraie tentative tombe en panne chez Gmail, rien ne part.
+    await env.FAUX.fetch("https://x/__envois-gmail", { method: "POST", body: JSON.stringify({ pannes: 1 }) });
+    try {
+      await fenetrePassee(titulaire);
+    } finally {
+      await env.FAUX.fetch("https://x/__envois-gmail", { method: "POST", body: JSON.stringify({ pannes: 0 }) });
+    }
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties ORDER BY id")).toEqual([
+      { etat: "parti", essais: 0 },
+      { etat: "en_attente", essais: 1 },
+    ]);
+    // Le nouvel essai cherche dans les envoyés, y trouve la première relance (même client, même sujet) et ne la prend pas
+    // pour la seconde : celle-ci part vraiment.
+    await fenetrePassee(titulaire);
+    const w = await ecrituresGoogle();
+    expect(w).toHaveLength(3);
+    const externes = (await lignes(titulaire, "SELECT etat, externe FROM sorties ORDER BY id")) as { etat: string; externe: string }[];
+    expect(externes.map((x) => x.etat)).toEqual(["parti", "parti"]);
+    expect(externes[0].externe).not.toBe(externes[1].externe);
+  });
+
   it("après un essai sans réponse, un document supprimé : la boîte dit d'abord que le mail est parti, jamais « en échec »", async () => {
     const { jeton, titulaire } = await inscrire("w4-perdu@exemple.fr");
     await gmail(jeton);
@@ -495,5 +558,55 @@ describe("la boîte d'exemple et les pièces", () => {
     expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
     const corps = await dans(titulaire, async (m) => m.d((m.sql("SELECT corps_c FROM mails WHERE sens = 'envoye'") as { corps_c: string }[])[0].corps_c, "mails:corps"));
     expect(corps).toBe("Bonjour\n\n[devis.pdf]");
+  });
+});
+
+describe("Outlook : un envoi refusé pour de bon", () => {
+  const brouillons = async (sujet: string) => (await (await env.FAUX.fetch(`https://x/__brouillons-outlook?sujet=${encodeURIComponent(sujet)}`)).json()) as string[];
+
+  it("le brouillon créé par cet essai est supprimé ; le mail est dit en échec, sans nouvel essai", async () => {
+    const { jeton, titulaire } = await inscrire("w4-outlook-refus@exemple.fr");
+    await outlook(jeton);
+    const id = await deposer(titulaire, "releve.csv", "text/csv", new TextEncoder().encode("a,b\n1,2\n"));
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Relevé REFUS-PIECE", corps: "Bonjour", pieces: [id] });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await fenetrePassee(titulaire);
+    const w = await ecrituresMicrosoft();
+    const brouillon = w.find((x) => /\/attachments$/.test(x.chemin))!.chemin.split("/")[4];
+    expect(w.map((x) => x.methode)).toEqual(["POST", "PATCH", "POST", "DELETE"]);
+    expect(w[3].chemin).toBe(`/v1.0/me/messages/${brouillon}`);
+    expect(await brouillons("REFUS-PIECE")).toEqual([]);
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "echec", essais: 0 }]);
+  });
+
+  it("une suppression en panne ne change pas l'issue : le mail reste en échec", async () => {
+    const { jeton, titulaire } = await inscrire("w4-outlook-refus-panne@exemple.fr");
+    await outlook(jeton);
+    const id = await deposer(titulaire, "releve.csv", "text/csv", new TextEncoder().encode("a,b\n1,2\n"));
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Relevé REFUS-PIECE SUPPRESSION-PANNE", corps: "Bonjour", pieces: [id] });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await fenetrePassee(titulaire);
+    expect((await ecrituresMicrosoft()).map((x) => x.methode)).toEqual(["POST", "PATCH", "POST", "DELETE"]);
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "echec", essais: 0 }]);
+    expect(((await appel("/notifications", jeton)).corps as Json[])[0].texte).toBe("Un mail n'est pas parti : Relevé REFUS-PIECE SUPPRESSION-PANNE");
+  });
+
+  it("une panne passagère ne supprime rien : le brouillon reste pour le nouvel essai", async () => {
+    const { jeton, titulaire } = await inscrire("w4-outlook-garde@exemple.fr");
+    await outlook(jeton);
+    const id = await deposer(titulaire, "photo.jpg", "image/jpeg", octets(3 * 1024 * 1024 + 100_000, 9));
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Photo gardée", corps: "Bonjour", pieces: [id] });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await env.FAUX.fetch("https://x/__pieces-outlook", { method: "POST", body: JSON.stringify({ pannes: 1 }) });
+    try {
+      await fenetrePassee(titulaire);
+    } finally {
+      await env.FAUX.fetch("https://x/__pieces-outlook", { method: "POST", body: JSON.stringify({ pannes: 0 }) });
+    }
+    expect((await ecrituresMicrosoft()).some((x) => x.methode === "DELETE")).toBe(false);
+    expect(await brouillons("Photo gardée")).toHaveLength(1);
   });
 });

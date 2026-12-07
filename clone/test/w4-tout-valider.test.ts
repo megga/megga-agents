@@ -180,6 +180,48 @@ describe("tout valider pour ce workflow", () => {
     expect(await envoyes(titulaire)).toEqual(["Simple"]);
   });
 
+  it("jamais en groupe : une règle pas encore confirmée, un outil tiers, même sous le motif d'une routine", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-regle-tiers@exemple.fr");
+    // Une règle dite en mots, traduite (« relance ») mais pas encore confirmée par le titulaire.
+    const { id: regle } = (await appel("/regles", jeton, { texte: "Pas de « relance » par mail" })).corps;
+    await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+    expect((await appel("/portrait", jeton)).corps.regles.find((x: Json) => x.id === regle)).toMatchObject({ traduction: { etat: "proposee", termes: ["relance"] } });
+    const w = await tache(titulaire, true);
+    const simple = await proposer(titulaire, w, "Simple");
+    const regleMasquee = await proposer(titulaire, w, "Rappel", undefined, { corps: "Bonjour, une relance pour la facture." });
+    const motifRegle = await proposer(titulaire, w, "Motif règle");
+    const motifTiers = await proposer(titulaire, w, "Motif tiers");
+    const outilTiers = await proposer(titulaire, w, "Outil tiers");
+    await lignes(titulaire, "UPDATE a_valider SET motif = 'regle' WHERE id = ?", motifRegle);
+    await lignes(titulaire, "UPDATE a_valider SET motif = 'tiers' WHERE id = ?", motifTiers);
+    // Un outil tiers branché, sous le motif d'une routine, qui masque « tiers » : validé seul, il partirait.
+    expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
+    await dans(titulaire, async (m) => {
+      m.sql(
+        "UPDATE a_valider SET outil = 't_essai__creer_note', genre = 'agir', domaine = 'administratif', entree_c = ? WHERE id = ?",
+        await m.c(JSON.stringify({ texte: "Une note" }), "a_valider:entree"),
+        outilTiers,
+      );
+    });
+    const ids = [simple, regleMasquee, motifRegle, motifTiers, outilTiers];
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids })).corps).toEqual({ valides: [simple], ecartes: [regleMasquee, motifRegle, motifTiers, outilTiers] });
+    expect(await envoyes(titulaire)).toEqual(["Simple"]);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE id IN (?, ?, ?, ?) ORDER BY id", regleMasquee, motifRegle, motifTiers, outilTiers)).toEqual(Array(4).fill({ etat: "en_attente" }));
+    const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string; corps: string }[];
+    expect(journal.filter((x) => x.hote === "outils.example" && x.corps.includes("tools/call"))).toEqual([]);
+  });
+
+  it("une valeur illisible dans les faits écarte la proposition qui porte un lien, jamais tout le lot", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-fait-illisible@exemple.fr");
+    await lignes(titulaire, "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES ('pas-chiffre', 'pas-chiffre', 'titulaire', 1, 1, 0, ?)", Date.now());
+    const w = await tache(titulaire, true);
+    const avant = await proposer(titulaire, w, "Avant");
+    const lien = await proposer(titulaire, w, "Lien", undefined, { corps: "Bonjour, voici le suivi : https://suivi.exemple.org/c?d=42" });
+    const apres = await proposer(titulaire, w, "Après");
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids: [avant, lien, apres] })).corps).toEqual({ valides: [avant, apres], ecartes: [lien] });
+    expect(await envoyes(titulaire)).toEqual(["Avant", "Après"]);
+  });
+
   it("un workflow inconnu, des ids absents ou mal formés : refusés", async () => {
     const { jeton, titulaire } = await inscrire("w4-forme@exemple.fr");
     const t = await tache(titulaire, false);
@@ -239,6 +281,34 @@ describe("un « oui » pendant que le titulaire arrête le workflow", () => {
     const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { methode: string; chemin: string }[];
     expect(journal.filter((x) => x.methode === "POST" && /messages\/send$/.test(x.chemin))).toEqual([]);
     expect(await lignes(titulaire, "SELECT etat FROM sorties WHERE genre = 'mail'")).toEqual([{ etat: "annule" }]);
+  });
+
+  it("un « oui » donné avant l'échéance tient, même si l'action la déborde : le mail n'est pas annulé", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-oui-limite@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    // Une demande ordinaire, pas un workflow, dont l'échéance tombe pendant l'action.
+    const t = await tache(titulaire, false);
+    const a = await proposer(titulaire, t, "Relance limite", Date.now() + 1_500);
+    await dans(titulaire, async (m) => {
+      const l = (m.sql("SELECT jetons_c FROM comptes WHERE fournisseur = 'google'") as { jetons_c: string }[])[0];
+      const j = JSON.parse(await m.d(l.jetons_c, "comptes:google"));
+      m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, expire: 0 }), "comptes:google"));
+    });
+    await retenue({ jeton: true, remettre: true });
+    try {
+      const oui = appel(`/a-valider/${a}`, jeton, { decision: "oui" });
+      for (let i = 0; i < 400 && (await retenues()) < 1; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(await retenues()).toBe(1);
+      // L'échéance passe pendant que le « oui » attend chez Google.
+      await new Promise((r) => setTimeout(r, 1_700));
+      await retenue({ jeton: false });
+      expect((await oui).corps).toMatchObject({ etat: "valide" });
+    } finally {
+      await retenue({ jeton: false });
+    }
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", a)).toEqual([{ etat: "valide" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM sorties WHERE genre = 'mail'")).toEqual([{ etat: "en_attente" }]);
   });
 
   it("un workflow arrêté mais encore en cours : plus aucun « oui » ne part, ses propositions sont dites échues", async () => {

@@ -213,7 +213,8 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
     await reglesDures(m),
     m.reglage("pause") === "1",
   );
-  return { decision: d.decision, raison: d.raison, inconnus };
+  // provisoire : une règle dite en mots, pas encore confirmée, la toucherait (« Tout valider pour ce workflow » l'écarte).
+  return { decision: d.decision, raison: d.raison, inconnus, provisoire: d.decision === "proposer" && !!d.provisoire };
 }
 
 /** Une proposition peut-elle partir en lot : son motif est un réglage du titulaire, et son genre est sûr. */

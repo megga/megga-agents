@@ -279,7 +279,9 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     m.compter("mails_en_echec");
     await notifier(m, sujet ? `Un mail n'est pas parti : ${sujet.slice(0, 120)}` : "Un mail n'est pas parti.");
   };
-  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: number[]; agent?: number; tente?: boolean };
+  // lectures : les nouveaux essais d'avant toute tentative d'envoi (une pièce illisible, un accès en panne). Ils sont comptés
+  // dans l'entrée, jamais dans « essais » : un mail jamais tenté reste annulable (annuler, annulerNeuves).
+  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: number[]; agent?: number; tente?: boolean; lectures?: number };
   try {
     if (!s.entree_c) throw new Error("entrée vide");
     mail = JSON.parse(await m.d(s.entree_c, "sorties:entree"));
@@ -320,15 +322,21 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
         mail.tente = true;
         m.sql("UPDATE sorties SET entree_c = ? WHERE id = ?", await m.c(JSON.stringify(mail), "sorties:entree"), id);
       }
-      const { pieces: _p, agent: _a, tente: _t, ...envoi } = mail;
+      const { pieces: _p, agent: _a, tente: _t, lectures: _l, ...envoi } = mail;
       r = await boite.envoyer(m, acces, pieces.length ? { ...envoi, pieces } : envoi);
     }
   } catch (x) {
     const message = (x as Error).message;
     const definitif = /non autorisées|rebrancher|non branché|invalide|refusé|introuvable/.test(message);
-    if (!definitif && s.essais < ESSAIS_ENVOI) {
+    const lectures = typeof mail.lectures === "number" ? mail.lectures : 0;
+    if (!definitif && s.essais + lectures < ESSAIS_ENVOI) {
       const part = Date.now() + 60_000;
-      m.sql("UPDATE sorties SET essais = essais + 1, part_le = ? WHERE id = ?", part, id);
+      // Jamais tenté (tente faux) : le mail n'est certainement pas parti, l'essai est compté dans l'entrée. Une sortie sans
+      // « tente » (écrite avant cette note), ou déjà tentée : l'ancienne règle, « essais ».
+      if (mail.tente === false) {
+        mail.lectures = lectures + 1;
+        m.sql("UPDATE sorties SET entree_c = ?, part_le = ? WHERE id = ?", await m.c(JSON.stringify(mail), "sorties:entree"), part, id);
+      } else m.sql("UPDATE sorties SET essais = essais + 1, part_le = ? WHERE id = ?", part, id);
       await m.planifier("envoi", part, { id });
       return;
     }
@@ -367,7 +375,9 @@ async function dejaParti(m: Magasin, acces: boite.Acces, mail: { a: string; suje
   // « entete »), coupé à 300 signes à la lecture ; les blancs comptés une fois (Gmail et Outlook les replient parfois).
   const forme = (t: string) => t.replace(/[\r\n\u2028\u2029]+/g, " ").trim().slice(0, 300).replace(/\s+/g, " ").trim();
   const sujet = forme(mail.sujet);
-  const x = recents.mails.find((y) => forme(y.sujet) === sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000);
+  // Un mail déjà dit parti par une autre sortie (une première relance au même client, au même sujet) n'est jamais celui-ci.
+  const autre = (externe: string) => m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", externe).length > 0;
+  const x = recents.mails.find((y) => forme(y.sujet) === sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000 && !autre(y.id));
   return x ? { id: x.id, fil: x.fil } : null;
 }
 
@@ -382,7 +392,8 @@ export async function relancerPerdus(m: Magasin): Promise<void> {
 /**
  * Annuler un mail encore dans sa fenêtre, par sa ligne du journal. Vrai s'il ne partira pas. Jamais après un premier essai
  * d'envoi (essais > 0 : une réponse perdue, une instance redémarrée) : il a pu partir, il suit son cours (vérifié, puis
- * envoyé ou dit incertain).
+ * envoyé ou dit incertain). Un nouvel essai d'avant toute tentative (une pièce illisible) n'est pas compté dans « essais »
+ * (partirSeul, « lectures ») : ce mail-là reste annulable.
  */
 export function annuler(m: Magasin, episode: number): boolean {
   const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente' AND essais = 0", episode)[0];

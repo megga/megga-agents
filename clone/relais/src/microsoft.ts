@@ -495,14 +495,25 @@ export async function envoyerOutlook(env: EnvMicrosoft, d: { acces: string; a: s
   if (!brouillon || typeof brouillon.id !== "string" || !ID.test(brouillon.id)) throw new Error("Microsoft n'a pas confirmé le brouillon");
   // Notre identifiant posé tout de suite sur un brouillon neuf, avant les pièces : si l'une échoue, le nouvel essai le
   // retrouve et le reprend, sans en créer un second.
-  if (!deja) await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...(d.enReponseA ? contenu : {}), internetMessageId: d.messageId });
-  // Les pièces jointes (sous-lot W4), avant l'envoi : un mail ne part jamais sans elles.
-  if (d.pieces?.length) await joindre(base, d.acces, brouillon.id, d.pieces, !!deja);
-  // Un brouillon repris : son contenu remis tel que cet essai l'envoie.
-  if (deja) await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...contenu, internetMessageId: d.messageId });
-  await ecrire(`${base}/me/messages/${segment(brouillon.id)}/send`, d.acces, "POST", undefined);
+  const id = brouillon.id;
+  try {
+    if (!deja) await ecrire<Message>(`${base}/me/messages/${segment(id)}`, d.acces, "PATCH", { ...(d.enReponseA ? contenu : {}), internetMessageId: d.messageId });
+    // Les pièces jointes (sous-lot W4), avant l'envoi : un mail ne part jamais sans elles.
+    if (d.pieces?.length) await joindre(base, d.acces, id, d.pieces, !!deja);
+    // Un brouillon repris : son contenu remis tel que cet essai l'envoie.
+    if (deja) await ecrire<Message>(`${base}/me/messages/${segment(id)}`, d.acces, "PATCH", { ...contenu, internetMessageId: d.messageId });
+    await ecrire(`${base}/me/messages/${segment(id)}/send`, d.acces, "POST", undefined);
+  } catch (x) {
+    // Un échec définitif (un refus de Microsoft) : le clone ne réessaiera pas. Le brouillon, créé par cet essai ou repris par
+    // notre identifiant de message (donc le nôtre aussi), ne reste pas chez le titulaire avec son texte et une partie des
+    // pièces, prêt à partir. Une panne de la suppression ne change pas l'issue. Une panne passagère, un délai : il reste,
+    // le nouvel essai le reprend.
+    if (/refusée? par Microsoft|invalide/.test((x as Error).message))
+      await ecrire(`${base}/me/messages/${segment(id)}`, d.acces, "DELETE", undefined).catch(() => undefined);
+    throw x;
+  }
   // L'identifiant immuable du brouillon reste celui du mail parti, rangé dans les envoyés.
-  return { id: brouillon.id, fil: brouillon.conversationId ?? brouillon.id };
+  return { id, fil: brouillon.conversationId ?? brouillon.id };
 }
 
 async function existe(f: () => Promise<unknown>): Promise<boolean> {

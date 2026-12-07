@@ -811,6 +811,58 @@ describe("les clôtures d'un workflow et les mails envoyés seuls", () => {
     expect(await compteur(titulaire, "arrets_envois_annules")).toBe(1);
   });
 
+  /** Un seul mail, dernière étape du workflow, envoyé seul au titulaire lui-même. */
+  const noteSeule = graphe(
+    [mapping("prep", { a: { initData: true, path: "courriel" }, sujet: { template: "Note" }, corps: { template: "Note privée seule." } }), envoi()],
+    { type: "object", properties: { courriel: { type: "string", format: "email" } }, required: ["courriel"] },
+  );
+  const retenue = async (corps: Json) => (await (await env.FAUX.fetch("https://x/__retenue", { method: "POST", body: JSON.stringify(corps) })).json()) as { retenues: number };
+  const retenues = async () => ((await (await env.FAUX.fetch("https://x/__retenue")).json()) as { retenues: number }).retenues;
+
+  for (const [cas, g, entree] of [
+    ["de la dernière étape", noteSeule, (c: string) => ({ courriel: c })],
+    ["du dernier élément d'une boucle", parClient, (c: string) => ({ clients: [{ nom: "Julie", courriel: c }] })],
+  ] as const)
+    it(`arrêté par le titulaire pendant l'envoi seul ${cas} : le workflow est abandonné, le mail annulé, rien ne part chez Gmail`, async () => {
+      const courriel = `w4-arret-dernier-${g === parClient ? "boucle" : "etape"}@exemple.fr`;
+      const { jeton, titulaire } = await boiteQuiEnvoieSeule(courriel);
+      // Le jeton d'accès échu : l'envoi attend chez Google son renouvellement, que l'essai retient le temps de l'arrêt.
+      await dans(titulaire, async (m) => {
+        const l = (m.sql("SELECT jetons_c FROM comptes WHERE fournisseur = 'google'") as { jetons_c: string }[])[0];
+        const j = JSON.parse(await m.d(l.jetons_c, "comptes:google"));
+        m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, expire: 0 }), "comptes:google"));
+      });
+      await retenue({ jeton: true, remettre: true });
+      let r: Promise<Json> | undefined;
+      try {
+        r = injecte(g, () => lancer(titulaire, entree(courriel)));
+        for (let i = 0; i < 400 && (await retenues()) < 1; i++) await new Promise((x) => setTimeout(x, 5));
+        expect(await retenues()).toBe(1);
+        const [{ id }] = (await lignes(titulaire, "SELECT id FROM workflows WHERE etat = 'en_cours'")) as { id: string }[];
+        // L'arrêt voit le workflow en cours, et pas encore son mail : rien à annuler de son côté.
+        expect((await appel("/taches/arreter", jeton, { tache: id })).corps).toEqual({ etat: "arretee", annules: 0 });
+      } finally {
+        await retenue({ jeton: false });
+      }
+      const fin = await r!;
+      expect(fin.etat).toBe("abandonnee");
+      expect(await trace(titulaire, fin.id)).toEqual(["outil:envoyer_mail:agir", "fin::abandonnee"]);
+      expect(await etat(titulaire, fin.id)).toMatchObject({ etat: "abandonnee" });
+      expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", fin.id)).toEqual([{ etat: "arretee" }]);
+      const [mail] = await mailsEcrits(titulaire);
+      expect(mail).toMatchObject({ etat: "annule", entree: null });
+      expect(mail.resume).not.toContain("Note privée");
+      // Compté une seule fois, à la clôture : l'arrêt de la route ne l'avait pas vu.
+      expect(await compteur(titulaire, "arrets_envois_annules")).toBe(1);
+      expect(await compteur(titulaire, "workflows_envois_annules")).toBe(0);
+      expect((await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'workflow'"))[0].n).toBe(0);
+      // La fenêtre passée, l'alarme ne fait rien partir.
+      await lignes(titulaire, "UPDATE echeances SET quand = 0 WHERE genre = 'envoi'");
+      await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+      expect(await ecrituresGmail()).toEqual([]);
+      expect(await envoyes(titulaire)).toBe(0);
+    });
+
   it("clos par la nuit ou par un clone arrêté (appels synchrones) : le mail annulé, son texte retiré du journal juste après", async () => {
     const courriel = "w4-clotures-synchrones@exemple.fr";
     const { titulaire } = await boiteQuiEnvoieSeule(courriel);
@@ -835,21 +887,36 @@ describe("les clôtures d'un workflow et les mails envoyés seuls", () => {
     expect(await ecrituresGmail()).toEqual([]);
   });
 
-  it("une panne en notant le mail d'une proposition de la boucle : comptée, la reprise suit", async () => {
+  it("une panne en notant le mail d'une proposition de la boucle : comptée, la reprise va jusqu'au bout avec la décision de la proposition", async () => {
     const { titulaire } = await inscrire("w4-noter-envoi-panne@exemple.fr");
-    const r = await injecte(relances(), () => lancer(titulaire, { clients: clients(1) }));
-    expect(r.etat).toBe("en_pause");
-    const [p] = await propositions(titulaire, r.id);
-    const pannes = await compteur(titulaire, "workflows_pannes");
-    await dans(titulaire, async (m) => {
-      // Un état illisible, la proposition close par un « oui ».
-      m.sql("UPDATE workflows SET etat_c = 'illisible' WHERE id = ?", r.id);
-      m.sql("UPDATE a_valider SET etat = 'valide' WHERE id = ?", p.id);
-      await workflows.apresDecision(vrai(m), r.id!, { item: p.id, episode: 999_999 });
+    const lire = await capturer(titulaire);
+    await injecte(relances(), async () => {
+      const r = await lancer(titulaire, { clients: clients(1) });
+      expect(r.etat).toBe("en_pause");
+      const [p] = await propositions(titulaire, r.id);
+      const pannes = await compteur(titulaire, "workflows_pannes");
+      await dans(titulaire, async (m) => {
+        const v = vrai(m);
+        // L'état reste lisible pour la reprise : seule sa lecture pendant la note du mail tombe en panne.
+        v.d = async () => {
+          throw new Error("panne");
+        };
+        try {
+          m.sql("UPDATE a_valider SET etat = 'valide' WHERE id = ?", p.id);
+          await workflows.apresDecision(v, r.id!, { item: p.id, episode: 999_999 });
+        } finally {
+          delete (v as Partial<VraiMagasin>).d;
+        }
+      });
+      expect(await compteur(titulaire, "workflows_pannes")).toBe(pannes + 1);
+      expect((await etat(titulaire, r.id)).etat).toBe("prete");
+      // La reprise lit la décision dans « À valider » : l'élément reçoit « valide », le workflow finit.
+      await jouer(titulaire, "workflow");
+      expect((await etat(titulaire, r.id)).etat).toBe("finie");
+      expect(await compteur(titulaire, "workflows_pannes")).toBe(pannes + 1);
+      expect(await trace(titulaire, r.id)).toEqual(["outil:envoyer_mail:proposer", "reprise:workflow:boucle", "fin::finie"]);
+      expect(dernier(await lire(), "chaque-client")).toEqual({ v: { elements: [{ issue: "valide", aValider: p.id }], nombre: 1 } });
     });
-    expect(await compteur(titulaire, "workflows_pannes")).toBe(pannes + 1);
-    expect((await etat(titulaire, r.id)).etat).toBe("prete");
-    expect((await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'workflow'"))[0].n).toBe(1);
   });
 });
 

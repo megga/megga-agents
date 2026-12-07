@@ -1192,8 +1192,12 @@ export function lireExtrait(schema: SchemaExtraction, reponse: string): Record<s
  * La pause : l'état gardé (sans contenu lu d'une vraie boîte), l'étape à reprendre. Sur une proposition, le workflow attend la
  * décision ; une décision prise pendant l'écriture (la file ne l'attendait pas encore en pause) le rend prêt tout de suite.
  * Sur un mail envoyé seul, il est prêt, repris après le départ du mail.
+ * L'arrêt est relu d'abord : un arrêt tombé pendant la dernière action (instance.arreterTache tourne hors de la file) a vu
+ * le workflow en cours, et arret.annulerEnvois n'a pas vu le mail, écrit après. Le workflow est clos arrêté (mener), et ce
+ * mail, désormais lié à son épisode, est annulé à la clôture (fermerAttentes), compté une seule fois.
  */
 async function pause(m: Magasin, id: string, rang: number, etat: Etat): Promise<Issue> {
+  if (stoppe(m, id, etat)) throw new Arret();
   etat.rang = rang;
   const c = await m.c(await pourBase(m, etat), ctx(id));
   const item = etat.attente?.item;

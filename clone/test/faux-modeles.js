@@ -852,6 +852,8 @@ let ecrits = 0;
 // Les mails partis, par identifiant de message : un nouvel essai les retrouve (« rfc822msgid: »). Un sujet « PERDU » part
 // vraiment, mais sa réponse se perd (503) : le clone ne doit pas l'envoyer deux fois.
 const partis = new Map();
+// Les prochains envois chez Gmail qui tombent en panne (503) avant de partir, quel que soit le sujet (sous-lot W4).
+let pannesEnvoiGmail = 0;
 function ecritureGoogle(url, methode, corps, autorisation) {
   if (methode !== "POST") return null;
   // Un mail avec ses pièces jointes (sous-lot W4) passe par l'adresse de téléversement : multipart/related, le fil puis le mail.
@@ -877,6 +879,10 @@ function ecritureGoogle(url, methode, corps, autorisation) {
       brut = new TextDecoder().decode(Uint8Array.from(atob(c.raw.replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)));
     }
     if (/^Subject: .*PANNE/m.test(brut)) return json({ error: { code: 503 } }, 503);
+    if (pannesEnvoiGmail > 0) {
+      pannesEnvoiGmail--;
+      return json({ error: { code: 503 } }, 503);
+    }
     const sujet = brut.match(/^Subject: (.*)$/m)?.[1] ?? "";
     const a = brut.match(/^To: (.*)$/m)?.[1] ?? "";
     const envoye = { id: `parti-${ecrits}`, threadId: c.threadId ?? `fil-parti-${ecrits}`, labelIds: ["SENT"], a, sujet };
@@ -1269,6 +1275,8 @@ function graphe(url, methode, corps, autorisation) {
     if (methode === "GET" && !m[2]) return json({ value: x.attachments.map(({ name, contentType, size }) => ({ name, contentType, size })) });
     if (!a("Mail.ReadWrite") || methode !== "POST") return msErreur(403);
     if (!x.isDraft) return msErreur(400);
+    // Un refus définitif de Graph sur une pièce (sous-lot W4) : le sujet le demande.
+    if (/REFUS-PIECE/.test(x.subject ?? "")) return msErreur(400);
     const c = JSON.parse(corps);
     if (m[2]) {
       const i = c.AttachmentItem ?? {};
@@ -1323,6 +1331,12 @@ function graphe(url, methode, corps, autorisation) {
       Object.assign(x, { isDraft: false, parentFolderId: "dossier-envoyes", sentDateTime: new Date().toISOString(), receivedDateTime: new Date().toISOString() });
       if (/PERDU/.test(x.subject)) return msErreur(503);
       return new Response(null, { status: 202 });
+    }
+    // Supprimer un message (un brouillon laissé par un envoi refusé, sous-lot W4) ; en panne quand le sujet le demande.
+    if (methode === "DELETE" && !m[2]) {
+      if (/SUPPRESSION-PANNE/.test(x.subject ?? "")) return msErreur(503);
+      msMessages.splice(msMessages.indexOf(x), 1);
+      return new Response(null, { status: 204 });
     }
     if (methode === "POST" && m[2] === "move") {
       if (id === "ms-disparu") return msErreur(404);
@@ -1853,6 +1867,13 @@ export default {
       pannesTeleversement = Number((await requete.json()).pannes) || 0;
       return json({ pannes: pannesTeleversement });
     }
+    if (url.pathname === "/__envois-gmail" && requete.method === "POST") {
+      pannesEnvoiGmail = Number((await requete.json()).pannes) || 0;
+      return json({ pannes: pannesEnvoiGmail });
+    }
+    // Les brouillons encore chez Microsoft dont le sujet contient ce texte : leur numéro (sous-lot W4).
+    if (url.pathname === "/__brouillons-outlook")
+      return json(msMessages.filter((y) => y.isDraft && String(y.subject ?? "").includes(url.searchParams.get("sujet") ?? "")).map((y) => y.id));
     if (url.pathname === "/__pieces-outlook") {
       const x = msMessages.find((y) => y.id === url.searchParams.get("id"));
       return json((x?.attachments ?? []).map((p) => ({ name: p.name, contentType: p.contentType, size: p.size, contentBytes: btoa(Array.from(p.octets, (o) => String.fromCharCode(o)).join("")) })));
