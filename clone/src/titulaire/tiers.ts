@@ -5,8 +5,9 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
-import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { APPLICATIONS_CLE, applicationCle, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
+import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
@@ -621,8 +622,8 @@ function carteConnexion(m: Magasin, c: ServeurCatalogue, logo?: string): void {
 /**
  * L'outil qui propose au titulaire de connecter un service dont la demande a besoin : une carte dans la conversation, avec
  * le bouton « Connecter ». Le titulaire se connecte lui-même chez l'éditeur ; rien ne sort d'ici. Les services du catalogue
- * pas encore actifs, et, quand Composio est ouvert à ce titulaire, une application de Composio par son nom court. Rien en
- * niveau Strict.
+ * pas encore actifs, les applications à clé, et, quand Composio est ouvert à ce titulaire, ses applications. Le modèle les
+ * demande par leur id ou par leur nom tel que le titulaire le dit (commun/recherche-applications.ts). Rien en niveau Strict.
  */
 export const PROPOSER = "proposer_connexion";
 
@@ -639,8 +640,9 @@ export function proposeur(m: Magasin): DefOutil | null {
       "Show the user a button to connect one of their apps, when the request needs an app that is not connected yet or whose connection must be redone. " +
       "The user connects it themselves; never say it is connected. Email and calendar accounts are not connected here (the user connects them in their accounts). " +
       (liste ? `MEGGA's catalog: ${liste}. ` : "") +
-      (composio ? "Any other app: its short lowercase name (hubspot, google_sheets, slack...)." : ""),
-    schema: { type: "object", properties: { service: { type: "string", description: "The app id or short name" } }, required: ["service"], additionalProperties: false },
+      (composio ? "Any other app too (HubSpot, Google Sheets, Slack...). " : "") +
+      "Pass the app's id, or its name as the user says it. If several apps match, ask the user which one.",
+    schema: { type: "object", properties: { service: { type: "string", description: "The app id, or its name as the user says it" } }, required: ["service"], additionalProperties: false },
     domaine: "administratif",
     genre: "lire",
   };
@@ -649,46 +651,56 @@ export function proposeur(m: Magasin): DefOutil | null {
 /** Proposer de connecter un service : la carte posée, et ce que le modèle en sait. */
 export async function proposerConnexion(m: Magasin, service: string): Promise<string> {
   if (strict(m)) throw new Error("not available at the Strict level");
-  const id = service.trim().toLowerCase();
-  const slug = id.replace(/^c-/, "");
-  // Les boîtes mail et les agendas se connectent en direct (Mes comptes), jamais par cette carte ni par Composio.
-  if (DIRECTS.includes(slug)) return "Email and calendar accounts are connected directly by the user in their accounts, not here.";
-  // Un service du catalogue, par son identifiant, par son nom court chez Composio ou comme application à clé : toujours par
-  // le catalogue.
-  const nu = slug.replace(/^k-/, "");
-  const c = catalogue(m).find((x) => x.id === id || x.id === slug || x.id === nu || LOGO_DE[x.id] === slug);
-  if (c) {
-    const etat = ligne(m, c.id)?.etat;
-    if (etat === "actif") return `${c.nom} is already connected: open it with ${OUVRIR}.`;
-    carteConnexion(m, c);
-    // En pause, sa liste d'outils a changé : le titulaire l'accepte (la carte mène à Mes comptes) avant tout usage.
-    return etat === "pause" ? `${c.nom} changed its tools: the user must accept the new list first (the card leads there). It cannot be used before.` : CARTE_POSEE;
+  // Par son id ou par son nom tel que le titulaire le dit (commun/recherche-applications.ts) : le catalogue d'abord, puis les
+  // applications à clé, puis la copie du catalogue de Composio ; sa recherche en direct en dernier.
+  const sources = { catalogue: catalogue(m), cles: clesOffertes(m), bouton: permis(m) ? APPLICATIONS_BOUTON : null };
+  let t = chercherApplication(service, sources);
+  const d = demande(service);
+  if (t.voie === "aucune" && d && permis(m)) {
+    const recherche = texteDeRecherche(d);
+    // Composio cherche par son propre nom court ou son nom : le texte envoyé est la demande relue, jamais le texte du modèle.
+    const trouvees = recherche ? (await m.env.RELAIS.applicationsComposio({ recherche })).applications : [];
+    t = chercherApplication(service, { ...sources, bouton: trouvees.map((a) => ({ slug: a.slug, nom: nettoyer(a.nom, 80), ...(a.logo ? { logo: a.logo } : {}) })) });
   }
-  // Une application à clé (sous-lot 26.4) : la carte ouvre la fenêtre de la clé.
-  const ac = clesOffertes(m).find((a) => a.id === nu);
-  if (ac) {
-    const k = serveurCle(`${CLE}${ac.id}`)!;
-    const etat = ligne(m, k.id)?.etat;
-    if (etat === "actif") return `${k.nom} is already connected: open it with ${OUVRIR}.`;
-    // En pause : la fenêtre de la clé n'y peut rien (brancherCle ne rebranche qu'une clé perdue). Pas de carte.
-    if (etat === "pause") return `${k.nom} changed its tools: the user must accept the new list first, in their connected apps. It cannot be used before.`;
-    carteConnexion(m, k, logoCle(ac.logo));
-    return CARTE_POSEE;
+  switch (t.voie) {
+    // Les boîtes mail et les agendas se connectent en direct (Mes comptes), jamais par cette carte ni par Composio.
+    case "directe":
+      return "Email and calendar accounts are connected directly by the user in their accounts, not here.";
+    case "choix":
+      return `Several apps match: ${t.choix.join("; ")}. Ask the user which one, then call ${PROPOSER} again with its id.`;
+    case "aucune":
+      throw new Error("unknown app");
+    case "catalogue": {
+      const c = t.serveur;
+      const etat = ligne(m, c.id)?.etat;
+      if (etat === "actif") return `${c.nom} is already connected: open it with ${OUVRIR}.`;
+      carteConnexion(m, c);
+      // En pause, sa liste d'outils a changé : le titulaire l'accepte (la carte mène à Mes comptes) avant tout usage.
+      return etat === "pause" ? `${c.nom} changed its tools: the user must accept the new list first (the card leads there). It cannot be used before.` : CARTE_POSEE;
+    }
+    case "cle": {
+      // Une application à clé (sous-lot 26.4) : la carte ouvre la fenêtre de la clé.
+      const ac = t.application;
+      const k = serveurCle(`${CLE}${ac.id}`)!;
+      const etat = ligne(m, k.id)?.etat;
+      if (etat === "actif") return `${k.nom} is already connected: open it with ${OUVRIR}.`;
+      // En pause : la fenêtre de la clé n'y peut rien (brancherCle ne rebranche qu'une clé perdue). Pas de carte.
+      if (etat === "pause") return `${k.nom} changed its tools: the user must accept the new list first, in their connected apps. It cannot be used before.`;
+      carteConnexion(m, k, logoCle(ac.logo));
+      return CARTE_POSEE;
+    }
+    case "bouton": {
+      // Une application de Composio : la carte mène à son bouton de connexion.
+      const a = t.application;
+      const etat = ligne(m, `${COMPOSIO}${a.slug}`)?.etat;
+      if (etat === "actif") return `This app is already connected: open it with ${OUVRIR}.`;
+      carteConnexion(m, { id: `${COMPOSIO}${a.slug}`, nom: a.nom, url: `composio:${a.slug}`, composio: true }, a.logo ?? logoCle(a.slug));
+      return CARTE_POSEE;
+    }
   }
-  // Une application de Composio : son nom court, relu dans le catalogue de Composio (son vrai nom et son logo).
-  if (!permis(m) || !/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(slug)) throw new Error("unknown app");
-  const etat = ligne(m, `${COMPOSIO}${slug}`)?.etat;
-  if (etat === "actif") return `This app is already connected: open it with ${OUVRIR}.`;
-  const a = (await m.env.RELAIS.applicationsComposio({ recherche: slug })).applications.find((x) => x.slug === slug);
-  if (!a) throw new Error("unknown app");
-  carteConnexion(m, { id: `${COMPOSIO}${slug}`, nom: a.nom, url: `composio:${slug}`, composio: true }, a.logo);
-  return CARTE_POSEE;
 }
 
 const CARTE_POSEE = "The connect button is on screen. The user connects the app themselves; once connected, ouvrir_service lists it in a later message. Never say it is connected.";
-
-/** Les noms courts, chez Composio, des comptes que le clone connecte en direct (Gmail, Google Agenda, Outlook). */
-const DIRECTS = ["gmail", "googlecalendar", "google_calendar", "outlook", "microsoft_outlook", "outlook_calendar"];
 
 /** Les outils d'un service actif, quand le modèle l'ouvre. */
 export const outilsDe = (m: Magasin, id: string): DefOutil[] => outilsTiers(m).filter((o) => o.nom.startsWith(`${PREFIXE}${id}__`));

@@ -40,6 +40,19 @@ Chaque action devient un outil `t_…`, servi par `executerOutil` et le même sa
 - Un identifiant donné par le modèle (champ `id` ou `…_id`) n'a que des lettres, des chiffres, « _ » et « - » : certaines intégrations le collent dans le chemin de la requête.
 - Une application à clé dont l'identifiant existe déjà dans le catalogue des serveurs MCP (aujourd'hui Stripe et Notion) n'est ni listée ni proposée : le catalogue passe d'abord. Les deux restent dans le Worker comme intégrations éprouvées.
 
+## La recherche par nom
+
+Le client dit « connecte Bexio » ; le modèle appelle `proposer_connexion` avec le nom tel que le client l'a dit, ou avec un id. `chercherApplication` (`clone/commun/recherche-applications.ts`), une fonction pure, rend l'application et sa voie. `proposerConnexion` pose ensuite la même carte qu'avant : `parCle` pour une clé, `chezApplication` pour un bouton.
+
+- Les noms se comparent sous une forme ramenée : minuscules, sans accents, sans espaces, points, tirets ni « _ ». « Google Sheets », « google-sheets » et « google_sheets » se valent. Un domaine final tombe à la passe suivante : « monday.com » trouve « Monday », « Cal.com » trouve aussi « cal ».
+- Trois passes : l'id exact, puis le nom ramené, puis le nom sans domaine. À chaque passe, les sources dans cet ordre : le catalogue des serveurs MCP (id, nom, nom court de `LOGO_DE`), les applications à clé offertes au titulaire, la copie du catalogue des applications à bouton de Composio (seulement si Composio est ouvert au titulaire). La première source qui répond l'emporte : un serveur du catalogue passe avant une application à clé du même nom, qui passe avant Composio.
+- Plusieurs réponses dans la même source : aucune carte. Le modèle reçoit au plus cinq choix (« Nom (id) »), demande au client, puis rappelle l'outil avec l'id.
+- Rien dans les trois sources : la recherche en direct chez Composio, en dernier, et ses réponses passent par la même comparaison. Toujours rien : « unknown app ».
+- Les comptes mail et les agendas restent refusés, par leur nom court comme par leur nom (« Gmail », « Google Agenda », « Outlook »). Une application à bouton déjà portée par le catalogue n'est jamais rendue.
+- Le texte du modèle fait au plus 60 caractères, de lettres, chiffres, espaces et « . _ - & + ' » ; sinon, rien n'est cherché. Il ne revient jamais tel quel au client : la carte porte le nom tiré du catalogue. La recherche en direct reçoit la demande relue, sans domaine final, encodée par le relais. Quand la copie suffit, rien ne part sur le réseau.
+
+La copie vit dans `clone/commun/applications-bouton.json` : par application, son nom court et son nom, seulement celles dont Composio gère la connexion (`composio_managed_auth_schemes` non vide). `clone/outils/catalogue-applications.mjs` la refait page par page depuis l'API v3.1 (`/toolkits`), avec la clé du projet dans `CLE_CATALOGUE_APPLICATIONS`, jamais écrite ni affichée. Le dépôt la livre vide : tant que l'outil n'a pas tourné, un nom hors du catalogue et des clés passe par la recherche en direct. `clone/test/recherche-applications.test.ts` l'essaie avec un jeu d'essai.
+
 ## Les intégrations portées
 
 | Application | Intégration | Clé | Accès |
