@@ -133,16 +133,25 @@ function valeurAuth(a: ApplicationCle, cle: Cle): unknown {
 /** La clé telle que la vérification de l'intégration la lit : le secret seul, ou ses champs. */
 const valeurVerifiee = (a: ApplicationCle, cle: Cle): unknown => (a.genreCle === "SECRET_TEXT" ? cle[a.champs[0].nom] : { ...cle });
 
-/** Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. */
-function sansCle(t: string, cle: Cle): string {
+/**
+ * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. Chaque valeur secrète est cherchée
+ * telle quelle (un texte, jamais une expression régulière : « . » et « : » n'y ont pas de sens) et encodée pour une adresse
+ * (le « : » d'une clé DeepL y devient « %3A »). Un champ à choix (le plan DeepL) n'est pas secret, ni masqué.
+ */
+function sansCle(t: string, cle: Cle, a: ApplicationCle): string {
   let x = t;
-  for (const v of Object.values(cle)) if (v.length >= 8) x = x.split(v).join("[clé]");
+  for (const c of a.champs) {
+    const v = cle[c.nom];
+    if (!c.secret || typeof v !== "string" || v.length < 8) continue;
+    for (const forme of new Set([v, encodeURIComponent(v)])) x = x.split(forme).join("[clé]");
+  }
   return x;
 }
 
 /**
  * La clé est-elle acceptée ? Une panne n'est pas un refus : sans réponse, ou une erreur de serveur chez l'éditeur, la
- * vérification lève « application : injoignable ». Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
+ * vérification lève « application : injoignable ». Brevo, MailerLite et DeepL n'ont pas de vérification : la nôtre
+ * (src/sondes.ts) la fait. Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
  * vérification et rendent « non valide » (applications/sources/notion/src/lib/auth.ts, non modifié) ; c'est la sortie du
  * Worker (src/creer.ts) qui voit alors la panne.
  */
@@ -268,9 +277,9 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé.
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
-    return { texte: sansCle(texte(message, TEXTE_MAX), cle), erreur: true };
+    return { texte: sansCle(texte(message, TEXTE_MAX), cle, a), erreur: true };
   }
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
-  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle).slice(0, TEXTE_MAX), erreur: false };
+  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle, a).slice(0, TEXTE_MAX), erreur: false };
 }

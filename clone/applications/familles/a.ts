@@ -1,13 +1,23 @@
-// La famille « a » des applications à clé (sous-lot 26.4) : Stripe et Notion, chacune chargée à la demande.
-// Stripe : le paquet publié, tel quel. Notion : reconstruit depuis ses sources (applications/sources/notion), avec le fetch
-// natif à la place de node-fetch (alias de applications/a.jsonc).
+// La famille « a » des applications à clé (sous-lot 26.4), chacune chargée à la demande. Des paquets publiés, tels quels,
+// sauf Notion, reconstruite depuis ses sources (applications/sources/notion), avec le fetch natif à la place de node-fetch
+// (alias de applications/a.jsonc). Brevo, MailerLite et DeepL reçoivent notre vérification de la clé (src/sondes.ts).
 
 import { creerApplications } from "../src/creer";
 import type { Integration } from "../src/moteur";
+import { avecSonde, sondeBrevo, sondeDeepL, sondeMailerLite } from "../src/sondes";
+
+const piece = (x: unknown) => x as Integration;
 
 export const Applications = creerApplications("a", {
-  stripe: async () => (await import("@activepieces/piece-stripe")).stripe as unknown as Integration,
-  notion: async () => (await import("../sources/notion/src/index")).notion as unknown as Integration,
+  stripe: async () => piece((await import("@activepieces/piece-stripe")).stripe),
+  notion: async () => piece((await import("../sources/notion/src/index")).notion),
+  brevo: async () => avecSonde(piece((await import("@activepieces/piece-sendinblue")).sendinblue), "SECRET_TEXT", sondeBrevo),
+  mailerlite: async () => avecSonde(piece((await import("@activepieces/piece-mailer-lite")).mailerLite), "SECRET_TEXT", sondeMailerLite),
+  klaviyo: async () => piece((await import("@activepieces/piece-klaviyo")).klaviyo),
+  close: async () => piece((await import("@activepieces/piece-close")).close),
+  folk: async () => piece((await import("@activepieces/piece-folk")).folk),
+  clockify: async () => piece((await import("@activepieces/piece-clockify")).clockify),
+  deepl: async () => avecSonde(piece((await import("@activepieces/piece-deepl")).deepl), "CUSTOM_AUTH", sondeDeepL),
 });
 
 export default {

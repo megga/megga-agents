@@ -1499,6 +1499,44 @@ function faussesApplicationsCle(url, methode, entetes) {
   return json({ object: "error", status: 404, code: "object_not_found", message: "Not found." }, 404);
 }
 
+// ---------- Le lot du 07.12.2026 (sous-lot 26.4) : sept éditeurs à clé, chacun avec la clé à la place où il l'attend ----------
+// Une clé ailleurs, ou une autre clé : 401, comme chez l'éditeur. Les réglages de /__applications valent aussi ici.
+const LOT_CLE = {
+  "api.brevo.com": { cle: "xkeysib-cle-essai-brevo1", lue: (h) => h.get("api-key") },
+  "connect.mailerlite.com": { cle: "eyJessai.mailerlite.CleEssai1", lue: (h) => (h.get("authorization") ?? "").replace(/^Bearer /, "") },
+  "a.klaviyo.com": { cle: "pk_CleEssaiKlaviyo1", lue: (h) => (h.get("authorization") ?? "").replace(/^Klaviyo-API-Key /, "") },
+  "api.close.com": { cle: "api_EssaiId1.CleEssaiClose1", lue: (h) => { const b = (h.get("authorization") ?? "").match(/^Basic (.+)$/); return b ? atob(b[1]).replace(/:$/, "") : ""; } },
+  "api.folk.app": { cle: "folk_cle-essai-1", lue: (h) => (h.get("authorization") ?? "").replace(/^Bearer /, "") },
+  "api.clockify.me": { cle: "CleEssaiClockify1", lue: (h) => h.get("x-api-key") },
+  "reports.api.clockify.me": { cle: "CleEssaiClockify1", lue: (h) => h.get("x-api-key") },
+  "api-free.deepl.com": { cle: "0e55a100-0000-4000-8000-000000000001:fx", lue: (h) => (h.get("authorization") ?? "").replace(/^DeepL-Auth-Key /, "") },
+  "api.deepl.com": { cle: "0e55a100-0000-4000-8000-000000000002", lue: (h) => (h.get("authorization") ?? "").replace(/^DeepL-Auth-Key /, "") },
+};
+function editeursLot(url, methode, entetes) {
+  const e = LOT_CLE[url.host];
+  if (applis.panne) return json({ message: "panne" }, 502);
+  if (applis.retiree || e.lue(entetes) !== e.cle) return json({ message: "Unauthorized" }, 401);
+  const p = url.pathname;
+  const lu = methode === "GET";
+  // Les vérifications de la clé.
+  if (lu && url.host === "api.brevo.com" && p === "/v3/account") return json({ email: "ada@exemple.fr", companyName: "Essai Brevo SA", plan: [] });
+  if (lu && url.host === "connect.mailerlite.com" && p === "/api/groups") return json({ data: [{ id: "1001", name: "Clients Lausanne" }], meta: { total: 1 } });
+  if (lu && url.host === "a.klaviyo.com" && p === "/api/accounts") return json({ data: [{ type: "account", id: "ACC_ESSAI" }] });
+  if (lu && url.host === "api.close.com" && p === "/api/v1/me/") return json({ id: "user_ESSAI_CLOSE", first_name: "Ada", email: "ada@exemple.fr" });
+  if (lu && url.host === "api.folk.app" && p === "/v1/users/me") return json({ data: { id: "usr_ESSAI_FOLK", fullName: "Ada", email: "ada@exemple.fr" } });
+  if (lu && url.host === "api.clockify.me" && p === "/api/v1/user") return json({ id: "ESSAI_CLOCKIFY", name: "Ada", email: "ada@exemple.fr", activeWorkspace: "w1" });
+  if (lu && p === "/v2/usage") return json({ character_count: 1200, character_limit: 500000 });
+  // Une lecture par éditeur.
+  if (lu && url.host === "api.brevo.com" && p === "/v3/contacts/lists") return json({ lists: [{ id: 7, name: "LISTE_ESSAI_BREVO", totalSubscribers: 3 }], count: 1 });
+  if (lu && url.host === "connect.mailerlite.com" && p === "/api/segments") return json({ data: [{ id: "2002", name: "SEGMENT_ESSAI_MAILERLITE", total: 4 }], meta: { total: 1 } });
+  if (lu && url.host === "a.klaviyo.com" && p === "/api/lists") return json({ data: [{ type: "list", id: "LISTE_ESSAI_KLAVIYO", attributes: { name: "Clients" } }], links: {} });
+  if (lu && url.host === "api.close.com" && p === "/api/v1/status/lead/") return json({ data: [{ id: "stat_ESSAI_CLOSE", label: "Potential" }], has_more: false });
+  if (lu && url.host === "api.folk.app" && p === "/v1/groups") return json({ data: { items: [{ id: "grp_ESSAI_FOLK", name: "Clients" }], pagination: {} } });
+  if (lu && url.host === "api.clockify.me" && p === "/api/v1/workspaces") return json([{ id: "ESPACE_ESSAI_CLOCKIFY", name: "Atelier" }]);
+  if (methode === "POST" && p === "/v2/translate") return json({ translations: [{ detected_source_language: "EN", text: "TRADUCTION_ESSAI_DEEPL" }] });
+  return json({ message: "Not found" }, 404);
+}
+
 export default {
   async fetch(requete, env) {
     const url = new URL(requete.url);
@@ -1593,6 +1631,7 @@ export default {
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
+    if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers);
     if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));
     if (url.host === "graph.microsoft.example" || (env.NOM === "e2e" && url.pathname.startsWith("/v1.0/"))) return graphe(url, requete.method, corps, requete.headers.get("authorization") ?? "");
     if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);

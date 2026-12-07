@@ -317,8 +317,10 @@ describe("l'interrupteur et le catalogue", () => {
       const { jeton, titulaire } = await inscrire("cle-catalogue@exemple.fr");
       const ids = ((await appel("/outils", jeton)).corps as Json[]).map((x) => x.id);
       expect(ids).toEqual(expect.arrayContaining(["stripe", "notion"]));
-      expect(ids.some((x) => x.startsWith("k-"))).toBe(false);
-      expect(await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposeur(m)?.description.includes("k-"))).toBe(false);
+      // Les applications à clé sans serveur au catalogue (Brevo et les autres) restent listées ; Stripe et Notion, non.
+      expect(ids).toContain("k-brevo");
+      expect(ids.some((x) => x === "k-stripe" || x === "k-notion")).toBe(false);
+      expect(await dans(titulaire, async (m) => /k-(stripe|notion)\b/.test((await import("../src/titulaire/tiers")).proposeur(m)?.description ?? ""))).toBe(false);
       // Demandée par son nom ou par son id à clé : la carte est celle du serveur officiel.
       for (const service of ["stripe", "k-stripe"]) {
         const r = await outil(jeton, "proposer_connexion", { service });
@@ -362,5 +364,203 @@ describe("le Worker d'applications", () => {
       expect(r).toEqual({ texte: "champ database_id : identifiant invalide", erreur: true });
     }
     expect((await journal()).some((x) => x.hote === "api.notion.com")).toBe(false);
+  });
+});
+
+// Le lot du 07.12.2026 : sept applications de plus, chacune face à son faux éditeur (test/faux-modeles.js, LOT_CLE), qui
+// n'accepte la clé qu'à la place où l'éditeur l'attend. Une lecture qui revient bien prouve donc aussi la place de la clé.
+type CasLot = {
+  id: string;
+  cle: Record<string, string>;
+  /** Bien formée, mais pas la bonne : l'éditeur la refuse. */
+  autre: Record<string, string>;
+  /** Hors de la forme de l'application : refusée avant tout appel. */
+  malFormee: Record<string, string>;
+  hote: string;
+  verification: string;
+  offertes: number;
+  lecture: { action: string; arguments: Json; chemin: string; marque: string };
+};
+const DEEPL = { key: "0e55a100-0000-4000-8000-000000000001:fx", type: "free" };
+const LOT: CasLot[] = [
+  {
+    id: "brevo",
+    cle: { secret_text: "xkeysib-cle-essai-brevo1" },
+    autre: { secret_text: "xkeysib-cle-essai-brevo2" },
+    malFormee: { secret_text: "xkeysib.cle.essai" },
+    hote: "api.brevo.com",
+    verification: "/v3/account",
+    offertes: 32,
+    lecture: { action: "list_contact_lists", arguments: { limit: 5 }, chemin: "/v3/contacts/lists", marque: "LISTE_ESSAI_BREVO" },
+  },
+  {
+    id: "mailerlite",
+    cle: { secret_text: "eyJessai.mailerlite.CleEssai1" },
+    autre: { secret_text: "eyJessai.mailerlite.CleEssai2" },
+    malFormee: { secret_text: "eyJessai.mailer.lite.CleEssai1" },
+    hote: "connect.mailerlite.com",
+    verification: "/api/groups",
+    offertes: 37,
+    lecture: { action: "list_segments", arguments: { limit: 5 }, chemin: "/api/segments", marque: "SEGMENT_ESSAI_MAILERLITE" },
+  },
+  {
+    id: "klaviyo",
+    cle: { secret_text: "pk_CleEssaiKlaviyo1" },
+    autre: { secret_text: "pk_CleEssaiKlaviyo2" },
+    malFormee: { secret_text: "sk_CleEssaiKlaviyo1" },
+    hote: "a.klaviyo.com",
+    verification: "/api/accounts",
+    offertes: 5,
+    lecture: { action: "findListByName", arguments: { search_query: "Clients" }, chemin: "/api/lists", marque: "LISTE_ESSAI_KLAVIYO" },
+  },
+  {
+    id: "close",
+    cle: { secret_text: "api_EssaiId1.CleEssaiClose1" },
+    autre: { secret_text: "api_EssaiId1.CleEssaiClose2" },
+    malFormee: { secret_text: "api_EssaiIdCleEssaiClose1" },
+    hote: "api.close.com",
+    verification: "/api/v1/me/",
+    offertes: 40,
+    lecture: { action: "list_lead_statuses", arguments: {}, chemin: "/api/v1/status/lead/", marque: "stat_ESSAI_CLOSE" },
+  },
+  {
+    id: "folk",
+    cle: { secret_text: "folk_cle-essai-1" },
+    autre: { secret_text: "folk_cle-essai-2" },
+    malFormee: { secret_text: "folk:cle-essai-1" },
+    hote: "api.folk.app",
+    verification: "/v1/users/me",
+    offertes: 28,
+    lecture: { action: "list_groups", arguments: { limit: 5 }, chemin: "/v1/groups", marque: "grp_ESSAI_FOLK" },
+  },
+  {
+    id: "clockify",
+    cle: { secret_text: "CleEssaiClockify1" },
+    autre: { secret_text: "CleEssaiClockify2" },
+    malFormee: { secret_text: "Cle.Essai.Clockify1" },
+    hote: "api.clockify.me",
+    verification: "/api/v1/user",
+    offertes: 89,
+    lecture: { action: "clockify_list_workspaces", arguments: {}, chemin: "/api/v1/workspaces", marque: "ESPACE_ESSAI_CLOCKIFY" },
+  },
+  {
+    id: "deepl",
+    cle: DEEPL,
+    autre: { key: "0e55a100-0000-4000-8000-000000000009:fx", type: "free" },
+    malFormee: { key: "0e55a100-0000-4000-8000-000000000001:fx", type: "pro" },
+    hote: "api-free.deepl.com",
+    verification: "/v2/usage",
+    offertes: 1,
+    lecture: { action: "translate_text", arguments: { text: "Hello", target_lang: "FR" }, chemin: "/v2/translate", marque: "TRADUCTION_ESSAI_DEEPL" },
+  },
+];
+/** Ce qui ne doit jamais être une lecture : une action qui détruit, oublie, fusionne, envoie, importe (son verbe en tête), l'argent. */
+const JAMAIS_LIRE = /^(clockify_)?(delete|remove|forget|merge|send|import|bulk|create|update|rename|start|stop|log|subscribe|pause|mark|duplicate)_|billable|cost_rate|invoic|pay|refund|charge|transfer/i;
+const secrets = (c: CasLot) => Object.entries(c.cle).filter(([k]) => k !== "type").map(([, v]) => v);
+
+describe("le lot du 07.12.2026 : Brevo, MailerLite, Klaviyo, Close, folk, Clockify, DeepL", () => {
+  for (const c of LOT) {
+    it(`${c.id} : la clé vérifiée chez l'éditeur, refusée, mal formée ; les outils ; une lecture avec la clé à sa place`, async () => {
+      const { jeton, titulaire } = await inscrire(`cle-lot-${c.id}@exemple.fr`);
+      // Mal formée : refusée avant tout appel.
+      expect(cleValide(applicationCle(c.id)!, c.malFormee)).toBe(false);
+      expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.malFormee })).statut).toBe(400);
+      expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
+      // Bien formée, refusée par l'éditeur (401) : rien n'est gardé.
+      const refus = await appel("/applications/cle", jeton, { application: c.id, cle: c.autre });
+      expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+      expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+      // Acceptée : vérifiée chez l'éditeur, gardée chiffrée.
+      await viderJournal();
+      const r = await appel("/applications/cle", jeton, { application: c.id, cle: c.cle });
+      expect(r.statut).toBe(201);
+      expect(r.corps.outils).toBe(c.offertes);
+      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === c.verification)).toBe(true);
+      const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
+      for (const s of secrets(c)) expect(brut).not.toContain(s);
+
+      // Les outils : une lecture n'est « lire » que marquée lecture par l'intégration, jamais une action qui détruit ou bouge.
+      const outils = await outilsDe(titulaire, `k-${c.id}`);
+      expect(outils).toHaveLength(c.offertes);
+      const marques = new Map((await worker().outils({ application: c.id })).outils.map((o) => [o.nom, o.annotations]));
+      for (const o of outils.filter((x) => x.genre === "lire")) {
+        expect(marques.get(o.nom)).toEqual({ readOnlyHint: true, destructiveHint: false });
+        expect(o.nom).not.toMatch(JAMAIS_LIRE);
+      }
+      for (const [nom, a] of marques) if (a?.destructiveHint) expect(outils.find((o) => o.nom === nom)?.genre).toBe("engager");
+
+      // Une lecture : par le sas quand elle est « lire », sinon proposée et faite en direct par le Worker.
+      await viderJournal();
+      const l = c.lecture;
+      const genre = outils.find((o) => o.nom === l.action)?.genre;
+      if (genre === "lire") {
+        expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "lu" });
+        const texte = await auModele();
+        expect(texte).toContain(l.marque);
+        for (const s of secrets(c)) expect(texte).not.toContain(s);
+      } else {
+        expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "proposer" });
+        expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
+        const d = await worker().executer({ application: c.id, action: l.action, cle: c.cle, arguments: l.arguments });
+        expect(d.erreur).toBe(false);
+        expect(d.texte).toContain(l.marque);
+        for (const s of secrets(c)) expect(d.texte).not.toContain(s);
+      }
+      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === l.chemin)).toBe(true);
+    });
+  }
+
+  it("une clé retirée chez l'éditeur : à rebrancher (Close, clé à point)", async () => {
+    const close = LOT.find((x) => x.id === "close")!;
+    const { jeton, titulaire } = await inscrire("cle-lot-retiree@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "close", cle: close.cle })).statut).toBe(201);
+    await regler({ retiree: true });
+    expect((await outil(jeton, "t_k-close__list_lead_statuses", {})).actions[0]).toMatchObject({ decision: "refuser" });
+    expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-close'")[0].connexion_c)).toBeNull();
+  });
+
+  it("une panne chez l'éditeur pendant notre vérification (Brevo, MailerLite, DeepL) : injoignable, rien de compté", async () => {
+    const { jeton, titulaire } = await inscrire("cle-lot-panne@exemple.fr");
+    await regler({ panne: true });
+    for (const c of LOT.filter((x) => ["brevo", "mailerlite", "deepl"].includes(x.id))) {
+      expect(await appel("/applications/cle", jeton, { application: c.id, cle: c.cle })).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    }
+    expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
+  });
+
+  it("DeepL : le plan choisit l'hôte ; une clé gratuite annoncée payante va chez api.deepl.com, qui la refuse", async () => {
+    const { jeton } = await inscrire("cle-lot-deepl-plan@exemple.fr");
+    const r = await appel("/applications/cle", jeton, { application: "deepl", cle: { ...DEEPL, type: "paid" } });
+    expect(r).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    expect((await journal()).some((x) => x.hote === "api.deepl.com" && x.chemin === "/v2/usage")).toBe(true);
+    expect((await journal()).some((x) => x.hote === "api-free.deepl.com")).toBe(false);
+  });
+
+  it("les formes de clé : le point et le deux-points où l'éditeur les met, jamais un guillemet, une barre oblique inverse, un espace", () => {
+    const a = (id: string) => applicationCle(id)!;
+    // Le point : Close (api_<id>.<secret>), MailerLite (jeton en trois morceaux).
+    expect(cleValide(a("close"), { secret_text: "api_EssaiFormeId9.EssaiFormeSecret9" })).toBe(true);
+    expect(cleValide(a("close"), { secret_text: "api_EssaiFormeId9" })).toBe(false);
+    expect(cleValide(a("mailerlite"), { secret_text: `eyJ${"a".repeat(40)}.eyJ${"b".repeat(900)}.${"c".repeat(80)}` })).toBe(true);
+    expect(cleValide(a("mailerlite"), { secret_text: "a.b.c.d.e.f.g.h" })).toBe(false);
+    // Le deux-points : la clé gratuite de DeepL, et seulement en « :fx » final.
+    expect(cleValide(a("deepl"), DEEPL)).toBe(true);
+    expect(cleValide(a("deepl"), { key: "0e55a100-0000-4000-8000-000000000002", type: "paid" })).toBe(true);
+    expect(cleValide(a("deepl"), { key: "0e55a100-0000-4000-8000-000000000001:xx", type: "free" })).toBe(false);
+    expect(cleValide(a("deepl"), { key: "0e55a100-0000-4000-8000-000000000001", type: "Free" })).toBe(false);
+    expect(cleValide(a("deepl"), { key: DEEPL.key })).toBe(false);
+    // Le point et le deux-points restent hors de la forme commune.
+    expect(cleValide(a("folk"), { secret_text: "folk.cle.essai1" })).toBe(false);
+    expect(cleValide(a("brevo"), { secret_text: "xkeysib:cle-essai" })).toBe(false);
+    // Rien qui s'échappe, quelle que soit la forme : ni guillemet, ni barre oblique inverse, ni espace, ni retour à la ligne.
+    for (const mauvais of ['api_Essai1."Cle1', "api_Essai1.Cle\\1", "api_Essai1.Cle 1", "api_Essai1.Cle\n1"]) expect(cleValide(a("close"), { secret_text: mauvais })).toBe(false);
+    for (const mauvais of ['0e55a100-0000-4000-8000-00000000000"', "0e55a100-0000-4000-8000-000000000001:fx\\"]) expect(cleValide(a("deepl"), { key: mauvais, type: "free" })).toBe(false);
+    expect(cleValide(a("mailerlite"), { secret_text: 'eyJa.eyJ"b.c' })).toBe(false);
+    // Un secret trop court pour être masqué : refusé.
+    expect(cleValide(a("klaviyo"), { secret_text: "pk_abcd" })).toBe(false);
+  });
+
+  it("aucune application du lot ne prend l'identifiant d'un serveur du catalogue", () => {
+    for (const c of LOT) expect(CATALOGUE.some((s) => s.id === c.id)).toBe(false);
   });
 });

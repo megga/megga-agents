@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  // Un Worker d'applications à clé (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md), la famille « a » : Stripe
-  // et Notion. Sans adresse publique : seul le relais l'appelle, par sa liaison de service. Il ne garde rien et n'a aucun
-  // secret : la clé du titulaire lui arrive avec chaque appel.
+  // Un Worker d'applications à clé (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md), la famille « a »
+  // (commun/applications.ts, APPLICATIONS_CLE). Sans adresse publique : seul le relais l'appelle, par sa liaison de
+  // service. Il ne garde rien et n'a aucun secret : la clé du titulaire lui arrive avec chaque appel.
   "name": "megga-clone-applications-a",
   "main": "familles/a.ts",
   "compatibility_date": "2026-11-01",

@@ -19,13 +19,18 @@ instance du titulaire ──RPC──▶ relais ──RPC──▶ megga-clone-a
 ## La clé du titulaire
 
 - Elle arrive par `POST /applications/cle` (`{application, cle}`) (refusée au niveau Strict), une fois l'application permise (`APPLICATIONS_CLE` : `ferme` aujourd'hui, `essai` pour la liste `APPLICATIONS_CLE_TITULAIRES`, `ouvert` pour tous).
-- `cleValide` refuse tout ce qui n'a pas exactement les champs de l'application, chacun de 8 à 500 lettres, chiffres, « _ » ou « - », et de la forme que l'application demande. Pour Stripe, seulement une clé restreinte (`rk_test_…` ou `rk_live_…`) : ses droits se règlent chez Stripe, alors qu'une clé secrète ouvre tout le compte.
-- Avant d'être gardée, elle est vérifiée chez l'éditeur par l'intégration (`auth.validate`, 20 s). Refusée : rien n'est gardé, le compteur `cles_refusees` monte, la réponse dit seulement « clé refusée par l'application ». Au-delà de 10 refus en 24 h, le titulaire reçoit « trop d'essais » (429). Une panne chez l'éditeur pendant la vérification n'est pas un refus : « application : injoignable » (502), rien n'est compté.
+- `cleValide` refuse tout ce qui n'a pas exactement les champs de l'application, chaque champ selon sa règle (`ChampCle`) :
+  - toute valeur n'a que des lettres, des chiffres et « _ - . : », 2 000 au plus. Jamais de guillemet, de barre oblique inverse, d'espace ni de retour à la ligne, qui s'échapperaient dans un texte et déjoueraient le masquage ;
+  - un champ secret a sa `forme`, longueur comprise, et au moins 8 caractères. Sans forme publiée par l'éditeur, la forme commune : de 8 à 500 lettres, chiffres, « _ » ou « - ». Le point et le deux-points ne passent que dans la forme d'une application qui les demande (Close, MailerLite, DeepL) ;
+  - un champ à choix, non secret (le plan d'un compte DeepL), a sa liste de `valeurs`, et rien d'autre ne passe.
+
+  Pour Stripe, seulement une clé restreinte (`rk_test_…` ou `rk_live_…`) : ses droits se règlent chez Stripe, alors qu'une clé secrète ouvre tout le compte.
+- Avant d'être gardée, elle est vérifiée chez l'éditeur par l'intégration (`auth.validate`, 20 s). Brevo, MailerLite et DeepL n'en ont pas : `applications/src/sondes.ts` fait une lecture sans effet, la clé posée comme l'intégration la pose (Brevo `GET /v3/account`, MailerLite `GET /api/groups`, DeepL `GET /v2/usage` sur l'hôte du plan). 2xx : acceptée ; 401 ou 403 : refusée ; une erreur de serveur : « injoignable ». Refusée : rien n'est gardé, le compteur `cles_refusees` monte, la réponse dit seulement « clé refusée par l'application ». Au-delà de 10 refus en 24 h, le titulaire reçoit « trop d'essais » (429). Une panne chez l'éditeur pendant la vérification n'est pas un refus : « application : injoignable » (502), rien n'est compté.
 - Gardée chiffrée dans `serveurs.connexion_c`, avec la clé de chiffrement du titulaire (AES-GCM, étiquette `serveurs:connexion`), comme les connexions des serveurs MCP. Ligne `k-<application>` dans la table des serveurs.
 - Relue et déchiffrée à chaque appel, passée au relais pour cet appel seul. Le Worker d'applications ne garde rien.
 - Une réponse 401 de l'éditeur efface la clé (`connexion_c` à `NULL`), passe la ligne à rebrancher, prévient le titulaire (« Stripe : la connexion est à refaire. ») et repose la carte de connexion. Un 403 rend « accès refusé » sans rien effacer.
 - Retirer l'application efface la ligne. Rien à révoquer chez l'éditeur : la clé appartient au titulaire, qui la retire chez lui.
-- Aucun morceau de la clé ne revient : le moteur remplace chaque valeur de la clé par `[clé]` dans les réponses et les messages d'erreur, et la console du Worker est coupée.
+- Aucun morceau de la clé ne revient : le moteur remplace chaque valeur secrète de la clé, telle quelle et encodée pour une adresse, par `[clé]` dans les réponses et les messages d'erreur (une recherche de texte, pas une expression régulière : le point et le deux-points n'y comptent pas), et la console du Worker est coupée.
 
 ## Le sas
 
@@ -59,6 +64,15 @@ La copie vit dans `clone/commun/applications-bouton.json` : par application, son
 |---|---|---|---|
 | Stripe | `@activepieces/piece-stripe` 0.9.2 (paquet publié) | clé restreinte (`rk_…`) | lecture seule |
 | Notion | sources de la piece Notion 0.8.4, refaites ici | secret d'intégration interne | lecture ; écriture proposée |
+| Brevo | `@activepieces/piece-sendinblue` 0.6.2 | clé d'API, forme commune | lecture ; écriture proposée |
+| MailerLite | `@activepieces/piece-mailer-lite` 0.10.4 | jeton, jusqu'à trois morceaux séparés par des points | lecture ; écriture proposée |
+| Klaviyo | `@activepieces/piece-klaviyo` 0.2.4, sa connexion par clé seulement | clé privée (`pk_…`) | lecture ; écriture proposée |
+| Close | `@activepieces/piece-close` 0.3.3 | `api_<identifiant>.<secret>` | lecture ; écriture proposée |
+| folk | `@activepieces/piece-folk` 0.2.2 | clé d'API, forme commune | lecture ; écriture proposée |
+| Clockify | `@activepieces/piece-clockify` 0.3.4 | clé d'API, forme commune | lecture ; écriture proposée |
+| DeepL | `@activepieces/piece-deepl` 0.3.1 | UUID, `:fx` pour le plan gratuit, et le plan (`free` ou `paid`) | traduction proposée |
+
+Les sept dernières sont des paquets publiés, tels quels. Leurs hôtes (`ApplicationCle.hotes`) sont ceux que leur code joint : `api.brevo.com`, `connect.mailerlite.com`, `a.klaviyo.com`, `api.close.com`, `api.folk.app`, `api.clockify.me` et `reports.api.clockify.me`, `api.deepl.com` et `api-free.deepl.com`. Leurs actions d'envoi en masse ou d'argent (campagne envoyée, SMS, import de contacts, taux de facturation, entrées marquées facturées) ne sont pas classées en lecture : elles sont proposées au titulaire. Le plancher retient aussi quelques lectures, proposées à leur tour : les rapports de Clockify (`generate`), deux listes de Brevo, et la seule action de DeepL (traduire n'est pas un verbe de lecture).
 
 Notion publiée ne tourne pas dans workerd : `@notionhq/client` appelle `node-fetch`, et le cadre publié 0.32.0 n'exporte pas quatre noms que la piece lit (`AppConnectionType`, `isNil`, `MarkdownVariant`, `PieceCategory`) et perd le classement des actions. Les sources sont gardées dans `clone/applications/sources/notion/` (commit `ecf66c6bd89d2179c2d6898cfbb7c86eeb399ce4` d'Activepieces, sans les essais ni les traductions). Deux alias de wrangler suffisent :
 
@@ -67,7 +81,7 @@ Notion publiée ne tourne pas dans workerd : `@notionhq/client` appelle `node-fe
 
 ## Le démarrage
 
-Chaque intégration se charge à la demande (`import()` dans `familles/a.ts`), à son premier appel : le démarrage du Worker reste court quel que soit le nombre d'intégrations. Un Worker payant accepte 10 Mo compressés ; la taille fixe donc le nombre d'intégrations par famille.
+Chaque intégration se charge à la demande (`import()` dans `familles/a.ts`), à son premier appel : le démarrage du Worker reste court quel que soit le nombre d'intégrations. Un Worker payant accepte 10 Mo compressés ; la taille fixe donc le nombre d'intégrations par famille. Les applications dont l'hôte viendrait de la clé (un sous-domaine chez l'éditeur, le serveur du titulaire) n'entrent pas dans la famille a : son filtre de sortie est une liste fixe.
 
 ## Les licences
 
@@ -79,7 +93,7 @@ Versions exactes dans `clone/package.json`, avec des `overrides` pour les dépen
 
 ## Le déploiement
 
-`deployer-clone.yml` déploie `applications/a.jsonc` avant le relais, qui le lie. Les essais construisent la famille (`npm run construire-applications`) et la font tourner dans vitest derrière de faux Stripe et Notion (`test/faux-modeles.js`). `test/applications-cle.test.ts` couvre le branchement, le refus, le plafond, la lecture seule (instance et Worker), la lecture et l'écriture proposée de Notion, le 401 et le 403, la panne, les identifiants piégés, le catalogue qui passe d'abord, l'interrupteur fermé de bout en bout, le retrait, la carte et les licences.
+`deployer-clone.yml` déploie `applications/a.jsonc` avant le relais, qui le lie. Les essais construisent la famille (`npm run construire-applications`) et la font tourner dans vitest derrière de faux éditeurs (`test/faux-modeles.js`), qui n'acceptent la clé qu'à la place où l'éditeur l'attend. `test/applications-cle.test.ts` couvre le branchement, le refus, le plafond, la lecture seule (instance et Worker), la lecture et l'écriture proposée de Notion, le 401 et le 403, la panne, les identifiants piégés, le catalogue qui passe d'abord, l'interrupteur fermé de bout en bout, le retrait, la carte, les licences, et pour chacune des sept dernières : le branchement, le refus, la forme de sa clé, ses outils et une lecture.
 
 ## Ce qui attend
 
