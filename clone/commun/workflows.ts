@@ -95,11 +95,14 @@ export function lireReference(r: string): Reference {
   return { invalide: r };
 }
 
-/** Les références d'un gabarit, dans l'ordre. */
-export const references = (gabarit: string): Reference[] => [...gabarit.matchAll(REFERENCE)].map(([, r]) => lireReference(r));
-
 /** Un gabarit rempli : chaque référence remplacée par le texte que `valeur` en donne. */
 export const remplir = (gabarit: string, valeur: (r: Reference) => string): string => gabarit.replace(REFERENCE, (_, r: string) => valeur(lireReference(r)));
+
+/** La référence à cette place du gabarit est seule dans un bloc balisé « <x>…</x> » (d'autres références peuvent l'y suivre). */
+function dansUneBalise(gabarit: string, debut: number, longueur: number): boolean {
+  const ouvre = /<([a-z_]+)>[^<>]*$/.exec(gabarit.slice(0, debut));
+  return !!ouvre && new RegExp(`^[^<>]*</${ouvre[1]}>`).test(gabarit.slice(debut + longueur));
+}
 
 /** Un graphe accepté, ou une erreur qui dit pourquoi. Rien n'est jamais réparé. */
 export function verifier(g: unknown): Graphe {
@@ -181,11 +184,17 @@ export function verifier(g: unknown): Graphe {
         const sources: unknown[] = [];
         if (clesExactes(src, ["template"])) {
           if (typeof src.template !== "string" || src.template.length > GABARIT_MAX) refus(`${id} : gabarit invalide`);
-          for (const r of references(src.template as string)) {
+          const gabarit = src.template as string;
+          for (const x of gabarit.matchAll(REFERENCE)) {
+            const r = lireReference(x[1]);
             if ("invalide" in r) refus(`${id} : référence « ${r.invalide} » invalide`);
             else if ("initData" in r && !champs.includes(r.initData)) refus(`${id} : entrée « ${r.initData} » inconnue`);
             else if ("step" in r && !avant(r.step)) refus(`${id} : étape « ${r.step} » inconnue`);
-            else if ("step" in r) sources.push(r.step);
+            else if ("step" in r) {
+              sources.push(r.step);
+              // La consigne de la rédaction : un contenu lu n'y entre que dans un bloc balisé (« <x>…</x> »), où il arrive échappé.
+              if (cle === "prompt" && souillees.has(r.step) && !dansUneBalise(gabarit, x.index, x[0].length)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
+            }
           }
         } else if (clesExactes(src, ["initData", "path"])) {
           if (src.initData !== true || typeof src.path !== "string" || !champs.includes(src.path)) refus(`${id} : entrée « ${String(src.path)} » inconnue`);
@@ -196,6 +205,7 @@ export function verifier(g: unknown): Graphe {
         } else refus(`${id} : correspondance invalide`);
         if (sources.some((x) => souillees.has(x as string))) {
           if (!TEXTE_LIBRE.includes(cle)) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
+          if (cle === "prompt" && !("template" in src)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
           souillees.add(e.id as string);
         }
       }

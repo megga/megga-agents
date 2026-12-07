@@ -118,7 +118,8 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
   it("un fichier rangé chez un autre spécialiste, ou pour un spécialiste inconnu, est refusé", () => {
     expect(() => lireFichier("finance-bookkeeper-controller", [])).toThrow(WorkflowInvalide);
     expect(() => lireFichier("specialiste-inconnu", [base()])).toThrow(/inconnu/);
-    expect(() => lireFichier("finance-bookkeeper-controller", [{ ...base(), id: "autre.relance-facture" }])).toThrow(WorkflowInvalide);
+    // Le graphe livré, tel quel, dans le fichier d'un autre spécialiste connu.
+    expect(() => lireFichier("finance-financial-analyst", [base()])).toThrow(/rangé chez un autre spécialiste/);
   });
 });
 
@@ -261,17 +262,20 @@ describe("les bornes", () => {
     expect(await appelsModele()).toEqual([]);
   });
 
-  it("au plus `tachesSimultanees` workflows en cours ; un workflow perdu en pleine étape libère sa place", async () => {
+  it("au plus `tachesSimultanees` workflows qui tournent ; en pause, il ne compte pas ; perdu en pleine étape, il libère sa place", async () => {
     const { titulaire } = await preparer("wf-borne@exemple.fr");
     const premier = (await lancer(titulaire)) as Json;
     expect(premier.etat).toBe("en_pause");
+    // En pause sur une proposition : un autre workflow se lance.
+    expect(((await lancer(titulaire)) as Json).etat).toBe("en_pause");
+    // Prêt à reprendre : il compte.
+    await lignes(titulaire, "UPDATE workflows SET etat = 'prete' WHERE id = ?", premier.id);
     expect(await lancer(titulaire)).toEqual({ refus: "borne" });
     expect(await compteur(titulaire, "workflows_bornes")).toBe(1);
     // Une instance redémarrée en pleine étape : la ligne reste « en_cours », sans nouvelles ; au-delà de PERDU_MS, elle est
     // close en échec, jamais reprise, et la place est libre.
     await lignes(titulaire, "UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ?", Date.now() - workflows.PERDU_MS - 1, premier.id);
-    const second = (await lancer(titulaire)) as Json;
-    expect(second.etat).toBe("en_pause");
+    expect(((await lancer(titulaire)) as Json).etat).toBe("en_pause");
     expect((await etat(titulaire, premier.id)).etat).toBe("echec");
   });
 
@@ -425,12 +429,21 @@ describe("la relecture : contenu lu, prototype, références", () => {
 describe("la relecture : lancement et reprise", () => {
   it("lancé pour le titulaire sans qu'il l'ait demandé : chaque action est proposée comme une routine, reprise comprise", async () => {
     const { jeton, titulaire } = await preparer("wf-routine@exemple.fr");
-    const r = (await lancer(titulaire, ENTREE, ID, false)) as Json;
-    const [envoi] = await propositions(titulaire, r.id);
-    expect(envoi).toMatchObject({ outil: "envoyer_mail", motif: "routine" });
-    await decider(jeton, titulaire, envoi.id, "oui");
-    const apres = await propositions(titulaire, r.id);
-    expect(apres[1]).toMatchObject({ outil: "creer_evenement", motif: "routine", etat: "en_attente" });
+    // L'entrée d'un tel workflow est un contenu reçu : l'adresse et les dates viennent du graphe, l'entrée ne remplit que du texte.
+    const etapes = [
+      { type: "mapping", id: "envoi-prepare", mapConfig: JSON.stringify({ a: { template: "julie@exemple.fr" }, sujet: { initData: true, path: "sujet" }, corps: { initData: true, path: "client" } }) },
+      { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
+      { type: "mapping", id: "rappel-prepare", mapConfig: JSON.stringify({ titre: { initData: true, path: "titre_rappel" }, debut: { template: "2026-12-14T09:00:00Z" }, fin: { template: "2026-12-14T09:15:00Z" } }) },
+      { type: "tool", id: "rappel", toolId: "clone_creer_evenement" },
+    ];
+    await injecte(etapes, async (wf) => {
+      const r = (await lancer(titulaire, ENTREE, wf, false)) as Json;
+      const [envoi] = await propositions(titulaire, r.id);
+      expect(envoi).toMatchObject({ outil: "envoyer_mail", motif: "routine" });
+      await decider(jeton, titulaire, envoi.id, "oui");
+      const apres = await propositions(titulaire, r.id);
+      expect(apres[1]).toMatchObject({ outil: "creer_evenement", motif: "routine", etat: "en_attente" });
+    });
   });
 
   it("une adresse invalide est refusée au lancement, avant tout appel", async () => {
@@ -536,5 +549,224 @@ describe("la fenêtre d'annulation d'un mail validé", () => {
     expect((await propositions(titulaire, id)).length).toBe(1);
     const trace = await lignes(titulaire, "SELECT decision FROM etapes WHERE tache = ? AND genre = 'reprise'", id);
     expect(trace).toEqual([{ decision: "annule" }]);
+  });
+});
+
+/** Chaque état écrit dans la ligne, copié par un déclencheur posé pour l'essai, puis déchiffré. */
+async function capturer(titulaire: string) {
+  await lignes(titulaire, "CREATE TABLE IF NOT EXISTS capture (etat_c TEXT, id TEXT)");
+  await lignes(titulaire, "CREATE TRIGGER capture_i AFTER INSERT ON workflows BEGIN INSERT INTO capture VALUES (NEW.etat_c, NEW.id); END");
+  await lignes(titulaire, "CREATE TRIGGER capture_u AFTER UPDATE OF etat_c ON workflows BEGIN INSERT INTO capture VALUES (NEW.etat_c, NEW.id); END");
+  return () =>
+    dans(titulaire, async (m) =>
+      Promise.all((m.sql("SELECT etat_c, id FROM capture WHERE etat_c <> ''") as { etat_c: string; id: string }[]).map(async (l) => JSON.parse(await m.d(l.etat_c, `workflows:etat:${l.id}`)) as Json)),
+    );
+}
+/** Gmail branché, l'écriture accordée dans Mes comptes. */
+async function gmailEcriture(jeton: string) {
+  for (const [code, ecriture] of [["code-gmail", false], ["code-ecriture", true]] as const) {
+    const u = new URL((await appel("/comptes/lien", jeton, { service: "gmail", ...(ecriture ? { ecriture } : {}) })).corps.url);
+    expect((await appel("/comptes/retour", jeton, { code, etat: u.searchParams.get("state") })).statut).toBe(200);
+  }
+}
+const sansMagasin = (m: unknown) => m as VraiMagasin;
+
+describe("la seconde relecture", () => {
+  it("arrêté par le titulaire pendant la pause : abandonné, et le « oui » d'après ne relance rien", async () => {
+    const { jeton, titulaire } = await preparer("wf-arret-pause@exemple.fr");
+    const r = (await lancer(titulaire)) as Json;
+    const x = await appel("/taches/arreter", jeton, { tache: r.id });
+    expect(x.statut).toBe(200);
+    expect(x.corps).toEqual({ etat: "abandonnee", annules: 0 });
+    expect((await etat(titulaire, r.id)).etat).toBe("abandonnee");
+    expect(await lignes(titulaire, "SELECT etat, arret_le IS NOT NULL AS a FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "arretee", a: 1 }]);
+    const [envoi] = await propositions(titulaire, r.id);
+    await decider(jeton, titulaire, envoi.id, "oui");
+    expect((await etat(titulaire, r.id)).etat).toBe("abandonnee");
+    expect((await propositions(titulaire, r.id)).length).toBe(1);
+    // Rien à arrêter de plus.
+    expect((await appel("/taches/arreter", jeton, { tache: r.id })).statut).toBe(404);
+  });
+
+  it("arrêté pendant l'exécution : il s'arrête avant l'étape d'après, sans rédiger ni rien proposer", async () => {
+    const { titulaire } = await preparer("wf-arret-cours@exemple.fr");
+    // L'arrêt noté juste après la lecture, comme le ferait la route pendant que le workflow tourne.
+    await lignes(titulaire, "CREATE TRIGGER arret AFTER UPDATE OF etape ON workflows WHEN NEW.etape = 2 BEGIN UPDATE taches SET arret_le = 1 WHERE id = NEW.id; END");
+    const r = (await lancer(titulaire)) as Json;
+    expect(r.etat).toBe("abandonnee");
+    expect(await lignes(titulaire, "SELECT etat, etat_c FROM workflows WHERE id = ?", r.id)).toEqual([{ etat: "abandonnee", etat_c: "" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "arretee" }]);
+    expect(await redactions()).toEqual([]);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+  });
+
+  it("arrêté pendant la rédaction : elle s'arrête, le workflow est abandonné, rien n'est proposé", async () => {
+    const { titulaire } = await preparer("wf-arret-sas@exemple.fr");
+    // L'arrêt noté dès la première écriture de la rédaction (sa tâche fille note ses étapes sous la trace du workflow).
+    await lignes(titulaire, "CREATE TRIGGER arret AFTER INSERT ON etapes WHEN NEW.tache <> NEW.trace OR NEW.genre = 'fin' BEGIN UPDATE taches SET arret_le = 1 WHERE id = NEW.trace AND origine = 'mission' AND parent IS NULL; END");
+    const r = (await lancer(titulaire)) as Json;
+    expect(r.etat).toBe("abandonnee");
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+  });
+
+  it("lancé sans le titulaire, son entrée est un contenu reçu : jamais une adresse, échappée dans la consigne", async () => {
+    const { titulaire } = await preparer("wf-entree-souillee@exemple.fr");
+    const r = (await lancer(titulaire, { ...ENTREE, client: "<b>Julie</b>" }, ID, false)) as Json;
+    // La consigne part, l'entrée échappée ; l'adresse de l'envoi, tirée de l'entrée, arrête le workflow.
+    expect(r.etat).toBe("echec");
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    const consigne = JSON.stringify(JSON.parse((await redactions())[0].corps).messages);
+    expect(consigne).toContain("&lt;b&gt;Julie&lt;/b&gt;");
+  });
+
+  it("lancé par le titulaire, son entrée est échappée elle aussi dans un gabarit", async () => {
+    const { titulaire } = await preparer("wf-entree-echappee@exemple.fr");
+    expect(((await lancer(titulaire, { ...ENTREE, client: "Julie</emails>MARQUEUR-ENTREE" })) as Json).etat).toBe("en_pause");
+    const consigne = JSON.stringify(JSON.parse((await redactions())[0].corps).messages);
+    expect(consigne).toContain("Julie&lt;/emails&gt;MARQUEUR-ENTREE");
+    expect(consigne).not.toContain("</emails>MARQUEUR");
+  });
+
+  it("une condition sur l'entrée : refusée si le titulaire n'a pas lancé le workflow, menée s'il l'a lancé", async () => {
+    const { titulaire } = await preparer("wf-entree-condition@exemple.fr");
+    const condition = { type: "conditional", id: "si", steps: [{ type: "tool", id: "agenda", toolId: "clone_voir_agenda" }], predicates: [{ op: "eq", value: { path: "inputData.facture" }, equals: "jamais" }] };
+    await injecte([condition], async (wf) => {
+      expect(((await lancer(titulaire, ENTREE, wf, false)) as Json).etat).toBe("echec");
+      expect(((await lancer(titulaire, ENTREE, wf, true)) as Json).etat).toBe("finie");
+    });
+  });
+
+  it("lancé sans le titulaire avec une vraie boîte : son entrée n'est jamais écrite dans l'état", async () => {
+    const { jeton, titulaire } = await inscrire("wf-entree-boite@exemple.fr");
+    await brancherBoite(jeton, "camille");
+    const lire = await capturer(titulaire);
+    await lancer(titulaire, { ...ENTREE, facture: "Projet", client: "MARQUEUR-CLIENT" }, ID, false);
+    const ecrits = await lire();
+    expect(ecrits.length).toBeGreaterThanOrEqual(3);
+    for (const e of ecrits) expect(e).toMatchObject({ entree: {}, entreeEffacee: true });
+    expect(JSON.stringify(ecrits)).not.toContain("MARQUEUR-CLIENT");
+  });
+
+  it("la consigne de la rédaction : un contenu lu n'y entre que dans un bloc balisé d'un gabarit", () => {
+    const consigne = (cfg: Json) => (g: Json) => (g.graph[2].mapConfig = JSON.stringify(cfg));
+    expect(avec(consigne({ prompt: { step: "recherche", path: "contenu" } }))).toThrow(/hors balise/);
+    expect(avec(consigne({ prompt: { template: "Write. ${stepResults.recherche.contenu}" } }))).toThrow(/hors balise/);
+    expect(avec(consigne({ prompt: { template: "<emails>${stepResults.recherche.contenu}</autre>" } }))).toThrow(/hors balise/);
+    expect(avec(consigne({ prompt: { template: "<emails>${stepResults.recherche.contenu}</emails> ${stepResults.recherche.contenu}" } }))).toThrow(/hors balise/);
+    expect(avec(consigne({ prompt: { template: "Write.\n<emails>${stepResults.recherche.issue} ${stepResults.recherche.contenu}</emails>" } }))).not.toThrow();
+  });
+
+  it("la boîte retirée en cours de route : ce qui y a été lu n'est jamais écrit dans l'état", async () => {
+    const { jeton, titulaire } = await inscrire("wf-boite-retiree@exemple.fr");
+    await brancherBoite(jeton, "camille");
+    const lire = await capturer(titulaire);
+    // La boîte retirée juste après l'écriture qui suit la lecture.
+    await lignes(titulaire, "CREATE TRIGGER retrait AFTER UPDATE OF etape ON workflows WHEN NEW.etape = 2 BEGIN UPDATE comptes SET jetons_c = NULL; END");
+    const r = (await lancer(titulaire, { ...ENTREE, facture: "Projet" })) as Json;
+    // L'envoi proposé, après plusieurs écritures sans la boîte.
+    expect(r.etat).toBe("en_pause");
+    const ecrits = await lire();
+    expect(ecrits.filter((e) => e.rang >= 3).length).toBeGreaterThanOrEqual(2);
+    for (const e of ecrits) for (const res of Object.values(e.resultats as Record<string, Json>)) expect(res.t).toBeUndefined();
+  });
+
+  it("l'état chiffré d'une autre étape, ou d'un autre workflow, fait échouer la reprise", async () => {
+    const { jeton, titulaire } = await preparer("wf-liaison@exemple.fr");
+    const r = (await lancer(titulaire)) as Json;
+    const [envoi] = await propositions(titulaire, r.id);
+    expect((await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).statut).toBe(200);
+    await lignes(titulaire, "UPDATE workflows SET etape = 6 WHERE id = ?", r.id);
+    await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+    expect((await propositions(titulaire, r.id)).length).toBe(1);
+
+    const autre = (await lancer(titulaire)) as Json;
+    const [envoi2] = await propositions(titulaire, autre.id);
+    await injecte(base().graph, async (wf) => {
+      expect((await appel(`/a-valider/${envoi2.id}`, jeton, { decision: "non" })).statut).toBe(200);
+      await lignes(titulaire, "UPDATE workflows SET workflow = ? WHERE id = ?", wf, autre.id);
+      await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+    });
+    expect((await etat(titulaire, autre.id)).etat).toBe("echec");
+  });
+
+  it("l'alarme de la reprise impossible à poser : le workflow finit en échec, jamais prêt sans réveil", async () => {
+    const { titulaire } = await preparer("wf-alarme@exemple.fr");
+    const r = (await lancer(titulaire)) as Json;
+    const [envoi] = await propositions(titulaire, r.id);
+    await lignes(titulaire, "UPDATE a_valider SET etat = 'refuse' WHERE id = ?", envoi.id);
+    await dans(titulaire, async (m) => {
+      const vrai = sansMagasin(m);
+      vrai.planifier = async () => {
+        throw new Error("alarme en panne");
+      };
+      try {
+        await workflows.apresDecision(vrai, r.id);
+      } finally {
+        delete (vrai as { planifier?: unknown }).planifier;
+      }
+    });
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+  });
+});
+
+describe("la seconde relecture : les mails dans leur fenêtre", () => {
+  it("la reprise lit le mail de l'épisode du « oui », pas le dernier mail du workflow", async () => {
+    const { jeton, titulaire } = await inscrire("wf-episode@exemple.fr");
+    await gmailEcriture(jeton);
+    const r = (await lancer(titulaire)) as Json;
+    const [envoi] = await propositions(titulaire, r.id);
+    expect((await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).corps).toHaveProperty("envoi");
+    await jouer(titulaire, "envoi");
+    // Un autre mail du même workflow, plus récent, encore dans sa fenêtre : il ne retient pas la reprise.
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'mails', 'envoyer', ?, 'fait', ?)", r.id, await m.c("leurre", "episodes:resume"), Date.now());
+      m.sql("INSERT INTO sorties (episode, genre, part_le, etat, cree_le) VALUES (?, 'mail', ?, 'en_attente', ?)", (m as unknown as VraiMagasin).dernier(), Date.now() + 3600_000, Date.now());
+    });
+    await jouer(titulaire, "workflow");
+    expect((await propositions(titulaire, r.id))[1]).toMatchObject({ outil: "creer_evenement", etat: "en_attente" });
+  });
+
+  it("un mail dont l'heure est passée sans départ : la reprise attend la relance des envois, sans réveil chaque seconde", async () => {
+    const { jeton, titulaire } = await inscrire("wf-relance@exemple.fr");
+    await gmailEcriture(jeton);
+    const r = (await lancer(titulaire)) as Json;
+    const [envoi] = await propositions(titulaire, r.id);
+    const episode = (await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).corps.envoi as number;
+    await lignes(titulaire, "UPDATE sorties SET part_le = ? WHERE episode = ?", Date.now() - 1000, episode);
+    await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'workflow'");
+    const avant = Date.now();
+    expect(await dans(titulaire, async (m) => workflows.reprendre(sansMagasin(m), r.id, episode))).toBe("attend_envoi");
+    const [{ quand }] = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'workflow'");
+    expect(quand as number).toBeGreaterThanOrEqual(avant + 120_000 - 1000);
+  });
+
+  it("un mail envoyé seul : le workflow attend son vrai départ avant l'étape d'après", async () => {
+    const { jeton, titulaire } = await inscrire("wf-envoi-seul@exemple.fr");
+    await gmailEcriture(jeton);
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT");
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO episodes (domaine, genre, resume_c, resultat, le) VALUES ('mails', 'envoyer', ?, 'valide', ?)", await m.c("envoyer_mail {}", "episodes:resume"), Date.now());
+      sansMagasin(m).poser("envois_autonomes", "1");
+    });
+    const etapes = [
+      { type: "mapping", id: "envoi-prepare", mapConfig: JSON.stringify({ a: { initData: true, path: "courriel" }, sujet: { initData: true, path: "sujet" }, corps: { initData: true, path: "client" } }) },
+      { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
+      { type: "mapping", id: "suite", mapConfig: JSON.stringify({ issue: { step: "envoi", path: "issue" } }) },
+    ];
+    await injecte(etapes, async (wf) => {
+      // Au titulaire lui-même : un destinataire connu, l'envoi part seul.
+      const r = (await lancer(titulaire, { ...ENTREE, courriel: "wf-envoi-seul@exemple.fr" }, wf)) as Json;
+      expect(r.etat).toBe("en_pause");
+      expect(await lignes(titulaire, "SELECT motif, raison FROM a_valider WHERE tache = ?", r.id)).toEqual([]);
+      expect(await etat(titulaire, r.id)).toEqual({ etat: "prete", etape: 1, attend: null });
+      const [{ part_le }] = await lignes(titulaire, "SELECT part_le FROM sorties WHERE genre = 'mail' AND etat = 'en_attente'");
+      const [{ quand }] = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'workflow'");
+      expect(quand).toBeGreaterThan(part_le as number);
+      await jouer(titulaire, "envoi");
+      await jouer(titulaire, "workflow");
+      expect((await etat(titulaire, r.id)).etat).toBe("finie");
+      expect(await lignes(titulaire, "SELECT decision FROM etapes WHERE tache = ? AND genre = 'reprise'", r.id)).toEqual([{ decision: "fait" }]);
+    });
   });
 });

@@ -1236,7 +1236,7 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Arrêter une demande, hors de la file (elle attendrait la fin de la tâche qu'elle veut arrêter) : la tâche qui tourne si
    * c'est elle (elle s'arrête au prochain point de contrôle) ; sinon, la reprise qu'elle attend est abandonnée. Les mails
-   * qu'elle a envoyés seuls, encore dans leur fenêtre, sont annulés. null : ni l'une ni l'autre.
+   * qu'elle a envoyés seuls, encore dans leur fenêtre, sont annulés. Un workflow d'un spécialiste s'arrête de même. null : rien à arrêter.
    */
   async arreterTache(tache: string): Promise<{ etat: "arretee" | "abandonnee"; annules: number } | null> {
     const m = this.m;
@@ -1246,6 +1246,9 @@ export class Titulaire extends DurableObject<Env> {
     const racine = arret.racineDe(m, tache);
     if (!racine) return null;
     if (m.enCours?.tache === racine) return { etat: "arretee", annules: await this.arreterEnCours(racine) };
+    // Un workflow d'un spécialiste (workflows.ts) : arrêté au prochain point de contrôle, ou abandonné s'il attend.
+    const wf = workflows.arreter(m, racine);
+    if (wf) return { etat: wf, annules: await arret.annulerEnvois(m, racine) };
     const attend = m.sql<{ etat: string }>("SELECT etat FROM reprises WHERE tache = ? AND etat IN ('attend', 'prete')", racine)[0];
     if (!attend) return null;
     reprise.abandonner(m, racine, "arret");
@@ -2230,7 +2233,7 @@ export class Titulaire extends DurableObject<Env> {
       // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
       else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
       // La reprise d'un workflow d'un spécialiste (workflows.ts) : jamais rejouée après une panne.
-      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id))).catch(() => m.compter("workflows_pannes"));
+      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id), typeof donnees.episode === "number" ? donnees.episode : undefined)).catch(() => m.compter("workflows_pannes"));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));

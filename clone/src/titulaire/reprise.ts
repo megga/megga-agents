@@ -229,8 +229,9 @@ function abandonnerSiAttend(m: Magasin, tache: string, raison: string): boolean 
  * (double « oui », validation en lot). `envoi` : un « oui » dont le mail attend dans sa fenêtre d'annulation.
  */
 export async function apresDecision(m: Magasin, tache: string, envoi?: { item: number; episode: number }): Promise<void> {
-  // Un workflow en pause sur cette proposition (workflows.ts) : prêt, repris par l'alarme. Il ne fait jamais échouer la suite.
-  await workflows.apresDecision(m, tache);
+  // Un workflow en pause sur cette proposition (workflows.ts) : prêt, repris par l'alarme, après le départ du mail de ce « oui »
+  // s'il attend dans sa fenêtre. Il ne fait jamais échouer la suite.
+  await workflows.apresDecision(m, tache, envoi);
   return sansEchec(m, async () => {
     const r = racine(m, tache);
     if (!r) return;
