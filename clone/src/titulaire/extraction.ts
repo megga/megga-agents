@@ -320,16 +320,23 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
       // désormais aux envoyés (l'effacement des reçus ne l'emporte plus).
       const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
       if (versEnvoyes) x.source = source;
+      // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
+      // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
+      const adresse = !recus && courriel && !x.courriel ? courriel : null;
       m.sql(
         "UPDATE personnes SET vu = ?, certitude = ?, lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ?",
         x.vu,
         certitudeDe(x.vu),
         lien ? await m.c(lien, "personnes:lien") : null,
-        courriel ? await m.c(courriel, "personnes:courriel") : null,
+        adresse ? await m.c(adresse, "personnes:courriel") : null,
         x.source,
         x.id,
       );
-      if (courriel && !x.courriel) x.courriel = normal(courriel);
+      if (adresse) {
+        x.courriel = normal(adresse);
+        // Sa question, posée sans adresse, s'efface : la consolidation la repose avec l'adresse que le « oui » confirmera.
+        m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", x.id);
+      }
     }
     return;
   }

@@ -21,7 +21,10 @@ export type Stockage =
   | { genre: "decision"; domaine: string }
   /** remplace : la clé d'une réponse qui remplace la précédente (une question du moment, un rappel). */
   | { genre: "fait"; attribut: string; source: "seance" | "seance_habitude"; remplace?: string }
-  /** Une personne lue souvent : la réponse devient un fait sur elle, et la personne est confirmée. */
+  /**
+   * Une personne lue souvent : la réponse devient un fait sur elle. La personne n'est pas confirmée pour autant (la question
+   * ne montre que son nom) : seul le « oui » du point du jour, qui montre son adresse, la confirme.
+   */
   | { genre: "personne"; personne: number; attribut: string };
 
 /** D'où vient une question ; l'ordre dit aussi sa priorité dans une séance. */
@@ -226,9 +229,10 @@ const ACTIONS_PERSONNE = ["lui proposer un rendez-vous", "le remercier", "le rel
 
 async function lacunes(m: Magasin): Promise<Question[]> {
   const l: Question[] = [];
-  // Les personnes qu'il connaît le mieux (confirmées, ou lues dans au moins trois mails).
+  // Les personnes qu'il connaît le mieux (confirmées, ou lues dans au moins trois de ses mails envoyés). Jamais une personne
+  // lue seulement dans des reçus : un tiers peut signer du nom d'un vrai contact, et la question ne montre que le nom.
   const personnes = m.sql<{ id: number; nom_c: string; lien_c: string | null; tutoiement: number }>(
-    "SELECT id, nom_c, lien_c, tutoiement FROM personnes WHERE confirme = 1 OR vu >= 3 ORDER BY confirme DESC, vu DESC, id LIMIT ?",
+    "SELECT id, nom_c, lien_c, tutoiement FROM personnes WHERE confirme = 1 OR (vu >= 3 AND source = 'gmail_envoyes') ORDER BY confirme DESC, vu DESC, id LIMIT ?",
     PERSONNES_MAX,
   );
   for (const p of personnes) {
@@ -350,7 +354,6 @@ export async function ecrire(m: Magasin, mem: Memoire, q: Question, t: string): 
     );
   else if (st.genre === "personne") {
     if (!m.sql("SELECT 1 FROM personnes WHERE id = ?", st.personne).length) throw new Error("question inconnue");
-    m.sql("UPDATE personnes SET confirme = 1, certitude = 1 WHERE id = ?", st.personne);
     m.sql(
       "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'seance', 1, 1, ?, ?)",
       await m.c(st.attribut, "faits:attribut"),
