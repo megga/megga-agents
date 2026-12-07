@@ -61,7 +61,7 @@ import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
-import { executerTache, pourClient, type ResultatTache, type Tache, texteDe, textesDe } from "./moteur";
+import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { liensInconnus } from "./bornes";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
@@ -2030,7 +2030,7 @@ export class Titulaire extends DurableObject<Env> {
       // aucun lien ici.
       if (v.genre === "envoyer") {
         const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, boite: _b, ...propre } = e;
-        if ((await liensInconnus(m, textesDe(propre), "")).length) return false;
+        if ((await liensInconnus(m, tiers.texteArguments(propre), "")).length) return false;
       }
       return true;
     } catch {
