@@ -782,7 +782,12 @@ function recuDe(nom, j) {
     get internalDate() {
       return String(Date.now() - (j + 1) * HEURE);
     },
-    payload: { mimeType: "text/plain", headers: [entete("From", de), entete("To", b.moi), entete("Subject", sujet)], body: { data: b64(corps) } },
+    payload: {
+      mimeType: "text/plain",
+      // Un reçu du clone d'un autre client (boîte « clone ») : son identifiant de message est celui d'un clone.
+      headers: [entete("From", de), entete("To", b.moi), entete("Subject", sujet), ...(b.duClone?.includes(j) ? [entete("Message-ID", `<r-${nom}-${j}@clone.megga.ai>`)] : [])],
+      body: { data: b64(corps) },
+    },
   };
 }
 /** Le fil d'un envoyé (le jeu) : la demande du tiers, une heure avant, puis la réponse. */
@@ -822,7 +827,7 @@ function apiBoite(nom, url) {
   if (un) {
     const m = mailDeBoite(nom, decodeURIComponent(un[1]));
     if (!m) return json({ error: { code: 404 } }, 404);
-    if (q.get("format") === "metadata") return json({ ...m, internalDate: m.internalDate, payload: { mimeType: m.payload.mimeType, headers: m.payload.headers } });
+    if (q.get("format") === "metadata") return json({ ...m, internalDate: m.internalDate, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
     return json({ ...m, internalDate: m.internalDate });
   }
   if (url.pathname === "/gmail/v1/users/me/messages") {
@@ -968,7 +973,7 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
     const m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
     if (!m) return json({ error: { code: 404 } }, 404);
     // Les en-têtes seulement : ni corps ni parties.
-    if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: m.payload.headers } });
+    if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
     return json(m);
   }
   if (url.pathname === "/gmail/v1/users/me/messages") {
@@ -1848,3 +1853,9 @@ export default {
     return new Response("introuvable", { status: 404 });
   },
 };
+
+/** Comme Gmail : au format metadata, seuls les en-têtes demandés (metadataHeaders) ; tous si aucun n'est demandé. */
+function enTetesDemandes(entetes, q) {
+  const voulus = q.getAll("metadataHeaders").map((x) => x.toLowerCase());
+  return voulus.length ? (entetes ?? []).filter((h) => voulus.includes(h.name.toLowerCase())) : entetes;
+}

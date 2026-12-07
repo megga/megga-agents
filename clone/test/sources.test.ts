@@ -190,6 +190,25 @@ describe("les sources de l'ingestion", () => {
     expect(envoyes.filter((x) => ["b-clone-e0", "b-clone-e1", "b-clone-e2"].includes(x))).toEqual([]);
   });
 
+  it("dans les reçus, un identifiant de message de clone ne fait rien écarter (le clone d'un autre client, ou qui l'imite)", async () => {
+    const { jeton, titulaire } = await inscrire("sources15@exemple.fr");
+    // Les reçus 0 et 1 de cette boîte portent « <…@clone.megga.ai> ».
+    await brancherBoite(jeton, "clone");
+    await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
+    await jouer(titulaire);
+    const repris = await dans(titulaire, async (m) => m.sql("SELECT externe FROM mails WHERE source = 'gmail_recus' ORDER BY externe").map((x) => x.externe));
+    expect(repris).toEqual(["b-clone-r0", "b-clone-r1"]);
+  });
+
+  it("un mail écrit par le clone dans la boîte d'exemple n'est pas repris par son ingestion", async () => {
+    const { titulaire } = await inscrire("sources16@exemple.fr");
+    const l = await dans(titulaire, async (m) => {
+      await faire(m as never, "envoyer_mail", { a: "inconnu@exemple.fr", sujet: "Devis", corps: "Bonjour" });
+      return m.sql("SELECT lu_par_ingestion FROM mails WHERE sens = 'envoye' AND source IS NULL");
+    });
+    expect(l).toEqual([{ lu_par_ingestion: 1 }]);
+  });
+
   it("le relais rend l'identifiant de message, chez Gmail (en-têtes seuls et mail entier) et chez Outlook", async () => {
     const { jeton, titulaire } = await inscrire("sources13@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");

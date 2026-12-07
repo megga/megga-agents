@@ -66,7 +66,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       // Une boîte (même à rebrancher) : chez elle, ou rien ; jamais la boîte d'exemple.
       if (await mains.boiteConnue(m)) return mains.prevoirEnvoi(m, e);
       m.sql(
-        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu) VALUES ('envoye', ?, ?, ?, ?, ?, 1)",
+        // Écrit par le clone : jamais repris par l'ingestion de la boîte d'exemple (lu_par_ingestion = 1).
+        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion) VALUES ('envoye', ?, ?, ?, ?, ?, 1, 1)",
         await m.c(await m.courriel(), "mails:de"),
         await m.c(s("a"), "mails:a"),
         await m.c(s("sujet"), "mails:sujet"),
@@ -202,7 +203,7 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
     case "noter_personne": {
       // Une seule adresse, ou rien : une personne confirmée rend son adresse sûre (adressesConfirmees).
       const courriel = e.courriel ? adresseSeule(s("courriel")) : null;
-      if (e.courriel && !courriel) throw new Error("invalid email address: give one address only");
+      if (e.courriel && !courriel) throw new Error("invalid email address: give exactly one valid address, or leave it out");
       m.sql(
         "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'accueil', 1, ?)",
         await m.c(s("nom"), "personnes:nom"),
