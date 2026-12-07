@@ -328,11 +328,12 @@ async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise
   };
   if (r.agent === PREMIER) {
     const d = await dossier(m, consigne);
-    // Lancer un workflow (sous-lot W1) : son entrée est un contenu reçu, un seul par passage (workflows.ts).
-    const lance = lanceur(m);
+    // Lancer un workflow (sous-lot W1) : son entrée est un contenu reçu, un seul par passage (workflows.ts) ; seuls ceux qui
+    // n'ont pas besoin du titulaire sont offerts.
+    const lance = lanceur(m, undefined, undefined, { sansLeTitulaire: true });
     return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true, ...(lance ? { workflow: lance } : {}) };
   }
-  const t = await tacheDe(m, r.agent, consigne, false);
+  const t = await tacheDe(m, r.agent, consigne, false, { sansLeTitulaire: true });
   return { ...base, ...t, cartes: false, variable: `${t.variable}${variable}` };
 }
 

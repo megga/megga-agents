@@ -164,6 +164,8 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
 
   it("après une lecture dans la même demande : pas lancé par le titulaire, toute action proposée comme une routine", async () => {
     const { jeton, titulaire } = await preparer("w1l-apres-lecture@exemple.fr");
+    // Sans le titulaire, l'adresse de l'entrée doit être sûre dès le lancement (W2) : Julie est confirmée.
+    await personne(titulaire, "julie@exemple.fr", 1);
     await injecte(PAUSE, async () => {
       await appel("/messages", jeton, { texte: suite([["chercher_mails", { requete: "facture" }], lancement()]) });
     });
@@ -175,6 +177,8 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
 
   it("depuis une routine : pas lancé par le titulaire, un seul lancement par passage", async () => {
     const { jeton, titulaire } = await preparer("w1l-routine@exemple.fr");
+    // Sans le titulaire, l'adresse de l'entrée doit être sûre dès le lancement (W2) : Julie est confirmée.
+    await personne(titulaire, "julie@exemple.fr", 1);
     await injecte(PAUSE, async () => {
       const id = await creerRoutine(jeton, suite([lancement(), lancement()]));
       await echoir(titulaire, id);
@@ -189,6 +193,8 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
 
   it("après un document lu dans la demande : pas lancé par le titulaire", async () => {
     const { titulaire } = await preparer("w1l-document@exemple.fr");
+    // Sans le titulaire, l'adresse de l'entrée doit être sûre dès le lancement (W2) : Julie est confirmée.
+    await personne(titulaire, "julie@exemple.fr", 1);
     await injecte(PAUSE, async () => {
       await dans(titulaire, async (m) => {
         const lance = workflows.lanceur(vrai(m))!;

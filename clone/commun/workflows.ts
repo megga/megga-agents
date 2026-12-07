@@ -12,7 +12,9 @@
 // Ce qu'un outil lit (un mail, l'agenda, la réponse d'un outil tiers) est écrit par d'autres : ce qui en vient est « souillé », jusqu'au bout du graphe. Il
 // n'alimente que des clés de texte libre (TEXTE_LIBRE), jamais un identifiant ni une date, et ne décide jamais d'une condition.
 // Seule exception (W1) : un champ déclaré « format: email » (de l'entrée ou d'une extraction) peut remplir une autre clé, et
-// l'interprète vérifie à l'exécution que l'adresse est celle du titulaire ou d'une personne qu'il a confirmée. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
+// l'interprète vérifie à l'exécution que l'adresse est celle du titulaire ou d'une personne qu'il a confirmée. Une clé peut aussi
+// recevoir l'adresse du titulaire lui-même (« { "titulaire": "courriel" } », W2), lue de son compte par l'interprète : jamais
+// une adresse choisie par le modèle. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
 // (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
@@ -32,6 +34,16 @@ export const AGENTS_WORKFLOW = ["redaction", "extraction"] as const;
  * externes du moteur (moteur.ts, LECTURES_EXTERNES) ; un essai vérifie qu'ils restent d'accord avec le genre des outils.
  */
 export const LECTURES_WORKFLOW: readonly string[] = ["chercher_mails", "lire_mail", "voir_agenda"];
+/** Une étape qui lit un contenu écrit par d'autres : un outil de lecture du clone, ou un geste que la table dit « lire » (W1). */
+const lecture = (s: { type?: unknown; toolId?: unknown }): boolean =>
+  s.type === "tool" && (LECTURES_WORKFLOW.some((o) => s.toolId === `clone_${o}`) || gesteDe(s.toolId)?.geste.genre === "lire");
+/**
+ * Une étape qui peut mettre le workflow en pause : tout outil qui n'est pas une lecture du clone (une action est proposée), et
+ * tout geste, même pour lire (le sas décide de chaque outil tiers ; après un contenu reçu, il le propose). Les lectures du
+ * clone partent toujours seules (moteur.ts, executerOutil) ; la rédaction et l'extraction ne s'arrêtent jamais en pause.
+ */
+const peutPause = (s: { type?: unknown; toolId?: unknown }): boolean =>
+  s.type === "tool" && (estGeste(s.toolId) || !LECTURES_WORKFLOW.some((o) => s.toolId === `clone_${o}`));
 /** Les clés de texte libre : les seules qu'un contenu lu peut remplir (définies avec les gestes, commun/gestes.ts). */
 export { TEXTE_LIBRE };
 export const ETAPES_MAX = 30;
@@ -54,8 +66,11 @@ const CLES_MAX = 20;
 export const EXTRAIT_TEXTE_MAX = 2000;
 
 export type Valeur = string | number | boolean | null;
-/** Une source de correspondance : un gabarit, une valeur de l'entrée, ou une valeur rendue par une étape d'avant. */
-export type Source = { template: string } | { initData: true; path: string } | { step: string; path: string };
+/**
+ * Une source de correspondance : un gabarit, une valeur de l'entrée, une valeur rendue par une étape d'avant, ou l'adresse du
+ * titulaire lui-même (W2), lue de son compte.
+ */
+export type Source = { template: string } | { initData: true; path: string } | { step: string; path: string } | { titulaire: "courriel" };
 export type Predicat =
   | { op: "in"; value: { path: string }; set: Valeur[] }
   | { op: "eq" | "ne"; value: { path: string }; equals: Valeur }
@@ -197,8 +212,7 @@ export function verifier(g: unknown): Graphe {
   /** Les champs déclarés « format: email » de chaque étape d'extraction (W1) : les seuls d'une étape souillée à pouvoir remplir une adresse. */
   const adressesExtraites = new Map<string, string[]>();
   let precedente: string | null = null;
-  // Un geste est une lecture si la table le dit « lire » (W1) : ce genre ne sert qu'ici, à durcir (le sas garde le sien).
-  const lecture = (s: Record<string, unknown>) => s.type === "tool" && (LECTURES_WORKFLOW.some((o) => s.toolId === `clone_${o}`) || gesteDe(s.toolId)?.geste.genre === "lire");
+  // Un geste est une lecture si la table le dit « lire » (W1, lecture) : ce genre ne sert qu'ici, à durcir (le sas garde le sien).
   /** Une étape simple est souillée si elle lit, ou si l'agent rédige à partir d'une entrée souillée. */
   const souillee = (s: Record<string, unknown>) => lecture(s) || (s.type === "agent" && precedente !== null && souillees.has(precedente));
   const avant = (etape: unknown) => typeof etape === "string" && vus.has(etape);
@@ -256,6 +270,9 @@ export function verifier(g: unknown): Graphe {
           if (!avant(src.step)) refus(`${id} : étape « ${String(src.step)} » inconnue`);
           if (!cheminSur(src.path)) refus(`${id} : chemin invalide`);
           sources.push(src.step);
+        } else if (clesExactes(src, ["titulaire"])) {
+          // L'adresse du titulaire lui-même (W2) : rien d'autre ne se lit de son compte.
+          if (src.titulaire !== "courriel") refus(`${id} : correspondance invalide`);
         } else refus(`${id} : correspondance invalide`);
         if (sources.some((x) => souillees.has(x as string))) {
           // Une adresse déclarée d'une extraction, reprise telle quelle (jamais par un gabarit) : contrôlée à l'exécution (W1).
@@ -290,7 +307,7 @@ export function verifier(g: unknown): Graphe {
       }
       // Plusieurs branches dont une peut se mettre en pause (un outil qui n'est pas une lecture) : la reprise ne saurait laquelle.
       // Un geste peut toujours se mettre en pause, même pour lire (une lecture tierce est proposée après un contenu reçu).
-      if ((e.steps as unknown[]).length > 1 && (e.steps as Record<string, unknown>[]).some((s) => s.type === "tool" && (!lecture(s) || estGeste(s.toolId))))
+      if ((e.steps as unknown[]).length > 1 && (e.steps as Record<string, unknown>[]).some(peutPause))
         refus(`${id} : une condition à plusieurs branches n'écrit pas`);
       for (const s of e.steps as Record<string, unknown>[]) {
         if (souillee(s)) {
@@ -328,51 +345,83 @@ export const FICHIERS: Record<string, unknown> = {
 
 /**
  * Le graphe a-t-il besoin du titulaire ? Vrai si, lancé sans lui (une routine, une demande où quelque chose a déjà été lu), il
- * échouerait à coup sûr en cours de route, après avoir lu et compté son lancement : l'entrée y est alors un contenu reçu
- * (src/titulaire/workflows.ts, correspondre), et elle remplit une clé hors TEXTE_LIBRE (par « initData », hors d'un champ
- * « format: email », ou par un gabarit « ${initData.x} »), ou ce qui en vient décide d'une condition, ou choisit l'application
- * d'un geste. Le même suivi que l'interprète : une correspondance qui reprend l'entrée la porte, la rédaction et l'extraction
- * la gardent, un outil ne la rend pas.
+ * échouerait à coup sûr en cours de route, après avoir lu et compté son lancement. Sans lui, l'entrée est un contenu reçu
+ * (src/titulaire/workflows.ts, correspondre) : elle ne remplit pas une clé hors TEXTE_LIBRE (par « initData », hors d'un champ
+ * « format: email », ou par un gabarit « ${initData.x} »), ce qui en vient ne décide pas d'une condition et ne choisit pas
+ * l'application d'un geste (pont : la correspondance juste avant le geste, souillée, qui porte « application » ; ou l'entrée
+ * elle-même, pour un geste en première étape, si elle déclare « application »). Et avec une vraie boîte branchée, la pause
+ * efface de l'état l'entrée et tout ce qui porte l'entrée ou un contenu lu (pourBase) : après une étape qui peut se mettre en
+ * pause (peutPause), une référence à l'entrée ou à l'une de ces étapes d'avant la pause échoue. Le même suivi que l'interprète :
+ * une correspondance qui reprend l'entrée ou un contenu lu le porte, la rédaction et l'extraction le gardent, une lecture le
+ * rend, un autre outil ne le rend pas.
  */
 export function besoinDuTitulaire(g: Graphe): boolean {
   const props = g.inputSchema.properties;
-  /** Les étapes qui portent l'entrée ; la première étape reçoit l'entrée elle-même. */
+  /** Les étapes qui portent l'entrée ou un contenu lu ; la première étape reçoit l'entrée elle-même. */
   const portent = new Set<string>();
+  /** Après une pause : l'entrée effacée, et les étapes qui la portaient, ou portaient un contenu lu, à ce moment-là. */
+  let entreeEffacee = false;
+  let effacees = new Set<string>();
+  const pause = () => {
+    entreeEffacee = true;
+    effacees = new Set(portent);
+  };
+  /** L'étape suivante appelle un geste, seule ou dans une branche : elle reçoit cette correspondance (pont). */
+  const versUnGeste = (s: Entree | undefined) => !!s && (s.type === "conditional" ? s.steps.some((b) => b.type === "tool" && estGeste(b.toolId)) : s.type === "tool" && estGeste(s.toolId));
   let precedente: string | null = null;
   const recoit = () => precedente === null || portent.has(precedente);
-  for (const e of g.graph) {
+  for (const [i, e] of g.graph.entries()) {
     if (e.type === "mapping") {
       const cfg = correspondance(e);
       let porte = false;
       for (const [cle, s] of Object.entries(cfg)) {
-        const libre = TEXTE_LIBRE.includes(cle);
         let vient = false;
         let adresse = false;
         if ("template" in s) {
           for (const x of s.template.matchAll(REFERENCE)) {
             const r = lireReference(x[1]);
-            if ("initData" in r || ("step" in r && portent.has(r.step))) vient = true;
+            if ("initData" in r) {
+              if (entreeEffacee) return true;
+              vient = true;
+            } else if ("step" in r && portent.has(r.step)) {
+              if (effacees.has(r.step)) return true;
+              vient = true;
+            }
           }
         } else if ("initData" in s) {
+          if (entreeEffacee) return true;
           vient = true;
           adresse = props[s.path]?.format === "email";
-        } else if (portent.has(s.step)) {
+        } else if ("step" in s && portent.has(s.step)) {
+          if (effacees.has(s.step)) return true;
           vient = true;
           adresse = formatExtrait(g, s.step, s.path) === "email";
         }
         if (!vient) continue;
-        if (!libre && !adresse) return true;
+        if (!TEXTE_LIBRE.includes(cle) && !adresse) return true;
         porte = true;
       }
       if (porte) {
         portent.add(e.id);
-        // L'application d'un geste n'est jamais choisie par un contenu reçu (pont).
-        if (Object.hasOwn(cfg, CHAMP_APPLICATION)) return true;
+        // L'application d'un geste n'est jamais choisie par un contenu reçu : le pont refuse toute correspondance souillée qui
+        // porte « application », juste avant le geste.
+        if (Object.hasOwn(cfg, CHAMP_APPLICATION) && versUnGeste(g.graph[i + 1])) return true;
       }
     } else if (e.type === "conditional") {
       if (recoit()) return true;
+      for (const s of e.steps)
+        if (lecture(s)) {
+          portent.add(s.id);
+          portent.add(e.id);
+        }
+      if (e.steps.some(peutPause)) pause();
     } else if (e.type === "agent") {
       if (recoit()) portent.add(e.id);
+    } else {
+      // Un geste en première étape reçoit l'entrée elle-même : son « application » viendrait d'un contenu reçu.
+      if (precedente === null && estGeste(e.toolId) && Object.hasOwn(props, CHAMP_APPLICATION)) return true;
+      if (lecture(e)) portent.add(e.id);
+      if (peutPause(e)) pause();
     }
     precedente = e.id;
   }
@@ -385,9 +434,11 @@ export function besoinDuTitulaire(g: Graphe): boolean {
  * sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment), puis chaque copie est vérifiée comme un workflow d'un
  * fichier de spécialiste : l'identifiant reste unique, le lancement et les droits ne changent pas.
  *
- * Le clone lance la copie du premier spécialiste de chaque entrée (copieDuClone), et un workflow en pause se reprend par son
- * identifiant : ne jamais retirer ni déplacer le premier spécialiste d'une entrée de _partages.json (le JSON n'admet pas de
- * commentaire, la règle est ici). Un essai fixe la copie retenue de chaque workflow partagé.
+ * Un workflow en pause se reprend par son identifiant (reprendre, workflowDe), quelle que soit la copie : retirer un
+ * spécialiste d'une entrée de _partages.json fait échouer les workflows en pause lancés sous sa copie (par ses agents, ou par
+ * le clone si c'était le premier). Le clone ne lance que la copie du premier spécialiste (copieDuClone) : le déplacer ne change
+ * que la copie de ses nouveaux lancements. Le JSON n'admet pas de commentaire, la règle est ici ; un essai fixe la copie retenue
+ * de chaque workflow partagé.
  */
 export function deplier(contenu: unknown): Record<string, Graphe[]> {
   if (!Array.isArray(contenu)) throw new WorkflowInvalide("partagés : une liste attendue");

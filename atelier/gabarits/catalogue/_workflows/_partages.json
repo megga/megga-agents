@@ -69,7 +69,7 @@
       "real-estate-buyer-seller"
     ],
     "workflow": {
-      "description": "Préparer un rendez-vous client : voir l'agenda, chercher les échanges avec la personne, rédiger une fiche et l'envoyer par e-mail.",
+      "description": "Préparer un rendez-vous client : voir l'agenda, chercher les échanges avec la personne, rédiger une fiche et l'envoyer par e-mail au titulaire.",
       "metadata": { "version": 1, "source": "MEGGA" },
       "inputSchema": {
         "type": "object",
@@ -78,10 +78,9 @@
           "courriel": { "type": "string", "format": "email" },
           "du": { "type": "string" },
           "au": { "type": "string" },
-          "destinataire": { "type": "string", "format": "email" },
           "sujet": { "type": "string" }
         },
-        "required": ["personne", "courriel", "du", "au", "destinataire", "sujet"]
+        "required": ["personne", "courriel", "du", "au", "sujet"]
       },
       "outputSchema": { "type": "object" },
       "graph": [
@@ -106,7 +105,7 @@
         {
           "type": "mapping",
           "id": "envoi-prepare",
-          "mapConfig": "{\"a\":{\"initData\":true,\"path\":\"destinataire\"},\"sujet\":{\"initData\":true,\"path\":\"sujet\"},\"corps\":{\"step\":\"fiche\",\"path\":\"text\"}}"
+          "mapConfig": "{\"a\":{\"titulaire\":\"courriel\"},\"sujet\":{\"initData\":true,\"path\":\"sujet\"},\"corps\":{\"step\":\"fiche\",\"path\":\"text\"}}"
         },
         { "type": "tool", "id": "envoi", "toolId": "clone_envoyer_mail" }
       ]
