@@ -60,7 +60,8 @@ export async function JournalMoteur({ a, p }: { a: Acces; p: ParamsJournal }) {
   // La recherche : les entreprises dont le nom contient le texte ; avec des entreprises choisies, celles des deux.
   const texte = p.q.toLocaleLowerCase("fr");
   const cherchees = texte ? clients.filter((c) => (c.entreprise || c.id).toLocaleLowerCase("fr").includes(texte)).map((c) => c.id) : null;
-  const choisies = p.cli.length ? p.cli : null;
+  // Un clone choisi dans Équipe (t_…) n'a pas d'événement du moteur : il ne part pas à l'atelier, qui le refuserait (400).
+  const choisies = p.cli.length ? p.cli.filter((c) => /^(:[a-z]{2,20}|[a-z0-9][a-z0-9-]{1,62})$/.test(c)) : null;
   const entreprises = cherchees && choisies ? choisies.filter((c) => cherchees.includes(c)) : (cherchees ?? choisies ?? undefined);
 
   const lu = await ouRefus(

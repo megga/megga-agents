@@ -173,7 +173,7 @@ Chaque ligne : `id`, `quand` (ISO 8601, UTC), `client`, `genre`, `action`, `resu
 
 D'où il vient :
 - `installations` : le journal du pilotage (`megga_pilotage`, base de l'atelier), complété le 06.12.2026 de `qui` et `donnees` (sans migration destructive : les colonnes s'ajoutent, les lignes d'avant restent lisibles) ; refusé et en échec comptent pour Refusé, expiré pour Expiré ;
-- `base` : chaque geste sur la base d'une cellule (gel, dégel, restauration, migration, effacement, export, à la demande ou automatique), que l'objet du client écrit dans le journal central de la porte (`porte/src/journal.js`, table `journal`, migration `0006`), avec le membre que l'appelant donne (`X-Megga-Qui`) ; 90 jours gardés ;
+- `base` : chaque geste sur la base d'une cellule (gel, dégel, restauration, migration, effacement, export, à la demande ou automatique), que l'objet du client écrit dans le journal central de la porte (`porte/src/journal.js`, table `journal`, migration `0006`), avec le membre que l'appelant donne : la porte note `X-Megga-Qui` s'il est envoyé, et les scripts doivent l'envoyer ; 90 jours gardés ;
 - `envois` : les envois refusés par Meta, que le relevé du conteneur porte (`envois_refuses` : la clé de l'entrée, l'heure, le code et le titre de Meta, séparés) et que la porte range au même journal central, une seule fois chacun.
 
 Les coûts reposent sur les prix d'achat de MEGGA : ils ne se montrent qu'à MEGGA, et un modèle sans tarif est signalé (`sans_tarif`) plutôt que compté à zéro sans le dire.
@@ -195,7 +195,9 @@ Un message ne porte que le nom de la règle, celui de l'entreprise, la valeur et
 
 **Le pays de chaque client** (20.11.2026), pour la carte du monde de la console : `PUT /clients/{id}/pays` (MEGGA) `{pays: "CH"}` ou `{pays: null}`, un code ISO à deux lettres. C'est un réglage de l'atelier (`megga_reglages`, clé `pays`), pas de la configuration : le changer ne crée aucune version et ne touche aucun conteneur. `GET /clients` et `GET /clients/{id}` le portent.
 
-**La fiche de chaque entreprise et son logo** (06.12.2026), pour la page Identité de la console (`atelier/fiche.py`) : `numero_entreprise`, `tva`, `responsable_nom`, `responsable_email`, `responsable_telephone`, `site`, `adresse`, `code_postal`, `ville`. Hors de la configuration comme le pays : la changer ne crée aucune version. Deux tables à elle, `megga_entreprises_fiches` (une ligne par client, chaque champ borné, une révision qui refuse d'écraser une écriture faite au même instant : 409 après cinq essais) et `megga_entreprises_logos` (l'image à part, que `GET /clients/{id}` ne charge jamais). Les refus sont rendus champ par champ (422, `details`). Le site : `http` ou `https` seulement, sans identifiants dans l'adresse. Le logo est reconnu à ses premiers octets, jamais au seul type annoncé ; le SVG est refusé (il peut porter du script).
+**La fiche de chaque entreprise et son logo** (06.12.2026), pour la page Identité de la console (`atelier/fiche.py`) : `numero_entreprise`, `tva`, `responsable_nom`, `responsable_email`, `responsable_telephone`, `site`, `adresse`, `code_postal`, `ville`, `devise` (07.12.2026, `CHF`, `EUR` ou `USD`). Hors de la configuration comme le pays : la changer ne crée aucune version. Deux tables à elle, `megga_entreprises_fiches` (une ligne par client, chaque champ borné, une révision qui refuse d'écraser une écriture faite au même instant : 409 après cinq essais) et `megga_entreprises_logos` (l'image à part, que `GET /clients/{id}` ne charge jamais). Les refus sont rendus champ par champ (422, `details`). Le site : `http` ou `https` seulement, sans identifiants dans l'adresse. Le logo est reconnu à ses premiers octets, jamais au seul type annoncé ; le SVG est refusé (il peut porter du script).
+
+**La devise de chaque entreprise** (07.12.2026, `atelier/devises.py`) : ses factures, ses recharges et ses avoirs restent dans cette devise. La devise effective est celle de la fiche ; sinon celle du catalogue d'avant, si elle se vend ; sinon celle que le pays propose (CHF pour la Suisse et le Liechtenstein, EUR pour la zone euro, USD pour les États-Unis, CHF ailleurs). `GET /clients` et `GET /clients/{id}` la portent (`devise`). Dès que l'entreprise a un abonnement ou une facture payée, sa devise effective ne change plus : `PATCH /clients/{id}/fiche` refuse tout changement (`409`) ; écrire la devise effective telle quelle reste permis. Un nouveau pays ne la change pas non plus : une entreprise qui paie sans devise dans sa fiche y reçoit d'abord sa devise du moment.
 
 Ce que porte la configuration (entreprise, zone, `whatsapp.numero_id`, langue, fuseau, prénom de l'agent) se change par une version (`POST /clients/{id}/versions {changements}`, puis `activer`) ; la zone ne change plus une fois une version en service (409 : c'est un déménagement), l'identifiant jamais (400). Le modèle par métier n'est pas gardé comme tel : il se réapplique par `POST /clients/{id}/gabarit`.
 
@@ -203,13 +205,13 @@ Ce que porte la configuration (entreprise, zone, `whatsapp.numero_id`, langue, f
 
 | Route | Effet |
 |---|---|
-| `GET /forfaits`, `PUT /forfaits` | le catalogue : devise, multiplicateur, forfaits (prix mensuel, conversations par mois, remise annuelle en %, paquet de recharge) ; un forfait encore pris ne se retire pas (`409`) |
-| `GET /abonnements` | chaque client abonné et son mois en cours : enveloppe (forfait plus recharges du mois), conversations, reste, proche de l'enveloppe vide (sous son seuil, sinon sous 10 %), revenu, coût, marge ; puis les totaux |
+| `GET /forfaits`, `PUT /forfaits` | le catalogue : devise, multiplicateur, forfaits (prix mensuel, `prix_devises` : un prix saisi pour chaque devise, jamais converti, conversations par mois, remise annuelle en %, paquet de recharge et son `prix_devises`) ; un forfait encore pris ne se retire pas (`409`) |
+| `GET /abonnements` | chaque client abonné et son mois en cours : enveloppe (forfait plus recharges du mois), conversations, reste, proche de l'enveloppe vide (sous son seuil, sinon sous 10 %), sa devise, son revenu (dans sa devise, et `revenu_par_devise`), ses recharges (`prix` dans sa devise, `prix_par_devise`), `prix_manquant` sans prix dans sa devise, coût, marge ; puis les totaux, le revenu par devise |
 | `PUT /clients/{id}/abonnement` | forfait, rythme (`mensuel`, `annuel`), statut (`essai`, `actif`, `retard`, `parti`), début (`AAAA-MM-JJ`), seuil de recharge |
 | `DELETE /clients/{id}/abonnement` | retire un abonnement saisi par erreur |
 | `POST /clients/{id}/recharges` | `{conversations, prix}` une recharge achetée hors Stripe |
 
-Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tombe au dernier jour d'un mois plus court), même à l'année : un forfait annuel garde une enveloppe par mois, à son prix mensuel moins la remise. Seuls `actif` et `retard` encaissent leur forfait, à partir de leur début ; une recharge compte dans le mois où elle est achetée. Le coût total compte tous les abonnés, essais compris. La marge n'est donnée que si le catalogue et les tarifs sont dans la même devise. Sans Stripe branché, rien ne se recharge seul : le seuil ne fait que signaler le client.
+Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tombe au dernier jour d'un mois plus court), même à l'année : un forfait annuel garde une enveloppe par mois, à son prix mensuel moins la remise. Seuls `actif` et `retard` encaissent leur forfait, à partir de leur début ; une recharge compte dans le mois où elle est achetée. Le coût total compte tous les abonnés, essais compris. Sans Stripe branché, rien ne se recharge seul : le seuil ne fait que signaler le client.
 
 **Stripe** (21.11.2026, `atelier/stripe.py`, `atelier/routes_stripe.py`) : l'API est appelée directement, sans le SDK. Rien ne part chez Stripe que l'entreprise du client, son identifiant, le forfait et les montants.
 
@@ -217,6 +219,7 @@ Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tomb
 |---|---|---|
 | `POST /clients/{id}/stripe/lien` | MEGGA | le lien de paiement de l'abonnement (Checkout) : le forfait, son prix au mois ou à l'année (le prix mensuel moins la remise, fois douze) ; le client y saisit sa carte |
 | `POST /clients/{id}/stripe/portail` | MEGGA | le portail du client : sa carte, ses factures, la résiliation |
+| `GET /factures?jours=31` | MEGGA | les factures payées ou refusées et les recharges ajoutées à la main, chacune dans sa devise ; une facture payée porte son règlement (la devise du compte, le montant, le taux du jour), lu une fois chez Stripe ; une facture sans règlement trouvé ne se relit qu'un jour plus tard |
 | `POST /recharges/evaluer` | MEGGA | prélève une recharge pour chaque client actif sous son seuil ; la porte l'appelle toutes les 5 minutes, après les alertes |
 | `POST /stripe` (hors `/atelier`) | Stripe | ses événements, signés (`STRIPE_SIGNATURE`), refusés au-delà de 5 minutes |
 

@@ -39,6 +39,8 @@ STATUTS = ("essai", "actif", "retard", "parti")
 PAYANTS = ("actif", "retard")
 # Proche de l'enveloppe vide sans seuil réglé : moins de 10 % restants.
 PROCHE_PART = 0.10
+# Le règlement d'une facture lu sans réponse ne se relit qu'un jour plus tard.
+REESSAI_REGLEMENT_S = 86_400
 
 
 class Strict(BaseModel):
@@ -196,6 +198,9 @@ class Abonnements:
             Column("devise_reglement", String(3), nullable=True),
             Column("montant_regle", Float, nullable=True),
             Column("taux", Float, nullable=True),
+            # La dernière lecture du règlement restée sans réponse (aucun paiement par carte, une transaction pas encore
+            # écrite, un refus de Stripe) : la facture ne se relit qu'un jour plus tard (sans_reglement).
+            Column("reglement_essaye", Float, nullable=True),
         )
 
     def tous(self) -> dict[str, Abonnement]:
@@ -270,12 +275,28 @@ class Abonnements:
         with self._e.connect() as c:
             return [dict(l) for l in c.execute(select(self._f).where(self._f.c.quand >= depuis).order_by(self._f.c.quand.desc())).mappings()]
 
-    def sans_reglement(self, limite: int) -> list[str]:
-        """Les factures payées dont on n'a pas encore lu le règlement, les plus récentes d'abord."""
+    def sans_reglement(self, limite: int, maintenant: float | None = None) -> list[str]:
+        """Les factures payées dont on n'a pas encore lu le règlement, les plus récentes d'abord ; une facture déjà essayée
+        sans réponse attend un jour (REESSAI_REGLEMENT_S) avant d'être relue."""
+        t = self._f
+        avant = (time.time() if maintenant is None else maintenant) - REESSAI_REGLEMENT_S
+        with self._e.connect() as c:
+            return list(c.execute(select(t.c.id).where(t.c.statut == "payee", t.c.taux.is_(None),
+                                                       (t.c.reglement_essaye.is_(None)) | (t.c.reglement_essaye < avant))
+                                  .order_by(t.c.quand.desc()).limit(limite)).scalars())
+
+    def reglement_essaye(self, facture: str, maintenant: float | None = None) -> None:
+        """Le règlement de cette facture n'a rien donné cette fois : relu dans un jour au plus tôt."""
+        t = self._f
+        with ecriture(self._e) as c:
+            c.execute(update(t).where(t.c.id == facture, t.c.taux.is_(None))
+                      .values(reglement_essaye=time.time() if maintenant is None else maintenant))
+
+    def a_paye(self, client: str) -> bool:
+        """Au moins une facture payée par Stripe (un abonnement ou une recharge)."""
         t = self._f
         with self._e.connect() as c:
-            return list(c.execute(select(t.c.id).where(t.c.statut == "payee", t.c.taux.is_(None))
-                                  .order_by(t.c.quand.desc()).limit(limite)).scalars())
+            return c.execute(select(t.c.id).where(t.c.client == client, t.c.statut == "payee").limit(1)).first() is not None
 
     def poser_reglement(self, facture: str, devise: str, montant: float, taux: float) -> None:
         """Ce que le paiement a réglé, lu une fois chez Stripe : jamais réécrit ensuite."""
@@ -401,13 +422,16 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
         # Un abonnement qui n'a pas commencé n'encaisse rien ce mois-ci.
         paie = a.statut in PAYANTS and date.fromisoformat(a.debut) <= aujourdhui
         prix = prix_du_mois(f, a.rythme, devise) if f else None
-        par_devise: dict[str, float] = {}
-        if prix is not None and paie:
-            par_devise[devise] = prix
-        for r in achats:  # une recharge d'avant, sans devise : celle du catalogue
+        # Les recharges du mois, par devise : une recharge d'avant, sans devise, est dans celle du catalogue.
+        recharges_par_devise: dict[str, float] = {}
+        for r in achats:
             d = r.get("devise") or catalogue.devise
-            par_devise[d] = par_devise.get(d, 0) + r["prix"]
+            recharges_par_devise[d] = recharges_par_devise.get(d, 0) + r["prix"]
+        par_devise: dict[str, float] = dict(recharges_par_devise)
+        if prix is not None and paie:
+            par_devise[devise] = par_devise.get(devise, 0) + prix
         par_devise = {d: round(v, 2) for d, v in par_devise.items() if v}
+        recharges_par_devise = {d: round(v, 2) for d, v in recharges_par_devise.items() if v}
         revenu = par_devise.get(devise, 0)
         seule = set(par_devise) <= {devise}
         reste = enveloppe - consommees
@@ -423,8 +447,9 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
             "consommees": consommees,
             "reste": reste,
             "proche": a.statut != "parti" and enveloppe > 0 and reste <= seuil,
+            # prix : les recharges dans la devise du client ; prix_par_devise : toutes, chacune dans la sienne.
             "recharges": {"nombre": len(achats), "conversations": sum(r["conversations"] for r in achats),
-                          "prix": round(sum(r["prix"] for r in achats), 2)},
+                          "prix": recharges_par_devise.get(devise, 0), "prix_par_devise": recharges_par_devise},
             "revenu": revenu,
             "revenu_par_devise": par_devise,
             # Aucun prix du forfait dans la devise du client : rien n'est compté, rien n'est converti.

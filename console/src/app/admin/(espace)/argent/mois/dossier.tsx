@@ -27,7 +27,7 @@ import { Rentrees } from "./rentrees";
 // court / En retard. « Tout voir » ouvre les clients, les abonnements (leurs statuts, les recharges, les liens de paiement),
 // le coût par poste. Clones : les remboursements du mois seulement (le revenu, le coût, la marge des clones : blocs C).
 //
-// Plusieurs devises (toile, 07.12.2026) : la devise de lecture se choisit en haut (?devise=, CHF par défaut) ; les totaux
+// Plusieurs devises (toile, 07.12.2026) : la devise de lecture se choisit en haut (?devise=, sinon celle du catalogue) ; les totaux
 // (revenu, coût, marge, revenu par offre) s'y lisent, au taux réglé par le paiement de chaque facture (atelier, GET
 // /factures) ; chaque entreprise garde la sienne dans les listes. « Rentrées », à côté de « Coût par poste », ouvre les
 // factures du mois (filtre Devise, dossier d'une facture avec sa conversion et son taux). Sans taux : un tiret court.

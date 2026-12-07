@@ -81,8 +81,8 @@ def test_les_prix_des_autres_devises_arrivent_quand_on_les_saisit(atelier):
     t.post("/atelier/clients/exemple/versions/1/activer", headers=MEGGA, json={"forcer": True})
     assert t.put("/atelier/forfaits", headers=MEGGA, json=CATALOGUE).status_code == 200  # d'avant : USD seulement
     assert t.get("/atelier/forfaits", headers=MEGGA).json()["forfaits"][0]["prix_devises"] == {"USD": 290}
-    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI})
     t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": "CHF"})
+    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI})
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     # Le client est réglé en CHF : aucun prix en CHF, rien de compté, jamais un prix converti.
     assert c["devise"] == "CHF" and c["prix_manquant"] and c["revenu"] == 0 and c["revenu_par_devise"] == {}
@@ -111,6 +111,9 @@ def test_vue_par_devise_et_marge_dans_la_devise_du_releve():
     a, b = v["clients"]
     assert a["devise"] == "EUR" and a["revenu"] == 170 and a["revenu_par_devise"] == {"EUR": 170, "USD": 120}
     assert a["marge"] is None  # deux devises, et le relevé en USD : la console convertit
+    # Les recharges se comptent par devise : aucune dans la devise du client, une en USD.
+    assert a["recharges"]["prix"] == 0 and a["recharges"]["prix_par_devise"] == {"USD": 120}
+    assert b["recharges"] == {"nombre": 0, "conversations": 0, "prix": 0, "prix_par_devise": {}}
     assert b["devise"] == "USD" and b["revenu"] == 200 and b["marge"] == 200
     assert v["totaux"]["revenu_par_devise"] == {"EUR": 170, "USD": 320} and v["totaux"]["revenu"] is None
 
@@ -199,6 +202,10 @@ def test_les_factures_gardent_leur_reglement(tmp_path):
     lus = len(faux.appels)
     t.get("/atelier/factures?jours=400", headers=MEGGA)
     assert "/v1/charges/ch_1" not in faux.appels[lus:]  # gardé : jamais relu
+    # Sans règlement trouvé (aucun paiement par carte) : essayée une fois, puis relue un jour plus tard au plus tôt.
+    assert "/v1/invoices/in_attente" not in faux.appels[lus:]
+    assert base.sans_reglement(5) == [] and base.sans_reglement(5, time.time() + 86_401) == ["in_attente"]
+    assert "reglement_essaye" not in lues["in_attente"]
     base.poser_reglement("in_ancienne", "USD", 1.0, 2.0)  # jamais réécrit
     assert base.factures(0)[1]["taux"] == 0.941176
     assert t.get("/atelier/factures", headers={"authorization": "Bearer x"}).status_code in (401, 403)
@@ -238,3 +245,30 @@ def test_un_client_d_avant_garde_la_devise_du_catalogue_son_prix_et_son_lien(tmp
     assert r.status_code == 200
     session = next(corps for m, p, corps, _ in faux.appels if p == "/v1/checkout/sessions")
     assert session["line_items[0][price_data][currency]"] == "usd" and session["line_items[0][price_data][unit_amount]"] == "29000"
+
+
+def test_la_devise_ne_change_plus_des_qu_on_paie(tmp_path):
+    """Un abonnement ou une facture payée : la devise effective reste ; l'écrire telle quelle passe, le pays ne la change pas."""
+    url = f"sqlite:///{tmp_path}/a.db"
+    t = TestClient(creer_atelier({"ADMIN_TOKEN": ADMIN, "DATABASE_URL": url}, porte=PorteAlertes()))
+    nouveau_client(t)
+    assert t.put("/atelier/forfaits", headers=MEGGA, json={**CATALOGUE, "devise": "GBP"}).status_code == 200  # le pays décide
+    t.put("/atelier/clients/exemple/pays", headers=MEGGA, json={"pays": "FR"})
+    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI})
+    r = t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": "CHF"})
+    assert r.status_code == 409 and "EUR" in r.json()["erreur"]
+    assert t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": None}).status_code == 200  # toujours EUR
+    assert t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": "EUR", "ville": "Lyon"}).status_code == 200
+    t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": None})
+    # Un autre pays : la devise du moment entre dans la fiche avant, et reste.
+    assert t.put("/atelier/clients/exemple/pays", headers=MEGGA, json={"pays": "US"}).status_code == 200
+    lu = t.get("/atelier/clients/exemple", headers=MEGGA).json()
+    assert lu["pays"] == "US" and lu["fiche"]["devise"] == "EUR" and lu["devise"] == "EUR"
+    assert t.put("/atelier/clients/exemple/pays", headers=MEGGA, json={"pays": "XX"}).status_code == 422
+    # L'abonnement retiré, une facture payée suffit.
+    assert t.delete("/atelier/clients/exemple/abonnement", headers=MEGGA).status_code == 200
+    assert t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": "USD"}).status_code == 200  # rien payé
+    Abonnements(url).noter_facture({"id": "in_1", "client": "exemple", "quand": time.time(), "genre": "recharge",
+                                    "statut": "payee", "devise": "USD", "montant": 90.0, "forfait": None})
+    assert t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": "CHF"}).status_code == 409
+    assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["devise"] == "USD"

@@ -455,15 +455,16 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   await seConnecter();
   await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
 
-  // Le pays du garage se change dans l'onglet Identité (toile, Entreprises, E-Identite) : le champ ouvre notre liste dessinée,
-  // la Suisse s'y choisit, la barre monte, Enregistrer part, le toast le dit ; la puce de l'en-tête ne fait que le lire.
+  // Le pays du garage se change dans l'onglet Identité (toile, Entreprises, E-Identite, .ke-nv-rech) : on tape le début du nom,
+  // Entrée prend la Suisse, la barre monte, Enregistrer part, le toast le dit ; la puce de l'en-tête ne fait que le lire.
   await dossier.getByRole("link", { name: TE.identite, exact: true }).click();
-  const pays = dossier.getByRole("button", { name: TE.pays, exact: true });
+  const pays = dossier.getByLabel(TE.pays, { exact: true });
   await pays.click();
-  await dossier.getByRole("option").filter({ hasText: /^Suisse$/ }).click();
+  await pays.fill("Suis");
+  await pays.press("Enter");
   await dossier.getByRole("button", { name: TE.enregistrer, exact: true }).click();
   await expect(page.getByText(TE.enregistre, { exact: true })).toBeVisible();
-  await expect(pays).toContainText("Suisse");
+  await expect(pays).toHaveValue("Suisse");
   await expect(dossier.getByText("France", { exact: true })).toHaveCount(0);
   await contexte.close();
   await chef.close();

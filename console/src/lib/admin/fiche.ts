@@ -1,5 +1,5 @@
 import { Refus } from "@/lib/agents";
-import { deviseDe, type Devise } from "./argent-devises";
+import { DEVISES, deviseDe, type Devise } from "./argent-devises";
 import { estObjet } from "./champs";
 import { decoderBase64, imageReconnue, type TypePhoto } from "./photo";
 import { TA } from "./textes";
@@ -37,10 +37,17 @@ export type LogoEntreprise = { type: TypePhoto; octets: number; version: string 
 /** Le plafond de l'atelier (atelier/fiche.py, LOGO_MAX_OCTETS). */
 export const LOGO_MAX_OCTETS = 512 * 1024;
 
-/** Ce que le journal garde d'un changement de la fiche : les noms des champs donnés, jamais leurs valeurs (un nom, un e-mail). */
-export function detailFiche(corps: unknown): { champs: string[] } | null {
+/**
+ * Ce que le journal garde d'un changement de la fiche : les noms des champs donnés, jamais leurs valeurs (un nom, un e-mail),
+ * sauf la devise, qui n'est pas une donnée personnelle (CHF, EUR, USD, ou null vidée ; une autre valeur, que l'atelier refuse,
+ * n'est pas notée).
+ */
+export function detailFiche(corps: unknown): { champs: string[]; devise?: Devise | null } | null {
   if (!estObjet(corps)) return null;
-  return { champs: Object.keys(corps).filter((k): k is ChampFiche => (CHAMPS_FICHE as readonly string[]).includes(k)) };
+  const champs = Object.keys(corps).filter((k): k is ChampFiche => (CHAMPS_FICHE as readonly string[]).includes(k));
+  const d = corps.devise;
+  if (d === null || d === "") return { champs, devise: null };
+  return (DEVISES as readonly unknown[]).includes(d) ? { champs, devise: d as Devise } : { champs };
 }
 
 /** Le corps d'un changement de la fiche : un objet, sinon 400 ; ses champs, l'atelier les juge. */

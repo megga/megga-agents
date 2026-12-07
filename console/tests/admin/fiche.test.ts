@@ -25,18 +25,27 @@ vi.mock("@/lib/auth", async (original) => ({
   },
 }));
 
-type Simule = { statut: number; reponse: unknown; corpsBrut: Uint8Array | null; type: string; appels: { methode: string; chemin: string; corps: unknown }[] };
-const simule: Simule = { statut: 200, reponse: {}, corpsBrut: null, type: "", appels: [] };
+type Simule = {
+  statut: number;
+  reponse: unknown;
+  /** La réponse d'un GET, quand elle diffère (le client lu avant un changement de devise). */
+  lu: unknown;
+  corpsBrut: Uint8Array | null;
+  type: string;
+  appels: { methode: string; chemin: string; corps: unknown }[];
+};
+const simule: Simule = { statut: 200, reponse: {}, lu: null, corpsBrut: null, type: "", appels: [] };
 
 beforeEach(async () => {
   oublier();
-  Object.assign(simule, { statut: 200, reponse: {}, corpsBrut: null, type: "" });
+  Object.assign(simule, { statut: 200, reponse: {}, lu: null, corpsBrut: null, type: "" });
   simule.appels.length = 0;
   vi.stubEnv("ATELIER_URL", "http://atelier.test");
   vi.stubEnv("ATELIER_JETON", "jeton-megga");
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const u = new URL(url);
     simule.appels.push({ methode: init.method ?? "GET", chemin: u.pathname, corps: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (simule.lu !== null && (init.method ?? "GET") === "GET") return Response.json(simule.lu);
     if (simule.statut !== 200) return Response.json(simule.reponse, { status: simule.statut });
     if (simule.corpsBrut) return new Response(Buffer.from(simule.corpsBrut), { headers: { "content-type": simule.type } });
     return Response.json(simule.reponse);
@@ -44,6 +53,7 @@ beforeEach(async () => {
   etat.db = await baseEssai();
   await membre(etat.db, { utilisateur: "exploitant", role: "exploitation" });
   await membre(etat.db, { utilisateur: "lecteur", role: "lecture" });
+  await membre(etat.db, { utilisateur: "admin", role: "administration" });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -83,10 +93,42 @@ describe("la fiche de l'entreprise", () => {
   });
 });
 
+describe("la devise dans la fiche : un geste sur l'argent", () => {
+  it("changer la devise effective demande tarifs.regler : 403 sans lui, rien ne part", async () => {
+    simule.lu = { component_id: "garage-essai", devise: "CHF", fiche: { devise: null } };
+    const r = await reglerFiche(requete("PATCH", "exploitant", { devise: "EUR", ville: "Sion" }), pour("garage-essai"));
+    expect(r.status).toBe(403);
+    expect(simule.appels.map((a) => a.methode)).toEqual(["GET"]);
+    const ligne = (await journal()).filter((l) => l[1] === "clients.fiche").at(-1);
+    expect([ligne?.[2], ligne?.[3]]).toEqual(["refuse 403", { champs: ["devise", "ville"], devise: "EUR" }]);
+  });
+
+  it("la devise effective écrite telle quelle reste sous clients.creer ; avec tarifs.regler, elle change", async () => {
+    simule.lu = { component_id: "garage-essai", devise: "CHF", fiche: { devise: null } };
+    simule.reponse = { client: "garage-essai", fiche: { devise: "CHF" } };
+    const meme = await reglerFiche(requete("PATCH", "exploitant", { devise: "CHF", ville: "Sion" }), pour("garage-essai"));
+    expect(meme.status).toBe(200);
+    expect(simule.appels.at(-1)).toEqual({ methode: "PATCH", chemin: "/atelier/clients/garage-essai/fiche", corps: { devise: "CHF", ville: "Sion" } });
+    const autre = await reglerFiche(requete("PATCH", "admin", { devise: "USD" }), pour("garage-essai"));
+    expect(autre.status).toBe(200);
+    const ligne = (await journal()).filter((l) => l[1] === "clients.fiche").at(-1);
+    expect(ligne?.[3]).toEqual({ champs: ["devise"], devise: "USD" });
+  });
+
+  it("le refus de l'atelier (409, l'entreprise paie) revient tel quel", async () => {
+    simule.lu = { component_id: "garage-essai", devise: "CHF", fiche: { devise: "CHF" } };
+    simule.statut = 409;
+    const erreur = "devise : elle reste CHF tant que l'entreprise a un abonnement ou une facture payée";
+    simule.reponse = { erreur };
+    const r = await reglerFiche(requete("PATCH", "admin", { devise: "EUR" }), pour("garage-essai"));
+    expect([r.status, (await r.json()).erreur]).toEqual([409, erreur]);
+  });
+});
+
 describe("le parrain saisi dans Identité", () => {
   it("le code normalisé part à l'atelier ; le journal garde le geste, jamais le code", async () => {
     simule.reponse = { client: "garage-essai" };
-    const r = await rattacher(requete("PUT", "exploitant", { code: " abcd-2345 " }), pour("garage-essai"));
+    const r = await rattacher(requete("PUT", "admin", { code: " abcd-2345 " }), pour("garage-essai"));
     expect(r.status).toBe(200);
     expect(simule.appels).toEqual([{ methode: "PUT", chemin: "/atelier/clients/garage-essai/parrain", corps: { code: "ABCD2345" } }]);
     const ligne = (await journal()).filter((l) => l[1] === "parrainage.rattacher").at(-1);
@@ -94,11 +136,13 @@ describe("le parrain saisi dans Identité", () => {
     expect(JSON.stringify(ligne)).not.toContain("ABCD2345");
   });
 
-  it("un code mal formé ne part pas ; sans clients.creer, refusé", async () => {
-    const r = await rattacher(requete("PUT", "exploitant", { code: "abc" }), pour("garage-essai"));
+  it("un code mal formé ne part pas ; sans tarifs.regler, refusé", async () => {
+    const r = await rattacher(requete("PUT", "admin", { code: "abc" }), pour("garage-essai"));
     expect([r.status, await r.json()]).toEqual([400, { erreur: TP.codeInvalide }]);
     const l = await rattacher(requete("PUT", "lecteur", { code: "ABCD2345" }), pour("garage-essai"));
     expect(l.status).toBe(403);
+    const e = await rattacher(requete("PUT", "exploitant", { code: "ABCD2345" }), pour("garage-essai"));
+    expect(e.status).toBe(403);
     expect(simule.appels).toEqual([]);
   });
 });

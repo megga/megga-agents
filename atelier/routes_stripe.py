@@ -671,7 +671,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                                        if f["taux"] is not None else None)}
                   for f in await bd(abonnements.factures, depuis)]
         for f in lignes:
-            for k in ("devise_reglement", "montant_regle", "taux"):
+            for k in ("devise_reglement", "montant_regle", "taux", "reglement_essaye"):
                 f.pop(k, None)
         # Les recharges hors Stripe (ajoutées par MEGGA) : des rentrées aussi, sans règlement lu.
         for x in await bd(abonnements.recharges, depuis):
@@ -689,11 +689,14 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                 lu = await branche().reglement(fid)
             except StripeErreur as e:
                 log.warning("règlement de la facture %s illisible : %s", fid, e.message)
+                await bd(abonnements.reglement_essaye, fid)
                 continue
             except httpx.HTTPError as e:  # Stripe injoignable : les factures se rendent quand même, le règlement attendra
                 log.warning("règlement de la facture %s illisible : %s", fid, type(e).__name__)
                 return
-            if lu is not None:
+            if lu is None:  # aucun paiement par carte, ou une transaction pas encore écrite : relue dans un jour
+                await bd(abonnements.reglement_essaye, fid)
+            else:
                 await bd(abonnements.poser_reglement, fid, lu["devise"], lu["montant"], lu["taux"])
 
     @r.get("/stripe/rattrapage")

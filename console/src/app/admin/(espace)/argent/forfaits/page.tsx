@@ -34,6 +34,7 @@ async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
   const lesAbonnements = new Map(lu.clients.map((l) => [l.client, l]));
   const clients = liste instanceof RefusChamps ? [] : filtrerClients(a, liste.clients).map((x) => ({
     id: x.id, nom: x.entreprise || x.id, abonnement: lesAbonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!lesAbonnements.get(x.id)?.stripe?.relie,
+    devise: x.devise ?? lesAbonnements.get(x.id)?.devise,
   }));
   return (
     <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}>

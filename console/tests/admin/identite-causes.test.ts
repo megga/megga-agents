@@ -2,7 +2,19 @@ import { describe, expect, it } from "vitest";
 import { adresseJournal, adresseVue, lireParams } from "@/app/admin/(espace)/journal/adresse";
 import type { Alerte, LigneMoteur } from "@/lib/admin/atelier";
 import { enPlus, graviteDe, ligneOuverte, lignesAlertes, souciPrincipal } from "@/lib/admin/causes";
-import { avecPays, changementsAgent, chiffres, corpsCreation, corpsFiche, estValide, modifies, valeursDe, valeursNouvelles, validite } from "@/lib/admin/identite";
+import {
+  avecPays,
+  changementsAgent,
+  chiffres,
+  corpsCreation,
+  corpsFiche,
+  estValide,
+  modifies,
+  siteComplet,
+  valeursDe,
+  valeursNouvelles,
+  validite,
+} from "@/lib/admin/identite";
 import { paysDuNumero, paysTape } from "@/lib/admin/indicatifs";
 import { borne, cadre, marges } from "@/lib/admin/logo-png";
 import { causeMeta, causeMoteur, lignesMeta } from "@/lib/admin/meta-refus";
@@ -94,20 +106,43 @@ describe("l'onglet Identité et Nouvelle entreprise", () => {
     expect(valeursDe("x", null, null, "FR", undefined).devise).toBe("EUR");
   });
 
-  it("la devise part toujours avec la fiche, et une fiche sans devise réglée la reçoit au premier enregistrement", () => {
-    expect(corpsFiche({ ...v0, tva: "CHE-2" }, v0)).toEqual({ tva: "CHE-2", devise: "CHF" });
+  it("la devise ne part que si elle change, ou dans une fiche qui n'en a pas encore (sa devise effective)", () => {
+    expect(corpsFiche({ ...v0, tva: "CHE-2" }, v0)).toEqual({ tva: "CHE-2" });
+    expect(corpsFiche({ ...v0, devise: "EUR" }, v0)).toEqual({ devise: "EUR" });
+    expect(corpsFiche({ ...v0, tva: "CHE-2" }, v0, false)).toEqual({ tva: "CHE-2", devise: "CHF" });
     expect(corpsFiche({ ...v0, prenom: "Léa" }, v0, false)).toEqual({ devise: "CHF" });
     expect(corpsFiche(v0, v0, true)).toBeNull();
   });
 
-  it("un nouveau pays fait suivre devise, langue et fuseau, sauf ceux déjà changés", () => {
+  it("à la création, un nouveau pays fait suivre devise, langue et fuseau, sauf ceux déjà changés", () => {
     expect(avecPays(v0, "FR", new Set())).toMatchObject({ pays: "FR", devise: "EUR", langue: "fr", fuseau: "Europe/Paris" });
     expect(avecPays(v0, "DE", new Set(["langue", "devise"]))).toMatchObject({ devise: "CHF", langue: "fr", fuseau: "Europe/Berlin" });
+  });
+
+  it("une entreprise qui existe (réglée ou qui paie) garde sa devise quand son pays change ; rien d'elle ne part", () => {
+    const paie = valeursDe("garage-essai", null, { devise: "CHF" }, "CH", "CHF");
+    const v = avecPays(paie, "US", new Set(), false);
+    expect(v).toMatchObject({ pays: "US", devise: "CHF", langue: "en", fuseau: "America/New_York" });
+    expect(corpsFiche(v, paie)).toBeNull();
+    // Sans devise dans sa fiche : sa devise effective (celle que l'atelier lit) part telle quelle, jamais celle du pays.
+    const avant = valeursDe("garage-essai", null, { devise: null }, "FR", "USD");
+    expect(corpsFiche(avecPays(avant, "CH", new Set(), false), avant, false)).toEqual({ devise: "USD" });
   });
 
   it("le WhatsApp n'est que des chiffres ; l'e-mail, le site et l'identifiant sont vérifiés", () => {
     expect(chiffres("+41 79 123-45")).toBe("417912345");
     expect(validite({ ...v0, responsable_email: "pas-un-mail", site: "exemple" })).toMatchObject({ responsable_email: false, site: false, id: true });
+    expect(validite({ ...v0, site: "javascript:alert(1)" }).site).toBe(false);
+    expect(validite({ ...v0, site: "garage.ch/contact" }).site).toBe(true);
+  });
+
+  it("un site tapé sans http(s):// part en https://, comme l'atelier l'attend ; les autres restent tels quels", () => {
+    expect(siteComplet(" garage.ch ")).toBe("https://garage.ch");
+    expect(siteComplet("http://garage.ch")).toBe("http://garage.ch");
+    expect(siteComplet("")).toBe("");
+    expect(corpsFiche({ ...v0, site: "garage.ch" }, v0)).toEqual({ site: "https://garage.ch" });
+    const v = { ...valeursNouvelles(["europe"]), id: "quai", entreprise: "Quai", site: "quai.fr" };
+    expect(corpsCreation(v, "modele", "generaliste", null)).toMatchObject({ fiche: { site: "https://quai.fr" } });
     expect(estValide({ ...v0, id: "Majuscules" })).toBe(false);
     expect(estValide(v0)).toBe(true);
   });

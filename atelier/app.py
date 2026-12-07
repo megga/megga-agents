@@ -436,19 +436,38 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             return {**resume(c, derniere, await etats_porte(ident)), **autour, "config": config}
         return {**resume(c, derniere, None, await bd(installation_de, ident, courante)), **autour, "config": config}
 
+    def devise_effective(devise_fiche, son_pays) -> str:
+        """La devise de l'entreprise (atelier/devises.py, de) : celle de sa fiche, sinon du catalogue d'avant, sinon du pays."""
+        return devises.de(devise_fiche, son_pays, lire_catalogue(reglages).devise)
+
+    def paie(ident: str) -> bool:
+        """Un abonnement (réglé à la main ou par Stripe) ou une facture payée : sa devise ne change plus."""
+        return ident in abonnements.tous() or abonnements.a_paye(ident)
+
     @r.put("/clients/{ident}/pays")
     def regler_pays(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
-        """MEGGA : le pays du client sur la carte du monde (un code ISO à deux lettres, ou null)."""
+        """MEGGA : le pays du client sur la carte du monde (un code ISO à deux lettres, ou null). Une entreprise qui paie
+        sans devise dans sa fiche y reçoit d'abord sa devise du moment : le pays ne la change jamais."""
         megga(qui)
         client_de(qui, ident)
+        pays.verifier(corps.get("pays"))
+        if fiches.lire(ident)["devise"] is None and paie(ident):
+            fiches.changer(ident, {"devise": devise_effective(None, pays.tous(reglages).get(ident))})
         return {"client": ident, "pays": pays.regler(reglages, ident, corps.get("pays"))}
 
     @r.patch("/clients/{ident}/fiche")
     def regler_fiche(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
-        """MEGGA : les champs donnés de la fiche de l'entreprise (null ou "" les vide, les autres restent) ; aucune version."""
+        """MEGGA : les champs donnés de la fiche de l'entreprise (null ou "" les vide, les autres restent) ; aucune version.
+        La devise effective ne change plus dès un abonnement ou une facture payée (409) ; l'écrire telle quelle reste permis."""
         megga(qui)
         client_de(qui, ident)
-        return {"client": ident, "fiche": fiches.changer(ident, fiche.valider(corps))}
+        changements = fiche.valider(corps)
+        if "devise" in changements:
+            son_pays = pays.tous(reglages).get(ident)
+            avant = devise_effective(fiches.lire(ident)["devise"], son_pays)
+            if devise_effective(changements["devise"], son_pays) != avant and paie(ident):
+                raise Refus(409, f"devise : elle reste {avant} tant que l'entreprise a un abonnement ou une facture payée")
+        return {"client": ident, "fiche": fiches.changer(ident, changements)}
 
     @r.get("/clients/{ident}/logo")
     def lire_logo(ident: str, qui: Identite = Depends(identite)):

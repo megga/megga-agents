@@ -24,6 +24,9 @@ import { ChangerCode } from "./code";
 
 const N = (n: number) => n.toLocaleString("fr-CH");
 const deux = (n: number) => Math.round(n * 100) / 100;
+/** Les recharges du mois, chacune dans sa devise : jamais deux devises additionnées. */
+const montantsRecharges = (r: { prix: number; prix_par_devise?: Record<string, number> }, devise: string) =>
+  Object.entries(r.prix_par_devise ?? { [devise]: r.prix }).map(([d, x]) => TA.montantEn(x, d)).join(" + ") || TA.montantEn(0, devise);
 
 function Kpi({ lib, val, unite, sous }: { lib: string; val: string; unite?: string; sous?: string }) {
   return (
@@ -202,7 +205,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
           {ligne.recharges.nombre > 0 ? (
             <div className="ken-l">
               <span className="ken-l-txt">
-                <b>{TE.conversationsPour(ligne.recharges.conversations, TA.montantEn(ligne.recharges.prix, l.devise))}</b>
+                <b>{TE.conversationsPour(ligne.recharges.conversations, montantsRecharges(ligne.recharges, l.devise))}</b>
                 <span>{TE.rechargesDuMois(ligne.recharges.nombre, m.court)}</span>
               </span>
             </div>

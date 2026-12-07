@@ -40,7 +40,7 @@ export function FormulaireIdentite({ id, valeurs, deviseReglee, logo, base, pays
   base: number | null;
   pays: readonly PaysVu[];
   zones: readonly string[];
-  droits: { fiche: boolean; agent: boolean; parrain: boolean };
+  droits: { fiche: boolean; agent: boolean; parrain: boolean; devise: boolean };
 }) {
   const router = useRouter();
   const dire = useNote();
@@ -59,7 +59,7 @@ export function FormulaireIdentite({ id, valeurs, deviseReglee, logo, base, pays
   }
 
   const fige = (k: CleIdentite) =>
-    k === "id" || (CHAMPS_AGENT.includes(k) ? !droits.agent : k === "parrain" ? !droits.parrain : !droits.fiche);
+    k === "id" || (CHAMPS_AGENT.includes(k) ? !droits.agent : k === "parrain" ? !droits.parrain : k === "devise" ? !(droits.fiche && droits.devise) : !droits.fiche);
   const maj = (k: CleIdentite, x: string) => {
     if (fige(k)) return;
     setTouches((t) => new Set(t).add(k));
@@ -100,7 +100,8 @@ export function FormulaireIdentite({ id, valeurs, deviseReglee, logo, base, pays
           maj={maj}
           changerPays={(c) => {
             if (fige("pays")) return;
-            setV((o) => avecPays(o, c, touches));
+            // La devise d'une entreprise qui existe ne suit jamais le pays (identite.ts, avecPays).
+            setV((o) => avecPays(o, c, touches, false));
           }}
           pays={pays}
           zones={zones}

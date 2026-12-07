@@ -35,16 +35,18 @@ export default async function PageIdentite({ params }: PageProps<"/admin/entrepr
   const pays = paysTries().map((p) => ({ ...p, drap: drapeau(p.code) }));
   const vue = parrainage instanceof RefusChamps ? null : vueAtelier(parrainage);
   const creer = peut(a, "clients.creer");
+  // Un externe ne reçoit pas les coordonnées du responsable : il ne peut rien en faire ici (relecture de sécurité, PR 383).
+  const ficheVue = a.externe && c.fiche ? { ...c.fiche, responsable_nom: null, responsable_email: null, responsable_telephone: null } : (c.fiche ?? null);
   return (
     <FormulaireIdentite
       id={id}
-      valeurs={valeursDe(id, config ?? null, c.fiche ?? null, c.pays, c.devise)}
+      valeurs={valeursDe(id, config ?? null, ficheVue, c.pays, c.devise)}
       deviseReglee={!!c.fiche?.devise}
       logo={c.logo ? { version: c.logo.version } : null}
       base={base}
       pays={pays}
       zones={zones}
-      droits={{ fiche: creer, agent: base != null && peut(a, "versions.preparer"), parrain: creer && vue?.peut_saisir === true }}
+      droits={{ fiche: creer, agent: base != null && peut(a, "versions.preparer"), parrain: peut(a, "tarifs.regler") && vue?.peut_saisir === true, devise: peut(a, "tarifs.regler") }}
     />
   );
 }

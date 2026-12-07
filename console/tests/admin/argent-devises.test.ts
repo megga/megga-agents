@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { moisArgent } from "@/lib/admin/argent";
 import {
-  deviseDe, deviseDeLecture, deviseProposee, ecrire, montantDevise, prixDe, rentrees, taux, tauxDeLaFacture, tauxDesFactures, tauxEcrit, totalRecu,
+  deviseDe, deviseDeLecture, deviseProposee, ecrire, lectureParDefaut, montantDevise, prixDe, rentrees, taux, tauxDeLaFacture, tauxDesFactures, tauxEcrit, totalRecu,
   type FactureAtelier,
 } from "@/lib/admin/argent-devises";
 import { deviseDeLaFiche } from "@/lib/admin/fiche";
@@ -31,6 +31,8 @@ describe("la devise d'une entreprise", () => {
   });
   it("la devise de lecture vient de l'adresse, CHF sinon ; CHF n'écrit rien dans l'adresse", () => {
     expect([deviseDeLecture("EUR"), deviseDeLecture("GBP"), deviseDeLecture(undefined), deviseDeLecture(["USD"])]).toEqual(["EUR", "CHF", "CHF", "CHF"]);
+    // Sans ?devise= : celle du catalogue quand on la vend, sinon CHF.
+    expect([lectureParDefaut("EUR"), lectureParDefaut("USD"), lectureParDefaut("GBP"), lectureParDefaut(null)]).toEqual(["EUR", "USD", "CHF", "CHF"]);
     expect([adresseLecture("entreprises", "CHF"), adresseLecture("entreprises", "EUR"), adresseLecture("clones", "USD")])
       .toEqual(["/admin/argent", "/admin/argent?devise=EUR", "/admin/argent?qui=clones&devise=USD"]);
   });
@@ -108,7 +110,7 @@ describe("le mois lu dans une devise", () => {
   });
   const lignes = [ligne("alpes", "CHF", 990, 20), ligne("quai", "EUR", 630, 10, 90)];
   const vue: VuePayants = {
-    devise: "CHF", devise_couts: "USD", releve_lisible: true, clients: lignes, totaux: totauxDe(lignes, false),
+    devise: "CHF", devise_couts: "USD", releve_lisible: true, clients: lignes, totaux: totauxDe(lignes, "CHF", "USD"),
     catalogue: { devise: "CHF", multiplicateur: 5, forfaits: [{
       id: "pro", nom: "Pro", prix_mensuel: 540, prix_devises: { CHF: 540, EUR: 540 }, conversations: 3000, remise_annuelle: 15,
       recharge: { conversations: 500, prix: 90, prix_devises: { CHF: 90, EUR: 90 } },

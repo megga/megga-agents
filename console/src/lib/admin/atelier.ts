@@ -80,7 +80,8 @@ export type LignePayant = {
   consommees: number;
   reste: number;
   proche: boolean;
-  recharges: { nombre: number; conversations: number; prix: number };
+  /** prix : les recharges du mois dans la devise du client ; prix_par_devise : toutes, chacune dans la sienne (07.12.2026). */
+  recharges: { nombre: number; conversations: number; prix: number; prix_par_devise?: Record<string, number> };
   /** La devise du client et de son revenu ; absente d'un atelier d'avant le 07.12.2026 (la devise du catalogue). */
   devise?: string;
   revenu: number;
@@ -93,7 +94,17 @@ export type LignePayant = {
   /** Relié à Stripe (un abonnement payé par carte) ; une recharge prélevée attend sa réponse. Absent avant Stripe. */
   stripe?: { relie: boolean; recharge_en_cours: boolean };
 };
-export type TotauxPayants = Record<StatutAbonnement, number> & { revenu: number; cout: number; marge: number | null; proches: number };
+/**
+ * revenu : le revenu d'une seule devise, celle du catalogue ; null quand plusieurs devises se mêlent (revenu_par_devise les
+ * garde chacune, absent d'un atelier d'avant le 07.12.2026). marge : seulement dans la devise des coûts.
+ */
+export type TotauxPayants = Record<StatutAbonnement, number> & {
+  revenu: number | null;
+  revenu_par_devise?: Record<string, number>;
+  cout: number;
+  marge: number | null;
+  proches: number;
+};
 /** Les factures de Stripe et les recharges ajoutées à la main (GET /factures), chacune dans sa devise. */
 export type VueFactures = { factures: FactureAtelier[] };
 export type VuePayants = {

@@ -182,7 +182,9 @@ export function moisArgent(
       devise,
       revenu: l.revenu,
       revenuLecture: revenuLecture === null ? null : arrondi(revenuLecture),
-      rechargesLecture: l.recharges?.prix ? (revenuEnLecture(l.client, l.recharges.prix, devise) ?? null) : 0,
+      // Les recharges du mois, chacune dans sa devise (prix_par_devise ; un atelier d'avant : prix, dans celle du client).
+      rechargesLecture: somme(Object.entries(l.recharges?.prix_par_devise ?? (l.recharges?.prix ? { [devise]: l.recharges.prix } : {}))
+        .map(([dv, x]) => revenuEnLecture(l.client, x, dv))),
       prixManquant: !!l.prix_manquant,
       cout: cout === null ? null : arrondi(cout, 4),
       coutBrut: arrondi(coutDe(l), 4),

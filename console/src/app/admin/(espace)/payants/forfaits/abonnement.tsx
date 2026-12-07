@@ -18,7 +18,8 @@ import { TA } from "@/lib/admin/textes";
 // abonnement ; chaque envoi se confirme, l'atelier valide. Les choix se font dans nos listes dessinées (lot D6).
 
 /** Un client à choisir ; relié à Stripe, ses recharges passent par sa carte, jamais par une recharge ajoutée à la main. */
-type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null; stripeRelie: boolean };
+/** devise : celle du client (GET /clients), dans laquelle part sa recharge ; absente d'un atelier d'avant le 07.12.2026. */
+type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null; stripeRelie: boolean; devise?: string };
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const vide = (forfait: string): Abonnement => ({ forfait, rythme: "mensuel", statut: "essai", debut: aujourdhui(), seuil_recharge: null });
@@ -171,6 +172,7 @@ export function FormRecharge({ clients }: { clients: ClientChoix[] }) {
   const [prix, setPrix] = useState("");
   const [refus, setRefus] = useState<{ erreur: string; champs: ChampErreur[] } | null>(null);
   const [fait, setFait] = useState<string | null>(null);
+  const devise = clients.find((c) => c.id === client)?.devise;
 
   async function ajouter() {
     setRefus(null);
@@ -200,8 +202,12 @@ export function FormRecharge({ clients }: { clients: ClientChoix[] }) {
               onChange={(e) => setConversations(e.target.value)} className={champ} />
           </Champ>
           <Champ id="recharge-prix" titre={TA.rechargePrix}>
-            <Input id="recharge-prix" type="number" inputMode="decimal" step="any" min={0} required value={prix}
-              onChange={(e) => setPrix(e.target.value)} className={champ} />
+            {/* Le prix part dans la devise du client : elle se lit à côté. */}
+            <div className="flex items-center gap-2">
+              <Input id="recharge-prix" type="number" inputMode="decimal" step="any" min={0} required value={prix}
+                onChange={(e) => setPrix(e.target.value)} className={champ} />
+              {devise && <span className={"shrink-0 " + etiquette}>{devise}</span>}
+            </div>
           </Champ>
         </div>
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />

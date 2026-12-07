@@ -146,12 +146,15 @@ export function valeursNouvelles(zones: readonly string[]): ValeursIdentite {
   };
 }
 
-/** Un nouveau pays : la devise, la langue et le fuseau suivent, sauf ceux que le membre a déjà changés. */
-export function avecPays(v: ValeursIdentite, pays: string, touches: ReadonlySet<CleIdentite>): ValeursIdentite {
+/**
+ * Un nouveau pays : la langue et le fuseau suivent, sauf ceux que le membre a déjà changés. La devise ne suit qu'à la création
+ * (proposerDevise) : celle d'une entreprise qui existe déjà, réglée ou payée, ne change jamais d'office.
+ */
+export function avecPays(v: ValeursIdentite, pays: string, touches: ReadonlySet<CleIdentite>, proposerDevise = true): ValeursIdentite {
   return {
     ...v,
     pays,
-    devise: touches.has("devise") ? v.devise : deviseProposee(pays),
+    devise: !proposerDevise || touches.has("devise") ? v.devise : deviseProposee(pays),
     langue: touches.has("langue") || !PAYS_LANGUE[pays] ? v.langue : PAYS_LANGUE[pays],
     fuseau: touches.has("fuseau") || !PAYS_FUSEAU[pays] ? v.fuseau : PAYS_FUSEAU[pays],
   };
@@ -159,6 +162,12 @@ export function avecPays(v: ValeursIdentite, pays: string, touches: ReadonlySet<
 
 /** Le numéro WhatsApp n'est qu'un identifiant Meta : des chiffres, sans indicatif ni drapeau. */
 export const chiffres = (t: string) => t.replace(/\D/g, "").slice(0, 30);
+
+/** Le site tel qu'il part : https:// devant une adresse tapée sans http(s)://, que l'atelier refuserait (422). */
+export function siteComplet(site: string): string {
+  const s = site.trim();
+  return s && !/^https?:\/\//i.test(s) ? `https://${s}` : s;
+}
 
 /** Ce qui ne va pas (le champ prend la classe « faux ») : l'entreprise vide, l'identifiant, l'e-mail ou le site mal formés. */
 export function validite(v: ValeursIdentite): Record<"entreprise" | "id" | "responsable_email" | "site", boolean> {
@@ -168,7 +177,8 @@ export function validite(v: ValeursIdentite): Record<"entreprise" | "id" | "resp
     entreprise: v.entreprise.trim() !== "",
     id: /^[a-z0-9][a-z0-9-]{0,62}$/.test(v.id.trim()),
     responsable_email: !mail || /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(mail),
-    site: !site || /^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(site),
+    // Comme l'atelier (atelier/fiche.py) : http ou https, un hôte sans identifiants ; une adresse sans http(s):// part en https://.
+    site: !site || (siteComplet(site).length <= 300 && /^https?:\/\/[a-z0-9.-]+\.[a-z]{2,}(:[0-9]{1,5})?([/?#][^\s]*)?$/i.test(siteComplet(site))),
   };
 }
 export const estValide = (v: ValeursIdentite) => Object.values(validite(v)).every(Boolean);
@@ -178,14 +188,17 @@ export function modifies(v: ValeursIdentite, v0: ValeursIdentite): CleIdentite[]
   return (Object.keys(v) as CleIdentite[]).filter((k) => v[k].trim() !== v0[k].trim());
 }
 
+/** Un champ de la fiche tel qu'il part : "" devenu null, le site complété de https://. */
+const champFiche = (k: (typeof CHAMPS_FICHE_FORM)[number], x: string) => (k === "site" ? siteComplet(x) : x.trim()) || null;
+
 /**
- * Le corps de PATCH /fiche : les seuls champs changés de la fiche, "" devenu null, et la devise dès que la fiche part ; une
- * fiche sans devise réglée (reglee faux) la reçoit au premier enregistrement, même égale à celle que le pays propose. Rien : null.
+ * Le corps de PATCH /fiche : les seuls champs changés de la fiche, "" devenu null. La devise ne part que si elle change, ou si
+ * la fiche n'en a pas encore (reglee faux) : elle y reçoit alors sa devise effective, au premier enregistrement. Rien : null.
  */
 export function corpsFiche(v: ValeursIdentite, v0: ValeursIdentite, reglee = true): Record<string, string | null> | null {
   const c: Record<string, string | null> = {};
-  for (const k of CHAMPS_FICHE_FORM) if (v[k].trim() !== v0[k].trim()) c[k] = v[k].trim() || null;
-  if (Object.keys(c).length || v.devise !== v0.devise || !reglee) c.devise = v.devise;
+  for (const k of CHAMPS_FICHE_FORM) if (v[k].trim() !== v0[k].trim()) c[k] = champFiche(k, v[k]);
+  if (v.devise !== v0.devise || !reglee) c.devise = v.devise;
   return Object.keys(c).length ? c : null;
 }
 
@@ -208,7 +221,7 @@ export const toucheAgent = (cles: readonly CleIdentite[]) => cles.some((k) => CH
 /** La fiche d'une nouvelle entreprise : les champs remplis, et toujours la devise (proposée d'après le pays, ou choisie). */
 export function ficheNouvelle(v: ValeursIdentite): Record<string, string> {
   const f: Record<string, string> = {};
-  for (const k of CHAMPS_FICHE_FORM) if (v[k].trim()) f[k] = v[k].trim();
+  for (const k of CHAMPS_FICHE_FORM) if (v[k].trim()) f[k] = champFiche(k, v[k])!;
   f.devise = v.devise;
   return f;
 }

@@ -1,13 +1,13 @@
 // Plusieurs devises dans Argent (toile Console MEGGA, Argent.dc.html, 07.12.2026 ; décisions de Julien) : chaque entreprise
 // a sa devise (CHF, EUR ou USD), réglée dans sa fiche ou proposée d'après son pays ; ses montants restent dans cette devise.
-// Les totaux (revenu, coût des modèles, marge) se lisent dans une devise de lecture, choisie en haut d'Argent (?devise=),
-// CHF par défaut. La conversion se fait au taux du jour de chaque facture, celui que son paiement a réglé (atelier, GET
+// Les totaux (revenu, coût des modèles, marge) se lisent dans une devise de lecture, choisie en haut d'Argent (?devise=) ;
+// par défaut celle du catalogue si on la vend, sinon CHF (lectureParDefaut). La conversion se fait au taux du jour de chaque facture, celui que son paiement a réglé (atelier, GET
 // /factures : la transaction de Stripe, gardée avec la facture) ; aucune autre source de taux. Fonctions pures : le serveur
 // et le navigateur s'en servent.
 
 export const DEVISES = ["CHF", "EUR", "USD"] as const;
 export type Devise = (typeof DEVISES)[number];
-/** La devise de lecture sans choix dans l'adresse. */
+/** La devise de lecture sans choix dans l'adresse, quand le catalogue n'en donne pas une qu'on vend. */
 export const DEVISE_LECTURE = "CHF" satisfies Devise;
 
 export const estDevise = (v: unknown): v is Devise => typeof v === "string" && (DEVISES as readonly string[]).includes(v);
@@ -32,6 +32,9 @@ export function deviseProposee(pays: string | null | undefined): Devise {
  */
 export const deviseDe = (reglee: string | null | undefined, pays: string | null | undefined, catalogue?: string | null): Devise =>
   estDevise(reglee) ? reglee : estDevise(catalogue) ? catalogue : deviseProposee(pays);
+
+/** La devise de lecture sans ?devise= : celle du catalogue quand on la vend (CHF, EUR, USD), sinon CHF. */
+export const lectureParDefaut = (catalogue: string | null | undefined): Devise => (estDevise(catalogue) ? catalogue : DEVISE_LECTURE);
 
 /** La devise de lecture demandée par l'adresse (?devise=EUR) ; CHF sinon. */
 export const deviseDeLecture = (v: string | string[] | undefined): Devise => (estDevise(v) ? v : DEVISE_LECTURE);

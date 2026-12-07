@@ -152,8 +152,12 @@ def test_trois_sources_fusionnees_pages_et_jours_de_zurich(atelier):
     quand = [x["quand"] for x in m["lignes"]]
     assert quand == sorted(quand, reverse=True), "le plus récent d'abord, toutes sources mêlées"
     assert {x["genre"] for x in m["lignes"]} == {"installations", "base", "envois"}
-    # Les nombres par jour : sur toute la sélection, pas seulement la page ; leur somme couvre au moins la page.
-    assert sum(m["jours"].values()) >= 50 and set(m["jours"]) == {moteur_mod.jour_de(dt.datetime.fromisoformat(q).timestamp()) for q in quand}
+    # Les nombres par jour : les jours de la page, chacun compté exactement sur toute la sélection (70 lignes), pas seulement
+    # sur la page.
+    instants = [maintenant - i * 3600 for i in range(1, 61)] + [maintenant - i * 3600 - 1800 for i in range(1, 11)]
+    de_la_page = {moteur_mod.jour_de(dt.datetime.fromisoformat(q).timestamp()) for q in quand}
+    attendus = {j: sum(1 for x in instants if moteur_mod.jour_de(x) == j) for j in de_la_page}
+    assert m["jours"] == attendus
     tout = {x["id"] for x in m["lignes"]} | {x["id"] for x in moteur(t, page=2)["lignes"]}
     assert len(tout) == 70
     # La porte a reçu la limite de la page, les genres et, pour les jours, des bornes croissantes en millisecondes.
