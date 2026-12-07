@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 26;
+export const VERSION_SCHEMA = 27;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -114,15 +114,25 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
     "UPDATE serveurs SET outils = '[]'",
   ],
+  // L'ancien code a pu confirmer une personne tirée des mails sans montrer son adresse (une réponse à la séance, une
+  // correction du Portrait) : elle repasse à confirmer, sauf celle que le titulaire a dite à l'accueil (choix de Julien du
+  // 07.12.2026). Les questions sur une personne ont pu être posées sans l'adresse : la consolidation les repose, avec elle.
+  // Aucune colonne : rien à ajouter aux PREUVES.
+  26: [
+    "UPDATE personnes SET confirme = 0 WHERE confirme = 1 AND courriel_c IS NOT NULL AND source <> 'accueil'",
+    "DELETE FROM questions WHERE genre = 'personne'",
+  ],
   // La routine dite (routines-proposees.ts) : les propositions, une table neuve (SCHEMA) ; le titre de chaque routine, NULL pour
   // celles d'avant.
-  26: ["ALTER TABLE routines ADD COLUMN titre_c TEXT"],
+  27: ["ALTER TABLE routines ADD COLUMN titre_c TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
 export const INDEX = `
 CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
+-- L'ingestion des envoyés cherche chaque mail lu parmi les sorties du clone (echeances.ts).
+CREATE INDEX IF NOT EXISTS sorties_externe ON sorties (genre, externe);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 -- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
@@ -166,7 +176,7 @@ export const PREUVES: [number, string, string][] = [
   [22, "taches", "arret_le"],
   [23, "echanges", "v_c"],
   [24, "serveurs", "ajouts"],
-  [25, "routines", "titre_c"],
+  [26, "routines", "titre_c"],
 ];
 
 export const SCHEMA = `
@@ -310,7 +320,7 @@ CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NUL
 -- chiffrée ; frequence, en JSON (une_fois, jour, semaine, mois ; des nombres et des heures seulement) ; prochaine, l'instant UTC
 -- de la prochaine occurrence (NULL : aucune) ; derniere, l'instant prévu de la dernière occurrence menée ou sautée, son état
 -- (dernier_etat), sa tâche et sa réponse (derniere_reponse_c, chiffrée). Le fuseau reste celui de la config, jamais copié ici.
--- titre_c : le titre, chiffré ; NULL pour une routine sans titre (celles d'avant le schéma 25).
+-- titre_c : le titre, chiffré ; NULL pour une routine sans titre (celles d'avant le schéma 27).
 CREATE TABLE IF NOT EXISTS routines (
   id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
   prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL,

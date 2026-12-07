@@ -252,7 +252,8 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
       }),
       { id: AUTRE },
     );
-    expect(enums.clone?.sort()).toEqual([AUTRE, ID].sort());
+    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts.
+    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual([AUTRE, ID].sort());
     expect(enums.margaux).toBeNull();
     expect(enums.paul).toEqual([ID]);
     expect(enums.lea).toBeNull();
@@ -269,7 +270,7 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
     const PAYER = "facturation_paiement__relancer";
     GESTES.set(PAYER, lireGeste(PAYER, { genre: "engager", entree: { type: "object", properties: { texte: { type: "string" } } }, applications: { stripe: { outil: "relancer", champs: { texte: "texte" } } } }));
     try {
-      const enums = await injecte([{ type: "tool", id: "relance", toolId: `geste_${PAYER}` }], () =>
+      const enums = await injecte([{ type: "mapping", id: "texte", mapConfig: JSON.stringify({ texte: { template: "Relance" } }) }, { type: "tool", id: "relance", toolId: `geste_${PAYER}` }], () =>
         dans(titulaire, async (m) => {
           const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : null);
           const sesApplications = ["stripe", "xero"];

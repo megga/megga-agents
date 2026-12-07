@@ -133,6 +133,7 @@ function versMail(x: Message, envoyes: string | null, avecCorps: boolean, envoye
     sujet: (x.subject ?? "").slice(0, 300),
     date,
     corps: avecCorps ? (x.body?.content ?? "").replace(/\r\n/g, "\n").slice(0, CORPS_MAX) : "",
+    ...(x.internetMessageId ? { messageId: x.internetMessageId.slice(0, 300) } : {}),
   };
 }
 

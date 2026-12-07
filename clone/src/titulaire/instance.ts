@@ -511,7 +511,7 @@ export class Titulaire extends DurableObject<Env> {
     return lectures.portrait(this.m);
   }
 
-  /** Corriger ou oublier un élément du portrait, d'un geste. Ce que dit le titulaire est confirmé. */
+  /** Corriger ou oublier un élément du portrait, d'un geste. Ce que dit le titulaire est confirmé, sauf une personne qui a une adresse. */
   async corriger(c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
     this.m.titulaire;
     await corrigerPortrait(this.m, c);

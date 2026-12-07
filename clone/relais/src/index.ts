@@ -176,13 +176,14 @@ type Message = { id: string; threadId: string; labelIds?: string[]; internalDate
 
 /** Un mail lu chez Gmail : ses en-têtes, et son corps en texte si on le demande (sinon rien d'autre ne passe). */
 async function lireMessage(base: string, acces: string, id: string, avecCorps: boolean): Promise<MailLu> {
-  const format = avecCorps ? "format=full" : "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject";
+  const format = avecCorps ? "format=full" : "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Message-ID";
   return versMail(await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(id)}?${format}`, acces), avecCorps);
 }
 
 /** Un message déjà lu (dans un fil), mis au format d'un mail lu. */
 function versMail(x: Message, avecCorps: boolean): MailLu {
   const entete = (nom: string) => x.payload?.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? "";
+  const messageId = entete("message-id").trim().slice(0, 300);
   return {
     id: x.id,
     fil: x.threadId,
@@ -192,6 +193,7 @@ function versMail(x: Message, avecCorps: boolean): MailLu {
     sujet: entete("subject").slice(0, 300),
     date: Number(x.internalDate) || Date.now(),
     corps: avecCorps ? corpsDe(x.payload) : "",
+    ...(messageId ? { messageId } : {}),
   };
 }
 

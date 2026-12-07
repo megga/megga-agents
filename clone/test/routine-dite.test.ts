@@ -455,7 +455,7 @@ describe("l'effacement, l'export, À valider", () => {
   });
 });
 
-describe("la migration 25 → 26", () => {
+describe("la migration 26 → 27", () => {
   const reveiller = async (titulaire: string) =>
     runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, etat) => {
       etat.storage.sql.exec(SCHEMA);
@@ -463,23 +463,23 @@ describe("la migration 25 → 26", () => {
       etat.storage.sql.exec(INDEX);
     });
 
-  it("un clone au schéma 25 avec une routine, migré deux fois : ses données gardées, la routine sans titre, la table des propositions là", async () => {
+  it("un clone au schéma 26 avec une routine, migré deux fois : ses données gardées, la routine sans titre, la table des propositions là", async () => {
     const { jeton, titulaire } = await inscrire("routine-dite-migration@exemple.fr");
     expect((await appel("/routines", jeton, { agent: 1, consigne: "Bonjour.", frequence: { jour: "07:00" } })).statut).toBe(201);
     await vrai(titulaire, async (m) => {
       m.sql("DROP INDEX routines_proposees_conversation");
       m.sql("DROP TABLE routines_proposees");
       m.sql("ALTER TABLE routines DROP COLUMN titre_c");
-      m.sql("UPDATE reglages SET valeur = '25' WHERE cle = 'schema'");
+      m.sql("UPDATE reglages SET valeur = '26' WHERE cle = 'schema'");
     });
     const avant = await toutDechiffre(titulaire);
-    expect(MIGRATIONS[26]).toEqual(["ALTER TABLE routines ADD COLUMN titre_c TEXT"]);
+    expect(MIGRATIONS[27]).toEqual(["ALTER TABLE routines ADD COLUMN titre_c TEXT"]);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(26);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "26" }]);
+    expect(VERSION_SCHEMA).toBe(27);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "27" }]);
     const apres = await toutDechiffre(titulaire);
-    expect({ ...apres, reglages: apres.reglages.replace(/^26$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^25$/m, ""), routines_proposees: "" });
+    expect({ ...apres, reglages: apres.reglages.replace(/^27$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^26$/m, ""), routines_proposees: "" });
     expect((await appel("/routines", jeton)).corps).toMatchObject([{ titre: null, consigne: "Bonjour." }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'routines_proposees_conversation'")).toEqual([{ n: 1 }]);
     // Le clone propose ensuite comme un neuf.

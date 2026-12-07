@@ -204,6 +204,52 @@ describe("l'extraction riche", () => {
 });
 
 describe("la consolidation de nuit", () => {
+  it("une adresse lue dans un reçu ne se pose jamais sur une personne connue ; posée depuis un envoyé, la question est reposée avec elle", async () => {
+    const { titulaire } = await inscrire("consolidation2@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      // Une personne lue dans trois envoyés, sans adresse : sa question est posée sans adresse.
+      m.sql("INSERT INTO personnes (nom_c, source, confirme, cree_le, vu, certitude) VALUES (?, 'gmail_envoyes', 0, ?, 3, 0.6)", await m.c("Paul Durand", "personnes:nom"), Date.now());
+      const paul = m.dernier();
+      await consolider(m as never);
+      const questions = async () =>
+        Promise.all(m.sql("SELECT id, texte_c FROM questions WHERE genre = 'personne' AND ref = ?", paul).map(async (q) => ({ id: q.id as number, texte: await m.d(q.texte_c, "questions:texte") })));
+      const posee = await questions();
+      const courriel = async () => {
+        const c = m.sql("SELECT courriel_c FROM personnes WHERE id = ?", paul)[0].courriel_c;
+        return c ? m.d(c, "personnes:courriel") : null;
+      };
+      // Un tiers signe du nom de Paul, depuis une autre adresse.
+      m.sql(
+        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, externe, source) VALUES ('recu', ?, ?, ?, ?, ?, 1, 0, 'r-tiers', 'gmail_recus')",
+        await m.c("Paul Durand <paul.durand@example.org>", "mails:de"),
+        await m.c("camille@gmail.example", "mails:a"),
+        await m.c("Bonjour", "mails:sujet"),
+        await m.c("Bonjour Camille.", "mails:corps"),
+        Date.now(),
+      );
+      await extraireLot(m as never, lot(m) as never, true);
+      const apresRecu = { courriel: await courriel(), questions: (await questions()).map((q) => q.id) };
+      // Le titulaire écrit à Paul : l'adresse se pose, la question posée sans elle s'efface.
+      await mailEnvoye(m, "Voici le devis 1. Écrit à Lyon.", "Paul Durand <paul@example.com>");
+      await extraireLot(m as never, lot(m) as never, false);
+      const apresEnvoye = { courriel: await courriel(), questions: (await questions()).length };
+      await consolider(m as never);
+      const reposee = await questions();
+      const { repondre } = await import("../src/titulaire/consolidation");
+      await repondre(m as never, reposee[0].id, true);
+      const { adressesConfirmees } = await import("../src/titulaire/moteur");
+      return { posee: posee.map((q) => q.texte), apresRecu, apresEnvoye, reposee: reposee.map((q) => q.texte), sures: [...(await adressesConfirmees(m as never))] };
+    });
+    expect(r.posee).toEqual(["Paul Durand : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
+    expect(r.apresRecu.courriel).toBeNull();
+    expect(r.apresRecu.questions).toHaveLength(1);
+    expect(r.apresEnvoye).toEqual({ courriel: "paul@example.com", questions: 0 });
+    expect(r.reposee).toHaveLength(1);
+    expect(r.reposee[0]).toContain("Paul Durand (paul@example.com)");
+    expect(r.sures).toContain("paul@example.com");
+    expect(r.sures).not.toContain("paul.durand@example.org");
+  });
+
   it("fond les doublons, garde les meilleurs exemples, prépare trois questions au plus, posées une fois dans le point du jour", async () => {
     const { jeton, titulaire } = await inscrire("consolidation1@exemple.fr");
     await brancher(jeton);

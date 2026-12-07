@@ -40,14 +40,17 @@
 // après une lecture, son entrée est un contenu reçu. Au plus un lancement par tour du modèle, trois par tâche, un par passage
 // d'une routine. L'agent « extraction » rend un objet conforme au schéma de son étape, vérifié ici ; une adresse déclarée
 // (« format: email ») tirée d'un contenu reçu ne passe que si c'est celle du titulaire ou d'une personne qu'il a confirmée.
+// Lancé sans le titulaire, un workflow est refusé avant le tour et le compte des lancements s'il peut échouer en route
+// (commun/workflows.ts, besoinDuTitulaire), ou si une adresse de son entrée reprise vers une clé hors texte libre n'est ni
+// celle du titulaire ni celle d'une personne confirmée ; une routine ne se voit offrir que les workflows qu'elle peut lancer.
 // Des crédits épuisés en route (une rédaction ou une extraction refusée faute de crédits) abandonnent le workflow, rien ne part.
 // Une référence à un chemin qu'une étape n'a pas rendu (une lecture validée dans « À valider », dont le contenu n'est gardé
 // nulle part) fait échouer le workflow : jamais remplacée par du vide.
 
 import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
 import {
-  correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, formatExtrait, type Graphe, type Predicat, redactionsDe, remplir, type SchemaExtraction, TEXTE_LIBRE, type Valeur,
-  workflowDe, WORKFLOWS,
+  adressesControlees, besoinDuTitulaire, correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Predicat, redactionsDe, remplir, type SchemaExtraction, TEXTE_LIBRE, utiliseLeTitulaire,
+  type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -138,8 +141,19 @@ export interface Droits {
 }
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
-export type Lancement = { id: string; etat: Issue } | { refus: "inconnu" | "entree" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
+export type Lancement = { id: string; etat: Issue } | { refus: "inconnu" | "entree" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
+
+/** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
+async function adresseSure(x: unknown, sures: () => Promise<Set<string>>): Promise<string | null> {
+  const a = adresseSeule(x);
+  return a && (await sures()).has(a) ? a : null;
+}
+/** Les adresses sûres du titulaire (moteur.adressesConfirmees), lues une fois, au premier besoin. */
+const unefois = (m: Magasin): (() => Promise<Set<string>>) => {
+  let sures: Promise<Set<string>> | undefined;
+  return () => (sures ??= adressesConfirmees(m));
+};
 
 /** Une étape qui ne peut pas continuer : le workflow finit en échec, rien n'est tenté à la place. `motif` : compté à part. */
 class Echec extends Error {
@@ -189,6 +203,9 @@ export async function lancer(
   if (!e) return { refus: "entree" };
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
+  // Un graphe qui écrit au titulaire lui-même (« titulaire: courriel ») : sans adresse à son compte, il échouerait en route,
+  // après avoir lu et rédigé. Refusé ici, sans rien écrire.
+  if (utiliseLeTitulaire(g) && !adresseSeule(await m.courriel())) return { refus: "adresse_titulaire" };
   // Les crédits de toutes ses rédactions (un abonné à l'usage les paie au premier appel, comme une demande).
   const cout = redactionsDe(g) * POIDS.style;
   if (cout && m.reglage("usage_actif") !== "1" && m.jauge().reste < cout) return { refus: "credits" };
@@ -311,14 +328,16 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
       clore(m, id, "abandonnee");
       return "abandonnee";
     }
-    // L'entrée d'une étape : le résultat de celle d'avant, ou l'entrée du workflow pour la première.
-    const precedent: Resultat = i === 0 ? { v: entreeDe(etat), ...(etat.parLeTitulaire ? {} : { t: true as const }) } : etat.resultats[g.graph[i - 1].id];
     if (!Object.hasOwn(etat.resultats, e.id)) {
+      // L'entrée d'une étape : le résultat de celle d'avant, ou l'entrée du workflow pour la première (une correspondance, un
+      // agent ou une condition sans outil : un outil suit toujours une correspondance, commun/workflows.ts, verifier). Lue
+      // seulement quand l'étape s'exécute : une première étape faite avant une pause ne relit pas l'entrée, effacée depuis (pourBase).
+      const precedent = (): Resultat => (i === 0 ? { v: entreeDe(etat), ...(etat.parLeTitulaire ? {} : { t: true as const }) } : etat.resultats[g.graph[i - 1].id]);
       if (e.type === "mapping") etat.resultats[e.id] = await correspondre(m, g, e, etat);
       else if (e.type === "conditional") {
-        if (await condition(m, id, e, precedent, etat)) return pause(m, id, i, etat);
+        if (await condition(m, id, e, precedent(), etat)) return pause(m, id, i, etat);
       } else {
-        const r = await simple(m, id, e, precedent, etat);
+        const r = await simple(m, id, e, precedent(), etat);
         if (!r) return pause(m, id, i, etat);
         etat.resultats[e.id] = r;
       }
@@ -332,7 +351,7 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
 
 /** L'entrée du workflow ; effacée à la pause (souillée, avec une vraie boîte), elle n'est jamais remplacée par du vide. */
 function entreeDe(etat: Etat): Record<string, unknown> {
-  if (etat.entreeEffacee) throw new Echec("entrée effacée");
+  if (etat.entreeEffacee) throw new Echec("entrée effacée", "entree_effacee");
   return etat.entree;
 }
 
@@ -370,7 +389,7 @@ function vrai(p: Predicat, entree: Resultat): boolean {
 /** La valeur d'un résultat ; un résultat absent, ou un contenu effacé à la pause, n'est jamais remplacé par du vide. */
 function valeur(r: Resultat | undefined): unknown {
   if (!r) throw new Echec("résultat absent");
-  if (r.efface) throw new Echec("contenu effacé");
+  if (r.efface) throw new Echec("contenu effacé", "contenu_efface");
   return r.v;
 }
 
@@ -386,24 +405,18 @@ const echapper = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;
  * un contenu lu (l'entrée d'un workflow qu'on n'a pas lancé comprise) ne remplit qu'une clé de texte libre. Dans un gabarit,
  * l'entrée et un contenu lu sont échappés. Seule exception (W1) : un champ déclaré « format: email » (de l'entrée, ou d'une
  * extraction), repris tel quel, remplit une autre clé si sa valeur est l'adresse du titulaire ou d'une personne qu'il a
- * confirmée (jamais celle d'un mail envoyé : le clone en envoie aussi) ; elle passe alors seule, sans nom affiché.
+ * confirmée (jamais celle d'un mail envoyé : le clone en envoie aussi) ; elle passe alors seule, sans nom affiché. L'adresse
+ * du titulaire lui-même (« titulaire: courriel », W2) est lue de son compte.
  */
 async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat): Promise<Resultat> {
   const v = vide<unknown>();
   let t = false;
   let boite = false;
-  let sures: Set<string> | undefined;
-  /** L'adresse, si la valeur n'est que cela et qu'elle est sûre ; sinon null. */
-  const adresseSure = async (x: unknown): Promise<string | null> => {
-    const a = adresseSeule(x);
-    if (!a) return null;
-    sures ??= await adressesConfirmees(m);
-    return sures.has(a) ? a : null;
-  };
+  const sures = unefois(m);
   for (const [cle, s] of Object.entries(correspondance(e))) {
     const libre = TEXTE_LIBRE.includes(cle);
     const souille = (r?: Resultat) => {
-      if (!libre) throw new Echec(`contenu lu vers « ${cle} »`);
+      if (!libre) throw new Echec(`contenu lu vers « ${cle} »`, "contenu_recu");
       t = true;
       if (r?.boite) boite = true;
     };
@@ -413,8 +426,8 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
         souille(r);
         return x;
       }
-      const a = declaree ? await adresseSure(x) : null;
-      if (!a) throw new Echec(`contenu lu vers « ${cle} »`);
+      const a = declaree ? await adresseSure(x, sures) : null;
+      if (!a) throw new Echec(`contenu lu vers « ${cle} »`, declaree ? "adresse" : "contenu_recu");
       t = true;
       if (r?.boite) boite = true;
       return a;
@@ -442,6 +455,11 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
     else if ("initData" in s) {
       const x = entreeDe(etat)[s.path];
       v[cle] = etat.parLeTitulaire ? x : await adresse(x, g.inputSchema.properties[s.path]?.format === "email");
+    } else if ("titulaire" in s) {
+      // L'adresse du titulaire lui-même (W2), lue de son compte : jamais une adresse de l'entrée ni d'un contenu lu.
+      const a = adresseSeule(await m.courriel());
+      if (!a) throw new Echec("adresse du titulaire absente", "adresse_titulaire");
+      v[cle] = a;
     } else {
       const { x, r } = deLEtape(s.step, s.path);
       v[cle] = r?.t ? await adresse(x, formatExtrait(g, s.step, s.path) === "email", r) : x;
@@ -905,6 +923,7 @@ const ISSUES: Record<Issue, string> = { finie: "finished", en_pause: "paused, wa
 const REFUS: Record<string, string> = {
   inconnu: "unknown workflow",
   entree: "the input does not match the workflow's fields",
+  adresse_titulaire: "the user's account has no email address",
   credits: "not enough credits",
   borne: "too many workflows running",
   tour: "one workflow per turn",
@@ -912,6 +931,7 @@ const REFUS: Record<string, string> = {
   routine: `at most ${BORNES_LANCEMENT.parRoutine} workflow per routine run`,
   contenu: "not available after a received email",
   arret: "the clone cannot act now",
+  titulaire: "only when the user asks for it, before anything is read",
 };
 const decrireType = (p: { type: string; format?: string }) => (p.format === "email" ? "email address" : p.type);
 
@@ -933,13 +953,32 @@ function dansLesDroits(g: Graphe, d?: Droits): boolean {
 }
 
 /**
+ * Les champs de l'entrée qu'une correspondance reprend tels quels vers une clé hors TEXTE_LIBRE (adressesControlees) sont-ils
+ * présents et sûrs (adresseSure) ? Le même contrôle que correspondre, fait avant le tour pour ne rien lire ni payer avant un
+ * échec certain ; correspondre le refait à l'exécution. Il ne couvre pas une adresse tirée d'une extraction, contrôlée à
+ * l'exécution seulement. Appelé par le lanceur seul, sur une entrée déjà validée (entreeValide) ; lancer ne le refait pas.
+ */
+async function adressesDeLEntreeSures(m: Magasin, g: Graphe, entree: Record<string, unknown>): Promise<boolean> {
+  const sures = unefois(m);
+  // Un champ contrôlé absent n'est pas sûr : le workflow échouerait en route.
+  for (const k of adressesControlees(g)) if (!Object.hasOwn(entree, k) || !(await adresseSure(entree[k], sures))) return false;
+  return true;
+}
+
+/**
  * L'outil qui lance un workflow (W1), branché comme la délégation (moteur.ts) : `specialiste` absent, le clone et tous les
- * workflows livrés ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
- * outil du workflow. Aucun workflow : rien n'est offert. Qui l'a lancé se lit de la tâche qui appelle, jamais d'un argument :
+ * workflows livrés (un workflow partagé une fois) ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
+ * outil du workflow. `sansLeTitulaire` : le lancement ne viendra jamais du titulaire (une routine), seuls ceux qui n'ont pas
+ * besoin de lui sont offerts. Aucun workflow : rien n'est offert. Qui l'a lancé se lit de la tâche qui appelle, jamais d'un argument :
  * le titulaire, dans sa propre demande et avant tout contenu lu.
  */
-export function lanceur(m: Magasin, specialiste?: string, droits?: Droits): Delegation | undefined {
-  const graphes = [...WORKFLOWS.values()].filter((g) => (specialiste === undefined || g.metadata.specialiste === specialiste) && dansLesDroits(g, droits));
+export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { sansLeTitulaire?: boolean } = {}): Delegation | undefined {
+  // Le clone voit un workflow partagé une seule fois (la copie de son premier spécialiste), jamais une fois par spécialiste (W2).
+  // Une tâche qui ne vient jamais du titulaire (une routine) ne voit pas ceux qui ont besoin de lui.
+  const graphes = [...WORKFLOWS.values()].filter(
+    (g) =>
+      (specialiste === undefined ? copieDuClone(g) : g.metadata.specialiste === specialiste) && dansLesDroits(g, droits) && !(o.sansLeTitulaire && besoinDuTitulaire(g)),
+  );
   if (!graphes.length) return undefined;
   const ids = graphes.map((g) => g.id);
   // Chaque workflow : son identifiant, sa description (un texte de MEGGA) et ses champs d'entrée.
@@ -984,18 +1023,30 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits): Dele
       const wf = e.workflow;
       // Une tâche née d'un mail reçu n'a pas l'outil (moteur.ts) ; refusé ici aussi, sans rien lancer.
       if (parent.origine === "contenu") return refus(wf, "contenu");
-      if (typeof wf !== "string" || !ids.includes(wf)) return refus(wf, "inconnu");
+      const g = typeof wf === "string" && ids.includes(wf) ? workflowDe(wf) : null;
+      if (!g) return refus(wf, "inconnu");
+      // Un document lu compte aussi : seuls les mots du titulaire, sans rien de lu, font un lancement par lui.
+      const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments;
+      // Sans lui, un workflow dont l'entrée remplit une date ou un identifiant échouerait en route, après avoir lu : refusé
+      // ici, avant le tour et le compte des lancements, sans rien écrire.
+      if (!parLeTitulaire && besoinDuTitulaire(g)) return refus(wf, "titulaire");
+      // Une entrée invalide reçoit son propre refus, avant le contrôle des adresses. Les refus jusqu'au contrôle du tour ne
+      // le prennent pas ; ceux d'après (« tache », « routine », et ceux de lancer) le prennent.
+      const valide = entreeValide(g, e.entree);
+      if (!valide) return refus(wf, "entree");
+      // Sans lui, une adresse de l'entrée qui n'est ni la sienne ni celle d'une personne confirmée, reprise vers une clé
+      // hors texte libre, arrêterait le workflow en route (correspondre) : refusée ici aussi, par la même règle.
+      if (!parLeTitulaire && !(await adressesDeLEntreeSures(m, g, valide))) return refus(wf, "titulaire");
+      if (utiliseLeTitulaire(g) && !adresseSeule(await m.courriel())) return refus(wf, "adresse_titulaire");
       if (tour !== undefined && tours.get(parent.id) === tour) return refus(wf, "tour");
       if (tour !== undefined) tours.set(parent.id, tour);
       // Les lancements de cette tâche, reprises comprises : ses workflows gardent leur tâche mère.
       const faits = m.compte("SELECT COUNT(*) AS n FROM workflows w JOIN taches t ON t.id = w.id WHERE t.parent = ?", parent.id);
       const routine = parent.cause?.genre === "routine";
       if (faits >= (routine ? BORNES_LANCEMENT.parRoutine : BORNES_LANCEMENT.parTache)) return refus(wf, routine ? "routine" : "tache");
-      // Un document lu compte aussi : seuls les mots du titulaire, sans rien de lu, font un lancement par lui.
-      const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments;
       // Une demande restée sur les modèles maison y garde ses rédactions (comme une délégation, delegation.ts).
       const strict = parent.niveau === "strict" || route === "maison";
-      const r = await lancer(m, wf, e.entree, { parLeTitulaire, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
+      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
       if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");
       return rendu(wf, { status: "started", outcome: ISSUES[r.etat] }, [{ outil: LANCER_WORKFLOW, decision: "agir" }], false);
