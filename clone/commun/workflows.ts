@@ -14,14 +14,19 @@
 // Seule exception (W1) : un champ déclaré « format: email » (de l'entrée ou d'une extraction) peut remplir une autre clé, et
 // l'interprète vérifie à l'exécution que l'adresse est celle du titulaire ou d'une personne qu'il a confirmée. Une clé peut aussi
 // recevoir l'adresse du titulaire lui-même (« { "titulaire": "courriel" } », W2), lue de son compte par l'interprète : jamais
-// une adresse choisie par le modèle. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
-// (src/titulaire/workflows.ts).
+// une adresse choisie par le modèle.
+//
+// Une seule porte vers les outils : une étape « tool » (outil du clone ou geste) suit toujours directement une correspondance,
+// la seule étape qui contrôle à l'exécution ce qu'un contenu reçu remplit. Dans une branche, l'outil reçoit ce que la
+// condition a reçu : l'étape d'avant la condition est alors une correspondance. Un outil en tête du graphe, après un agent
+// (une extraction comprise) ou après une condition est refusé au chargement.
+//
+// Ils sont exécutés par un seul interprète, dans l'instance du titulaire (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
 import { CHAMP_APPLICATION, gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
-import { OUTILS_CLONE } from "../src/titulaire/outils";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
 export const OUTILS_WORKFLOW = ["chercher_mails", "lire_mail", "envoyer_mail", "archiver_mail", "creer_evenement", "voir_agenda"] as const;
@@ -222,6 +227,8 @@ export function verifier(g: unknown): Graphe {
   const duTitulaire = new Map<string, string[]>();
   const versLeTitulaire = (step: unknown, path: unknown) => typeof path === "string" && !!duTitulaire.get(step as string)?.includes(path.split(".")[0]);
   let precedente: string | null = null;
+  /** Le type de l'étape d'avant (null en tête) : un outil ne suit qu'une correspondance. */
+  let typePrecedent: unknown = null;
   // Un geste est une lecture si la table le dit « lire » (W1, lecture) : ce genre ne sert qu'ici, à durcir (le sas garde le sien).
   /** Une étape simple est souillée si elle lit, ou si l'agent rédige à partir d'une entrée souillée. */
   const souillee = (s: Record<string, unknown>) => lecture(s) || (s.type === "agent" && precedente !== null && souillees.has(precedente));
@@ -231,6 +238,9 @@ export function verifier(g: unknown): Graphe {
       if (!clesExactes(e, ["type", "id", "toolId"])) refus(`${id} : étape outil invalide`);
       // Un outil du clone de la liste, ou un geste de la table des gestes (W1) : rien d'autre.
       if (!OUTILS_WORKFLOW.some((o) => e.toolId === `clone_${o}`) && !gesteDe(e.toolId)) refus(`${id} : outil « ${String(e.toolId)} » non permis`);
+      // Une seule porte : un outil reçoit toujours une correspondance (correspondre contrôle chaque clé), jamais l'entrée brute
+      // ni le résultat d'un agent. Dans une branche, l'outil reçoit ce que la condition a reçu (l'étape d'avant la condition).
+      if (typePrecedent !== "mapping") refus(`${id} : l'outil « ${String(e.id)} » ne suit pas une correspondance`);
     } else if (e.type === "agent") {
       // Un schéma, seulement pour l'extraction (W1), et alors obligatoire.
       if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
@@ -339,6 +349,7 @@ export function verifier(g: unknown): Graphe {
     }
     vus.add(e.id as string);
     precedente = e.id as string;
+    typePrecedent = e.type;
   }
   return g as unknown as Graphe;
 }
@@ -364,9 +375,11 @@ export const FICHIERS: Record<string, unknown> = {
 export const utiliseLeTitulaire = (g: Graphe): boolean => g.graph.some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
 
 /**
- * Les champs « format: email » de l'entrée que l'interprète contrôle sans le titulaire (src/titulaire/workflows.ts,
- * correspondre) : ceux qu'une correspondance reprend tels quels (« initData ») vers une clé hors TEXTE_LIBRE. Une adresse en
- * texte libre passe sans contrôle ; reprise par un gabarit, ou après une pause, besoinDuTitulaire l'a déjà refusée.
+ * Les champs « format: email » de l'entrée qu'une correspondance reprend tels quels (« initData ») vers une clé hors
+ * TEXTE_LIBRE : sans le titulaire, correspondre (src/titulaire/workflows.ts) ne les laisse passer que si l'adresse est sûre, et
+ * un champ absent la fait échouer. Seulement ceux-là : une adresse tirée d'une extraction n'est contrôlée qu'à l'exécution ;
+ * reprise vers une clé de texte libre, elle passe comme du texte ; reprise par un gabarit vers une autre clé, ou après une
+ * pause, besoinDuTitulaire refuse le graphe.
  */
 export function adressesControlees(g: Graphe): string[] {
   const props = g.inputSchema.properties;
@@ -375,20 +388,7 @@ export function adressesControlees(g: Graphe): string[] {
     if (e.type === "mapping")
       for (const [cle, s] of Object.entries(correspondance(e)))
         if ("initData" in s && props[s.path]?.format === "email" && !TEXTE_LIBRE.includes(cle)) champs.add(s.path);
-  for (const k of recuesParLaPremiere(g)) if (props[k].format === "email") champs.add(k);
   return [...champs];
-}
-
-/**
- * Les champs de l'entrée qu'un outil ou un geste en première étape reçoit tels quels (src/titulaire/workflows.ts, outilDuClone
- * et pont) : les clés de son schéma, hors TEXTE_LIBRE. Sans le titulaire, comme une correspondance « initData ».
- */
-function recuesParLaPremiere(g: Graphe): string[] {
-  const e = g.graph[0];
-  if (e.type !== "tool") return [];
-  const schema = gesteDe(e.toolId)?.geste.entree ?? (OUTILS_CLONE.find((o) => `clone_${o.nom}` === e.toolId)?.schema as { properties?: Record<string, unknown> } | undefined);
-  const cles = Object.keys(schema?.properties ?? {});
-  return Object.keys(g.inputSchema.properties).filter((k) => cles.includes(k) && !TEXTE_LIBRE.includes(k));
 }
 
 /**
@@ -398,8 +398,7 @@ function recuesParLaPremiere(g: Graphe): string[] {
  * « application » déclarée dans l'entrée mais laissée vide (absente) n'est pas un choix : le pont choisit seul. Sans lui, l'entrée est un contenu reçu
  * (src/titulaire/workflows.ts, correspondre) : elle ne remplit pas une clé hors TEXTE_LIBRE (par « initData », hors d'un champ
  * « format: email », ou par un gabarit « ${initData.x} »), ce qui en vient ne décide pas d'une condition et ne choisit pas
- * l'application d'un geste (pont : la correspondance juste avant le geste, souillée, qui porte « application » ; ou l'entrée
- * elle-même, pour un geste en première étape, si elle déclare « application »). Et avec une vraie boîte branchée, la pause
+ * l'application d'un geste (pont : la correspondance juste avant le geste, souillée, qui porte « application »). Et avec une vraie boîte branchée, la pause
  * efface de l'état l'entrée et tout ce qui porte l'entrée ou un contenu lu (pourBase) : après une étape qui peut se mettre en
  * pause (peutPause), une référence à l'entrée ou à l'une de ces étapes d'avant la pause échoue. Le même suivi que l'interprète :
  * une correspondance qui reprend l'entrée ou un contenu lu le porte, la rédaction et l'extraction le gardent, une lecture le
@@ -468,11 +467,7 @@ export function besoinDuTitulaire(g: Graphe): boolean {
     } else if (e.type === "agent") {
       if (recoit()) portent.add(e.id);
     } else {
-      // Un geste en première étape reçoit l'entrée elle-même : son « application » viendrait d'un contenu reçu.
-      if (precedente === null && estGeste(e.toolId) && Object.hasOwn(props, CHAMP_APPLICATION)) return true;
-      // Un outil ou un geste en première étape reçoit l'entrée elle-même : hors d'un champ « format: email », elle ne remplit
-      // pas une clé hors TEXTE_LIBRE.
-      if (precedente === null && recuesParLaPremiere(g).some((k) => props[k].format !== "email")) return true;
+      // Un outil suit toujours une correspondance (verifier) : ce qu'il reçoit a déjà été suivi plus haut.
       if (lecture(e)) portent.add(e.id);
       if (peutPause(e)) pause();
     }

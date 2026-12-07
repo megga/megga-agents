@@ -104,12 +104,12 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
     // Le graphe livré : huit entrées, plus l'étape de sa condition ; on le remplit jusqu'à 30, puis 31.
     expect(
       avec((g) => {
-        for (let i = 0; g.graph.length + 1 < ETAPES_MAX; i++) g.graph.push({ type: "tool", id: `lecture-${i}`, toolId: "clone_voir_agenda" });
+        for (let i = 0; g.graph.length + 1 < ETAPES_MAX; i++) g.graph.push({ type: "mapping", id: `vide-${i}`, mapConfig: '{"x":{"template":"x"}}' });
       }),
     ).not.toThrow();
     expect(
       avec((g) => {
-        for (let i = 0; g.graph.length + 1 < ETAPES_MAX + 1; i++) g.graph.push({ type: "tool", id: `lecture-${i}`, toolId: "clone_voir_agenda" });
+        for (let i = 0; g.graph.length + 1 < ETAPES_MAX + 1; i++) g.graph.push({ type: "mapping", id: `vide-${i}`, mapConfig: '{"x":{"template":"x"}}' });
       }),
     ).toThrow(/30 étapes/);
     expect(avec((g) => g.graph.push({ type: "tool", id: "envoi", toolId: "clone_voir_agenda" }))).toThrow(/repris/);
@@ -362,7 +362,7 @@ describe("la relecture : contenu lu, prototype, références", () => {
 
   it("une condition à plusieurs branches qui écrit est refusée au chargement ; deux lectures passent", () => {
     const deux = (s: Json) => (g: Json) =>
-      g.graph.push({ type: "conditional", id: "deux", steps: [{ type: "tool", id: "agenda", toolId: "clone_voir_agenda" }, s], predicates: [{ op: "exists", value: { path: "inputData.rappel" } }, { op: "exists", value: { path: "inputData.rappel" } }] });
+      g.graph.push({ type: "mapping", id: "avant-deux", mapConfig: '{"rappel":{"template":"oui"}}' }, { type: "conditional", id: "deux", steps: [{ type: "tool", id: "agenda", toolId: "clone_voir_agenda" }, s], predicates: [{ op: "exists", value: { path: "inputData.rappel" } }, { op: "exists", value: { path: "inputData.rappel" } }] });
     expect(avec(deux({ type: "tool", id: "autre", toolId: "clone_creer_evenement" }))).toThrow(/plusieurs branches/);
     expect(avec(deux({ type: "tool", id: "autre", toolId: "clone_voir_agenda" }))).not.toThrow();
   });
@@ -384,10 +384,12 @@ describe("la relecture : contenu lu, prototype, références", () => {
 
   it("à l'exécution aussi : une condition sur un contenu lu, ou une clé hors texte libre tirée d'un mail, finit en échec", async () => {
     const { titulaire } = await preparer("wf-souille@exemple.fr");
-    // Des étapes qui, sans ce refus, iraient au bout : une lecture de l'agenda, une correspondance sans suite.
-    const condition = { type: "conditional", id: "si", steps: [{ type: "tool", id: "agenda", toolId: "clone_voir_agenda" }], predicates: [{ op: "exists", value: { path: "inputData.contenu" } }] };
+    // Des étapes qui, sans ce refus, iraient au bout : une lecture de l'agenda (derrière une correspondance qui porte le mail
+    // lu, comme tout outil), une correspondance sans suite.
+    const porte = { type: "mapping", id: "porte", mapConfig: JSON.stringify({ corps: { step: "recherche", path: "contenu" } }) };
+    const condition = { type: "conditional", id: "si", steps: [{ type: "tool", id: "agenda", toolId: "clone_voir_agenda" }], predicates: [{ op: "exists", value: { path: "inputData.corps" } }] };
     const issue = { type: "mapping", id: "issue", mapConfig: JSON.stringify({ issue: { step: "recherche", path: "contenu" } }) };
-    for (const etapes of [[REQUETE, RECHERCHE, condition], [REQUETE, RECHERCHE, issue]]) {
+    for (const etapes of [[REQUETE, RECHERCHE, porte, condition], [REQUETE, RECHERCHE, issue]]) {
       const r = (await injecte(etapes, (id) => lancer(titulaire, ENTREE, id))) as Json;
       expect(r.etat).toBe("echec");
       expect(await propositions(titulaire, r.id)).toEqual([]);
@@ -631,7 +633,8 @@ describe("la seconde relecture", () => {
 
   it("une condition sur l'entrée : refusée si le titulaire n'a pas lancé le workflow, menée s'il l'a lancé", async () => {
     const { titulaire } = await preparer("wf-entree-condition@exemple.fr");
-    const condition = { type: "conditional", id: "si", steps: [{ type: "tool", id: "agenda", toolId: "clone_voir_agenda" }], predicates: [{ op: "eq", value: { path: "inputData.facture" }, equals: "jamais" }] };
+    // En tête, la condition lit l'entrée elle-même ; sa branche, jamais retenue, est une rédaction (un outil ne suit qu'une correspondance).
+    const condition = { type: "conditional", id: "si", steps: [{ type: "agent", id: "brouillon", agentId: "redaction" }], predicates: [{ op: "eq", value: { path: "inputData.facture" }, equals: "jamais" }] };
     await injecte([condition], async (wf) => {
       expect(((await lancer(titulaire, ENTREE, wf, false)) as Json).etat).toBe("echec");
       expect(((await lancer(titulaire, ENTREE, wf, true)) as Json).etat).toBe("finie");

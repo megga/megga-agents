@@ -329,8 +329,9 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
       return "abandonnee";
     }
     if (!Object.hasOwn(etat.resultats, e.id)) {
-      // L'entrée d'une étape : le résultat de celle d'avant, ou l'entrée du workflow pour la première. Lue seulement quand
-      // l'étape s'exécute : une première étape faite avant une pause ne relit pas l'entrée, effacée depuis (pourBase).
+      // L'entrée d'une étape : le résultat de celle d'avant, ou l'entrée du workflow pour la première (une correspondance, un
+      // agent ou une condition sans outil : un outil suit toujours une correspondance, commun/workflows.ts, verifier). Lue
+      // seulement quand l'étape s'exécute : une première étape faite avant une pause ne relit pas l'entrée, effacée depuis (pourBase).
       const precedent = (): Resultat => (i === 0 ? { v: entreeDe(etat), ...(etat.parLeTitulaire ? {} : { t: true as const }) } : etat.resultats[g.graph[i - 1].id]);
       if (e.type === "mapping") etat.resultats[e.id] = await correspondre(m, g, e, etat);
       else if (e.type === "conditional") {
@@ -952,8 +953,10 @@ function dansLesDroits(g: Graphe, d?: Droits): boolean {
 }
 
 /**
- * Les adresses de l'entrée que l'interprète contrôle sans le titulaire (adressesControlees : un champ « format: email » repris
- * tel quel vers une clé hors TEXTE_LIBRE) sont-elles sûres (adresseSure) ? L'entrée a déjà été validée (entreeValide).
+ * Les champs de l'entrée qu'une correspondance reprend tels quels vers une clé hors TEXTE_LIBRE (adressesControlees) sont-ils
+ * présents et sûrs (adresseSure) ? Le même contrôle que correspondre, fait avant le tour pour ne rien lire ni payer avant un
+ * échec certain ; correspondre le refait à l'exécution. Il ne couvre pas une adresse tirée d'une extraction, contrôlée à
+ * l'exécution seulement. Appelé par le lanceur seul, sur une entrée déjà validée (entreeValide) ; lancer ne le refait pas.
  */
 async function adressesDeLEntreeSures(m: Magasin, g: Graphe, entree: Record<string, unknown>): Promise<boolean> {
   const sures = unefois(m);
@@ -1027,7 +1030,8 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
       // Sans lui, un workflow dont l'entrée remplit une date ou un identifiant échouerait en route, après avoir lu : refusé
       // ici, avant le tour et le compte des lancements, sans rien écrire.
       if (!parLeTitulaire && besoinDuTitulaire(g)) return refus(wf, "titulaire");
-      // Une entrée invalide reçoit son propre refus, avant le contrôle des adresses ; aucun refus ne prend le tour.
+      // Une entrée invalide reçoit son propre refus, avant le contrôle des adresses. Les refus jusqu'au contrôle du tour ne
+      // le prennent pas ; ceux d'après (« tache », « routine », et ceux de lancer) le prennent.
       const valide = entreeValide(g, e.entree);
       if (!valide) return refus(wf, "entree");
       // Sans lui, une adresse de l'entrée qui n'est ni la sienne ni celle d'une personne confirmée, reprise vers une clé

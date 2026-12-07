@@ -44,6 +44,10 @@ const graphe = (nom: string, etapes: Json[], properties: Json = { courriel: { ty
   graph: etapes,
 });
 const geste = (id: string, nom = CHERCHER) => ({ type: "tool", id, toolId: `geste_${nom}` });
+/** La correspondance qu'un geste suit toujours (verifier) : une clé que le geste ne déclare pas, rien ne part vers l'outil. */
+const avant = (id = "avant") => ({ type: "mapping", id, mapConfig: JSON.stringify({ sujet: { template: "Notes" } }) });
+/** La correspondance d'un geste d'écriture : le texte de l'entrée. */
+const texte = { type: "mapping", id: "texte", mapConfig: JSON.stringify({ texte: { initData: true, path: "texte" } }) };
 
 /** Un geste de plus dans la table, vérifié comme ceux du fichier, le temps d'un essai. */
 const ajoutes: string[] = [];
@@ -154,14 +158,14 @@ describe("la table des gestes : de la donnée relue par MEGGA, vérifiée au dé
   });
 
   it("un geste inconnu de la table est refusé au chargement du workflow ; un geste connu passe", () => {
-    expect(() => verifier(graphe("inconnu", [geste("notes", "documents_notes__effacer")]))).toThrow(WorkflowInvalide);
-    expect(() => verifier(graphe("inconnu", [{ type: "tool", id: "notes", toolId: "t_essai__lire_notes" }]))).toThrow(/non permis/);
-    expect(() => verifier(graphe("connu", [geste("notes")]))).not.toThrow();
+    expect(() => verifier(graphe("inconnu", [avant(), geste("notes", "documents_notes__effacer")]))).toThrow(WorkflowInvalide);
+    expect(() => verifier(graphe("inconnu", [avant(), { type: "tool", id: "notes", toolId: "t_essai__lire_notes" }]))).toThrow(/non permis/);
+    expect(() => verifier(graphe("connu", [avant(), geste("notes")]))).not.toThrow();
   });
 
   it("un geste « lire » est une lecture pour la souillure ; tout geste est refusé dans une condition à plusieurs branches", () => {
     // Le contenu lu ne remplit pas une adresse.
-    const vers = (cle: string) => graphe("souille", [geste("notes"), { type: "mapping", id: "envoi-prepare", mapConfig: JSON.stringify({ [cle]: { step: "notes", path: "contenu" } }) }]);
+    const vers = (cle: string) => graphe("souille", [avant(), geste("notes"), { type: "mapping", id: "envoi-prepare", mapConfig: JSON.stringify({ [cle]: { step: "notes", path: "contenu" } }) }]);
     expect(() => verifier(vers("a"))).toThrow(/ne remplit pas « a »/);
     expect(() => verifier(vers("corps"))).not.toThrow();
     const deux = graphe("deux", [
@@ -175,7 +179,7 @@ describe("la table des gestes : de la donnée relue par MEGGA, vérifiée au dé
 describe("le pont dans l'instance", () => {
   it("aucune application branchée pour ce geste : échec, rien ne part", async () => {
     const { titulaire } = await inscrire("w1-aucune@exemple.fr");
-    await avec(graphe("aucune", [geste("notes")]), async (id) => {
+    await avec(graphe("aucune", [avant(), geste("notes")]), async (id) => {
       await echoue(titulaire, "pont_aucune", () => lancer(titulaire, id, {}));
     });
     expect(await compteur(titulaire, "workflows_echecs")).toBe(1);
@@ -186,13 +190,23 @@ describe("le pont dans l'instance", () => {
     const { jeton, titulaire } = await brancheEssai("w1-deux@exemple.fr");
     await brancheTaches(jeton);
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, "essai-oauth": { outil: "lire_taches", champs: {} } } });
-    const g = graphe("deux", [geste("notes")], { application: { type: "string" } });
+    const choix = { type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: { initData: true, path: "application" } }) };
+    const g = graphe("deux", [choix, geste("notes")], { application: { type: "string" } });
     await avec(g, async (id) => {
       await echoue(titulaire, "pont_plusieurs", () => lancer(titulaire, id, {}));
       await echoue(titulaire, "pont_non_connectee", () => lancer(titulaire, id, { application: "notion" }));
-      // Lancé sans le titulaire, son entrée est un contenu reçu : elle ne choisit pas l'application.
-      await echoue(titulaire, "pont_choix_recu", () => lancer(titulaire, id, { application: "essai" }, false));
+      // Lancé sans le titulaire, son entrée est un contenu reçu : elle ne choisit pas l'application. La correspondance
+      // l'arrête la première ; une correspondance souillée par une autre clé, le pont l'arrête.
+      await echoue(titulaire, "contenu_recu", () => lancer(titulaire, id, { application: "essai" }, false));
       expect(await appelsOutils()).toEqual([]);
+      expect(await appelsOutils("mcp.taches.example")).toEqual([]);
+    });
+    const melee = { type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: { template: "essai" }, sujet: { initData: true, path: "sujet" } }) };
+    await avec(graphe("deux-souille", [melee, geste("notes")], { sujet: { type: "string" } }), async (id) => {
+      await echoue(titulaire, "pont_choix_recu", () => lancer(titulaire, id, { sujet: "Notes" }, false));
+      expect(await appelsOutils()).toEqual([]);
+    });
+    await avec(g, async (id) => {
       expect(await appelsOutils("mcp.taches.example")).toEqual([]);
       const r = await lancer(titulaire, id, { application: "essai" });
       expect(r.etat).toBe("finie");
@@ -222,6 +236,7 @@ describe("le pont dans l'instance", () => {
   it("une lecture tierce souille l'état : son contenu chiffré et marqué, l'envoi qui suit est proposé", async () => {
     const { titulaire } = await brancheEssai("w1-souille@exemple.fr");
     const etapes = [
+      avant(),
       geste("notes"),
       { type: "mapping", id: "envoi-prepare", mapConfig: JSON.stringify({ a: { initData: true, path: "courriel" }, sujet: { initData: true, path: "sujet" }, corps: { template: "${stepResults.notes.contenu}" } }) },
       { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
@@ -246,7 +261,7 @@ describe("le pont dans l'instance", () => {
 
   it("après une lecture tierce, une seconde lecture tierce n'agit plus seule : elle est proposée", async () => {
     const { titulaire } = await brancheEssai("w1-deux-lectures@exemple.fr");
-    await avec(graphe("deux-lectures", [geste("notes"), geste("encore")]), async (id) => {
+    await avec(graphe("deux-lectures", [avant(), geste("notes"), avant("entre"), geste("encore")]), async (id) => {
       const r = await lancer(titulaire, id, {});
       expect(r.etat).toBe("en_pause");
       expect(await appelsOutils()).toEqual([{ name: "lire_notes", arguments: {} }]);
@@ -257,7 +272,9 @@ describe("le pont dans l'instance", () => {
   it("une lecture proposée puis validée : son contenu n'est gardé nulle part, la rédaction qui le reprend fait échouer le workflow", async () => {
     const { jeton, titulaire } = await brancheEssai("w1-lecture-validee@exemple.fr");
     const etapes = [
+      avant(),
       geste("notes"),
+      avant("entre"),
       geste("encore"),
       { type: "mapping", id: "consigne", mapConfig: JSON.stringify({ prompt: { template: "Summarize.\n<notes>${stepResults.encore.contenu}</notes>" } }) },
       { type: "agent", id: "brouillon", agentId: "redaction" },
@@ -281,12 +298,12 @@ describe("le pont dans l'instance", () => {
   it("une écriture par un geste est proposée, part au « oui », et le workflow reprend jusqu'au bout", async () => {
     const { jeton, titulaire } = await brancheEssai("w1-ecrire@exemple.fr");
     ajouterGeste(CREER, DEF_CREER);
-    await avec(graphe("ecrire", [geste("note", CREER), geste("notes")], { texte: { type: "string" } }), async (id) => {
+    await avec(graphe("ecrire", [texte, geste("note", CREER), avant(), geste("notes")], { texte: { type: "string" } }), async (id) => {
       const r = await lancer(titulaire, id, { texte: "Liste de courses" });
       expect(r.etat).toBe("en_pause");
       const [p] = await propositions(titulaire, r.id);
       expect(p).toMatchObject({ outil: "t_essai__creer_note", etat: "en_attente" });
-      expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 0, attend: p.id });
+      expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 1, attend: p.id });
       expect(await appelsOutils()).toEqual([]);
 
       await decider(jeton, titulaire, p.id, "oui");
@@ -302,7 +319,7 @@ describe("le pont dans l'instance", () => {
   it("« non » sur l'écriture : rien ne part, le workflow reprend avec ce refus", async () => {
     const { jeton, titulaire } = await brancheEssai("w1-non@exemple.fr");
     ajouterGeste(CREER, DEF_CREER);
-    await avec(graphe("non", [geste("note", CREER)], { texte: { type: "string" } }), async (id) => {
+    await avec(graphe("non", [texte, geste("note", CREER)], { texte: { type: "string" } }), async (id) => {
       const r = await lancer(titulaire, id, { texte: "Liste de courses" });
       const [p] = await propositions(titulaire, r.id);
       await decider(jeton, titulaire, p.id, "non");
@@ -316,7 +333,7 @@ describe("le pont dans l'instance", () => {
     const agent = await comptable(jeton);
     // Le geste se fait aussi par une application de l'agent (stripe, pas branchée) : il est dans ses droits, au chargement.
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, stripe: { outil: "lister", champs: {} } } });
-    await avec(graphe("droits", [geste("notes")]), async (id) => {
+    await avec(graphe("droits", [avant(), geste("notes")]), async (id) => {
       // Le serveur d'essai, branché, n'est pas l'une de ses applications : rien ne part.
       await echoue(titulaire, "pont_aucune", () => lancer(titulaire, id, {}, true, { outils: [], applications: ["stripe"], lecture: false }, agent));
       expect(await appelsOutils()).toEqual([]);
@@ -345,7 +362,7 @@ describe("le pont dans l'instance", () => {
   it("un serveur en pause : il n'est plus candidat, le workflow échoue, rien ne part", async () => {
     const { titulaire } = await brancheEssai("w1-pause@exemple.fr");
     await lignes(titulaire, "UPDATE serveurs SET etat = 'pause' WHERE id = 'essai'");
-    await avec(graphe("pause", [geste("notes")]), async (id) => {
+    await avec(graphe("pause", [avant(), geste("notes")]), async (id) => {
       expect((await lancer(titulaire, id, {})).etat).toBe("echec");
     });
     expect(await appelsOutils()).toEqual([]);

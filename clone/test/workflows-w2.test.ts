@@ -724,7 +724,7 @@ describe("le besoin du titulaire : ce qui échouerait à coup sûr sans lui", ()
     expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
   });
 
-  it("l'application d'un geste : seulement si une correspondance souillée qui la porte vise vraiment un geste, ou l'entrée d'un geste en première étape", () => {
+  it("l'application d'un geste : seulement si une correspondance souillée qui la porte vise vraiment un geste", () => {
     const geste = Object.keys((table as Json).gestes)[0];
     const etape = { type: "tool", id: "geste", toolId: `geste_${geste}` };
     const envoi = { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" };
@@ -744,13 +744,13 @@ describe("le besoin du titulaire : ce qui échouerait à coup sûr sans lui", ()
     expect(besoinDuTitulaire(graphe([fixee({ initData: true, path: "sujet" }), correspondanceDe("autre", { requete: { template: "x" } }), etape]))).toBe(false);
     // L'application tirée de l'entrée elle-même : une clé hors texte libre, refusée par correspondre, quelle que soit la suite.
     expect(besoinDuTitulaire(graphe([correspondanceDe("prep", { application: { template: "${initData.objet}" } }), envoi]))).toBe(true);
-    // Un geste en première étape : son entrée est celle du workflow ; elle choisit l'application si elle la déclare.
-    expect(besoinDuTitulaire(graphe([etape], true))).toBe(true);
-    expect(besoinDuTitulaire(graphe([etape]))).toBe(false);
+    // Un geste en première étape recevrait l'entrée elle-même : refusé au chargement, l'entrée déclarât-elle « application » ou non.
+    expect(() => graphe([etape], true)).toThrow(/ne suit pas une correspondance/);
+    expect(() => graphe([etape])).toThrow(/ne suit pas une correspondance/);
   });
 });
 
-describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une première étape", () => {
+describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une pause", () => {
   const envoi = { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" };
   const evenement = { type: "tool", id: "evenement", toolId: "clone_creer_evenement" };
   /** L'adresse de l'entrée en texte libre seulement, l'envoi au titulaire : aucune adresse de l'entrée n'est contrôlée. */
@@ -847,8 +847,9 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     expect(await entreeProposee(titulaire, proposee.id)).toMatchObject({ a: "w2-adresse-texte@exemple.fr", corps: "inconnu@exemple.fr" });
   });
 
-  it("une vraie boîte, sans le titulaire : la première étape en pause, validée, reprend sans relire l'entrée effacée", async () => {
+  it("une vraie boîte, sans le titulaire : l'envoi en pause, validé, reprend sans relire l'entrée effacée", async () => {
     const { jeton, titulaire } = await inscrire("w2-premiere-pause@exemple.fr");
+    await personne(titulaire, "julie@exemple.fr", 1);
     // Une vraie boîte, avec l'autorisation d'agir donnée par le titulaire : le « oui » fait partir le mail par elle.
     for (const [code, ecriture] of [["code-gmail", false], ["code-ecriture", true]] as const) {
       const lien = new URL((await appel("/comptes/lien", jeton, { service: "gmail", ...(ecriture ? { ecriture } : {}) })).corps.url);
@@ -856,7 +857,11 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     }
     const champs = { a: { type: "string", format: "email" }, sujet: { type: "string" }, corps: { type: "string" } };
     const r = await avecGraphe(
-      [envoi, correspondanceDe("apres", { sujet: { step: "envoi", path: "issue" } })],
+      [
+        correspondanceDe("prep", { a: { initData: true, path: "a" }, sujet: { initData: true, path: "sujet" }, corps: { initData: true, path: "corps" } }),
+        envoi,
+        correspondanceDe("apres", { sujet: { step: "envoi", path: "issue" } }),
+      ],
       async (id) => {
         const x = await lancer(titulaire, id, { a: "julie@exemple.fr", sujet: "Bonjour", corps: "À mardi." }, false);
         expect(x.etat).toBe("en_pause");
@@ -911,35 +916,58 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     expect(demande).toContain("lancer_workflow");
   });
 
-  it("un outil en première étape reçoit l'entrée : sans le titulaire, une adresse non confirmée est refusée, confirmée l'envoi est proposé", async () => {
-    const champs = { a: { type: "string", format: "email" }, sujet: { type: "string" }, corps: { type: "string" } };
-    const { titulaire } = await inscrire("w2-premiere-outil@exemple.fr");
+  it("un outil ne suit qu'une correspondance : en tête, après un agent, une extraction ou une condition, il est refusé au chargement", () => {
+    const g = (etapes: Json[]) => () => verifier({ ...structuredClone(WORKFLOWS.get(F9)!), graph: etapes });
+    const geste = { type: "tool", id: "geste", toolId: `geste_${Object.keys((table as Json).gestes)[0]}` };
+    const consigne = correspondanceDe("consigne", { prompt: { template: "<texte>${initData.sujet}</texte>" } });
+    const extraction = { type: "agent", id: "extraire", agentId: "extraction", schema: { type: "object", properties: { a: { type: "string", format: "email" } } } };
+    const redaction = { type: "agent", id: "brouillon", agentId: "redaction" };
+    const si = (steps: Json[]) => ({ type: "conditional", id: "si", steps, predicates: steps.map(() => ({ op: "exists", value: { path: "inputData.sujet" } })) });
+    // En tête : l'entrée irait telle quelle à l'outil.
+    expect(g([envoi])).toThrow(/l'outil « envoi » ne suit pas une correspondance/);
+    expect(g([geste])).toThrow(/l'outil « geste » ne suit pas une correspondance/);
+    // Juste après une extraction ou une rédaction : ses champs iraient tels quels à l'outil.
+    expect(g([consigne, extraction, envoi])).toThrow(/l'outil « envoi » ne suit pas une correspondance/);
+    expect(g([consigne, redaction, envoi])).toThrow(/l'outil « envoi » ne suit pas une correspondance/);
+    // Après un autre outil, ou après une condition.
+    expect(g([...ADRESSE_SEULE, evenement])).toThrow(/l'outil « evenement » ne suit pas une correspondance/);
+    expect(g([correspondanceDe("prep", { sujet: { template: "Bonjour" } }), si([redaction]), envoi])).toThrow(/l'outil « envoi » ne suit pas une correspondance/);
+    // Dans une branche, l'outil reçoit ce que la condition a reçu : la condition en tête ou après un agent est refusée aussi.
+    expect(g([si([evenement])])).toThrow(/l'outil « evenement » ne suit pas une correspondance/);
+    expect(g([consigne, redaction, si([evenement])])).toThrow(/l'outil « evenement » ne suit pas une correspondance/);
+    // Une correspondance devant : accepté, en tête de graphe, après l'extraction, ou devant la condition.
+    expect(g(ADRESSE_SEULE)).not.toThrow();
+    expect(g([consigne, extraction, correspondanceDe("prep", { a: { step: "extraire", path: "a" }, sujet: { template: "Bonjour" } }), envoi])).not.toThrow();
+    expect(g([correspondanceDe("rdv", { titre: { template: "Point" }, debut: { template: DEBUT }, fin: { template: FIN } }), si([evenement])])).not.toThrow();
+  });
+
+  it("une extraction suivie d'une correspondance vers « a » : l'adresse contrôlée à l'exécution, non confirmée elle arrête le workflow", async () => {
+    const { titulaire } = await inscrire("w2-extraction-adresse@exemple.fr");
     await personne(titulaire, "julie@exemple.fr", 1);
-    const tache = { origine: "mission", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID(), cause: { genre: "routine" } };
+    const etapes = [
+      correspondanceDe("consigne", { prompt: { template: "Extract the contact.\n<texte>${initData.sujet}</texte>" } }),
+      { type: "agent", id: "extraire", agentId: "extraction", schema: { type: "object", properties: { a: { type: "string", format: "email" } }, required: ["a"] } },
+      correspondanceDe("prep", { a: { step: "extraire", path: "a" }, sujet: { template: "Bonjour" }, corps: { template: "À mardi." } }),
+      envoi,
+    ];
     const r = await avecGraphe(
-      [envoi],
+      etapes,
       async (id) => {
-        const g = WORKFLOWS.get(id)!;
-        expect(adressesControlees(g)).toEqual(["a"]);
-        expect(besoinDuTitulaire(g)).toBe(false);
-        return dans(titulaire, async (m) => {
-          const lance = workflows.lanceur(vrai(m))!;
-          const lancer = async (a: string) =>
-            JSON.parse((await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: id, entree: { a, sujet: "Bonjour", corps: "À mardi." } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1)).contenu) as Json;
-          return { inconnue: await lancer("inconnu@exemple.fr"), confirmee: await lancer("julie@exemple.fr") };
-        });
+        // Aucun champ de l'entrée n'est repris tel quel vers une adresse : rien à contrôler au lancement, tout se joue à l'exécution.
+        expect(adressesControlees(WORKFLOWS.get(id)!)).toEqual([]);
+        const lancerAvec = async (a: string) => {
+          const x = await lancer(titulaire, id, { sujet: `EXTRAIT:${JSON.stringify({ a })}` }, false);
+          return { etat: x.etat, propositions: await propositions(titulaire, x.id) };
+        };
+        return { inconnue: await lancerAvec("inconnu@exemple.fr"), confirmee: await lancerAvec("julie@exemple.fr") };
       },
-      champs,
+      { sujet: { type: "string" } },
     );
-    expect(r.inconnue).toEqual({ workflow: ESSAI, status: "refused", reason: "only when the user asks for it, before anything is read" });
-    expect(r.confirmee).toMatchObject({ workflow: ESSAI, status: "started" });
-    const [w] = await lignes(titulaire, "SELECT id, etat FROM workflows");
-    expect(w.etat).toBe("en_pause");
-    const [proposee] = await propositions(titulaire, w.id);
-    expect(proposee).toMatchObject({ outil: "envoyer_mail", motif: "routine" });
-    expect(await entreeProposee(titulaire, proposee.id)).toMatchObject({ a: "julie@exemple.fr" });
-    // Un champ reçu par l'outil, hors texte libre et sans « format: email » : besoin du titulaire.
-    await avecGraphe([envoi], async (id) => expect(besoinDuTitulaire(WORKFLOWS.get(id)!)).toBe(true), { ...champs, en_reponse_a: { type: "number" } });
+    expect(r.inconnue).toEqual({ etat: "echec", propositions: [] });
+    expect(await compteur(titulaire, "workflows_echecs_adresse")).toBe(1);
+    expect(r.confirmee.etat).toBe("en_pause");
+    expect(r.confirmee.propositions).toMatchObject([{ outil: "envoyer_mail", motif: "routine" }]);
+    expect(await envoyes(titulaire)).toBe(0);
   });
 
   it("sans le titulaire, une adresse contrôlée absente de l'entrée est refusée au lancement", async () => {
