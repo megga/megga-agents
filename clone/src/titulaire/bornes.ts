@@ -20,7 +20,7 @@ import type { Magasin } from "./magasin";
  * noms de fichiers lui ressemblent.
  */
 const LIEN =
-  /(?:\bhttps?:\/\/[^\s<>"'`]+|\bwww\.[^\s<>"'`]+|(?<![@\p{L}\p{N}._-])(?:[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d{2,5})?[/?][^\s<>"'`]*)/giu;
+  /(?:\bhttps?:\/\/[^\s<>"'`]+|\bwww\.[^\s<>"'`]+|(?<![@\p{L}\p{N}_-])(?<![\p{L}\p{N}_-]\.)(?:[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d{2,5})?[/?][^\s<>"'`]*)/giu;
 
 /**
  * La forme comparée d'un lien : sans protocole, sans « www. », en minuscules, le port, le chemin, la requête et le fragment
@@ -34,15 +34,49 @@ export function formeLien(brut: string): string | null {
   } catch {
     return null;
   }
-  if (!u.hostname.includes(".")) return null;
+  // Un hôte sans point n'est pas un lien (« devis/2024 »), sauf une adresse IPv6, toujours entre crochets.
+  if (!u.hostname.includes(".") && !u.hostname.startsWith("[")) return null;
   const hote = u.host.toLowerCase().replace(/^www\./, "");
   const chemin = `${u.pathname}${u.search}${u.hash}`.replace(/\/+$/, "");
   return `${hote}${chemin}`.toLowerCase();
 }
 
-/** Les liens d'un texte, sous leur forme comparée, sans doublon. */
+/**
+ * Les caractères qui ne s'affichent pas : de format (largeur nulle, trait d'union conditionnel, sens d'écriture, marque
+ * d'ordre des octets), de contrôle sauf les blancs et les fins de ligne, les sélecteurs de variante et le graphème de liaison.
+ */
+const INVISIBLES = /(?![\t\n\v\f\r\u0085])[\p{Cf}\p{Cc}\p{Variation_Selector}\u034F]/gu;
+
+/**
+ * Les points d'une autre écriture (pleine largeur, idéographique, demi-largeur), qu'un navigateur lit comme « . » dans un
+ * hôte. Suivi d'un caractère chinois, japonais ou coréen, c'est le plus souvent une fin de phrase : la première lecture le
+ * garde tel quel, sans quoi « 会議は明日です。参加できますか？ » deviendrait un lien. La seconde lecture le ramène à « . » pour
+ * voir un hôte en ces écritures (« exemple。中国/x »), mais sans le point d'interrogation pleine largeur, qui finit une phrase
+ * et n'ouvre jamais une requête.
+ */
+const POINTS = /[\uFF0E\u3002\uFF61]/gu;
+const ASIATIQUE = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u;
+
+/** Le caractère qui suit la position i, entier même hors du plan de base. */
+const suivant = (t: string, i: number) => (i + 1 < t.length ? String.fromCodePoint(t.codePointAt(i + 1)!) : "");
+
+/**
+ * Le texte tel qu'un lecteur le voit : sans caractère invisible, les points d'autres écritures ramenés à « . » (en première lecture, hors d'une
+ * phrase en chinois, japonais ou coréen), puis en NFKC (lettres, barres et points pleine largeur ramenés aux leurs).
+ */
+function lisible(texte: string, tousLesPoints = false): string {
+  const t = texte.replace(INVISIBLES, "");
+  if (tousLesPoints) return t.replace(POINTS, ".").replace(/\uFF1F/gu, " ").normalize("NFKC");
+  return t.replace(POINTS, (_p, i: number, u: string) => (ASIATIQUE.test(suivant(u, i)) ? "\u3002" : ".")).normalize("NFKC");
+}
+
+/**
+ * Les liens d'un texte, sous leur forme comparée, sans doublon, des deux lectures réunies. Le texte d'une action et le
+ * contexte du titulaire passent ici tous les deux : la comparaison reste juste.
+ */
 export function liens(texte: string): string[] {
-  return [...new Set([...texte.matchAll(LIEN)].map((x) => formeLien(x[0])).filter((x): x is string => !!x))];
+  const vus = [lisible(texte), lisible(texte, true)].flatMap((t) => [...t.matchAll(LIEN)].map((x) => formeLien(x[0])));
+  return [...new Set(vus.filter((x): x is string => !!x))];
 }
 
 /** L'hôte d'une forme comparée. */

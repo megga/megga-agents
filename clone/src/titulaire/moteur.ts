@@ -208,7 +208,11 @@ export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupu
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
 
-/** Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »). */
+/**
+ * Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »), sans les clés :
+ * les règles du titulaire se cherchent dans ce qui est écrit, jamais dans un nom de champ (« google », « boite »). Les liens
+ * se cherchent clés comprises (tiers.texteArguments).
+ */
 export function textesDe(v: unknown): string {
   if (typeof v === "string") return v;
   if (Array.isArray(v)) return v.map(textesDe).join("\n");
@@ -824,7 +828,8 @@ export async function executerOutil(
   let lien = false;
   if ((d.decision === "agir" || d.decision === "proposer") && (genre === "envoyer" || tiers)) {
     const mots = origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "";
-    if ((await liensInconnus(m, textesDe(e), mots)).length) {
+    // Les clés comprises : un lien posé en nom de champ partirait aussi.
+    if ((await liensInconnus(m, texteArguments(e), mots)).length) {
       lien = true;
       m.compter("liens_inconnus");
       if (d.decision === "agir") d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };

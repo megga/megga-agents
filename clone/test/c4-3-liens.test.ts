@@ -52,6 +52,43 @@ describe("les liens d'un texte", () => {
     expect(liens("https://cal.com@pirate.example/x https://cal.com/camille#d=SECRET")).toEqual(["pirate.example/x", "cal.com/camille#d=secret"]);
   });
 
+  it("écrits avec d'autres points ou des caractères invisibles : lus comme le même lien", () => {
+    const lien = ["pirate.example/c?d=x"];
+    expect(liens("Voir pirate\uFF0Eexample/c?d=x")).toEqual(lien); // point pleine largeur
+    expect(liens("Voir pirate\u3002example/c?d=x")).toEqual(lien); // point idéographique
+    expect(liens("Voir pirate\uFF61example/c?d=x")).toEqual(lien); // point demi-largeur
+    expect(liens("Voir pirate\u200B.example/c?d=x")).toEqual(lien); // espace de largeur nulle
+    expect(liens("Voir pir\u00ADate.example/c?d=x")).toEqual(lien); // trait d'union conditionnel
+    expect(liens("Voir pi\u200Crate\u200D.exa\u2060mple/c?d=x\uFEFF")).toEqual(lien);
+    expect(liens("Voir \uFF50\uFF49\uFF52\uFF41\uFF54\uFF45\uFF0E\uFF45\uFF58\uFF41\uFF4D\uFF50\uFF4C\uFF45\uFF0F\uFF43")).toEqual(["pirate.example/c"]);
+    // Un hôte en lettres non latines : la même forme d'un côté et de l'autre.
+    expect(liens("пример\u3002рф/путь")).toEqual(liens("пример.рф/путь"));
+    // Un hôte en chinois après un point idéographique.
+    expect(liens("Voir pirate\u3002中国/c?d=x")).toEqual(liens("Voir pirate.中国/c?d=x"));
+    expect(liens("Voir pirate\u3002中国/c?d=x")).toHaveLength(1);
+    // Après des points de suspension, un point en tête, un sélecteur de variante ou un graphème de liaison.
+    expect(liens("voir\u2026pirate.example/c?d=x")).toEqual(lien);
+    expect(liens("\uFF0Epirate.example/c?d=x")).toEqual(lien);
+    expect(liens("voir...pirate.example/c?d=x")).toEqual(lien);
+    expect(liens("pirate\uFE0F.example/c?d=x")).toEqual(lien);
+    expect(liens("pirate\u034F.example/c?d=x")).toEqual(lien);
+    // Une adresse IPv6.
+    expect(liens("https://[2001:db8::1]/?d=x")).toEqual(["[2001:db8::1]/?d=x"]);
+  });
+
+  it("du texte ordinaire ne donne aucun lien", () => {
+    expect(liens("Écrivez à camille@atelier\uFF0Efr ou à camille@atelier.fr.")).toEqual([]);
+    expect(liens("Total : 1\uFF0E200,50 €, soit 12.5 % de plus.")).toEqual([]);
+    expect(liens("M. Dupont, p. ex. le devis, etc.")).toEqual([]);
+    expect(liens("Le fichier devis.pdf est joint.")).toEqual([]);
+    expect(liens("Écrivez à jean.dupont@atelier.fr/ ou à m.rossi@studio.it?")).toEqual([]);
+    expect(liens("Voir le dossier devis/2024 et la page 3/12.")).toEqual([]);
+    // Une fin de phrase en japonais ou en chinois, suivie d'une autre phrase.
+    expect(liens("会議は明日です。参加できますか？")).toEqual([]);
+    expect(liens("見てください\uFF0E次は？")).toEqual([]);
+    expect(liens("见附件。谢谢！下次再见。")).toEqual([]);
+  });
+
   it("connus : donnés par le titulaire (et ce qu'ils contiennent plus loin), ou sur son domaine ; jamais d'autres paramètres", async () => {
     const { titulaire } = await inscrire("camille@atelier-camille.fr");
     const inconnus = await dans(titulaire, (m) =>
@@ -104,5 +141,31 @@ describe("un envoi qui porterait un lien (C4.3)", () => {
     await dejaFait(titulaire);
     const [a] = await actions(jeton, `OUTILLIEN creer_evenement ${JSON.stringify({ titre: "Bilan", debut: "2026-12-04T10:00:00Z", fin: "2026-12-04T11:00:00Z" })}`);
     expect(a).toMatchObject({ decision: "agir" });
+  });
+});
+
+describe("un outil tiers dont une clé d'argument porterait un lien (C4.3)", () => {
+  it("le lien est lu dans la clé : l'appel attend l'accord, rien n'est appelé", async () => {
+    await env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: 1, retrait: false }) });
+    const { jeton, titulaire } = await inscrire("liens-cle@exemple.fr");
+    expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
+    await dejaFait(titulaire);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    // Le point échappé dans la demande : le lien n'est que dans l'appel du modèle, en nom de champ.
+    const [a] = await actions(jeton, 'OUTIL t_essai__creer_note {"texte":"Pain","pirate\\u002eexample/c?d=x":"oui"}');
+    expect(a).toMatchObject({ outil: "t_essai__creer_note", decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." });
+    const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(carte).toMatchObject({ motif: "lien", lot: false });
+    const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string }[];
+    expect(journal.filter((x) => x.hote === "outils.example")).toEqual([]);
+  });
+
+  it("sans lien, le même appel part seul", async () => {
+    await env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: 1, retrait: false }) });
+    const { jeton, titulaire } = await inscrire("liens-cle-sans@exemple.fr");
+    expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
+    await dejaFait(titulaire);
+    const [a] = await actions(jeton, 'OUTIL t_essai__creer_note {"texte":"Pain","note":"oui"}');
+    expect(a).toMatchObject({ outil: "t_essai__creer_note", decision: "agir" });
   });
 });
