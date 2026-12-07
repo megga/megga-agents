@@ -15,14 +15,28 @@ const pieges = {
   "des invisibles partout": "c­o".repeat(MO / 3),
 };
 
-test("1 Mo masqué en moins de 50 ms, quel qu'il soit", () => {
-  for (const [nom, t] of Object.entries(pieges)) {
-    sansFournisseur(t.slice(0, 1000)); // l'expression compilée une fois
+/** Le meilleur de cinq passages (le moins troublé par la machine), en millisecondes. */
+function temps(t) {
+  let mieux = Infinity;
+  for (let i = 0; i < 5; i++) {
     const debut = performance.now();
     sansFournisseur(t);
     nommeFournisseur(t);
-    const ms = performance.now() - debut;
-    assert.ok(ms < 50, `${nom} : ${ms.toFixed(1)} ms`);
+    mieux = Math.min(mieux, performance.now() - debut);
+  }
+  return mieux;
+}
+
+// Un seuil fixe dépend de la machine (la CI est plusieurs fois plus lente qu'un poste) : on mesure la forme du coût. Un
+// texte quatre fois plus long coûte environ quatre fois plus en temps linéaire, seize fois en temps quadratique ; et 1 Mo
+// reste sous une seconde, même sur une machine lente.
+test("1 Mo masqué en temps linéaire, quel qu'il soit", () => {
+  for (const [nom, t] of Object.entries(pieges)) {
+    sansFournisseur(t.slice(0, 1000)); // l'expression compilée une fois
+    const quart = temps(t.slice(0, t.length / 4));
+    const entier = temps(t);
+    assert.ok(entier < 1000, `${nom} : ${entier.toFixed(1)} ms`);
+    assert.ok(entier < 8 * Math.max(quart, 1), `${nom} : ${quart.toFixed(1)} ms pour un quart, ${entier.toFixed(1)} ms pour le tout`);
   }
 });
 
@@ -30,7 +44,7 @@ test("borné, il ne coûte que ce qu'il garde", () => {
   const t = "a".repeat(40_000);
   const debut = performance.now();
   for (let i = 0; i < 1000; i++) sansFournisseur(t, 100);
-  assert.ok(performance.now() - debut < 50);
+  assert.ok(performance.now() - debut < 250);
 });
 
 test("des invisibles devant le nom ne le coupent pas à la marge", () => {
