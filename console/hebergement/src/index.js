@@ -665,10 +665,13 @@ export function cheminInterne(chemin) {
  * juge sur le type que le navigateur lira.
  */
 export const POLITIQUE_SVG = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; sandbox";
+/** Une image SVG ou un XML (« application/xml », « text/xml », « …+xml ») ; jamais un document Word (« …wordprocessingml… »). */
+export const TYPE_SVG_XML = /^image\/svg\+xml\b|^(?:application|text)\/(?:[\w.+-]+\+)?xml\b/i;
 export function avecPolitiqueSvg(r) {
-  if (!/svg|xml/i.test(r.headers.get("content-type") ?? "")) return r;
+  if (!TYPE_SVG_XML.test(r.headers.get("content-type") ?? "")) return r;
   const entetes = new Headers(r.headers);
-  entetes.set("content-security-policy", POLITIQUE_SVG);
+  // Une politique propre à la route, déjà en bac à sable, reste la sienne.
+  if (!/sandbox/i.test(r.headers.get("content-security-policy") ?? "")) entetes.set("content-security-policy", POLITIQUE_SVG);
   entetes.set("x-content-type-options", "nosniff");
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: entetes });
 }

@@ -69,6 +69,28 @@ test("refusés : un élément hors liste, même préfixé, une animation, un lie
     assert.equal(svgSur(t), false, t);
 });
 
+// Les pièges de la relecture de la PR 386 : une feuille de style coupée en morceaux que le navigateur recolle, un encodage
+// autre que l'UTF-8, un caractère de contrôle.
+test("refusés : une feuille de style coupée par un élément ou un commentaire, src() ou image(), un autre encodage, un contrôle", () => {
+  for (const t of [
+    dans("<style>a{background:u<title/>rl(https://ailleurs.example/x)}</style>"),
+    dans("<style>a{background:u<!-- -->rl(https://ailleurs.example/x)}</style>"),
+    `<svg ${NS} xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"><style>a{background:u<sodipodi:namedview/>rl(https://ailleurs.example/x)}</style></svg>`,
+    dans('<title>a<sodipodi:namedview xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"/></title>'),
+    dans("<desc><g/></desc>"),
+    dans('<style>a{background:src("https://ailleurs.example/x")}</style>'),
+    dans('<style>a{background:image("https://ailleurs.example/x.png")}</style>'),
+    `<?xml version="1.0" encoding="ISO-8859-1"?>${dans("<g/>")}`,
+    `<?xml version="1.0" encoding="UTF-16"?>${dans("<g/>")}`,
+    `<?xml version="1.0" encoding="UTF-8" encoding="latin1"?>${dans("<g/>")}`,
+    dans('<path d="M0 0\x01"/>'),
+    dans("<title>a\x00</title>"),
+  ])
+    assert.equal(svgSur(t), false, t);
+  for (const t of [`<?xml version="1.0" encoding="utf-8"?>${dans("<g/>")}`, `<?xml version="1.0"?>${dans("<style>\n\t.a{fill:red}\r\n</style>")}`])
+    assert.equal(svgSur(t), true, t);
+});
+
 test("ce qu'un éditeur ajoute (sodipodi:, inkscape:) est retiré, le reste du fichier tel quel", () => {
   const t = `<svg ${NS} id="s" sodipodi:docname="x.svg" inkscape:version="1.4" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd">\n  <sodipodi:namedview id="n" pagecolor="#505050" inkscape:zoom="1"><inkscape:page x="0"/></sodipodi:namedview>\n  <path d="M0 0"/>\n</svg>`;
   assert.equal(svgPropre(t), `<svg ${NS} id="s">\n  \n  <path d="M0 0"/>\n</svg>`);

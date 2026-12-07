@@ -32,3 +32,7 @@ test("borné, il ne coûte que ce qu'il garde", () => {
   for (let i = 0; i < 1000; i++) sansFournisseur(t, 100);
   assert.ok(performance.now() - debut < 50);
 });
+
+test("des invisibles devant le nom ne le coupent pas à la marge", () => {
+  assert.equal(sansFournisseur(`${"\u200b".repeat(64)}composio`, 7), "app");
+});

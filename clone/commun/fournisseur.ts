@@ -35,7 +35,9 @@ export const nommeFournisseur = (t: string): boolean => NOM_1.test(simple(t));
  */
 export function sansFournisseur(t: string, max?: number): string {
   if (max === undefined) return simple(t).replace(NOM_G, "app");
-  return simple(t.slice(0, max + MARGE))
+  // Les invisibles retirés avant la coupure à la marge (une borne large d'abord) : placés devant le nom, ils ne le coupent pas.
+  return simple(t.slice(0, 4 * (max + MARGE)))
+    .slice(0, max + MARGE)
     .replace(NOM_G, "app")
     .slice(0, max);
 }
