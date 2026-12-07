@@ -163,6 +163,12 @@ export function formatExtrait(g: Graphe, etape: string, champ: string): string |
   return undefined;
 }
 
+/**
+ * Les clés qui peuvent recevoir l'adresse du titulaire lui-même (« titulaire: courriel », W2), chacune avec l'outil du clone
+ * qui doit suivre la correspondance : le destinataire d'un mail seulement (« avec », les invités d'un événement, attend une liste).
+ */
+const CLES_DU_TITULAIRE: Record<string, string> = { a: "clone_envoyer_mail" };
+
 /** Un graphe accepté, ou une erreur qui dit pourquoi. Rien n'est jamais réparé. */
 export function verifier(g: unknown): Graphe {
   const refus = (m: string): never => {
@@ -271,8 +277,12 @@ export function verifier(g: unknown): Graphe {
           if (!cheminSur(src.path)) refus(`${id} : chemin invalide`);
           sources.push(src.step);
         } else if (clesExactes(src, ["titulaire"])) {
-          // L'adresse du titulaire lui-même (W2) : rien d'autre ne se lit de son compte.
+          // L'adresse du titulaire lui-même (W2) : rien d'autre ne se lit de son compte, et elle ne remplit qu'une clé d'adresse
+          // de l'outil du clone qui suit.
           if (src.titulaire !== "courriel") refus(`${id} : correspondance invalide`);
+          const suivante = (g.graph as unknown[])[(g.graph as unknown[]).indexOf(brute) + 1];
+          if (!Object.hasOwn(CLES_DU_TITULAIRE, cle) || !objet(suivante) || suivante.type !== "tool" || suivante.toolId !== CLES_DU_TITULAIRE[cle])
+            refus(`${id} : l'adresse du titulaire ne remplit pas « ${cle} »`);
         } else refus(`${id} : correspondance invalide`);
         if (sources.some((x) => souillees.has(x as string))) {
           // Une adresse déclarée d'une extraction, reprise telle quelle (jamais par un gabarit) : contrôlée à l'exécution (W1).
@@ -345,7 +355,9 @@ export const FICHIERS: Record<string, unknown> = {
 
 /**
  * Le graphe a-t-il besoin du titulaire ? Vrai si, lancé sans lui (une routine, une demande où quelque chose a déjà été lu), il
- * échouerait à coup sûr en cours de route, après avoir lu et compté son lancement. Sans lui, l'entrée est un contenu reçu
+ * peut échouer en cours de route, après avoir lu et compté son lancement. La règle est prudente : elle compte comme un échec
+ * ce qui n'échoue que dans certains cas. Sans vraie boîte branchée, la pause n'efface pas l'entrée (pourBase). Une
+ * « application » déclarée dans l'entrée mais laissée vide (absente) n'est pas un choix : le pont choisit seul. Sans lui, l'entrée est un contenu reçu
  * (src/titulaire/workflows.ts, correspondre) : elle ne remplit pas une clé hors TEXTE_LIBRE (par « initData », hors d'un champ
  * « format: email », ou par un gabarit « ${initData.x} »), ce qui en vient ne décide pas d'une condition et ne choisit pas
  * l'application d'un geste (pont : la correspondance juste avant le geste, souillée, qui porte « application » ; ou l'entrée
@@ -355,6 +367,24 @@ export const FICHIERS: Record<string, unknown> = {
  * une correspondance qui reprend l'entrée ou un contenu lu le porte, la rédaction et l'extraction le gardent, une lecture le
  * rend, un autre outil ne le rend pas.
  */
+/** Le graphe écrit-il au titulaire lui-même : une correspondance qui prend son adresse de son compte (« titulaire: courriel ») ? */
+export const utiliseLeTitulaire = (g: Graphe): boolean => g.graph.some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
+
+/**
+ * Les champs « format: email » de l'entrée que l'interprète contrôle sans le titulaire (src/titulaire/workflows.ts,
+ * correspondre) : ceux qu'une correspondance reprend tels quels (« initData ») vers une clé hors TEXTE_LIBRE. Une adresse en
+ * texte libre passe sans contrôle ; reprise par un gabarit, ou après une pause, besoinDuTitulaire l'a déjà refusée.
+ */
+export function adressesControlees(g: Graphe): string[] {
+  const props = g.inputSchema.properties;
+  const champs = new Set<string>();
+  for (const e of g.graph)
+    if (e.type === "mapping")
+      for (const [cle, s] of Object.entries(correspondance(e)))
+        if ("initData" in s && props[s.path]?.format === "email" && !TEXTE_LIBRE.includes(cle)) champs.add(s.path);
+  return [...champs];
+}
+
 export function besoinDuTitulaire(g: Graphe): boolean {
   const props = g.inputSchema.properties;
   /** Les étapes qui portent l'entrée ou un contenu lu ; la première étape reçoit l'entrée elle-même. */
