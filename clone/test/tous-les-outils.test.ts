@@ -543,7 +543,7 @@ describe("retirer, effacer, migrer", () => {
       essai: gardesDe(m, "essai"),
       essaiAttente: gardesDe(m, "essai", "attente"),
     }));
-    expect(apres.schema).toBe("25");
+    expect(apres.schema).toBe("26");
     // Une attente d'avant est une pause, même si elle n'ajoute qu'un outil : le service reste en pause.
     expect(await dans(titulaire, async (m) => m.sql<{ etat: string; ajouts: number }>("SELECT etat, ajouts FROM serveurs WHERE id = 'essai'")[0])).toEqual({ etat: "pause", ajouts: 0 });
     expect(apres.outils).toEqual(["[]"]);
