@@ -8,7 +8,7 @@
 // Un appel de modèle déjà parti va jusqu'au bout (choix de Julien du 03.12.2026) : la passerelle règle elle-même sa
 // réservation, le tour est payé et compté au plafond du jour ; aucun de ses outils ne part, aucun tour ne le suit. Le crédit
 // de la tâche est rendu seulement si l'arrêt tombe avant son premier tour payé. Ce qui est fait reste fait (au journal), ce
-// qui attend dans « À valider » y reste sans reprise ; un mail envoyé seul par la demande, encore dans sa fenêtre
+// qui attend dans « À valider » y reste sans reprise ; un mail envoyé seul par la demande (ou un workflow qu'elle a lancé), encore dans sa fenêtre
 // d'annulation et jamais tenté (mains.ts, annuler), est annulé, jamais un mail parti après un « Oui » du titulaire. La pause du titulaire arrête aussi la tâche
 // en cours (instance.ts, regler).
 
@@ -69,8 +69,11 @@ export function relire<R extends ResultatTache>(m: Magasin, racine: string, r: R
   return { ...reste, reponse: "", arretee: true } as R;
 }
 
-/** Les tâches d'une demande : la tâche de départ et celles qu'elle a confiées. */
-const DE_LA_DEMANDE = "SELECT id FROM taches WHERE trace = ? OR id = ?";
+/**
+ * Les tâches d'une demande (sa tâche de départ en ?1) : la tâche de départ, celles qu'elle a confiées, et les workflows
+ * qu'elles ont lancés (workflows.ts : leur propre tâche de départ, la tâche qui les lance pour mère).
+ */
+const DE_LA_DEMANDE = "SELECT id FROM taches WHERE trace = ?1 OR id = ?1 OR parent IN (SELECT id FROM taches WHERE trace = ?1 OR id = ?1)";
 
 /**
  * Les mails que la demande a envoyés seuls (« fait » au journal, jamais « valide » : un « Oui » du titulaire) et qui attendent
@@ -80,7 +83,7 @@ export async function annulerEnvois(m: Magasin, racine: string): Promise<number>
   const episodes = m.sql<{ id: number }>(
     `SELECT e.id FROM episodes e JOIN sorties s ON s.episode = e.id
      WHERE e.resultat = 'fait' AND s.genre = 'mail' AND s.etat = 'en_attente' AND e.tache IN (${DE_LA_DEMANDE})`,
-    racine, racine,
+    racine,
   );
   let n = 0;
   for (const { id } of episodes)
@@ -101,14 +104,14 @@ export async function annulerEnvois(m: Magasin, racine: string): Promise<number>
  * (jamais ceux que le titulaire avait annulés lui-même) ; des nombres.
  */
 export function bilanArret(m: Magasin, racine: string) {
-  const faites = m.compte(`SELECT COUNT(*) AS n FROM episodes WHERE resultat = 'fait' AND genre <> 'lire' AND tache IN (${DE_LA_DEMANDE})`, racine, racine);
+  const faites = m.compte(`SELECT COUNT(*) AS n FROM episodes WHERE resultat = 'fait' AND genre <> 'lire' AND tache IN (${DE_LA_DEMANDE})`, racine);
   // Un mail annulé n'est pas fait, quel que soit qui l'a annulé.
   const nonPartis = m.compte(
     `SELECT COUNT(*) AS n FROM sorties s JOIN episodes e ON s.episode = e.id WHERE s.etat = 'annule' AND e.resultat = 'fait' AND e.tache IN (${DE_LA_DEMANDE})`,
-    racine, racine,
+    racine,
   );
   const annules = m.enCours?.tache === racine ? (m.enCours.annules ?? 0) : 0;
-  const attente = m.compte(`SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND tache IN (${DE_LA_DEMANDE})`, racine, racine);
-  const incertaines = m.compte(`SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('incertain', 'echec') AND genre <> 'lire' AND tache IN (${DE_LA_DEMANDE})`, racine, racine);
+  const attente = m.compte(`SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND tache IN (${DE_LA_DEMANDE})`, racine);
+  const incertaines = m.compte(`SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('incertain', 'echec') AND genre <> 'lire' AND tache IN (${DE_LA_DEMANDE})`, racine);
   return { genre: "arret" as const, tache: racine, faites: Math.max(0, faites - nonPartis), attente, incertaines, annules };
 }

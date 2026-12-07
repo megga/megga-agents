@@ -24,8 +24,8 @@ export const normal = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret. */
-function court(v: unknown, max: number): string | null {
+/** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret (repris par les workflows, W1). */
+export function court(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
   const t = v.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
   if (!t || t.length > max || contientSecret(t)) return null;

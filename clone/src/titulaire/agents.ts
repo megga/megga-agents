@@ -26,7 +26,7 @@ import { effacerAgent, outilDocuments } from "./documents";
 import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
 import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
-import { executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { type Delegation, executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
@@ -37,6 +37,7 @@ import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
+import { type Droits, lanceur } from "./workflows";
 
 /** Le premier agent : le clone. */
 export const PREMIER = 1;
@@ -457,7 +458,7 @@ export async function tacheDe(
   id: number,
   demande: string,
   cartes = false,
-): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"] }> {
+): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"]; workflow?: Delegation }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
   const prenom = await m.d(l.prenom_c, "agents:prenom");
@@ -483,7 +484,11 @@ export async function tacheDe(
   });
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
   const documents = await outilDocuments(m, id);
-  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}) };
+  // Les workflows de son spécialiste (sous-lot W1, workflows.ts), dans sa demande directe, ses routines et leurs reprises ;
+  // jamais dans une délégation (sousTache ne le reprend pas). Dans ses droits, comme ses outils et ses applications : les
+  // outils de sa liste, ses applications, et seulement des lectures s'il ne fait que lire (lienDe).
+  const lance = "catalogue" in s ? lanceur(m, s.catalogue, { outils: outils.map((o) => o.nom), applications, lecture: outils.every((o) => o.genre === "lire") }) : undefined;
+  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }
 
@@ -496,6 +501,19 @@ export async function peutTravailler(m: Magasin, id: number): Promise<boolean> {
   if (!l) return false;
   const s = await specialiteDe(m, l);
   return !("catalogue" in s) || (!!specialiste(definition(), s.catalogue) && !!gabarit(definition(), s.catalogue));
+}
+
+/**
+ * Les droits actuels d'un agent du catalogue, comme tacheDe les calcule (sous-lot W1) : relus par un workflow avant chaque
+ * outil. null : l'agent n'existe plus, ou son spécialiste n'est plus au catalogue.
+ */
+export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | null> {
+  const l = ligne(m, id);
+  if (!l || id === PREMIER) return null;
+  const s = await specialiteDe(m, l);
+  if (!("catalogue" in s) || !specialiste(definition(), s.catalogue) || !gabarit(definition(), s.catalogue)) return null;
+  const outils = outilsDe(outilsGardes(l.outils));
+  return { outils: outils.map((o) => o.nom), applications: applicationsDe(definition(), s.catalogue), lecture: outils.every((o) => o.genre === "lire") };
 }
 
 /**

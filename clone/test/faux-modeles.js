@@ -360,6 +360,11 @@ function maison(corps) {
     const brut = new TextDecoder().decode(octets);
     if (brut.includes("VISION-503")) return json({ error: "indisponible" }, 503);
     contenu = brut.includes("VISION-VIDE") ? "   " : (brut.match(/VISION:([^\0]*)/)?.[1] ?? "Une image sans texte.").trim();
+  } else if (sys.includes("You extract fields from the text you are given")) {
+    // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
+    // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
+    const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
+    contenu = x ? x[1].trim() : "Je ne sais pas.";
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.

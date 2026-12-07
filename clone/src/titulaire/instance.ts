@@ -853,9 +853,12 @@ export class Titulaire extends DurableObject<Env> {
     // WhatsApp, seulement ce qui peut y partir. `recherches` : celles qu'une reprise a déjà faites.
     const passe = await outilConversation(m, agents.PREMIER, { canal, montres, deja: recherches });
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
+    // Lancer un workflow (sous-lot W1, workflows.ts) : le clone a tous ceux qui sont livrés.
+    const lanceur = workflows.lanceur(m);
     const tache: Omit<Tache, "nouveaux"> = {
       origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app",
       ...(confier ? { delegation: confier, variable: `${d.variable}\n${confier.consigne}` } : {}),
+      ...(lanceur ? { workflow: lanceur } : {}),
       ...(propres.length ? { propres } : {}),
     };
     return { tache, confier };
@@ -1236,7 +1239,8 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Arrêter une demande, hors de la file (elle attendrait la fin de la tâche qu'elle veut arrêter) : la tâche qui tourne si
    * c'est elle (elle s'arrête au prochain point de contrôle) ; sinon, la reprise qu'elle attend est abandonnée. Les mails
-   * qu'elle a envoyés seuls, encore dans leur fenêtre, sont annulés. Un workflow d'un spécialiste s'arrête de même. null : rien à arrêter.
+   * qu'elle a envoyés seuls, encore dans leur fenêtre, sont annulés. Un workflow d'un spécialiste s'arrête de même, et ceux
+   * que la demande a lancés avec elle, même finie (leurs mails dans leur fenêtre compris). null : rien à arrêter.
    */
   async arreterTache(tache: string): Promise<{ etat: "arretee" | "abandonnee"; annules: number } | null> {
     const m = this.m;
@@ -1250,11 +1254,14 @@ export class Titulaire extends DurableObject<Env> {
     const wf = workflows.arreter(m, racine);
     if (wf) return { etat: wf, annules: await arret.annulerEnvois(m, racine) };
     const attend = m.sql<{ etat: string }>("SELECT etat FROM reprises WHERE tache = ? AND etat IN ('attend', 'prete')", racine)[0];
-    if (!attend) return null;
-    reprise.abandonner(m, racine, "arret");
+    const lances = workflows.arreterLances(m, racine);
+    if (!attend && !lances.length) return null;
+    if (attend) {
+      reprise.abandonner(m, racine, "arret");
+      m.compter("taches_arretees");
+    }
     arret.noterArret(m, racine);
-    m.compter("taches_arretees");
-    return { etat: "abandonnee", annules: await arret.annulerEnvois(m, racine) };
+    return { etat: !attend && lances.includes("arretee") ? "arretee" : "abandonnee", annules: await arret.annulerEnvois(m, racine) };
   }
 
   private async arreterEnCours(racine: string): Promise<number> {
@@ -1262,6 +1269,8 @@ export class Titulaire extends DurableObject<Env> {
     arret.noterArret(m, racine);
     // Arrêtée pendant qu'elle se termine, sa reprise déjà figée (lots C et G) : abandonnée, la demande notée arrêtée.
     if (reprise.abandonnerFigee(m, racine)) arret.arreteeApres(m, racine);
+    // Les workflows qu'elle a lancés : en cours, ils relisent son arrêt ; en pause ou prêts, abandonnés tout de suite.
+    workflows.arreterLances(m, racine);
     return arret.annulerEnvois(m, racine);
   }
 

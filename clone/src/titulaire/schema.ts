@@ -135,6 +135,8 @@ CREATE INDEX IF NOT EXISTS morceaux_agent ON morceaux (agent, document);
 CREATE INDEX IF NOT EXISTS documents_lus_document ON documents_lus (document);
 -- Les tâches d'une même demande (lot C) : la trace, la reprise, l'effacement avec un agent.
 CREATE INDEX IF NOT EXISTS taches_trace ON taches (trace);
+-- Les tâches qu'une tâche a lancées (sous-lot W1) : ses workflows, leurs bornes, leur arrêt avec la demande.
+CREATE INDEX IF NOT EXISTS taches_parent ON taches (parent);
 CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
 CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
 -- La conversation d'un agent (lot F) : son fil, sa borne, l'effacement avec lui.
