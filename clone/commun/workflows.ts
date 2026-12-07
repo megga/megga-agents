@@ -3,13 +3,15 @@
 // relus par MEGGA, livrés avec le code : jamais le texte d'un fournisseur ni d'un modèle, jamais enregistrés à la volée.
 //
 // La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à quatre entrées : « mapping » (une correspondance),
-// « tool » (un outil du clone, ou un geste d'une famille d'applications, sous-lot W1 : commun/gestes.ts), « agent » (la rédaction, par la passerelle) et « conditional » (un seul niveau). Ni boucle,
+// « tool » (un outil du clone, ou un geste d'une famille d'applications, sous-lot W1 : commun/gestes.ts), « agent » (la rédaction, ou
+// l'extraction vers un schéma déclaré, sous-lot W1, par la passerelle) et « conditional » (un seul niveau). Ni boucle,
 // ni workflow imbriqué, ni attente datée ; ETAPES_MAX étapes au plus. Ce fichier ne fait que les lire et les vérifier :
 // un graphe invalide est refusé, jamais réparé.
 //
 // Ce qu'un outil lit (un mail, l'agenda, la réponse d'un outil tiers) est écrit par d'autres : ce qui en vient est « souillé », jusqu'au bout du graphe. Il
-// n'alimente que des clés de texte libre (TEXTE_LIBRE), jamais une adresse, un identifiant ni une date, et ne décide jamais
-// d'une condition. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
+// n'alimente que des clés de texte libre (TEXTE_LIBRE), jamais un identifiant ni une date, et ne décide jamais d'une condition.
+// Seule exception (W1) : un champ déclaré « format: email » (de l'entrée ou d'une extraction) peut remplir une autre clé, et
+// l'interprète vérifie à l'exécution que l'adresse est celle du titulaire ou d'une personne qu'il a confirmée. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
 // (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
@@ -18,8 +20,11 @@ import { definition, specialiste } from "./specialistes";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
 export const OUTILS_WORKFLOW = ["chercher_mails", "lire_mail", "envoyer_mail", "archiver_mail", "creer_evenement", "voir_agenda"] as const;
-/** Les agents qu'un workflow peut appeler : un seul, qui rédige par la passerelle, sans aucun outil. */
-export const AGENTS_WORKFLOW = ["redaction"] as const;
+/**
+ * Les agents qu'un workflow peut appeler, par la passerelle, sans aucun outil : la rédaction, et l'extraction (W1), qui rend
+ * un objet conforme au schéma que son étape déclare.
+ */
+export const AGENTS_WORKFLOW = ["redaction", "extraction"] as const;
 /**
  * Les outils de la liste qui lisent un contenu écrit par d'autres : ce qu'ils rendent est souillé. Les mêmes que les lectures
  * externes du moteur (moteur.ts, LECTURES_EXTERNES) ; un essai vérifie qu'ils restent d'accord avec le genre des outils.
@@ -43,6 +48,8 @@ const REFERENCE = /\$\{([^}]*)\}/g;
 const TYPES_ENTREE = new Set(["string", "number", "integer", "boolean"]);
 const GABARIT_MAX = 4000;
 const CLES_MAX = 20;
+/** Un champ texte d'une extraction, en signes au plus : son schéma le borne lui-même (maxLength), jamais au-delà. */
+export const EXTRAIT_TEXTE_MAX = 2000;
 
 export type Valeur = string | number | boolean | null;
 /** Une source de correspondance : un gabarit, une valeur de l'entrée, ou une valeur rendue par une étape d'avant. */
@@ -54,7 +61,16 @@ export type Predicat =
 
 export type Correspondance = { type: "mapping"; id: string; mapConfig: string };
 export type EtapeOutil = { type: "tool"; id: string; toolId: string };
-export type EtapeAgent = { type: "agent"; id: string; agentId: string };
+/** Un champ d'une extraction : un texte borné, un nombre, oui/non, une date (AAAA-MM-JJ) ou une adresse. */
+export type ChampExtrait = { type: "string"; maxLength: number } | { type: "string"; format: "date" | "email" } | { type: "number" } | { type: "boolean" };
+/** Le schéma qu'une étape d'extraction déclare : un objet plat, CLES_MAX champs au plus. */
+export interface SchemaExtraction {
+  type: "object";
+  properties: Record<string, ChampExtrait>;
+  required?: string[];
+}
+/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. */
+export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction };
 export type Condition = { type: "conditional"; id: string; steps: (EtapeOutil | EtapeAgent)[]; predicates: Predicat[] };
 export type Entree = Correspondance | EtapeOutil | EtapeAgent | Condition;
 
@@ -81,7 +97,7 @@ export function correspondance(e: Correspondance): Record<string, Source> {
   return Object.assign(Object.create(null), JSON.parse(e.mapConfig)) as Record<string, Source>;
 }
 
-/** Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune paie une rédaction. */
+/** Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un brouillon. */
 export const redactionsDe = (g: Graphe): number =>
   g.graph.reduce((n, e) => n + (e.type === "agent" ? 1 : e.type === "conditional" ? e.steps.filter((s) => s.type === "agent").length : 0), 0);
 
@@ -103,6 +119,31 @@ export const remplir = (gabarit: string, valeur: (r: Reference) => string): stri
 function dansUneBalise(gabarit: string, debut: number, longueur: number): boolean {
   const ouvre = /<([a-z_]+)>[^<>]*$/.exec(gabarit.slice(0, debut));
   return !!ouvre && new RegExp(`^[^<>]*</${ouvre[1]}>`).test(gabarit.slice(debut + longueur));
+}
+
+/** Le schéma d'une extraction, vérifié : un objet plat, des champs nommés de l'un des types permis, chacun borné. */
+function schemaSur(s: unknown): boolean {
+  if (!objet(s) || !clesExactes(s, ["type", "properties"], ["required"]) || s.type !== "object" || !objet(s.properties)) return false;
+  const champs = Object.keys(s.properties);
+  if (!champs.length || champs.length > CLES_MAX) return false;
+  for (const k of champs) {
+    const p = (s.properties as Record<string, unknown>)[k];
+    if (!cleSure(k) || !objet(p)) return false;
+    const ok =
+      (p.type === "string" && clesExactes(p, ["type", "maxLength"]) && Number.isInteger(p.maxLength) && (p.maxLength as number) >= 1 && (p.maxLength as number) <= EXTRAIT_TEXTE_MAX) ||
+      (p.type === "string" && clesExactes(p, ["type", "format"]) && (p.format === "date" || p.format === "email")) ||
+      ((p.type === "number" || p.type === "boolean") && clesExactes(p, ["type"]));
+    if (!ok) return false;
+  }
+  return s.required === undefined || (Array.isArray(s.required) && s.required.every((k, i, l) => typeof k === "string" && champs.includes(k) && l.indexOf(k) === i));
+}
+
+/** Le format déclaré d'un champ rendu par l'étape d'extraction `etape` de ce graphe (conditions comprises), s'il en a un. */
+export function formatExtrait(g: Graphe, etape: string, champ: string): string | undefined {
+  for (const e of g.graph)
+    for (const s of e.type === "conditional" ? e.steps : [e])
+      if (s.id === etape) return s.type === "agent" && s.schema && Object.hasOwn(s.schema.properties, champ) ? (s.schema.properties[champ] as { format?: string }).format : undefined;
+  return undefined;
 }
 
 /** Un graphe accepté, ou une erreur qui dit pourquoi. Rien n'est jamais réparé. */
@@ -151,6 +192,8 @@ export function verifier(g: unknown): Graphe {
   };
   // Les étapes souillées (un contenu lu, ou ce qui en vient), et l'étape d'avant, dont la suivante reçoit le résultat.
   const souillees = new Set<string>();
+  /** Les champs déclarés « format: email » de chaque étape d'extraction (W1) : les seuls d'une étape souillée à pouvoir remplir une adresse. */
+  const adressesExtraites = new Map<string, string[]>();
   let precedente: string | null = null;
   // Un geste est une lecture si la table le dit « lire » (W1) : ce genre ne sert qu'ici, à durcir (le sas garde le sien).
   const lecture = (s: Record<string, unknown>) => s.type === "tool" && (LECTURES_WORKFLOW.some((o) => s.toolId === `clone_${o}`) || gesteDe(s.toolId)?.geste.genre === "lire");
@@ -163,8 +206,14 @@ export function verifier(g: unknown): Graphe {
       // Un outil du clone de la liste, ou un geste de la table des gestes (W1) : rien d'autre.
       if (!OUTILS_WORKFLOW.some((o) => e.toolId === `clone_${o}`) && !gesteDe(e.toolId)) refus(`${id} : outil « ${String(e.toolId)} » non permis`);
     } else if (e.type === "agent") {
-      if (!clesExactes(e, ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
+      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire.
+      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
       if (!(AGENTS_WORKFLOW as readonly string[]).includes(String(e.agentId))) refus(`${id} : agent « ${String(e.agentId)} » non permis`);
+      if (e.agentId === "extraction") {
+        if (!schemaSur(e.schema)) refus(`${id} : schéma d'extraction invalide`);
+        const p = (e.schema as SchemaExtraction).properties;
+        adressesExtraites.set(e.id as string, Object.keys(p).filter((k) => (p[k] as { format?: string }).format === "email"));
+      }
     } else refus(`${id} : entrée « ${String(e.type)} » non permise${dedans ? " dans une condition" : ""}`);
   };
   for (const brute of g.graph as unknown[]) {
@@ -207,7 +256,9 @@ export function verifier(g: unknown): Graphe {
           sources.push(src.step);
         } else refus(`${id} : correspondance invalide`);
         if (sources.some((x) => souillees.has(x as string))) {
-          if (!TEXTE_LIBRE.includes(cle)) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
+          // Une adresse déclarée d'une extraction, reprise telle quelle (jamais par un gabarit) : contrôlée à l'exécution (W1).
+          const adresse = clesExactes(src, ["step", "path"]) && !!adressesExtraites.get(src.step as string)?.includes(src.path as string);
+          if (!TEXTE_LIBRE.includes(cle) && !adresse) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
           if (cle === "prompt" && !("template" in src)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
           souillees.add(e.id as string);
         }

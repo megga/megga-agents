@@ -60,10 +60,19 @@ export interface Lu {
   aLuPasse?: boolean;
 }
 
-/** L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts). */
+/**
+ * L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts) ; de même, l'outil qui lance un
+ * workflow d'un spécialiste (sous-lot W1, workflows.ts). `tour` : le tour du modèle où l'appel a été fait.
+ */
 export interface Delegation {
   outil: DefOutil;
-  executer: (appel: Extract<Bloc, { type: "outil" }>, parent: Tache & { id: string }, lu: Lu, route?: string) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu; route?: string }>;
+  executer: (
+    appel: Extract<Bloc, { type: "outil" }>,
+    parent: Tache & { id: string },
+    lu: Lu,
+    route?: string,
+    tour?: number,
+  ) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu; route?: string }>;
 }
 
 /**
@@ -153,6 +162,8 @@ export interface Tache {
   lien?: { ouvreur: DefOutil | null; proposeur: DefOutil | null; permis: (service: string) => boolean; lecture?: boolean };
   /** Confier à un agent (lot B), offert seulement sous PROFONDEUR_MAX. */
   delegation?: Delegation;
+  /** Lancer un workflow de son spécialiste (sous-lot W1, workflows.ts) : jamais offert à une tâche née d'un contenu reçu. */
+  workflow?: Delegation;
   /** 0 ou absent : le clone ; 1 : une tâche qu'il a confiée. */
   profondeur?: number;
   /** Les tours au plus ; absent : TOURS_MAX. */
@@ -317,6 +328,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   if (ouvreur) offerts.push(ouvreur);
   const delegation = t.delegation && (t.profondeur ?? 0) + 1 < PROFONDEUR_MAX ? t.delegation : undefined;
   if (delegation) offerts.push(delegation.outil);
+  // Un mail reçu ne lance jamais un workflow : l'outil n'est pas même offert.
+  const lanceur = t.workflow && t.origine !== "contenu" ? t.workflow : undefined;
+  if (lanceur) offerts.push(lanceur.outil);
   for (const p of t.propres ?? []) offerts.push(p.outil);
   // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
   const propose = t.tiers && t.cartes ? (lien ? lien.proposeur : proposeur(m)) : null;
@@ -495,6 +509,14 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         aLuDocuments ||= !!r.lu.aLuDocuments;
         // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
         if (r.route === "maison") [route, niveau] = ["maison", "strict"];
+        noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+        continue;
+      }
+      // Lancer un workflow (W1) : il tourne sous ses propres gardes ; ce qu'il lit ne revient pas à cette tâche, seule son issue.
+      if (lanceur && a.nom === lanceur.outil.nom) {
+        const r = await lanceur.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}) }, route, tour);
+        actions.push(...r.actions);
         noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
@@ -909,15 +931,23 @@ export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
   return [...regles, ...(await provisoires(m))];
 }
 
+/**
+ * Les adresses du titulaire et des personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails). Jamais
+ * celles des mails envoyés : le clone en envoie aussi (workflows.ts, une adresse tirée d'un contenu reçu).
+ */
+export async function adressesConfirmees(m: Magasin): Promise<Set<string>> {
+  const sures = new Set<string>(adresses(await m.courriel()));
+  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL"))
+    for (const a of adresses(await m.d(p.courriel_c, "personnes:courriel"))) sures.add(a);
+  return sures;
+}
+
 /** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
 export async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
   const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
   if (!cibles.length) return [];
-  // Connus : le titulaire, les personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails) et ceux à
-  // qui il a écrit.
-  const connus = new Set<string>(adresses(await m.courriel()));
-  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL"))
-    for (const a of adresses(await m.d(p.courriel_c, "personnes:courriel"))) connus.add(a);
+  // Connus : le titulaire, les personnes qu'il a confirmées et ceux à qui il a écrit.
+  const connus = await adressesConfirmees(m);
   for (const x of m.sql<{ a_c: string; sens: string }>("SELECT a_c, sens FROM mails")) {
     // Une adresse à qui le titulaire a écrit est connue.
     if (x.sens === "envoye") for (const a of adresses(await m.d(x.a_c, "mails:a"))) connus.add(a);

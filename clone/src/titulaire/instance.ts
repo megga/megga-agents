@@ -853,9 +853,12 @@ export class Titulaire extends DurableObject<Env> {
     // WhatsApp, seulement ce qui peut y partir. `recherches` : celles qu'une reprise a déjà faites.
     const passe = await outilConversation(m, agents.PREMIER, { canal, montres, deja: recherches });
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
+    // Lancer un workflow (sous-lot W1, workflows.ts) : le clone a tous ceux qui sont livrés.
+    const lanceur = workflows.lanceur(m);
     const tache: Omit<Tache, "nouveaux"> = {
       origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app",
       ...(confier ? { delegation: confier, variable: `${d.variable}\n${confier.consigne}` } : {}),
+      ...(lanceur ? { workflow: lanceur } : {}),
       ...(propres.length ? { propres } : {}),
     };
     return { tache, confier };
