@@ -8,6 +8,7 @@ import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 export interface EnvApplications {
   /** Un Worker d'applications par famille (applications/<famille>.jsonc). Sans lui, ses applications sont fermées. */
   APPLICATIONS_A?: ApplicationsRpc;
+  APPLICATIONS_B?: ApplicationsRpc;
 }
 
 const NOM_ACTION = /^[A-Za-z0-9_-]{1,100}$/;
@@ -15,7 +16,7 @@ const NOM_ACTION = /^[A-Za-z0-9_-]{1,100}$/;
 function workerDe(env: EnvApplications, application: string) {
   const a = applicationCle(application);
   if (!a) throw new Error("application inconnue");
-  const liaisons: Record<FamilleApplications, ApplicationsRpc | undefined> = { a: env.APPLICATIONS_A };
+  const liaisons: Record<FamilleApplications, ApplicationsRpc | undefined> = { a: env.APPLICATIONS_A, b: env.APPLICATIONS_B };
   const w = liaisons[a.famille];
   if (!w) throw new Error("application : fermée");
   return { a, w };

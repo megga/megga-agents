@@ -5,12 +5,23 @@
 
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
-/** Un champ de la clé, tel que la fenêtre le demande : son nom chez l'intégration, et s'il se masque à la saisie. */
+/**
+ * Un champ de la clé, tel que la fenêtre le demande : son nom chez l'intégration, s'il se masque à la saisie, et ce qu'il
+ * accepte. Un champ secret a sa forme (FORME_COMMUNE par défaut) ; un champ à choix (le plan d'un compte DeepL) a sa liste de
+ * valeurs, et rien d'autre ne passe.
+ */
 export interface ChampCle {
   nom: string;
   secret: boolean;
-  /** La forme que la valeur doit avoir, en plus de la règle commune (cleValide). */
+  /** La forme de la valeur, longueur comprise ; FORME_COMMUNE sans elle. Toujours dans les lettres de SURE (cleValide). */
   forme?: RegExp;
+  /** Les seules valeurs permises d'un champ à choix, non secret. */
+  valeurs?: readonly string[];
+  /**
+   * Un champ qui n'est pas une clé, hors des lettres de SURE, avec sa propre règle : l'adresse du service du titulaire
+   * (adresseSure), ou l'identifiant de connexion d'un compte, souvent un e-mail (IDENTIFIANT). Jamais secret.
+   */
+  sorte?: "adresse" | "identifiant";
 }
 
 /** Une application à clé du catalogue de MEGGA. */
@@ -31,10 +42,29 @@ export interface ApplicationCle {
   logo: string;
   /** Les seuls hôtes que son intégration peut joindre, en https : le Worker d'applications refuse tout le reste. */
   hotes: string[];
+  /**
+   * Le champ de la clé qui donne l'adresse du service (sa boutique, son serveur) : son hôte s'ajoute à `hotes`, pour l'appel
+   * qui porte cette clé seulement (applications/src/creer.ts). Ce champ est de la sorte « adresse ».
+   */
+  hoteDe?: string;
+  /**
+   * La clé part aussi en « Basic » (base64 de « utilisateur:mot de passe ») : les deux champs que l'intégration y met, le mot
+   * de passe absent quand elle envoie « clé: » (Close). sansCle (applications/src/moteur.ts) masque aussi cette forme.
+   */
+  basic?: { utilisateur: string; motDePasse?: string };
+  /**
+   * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, et les modèles jamais permis, quelle que soit
+   * l'action (« ir.* » : tout ce qui commence par « ir. »). Le Worker d'applications refuse aussi toute valeur qui n'a pas la
+   * forme d'un nom de modèle (modelePermis).
+   */
+  modeles?: { champ: string; refuses: readonly string[] };
 }
 
-/** Les Workers d'applications. Un par famille, chacun sous la limite de taille d'un Worker. */
-export const FAMILLES = ["a"] as const;
+/**
+ * Les Workers d'applications. Un par famille, chacun sous la limite de taille d'un Worker. La famille « a » joint des hôtes
+ * fixes chez les éditeurs ; la famille « b », l'hôte lu dans la clé de chaque appel (hoteDe).
+ */
+export const FAMILLES = ["a", "b"] as const;
 export type FamilleApplications = (typeof FAMILLES)[number];
 
 /** Le catalogue des applications à clé. Une application n'y entre qu'avec son intégration dans un Worker d'applications. */
@@ -45,7 +75,7 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     famille: "a",
     genreCle: "SECRET_TEXT",
     // Seulement une clé restreinte (rk_) : ses droits se règlent chez Stripe. Une clé secrète (sk_) ouvre tout le compte.
-    champs: [{ nom: "secret_text", secret: true, forme: /^rk_(test|live)_[A-Za-z0-9]+$/ }],
+    champs: [{ nom: "secret_text", secret: true, forme: /^(?=.{8,500}$)rk_(test|live)_[A-Za-z0-9]+$/ }],
     sujet: "payments, customers, invoices, subscriptions (read only)",
     lectureSeule: true,
     logo: "stripe",
@@ -61,6 +91,152 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     logo: "notion",
     hotes: ["api.notion.com"],
   },
+  // Les sept suivantes (lot du 07.12.2026) : des paquets publiés, tels quels. Leurs hôtes sont ceux que leur code joint.
+  // Brevo, MailerLite et DeepL n'ont pas de vérification de la clé : la nôtre (applications/src/sondes.ts) la fait.
+  {
+    id: "brevo",
+    nom: "Brevo",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // Brevo ne publie pas la forme de sa clé : la forme commune.
+    champs: [{ nom: "secret_text", secret: true }],
+    sujet: "email and SMS campaigns, contacts, lists, transactional emails",
+    logo: "brevo",
+    hotes: ["api.brevo.com"],
+  },
+  {
+    id: "mailerlite",
+    nom: "MailerLite",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // Un jeton à points (trois morceaux, comme un JWT), long ; MailerLite ne publie pas sa forme.
+    champs: [{ nom: "secret_text", secret: true, forme: /^(?=.{8,2000}$)[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){0,2}$/ }],
+    sujet: "email campaigns, subscribers, groups, segments, automations, forms",
+    logo: "mailerlite",
+    hotes: ["connect.mailerlite.com"],
+  },
+  {
+    id: "klaviyo",
+    nom: "Klaviyo",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // Une clé privée : « pk_ » puis des lettres et des chiffres (documentation de Klaviyo).
+    champs: [{ nom: "secret_text", secret: true, forme: /^pk_[A-Za-z0-9]{5,497}$/ }],
+    sujet: "email marketing profiles, lists, tags",
+    logo: "klaviyo",
+    hotes: ["a.klaviyo.com"],
+  },
+  {
+    id: "close",
+    nom: "Close",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // « api_ », un identifiant, un point, le secret (exemple publié par Close).
+    champs: [{ nom: "secret_text", secret: true, forme: /^(?=.{8,500}$)api_[A-Za-z0-9]+\.[A-Za-z0-9]+$/ }],
+    sujet: "sales CRM leads, contacts, opportunities, tasks, calls, emails",
+    logo: "close",
+    hotes: ["api.close.com"],
+    // La piece l'envoie en Basic, la clé comme utilisateur, sans mot de passe (« clé: »).
+    basic: { utilisateur: "secret_text" },
+  },
+  {
+    id: "folk",
+    nom: "folk",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // folk ne publie pas la forme de sa clé : la forme commune.
+    champs: [{ nom: "secret_text", secret: true }],
+    sujet: "CRM people, companies, groups, notes, tasks",
+    logo: "folk",
+    hotes: ["api.folk.app"],
+  },
+  {
+    id: "clockify",
+    nom: "Clockify",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // Clockify ne publie pas la forme de sa clé : la forme commune.
+    champs: [{ nom: "secret_text", secret: true }],
+    sujet: "time tracking, projects, clients, tasks, reports",
+    logo: "clockify",
+    hotes: ["api.clockify.me", "reports.api.clockify.me"],
+  },
+  {
+    id: "deepl",
+    nom: "DeepL",
+    famille: "a",
+    genreCle: "CUSTOM_AUTH",
+    // La clé : un UUID, suivi de « :fx » pour le plan gratuit (documentation de DeepL). Le plan choisit l'hôte.
+    champs: [
+      { nom: "key", secret: true, forme: /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(:fx)?$/ },
+      { nom: "type", secret: false, valeurs: ["free", "paid"] },
+    ],
+    sujet: "text translation",
+    logo: "deepl",
+    hotes: ["api.deepl.com", "api-free.deepl.com"],
+  },
+  // La famille « b » (lot du 07.12.2026) : l'adresse du service est dans la clé du titulaire (hoteDe), contrôlée par
+  // adresseSure. Aucun hôte fixe : seulement celui de la clé de l'appel.
+  {
+    id: "invoiceninja",
+    nom: "Invoice Ninja",
+    famille: "b",
+    genreCle: "CUSTOM_AUTH",
+    champs: [
+      // https://invoicing.co pour le service hébergé, ou l'adresse du serveur du titulaire.
+      { nom: "base_url", secret: false, sorte: "adresse" },
+      // Le jeton d'API (Settings > Account Management > API Tokens) ; Invoice Ninja ne publie pas sa forme.
+      { nom: "access_token", secret: true },
+    ],
+    sujet: "invoices, quotes, recurring invoices, payments, credits, clients, products, expenses, tasks, projects, vendors",
+    logo: "invoiceninja",
+    hotes: [],
+    hoteDe: "base_url",
+  },
+  {
+    id: "odoo",
+    nom: "Odoo",
+    famille: "b",
+    genreCle: "CUSTOM_AUTH",
+    // Pas de champ « port » : toujours 443, le port par défaut de l'intégration.
+    champs: [
+      { nom: "base_url", secret: false, sorte: "adresse" },
+      // Le nom d'une base Odoo : des lettres, des chiffres, « _ . - », une lettre ou un chiffre d'abord.
+      { nom: "database", secret: false, forme: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/ },
+      // L'identifiant de connexion, souvent un e-mail.
+      { nom: "username", secret: false, sorte: "identifiant" },
+      // La clé d'API d'un utilisateur (My Profile > Account Security) ; Odoo ne publie pas sa forme.
+      { nom: "api_key", secret: true },
+    ],
+    sujet: "ERP: contacts, CRM leads, sales orders, invoices, products, projects, tasks, any model",
+    logo: "odoo",
+    hotes: [],
+    hoteDe: "base_url",
+    // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion)
+    // ou la configuration du serveur : jamais lus ni écrits par le modèle, même avec une clé d'administrateur.
+    modeles: {
+      champ: "model",
+      refuses: ["ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*"],
+    },
+  },
+  {
+    id: "woocommerce",
+    nom: "WooCommerce",
+    famille: "b",
+    genreCle: "CUSTOM_AUTH",
+    champs: [
+      { nom: "baseUrl", secret: false, sorte: "adresse" },
+      // « ck_ » et « cs_ », puis 40 caractères hexadécimaux (le code de WooCommerce, wc_rand_hash). Les deux sont masqués.
+      { nom: "consumerKey", secret: true, forme: /^ck_[0-9A-Fa-f]{40}$/ },
+      { nom: "consumerSecret", secret: true, forme: /^cs_[0-9A-Fa-f]{40}$/ },
+    ],
+    sujet: "online store: orders, refunds, products, customers, coupons, sales reports",
+    logo: "woocommerce",
+    hotes: [],
+    hoteDe: "baseUrl",
+    // La piece envoie « consumerKey:consumerSecret » en Basic.
+    basic: { utilisateur: "consumerKey", motDePasse: "consumerSecret" },
+  },
 ];
 
 export const applicationCle = (id: string): ApplicationCle | undefined => APPLICATIONS_CLE.find((a) => a.id === id);
@@ -68,10 +244,98 @@ export const applicationCle = (id: string): ApplicationCle | undefined => APPLIC
 /** La clé d'un titulaire pour une application : la valeur de chaque champ. Jamais journalisée, jamais vue du modèle. */
 export type Cle = Record<string, string>;
 
+/** La forme d'une clé quand l'éditeur n'en publie pas : de 8 à 500 lettres, chiffres, « _ » ou « - ». */
+export const FORME_COMMUNE = /^[A-Za-z0-9_-]{8,500}$/;
+
 /**
- * Une clé bien formée pour cette application : exactement ses champs, chacun de 8 à 500 lettres, chiffres, « _ » ou « - »,
- * et de la forme que l'application demande. Rien qui s'échappe dans un texte (guillemet, barre oblique inverse) : la clé
- * se retrouve alors telle quelle dans un message, où sansCle (applications/src/moteur.ts) la masque.
+ * Ce que toute valeur de clé respecte, quelle que soit sa forme : des lettres, des chiffres et « _ - . : », 2 000 au plus.
+ * Rien qui s'échappe dans un texte (guillemet, barre oblique inverse, espace, retour à la ligne) : la clé se retrouve alors
+ * telle quelle dans un message, où sansCle (applications/src/moteur.ts) la masque.
+ */
+const SURE = /^[A-Za-z0-9_.:-]{1,2000}$/;
+
+/**
+ * L'identifiant de connexion d'un compte (sorte « identifiant ») : un e-mail, ou un nom de connexion sans domaine
+ * (« admin »). Des lettres, des chiffres, « . _ + - », un seul « @ » suivi d'un domaine ; ni espace, ni guillemet, ni barre
+ * oblique inverse. 254 caractères au plus.
+ */
+const IDENTIFIANT = /^(?=.{1,254}$)[A-Za-z0-9._+-]+(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
+
+/**
+ * Les suffixes refusés dans l'adresse d'un service : les noms qui ne sont pas publics (RFC 6761, 6762, 8375 et l'usage) et
+ * les domaines de MEGGA et de ses Workers, que le Worker d'applications ne doit jamais joindre au nom d'un titulaire.
+ */
+const SUFFIXES_REFUSES = [
+  "localhost", "local", "localdomain", "internal", "intranet", "private", "corp", "lan", "home", "arpa", "test", "example",
+  "invalid", "onion", "megga.ai", "megga.dev", "megga.sh", "workers.dev",
+];
+
+/** Un nom d'hôte public : des étiquettes de lettres, de chiffres et de tirets, au moins un point, un domaine final en lettres. */
+const HOTE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/**
+ * L'adresse d'un service donnée par le titulaire (sorte « adresse ») : rendue sous une forme sûre, « https://hôte » suivi
+ * d'un chemin éventuel, sans barre finale ; null si elle n'est pas acceptée. Une fonction pure, appelée par cleValide (refus
+ * avant tout appel), par le relais et par le Worker d'applications (deuxième contrôle, puis l'hôte permis de l'appel).
+ *
+ * Acceptée : https seulement, sans identifiants (« user:pass@ »), sans port (443, le port par défaut), sans requête ni
+ * fragment. Le chemin, des segments de lettres, chiffres et « . _ ~ - », jamais « . » ni « .. » seuls. L'hôte : un nom public
+ * (au moins un point, un domaine final en lettres, donc jamais une adresse IP, en quelque écriture que ce soit), en ASCII,
+ * sans étiquette punycode (« xn-- »), hors des suffixes de SUFFIXES_REFUSES. 300 caractères au plus.
+ *
+ * Limite : un nom public qui pointe vers une adresse privée n'est pas vu ici (le DNS n'est pas lu).
+ */
+export function adresseSure(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 300) return null;
+  const m = /^https:\/\/([A-Za-z0-9.-]+)((?:\/[A-Za-z0-9._~-]+)*)\/?$/.exec(v);
+  if (!m) return null;
+  const hote = m[1].toLowerCase();
+  const chemin = m[2];
+  if (!HOTE.test(hote)) return null;
+  const etiquettes = hote.split(".");
+  if (etiquettes.some((e) => e.startsWith("xn--"))) return null;
+  if (SUFFIXES_REFUSES.some((s) => hote === s || hote.endsWith(`.${s}`))) return null;
+  if (chemin.split("/").some((s) => s === "." || s === "..")) return null;
+  return `https://${hote}${chemin}`;
+}
+
+/** La forme d'un nom de modèle Odoo : des minuscules, des chiffres, « _ », séparés par des points. 128 caractères au plus. */
+const NOM_MODELE = /^(?=.{1,128}$)[a-z0-9_]+(\.[a-z0-9_]+)*$/;
+
+/**
+ * Un nom de modèle que le modèle de langue peut viser (ApplicationCle.modeles) : de la forme d'un nom de modèle, hors des
+ * modèles refusés. Une entrée finie par « * » refuse tout ce qui commence par ce qui la précède.
+ */
+export function modelePermis(a: ApplicationCle, v: unknown): boolean {
+  if (!a.modeles) return true;
+  if (typeof v !== "string" || !NOM_MODELE.test(v)) return false;
+  return !a.modeles.refuses.some((r) => (r.endsWith("*") ? v.startsWith(r.slice(0, -1)) : v === r));
+}
+
+/** L'hôte d'une adresse sûre (adresseSure), ou null. */
+export function hoteSur(v: unknown): string | null {
+  const a = adresseSure(v);
+  return a === null ? null : new URL(a).hostname;
+}
+
+/**
+ * Les hôtes qu'un appel avec cette clé peut joindre : ceux de l'application, plus celui de l'adresse de la clé (hoteDe).
+ * null si l'adresse de la clé n'est pas sûre. Rien d'autre : ni l'hôte d'un autre titulaire, ni celui d'un appel précédent.
+ */
+export function hotesDeLaCle(a: ApplicationCle, cle: Cle): ReadonlySet<string> | null {
+  const l = new Set(a.hotes);
+  if (a.hoteDe) {
+    const h = hoteSur(cle[a.hoteDe]);
+    if (h === null) return null;
+    l.add(h);
+  }
+  return l;
+}
+
+/**
+ * Une clé bien formée pour cette application : exactement ses champs, chacun dans les lettres de SURE et de la forme que son
+ * champ demande (ou dans sa liste de valeurs). Un champ secret a au moins 8 caractères : sansCle ne masque pas plus court. Un
+ * champ d'une autre sorte suit sa propre règle (adresseSure, IDENTIFIANT), hors de SURE, et n'est jamais secret.
  */
 export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
   if (!cle || typeof cle !== "object" || Array.isArray(cle)) return false;
@@ -79,7 +343,12 @@ export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
   if (Object.keys(c).length !== a.champs.length) return false;
   return a.champs.every((x) => {
     const v = c[x.nom];
-    return typeof v === "string" && /^[A-Za-z0-9_-]{8,500}$/.test(v) && (!x.forme || x.forme.test(v));
+    if (typeof v !== "string") return false;
+    if (x.sorte === "adresse") return !x.secret && adresseSure(v) !== null;
+    if (x.sorte === "identifiant") return !x.secret && IDENTIFIANT.test(v);
+    if (!SURE.test(v)) return false;
+    if (x.secret && v.length < 8) return false;
+    return x.valeurs ? x.valeurs.includes(v) : (x.forme ?? FORME_COMMUNE).test(v);
   });
 }
 
