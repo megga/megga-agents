@@ -5,12 +5,15 @@
 // brouillon (d'un appel, ou par une session de téléversement au-delà de 3 Mio).
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import * as documents from "../src/titulaire/documents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
 import { pdf } from "./documents-fichiers";
+
+// Des pièces de plusieurs Mio, chiffrées puis recousues : plus long que les 5 s par défaut sur la machine de la CI.
+vi.setConfig({ testTimeout: 30_000 });
 
 type Ligne = { methode: string; hote: string; chemin: string; q: string; corps: string; plage?: string };
 const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as Ligne[];
