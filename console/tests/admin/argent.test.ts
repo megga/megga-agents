@@ -80,5 +80,8 @@ describe("le mois en cours d'Argent", () => {
     const autre = moisArgent({ ...vue, devise_couts: "USD", totaux: totauxDe(lignes, false) }, null, a, noms, "2026-11-03");
     expect([autre.marge, autre.multiple]).toEqual([null, null]);
     expect(autre.lignes.every((l) => l.multiple === null)).toBe(true);
+    // le coût reste montré, tel que compté, dans sa devise
+    expect([autre.cout, autre.deviseCouts]).toEqual([null, "USD"]);
+    expect(autre.coutBrut).toBe(totauxDe(lignes, false).cout);
   });
 });

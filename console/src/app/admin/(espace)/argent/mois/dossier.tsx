@@ -186,7 +186,7 @@ async function MoisEntreprises({ a, qui, vues, bascule, devise, lecture }: Entre
         <div className="ag-ht"><h2>{m.nom}</h2></div>
         <div className="ag-val"><b>{revenu}<small>{signe(m.devise)}</small></b></div>
         <div className="ag-hb">
-          <span><i>{TA.cout}</i><b>{m.cout === null ? TA.inconnu : montantDevise(Math.round(m.cout), m.devise)}</b></span>
+          <span><i>{TA.cout}</i><b>{m.cout === null ? montantDevise(Math.round(m.coutBrut), m.deviseCouts) : montantDevise(Math.round(m.cout), m.devise)}</b></span>
           <span>
             <i>{TA.marge}</i>
             <b className={m.multiple !== null && m.multiple < m.vise ? "souci" : undefined}>

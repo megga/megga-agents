@@ -69,6 +69,8 @@ export type MoisArgent = {
   /** Les totaux dans la devise de lecture ; null : une devise sans taux pour la lire. */
   revenu: number | null;
   cout: number | null;
+  /** Le coût du mois tel que compté, dans deviseCouts : montré tel quel quand aucun taux ne le lit. */
+  coutBrut: number;
   marge: number | null;
   multiple: number | null;
   vise: number;
@@ -197,6 +199,7 @@ export function moisArgent(
   const coutParJour = [...parJour.entries()].map(([jourIso, valeur]) => ({ jour: jourIso, valeur: versLecture(valeur, deviseCouts, midi(jourIso)) }));
   const coutLu = r ? somme(coutParJour.map((x) => x.valeur)) : versLecture(t.cout, deviseCouts);
   const cout = coutLu === null ? null : arrondi(coutLu, 4);
+  const coutBrut = arrondi(r ? somme([...parJour.values()]) ?? 0 : t.cout ?? 0, 4);
   const revenuLu = somme(lignes.map((l) => l.revenuLecture));
   const revenu = revenuLu === null ? null : arrondi(revenuLu);
   const consommees = lignes.reduce((n, l) => n + l.consommees, 0);
@@ -213,6 +216,7 @@ export function moisArgent(
     deviseCouts,
     revenu,
     cout,
+    coutBrut,
     marge: revenu !== null && cout !== null ? arrondi(revenu - cout) : null,
     multiple: multipleDe(revenu, cout),
     vise: v.catalogue.multiplicateur,
