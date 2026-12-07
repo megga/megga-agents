@@ -82,13 +82,28 @@ Un Worker payant accepte 10 Mo compressés. La taille fixe donc le nombre d'int�
 
 Versions exactes dans `clone/package.json`. `npm audit` trouvait 8 failles hautes et 1 critique dans les dépendances d'Activepieces ; les `overrides` (axios 1.22.0, zod 4.6.7, form-data 4.0.6, nanoid 3.3.20, deepmerge-ts 8.0.2, expr-eval remplacé par expr-eval-fork 3.0.3) les ferment. Il en reste 9 basses ou moyennes. Limite : la piece Stripe publiée embarque son propre axios déjà assemblé, que les `overrides` ne touchent pas. Une piece refaite depuis ses sources, comme Notion, n'a pas ce défaut.
 
+## L'appel réel
+
+Le 07.12.2026, une clé restreinte de test (« MEGGA essai 26.4 », lecture seule, compte de test de MEGGA) a été passée au Worker de la famille a par un banc local (`wrangler dev`, liaison de service comme en production). La clé n'a été ni affichée ni journalisée : le journal du banc ne la contient pas.
+
+| Appel | Résultat | Temps |
+|---|---|---|
+| `verifier` | clé acceptée | 0,41 s |
+| `outils` | 79 actions | |
+| `list_customers` | la liste des clients de test | 0,26 s |
+| `retrieve_balance` | le solde de test | 0,36 s |
+| `get_invoice` d'une facture inconnue | erreur 404 de Stripe, rendue au modèle | 0,20 s |
+| `create_customer_ai` | « accès refusé » (la clé ne peut pas écrire) | |
+
+Aucune réponse ne contient la clé. Dans le clone, `retrieve_balance` et les écritures n'arrivent même pas au modèle (lecture seule et plancher) ; le banc appelle le Worker directement pour éprouver les chemins d'erreur.
+
 ## Le déploiement
 
 `deployer-clone.yml` déploie `applications/a.jsonc` avant le relais, qui le lie. Les essais construisent la famille (`npm run construire-applications`) et la font tourner dans vitest derrière de faux Stripe et Notion (`test/faux-modeles.js`). `test/applications-cle.test.ts` couvre le branchement, le refus, la lecture seule, la lecture et l'écriture proposée de Notion, la clé retirée, la panne, le retrait, la carte et les licences.
 
 ## Ce qui attend
 
-- Un appel réel avec une clé de test Stripe (`rk_test_…`, lecture) et un secret d'intégration Notion de test, fournis par Julien hors du dépôt.
+- Un appel réel à Notion avec un secret d'intégration de test.
 - Les textes de la fenêtre de clé et les écrans de 26.8 : ceux de Julien. La carte de connexion porte `parCle: true` pour que l'app ouvre la fenêtre de clé au lieu du bouton.
 - Les logos viennent de la même adresse que ceux des autres applications : à confirmer.
 - Ouvrir `APPLICATIONS_CLE` en `essai`, puis en `ouvert` : décision de Julien.
