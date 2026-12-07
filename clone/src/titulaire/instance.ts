@@ -80,6 +80,7 @@ import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
 import * as routines from "./routines";
+import * as workflows from "./workflows";
 import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
@@ -2227,6 +2228,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "outils") await this.enSerie(() => tiers.vectoriserOutils(m)).catch(() => this.reprendre(e.genre, donnees));
       // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
       else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
+      // La reprise d'un workflow d'un spécialiste (workflows.ts) : jamais rejouée après une panne.
+      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id))).catch(() => m.compter("workflows_pannes"));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));

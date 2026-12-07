@@ -30,7 +30,7 @@ export const PROFONDEUR_MAX = 2;
 const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
 /** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
-const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
+export const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
 
 export interface ActionMenee {
   outil: string;
@@ -645,7 +645,7 @@ function compterPaliers(m: Magasin, rep: { palier?: string; montee?: string; app
   }
 }
 
-async function executerOutil(
+export async function executerOutil(
   m: Magasin,
   a: Extract<Bloc, { type: "outil" }>,
   outils: DefOutil[],
