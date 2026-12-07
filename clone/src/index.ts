@@ -1100,8 +1100,10 @@ export default {
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
-      // Composio en panne, ou la clé de MEGGA refusée : la faute n'est pas au titulaire (502).
-      if (/^application : (Composio indisponible|Composio injoignable|clé de MEGGA refusée)/.test(m)) return erreur(m, 502);
+      // Trop de clés refusées en 24 h (sous-lot 26.4, tiers.ts, brancherCle) : 429.
+      if (m.startsWith("trop d'essais")) return erreur(m, 429);
+      // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
+      if (/^application : (Composio indisponible|Composio injoignable|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);

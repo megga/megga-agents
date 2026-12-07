@@ -30,12 +30,25 @@ export async function outilsApplication(env: EnvApplications, d: { application: 
   return { outils: r.outils };
 }
 
+/** Les messages d'un Worker d'applications qui traversent le relais : jamais un texte libre venu d'ailleurs. */
+const CONNUS = ["application : connexion à refaire", "application : accès refusé", "application : injoignable", "outil tiers inconnu"];
+const connu = (m: string) => m.startsWith("incertain") || CONNUS.includes(m);
+
 export async function verifierCle(env: EnvApplications, d: { application: string; cle: Cle }): Promise<boolean> {
   const { a, w } = workerDe(env, d.application);
   if (!cleValide(a, d.cle)) return false;
-  const { valide } = await w.verifier({ application: d.application, cle: d.cle });
+  let valide: boolean;
+  try {
+    valide = (await w.verifier({ application: d.application, cle: d.cle })).valide === true;
+  } catch (x) {
+    const m = (x as Error).message;
+    noter(d.application, "verifier", m === "application : injoignable" ? "injoignable" : "echec");
+    // Une panne chez l'éditeur n'est pas un refus de la clé : l'instance ne la compte pas comme un essai manqué.
+    if (connu(m)) throw new Error(m);
+    throw new Error("application : échec de la vérification");
+  }
   noter(d.application, "verifier", valide ? "acceptee" : "refusee");
-  return valide === true;
+  return valide;
 }
 
 export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
@@ -50,7 +63,7 @@ export async function appelerApplication(env: EnvApplications, d: { application:
     const m = (x as Error).message;
     noter(d.application, "executer", m.startsWith("incertain") ? "incertain" : m.startsWith("application : ") ? m.slice(14) : "echec");
     // Seuls les messages connus traversent : jamais un texte libre venu d'ailleurs.
-    if (m.startsWith("incertain") || m === "application : connexion à refaire" || m === "application : accès refusé" || m === "outil tiers inconnu") throw new Error(m);
+    if (connu(m)) throw new Error(m);
     throw new Error("application : échec de l'appel");
   }
 }

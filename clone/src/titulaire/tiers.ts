@@ -6,7 +6,7 @@
 import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { APPLICATIONS_CLE, applicationCle, cleValide, type Cle } from "../../commun/applications";
+import { APPLICATIONS_CLE, applicationCle, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
@@ -295,9 +295,8 @@ export function serveurs(m: Magasin): { id: string; nom: string; etat: string; o
   const branches = new Map(m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente FROM serveurs").map((l) => [l.id, l]));
   // Le catalogue, puis les applications branchées par Composio quand Composio est ouvert à ce titulaire.
   const applis = [...branches.values()].filter((l) => estComposio(l.id) && permis(m)).map((l): ServeurCatalogue => ({ id: l.id, nom: l.nom, url: l.url, composio: true }));
-  // Puis les applications à clé, quand elles sont ouvertes à ce titulaire.
-  const cles = permisCle(m) ? APPLICATIONS_CLE.map((a) => serveurCle(`${CLE}${a.id}`)!) : [];
-  const liste = [...catalogue(m), ...applis, ...cles].map((c) => {
+  // Puis les applications à clé, quand elles sont ouvertes à ce titulaire et absentes du catalogue.
+  const liste = [...catalogue(m), ...applis, ...serveursCle(m)].map((c) => {
     const l = branches.get(c.id);
     const avant = l ? (JSON.parse(l.outils) as OutilGarde[]) : [];
     // En pause : ce qui a changé, outil par outil, avec l'empreinte de la liste montrée. L'accord porte sur cette empreinte :
@@ -630,7 +629,7 @@ export const PROPOSER = "proposer_connexion";
 export function proposeur(m: Magasin): DefOutil | null {
   if (strict(m)) return null;
   const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs").map((x) => [x.id, x.etat]));
-  const libres = catalogue(m).filter((c) => etats.get(c.id) !== "actif");
+  const libres = [...catalogue(m), ...serveursCle(m)].filter((c) => etats.get(c.id) !== "actif");
   const composio = permis(m);
   if (!libres.length && !composio) return null;
   const liste = libres.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`).join("; ");
@@ -654,8 +653,10 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
   const slug = id.replace(/^c-/, "");
   // Les boîtes mail et les agendas se connectent en direct (Mes comptes), jamais par cette carte ni par Composio.
   if (DIRECTS.includes(slug)) return "Email and calendar accounts are connected directly by the user in their accounts, not here.";
-  // Un service du catalogue, par son identifiant ou par son nom court chez Composio : toujours par le catalogue.
-  const c = catalogue(m).find((x) => x.id === id || x.id === slug || LOGO_DE[x.id] === slug);
+  // Un service du catalogue, par son identifiant, par son nom court chez Composio ou comme application à clé : toujours par
+  // le catalogue.
+  const nu = slug.replace(/^k-/, "");
+  const c = catalogue(m).find((x) => x.id === id || x.id === slug || x.id === nu || LOGO_DE[x.id] === slug);
   if (c) {
     const etat = ligne(m, c.id)?.etat;
     if (etat === "actif") return `${c.nom} is already connected: open it with ${OUVRIR}.`;
@@ -664,10 +665,13 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
     return etat === "pause" ? `${c.nom} changed its tools: the user must accept the new list first (the card leads there). It cannot be used before.` : CARTE_POSEE;
   }
   // Une application à clé (sous-lot 26.4) : la carte ouvre la fenêtre de la clé.
-  const ac = permisCle(m) ? applicationCle(slug.replace(/^k-/, "")) : undefined;
+  const ac = clesOffertes(m).find((a) => a.id === nu);
   if (ac) {
     const k = serveurCle(`${CLE}${ac.id}`)!;
-    if (ligne(m, k.id)?.etat === "actif") return `${k.nom} is already connected: open it with ${OUVRIR}.`;
+    const etat = ligne(m, k.id)?.etat;
+    if (etat === "actif") return `${k.nom} is already connected: open it with ${OUVRIR}.`;
+    // En pause : la fenêtre de la clé n'y peut rien (brancherCle ne rebranche qu'une clé perdue). Pas de carte.
+    if (etat === "pause") return `${k.nom} changed its tools: the user must accept the new list first, in their connected apps. It cannot be used before.`;
     carteConnexion(m, k, logoCle(ac.logo));
     return CARTE_POSEE;
   }
@@ -872,7 +876,7 @@ function utilisateurComposio(m: Magasin): string {
 
 /** Le serveur d'un id : celui du catalogue, ou une application Composio branchée, tant que Composio est ouvert à ce titulaire. */
 function serveurDe(m: Magasin, id: string): ServeurCatalogue | undefined {
-  if (estCle(id)) return permisCle(m) ? serveurCle(id) : undefined;
+  if (estCle(id)) return clesOffertes(m).some((a) => `${CLE}${a.id}` === id) ? serveurCle(id) : undefined;
   if (!estComposio(id)) return catalogue(m).find((x) => x.id === id);
   const l = permis(m) ? ligne(m, id) : undefined;
   return l ? { id, nom: l.nom, url: l.url, composio: true } : undefined;
@@ -1072,11 +1076,31 @@ export function clesPermises(env: { APPLICATIONS_CLE?: string; APPLICATIONS_CLE_
 }
 const permisCle = (m: Magasin) => clesPermises(m.env, m.titulaire);
 
+/**
+ * Les applications à clé offertes à ce titulaire : la voie ouverte, et seulement celles qu'aucun serveur du catalogue ne
+ * porte déjà sous le même nom. Le catalogue passe d'abord (Stripe et Notion y ont leur serveur officiel) : une application
+ * n'a jamais deux connexions. Une application à clé déjà branchée puis cachée ainsi n'est plus offerte au modèle ; elle se
+ * montre hors catalogue, pour que le titulaire la retire.
+ */
+function clesOffertes(m: Magasin): ApplicationCle[] {
+  if (!permisCle(m)) return [];
+  const ids = new Set(catalogue(m).map((c) => c.id));
+  return APPLICATIONS_CLE.filter((a) => !ids.has(a.id));
+}
+
+/** Les mêmes, comme serveurs : « k-<application> ». */
+export const serveursCle = (m: Magasin): ServeurCatalogue[] => clesOffertes(m).map((a) => serveurCle(`${CLE}${a.id}`)!);
+
 /** Le serveur d'une application à clé du catalogue de MEGGA. */
 function serveurCle(id: string): ServeurCatalogue | undefined {
   const a = applicationCle(id.slice(CLE.length));
   return a ? { id, nom: a.nom, url: `cle:${a.id}`, cle: true, sujet: a.sujet, ...(a.lectureSeule ? { lectureSeule: true } : {}) } : undefined;
 }
+
+/** Les clés refusées par les applications, en 24 h glissantes : leurs heures, gardées dans un réglage. */
+const CLES_REFUSEES = "cles_refusees_le";
+const CLES_REFUSEES_MAX = 10;
+const JOUR_MS = 86_400_000;
 
 /** Le logo officiel d'une application à clé, au même endroit que celui des autres applications. */
 const logoCle = (nom: string) => `https://logos.composio.dev/api/${nom}`;
@@ -1117,13 +1141,19 @@ async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGa
 export async function brancherCle(m: Magasin, application: string, cle: unknown): Promise<{ outils: number }> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   if (!permisCle(m)) throw new Error("application : fermée");
-  const a = applicationCle(application);
+  const a = clesOffertes(m).find((x) => x.id === application);
   if (!a) throw new Error("application inconnue");
   if (!cleValide(a, cle)) throw new Error("clé invalide");
   const c = serveurCle(`${CLE}${a.id}`)!;
   const l = ligne(m, c.id);
   if (l && l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
+  // Le plafond des clés refusées : pas plus de CLES_REFUSEES_MAX sur 24 h, toutes applications confondues.
+  const maintenant = Date.now();
+  const refusees = (JSON.parse(m.reglage(CLES_REFUSEES) ?? "[]") as number[]).filter((t) => t > maintenant - JOUR_MS);
+  if (refusees.length >= CLES_REFUSEES_MAX) throw new Error("trop d'essais : réessayez demain");
+  // Une panne chez l'éditeur (« application : injoignable ») remonte telle quelle : ce n'est pas un essai manqué.
   if (!(await m.env.RELAIS.verifierCle({ application: a.id, cle }))) {
+    m.poser(CLES_REFUSEES, JSON.stringify([...refusees, maintenant]));
     m.compter("cles_refusees");
     throw new Error("clé refusée par l'application");
   }

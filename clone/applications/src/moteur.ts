@@ -140,14 +140,29 @@ function sansCle(t: string, cle: Cle): string {
   return x;
 }
 
+/**
+ * La clé est-elle acceptée ? Une panne n'est pas un refus : sans réponse, ou une erreur de serveur chez l'éditeur, la
+ * vérification lève « application : injoignable ». Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
+ * vérification et rendent « non valide » (applications/sources/notion/src/lib/auth.ts, non modifié) ; c'est la sortie du
+ * Worker (src/creer.ts) qui voit alors la panne.
+ */
 export async function verifier(i: Integration, a: ApplicationCle, cle: Cle): Promise<boolean> {
   const auth = authDe(i, a);
   if (!auth?.validate) throw new Error("application : vérification impossible");
   try {
     return (await avecDelai(auth.validate({ auth: valeurVerifiee(a, cle), server: SERVEUR }), 20_000)).valid === true;
-  } catch {
+  } catch (x) {
+    const statut = statutDe(x);
+    if ((x as Error)?.message === "délai" || (statut === undefined && coupure(x)) || (statut !== undefined && statut >= 500)) throw new Error("application : injoignable");
     return false;
   }
+}
+
+/** Une exception sans réponse de l'éditeur : le réseau coupé, la connexion perdue, le délai passé. */
+function coupure(x: unknown): boolean {
+  if (x instanceof TypeError) return true;
+  const m = (x as Error)?.message ?? String(x);
+  return /network|fetch failed|connection|socket|ECONN|reset|timed out/i.test(m);
 }
 
 /** Le statut HTTP d'une erreur d'intégration : son client (pieces-common) ou le SDK de l'éditeur. */
@@ -166,13 +181,21 @@ async function avecDelai<T>(p: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-/** Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. */
+/** Un identifiant chez l'éditeur : des lettres, des chiffres, « _ » et « - ». Les intégrations le mettent dans le chemin. */
+const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id » ou « …_id »)
+ * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
+ * (notion_query_database), et « ../comments# » y changerait la requête.
+ */
 function arguments_(a: Action, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(e)) {
     const p = props[k];
     if (!p) continue;
+    if ((p.type === "SHORT_TEXT" || p.type === "LONG_TEXT") && (k === "id" || k.endsWith("_id")) && typeof v === "string" && !IDENTIFIANT.test(v)) throw new Error(`champ ${k} : identifiant invalide`);
     if ((p.type === "JSON" || p.type === "OBJECT") && typeof v === "string") {
       try {
         r[k] = JSON.parse(v);
@@ -210,28 +233,44 @@ function contexte(auth: unknown, propsValue: Record<string, unknown>) {
   };
 }
 
+/** Le texte d'un résultat ; null s'il ne se lit pas en JSON (une boucle, un nombre trop grand). */
+function lisible(r: unknown): string | null {
+  try {
+    return JSON.stringify(r ?? null) ?? "null";
+  } catch {
+    return null;
+  }
+}
+
 export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>): Promise<ReponseTiers> {
   if (!NOM.test(nom) || EXCLUES.has(nom)) throw new Error("outil tiers inconnu");
   // Seulement une action offerte au sas : la même règle que la liste.
   if (!outils(i).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
   const action = i.actions()[nom];
+  // Une application en lecture seule (Stripe) : seulement une lecture ou une recherche, quoi que demande l'instance. Le
+  // Worker tient la règle lui-même, en plus du sas.
+  if (a.lectureSeule && action.classification !== "READ" && action.classification !== "SEARCH") throw new Error("outil tiers inconnu");
   let props: Record<string, unknown>;
   try {
     props = arguments_(action, e);
   } catch (x) {
     return { texte: (x as Error).message, erreur: true };
   }
+  let r: unknown;
   try {
-    const r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), DELAI);
-    return { texte: sansCle(JSON.stringify(r ?? null) ?? "null", cle).slice(0, TEXTE_MAX), erreur: false };
+    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), DELAI);
   } catch (x) {
     const statut = statutDe(x);
     const message = (x as Error)?.message ?? String(x);
-    // Parti sans réponse, ou une panne chez l'éditeur pendant l'appel : il a pu se faire. Le modèle ne le refait pas.
-    if (message === "délai" || statut === 408 || statut === 500 || statut === 502 || statut === 504) throw new Error("incertain : l'application n'a pas répondu");
+    // Parti sans réponse (le délai, une coupure du réseau), ou une panne chez l'éditeur pendant l'appel : il a pu se faire.
+    // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire.
+    if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504) throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé.
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
     return { texte: sansCle(texte(message, TEXTE_MAX), cle), erreur: true };
   }
+  // L'action a réussi : un résultat illisible ne la rend pas ratée.
+  const t = lisible(r);
+  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle).slice(0, TEXTE_MAX), erreur: false };
 }

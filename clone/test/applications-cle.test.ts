@@ -1,19 +1,30 @@
 // Sous-lot 26.4 : les applications à clé d'API (docs/clone-agent/27-applications-a-cle.md). La clé collée dans la fenêtre
 // de l'app est vérifiée par l'application, gardée chiffrée dans l'instance, relue pour un seul appel ; chaque action passe
-// par le même sas que les autres outils tiers (genre, plancher, liste figée, plafond). Stripe en lecture seule ; Notion, ses
-// lectures seules, le reste proposé. Les intégrations tournent dans le Worker d'applications de la famille « a », face à de
-// faux Stripe et Notion (test/faux-modeles.js).
+// par le même sas que les autres outils tiers. Essayés ici : le branchement (clé acceptée, refusée, mal formée, plafond des
+// refus, panne pendant la vérification), Stripe en lecture seule (dans le sas et dans le Worker), Notion (lectures seules,
+// le reste proposé), une clé retirée, un accès refusé, une panne pendant un appel, un identifiant piégé, la carte qui
+// propose de connecter, l'interrupteur de la voie et le catalogue qui passe d'abord. Les intégrations tournent dans le
+// Worker d'applications de la famille « a », face à de faux Stripe et Notion (test/faux-modeles.js).
+//
+// Stripe et Notion ont aussi leur serveur officiel au catalogue (commun/tiers.ts), qui passe d'abord : leur voie à clé y est
+// cachée (tiers.ts, clesOffertes). Pour l'essayer, ces deux serveurs sortent du catalogue le temps de ce fichier, sans rien
+// changer au code ; l'essai « le catalogue passe d'abord » les remet et vérifie qu'ils cachent alors les applications à clé.
+// Une application à clé de test, à la place, demanderait une intégration de plus dans le Worker de production.
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { applicationCle, cleValide, type ApplicationsRpc } from "../commun/applications";
+import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
+import { servicePermis } from "../src/titulaire/agents";
 import type { Magasin } from "../src/titulaire/magasin";
 import { clesPermises, type OutilGarde } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 
-const STRIPE = { secret_text: "rk_test_cle-essai-stripe" };
+const STRIPE = { secret_text: "rk_test_CleEssaiStripe1" };
 const NOTION = { accessToken: "ntn_cle-essai-notion" };
+const worker = () => (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI;
 
 async function appel(chemin: string, jeton?: string, corps?: unknown) {
   const r = await SELF.fetch(`https://clone.megga.ai${chemin}`, {
@@ -34,11 +45,27 @@ const dans = async <T>(titulaire: string, f: (m: Magasin) => Promise<T>) =>
 
 type Ligne = { methode: string; hote: string; chemin: string; corps: string; q: string };
 const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as Ligne[];
+const viderJournal = () => env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
 const regler = (d: Json) => env.FAUX.fetch("https://x/__applications", { method: "POST", body: JSON.stringify(d) });
 const outilsDe = async (titulaire: string, id: string) => dans(titulaire, async (m) => JSON.parse(String(m.sql("SELECT outils FROM serveurs WHERE id = ?", id)[0].outils)) as OutilGarde[]);
+const auModele = async () => (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join();
+
+// Les deux serveurs du catalogue qui cachent les applications à clé du même nom, retirés le temps de ce fichier.
+const DOUBLONS = ["stripe", "notion"];
+let retires: ServeurCatalogue[] = [];
+const sortirDoublons = () => {
+  retires = CATALOGUE.filter((c) => DOUBLONS.includes(c.id));
+  for (const c of retires) CATALOGUE.splice(CATALOGUE.indexOf(c), 1);
+};
+const remettreDoublons = () => {
+  CATALOGUE.push(...retires.filter((c) => !CATALOGUE.includes(c)));
+  retires = [];
+};
+beforeAll(sortirDoublons);
+afterAll(remettreDoublons);
 
 beforeEach(async () => {
-  await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+  await viderJournal();
   await regler({ defaut: true });
 });
 afterEach(async () => {
@@ -60,7 +87,7 @@ describe("brancher une application à clé (26.4)", () => {
     expect(JSON.stringify(liste)).not.toContain(STRIPE.secret_text);
     // Gardée chiffrée : nulle part en clair dans l'instance.
     const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
-    expect(brut).not.toContain("cle-essai-stripe");
+    expect(brut).not.toContain("CleEssaiStripe1");
     // Lecture seule : aucune action qui crée, rembourse, annule ou paie n'arrive au modèle ; un moyen de paiement non plus.
     const outils = await outilsDe(titulaire, "k-stripe");
     expect(outils.every((o) => o.genre === "lire")).toBe(true);
@@ -74,16 +101,53 @@ describe("brancher une application à clé (26.4)", () => {
 
   it("une clé refusée par l'application : rien n'est gardé, et la clé ne revient jamais dans l'erreur", async () => {
     const { jeton, titulaire } = await inscrire("cle-refusee@exemple.fr");
-    const r = await appel("/applications/cle", jeton, { application: "stripe", cle: { secret_text: "rk_test_mauvaise-cle-123" } });
+    const r = await appel("/applications/cle", jeton, { application: "stripe", cle: { secret_text: "rk_test_MauvaiseCle123" } });
     expect(r.statut).toBe(400);
-    expect(JSON.stringify(r.corps)).not.toContain("mauvaise");
+    expect(JSON.stringify(r.corps)).not.toContain("Mauvaise");
     expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
     // Une clé mal formée, un champ de trop, une application inconnue : refusés avant tout appel.
-    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await viderJournal();
     expect((await appel("/applications/cle", jeton, { application: "stripe", cle: { secret_text: "court" } })).statut).toBe(400);
     expect((await appel("/applications/cle", jeton, { application: "stripe", cle: { ...STRIPE, autre: "rk_test_xxxxxxxx" } })).statut).toBe(400);
     expect((await appel("/applications/cle", jeton, { application: "inconnue", cle: STRIPE })).statut).toBe(400);
     expect((await journal()).some((x) => x.hote === "api.stripe.com")).toBe(false);
+  });
+
+  it("Stripe n'accepte qu'une clé restreinte ; aucune clé ne porte de guillemet ni de barre oblique inverse", async () => {
+    const stripe = applicationCle("stripe")!;
+    const notion = applicationCle("notion")!;
+    expect(cleValide(stripe, STRIPE)).toBe(true);
+    expect(cleValide(stripe, { secret_text: "rk_live_Abc123456789" })).toBe(true);
+    expect(cleValide(stripe, { secret_text: "sk_test_Abc123456789" })).toBe(false);
+    expect(cleValide(stripe, { secret_text: "sk_live_Abc123456789" })).toBe(false);
+    expect(cleValide(stripe, { secret_text: "rk_test_Abc-12345678" })).toBe(false);
+    expect(cleValide(notion, NOTION)).toBe(true);
+    expect(cleValide(notion, { accessToken: 'ntn_abc"defgh' })).toBe(false);
+    expect(cleValide(notion, { accessToken: "ntn_abc\\defgh" })).toBe(false);
+    // Par la porte : une clé secrète est refusée avant tout appel à Stripe.
+    const { jeton } = await inscrire("cle-secrete@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "stripe", cle: { secret_text: "sk_test_CleEssaiStripe1" } })).statut).toBe(400);
+    expect((await journal()).some((x) => x.hote === "api.stripe.com")).toBe(false);
+  });
+
+  it("plus de 10 clés refusées en 24 h : la suivante n'est plus essayée", async () => {
+    const { jeton, titulaire } = await inscrire("cle-plafond@exemple.fr");
+    for (let i = 0; i < 10; i++) expect((await appel("/applications/cle", jeton, { application: "stripe", cle: { secret_text: `rk_test_Mauvaise${i}abc` } })).statut).toBe(400);
+    await viderJournal();
+    const r = await appel("/applications/cle", jeton, { application: "notion", cle: NOTION });
+    expect(r).toMatchObject({ statut: 429, corps: { erreur: "trop d'essais : réessayez demain" } });
+    expect((await journal()).some((x) => x.hote === "api.notion.com" || x.hote === "api.stripe.com")).toBe(false);
+    // Les refus d'hier ne comptent plus.
+    await dans(titulaire, async (m) => m.poser("cles_refusees_le", JSON.stringify(Array(10).fill(Date.now() - 86_400_001))));
+    expect((await appel("/applications/cle", jeton, { application: "notion", cle: NOTION })).statut).toBe(201);
+  });
+
+  it("une panne chez l'éditeur pendant la vérification : pas un refus, rien n'est gardé ni compté", async () => {
+    const { jeton, titulaire } = await inscrire("cle-verif-panne@exemple.fr");
+    await regler({ panne: true });
+    const r = await appel("/applications/cle", jeton, { application: "notion", cle: NOTION });
+    expect(r).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
   });
 
   it("une application déjà branchée ne se rebranche pas par-dessus", async () => {
@@ -91,28 +155,20 @@ describe("brancher une application à clé (26.4)", () => {
     expect((await appel("/applications/cle", jeton, { application: "notion", cle: NOTION })).statut).toBe(201);
     expect((await appel("/applications/cle", jeton, { application: "notion", cle: NOTION })).statut).toBe(400);
   });
-
-  it("l'interrupteur de la voie : fermé, en essai pour certains titulaires, ouvert", () => {
-    expect(clesPermises({}, "t_1")).toBe(false);
-    expect(clesPermises({ APPLICATIONS_CLE: "ferme" }, "t_1")).toBe(false);
-    expect(clesPermises({ APPLICATIONS_CLE: "essai", APPLICATIONS_CLE_TITULAIRES: "t_2, t_1" }, "t_1")).toBe(true);
-    expect(clesPermises({ APPLICATIONS_CLE: "essai", APPLICATIONS_CLE_TITULAIRES: "t_2" }, "t_1")).toBe(false);
-    expect(clesPermises({ APPLICATIONS_CLE: "ouvert" }, "t_1")).toBe(true);
-  });
 });
 
 describe("dans le sas", () => {
   it("Stripe : une lecture part seule, avec la clé du titulaire, et son résultat revient comme une donnée", async () => {
     const { jeton } = await inscrire("cle-stripe-lire@exemple.fr");
     await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE });
-    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await viderJournal();
     const r = await outil(jeton, "t_k-stripe__list_customers", { limit: 5 });
     expect(r.actions[0]).toMatchObject({ decision: "lu" });
     expect((await journal()).some((x) => x.hote === "api.stripe.com" && x.chemin === "/v1/customers")).toBe(true);
     // Le résultat est arrivé au modèle (le second appel au faux modèle le porte), jamais la clé.
-    const auModele = (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join();
-    expect(auModele).toContain("cus_ESSAI1");
-    expect(auModele).not.toContain("cle-essai-stripe");
+    const texte = await auModele();
+    expect(texte).toContain("cus_ESSAI1");
+    expect(texte).not.toContain("CleEssaiStripe1");
   });
 
   it("Notion : une recherche part seule ; une écriture est proposée, rien ne part ; une destruction aussi", async () => {
@@ -126,15 +182,15 @@ describe("dans le sas", () => {
     expect(genre("notion_delete_block")).toBe("engager");
     // Les actions écrites pour un écran (listes lues chez l'éditeur) ne sont pas offertes : seulement celles pour un agent.
     expect(outils.some((o) => o.nom === "createPage" || o.nom === "custom_api_call")).toBe(false);
-    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await viderJournal();
     expect((await outil(jeton, "t_k-notion__notion_search", { query: "ventes" })).actions[0]).toMatchObject({ decision: "lu" });
     const recherche = (await journal()).find((x) => x.hote === "api.notion.com" && x.chemin === "/v1/search");
     expect(JSON.parse(recherche!.corps)).toMatchObject({ query: "ventes" });
     // Le résultat arrive au modèle comme une donnée, ses noms masqués par la passerelle comme tout texte venu d'ailleurs.
-    const auModele = (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join();
-    expect(auModele).toContain("p_ventes");
-    expect(auModele).not.toContain("Ventes Genève");
-    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const texte = await auModele();
+    expect(texte).toContain("p_ventes");
+    expect(texte).not.toContain("Ventes Genève");
+    await viderJournal();
     expect((await outil(jeton, "t_k-notion__notion_create_page", { parent_page_id: "p_ventes", title: "Bilan" })).actions[0]).toMatchObject({ decision: "proposer" });
     expect((await outil(jeton, "t_k-notion__notion_delete_block", { block_id: "b1" })).actions[0]).toMatchObject({ decision: "proposer" });
     expect((await journal()).some((x) => x.hote === "api.notion.com")).toBe(false);
@@ -153,11 +209,24 @@ describe("dans le sas", () => {
     expect((await outil(jeton, "t_k-stripe__list_customers", {})).actions[0]).toMatchObject({ decision: "lu" });
   });
 
-  it("une panne chez l'éditeur pendant l'appel : rien n'est dit fait", async () => {
-    const { jeton } = await inscrire("cle-panne@exemple.fr");
+  it("un accès que la clé n'a pas : « accès refusé », la clé gardée, l'application toujours branchée", async () => {
+    const { jeton } = await inscrire("cle-interdit@exemple.fr");
+    await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE });
+    await regler({ interdit: true });
+    await viderJournal();
+    expect((await outil(jeton, "t_k-stripe__list_customers", {})).actions[0]).toMatchObject({ decision: "refuser" });
+    expect(await auModele()).toContain("application : accès refusé");
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-stripe")).toMatchObject({ etat: "actif" });
+  });
+
+  it("une panne chez l'éditeur pendant l'appel : l'issue est incertaine, le modèle ne réessaie pas", async () => {
+    const { jeton, titulaire } = await inscrire("cle-panne@exemple.fr");
     await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE });
     await regler({ panne: true });
+    await viderJournal();
     expect((await outil(jeton, "t_k-stripe__list_customers", {})).actions[0].decision).not.toBe("lu");
+    expect(await auModele()).toContain("Not confirmed: the provider did not answer, it may have been done. Do not retry");
+    expect(await dans(titulaire, async (m) => m.sql("SELECT valeur FROM compteurs WHERE nom = 'actions_incertaines'")[0]?.valeur)).toBe(1);
     expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-stripe")).toMatchObject({ etat: "actif" });
   });
 
@@ -168,19 +237,130 @@ describe("dans le sas", () => {
     expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
     expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-notion")).toMatchObject({ etat: "non_branche" });
   });
+});
 
-  it("la carte qui propose de connecter une application à clé ouvre la fenêtre de la clé", async () => {
-    const { jeton } = await inscrire("cle-carte@exemple.fr");
+describe("proposer de connecter", () => {
+  it("le chemin réel : le proposeur liste l'application à clé, le modèle la demande par son nom, la carte ouvre la fenêtre de la clé", async () => {
+    const { jeton, titulaire } = await inscrire("cle-carte@exemple.fr");
+    const description = await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposeur(m)?.description ?? "");
+    expect(description).toContain("k-notion (Notion: pages, databases, comments)");
+    expect(description).toContain("k-stripe (Stripe: ");
+    const r = await outil(jeton, "proposer_connexion", { service: "notion" });
+    expect(r.cartes).toContainEqual({ genre: "connexion", service: "k-notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", parCle: true });
+    // Une fois branchée, elle n'est plus proposée.
+    await appel("/applications/cle", jeton, { application: "notion", cle: NOTION });
+    expect(await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposeur(m)?.description ?? "")).not.toContain("k-notion");
+  });
+
+  it("en pause : la nouvelle liste à accepter d'abord, sans carte qui mènerait à la fenêtre de la clé", async () => {
+    const { jeton, titulaire } = await inscrire("cle-carte-pause@exemple.fr");
+    await appel("/applications/cle", jeton, { application: "notion", cle: NOTION });
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET etat = 'pause' WHERE id = 'k-notion'"));
+    const reponse = await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposerConnexion(m, "k-notion"));
+    expect(reponse).toContain("Notion changed its tools: the user must accept the new list first");
     const r = await outil(jeton, "proposer_connexion", { service: "k-notion" });
-    expect(r.cartes ?? r.actions).toBeDefined();
-    expect(JSON.stringify(r)).toContain('"parCle":true');
+    expect(r.cartes ?? []).toEqual([]);
+  });
+
+  it("la page d'utilisation nomme une application à clé et montre son logo, même retirée", async () => {
+    const { titulaire } = await inscrire("cle-utilisation@exemple.fr");
+    const u = await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, services) VALUES ('t-k', 'titulaire', 'standard', 'finie', 5, ?, ?)", Date.now(), JSON.stringify(["k-stripe"]));
+      return (await import("../src/titulaire/utilisation")).utilisation(m);
+    });
+    expect(u.services).toContainEqual(expect.objectContaining({ id: "k-stripe", nom: "Stripe", logo: "https://logos.composio.dev/api/stripe" }));
+  });
+
+  it("un spécialiste voit l'application à clé par son nom court", () => {
+    expect(servicePermis("k-stripe", ["stripe"])).toBe(true);
+    expect(servicePermis("k-notion", ["stripe"])).toBe(false);
+  });
+});
+
+describe("l'interrupteur et le catalogue", () => {
+  it("l'interrupteur de la voie : fermé, en essai pour certains titulaires, ouvert", () => {
+    expect(clesPermises({}, "t_1")).toBe(false);
+    expect(clesPermises({ APPLICATIONS_CLE: "ferme" }, "t_1")).toBe(false);
+    expect(clesPermises({ APPLICATIONS_CLE: "essai", APPLICATIONS_CLE_TITULAIRES: "t_2, t_1" }, "t_1")).toBe(true);
+    expect(clesPermises({ APPLICATIONS_CLE: "essai", APPLICATIONS_CLE_TITULAIRES: "t_2" }, "t_1")).toBe(false);
+    expect(clesPermises({ APPLICATIONS_CLE: "ouvert" }, "t_1")).toBe(true);
+  });
+
+  it("la voie fermée de bout en bout : le branchement refusé, les applications déjà branchées cachées", async () => {
+    const { jeton, titulaire } = await inscrire("cle-fermee@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "notion", cle: NOTION })).statut).toBe(201);
+    const fermer = (valeur: string | undefined) =>
+      dans(titulaire, async (m) => {
+        (m.env as { APPLICATIONS_CLE?: string }).APPLICATIONS_CLE = valeur;
+      });
+    await fermer("ferme");
+    try {
+      await viderJournal();
+      expect(await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE })).toMatchObject({ statut: 400, corps: { erreur: "application : fermée" } });
+      expect((await journal()).some((x) => x.hote === "api.stripe.com")).toBe(false);
+      const vu = await dans(titulaire, async (m) => {
+        const t = await import("../src/titulaire/tiers");
+        const appelTiers = await t.appeler(m, "t_k-notion__notion_search", { query: "ventes" }).then(() => "", (e: Error) => e.message);
+        return { ouvrir: t.ouvrir(m), outils: t.outilsTiers(m).length, proposeur: t.proposeur(m)?.description.includes("k-") ?? false, appel: appelTiers };
+      });
+      expect(vu).toEqual({ ouvrir: null, outils: 0, proposeur: false, appel: "outil tiers inconnu : serveur retiré" });
+      expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-notion")).toMatchObject({ etat: "hors_catalogue" });
+      expect((await journal()).some((x) => x.hote === "api.notion.com")).toBe(false);
+    } finally {
+      await fermer("ouvert");
+    }
+  });
+
+  it("le catalogue passe d'abord : Stripe et Notion à clé cachés tant que leur serveur officiel y est", async () => {
+    remettreDoublons();
+    try {
+      const { jeton, titulaire } = await inscrire("cle-catalogue@exemple.fr");
+      const ids = ((await appel("/outils", jeton)).corps as Json[]).map((x) => x.id);
+      expect(ids).toEqual(expect.arrayContaining(["stripe", "notion"]));
+      expect(ids.some((x) => x.startsWith("k-"))).toBe(false);
+      expect(await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposeur(m)?.description.includes("k-"))).toBe(false);
+      // Demandée par son nom ou par son id à clé : la carte est celle du serveur officiel.
+      for (const service of ["stripe", "k-stripe"]) {
+        const r = await outil(jeton, "proposer_connexion", { service });
+        expect(r.cartes).toContainEqual(expect.objectContaining({ service: "stripe" }));
+        expect(JSON.stringify(r.cartes)).not.toContain("parCle");
+      }
+      expect(await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE })).toMatchObject({ statut: 400, corps: { erreur: "application inconnue" } });
+      expect((await journal()).some((x) => x.hote === "api.stripe.com")).toBe(false);
+    } finally {
+      sortirDoublons();
+    }
   });
 });
 
 describe("le Worker d'applications", () => {
   it("garde les avis de licence des intégrations qu'il porte", async () => {
-    const licences = await (env as unknown as { APPLICATIONS_ESSAI: { licences(): Promise<string> } }).APPLICATIONS_ESSAI.licences();
+    const licences = await worker().licences();
     expect(licences).toContain("Copyright (c) 2020-2024 Activepieces Inc.");
     expect(licences).toContain("@notionhq/client");
+  });
+
+  it("tient lui-même la lecture seule de Stripe : une écriture demandée en direct est refusée, rien ne part", async () => {
+    const { outils } = await worker().outils({ application: "stripe" });
+    const ecriture = outils.find((o) => o.annotations?.readOnlyHint === false);
+    expect(ecriture).toBeDefined();
+    const refus = await worker()
+      .executer({ application: "stripe", action: ecriture!.nom, cle: STRIPE, arguments: {} })
+      .then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    expect(refus).toBe("outil tiers inconnu");
+    expect((await journal()).some((x) => x.hote === "api.stripe.com")).toBe(false);
+    // Une lecture passe.
+    expect(await worker().executer({ application: "stripe", action: "list_customers", cle: STRIPE, arguments: {} })).toMatchObject({ erreur: false });
+  });
+
+  it("refuse un identifiant piégé avant tout appel : il irait tel quel dans le chemin", async () => {
+    for (const database_id of ["../comments#", "abc/../../v1/users", "abc?x=1", "abc def"]) {
+      const r = await worker().executer({ application: "notion", action: "notion_query_database", cle: NOTION, arguments: { database_id } });
+      expect(r).toEqual({ texte: "champ database_id : identifiant invalide", erreur: true });
+    }
+    expect((await journal()).some((x) => x.hote === "api.notion.com")).toBe(false);
   });
 });

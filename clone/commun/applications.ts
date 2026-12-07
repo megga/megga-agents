@@ -9,6 +9,8 @@ import type { OutilTiers, ReponseTiers } from "./tiers";
 export interface ChampCle {
   nom: string;
   secret: boolean;
+  /** La forme que la valeur doit avoir, en plus de la règle commune (cleValide). */
+  forme?: RegExp;
 }
 
 /** Une application à clé du catalogue de MEGGA. */
@@ -27,6 +29,8 @@ export interface ApplicationCle {
   lectureSeule?: boolean;
   /** Le nom court de son logo officiel. */
   logo: string;
+  /** Les seuls hôtes que son intégration peut joindre, en https : le Worker d'applications refuse tout le reste. */
+  hotes: string[];
 }
 
 /** Les Workers d'applications. Un par famille, chacun sous la limite de taille d'un Worker. */
@@ -40,10 +44,12 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     nom: "Stripe",
     famille: "a",
     genreCle: "SECRET_TEXT",
-    champs: [{ nom: "secret_text", secret: true }],
+    // Seulement une clé restreinte (rk_) : ses droits se règlent chez Stripe. Une clé secrète (sk_) ouvre tout le compte.
+    champs: [{ nom: "secret_text", secret: true, forme: /^rk_(test|live)_[A-Za-z0-9]+$/ }],
     sujet: "payments, customers, invoices, subscriptions (read only)",
     lectureSeule: true,
     logo: "stripe",
+    hotes: ["api.stripe.com", "files.stripe.com"],
   },
   {
     id: "notion",
@@ -53,6 +59,7 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     champs: [{ nom: "accessToken", secret: true }],
     sujet: "pages, databases, comments",
     logo: "notion",
+    hotes: ["api.notion.com"],
   },
 ];
 
@@ -61,12 +68,19 @@ export const applicationCle = (id: string): ApplicationCle | undefined => APPLIC
 /** La clé d'un titulaire pour une application : la valeur de chaque champ. Jamais journalisée, jamais vue du modèle. */
 export type Cle = Record<string, string>;
 
-/** Une clé bien formée pour cette application : exactement ses champs, chacun un texte court sans espace ni contrôle. */
+/**
+ * Une clé bien formée pour cette application : exactement ses champs, chacun de 8 à 500 lettres, chiffres, « _ » ou « - »,
+ * et de la forme que l'application demande. Rien qui s'échappe dans un texte (guillemet, barre oblique inverse) : la clé
+ * se retrouve alors telle quelle dans un message, où sansCle (applications/src/moteur.ts) la masque.
+ */
 export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
   if (!cle || typeof cle !== "object" || Array.isArray(cle)) return false;
   const c = cle as Record<string, unknown>;
   if (Object.keys(c).length !== a.champs.length) return false;
-  return a.champs.every((x) => typeof c[x.nom] === "string" && /^[\x21-\x7e]{8,500}$/.test(c[x.nom] as string));
+  return a.champs.every((x) => {
+    const v = c[x.nom];
+    return typeof v === "string" && /^[A-Za-z0-9_-]{8,500}$/.test(v) && (!x.forme || x.forme.test(v));
+  });
 }
 
 /** Ce qu'un Worker d'applications sait faire, par RPC ; seul le relais l'appelle. */

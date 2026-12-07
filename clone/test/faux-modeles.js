@@ -1473,12 +1473,16 @@ function faussesApplis(url, methode, corps, entetes) {
 }
 
 // ---------- De faux Stripe et Notion (sous-lot 26.4) : les applications à clé, appelées par le Worker d'applications ----------
-// Réglable depuis les essais (/__applications) : une clé retirée chez l'éditeur, une panne.
-const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_cle-essai-stripe", "api.notion.com": "ntn_cle-essai-notion" };
-let applis = { retiree: false, panne: false };
+// Réglable depuis les essais (/__applications) : une clé retirée chez l'éditeur, un accès que la clé n'a pas, une panne.
+const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.notion.com": "ntn_cle-essai-notion" };
+const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false };
+let applis = { ...APPLIS_DEFAUT };
 function faussesApplicationsCle(url, methode, entetes) {
   const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
   if (applis.panne) return json({ error: { message: "panne" } }, 502);
+  if (applis.interdit && cle === CLES_APPLICATIONS[url.host]) {
+    return url.host === "api.stripe.com" ? json({ error: { type: "invalid_request_error", message: "The provided key does not have the required permissions." } }, 403) : json({ object: "error", status: 403, code: "restricted_resource", message: "Insufficient permissions." }, 403);
+  }
   if (applis.retiree || cle !== CLES_APPLICATIONS[url.host]) {
     // Comme Stripe : le message de refus reprend un bout de la clé.
     return url.host === "api.stripe.com" ? json({ error: { type: "invalid_request_error", message: `Invalid API Key provided: ${cle.slice(0, 12)}****` } }, 401) : json({ object: "error", status: 401, code: "unauthorized", message: "API token is invalid." }, 401);
@@ -1500,7 +1504,7 @@ export default {
     const url = new URL(requete.url);
     if (url.pathname === "/__applications" && requete.method === "POST") {
       const d = await requete.json();
-      applis = d.defaut ? { retiree: false, panne: false } : { ...applis, ...d };
+      applis = d.defaut ? { ...APPLIS_DEFAUT } : { ...applis, ...d };
       return json(applis);
     }
     if (url.pathname === "/__composio" && requete.method === "POST") {
