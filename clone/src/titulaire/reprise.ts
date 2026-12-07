@@ -35,6 +35,7 @@ import { type EtatBoucle, type Lu, type ResultatTache, texteDe, TOURS_MAX } from
 import type { Carte } from "./outils";
 import { QUESTION_MS } from "./question";
 import { etape } from "./trace";
+import * as workflows from "./workflows";
 
 export const REPRISES_MAX = 3;
 export const TOURS_RENDUS = 2;
@@ -227,7 +228,10 @@ function abandonnerSiAttend(m: Magasin, tache: string, raison: string): boolean 
  * au moins un oui, ou une connexion attendue faite entre-temps. Rejouable : une reprise déjà prête ne l'est pas deux fois
  * (double « oui », validation en lot). `envoi` : un « oui » dont le mail attend dans sa fenêtre d'annulation.
  */
-export function apresDecision(m: Magasin, tache: string, envoi?: { item: number; episode: number }): Promise<void> {
+export async function apresDecision(m: Magasin, tache: string, envoi?: { item: number; episode: number }): Promise<void> {
+  // Un workflow en pause sur cette proposition (workflows.ts) : prêt, repris par l'alarme, après le départ du mail de ce « oui »
+  // s'il attend dans sa fenêtre. Il ne fait jamais échouer la suite.
+  await workflows.apresDecision(m, tache, envoi);
   return sansEchec(m, async () => {
     const r = racine(m, tache);
     if (!r) return;
@@ -457,12 +461,15 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
     const tache = (JSON.parse(e.donnees) as { tache?: unknown }).tache;
     if (typeof tache === "string") abandonner(m, tache, raison);
   }
+  // Les reprises des workflows (workflows.ts) : abandonnées de même.
+  workflows.abandonnerDues(m, raison, maintenant);
 }
 
 /** La nuit : une reprise échue est abandonnée ; celles closes depuis 30 jours sont effacées. */
 export function purger(m: Magasin, maintenant = Date.now()): void {
   m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete') AND expire_le <= ?", maintenant);
   m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee', 'en_cours') AND expire_le < ?", maintenant - 30 * 86_400_000);
+  workflows.purger(m, maintenant);
 }
 
 /** Un fil qui porte un appel « confier » à cet agent (le format de la passerelle : on y cherche l'appel seul). */

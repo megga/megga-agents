@@ -29,14 +29,15 @@ function temps(t) {
 
 // Un seuil fixe dépend de la machine (la CI est plusieurs fois plus lente qu'un poste) : on mesure la forme du coût. Un
 // texte quatre fois plus long coûte environ quatre fois plus en temps linéaire, seize fois en temps quadratique ; et 1 Mo
-// reste sous une seconde, même sur une machine lente.
+// reste sous une seconde, même sur une machine lente. Le seuil de 12 laisse passer le bruit d'une mesure de quelques
+// millisecondes (un rapport de 9 vu en CI le 07.12.2026) et arrête toujours le temps quadratique.
 test("1 Mo masqué en temps linéaire, quel qu'il soit", () => {
   for (const [nom, t] of Object.entries(pieges)) {
     sansFournisseur(t.slice(0, 1000)); // l'expression compilée une fois
     const quart = temps(t.slice(0, t.length / 4));
     const entier = temps(t);
     assert.ok(entier < 1000, `${nom} : ${entier.toFixed(1)} ms`);
-    assert.ok(entier < 8 * Math.max(quart, 1), `${nom} : ${quart.toFixed(1)} ms pour un quart, ${entier.toFixed(1)} ms pour le tout`);
+    assert.ok(entier < 12 * Math.max(quart, 1), `${nom} : ${quart.toFixed(1)} ms pour un quart, ${entier.toFixed(1)} ms pour le tout`);
   }
 });
 

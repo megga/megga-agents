@@ -81,6 +81,7 @@ import * as validation from "./validation";
 import * as regles from "./regles";
 import * as routines from "./routines";
 import * as routinesProposees from "./routines-proposees";
+import * as workflows from "./workflows";
 import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
@@ -1248,7 +1249,7 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Arrêter une demande, hors de la file (elle attendrait la fin de la tâche qu'elle veut arrêter) : la tâche qui tourne si
    * c'est elle (elle s'arrête au prochain point de contrôle) ; sinon, la reprise qu'elle attend est abandonnée. Les mails
-   * qu'elle a envoyés seuls, encore dans leur fenêtre, sont annulés. null : ni l'une ni l'autre.
+   * qu'elle a envoyés seuls, encore dans leur fenêtre, sont annulés. Un workflow d'un spécialiste s'arrête de même. null : rien à arrêter.
    */
   async arreterTache(tache: string): Promise<{ etat: "arretee" | "abandonnee"; annules: number } | null> {
     const m = this.m;
@@ -1258,6 +1259,9 @@ export class Titulaire extends DurableObject<Env> {
     const racine = arret.racineDe(m, tache);
     if (!racine) return null;
     if (m.enCours?.tache === racine) return { etat: "arretee", annules: await this.arreterEnCours(racine) };
+    // Un workflow d'un spécialiste (workflows.ts) : arrêté au prochain point de contrôle, ou abandonné s'il attend.
+    const wf = workflows.arreter(m, racine);
+    if (wf) return { etat: wf, annules: await arret.annulerEnvois(m, racine) };
     const attend = m.sql<{ etat: string }>("SELECT etat FROM reprises WHERE tache = ? AND etat IN ('attend', 'prete')", racine)[0];
     if (!attend) return null;
     reprise.abandonner(m, racine, "arret");
@@ -2079,7 +2083,8 @@ export class Titulaire extends DurableObject<Env> {
     this.m.titulaire;
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), etapes: trace.exporter(this.m) };
+    // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré.
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
@@ -2240,6 +2245,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "outils") await this.enSerie(() => tiers.vectoriserOutils(m)).catch(() => this.reprendre(e.genre, donnees));
       // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
       else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
+      // La reprise d'un workflow d'un spécialiste (workflows.ts) : jamais rejouée après une panne.
+      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id), typeof donnees.episode === "number" ? donnees.episode : undefined)).catch(() => m.compter("workflows_pannes"));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));
