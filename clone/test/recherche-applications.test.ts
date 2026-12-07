@@ -10,7 +10,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APPLICATIONS_CLE } from "../commun/applications";
-import { APPLICATIONS_BOUTON, chercherApplication, normaliser, type ApplicationBouton, type Sources } from "../commun/recherche-applications";
+import { APPLICATIONS_BOUTON, chercherApplication, demande, normaliser, texteDeRecherche, type ApplicationBouton, type Sources } from "../commun/recherche-applications";
 import { CATALOGUE } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
@@ -118,6 +118,41 @@ describe("la recherche par nom (fonction pure)", () => {
     expect(voie("Notion", { catalogue: CATALOGUE, cles: [], bouton: null })).toBe("catalogue:notion");
   });
 
+  it("le préfixe d'id choisit sa voie : « k- » jamais un bouton, « c- » jamais une clé ; le catalogue passe d'abord", () => {
+    const catalogue = CATALOGUE.filter((c) => !["stripe", "notion"].includes(c.id));
+    const s: Sources = { catalogue, cles: APPLICATIONS_CLE, bouton: JEU };
+    expect(voie("k-hubspot", s)).toBe("aucune");
+    expect(voie("c-stripe", s)).toBe("aucune");
+    expect(voie("k-stripe", s)).toBe("cle:stripe");
+    expect(voie("c-hubspot", s)).toBe("bouton:hubspot");
+    expect(voie("c-notion", sansCles())).toBe("catalogue:notion");
+    expect(voie("k-notion", { catalogue: CATALOGUE, cles: APPLICATIONS_CLE, bouton: JEU })).toBe("catalogue:notion");
+  });
+
+  it("une parenthèse finale est retirée avant la recherche", () => {
+    const s = sansCles();
+    expect(voie("Bexio (CH)", s)).toBe("bouton:bexio");
+    expect(voie("Hub Spot (EU)", s)).toBe("bouton:hubspot");
+    expect(voie("Zeta CRM (zeta_crm)", s)).toBe("choix:Zeta CRM (zeta_crm)|Zeta CRM (zetacrm)");
+    for (const texte of ["(bexio)", "Bexio (CH", "Bexio (a (b))"]) expect(voie(texte, s), texte).toBe("aucune");
+  });
+
+  it("la recherche en direct ne reçoit qu'un texte qui a la tête d'un nom d'application", () => {
+    const t = (x: string) => {
+      const d = demande(x);
+      return d ? texteDeRecherche(d) : "refusée";
+    };
+    expect(t("Notes")).toBe("notes");
+    expect(t("monday.com")).toBe("monday");
+    expect(t("Zoho CRM Plus")).toBe("zoho crm plus");
+    expect(t("Zoho CRM (EU)")).toBe("zoho crm");
+    expect(t("c-notes")).toBe("notes");
+    // Plus de trois mots, plus de 40 caractères, une suite de trois chiffres, une application à clé : rien ne part.
+    for (const x of ["envoie la facture à Acme", "facture 12345", "client 0791234567", "Zoho CRM Plus Suite", "a".repeat(41), "k-notes"]) expect(t(x), x).toBeNull();
+    // Un « @ » n'est pas même une demande.
+    expect(t("ada@exemple.ch")).toBe("refusée");
+  });
+
   it("la copie gardée dans le dépôt est lisible, et chaque entrée a un nom court valable", () => {
     for (const a of APPLICATIONS_BOUTON) expect(a.slug).toMatch(/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/);
   });
@@ -204,6 +239,20 @@ describe("proposer de connecter une application par son nom", () => {
     expect(await chezFournisseur()).toEqual(["GET /toolkits"]);
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     for (const service of ["../bexio", "bexio?x=1", "<script>"]) expect((await message(jeton, { service })).cartes).toBeUndefined();
+    expect(await chezFournisseur()).toEqual([]);
+  });
+
+  it("un texte qui n'a pas la tête d'un nom d'application ne part pas chez le fournisseur ; « k- » ne pose jamais la carte d'un bouton", async () => {
+    const { jeton } = await inscrire("recherche-tete@exemple.fr");
+    for (const service of ["facture du client 12345", "envoie la facture à Acme SA", "k-inconnue"]) {
+      const r = await message(jeton, { service });
+      expect(r.actions[0], service).toMatchObject({ outil: "proposer_connexion", decision: "refuser" });
+      expect(r.cartes, service).toBeUndefined();
+    }
+    expect((await message(jeton, { service: "k-hubspot" })).cartes).toBeUndefined();
+    expect(await chezFournisseur()).toEqual([]);
+    // Un nom suivi d'une parenthèse : la carte de l'application, sans appel.
+    expect((await message(jeton, { service: "Bexio (CH)" })).cartes).toEqual([expect.objectContaining({ service: "c-bexio", nom: "Bexio" })]);
     expect(await chezFournisseur()).toEqual([]);
   });
 

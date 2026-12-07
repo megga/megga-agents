@@ -872,3 +872,134 @@ describe("l'adresse du service dans la clé (famille b)", () => {
     for (const c of LOT_B) expect(CATALOGUE.some((s) => s.id === c.id)).toBe(false);
   });
 });
+
+// ---------- Ce que la relecture de la PR 385 a relevé : chaque cas échoue sans sa correction ----------
+const workerSortie = () => (env as unknown as { APPLICATIONS_ESSAI_SORTIE: ApplicationsRpc }).APPLICATIONS_ESSAI_SORTIE;
+const message = (p: Promise<unknown>) =>
+  p.then(
+    () => "",
+    (e: Error) => e.message,
+  );
+
+describe("un 401 qui ne dit pas que la clé est perdue", () => {
+  it("une écriture refusée (401) à une clé WooCommerce en lecture seule : accès refusé, la clé n'est pas à rebrancher ; un 401 sur une lecture l'est toujours", async () => {
+    await regler({ ecritureRefusee: true });
+    expect(await message(workerB().executer({ application: "woocommerce", action: "create_order_refund", cle: WOO, arguments: { order_id: 501, amount: "10.00" } }))).toBe("application : accès refusé");
+    // La même clé lit toujours.
+    expect(await workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: {} })).toMatchObject({ erreur: false });
+    await regler({ ecritureRefusee: false, retiree: true });
+    expect(await message(workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: {} }))).toBe("application : connexion à refaire");
+  });
+});
+
+describe("Odoo : les modèles qui gardent des secrets ou la configuration", () => {
+  const PIEGES_MODELE = [
+    "ir.config_parameter",
+    "ir.mail_server",
+    "ir.attachment",
+    "fetchmail.server",
+    "payment.provider",
+    "res.users.apikeys",
+    "res.users.apikeys.description",
+    "auth.oauth.provider",
+    "res.config.settings",
+    "base.module.update",
+    "bus.bus",
+    "iap.account",
+    "IR.CONFIG_PARAMETER",
+    " ir.config_parameter",
+    "res.partner,ir.config_parameter",
+    "res.partner'",
+    "res..partner",
+    "",
+    42,
+  ];
+  const ACTIONS: [string, Json][] = [
+    ["odoo_search_records", {}],
+    ["odoo_get_records", { ids: [1] }],
+    ["odoo_count_records", {}],
+    ["odoo_call_method", { method: "search_read" }],
+    ["odoo_update_records", { ids: [1], values: "{}" }],
+  ];
+
+  it("refusés pour toute action qui prend un modèle, avant tout appel ; un modèle ordinaire passe", async () => {
+    for (const [action, autres] of ACTIONS)
+      for (const model of PIEGES_MODELE) {
+        const r = await workerB().executer({ application: "odoo", action, cle: ODOO, arguments: { model, ...autres } });
+        expect(r, `${action} ${model}`).toEqual({ texte: "model not allowed", erreur: true });
+      }
+    expect(await horsModeles()).toEqual([]);
+    const r = await workerB().executer({ application: "odoo", action: "odoo_search_records", cle: ODOO, arguments: { model: "res.partner" } });
+    expect(r.erreur).toBe(false);
+    expect(r.texte).toContain("PARTENAIRE_ESSAI_ODOO");
+  });
+});
+
+describe("la clé en Basic ne revient jamais", () => {
+  it("un éditeur qui recopie l'en-tête reçu dans son erreur (WooCommerce, Close) : le base64 de la clé est masqué", async () => {
+    await regler({ echo: true });
+    const close = LOT.find((x) => x.id === "close")!;
+    const cas: [string, Promise<{ texte: string }>, string][] = [
+      ["woocommerce", workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: {} }), btoa(`${WOO.consumerKey}:${WOO.consumerSecret}`)],
+      ["close", worker().executer({ application: "close", action: "list_lead_statuses", cle: close.cle, arguments: {} }), btoa(`${close.cle.secret_text}:`)],
+    ];
+    for (const [id, p, b64] of cas) {
+      const { texte } = await p;
+      // L'en-tête est bien revenu dans l'erreur : sans le masquage, la clé passerait.
+      expect(texte, id).toContain("received Authorization: Basic [clé]");
+      expect(texte, id).not.toContain(b64.replace(/=+$/, ""));
+      expect(texte, id).not.toContain(b64.slice(4, 24));
+    }
+  });
+});
+
+describe("les vérifications sans réponse ont leur plafond", () => {
+  it("une redirection reçue par la vérification (WooCommerce) : injoignable, pas un refus ; rien ne part vers l'autre hôte", async () => {
+    const { jeton, titulaire } = await inscrire("cle-verif-redirection@exemple.fr");
+    await regler({ redirection: { de: "boutique.exemple-client.ch", vers: "https://boutique.autre-client.ch/wp-json/wc/v3/products" } });
+    expect(await appel("/applications/cle", jeton, { application: "woocommerce", cle: WOO })).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    expect((await horsModeles()).map((x) => x.hote)).not.toContain("boutique.autre-client.ch");
+    const [refusees, injoignables] = await dans(titulaire, async (m) => [m.reglage("cles_refusees_le"), m.reglage("cles_injoignables_le")]);
+    expect(refusees).toBeNull();
+    expect(JSON.parse(injoignables!)).toHaveLength(1);
+  });
+
+  it("au-delà de 30 vérifications sans réponse en 24 h : la suivante ne part plus ; celles d'hier ne comptent plus", async () => {
+    const { jeton, titulaire } = await inscrire("cle-verif-plafond@exemple.fr");
+    await regler({ panne: true });
+    expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: WOO })).statut).toBe(502);
+    expect(await dans(titulaire, async (m) => JSON.parse(m.reglage("cles_injoignables_le")!).length)).toBe(1);
+    await dans(titulaire, async (m) => m.poser("cles_injoignables_le", JSON.stringify(Array(30).fill(Date.now()))));
+    await viderJournal();
+    expect(await appel("/applications/cle", jeton, { application: "woocommerce", cle: WOO })).toMatchObject({ statut: 429, corps: { erreur: "trop d'essais : réessayez demain" } });
+    expect(await horsModeles()).toEqual([]);
+    await regler({ panne: false });
+    await dans(titulaire, async (m) => m.poser("cles_injoignables_le", JSON.stringify(Array(30).fill(Date.now() - 86_400_001))));
+    expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: WOO })).statut).toBe(201);
+  });
+});
+
+// Un Worker bâti comme la famille « b », avec une fausse intégration qui tente de sortir hors du filtre (test/applications-sortie.ts).
+describe("le filtre de sortie face à une intégration qui tente d'en sortir", () => {
+  const par = (action: string, url = "") => workerSortie().executer({ application: "odoo", action, cle: ODOO, arguments: { url } });
+
+  it("node:https (le chemin d'Odoo) vers un hôte absent de la clé de l'appel : refusé, rien n'y arrive ; vers l'hôte de la clé : il passe", async () => {
+    const refus = await par("par_https", "https://boutique.autre-client.ch/wp-json/wc/v3/orders");
+    expect(JSON.parse(refus.texte).r).toMatch(/^erreur .*sortie refusée/);
+    expect(JSON.parse((await par("par_https", "https://odoo.exemple.ch/xmlrpc/2/common")).texte).r).toBe("statut 404");
+    expect((await horsModeles()).map((x) => x.hote)).toEqual(["odoo.exemple.ch"]);
+  });
+
+  it("une redirection suivie par l'intégration elle-même : la requête vers l'autre hôte est refusée par le filtre", async () => {
+    await regler({ redirection: { de: "odoo.exemple.ch", vers: "https://boutique.autre-client.ch/wp-json/wc/v3/orders" } });
+    const r = JSON.parse((await par("suivre", "https://odoo.exemple.ch/xmlrpc/2/common")).texte).r as string[];
+    expect(r).toEqual(["statut 302", "erreur sortie refusée"]);
+    expect((await horsModeles()).map((x) => x.hote)).toEqual(["odoo.exemple.ch"]);
+  });
+
+  it("remplacer globalThis.fetch : refusé, le filtre reste en place", async () => {
+    expect(JSON.parse((await par("remplacer")).texte)).toEqual({ remplace: false, erreur: "TypeError" });
+    expect(JSON.parse((await par("par_https", "https://boutique.autre-client.ch/")).texte).r).toMatch(/sortie refusée/);
+    expect(await horsModeles()).toEqual([]);
+  });
+});

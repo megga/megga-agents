@@ -47,6 +47,17 @@ export interface ApplicationCle {
    * qui porte cette clé seulement (applications/src/creer.ts). Ce champ est de la sorte « adresse ».
    */
   hoteDe?: string;
+  /**
+   * La clé part aussi en « Basic » (base64 de « utilisateur:mot de passe ») : les deux champs que l'intégration y met, le mot
+   * de passe absent quand elle envoie « clé: » (Close). sansCle (applications/src/moteur.ts) masque aussi cette forme.
+   */
+  basic?: { utilisateur: string; motDePasse?: string };
+  /**
+   * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, et les modèles jamais permis, quelle que soit
+   * l'action (« ir.* » : tout ce qui commence par « ir. »). Le Worker d'applications refuse aussi toute valeur qui n'a pas la
+   * forme d'un nom de modèle (modelePermis).
+   */
+  modeles?: { champ: string; refuses: readonly string[] };
 }
 
 /**
@@ -125,6 +136,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     sujet: "sales CRM leads, contacts, opportunities, tasks, calls, emails",
     logo: "close",
     hotes: ["api.close.com"],
+    // La piece l'envoie en Basic, la clé comme utilisateur, sans mot de passe (« clé: »).
+    basic: { utilisateur: "secret_text" },
   },
   {
     id: "folk",
@@ -199,6 +212,12 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     logo: "odoo",
     hotes: [],
     hoteDe: "base_url",
+    // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion)
+    // ou la configuration du serveur : jamais lus ni écrits par le modèle, même avec une clé d'administrateur.
+    modeles: {
+      champ: "model",
+      refuses: ["ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*"],
+    },
   },
   {
     id: "woocommerce",
@@ -215,6 +234,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     logo: "woocommerce",
     hotes: [],
     hoteDe: "baseUrl",
+    // La piece envoie « consumerKey:consumerSecret » en Basic.
+    basic: { utilisateur: "consumerKey", motDePasse: "consumerSecret" },
   },
 ];
 
@@ -276,6 +297,19 @@ export function adresseSure(v: unknown): string | null {
   if (SUFFIXES_REFUSES.some((s) => hote === s || hote.endsWith(`.${s}`))) return null;
   if (chemin.split("/").some((s) => s === "." || s === "..")) return null;
   return `https://${hote}${chemin}`;
+}
+
+/** La forme d'un nom de modèle Odoo : des minuscules, des chiffres, « _ », séparés par des points. 128 caractères au plus. */
+const NOM_MODELE = /^(?=.{1,128}$)[a-z0-9_]+(\.[a-z0-9_]+)*$/;
+
+/**
+ * Un nom de modèle que le modèle de langue peut viser (ApplicationCle.modeles) : de la forme d'un nom de modèle, hors des
+ * modèles refusés. Une entrée finie par « * » refuse tout ce qui commence par ce qui la précède.
+ */
+export function modelePermis(a: ApplicationCle, v: unknown): boolean {
+  if (!a.modeles) return true;
+  if (typeof v !== "string" || !NOM_MODELE.test(v)) return false;
+  return !a.modeles.refuses.some((r) => (r.endsWith("*") ? v.startsWith(r.slice(0, -1)) : v === r));
 }
 
 /** L'hôte d'une adresse sûre (adresseSure), ou null. */

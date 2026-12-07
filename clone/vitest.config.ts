@@ -51,6 +51,8 @@ export default defineConfig(async () => ({
           // Pour les essais seulement : le Worker d'applications à clé, joint en direct (ses avis de licence).
           APPLICATIONS_ESSAI: { name: "megga-clone-applications-a", entrypoint: "Applications" },
           APPLICATIONS_ESSAI_B: { name: "megga-clone-applications-b", entrypoint: "Applications" },
+          // Un Worker bâti comme la famille « b », avec une fausse intégration qui tente de sortir hors du filtre (test/applications-sortie.ts).
+          APPLICATIONS_ESSAI_SORTIE: { name: "megga-clone-applications-sortie", entrypoint: "Applications" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
@@ -148,6 +150,14 @@ export default defineConfig(async () => ({
             name: "megga-clone-applications-b",
             modules: true,
             scriptPath: "./.essai/applications-b/b.js",
+            ...COMPAT,
+            outboundService: "faux-modeles",
+          },
+          {
+            // Le même filtre de sortie que la famille « b », face à une fausse intégration (test/applications-sortie.ts).
+            name: "megga-clone-applications-sortie",
+            modules: true,
+            scriptPath: "./.essai/applications-sortie/index.js",
             ...COMPAT,
             outboundService: "faux-modeles",
           },

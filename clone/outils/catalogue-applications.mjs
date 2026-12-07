@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // La copie du catalogue des applications à bouton (docs/clone-agent/27-applications-a-cle.md, « La recherche par nom ») :
 // commun/applications-bouton.json, lue par la recherche par nom du clone (commun/recherche-applications.ts). Elle garde,
-// pour chaque application dont Composio gère la connexion (composio_managed_auth_schemes non vide), son nom court et son
+// pour chaque application dont le fournisseur de connexions gère la connexion (composio_managed_auth_schemes non vide), son nom court et son
 // nom ; les autres n'y entrent pas (le relais les refuserait au branchement). Rien d'autre : ni logo, ni description.
 //
-// À lancer par Julien, avec la clé du projet Composio de MEGGA dans CLE_CATALOGUE_APPLICATIONS, jamais écrite ni affichée :
+// À lancer par Julien, avec la clé du projet de MEGGA chez le fournisseur de connexions dans CLE_CATALOGUE_APPLICATIONS, jamais écrite ni affichée :
 //   CLE_CATALOGUE_APPLICATIONS=… node outils/catalogue-applications.mjs
 // Lu page par page (GET /toolkits de l'API v3.1). Une application dont la liste ne dit pas comment elle se connecte est relue
 // seule (GET /toolkits/<nom court>). Le fichier est réécrit en entier, trié, une application par ligne : le diff se relit.

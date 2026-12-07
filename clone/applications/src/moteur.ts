@@ -2,7 +2,7 @@
 // intégrations libres (licence MIT, applications/LICENCES.md) avec la clé que le relais lui passe pour un seul appel. Il ne
 // garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
 
-import type { ApplicationCle, Cle } from "../../commun/applications";
+import { modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 
 /** Ce qu'une intégration expose, au plus juste : ses actions et sa connexion. */
@@ -133,18 +133,38 @@ function valeurAuth(a: ApplicationCle, cle: Cle): unknown {
 /** La clé telle que la vérification de l'intégration la lit : le secret seul, ou ses champs. */
 const valeurVerifiee = (a: ApplicationCle, cle: Cle): unknown => (a.genreCle === "SECRET_TEXT" ? cle[a.champs[0].nom] : { ...cle });
 
+/** Le base64 d'un texte en lettres sûres (cleValide), sans le « = » final : il se retrouve aussi dans la forme complétée. */
+const base64 = (t: string) => btoa(t).replace(/=+$/, "");
+
 /**
- * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. Chaque valeur secrète est cherchée
- * telle quelle (un texte, jamais une expression régulière : « . » et « : » n'y ont pas de sens) et encodée pour une adresse
- * (le « : » d'une clé DeepL y devient « %3A »). Un champ à choix (le plan DeepL) n'est pas secret, ni masqué.
+ * Les formes sous lesquelles la clé peut revenir : chaque valeur secrète telle quelle et encodée pour une adresse (le « : »
+ * d'une clé DeepL y devient « %3A ») ; pour une application qui l'envoie en Basic (ApplicationCle.basic), le base64 de
+ * « utilisateur:mot de passe » tel que l'intégration le pose (« clé: » sans mot de passe), et encodé pour une adresse. Un
+ * champ à choix (le plan DeepL) n'est pas secret, ni masqué.
+ */
+function formesDeLaCle(cle: Cle, a: ApplicationCle): string[] {
+  const l: string[] = [];
+  for (const c of a.champs) {
+    const v = cle[c.nom];
+    if (c.secret && typeof v === "string" && v.length >= 8) l.push(v, encodeURIComponent(v));
+  }
+  if (a.basic) {
+    const u = cle[a.basic.utilisateur] ?? "";
+    const mdp = a.basic.motDePasse ? (cle[a.basic.motDePasse] ?? "") : "";
+    const b = base64(`${u}:${mdp}`);
+    if (b.length >= 8) l.push(b, encodeURIComponent(b));
+  }
+  // Les plus longues d'abord : une forme qui en contient une autre est masquée entière.
+  return [...new Set(l)].sort((x, y) => y.length - x.length);
+}
+
+/**
+ * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. Chaque forme (formesDeLaCle) est
+ * cherchée telle quelle, un texte, jamais une expression régulière : « . », « : » et « + » n'y ont pas de sens.
  */
 function sansCle(t: string, cle: Cle, a: ApplicationCle): string {
   let x = t;
-  for (const c of a.champs) {
-    const v = cle[c.nom];
-    if (!c.secret || typeof v !== "string" || v.length < 8) continue;
-    for (const forme of new Set([v, encodeURIComponent(v)])) x = x.split(forme).join("[clé]");
-  }
+  for (const forme of formesDeLaCle(cle, a)) x = x.split(forme).join("[clé]");
   return x;
 }
 
@@ -162,7 +182,8 @@ export async function verifier(i: Integration, a: ApplicationCle, cle: Cle): Pro
     return (await avecDelai(auth.validate({ auth: valeurVerifiee(a, cle), server: SERVEUR }), 20_000)).valid === true;
   } catch (x) {
     const statut = statutDe(x);
-    if ((x as Error)?.message === "délai" || (statut === undefined && coupure(x)) || (statut !== undefined && statut >= 500)) throw new Error("application : injoignable");
+    // Une redirection (3xx) n'est pas un refus de la clé : la sortie ne la suit pas, l'éditeur n'a pas répondu à la question.
+    if ((x as Error)?.message === "délai" || (statut === undefined && coupure(x)) || (statut !== undefined && (statut >= 500 || (statut >= 300 && statut < 400)))) throw new Error("application : injoignable");
     return false;
   }
 }
@@ -196,14 +217,16 @@ const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
 /**
  * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id » ou « …_id »)
  * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
- * (notion_query_database), et « ../comments# » y changerait la requête.
+ * (notion_query_database), et « ../comments# » y changerait la requête. Un nom de modèle libre (ApplicationCle.modeles,
+ * Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur, quelle que soit l'action.
  */
-function arguments_(a: Action, e: Record<string, unknown>): Record<string, unknown> {
+function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(e)) {
     const p = props[k];
     if (!p) continue;
+    if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
     if ((p.type === "SHORT_TEXT" || p.type === "LONG_TEXT") && (k === "id" || k.endsWith("_id")) && typeof v === "string" && !IDENTIFIANT.test(v)) throw new Error(`champ ${k} : identifiant invalide`);
     if ((p.type === "JSON" || p.type === "OBJECT") && typeof v === "string") {
       try {
@@ -267,7 +290,7 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   if (a.lectureSeule && action.classification !== "READ" && action.classification !== "SEARCH") throw new Error("outil tiers inconnu");
   let props: Record<string, unknown>;
   try {
-    props = arguments_(action, e);
+    props = arguments_(action, a, e);
   } catch (x) {
     return { texte: (x as Error).message, erreur: true };
   }
@@ -283,7 +306,11 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire. Une erreur
     // sans statut propre après une panne vue par la sortie : incertaine aussi.
     if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)) throw new Error("incertain : l'application n'a pas répondu");
-    // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé.
+    // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé. Un 401 qui ne vient
+    // que de la sortie (l'intégration a perdu le statut) après une écriture n'efface pas la clé : WooCommerce répond 401 à
+    // une écriture faite avec une clé en lecture seule, toujours valable pour lire.
+    const lecture = action.classification === "READ" || action.classification === "SEARCH";
+    if (statut === 401 && propre === undefined && !lecture) throw new Error("application : accès refusé");
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
     return { texte: sansCle(texte(message, TEXTE_MAX), cle, a), erreur: true };

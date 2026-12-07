@@ -622,8 +622,9 @@ function carteConnexion(m: Magasin, c: ServeurCatalogue, logo?: string): void {
 /**
  * L'outil qui propose au titulaire de connecter un service dont la demande a besoin : une carte dans la conversation, avec
  * le bouton « Connecter ». Le titulaire se connecte lui-même chez l'éditeur ; rien ne sort d'ici. Les services du catalogue
- * pas encore actifs, les applications à clé, et, quand Composio est ouvert à ce titulaire, ses applications. Le modèle les
- * demande par leur id ou par leur nom tel que le titulaire le dit (commun/recherche-applications.ts). Rien en niveau Strict.
+ * pas encore actifs, les applications à clé, et, quand le fournisseur de connexions est ouvert à ce titulaire, ses
+ * applications. Le modèle les demande par leur id ou par leur nom tel que le titulaire le dit
+ * (commun/recherche-applications.ts). Rien en niveau Strict.
  */
 export const PROPOSER = "proposer_connexion";
 
@@ -652,18 +653,21 @@ export function proposeur(m: Magasin): DefOutil | null {
 export async function proposerConnexion(m: Magasin, service: string): Promise<string> {
   if (strict(m)) throw new Error("not available at the Strict level");
   // Par son id ou par son nom tel que le titulaire le dit (commun/recherche-applications.ts) : le catalogue d'abord, puis les
-  // applications à clé, puis la copie du catalogue de Composio ; sa recherche en direct en dernier.
+  // applications à clé, puis la copie du catalogue du fournisseur de connexions ; sa recherche en direct en dernier.
   const sources = { catalogue: catalogue(m), cles: clesOffertes(m), bouton: permis(m) ? APPLICATIONS_BOUTON : null };
   let t = chercherApplication(service, sources);
   const d = demande(service);
   if (t.voie === "aucune" && d && permis(m)) {
+    // Le texte envoyé au fournisseur de connexions vient du modèle, relu : seulement s'il a la tête d'un nom d'application
+    // (texteDeRecherche : trois mots au plus, 40 caractères, ni « @ » ni suite de trois chiffres), sans domaine final. Sinon
+    // rien ne part. Un « k- » (application à clé) ne part jamais.
     const recherche = texteDeRecherche(d);
-    // Composio cherche par son propre nom court ou son nom : le texte envoyé est la demande relue, jamais le texte du modèle.
     const trouvees = recherche ? (await m.env.RELAIS.applicationsComposio({ recherche })).applications : [];
     t = chercherApplication(service, { ...sources, bouton: trouvees.map((a) => ({ slug: a.slug, nom: nettoyer(a.nom, 80), ...(a.logo ? { logo: a.logo } : {}) })) });
   }
   switch (t.voie) {
-    // Les boîtes mail et les agendas se connectent en direct (Mes comptes), jamais par cette carte ni par Composio.
+    // Les boîtes mail et les agendas se connectent en direct (Mes comptes), jamais par cette carte ni par le fournisseur de
+    // connexions.
     case "directe":
       return "Email and calendar accounts are connected directly by the user in their accounts, not here.";
     case "choix":
@@ -690,7 +694,7 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
       return CARTE_POSEE;
     }
     case "bouton": {
-      // Une application de Composio : la carte mène à son bouton de connexion.
+      // Une application du fournisseur de connexions : la carte mène à son bouton de connexion.
       const a = t.application;
       const etat = ligne(m, `${COMPOSIO}${a.slug}`)?.etat;
       if (etat === "actif") return `This app is already connected: open it with ${OUVRIR}.`;
@@ -1112,7 +1116,17 @@ function serveurCle(id: string): ServeurCatalogue | undefined {
 /** Les clés refusées par les applications, en 24 h glissantes : leurs heures, gardées dans un réglage. */
 const CLES_REFUSEES = "cles_refusees_le";
 const CLES_REFUSEES_MAX = 10;
+/**
+ * Les vérifications restées sans réponse (« application : injoignable » : une panne, une redirection), en 24 h glissantes :
+ * pas un refus de la clé, mais chacune fait frapper nos Workers chez un hôte tiers, que le titulaire choisit pour la famille
+ * « b ». Un second plafond, plus large, pour qu'il ne puisse pas les faire frapper en boucle.
+ */
+const CLES_INJOIGNABLES = "cles_injoignables_le";
+const CLES_INJOIGNABLES_MAX = 30;
 const JOUR_MS = 86_400_000;
+
+/** Les heures gardées dans un réglage, de moins de 24 h. */
+const dernieres24h = (m: Magasin, reglage: string, maintenant: number) => (JSON.parse(m.reglage(reglage) ?? "[]") as number[]).filter((t) => t > maintenant - JOUR_MS);
 
 /** Le logo officiel d'une application à clé, au même endroit que celui des autres applications. */
 const logoCle = (nom: string) => `https://logos.composio.dev/api/${nom}`;
@@ -1159,12 +1173,25 @@ export async function brancherCle(m: Magasin, application: string, cle: unknown)
   const c = serveurCle(`${CLE}${a.id}`)!;
   const l = ligne(m, c.id);
   if (l && l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
-  // Le plafond des clés refusées : pas plus de CLES_REFUSEES_MAX sur 24 h, toutes applications confondues.
+  // Les plafonds, toutes applications confondues, sur 24 h : CLES_REFUSEES_MAX clés refusées, CLES_INJOIGNABLES_MAX
+  // vérifications restées sans réponse.
   const maintenant = Date.now();
-  const refusees = (JSON.parse(m.reglage(CLES_REFUSEES) ?? "[]") as number[]).filter((t) => t > maintenant - JOUR_MS);
-  if (refusees.length >= CLES_REFUSEES_MAX) throw new Error("trop d'essais : réessayez demain");
-  // Une panne chez l'éditeur (« application : injoignable ») remonte telle quelle : ce n'est pas un essai manqué.
-  if (!(await m.env.RELAIS.verifierCle({ application: a.id, cle }))) {
+  const refusees = dernieres24h(m, CLES_REFUSEES, maintenant);
+  const injoignables = dernieres24h(m, CLES_INJOIGNABLES, maintenant);
+  if (refusees.length >= CLES_REFUSEES_MAX || injoignables.length >= CLES_INJOIGNABLES_MAX) throw new Error("trop d'essais : réessayez demain");
+  // Une panne chez l'éditeur (« application : injoignable ») remonte telle quelle : ce n'est pas une clé refusée, mais elle
+  // compte dans le second plafond.
+  let valide: boolean;
+  try {
+    valide = await m.env.RELAIS.verifierCle({ application: a.id, cle });
+  } catch (x) {
+    if ((x as Error).message === "application : injoignable") {
+      m.poser(CLES_INJOIGNABLES, JSON.stringify([...injoignables, maintenant]));
+      m.compter("cles_injoignables");
+    }
+    throw x;
+  }
+  if (!valide) {
     m.poser(CLES_REFUSEES, JSON.stringify([...refusees, maintenant]));
     m.compter("cles_refusees");
     throw new Error("clé refusée par l'application");

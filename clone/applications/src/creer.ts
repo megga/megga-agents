@@ -25,16 +25,22 @@ for (const k of ["log", "info", "warn", "error", "debug", "trace"] as const) con
  * hors liste est refusé, rien ne sort ; Odoo, en XML-RPC par `node:https`, y passe). Le SDK de Stripe passe par
  * `node:https`, mais n'y envoie rien : il attend un événement « socket » que workerd n'émet pas. Ses trois actions sont des
  * écritures, refusées en lecture seule (src/moteur.ts).
+ *
+ * Posé une fois, il ne se remplace plus : `fetch` devient non modifiable et non reconfigurable sur `globalThis`. Une
+ * intégration qui y remettrait un autre `fetch` lève une erreur (en code strict) ou ne change rien, et le filtre reste.
  */
 function filtrerSortie(fixes: ReadonlySet<string> | null) {
   const s = sortieFiltree(globalThis.fetch, fixes);
-  globalThis.fetch = s.fetch;
+  Object.defineProperty(globalThis, "fetch", { value: s.fetch, writable: false, configurable: false, enumerable: true });
   return s.appel;
 }
 
+/** Une redirection reçue par la vérification : la sortie ne la suit pas ; l'éditeur n'a pas dit si la clé vaut. */
+const redirection = (statut?: number) => statut !== undefined && statut >= 300 && statut < 400;
+
 /**
- * Chaque intégration se charge à la demande, au premier appel qui la vise : le démarrage du Worker ne lit que le code, et
- * une famille de plusieurs intégrations ne coûte au réveil que celle qui sert.
+ * Chaque intégration s'évalue à la demande, au premier appel qui la vise. Son code est tout de même dans le fichier unique
+ * du Worker (wrangler y intègre les `import()`), chargé au démarrage.
  */
 export function creerApplications(famille: FamilleApplications, integrations: Record<string, () => Promise<Integration>>) {
   const membres = APPLICATIONS_CLE.filter((a) => a.famille === famille);
@@ -72,10 +78,11 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
     async verifier(d: { application: string; cle: Cle }) {
       const { a, i, hotes } = await cle(d.application, d.cle);
       // Les intégrations avalent l'erreur de leur vérification (Stripe et Notion rendent « non valide » sur toute erreur) : la
-      // sortie, elle, voit une panne. Une clé « refusée » pendant une panne n'est pas un refus.
+      // sortie, elle, voit une panne ou une redirection. Une clé « refusée » pendant une panne, ou sur une redirection, n'est
+      // pas un refus.
       const v: Appel = { panne: false, hotes };
       const valide = await appel.run(v, () => verifier(i, a, d.cle));
-      if (!valide && v.panne) throw new Error("application : injoignable");
+      if (!valide && (v.panne || redirection(v.statut))) throw new Error("application : injoignable");
       return { valide };
     }
     async executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {

@@ -1,0 +1,513 @@
+{
+  "note": [
+    "Les bibliothèques recopiées dans les paquets d'intégration publiés, déjà assemblés (dependencies: {}) : le métafichier du bundler ne les voit pas.",
+    "Repérées dans chaque paquet (bannières de licence en fin de fichier, chaînes propres à chaque bibliothèque) et versionnées d'après le bun.lock du dépôt d'Activepieces au commit ecf66c6bd89d2179c2d6898cfbb7c86eeb399ce4.",
+    "Lues par outils/licences-applications.mjs, qui échoue si un paquet d'intégration pris par une famille n'a pas ici son nom et sa version exacts. Les avis sont dans applications/sources/embarquees/."
+  ],
+  "bibliotheques": {
+    "@mailerlite/mailerlite-nodejs": {
+      "version": "1.1.0",
+      "licence": "MIT",
+      "avis": "mailerlite-nodejs.txt"
+    },
+    "agent-base": {
+      "version": "6.0.2",
+      "licence": "MIT",
+      "avis": "agent-base.txt"
+    },
+    "asynckit": {
+      "version": "0.4.0",
+      "licence": "MIT",
+      "avis": "asynckit.txt"
+    },
+    "axios": {
+      "version": "1.20.0",
+      "licence": "MIT",
+      "avis": "axios.txt"
+    },
+    "call-bind-apply-helpers": {
+      "version": "1.0.2",
+      "licence": "MIT",
+      "avis": "call-bind-apply-helpers.txt"
+    },
+    "call-bound": {
+      "version": "1.0.4",
+      "licence": "MIT",
+      "avis": "call-bound.txt"
+    },
+    "combined-stream": {
+      "version": "1.0.8",
+      "licence": "MIT",
+      "avis": "combined-stream.txt"
+    },
+    "dayjs": {
+      "version": "1.11.9",
+      "licence": "MIT",
+      "avis": "dayjs.txt"
+    },
+    "debug": {
+      "version": "4.4.3",
+      "licence": "MIT",
+      "avis": "debug.txt"
+    },
+    "delayed-stream": {
+      "version": "1.0.0",
+      "licence": "MIT",
+      "avis": "delayed-stream.txt"
+    },
+    "dunder-proto": {
+      "version": "1.0.1",
+      "licence": "MIT",
+      "avis": "dunder-proto.txt"
+    },
+    "es-define-property": {
+      "version": "1.0.1",
+      "licence": "MIT",
+      "avis": "es-define-property.txt"
+    },
+    "es-errors": {
+      "version": "1.3.0",
+      "licence": "MIT",
+      "avis": "es-errors.txt"
+    },
+    "es-object-atoms": {
+      "version": "1.1.1",
+      "licence": "MIT",
+      "avis": "es-object-atoms.txt"
+    },
+    "es-set-tostringtag": {
+      "version": "2.1.0",
+      "licence": "MIT",
+      "avis": "es-set-tostringtag.txt"
+    },
+    "follow-redirects": {
+      "version": "1.16.0",
+      "licence": "MIT",
+      "avis": "follow-redirects.txt"
+    },
+    "form-data": {
+      "version": "4.0.6",
+      "licence": "MIT",
+      "avis": "form-data.txt"
+    },
+    "formdata-polyfill": {
+      "version": "repris dans undici",
+      "licence": "MIT",
+      "avis": "formdata-polyfill.txt"
+    },
+    "function-bind": {
+      "version": "1.1.2",
+      "licence": "MIT",
+      "avis": "function-bind.txt"
+    },
+    "get-intrinsic": {
+      "version": "1.3.0",
+      "licence": "MIT",
+      "avis": "get-intrinsic.txt"
+    },
+    "get-proto": {
+      "version": "1.0.1",
+      "licence": "MIT",
+      "avis": "get-proto.txt"
+    },
+    "gopd": {
+      "version": "1.2.0",
+      "licence": "MIT",
+      "avis": "gopd.txt"
+    },
+    "has-symbols": {
+      "version": "1.1.0",
+      "licence": "MIT",
+      "avis": "has-symbols.txt"
+    },
+    "has-tostringtag": {
+      "version": "1.0.2",
+      "licence": "MIT",
+      "avis": "has-tostringtag.txt"
+    },
+    "hasown": {
+      "version": "2.0.3",
+      "licence": "MIT",
+      "avis": "hasown.txt"
+    },
+    "https-proxy-agent": {
+      "version": "5.0.1",
+      "licence": "MIT",
+      "avis": "https-proxy-agent.txt"
+    },
+    "ipaddr.js": {
+      "version": "2.3.0",
+      "licence": "MIT",
+      "avis": "ipaddr.js.txt"
+    },
+    "math-intrinsics": {
+      "version": "1.1.0",
+      "licence": "MIT",
+      "avis": "math-intrinsics.txt"
+    },
+    "mime-db": {
+      "version": "1.52.0",
+      "licence": "MIT",
+      "avis": "mime-db.txt"
+    },
+    "mime-types": {
+      "version": "2.1.35",
+      "licence": "MIT",
+      "avis": "mime-types.txt"
+    },
+    "ms": {
+      "version": "2.1.3",
+      "licence": "MIT",
+      "avis": "ms.txt"
+    },
+    "object-inspect": {
+      "version": "1.13.4",
+      "licence": "MIT",
+      "avis": "object-inspect.txt"
+    },
+    "proxy-from-env": {
+      "version": "2.1.0",
+      "licence": "MIT",
+      "avis": "proxy-from-env.txt"
+    },
+    "qs": {
+      "version": "6.14.2",
+      "licence": "BSD-3-Clause",
+      "avis": "qs.txt"
+    },
+    "sax": {
+      "version": "1.2.4",
+      "licence": "ISC",
+      "avis": "sax.txt"
+    },
+    "side-channel": {
+      "version": "1.1.0",
+      "licence": "MIT",
+      "avis": "side-channel.txt"
+    },
+    "side-channel-list": {
+      "version": "1.0.1",
+      "licence": "MIT",
+      "avis": "side-channel-list.txt"
+    },
+    "side-channel-map": {
+      "version": "1.0.1",
+      "licence": "MIT",
+      "avis": "side-channel-map.txt"
+    },
+    "side-channel-weakmap": {
+      "version": "1.0.2",
+      "licence": "MIT",
+      "avis": "side-channel-weakmap.txt"
+    },
+    "stripe": {
+      "version": "18.2.1",
+      "licence": "MIT",
+      "avis": "stripe.txt"
+    },
+    "tslib": {
+      "version": "2.6.2",
+      "licence": "0BSD",
+      "avis": "tslib.txt"
+    },
+    "undici": {
+      "version": "7.30.1",
+      "licence": "MIT",
+      "avis": "undici.txt"
+    },
+    "ws": {
+      "version": "repris dans undici",
+      "licence": "MIT",
+      "avis": "ws.txt"
+    },
+    "xmlbuilder": {
+      "version": "8.2.2",
+      "licence": "MIT",
+      "avis": "xmlbuilder.txt"
+    },
+    "xmlrpc": {
+      "version": "1.3.2",
+      "licence": "MIT",
+      "avis": "xmlrpc.txt"
+    },
+    "zod": {
+      "version": "4.3.6",
+      "licence": "MIT",
+      "avis": "zod.txt"
+    }
+  },
+  "paquets": {
+    "@activepieces/piece-clockify@0.3.4": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "zod"
+    ],
+    "@activepieces/piece-close@0.3.3": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "zod"
+    ],
+    "@activepieces/piece-deepl@0.3.1": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "zod"
+    ],
+    "@activepieces/piece-folk@0.2.2": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "formdata-polyfill",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "undici",
+      "ws",
+      "zod"
+    ],
+    "@activepieces/piece-invoiceninja@0.5.4": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "formdata-polyfill",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "undici",
+      "ws",
+      "zod"
+    ],
+    "@activepieces/piece-klaviyo@0.2.4": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "dayjs",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "zod"
+    ],
+    "@activepieces/piece-mailer-lite@0.10.4": [
+      "@mailerlite/mailerlite-nodejs",
+      "agent-base",
+      "asynckit",
+      "axios",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "dayjs",
+      "debug",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "follow-redirects",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "https-proxy-agent",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "ms",
+      "proxy-from-env",
+      "tslib",
+      "zod"
+    ],
+    "@activepieces/piece-odoo@0.3.5": [
+      "ipaddr.js",
+      "sax",
+      "xmlbuilder",
+      "xmlrpc",
+      "zod"
+    ],
+    "@activepieces/piece-sendinblue@0.6.2": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "zod"
+    ],
+    "@activepieces/piece-stripe@0.9.2": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "call-bound",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "object-inspect",
+      "qs",
+      "side-channel",
+      "side-channel-list",
+      "side-channel-map",
+      "side-channel-weakmap",
+      "stripe",
+      "zod"
+    ],
+    "@activepieces/piece-woocommerce@0.5.2": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "zod"
+    ]
+  }
+}

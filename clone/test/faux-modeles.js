@@ -1476,8 +1476,10 @@ function faussesApplis(url, methode, corps, entetes) {
 // Réglable depuis les essais (/__applications) : une clé retirée chez l'éditeur, un accès que la clé n'a pas, une panne.
 const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.notion.com": "ntn_cle-essai-notion" };
 // La famille « b » lit aussi : `attendre` (un hôte qui ne répond qu'une fois un autre hôte de la famille « b » joint, pour
-// deux appels qui se chevauchent) et `redirection` (un hôte qui renvoie ailleurs, en 302).
-const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null };
+// deux appels qui se chevauchent) et `redirection` (un hôte qui renvoie ailleurs, en 302). WooCommerce lit `ecritureRefusee`
+// (une clé en lecture seule : 401 à toute écriture, la lecture passe). Close et WooCommerce lisent `echo` (un éditeur qui
+// recopie l'en-tête Authorization reçu dans son message d'erreur).
+const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false };
 let applis = { ...APPLIS_DEFAUT };
 function faussesApplicationsCle(url, methode, entetes) {
   const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
@@ -1517,6 +1519,7 @@ const LOT_CLE = {
 function editeursLot(url, methode, entetes) {
   const e = LOT_CLE[url.host];
   if (applis.panne) return json({ message: "panne" }, 502);
+  if (applis.echo && url.host === "api.close.com") return json({ error: `Bad request, received Authorization: ${entetes.get("authorization")}` }, 400);
   if (applis.retiree || e.lue(entetes) !== e.cle) return json({ message: "Unauthorized" }, 401);
   const p = url.pathname;
   const lu = methode === "GET";
@@ -1605,8 +1608,11 @@ async function editeursB(url, methode, entetes, corps) {
     if (lu && p === "/api/v1/clients") return json({ data: [{ id: "VolejRejNm", name: e.marque, balance: 0 }], meta: { pagination: { total: 1, total_pages: 1 } } });
     return json({ message: "Not found" }, 404);
   }
+  if (applis.echo) return json({ code: "rest_invalid", message: `Bad request, received Authorization: ${entetes.get("authorization")}`, data: { status: 400 } }, 400);
   const b = (entetes.get("authorization") ?? "").match(/^Basic (.+)$/);
   if (applis.retiree || !b || atob(b[1]) !== e.cle) return json({ code: "woocommerce_rest_cannot_view", message: "Sorry, you cannot list resources.", data: { status: 401 } }, 401);
+  // Une clé en lecture seule : WooCommerce répond 401 à une écriture, la clé reste bonne pour lire.
+  if (applis.ecritureRefusee && !lu) return json({ code: "woocommerce_rest_cannot_create", message: "Sorry, you are not allowed to create resources.", data: { status: 401 } }, 401);
   if (lu && p === "/wp-json/wc/v3/products") return json([{ id: 1 }]);
   if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);
   return json({ code: "rest_no_route", message: "No route was found." }, 404);

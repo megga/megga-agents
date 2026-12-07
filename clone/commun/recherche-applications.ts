@@ -90,17 +90,46 @@ function candidat(trouvee: Trouvee, ids: string[], noms: string[], choix: string
 
 const propre = (t: string) => t.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 
-/** Le texte du modèle, débarrassé d'un préfixe d'id (« c- », « k- ») : null s'il est vide, trop long ou d'une forme inconnue. */
-export function demande(texte: unknown): { brut: string; nu: string } | null {
-  if (typeof texte !== "string") return null;
-  const brut = texte.trim().toLowerCase();
-  if (!brut || brut.length > LONGUEUR_MAX || !PERMIS.test(brut)) return null;
-  const nu = brut.replace(/^[ck]-(?=.)/, "");
-  return normaliser(nu) ? { brut, nu } : null;
+/** Ce que le modèle demande : le texte relu (`brut`), sans préfixe d'id (`nu`), et ce préfixe : « k » (clé) ou « c » (bouton). */
+export interface Demande {
+  brut: string;
+  nu: string;
+  prefixe: "k" | "c" | null;
 }
 
-/** Le texte à envoyer à la recherche en direct : la demande propre, sans domaine final ; jamais le texte du modèle tel quel. */
-export const texteDeRecherche = (d: { nu: string }) => sansDomaine(d.nu).replace(/\s+/g, " ").trim();
+/**
+ * Le texte du modèle, débarrassé d'une parenthèse finale (« Zoho CRM (EU) », « Bexio (bexio) », la forme des choix rendus
+ * au modèle) et d'un préfixe d'id (« c- », « k- ») : null s'il est vide, trop long ou d'une forme inconnue.
+ */
+export function demande(texte: unknown): Demande | null {
+  if (typeof texte !== "string" || texte.length > LONGUEUR_MAX) return null;
+  const brut = texte
+    .trim()
+    .replace(/\s*\([^()]*\)$/, "")
+    .trim()
+    .toLowerCase();
+  if (!brut || !PERMIS.test(brut)) return null;
+  const p = /^([ck])-(?=.)/.exec(brut);
+  const nu = p ? brut.slice(2) : brut;
+  return normaliser(nu) ? { brut, nu, prefixe: p ? (p[1] as "k" | "c") : null } : null;
+}
+
+/** Ce qu'un nom d'application peut être, pour la recherche en direct : trois mots au plus, 40 caractères au plus. */
+const MOTS_MAX = 3;
+const RECHERCHE_MAX = 40;
+
+/**
+ * Le texte à envoyer à la recherche en direct du fournisseur de connexions : la demande relue, sans domaine final, et
+ * seulement si elle a la tête d'un nom d'application (trois mots au plus, 40 caractères au plus, ni « @ », ni suite de trois
+ * chiffres ou plus, qui ferait sortir un numéro, une adresse ou une phrase du titulaire). Sinon null : rien ne part. Une
+ * demande « k- » (une application à clé) non plus : la recherche en direct ne connaît que les applications à bouton.
+ */
+export function texteDeRecherche(d: Demande): string | null {
+  if (d.prefixe === "k") return null;
+  const t = sansDomaine(d.nu).replace(/\s+/g, " ").trim();
+  if (!t || t.length > RECHERCHE_MAX || t.includes("@") || /\d{3,}/.test(t) || t.split(" ").length > MOTS_MAX) return null;
+  return t;
+}
 
 /**
  * L'application que le modèle demande, et sa voie. Trois passes : l'id exact, puis le nom sous sa forme comparée, puis le
@@ -120,6 +149,10 @@ export function chercherApplication(texte: unknown, s: Sources): Trouvee {
       .filter((a) => SLUG.test(a.slug) && !portees.has(normaliser(a.slug)) && !estDirecte(a.slug) && !estDirecte(a.nom))
       .map((a) => candidat({ voie: "bouton", application: a }, [a.slug, `c-${a.slug}`], [a.slug, a.nom], `${propre(a.nom) || a.slug} (${a.slug})`)),
   ];
+  // Un préfixe d'id choisit sa voie : « k- » jamais une application à bouton, « c- » jamais une application à clé. Le
+  // catalogue passe toujours d'abord : il porte déjà les applications des deux voies qu'il connaît.
+  if (d.prefixe === "k") sources[2] = [];
+  if (d.prefixe === "c") sources[1] = [];
   const forte = normaliser(d.nu);
   const faible = normaliser(sansDomaine(d.nu));
   const passes: ((c: Candidat) => boolean)[] = [
