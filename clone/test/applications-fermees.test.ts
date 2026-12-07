@@ -80,6 +80,8 @@ describe("la liste des applications fermées", () => {
   it("des ids séparés par des virgules, espaces ignorés, en minuscules ; un id ferme les deux voies, jamais un serveur du catalogue", () => {
     expect([...tiers.applicationsFermees({ APPLICATIONS_FERMEES: " Notes ,brevo,, " })]).toEqual(["notes", "brevo"]);
     expect([...tiers.applicationsFermees({ APPLICATIONS_FERMEES: "" })]).toEqual([]);
+    // Avec son préfixe : la même application, dans les deux voies.
+    expect([...tiers.applicationsFermees({ APPLICATIONS_FERMEES: "c-hubspot, K-Stripe" })]).toEqual(["hubspot", "stripe"]);
     expect([...tiers.applicationsFermees({})]).toEqual([]);
     const e = { APPLICATIONS_FERMEES: "notes, Brevo" };
     expect(["c-notes", "k-notes", "c-brevo", "k-brevo", "c-autre", "notes", "essai"].map((id) => tiers.applicationFermee(e, id))).toEqual([true, true, true, true, false, false, false]);

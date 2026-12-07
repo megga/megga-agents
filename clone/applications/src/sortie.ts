@@ -6,10 +6,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 /**
  * Un appel en cours : ce que la sortie a vu (une panne : pas de réponse, une réponse trop grande, ou une erreur de serveur
  * chez l'éditeur ; le statut de la dernière réponse), les seuls hôtes que cet appel peut joindre, et la fin de l'appel (son
- * délai) : à ce signal, toute requête de l'appel encore en cours est annulée. Chaque appel RPC a le sien
+ * délai) : à ce signal, toute requête de l'appel encore en cours est annulée. `tropGrande` : une réponse refusée à
+ * REPONSE_MAX ; l'éditeur a répondu, le moteur (src/moteur.ts) ne la confond pas avec une panne. Chaque appel RPC a le sien
  * (AsyncLocalStorage) : deux appels simultanés ne partagent rien, et rien ne reste après l'appel.
  */
-export type Appel = { panne: boolean; statut?: number; hotes: ReadonlySet<string>; fin: AbortSignal };
+export type Appel = { panne: boolean; statut?: number; hotes: ReadonlySet<string>; fin: AbortSignal; tropGrande?: boolean };
 
 /** Le corps d'une réponse, au plus : au-delà, la lecture s'arrête et la réponse est refusée. */
 export const REPONSE_MAX = 5_000_000;
@@ -72,17 +73,28 @@ export function sortieFiltree(natif: typeof fetch) {
     const sien = init?.signal ?? (entree instanceof Request ? entree.signal : null);
     const signal = sien ? AbortSignal.any([v.fin, sien]) : v.fin;
     try {
-      const r = await natif(entree, { ...init, redirect: "manual", signal });
+      // L'adresse contrôlée, jamais relue : une entrée dont la conversion en texte changerait entre deux lectures ne joint
+      // rien d'autre que l'hôte permis.
+      const r = await natif(entree instanceof Request ? entree : url.href, { ...init, redirect: "manual", signal });
       v.statut = r.status;
       if (r.status >= 500) signaler();
+      // Une réponse sans corps (HEAD, 204, 304) : rien à lire, quelle que soit la longueur qu'elle annonce.
+      const methode = (init?.method ?? (entree instanceof Request ? entree.method : "GET")).toUpperCase();
+      if (methode === "HEAD" || SANS_CORPS.has(r.status)) return r;
       // Le corps lu ici, sous le même signal : une réponse sans fin ou trop grande ne retient pas l'appel.
-      const corps = await lireBorne(r);
+      let corps: Uint8Array | null;
+      try {
+        corps = await lireBorne(r);
+      } catch (x) {
+        if ((x as Error)?.message === "réponse trop grande") v.tropGrande = true;
+        throw x;
+      }
       if (!corps) return r;
       // Le corps est déjà décodé : ni son encodage ni sa longueur d'origine ne valent plus.
       const entetes = new Headers(r.headers);
       entetes.delete("content-encoding");
       entetes.delete("content-length");
-      return new Response(SANS_CORPS.has(r.status) ? null : corps, { status: r.status, statusText: r.statusText, headers: entetes });
+      return new Response(corps, { status: r.status, statusText: r.statusText, headers: entetes });
     } catch (x) {
       signaler();
       throw x;

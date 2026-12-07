@@ -14,7 +14,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adresseSure, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
-import { sortieFiltree } from "../applications/src/sortie";
+import { sortieFiltree, type Appel } from "../applications/src/sortie";
 import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import { servicePermis } from "../src/titulaire/agents";
@@ -789,14 +789,14 @@ describe("l'adresse du service dans la clé (famille b)", () => {
     const natif = (async (e: RequestInfo | URL) => reponses[new URL(String(e)).pathname]()) as typeof fetch;
     const { appel, fetch: f } = sortieFiltree(natif);
     const essai = async (chemin: string) => {
-      const v = { panne: false, hotes: new Set(["a.exemple-client.ch"]), fin: new AbortController().signal };
+      const v: Appel = { panne: false, hotes: new Set(["a.exemple-client.ch"]), fin: new AbortController().signal };
       const r = await appel.run(v, () => f(`https://a.exemple-client.ch${chemin}`).then(async (x) => `${x.status} ${(await x.text()).length} ${x.headers.get("x-essai")}`, (x: Error) => x.message));
-      return [r, v.panne];
+      return [r, v.panne, v.tropGrande];
     };
-    expect(await essai("/annoncee")).toEqual(["réponse trop grande", true]);
-    expect(await essai("/flux")).toEqual(["réponse trop grande", true]);
-    expect(await essai("/juste")).toEqual(["201 5000000 1", false]);
-    expect(await essai("/vide")).toEqual(["204 0 null", false]);
+    expect(await essai("/annoncee")).toEqual(["réponse trop grande", true, true]);
+    expect(await essai("/flux")).toEqual(["réponse trop grande", true, true]);
+    expect(await essai("/juste")).toEqual(["201 5000000 1", false, undefined]);
+    expect(await essai("/vide")).toEqual(["204 0 null", false, undefined]);
   });
 
   it("refuse les adresses piégées avant tout appel, à la porte et dans le Worker", async () => {
@@ -1057,8 +1057,14 @@ describe("le filtre de sortie face à une intégration qui tente d'en sortir", (
     expect((await horsModeles()).map((x) => x.hote)).toEqual(["odoo.exemple.ch"]);
   });
 
-  it("une réponse trop grande, annoncée ou en flux sans longueur : l'action est incertaine, rien n'est rendu", async () => {
-    for (const chemin of ["grand", "flux"]) expect(await erreurDe(par("lire", `https://odoo.exemple.ch/essai-sortie/${chemin}`)), chemin).toBe("incertain : l'application n'a pas répondu");
+  it("une réponse trop grande, annoncée ou en flux sans longueur : une lecture le dit au modèle, une écriture acceptée est faite", async () => {
+    for (const chemin of ["grand", "flux"]) {
+      const url = `https://odoo.exemple.ch/essai-sortie/${chemin}`;
+      expect(await par("lire", url), chemin).toEqual({ texte: "response too large: narrow the request", erreur: true });
+      expect(await par("ecrire", url), chemin).toEqual({ texte: "done (result too large to read)", erreur: false });
+    }
+    // HEAD : aucun corps à lire, la longueur annoncée ne la refuse pas.
+    expect(JSON.parse((await par("tete", "https://odoo.exemple.ch/essai-sortie/grand")).texte)).toEqual({ statut: 200 });
     // Une réponse ordinaire passe.
     expect(JSON.parse((await par("lire", "https://odoo.exemple.ch/xmlrpc/2/common")).texte)).toEqual({ statut: 404, longueur: expect.any(Number) });
   });
@@ -1075,6 +1081,18 @@ describe("le filtre de sortie face à une intégration qui tente d'en sortir", (
     expect(r.erreur).toBe(true);
     expect(r.texte).toContain("Invalid API Key provided: [clé]****");
     for (const morceau of [ODOO.api_key.slice(0, 8), ODOO.api_key.slice(0, 12), ODOO.api_key.slice(-9), ODOO.api_key.slice(-8)]) expect(r.texte).not.toContain(morceau);
+  });
+
+  it("un préfixe public de la clé ne sert pas d'appui : un essai suivi du bon caractère revient tel quel, la partie secrète est masquée", async () => {
+    const cle = { ...ODOO, api_key: "rk_live_CleEssaiOdooA1cafe" };
+    const r = await workerSortie().executer({ application: "odoo", action: "essais", cle, arguments: {} });
+    const v = JSON.parse(r.texte) as { essais: string[]; fin: string };
+    expect(v.essais).toEqual(["k_live_C", "k_live_Z"]);
+    expect(v.fin).toBe("[clé]");
+    // La clé entière, elle, est toujours masquée, préfixe compris.
+    const e = await workerSortie().executer({ application: "odoo", action: "cle_partielle", cle, arguments: {} });
+    expect(e.texte).not.toContain("CleEssai");
+    expect(e.texte).not.toContain(cle.api_key.slice(-9));
   });
 
   it("famille « a » : une intégration ne joint que les hôtes de son application, jamais ceux d'une autre application de la famille", async () => {

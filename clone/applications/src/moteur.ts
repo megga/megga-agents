@@ -165,30 +165,47 @@ function formesDeLaCle(cle: Cle, a: ApplicationCle): string[] {
 const MORCEAU = 8;
 
 /**
- * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. Pas seulement la clé entière : tout
- * morceau d'une de ses formes (formesDeLaCle) de MORCEAU caractères ou plus, comme le début qu'un éditeur recopie dans son
- * erreur (« rk_test_abcd**** »). Chaque suite de MORCEAU caractères de chaque forme est cherchée telle quelle, un texte,
- * jamais une expression régulière : les suites qui se touchent ou se chevauchent forment un seul morceau, masqué entier. Le
- * coût suit la longueur du texte : une recherche dans un ensemble par position.
+ * Les parties d'une valeur secrète, coupées à « _ . - : » : « rk_live_<secret> » donne « rk », « live » et le secret ; un
+ * JWT, son en-tête, son contenu et sa signature. Un morceau masqué est pris dans une seule partie, jamais à cheval : un
+ * préfixe public (« rk_live_ ») ne sert pas d'appui pour deviner la suite caractère par caractère, en glissant des essais
+ * dans les données du titulaire et en regardant lequel revient masqué. Une partie secrète demande ses MORCEAU caractères
+ * d'un coup ; une partie publique (l'en-tête d'un JWT) ne dit rien qu'on ne sache déjà.
  */
-function sansCle(t: string, cle: Cle, a: ApplicationCle): string {
+const parties = (v: string) => v.split(/[_.:-]/).filter((x) => x.length >= MORCEAU);
+
+/**
+ * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. D'abord chaque forme entière
+ * (formesDeLaCle : telle quelle, encodée, en Basic), cherchée telle quelle, un texte, jamais une expression régulière.
+ * Puis tout morceau de MORCEAU caractères pris dans une partie d'une valeur secrète (parties), comme la fin qu'un éditeur
+ * recopie dans son erreur : les morceaux qui se touchent ou se chevauchent sont masqués d'un seul bloc. Le texte est borné
+ * à `max` après le masquage, et relu sur `max` plus la longueur de la plus longue forme : une clé coupée à la borne est
+ * masquée entière.
+ */
+function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
+  const formes = formesDeLaCle(cle, a).sort((x, y) => y.length - x.length);
+  let x = t.slice(0, max + (formes[0]?.length ?? 0));
+  for (const f of formes) x = x.split(f).join("[clé]");
   const morceaux = new Set<string>();
-  for (const f of formesDeLaCle(cle, a)) for (let i = 0; i + MORCEAU <= f.length; i++) morceaux.add(f.slice(i, i + MORCEAU));
-  if (!morceaux.size) return t;
-  const masque = new Uint8Array(t.length);
-  for (let i = 0; i + MORCEAU <= t.length; i++) if (morceaux.has(t.slice(i, i + MORCEAU))) masque.fill(1, i, i + MORCEAU);
-  let x = "";
+  for (const c of a.champs) {
+    const v = cle[c.nom];
+    if (!c.secret || typeof v !== "string") continue;
+    for (const p of parties(v)) for (let i = 0; i + MORCEAU <= p.length; i++) morceaux.add(p.slice(i, i + MORCEAU));
+  }
+  if (!morceaux.size) return x.slice(0, max);
+  const masque = new Uint8Array(x.length);
+  for (let i = 0; i + MORCEAU <= x.length; i++) if (morceaux.has(x.slice(i, i + MORCEAU))) masque.fill(1, i, i + MORCEAU);
+  let r = "";
   let debut = 0;
-  for (let i = 0; i < t.length; ) {
+  for (let i = 0; i < x.length; ) {
     if (!masque[i]) {
       i++;
       continue;
     }
-    x += `${t.slice(debut, i)}[clé]`;
-    while (i < t.length && masque[i]) i++;
+    r += `${x.slice(debut, i)}[clé]`;
+    while (i < x.length && masque[i]) i++;
     debut = i;
   }
-  return x + t.slice(debut);
+  return (r + x.slice(debut)).slice(0, max);
 }
 
 /**
@@ -310,7 +327,7 @@ function lisible(r: unknown): string | null {
  * l'erreur d'une intégration qui perd le statut HTTP en la réécrivant (WooCommerce : « WooCommerce returned 401… »). Et la fin
  * de l'appel : son délai.
  */
-export type VuSortie = { panne: boolean; statut?: number; fin?: AbortSignal };
+export type VuSortie = { panne: boolean; statut?: number; fin?: AbortSignal; tropGrande?: boolean };
 
 export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>, vu?: VuSortie): Promise<ReponseTiers> {
   if (!NOM.test(nom) || EXCLUES.has(nom)) throw new Error("outil tiers inconnu");
@@ -337,6 +354,13 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // Parti sans réponse (le délai, une coupure du réseau), ou une panne chez l'éditeur pendant l'appel : il a pu se faire.
     // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire. Une erreur
     // sans statut propre après une panne vue par la sortie : incertaine aussi.
+    // Une réponse refusée parce que trop grande (src/sortie.ts) : l'éditeur a répondu. Une lecture le dit au modèle, qui
+    // peut la refaire plus étroite ; une écriture acceptée (statut sous 400) est faite, son résultat illisible.
+    if (vu?.tropGrande && message !== "délai") {
+      const lue = action.classification === "READ" || action.classification === "SEARCH";
+      if (lue || vu.statut === undefined || vu.statut >= 400) return { texte: "response too large: narrow the request", erreur: true };
+      return { texte: "done (result too large to read)", erreur: false };
+    }
     if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)) throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé. Un 401 qui ne vient
     // que de la sortie (l'intégration a perdu le statut) après une écriture n'efface pas la clé : WooCommerce répond 401 à
@@ -345,10 +369,9 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     if (statut === 401 && propre === undefined && !lecture) throw new Error("application : accès refusé");
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
-    return { texte: sansCle(texte(message, TEXTE_MAX), cle, a), erreur: true };
+    return { texte: sansCle(message.replace(/\s+/g, " ").trim(), cle, a, TEXTE_MAX), erreur: true };
   }
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
-  // Borné avant d'être relu : un morceau de clé coupé à la borne est masqué dès MORCEAU caractères.
-  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t.slice(0, TEXTE_MAX), cle, a), erreur: false };
+  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle, a, TEXTE_MAX), erreur: false };
 }

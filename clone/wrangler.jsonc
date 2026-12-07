@@ -68,7 +68,8 @@
     "APPLICATIONS_CLE": "ferme",
     "APPLICATIONS_CLE_TITULAIRES": "",
     // Les applications fermées à tous les titulaires (sous-lot 26.0b) : des ids séparés par des virgules, en minuscules (le
-    // nom court chez le fournisseur de connexions, « c-<id> », et celui d'une application à clé, « k-<id> »). Un compte déjà
+    // nom court chez le fournisseur de connexions, « c-<id> », et celui d'une application à clé, « k-<id> » ; le préfixe est
+    // permis et ne change rien : l'id ferme les deux voies). Un compte déjà
     // branché est gardé et suspendu : retirable, et tout remarche quand son id sort de la liste. Vide : rien n'est fermé.
     "APPLICATIONS_FERMEES": "",
     // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console

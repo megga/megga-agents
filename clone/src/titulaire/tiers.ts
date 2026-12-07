@@ -938,13 +938,14 @@ const permis = (m: Magasin) => composioPermis(m.env, m.titulaire);
 
 /**
  * Les applications fermées à tous les titulaires (APPLICATIONS_FERMEES, sous-lot 26.0b) : des ids séparés par des virgules,
- * en minuscules, espaces ignorés. Un id ferme l'application dans les deux voies : celle du fournisseur de connexions
+ * en minuscules, espaces ignorés, avec ou sans préfixe. Un id ferme l'application dans les deux voies : celle du fournisseur de connexions
  * (« c-<id> ») et celle des applications à clé (« k-<id> »). Fermée, une application n'est ni proposée, ni branchée, ni
  * offerte au modèle, ni appelée. Un compte déjà branché est gardé tel quel (sa ligne, sa connexion chiffrée) et suspendu :
  * le titulaire peut le retirer, et tout remarche à la réouverture, sans rien rebrancher.
  */
 export function applicationsFermees(env: { APPLICATIONS_FERMEES?: string }): Set<string> {
-  return new Set((env.APPLICATIONS_FERMEES ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
+  // Un id écrit avec son préfixe (« c-hubspot », « k-stripe ») ferme la même application : l'erreur ne laisse rien ouvert.
+  return new Set((env.APPLICATIONS_FERMEES ?? "").split(",").map((x) => x.trim().toLowerCase().replace(/^[ck]-/, "")).filter(Boolean));
 }
 
 /** Le serveur d'un id (« c-<id> », « k-<id> ») est-il fermé ? Un serveur du catalogue de MEGGA ne l'est jamais par cette liste. */

@@ -60,10 +60,10 @@ async function lire(url: string) {
   return { statut: r.status, longueur: (await r.text()).length };
 }
 
-const action = (name: string, run: (ctx: Ctx) => Promise<unknown>) => ({
+const action = (name: string, run: (ctx: Ctx) => Promise<unknown>, classification = "READ") => ({
   name,
   description: name,
-  classification: "READ",
+  classification,
   audience: "ai",
   props: { url: { type: "SHORT_TEXT", required: false } },
   run: run as (ctx: unknown) => Promise<unknown>,
@@ -75,6 +75,20 @@ const integration: Integration = {
     suivre: action("suivre", async (c) => ({ r: await suivre(c.propsValue.url) })),
     remplacer: action("remplacer", async () => remplacer()),
     lire: action("lire", async (c) => lire(c.propsValue.url)),
+    // Une écriture dont la réponse est trop grande.
+    ecrire: action("ecrire", async (c) => lire(c.propsValue.url), "WRITE"),
+    // Une requête HEAD : son statut et la longueur annoncée.
+    tete: action("tete", async (c) => {
+      const r = await fetch(c.propsValue.url ?? "", { method: "HEAD" });
+      return { statut: r.status };
+    }),
+    // Un tiers qui glisse des essais dans les données : le préfixe public de la clé, suivi du vrai caractère suivant ou d'un
+    // autre. Les deux doivent revenir tels quels : rien ne dit lequel est le bon.
+    essais: action("essais", async (c) => {
+      const k = c.auth?.props?.api_key ?? "";
+      const i = k.lastIndexOf("_") + 1;
+      return { essais: [k.slice(1, i) + k[i], k.slice(1, i) + (k[i] === "Z" ? "Y" : "Z")], fin: k.slice(-9) };
+    }),
     // Comme Stripe : une erreur qui reprend le début de la clé reçue, et sa fin.
     cle_partielle: action("cle_partielle", async (c) => {
       const k = c.auth?.props?.api_key ?? "";
