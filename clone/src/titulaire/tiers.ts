@@ -32,7 +32,7 @@ export interface OutilGarde {
 }
 
 /** Un serveur branché ; attente : en pause, l'empreinte de la liste qui attend l'accord du titulaire (sous-lot 26.2). */
-type Ligne = { id: string; nom: string; url: string; etat: string; empreinte: string; attente: string | null; connexion_c: string | null };
+type Ligne = { id: string; nom: string; url: string; etat: string; empreinte: string; attente: string | null; connexion_c: string | null; ajouts?: number };
 
 /** Les clés internes que le clone ajoute à une action figée : jamais envoyées à un serveur. */
 const INTERNES = ["avant", "google_ev", "gmail", "gmail_reponse", "google", "google_id", "boite"];
@@ -213,12 +213,19 @@ export function auPlancherModele(m: Magasin, modele: string): boolean {
  * un outil de plus ou de moins, un texte changé demandent toujours l'accord du titulaire.
  */
 export function seulementPlusStricte(gardee: OutilGarde[], relue: OutilGarde[]): boolean {
-  if (gardee.length !== relue.length) return false;
+  return gardee.length === relue.length && couvre(gardee, relue);
+}
+
+/**
+ * Chaque outil gardé est dans la liste relue, au même texte, au même genre ou plus strict : la liste relue n'ajoute que des
+ * outils (et des genres plus stricts). Sous-lot 26.2, choix de Julien (« ajouts en attente ») : le serveur reste actif.
+ */
+export function couvre(gardee: OutilGarde[], relue: OutilGarde[]): boolean {
   const rang = (g: Genre) => GENRES.indexOf(g);
-  const avant = new Map(gardee.map((o) => [o.modele, o]));
-  return relue.every((n) => {
-    const g = avant.get(n.modele);
-    return !!g && canonique({ ...g, genre: "" }) === canonique({ ...n, genre: "" }) && rang(n.genre) >= rang(g.genre);
+  const apres = new Map(relue.map((o) => [o.modele, o]));
+  return gardee.every((g) => {
+    const n = apres.get(g.modele);
+    return !!n && canonique({ ...g, genre: "" }) === canonique({ ...n, genre: "" }) && rang(n.genre) >= rang(g.genre);
   });
 }
 
@@ -270,11 +277,20 @@ export function schemaPropre(v: unknown, profondeur = 0): Record<string, unknown
   return s;
 }
 
-/** Les outils d'un serveur, prêts pour le modèle : un nom sûr, une description bornée, un schéma refait. */
-function garder(id: string, c: ServeurCatalogue, outils: OutilTiers[]): OutilGarde[] {
+/** Les outils gardés d'un serveur, au plus (sous-lot 26.2) : la borne des relais, tenue ici pour toutes les portes. */
+const OUTILS_MAX = 1000;
+
+/**
+ * Les outils d'un serveur, prêts pour le modèle : un nom sûr, une description bornée, un schéma refait. Les 1 000 premiers
+ * dans l'ordre de leur nom (le même que les relais), quelle que soit la porte ; l'écart (celui du relais, plus ceux coupés
+ * ici) est rendu en nombre.
+ */
+export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTiers[]; ecart?: number }): { gardes: OutilGarde[]; ecart: number } {
   const vus = new Set<string>();
   const l: OutilGarde[] = [];
-  for (const o of outils) {
+  let ecart = lue.ecart ?? 0;
+  const tries = [...lue.outils].sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
+  for (const o of tries) {
     const base = `${PREFIXE}${id}__${o.nom.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 64);
     // Seulement les outils que MEGGA a retenus pour ce serveur (Stripe en lecture) : les autres n'arrivent jamais au modèle.
     // Ni un outil dont le nom dit le fournisseur de connexions (sous-lot 26.1) : son nom irait tel quel au modèle.
@@ -284,6 +300,10 @@ function garder(id: string, c: ServeurCatalogue, outils: OutilTiers[]): OutilGar
     const genre = genreTiers(o, c);
     // Une application en lecture seule (Stripe) : ses écritures n'arrivent jamais au modèle.
     if (c.lectureSeule && genre !== "lire") continue;
+    if (l.length >= OUTILS_MAX) {
+      ecart++;
+      continue;
+    }
     vus.add(base);
     l.push({
       modele: base,
@@ -294,11 +314,11 @@ function garder(id: string, c: ServeurCatalogue, outils: OutilTiers[]): OutilGar
       genre,
     });
   }
-  return l;
+  return { gardes: l, ecart };
 }
 
 function ligne(m: Magasin, id: string): Ligne | undefined {
-  return m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, attente, connexion_c FROM serveurs WHERE id = ?", id)[0];
+  return m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, attente, connexion_c, ajouts FROM serveurs WHERE id = ?", id)[0];
 }
 
 // ---------- Les listes, un outil par ligne (sous-lot 26.2) ----------
@@ -502,7 +522,7 @@ export async function retourOutils(m: Magasin, code: string, etat: string): Prom
   if (l) {
     // Rebrancher : la liste figée reste ; un changement se verra au prochain appel.
     if (l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
-    m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente ? "pause" : "actif", Date.now(), c.id);
+    m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente && !l.ajouts ? "pause" : "actif", Date.now(), c.id);
     return { outils: nombreDe(m, c.id) };
   }
   return inscrire(m, c, await m.env.RELAIS.listerOutilsTiers({ url: c.url, jeton: jetons.acces }), connexion);
@@ -513,12 +533,12 @@ export async function retourOutils(m: Magasin, code: string, etat: string): Prom
  * coupée à 1 000 outils compte son écart (un nombre seulement).
  */
 async function inscrire(m: Magasin, c: ServeurCatalogue, lue: { outils: OutilTiers[]; ecart?: number }, connexion: string | null): Promise<{ outils: number }> {
-  const gardes = garder(c.id, c, lue.outils);
+  const { gardes, ecart } = garder(c.id, c, lue);
   const e = await empreinte(gardes);
   m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le, connexion_c) VALUES (?, ?, ?, 'actif', ?, '[]', ?, ?, ?)", c.id, c.nom, c.url, e, Date.now(), Date.now(), connexion);
   ecrireListe(m, c.id, "gardee", gardes, importantsDe(lue.outils, gardes));
   m.compter("tiers_branchements");
-  if (lue.ecart) m.compter("tiers_outils_ecart", lue.ecart);
+  if (ecart) m.compter("tiers_outils_ecart", ecart);
   await planifierVecteurs(m);
   return { outils: gardes.length };
 }
@@ -543,28 +563,34 @@ export async function accepter(m: Magasin, id: string, vue: string): Promise<{ o
   const l = ligne(m, id);
   const c = serveurDe(m, id);
   if (!l || !c) throw new Error("serveur inconnu");
-  if (l.etat !== "pause" || !l.attente) throw new Error("serveur déjà actif");
+  // En pause, ou actif avec des outils ajoutés qui attendent (sous-lot 26.2) : la même preuve par l'empreinte vue.
+  if (!l.attente || !(l.etat === "pause" || (l.etat === "actif" && l.ajouts))) throw new Error("serveur déjà actif");
   // L'accord porte sur la liste montrée (son empreinte) : une autre, arrivée entre-temps, se revoit d'abord.
   if (vue !== l.attente) throw new Error("serveur d'outils : il a changé encore, à revoir");
   // La liste acceptée est celle que le titulaire a vue : si le serveur a encore changé depuis, elle est remplacée et il faut
   // un nouvel accord.
   const lue = await listeDe(m, l, c);
-  const gardes = garder(id, c, lue.outils);
+  const { gardes, ecart } = garder(id, c, lue);
   const e = await empreinte(gardes);
   if (e !== l.attente) {
-    ecrireListe(m, id, "attente", gardes, importantsDe(lue.outils, gardes));
-    m.sql("UPDATE serveurs SET attente = ?, maj_le = ? WHERE id = ?", e, Date.now(), id);
+    // Actif : la liste relue suit la même règle qu'à un appel (des ajouts attendent, ou la pause). En pause, elle y reste.
+    if (l.etat === "actif") await comparerRelue(m, l, c, gardes, importantsDe(lue.outils, gardes), e);
+    else {
+      ecrireListe(m, id, "attente", gardes, importantsDe(lue.outils, gardes));
+      m.sql("UPDATE serveurs SET attente = ?, maj_le = ? WHERE id = ?", e, Date.now(), id);
+    }
     throw new Error("serveur d'outils : il a changé encore, à revoir");
   }
   // La liste relue, de même empreinte que celle que le titulaire a vue, devient la liste gardée ; l'attente s'efface. Les
   // outils dont le texte n'a pas changé gardent leur vecteur, les autres l'attendent.
   ecrireListe(m, id, "gardee", gardes, importantsDe(lue.outils, gardes));
   m.sql("DELETE FROM serveur_outils WHERE serveur = ? AND liste = 'attente'", id);
-  m.sql("UPDATE serveurs SET etat = 'actif', empreinte = ?, attente = NULL, maj_le = ? WHERE id = ?", e, Date.now(), id);
-  if (lue.ecart) m.compter("tiers_outils_ecart", lue.ecart);
+  m.sql("UPDATE serveurs SET etat = 'actif', empreinte = ?, attente = NULL, ajouts = 0, maj_le = ? WHERE id = ?", e, Date.now(), id);
+  if (ecart) m.compter("tiers_outils_ecart", ecart);
   await planifierVecteurs(m);
-  // Les propositions faites sous l'ancienne liste expirent : un outil a pu changer de sens depuis.
-  return { outils: gardes.length, expirees: enAttente(m, id) };
+  // Les propositions faites sous l'ancienne liste expirent : un outil a pu changer de sens depuis. Des ajouts seuls ne
+  // changent aucun outil gardé : ses propositions restent.
+  return { outils: gardes.length, expirees: l.etat === "pause" ? enAttente(m, id) : [] };
 }
 
 /**
@@ -856,10 +882,13 @@ function lignesTiers(m: Magasin, service?: string, modele?: string): { def: DefO
  */
 export const CHERCHER = "chercher_outil";
 
-/** L'outil de recherche, pour les services que la tâche peut ouvrir (`services`) ; null si aucun n'a plus de 30 outils. */
-export function chercheur(m: Magasin, services: readonly string[]): DefOutil | null {
+/**
+ * L'outil de recherche, pour les services que la tâche peut ouvrir (`services`) ; null si aucun n'a plus de 30 outils que la
+ * tâche peut voir (`garde`, le même filtre que outilsDe).
+ */
+export function chercheur(m: Magasin, services: readonly string[], garde: (o: DefOutil) => boolean = () => true): DefOutil | null {
   if (strict(m)) return null;
-  const grands = services.filter((s) => nombreDe(m, s) > BORNES_OUTILS.tous);
+  const grands = services.filter((s) => lignesTiers(m, s).filter((x) => garde(x.def)).length > BORNES_OUTILS.tous);
   if (!grands.length) return null;
   return {
     nom: CHERCHER,
@@ -891,8 +920,9 @@ export async function chercherOutils(m: Magasin, service: string, requete: strin
   if (!candidats.length) return [];
   // Des vecteurs qui manquent (une liste migrée, une échéance pas encore passée) : planifiés, sans attendre.
   if (candidats.some((x) => !x.vecteur)) await planifierVecteurs(m);
+  // Le vecteur de la recherche, jamais pour un texte qui porte un secret (comme conversations.ts) : par les mots seuls.
   let q: Float32Array | null = null;
-  if (candidats.some((x) => x.vecteur) && !m.depenseDuJour().atteint) {
+  if (!contientSecret(requete) && candidats.some((x) => x.vecteur) && !m.depenseDuJour().atteint) {
     try {
       const r = await m.env.PASSERELLE.vecteurs({ titulaire: m.titulaire, textes: [requete], gratuit: (m.reglage("offre") ?? "free") === "free" });
       m.depenser(r.cout);
@@ -939,17 +969,18 @@ async function planifierVecteurs(m: Magasin): Promise<void> {
 
 /**
  * Vectoriser les outils gardés qui ne le sont pas encore (l'échéance « outils ») : leur nom et ce qu'ils disent faire, par la
- * passerelle (bge-m3, rien ne sort de MEGGA), leur coût dans le plafond du jour. Le plafond atteint ou une panne : la suite
- * dans une heure ; il en reste : tout de suite après. Un outil réécrit pendant l'appel (une liste acceptée) n'hérite pas d'un
- * vecteur qui n'est pas le sien.
+ * passerelle (bge-m3, rien ne sort de MEGGA), leur coût dans le plafond du jour. Seulement ceux des serveurs actifs. Le
+ * plafond atteint, une panne, ou un passage qui n'a rempli aucun vecteur : la suite dans une heure ; il en reste : tout de
+ * suite après. Un outil réécrit pendant l'appel (une liste acceptée) n'hérite pas d'un vecteur qui n'est pas le sien.
  */
 export async function vectoriserOutils(m: Magasin): Promise<number> {
   const plus = (delai: number) => (m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'outils'") ? Promise.resolve() : m.planifier("outils", Date.now() + delai));
   const lignes = m.sql<{ serveur: string; modele: string; outil: string }>(
-    "SELECT serveur, modele, outil FROM serveur_outils WHERE liste = 'gardee' AND vecteur IS NULL ORDER BY serveur, modele LIMIT ?",
+    "SELECT o.serveur, o.modele, o.outil FROM serveur_outils o JOIN serveurs s ON s.id = o.serveur WHERE s.etat = 'actif' AND o.liste = 'gardee' AND o.vecteur IS NULL ORDER BY o.serveur, o.modele LIMIT ?",
     BORNES_OUTILS.vecteursParEcheance,
   );
   let faits = 0;
+  let remplis = 0;
   for (let i = 0; i < lignes.length; i += BORNES_OUTILS.vecteursParAppel) {
     if (m.depenseDuJour().atteint) {
       await plus(3600_000);
@@ -968,10 +999,18 @@ export async function vectoriserOutils(m: Magasin): Promise<number> {
     m.compter("vecteurs_cout_micro", r.cout);
     m.compter("outils_vecteurs", lot.length);
     for (const [j, x] of lot.entries())
-      if (r.vecteurs[j]) m.sql("UPDATE serveur_outils SET vecteur = ? WHERE serveur = ? AND liste = 'gardee' AND modele = ? AND outil = ?", octetsDe(r.vecteurs[j]), x.serveur, x.modele, x.outil);
+      if (r.vecteurs[j]?.length) {
+        m.sql("UPDATE serveur_outils SET vecteur = ? WHERE serveur = ? AND liste = 'gardee' AND modele = ? AND outil = ?", octetsDe(r.vecteurs[j]), x.serveur, x.modele, x.outil);
+        remplis++;
+      }
     faits += lot.length;
   }
-  if (m.compte("SELECT COUNT(*) AS n FROM serveur_outils WHERE liste = 'gardee' AND vecteur IS NULL")) await plus(1000);
+  // Il en reste : tout de suite après, sauf si ce passage n'a rien rempli (la passerelle rend des vecteurs vides) : dans une
+  // heure, jamais chaque seconde.
+  const reste = m.compte(
+    "SELECT COUNT(*) AS n FROM serveur_outils o JOIN serveurs s ON s.id = o.serveur WHERE s.etat = 'actif' AND o.liste = 'gardee' AND o.vecteur IS NULL",
+  );
+  if (reste) await plus(remplis ? 1000 : 3600_000);
   return faits;
 }
 
@@ -1075,6 +1114,57 @@ async function notifier(m: Magasin, texte: string): Promise<void> {
   m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(sansFournisseur(texte), "notifications:texte"), Date.now());
 }
 
+/** L'attente d'un serveur effacée : ses outils ajoutés ne sont plus annoncés. */
+function effacerAttente(m: Magasin, id: string): void {
+  m.sql("DELETE FROM serveur_outils WHERE serveur = ? AND liste = 'attente'", id);
+  m.sql("UPDATE serveurs SET attente = NULL, ajouts = 0, maj_le = ? WHERE id = ?", Date.now(), id);
+}
+
+/**
+ * Une liste relue d'un serveur actif, comparée à la gardée (sous-lot 26.2, choix de Julien : « ajouts en attente ») :
+ * - la même : ses marques « important » remises au jour ; des ajouts annoncés puis retirés n'attendent plus ;
+ * - chaque outil gardé y est, au même texte, au même genre ou plus strict : le serveur reste actif. Les outils gardés
+ *   prennent les genres plus stricts (les règles de MEGGA ont changé) ; s'il y a des outils en plus, la liste relue entière
+ *   attend l'accord (ajouts à 1), et le titulaire est prévenu une fois par nouvelle attente. Les outils ajoutés ne sont ni
+ *   offerts, ni cherchés, ni appelables avant l'accord : seule la liste gardée l'est ;
+ * - tout autre changement (un outil retiré, modifié, au genre moins strict) : la pause, quelle que soit l'attente.
+ */
+async function comparerRelue(m: Magasin, l: Ligne, c: ServeurCatalogue, gardes: OutilGarde[], importants: Set<string>, e2: string): Promise<"actif" | "pause"> {
+  const id = l.id;
+  if (e2 === l.empreinte) {
+    marquerImportants(m, id, importants);
+    if (l.attente && l.ajouts) effacerAttente(m, id);
+    return "actif";
+  }
+  const gardee = gardesDe(m, id);
+  if (!couvre(gardee, gardes)) {
+    ecrireListe(m, id, "attente", gardes, importants);
+    m.sql("UPDATE serveurs SET etat = 'pause', attente = ?, ajouts = 0, maj_le = ? WHERE id = ?", e2, Date.now(), id);
+    m.compter("tiers_pauses");
+    await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
+    return "pause";
+  }
+  // Les outils gardés, tels que relus : seulement des genres plus stricts, ou rien de changé.
+  const relus = new Map(gardes.map((o) => [o.modele, o]));
+  const resserree = gardee.map((g) => relus.get(g.modele)!);
+  const eG = await empreinte(resserree);
+  if (eG !== l.empreinte) {
+    ecrireListe(m, id, "gardee", resserree, importants);
+    m.sql("UPDATE serveurs SET empreinte = ?, maj_le = ? WHERE id = ?", eG, Date.now(), id);
+    m.compter("tiers_genres_resserres");
+  } else marquerImportants(m, id, importants);
+  if (gardes.length > gardee.length) {
+    // Une attente déjà annoncée, de la même empreinte : rien n'est réécrit, personne n'est prévenu à nouveau.
+    if (l.attente !== e2 || !l.ajouts) {
+      ecrireListe(m, id, "attente", gardes, importants);
+      m.sql("UPDATE serveurs SET attente = ?, ajouts = 1, maj_le = ? WHERE id = ?", e2, Date.now(), id);
+      m.compter("tiers_ajouts");
+      await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
+    }
+  } else if (l.attente) effacerAttente(m, id);
+  return "actif";
+}
+
 /**
  * Appeler un outil tiers. Le serveur est relu d'abord : une liste qui a changé depuis son branchement le met en pause, et
  * rien n'est appelé. Les clés internes du clone ne partent jamais.
@@ -1100,25 +1190,13 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   // La liste entière relue (jusqu'à 1 000 outils) et comparée par son empreinte : un seul outil changé met le serveur en
   // pause. L'épinglage d'une version chez le fournisseur de connexions, qui éviterait de relire, reste à vérifier (26.0).
   const lue = await listeDe(m, s, c);
-  const gardes = garder(id, c, lue.outils);
+  const { gardes } = garder(id, c, lue);
   const importants = importantsDe(lue.outils, gardes);
   const e2 = await empreinte(gardes);
-  if (e2 === s.empreinte) marquerImportants(m, id, importants);
-  else {
-    if (!seulementPlusStricte(gardesDe(m, id), gardes)) {
-      ecrireListe(m, id, "attente", gardes, importants);
-      m.sql("UPDATE serveurs SET etat = 'pause', attente = ?, maj_le = ? WHERE id = ?", e2, Date.now(), id);
-      m.compter("tiers_pauses");
-      await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
-      throw new Error("outil tiers en pause : il a changé, il attend votre accord");
-    }
-    // Les règles de MEGGA seules ont changé : la liste gardée prend les genres du jour. Cet appel a été décidé sur l'ancien
-    // genre ; si le sien a changé, il ne part pas, et le suivant est décidé sur le nouveau.
-    ecrireListe(m, id, "gardee", gardes, importants);
-    m.sql("UPDATE serveurs SET empreinte = ?, maj_le = ? WHERE id = ?", e2, Date.now(), id);
-    m.compter("tiers_genres_resserres");
-    if (gardes.find((x) => x.modele === modele)?.genre !== o.genre) throw new Error("outil tiers : ses règles ont changé, à redemander");
-  }
+  if ((await comparerRelue(m, s, c, gardes, importants, e2)) === "pause") throw new Error("outil tiers en pause : il a changé, il attend votre accord");
+  // Cet appel a été décidé sur le genre gardé ; s'il est devenu plus strict, il ne part pas, et le suivant est décidé sur le
+  // nouveau.
+  if (gardeDe(m, modele)?.genre !== o.genre) throw new Error("outil tiers : ses règles ont changé, à redemander");
   // Compté seulement pour un appel parti : rendu, ou resté sans réponse (il a pu se faire).
   let r;
   try {
@@ -1371,7 +1449,7 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
     if (l) {
       if (l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
       const ancien = await compteDe(m, l);
-      m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente ? "pause" : "actif", Date.now(), id);
+      m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente && !l.ajouts ? "pause" : "actif", Date.now(), id);
       garde = true;
       // L'ancien compte retiré chez Composio (au mieux) : ses jetons n'y restent pas.
       if (ancien && ancien !== a.compte) await supprimerCompte(m, ancien);
@@ -1515,7 +1593,7 @@ export async function brancherCle(m: Magasin, application: string, cle: unknown)
   m.compter("cles_branchements");
   if (l) {
     // Rebrancher : la liste figée reste ; un changement se verra au prochain appel.
-    m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente ? "pause" : "actif", Date.now(), c.id);
+    m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente && !l.ajouts ? "pause" : "actif", Date.now(), c.id);
     return { outils: nombreDe(m, c.id) };
   }
   return inscrire(m, c, await m.env.RELAIS.outilsApplication({ application: a.id }), connexion);

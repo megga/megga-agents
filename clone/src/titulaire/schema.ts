@@ -105,8 +105,10 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Tous les outils (sous-lot 26.2) : une ligne par outil, dans une table neuve (SCHEMA). Les listes gardées et celles qui
   // attendent un accord y sont recopiées outil par outil ; serveurs.attente ne garde plus que l'empreinte de la liste en
   // attente, serveurs.outils plus rien. Rejouée, elle ne change rien (l'attente n'est relue que si elle est encore en JSON).
-  // Les vecteurs viendront de l'échéance « outils » : jusque-là, la recherche se fait par les mots.
+  // Les vecteurs viendront de l'échéance « outils » : jusque-là, la recherche se fait par les mots. Une attente d'avant est
+  // une pause (ajouts à 0) : le serveur reste en pause.
   25: [
+    "ALTER TABLE serveurs ADD COLUMN ajouts INTEGER NOT NULL DEFAULT 0",
     "INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important) SELECT s.id, 'gardee', json_extract(j.value, '$.modele'), j.value, 0 FROM serveurs s, json_each(s.outils) j WHERE json_valid(s.outils) AND j.type = 'object'",
     "INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important) SELECT s.id, 'attente', json_extract(j.value, '$.modele'), j.value, 0 FROM serveurs s, json_each(s.attente, '$.outils') j WHERE s.attente LIKE '{%' AND json_valid(s.attente) AND j.type = 'object'",
     "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
@@ -156,6 +158,7 @@ export const PREUVES: [number, string, string][] = [
   [21, "echanges", "agent"],
   [22, "taches", "arret_le"],
   [23, "echanges", "v_c"],
+  [24, "serveurs", "ajouts"],
 ];
 
 export const SCHEMA = `
@@ -319,12 +322,14 @@ CREATE TABLE IF NOT EXISTS sources (
 
 -- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
 -- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; attente : en
--- pause, l'empreinte de la nouvelle liste annoncée, que le titulaire accepte telle qu'il l'a vue. Les deux listes sont dans
+-- pause, l'empreinte de la nouvelle liste annoncée, que le titulaire accepte telle qu'il l'a vue ; ajouts : 1 si elle n'ajoute
+-- que des outils à la liste gardée (le serveur reste actif, ses outils ajoutés attendent l'accord), 0 si c'est une pause
+-- (sous-lot 26.2, choix de Julien : « ajouts en attente »). Les deux listes sont dans
 -- serveur_outils, un outil par ligne (sous-lot 26.2) ; outils n'est plus écrit (« [] »). C4.6b : etat a_rebrancher (la
 -- connexion retirée chez l'éditeur) ; connexion_c : où se connecter, le client et les jetons, chiffrés.
 CREATE TABLE IF NOT EXISTS serveurs (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, url TEXT NOT NULL, etat TEXT NOT NULL, empreinte TEXT NOT NULL, outils TEXT NOT NULL,
-  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT);
+  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT, ajouts INTEGER NOT NULL DEFAULT 0);
 
 -- Les outils des serveurs (sous-lot 26.2) : une ligne par outil, publique comme la liste d'où il vient, sans donnée du
 -- titulaire. liste : gardee (la liste figée) ou attente (celle qui attend l'accord du titulaire) ; modele : son nom pour le

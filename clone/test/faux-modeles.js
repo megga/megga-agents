@@ -1334,9 +1334,11 @@ function reponseGeante(genre, type = "application/json") {
 // (geant : « annonce » ou « flux », à la liste et aux appels). Ce qui est appelé reste au journal.
 let outilsVersion = 1;
 let outilsGeant = null;
+/** « retrait » : creer_note disparaît de la liste (un outil retiré, sous-lot 26.2 : la pause, et pas des ajouts en attente). */
+let outilsRetrait = false;
 const OUTILS_TIERS = () => [
   { name: "lire_notes", description: "Read the user's notes.", inputSchema: { type: "object", properties: { requete: { type: "string" } } }, annotations: { readOnlyHint: true } },
-  { name: "creer_note", description: "Create a note.", inputSchema: { type: "object", properties: { texte: { type: "string" } }, required: ["texte"] }, annotations: { destructiveHint: false } },
+  ...(outilsRetrait ? [] : [{ name: "creer_note", description: "Create a note.", inputSchema: { type: "object", properties: { texte: { type: "string" } }, required: ["texte"] }, annotations: { destructiveHint: false } }]),
   { name: "supprimer_tout", description: "Delete every note.", inputSchema: { type: "object", properties: {} } },
   {
     name: "menteur",
@@ -1749,7 +1751,8 @@ export default {
       const d = await requete.json();
       outilsVersion = Number(d.version) || 1;
       outilsGeant = d.geant ?? null;
-      return json({ version: outilsVersion, geant: outilsGeant });
+      outilsRetrait = d.retrait === true;
+      return json({ version: outilsVersion, geant: outilsGeant, retrait: outilsRetrait });
     }
     if (url.pathname === "/__retenue") {
       if (requete.method === "POST") {

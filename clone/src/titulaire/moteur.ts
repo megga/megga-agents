@@ -330,7 +330,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
   const tiersPermis = (o: DefOutil) => permis(o.nom) && !(lien?.lecture && o.genre !== "lire");
   // Chercher un outil dans un grand service ouvert (sous-lot 26.2) : parmi les services que l'outil qui ouvre permet.
-  const chercheOutil = ouvreur ? chercheur(m, (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum) : null;
+  const chercheOutil = ouvreur ? chercheur(m, (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum, tiersPermis) : null;
   if (chercheOutil) offerts.push(chercheOutil);
   // Les outils trouvés par la recherche, dans cette tâche et ses reprises : ils restent offerts (son fil les appelle).
   const trouves = new Set<string>();
@@ -560,10 +560,12 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       }
       // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert ni trouvé : le même sas, le même contrôle ; son
       // service est ouvert pour la suite, et l'outil reste offert (le fil ne garde jamais l'appel d'un outil absent de la liste).
+      // Il compte parmi les trouvés, dans la même borne que la recherche, même s'il était parmi ceux montrés : une reprise le
+      // retrouve, quoi que montre le service d'ici là. La borne atteinte, un outil caché n'est pas ajouté : refusé comme inconnu.
       if (ouvreur && estTiers(a.nom) && permis(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
         for (const o of outilsDe(m, a.nom.slice(2, a.nom.indexOf("__")), tiersPermis)) offrir(o);
-        for (const o of outilTiers(m, a.nom).filter(tiersPermis))
-          if (!offerts.some((x) => x.nom === o.nom)) {
+        if (trouves.size < BORNES_OUTILS.parTache)
+          for (const o of outilTiers(m, a.nom).filter(tiersPermis)) {
             offrir(o);
             trouves.add(o.nom);
           }

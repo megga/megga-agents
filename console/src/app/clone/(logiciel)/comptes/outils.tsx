@@ -110,15 +110,17 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
                     {TC.reconnecter}
                   </button>
                 )}
-                {s.etat === "pause" && s.changements && (
+                {(s.etat === "pause" || s.etat === "actif") && s.changements && (
                   <button type="button" className={PLEIN} onClick={() => ouvrir({ g: "accepter", s })}>
                     {TC.accepter}
                   </button>
                 )}
               </div>
             </div>
-            {s.etat === "pause" && s.changements && (
-              <div className="flex flex-col gap-3" data-testid={`changements-${s.id}`}>
+            {/* En pause, ou actif avec des outils ajoutés qui attendent l'accord (sous-lot 26.2). Écran fixe : la liste a sa
+                hauteur et défile dedans, jusqu'aux 1 000 outils d'un service. */}
+            {(s.etat === "pause" || s.etat === "actif") && s.changements && (
+              <div className="flex max-h-[420px] flex-col gap-3 overflow-y-auto [scrollbar-width:thin]" data-testid={`changements-${s.id}`}>
                 <Outils titre={TC.outilsAjoutes} outils={s.changements.ajoutes} />
                 <Outils titre={TC.outilsModifies} outils={s.changements.modifies} />
                 {s.changements.retires.length > 0 && (

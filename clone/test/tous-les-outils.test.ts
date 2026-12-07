@@ -5,6 +5,7 @@
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { CATALOGUE_ESSAI } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
 import { INDEX, SCHEMA } from "../src/titulaire/schema";
@@ -293,6 +294,207 @@ describe("chercher un outil", () => {
   });
 });
 
+describe("les bornes et le sas, après relecture", () => {
+  it("une recherche qui porte un secret ne part pas à la passerelle : par les mots seuls", async () => {
+    const { jeton, titulaire } = await inscrire("tous-secret@exemple.fr");
+    await brancherNotes(jeton, 900);
+    const r = await dans(titulaire, async (m) => {
+      for (let n = -1; n !== 0; ) n = await avecPasserelle(m, sens, () => tiers.vectoriserOutils(m));
+      const vus: string[] = [];
+      const espion = async (x: { textes: string[] }) => {
+        vus.push(...x.textes);
+        return sens(x);
+      };
+      const trouves = (await avecPasserelle(m, espion, () => tiers.chercherOutils(m, "c-notes", "holiday postcard, password: Tournesol-8841", () => true, new Set()))).map((o) => o.nom);
+      const sansSecret = (await avecPasserelle(m, espion, () => tiers.chercherOutils(m, "c-notes", "xmas greetings", () => true, new Set()))).length;
+      return { vus, trouves, sansSecret };
+    });
+    // Seule la recherche sans secret est partie à la passerelle ; l'autre a trouvé par ses mots.
+    expect(r.vus).toEqual(["xmas greetings"]);
+    expect(r.trouves[0]).toBe("t_c-notes__NOTES_SEND_HOLIDAY_POSTCARD");
+    expect(r.sansSecret).toBeGreaterThan(0);
+  });
+
+  it("un outil appelé par son nom entre parmi les trouvés, même montré ; la borne de la tâche le refuse au-delà", async () => {
+    const { jeton, titulaire } = await inscrire("tous-nom@exemple.fr");
+    await brancherNotes(jeton, 900);
+    // Sans ouvrir : une lecture parmi les 20 montrés, puis un outil caché ; tous deux comptent parmi les trouvés.
+    const r = await appel("/messages", jeton, {
+      texte: suite([
+        ["t_c-notes__NOTES_GET_ITEM_000", { texte: "a" }],
+        ["t_c-notes__NOTES_PAY_SUPPLIER", { texte: "facture" }],
+      ]),
+    });
+    expect((r.corps.actions as Json[]).find((a) => a.outil === "t_c-notes__NOTES_PAY_SUPPLIER")).toMatchObject({ decision: "proposer" });
+    const etat = await dans(titulaire, async (m) => {
+      const l = m.sql<{ tache: string; etat_c: string }>("SELECT tache, etat_c FROM reprises")[0];
+      return JSON.parse(await m.d(l.etat_c, `reprises:etat:${l.tache}`)) as Json;
+    });
+    expect([...etat.trouves].sort()).toEqual(["t_c-notes__NOTES_GET_ITEM_000", "t_c-notes__NOTES_PAY_SUPPLIER"]);
+
+    // Cinquante trouvés par cinq recherches : l'outil caché appelé ensuite par son nom est refusé comme inconnu.
+    const autre = await inscrire("tous-borne@exemple.fr");
+    await brancherNotes(autre.jeton, 900);
+    const b = await appel("/messages", autre.jeton, {
+      texte: suite([
+        ["ouvrir_service", { service: "c-notes" }],
+        ...Array.from({ length: 5 }, () => ["chercher_outil", { service: "c-notes", requete: "update item" }]),
+        ["t_c-notes__NOTES_PAY_SUPPLIER", { texte: "facture" }],
+      ]),
+    });
+    expect((b.corps.actions as Json[]).find((a) => a.outil === "t_c-notes__NOTES_PAY_SUPPLIER")).toMatchObject({ decision: "refuser", raison: "outil inconnu" });
+    expect((await outilsVus()).filter((n) => n.startsWith("t_c-notes__")).length).toBe(20 + tiers.BORNES_OUTILS.parTache);
+    expect(await outilsVus()).not.toContain("t_c-notes__NOTES_PAY_SUPPLIER");
+  });
+
+  it("les vecteurs : seulement des serveurs actifs ; un passage qui ne remplit rien revient dans une heure, pas chaque seconde", async () => {
+    const { jeton, titulaire } = await inscrire("tous-vecteurs@exemple.fr");
+    await brancherNotes(jeton, 900);
+    const r = await dans(titulaire, async (m) => {
+      const prochaine = () => m.sql<{ quand: number }>("SELECT quand FROM echeances WHERE genre = 'outils'")[0]?.quand ?? null;
+      // En pause : rien n'est lu, rien n'est replanifié.
+      m.sql("DELETE FROM echeances WHERE genre = 'outils'");
+      m.sql("UPDATE serveurs SET etat = 'pause' WHERE id = 'c-notes'");
+      const enPause = await avecPasserelle(m, sens, () => tiers.vectoriserOutils(m));
+      const apresPause = prochaine();
+      // Actif, une passerelle qui rend des vecteurs vides : rien de rempli, la suite dans une heure.
+      m.sql("UPDATE serveurs SET etat = 'actif' WHERE id = 'c-notes'");
+      const avant = Date.now();
+      await avecPasserelle(m, async (x) => ({ vecteurs: x.textes.map(() => []), cout: 1 }), () => tiers.vectoriserOutils(m));
+      return { enPause, apresPause, delai: (prochaine() ?? 0) - avant, manquants: m.compte("SELECT COUNT(*) AS n FROM serveur_outils WHERE vecteur IS NULL") };
+    });
+    expect(r.enPause).toBe(0);
+    expect(r.apresPause).toBeNull();
+    expect(r.delai).toBeGreaterThan(3_500_000);
+    expect(r.manquants).toBe(900);
+  });
+
+  it("l'outil de recherche : seulement si un service dépasse 30 outils que la tâche peut voir", async () => {
+    const { jeton, titulaire } = await inscrire("tous-filtre@exemple.fr");
+    await brancherNotes(jeton, 900);
+    const r = await dans(titulaire, async (m) => ({
+      tous: tiers.chercheur(m, ["c-notes"], () => true)?.nom ?? null,
+      // Une tâche qui ne voit que les outils « importants » (3) : rien à chercher.
+      peu: tiers.chercheur(m, ["c-notes"], (o) => /ITEM_85[134]$/.test(o.nom)),
+    }));
+    expect(r).toEqual({ tous: "chercher_outil", peu: null });
+  });
+
+  it("la borne de 1 000 tient pour toutes les portes : les 1 000 premiers par leur nom, l'écart compté", () => {
+    const outils = Array.from({ length: 1005 }, (_, i) => ({ nom: `lire_${String(1004 - i).padStart(4, "0")}`, description: "Read.", schema: { type: "object" }, annotations: { readOnlyHint: true } }));
+    const { gardes, ecart } = tiers.garder("essai", CATALOGUE_ESSAI[0], { outils, ecart: 2 });
+    expect(gardes).toHaveLength(1000);
+    expect(ecart).toBe(7);
+    expect(gardes[0].nom).toBe("lire_0000");
+    expect(gardes.at(-1)!.nom).toBe("lire_0999");
+  });
+});
+
+describe("ajouts en attente (choix de Julien)", () => {
+  /** Rebrancher l'application : le lien, puis le retour ; le statut du retour, sans rien supposer. */
+  async function rebrancher(jeton: string) {
+    const r = await appel("/applications", jeton, { slug: "notes" });
+    const compte = new URL(r.corps.url).pathname.split("ln_")[1];
+    const etat = new URLSearchParams(JSON.parse((await chezComposio()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!.corps).callback_url.split("?")[1]).get("application")!;
+    return (await appel("/applications/retour", jeton, { etat, compte, statut: "success" })).statut;
+  }
+  const ligneNotes = (m: Magasin) => m.sql<{ etat: string; attente: string | null; ajouts: number; empreinte: string }>("SELECT etat, attente, ajouts, empreinte FROM serveurs WHERE id = 'c-notes'")[0];
+  const notifications = (m: Magasin) => m.compte("SELECT COUNT(*) AS n FROM notifications");
+  const execute = async (outil: string) => (await chezComposio()).some((x) => x.chemin.endsWith(`/tools/execute/${outil}`));
+
+  it("100 outils gardés, 900 relus (les 100 identiques) : actif, les 800 ajoutés attendent l'accord ; après l'accord, les 900", async () => {
+    const { jeton, titulaire } = await inscrire("ajouts-900@exemple.fr");
+    expect(await brancherNotes(jeton, 100)).toEqual({ outils: 100 });
+    await regler({ nombreux: { n: 900 } });
+    await viderJournal();
+    const avant = await dans(titulaire, async (m) => notifications(m));
+    // L'appel d'un outil gardé part.
+    expect(await dans(titulaire, (m) => tiers.appeler(m, "t_c-notes__NOTES_GET_ITEM_000", { texte: "a" }))).toContain("Third-party result");
+    expect(await execute("NOTES_GET_ITEM_000")).toBe(true);
+    const r = await dans(titulaire, async (m) => ({
+      ligne: ligneNotes(m),
+      gardee: nombre(m),
+      attente: nombre(m, "attente"),
+      calculee: await empreinte(gardesDe(m, "c-notes", "attente")),
+      notifiees: notifications(m),
+      // Un outil ajouté : ni offert, ni montré, ni trouvé, ni appelable.
+      offert: tiers.outilTiers(m, "t_c-notes__NOTES_UPDATE_ITEM_500").length,
+      montres: tiers.outilsDe(m, "c-notes").filter((o) => /ITEM_(?:[1-9]\d\d)$/.test(o.nom) && Number(o.nom.slice(-3)) >= 96).length,
+      tous: tiers.outilsTiers(m).filter((o) => o.nom.startsWith("t_c-notes__")).length,
+      trouve: (await avecPasserelle(m, enPanne, () => tiers.chercherOutils(m, "c-notes", "update item number 500", () => true, new Set()))).map((o) => o.nom),
+      appel: await tiers.appeler(m, "t_c-notes__NOTES_UPDATE_ITEM_500", { texte: "a" }).then(() => "", (e: Error) => e.message),
+    }));
+    expect(r.ligne).toMatchObject({ etat: "actif", ajouts: 1, attente: r.calculee });
+    expect([r.gardee, r.attente]).toEqual([100, 900]);
+    expect(r.notifiees).toBe(avant + 1);
+    expect(r).toMatchObject({ offert: 0, montres: 0, tous: 100, appel: "outil tiers inconnu" });
+    expect(r.trouve).not.toContain("t_c-notes__NOTES_UPDATE_ITEM_500");
+    expect(await execute("NOTES_UPDATE_ITEM_500")).toBe(false);
+    // Relu de nouveau, la même attente : rien de réécrit, personne de prévenu à nouveau.
+    await dans(titulaire, (m) => tiers.appeler(m, "t_c-notes__NOTES_GET_ITEM_003", { texte: "a" }));
+    expect(await dans(titulaire, async (m) => notifications(m))).toBe(avant + 1);
+    // L'écran : 800 ajoutés et l'accord.
+    const vu = ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")!;
+    expect(vu).toMatchObject({ etat: "actif", outils: 100, changements: { empreinte: r.calculee, retires: [], modifies: [] } });
+    expect(vu.changements.ajoutes).toHaveLength(800);
+    expect((await appel("/outils/accepter", jeton, { id: "c-notes", empreinte: r.calculee })).statut).toBe(200);
+    const apres = await dans(titulaire, async (m) => ({ ligne: ligneNotes(m), gardee: nombre(m), attente: nombre(m, "attente"), offert: tiers.outilTiers(m, "t_c-notes__NOTES_UPDATE_ITEM_500").length }));
+    expect(apres).toMatchObject({ ligne: { etat: "actif", attente: null, ajouts: 0, empreinte: r.calculee }, gardee: 900, attente: 0, offert: 1 });
+  });
+
+  it("un ajout et un retrait : la pause, et rien ne part", async () => {
+    const { jeton, titulaire } = await inscrire("ajouts-retrait@exemple.fr");
+    await brancherNotes(jeton, 100);
+    await regler({ nombreux: { n: 900 } });
+    await viderJournal();
+    const erreur = await dans(titulaire, async (m) => {
+      // Un outil gardé que la liste relue n'a plus.
+      const o = { ...gardesDe(m, "c-notes")[0], modele: "t_c-notes__NOTES_FANTOME", nom: "NOTES_FANTOME" };
+      m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil, important) VALUES ('c-notes', 'gardee', ?, ?, 0)", o.modele, JSON.stringify(o));
+      return tiers.appeler(m, "t_c-notes__NOTES_GET_ITEM_000", { texte: "a" }).then(() => "", (e: Error) => e.message);
+    });
+    expect(erreur).toBe("outil tiers en pause : il a changé, il attend votre accord");
+    expect(await execute("NOTES_GET_ITEM_000")).toBe(false);
+    expect(await dans(titulaire, async (m) => ligneNotes(m))).toMatchObject({ etat: "pause", ajouts: 0 });
+  });
+
+  it("un ajout et un genre plus strict sur l'outil appelé : pas de pause, mais l'appel ne part pas", async () => {
+    const { jeton, titulaire } = await inscrire("ajouts-strict@exemple.fr");
+    await brancherNotes(jeton, 100);
+    const modele = "t_c-notes__NOTES_UPDATE_ITEM_001";
+    const r = await dans(titulaire, async (m) => {
+      const o = gardesDe(m, "c-notes").find((x) => x.modele === modele)!;
+      // Gardé sous un genre moins strict que celui que les règles du jour lui donnent.
+      m.sql("UPDATE serveur_outils SET outil = ? WHERE serveur = 'c-notes' AND liste = 'gardee' AND modele = ?", JSON.stringify({ ...o, genre: "lire" }), modele);
+      m.sql("UPDATE serveurs SET empreinte = ? WHERE id = 'c-notes'", await empreinte(gardesDe(m, "c-notes")));
+      return o.genre;
+    });
+    expect(r).not.toBe("lire");
+    await regler({ nombreux: { n: 900 } });
+    await viderJournal();
+    const erreur = await dans(titulaire, (m) => tiers.appeler(m, modele, { texte: "a" }).then(() => "", (e: Error) => e.message));
+    expect(erreur).toBe("outil tiers : ses règles ont changé, à redemander");
+    expect(await execute("NOTES_UPDATE_ITEM_001")).toBe(false);
+    const apres = await dans(titulaire, async (m) => ({ ligne: ligneNotes(m), genre: gardesDe(m, "c-notes").find((x) => x.modele === modele)!.genre, gardee: nombre(m), attente: nombre(m, "attente") }));
+    expect(apres).toMatchObject({ ligne: { etat: "actif", ajouts: 1 }, genre: r, gardee: 100, attente: 900 });
+  });
+
+  it("rebrancher : un service actif avec des ajouts en attente reste actif ; un service en pause reste en pause", async () => {
+    const { jeton, titulaire } = await inscrire("ajouts-rebrancher@exemple.fr");
+    await brancherNotes(jeton, 100);
+    await regler({ nombreux: { n: 900 } });
+    await dans(titulaire, (m) => tiers.appeler(m, "t_c-notes__NOTES_GET_ITEM_000", { texte: "a" }));
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET etat = 'a_rebrancher' WHERE id = 'c-notes'"));
+    expect([200, 201]).toContain(await rebrancher(jeton));
+    expect(await dans(titulaire, async (m) => ligneNotes(m))).toMatchObject({ etat: "actif", ajouts: 1 });
+
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET etat = 'pause', ajouts = 0 WHERE id = 'c-notes'"));
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET etat = 'a_rebrancher' WHERE id = 'c-notes'"));
+    expect([200, 201]).toContain(await rebrancher(jeton));
+    expect(await dans(titulaire, async (m) => ligneNotes(m))).toMatchObject({ etat: "pause", ajouts: 0 });
+  });
+});
+
 describe("retirer, effacer, migrer", () => {
   it("retirer le service efface ses lignes ; effacer le clone efface tout", async () => {
     const { jeton, titulaire } = await inscrire("tous-retirer@exemple.fr");
@@ -342,6 +544,8 @@ describe("retirer, effacer, migrer", () => {
       essaiAttente: gardesDe(m, "essai", "attente"),
     }));
     expect(apres.schema).toBe("25");
+    // Une attente d'avant est une pause, même si elle n'ajoute qu'un outil : le service reste en pause.
+    expect(await dans(titulaire, async (m) => m.sql<{ etat: string; ajouts: number }>("SELECT etat, ajouts FROM serveurs WHERE id = 'essai'")[0])).toEqual({ etat: "pause", ajouts: 0 });
     expect(apres.outils).toEqual(["[]"]);
     expect(apres.attentes).toEqual([{ id: "c-notes", attente: null }, { id: "essai", attente: avant.attente.empreinte }]);
     expect(apres.notes).toEqual(avant.notes);
