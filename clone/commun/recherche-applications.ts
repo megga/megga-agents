@@ -65,7 +65,12 @@ export const normaliser = (t: string) =>
 const sansDomaine = (t: string) => t.trim().replace(/(?<=.)\.(com|io|ai|app|so|co|net|org|dev|me|cc|us)$/i, "");
 
 /** Les boîtes mail et les agendas, sous leur forme comparée : par leur nom court comme par leur nom. */
-const DIRECTS = new Set(["gmail", "googlemail", "googlecalendar", "googleagenda", "agendagoogle", "outlook", "microsoftoutlook", "outlookcalendar", "outlookagenda"]);
+// En français, anglais, allemand et italien : le titulaire les nomme dans sa langue.
+const DIRECTS = new Set([
+  "gmail", "googlemail",
+  "googlecalendar", "googleagenda", "agendagoogle", "googlekalender", "googlecalendario", "calendariogoogle",
+  "outlook", "microsoftoutlook", "outlookcalendar", "outlookagenda", "outlookkalender", "outlookcalendario",
+]);
 export const estDirecte = (t: string) => DIRECTS.has(normaliser(t)) || DIRECTS.has(normaliser(sansDomaine(t)));
 
 /** Un candidat : ce qu'il rend, ses ids exacts, ses formes comparées fortes et faibles, et comment il se nomme au modèle. */

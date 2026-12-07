@@ -110,7 +110,7 @@ describe("la recherche par nom (fonction pure)", () => {
 
   it("les boîtes mail et les agendas, par leur nom ou leur nom court : jamais une carte", () => {
     const s = sansCles();
-    for (const texte of ["Gmail", "gmail", "c-gmail", "Google Agenda", "Google Calendar", "google_calendar", "Outlook", "outlook.com", "Microsoft Outlook"]) expect(voie(texte, s)).toBe("directe");
+    for (const texte of ["Gmail", "gmail", "c-gmail", "Google Agenda", "Google Calendar", "Google Kalender", "Google Calendario", "Outlook Kalender", "google_calendar", "Outlook", "outlook.com", "Microsoft Outlook"]) expect(voie(texte, s)).toBe("directe");
   });
 
   it("la voie à bouton fermée : sa copie n'est pas lue", () => {
