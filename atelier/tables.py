@@ -30,4 +30,4 @@ def preparer(url: str) -> list[str]:
 
 # Les noms, pour l'essai qui vérifie que stockage.TABLES_D_AILLEURS n'en oublie aucune.
 NOMS = frozenset({"megga_abonnements", "megga_recharges", "megga_alertes_etats", "megga_parrainage_codes", "megga_parrainages",
-                  "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos"})
+                  "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos", "megga_factures"})

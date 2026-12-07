@@ -76,7 +76,7 @@ describe("le mois en cours d'Argent", () => {
     expect(m.courts[0].stripeRelie).toBe(false);
   });
 
-  it("sans la même devise : ni marge ni multiple", () => {
+  it("le coût dans une autre devise, sans aucun taux réglé pour le lire : ni marge ni multiple", () => {
     const autre = moisArgent({ ...vue, devise_couts: "USD", totaux: totauxDe(lignes, false) }, null, a, noms, "2026-11-03");
     expect([autre.marge, autre.multiple]).toEqual([null, null]);
     expect(autre.lignes.every((l) => l.multiple === null)).toBe(true);

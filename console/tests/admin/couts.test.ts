@@ -66,6 +66,7 @@ vi.mock("@/lib/admin/atelier", async (original) => {
       tarifs: async () => (noter("tarifs"), simule.tarifs),
       releves: async (jours: number) => (noter(`releves ${jours}`), RELEVES),
       payants: async () => (noter("payants"), PAYANTS),
+      factures: async (jours: number) => (noter(`factures ${jours}`), { factures: [] }),
       parrainages: async () => (noter("parrainages"), { parrainages: [{ filleul: "boulangerie-essai", parrain: "chalet-essai", code: "ABCDEFGH", etat: "inscrit" }] }),
     },
   };
@@ -138,7 +139,8 @@ const tarifs = () => PageTarifs({ searchParams: Promise.resolve({}) } as never);
 const suiviDe = (id: string) => PageSuivi({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never);
 const argentDe = (id: string) => PageArgentEntreprise({ params: Promise.resolve({ id }) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
-const mois = () => PageArgent({ searchParams: Promise.resolve({}) } as never);
+// Lu en USD, la devise des forfaits et des coûts de l'essai : aucun taux à chercher (la conversion : argent-devises.test.ts).
+const mois = (devise = "USD") => PageArgent({ searchParams: Promise.resolve({ devise }) } as never);
 /** La page « Tout voir » des abonnements du mois (Bientôt à court, En retard), dessinée comme à son ouverture. */
 const abonnements = async () => {
   const [ecran] = elements(await resoudre(await mois()), EcranArgent);
@@ -325,15 +327,15 @@ describe("le dossier du mois (Argent)", () => {
   it("avec couts.voir : le revenu, le coût, la marge, les abonnés à court ; sans tarifs.regler, pas de recharge", async () => {
     etat.qui = "comptable";
     const h = await html(await mois());
-    expect(h).toContain(`>${TA.nombre(290)}<small>USD</small>`);
-    expect(h).toContain(`${TA.nombre(2)} USD`);
+    expect(h).toContain(`>${TA.nombre(290)}<small>$</small>`);
+    expect(h).toContain(`${TA.nombre(2)} $`);
     expect(h).toContain(TA.multipleDe(156.7));
     expect(h).toContain(`>${TAG.revenuParOffre}<`);
     expect(h).toContain(enHtml(TA.conversationsSur(960, 1000)));
     expect(h).not.toContain(`>${TA.recharger}<`);
     expect(h).not.toContain("claude");
     // Le mois civil entier, du 1er à aujourd'hui ; les configurations des agents en service, pour ranger les modèles en postes.
-    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "client chalet-essai", "clients", "clients", "payants", "releves 31"]);
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "client chalet-essai", "clients", "clients", "factures 92", "payants", "releves 31"]);
   });
 
   it("un abonné en retard : le lien de paiement sans Stripe, le portail relié à Stripe, avec tarifs.regler seulement", async () => {

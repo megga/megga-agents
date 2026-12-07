@@ -834,7 +834,7 @@ def preparer(url: str) -> None:
 # export. Un essai vérifie qu'aucune table de l'atelier n'est oubliée ici (tests/test_atelier_base.py).
 TABLES_D_AILLEURS = {nom: "atelier.tables" for nom in (
     "megga_abonnements", "megga_recharges", "megga_alertes_etats", "megga_parrainage_codes", "megga_parrainages",
-    "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos")}
+    "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos", "megga_factures")}
 
 
 def preparer_d_ailleurs(url: str, noms) -> list[str]:

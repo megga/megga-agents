@@ -44,6 +44,33 @@ export function BadgeEtat({ carte, plein = false }: { carte: Pick<CarteEntrepris
   );
 }
 
+/**
+ * Le badge d'un souci qui a une cause (toile, .ken-vers) : un lien vers le Suivi, l'alerte la plus grave ouverte. Dans l'en-tête,
+ * « +N » dit combien d'autres alertes attendent ; sur la carte, le badge seul.
+ */
+export function BadgeCause({ id, carte, plein = false, enPlus = 0 }: { id: string; carte: Pick<CarteEntreprise, "etat" | "badge" | "icone">; plein?: boolean; enPlus?: number }) {
+  return (
+    <Link
+      href={`/admin/entreprises/${encodeURIComponent(id)}?alerte=haut`}
+      scroll={false}
+      prefetch={false}
+      className="ken-etat ken-vers"
+      data-etat={carte.etat}
+      data-plein={plein ? "" : undefined}
+      aria-label={enPlus > 0 ? TA.voirCauseEtAutres(carte.badge, enPlus) : TA.voirCauseDe(carte.badge)}
+    >
+      {carte.icone && <IconeEntreprises nom={carte.icone} className="size-[13px]" />}
+      <span>{carte.badge}</span>
+      {enPlus > 0 && (
+        <span className="ken-enplus" aria-hidden>
+          +{enPlus}
+        </span>
+      )}
+      <Icone nom="droite" className="ken-vers-ch" />
+    </Link>
+  );
+}
+
 function Tuiles({ tuiles }: { tuiles: { etat: EtatCarte; nom: string; n: number }[] }) {
   return tuiles.map((t, i) => (
     <div key={t.etat} className="ken-tuile" data-etat={t.etat} style={{ animationDelay: `${i * 40}ms` }}>
@@ -116,26 +143,29 @@ export function CadreEntreprises({ liste, pays, peutCreer, children }: { liste: 
               {lignes.map((c, i) => {
                 const p = c.pays ? drapeaux.get(c.pays) : undefined;
                 return (
-                  <Link
+                  <div
                     key={c.id}
-                    href={`/admin/entreprises/${encodeURIComponent(c.id)}`}
-                    prefetch={false}
-                    scroll={false}
                     className="ken-carte"
                     style={{ animationDelay: `${i * 30}ms` }}
-                    aria-current={c.id === choisi ? "page" : undefined}
                     data-actif={actifSi(c.id === montre)}
                   >
-                    <EnRoute cle={c.id} />
+                    <Link
+                      href={`/admin/entreprises/${encodeURIComponent(c.id)}`}
+                      prefetch={false}
+                      scroll={false}
+                      className="ken-carte-lien"
+                      aria-label={c.nom}
+                      aria-current={c.id === choisi ? "page" : undefined}
+                    >
+                      <EnRoute cle={c.id} />
+                    </Link>
                     <span className="ken-ava" aria-hidden>
                       {c.ini}
                     </span>
                     <span className="ken-cnom">{c.nom}</span>
                     {c.agent && <span className="ken-agent">{c.agent}</span>}
                     {c.etat !== "forme" && (
-                      <span className="ken-badges">
-                        <BadgeEtat carte={c} />
-                      </span>
+                      <span className="ken-badges">{c.cause ? <BadgeCause id={c.id} carte={c} /> : <BadgeEtat carte={c} />}</span>
                     )}
                     {p && (
                       <span className="ken-pied">
@@ -145,7 +175,7 @@ export function CadreEntreprises({ liste, pays, peutCreer, children }: { liste: 
                         </span>
                       </span>
                     )}
-                  </Link>
+                  </div>
                 );
               })}
             </div>

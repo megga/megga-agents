@@ -28,7 +28,8 @@ Routes (toutes sous /atelier) :
                                                 un code de parrainage facultatif, ignoré s'il ne vaut pas (dit dans
                                                 « parrainage » et « parrainage_motif ») ; « fiche » et « pays » facultatifs,
                                                 vérifiés avant la création
-  GET   /clients/{id}                           un client, sa version en service, sa configuration, sa fiche et son logo
+  GET   /clients/{id}                           un client, sa version en service, sa configuration, sa fiche et son logo,
+                                                et sa devise (« devise » : celle de la fiche, sinon celle de son pays)
   PUT   /clients/{id}/pays                      MEGGA : le pays du client (code ISO à deux lettres, ou null)
   PATCH /clients/{id}/fiche                     MEGGA : les champs donnés de la fiche de l'entreprise (atelier/fiche.py)
   GET   /clients/{id}/logo                      le logo (l'image elle-même), MEGGA ou le client
@@ -127,7 +128,7 @@ from noyau import stockage
 from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
-from . import fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
+from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
 from . import routes_parrainage
 from . import moteur as journal_moteur
 from . import routes_suivi
@@ -135,7 +136,7 @@ from .alertes import Etats as EtatsAlertes
 from .couts import Tarifs
 from .essai import essayer
 from .evenements import Evenements
-from .forfaits import Abonnements
+from .forfaits import Abonnements, lire_catalogue
 from .parrainage import Parrainages
 from .parrainage import apres_rattachement, attendre_les_envois
 from .stripe import Stripe, adresse_api
@@ -376,9 +377,12 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         dernieres = await bd(versions.dernieres, {c["component_id"] for c in tous}) if tous else {}
         courantes = {c["component_id"]: c.get("current_version") for c in tous}
         installations = {i["client"]: i for i in await bd(canal.toutes, courantes)}
-        lus = await bd(pays.tous, reglages)
+        lus, reglees = await bd(pays.tous, reglages), await bd(fiches.devises)
+        du_catalogue = (await bd(lire_catalogue, reglages)).devise
         return {"clients": [{**resume(c, dernieres.get(c["component_id"]), etats, installations.get(c["component_id"])),
-                             "pays": lus.get(c["component_id"])} for c in tous],
+                             "pays": lus.get(c["component_id"]),
+                             "devise": devises.de(reglees.get(c["component_id"]), lus.get(c["component_id"]), du_catalogue)}
+                            for c in tous],
                 "porte": etats is not None}
 
     @r.get("/gabarits")
@@ -426,6 +430,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         # Hors de la configuration : le pays, la fiche de l'entreprise et ce qu'on sait de son logo (sans ses octets).
         autour = {"pays": (await bd(pays.tous, reglages)).get(ident), "fiche": await bd(fiches.lire, ident),
                   "logo": await bd(fiches.logo, ident)}
+        # La devise de l'entreprise : celle de sa fiche, sinon celle du catalogue d'avant, sinon celle de son pays.
+        autour["devise"] = devises.de(autour["fiche"]["devise"], autour["pays"], (await bd(lire_catalogue, reglages)).devise)
         if ((config or {}).get("zone") or await bd(zone_de, ident)) in regles.ZONES_PORTE:
             return {**resume(c, derniere, await etats_porte(ident)), **autour, "config": config}
         return {**resume(c, derniere, None, await bd(installation_de, ident, courante)), **autour, "config": config}
@@ -700,8 +706,15 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                           transport=transport_alertes)
     abonnements = Abonnements(env["DATABASE_URL"])
     parrainages = Parrainages(env["DATABASE_URL"], reglages, abonnements)
+    def devises_des_clients() -> dict[str, str]:
+        """La devise de chaque client qui a un abonnement, une fiche ou un pays : la réglée, sinon celle du catalogue d'avant,
+        sinon celle du pays (atelier/devises.py, de)."""
+        reglees, lus, du_catalogue = fiches.devises(), pays.tous(reglages), lire_catalogue(reglages).devise
+        return {c: devises.de(reglees.get(c), lus.get(c), du_catalogue) for c in {*reglees, *lus, *abonnements.tous()}}
+
     routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
-                           abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout)
+                           abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout,
+                           devises=devises_des_clients)
     routes_parrainage.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, parrainages=parrainages, porte=porte)
 
     @r.get("/tarifs")
@@ -802,7 +815,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     rattrapage = routes_stripe.monter(app, r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
                                       client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe,
                                       secret=env.get("STRIPE_SIGNATURE"), registre=Evenements(env["DATABASE_URL"]),
-                                      parrainages=parrainages, porte=porte)
+                                      parrainages=parrainages, porte=porte, devises=devises_des_clients)
     au_demarrage.append(rattrapage.boucle)
     app.state.rattrapage = rattrapage
     app.include_router(r)

@@ -1350,11 +1350,11 @@ def test_une_erreur_passagere_au_rattrapage_ne_saute_pas_l_evenement(atelier, tm
     assert recharges(t) == []
     vrai, pannes = Abonnements.recharger, {"n": 1}
 
-    def recharger(self, client, conversations, prix, source, quand=None, reference=None, avec=None):
+    def recharger(self, client, conversations, prix, source, quand=None, reference=None, avec=None, devise=None):
         if reference == "in_r2" and pannes["n"]:
             pannes["n"] -= 1
             raise OperationalError("INSERT INTO megga_recharges", {}, Exception("database is locked"))
-        return vrai(self, client, conversations, prix, source, quand, reference, avec)
+        return vrai(self, client, conversations, prix, source, quand, reference, avec, devise)
 
     monkeypatch.setattr(Abonnements, "recharger", recharger)
     with relancer(t) as t2:

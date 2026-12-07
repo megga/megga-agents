@@ -24,6 +24,8 @@ export type CarteEntreprise = {
   prete: boolean;
   /** L'ordre de la liste : les soucis d'abord. */
   rang: number;
+  /** Le souci a une cause à lire (un envoi refusé par Meta) : le badge mène au Suivi, l'alerte ouverte. */
+  cause?: boolean;
 };
 
 /** Les tuiles du résumé (toile, panneau de droite) : En forme, En panne, Souci, Silencieuse, Version prête. */

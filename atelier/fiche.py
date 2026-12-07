@@ -1,4 +1,5 @@
-"""La fiche de chaque entreprise (06.12.2026) : ses numéros légaux, son responsable, son adresse, et son logo.
+"""La fiche de chaque entreprise (06.12.2026) : ses numéros légaux, son responsable, son adresse, sa devise (07.12.2026,
+atelier/devises.py ; la colonne s'ajoute seule à une table d'avant, vide), et son logo.
 
 Hors de la configuration de l'agent, comme le pays (atelier/pays.py) : la changer ne crée aucune version et ne touche aucun
 conteneur ; l'agent ne la lit pas. MEGGA seul l'écrit ; MEGGA et le client lui-même la lisent (GET /clients/{id}).
@@ -56,6 +57,8 @@ class Fiche(BaseModel):
     adresse: str | None = Field(None, max_length=200, pattern=_LIGNE)
     code_postal: str | None = Field(None, max_length=12, pattern=r"^[A-Za-z0-9][A-Za-z0-9 -]*$")
     ville: str | None = Field(None, max_length=100, pattern=_LIGNE)
+    # La devise de ses factures, recharges et avoirs (atelier/devises.py) ; vide : celle que son pays propose.
+    devise: str | None = Field(None, max_length=3, pattern=r"^(CHF|EUR|USD)$")
 
     @field_validator("*", mode="before")
     @classmethod
@@ -149,6 +152,12 @@ class Fiches:
         with self._e.connect() as c:
             l = c.execute(select(self._t).where(self._t.c.client == client)).mappings().first()
         return {k: (l[k] if l else None) for k in CHAMPS}
+
+    def devises(self) -> dict[str, str]:
+        """La devise réglée de chaque client qui en a une (les autres : celle de leur pays, atelier/devises.py)."""
+        t = self._t
+        with self._e.connect() as c:
+            return {l.client: l.devise for l in c.execute(select(t.c.client, t.c.devise).where(t.c.devise.is_not(None)))}
 
     def changer(self, client: str, changements: dict[str, str | None], maintenant: float | None = None) -> dict[str, str | None]:
         """Écrit les champs donnés (déjà validés), laisse les autres ; rend la fiche entière."""

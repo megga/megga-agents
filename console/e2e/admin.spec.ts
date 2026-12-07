@@ -123,8 +123,8 @@ const titre = (page: Page, nom: string) =>
   page.getByRole("heading", { name: new RegExp(`^(?:[\\d']+ )?${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), level: 1 });
 /** Le nom d'une entreprise en tête de son dossier, qui s'ouvre au-dessus de la liste (son titre, « Entreprises », reste le h1). */
 const dossierDe = (page: Page, nom: string) => page.getByRole("heading", { name: nom, level: 2, exact: true });
-/** La carte d'une entreprise dans la liste : son nom, son agent, son état et son pays forment le lien. */
-const carteDe = (page: Page, nom: string) => page.getByRole("link").filter({ has: page.getByText(nom, { exact: true }) });
+/** La carte d'une entreprise dans la liste : un lien qui la couvre, nommé par l'entreprise (le badge d'un souci passe dessus). */
+const carteDe = (page: Page, nom: string) => page.locator(".ken-carte").filter({ has: page.getByText(nom, { exact: true }) }).getByRole("link", { name: nom, exact: true });
 
 /** La page ne défile pas de côté : ni le document, ni la zone de la page à droite du rail. */
 const deborde = (page: Page) =>
@@ -455,13 +455,15 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   await seConnecter();
   await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
 
-  // Le pays du garage, en puce dans l'en-tête du dossier (toile, Entreprises) : la puce ouvre notre liste dessinée, la Suisse
-  // s'y choisit sans question (un simple choix), le toast le dit.
-  const puce = dossier.getByRole("button", { name: TE.paysDuClient, exact: true });
-  await puce.click();
+  // Le pays du garage se change dans l'onglet Identité (toile, Entreprises, E-Identite) : le champ ouvre notre liste dessinée,
+  // la Suisse s'y choisit, la barre monte, Enregistrer part, le toast le dit ; la puce de l'en-tête ne fait que le lire.
+  await dossier.getByRole("link", { name: TE.identite, exact: true }).click();
+  const pays = dossier.getByRole("button", { name: TE.pays, exact: true });
+  await pays.click();
   await dossier.getByRole("option").filter({ hasText: /^Suisse$/ }).click();
-  await expect(page.getByText(TE.paysEnregistre, { exact: true })).toBeVisible();
-  await expect(puce).toHaveText("Suisse");
+  await dossier.getByRole("button", { name: TE.enregistrer, exact: true }).click();
+  await expect(page.getByText(TE.enregistre, { exact: true })).toBeVisible();
+  await expect(pays).toContainText("Suisse");
   await expect(dossier.getByText("France", { exact: true })).toHaveCount(0);
   await contexte.close();
   await chef.close();

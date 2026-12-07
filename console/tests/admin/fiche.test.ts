@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as creerClient } from "@/app/api/admin/clients/route";
 import { PATCH as reglerFiche } from "@/app/api/admin/clients/[id]/fiche/route";
+import { PUT as rattacher } from "@/app/api/admin/clients/[id]/parrain/route";
 import { GET as lireLogo } from "@/app/api/admin/clients/[id]/logo/image/route";
 import { DELETE as retirerLogo, PUT as poserLogo } from "@/app/api/admin/clients/[id]/logo/route";
 import { oublier } from "@/lib/admin/atelier";
 import { LOGO_MAX_OCTETS } from "@/lib/admin/fiche";
 import { lireJournal } from "@/lib/admin/journal";
 import { TA } from "@/lib/admin/textes";
+import { TP } from "@/lib/admin/textes-parrainage";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, membre } from "./aides";
 
@@ -77,6 +79,26 @@ describe("la fiche de l'entreprise", () => {
     simule.appels.length = 0;
     const liste = await reglerFiche(requete("PATCH", "exploitant", ["ville"]), pour("garage-essai"));
     expect([liste.status, await liste.json()]).toEqual([400, { erreur: TA.corpsObjet }]);
+    expect(simule.appels).toEqual([]);
+  });
+});
+
+describe("le parrain saisi dans Identité", () => {
+  it("le code normalisé part à l'atelier ; le journal garde le geste, jamais le code", async () => {
+    simule.reponse = { client: "garage-essai" };
+    const r = await rattacher(requete("PUT", "exploitant", { code: " abcd-2345 " }), pour("garage-essai"));
+    expect(r.status).toBe(200);
+    expect(simule.appels).toEqual([{ methode: "PUT", chemin: "/atelier/clients/garage-essai/parrain", corps: { code: "ABCD2345" } }]);
+    const ligne = (await journal()).filter((l) => l[1] === "parrainage.rattacher").at(-1);
+    expect(ligne?.[3] ?? null).toBeNull();
+    expect(JSON.stringify(ligne)).not.toContain("ABCD2345");
+  });
+
+  it("un code mal formé ne part pas ; sans clients.creer, refusé", async () => {
+    const r = await rattacher(requete("PUT", "exploitant", { code: "abc" }), pour("garage-essai"));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TP.codeInvalide }]);
+    const l = await rattacher(requete("PUT", "lecteur", { code: "ABCD2345" }), pour("garage-essai"));
+    expect(l.status).toBe(403);
     expect(simule.appels).toEqual([]);
   });
 });

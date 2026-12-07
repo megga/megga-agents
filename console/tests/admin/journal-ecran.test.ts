@@ -19,7 +19,7 @@ const s = acces({ utilisateur: "s", superadmin: true });
 describe("l'adresse du journal", () => {
   it("se lit et s'écrit pareil, sans ce qui vaut sa valeur de départ", () => {
     const p = lireParams({ q: " jeton ", membre: "u1", res: ["refuse", "ok", "refuse", "autre"], per: "7", cli: ["a1", "compte:x", "a1"], p: "3", g: "12" });
-    expect(p).toEqual({ q: "jeton", membre: "u1", res: ["refuse", "ok"], per: 7, cli: ["a1", "compte:x"], p: 3, g: 12 });
+    expect(p).toEqual({ q: "jeton", membre: "u1", res: ["refuse", "ok"], per: 7, cli: ["a1", "compte:x"], p: 3, g: 12, vue: "equipe", quoi: null, m: null });
     expect(lireParams(new URLSearchParams(adresseJournal(p).split("?")[1]))).toEqual(p);
     expect(adresseJournal(lireParams({}))).toBe("/admin/journal");
     expect(adresseJournal({ ...lireParams({}), p: 1, res: ["ok"] })).toBe("/admin/journal?res=ok");

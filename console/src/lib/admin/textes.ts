@@ -203,6 +203,17 @@ export const TA = {
   leA: (jour: string, heure: string) => `le ${jour} à ${heure}`,
   versionN: (n: string) => `version ${n}`,
   retourJournal: "Journal",
+  // L'onglet Moteur du journal (toile, Journal.dc.html)
+  vuesJournal: { equipe: "Équipe", moteur: "Moteur" } as Record<string, string>,
+  genresMoteur: { installations: "Installations", base: "Base", envois: "Envois" } as Record<string, string>,
+  genreMoteurSeul: { installations: "Installation", base: "Base", envois: "Envois" } as Record<string, string>,
+  expireCourt: "Expiré",
+  envoiRefuse: "Envoi refusé",
+  ordreN2: (n: string) => `Ordre ${n}`,
+  aucuneEntreprise: "Aucune entreprise",
+  lAtelier: "L'atelier",
+  deposeParA: (heure: string, qui: string) => `${heure}, par ${qui}`,
+  moteurIncomplet: "Une partie du journal ne s'est pas lue.",
 
   // L'équipe en Dossiers (toile Console MEGGA, C-Equipe, lot D4)
   retourEquipe: "Équipe",
@@ -284,6 +295,7 @@ export const TA = {
     "parrainage.regler": "Régler le parrainage des entreprises",
     "parrainage.refuser": "Refuser le parrainage d'une entreprise",
     "parrainage.code": "Suspendre ou rétablir le code de parrainage d'une entreprise",
+    "parrainage.rattacher": "Rattacher une entreprise à son parrain", // nouveau, à valider par Julien
     "clones.parrainage_refuse": "Refuser le parrainage d'un clone",
     "clones.parrainage_code": "Suspendre ou rétablir le code de parrainage d'un clone",
     "accueil.parrainage_code": "Nouveau code de parrainage, depuis l'espace du client",
@@ -1062,6 +1074,29 @@ export const TA = {
   majLeA: (quand: string) => `mis à jour le ${quand}`,
   expireLeA: (quand: string) => `expire le ${quand}`,
   ordreN: (n: string) => `ordre ${n}`,
+
+  // Un envoi refusé par Meta (toile, Meta-Refus.dc.html) : la seule table des codes, pour le Suivi d'une entreprise et le
+  // Journal (Moteur, Envois). Un code absent montre le message de Meta tel quel.
+  codesMeta: {
+    "131047": ["La personne n'a pas écrit depuis plus de 24 heures : seul un modèle approuvé peut partir.", "Envoyer un modèle approuvé, ou attendre qu'elle écrive."],
+    "131026": ["Le message n'a pas pu être remis : numéro sans WhatsApp, application trop ancienne ou conditions de WhatsApp pas acceptées.", "Vérifier le numéro avec l'entreprise."],
+    "131049": ["Meta a retenu ce message marketing : la personne en a reçu trop ces derniers temps.", "Espacer les messages marketing, puis réessayer plus tard."],
+    "131050": ["La personne a refusé les messages marketing de l'entreprise.", "Ne plus lui envoyer de modèle marketing."],
+    "130472": ["Le numéro fait partie d'un essai de Meta qui bloque les modèles marketing.", "Rien : l'essai dépend de Meta."],
+    "131031": ["Meta a verrouillé le compte WhatsApp Business de l'entreprise.", "L'entreprise lève le blocage avec Meta ; plus rien ne part d'ici là."],
+    "131042": ["Le moyen de paiement du compte WhatsApp Business manque ou a été refusé.", "L'entreprise met à jour son paiement chez Meta."],
+    "368": ["Meta bloque le numéro pour un temps, pour non-respect de ses règles.", "Attendre la fin du blocage et relire les derniers messages envoyés."],
+  } as Record<string, readonly [string, string]>,
+  code: "Code",
+  aFaire: "À faire",
+  messageDeMeta: "Message de Meta",
+  codeFois: (code: string, n: number) => `Code ${code}${n > 1 ? `, ${NOMBRE.format(n)} fois` : ""}`,
+  cause: "Cause",
+  fermerCause: "Fermer la cause",
+  voirCauseDe: (quoi: string) => `Voir la cause\u00a0: ${quoi}`,
+  fermerCauseDe: (quoi: string) => `Fermer la cause\u00a0: ${quoi}`,
+  voirCauseEtAutres: (quoi: string, n: number) => `Voir la cause\u00a0: ${quoi}, et ${NOMBRE.format(n)} ${n > 1 ? "autres alertes" : "autre alerte"}`,
+  aucunMessage: "Aucun message",
 
   // L'atelier (le moteur)
   moteurNonBranche: "Le moteur n'est pas branché à cette console.",

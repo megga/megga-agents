@@ -15,10 +15,10 @@ import { EcranTarifs } from "./edition";
 // n'est nommé : chacun prend le nom de son poste (lib/admin/postes-modeles.ts), d'après la configuration des agents.
 
 export default async function PageTarifs({ searchParams }: PageProps<"/admin/argent/tarifs">) {
-  const { a, qui, vues, bascule } = await entreeArgent("tarifs", searchParams);
+  const { a, qui, vues, bascule, devise } = await entreeArgent("tarifs", searchParams);
   const [t, lu, rs] = await Promise.all([ouRefus(atelier.tarifs()), ouRefus(lireSuivis(a, 30, atelier)), ouRefus(lireRaisonnent(a, atelier))]);
   if (t instanceof RefusChamps) {
-    return <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues}><Bandeau>{t.message}</Bandeau></EcranArgent>;
+    return <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues} devise={devise}><Bandeau>{t.message}</Bandeau></EcranArgent>;
   }
   // L'activité illisible n'empêche pas de lire ni de changer les tarifs : rien n'est alors proposé.
   const sansTarif = lu instanceof RefusChamps ? [] : modelesSansTarif(lu.lectures).filter((m) => !Object.hasOwn(t.modeles, m));
@@ -28,7 +28,7 @@ export default async function PageTarifs({ searchParams }: PageProps<"/admin/arg
   const postes = Object.fromEntries([...Object.keys(t.modeles), ...sansTarif].map((m) => [m, posteDuModele(m, raisonnent)]));
   const sansTarifPostes = postesDistincts(sansTarif, raisonnent).map((p) => TE.postes[p]);
   return (
-    <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues}>
+    <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues} devise={devise}>
       {sansTarifPostes.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarifPostes.join(", "))}</Bandeau>}
       <EcranTarifs tarifs={t} proposes={sansTarif} postes={postes} regler={peutReglerTarifs(a) && !(rs instanceof RefusChamps)} />
     </EcranArgent>

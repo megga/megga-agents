@@ -3,6 +3,7 @@ import { Bandeau } from "@/components/admin/erreurs";
 import { Icone, IconeEntreprises } from "@/components/admin/icones";
 import { peut } from "@/lib/admin/acces";
 import { moisArgent } from "@/lib/admin/argent";
+import { deviseDeLecture } from "@/lib/admin/argent-devises";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { atelierEntreprises } from "@/lib/admin/atelier-entreprises";
 import { dateCourte, postesBruts, postesDe, prochaineFacture } from "@/lib/admin/entreprises";
@@ -80,7 +81,8 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   const aujourdhui = jourZurich(new Date());
   const noms = new Map(liste instanceof RefusChamps ? [] : liste.clients.map((c) => [c.id, c.entreprise]));
   // Le mois de cette seule entreprise : le relevé ne compte qu'elle, ses postes compris.
-  const m = moisArgent({ ...v, clients: ligne ? [ligne] : [] }, r instanceof RefusChamps ? null : r, a, noms, aujourdhui);
+  // Lu dans la devise de l'entreprise : sa marge se lit sans taux quand ses coûts sont dans la même devise.
+  const m = moisArgent({ ...v, clients: ligne ? [ligne] : [] }, r instanceof RefusChamps ? null : r, a, noms, aujourdhui, deviseDeLecture(ligne?.devise ?? v.devise));
   const l = m.lignes[0] ?? null;
   const regler = peut(a, "tarifs.regler");
   // Les postes rangés comme la toile (Raisonnement, Rapide, Voix, Écoute), jamais un modèle nommé.
@@ -92,15 +94,15 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   const parrain = filleul?.parrain ? (noms.get(filleul.parrain) || filleul.parrain) : null;
   const part = l && l.enveloppe > 0 ? Math.min(100, Math.round((l.consommees / l.enveloppe) * 100)) : 0;
   const facture = ligne ? prochaineFacture(ligne.abonnement.rythme, ligne.abonnement.debut, ligne.mois.debut, aujourdhui) : null;
-  const recharge = ligne && l?.forfait?.recharge && !l.stripeRelie && !l.rechargeEnCours ? l.forfait.recharge : null;
+  const recharge = ligne && l?.recharge && !l.stripeRelie && !l.rechargeEnCours ? l.recharge : null;
   return (
     <div className="ken-gr">
       {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
       {l ? (
         <>
           <div className="ken-kpis ken-large" data-trois="">
-            <Kpi lib={TE.revenu} val={TA.montant(l.revenu)} unite={m.devise} sous={m.court} />
-            <Kpi lib={TE.cout} val={TA.montant(deux(l.cout))} unite={m.deviseCouts} sous={m.court} />
+            <Kpi lib={TE.revenu} val={TA.montant(l.revenu)} unite={l.devise} sous={m.court} />
+            <Kpi lib={TE.cout} val={TA.montant(deux(l.coutBrut))} unite={m.deviseCouts} sous={m.court} />
             <Kpi lib={TE.marge} val={l.multiple === null ? TA.inconnu : TA.multipleDe(l.multiple)} sous={TA.visee(m.vise)} />
           </div>
           <section className="ken-panneau">
@@ -200,7 +202,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
           {ligne.recharges.nombre > 0 ? (
             <div className="ken-l">
               <span className="ken-l-txt">
-                <b>{TE.conversationsPour(ligne.recharges.conversations, TA.montantEn(ligne.recharges.prix, m.devise))}</b>
+                <b>{TE.conversationsPour(ligne.recharges.conversations, TA.montantEn(ligne.recharges.prix, l.devise))}</b>
                 <span>{TE.rechargesDuMois(ligne.recharges.nombre, m.court)}</span>
               </span>
             </div>
@@ -209,7 +211,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
           )}
           {regler && recharge && (
             <div className="ken-bas">
-              <BoutonRecharge client={id} nom={l.nom} conversations={recharge.conversations} prix={recharge.prix} prixTexte={TA.montantEn(recharge.prix, m.devise)} />
+              <BoutonRecharge client={id} nom={l.nom} conversations={recharge.conversations} prix={recharge.prix} prixTexte={TA.montantEn(recharge.prix, l.devise)} />
             </div>
           )}
         </section>

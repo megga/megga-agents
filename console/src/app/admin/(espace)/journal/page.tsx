@@ -28,14 +28,15 @@ import { TA } from "@/lib/admin/textes";
 import { TJ } from "@/lib/admin/textes-journal";
 import { pret } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
-import { adresseJournal, initiales, lireParams, nombreDeFiltres, type ParamsJournal } from "./adresse";
+import { adresseJournal, adresseVue, initiales, lireParams, nombreDeFiltres, type ParamsJournal, type Vue } from "./adresse";
+import { JournalMoteur } from "./moteur";
 import { OutilsJournal, type ClientFiltre } from "./recherche";
 
 // Le journal (toile Console MEGGA, Journal.dc.html, 06.12.2026) : les gestes de l'équipe, du plus récent au plus ancien, par
 // pages de 50, rangés par jour de Zurich avec le nombre de gestes du jour sur toute la sélection ; à côté, le dossier du geste
 // choisi (le plus récent d'office sur un grand cadre). La recherche, les Filtres (Résultat, Période, Client, clones compris), la
-// pilule Qui, la page et le geste ouvert passent par l'adresse (adresse.ts). La toile a deux onglets, Équipe et Moteur ; le
-// Moteur n'a pas de journal central lisible ici : il ne paraît pas, et un seul onglet ne se montre pas (le titre seul). Un
+// pilule Qui, la page et le geste ouvert passent par l'adresse (adresse.ts). Deux onglets à droite du titre, Équipe et Moteur
+// (moteur.tsx, les événements du moteur lus dans l'atelier), sous le même droit journal.voir. Un
 // membre limité à une liste n'y lit que ses gestes et ceux qui touchent ses clients (conditions, lib/admin/journal.ts),
 // dossier, nombres et filtres compris.
 
@@ -82,7 +83,7 @@ function Rond({ t, l, noms, classe }: { t: Touche; l: LigneJournal; noms: Noms; 
 function filtres(p: ParamsJournal, cibles: Map<string, string>, maintenant: Date): FiltresJournal {
   return {
     membre: p.membre ?? undefined,
-    resultats: p.res.length === 1 ? p.res : undefined,
+    resultats: p.res.length === 1 && p.res[0] !== "expire" ? [p.res[0]] : undefined,
     depuis: p.per ? debutPeriode(p.per, maintenant) : undefined,
     // Un client choisi qui n'est plus de ceux que le membre voit ne passe pas : la liste vide ne laisse rien passer.
     cibles: p.cli.length ? p.cli.map((c) => cibles.get(c)).filter((c): c is string => !!c) : undefined,
@@ -110,9 +111,29 @@ async function nommerComptes(db: Base, a: Acces, lignes: LigneJournal[], noms: N
   }
 }
 
+/** Les deux onglets du journal, à droite du titre ; chacun repart de zéro. */
+function Vues({ vue }: { vue: Vue }) {
+  return (
+    <nav aria-label={TA.journal} className="kjq-glisse">
+      {(["equipe", "moteur"] as const).map((v) => (
+        <Link key={v} href={adresseVue(v)} scroll={false} aria-current={vue === v ? "page" : undefined}>
+          {TA.vuesJournal[v]}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export default async function PageJournal({ searchParams }: PageProps<"/admin/journal">) {
   const a = await gardePage("journal.voir");
   const p = lireParams(await searchParams);
+  if (p.vue === "moteur") {
+    return (
+      <EcranDossiers titre={TA.journal} ouvert={p.m !== null} droite={<Vues vue="moteur" />}>
+        <JournalMoteur a={a} p={p} />
+      </EcranDossiers>
+    );
+  }
   const db = await pret();
   const maintenant = new Date();
 
@@ -174,7 +195,7 @@ export default async function PageJournal({ searchParams }: PageProps<"/admin/jo
   }
 
   return (
-    <EcranDossiers titre={TA.journal} ouvert={ouvert}>
+    <EcranDossiers titre={TA.journal} ouvert={ouvert} droite={<Vues vue="equipe" />}>
       <section aria-label={TA.journal} className={"ko-maitre @max-[1000px]:w-full @max-[1000px]:flex-1 " + (ouvert ? "@max-[1000px]:hidden" : "")}>
         <div className="kj-outils">
           <OutilsJournal p={sans} clients={choixClients} />

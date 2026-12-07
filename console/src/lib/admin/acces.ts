@@ -241,7 +241,7 @@ export function voitAccesClient(a: Acces): boolean {
 
 /**
  * Les onglets du dossier d'une entreprise que les droits du membre ouvrent, dans l'ordre de la toile (Entreprises.dc.html) :
- * Suivi (ses alertes comprises), Agent, Versions, Accès, Applications, Argent (couts.voir : jamais pour le rôle Lecture),
+ * Suivi (ses alertes comprises), Identité, Agent, Versions, Accès, Applications, Argent (couts.voir : jamais pour le rôle Lecture),
  * Installation (seulement hors Cloudflare : la zone de sa configuration n'est pas servie par la porte). periode : l'onglet
  * garde la période de l'adresse (avecPeriode) ; aucun n'en a plus, le Suivi porte ses 30 jours.
  */
@@ -250,6 +250,7 @@ export function ongletsClient(a: Acces, id: string, horsCloudflare: boolean): { 
   const voir = peut(a, "clients.voir");
   const onglets = [
     { href: fiche, texte: TA.suivi, periode: false, ouvert: voir },
+    { href: `${fiche}/identite`, texte: TE.identite, periode: false, ouvert: voir },
     { href: `${fiche}/agent`, texte: TE.agent, periode: false, ouvert: voir },
     { href: `${fiche}/versions`, texte: TA.versions, periode: false, ouvert: voir },
     { href: `${fiche}/acces`, texte: TA.acces, periode: false, ouvert: voitAccesClient(a) },

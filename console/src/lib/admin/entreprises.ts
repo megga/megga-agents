@@ -1,6 +1,7 @@
 import type { ClientAtelier } from "./atelier";
 import { estObjet } from "./champs";
-import { santeDe, soucisDe, type ClientReleve, type Sante } from "./releves";
+import { souciPrincipal } from "./causes";
+import { santeDe, type ClientReleve, type Sante } from "./releves";
 import { texteGenre } from "./suivi";
 import { type CarteEntreprise, type EtatCarte, type IconeEtat } from "./entreprises-liste";
 import { TE } from "./textes-entreprises";
@@ -21,7 +22,7 @@ const fiche = (id: string) => `/admin/entreprises/${encodeURIComponent(id)}`;
  * (?nouveau=1) et l'issue du parrainage suivent.
  */
 export function adresseEntreprises(reste: readonly string[], recherche: Record<string, string | string[] | undefined>): string {
-  const garder = ["jours", "v", "nouveau", "parrainage"];
+  const garder = ["jours", "v", "nouveau", "parrainage", "alerte"];
   const q = new URLSearchParams();
   for (const k of garder) {
     const v = recherche[k];
@@ -31,7 +32,7 @@ export function adresseEntreprises(reste: readonly string[], recherche: Record<s
   const suite = q.size ? `?${q.toString()}` : "";
   if (!reste.length) return `/admin/entreprises${suite}`;
   const [id, onglet] = reste;
-  const ONGLETS = ["versions", "acces", "installation", "agent", "applications", "argent"];
+  const ONGLETS = ["identite", "versions", "acces", "installation", "agent", "applications", "argent"];
   return `${fiche(id)}${onglet && ONGLETS.includes(onglet) ? `/${onglet}` : ""}${suite}`;
 }
 
@@ -58,7 +59,8 @@ export function depuisQuand(ms: number, maintenant: Date): string {
 
 /**
  * La carte d'une entreprise : son état d'après le relevé du jour (le pire d'abord, comme la vue d'ensemble), ou d'après
- * l'atelier quand le relevé manque (un conteneur arrêté, une version prête). La cause d'un souci se lit dans son badge.
+ * l'atelier quand le relevé manque (un conteneur arrêté, une version prête). Le souci montré est le plus grave, puis le plus
+ * récent (causes.ts) ; un envoi refusé par Meta a une cause, que son badge ouvre dans le Suivi.
  */
 export function carteDe(c: ClientAtelier, r: ClientReleve | null, maintenant: Date, arrete = false): CarteEntreprise {
   const nom = c.entreprise || c.id;
@@ -66,6 +68,7 @@ export function carteDe(c: ClientAtelier, r: ClientReleve | null, maintenant: Da
   const sante: Sante | null = r ? santeDe(r) : null;
   let etat: EtatCarte = "forme";
   let badge: string = TE.enForme;
+  let cause = false;
   // La plus ancienne des pannes en cours, comme Santé (lib/admin/sante.ts).
   const debuts = (r?.etat?.pannes_en_cours ?? []).map((p) => p.quand).filter(Number.isFinite);
   const panne = debuts.length ? { quand: Math.min(...debuts) } : null;
@@ -78,7 +81,9 @@ export function carteDe(c: ClientAtelier, r: ClientReleve | null, maintenant: Da
     badge = jours >= 1 ? TE.silencieuseDepuis(jours) : TE.silencieuse;
   } else if (sante === "soucis" && r) {
     etat = "souci";
-    badge = texteGenre(soucisDe(r)[0]?.genre ?? "");
+    const s = souciPrincipal(r);
+    badge = texteGenre(s?.genre ?? "");
+    cause = s?.genre === "envoi_refuse";
   } else if (prete && c.derniere_version != null) {
     etat = "ecart";
     badge = TE.versionNPrete(c.derniere_version);
@@ -86,7 +91,7 @@ export function carteDe(c: ClientAtelier, r: ClientReleve | null, maintenant: Da
     etat = "ecart";
     badge = TE.versionPrete;
   }
-  return { id: c.id, nom, ini: initiales(nom), agent: c.nom_agent ?? "", pays: c.pays ?? null, etat, badge, icone: ICONES[etat], prete, rang: RANGS[etat] };
+  return { id: c.id, nom, ini: initiales(nom), agent: c.nom_agent ?? "", pays: c.pays ?? null, etat, badge, icone: ICONES[etat], prete, rang: RANGS[etat], cause };
 }
 
 /** Les cartes dans l'ordre de la liste : les soucis d'abord, puis par nom. */
@@ -239,11 +244,7 @@ export function reglagesAgent(config: Record<string, unknown>): GroupeReglages[]
   const reflexion = typeof effort === "string" ? (TE.niveaux[effort] ?? effort) : v("modeles.reflexion") === true ? null : TE.niveaux.non;
   const groupes: GroupeReglages[] = [
     { cle: "reglages", titre: TE.groupes.reglages, lignes: [
-      { cle: C.prenom, valeur: texte(v("nom_agent"), TE.aucun) },
-      { cle: C.zone, valeur: TE.zones[String(v("zone"))] ?? texte(v("zone"), TE.aucune) },
-      { cle: C.langue, valeur: TE.langues[String(v("langue") ?? "fr")] ?? String(v("langue")) },
-      { cle: C.fuseau, valeur: String(v("fuseau") ?? "Europe/Zurich").split("/").pop()!.replace(/_/g, " ") },
-      ...(v("whatsapp.numero_id") ? [{ cle: C.numero, valeur: String(v("whatsapp.numero_id")) }] : []),
+      // Le prénom, la zone, la langue, le fuseau et le WhatsApp se lisent et se changent dans l'onglet Identité.
       { cle: C.applications, valeur: ouiNon(Array.isArray(v("outils")) && (v("outils") as unknown[]).includes("connecteurs"), false) },
     ] },
     { cle: "conduite", titre: TE.groupes.conduite, lignes: [

@@ -8,6 +8,13 @@ annuel garde une enveloppe par mois.
 
 Le catalogue est un réglage de l'atelier (clé « forfaits ») ; l'abonnement de chaque client et ses recharges ont leurs
 tables. Tant que Stripe n'est pas branché, MEGGA les règle à la main ; aucune conversation n'est lue, seulement des chiffres.
+
+Plusieurs devises (07.12.2026, décision de Julien) : chaque entreprise a la sienne (atelier/devises.py), et chaque forfait
+comme sa recharge ont un prix saisi pour chaque devise (prix_devises), jamais converti. Un catalogue d'avant n'avait qu'une
+devise (« devise ») et un prix (prix_mensuel, recharge.prix) : il se lit comme un seul prix, dans cette devise, jusqu'à ce
+que les autres soient saisis ; une entreprise d'une autre devise n'a alors pas de prix (prix_manquant), jamais un prix
+converti. Les factures payées ou refusées par Stripe sont gardées (megga_factures) avec leur devise, leur montant et ce que
+le paiement a réglé : la devise du compte, le montant et le taux (le taux du jour du paiement, gardé avec la facture).
 """
 
 from __future__ import annotations
@@ -16,13 +23,15 @@ import calendar
 import json
 import time
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import Column, Float, Index, Integer, String, Text, delete, func, insert, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from noyau.stockage import SCHEMA, _table, ecriture
+
+from .devises import DEVISES
 
 CLE = "forfaits"
 STATUTS = ("essai", "actif", "retard", "parti")
@@ -36,17 +45,26 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+Devise = Literal["CHF", "EUR", "USD"]
+# Un prix saisi pour chaque devise : une devise absente n'a pas de prix (jamais converti d'une autre).
+PrixDevises = dict[Devise, Annotated[float, Field(ge=0, le=10_000_000)]]
+
+
 class Recharge(Strict):
     """Le paquet qu'achète une recharge."""
 
     conversations: int = Field(gt=0, le=1_000_000)
-    prix: float = Field(ge=0)
+    # Le prix d'avant, dans la devise du catalogue ; prix_devises, quand il est là, fait foi.
+    prix: float = Field(default=0, ge=0)
+    prix_devises: PrixDevises | None = None
 
 
 class Forfait(Strict):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,39}$")
     nom: str = Field(min_length=1, max_length=60)
-    prix_mensuel: float = Field(ge=0)
+    # Le prix d'avant, dans la devise du catalogue ; prix_devises, quand il est là, fait foi.
+    prix_mensuel: float = Field(default=0, ge=0)
+    prix_devises: PrixDevises | None = None
     conversations: int = Field(ge=0, le=10_000_000)  # par mois
     remise_annuelle: float = Field(default=0, ge=0, le=50)  # en %, sur le prix mensuel payé à l'année
     recharge: Recharge | None = None
@@ -65,6 +83,19 @@ class Catalogue(Strict):
         ids = [f.id for f in self.forfaits]
         if len(ids) != len(set(ids)):
             raise ValueError("deux forfaits ont le même identifiant")
+        return self
+
+    @model_validator(mode="after")
+    def prix_par_devise(self):
+        """Un catalogue d'avant (sans prix_devises) se lit comme un seul prix, dans sa devise ; un prix saisi dans la devise
+        du catalogue se reporte sur l'ancien champ, que les lecteurs d'avant lisent encore."""
+        for x in [*self.forfaits, *(f.recharge for f in self.forfaits if f.recharge)]:
+            ancien = "prix_mensuel" if isinstance(x, Forfait) else "prix"
+            if x.prix_devises is None:
+                if self.devise in DEVISES:
+                    x.prix_devises = {self.devise: getattr(x, ancien)}
+            elif self.devise in x.prix_devises:
+                setattr(x, ancien, x.prix_devises[self.devise])
         return self
 
 
@@ -104,8 +135,17 @@ def debut_du_mois(debut: date, jour: date) -> date:
     return debut
 
 
-def prix_du_mois(f: Forfait, rythme: str) -> float:
-    return round(f.prix_mensuel * (1 - f.remise_annuelle / 100), 2) if rythme == "annuel" else f.prix_mensuel
+def prix_en(x: Forfait | Recharge, devise: str) -> float | None:
+    """Le prix saisi dans cette devise (le mois d'un forfait, le paquet d'une recharge) ; None : aucun prix dans cette devise."""
+    return (x.prix_devises or {}).get(devise)
+
+
+def prix_du_mois(f: Forfait, rythme: str, devise: str | None = None) -> float | None:
+    """Le prix d'un mois, remise à l'année comprise : dans la devise donnée (None sans prix), sinon l'ancien prix."""
+    base = f.prix_mensuel if devise is None else prix_en(f, devise)
+    if base is None:
+        return None
+    return round(base * (1 - f.remise_annuelle / 100), 2) if rythme == "annuel" else base
 
 
 class Abonnements:
@@ -134,9 +174,28 @@ class Abonnements:
             # La facture Stripe d'une recharge prélevée : un événement rejoué ne la compte pas deux fois. L'index unique
             # (une base neuve seulement : une base qui aurait déjà un doublon le garde, et l'import vers SQLite le refusera).
             Column("reference", String(100), nullable=True),
+            # La devise du prix (07.12.2026) ; vide : une recharge d'avant, dans la devise du catalogue.
+            Column("devise", String(3), nullable=True),
             Index("ux_megga_recharges_reference", "reference", unique=True, sqlite_where=text("reference IS NOT NULL"),
                   postgresql_where=text("reference IS NOT NULL")),
             sqlite_autoincrement=True,
+        )
+        # Les factures de Stripe, payées ou refusées : une ligne par facture (son identifiant), jamais deux.
+        _, self._f = _table(
+            url,
+            "megga_factures",
+            Column("id", String(100), primary_key=True),
+            Column("client", String(63), nullable=False, index=True),
+            Column("quand", Float, nullable=False, index=True),
+            Column("genre", String(20), nullable=False),  # abonnement, recharge
+            Column("statut", String(10), nullable=False),  # payee, refusee
+            Column("devise", String(3), nullable=False),
+            Column("montant", Float, nullable=False),
+            Column("forfait", String(40), nullable=True),
+            # Ce que le paiement a réglé (la transaction de Stripe) : la devise du compte, le montant, le taux du jour.
+            Column("devise_reglement", String(3), nullable=True),
+            Column("montant_regle", Float, nullable=True),
+            Column("taux", Float, nullable=True),
         )
 
     def tous(self) -> dict[str, Abonnement]:
@@ -164,14 +223,14 @@ class Abonnements:
             return c.execute(delete(self._a).where(self._a.c.client == client)).rowcount > 0
 
     def recharger(self, client: str, conversations: int, prix: float, source: str, quand: float | None = None,
-                  reference: str | None = None, avec=None) -> dict | None:
+                  reference: str | None = None, avec=None, devise: str | None = None) -> dict | None:
         """Une recharge ; None si sa référence (une facture Stripe) est déjà comptée. Deux livraisons du même événement au
         même instant n'en comptent qu'une : sous Postgres, un verrou sur la référence sérialise la lecture et l'écriture
         (READ COMMITTED les laissait passer toutes les deux) ; sous SQLite, le verrou d'écriture pris dès le début.
         `avec(c)` : une écriture de plus dans la même transaction, seulement si la recharge est comptée (l'e-mail du
         parrainage qu'elle doit, atelier/parrainage.py : l'un ne va jamais sans l'autre)."""
         r = {"client": client, "quand": quand or time.time(), "conversations": conversations, "prix": prix, "source": source,
-             "reference": reference}
+             "reference": reference, "devise": devise}
         try:
             with ecriture(self._e, verrou=f"recharge:{reference}" if reference else None) as c:
                 if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
@@ -190,6 +249,40 @@ class Abonnements:
         with self._e.connect() as c:
             ligne = c.execute(select(self._r).where(self._r.c.reference == reference)).mappings().first()
         return dict(ligne) if ligne else None
+
+    # Les factures
+
+    def noter_facture(self, f: dict) -> None:
+        """Une facture de Stripe, notée une fois (son identifiant) ; rejouée, rien ne change, sauf une facture refusée puis
+        payée, qui passe payée. Jamais payée puis refusée : l'ordre des livraisons n'est pas garanti."""
+        t = self._f
+        try:
+            with ecriture(self._e, verrou=f"facture:{f['id']}") as c:
+                avant = c.execute(select(t.c.statut).where(t.c.id == f["id"])).scalar()
+                if avant is None:
+                    c.execute(insert(t).values(**f))
+                elif avant == "refusee" and f["statut"] == "payee":
+                    c.execute(update(t).where(t.c.id == f["id"]).values(statut="payee", quand=f["quand"], montant=f["montant"]))
+        except IntegrityError:  # notée au même instant par une autre livraison : la sienne vaut celle-ci
+            return
+
+    def factures(self, depuis: float) -> list[dict]:
+        with self._e.connect() as c:
+            return [dict(l) for l in c.execute(select(self._f).where(self._f.c.quand >= depuis).order_by(self._f.c.quand.desc())).mappings()]
+
+    def sans_reglement(self, limite: int) -> list[str]:
+        """Les factures payées dont on n'a pas encore lu le règlement, les plus récentes d'abord."""
+        t = self._f
+        with self._e.connect() as c:
+            return list(c.execute(select(t.c.id).where(t.c.statut == "payee", t.c.taux.is_(None))
+                                  .order_by(t.c.quand.desc()).limit(limite)).scalars())
+
+    def poser_reglement(self, facture: str, devise: str, montant: float, taux: float) -> None:
+        """Ce que le paiement a réglé, lu une fois chez Stripe : jamais réécrit ensuite."""
+        t = self._f
+        with ecriture(self._e) as c:
+            c.execute(update(t).where(t.c.id == facture, t.c.taux.is_(None))
+                      .values(devise_reglement=devise, montant_regle=montant, taux=taux))
 
     def _elargir_stripe(self) -> None:
         """Une base créée quand la colonne stripe était un VARCHAR(500) : sous Postgres, elle passe en text (les lignes
@@ -279,17 +372,22 @@ class Abonnements:
 
 
 def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: list[dict], releve: dict, aujourdhui: date,
-        stripe: dict[str, dict] | None = None) -> dict:
+        stripe: dict[str, dict] | None = None, devises: dict[str, str] | None = None) -> dict:
     """Les clients payants : pour chacun, son mois en cours (enveloppe, conversations, revenu, coût, marge) ; puis les totaux.
 
     `releve` : le relevé rassemblé (atelier/releves.py) sur au moins 31 jours ; `recharges` : celles des 31 derniers jours.
-    La marge ne se calcule que si le catalogue et les tarifs sont dans la même devise.
+    `devises` : la devise de chaque client (atelier/devises.py) ; sans elle, celle du catalogue, comme avant.
+
+    Chaque montant reste dans sa devise : le revenu de chacun dans la sienne (revenu), et par devise (revenu_par_devise)
+    quand une recharge d'avant est dans une autre ; les totaux, par devise. La console les convertit dans la devise de lecture
+    au taux de chaque facture. La marge ne se calcule ici que dans la devise du relevé.
     """
     forfaits = {f.id: f for f in catalogue.forfaits}
     par_client = {c["id"]: c for c in releve.get("clients") or []}
-    meme_devise = releve.get("devise") == catalogue.devise
+    devise_couts = releve.get("devise")
     lignes = []
     for client, a in sorted(abonnements.items()):
+        devise = (devises or {}).get(client) or catalogue.devise
         f = forfaits.get(a.forfait)
         c = par_client.get(client) or {}
         debut = debut_du_mois(date.fromisoformat(a.debut), aujourdhui)
@@ -302,12 +400,22 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
         enveloppe = (f.conversations if f else 0) + sum(r["conversations"] for r in achats)
         # Un abonnement qui n'a pas commencé n'encaisse rien ce mois-ci.
         paie = a.statut in PAYANTS and date.fromisoformat(a.debut) <= aujourdhui
-        revenu = round((prix_du_mois(f, a.rythme) if f and paie else 0) + sum(r["prix"] for r in achats), 2)
+        prix = prix_du_mois(f, a.rythme, devise) if f else None
+        par_devise: dict[str, float] = {}
+        if prix is not None and paie:
+            par_devise[devise] = prix
+        for r in achats:  # une recharge d'avant, sans devise : celle du catalogue
+            d = r.get("devise") or catalogue.devise
+            par_devise[d] = par_devise.get(d, 0) + r["prix"]
+        par_devise = {d: round(v, 2) for d, v in par_devise.items() if v}
+        revenu = par_devise.get(devise, 0)
+        seule = set(par_devise) <= {devise}
         reste = enveloppe - consommees
         seuil = a.seuil_recharge if a.seuil_recharge is not None else enveloppe * PROCHE_PART
         lignes.append({
             "client": client,
             "entreprise": c.get("entreprise"),
+            "devise": devise,
             "abonnement": a.model_dump(),
             "forfait_inconnu": f is None,
             "mois": {"debut": depuis},
@@ -318,22 +426,32 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
             "recharges": {"nombre": len(achats), "conversations": sum(r["conversations"] for r in achats),
                           "prix": round(sum(r["prix"] for r in achats), 2)},
             "revenu": revenu,
+            "revenu_par_devise": par_devise,
+            # Aucun prix du forfait dans la devise du client : rien n'est compté, rien n'est converti.
+            "prix_manquant": f is not None and prix is None,
             "cout": cout,
-            "marge": round(revenu - cout, 2) if meme_devise else None,
+            "marge": round(revenu - cout, 2) if seule and devise == devise_couts else None,
             # Relié à Stripe (un abonnement payé par carte) ; une recharge prélevée attend la réponse de la banque.
             "stripe": {"relie": bool((stripe or {}).get(client, {}).get("abonnement")),
                        "recharge_en_cours": bool((stripe or {}).get(client, {}).get("recharge_en_cours"))},
         })
     compte = {s: sum(1 for l in lignes if l["abonnement"]["statut"] == s) for s in STATUTS}
-    revenu = round(sum(l["revenu"] for l in lignes), 2)
+    par_devise: dict[str, float] = {}
+    for l in lignes:
+        for d, v in l["revenu_par_devise"].items():
+            par_devise[d] = round(par_devise.get(d, 0) + v, 2)
+    # Le revenu d'une seule devise s'additionne ; plusieurs : seulement par devise (la console les convertit).
+    une = set(par_devise) <= {catalogue.devise}
+    revenu = par_devise.get(catalogue.devise, 0) if une else None
     # Le coût de tous les abonnés, essais compris : un essai coûte sans rapporter, la marge le dit.
     cout = round(sum(l["cout"] for l in lignes), 4)
     return {
         "devise": catalogue.devise,
-        "devise_couts": releve.get("devise"),
+        "devise_couts": devise_couts,
         "catalogue": catalogue.model_dump(),
         "clients": lignes,
-        "totaux": {**compte, "revenu": revenu, "cout": cout, "marge": round(revenu - cout, 2) if meme_devise else None,
+        "totaux": {**compte, "revenu": revenu, "revenu_par_devise": par_devise, "cout": cout,
+                   "marge": round(revenu - cout, 2) if revenu is not None and catalogue.devise == devise_couts else None,
                    "proches": sum(1 for l in lignes if l["proche"])},
     }
 

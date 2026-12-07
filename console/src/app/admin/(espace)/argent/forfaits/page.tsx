@@ -10,6 +10,7 @@ import { FormAbonnement, FormRecharge } from "../../payants/forfaits/abonnement"
 import { EcranArgent } from "../cadre";
 import { lireGrille, OffresClones } from "../clones";
 import { entreeArgent } from "../commun";
+import { ecrire, prixDe, type Devise } from "@/lib/admin/argent-devises";
 import { ForfaitsEntreprises } from "./entreprises";
 
 // Les forfaits (toile Console MEGGA, Argent.dc.html, état Forfaits ; couts.voir pour les lire). Entreprises : la carte de
@@ -17,12 +18,12 @@ import { ForfaitsEntreprises } from "./entreprises";
 // recharge hors Stripe (gestes d'avant, que la toile ne dessine pas). Clones : l'essai en tête, puis les offres et les
 // crédits en plus (clones.tsx).
 
-type Entree = { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[] };
+type Entree = { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[]; devise: Devise | null };
 
-async function Entreprises({ a, qui, vues, bascule }: Entree) {
+async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
   const [lu, liste] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients())]);
   if (lu instanceof RefusChamps) {
-    return <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues}><Bandeau>{lu.message}</Bandeau></EcranArgent>;
+    return <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}><Bandeau>{lu.message}</Bandeau></EcranArgent>;
   }
   const v = bornerPayants(a, lu);
   const c = v.catalogue;
@@ -35,14 +36,18 @@ async function Entreprises({ a, qui, vues, bascule }: Entree) {
     id: x.id, nom: x.entreprise || x.id, abonnement: lesAbonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!lesAbonnements.get(x.id)?.stripe?.relie,
   }));
   return (
-    <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues}>
+    <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}>
       <ForfaitsEntreprises
         catalogue={c}
         abonnes={abonnes}
         regler={peutReglerForfaits(a)}
         resume={{
           lib: remise === null ? TA.multipleVise(c.multiplicateur) : TAG.multipleEtRemise(c.multiplicateur, remise),
-          recharge: recharge ? { conversations: TA.nombre(recharge.conversations), prix: TA.montantEn(recharge.prix, c.devise), sous: TAG.sousPart(PART_RECHARGE) } : null,
+          recharge: recharge ? {
+            conversations: TA.nombre(recharge.conversations),
+            prix: Object.fromEntries(Object.entries(prixDe(recharge, recharge.prix, c.devise)).map(([d, p]) => [d, ecrire(p, Number.isInteger(p) ? 0 : 2)])),
+            sous: TAG.sousPart(PART_RECHARGE),
+          } : null,
         }}
       />
       {regle && liste instanceof RefusChamps && <Bandeau etat="warn">{liste.message}</Bandeau>}
@@ -56,10 +61,10 @@ async function Entreprises({ a, qui, vues, bascule }: Entree) {
   );
 }
 
-async function Clones({ a, qui, vues, bascule }: Entree) {
+async function Clones({ a, qui, vues, bascule, devise }: Entree) {
   const g = await lireGrille(a);
   return (
-    <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues}>
+    <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}>
       {"erreur" in g ? (
         <Bandeau etat="warn">{g.erreur}</Bandeau>
       ) : (

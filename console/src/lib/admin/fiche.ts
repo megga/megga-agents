@@ -1,4 +1,5 @@
 import { Refus } from "@/lib/agents";
+import { deviseDe, type Devise } from "./argent-devises";
 import { estObjet } from "./champs";
 import { decoderBase64, imageReconnue, type TypePhoto } from "./photo";
 import { TA } from "./textes";
@@ -18,9 +19,18 @@ export const CHAMPS_FICHE = [
   "adresse",
   "code_postal",
   "ville",
+  "devise",
 ] as const;
 export type ChampFiche = (typeof CHAMPS_FICHE)[number];
-export type FicheEntreprise = Record<ChampFiche, string | null>;
+/**
+ * La fiche telle que l'atelier la rend. devise (07.12.2026) : celle de ses factures, recharges et avoirs, "CHF", "EUR" ou
+ * "USD" ; null (ou absente d'un atelier d'avant) : celle du catalogue d'avant, sinon celle de son pays (deviseDeLaFiche).
+ */
+export type FicheEntreprise = Record<Exclude<ChampFiche, "devise">, string | null> & { devise?: Devise | null };
+
+/** La devise de l'entreprise : celle de sa fiche, sinon celle du catalogue d'avant, sinon celle de son pays (argent-devises.ts). */
+export const deviseDeLaFiche = (fiche: Pick<FicheEntreprise, "devise"> | null | undefined, pays: string | null | undefined, catalogue: string | null | undefined): Devise =>
+  deviseDe(fiche?.devise, pays, catalogue);
 /** Ce qu'on sait du logo sans ses octets ; version change avec l'image (l'adresse la porte, ?v=). */
 export type LogoEntreprise = { type: TypePhoto; octets: number; version: string };
 

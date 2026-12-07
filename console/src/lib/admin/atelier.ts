@@ -1,6 +1,7 @@
 import "server-only";
 import { Refus } from "@/lib/agents";
 import { estChamp, type ChampErreur } from "./champs";
+import type { Devise, FactureAtelier } from "./argent-devises";
 import type { FicheEntreprise, LogoEntreprise } from "./fiche";
 import type { Releves } from "./releves";
 import { TA } from "./textes";
@@ -50,15 +51,21 @@ export type ClientAtelier = {
   installation?: Record<string, unknown>;
   /** Le pays du client (code ISO à deux lettres), réglé dans l'atelier ; absent d'un atelier d'avant le 20.11.2026. */
   pays?: string | null;
+  /** Sa devise (celle de sa fiche, sinon celle de son pays) ; absente d'un atelier d'avant le 07.12.2026. */
+  devise?: Devise;
 };
+/** Un prix saisi pour chaque devise, jamais converti : une devise absente n'a pas de prix. */
+export type PrixDevises = Partial<Record<Devise, number>>;
 /** Les forfaits et les clients payants (atelier/forfaits.py, 20.11.2026) : l'unité vendue est la conversation. */
 export type Forfait = {
   id: string;
   nom: string;
+  /** Le prix d'avant, dans la devise du catalogue ; prix_devises fait foi (absent d'un atelier d'avant le 07.12.2026). */
   prix_mensuel: number;
+  prix_devises?: PrixDevises | null;
   conversations: number;
   remise_annuelle: number;
-  recharge: { conversations: number; prix: number } | null;
+  recharge: { conversations: number; prix: number; prix_devises?: PrixDevises | null } | null;
 };
 export type CatalogueForfaits = { devise: string; multiplicateur: number; forfaits: Forfait[]; retour_paiement?: string };
 export type StatutAbonnement = "essai" | "actif" | "retard" | "parti";
@@ -74,13 +81,21 @@ export type LignePayant = {
   reste: number;
   proche: boolean;
   recharges: { nombre: number; conversations: number; prix: number };
+  /** La devise du client et de son revenu ; absente d'un atelier d'avant le 07.12.2026 (la devise du catalogue). */
+  devise?: string;
   revenu: number;
+  /** Le revenu par devise, quand une recharge d'avant est dans une autre ; absent avant le 07.12.2026. */
+  revenu_par_devise?: Record<string, number>;
+  /** Aucun prix du forfait dans la devise du client : rien de compté. */
+  prix_manquant?: boolean;
   cout: number;
   marge: number | null;
   /** Relié à Stripe (un abonnement payé par carte) ; une recharge prélevée attend sa réponse. Absent avant Stripe. */
   stripe?: { relie: boolean; recharge_en_cours: boolean };
 };
 export type TotauxPayants = Record<StatutAbonnement, number> & { revenu: number; cout: number; marge: number | null; proches: number };
+/** Les factures de Stripe et les recharges ajoutées à la main (GET /factures), chacune dans sa devise. */
+export type VueFactures = { factures: FactureAtelier[] };
 export type VuePayants = {
   devise: string;
   devise_couts: string | null;
@@ -461,6 +476,7 @@ export const atelier = {
   forfaits: () => lire<CatalogueForfaits>("/forfaits"),
   reglerForfaits: (corps: Corps) => ecrire<CatalogueForfaits>("/forfaits", "PUT", corps),
   payants: () => lire<VuePayants>("/abonnements"),
+  factures: (jours = 31) => lire<VueFactures>(`/factures?jours=${jours}`),
   reglerAbonnement: (id: string, corps: Corps) => ecrire<Abonnement & { client: string }>(`${c(id)}/abonnement`, "PUT", corps),
   retirerAbonnement: (id: string) => ecrire<{ client: string; retire: boolean }>(`${c(id)}/abonnement`, "DELETE"),
   lienPaiement: (id: string) => ecrire<{ client: string; url: string }>(`${c(id)}/stripe/lien`, "POST"),
