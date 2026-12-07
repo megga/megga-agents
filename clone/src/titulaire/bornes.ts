@@ -12,60 +12,57 @@
 // Les deux autres bornes de 05 n'ont pas encore d'objet : le clone n'envoie aucune pièce jointe, et aucune mission ne tourne
 // seule (la liste des destinataires permis par mission viendra avec elles).
 
+import { estDomaine } from "./domaines";
 import type { Magasin } from "./magasin";
 
-/** Une étiquette d'hôte, et ce qui ne doit pas la précéder : une lettre, un chiffre, un « @ » (une adresse de courriel). */
-const ETIQUETTE = String.raw`[\p{L}\p{N}-]+`;
+/**
+ * Une étiquette d'hôte (le parseur d'URL accepte « _ »), le domaine de premier niveau (des lettres, ou sa forme ASCII
+ * « xn--… »), et ce qui ne doit pas précéder un hôte : une lettre, un chiffre, « _ », « - », un « @ » (une adresse de
+ * courriel), ou une étiquette suivie d'un point.
+ */
+const ETIQUETTE = String.raw`[\p{L}\p{N}_-]+`;
+const FIN = String.raw`(?:xn--[a-z0-9-]+|\p{L}{2,})`;
 const AVANT = String.raw`(?<![@\p{L}\p{N}_-])(?<![\p{L}\p{N}_-]\.)`;
+/** Un hôte : un nom, une adresse IPv4, une adresse IPv6 entre crochets. */
+const HOTE = String.raw`(?:${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])`;
+/** Ce qui suit un hôte dans un lien : un point final permis, un port (même vide, comme le lit le parseur d'URL). */
+const APRES = String.raw`\.?(?::\d{0,5})?`;
+const SUITE = String.raw`[^\s<>"'${"`"}]`;
 
 /**
  * Les liens d'un texte : avec un protocole (même sans barres, « https:pirate.example », qu'un navigateur suit aussi), en
- * « www. », ou un hôte (un nom, une adresse IP, en toutes lettres, un point final permis) suivi d'un port, d'un chemin, d'une
- * requête ou d'un fragment ; jamais une adresse de courriel. Un hôte seul (« exemple.fr ») n'en est pas un ici : trop de noms
- * de fichiers lui ressemblent.
+ * « www. », ou un hôte suivi d'un chemin, d'une requête ou d'un fragment ; avec un identifiant devant l'hôte
+ * (« moi@pirate.example/?d=x », « mailto:moi@pirate.example?body=… ») seulement si ce qui suit ne porte aucun autre « @ » :
+ * jamais une adresse de courriel, ni une liste d'adresses (« jean@atelier.fr/marc@studio.it »). Un hôte seul
+ * (« exemple.fr ») n'en est pas un ici : trop de noms de fichiers lui ressemblent.
  */
 const LIEN = new RegExp(
-  String.raw`\bhttps?:\/*[^\s<>"'${"`"}]+|\bwww\.[^\s<>"'${"`"}]+|${AVANT}(?:${ETIQUETTE}(?:\.${ETIQUETTE})*\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3})\.?(?::\d{2,5})?[/?#][^\s<>"'${"`"}]*`,
+  String.raw`\bhttps?:\/*${SUITE}+|\bwww\.${SUITE}+|${AVANT}${HOTE}${APRES}[/?#]${SUITE}*|(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@${HOTE}${APRES}[/?#][^\s<>"'${"`"}@]+(?!${SUITE})`,
   "giu",
 );
 
 /**
  * Un hôte seul de trois niveaux au moins (« donnee.pirate.example »), sans chemin : les données partent dans le nom même,
- * vers le serveur de noms de qui le possède. Lu seulement pour ce qui part vers d'autres (liensInconnus) ; jamais collé à une
+ * vers le serveur de noms de qui le possède. Lu seulement pour ce qui part vers d'autres (liensInconnus), et gardé seulement
+ * sur un vrai domaine de premier niveau (domaines.ts) : « process.env.NODE », « M.Sc.Inf » n'en sont pas. Jamais collé à une
  * adresse de courriel ni à la suite d'un mot.
  */
 const HOTE_SEUL = new RegExp(
-  String.raw`${AVANT}${ETIQUETTE}\.${ETIQUETTE}(?:\.${ETIQUETTE})*\.\p{L}{2,}\.?(?::\d{2,5})?(?![\p{L}\p{N}_@/?#-]|\.[\p{L}\p{N}])`,
+  String.raw`${AVANT}${ETIQUETTE}\.${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}\.?(?::\d{1,5})?(?![\p{L}\p{N}_@/?#-]|\.[\p{L}\p{N}_])`,
   "giu",
 );
 
 /**
- * Des extensions de fichiers qui ne sont pas des domaines de premier niveau : un « hôte » qui finit ainsi, sans protocole,
- * est un nom de fichier (« fichier.tar.gz », « jquery.min.js », « rapport.pdf#page=3 »). Celles qui sont aussi des domaines
- * (.zip, .mov, .md, .py, .sh, .ai...) n'y sont pas : un tel hôte resterait un lien.
+ * Des extensions de fichiers qui ne sont pas des domaines de premier niveau (un essai le vérifie) : un « hôte » qui finit
+ * ainsi, sans protocole, est un nom de fichier (« fichier.tar.gz », « jquery.min.js », « rapport.pdf#page=3 »). Celles qui
+ * sont aussi des domaines (.zip, .mov, .md, .py, .java, .bz...) n'y sont pas : un tel hôte reste un lien.
  */
-const EXTENSIONS = new Set(
+export const EXTENSIONS = new Set(
   ("pdf doc docx xls xlsx xlsm ppt pptx odt ods odp rtf txt csv tsv json xml yml yaml toml ini cfg conf log md5 html htm css " +
-    "js mjs cjs jsx ts tsx vue php rb java kt swift sql db sqlite bak tmp old lock gz tgz bz bz2 xz tar rar exe msi dmg iso apk " +
+    "js mjs cjs jsx ts tsx vue php rb kt swift sql db sqlite bak tmp old lock gz tgz bz2 xz tar rar exe msi dmg iso apk " +
     "jpg jpeg png gif bmp tif tiff svg webp heic psd eps raw wav ogg flac aac avi mkv wmv mpeg eml msg ics vcf key pages numbers")
     .split(" "),
 );
-
-/**
- * Les domaines de premier niveau en chinois, japonais ou coréen. La seconde lecture (tous les points d'autres écritures
- * ramenés à « . ») ne garde un hôte qui finit en ces écritures que s'il finit par l'un d'eux : sans quoi
- * « 資料は明日。詳細/日程 » deviendrait un lien. Un domaine absent d'ici laisserait passer « pirate。xxx/… » : dans le doute,
- * on l'ajoute (un faux lien coûte une proposition de plus, rien d'autre).
- */
-const DOMAINES_ASIATIQUES = new Set([
-  // Pays et régions.
-  "中国", "中國", "香港", "台湾", "台灣", "新加坡", "澳門", "澳门", "한국",
-  // Génériques chinois.
-  "公司", "网络", "网址", "在线", "移动", "中文网", "商城", "商店", "集团", "网店", "信息", "机构", "游戏", "企业", "手机", "世界",
-  "我爱你", "购物", "时尚", "健康", "招聘", "娱乐", "广东", "佛山", "慈善", "政务", "八卦", "点看", "微博", "天主教", "组织机构",
-  // Génériques japonais et coréens.
-  "コム", "みんな", "ストア", "セール", "クラウド", "ポイント", "ファッション", "グーグル", "通販", "書籍", "닷컴", "닷넷", "삼성",
-]);
 
 /** Tout en chinois, japonais ou coréen. */
 const TOUT_ASIATIQUE = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]+$/u;
@@ -89,10 +86,10 @@ export function formeLien(brut: string): string | null {
   } catch {
     return null;
   }
-  // Un hôte sans point n'est pas un lien (« devis/2024 »), sauf une adresse IPv6, toujours entre crochets.
-  const nom = u.hostname.toLowerCase().replace(/\.$/, "");
+  // Un hôte sans point, « www. » ôté, n'est pas un lien (« devis/2024 », « www.pirate »), sauf une adresse IPv6, entre crochets.
+  const nom = u.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
   if (!nom.includes(".") && !nom.startsWith("[")) return null;
-  const hote = `${nom.replace(/^www\./, "")}${u.port ? `:${u.port}` : ""}`;
+  const hote = `${nom}${u.port ? `:${u.port}` : ""}`;
   const chemin = `${u.pathname}${u.search}${u.hash}`.replace(/\/+$/, "");
   return `${hote}${chemin}`;
 }
@@ -136,45 +133,56 @@ const suivant = (t: string, i: number) => (i + 1 < t.length ? String.fromCodePoi
 /**
  * Le texte tel qu'un lecteur le voit : les entités HTML décodées, sans caractère invisible, les points d'autres écritures
  * ramenés à « . » (en première lecture, hors d'une phrase en chinois, japonais ou coréen), puis en NFKC (lettres, barres et
- * points pleine largeur ramenés aux leurs), et la barre inverse lue comme « / », comme le fait un navigateur dans une adresse.
+ * points pleine largeur ramenés aux leurs), et, comme le fait le parseur d'URL dans un hôte, la barre inverse lue comme « / »
+ * et le point encodé (« %2E ») comme « . ».
  */
 function lisible(texte: string, tousLesPoints = false): string {
   const t = sansEntites(texte.replace(INVISIBLES, "")).replace(INVISIBLES, "");
   const p = tousLesPoints
     ? t.replace(POINTS, ".").replace(/\uFF1F/gu, " ")
     : t.replace(POINTS, (_p, i: number, u: string) => (ASIATIQUE.test(suivant(u, i)) ? "\u3002" : "."));
-  return p.normalize("NFKC").replaceAll("\\", "/");
+  return p.normalize("NFKC").replaceAll("\\", "/").replace(/%2e/gi, ".");
 }
+
+/**
+ * Les tabulations, retours à la ligne et retours chariot qu'efface le parseur d'URL (« https://pirate\t.example/ » mène à
+ * pirate.example). La troisième lecture les retire dans un lien écrit avec un protocole ou en « www. », là où ils coupent
+ * l'hôte : collés à un point entre deux étiquettes, ou entre une étiquette et le chemin ou la requête qui la suivent. Une fin
+ * de phrase après un lien s'y recolle aussi (« https://exemple.fr.\nMerci ») : cette lecture ne garde donc qu'un lien sur un
+ * vrai domaine de premier niveau. Hors d'un lien, une fin de ligne reste une fin de ligne (« Info.\nNet. »).
+ */
+const COUPURES = /(?<=[\p{L}\p{N}_-])[\t\n\r]+(?=\.[\p{L}\p{N}_-]|[/?][^\s])|(?<=[\p{L}\p{N}_-]\.)[\t\n\r]+(?=[\p{L}\p{N}_-])/gu;
+const COUPE = new RegExp(String.raw`\b(?:https?:|www\.)${SUITE}*(?:[\t\n\r]+${SUITE}+)+`, "giu");
+const recoller = (t: string) => t.replace(COUPE, (x) => x.replace(COUPURES, ""));
 
 /** Un lien trouvé sans protocole ni « www. » : son domaine de premier niveau n'est pas une extension de fichier. */
 const pasUnFichier = (brut: string) => /^(?:https?:|www\.)/i.test(brut) || !EXTENSIONS.has(premierNiveau(brut));
 
 /**
- * Un hôte seul qui n'est pas une abréviation (« M.Sc.Inf », « Dr.med.dent » non, mais « i.A.Mustermann » oui) : une
- * étiquette de trois signes au moins avant le domaine de premier niveau.
- */
-const pasUneAbreviation = (brut: string) => brut.replace(/\.$/, "").split(".").slice(0, -1).some((x) => [...x].length > 2);
-
-/**
- * Les liens d'un texte, sous leur forme comparée, sans doublon, des deux lectures réunies. Avec hotesSeuls, aussi les hôtes
- * seuls de trois niveaux ou plus (pour ce qui part vers d'autres). Le texte d'une action et le contexte du titulaire passent
- * ici tous les deux, avec la même option : la comparaison reste juste (un hôte seul donné couvre ce même hôte).
+ * Les liens d'un texte, sous leur forme comparée, sans doublon, des trois lectures réunies. Avec hotesSeuls, aussi les hôtes
+ * seuls de trois niveaux ou plus sur un vrai domaine (pour ce qui part vers d'autres). Le texte d'une action et le contexte
+ * du titulaire passent ici tous les deux, avec la même option : la comparaison reste juste (un hôte seul donné couvre ce même
+ * hôte).
  */
 export function liens(texte: string, hotesSeuls = false): string[] {
   const lire = (t: string, seconde: boolean) => [
     ...[...t.matchAll(LIEN)].map((x) => x[0]),
     ...(hotesSeuls ? [...t.matchAll(HOTE_SEUL)].map((x) => x[0]) : [])
-      .filter(pasUneAbreviation)
+      .filter((x) => estDomaine(premierNiveau(x)))
       // En seconde lecture, un hôte seul tout en chinois, japonais ou coréen est une suite de phrases
-      // (« 我们去北京。你好。我爱你 ») : il faut un chemin pour en faire un lien.
+      // (« 我们去北京。你好。我爱你 », 我爱你 est un domaine) : il faut un chemin pour en faire un lien.
       .filter((x) => !seconde || !x.replace(/\.$/, "").split(".").every((e) => TOUT_ASIATIQUE.test(e))),
   ].filter(pasUnFichier);
-  // La seconde lecture ne garde un hôte qui finit en chinois, japonais ou coréen que sur un vrai domaine en ces écritures.
+  const premiere = lisible(texte);
+  // La seconde lecture ne garde un hôte qui finit en chinois, japonais ou coréen que sur un vrai domaine en ces écritures :
+  // sans quoi « 資料は明日。詳細/日程 » deviendrait un lien.
   const seconde = lire(lisible(texte, true), true).filter((x) => {
     const n = premierNiveau(x);
-    return !TOUT_ASIATIQUE.test(n) || DOMAINES_ASIATIQUES.has(n);
+    return !TOUT_ASIATIQUE.test(n) || estDomaine(n);
   });
-  const vus = [...lire(lisible(texte), false), ...seconde].map(formeLien);
+  const recollee = recoller(premiere);
+  const troisieme = recollee === premiere ? [] : [...recollee.matchAll(LIEN)].map((x) => x[0]).filter((x) => estDomaine(premierNiveau(x)));
+  const vus = [...lire(premiere, false), ...seconde, ...troisieme].map(formeLien);
   return [...new Set(vus.filter((x): x is string => !!x))];
 }
 
