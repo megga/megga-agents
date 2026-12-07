@@ -2,6 +2,8 @@
 // du code d'un autre : tout ce qui lui part passe par un contrôle, tout ce qui en revient est un contenu reçu, jamais une
 // consigne.
 
+import { logoCopie } from "./logos";
+
 /** Un outil annoncé par un serveur MCP (tools/list), tel que le relais le rend. */
 export interface OutilTiers {
   nom: string;
@@ -39,13 +41,13 @@ export interface ServeurCatalogue {
 const lire = (...noms: string[]) => Object.fromEntries(noms.map((n) => [n, "lire" as const]));
 
 /**
- * Le logo officiel d'un serveur du catalogue, pour la carte qui propose de le connecter dans la conversation : celui que
- * Composio sert pour la même application (le même service que meta.logo de son catalogue). Un serveur sans logo connu n'en
- * a pas : jamais une icône à sa place.
+ * Le logo officiel d'un serveur du catalogue, pour la carte qui propose de le connecter dans la conversation : sa copie sur
+ * notre domaine (commun/logos.ts, sous-lot 26.1), sous le nom court de la même application chez Composio. Un serveur sans
+ * logo copié n'en a pas : jamais une icône à sa place.
  */
 /** Le nom court, chez Composio, de chaque serveur du catalogue : son logo, et jamais une seconde connexion par Composio. */
 export const LOGO_DE: Record<string, string> = { notion: "notion", linear: "linear", airtable: "airtable", clickup: "clickup", calcom: "cal", stripe: "stripe", atlassian: "atlassian" };
-export const logoDe = (id: string): string | undefined => (LOGO_DE[id] ? `https://logos.composio.dev/api/${LOGO_DE[id]}` : undefined);
+export const logoDe = (id: string): string | undefined => (Object.hasOwn(LOGO_DE, id) ? logoCopie(LOGO_DE[id]) : undefined);
 
 /**
  * Le catalogue fermé de MEGGA, choisi par Julien le 23.11.2026 : des serveurs officiels, hébergés par leur éditeur, où le

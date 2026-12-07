@@ -40,12 +40,12 @@ const parts = (v: unknown): Record<string, number> =>
       .map(([id, n]) => [id, nombre(n)]),
   );
 
-/** Les logos des comptes directs, servis par Composio comme ceux des services tiers. */
-const LOGOS: Record<string, string> = {
-  gmail: "https://logos.composio.dev/api/gmail",
-  google_agenda: "https://logos.composio.dev/api/googlecalendar",
-  outlook: "https://logos.composio.dev/api/outlook",
-  outlook_agenda: "https://logos.composio.dev/api/outlook",
+/** Les logos des comptes directs : leurs copies sur notre domaine, comme ceux des services tiers (public/logos/, sous-lot 26.1). */
+export const LOGOS: Record<string, string> = {
+  gmail: "/logos/gmail.svg",
+  google_agenda: "/logos/googlecalendar.svg",
+  outlook: "/logos/outlook.svg",
+  outlook_agenda: "/logos/outlook.svg",
 };
 
 function element(v: unknown): Element | null {

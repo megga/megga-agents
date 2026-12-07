@@ -77,15 +77,13 @@ export function carteDuRetour(cookie: string | null): string | null {
  */
 export type CarteConnexion = { service: string; nom: string; logo?: string; chezApplication?: true };
 
-/** Le logo officiel d'une application, servi par Composio ; d'ailleurs, aucun (la carte montre alors l'initiale). */
+/**
+ * Le logo officiel d'une application : sa copie sur notre domaine (public/logos/, copiée par le clone,
+ * clone/outils/logos-applications.mjs ; sous-lot 26.1), jamais une adresse ailleurs. Sinon aucun : la carte montre l'initiale.
+ */
+const LOGO = /^\/logos\/[a-z0-9_]{1,40}\.(svg|png|webp|jpg)$/;
 export function logoAdmis(u: unknown): string | null {
-  if (typeof u !== "string" || u.length > 500) return null;
-  try {
-    const x = new URL(u);
-    return x.protocol === "https:" && x.origin === "https://logos.composio.dev" && !x.username && !x.password ? x.toString() : null;
-  } catch {
-    return null;
-  }
+  return typeof u === "string" && LOGO.test(u) ? u : null;
 }
 
 /** Les cartes « connexion » d'une réponse du clone ; toute autre carte, ou une carte mal formée, est laissée. */

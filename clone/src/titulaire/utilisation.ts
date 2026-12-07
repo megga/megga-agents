@@ -9,6 +9,8 @@
 import { AGENDA, type Fournisseur, MAIL } from "../../commun/relais";
 import { applicationCle } from "../../commun/applications";
 import { CATALOGUE, LOGO_DE, logoDe } from "../../commun/tiers";
+import { logoCopie } from "../../commun/logos";
+import { sansFournisseur } from "../../commun/fournisseur";
 import { NOMS } from "./comptes";
 import type { Magasin } from "./magasin";
 
@@ -111,20 +113,19 @@ function nomDe(id: string, tiers: Map<string, string>): string {
   // Un service tiers branché : son nom ; retiré depuis, celui du catalogue ou des applications à clé (« k-<nom> »), ou son
   // identifiant chez le fournisseur de connexions, lisible.
   const n = tiers.get(id) ?? CATALOGUE.find((s) => s.id === id)?.nom ?? (id.startsWith("k-") ? applicationCle(id.slice(2))?.nom : undefined);
-  if (n) return n;
-  return id.replace(/^[ck]-/, "").replace(/_/g, " ").replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());
+  // Jamais le nom du fournisseur de connexions, même gardé avant le sous-lot 26.1.
+  if (n) return sansFournisseur(n, 80);
+  return sansFournisseur(id.replace(/^[ck]-/, "").replace(/_/g, " ").replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase()));
 }
 
 /**
  * Le logo officiel d'un service tiers : celui du catalogue, celui du fournisseur de connexions pour une de ses applications,
  * ou celui d'une application à clé (au même endroit).
  */
-function logoTiers(id: string): string | undefined {
-  if (id.startsWith("c-")) return `https://logos.composio.dev/api/${id.slice(2)}`;
-  if (id.startsWith("k-")) {
-    const a = applicationCle(id.slice(2));
-    return a ? `https://logos.composio.dev/api/${a.logo}` : undefined;
-  }
+export function logoTiers(id: string): string | undefined {
+  // Les copies sur notre domaine (commun/logos.ts, sous-lot 26.1) : jamais une adresse du fournisseur.
+  if (id.startsWith("c-")) return logoCopie(id.slice(2));
+  if (id.startsWith("k-")) return logoCopie(applicationCle(id.slice(2))?.logo);
   return Object.hasOwn(LOGO_DE, id) ? logoDe(id) : undefined;
 }
 

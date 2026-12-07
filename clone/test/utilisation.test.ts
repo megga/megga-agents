@@ -244,9 +244,9 @@ describe("la lecture de la période", () => {
       return utilisation(m);
     });
     expect(u.services).toEqual([
-      { id: "notion", nom: "Notion", credits: 4, logo: "https://logos.composio.dev/api/notion" },
-      { id: "c-google_sheets", nom: "Google Sheets", credits: 3, logo: "https://logos.composio.dev/api/google_sheets" },
-      { id: "clickup", nom: "ClickUp", credits: 2, logo: "https://logos.composio.dev/api/clickup" },
+      { id: "notion", nom: "Notion", credits: 4, logo: "/logos/notion.svg" },
+      { id: "c-google_sheets", nom: "Google Sheets", credits: 3 },
+      { id: "clickup", nom: "ClickUp", credits: 2, logo: "/logos/clickup.svg" },
       { id: "outlook_agenda", nom: "Agenda Outlook", credits: 1 },
     ]);
   });

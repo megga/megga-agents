@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { jetonInterne } from "../../../porte/src/agent.js";
-import Worker, { aiguiller, ConsoleConteneur, envoyerCourriel, environnementConsole, HOTE_COURRIEL } from "../src/index.js";
+import Worker, { aiguiller, avecPolitiqueSvg, ConsoleConteneur, POLITIQUE_SVG, TYPE_SVG_XML, envoyerCourriel, environnementConsole, HOTE_COURRIEL } from "../src/index.js";
 import { ADMIN, SECRETS, VARS, estPageAttente, horlogeEssai, muet, objet } from "./outils.js";
 
 test("transmet à la console et écrase x-forwarded-for ; le jeton interne d'un visiteur ne passe jamais", async () => {
@@ -267,6 +267,39 @@ test("la redirection passe avant le cache et avant le conteneur", async () => {
   assert.equal(appels, 0);
   assert.equal(await (await Worker.fetch(new Request("https://app.megga.ai/accueil/x"), env, {})).text(), "console");
   assert.equal(appels, 1);
+});
+
+// Sous-lot 26.1 : la règle de next.config.ts compare le chemin encodé, Next sert le fichier d'après le chemin décodé.
+// Ce Worker pose la politique stricte sur toute image SVG (ou tout XML), quel que soit le chemin demandé.
+test("une image SVG ou un XML, par n'importe quel chemin : ni script ni cadre ; le reste inchangé", async () => {
+  const types = { "/logos%2Fgmail.svg": "image/svg+xml", "/%6cogos/gmail.svg": "image/svg+xml; charset=utf-8", "/x.xml": "application/xml", "/page": "text/html; charset=utf-8" };
+  const env = {
+    CONSOLE: { jurisdiction: () => ({ getByName: () => ({ fetch: async (q) => new Response("<svg/>", { status: 200, headers: { "content-type": types[new URL(q.url).pathname], "content-security-policy": "default-src 'self'", "cache-control": "public" } }) }) }) },
+  };
+  for (const chemin of ["/logos%2Fgmail.svg", "/%6cogos/gmail.svg", "/x.xml"]) {
+    const r = await Worker.fetch(new Request(`https://app.megga.ai${chemin}`), env, {});
+    assert.equal(r.headers.get("content-security-policy"), POLITIQUE_SVG, chemin);
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(r.headers.get("cache-control"), "public");
+    assert.equal(await r.text(), "<svg/>");
+  }
+  const page = await Worker.fetch(new Request("https://app.megga.ai/page"), env, {});
+  assert.equal(page.headers.get("content-security-policy"), "default-src 'self'");
+  // Sans type, rien ne change : la réponse est rendue telle quelle.
+  const sans = new Response("x");
+  sans.headers.delete("content-type");
+  assert.equal(avecPolitiqueSvg(sans), sans);
+});
+
+test("le type d'un SVG ou d'un XML, jamais celui d'un document Word ; une politique de la route en bac à sable reste", () => {
+  for (const t of ["image/svg+xml; charset=utf-8", "text/xml", "application/xml"]) assert.equal(TYPE_SVG_XML.test(t), true, t);
+  assert.equal(TYPE_SVG_XML.test("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), false);
+  const word = new Response("x", { headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "content-security-policy": "default-src 'none'" } });
+  assert.equal(avecPolitiqueSvg(word), word);
+  const propre = "default-src 'none'; sandbox allow-downloads";
+  const svg = avecPolitiqueSvg(new Response("<svg/>", { headers: { "content-type": "image/svg+xml", "content-security-policy": propre } }));
+  assert.equal(svg.headers.get("content-security-policy"), propre);
+  assert.equal(svg.headers.get("x-content-type-options"), "nosniff");
 });
 
 test("les e-mails : l'adresse interne remise au conteneur et interceptée à chaque démarrage, seulement avec la liaison", async () => {
