@@ -15,7 +15,7 @@
 // (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
-import { gesteDe, estGeste } from "./gestes";
+import { gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
@@ -30,8 +30,8 @@ export const AGENTS_WORKFLOW = ["redaction", "extraction"] as const;
  * externes du moteur (moteur.ts, LECTURES_EXTERNES) ; un essai vérifie qu'ils restent d'accord avec le genre des outils.
  */
 export const LECTURES_WORKFLOW: readonly string[] = ["chercher_mails", "lire_mail", "voir_agenda"];
-/** Les clés de texte libre : les seules qu'un contenu lu peut remplir. */
-export const TEXTE_LIBRE: readonly string[] = ["sujet", "corps", "prompt", "titre", "requete", "texte", "description"];
+/** Les clés de texte libre : les seules qu'un contenu lu peut remplir (définies avec les gestes, commun/gestes.ts). */
+export { TEXTE_LIBRE };
 export const ETAPES_MAX = 30;
 
 /** Un identifiant de workflow (« <spécialiste>.<nom> ») ou d'étape : des minuscules et des chiffres, séparés par des traits d'union. */

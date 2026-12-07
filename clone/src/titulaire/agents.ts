@@ -485,8 +485,9 @@ export async function tacheDe(
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
   const documents = await outilDocuments(m, id);
   // Les workflows de son spécialiste (sous-lot W1, workflows.ts), dans sa demande directe, ses routines et leurs reprises ;
-  // jamais dans une délégation (sousTache ne le reprend pas).
-  const lance = "catalogue" in s ? lanceur(m, s.catalogue) : undefined;
+  // jamais dans une délégation (sousTache ne le reprend pas). Dans ses droits, comme ses outils et ses applications : les
+  // outils de sa liste, ses applications, et seulement des lectures s'il ne fait que lire (lienDe).
+  const lance = "catalogue" in s ? lanceur(m, s.catalogue, { outils: outils.map((o) => o.nom), applications, lecture: outils.every((o) => o.genre === "lire") }) : undefined;
   const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }

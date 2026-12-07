@@ -24,18 +24,24 @@
 // cours avant tout appel : en panne, elle n'est jamais rejouée (des actions ont pu partir) ; elle finit en échec.
 //
 // Les bornes : un clone arrêté (coupé par MEGGA, en pause, en attente d'un abonnement ou de crédits, au plafond du jour) ne
-// lance rien et abandonne ses reprises ; le titulaire arrête un workflow comme une demande (lot G, instance.arreterTache) ;
+// lance rien et abandonne ses reprises ; le titulaire arrête un workflow comme une demande (lot G, instance.arreterTache), et
+// arrêter la demande qui l'a lancé l'arrête aussi (la tâche de départ de cette demande, gardée dans l'état, est relue à chaque
+// point de contrôle ; ses mails dans leur fenêtre sont ceux de la demande, arret.annulerEnvois) ;
 // au plus `tachesSimultanees` workflows qui tournent par titulaire (commun/offres.ts). Le corps d'un mail de Gmail ne reste
 // jamais dans l'instance (choix de Julien du 22.11.2026) : ce qui vient d'une lecture faite dans une vraie boîte n'est jamais
 // écrit dans l'état, même si la boîte est retirée entre-temps, et une étape d'après la pause qui en aurait besoin échoue.
 //
 // Le lancement par le modèle (sous-lot W1) : l'outil `lancer_workflow` (lanceur), branché comme la délégation. Le clone a tous
-// les workflows livrés, un agent du catalogue ceux de son spécialiste seulement ; jamais une tâche née d'un mail reçu. Le
+// les workflows livrés, un agent du catalogue ceux de son spécialiste qui tiennent dans ses droits (les outils de sa liste,
+// ses applications, des lectures seulement s'il ne fait que lire), relus à chaque outil ; jamais une tâche née d'un mail reçu.
+// Une demande restée sur les modèles maison y garde les rédactions de ses workflows. Le
 // workflow est « lancé par le titulaire » seulement depuis sa propre demande, avant tout contenu lu ; depuis une routine ou
 // après une lecture, son entrée est un contenu reçu. Au plus un lancement par tour du modèle, trois par tâche, un par passage
 // d'une routine. L'agent « extraction » rend un objet conforme au schéma de son étape, vérifié ici ; une adresse déclarée
 // (« format: email ») tirée d'un contenu reçu ne passe que si c'est celle du titulaire ou d'une personne qu'il a confirmée.
 // Des crédits épuisés en route (une rédaction ou une extraction refusée faute de crédits) abandonnent le workflow, rien ne part.
+// Une référence à un chemin qu'une étape n'a pas rendu (une lecture validée dans « À valider », dont le contenu n'est gardé
+// nulle part) fait échouer le workflow : jamais remplacée par du vide.
 
 import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
 import {
@@ -43,7 +49,7 @@ import {
   workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
-import { arretee, noterArret } from "./arret";
+import { arretee, noterArret, racineDe } from "./arret";
 import type { Magasin } from "./magasin";
 import { boiteConnue } from "./mains";
 import { servicePermis } from "./agents";
@@ -108,22 +114,54 @@ interface Etat {
   parLeTitulaire: boolean;
   /** L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). */
   attente?: { etape: string; item?: number; episode?: number };
+  /** Lancé par un agent du catalogue : ses droits, relus à chaque outil. Absent (le clone, un état d'avant) : aucune borne. */
+  droits?: Droits;
+  /** La tâche de départ de la demande qui l'a lancé : l'arrêter arrête aussi le workflow. Absent : lancé hors d'une demande. */
+  racine?: string;
+  /** La demande qui l'a lancé restait sur les modèles maison (niveau strict, ou route maison) : ses rédactions aussi. */
+  strict?: true;
+}
+
+/**
+ * Les droits d'un agent du catalogue (W1) : les outils du clone de sa liste ; ses applications (les noms courts de ses
+ * familles) ; `lecture`, sa liste n'a que des lectures, il ne fait que lire dans ses applications (choix de Julien du
+ * 03.12.2026, agents.lienDe).
+ */
+export interface Droits {
+  outils: string[];
+  applications: string[];
+  lecture: boolean;
 }
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
 export type Lancement = { id: string; etat: Issue } | { refus: "inconnu" | "entree" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
 
-/** Une étape qui ne peut pas continuer : le workflow finit en échec, rien n'est tenté à la place. */
-class Echec extends Error {}
-/** Le titulaire a arrêté le workflow : il finit abandonné, rien de plus ne part. */
+/** Une étape qui ne peut pas continuer : le workflow finit en échec, rien n'est tenté à la place. `motif` : compté à part. */
+class Echec extends Error {
+  constructor(message: string, readonly motif?: string) {
+    super(message);
+  }
+}
+/** Le titulaire a arrêté le workflow, ou la demande qui l'a lancé : il finit abandonné, rien de plus ne part. */
 class Arret extends Error {}
-/** Plus de crédits pour une rédaction ou une extraction (W1) : le workflow finit abandonné, rien de plus ne part. */
-class SansCredits extends Error {}
+/**
+ * Une rédaction ou une extraction refusée par le moteur (W1) : plus de crédits, ou le clone qui attend un abonnement ou en
+ * pause. Le workflow finit abandonné, rien de plus ne part.
+ */
+class Abandon extends Error {
+  constructor(readonly raison: string) {
+    super(raison);
+  }
+}
 
 /** Le chiffrement de l'état est lié à sa ligne : un état ne se recopie pas sur un autre workflow. */
 const ctx = (id: string) => `workflows:etat:${id}`;
-const noter = (m: Magasin, id: string, e: { genre: "outil" | "reprise" | "fin"; nom?: string; decision?: string }) => etape(m, { trace: id, tache: id, agent: 1, ...e });
+/** L'agent qui a lancé le workflow (sa tâche le garde) ; absent : le clone. */
+const agentDe = (m: Magasin, id: string): number => m.sql<{ a: number | null }>("SELECT agent AS a FROM taches WHERE id = ?", id)[0]?.a ?? 1;
+const noter = (m: Magasin, id: string, e: { genre: "outil" | "reprise" | "fin"; nom?: string; decision?: string }) => etape(m, { trace: id, tache: id, agent: agentDe(m, id), ...e });
+/** Le workflow est-il arrêté : lui-même (sa tâche), ou la demande qui l'a lancé (sa tâche de départ) ? */
+const stoppe = (m: Magasin, id: string, etat: Etat): boolean => arretee(m, { id }) || (etat.racine !== undefined && arretee(m, { id: etat.racine }));
 /** Un dictionnaire sans prototype : aucune clé lue d'un graphe ou d'un état ne touche à Object.prototype. */
 const vide = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, o);
 
@@ -131,11 +169,18 @@ const vide = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(
  * Lancer un workflow livré pour ce titulaire, avec son entrée. `parLeTitulaire` : le titulaire l'a demandé lui-même ; sinon
  * (un mail, une routine), l'entrée est un contenu reçu et toute action attend son accord. Refusé, sans rien écrire, s'il est
  * inconnu, si l'entrée ne suit pas son schéma, si le clone est arrêté ou sans les crédits de ses rédactions, ou si la borne
- * des workflows qui tournent est atteinte.
+ * des workflows qui tournent est atteinte. Lancé depuis une tâche (`parent`) : la tâche de départ de sa demande est gardée,
+ * son arrêt arrête le workflow ; `agent`, l'agent qui le lance ; `droits`, ceux de cet agent (un workflow hors de ses droits
+ * est inconnu) ; `strict`, ses rédactions restent sur les modèles maison.
  */
-export async function lancer(m: Magasin, id: string, entree: unknown, o: { parLeTitulaire: boolean; parent?: string }): Promise<Lancement> {
+export async function lancer(
+  m: Magasin,
+  id: string,
+  entree: unknown,
+  o: { parLeTitulaire: boolean; parent?: string; agent?: number; droits?: Droits; strict?: boolean },
+): Promise<Lancement> {
   const g = workflowDe(id);
-  if (!g) return { refus: "inconnu" };
+  if (!g || !dansLesDroits(g, o.droits)) return { refus: "inconnu" };
   const e = entreeValide(g, entree);
   if (!e) return { refus: "entree" };
   const pourquoi = arret(m);
@@ -144,7 +189,11 @@ export async function lancer(m: Magasin, id: string, entree: unknown, o: { parLe
   const cout = redactionsDe(g) * POIDS.style;
   if (cout && m.reglage("usage_actif") !== "1" && m.jauge().reste < cout) return { refus: "credits" };
   const run = crypto.randomUUID();
-  const etat: Etat = { version: g.metadata.version, workflow: id, rang: 0, entree: e, resultats: vide(), choix: vide(), lu: !o.parLeTitulaire, parLeTitulaire: o.parLeTitulaire };
+  const racine = o.parent === undefined ? undefined : (racineDe(m, o.parent) ?? o.parent);
+  const etat: Etat = {
+    version: g.metadata.version, workflow: id, rang: 0, entree: e, resultats: vide(), choix: vide(), lu: !o.parLeTitulaire, parLeTitulaire: o.parLeTitulaire,
+    ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
+  };
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
   const chiffre = await m.c(await pourBase(m, etat), ctx(run));
   const maintenant = Date.now();
@@ -159,8 +208,8 @@ export async function lancer(m: Magasin, id: string, entree: unknown, o: { parLe
   // Une tâche, pour le journal et la page Utilisation : origine « mission », sans crédit ; chaque rédaction est une tâche
   // fille qui paie la sienne.
   m.sql(
-    "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, services, parent, trace) VALUES (?, 'mission', 'standard', 'en_cours', 0, ?, ?, ?, ?)",
-    run, maintenant, servicesDeDepart(), o.parent ?? null, run,
+    "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, services, agent, parent, trace) VALUES (?, 'mission', 'standard', 'en_cours', 0, ?, ?, ?, ?, ?)",
+    run, maintenant, servicesDeDepart(), o.agent ?? null, o.parent ?? null, run,
   );
   m.sql("INSERT INTO workflows (id, workflow, etape, attend, etat, etat_c, cree_le, maj_le) VALUES (?, ?, 0, NULL, 'en_cours', ?, ?, ?)", run, id, chiffre, maintenant, maintenant);
   m.compter("taches");
@@ -204,12 +253,13 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>): Promise<I
       clore(m, id, "abandonnee", "arretee");
       return "abandonnee";
     }
-    if (x instanceof SansCredits) {
-      m.compter("workflows_abandonnes_credits");
+    if (x instanceof Abandon) {
+      m.compter(`workflows_abandonnes_${x.raison}`);
       clore(m, id, "abandonnee");
       return "abandonnee";
     }
     m.compter(x instanceof Echec ? "workflows_echecs" : "workflows_pannes");
+    if (x instanceof Echec && x.motif) m.compter(`workflows_echecs_${x.motif}`);
     console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue" }));
     clore(m, id, "echec");
     return "echec";
@@ -249,8 +299,8 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
   const debut = m.sql<{ etape: number }>("SELECT etape FROM workflows WHERE id = ?", id)[0]?.etape ?? 0;
   for (let i = debut; i < g.graph.length; i++) {
     const e = g.graph[i];
-    // Le titulaire l'a arrêté (lot G), ou le clone est arrêté : rien de plus ne part.
-    if (arretee(m, { id })) throw new Arret();
+    // Le titulaire l'a arrêté (lot G), lui ou la demande qui l'a lancé, ou le clone est arrêté : rien de plus ne part.
+    if (stoppe(m, id, etat)) throw new Arret();
     const pourquoi = arret(m);
     if (pourquoi) {
       m.compter(`workflows_abandonnes_${pourquoi}`);
@@ -365,9 +415,13 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       if (r?.boite) boite = true;
       return a;
     };
+    // Un chemin absent (un champ qu'une étape n'a pas rendu, une lecture validée dont le contenu n'est pas gardé) n'est
+    // jamais remplacé par du vide : le workflow échoue.
     const deLEtape = (step: string, path: string): { x: unknown; r: Resultat | undefined } => {
       const r = Object.hasOwn(etat.resultats, step) ? etat.resultats[step] : undefined;
-      return { x: chemin(valeur(r), path), r };
+      const x = chemin(valeur(r), path);
+      if (x === undefined) throw new Echec(`chemin absent : ${step}.${path}`, "chemin_absent");
+      return { x, r };
     };
     if ("template" in s)
       v[cle] = remplir(s.template, (r) => {
@@ -399,14 +453,14 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   if (!entree || typeof entree !== "object" || Array.isArray(entree)) throw new Echec("entrée d'outil invalide");
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
   const g = gesteDe(e.toolId);
-  const { nom, def, args, trace } = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent) : outilDuClone(e.toolId, entree as Record<string, unknown>);
+  const { nom, def, args, trace } = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent, etat.droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, etat.droits);
   const tiers = estTiers(nom);
   const debut = Date.now();
   // Pas lancé par le titulaire : toute action est proposée, avec la raison d'une routine (routines.ts). L'arrêt du titulaire
   // est relu par le sas juste avant que l'action ne parte.
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], etat.lu, !!etat.luTiers,
-    etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => arretee(m, { id }),
+    etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat),
   );
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
   // La réponse d'un outil tiers (une lecture faite, une action faite seule, un refus de son serveur) est un contenu reçu :
@@ -415,7 +469,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     etat.lu = true;
     etat.luTiers = true;
   }
-  if (r.erreur && arretee(m, { id })) throw new Arret();
+  if (r.erreur && stoppe(m, id, etat)) throw new Arret();
   // Un échec (une boîte pas branchée, une entrée refusée) arrête le workflow : la suite ne partirait pas sur du vide.
   if (r.erreur) throw new Echec(`${trace} : échec`);
   const d = r.action.decision;
@@ -449,11 +503,12 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
 
 type Appel = { nom: string; def: DefOutil; args: Record<string, unknown>; trace: string };
 
-/** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas. */
-function outilDuClone(toolId: string, entree: Record<string, unknown>): Appel {
+/** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
+function outilDuClone(toolId: string, entree: Record<string, unknown>, droits?: Droits): Appel {
   const nom = toolId.slice("clone_".length);
   const def = OUTILS_CLONE.find((o) => o.nom === nom);
   if (!def) throw new Echec("outil inconnu");
+  if (droits && !droits.outils.includes(nom)) throw new Echec("outil hors de la liste de l'agent", "droits");
   // Une correspondance qui ajoute d'autres clés ne les fait pas partir.
   const cles = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
   return { nom, def, args: Object.fromEntries(Object.entries(entree).filter(([k]) => cles.includes(k))), trace: nom };
@@ -463,25 +518,29 @@ function outilDuClone(toolId: string, entree: Record<string, unknown>): Appel {
  * Le pont d'un geste (W1) : parmi les serveurs actifs et utilisables du titulaire, ceux dont un nom court a une entrée dans la
  * table pour ce geste. Aucun : échec ; plusieurs : celui que nomme le champ « application », s'il en est, sinon échec (rien
  * n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
- * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table.
+ * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
+ * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
-function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precedent: Resultat): Appel {
+function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precedent: Resultat, droits?: Droits): Appel {
   const choisie = entree[CHAMP_APPLICATION];
   // Le choix de l'application ne vient jamais d'un contenu reçu (l'entrée d'un workflow qu'on n'a pas lancé comprise).
-  if (choisie !== undefined && precedent.t) throw new Echec("application choisie par un contenu reçu");
-  if (choisie !== undefined && typeof choisie !== "string") throw new Echec("application invalide");
+  if (choisie !== undefined && precedent.t) throw new Echec("application choisie par un contenu reçu", "pont_choix_recu");
+  if (choisie !== undefined && typeof choisie !== "string") throw new Echec("application invalide", "pont_choix_invalide");
   const candidates: { serveur: string; application: string }[] = [];
   for (const { id: serveur } of m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le")) {
+    if (droits && !servicePermis(serveur, droits.applications)) continue;
     const application = Object.keys(geste.applications).find((a) => servicePermis(serveur, [a]));
     if (application && utilisable(m, `t_${serveur}__${geste.applications[application].outil}`)) candidates.push({ serveur, application });
   }
-  if (!candidates.length) throw new Echec("aucune application connectée pour ce geste");
+  if (!candidates.length) throw new Echec("aucune application connectée pour ce geste", "pont_aucune");
   const retenue = choisie !== undefined ? candidates.find((c) => c.application === choisie) : candidates.length === 1 ? candidates[0] : undefined;
-  if (!retenue) throw new Echec(choisie !== undefined ? "application demandée non connectée" : "plusieurs applications, préciser laquelle");
+  if (!retenue) throw new Echec(choisie !== undefined ? "application demandée non connectée" : "plusieurs applications, préciser laquelle", choisie !== undefined ? "pont_non_connectee" : "pont_plusieurs");
   const c = geste.applications[retenue.application];
   const nom = `t_${retenue.serveur}__${c.outil}`;
   const [def] = outilTiers(m, nom);
-  if (!def) throw new Echec("outil de l'application absent");
+  if (!def) throw new Echec("outil de l'application absent", "pont_outil_absent");
+  // Le genre du sas, jamais celui de la table : un agent qui ne fait que lire n'appelle pas un outil qui écrit.
+  if (droits?.lecture && def.genre !== "lire") throw new Echec("écriture hors des droits de l'agent", "droits");
   // L'entrée du geste : ses champs requis présents, chacun de son type ; « application » et les champs de plus ne partent pas.
   for (const k of geste.entree.required ?? []) if (entree[k] === undefined || entree[k] === null || entree[k] === "") throw new Echec("entrée du geste incomplète");
   const proprietes = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
@@ -508,6 +567,9 @@ async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resul
     id: crypto.randomUUID(),
     origine: "mission",
     gamme: "standard",
+    // La demande qui l'a lancé restait sur les modèles maison : sa rédaction aussi (comme une délégation, delegation.ts).
+    ...(etat.strict ? { niveau: "strict" as const } : {}),
+    ...fille(m, id),
     // Un message écrit dans le style du titulaire, envoyé en son nom : le poids d'un brouillon (commun/offres.ts).
     cout: POIDS.style,
     style: true,
@@ -523,15 +585,27 @@ async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resul
     // Ce que le workflow a lu : la tâche fille ne garde pas son fil si c'est un mail de Gmail (moteur.ts).
     dejaLu: { aLu: etat.lu, aLuTiers: !!etat.luTiers },
   });
-  if (r.arretee || arretee(m, { id })) throw new Arret();
-  sansCredits(m, r);
+  if (r.arretee || stoppe(m, id, etat)) throw new Arret();
+  refusDuMoteur(r);
   if (r.echec || !r.reponse.trim()) throw new Echec("rédaction impossible");
   return { v: vide({ text: r.reponse }), ...(precedent.t ? { t: true as const } : {}), ...(precedent.boite ? { boite: true as const } : {}) };
 }
 
-/** Une tâche fille refusée faute de crédits (le clone attend, ou la jauge du mois ne couvre plus son poids) : abandon. */
-function sansCredits(m: Magasin, r: ResultatTache): void {
-  if (r.echec && (r.attente !== undefined || m.jauge().reste < POIDS.style)) throw new SansCredits();
+/**
+ * Une tâche fille refusée par le moteur avant tout appel : le clone qui attend un abonnement ou en pause, ou plus de crédits
+ * (l'attente des crédits, ou la jauge du mois qui ne couvre plus son poids). Abandon. Une panne n'en est pas un : elle reste un
+ * échec.
+ */
+function refusDuMoteur(r: ResultatTache): void {
+  if (!r.echec) return;
+  if (r.attente === "abonnement" || r.attente === "pause") throw new Abandon(r.attente);
+  if (r.attente !== undefined || r.sansCredits) throw new Abandon("credits");
+}
+
+/** Une tâche fille du workflow : à l'agent qui l'a lancé (le clone n'est pas écrit). */
+function fille(m: Magasin, id: string): { agent?: number } {
+  const agent = agentDe(m, id);
+  return agent === 1 ? {} : { agent };
 }
 
 /**
@@ -547,6 +621,7 @@ async function extraire(m: Magasin, id: string, schema: SchemaExtraction, entree
     origine: "mission",
     gamme: "standard",
     niveau: "strict",
+    ...fille(m, id),
     cout: POIDS.style,
     systeme: CONSIGNE_EXTRACTION + JSON.stringify({ properties: schema.properties, ...(schema.required ? { required: schema.required } : {}) }),
     outils: [],
@@ -557,8 +632,8 @@ async function extraire(m: Magasin, id: string, schema: SchemaExtraction, entree
     trace: id,
     dejaLu: { aLu: etat.lu, aLuTiers: !!etat.luTiers },
   });
-  if (r.arretee || arretee(m, { id })) throw new Arret();
-  sansCredits(m, r);
+  if (r.arretee || stoppe(m, id, etat)) throw new Arret();
+  refusDuMoteur(r);
   if (r.echec) throw new Echec("extraction impossible");
   const v = lireExtrait(schema, r.reponse);
   if (!v) {
@@ -700,6 +775,12 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     // Un workflow changé depuis la pause (une nouvelle version livrée), ou un état qui n'est pas celui de cette ligne (autre
     // workflow, autre étape) : rien n'est deviné.
     if (!g || g.metadata.version !== etat.version || etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
+    // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
+    if (stoppe(m, id, etat)) {
+      m.compter("workflows_abandonnes_arret");
+      clore(m, id, "abandonnee", "arretee");
+      return "abandonnee";
+    }
     const a = etat.attente;
     if (!a || (a.item !== undefined && a.item !== l.attend) || (a.item === undefined && a.episode === undefined)) throw new Echec("attente introuvable");
     const ep = a.episode ?? episode;
@@ -745,6 +826,19 @@ export function arreter(m: Magasin, id: string): "arretee" | "abandonnee" | null
   if (l.etat === "en_cours") return "arretee";
   clore(m, id, "abandonnee", "arretee");
   return "abandonnee";
+}
+
+/**
+ * La demande de cette tâche de départ est arrêtée (instance.arreterTache) : les workflows qu'elle a lancés, ouverts, le sont
+ * aussi (en cours, au prochain point de contrôle ; en pause ou prêts, abandonnés tout de suite).
+ */
+export function arreterLances(m: Magasin, racine: string): ("arretee" | "abandonnee")[] {
+  const ids = m.sql<{ id: string }>(
+    `SELECT w.id FROM workflows w JOIN taches t ON t.id = w.id
+     WHERE w.etat IN ('en_cours', 'en_pause', 'prete') AND t.parent IN (SELECT id FROM taches WHERE trace = ?1 OR id = ?1)`,
+    racine,
+  );
+  return ids.flatMap(({ id }) => arreter(m, id) ?? []);
 }
 
 /**
@@ -801,12 +895,30 @@ const REFUS: Record<string, string> = {
 const decrireType = (p: { type: string; format?: string }) => (p.format === "email" ? "email address" : p.type);
 
 /**
- * L'outil qui lance un workflow (W1), branché comme la délégation (moteur.ts) : `specialiste` absent, le clone et tous les
- * workflows livrés ; sinon, ceux de ce spécialiste seulement. Aucun workflow : rien n'est offert. Qui l'a lancé se lit de la
- * tâche qui appelle, jamais d'un argument : le titulaire, dans sa propre demande et avant tout contenu lu.
+ * Un workflow dans les droits d'un agent : chaque outil du clone de ses étapes dans sa liste ; chaque geste fait par au moins
+ * une de ses applications, et seulement une lecture s'il ne fait que lire. Sans droits (le clone) : tous.
  */
-export function lanceur(m: Magasin, specialiste?: string): Delegation | undefined {
-  const graphes = [...WORKFLOWS.values()].filter((g) => specialiste === undefined || g.metadata.specialiste === specialiste);
+function dansLesDroits(g: Graphe, d?: Droits): boolean {
+  if (!d) return true;
+  for (const e of g.graph)
+    for (const s of e.type === "conditional" ? e.steps : [e]) {
+      if (s.type !== "tool") continue;
+      const x = gesteDe(s.toolId);
+      if (!x) {
+        if (!d.outils.includes(s.toolId.slice("clone_".length))) return false;
+      } else if ((d.lecture && x.geste.genre !== "lire") || !Object.keys(x.geste.applications).some((a) => servicePermis(a, d.applications))) return false;
+    }
+  return true;
+}
+
+/**
+ * L'outil qui lance un workflow (W1), branché comme la délégation (moteur.ts) : `specialiste` absent, le clone et tous les
+ * workflows livrés ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
+ * outil du workflow. Aucun workflow : rien n'est offert. Qui l'a lancé se lit de la tâche qui appelle, jamais d'un argument :
+ * le titulaire, dans sa propre demande et avant tout contenu lu.
+ */
+export function lanceur(m: Magasin, specialiste?: string, droits?: Droits): Delegation | undefined {
+  const graphes = [...WORKFLOWS.values()].filter((g) => (specialiste === undefined || g.metadata.specialiste === specialiste) && dansLesDroits(g, droits));
   if (!graphes.length) return undefined;
   const ids = graphes.map((g) => g.id);
   // Chaque workflow : son identifiant, sa description (un texte de MEGGA) et ses champs d'entrée.
@@ -846,7 +958,7 @@ export function lanceur(m: Magasin, specialiste?: string): Delegation | undefine
   };
   return {
     outil,
-    executer: async (appel, parent, lu, _route, tour) => {
+    executer: async (appel, parent, lu, route, tour) => {
       const e = appel.entree ?? {};
       const wf = e.workflow;
       // Une tâche née d'un mail reçu n'a pas l'outil (moteur.ts) ; refusé ici aussi, sans rien lancer.
@@ -860,7 +972,9 @@ export function lanceur(m: Magasin, specialiste?: string): Delegation | undefine
       if (faits >= (routine ? BORNES_LANCEMENT.parRoutine : BORNES_LANCEMENT.parTache)) return refus(wf, routine ? "routine" : "tache");
       // Un document lu compte aussi : seuls les mots du titulaire, sans rien de lu, font un lancement par lui.
       const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments;
-      const r = await lancer(m, wf, e.entree, { parLeTitulaire, parent: parent.id });
+      // Une demande restée sur les modèles maison y garde ses rédactions (comme une délégation, delegation.ts).
+      const strict = parent.niveau === "strict" || route === "maison";
+      const r = await lancer(m, wf, e.entree, { parLeTitulaire, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
       if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");
       return rendu(wf, { status: "started", outcome: ISSUES[r.etat] }, [{ outil: LANCER_WORKFLOW, decision: "agir" }], false);

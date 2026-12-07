@@ -20,6 +20,19 @@ export const VERSION_GESTES = 1;
 export const PREFIXE_GESTE = "geste_";
 /** Le champ d'entrée qui choisit l'application quand plusieurs savent faire le geste : il ne part jamais vers l'outil. */
 export const CHAMP_APPLICATION = "application";
+/**
+ * Les clés de texte libre (un sujet, un corps, une consigne) : les seules qu'un contenu lu peut remplir (commun/workflows.ts,
+ * qui la reprend). Ici, un champ du geste de texte libre ne passe qu'à un champ de l'outil de texte libre : un contenu lu
+ * n'atteint jamais, par la table, un identifiant ou une adresse.
+ */
+export const TEXTE_LIBRE: readonly string[] = ["sujet", "corps", "prompt", "titre", "requete", "texte", "description"];
+/**
+ * Le nom d'un outil tiers tel que l'instance le garde (src/titulaire/tiers.ts, garder) : « t_<serveur>__<outil> », coupé à 64
+ * signes, hors de [A-Za-z0-9_-] remplacé. Le serveur d'une application passée par le fournisseur de connexions ou par une clé
+ * porte deux signes de plus que son nom court (« c-… », « k-… »).
+ */
+const NOM_TIERS_MAX = 64;
+const nomTiersMax = (application: string, outil: string) => `t_c-${application}__${outil}`.length <= NOM_TIERS_MAX;
 
 export type GenreGeste = "lire" | "engager";
 export interface Correspondance {
@@ -43,8 +56,8 @@ const MOT = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const APPLICATION = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/;
 /** Un champ du geste. */
 const CHAMP = /^[a-z_][a-z0-9_]*$/;
-/** Le nom d'un outil chez son serveur, et d'un de ses champs. */
-const OUTIL = /^[A-Za-z0-9_.-]+$/;
+/** Le nom d'un outil chez son serveur (tel que l'instance le garde, rien n'y est remplacé), et d'un de ses champs. */
+const OUTIL = /^[A-Za-z0-9_-]+$/;
 const CHAMP_OUTIL = /^[A-Za-z0-9_]+$/;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
 const TYPES = new Set(["string", "number", "integer", "boolean"]);
@@ -89,11 +102,15 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
     if (!objet(c) || !clesExactes(c, ["outil", "champs"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs)) return refus(`${app} : correspondance invalide`);
+    // Un nom que l'instance couperait : l'outil serait introuvable, refusé ici plutôt qu'à la première étape.
+    if (!nomTiersMax(app, c.outil as string)) refus(`${app} : nom d'outil trop long`);
     const vers = vide<string>();
     const pris = new Set<string>();
     for (const [de, a] of Object.entries(c.champs)) {
       // Un champ du geste vers un seul champ de l'outil, jamais deux champs du geste vers le même.
       if (!champs.includes(de) || !forme(a, CHAMP_OUTIL, BORNES.outil) || pris.has(a)) refus(`${app} : champ « ${de} » invalide`);
+      // Un champ de texte libre (qu'un contenu lu peut remplir) ne passe qu'à un champ de texte libre.
+      if (TEXTE_LIBRE.includes(de) && !TEXTE_LIBRE.includes(a as string)) refus(`${app} : texte libre « ${de} » vers « ${String(a)} »`);
       pris.add(a as string);
       vers[de] = a as string;
     }

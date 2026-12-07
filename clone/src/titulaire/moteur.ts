@@ -94,6 +94,8 @@ export interface ResultatTache {
   echec?: true;
   /** Le clone attend (lot 3 de l'audit) : un abonnement, un paiement, ou ses crédits. */
   attente?: Attente;
+  /** La jauge du mois ne couvre pas le poids de la tâche : refusée avant tout appel (jamais une panne). */
+  sansCredits?: true;
   /** Ce que la tâche a lu d'écrit par d'autres : la tâche qui l'a confiée en hérite (lot B). */
   lu?: Lu;
   /** Une borne a arrêté la tâche : ses tours, sa dépense, le plafond du jour. */
@@ -197,8 +199,8 @@ export interface Tache {
 }
 
 /** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure ; la question va dans sa carte). */
-export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat" | "question"> {
-  const { lu: _lu, coupure: _coupure, etat: _etat, question: _question, ...x } = r;
+export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat" | "question" | "sansCredits"> {
+  const { lu: _lu, coupure: _coupure, etat: _etat, question: _question, sansCredits: _sans, ...x } = r;
   return x;
 }
 
@@ -265,7 +267,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   }
   const j = m.jauge();
   if (t.cout > j.reste) {
-    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true };
+    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true, sansCredits: true };
   }
   if (t.cout) m.poser("credits_utilises", j.utilises + t.cout);
   const id = t.id ?? crypto.randomUUID();
@@ -361,7 +363,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         offrir(o);
         trouves.add(o.nom);
       }
-  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
+  // Lancer un workflow (W1) compte aussi : il peut écrire au nom du titulaire. Pour la montée seulement, jamais pour le sas.
+  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function" || o === lanceur?.outil).map((o) => o.nom);
   let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;

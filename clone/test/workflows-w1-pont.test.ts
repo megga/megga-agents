@@ -66,8 +66,16 @@ async function avec<T>(g: Json, f: (id: string) => Promise<T>): Promise<T> {
     WORKFLOWS.delete(g.id);
   }
 }
-const lancer = (titulaire: string, id: string, entree: Json, parLeTitulaire = true) =>
-  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire })) as Promise<Json>;
+const lancer = (titulaire: string, id: string, entree: Json, parLeTitulaire = true, droits?: workflows.Droits) =>
+  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, ...(droits ? { droits } : {}) })) as Promise<Json>;
+/** Un lancement qui échoue pour ce motif-là (son compteur, workflows_echecs_<motif>, monte d'un). */
+async function echoue(titulaire: string, motif: string, f: () => Promise<Json>): Promise<Json> {
+  const avant = await compteur(titulaire, `workflows_echecs_${motif}`);
+  const r = await f();
+  expect(r.etat, motif).toBe("echec");
+  expect(await compteur(titulaire, `workflows_echecs_${motif}`), motif).toBe(avant + 1);
+  return r;
+}
 
 /** Un titulaire, le serveur de notes d'essai branché. */
 async function brancheEssai(courriel: string) {
@@ -115,6 +123,31 @@ describe("la table des gestes : de la donnée relue par MEGGA, vérifiée au dé
     expect(() => lireGestes({ version: 2, gestes: table.gestes })).toThrow(GestesInvalides);
   });
 
+  it("un nom d'outil que l'instance réécrirait ou couperait est refusé au chargement", () => {
+    const avec = (outil: string, app = "essai") => () => lireGeste(CREER, { ...DEF_CREER, applications: { [app]: { outil, champs: { texte: "texte" } } } });
+    // Un point serait remplacé par « _ » (tiers.garder) : l'outil ne serait jamais trouvé.
+    expect(avec("notes.creer")).toThrow(/correspondance invalide/);
+    expect(avec("notes creer")).toThrow(/correspondance invalide/);
+    // « t_c-essai__ » et l'outil : au-delà de 64 signes, le nom gardé serait coupé.
+    expect(avec("x".repeat(64 - "t_c-essai__".length))).not.toThrow();
+    expect(avec("x".repeat(65 - "t_c-essai__".length))).toThrow(/trop long/);
+    expect(avec("x".repeat(40), "y".repeat(20))).toThrow(/trop long/);
+  });
+
+  it("un champ de texte libre ne passe qu'à un champ de l'outil de texte libre", () => {
+    const vers = (champ: string) => () => lireGeste(CREER, { ...DEF_CREER, applications: { essai: { outil: "creer_note", champs: { texte: champ } } } });
+    expect(vers("corps")).not.toThrow();
+    expect(vers("destinataire")).toThrow(/texte libre « texte » vers « destinataire »/);
+    // Un champ du geste hors texte libre va où la table le dit.
+    expect(() =>
+      lireGeste(CREER, {
+        genre: "engager",
+        entree: { type: "object", properties: { note: { type: "string" } }, required: ["note"] },
+        applications: { essai: { outil: "creer_note", champs: { note: "id" } } },
+      }),
+    ).not.toThrow();
+  });
+
   it("un geste inconnu de la table est refusé au chargement du workflow ; un geste connu passe", () => {
     expect(() => verifier(graphe("inconnu", [geste("notes", "documents_notes__effacer")]))).toThrow(WorkflowInvalide);
     expect(() => verifier(graphe("inconnu", [{ type: "tool", id: "notes", toolId: "t_essai__lire_notes" }]))).toThrow(/non permis/);
@@ -138,7 +171,7 @@ describe("le pont dans l'instance", () => {
   it("aucune application branchée pour ce geste : échec, rien ne part", async () => {
     const { titulaire } = await inscrire("w1-aucune@exemple.fr");
     await avec(graphe("aucune", [geste("notes")]), async (id) => {
-      expect((await lancer(titulaire, id, {})).etat).toBe("echec");
+      await echoue(titulaire, "pont_aucune", () => lancer(titulaire, id, {}));
     });
     expect(await compteur(titulaire, "workflows_echecs")).toBe(1);
     expect(await appelsOutils()).toEqual([]);
@@ -150,10 +183,10 @@ describe("le pont dans l'instance", () => {
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, "essai-oauth": { outil: "lire_taches", champs: {} } } });
     const g = graphe("deux", [geste("notes")], { application: { type: "string" } });
     await avec(g, async (id) => {
-      expect((await lancer(titulaire, id, {})).etat).toBe("echec");
-      expect((await lancer(titulaire, id, { application: "notion" })).etat).toBe("echec");
+      await echoue(titulaire, "pont_plusieurs", () => lancer(titulaire, id, {}));
+      await echoue(titulaire, "pont_non_connectee", () => lancer(titulaire, id, { application: "notion" }));
       // Lancé sans le titulaire, son entrée est un contenu reçu : elle ne choisit pas l'application.
-      expect((await lancer(titulaire, id, { application: "essai" }, false)).etat).toBe("echec");
+      await echoue(titulaire, "pont_choix_recu", () => lancer(titulaire, id, { application: "essai" }, false));
       expect(await appelsOutils()).toEqual([]);
       expect(await appelsOutils("mcp.taches.example")).toEqual([]);
       const r = await lancer(titulaire, id, { application: "essai" });
@@ -216,6 +249,30 @@ describe("le pont dans l'instance", () => {
     });
   });
 
+  it("une lecture proposée puis validée : son contenu n'est gardé nulle part, la rédaction qui le reprend fait échouer le workflow", async () => {
+    const { jeton, titulaire } = await brancheEssai("w1-lecture-validee@exemple.fr");
+    const etapes = [
+      geste("notes"),
+      geste("encore"),
+      { type: "mapping", id: "consigne", mapConfig: JSON.stringify({ prompt: { template: "Summarize.\n<notes>${stepResults.encore.contenu}</notes>" } }) },
+      { type: "agent", id: "brouillon", agentId: "redaction" },
+    ];
+    await avec(graphe("lecture-validee", etapes), async (id) => {
+      const r = await lancer(titulaire, id, {});
+      expect(r.etat).toBe("en_pause");
+      const [p] = await propositions(titulaire, r.id);
+      expect(p).toMatchObject({ outil: "t_essai__lire_notes", etat: "en_attente" });
+      await viderJournaux();
+      await decider(jeton, titulaire, p.id, "oui");
+      // La lecture est faite au « oui » ; la reprise ne la retrouve pas et ne rédige pas sur du vide.
+      expect(await appelsOutils()).toEqual([{ name: "lire_notes", arguments: {} }]);
+      expect((await etat(titulaire, r.id)).etat).toBe("echec");
+      expect(await compteur(titulaire, "workflows_echecs_chemin_absent")).toBe(1);
+      expect((await journal()).filter((x) => x.corps.includes("You write short, clear messages"))).toEqual([]);
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE parent = ?", r.id)).toEqual([{ n: 0 }]);
+    });
+  });
+
   it("une écriture par un geste est proposée, part au « oui », et le workflow reprend jusqu'au bout", async () => {
     const { jeton, titulaire } = await brancheEssai("w1-ecrire@exemple.fr");
     ajouterGeste(CREER, DEF_CREER);
@@ -246,6 +303,31 @@ describe("le pont dans l'instance", () => {
       await decider(jeton, titulaire, p.id, "non");
       expect(await appelsOutils()).toEqual([]);
       expect((await etat(titulaire, r.id)).etat).toBe("finie");
+    });
+  });
+
+  it("lancé par un agent : seuls les serveurs de ses applications sont candidats", async () => {
+    const { titulaire } = await brancheEssai("w1-droits-serveurs@exemple.fr");
+    // Le geste se fait aussi par une application de l'agent (stripe, pas branchée) : il est dans ses droits, au chargement.
+    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, stripe: { outil: "lister", champs: {} } } });
+    await avec(graphe("droits", [geste("notes")]), async (id) => {
+      // Le serveur d'essai, branché, n'est pas l'une de ses applications : rien ne part.
+      await echoue(titulaire, "pont_aucune", () => lancer(titulaire, id, {}, true, { outils: [], applications: ["stripe"], lecture: false }));
+      expect(await appelsOutils()).toEqual([]);
+      // Le même, par le clone : le serveur d'essai fait le geste.
+      expect((await lancer(titulaire, id, {})).etat).toBe("finie");
+      expect(await appelsOutils()).toEqual([{ name: "lire_notes", arguments: {} }]);
+    });
+  });
+
+  it("lancé par un agent qui ne fait que lire : un outil qui écrit, selon le sas, échoue, même dit « lire » par la table", async () => {
+    const { titulaire } = await brancheEssai("w1-droits-lecture@exemple.fr");
+    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "creer_note", champs: { requete: "texte" } } } });
+    const prepare = { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ requete: { initData: true, path: "requete" } }) };
+    await avec(graphe("lecture", [prepare, geste("notes")], { requete: { type: "string" } }), async (id) => {
+      const r = await echoue(titulaire, "droits", () => lancer(titulaire, id, { requete: "Liste" }, true, { outils: [], applications: ["essai"], lecture: true }));
+      expect(await propositions(titulaire, r.id)).toEqual([]);
+      expect(await appelsOutils()).toEqual([]);
     });
   });
 
