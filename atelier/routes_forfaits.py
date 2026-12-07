@@ -29,8 +29,10 @@ JOURS_DU_MOIS = 31
 
 
 def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
-           devises=lambda: {}) -> None:
-    """`devises()` : la devise de chaque client ({client: CHF, EUR ou USD}), celle de sa fiche ou de son pays."""
+           devises=lambda: {}, figer_devise=lambda ident, devise=None: None, figer_devises_des_payeurs=lambda: None) -> None:
+    """`devises()` : la devise de chaque client ({client: CHF, EUR ou USD}), celle de sa fiche ou de son pays.
+    `figer_devise(ident)` l'écrit dans sa fiche dès qu'il paie ; `figer_devises_des_payeurs()` le fait pour tous les payeurs,
+    avant un changement de devise du catalogue."""
     assert JOURS_DU_MOIS <= JOURS_LUS_MAX
 
     def invalide(e: ValidationError, quoi: str) -> Refus:
@@ -52,6 +54,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         pris = sorted({a.forfait for a in abonnements.tous().values()} - gardes)
         if pris:
             raise Refus(409, "forfait encore pris par un client : " + ", ".join(pris))
+        if c.devise != lire_catalogue(reglages).devise:
+            figer_devises_des_payeurs()
         reglages.ecrire(CLE, c.model_dump())
         return c.model_dump()
 
@@ -108,6 +112,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             raise invalide(e, "abonnement") from e
         if a.forfait not in {f.id for f in lire_catalogue(reglages).forfaits}:
             raise Refus(422, f"forfait inconnu : {a.forfait}")
+        figer_devise(ident)
         abonnements.regler(ident, a)
         return {"client": ident, **a.model_dump()}
 

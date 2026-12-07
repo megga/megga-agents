@@ -292,6 +292,12 @@ class Abonnements:
             c.execute(update(t).where(t.c.id == facture, t.c.taux.is_(None))
                       .values(reglement_essaye=time.time() if maintenant is None else maintenant))
 
+    def payeurs(self) -> set[str]:
+        """Les clients qui ont au moins une facture payée par Stripe."""
+        t = self._f
+        with self._e.connect() as c:
+            return {x for (x,) in c.execute(select(t.c.client).where(t.c.statut == "payee").distinct())}
+
     def a_paye(self, client: str) -> bool:
         """Au moins une facture payée par Stripe (un abonnement ou une recharge)."""
         t = self._f

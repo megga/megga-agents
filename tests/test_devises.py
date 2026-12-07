@@ -236,7 +236,8 @@ def test_un_client_d_avant_garde_la_devise_du_catalogue_son_prix_et_son_lien(tmp
     t.put("/atelier/clients/exemple/pays", headers=MEGGA, json={"pays": "FR"})
     t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "essai", "debut": AUJOURDHUI})
     lu = t.get("/atelier/clients/exemple", headers=MEGGA).json()
-    assert lu["fiche"]["devise"] is None and lu["pays"] == "FR" and lu["devise"] == "USD"
+    # L'abonnement écrit la devise du moment dans la fiche : USD, celle du catalogue d'avant, jamais l'EUR du pays.
+    assert lu["fiche"]["devise"] == "USD" and lu["pays"] == "FR" and lu["devise"] == "USD"
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     assert c["devise"] == "USD" and not c["prix_manquant"]
     vu = t.get("/atelier/clients/exemple/abonnement", headers=MEGGA).json()
@@ -272,3 +273,22 @@ def test_la_devise_ne_change_plus_des_qu_on_paie(tmp_path):
                                     "statut": "payee", "devise": "USD", "montant": 90.0, "forfait": None})
     assert t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": "CHF"}).status_code == 409
     assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["devise"] == "USD"
+
+
+def test_la_devise_d_un_payeur_ne_suit_plus_le_catalogue(tmp_path):
+    """L'abonnement écrit la devise dans la fiche ; un payeur d'avant sans devise la reçoit quand celle du catalogue change."""
+    url = f"sqlite:///{tmp_path}/a.db"
+    t = TestClient(creer_atelier({"ADMIN_TOKEN": ADMIN, "DATABASE_URL": url}, porte=PorteAlertes()))
+    nouveau_client(t)
+    assert t.put("/atelier/forfaits", headers=MEGGA, json={**CATALOGUE, "devise": "CHF"}).status_code == 200
+    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI})
+    assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["fiche"]["devise"] == "CHF"
+    # Un payeur sans devise dans sa fiche (une facture payée d'avant ce changement) : figé au changement du catalogue.
+    t.delete("/atelier/clients/exemple/abonnement", headers=MEGGA)
+    t.patch("/atelier/clients/exemple/fiche", headers=MEGGA, json={"devise": None})
+    Abonnements(url).noter_facture({"id": "in_1", "client": "exemple", "quand": time.time(), "genre": "recharge",
+                                    "statut": "payee", "devise": "CHF", "montant": 90.0, "forfait": None})
+    assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["fiche"]["devise"] is None
+    assert t.put("/atelier/forfaits", headers=MEGGA, json={**CATALOGUE, "devise": "EUR"}).status_code == 200
+    lu = t.get("/atelier/clients/exemple", headers=MEGGA).json()
+    assert lu["fiche"]["devise"] == "CHF" and lu["devise"] == "CHF"

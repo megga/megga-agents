@@ -328,7 +328,7 @@ def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainage
 
 def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
            stripe: Stripe | None, secret: str | None, registre: Evenements, parrainages: Parrainages | None = None,
-           porte=None, devises=lambda: {}) -> SimpleNamespace:
+           porte=None, devises=lambda: {}, figer_devise=lambda ident, devise=None: None) -> SimpleNamespace:
     """Les routes de Stripe ; rend le rattrapage (boucle, à lancer au démarrage du serveur, et son état, pour /sante).
     `devises()` : la devise de chaque client ({client: CHF, EUR ou USD})."""
     verrou = asyncio.Lock()
@@ -366,6 +366,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             raise Refus(409, "forfait retiré")
         annuel = a.rythme == "annuel"
         devise = (await bd(devises)).get(ident) or catalogue.devise
+        await bd(figer_devise, ident, devise)  # le prix montré est dans cette devise : elle ne bouge plus
         mois = prix_du_mois(f, a.rythme, devise)
         if mois is None:  # jamais un prix converti d'une autre devise
             raise Refus(409, f"aucun prix en {devise} pour ce forfait")

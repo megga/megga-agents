@@ -444,6 +444,18 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         """Un abonnement (réglé à la main ou par Stripe) ou une facture payée : sa devise ne change plus."""
         return ident in abonnements.tous() or abonnements.a_paye(ident)
 
+    def figer_devise(ident: str, devise: str | None = None) -> None:
+        """Dès qu'une entreprise paie, sa devise s'écrit dans sa fiche (la donnée, sinon l'effective) : le catalogue ni le
+        pays ne la changent plus par ricochet. Une fiche qui en a déjà une reste telle quelle."""
+        if fiches.lire(ident)["devise"] is None:
+            fiches.changer(ident, {"devise": devise if devise in devises.DEVISES else
+                                   devise_effective(None, pays.tous(reglages).get(ident))})
+
+    def figer_devises_des_payeurs() -> None:
+        """Avant un changement de devise du catalogue : chaque entreprise qui paie garde la sienne."""
+        for ident in {*abonnements.tous(), *abonnements.payeurs()}:
+            figer_devise(ident)
+
     @r.put("/clients/{ident}/pays")
     def regler_pays(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
         """MEGGA : le pays du client sur la carte du monde (un code ISO à deux lettres, ou null). Une entreprise qui paie
@@ -451,8 +463,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         megga(qui)
         client_de(qui, ident)
         pays.verifier(corps.get("pays"))
-        if fiches.lire(ident)["devise"] is None and paie(ident):
-            fiches.changer(ident, {"devise": devise_effective(None, pays.tous(reglages).get(ident))})
+        if paie(ident):
+            figer_devise(ident)
         return {"client": ident, "pays": pays.regler(reglages, ident, corps.get("pays"))}
 
     @r.patch("/clients/{ident}/fiche")
@@ -733,7 +745,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
 
     routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
                            abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout,
-                           devises=devises_des_clients)
+                           devises=devises_des_clients, figer_devise=figer_devise,
+                           figer_devises_des_payeurs=figer_devises_des_payeurs)
     routes_parrainage.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, parrainages=parrainages, porte=porte)
 
     @r.get("/tarifs")
@@ -834,7 +847,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     rattrapage = routes_stripe.monter(app, r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
                                       client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe,
                                       secret=env.get("STRIPE_SIGNATURE"), registre=Evenements(env["DATABASE_URL"]),
-                                      parrainages=parrainages, porte=porte, devises=devises_des_clients)
+                                      parrainages=parrainages, porte=porte, devises=devises_des_clients,
+                                      figer_devise=figer_devise)
     au_demarrage.append(rattrapage.boucle)
     app.state.rattrapage = rattrapage
     app.include_router(r)
