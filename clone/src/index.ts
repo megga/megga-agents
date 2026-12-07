@@ -807,6 +807,12 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /applications":
       return reponse(await moi.brancherApplication(texte((await lireCorps(r)).slug, "slug", 60)));
+    case "POST /applications/cle": {
+      // La clé d'une application (sous-lot 26.4) : collée dans la fenêtre de l'app, jamais dans la conversation. Elle passe
+      // à l'instance telle quelle, qui la vérifie, la chiffre et ne la rend jamais.
+      const c = await lireCorps(r);
+      return reponse(await moi.brancherCle(texte(c.application, "application", 60), c.cle), 201);
+    }
     case "POST /applications/retour": {
       const c = await lireCorps(r);
       // Un échec chez Composio peut revenir sans compte : l'essai est quand même clos (et son compte retiré).

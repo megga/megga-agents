@@ -1472,9 +1472,37 @@ function faussesApplis(url, methode, corps, entetes) {
   return json({ error: { message: "unknown" } }, 404);
 }
 
+// ---------- De faux Stripe et Notion (sous-lot 26.4) : les applications à clé, appelées par le Worker d'applications ----------
+// Réglable depuis les essais (/__applications) : une clé retirée chez l'éditeur, une panne.
+const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_cle-essai-stripe", "api.notion.com": "ntn_cle-essai-notion" };
+let applis = { retiree: false, panne: false };
+function faussesApplicationsCle(url, methode, entetes) {
+  const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
+  if (applis.panne) return json({ error: { message: "panne" } }, 502);
+  if (applis.retiree || cle !== CLES_APPLICATIONS[url.host]) {
+    // Comme Stripe : le message de refus reprend un bout de la clé.
+    return url.host === "api.stripe.com" ? json({ error: { type: "invalid_request_error", message: `Invalid API Key provided: ${cle.slice(0, 12)}****` } }, 401) : json({ object: "error", status: 401, code: "unauthorized", message: "API token is invalid." }, 401);
+  }
+  if (url.host === "api.stripe.com") {
+    if (methode === "GET" && url.pathname === "/v1/customers")
+      return json({ object: "list", url: "/v1/customers", has_more: false, data: [{ id: "cus_ESSAI1", object: "customer", name: "Ada Lovelace", email: "ada@exemple.fr", created: 1764000000 }] });
+    if (methode === "GET" && url.pathname === "/v1/balance") return json({ object: "balance", livemode: false, available: [{ amount: 125000, currency: "chf" }], pending: [{ amount: 0, currency: "chf" }] });
+    return json({ error: { type: "invalid_request_error", message: `Unrecognized request URL (${methode}: ${url.pathname}).` } }, 404);
+  }
+  if (methode === "GET" && url.pathname === "/v1/users/me") return json({ object: "user", id: "bot_1", type: "bot", name: "MEGGA essai", bot: {} });
+  if (methode === "POST" && url.pathname === "/v1/search")
+    return json({ object: "list", has_more: false, next_cursor: null, results: [{ object: "page", id: "p_ventes", url: "https://www.notion.so/p_ventes", properties: { title: { type: "title", title: [{ plain_text: "Ventes Genève" }] } } }] });
+  return json({ object: "error", status: 404, code: "object_not_found", message: "Not found." }, 404);
+}
+
 export default {
   async fetch(requete, env) {
     const url = new URL(requete.url);
+    if (url.pathname === "/__applications" && requete.method === "POST") {
+      const d = await requete.json();
+      applis = d.defaut ? { retiree: false, panne: false } : { ...applis, ...d };
+      return json(applis);
+    }
     if (url.pathname === "/__composio" && requete.method === "POST") {
       const d = await requete.json();
       composio = d.defaut ? composioDefaut() : { ...composio, ...d };
@@ -1560,6 +1588,7 @@ export default {
     if (url.host === "outils.example" && url.pathname === "/mcp") return serveurOutils(corps, requete.headers.get("mcp-session-id"));
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
+    if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));
     if (url.host === "graph.microsoft.example" || (env.NOM === "e2e" && url.pathname.startsWith("/v1.0/"))) return graphe(url, requete.method, corps, requete.headers.get("authorization") ?? "");
     if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);

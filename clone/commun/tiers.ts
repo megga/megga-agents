@@ -30,6 +30,10 @@ export interface ServeurCatalogue {
   sujet?: string;
   /** Une application branchée par Composio (lot C4.6c) : pas au catalogue, branchée par le titulaire parmi celles de Composio. */
   composio?: boolean;
+  /** Une application à clé d'API (sous-lot 26.4) : la clé du titulaire, gardée chiffrée, et nos Workers d'applications. */
+  cle?: boolean;
+  /** Seulement les lectures arrivent au modèle. */
+  lectureSeule?: boolean;
 }
 
 const lire = (...noms: string[]) => Object.fromEntries(noms.map((n) => [n, "lire" as const]));

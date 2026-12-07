@@ -1,0 +1,56 @@
+// Les applications à clé (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : le relais passe la clé du titulaire
+// au Worker d'applications de sa famille, pour un seul appel. Il ne la garde pas et ne l'écrit dans aucun journal : son
+// journal ne dit que l'application, le genre d'appel et l'issue.
+
+import { applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+
+export interface EnvApplications {
+  /** Un Worker d'applications par famille (applications/<famille>.jsonc). Sans lui, ses applications sont fermées. */
+  APPLICATIONS_A?: ApplicationsRpc;
+}
+
+const NOM_ACTION = /^[A-Za-z0-9_-]{1,100}$/;
+
+function workerDe(env: EnvApplications, application: string) {
+  const a = applicationCle(application);
+  if (!a) throw new Error("application inconnue");
+  const liaisons: Record<FamilleApplications, ApplicationsRpc | undefined> = { a: env.APPLICATIONS_A };
+  const w = liaisons[a.famille];
+  if (!w) throw new Error("application : fermée");
+  return { a, w };
+}
+
+const noter = (application: string, appel: string, issue: string) => console.log(JSON.stringify({ relais: "application", application, appel, issue }));
+
+export async function outilsApplication(env: EnvApplications, d: { application: string }): Promise<{ outils: OutilTiers[] }> {
+  const { w } = workerDe(env, d.application);
+  const r = await w.outils({ application: d.application });
+  noter(d.application, "outils", String(r.outils.length));
+  return { outils: r.outils };
+}
+
+export async function verifierCle(env: EnvApplications, d: { application: string; cle: Cle }): Promise<boolean> {
+  const { a, w } = workerDe(env, d.application);
+  if (!cleValide(a, d.cle)) return false;
+  const { valide } = await w.verifier({ application: d.application, cle: d.cle });
+  noter(d.application, "verifier", valide ? "acceptee" : "refusee");
+  return valide === true;
+}
+
+export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
+  const { a, w } = workerDe(env, d.application);
+  if (!NOM_ACTION.test(d.action) || !cleValide(a, d.cle) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
+  if (JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
+  try {
+    const r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
+    noter(d.application, "executer", r.erreur ? "erreur" : "ok");
+    return { texte: String(r.texte).slice(0, 20_000), erreur: r.erreur === true };
+  } catch (x) {
+    const m = (x as Error).message;
+    noter(d.application, "executer", m.startsWith("incertain") ? "incertain" : m.startsWith("application : ") ? m.slice(14) : "echec");
+    // Seuls les messages connus traversent : jamais un texte libre venu d'ailleurs.
+    if (m.startsWith("incertain") || m === "application : connexion à refaire" || m === "application : accès refusé" || m === "outil tiers inconnu") throw new Error(m);
+    throw new Error("application : échec de l'appel");
+  }
+}

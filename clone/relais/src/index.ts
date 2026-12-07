@@ -3,8 +3,8 @@
 // Un Worker à part, sans adresse publique : on ne l'atteint que par une liaison de service, depuis l'instance du
 // titulaire. Il détient seul les clés de MEGGA chez Google (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) et chez Microsoft
 // (MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET, lot C4.5, microsoft.ts), ne garde rien, et ne parle qu'aux adresses de
-// ces deux fournisseurs. Son journal ne contient que des genres et des nombres, jamais un jeton,
-// un code ni une adresse de courriel.
+// ces deux fournisseurs, aux serveurs d'outils du catalogue et aux Workers d'applications à clé (sous-lot 26.4). Son
+// journal ne contient que des genres et des nombres, jamais un jeton, une clé, un code ni une adresse de courriel.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
@@ -12,9 +12,11 @@ import * as mcp from "./mcp";
 import * as oauth from "./oauth-outils";
 import * as composio from "./composio";
 import * as ms from "./microsoft";
+import * as applications from "./applications";
+import type { Cle } from "../../commun/applications";
 import type { ConfigOAuth } from "../../commun/tiers";
 
-export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils, composio.EnvComposio {
+export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils, composio.EnvComposio, applications.EnvApplications {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** L'adresse où Google ramène le titulaire : la console (app.megga.ai), qui remet le code à la porte. */
@@ -489,6 +491,17 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   }
   appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }) {
     return composio.appelerComposio(this.env, d);
+  }
+
+  // Les applications à clé (sous-lot 26.4) : applications.ts.
+  outilsApplication(d: { application: string }) {
+    return applications.outilsApplication(this.env, d);
+  }
+  verifierCle(d: { application: string; cle: Cle }) {
+    return applications.verifierCle(this.env, d);
+  }
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
+    return applications.appelerApplication(this.env, d);
   }
 
   // Microsoft (lot C4.5) : microsoft.ts.
