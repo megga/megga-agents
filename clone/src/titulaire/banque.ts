@@ -23,7 +23,8 @@ export type Stockage =
   | { genre: "fait"; attribut: string; source: "seance" | "seance_habitude"; remplace?: string }
   /**
    * Une personne lue souvent : la réponse devient un fait sur elle. La personne n'est pas confirmée pour autant (la question
-   * ne montre que son nom) : seul le « oui » du point du jour, qui montre son adresse, la confirme.
+   * ne montre que son nom) : le « oui » du point du jour, qui montre son adresse, la confirme ; corriger son lien dans le
+   * Portrait ne confirme qu'une personne sans adresse (faire.ts).
    */
   | { genre: "personne"; personne: number; attribut: string };
 

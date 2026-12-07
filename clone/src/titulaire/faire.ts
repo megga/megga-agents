@@ -280,7 +280,9 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     oublierQuestions(m, "fait", c.id);
     oublierVecteur(m, "fait", c.id);
   }
-  else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
+  // Le Portrait ne montre que le nom et le lien : corriger le lien ne confirme pas une adresse lue dans un mail (moteur.ts).
+  else if (c.genre === "personne")
+    m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
   else if (c.genre === "regle") {
     m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
     // Dite autrement : sa traduction d'avant ne vaut plus (lot C4.3), même confirmée.

@@ -349,6 +349,36 @@ describe("la banque qui se renouvelle", () => {
     // Répondue, sans être confirmée : la question ne revient pas.
     expect(await ouvertes()).not.toContain(`p:${contact}`);
   });
+
+  it("corriger le lien d'une personne dans le Portrait ne rend pas son adresse sûre ; une personne sans adresse est confirmée", async () => {
+    const { jeton, titulaire } = await inscrire("banque6@exemple.fr");
+    const { tiers, sansAdresse } = await dans(titulaire, async (m: any) => {
+      const personne = async (nom: string, courriel: string | null) => {
+        m.sql(
+          "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, 'gmail_recus', 0, ?, 5, 0.6)",
+          await m.c(nom, "personnes:nom"),
+          courriel ? await m.c(courriel, "personnes:courriel") : null,
+          Date.now(),
+        );
+        return m.dernier() as number;
+      };
+      return { tiers: await personne("Paul Durand", "paul.durand@example.org"), sansAdresse: await personne("Léa Martin", null) };
+    });
+    for (const id of [tiers, sansAdresse]) expect((await appel("/portrait/corriger", jeton, { genre: "personne", id, valeur: "client" })).statut).toBe(200);
+    const r = await dans(titulaire, async (m) => {
+      const { adressesConfirmees } = await import("../src/titulaire/moteur");
+      return {
+        personnes: await Promise.all(m.sql("SELECT id, lien_c, confirme FROM personnes WHERE id IN (?, ?) ORDER BY id", tiers, sansAdresse).map(async (p) => ({ id: p.id, lien: await m.d(p.lien_c, "personnes:lien"), confirme: p.confirme }))),
+        sures: [...(await adressesConfirmees(m as any))],
+      };
+    });
+    // Le lien s'écrit toujours ; seule la personne sans adresse est confirmée.
+    expect(r.personnes).toEqual([
+      { id: tiers, lien: "client", confirme: 0 },
+      { id: sansAdresse, lien: "client", confirme: 1 },
+    ]);
+    expect(r.sures).not.toContain("paul.durand@example.org");
+  });
 });
 
 describe("le mode Learning : l'observation", () => {

@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 25;
+export const VERSION_SCHEMA = 26;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -114,6 +114,9 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
     "UPDATE serveurs SET outils = '[]'",
   ],
+  // Les questions sur une personne posées par l'ancien code ont pu l'être sans son adresse : la consolidation les repose,
+  // avec l'adresse. Aucune colonne : rien à ajouter aux PREUVES.
+  26: ["DELETE FROM questions WHERE genre = 'personne'"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
