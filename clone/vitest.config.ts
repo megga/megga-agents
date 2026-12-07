@@ -20,6 +20,8 @@ export default defineConfig(async () => ({
           MODE: "essai",
           COMPOSIO: "ouvert",
           APPLICATIONS_CLE: "ouvert",
+          // Rien de fermé : les essais de l'interrupteur par application (applications-fermees.test.ts) la posent eux-mêmes.
+          APPLICATIONS_FERMEES: "",
           PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
@@ -53,6 +55,8 @@ export default defineConfig(async () => ({
           APPLICATIONS_ESSAI_B: { name: "megga-clone-applications-b", entrypoint: "Applications" },
           // Un Worker bâti comme la famille « b », avec une fausse intégration qui tente de sortir hors du filtre (test/applications-sortie.ts).
           APPLICATIONS_ESSAI_SORTIE: { name: "megga-clone-applications-sortie", entrypoint: "Applications" },
+          // Le même, bâti comme la famille « a », avec la fausse intégration à la place de Notion.
+          APPLICATIONS_ESSAI_SORTIE_A: { name: "megga-clone-applications-sortie", entrypoint: "ApplicationsA" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.

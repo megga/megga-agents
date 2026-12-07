@@ -31,7 +31,7 @@ import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./piece
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
-import { catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle } from "./tiers";
+import { applicationFermee, catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
@@ -390,7 +390,8 @@ export function proposeurPermis(m: Magasin, applications: readonly string[]): De
   const offerts = [...catalogue(m), ...serveursCle(m)];
   const duCatalogue = offerts.filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
   const pris = new Set(offerts.flatMap((c) => nomsDe(c.id)));
-  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif") : [];
+  // Ni une application fermée par MEGGA (APPLICATIONS_FERMEES) : jamais proposée.
+  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif" && !applicationFermee(m.env, `c-${a}`)) : [];
   const ids = [...duCatalogue.map((c) => c.id), ...autres];
   if (!ids.length) return null;
   const liste = [...duCatalogue.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`), ...autres].join("; ");

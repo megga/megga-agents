@@ -714,16 +714,17 @@ describe("l'adresse du service dans la clé (famille b)", () => {
       parties.push({ url: String(e), redirect: init?.redirect });
       return new Response("ok");
     }) as typeof fetch;
-    const { appel, fetch: f } = sortieFiltree(natif, null);
+    const { appel, fetch: f } = sortieFiltree(natif);
+    const fin = new AbortController().signal;
     const essai = (u: string) => f(u).then(() => "ok", (x: Error) => x.message);
     let ouvrirA!: () => void;
     const bPret = new Promise<void>((r) => (ouvrirA = r));
-    const a = appel.run({ panne: false, hotes: new Set(["a.exemple-client.ch"]) }, async () => {
+    const a = appel.run({ panne: false, hotes: new Set(["a.exemple-client.ch"]), fin }, async () => {
       // A attend que B soit en cours : les deux contextes vivent ensemble.
       await bPret;
       return [await essai("https://a.exemple-client.ch/x"), await essai("https://b.autre-client.ch/x")];
     });
-    const b = appel.run({ panne: false, hotes: new Set(["b.autre-client.ch"]) }, async () => {
+    const b = appel.run({ panne: false, hotes: new Set(["b.autre-client.ch"]), fin }, async () => {
       const r1 = await essai("https://b.autre-client.ch/y");
       ouvrirA();
       await a;
@@ -733,13 +734,69 @@ describe("l'adresse du service dans la clé (famille b)", () => {
     expect(await b).toEqual(["ok", "sortie refusée"]);
     // Hors d'un appel, rien ; ni http, ni port, ni identifiants, même vers un hôte permis.
     expect(await essai("https://a.exemple-client.ch/z")).toBe("sortie refusée");
-    const permis = await appel.run({ panne: false, hotes: new Set(["a.exemple-client.ch"]) }, () =>
+    const permis = await appel.run({ panne: false, hotes: new Set(["a.exemple-client.ch"]), fin }, () =>
       Promise.all(["http://a.exemple-client.ch/", "https://a.exemple-client.ch:8443/", "https://u:p@a.exemple-client.ch/"].map(essai)),
     );
     expect(permis).toEqual(["sortie refusée", "sortie refusée", "sortie refusée"]);
     expect(parties.map((p) => new URL(p.url).host)).toEqual(["b.autre-client.ch", "a.exemple-client.ch"]);
     // Jamais une redirection suivie en douce.
     expect(parties.every((p) => p.redirect === "manual")).toBe(true);
+  });
+
+  it("la sortie annule chaque requête à la fin de l'appel, avec le signal de l'intégration ; après la fin, rien ne part", async () => {
+    const signaux: AbortSignal[] = [];
+    const natif = (async (_e: RequestInfo | URL, init?: RequestInit) => {
+      signaux.push(init!.signal!);
+      return new Response("ok");
+    }) as typeof fetch;
+    const { appel, fetch: f } = sortieFiltree(natif);
+    const hotes = new Set(["a.exemple-client.ch"]);
+    // Le signal de l'intégration : il annule sa requête, sans finir l'appel.
+    const fin = new AbortController();
+    const sien = new AbortController();
+    const v = { panne: false, hotes, fin: fin.signal };
+    await appel.run(v, async () => {
+      await f("https://a.exemple-client.ch/1", { signal: sien.signal });
+      await f(new Request("https://a.exemple-client.ch/2"));
+    });
+    expect(signaux.map((x) => x.aborted)).toEqual([false, false]);
+    sien.abort();
+    expect(signaux.map((x) => x.aborted)).toEqual([true, false]);
+    // La fin de l'appel (son délai) : toutes ses requêtes, puis plus rien en son nom.
+    fin.abort(new Error("délai"));
+    expect(signaux.map((x) => x.aborted)).toEqual([true, true]);
+    expect(await appel.run(v, () => f("https://a.exemple-client.ch/3").then(() => "parti", (x: Error) => x.message))).toBe("sortie refusée");
+    expect(signaux).toHaveLength(2);
+  });
+
+  it("la sortie lit chaque réponse bornée à 5 Mo : au-delà, annoncée ou lue, elle est refusée et l'appel le voit", async () => {
+    const grand = 5_000_001;
+    const reponses: Record<string, () => Response> = {
+      // Annoncée trop grande : refusée sans être lue.
+      "/annoncee": () => new Response("petit", { headers: { "content-length": String(grand) } }),
+      // Sans longueur annoncée : la lecture s'arrête au-delà de la borne.
+      "/flux": () =>
+        new Response(
+          new ReadableStream({
+            pull(c) {
+              c.enqueue(new Uint8Array(1_000_000).fill(120));
+            },
+          }),
+        ),
+      "/juste": () => new Response("x".repeat(5_000_000), { status: 201, headers: { "x-essai": "1" } }),
+      "/vide": () => new Response(null, { status: 204 }),
+    };
+    const natif = (async (e: RequestInfo | URL) => reponses[new URL(String(e)).pathname]()) as typeof fetch;
+    const { appel, fetch: f } = sortieFiltree(natif);
+    const essai = async (chemin: string) => {
+      const v = { panne: false, hotes: new Set(["a.exemple-client.ch"]), fin: new AbortController().signal };
+      const r = await appel.run(v, () => f(`https://a.exemple-client.ch${chemin}`).then(async (x) => `${x.status} ${(await x.text()).length} ${x.headers.get("x-essai")}`, (x: Error) => x.message));
+      return [r, v.panne];
+    };
+    expect(await essai("/annoncee")).toEqual(["réponse trop grande", true]);
+    expect(await essai("/flux")).toEqual(["réponse trop grande", true]);
+    expect(await essai("/juste")).toEqual(["201 5000000 1", false]);
+    expect(await essai("/vide")).toEqual(["204 0 null", false]);
   });
 
   it("refuse les adresses piégées avant tout appel, à la porte et dans le Worker", async () => {
@@ -875,6 +932,7 @@ describe("l'adresse du service dans la clé (famille b)", () => {
 
 // ---------- Ce que la relecture de la PR 385 a relevé : chaque cas échoue sans sa correction ----------
 const workerSortie = () => (env as unknown as { APPLICATIONS_ESSAI_SORTIE: ApplicationsRpc }).APPLICATIONS_ESSAI_SORTIE;
+const workerSortieA = () => (env as unknown as { APPLICATIONS_ESSAI_SORTIE_A: ApplicationsRpc }).APPLICATIONS_ESSAI_SORTIE_A;
 const message = (p: Promise<unknown>) =>
   p.then(
     () => "",
@@ -982,6 +1040,8 @@ describe("les vérifications sans réponse ont leur plafond", () => {
 // Un Worker bâti comme la famille « b », avec une fausse intégration qui tente de sortir hors du filtre (test/applications-sortie.ts).
 describe("le filtre de sortie face à une intégration qui tente d'en sortir", () => {
   const par = (action: string, url = "") => workerSortie().executer({ application: "odoo", action, cle: ODOO, arguments: { url } });
+  /** L'erreur d'un appel au Worker, ou rien s'il a réussi. */
+  const erreurDe = (p: Promise<unknown>) => p.then(() => "", (x: Error) => x.message);
 
   it("node:https (le chemin d'Odoo) vers un hôte absent de la clé de l'appel : refusé, rien n'y arrive ; vers l'hôte de la clé : il passe", async () => {
     const refus = await par("par_https", "https://boutique.autre-client.ch/wp-json/wc/v3/orders");
@@ -995,6 +1055,36 @@ describe("le filtre de sortie face à une intégration qui tente d'en sortir", (
     const r = JSON.parse((await par("suivre", "https://odoo.exemple.ch/xmlrpc/2/common")).texte).r as string[];
     expect(r).toEqual(["statut 302", "erreur sortie refusée"]);
     expect((await horsModeles()).map((x) => x.hote)).toEqual(["odoo.exemple.ch"]);
+  });
+
+  it("une réponse trop grande, annoncée ou en flux sans longueur : l'action est incertaine, rien n'est rendu", async () => {
+    for (const chemin of ["grand", "flux"]) expect(await erreurDe(par("lire", `https://odoo.exemple.ch/essai-sortie/${chemin}`)), chemin).toBe("incertain : l'application n'a pas répondu");
+    // Une réponse ordinaire passe.
+    expect(JSON.parse((await par("lire", "https://odoo.exemple.ch/xmlrpc/2/common")).texte)).toEqual({ statut: 404, longueur: expect.any(Number) });
+  });
+
+  it("une réponse sans fin : la requête est coupée au délai de l'appel, l'action est incertaine", async () => {
+    const debut = Date.now();
+    expect(await erreurDe(par("lire", "https://odoo.exemple.ch/essai-sortie/lent"))).toBe("incertain : l'application n'a pas répondu");
+    // Le délai de ce Worker d'essai est de 1,5 s ; le faux serveur ne répond qu'après 10 s.
+    expect(Date.now() - debut).toBeLessThan(5_000);
+  });
+
+  it("une erreur qui reprend un bout de la clé (son début, sa fin) : aucun morceau de 8 caractères ne revient au modèle", async () => {
+    const r = await par("cle_partielle");
+    expect(r.erreur).toBe(true);
+    expect(r.texte).toContain("Invalid API Key provided: [clé]****");
+    for (const morceau of [ODOO.api_key.slice(0, 8), ODOO.api_key.slice(0, 12), ODOO.api_key.slice(-9), ODOO.api_key.slice(-8)]) expect(r.texte).not.toContain(morceau);
+  });
+
+  it("famille « a » : une intégration ne joint que les hôtes de son application, jamais ceux d'une autre application de la famille", async () => {
+    const parA = (url: string) => workerSortieA().executer({ application: "notion", action: "suivre", cle: NOTION, arguments: { url } });
+    // Stripe et Brevo sont dans la même famille que Notion : leurs hôtes restent fermés à l'appel de Notion.
+    for (const url of ["https://api.stripe.com/v1/customers", "https://api.brevo.com/v3/account"]) expect(JSON.parse((await parA(url)).texte).r, url).toEqual(["erreur sortie refusée"]);
+    expect(await horsModeles()).toEqual([]);
+    // Son propre hôte passe.
+    expect(JSON.parse((await parA("https://api.notion.com/v1/users/me")).texte).r).toEqual([expect.stringMatching(/^statut \d{3}$/)]);
+    expect((await horsModeles()).map((x) => x.hote)).toEqual(["api.notion.com"]);
   });
 
   it("remplacer globalThis.fetch : refusé, le filtre reste en place", async () => {

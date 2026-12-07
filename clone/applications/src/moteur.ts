@@ -35,8 +35,12 @@ export interface Integration {
 
 /** Le texte rendu au plus long, comme pour les autres outils tiers. */
 const TEXTE_MAX = 20_000;
-/** Une action qui ne répond pas en une minute : elle a pu se faire. */
-const DELAI = 60_000;
+/**
+ * Le délai d'un appel : une action qui ne répond pas en une minute a pu se faire ; une vérification, 20 secondes. À ce
+ * délai, le Worker (src/creer.ts) annule aussi toute requête de l'appel encore en route (src/sortie.ts).
+ */
+export const DELAI_ACTION = 60_000;
+export const DELAI_VERIFICATION = 20_000;
 /** Les noms d'action que le sas accepte. */
 const NOM = /^[A-Za-z0-9_-]{1,100}$/;
 /** Les actions jamais offertes : un appel HTTP libre vers l'application (n'importe quelle méthode, n'importe quel chemin). */
@@ -154,18 +158,37 @@ function formesDeLaCle(cle: Cle, a: ApplicationCle): string[] {
     const b = base64(`${u}:${mdp}`);
     if (b.length >= 8) l.push(b, encodeURIComponent(b));
   }
-  // Les plus longues d'abord : une forme qui en contient une autre est masquée entière.
-  return [...new Set(l)].sort((x, y) => y.length - x.length);
+  return [...new Set(l)];
 }
 
+/** Le plus court morceau de la clé masqué : la longueur la plus courte d'un champ secret (cleValide). */
+const MORCEAU = 8;
+
 /**
- * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. Chaque forme (formesDeLaCle) est
- * cherchée telle quelle, un texte, jamais une expression régulière : « . », « : » et « + » n'y ont pas de sens.
+ * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. Pas seulement la clé entière : tout
+ * morceau d'une de ses formes (formesDeLaCle) de MORCEAU caractères ou plus, comme le début qu'un éditeur recopie dans son
+ * erreur (« rk_test_abcd**** »). Chaque suite de MORCEAU caractères de chaque forme est cherchée telle quelle, un texte,
+ * jamais une expression régulière : les suites qui se touchent ou se chevauchent forment un seul morceau, masqué entier. Le
+ * coût suit la longueur du texte : une recherche dans un ensemble par position.
  */
 function sansCle(t: string, cle: Cle, a: ApplicationCle): string {
-  let x = t;
-  for (const forme of formesDeLaCle(cle, a)) x = x.split(forme).join("[clé]");
-  return x;
+  const morceaux = new Set<string>();
+  for (const f of formesDeLaCle(cle, a)) for (let i = 0; i + MORCEAU <= f.length; i++) morceaux.add(f.slice(i, i + MORCEAU));
+  if (!morceaux.size) return t;
+  const masque = new Uint8Array(t.length);
+  for (let i = 0; i + MORCEAU <= t.length; i++) if (morceaux.has(t.slice(i, i + MORCEAU))) masque.fill(1, i, i + MORCEAU);
+  let x = "";
+  let debut = 0;
+  for (let i = 0; i < t.length; ) {
+    if (!masque[i]) {
+      i++;
+      continue;
+    }
+    x += `${t.slice(debut, i)}[clé]`;
+    while (i < t.length && masque[i]) i++;
+    debut = i;
+  }
+  return x + t.slice(debut);
 }
 
 /**
@@ -175,11 +198,11 @@ function sansCle(t: string, cle: Cle, a: ApplicationCle): string {
  * vérification et rendent « non valide » (applications/sources/notion/src/lib/auth.ts, non modifié) ; c'est la sortie du
  * Worker (src/creer.ts) qui voit alors la panne.
  */
-export async function verifier(i: Integration, a: ApplicationCle, cle: Cle): Promise<boolean> {
+export async function verifier(i: Integration, a: ApplicationCle, cle: Cle, fin: AbortSignal = AbortSignal.timeout(DELAI_VERIFICATION)): Promise<boolean> {
   const auth = authDe(i, a);
   if (!auth?.validate) throw new Error("application : vérification impossible");
   try {
-    return (await avecDelai(auth.validate({ auth: valeurVerifiee(a, cle), server: SERVEUR }), 20_000)).valid === true;
+    return (await avecDelai(auth.validate({ auth: valeurVerifiee(a, cle), server: SERVEUR }), fin)).valid === true;
   } catch (x) {
     const statut = statutDe(x);
     // Une redirection (3xx) n'est pas un refus de la clé : la sortie ne la suit pas, l'éditeur n'a pas répondu à la question.
@@ -202,12 +225,20 @@ function statutDe(x: unknown): number | undefined {
   return typeof s === "number" ? s : undefined;
 }
 
-async function avecDelai<T>(p: Promise<T>, ms: number): Promise<T> {
-  let t: ReturnType<typeof setTimeout> | undefined;
+/** Le résultat, ou « délai » à la fin de l'appel (son signal) : une intégration qui ne rend jamais la main ne le retient pas. */
+async function avecDelai<T>(p: Promise<T>, fin: AbortSignal): Promise<T> {
+  let arreter = () => {};
   try {
-    return await Promise.race([p, new Promise<never>((_, non) => (t = setTimeout(() => non(new Error("délai")), ms)))]);
+    return await Promise.race([
+      p,
+      new Promise<never>((_, non) => {
+        arreter = () => non(new Error("délai"));
+        if (fin.aborted) arreter();
+        else fin.addEventListener("abort", arreter, { once: true });
+      }),
+    ]);
   } finally {
-    clearTimeout(t);
+    fin.removeEventListener("abort", arreter);
   }
 }
 
@@ -276,9 +307,10 @@ function lisible(r: unknown): string | null {
 
 /**
  * Ce que la sortie du Worker a vu pendant l'appel (src/sortie.ts) : une panne, le statut de la dernière réponse. Il complète
- * l'erreur d'une intégration qui perd le statut HTTP en la réécrivant (WooCommerce : « WooCommerce returned 401… »).
+ * l'erreur d'une intégration qui perd le statut HTTP en la réécrivant (WooCommerce : « WooCommerce returned 401… »). Et la fin
+ * de l'appel : son délai.
  */
-export type VuSortie = { panne: boolean; statut?: number };
+export type VuSortie = { panne: boolean; statut?: number; fin?: AbortSignal };
 
 export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>, vu?: VuSortie): Promise<ReponseTiers> {
   if (!NOM.test(nom) || EXCLUES.has(nom)) throw new Error("outil tiers inconnu");
@@ -296,7 +328,7 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   }
   let r: unknown;
   try {
-    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), DELAI);
+    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), vu?.fin ?? AbortSignal.timeout(DELAI_ACTION));
   } catch (x) {
     const propre = statutDe(x);
     // Une erreur sans statut : celui de la dernière réponse que la sortie a vue, s'il dit une erreur.
@@ -317,5 +349,6 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   }
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
-  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle, a).slice(0, TEXTE_MAX), erreur: false };
+  // Borné avant d'être relu : un morceau de clé coupé à la borne est masqué dès MORCEAU caractères.
+  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t.slice(0, TEXTE_MAX), cle, a), erreur: false };
 }

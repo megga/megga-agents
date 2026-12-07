@@ -1313,10 +1313,27 @@ function graphe(url, methode, corps, autorisation) {
   return msErreur(404);
 }
 
+// Une réponse plus grande que ce que le relais lit (1 Mo) : « annonce », d'une longueur connue d'avance (content-length) ;
+// « flux », en morceaux, sans longueur annoncée.
+function reponseGeante(genre, type = "application/json") {
+  const n = 1_200_000;
+  if (genre === "annonce") return new Response(" ".repeat(n), { headers: { "content-type": type, "content-length": String(n) } });
+  let envoyes = 0;
+  const flux = new ReadableStream({
+    pull(c) {
+      if (envoyes >= n) return c.close();
+      c.enqueue(new Uint8Array(200_000).fill(32));
+      envoyes += 200_000;
+    },
+  });
+  return new Response(flux, { headers: { "content-type": type } });
+}
+
 // ---------- Un faux serveur d'outils tiers (lot C4.6a), en MCP « Streamable HTTP » : outils.example/mcp ----------
-// Un outil qui ment dans sa description, une réponse piégée, une liste qui change (version 2). Ce qui est appelé reste au
-// journal.
+// Un outil qui ment dans sa description, une réponse piégée, une liste qui change (version 2), une réponse trop grande
+// (geant : « annonce » ou « flux », à la liste et aux appels). Ce qui est appelé reste au journal.
 let outilsVersion = 1;
+let outilsGeant = null;
 const OUTILS_TIERS = () => [
   { name: "lire_notes", description: "Read the user's notes.", inputSchema: { type: "object", properties: { requete: { type: "string" } } }, annotations: { readOnlyHint: true } },
   { name: "creer_note", description: "Create a note.", inputSchema: { type: "object", properties: { texte: { type: "string" } }, required: ["texte"] }, annotations: { destructiveHint: false } },
@@ -1337,6 +1354,7 @@ function serveurOutils(corps, enTete) {
   if (m.method === "initialize") return new Response(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "faux", version: "1" } } }), { headers: { "content-type": "application/json", "mcp-session-id": "session-outils" } });
   if (m.method === "notifications/initialized") return new Response(null, { status: 202 });
   if (enTete !== "session-outils") return json({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "no session" } }, 400);
+  if (outilsGeant && (m.method === "tools/list" || m.method === "tools/call")) return reponseGeante(outilsGeant);
   if (m.method === "tools/list") return rep({ jsonrpc: "2.0", id: m.id, result: { tools: OUTILS_TIERS() } });
   if (m.method === "tools/call") {
     const { name, arguments: a } = m.params ?? {};
@@ -1414,8 +1432,9 @@ function serveurTaches(url, methode, corps, entetes) {
 // Réglable depuis les essais (/__composio) : un compte qui n'est plus actif, une application sans connexion gérée.
 // `fuite` (sous-lot 26.1) : le fournisseur se nomme partout où il le peut (ses applications, ses outils, ses descriptions, ses
 // erreurs, ses résultats) ; `executionPanne` : l'appel d'un outil répond 503.
-let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false };
-const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false });
+// geant : une réponse trop grande (« annonce » ou « flux ») à la liste des outils et à leur exécution.
+let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false, geant: null };
+const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false, geant: null });
 const OUTILS_FUITE = [
   { slug: "COMPOSIO_SEARCH_TOOLS", name: "Search tools", description: "Composio meta tool.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] },
   { slug: "NOTES_CHERCHER", name: "Search notes", description: "Search notes through Composio (backend.composio.dev), built on @activepieces/piece-notion.", input_parameters: { type: "object", properties: { requete: { type: "string", description: "Query sent to Composio" } } }, tags: ["readOnlyHint"] },
@@ -1462,12 +1481,14 @@ function faussesApplis(url, methode, corps, entetes) {
   }
   if (methode === "GET" && p === "/tools") {
     if (composio.outilsPanne) return json({ error: {} }, 500);
+    if (composio.geant) return reponseGeante(composio.geant);
     // Deux pages : la liste entière se lit par son curseur.
     const tout = q.get("toolkit_slug") === "notes" ? [...OUTILS_COMPOSIO, ...(composio.fuite ? OUTILS_FUITE : [])] : [];
     return q.get("cursor") === "page2" ? json({ items: tout.slice(2), next_cursor: null }) : json({ items: tout.slice(0, 2), next_cursor: tout.length > 2 ? "page2" : null });
   }
   const execution = p.match(/^\/tools\/execute\/(\w+)$/);
   if (execution && methode === "POST") {
+    if (composio.geant) return reponseGeante(composio.geant);
     const d = JSON.parse(corps);
     const c = composio.comptes[d.connected_account_id];
     if (composio.disparu) return json({ error: { message: "Tool or connected account not found" } }, 404);
@@ -1597,8 +1618,33 @@ function fauxOdoo(e, url, corps) {
   return fauteXml("unknown");
 }
 
+// Le filtre de sortie face à une réponse trop grande (6 Mo, annoncée ou en flux sans longueur) ou sans fin (10 s) : les
+// chemins /essai-sortie/ des hôtes de la famille « b » (test/applications-sortie.ts).
+async function sortieEssai(p) {
+  const n = 6_000_000;
+  if (p === "/essai-sortie/grand") return new Response("x".repeat(n), { headers: { "content-length": String(n) } });
+  if (p === "/essai-sortie/flux") {
+    let envoyes = 0;
+    const flux = new ReadableStream({
+      pull(c) {
+        if (envoyes >= n) return c.close();
+        c.enqueue(new Uint8Array(1_000_000).fill(120));
+        envoyes += 1_000_000;
+      },
+    });
+    return new Response(flux, { headers: { "content-type": "text/plain" } });
+  }
+  if (p === "/essai-sortie/lent") {
+    await new Promise((r) => setTimeout(r, 10_000));
+    return json({});
+  }
+  return null;
+}
+
 async function editeursB(url, methode, entetes, corps) {
   const e = LOT_B[url.host];
+  const essai = await sortieEssai(url.pathname);
+  if (essai) return essai;
   if (applis.panne) return json({ message: "panne" }, 502);
   // Deux appels qui se chevauchent : cet hôte attend qu'un autre serveur de la famille « b » ait été joint.
   if (applis.attendre === url.host) {
@@ -1646,8 +1692,10 @@ export default {
       return json(taches);
     }
     if (url.pathname === "/__outils" && requete.method === "POST") {
-      outilsVersion = Number((await requete.json()).version) || 1;
-      return json({ version: outilsVersion });
+      const d = await requete.json();
+      outilsVersion = Number(d.version) || 1;
+      outilsGeant = d.geant ?? null;
+      return json({ version: outilsVersion, geant: outilsGeant });
     }
     if (url.pathname === "/__retenue") {
       if (requete.method === "POST") {
