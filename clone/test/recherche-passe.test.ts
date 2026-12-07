@@ -436,7 +436,7 @@ describe("le sens, les mots, le coût", () => {
       (o as unknown as { migrer(): void }).migrer();
       etat.storage.sql.exec(INDEX);
     });
-    expect(await lignes(t, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "26" }]);
+    expect(await lignes(t, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "25" }]);
     expect(await lignes(t, "SELECT DISTINCT cherche, v_c FROM echanges")).toEqual([{ cherche: 1, v_c: null }]);
     expect(await lignes(t, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'echanges_sans_vecteur'")).toEqual([{ n: 1 }]);
     const r = await vrai(t, (m) =>

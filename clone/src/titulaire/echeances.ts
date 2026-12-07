@@ -4,6 +4,7 @@ import * as boite from "./boite";
 import { accesBoite, brancheDe, jetonsBoite } from "./comptes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
+import { duClone } from "./mains";
 import { vectoriser } from "./sens";
 import { arrete } from "./abonnement";
 
@@ -82,37 +83,12 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
 
 
 /**
- * Les mails du clone partis peut-être sans que le fournisseur l'ait confirmé (incertain, ou après un essai sans réponse :
- * rejoué, annulé, en échec) : leur identifiant chez le fournisseur est cherché par leur identifiant de message, pour que
- * l'ingestion des envoyés ne les extraie jamais. Pendant sept jours, une fois par minute au plus chacun.
- */
-const SORTIES_ATTENDUES = "genre = 'mail' AND externe IS NULL AND message_id IS NOT NULL AND (etat = 'incertain' OR essais > 0)";
-const SORTIES_JOURS_MS = 7 * 86_400_000;
-const SORTIES_DELAI_MS = 60_000;
-
-async function retrouverSorties(m: Magasin, acces: boite.Acces): Promise<void> {
-  // Au-delà de sept jours : plus cherchées.
-  m.sql(`UPDATE sorties SET message_id = NULL WHERE ${SORTIES_ATTENDUES} AND cree_le < ?`, Date.now() - SORTIES_JOURS_MS);
-  for (const o of m.sql<{ id: number; message_id: string }>(
-    `SELECT id, message_id FROM sorties WHERE ${SORTIES_ATTENDUES} AND COALESCE(cherche_le, 0) < ? ORDER BY id LIMIT 50`,
-    Date.now() - SORTIES_DELAI_MS,
-  )) {
-    const x = (await boite.lot(m, acces, { dossier: "envoyes", messageId: o.message_id }, { nombre: 1, corps: false })).mails[0];
-    if (x) m.sql("UPDATE sorties SET externe = ?, fil = ?, message_id = NULL, cherche_le = ? WHERE id = ?", x.id, x.fil, Date.now(), o.id);
-    else m.sql("UPDATE sorties SET cherche_le = ? WHERE id = ?", Date.now(), o.id);
-  }
-}
-
-/**
  * Un lot d'une source choisie par le titulaire (lot C3.1), mené par les alarmes : lire chez Google par le relais, garder
  * chiffré, extraire, effacer les corps. Reprend au même point après une panne (la page suivante et la période sont gardées),
  * s'arrête au plafond d'ingestion, à la fin de la période ou au nombre de mails au plus, et quand l'autorisation n'existe plus.
  */
 export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
-  const s = m.sql<{ etat: string; page: string | null; lus: number; depuis: number; jusqua: number; maj_le: number }>(
-    "SELECT etat, page, lus, depuis, jusqua, maj_le FROM sources WHERE genre = ?",
-    genre,
-  )[0];
+  const s = m.sql<{ etat: string; page: string | null; lus: number; depuis: number; jusqua: number }>("SELECT etat, page, lus, depuis, jusqua FROM sources WHERE genre = ?", genre)[0];
   if (!s || s.etat !== "en_cours") return;
   const plus_tard = (ms: number, coupee = false) => m.planifier("source", Date.now() + ms, { genre, ...(coupee ? { coupee: 1 } : {}) });
   const etat = (e: string) => m.sql("UPDATE sources SET etat = ?, maj_le = ? WHERE genre = ?", e, Date.now(), genre);
@@ -138,33 +114,6 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
   // Les envoyés d'abord : ce sont eux qui font la ressemblance, et le plafond d'ingestion est commun.
   if (recus && m.sql("SELECT 1 FROM sources WHERE genre = 'gmail_envoyes' AND etat = 'en_cours'").length) return plus_tard(15 * 60_000);
 
-  // Les envoyés : un mail du clone ne s'extrait jamais. Ses sorties encore sans identifiant chez le fournisseur sont
-  // cherchées avant toute extraction et toute lecture, chacune après la dernière page lue (sinon on attend son tour) ; les
-  // mails du clone déjà lus sont rendus aux outils, sans corps.
-  if (genre === "gmail_envoyes") {
-    if (m.compte(`SELECT COUNT(*) AS n FROM sorties WHERE ${SORTIES_ATTENDUES} AND cree_le >= ?`, Date.now() - SORTIES_JOURS_MS)) {
-      try {
-        const jeton = await accesBoite(m);
-        const j = await jetonsBoite(m);
-        if (!jeton || !j) return plus_tard(3600_000);
-        await retrouverSorties(m, { fournisseur: j.fournisseur, acces: jeton, courriel: j.courriel });
-      } catch {
-        m.compter("google_en_panne");
-        return plus_tard(3600_000);
-      }
-      const avant = m.sql<{ t: number | null }>(
-        `SELECT MIN(COALESCE(cherche_le, 0)) AS t FROM sorties WHERE ${SORTIES_ATTENDUES} AND cree_le >= ? AND COALESCE(cherche_le, 0) < ?`,
-        Date.now() - SORTIES_JOURS_MS,
-        s.maj_le,
-      )[0]?.t;
-      if (avant !== null && avant !== undefined) return plus_tard(Math.max(1000, avant + SORTIES_DELAI_MS - Date.now()));
-    }
-    m.sql(
-      "UPDATE mails SET source = 'outil', corps_c = ? WHERE source = ? AND lu_par_ingestion = 0 AND externe IN (SELECT externe FROM sorties WHERE genre = 'mail' AND externe IS NOT NULL)",
-      await m.c("", "mails:corps"),
-      genre,
-    );
-  }
   // D'abord les mails déjà lus et pas encore extraits (une extraction reportée) : jamais deux lectures pour un lot.
   if (payante) {
     const enAttente = m.sql<MailBrut>(
@@ -237,8 +186,9 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     const depuis = Date.parse(new Date(s.depuis).toISOString().slice(0, 10));
     const r = await boite.lot(m, acces, { dossier: recus ? "recus" : "envoyes", depuis }, { nombre: Math.min(LOT_INGESTION, max - s.lus), ...(s.page ? { page: s.page } : {}) });
     for (const x of r.mails) {
-      // Un mail envoyé par le clone (ses sorties) : jamais extrait comme si le titulaire l'avait écrit.
-      if (m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", x.id).length) continue;
+      // Un mail envoyé par le clone (son identifiant de message, ou ses sorties) : jamais extrait comme si le titulaire
+      // l'avait écrit. Un relais d'avant ne rend pas l'identifiant de message : restent les sorties.
+      if (duClone(x.messageId) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", x.id).length) continue;
       const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
       // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.
       // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même.

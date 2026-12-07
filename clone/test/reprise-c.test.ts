@@ -643,7 +643,7 @@ describe("la migration 20 → 21", () => {
     });
   const tout = async (titulaire: string) => {
     const { reprises: _r, etapes: _e, ...t } = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^2[0-6]$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^2[0-5]$/m, "") };
   };
 
   it("un clone au schéma 20, migré, garde ses données ; ses tâches d'avant n'ont pas de trace ; la reprise marche ensuite", async () => {
@@ -655,7 +655,7 @@ describe("la migration 20 → 21", () => {
     await reveiller(titulaire);
     await reveiller(titulaire);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
-    expect(VERSION_SCHEMA).toBe(26);
+    expect(VERSION_SCHEMA).toBe(25);
     expect(await tout(titulaire)).toEqual({ ...donnees });
     expect(await lignes(titulaire, "SELECT parent, trace FROM taches")).toEqual([{ parent: null, trace: null }]);
 

@@ -622,6 +622,7 @@ const ENVOYES = Array.from({ length: 25 }, (_, i) => ({
       { name: "From", value: "Camille Martin <camille@gmail.example>" },
       { name: "To", value: i % 2 ? "Julie Martin <julie@exemple.fr>" : "Paul Durand <paul@exemple.fr>" },
       { name: "Subject", value: `Devis ${i}` },
+      { name: "Message-ID", value: `<env-${i}@gmail.example>` },
     ],
     parts:
       i === 3
@@ -707,6 +708,8 @@ const BOITES = {
   piege: { moi: "Camille Martin <camille@piege.example>", courriel: "camille@piege.example", tiers: TIERS.camille, envoyes: 10, recus: 6, pieges: true },
   // La boîte de la mesure du coût : 2 000 envoyés à 400 personnes, 2 000 reçus, des mails de la longueur des vrais (avec la
   // signature et la mention légale qu'on trouve au bas des mails pro).
+  // Une boîte dont deux envoyés sont partis du clone (leur identifiant de message), sans trace dans ses sorties.
+  clone: { moi: "Camille Martin <camille@clone.example>", courriel: "camille@clone.example", tiers: TIERS.camille, envoyes: 6, recus: 2, duClone: [0, 1] },
   grande: { moi: "Camille Martin <camille@grande.example>", courriel: "camille@grande.example", tiers: TIERS.camille, envoyes: 2000, recus: 2000, contacts: 400, long: true },
 };
 const SIGNATURE =
@@ -748,7 +751,11 @@ function envoyeDe(nom, i) {
     get internalDate() {
       return String(Date.now() - (i + 1) * 3 * HEURE);
     },
-    payload: { mimeType: "text/plain", headers: [entete("From", b.moi), entete("To", a), entete("Subject", sujet)], body: { data: b64(corps) } },
+    payload: {
+      mimeType: "text/plain",
+      headers: [entete("From", b.moi), entete("To", a), entete("Subject", sujet), entete("Message-ID", b.duClone?.includes(i) ? `<${nom}-${i}@Clone.Megga.ai>` : `<b-${nom}-e${i}@boite.example>`)],
+      body: { data: b64(corps) },
+    },
   };
 }
 /** Le reçu n° j d'une boîte : une question d'un tiers, une facture tous les dix, et le piège en premier pour la boîte « piege ». */
@@ -914,8 +921,7 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   // La recherche d'un mail parti par son identifiant de message (lot C4.2).
   const mid = (url.searchParams.get("q") ?? "").match(/rfc822msgid:(\S+)/)?.[1];
   if (url.pathname === "/gmail/v1/users/me/messages" && mid) {
-    // « env-3@clone.megga.ai » : un des envoyés de la boîte, parti du clone sans confirmation (sources.test.ts).
-    const p = partis.get(mid) ?? (/^env-\d+@clone\.megga\.ai$/.test(mid) ? { id: mid.split("@")[0] } : undefined);
+    const p = partis.get(mid);
     return json({ messages: p ? [{ id: p.id }] : [], resultSizeEstimate: p ? 1 : 0 });
   }
   // Les envoyés à une adresse (« in:sent to:… »).

@@ -203,6 +203,14 @@ export async function lireMail(m: Magasin, id: number): Promise<string> {
   return JSON.stringify({ id, de: lu.de, a: lu.a, sujet: lu.sujet, date: new Date(lu.date).toISOString(), corps: lu.corps });
 }
 
+/** Le domaine des identifiants de message des mails du clone. */
+const DOMAINE_MESSAGE = "clone.megga.ai";
+
+/** Un mail parti du clone, reconnu à son identifiant de message (« <…@clone.megga.ai> »). */
+export function duClone(messageId: string | undefined): boolean {
+  return !!messageId && messageId.replace(/[<>]/g, "").trim().toLowerCase().endsWith(`@${DOMAINE_MESSAGE}`);
+}
+
 /**
  * Un mail à envoyer : gardé dans sa fenêtre d'annulation, puis envoyé par l'alarme (partir). La réponse à un mail lu chez
  * Gmail reste dans son fil.
@@ -211,7 +219,7 @@ export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Prom
   await accesPour(m, "mail", true);
   const enReponse = e.en_reponse_a !== undefined ? gmailDe(m, e.en_reponse_a, e.gmail_reponse)?.externe : null;
   // Un identifiant de message propre à cet envoi : un nouvel essai vérifie d'abord chez Gmail qu'il n'est pas déjà parti.
-  const messageId = `<${crypto.randomUUID()}@clone.megga.ai>`;
+  const messageId = `<${crypto.randomUUID()}@${DOMAINE_MESSAGE}>`;
   const mail = {
     a: String(e.a ?? ""),
     sujet: String(e.sujet ?? "").slice(0, 500),
@@ -221,12 +229,11 @@ export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Prom
   };
   const part = Date.now() + FENETRE_ENVOI_MS;
   m.sql(
-    "INSERT INTO sorties (genre, entree_c, part_le, etat, cree_le, signature, message_id) VALUES ('mail', ?, ?, 'en_attente', ?, ?, ?)",
+    "INSERT INTO sorties (genre, entree_c, part_le, etat, cree_le, signature) VALUES ('mail', ?, ?, 'en_attente', ?, ?)",
     await m.c(JSON.stringify(mail), "sorties:entree"),
     part,
     Date.now(),
     signature(m),
-    messageId,
   );
   const id = m.dernier();
   noter(m);
@@ -262,7 +269,7 @@ export async function partir(m: Magasin, id: number): Promise<void> {
 
 async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; essais: number; cree_le: number }): Promise<void> {
   const echouer = async (sujet: string) => {
-    m.sql("UPDATE sorties SET etat = 'echec', entree_c = NULL, message_id = CASE WHEN essais = 0 THEN NULL ELSE message_id END WHERE id = ?", id);
+    m.sql("UPDATE sorties SET etat = 'echec', entree_c = NULL WHERE id = ?", id);
     await effacerTexte(m, id);
     m.compter("mails_en_echec");
     await notifier(m, sujet ? `Un mail n'est pas parti : ${sujet.slice(0, 120)}` : "Un mail n'est pas parti.");
@@ -276,7 +283,7 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     return;
   }
   if (m.reglage("coupe_megga") === "1" || m.reglage("pause") === "1") {
-    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL, message_id = CASE WHEN essais = 0 THEN NULL ELSE message_id END WHERE id = ?", id);
+    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
     await effacerTexte(m, id);
     await notifier(m, m.reglage("coupe_megga") === "1" ? "Un mail n'est pas parti : votre clone est arrêté par MEGGA." : "Un mail n'est pas parti : votre clone est en pause.");
     return;
@@ -307,7 +314,7 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     return;
   }
   // Confirmé par Gmail : parti, quoi qu'il arrive ensuite (le lien et la boîte du clone ne sont qu'un plus).
-  m.sql("UPDATE sorties SET etat = 'parti', entree_c = NULL, externe = ?, fil = ?, message_id = NULL WHERE id = ?", r.id, r.fil, id);
+  m.sql("UPDATE sorties SET etat = 'parti', entree_c = NULL, externe = ?, fil = ? WHERE id = ?", r.id, r.fil, id);
   m.compter("mails_partis");
   try {
     const lien = await lienFil(m, r.fil);
@@ -351,7 +358,7 @@ export async function relancerPerdus(m: Magasin): Promise<void> {
 export function annuler(m: Magasin, episode: number): boolean {
   const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente' AND essais = 0", episode)[0];
   if (!s || enVol.get(m)?.has(s.id)) return false;
-  m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL, message_id = NULL WHERE id = ?", s.id);
+  m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", s.id);
   m.compter("mails_annules");
   return true;
 }
@@ -360,7 +367,7 @@ export function annuler(m: Magasin, episode: number): boolean {
 export async function annulerTout(m: Magasin): Promise<number> {
   const l = m.sql<{ id: number }>("SELECT id FROM sorties WHERE etat = 'en_attente'");
   for (const { id } of l) {
-    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL, message_id = CASE WHEN essais = 0 THEN NULL ELSE message_id END WHERE id = ?", id);
+    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
     await effacerTexte(m, id);
   }
   return l.length;

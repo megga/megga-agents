@@ -6,7 +6,9 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { faire } from "../src/titulaire/faire";
-import { MIGRATIONS, VERSION_SCHEMA } from "../src/titulaire/schema";
+import { VERSION_SCHEMA } from "../src/titulaire/schema";
+import { duClone } from "../src/titulaire/mains";
+import { brancherBoite } from "./c3-outils";
 import { dossier, PERSONNES_DEDUITES, sansCitations } from "../src/titulaire/lectures";
 import { adressesConfirmees } from "../src/titulaire/moteur";
 import { consolider } from "../src/titulaire/consolidation";
@@ -167,92 +169,54 @@ describe("les sources de l'ingestion", () => {
     expect(etat).toEqual({ repris: 0, outils: 12, personnes: 0, questions: 0, styles: 0, exemples: 0 });
   });
 
-  it("un mail du clone incertain, rejoué ou annulé après un essai, est retrouvé par son identifiant de message et sort de l'ingestion", async () => {
+  it("un envoyé dont l'identifiant de message vient du clone, sans aucune sortie, n'est ni repris ni extrait ; le jeu n'en fait pas une paire", async () => {
     const { jeton, titulaire } = await inscrire("sources12@exemple.fr");
-    await brancher(jeton, "gmail", "code-gmail");
-    await dans(titulaire, async (m) => {
-      // Partis chez Gmail sans confirmation : env-3 incertain, env-5 rejoué (en attente, un essai déjà fait), env-7 annulé
-      // par la pause après un essai.
-      m.sql("INSERT INTO sorties (genre, part_le, etat, essais, cree_le, message_id) VALUES ('mail', ?, 'incertain', 2, ?, '<env-3@clone.megga.ai>')", Date.now(), Date.now());
-      m.sql("INSERT INTO sorties (genre, part_le, etat, essais, cree_le, message_id) VALUES ('mail', ?, 'en_attente', 1, ?, '<env-5@clone.megga.ai>')", Date.now() + 3600_000, Date.now());
-      m.sql("INSERT INTO sorties (genre, part_le, etat, essais, cree_le, message_id) VALUES ('mail', ?, 'annule', 1, ?, '<env-7@clone.megga.ai>')", Date.now(), Date.now());
-    });
+    // Les envoyés 0 et 1 de cette boîte sont partis du clone (« <…@clone.megga.ai> ») ; aucune sortie ne les garde (plus de
+    // sept jours, une copie après un nouvel essai). Le 2 n'est connu que par une sortie ; les 3 à 5 sont du titulaire.
+    await brancherBoite(jeton, "clone");
+    await dans(titulaire, async (m) => m.sql("INSERT INTO sorties (genre, part_le, etat, externe, cree_le) VALUES ('mail', ?, 'parti', 'b-clone-e2', ?)", Date.now(), Date.now()));
     await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
     await jouer(titulaire);
     expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
-    const etat = await dans(titulaire, async (m) => ({
-      sorties: m.sql("SELECT etat, externe, message_id FROM sorties ORDER BY id"),
-      repris: m.sql("SELECT externe FROM mails WHERE source = 'gmail_envoyes' AND externe IN ('env-3', 'env-5', 'env-7')"),
-      tous: m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes'")[0].n,
-    }));
-    expect(etat.sorties).toEqual([
-      { etat: "incertain", externe: "env-3", message_id: null },
-      { etat: "en_attente", externe: "env-5", message_id: null },
-      { etat: "annule", externe: "env-7", message_id: null },
-    ]);
-    expect(etat.repris).toEqual([]);
-    expect(etat.tous).toBe(22);
-    // Trouvés à la première recherche : jamais cherchés de nouveau.
-    expect((await journal()).filter((x) => /rfc822msgid/.test(decodeURIComponent(x.q)))).toHaveLength(3);
-  });
-
-  it("un mail du clone pas encore trouvé est cherché de nouveau après un délai, sans extraction entre-temps ; abandonné après sept jours", async () => {
-    const { jeton, titulaire } = await inscrire("sources15@exemple.fr");
-    await brancher(jeton, "gmail", "code-gmail");
-    const recherches = async () => (await journal()).filter((x) => /rfc822msgid/.test(decodeURIComponent(x.q))).length;
-    const [a] = await dans(titulaire, async (m) => {
-      // Pas encore chez Gmail (ou pas encore trouvable) ; une autre, vieille de huit jours, n'est plus cherchée.
-      m.sql("INSERT INTO sorties (genre, part_le, etat, essais, cree_le, message_id) VALUES ('mail', ?, 'incertain', 2, ?, '<absent-2@clone.megga.ai>')", Date.now(), Date.now());
-      const id = m.sql("SELECT last_insert_rowid() AS id")[0].id as number;
-      m.sql("INSERT INTO sorties (genre, part_le, etat, essais, cree_le, message_id) VALUES ('mail', ?, 'incertain', 2, ?, '<env-11@clone.megga.ai>')", Date.now(), Date.now() - 8 * 86_400_000);
-      return [id];
-    });
-    await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
-    // Premier lot : cherchée sans succès, gardée ; la vieille abandonnée ; une page lue.
-    await jouer(titulaire, 1);
-    expect(await recherches()).toBe(1);
-    const lus = await dans(titulaire, async (m) => ({
-      sorties: m.sql("SELECT externe, message_id FROM sorties ORDER BY id"),
-      lus: m.sql("SELECT externe FROM mails WHERE source = 'gmail_envoyes' AND lu_par_ingestion = 0").map((x) => x.externe as string),
-    }));
-    expect(lus.sorties).toEqual([
-      { externe: null, message_id: "<absent-2@clone.megga.ai>" },
-      { externe: null, message_id: null },
-    ]);
-    expect(lus.lus).toHaveLength(20);
-    // Lot suivant, avant le délai : ni recherche, ni extraction ; il attend son tour.
-    await jouer(titulaire, 1);
-    expect(await recherches()).toBe(1);
-    expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes' AND lu_par_ingestion = 0")[0].n)).toBe(20);
-    // Le mail est maintenant chez Gmail, parmi ceux déjà lus (ici, son identifiant de message le désigne), et le délai passé.
-    const k = lus.lus[0];
-    await dans(titulaire, async (m) => m.sql("UPDATE sorties SET message_id = ?, cherche_le = cherche_le - 61000 WHERE id = ?", `<${k}@clone.megga.ai>`, a));
-    await jouer(titulaire);
-    expect(await recherches()).toBe(2);
-    expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
-    const apres = await dans(titulaire, async (m) => {
-      const x = m.sql("SELECT source, corps_c FROM mails WHERE externe = ?", k)[0];
-      return { sortie: m.sql("SELECT externe, message_id FROM sorties WHERE id = ?", a)[0], source: x.source, corps: await m.d(x.corps_c, "mails:corps") };
-    });
-    expect(apres).toEqual({ sortie: { externe: k, message_id: null }, source: "outil", corps: "" });
-    // Jamais extrait : son sujet n'est dans aucune extraction.
+    const repris = await dans(titulaire, async (m) => m.sql("SELECT externe FROM mails WHERE source = 'gmail_envoyes' ORDER BY externe").map((x) => x.externe));
+    expect(repris).toEqual(["b-clone-e3", "b-clone-e4", "b-clone-e5"]);
     const extractions = (await journal()).filter((x) => x.corps.includes("Extract from these emails"));
     expect(extractions.length).toBeGreaterThan(0);
-    expect(extractions.some((x) => x.corps.includes(`Subject: Devis ${k.slice(4)}\\n`))).toBe(false);
+    for (const n of [0, 1, 2]) expect(extractions.some((x) => x.corps.includes(`Subject: Projet ${n}\\n`))).toBe(false);
+    // Le jeu : jamais une réponse du clone en guise de la sienne (ni donc un exemple de son style).
+    await appel("/jeu", jeton, {});
+    const envoyes = await dans(titulaire, async (m) => m.sql("SELECT envoye FROM jeu_tours").map((x) => x.envoye as string));
+    expect(envoyes.length).toBeGreaterThan(0);
+    expect(envoyes.filter((x) => ["b-clone-e0", "b-clone-e1", "b-clone-e2"].includes(x))).toEqual([]);
   });
 
-  it("une instance au schéma 25 reçoit l'identifiant de message de ses sorties, et l'index de l'ingestion", async () => {
-    const { titulaire } = await inscrire("sources13@exemple.fr");
-    expect(MIGRATIONS[26]).toEqual(["ALTER TABLE sorties ADD COLUMN message_id TEXT", "ALTER TABLE sorties ADD COLUMN cherche_le INTEGER"]);
-    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
-      e.storage.sql.exec("ALTER TABLE sorties DROP COLUMN message_id");
-      e.storage.sql.exec("ALTER TABLE sorties DROP COLUMN cherche_le");
-      e.storage.sql.exec("UPDATE reglages SET valeur = '25' WHERE cle = 'schema'");
-      (o as unknown as { migrer(): void }).migrer();
-      expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('sorties')").toArray().map((c) => c.name)).toEqual(expect.arrayContaining(["message_id", "cherche_le"]));
-      expect(e.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'schema'").one().valeur).toBe(String(VERSION_SCHEMA));
-      expect(e.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'sorties_externe'").toArray()).toHaveLength(1);
+  it("le relais rend l'identifiant de message, chez Gmail (en-têtes seuls et mail entier) et chez Outlook", async () => {
+    const { jeton, titulaire } = await inscrire("sources13@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    const gmail = await dans(titulaire, async (m) => {
+      const acces = (JSON.parse(await m.d(m.sql("SELECT jetons_c FROM comptes WHERE fournisseur = 'google'")[0].jetons_c, "comptes:google")) as { acces: string }).acces;
+      const relais = (m as unknown as { env: { RELAIS: any } }).env.RELAIS;
+      return { lot: (await relais.lotGmail({ acces, recherche: "in:sent", nombre: 2, corps: false })).mails, un: await relais.mailGmail({ acces, id: "env-7" }) };
     });
+    expect(gmail.lot.map((x: Json) => x.messageId)).toEqual(gmail.lot.map((x: Json) => `<${x.id}@gmail.example>`));
+    expect(gmail.un.messageId).toBe("<env-7@gmail.example>");
+    const b = await inscrire("sources14-outlook@exemple.fr");
+    await brancher(b.jeton, "outlook", "code-outlook");
+    const outlook = await dans(b.titulaire, async (m) => {
+      const acces = (JSON.parse(await m.d(m.sql("SELECT jetons_c FROM comptes WHERE fournisseur = 'microsoft'")[0].jetons_c, "comptes:microsoft")) as { acces: string }).acces;
+      return (await (m as unknown as { env: { RELAIS: any } }).env.RELAIS.lotOutlook({ acces, recherche: { dossier: "envoyes" }, nombre: 2, corps: false })).mails;
+    });
+    expect(outlook.length).toBeGreaterThan(0);
+    expect(outlook.every((x: Json) => /^<env-\d+@outlook\.example>$/.test(x.messageId))).toBe(true);
+  });
+
+  it("duClone reconnaît l'identifiant de message du clone, et lui seul", () => {
+    expect(duClone("<a1b2@clone.megga.ai>")).toBe(true);
+    expect(duClone(" <A1B2@Clone.Megga.AI> ")).toBe(true);
+    expect(duClone("<a1b2@gmail.example>")).toBe(false);
+    expect(duClone("<a1b2@clone.megga.ai.pirate.example>")).toBe(false);
+    expect(duClone(undefined)).toBe(false);
+    expect(duClone("")).toBe(false);
   });
 
   it("une personne confirmée dont la ligne porte deux adresses n'en rend aucune sûre", async () => {
