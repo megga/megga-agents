@@ -102,7 +102,8 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       expect(specs.length).toBeGreaterThan(1);
       const copies = specs.map((s) => WORKFLOWS.get(`${s}.${nom}`)! as unknown as Json);
       for (const [i, g] of copies.entries()) {
-        expect(g.metadata).toEqual({ specialiste: specs[i], version: 1, source: "MEGGA" });
+        // F9 en est à sa version 2 (W4 : le créneau vérifié dans l'agenda).
+        expect(g.metadata).toEqual({ specialiste: specs[i], version: nom === FIXER ? 2 : 1, source: "MEGGA" });
         // Le même graphe pour tous, chacun son objet.
         expect(g.graph).toEqual(copies[0].graph);
         if (i) expect(g.graph).not.toBe(copies[0].graph);
@@ -176,10 +177,13 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
   });
 
   it("les dates et les créneaux ne viennent que de l'entrée : un créneau tiré de l'agenda ou du mail lu est refusé au chargement", () => {
+    // F9 (W4) : la fenêtre de l'agenda lu commence la veille du créneau, par un calcul sur l'entrée, et finit avec lui.
+    const permis = (cle: string) => [{ initData: true, path: cle }, ...(cle === "du" ? [{ step: "fenetre", path: "valeur" }] : []), ...(cle === "au" ? [{ initData: true, path: "fin" }] : [])];
     for (const id of [F9, F5]) {
       for (const cfg of correspondances(WORKFLOWS.get(id) as unknown as Json))
-        for (const cle of ["du", "au", "debut", "fin"]) if (cle in cfg) expect(cfg[cle], `${id} ${cle}`).toEqual({ initData: true, path: cle });
+        for (const cle of ["du", "au", "debut", "fin"]) if (cle in cfg) expect(permis(cle), `${id} ${cle}`).toContainEqual(cfg[cle]);
     }
+    expect((WORKFLOWS.get(F9)!.graph as Json[]).find((e) => e.id === "fenetre")).toMatchObject({ type: "calcul", args: { instant: { initData: true, path: "debut" }, minutes: { const: -1440 } } });
     const g = structuredClone(WORKFLOWS.get(F9)!) as unknown as Json;
     const evenement = (g.graph as Json[]).findIndex((e) => e.id === "evenement-prepare");
     const cfg = JSON.parse(g.graph[evenement].mapConfig);
@@ -246,10 +250,13 @@ describe("fixer un rendez-vous demandé par e-mail (F9)", () => {
     await decider(jeton, titulaire, evenement.id, "oui");
     expect(await crees(titulaire)).toEqual([{ debut: DEBUT, fin: FIN }]);
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
+    // L'agenda lu deux fois (W4) : le créneau libre avant de le proposer, et encore libre avant l'événement.
     expect(await trace(titulaire, r.id)).toEqual([
       "outil:chercher_mails:lu",
+      "outil:voir_agenda:lu",
       "outil:envoyer_mail:proposer",
       "reprise:workflow:valide",
+      "outil:voir_agenda:lu",
       "outil:creer_evenement:proposer",
       "reprise:workflow:valide",
       "fin::finie",
@@ -274,7 +281,7 @@ describe("fixer un rendez-vous demandé par e-mail (F9)", () => {
     expect(await crees(titulaire)).toEqual([]);
   });
 
-  it("sans le titulaire, par l'interprète seul : une adresse inconnue arrête tout avant la lecture ; une personne confirmée bute sur les dates, bloquées jusqu'à W4", async () => {
+  it("sans le titulaire, par l'interprète seul : une adresse inconnue arrête tout avant la lecture ; une personne confirmée bute sur les dates de l'entrée, souillées même calculées (W4)", async () => {
     // Par lancer_workflow, ce lancement est refusé avant de commencer (plus bas) ; ici, l'interprète garde sa propre défense.
     const { jeton, titulaire } = await preparer("w2-f9-adresse@exemple.fr");
     await personne(titulaire, "devine@exemple.fr", 0);
@@ -291,18 +298,17 @@ describe("fixer un rendez-vous demandé par e-mail (F9)", () => {
     expect(await compteur(titulaire, "workflows_echecs_contenu_recu")).toBe(0);
     await personne(titulaire, "julie@exemple.fr", 1);
     const r = await lancer(titulaire, F9, ENTREE_F9, false);
-    expect(r.etat).toBe("en_pause");
-    const [envoi] = await propositions(titulaire, r.id);
-    expect(envoi).toMatchObject({ outil: "envoyer_mail", motif: "routine", etat: "en_attente" });
-    await decider(jeton, titulaire, envoi.id, "oui");
-    // La reprise prépare l'événement : ses dates tirées de l'entrée (un contenu reçu) arrêtent le workflow, et rien d'autre.
-    expect((await etat(titulaire, r.id)).etat).toBe("echec");
-    expect(await trace(titulaire, r.id)).toEqual(["outil:chercher_mails:lu", "outil:envoyer_mail:proposer", "reprise:workflow:valide", "fin::echec"]);
+    // La fenêtre de l'agenda, calculée sur une date de l'entrée (un contenu reçu), reste souillée (W4) : elle ne remplit pas
+    // « du », le workflow s'arrête après la lecture de la demande, avant toute rédaction et toute proposition.
+    expect(r.etat).toBe("echec");
+    expect(await trace(titulaire, r.id)).toEqual(["outil:chercher_mails:lu", "fin::echec"]);
     expect(await compteur(titulaire, "workflows_echecs_contenu_recu")).toBe(1);
     expect(await compteur(titulaire, "workflows_echecs_adresse")).toBe(2);
     expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
-    expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["envoyer_mail"]);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await redactions()).toEqual([]);
     expect(await crees(titulaire)).toEqual([]);
+    expect(jeton).toBeTruthy();
   });
 
   it("la demande arrêtée pendant le workflow : il s'arrête avant la rédaction ; arrêtée pendant la pause, l'événement n'est jamais proposé", async () => {
@@ -331,15 +337,15 @@ describe("fixer un rendez-vous demandé par e-mail (F9)", () => {
     expect(await crees(titulaire)).toEqual([]);
   });
 
-  it("l'agenda n'est jamais donné à la rédaction : un événement sur le créneau n'entre pas dans la consigne ; l'événement est proposé au créneau de l'entrée", async () => {
+  it("l'agenda n'est jamais donné à la rédaction : un événement voisin du créneau n'entre pas dans la consigne ; l'événement est proposé au créneau de l'entrée", async () => {
     const { jeton, titulaire } = await preparer("w2-f9-agenda@exemple.fr");
-    await occupe(titulaire, "Comité de direction", "2026-12-15T09:30:00Z", "2026-12-15T12:00:00Z");
+    // Fini quand le créneau commence : lu pour le chevauchement (W4), il ne le prend pas.
+    await occupe(titulaire, "Comité de direction", "2026-12-15T09:00:00Z", "2026-12-15T10:00:00Z");
     const r = await lancer(titulaire, F9, ENTREE_F9);
     expect(r.etat).toBe("en_pause");
     const [consigne] = await redactions();
     expect(consigne).toContain(MOT);
-    for (const x of ["Comité de direction", "2026-12-15T09:30:00Z", "<calendar>", "calendar", "other_slots"]) expect(consigne).not.toContain(x);
-    expect(await trace(titulaire, r.id)).not.toContain("outil:voir_agenda:lu");
+    for (const x of ["Comité de direction", "2026-12-15T09:00:00Z", "<calendar>", "calendar", "other_slots"]) expect(consigne).not.toContain(x);
     const [envoi] = await propositions(titulaire, r.id);
     await decider(jeton, titulaire, envoi.id, "oui");
     const [, evenement] = await propositions(titulaire, r.id);
@@ -597,7 +603,7 @@ describe("lancé par le clone (lancer_workflow)", () => {
     expect(r.second).toMatchObject({ workflow: F9, status: "refused", reason: "one workflow per turn" });
     // Seul le lancement du titulaire est écrit ; les refus n'ont rien lu ni rédigé.
     expect(await lances(titulaire)).toEqual([{ workflow: F9, etat: "en_pause", parent: tache.id }]);
-    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM etapes WHERE genre = 'outil' AND nom <> 'chercher_mails'")).toEqual([{ n: 1 }]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM etapes WHERE genre = 'outil' AND nom NOT IN ('chercher_mails', 'voir_agenda')")).toEqual([{ n: 1 }]);
     expect((await redactions()).length).toBe(1);
     expect(await compteur(titulaire, "workflows_lances")).toBe(1);
     expect(await compteur(titulaire, "workflows_lancements_refuses")).toBe(sans.length * entrees.length + 1);

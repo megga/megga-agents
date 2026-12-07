@@ -21,6 +21,7 @@
 
 import { getDocumentProxy } from "unpdf";
 import type { Bloc } from "../../commun/modele";
+import { BORNES_PIECES } from "../../commun/relais";
 import { classer } from "../../passerelle/src/classes";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
@@ -787,8 +788,12 @@ export async function morceau(m: Magasin, id: number, rang: number): Promise<Uin
   return clair;
 }
 
-/** Le fichier d'origine d'un document, recousu de ses morceaux ; null s'il n'existe pas. */
-export async function fichier(m: Magasin, id: number): Promise<{ nom: string; type: string; octets: Uint8Array } | null> {
+/**
+ * Le fichier d'origine d'un document, recousu de ses morceaux ; null s'il n'existe pas. Avec `agent` (une pièce jointe,
+ * sous-lot W4) : null aussi s'il est à un autre agent.
+ */
+export async function fichier(m: Magasin, id: number, agent?: number): Promise<{ nom: string; type: string; octets: Uint8Array } | null> {
+  if (agent !== undefined && !m.sql("SELECT 1 FROM documents WHERE id = ? AND agent = ?", id, agent).length) return null;
   const e = await entete(m, id);
   if (!e) return null;
   const octets = new Uint8Array(e.taille);
@@ -1012,4 +1017,81 @@ export async function outilDocuments(m: Magasin, agent: number): Promise<Propre 
       };
     },
   };
+}
+
+// ---------- Les pièces jointes d'un mail (plan 26, sous-lot W4) ----------
+//
+// Un mail du clone ou d'un agent peut emporter des documents déjà gardés, désignés par leur numéro (jamais un fichier pris
+// dans un mail reçu). Chaque pièce est un document du même agent que celui qui envoie, non sensible, d'un type permis et pas
+// trop lourde. Ces règles sont relues à la proposition, au « oui », puis au départ du mail : un document supprimé entre-temps
+// ne part jamais.
+
+/** Les bornes des pièces jointes (choix de Julien du 07.12.2026). */
+export const PIECES = BORNES_PIECES;
+
+/** Une pièce jointe telle que l'aperçu la montre : son numéro, son nom, son type et sa taille. */
+export interface Piece {
+  id: number;
+  nom: string;
+  type: string;
+  taille: number;
+}
+
+/** Une pièce refusée : introuvable (supprimée, ou à un autre agent), ou refusée (sensible, type, taille, nombre, forme). */
+export type RefusPiece = "introuvable" | "refusee";
+
+/** Les numéros de pièces d'une entrée : [] sans pièce ; null pour une liste qui ne se lit pas (trop longue, doublons). */
+export function numerosPieces(v: unknown): number[] | null {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > PIECES.nombre) return null;
+  const l = v.map((x) => (typeof x === "string" && /^\d{1,12}$/.test(x) ? Number(x) : x));
+  if (!l.every((x) => Number.isInteger(x) && (x as number) > 0)) return null;
+  return new Set(l).size === l.length ? (l as number[]) : null;
+}
+
+/**
+ * Les pièces d'un envoi, vérifiées pour l'agent qui envoie : chacune à lui, non sensible, d'un type permis, 10 Mio au plus,
+ * 3 au plus. Un document d'un autre agent se dit introuvable, comme un document supprimé : son existence ne se devine pas.
+ */
+export async function verifierPieces(m: Magasin, agent: number, v: unknown): Promise<{ pieces: Piece[] } | { refus: RefusPiece }> {
+  const ids = numerosPieces(v);
+  if (!ids) return { refus: "refusee" };
+  const l: Piece[] = [];
+  for (const id of ids) {
+    const d = m.sql<{ id: number; agent: number; nom_c: string; type: string; taille: number; sensible: number }>(
+      // Donné par le titulaire lui-même (origine) : jamais une pièce venue d'un mail reçu.
+      "SELECT id, agent, nom_c, type, taille, sensible FROM documents WHERE id = ? AND agent = ? AND origine = 'titulaire'",
+      id,
+      agent,
+    )[0];
+    if (!d) return { refus: "introuvable" };
+    if (d.sensible || !PIECES.types.includes(d.type) || d.taille <= 0 || d.taille > PIECES.taille) return { refus: "refusee" };
+    const nom = await m.d(d.nom_c, ou.nom(d.agent, d.id)).catch(() => null);
+    if (!nom) return { refus: "introuvable" };
+    l.push({ id: d.id, nom, type: d.type, taille: d.taille });
+  }
+  return { pieces: l };
+}
+
+/** Les pièces d'un aperçu : celles de l'agent qui existent encore (leurs règles sont relues au « oui »). */
+export async function piecesVues(m: Magasin, agent: number, v: unknown): Promise<Piece[]> {
+  const l: Piece[] = [];
+  for (const id of numerosPieces(v) ?? []) {
+    const d = m.sql<{ id: number; agent: number; nom_c: string; type: string; taille: number }>("SELECT id, agent, nom_c, type, taille FROM documents WHERE id = ? AND agent = ?", id, agent)[0];
+    if (d) l.push({ id: d.id, nom: await m.d(d.nom_c, ou.nom(d.agent, d.id)).catch(() => ""), type: d.type, taille: d.taille });
+  }
+  return l;
+}
+
+/** Les fichiers des pièces, au départ du mail : les règles relues, puis chaque fichier recousu (à cet agent seulement). */
+export async function fichiersPieces(m: Magasin, agent: number, v: unknown): Promise<{ fichiers: { nom: string; type: string; octets: Uint8Array }[] } | { refus: RefusPiece }> {
+  const r = await verifierPieces(m, agent, v);
+  if ("refus" in r) return r;
+  const fichiers = [];
+  for (const p of r.pieces) {
+    const f = await fichier(m, p.id, agent).catch(() => null);
+    if (!f || f.octets.length !== p.taille) return { refus: "introuvable" };
+    fichiers.push({ nom: p.nom, type: p.type, octets: f.octets });
+  }
+  return { fichiers };
 }

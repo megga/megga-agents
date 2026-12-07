@@ -9,6 +9,7 @@ import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
 import type { Magasin } from "./magasin";
 import { estTiers } from "./tiers";
+import { fichiersPieces } from "./documents";
 
 /** Le nom de la boîte et de son fournisseur, dans ce que le clone lit (jamais le nom d'un modèle). */
 const BOITE: Record<Fournisseur, string> = { google: "Gmail", microsoft: "Outlook" };
@@ -213,9 +214,10 @@ export function duClone(messageId: string | undefined): boolean {
 
 /**
  * Un mail à envoyer : gardé dans sa fenêtre d'annulation, puis envoyé par l'alarme (partir). La réponse à un mail lu chez
- * Gmail reste dans son fil.
+ * Gmail reste dans son fil. Ses pièces jointes (sous-lot W4), déjà vérifiées au « oui » (faire.ts), y sont gardées par leur
+ * numéro et leur agent, jamais leurs octets : elles sont relues et recousues au départ (partir).
  */
-export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Promise<string> {
+export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>, jointes?: { pieces: number[]; agent: number }): Promise<string> {
   await accesPour(m, "mail", true);
   const enReponse = e.en_reponse_a !== undefined ? gmailDe(m, e.en_reponse_a, e.gmail_reponse)?.externe : null;
   // Un identifiant de message propre à cet envoi : un nouvel essai vérifie d'abord chez Gmail qu'il n'est pas déjà parti.
@@ -226,6 +228,7 @@ export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Prom
     corps: signer(String(e.corps ?? "").slice(0, 20000), signature(m)),
     messageId,
     ...(enReponse ? { enReponseA: enReponse } : {}),
+    ...(jointes?.pieces.length ? { pieces: jointes.pieces, agent: jointes.agent } : {}),
   };
   const part = Date.now() + FENETRE_ENVOI_MS;
   m.sql(
@@ -274,7 +277,7 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     m.compter("mails_en_echec");
     await notifier(m, sujet ? `Un mail n'est pas parti : ${sujet.slice(0, 120)}` : "Un mail n'est pas parti.");
   };
-  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string };
+  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: number[]; agent?: number };
   try {
     if (!s.entree_c) throw new Error("entrée vide");
     mail = JSON.parse(await m.d(s.entree_c, "sorties:entree"));
@@ -288,12 +291,25 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     await notifier(m, m.reglage("coupe_megga") === "1" ? "Un mail n'est pas parti : votre clone est arrêté par MEGGA." : "Un mail n'est pas parti : votre clone est en pause.");
     return;
   }
+  // Les pièces jointes (sous-lot W4) : leurs règles relues et leurs fichiers recousus au départ. Un document supprimé, passé
+  // sensible ou trop lourd depuis le « oui » : le mail ne part pas, sans nouvel essai.
+  let pieces: { nom: string; type: string; octets: Uint8Array }[] = [];
+  if (mail.pieces?.length) {
+    const f = typeof mail.agent === "number" ? await fichiersPieces(m, mail.agent, mail.pieces) : ({ refus: "introuvable" } as const);
+    if ("refus" in f) {
+      m.compter("pieces_refusees");
+      await echouer(mail.sujet);
+      return;
+    }
+    pieces = f.fichiers;
+  }
   let r: { id: string; fil: string } | null = null;
   try {
     const acces = await accesPour(m, "mail", true);
     // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). La boîte le dit.
     if (s.essais > 0) r = await dejaParti(m, acces, mail, s.cree_le);
-    r ??= await boite.envoyer(m, acces, mail);
+    const { pieces: _p, agent: _a, ...envoi } = mail;
+    r ??= await boite.envoyer(m, acces, pieces.length ? { ...envoi, pieces } : envoi);
   } catch (x) {
     const message = (x as Error).message;
     const definitif = /non autorisées|rebrancher|non branché|invalide|refusé|introuvable/.test(message);

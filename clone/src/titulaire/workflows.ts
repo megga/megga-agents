@@ -46,19 +46,33 @@
 // Des crédits épuisés en route (une rédaction ou une extraction refusée faute de crédits) abandonnent le workflow, rien ne part.
 // Une référence à un chemin qu'une étape n'a pas rendu (une lecture validée dans « À valider », dont le contenu n'est gardé
 // nulle part) fait échouer le workflow : jamais remplacée par du vide.
+//
+// La boucle et le calcul (sous-lot W4, commun/workflows.ts). La boucle mène son corps pour chaque élément, dans l'ordre, sans
+// jamais se mettre en pause au milieu : l'arrêt et les bornes du clone sont relus avant chaque élément, une liste plus longue
+// que son « max » la fait échouer avant le premier, et l'élément porte la souillure de sa liste. Une action proposée par un
+// élément (la dernière étape du corps) est notée, et la boucle continue ; après le dernier élément, le workflow attend toutes
+// ses décisions. L'état chiffré garde la liste des propositions (attente.items) et des mails partis seuls dans leur fenêtre
+// (attente.episodes) : la colonne `attend` ne porte que la première, et apresDecision ne rend le workflow prêt que lorsqu'aucune
+// proposition de sa tâche n'attend plus ; la reprise attend aussi qu'aucun de ses mails ne soit encore dans sa fenêtre. Aucune
+// migration : rien de plus que l'état chiffré et la colonne de W0. Le calcul applique une opération de la liste fermée ; sa
+// valeur est souillée si l'un de ses arguments l'est (l'agenda d'un chevauchement excepté : il ne fait qu'arrêter le
+// workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
+// ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
 import {
-  adressesControlees, besoinDuTitulaire, correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Predicat, redactionsDe, remplir, type SchemaExtraction, TEXTE_LIBRE, utiliseLeTitulaire,
-  type Valeur, workflowDe, WORKFLOWS,
+  adressesControlees, ARG_AGENDA, ARGS_MONTANT, besoinDuTitulaire, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
+  type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  TEXTE_LIBRE, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
+import { jourDe } from "./banque";
 import type { Magasin } from "./magasin";
 import { boiteConnue } from "./mains";
 import { droitsDeLAgent, servicePermis } from "./agents";
 import { court } from "./extraction";
-import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, type ResultatTache, texteDe } from "./moteur";
+import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, type ResultatTache, texteDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
@@ -79,6 +93,8 @@ const CONSIGNE_EXTRACTION =
   "with only these fields (leave out a field the text does not give; dates as YYYY-MM-DD): ";
 /** Un champ texte de l'entrée, en signes au plus. */
 export const ENTREE_MAX = 2000;
+/** La raison d'un mail avec des pièces jointes (W4) : la même que celle du sas, une seule phrase pour un même cas. */
+export { RAISON_PIECES };
 /** Un workflow en cours sans nouvelles depuis ce temps est perdu (une instance redémarrée en pleine étape) : il ne tient plus sa place. */
 export const PERDU_MS = 30 * 60_000;
 /** Un workflow en pause ou prêt depuis ce temps (sa proposition close sans décision notée) est abandonné, la nuit. */
@@ -116,8 +132,12 @@ interface Etat {
   luTiers?: boolean;
   /** Lancé par le titulaire lui-même ; sinon, l'entrée est souillée et toute action est proposée, reprise comprise. */
   parLeTitulaire: boolean;
-  /** L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). */
-  attente?: { etape: string; item?: number; episode?: number };
+  /**
+   * L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). Une
+   * boucle (W4) attend toutes ses propositions (items, dont la première est `item`) et tous ses mails partis seuls (episodes,
+   * dont le dernier est `episode` s'il n'y a aucune proposition).
+   */
+  attente?: { etape: string; item?: number; episode?: number; items?: number[]; episodes?: number[] };
   /**
    * Lancé par un agent du catalogue : ses droits au lancement, recoupés avant chaque outil avec ceux qu'il a encore (droitsActuels).
    * Absent (le clone, un état d'avant) : aucune borne.
@@ -253,16 +273,35 @@ function entreeValide(g: Graphe, x: unknown): Record<string, unknown> | null {
   const props = g.inputSchema.properties;
   if (Object.keys(e).some((k) => !Object.hasOwn(props, k))) return null;
   for (const k of g.inputSchema.required ?? []) if (e[k] === undefined || e[k] === null || e[k] === "") return null;
+  const sortie = vide<unknown>();
   for (const [k, v] of Object.entries(e)) {
-    const { type: t, format } = props[k];
+    const p = props[k];
+    if (p.type === "array") {
+      // Une liste (W4) : de numéros (des pièces jointes), ou d'objets plats ; jamais plus longue que son schéma.
+      const l = listeValide(p, v);
+      if (!l) return null;
+      sortie[k] = l;
+      continue;
+    }
+    const { type: t, format } = p as { type: string; format?: string };
     const ok =
       t === "string" ? typeof v === "string" && v.length <= ENTREE_MAX && (format !== "email" || adresseSeule(v) !== null)
       : t === "number" ? typeof v === "number" && Number.isFinite(v)
       : t === "integer" ? Number.isInteger(v)
       : typeof v === "boolean";
     if (!ok) return null;
+    sortie[k] = v;
   }
-  return vide(e);
+  return sortie as Record<string, unknown>;
+}
+
+/** Une liste de l'entrée (W4), si elle suit son schéma : des numéros positifs distincts, ou des objets plats conformes. */
+function listeValide(p: ChampEntree, v: unknown): unknown[] | null {
+  const l = p as { maxItems: number; items: { type: string } };
+  if (!Array.isArray(v) || v.length > l.maxItems) return null;
+  if (l.items.type === "integer") return v.every((n, i) => Number.isSafeInteger(n) && (n as number) > 0 && v.indexOf(n) === i) ? [...v] : null;
+  const objets = v.map((x) => objetPlat(l.items as SchemaElement, x, (t, max) => (typeof t === "string" && t.length <= max ? t : null)));
+  return objets.every((x) => x !== null) ? objets : null;
 }
 
 /** Mener un workflow jusqu'à sa fin ou sa pause ; une panne le clôt en échec, sans rien rejouer ; un arrêt, abandonné. */
@@ -333,10 +372,17 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
       // agent ou une condition sans outil : un outil suit toujours une correspondance, commun/workflows.ts, verifier). Lue
       // seulement quand l'étape s'exécute : une première étape faite avant une pause ne relit pas l'entrée, effacée depuis (pourBase).
       const precedent = (): Resultat => (i === 0 ? { v: entreeDe(etat), ...(etat.parLeTitulaire ? {} : { t: true as const }) } : etat.resultats[g.graph[i - 1].id]);
+      // Une seule porte vers les outils, gardée ici aussi (W4) : un outil, seul ou dans une branche, suit une correspondance. Un
+      // graphe qui ne passerait pas par verifier ne fait rien partir.
+      const apresCorrespondance = i > 0 && g.graph[i - 1].type === "mapping";
       if (e.type === "mapping") etat.resultats[e.id] = await correspondre(m, g, e, etat);
-      else if (e.type === "conditional") {
-        if (await condition(m, id, e, precedent(), etat)) return pause(m, id, i, etat);
+      else if (e.type === "calcul") etat.resultats[e.id] = calculer(m, e, etat);
+      else if (e.type === "foreach") {
+        if (await boucle(m, id, g, e, etat)) return pause(m, id, i, etat);
+      } else if (e.type === "conditional") {
+        if (await condition(m, id, e, precedent(), etat, apresCorrespondance)) return pause(m, id, i, etat);
       } else {
+        if (e.type === "tool" && !apresCorrespondance) throw new Echec("outil sans correspondance", "sans_correspondance");
         const r = await simple(m, id, e, precedent(), etat);
         if (!r) return pause(m, id, i, etat);
         etat.resultats[e.id] = r;
@@ -355,10 +401,14 @@ function entreeDe(etat: Etat): Record<string, unknown> {
   return etat.entree;
 }
 
-/** Une condition : ses branches retenues une fois, menées dans l'ordre. Vrai si l'une d'elles met le workflow en pause. */
-async function condition(m: Magasin, id: string, e: Condition, precedent: Resultat, etat: Etat): Promise<boolean> {
+/**
+ * Une condition : ses branches retenues une fois, menées dans l'ordre. Vrai si l'une d'elles met le workflow en pause.
+ * `apresCorrespondance` : l'étape d'avant est une correspondance, la seule qu'un outil d'une branche peut recevoir.
+ */
+async function condition(m: Magasin, id: string, e: Condition, precedent: Resultat, etat: Etat, apresCorrespondance: boolean): Promise<boolean> {
   // Un contenu lu ne décide jamais (refusé aussi au chargement ; l'entrée d'un workflow qu'on n'a pas lancé, ici seulement).
   if (precedent?.t) throw new Echec("condition sur un contenu reçu");
+  if (!apresCorrespondance && e.steps.some((s) => s.type === "tool")) throw new Echec("outil sans correspondance", "sans_correspondance");
   const retenues = (etat.choix[e.id] ??= e.steps.flatMap((_, k) => (vrai(e.predicates[k], precedent) ? [k] : [])));
   for (const k of retenues) {
     const s = e.steps[k];
@@ -374,6 +424,261 @@ async function condition(m: Magasin, id: string, e: Condition, precedent: Result
     ...(de.some((r) => r.t) ? { t: true as const } : {}),
     ...(de.some((r) => r.boite) ? { boite: true as const } : {}),
   };
+  return false;
+}
+
+/**
+ * Une boucle (W4) : son corps mené pour chaque élément de la liste, dans l'ordre. Une liste plus longue que son « max » la fait
+ * échouer avant le premier élément, jamais tronquée. L'arrêt du titulaire (lui, ou la demande qui l'a lancé) et les bornes du
+ * clone sont relus avant chaque élément. Chaque élément porte la souillure de sa liste. Une action proposée (ou un mail parti
+ * seul dans sa fenêtre) par un élément est notée, et la boucle continue : vrai si le workflow doit attendre, après le dernier
+ * élément, toutes ces décisions (Etat.attente). Les résultats du corps ne restent pas dans l'état : la boucle rend ceux de sa
+ * dernière étape, élément par élément.
+ */
+async function boucle(m: Magasin, id: string, g: Graphe, e: Boucle, etat: Etat): Promise<boolean> {
+  let liste: unknown;
+  let de: Resultat;
+  if ("initData" in e.items) {
+    liste = entreeDe(etat)[e.items.path] ?? [];
+    de = { v: null, ...(etat.parLeTitulaire ? {} : { t: true as const }) };
+  } else {
+    const r = Object.hasOwn(etat.resultats, e.items.step) ? etat.resultats[e.items.step] : undefined;
+    // Une liste qu'une extraction n'a pas rendue (un champ facultatif) est vide ; un résultat absent ou effacé, un échec.
+    liste = chemin(valeur(r), e.items.path) ?? [];
+    de = r!;
+  }
+  if (!Array.isArray(liste)) throw new Echec("liste invalide");
+  if (liste.length > e.max) throw new Echec("liste plus longue que la boucle", "liste_trop_longue");
+  const schema = schemaElements(g, e);
+  const items: number[] = [];
+  const episodes: number[] = [];
+  const sorties: Resultat[] = [];
+  for (const x of liste) {
+    if (stoppe(m, id, etat)) throw new Arret();
+    const pourquoi = arret(m);
+    if (pourquoi) throw new Abandon(pourquoi);
+    if (!x || typeof x !== "object" || Array.isArray(x)) throw new Echec("élément invalide");
+    const el: Element = { r: { v: vide(x as Record<string, unknown>), ...(de.t ? { t: true as const } : {}), ...(de.boite ? { boite: true as const } : {}) }, schema };
+    let precedent = el.r;
+    for (const [j, s] of e.steps.entries()) {
+      let r: Resultat | null;
+      if (s.type === "mapping") r = await correspondre(m, g, s, etat, el);
+      else if (s.type === "calcul") r = calculer(m, s, etat, el);
+      else {
+        if (s.type === "tool" && (j === 0 || e.steps[j - 1].type !== "mapping")) throw new Echec("outil sans correspondance", "sans_correspondance");
+        r = await simple(m, id, s, precedent, etat);
+        if (!r) {
+          // Une décision attendue : notée, l'élément suivant part ; la dernière étape du corps (verifier), rien ne la suit ici.
+          const a = etat.attente!;
+          delete etat.attente;
+          if (a.item !== undefined) items.push(a.item);
+          else if (a.episode !== undefined) episodes.push(a.episode);
+          r = { v: vide({ issue: a.item !== undefined ? "proposer" : "fait", ...(a.item !== undefined ? { aValider: a.item } : {}) }) };
+        }
+      }
+      etat.resultats[s.id] = r;
+      precedent = r;
+    }
+    sorties.push(precedent);
+    for (const s of e.steps) delete etat.resultats[s.id];
+  }
+  etat.resultats[e.id] = {
+    v: vide({ elements: sorties.map((r) => r.v), nombre: sorties.length }),
+    ...(de.t || sorties.some((r) => r.t) ? { t: true as const } : {}),
+    ...(de.boite || sorties.some((r) => r.boite) ? { boite: true as const } : {}),
+  };
+  if (!items.length && !episodes.length) return false;
+  etat.attente = { etape: e.id, ...(items.length ? { item: items[0] } : { episode: episodes[episodes.length - 1] }), items, episodes };
+  return true;
+}
+
+/** Un instant écrit en ISO, à la seconde. */
+const iso = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** Un instant ISO qui dit son fuseau (« Z » ou « +01:00 ») : jamais une heure sans fuseau, qu'on lirait au hasard. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const HEURE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+/** Un écart borné : dix ans de jours, un an de minutes. */
+const JOURS_MAX = 3660;
+const MINUTES_MAX = 366 * 1440;
+
+/**
+ * L'instant d'une heure (HH:MM) d'une date dans ce fuseau ; null si cette heure n'existe pas ce jour-là (le passage à l'heure
+ * d'été). Un fuseau que le moteur refuse : UTC.
+ */
+export function instantLocal(date: string, heure: string, fuseau: string): number | null {
+  const h = HEURE.exec(heure);
+  if (!dateSure(date) || !h) return null;
+  const voulu = Date.parse(`${date}T00:00:00Z`) + (Number(h[1]) * 60 + Number(h[2])) * 60_000;
+  // L'heure qu'il est dans le fuseau à l'instant t, lue comme si elle était UTC.
+  const local = (tz: string, t: number) => {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+        .formatToParts(t)
+        .map((y) => [y.type, y.value]),
+    );
+    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  };
+  let tz = fuseau;
+  try {
+    local(tz, voulu);
+  } catch {
+    tz = "UTC";
+  }
+  const un = voulu - (local(tz, voulu) - voulu);
+  const deux = voulu - (local(tz, un) - un);
+  return [un, deux].find((t) => local(tz, t) === voulu) ?? null;
+}
+
+/**
+ * Un calcul (W4) : l'opération de la liste fermée sur ses arguments. Une valeur d'un autre type, une date qui n'existe pas,
+ * deux devises différentes, un résultat hors des bornes : le workflow échoue, rien n'est converti ni deviné. La valeur est
+ * souillée si l'un des arguments l'est ; l'agenda d'un chevauchement ne compte pas : il ne fait qu'arrêter le workflow quand
+ * le créneau est pris (jamais une date choisie par un contenu lu).
+ */
+function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resultat {
+  let t = false;
+  let boite = false;
+  const refus = (motif = "calcul"): never => {
+    throw new Echec(`calcul « ${e.op} » impossible`, motif);
+  };
+  const lire = (o: Operande, nom: string): unknown => {
+    if ("const" in o) return o.const;
+    if ("horloge" in o) return o.horloge === "aujourdhui" ? jourDe(m, Date.now()) : iso(Date.now());
+    let r: Resultat | undefined;
+    let x: unknown;
+    if ("initData" in o) {
+      x = entreeDe(etat)[o.path];
+      r = etat.parLeTitulaire ? undefined : { v: null, t: true };
+    } else if ("element" in o) {
+      if (!el) return refus();
+      r = el.r;
+      x = chemin(valeur(r), o.path);
+    } else {
+      r = Object.hasOwn(etat.resultats, o.step) ? etat.resultats[o.step] : undefined;
+      x = chemin(valeur(r), o.path);
+    }
+    if (x === undefined) throw new Echec(`chemin absent : ${nom}`, "chemin_absent");
+    if (r?.t && nom !== ARG_AGENDA) {
+      t = true;
+      if (r.boite) boite = true;
+    }
+    return x;
+  };
+  const args = e.args as Record<string, OperandeMontant>;
+  const nombre = (nom: string): number => {
+    const x = lire(args[nom] as Operande, nom);
+    return typeof x === "number" && Number.isFinite(x) ? x : refus();
+  };
+  const entier = (nom: string, max: number): number => {
+    const x = nombre(nom);
+    return Number.isSafeInteger(x) && Math.abs(x) <= max ? x : refus();
+  };
+  const date = (nom: string): string => {
+    const x = lire(args[nom] as Operande, nom);
+    return typeof x === "string" && dateSure(x) ? x : refus();
+  };
+  const instant = (nom: string): number => {
+    const x = lire(args[nom] as Operande, nom);
+    const v = typeof x === "string" && INSTANT.test(x) ? Date.parse(x) : NaN;
+    return Number.isFinite(v) ? v : refus();
+  };
+  const montant = (nom: string): { centimes: number; devise: string } => {
+    const a = args[nom];
+    const x = ARGS_MONTANT[e.op]?.includes(nom) && "centimes" in a ? { centimes: lire(a.centimes, nom), devise: lire(a.devise, nom) } : lire(a as Operande, nom);
+    const c = x && typeof x === "object" ? (x as Record<string, unknown>).centimes : undefined;
+    const d = x && typeof x === "object" ? (x as Record<string, unknown>).devise : undefined;
+    return Number.isSafeInteger(c) && (DEVISES as readonly unknown[]).includes(d) ? { centimes: c as number, devise: d as string } : refus("montant");
+  };
+  const fini = (x: number) => (Number.isFinite(x) ? x : refus());
+  /** Deux montants d'une même devise : jamais convertis. */
+  const memeDevise = (a: { devise: string }, b: { devise: string }) => (a.devise === b.devise ? a.devise : refus("devises"));
+  const centimes = (x: number) => (Number.isSafeInteger(x) ? x : refus("montant"));
+  let resultat: unknown;
+  switch (e.op) {
+    case "addition":
+      resultat = fini(nombre("a") + nombre("b"));
+      break;
+    case "soustraction":
+      resultat = fini(nombre("a") - nombre("b"));
+      break;
+    case "multiplication":
+      resultat = fini(nombre("a") * nombre("b"));
+      break;
+    case "superieur":
+      resultat = nombre("a") > nombre("b");
+      break;
+    case "montant_addition":
+    case "montant_soustraction": {
+      const a = montant("a");
+      const b = montant("b");
+      resultat = { centimes: centimes(e.op === "montant_addition" ? a.centimes + b.centimes : a.centimes - b.centimes), devise: memeDevise(a, b) };
+      break;
+    }
+    case "montant_fois": {
+      const a = montant("montant");
+      resultat = { centimes: centimes(Math.round(a.centimes * nombre("facteur"))), devise: a.devise };
+      break;
+    }
+    case "date_plus_jours":
+      resultat = new Date(Date.parse(`${date("date")}T00:00:00Z`) + entier("jours", JOURS_MAX) * 86_400_000).toISOString().slice(0, 10);
+      break;
+    case "jours_entre":
+      resultat = Math.round((Date.parse(`${date("au")}T00:00:00Z`) - Date.parse(`${date("du")}T00:00:00Z`)) / 86_400_000);
+      break;
+    case "instant": {
+      const h = lire(args.heure as Operande, "heure");
+      const x = typeof h === "string" ? instantLocal(date("date"), h, m.config().fuseau) : null;
+      resultat = x === null ? refus() : iso(x);
+      break;
+    }
+    case "instant_plus_minutes":
+      resultat = iso(instant("instant") + entier("minutes", MINUTES_MAX) * 60_000);
+      break;
+    case "chevauchement": {
+      const debut = instant("debut");
+      const fin = instant("fin");
+      if (fin <= debut) refus();
+      if (occupe(lire(args[ARG_AGENDA] as Operande, ARG_AGENDA), debut, fin, m.config().fuseau)) {
+        m.compter("workflows_creneaux_pris");
+        throw new Echec("créneau déjà pris", "creneau_pris");
+      }
+      resultat = false;
+      break;
+    }
+    default:
+      refus();
+  }
+  return { v: vide({ valeur: resultat }), ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
+}
+
+/**
+ * Le créneau [debut, fin[ chevauche-t-il un événement de l'agenda lu (voir_agenda : une liste d'événements, chacun avec son
+ * début et sa fin) ? Un agenda illisible, un événement sans heures lisibles : le créneau est dit pris, jamais libre par défaut.
+ * Un événement d'une journée entière (AAAA-MM-JJ) couvre ses jours dans le fuseau du titulaire, sa fin exclue. Un événement
+ * qui finit quand le créneau commence ne le chevauche pas.
+ */
+function occupe(agenda: unknown, debut: number, fin: number, fuseau: string): boolean {
+  let l: unknown = agenda;
+  if (typeof l === "string") {
+    try {
+      l = JSON.parse(l);
+    } catch {
+      return true;
+    }
+  }
+  if (!Array.isArray(l)) return true;
+  const borne = (x: unknown): number => {
+    if (typeof x !== "string") return NaN;
+    if (dateSure(x)) return instantLocal(x, "00:00", fuseau) ?? NaN;
+    return INSTANT.test(x) ? Date.parse(x) : NaN;
+  };
+  for (const ev of l) {
+    if (!ev || typeof ev !== "object") return true;
+    const d = borne((ev as Record<string, unknown>).debut);
+    const f = borne((ev as Record<string, unknown>).fin);
+    if (!Number.isFinite(d) || !Number.isFinite(f)) return true;
+    if (Math.max(d, debut) < Math.min(f, fin)) return true;
+  }
   return false;
 }
 
@@ -406,14 +711,21 @@ const echapper = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;
  * l'entrée et un contenu lu sont échappés. Seule exception (W1) : un champ déclaré « format: email » (de l'entrée, ou d'une
  * extraction), repris tel quel, remplit une autre clé si sa valeur est l'adresse du titulaire ou d'une personne qu'il a
  * confirmée (jamais celle d'un mail envoyé : le clone en envoie aussi) ; elle passe alors seule, sans nom affiché. L'adresse
- * du titulaire lui-même (« titulaire: courriel », W2) est lue de son compte.
+ * du titulaire lui-même (« titulaire: courriel », W2) est lue de son compte. Dans le corps d'une boucle (W4), `el` est
+ * l'élément courant : il suit les mêmes règles que le résultat d'une étape, et un champ adresse déclaré de son schéma passe
+ * comme celui d'une extraction. Une constante du graphe n'est jamais souillée. Les pièces jointes (« pieces ») ne viennent
+ * que de l'entrée du titulaire ou d'une constante : jamais d'un contenu reçu.
  */
-async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat): Promise<Resultat> {
+async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat, el?: Element): Promise<Resultat> {
   const v = vide<unknown>();
   let t = false;
   let boite = false;
   const sures = unefois(m);
   for (const [cle, s] of Object.entries(correspondance(e))) {
+    if (cle === CLE_PIECES) {
+      v[cle] = piecesDe(s, etat);
+      continue;
+    }
     const libre = TEXTE_LIBRE.includes(cle);
     const souille = (r?: Resultat) => {
       if (!libre) throw new Echec(`contenu lu vers « ${cle} »`, "contenu_recu");
@@ -440,6 +752,13 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       if (x === undefined) throw new Echec(`chemin absent : ${step}.${path}`, "chemin_absent");
       return { x, r };
     };
+    /** Un champ de l'élément courant (W4) : absent, ou hors d'une boucle, le workflow échoue. */
+    const delElement = (path: string): { x: unknown; r: Resultat } => {
+      if (!el) throw new Echec("élément hors d'une boucle");
+      const x = chemin(valeur(el.r), path);
+      if (x === undefined) throw new Echec(`champ absent : ${path}`, "chemin_absent");
+      return { x, r: el.r };
+    };
     if ("template" in s)
       v[cle] = remplir(s.template, (r) => {
         if ("initData" in r) {
@@ -447,14 +766,18 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
           if (!etat.parLeTitulaire) souille();
           return echapper(enTexte(x));
         }
-        if (!("step" in r)) return "";
-        const { x, r: res } = deLEtape(r.step, r.path);
+        if ("invalide" in r) return "";
+        const { x, r: res } = "element" in r ? delElement(r.element) : deLEtape(r.step, r.path);
         if (res?.t) souille(res);
         return res?.t ? echapper(enTexte(x)) : enTexte(x);
       });
-    else if ("initData" in s) {
+    else if ("const" in s) v[cle] = structuredClone(s.const);
+    else if ("element" in s) {
+      const { x, r } = delElement(s.path);
+      v[cle] = r.t ? await adresse(x, (el?.schema?.properties[s.path] as { format?: string } | undefined)?.format === "email", r) : x;
+    } else if ("initData" in s) {
       const x = entreeDe(etat)[s.path];
-      v[cle] = etat.parLeTitulaire ? x : await adresse(x, g.inputSchema.properties[s.path]?.format === "email");
+      v[cle] = etat.parLeTitulaire ? x : await adresse(x, (g.inputSchema.properties[s.path] as { format?: string } | undefined)?.format === "email");
     } else if ("titulaire" in s) {
       // L'adresse du titulaire lui-même (W2), lue de son compte : jamais une adresse de l'entrée ni d'un contenu lu.
       const a = adresseSeule(await m.courriel());
@@ -468,6 +791,26 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
   return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
 }
 
+/** L'élément courant d'une boucle (W4) : sa valeur, souillée si sa liste l'est, et le schéma de ses champs. */
+type Element = { r: Resultat; schema?: SchemaElement };
+
+/**
+ * Les pièces jointes d'un mail (W4) : les numéros de documents de l'entrée du titulaire, ou d'une constante du graphe ;
+ * PIECES_MAX au plus, distincts. L'entrée d'un workflow qu'il n'a pas lancé est un contenu reçu : elle ne les choisit pas.
+ */
+function piecesDe(source: object, etat: Etat): number[] {
+  const s = source as { const?: unknown; initData?: unknown; path?: unknown };
+  let x: unknown;
+  if ("const" in s) x = s.const;
+  else if ("initData" in s && typeof s.path === "string") {
+    if (!etat.parLeTitulaire) throw new Echec("pièces jointes tirées d'un contenu reçu", "pieces_recues");
+    x = entreeDe(etat)[s.path] ?? [];
+  } else throw new Echec("pièces jointes tirées d'une étape", "pieces_recues");
+  if (!Array.isArray(x) || x.length > PIECES_MAX || !x.every((n, i) => Number.isSafeInteger(n) && (n as number) > 0 && x.indexOf(n) === i))
+    throw new Echec("pièces jointes invalides", "pieces_invalides");
+  return [...(x as number[])];
+}
+
 /** Une étape outil ou agent ; null quand le workflow se met en pause sur elle (une proposition, un mail dans sa fenêtre). */
 async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat): Promise<Resultat | null> {
   const entree = valeur(precedent);
@@ -479,11 +822,16 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const { nom, def, args, trace } = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
   const tiers = estTiers(nom);
   const debut = Date.now();
+  // Un mail qui porte des pièces jointes (W4) : toujours proposé, jamais envoyé seul. Un outil qui ne les déclare pas ne les
+  // laisserait pas passer : rien ne part à moitié.
+  const pieces = (entree as Record<string, unknown>)[CLE_PIECES];
+  const avecPieces = !g && nom === "envoyer_mail" && Array.isArray(pieces) && pieces.length > 0;
+  if (avecPieces && !Object.hasOwn(args, CLE_PIECES)) throw new Echec("pièces jointes hors du schéma de l'outil", "pieces_sans_outil");
   // Pas lancé par le titulaire : toute action est proposée, avec la raison d'une routine (routines.ts). L'arrêt du titulaire
   // est relu par le sas juste avant que l'action ne parte.
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], etat.lu, !!etat.luTiers,
-    etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat),
+    avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat),
   );
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
   // La réponse d'un outil tiers (une lecture faite, une action faite seule, un refus de son serveur) est un contenu reçu :
@@ -685,19 +1033,11 @@ async function extraire(m: Magasin, id: string, schema: SchemaExtraction, entree
 const dateSure = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 
 /**
- * La réponse d'une extraction, si elle est conforme au schéma : un seul objet JSON (un bloc de code autour toléré), aucun
- * champ de plus, les requis présents, chacun de son type. Un texte : sur une ligne, sous sa longueur, sans secret (comme
- * l'extraction des mails) ; une date qui existe ; une adresse seule, rendue sans nom affiché. Un champ absent ou null
- * n'est pas rendu. Sinon, null : rien n'est réparé.
+ * Un objet plat conforme à son schéma : aucun champ de plus, les requis présents, chacun de son type. Un texte passe par
+ * `texte` (sa longueur, et ce qu'on y refuse) ; une date qui existe ; une adresse seule, rendue sans nom affiché. Un champ
+ * absent ou null n'est pas rendu. Sinon, null : rien n'est réparé.
  */
-export function lireExtrait(schema: SchemaExtraction, reponse: string): Record<string, Valeur> | null {
-  const brut = reponse.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, "$1");
-  let x: unknown;
-  try {
-    x = JSON.parse(brut);
-  } catch {
-    return null;
-  }
+function objetPlat(schema: SchemaElement, x: unknown, texte: (v: unknown, max: number) => string | null): Record<string, Valeur> | null {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
   const o = x as Record<string, unknown>;
   const props = schema.properties;
@@ -709,12 +1049,50 @@ export function lireExtrait(schema: SchemaExtraction, reponse: string): Record<s
     let ok: Valeur | null = null;
     if (p.type === "number") ok = typeof brute === "number" && Number.isFinite(brute) ? brute : null;
     else if (p.type === "boolean") ok = typeof brute === "boolean" ? brute : null;
-    else if ("maxLength" in p) ok = court(brute, p.maxLength);
+    else if ("maxLength" in p) ok = texte(brute, p.maxLength);
     else if (p.format === "date") ok = typeof brute === "string" && dateSure(brute.trim()) ? brute.trim() : null;
     else ok = typeof brute === "string" && !/[<>]/.test(brute) ? adresseSeule(brute) : null;
     if (ok === null) return null;
     v[k] = ok;
   }
+  for (const k of schema.required ?? []) if (!Object.hasOwn(v, k)) return null;
+  return v;
+}
+
+/**
+ * La réponse d'une extraction, si elle est conforme au schéma : un seul objet JSON (un bloc de code autour toléré). Un texte :
+ * sur une ligne, sous sa longueur, sans secret (comme l'extraction des mails). Un champ liste (W4) : au plus son nombre
+ * d'éléments, chacun un objet plat conforme ; jamais tronquée. Sinon, null : rien n'est réparé.
+ */
+export function lireExtrait(schema: SchemaExtraction, reponse: string): Record<string, Valeur | Record<string, Valeur>[]> | null {
+  const brut = reponse.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, "$1");
+  let x: unknown;
+  try {
+    x = JSON.parse(brut);
+  } catch {
+    return null;
+  }
+  if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+  const o = x as Record<string, unknown>;
+  const plats = vide<SchemaElement["properties"][string]>();
+  const listes: [string, Record<string, unknown>[] | null][] = [];
+  for (const [k, p] of Object.entries(schema.properties)) {
+    if (p.type !== "array") {
+      plats[k] = p;
+      continue;
+    }
+    const l = Object.hasOwn(o, k) ? o[k] : undefined;
+    if (l === undefined || l === null) continue;
+    if (!Array.isArray(l) || l.length > p.maxItems) return null;
+    const elements = l.map((y) => objetPlat(p.items, y, court));
+    if (elements.some((y) => y === null)) return null;
+    listes.push([k, elements as Record<string, Valeur>[]]);
+  }
+  const sansListes = Object.fromEntries(Object.entries(o).filter(([k]) => !listes.some(([l]) => l === k) && !(Object.hasOwn(schema.properties, k) && schema.properties[k].type === "array" && (o[k] === null || o[k] === undefined))));
+  const requis = (schema.required ?? []).filter((k) => Object.hasOwn(plats, k));
+  const v = objetPlat({ type: "object", properties: plats, required: requis }, sansListes, court) as Record<string, Valeur | Record<string, Valeur>[]> | null;
+  if (!v) return null;
+  for (const [k, l] of listes) v[k] = l as Record<string, Valeur>[];
   for (const k of schema.required ?? []) if (!Object.hasOwn(v, k)) return null;
   return v;
 }
@@ -776,13 +1154,15 @@ async function planifierReprise(m: Magasin, id: string, episode: number | undefi
  * Une proposition de cette tâche vient d'être close (oui, non, expirée) : si c'est celle qui tient un workflow en pause, il
  * est prêt, et l'alarme le reprend ; après le départ du mail s'il attend dans sa fenêtre d'annulation (l'épisode du « oui »,
  * `envoi`, que reprise.apresDecision reçoit de la validation). Rejouable : un workflow déjà prêt ne l'est pas deux fois. Ne
- * fait jamais échouer l'appelant.
+ * fait jamais échouer l'appelant. Une boucle (W4) attend toutes ses propositions : tant qu'une proposition de sa tâche attend
+ * encore, il reste en pause, et la dernière décision le rend prêt.
  */
 export async function apresDecision(m: Magasin, tache: string, envoi?: { item: number; episode: number }): Promise<void> {
   try {
     const l = m.sql<{ attend: number | null }>("SELECT attend FROM workflows WHERE id = ? AND etat = 'en_pause'", tache)[0];
     if (!l || l.attend === null) return;
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE id = ? AND tache = ? AND etat <> 'en_attente'", l.attend, tache) === 0) return;
+    if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE tache = ? AND etat = 'en_attente'", tache) > 0) return;
     if (!m.sql("UPDATE workflows SET etat = 'prete', maj_le = ? WHERE id = ? AND etat = 'en_pause' RETURNING id", Date.now(), tache).length) return;
     const episode = envoi?.item === l.attend ? envoi.episode : undefined;
     await planifierReprise(m, tache, episode, episode === undefined ? sortieDeLaProposition(m, tache, l.attend) : undefined);
@@ -795,7 +1175,9 @@ export async function apresDecision(m: Magasin, tache: string, envoi?: { item: n
  * La reprise d'un workflow prêt, par l'alarme (`episode` : le mail attendu, posé avec l'échéance). Un clone ou un workflow
  * arrêté l'abandonne ; un état qui n'est pas celui de la ligne la fait échouer ; un mail encore dans sa fenêtre la repousse
  * après son départ. Sinon, elle est marquée en cours avant tout appel, puis l'issue de son attente est lue (la file « À
- * valider », la sortie du mail) et le workflow continue à l'étape d'après. Toute panne le clôt en échec.
+ * valider », la sortie du mail) et le workflow continue à l'étape d'après. Toute panne le clôt en échec. Une boucle (W4)
+ * reprend quand toutes ses propositions sont closes et qu'aucun mail de ce workflow n'attend plus dans sa fenêtre : chaque
+ * élément qui avait proposé reçoit l'issue de sa proposition.
  */
 export async function reprendre(m: Magasin, id: string, episode?: number): Promise<Issue | "ignoree" | "attend_envoi"> {
   try {
@@ -821,16 +1203,49 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     }
     const a = etat.attente;
     if (!a || (a.item !== undefined && a.item !== l.attend) || (a.item === undefined && a.episode === undefined)) throw new Echec("attente introuvable");
+    const lot = a.items !== undefined || a.episodes !== undefined;
     const ep = a.episode ?? episode;
-    const sortie = ep !== undefined ? sortieDe(m, ep) : a.item !== undefined ? sortieDeLaProposition(m, id, a.item) : undefined;
+    // Une boucle : le dernier de ses mails encore dans sa fenêtre donne l'heure ; sinon, le mail de la seule attente.
+    const sortie = lot
+      ? m.sql<Sortie>(
+          `SELECT s.etat, s.part_le FROM sorties s JOIN episodes e ON e.id = s.episode
+           WHERE e.tache = ? AND s.genre = 'mail' AND s.etat = 'en_attente' ORDER BY s.part_le DESC LIMIT 1`,
+          id,
+        )[0]
+      : ep !== undefined ? sortieDe(m, ep) : a.item !== undefined ? sortieDeLaProposition(m, id, a.item) : undefined;
     if (sortie?.etat === "en_attente") {
-      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined ? {} : { episode: ep }) });
+      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }) });
       return "attend_envoi";
     }
     // Marqué en cours avant tout appel : une reprise en panne n'est jamais rejouée.
     if (!m.sql("UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ? AND etat = 'prete' RETURNING id", Date.now(), id).length) return "ignoree";
     return await mener(m, id, async () => {
       let issue: string;
+      if (lot) {
+        // Chaque proposition de la boucle, close : l'élément qui l'a faite reçoit son issue (son résultat effacé à la pause, avec une
+        // vraie boîte, le reste : rien n'est réécrit dans du vide).
+        const issues = new Map<number, string>();
+        for (const item of a.items ?? []) {
+          const v = m.sql<{ etat: string }>("SELECT etat FROM a_valider WHERE id = ? AND tache = ?", item, id)[0];
+          if (!v || v.etat === "en_attente") throw new Echec("issue introuvable");
+          issues.set(item, v.etat);
+        }
+        const r = etat.resultats[a.etape];
+        if (!r) throw new Echec("résultat de la boucle absent");
+        if (!r.efface) {
+          const b = r.v as { elements: unknown[]; nombre: number };
+          const elements = b.elements.map((x) => {
+            const item = x && typeof x === "object" ? (x as Record<string, unknown>).aValider : undefined;
+            return typeof item === "number" && issues.has(item) ? vide({ ...(x as Record<string, unknown>), issue: issues.get(item) }) : x;
+          });
+          etat.resultats[a.etape] = { ...r, v: vide({ elements, nombre: b.nombre }) };
+        }
+        delete etat.attente;
+        m.sql("UPDATE workflows SET attend = NULL WHERE id = ?", id);
+        noter(m, id, { genre: "reprise", nom: "workflow", decision: "boucle" });
+        m.compter("workflows_repris");
+        return avancer(m, id, g, etat);
+      }
       if (a.item !== undefined) {
         const v = m.sql<{ etat: string }>("SELECT etat FROM a_valider WHERE id = ? AND tache = ?", a.item, id)[0];
         if (!v || v.etat === "en_attente") throw new Echec("issue introuvable");
@@ -933,7 +1348,12 @@ const REFUS: Record<string, string> = {
   arret: "the clone cannot act now",
   titulaire: "only when the user asks for it, before anything is read",
 };
-const decrireType = (p: { type: string; format?: string }) => (p.format === "email" ? "email address" : p.type);
+const decrireType = (p: ChampEntree): string => {
+  if (p.type !== "array") return (p as { format?: string }).format === "email" ? "email address" : p.type;
+  const items = (p as { items: { type: string; properties?: Record<string, unknown> } }).items;
+  // Une liste (W4) : de numéros de documents (des pièces jointes), ou d'objets plats, ses champs nommés.
+  return items.type === "integer" ? "list of document numbers" : `list of objects with ${Object.keys(items.properties ?? {}).join(", ")}`;
+};
 
 /**
  * Un workflow dans les droits d'un agent : chaque outil du clone de ses étapes dans sa liste ; chaque geste fait par au moins

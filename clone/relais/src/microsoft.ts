@@ -3,7 +3,7 @@
 // Les identifiants sont « immuables » (Prefer: IdType="ImmutableId") : un mail archivé, ou un brouillon envoyé, garde le
 // même identifiant ; l'instance le désigne toujours par lui. Le journal ne contient que des genres et des nombres.
 
-import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES_ECRITURE_MICROSOFT, PORTEES_MICROSOFT, type RechercheMail, SERVICES_MICROSOFT, type ServiceMicrosoft } from "../../commun/relais";
+import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, type PieceJointe, piecesConformes, PORTEES_ECRITURE_MICROSOFT, PORTEES_MICROSOFT, type RechercheMail, SERVICES_MICROSOFT, type ServiceMicrosoft } from "../../commun/relais";
 
 export interface EnvMicrosoft {
   MICROSOFT_CLIENT_ID?: string;
@@ -389,9 +389,72 @@ export async function lotAgendaMicrosoft(env: EnvMicrosoft, d: { acces: string; 
   };
 }
 
-export async function envoyerOutlook(env: EnvMicrosoft, d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti> {
+/** Une pièce jointe envoyée d'un seul appel : jusqu'à 3 Mio (Graph refuse un appel de plus de 4 Mo). Au-delà, téléversée. */
+const PIECE_DIRECTE = 3 * 1024 * 1024;
+/** Une tranche du téléversement : un multiple de 320 Kio, sous 4 Mio, comme Graph le demande. */
+const TRANCHE = 9 * 320 * 1024;
+
+function base64(octets: Uint8Array): string {
+  let b = "";
+  for (let i = 0; i < octets.length; i += 0x8000) b += String.fromCharCode(...octets.subarray(i, i + 0x8000));
+  return btoa(b);
+}
+
+/** L'adresse de téléversement rendue par Graph : chez Microsoft seulement (Outlook, ou Graph lui-même), en HTTPS. */
+function televersementPermis(v: unknown, base: string): v is string {
+  if (typeof v !== "string") return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && (u.host === new URL(base).host || /^outlook\.(office|office365)\.com$/.test(u.host));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Les pièces jointes d'un brouillon (sous-lot W4) : jusqu'à 3 Mio d'un seul appel, au-delà par une session de téléversement,
+ * tranche par tranche (l'adresse rendue par Graph porte son propre accès : jamais le jeton du titulaire). Un brouillon repris
+ * d'un essai d'avant garde les pièces déjà jointes, comptées par leur nom : aucune n'est jointe deux fois.
+ */
+async function joindre(base: string, acces: string, id: string, pieces: PieceJointe[], repris: boolean): Promise<void> {
+  const deja = new Map<string, number>();
+  if (repris)
+    for (const x of (await lire<{ value?: { name?: unknown }[] }>(`${base}/me/messages/${segment(id)}/attachments?$select=name`, acces)).value ?? [])
+      if (typeof x.name === "string") deja.set(x.name, (deja.get(x.name) ?? 0) + 1);
+  for (const p of pieces) {
+    const n = deja.get(p.nom) ?? 0;
+    if (n > 0) {
+      deja.set(p.nom, n - 1);
+      continue;
+    }
+    if (p.octets.length <= PIECE_DIRECTE) {
+      await ecrire(`${base}/me/messages/${segment(id)}/attachments`, acces, "POST", { "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: p.type, contentBytes: base64(p.octets) });
+      continue;
+    }
+    const session = await ecrire<{ uploadUrl?: unknown }>(`${base}/me/messages/${segment(id)}/attachments/createUploadSession`, acces, "POST", {
+      AttachmentItem: { attachmentType: "file", name: p.nom, size: p.octets.length, contentType: p.type },
+    });
+    if (!televersementPermis(session?.uploadUrl, base)) throw new Error("Microsoft n'a pas confirmé la pièce jointe");
+    for (let i = 0; i < p.octets.length; i += TRANCHE) {
+      const tranche = p.octets.subarray(i, Math.min(i + TRANCHE, p.octets.length));
+      const r = await fetch(session.uploadUrl as string, {
+        method: "PUT",
+        headers: { "content-type": "application/octet-stream", "content-range": `bytes ${i}-${i + tranche.length - 1}/${p.octets.length}` },
+        body: tranche,
+        signal: AbortSignal.timeout(60_000),
+      }).catch(() => {
+        throw new Error("Microsoft non disponible (délai)");
+      });
+      console.log(JSON.stringify({ relais: "microsoft-televersement", statut: r.status }));
+      if (!r.ok) throw new Error(`Microsoft non disponible (${r.status})`);
+    }
+  }
+}
+
+export async function envoyerOutlook(env: EnvMicrosoft, d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }): Promise<MailParti> {
   const a = adresse(d.a ?? "");
   if (!d.acces || !a || d.sujet.length > 500 || d.corps.length > 50_000 || !/^<[A-Za-z0-9.-]{1,100}@clone\.megga\.ai>$/.test(d.messageId)) throw new Error("demande invalide");
+  if (d.pieces !== undefined && !piecesConformes(d.pieces)) throw new Error("demande invalide");
   if (d.enReponseA !== undefined && !ID.test(d.enReponseA)) throw new Error("demande invalide");
   const base = graph(env);
   // Un brouillon d'abord (une réponse reste dans son fil, d'après le mail lu chez Microsoft, jamais donné par un modèle),
@@ -412,6 +475,8 @@ export async function envoyerOutlook(env: EnvMicrosoft, d: { acces: string; a: s
       : await ecrire<Message>(`${base}/me/messages`, d.acces, "POST", contenu);
   }
   if (!brouillon || typeof brouillon.id !== "string" || !ID.test(brouillon.id)) throw new Error("Microsoft n'a pas confirmé le brouillon");
+  // Les pièces jointes (sous-lot W4), avant l'envoi : un mail ne part jamais sans elles.
+  if (d.pieces?.length) await joindre(base, d.acces, brouillon.id, d.pieces, !!deja);
   await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...(d.enReponseA || deja ? contenu : {}), internetMessageId: d.messageId });
   await ecrire(`${base}/me/messages/${segment(brouillon.id)}/send`, d.acces, "POST", undefined);
   // L'identifiant immuable du brouillon reste celui du mail parti, rangé dans les envoyés.

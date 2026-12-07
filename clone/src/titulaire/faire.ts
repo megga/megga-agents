@@ -12,10 +12,15 @@ import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
+import { numerosPieces, verifierPieces } from "./documents";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
 import { oublierPersonne, oublierPreference } from "./apprendre";
 
-export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
+/**
+ * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
+ * jointes (sous-lot W4) ne part qu'ainsi, ses pièces relues pour cet agent ; jamais d'office.
+ */
+export async function faire(m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
   if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e);
   // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
@@ -62,9 +67,16 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
         corps: await m.d(x.corps_c, "mails:corps"),
       });
     }
-    case "envoyer_mail":
+    case "envoyer_mail": {
+      // Les pièces jointes, relues au « oui » : le document a pu être supprimé ou changer depuis la proposition.
+      const pieces = numerosPieces(e.pieces);
+      if (pieces === null || (pieces.length && !accord)) throw new Error("pièce jointe refusée");
+      if (pieces.length && accord) {
+        const p = await verifierPieces(m, accord.agent, pieces);
+        if ("refus" in p) throw new Error(p.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
+      }
       // Une boîte (même à rebrancher) : chez elle, ou rien ; jamais la boîte d'exemple.
-      if (await mains.boiteConnue(m)) return mains.prevoirEnvoi(m, e);
+      if (await mains.boiteConnue(m)) return mains.prevoirEnvoi(m, e, pieces.length && accord ? { pieces, agent: accord.agent } : undefined);
       m.sql(
         // Écrit par le clone : jamais repris par l'ingestion de la boîte d'exemple (lu_par_ingestion = 1).
         "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion) VALUES ('envoye', ?, ?, ?, ?, ?, 1, 1)",
@@ -75,6 +87,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
         maintenant,
       );
       return "Sent.";
+    }
     case "archiver_mail": {
       if (await mains.boiteConnue(m)) return mains.archiver(m, e);
       m.sql("UPDATE mails SET archive = 1 WHERE id = ? AND source IS NULL", Number(e.id));

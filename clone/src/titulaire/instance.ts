@@ -1935,6 +1935,41 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * « Tout valider pour ce workflow » (plan 26, sous-lot W4), à part de validerLot : les propositions que le titulaire a vues
+   * (ids), encore en attente, d'une même exécution de workflow (a_valider.tache est l'identifiant du workflow, celui de sa
+   * tâche). Chacune passe par les gardes d'un « oui » seul (trancherUn : expiration, coupure, attente, plancher de preuve,
+   * pause, règle dure) ; une proposition d'une autre tâche, déjà traitée ou refusée par une garde est écartée. Rien ne
+   * s'apprend : le résultat est écrit « valide_lot » (aucune leçon, aucun jour d'apprentissage, le genre n'en devient pas plus
+   * sûr). null : aucun workflow de ce numéro.
+   */
+  async validerWorkflow(workflow: string, ids: number[], preuve = false): Promise<{ valides: number[]; ecartes: number[] } | null> {
+    const m = this.m;
+    m.titulaire;
+    return this.enSerie(async () => {
+      if (!m.sql("SELECT 1 FROM workflows WHERE id = ?", workflow).length) return null;
+      if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+      if (abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
+      const valides: number[] = [];
+      const ecartes: number[] = [];
+      for (const id of [...new Set(ids)]) {
+        const v = m.sql<{ tache: string; etat: string; expire_le: number }>("SELECT tache, etat, expire_le FROM a_valider WHERE id = ?", id)[0];
+        if (!v || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now()) {
+          ecartes.push(id);
+          continue;
+        }
+        try {
+          await this.trancherUn(id, "oui", undefined, true, preuve);
+          valides.push(id);
+        } catch {
+          ecartes.push(id);
+        }
+      }
+      if (valides.length) m.compter("validations_workflow", valides.length);
+      return { valides, ecartes };
+    });
+  }
+
   private async revoirProposition(id: number) {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string }>("SELECT tache, domaine, genre, outil, entree_c FROM a_valider WHERE id = ?", id)[0];
@@ -2001,7 +2036,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     mains.oublierNeuves(m);
     try {
-      await faire(m, v.outil, entree);
+      // Après le « oui » : un mail avec des pièces jointes (sous-lot W4) part avec elles, relues pour l'agent de la tâche.
+      await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache) });
     } catch (x) {
       // Sans réponse du service, l'action a pu se faire : la proposition est close, écrite au journal « incertaine ». Un
       // second « oui », ou le lot, ne la rejoue jamais.
