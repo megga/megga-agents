@@ -46,8 +46,8 @@
 
 import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
 import {
-  correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, formatExtrait, type Graphe, type Predicat, redactionsDe, remplir, type SchemaExtraction, TEXTE_LIBRE, type Valeur,
-  workflowDe, WORKFLOWS,
+  correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, formatExtrait, type Graphe, nomPartage, type Predicat, redactionsDe, remplir, type SchemaExtraction, TEXTE_LIBRE,
+  type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -934,12 +934,21 @@ function dansLesDroits(g: Graphe, d?: Droits): boolean {
 
 /**
  * L'outil qui lance un workflow (W1), branché comme la délégation (moteur.ts) : `specialiste` absent, le clone et tous les
- * workflows livrés ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
+ * workflows livrés (un workflow partagé une fois) ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
  * outil du workflow. Aucun workflow : rien n'est offert. Qui l'a lancé se lit de la tâche qui appelle, jamais d'un argument :
  * le titulaire, dans sa propre demande et avant tout contenu lu.
  */
 export function lanceur(m: Magasin, specialiste?: string, droits?: Droits): Delegation | undefined {
-  const graphes = [...WORKFLOWS.values()].filter((g) => (specialiste === undefined || g.metadata.specialiste === specialiste) && dansLesDroits(g, droits));
+  const pris = new Set<string>();
+  // Le clone voit un workflow partagé une seule fois (sa première copie), jamais une fois par spécialiste (W2).
+  const graphes = [...WORKFLOWS.values()].filter((g) => {
+    if ((specialiste !== undefined && g.metadata.specialiste !== specialiste) || !dansLesDroits(g, droits)) return false;
+    if (specialiste !== undefined) return true;
+    const nom = nomPartage(g);
+    if (pris.has(nom)) return false;
+    pris.add(nom);
+    return true;
+  });
   if (!graphes.length) return undefined;
   const ids = graphes.map((g) => g.id);
   // Chaque workflow : son identifiant, sa description (un texte de MEGGA) et ses champs d'entrée.

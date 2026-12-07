@@ -1,5 +1,6 @@
 // Les workflows des spécialistes (plan 26, sous-lot W0) : de la donnée, jamais du code. Un fichier par spécialiste, à côté
-// du catalogue (atelier/gabarits/catalogue/_workflows/<spécialiste>.json), qui contient la liste de ses workflows. Écrits et
+// du catalogue (atelier/gabarits/catalogue/_workflows/<spécialiste>.json), qui contient la liste de ses workflows, et un fichier des
+// workflows partagés entre plusieurs spécialistes (_workflows/_partages.json, sous-lot W2, recopiés sous chacun). Écrits et
 // relus par MEGGA, livrés avec le code : jamais le texte d'un fournisseur ni d'un modèle, jamais enregistrés à la volée.
 //
 // La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à quatre entrées : « mapping » (une correspondance),
@@ -15,6 +16,7 @@
 // (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
+import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
 import { gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
@@ -324,10 +326,41 @@ export const FICHIERS: Record<string, unknown> = {
   "finance-bookkeeper-controller": relanceFacture,
 };
 
-/** Tous les workflows livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer, jamais en silence. */
-export function charger(fichiers: Record<string, unknown>): Map<string, Graphe> {
+/**
+ * Les workflows partagés (W2) : un workflow écrit une fois (_workflows/_partages.json), rattaché à plusieurs spécialistes.
+ * Chaque entrée : son nom, la liste de ses spécialistes, et le workflow sans identifiant ni spécialiste. Il est recopié
+ * sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment), puis chaque copie est vérifiée comme un workflow d'un
+ * fichier de spécialiste : l'identifiant reste unique, le lancement et les droits ne changent pas.
+ */
+export function deplier(contenu: unknown): Record<string, Graphe[]> {
+  if (!Array.isArray(contenu)) throw new WorkflowInvalide("partagés : une liste attendue");
+  const parSpecialiste: Record<string, Graphe[]> = Object.create(null);
+  const noms = new Set<string>();
+  for (const x of contenu) {
+    if (!objet(x) || !clesExactes(x, ["nom", "specialistes", "workflow"]) || !nomSur(x.nom) || noms.has(x.nom)) throw new WorkflowInvalide("partagés : entrée invalide");
+    noms.add(x.nom);
+    const specs = x.specialistes;
+    if (!Array.isArray(specs) || !specs.length || specs.some((s, i) => !nomSur(s) || specs.indexOf(s) !== i)) throw new WorkflowInvalide(`${x.nom} : spécialistes invalides`);
+    const w = x.workflow;
+    if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) throw new WorkflowInvalide(`${x.nom} : workflow invalide`);
+    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
+    for (const s of specs as string[]) {
+      // Une copie par spécialiste : aucune ne partage d'objet avec une autre.
+      const copie = structuredClone({ ...w, id: `${s}.${x.nom}`, metadata: { specialiste: s, ...w.metadata } });
+      (parSpecialiste[s] ??= []).push(copie as unknown as Graphe);
+    }
+  }
+  return parSpecialiste;
+}
+
+/**
+ * Tous les workflows livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer, jamais en silence. Les
+ * partagés passent par le même contrôle que les fichiers des spécialistes (lireFichier) ; un identifiant repris est refusé.
+ */
+export function charger(fichiers: Record<string, unknown>, partages: unknown = []): Map<string, Graphe> {
   const tous = new Map<string, Graphe>();
-  for (const [nom, contenu] of Object.entries(fichiers))
+  const sources = [...Object.entries(fichiers), ...Object.entries(deplier(partages))];
+  for (const [nom, contenu] of sources)
     for (const g of lireFichier(nom, contenu)) {
       if (tous.has(g.id)) throw new WorkflowInvalide(`${g.id} : identifiant repris`);
       tous.set(g.id, g);
@@ -335,7 +368,16 @@ export function charger(fichiers: Record<string, unknown>): Map<string, Graphe> 
   return tous;
 }
 
-export const WORKFLOWS = charger(FICHIERS);
+/** Les workflows partagés livrés, tels quels. */
+export const PARTAGES: unknown = partages;
+
+export const WORKFLOWS = charger(FICHIERS, PARTAGES);
+
+/** Le nom partagé d'un workflow (« <spécialiste>.<nom> » d'une entrée de _partages.json), ou son identifiant. */
+export const nomPartage = (g: Graphe): string => {
+  const nom = g.id.slice(g.metadata.specialiste.length + 1);
+  return Array.isArray(PARTAGES) && PARTAGES.some((x) => objet(x) && x.nom === nom && Array.isArray(x.specialistes) && x.specialistes.includes(g.metadata.specialiste)) ? nom : g.id;
+};
 
 export function workflowDe(id: string): Graphe | null {
   return WORKFLOWS.get(id) ?? null;

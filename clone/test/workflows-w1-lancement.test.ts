@@ -252,7 +252,8 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
       }),
       { id: AUTRE },
     );
-    expect(enums.clone?.sort()).toEqual([AUTRE, ID].sort());
+    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts.
+    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual([AUTRE, ID].sort());
     expect(enums.margaux).toBeNull();
     expect(enums.paul).toEqual([ID]);
     expect(enums.lea).toBeNull();

@@ -70,10 +70,12 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
   it("chaque fichier du dossier est livré, accepté et rangé sous son spécialiste", () => {
     // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
     const dossier = import.meta.glob("../../atelier/gabarits/catalogue/_workflows/*.json", { eager: true, import: "default" }) as Record<string, unknown>;
-    const noms = Object.keys(dossier).map((c) => c.split("/").at(-1)!.replace(/\.json$/, ""));
+    // Le fichier des workflows partagés (W2) est lu à part (commun/workflows.ts, deplier) : workflows-w2.test.ts.
+    const fichiers = Object.entries(dossier).filter(([c]) => !c.endsWith("/_partages.json"));
+    const noms = fichiers.map(([c]) => c.split("/").at(-1)!.replace(/\.json$/, ""));
     expect(noms.sort()).toEqual(Object.keys(FICHIERS).sort());
-    for (const [chemin, contenu] of Object.entries(dossier)) expect(lireFichier(chemin.split("/").at(-1)!.replace(/\.json$/, ""), contenu).length).toBeGreaterThan(0);
-    expect([...WORKFLOWS.keys()]).toEqual([ID]);
+    for (const [chemin, contenu] of fichiers) expect(lireFichier(chemin.split("/").at(-1)!.replace(/\.json$/, ""), contenu).length).toBeGreaterThan(0);
+    expect([...WORKFLOWS.keys()].filter((k) => k.startsWith("finance-bookkeeper-controller."))).toEqual([ID]);
   });
 
   it("un outil hors de la liste, un agent inconnu, une entrée non permise, un champ de plus ou une source autre que MEGGA sont refusés", () => {
