@@ -11,6 +11,11 @@ export interface OutilTiers {
   schema: Record<string, unknown>;
   /** Les annotations MCP (indications du serveur, jamais une garantie). */
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
+  /**
+   * La marque « important » du fournisseur de connexions (sous-lot 26.2), lue de façon tolérante : son nom exact est à vérifier
+   * en 26.0. Elle choisit seulement les outils montrés en premier ; jamais le genre, jamais le plancher.
+   */
+  important?: boolean;
 }
 
 /** Un serveur du catalogue de MEGGA : un nom à montrer, une adresse, et le genre de ses outils quand MEGGA le connaît. */

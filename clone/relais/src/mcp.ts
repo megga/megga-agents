@@ -8,7 +8,8 @@ import { CATALOGUE, CATALOGUE_ESSAI, type OutilTiers, type ReponseTiers } from "
 const DELAI = 15_000;
 /** Une réponse plus grande est refusée : un serveur ne remplit pas la mémoire du relais. */
 const REPONSE_MAX = 1_000_000;
-const OUTILS_MAX = 100;
+/** Les outils gardés d'un serveur, au plus (sous-lot 26.2), comme pour une application. */
+const OUTILS_MAX = 1000;
 const TEXTE_MAX = 20_000;
 const VERSION_MCP = "2025-06-18";
 
@@ -178,19 +179,22 @@ function profond(v: unknown, limite: number): boolean {
 
 const texteBorne = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
-export async function listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[] }> {
+export async function listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[]; ecart?: number }> {
   const s = new Session(adresseServeur(d.url), d.jeton);
   await s.ouvrir();
-  const outils: OutilTiers[] = [];
+  let outils: OutilTiers[] = [];
   let curseur: string | undefined;
   const vus = new Set<string>();
   // Cinq pages au plus : un serveur ne déroule pas une liste sans fin.
-  for (let page = 0; page < 5 && outils.length < OUTILS_MAX; page++) {
+  for (let page = 0; page < 5; page++) {
     const r = (await s.demander("tools/list", curseur ? { cursor: curseur } : {})) as { tools?: unknown[]; nextCursor?: unknown };
     // Une page qui ne redonne que des noms déjà lus (un serveur qui tourne en rond) : la lecture s'arrête. Une page vide, ou
     // dont les outils sont écartés, ne l'arrête pas.
     const noms = (Array.isArray(r?.tools) ? r.tools : []).map((o) => (o as { name?: unknown })?.name).filter((n): n is string => typeof n === "string" && !!n);
-    if (noms.length && noms.every((n) => vus.has(n))) break;
+    if (noms.length && noms.every((n) => vus.has(n))) {
+      curseur = undefined;
+      break;
+    }
     for (const n of noms) vus.add(n);
     for (const o of Array.isArray(r?.tools) ? r.tools : []) {
       const x = o as { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: unknown };
@@ -203,12 +207,16 @@ export async function listerOutilsTiers(d: { url: string; jeton?: string }): Pro
         schema: x.inputSchema && typeof x.inputSchema === "object" && !Array.isArray(x.inputSchema) ? (x.inputSchema as Record<string, unknown>) : { type: "object" },
         annotations: { ...indice("readOnlyHint"), ...indice("destructiveHint"), ...indice("idempotentHint"), ...indice("openWorldHint") },
       });
-      if (outils.length >= OUTILS_MAX) break;
     }
     curseur = typeof r?.nextCursor === "string" && r.nextCursor ? r.nextCursor : undefined;
     if (!curseur) break;
   }
-  return { outils };
+  // Les 1 000 premiers dans l'ordre de leur nom (sous-lot 26.2) : la même liste, la même coupe. L'écart est rendu en nombre
+  // (une page de plus restée à lire compte pour un).
+  outils.sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
+  const ecart = Math.max(0, outils.length - OUTILS_MAX) + (curseur ? 1 : 0);
+  outils = outils.slice(0, OUTILS_MAX);
+  return { outils, ...(ecart ? { ecart } : {}) };
 }
 
 export async function appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }): Promise<ReponseTiers> {

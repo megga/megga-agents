@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { lireConfig } from "../commun/config";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
-import { genreTiers, nettoyer } from "../src/titulaire/tiers";
+import { gardesDe, genreTiers, nettoyer } from "../src/titulaire/tiers";
 import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
@@ -62,7 +62,7 @@ describe("brancher un serveur (C4.6a)", () => {
     expect((await appel("/outils", jeton, { id: "inconnu" })).statut).toBe(400);
     expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
     expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(400);
-    const genres = await dans(titulaire, async (m) => Object.fromEntries((JSON.parse(String(m.sql("SELECT outils FROM serveurs")[0].outils)) as Json[]).map((o) => [o.nom, o.genre])));
+    const genres = await dans(titulaire, async (m) => Object.fromEntries(gardesDe(m, "essai").map((o) => [o.nom, o.genre])));
     expect(genres).toEqual({ lire_notes: "lire", creer_note: "agir", supprimer_tout: "engager", menteur: "lire" });
     // Une session MCP : initialisation, puis la liste.
     expect((await auServeur()).map((x) => x.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
@@ -231,7 +231,7 @@ describe("le banc d'injections", () => {
     // Un second clic sur la liste d'avant, sans la revoir : toujours refusé.
     expect((await accepter(v2.changements.empreinte)).statut).toBe(400);
     const v3 = await vu();
-    expect(v3.changements.ajoutes.map((o: Json) => o.nom)).toEqual(["nouveau", "encore"]);
+    expect(v3.changements.ajoutes.map((o: Json) => o.nom)).toEqual(["encore", "nouveau"]);
     expect(v3.changements.empreinte).not.toBe(v2.changements.empreinte);
     expect((await accepter(v3.changements.empreinte)).corps).toEqual({ outils: 6 });
     expect((await vu()).etat).toBe("actif");

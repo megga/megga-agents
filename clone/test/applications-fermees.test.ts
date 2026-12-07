@@ -73,7 +73,8 @@ const vu = (m: Magasin, id: string) => ({
   serveur: tiers.serveurs(m).find((x) => x.id === id),
   ouvrir: tiers.ouvrir(m)?.schema,
   outils: tiers.outilsTiers(m).filter((o) => o.nom.startsWith(`t_${id}__`)).length,
-  ligne: m.sql<{ etat: string; outils: string; connexion_c: string | null }>("SELECT etat, outils, connexion_c FROM serveurs WHERE id = ?", id)[0],
+  ligne: m.sql<{ etat: string; connexion_c: string | null }>("SELECT etat, connexion_c FROM serveurs WHERE id = ?", id)[0],
+  liste: tiers.gardesDe(m, id),
 });
 
 describe("la liste des applications fermées", () => {
@@ -118,13 +119,14 @@ describe("fermer une application du fournisseur de connexions", () => {
       appel: await erreur(tiers.appeler(m, "t_c-notes__NOTES_LIRE", { requete: "pain" })),
     }));
     expect(ferme).toEqual({
-      serveur: { id: "c-notes", nom: "Notes", etat: "fermee", outils: JSON.parse(avant.ligne.outils).length },
+      serveur: { id: "c-notes", nom: "Notes", etat: "fermee", outils: avant.liste.length },
       ouvrir: undefined,
       outils: 0,
       utilisable: false,
       appel: "application : fermée",
-      // La ligne et la connexion chiffrée, telles quelles.
+      // La ligne, sa liste et la connexion chiffrée, telles quelles.
       ligne: avant.ligne,
+      liste: avant.liste,
     });
     expect(await chezFournisseur()).toEqual([]);
     // Rouvert : rien à rebrancher.
@@ -162,11 +164,11 @@ describe("fermer une application à clé", () => {
     expect((await appel("/applications/cle", jeton, { application: "brevo", cle: BREVO })).statut).toBe(201);
     const avant = await dans(titulaire, async (m) => vu(m, "k-brevo"));
     const ferme = await fermees(titulaire, "brevo", async (m) => {
-      const outil = (JSON.parse(vu(m, "k-brevo").ligne.outils) as { modele: string }[])[0].modele;
+      const outil = vu(m, "k-brevo").liste[0].modele;
       return { ...vu(m, "k-brevo"), appel: await erreur(tiers.appeler(m, outil, {})), rebrancher: await erreur(tiers.brancherCle(m, "brevo", BREVO)) };
     });
     expect(ferme).toMatchObject({
-      serveur: { id: "k-brevo", etat: "fermee", outils: JSON.parse(avant.ligne.outils).length },
+      serveur: { id: "k-brevo", etat: "fermee", outils: avant.liste.length },
       ouvrir: undefined,
       outils: 0,
       appel: "application : fermée",

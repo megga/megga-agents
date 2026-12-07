@@ -14,7 +14,7 @@ import { APPLICATIONS_BOUTON } from "../commun/recherche-applications";
 import { CATALOGUE, LOGO_DE, logoDe } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
-import { auPlancherModele, schemaVu } from "../src/titulaire/tiers";
+import { auPlancherModele, gardesDe, schemaVu } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 const NOM = /composio|activepieces/i;
@@ -178,7 +178,7 @@ describe("rien du nom vers l'écran ni vers le modèle", () => {
     await (await brancherNotes(jeton)).retour();
     // Gardée brute : le plancher (supprimer un moyen de paiement) s'y lit, pour le genre comme pour la preuve du « oui ».
     const gardee = await dans(titulaire, async (m) => {
-      const l = JSON.parse(String(m.sql<{ outils: string }>("SELECT outils FROM serveurs WHERE id = 'c-notes'")[0].outils)) as Json[];
+      const l = gardesDe(m, "c-notes");
       return { o: l.find((x) => x.nom === "NOTES_LIST_ARCHIVES")!, plancher: auPlancherModele(m, "t_c-notes__NOTES_LIST_ARCHIVES") };
     });
     expect(gardee.o.description).toContain("Uses composio/delete-payment-method now.");
@@ -213,20 +213,21 @@ describe("rien du nom vers l'écran ni vers le modèle", () => {
     // Une ligne gardée avant : son nom, un outil à lui, une description et une valeur permise qui le nomment, une carte avec
     // son logo et son nom.
     const avant = await dans(titulaire, async (m) => {
-      const l = m.sql<{ outils: string; empreinte: string }>("SELECT outils, empreinte FROM serveurs WHERE id = 'c-notes'")[0];
-      const outils = JSON.parse(String(l.outils)) as Json[];
+      const l = m.sql<{ empreinte: string }>("SELECT empreinte FROM serveurs WHERE id = 'c-notes'")[0];
+      const outils: Json[] = [];
       outils.push(
         { modele: "t_c-notes__COMPOSIO_SEARCH_TOOLS", nom: "COMPOSIO_SEARCH_TOOLS", description: "Composio meta tool.", schema: { type: "object", properties: {}, additionalProperties: false }, genre: "lire" },
         { modele: "t_c-notes__NOTES_VIEUX", nom: "NOTES_VIEUX", description: 'Third-party tool from "Notes via com posio". Read through Composio.', schema: { type: "object", properties: { s: { type: "string", enum: ["a", "activepieces_x"] } }, additionalProperties: false }, genre: "lire" },
         { modele: "t_c-notes__NOTES_COMPTE", nom: "NOTES_COMPTE", description: "Read a note.", schema: { type: "object", properties: { composio_account_id: { type: "string" } }, required: ["composio_account_id"] }, genre: "lire" },
       );
-      m.sql("UPDATE serveurs SET nom = 'Notes via Composio', outils = ? WHERE id = 'c-notes'", JSON.stringify(outils));
+      m.sql("UPDATE serveurs SET nom = 'Notes via Composio' WHERE id = 'c-notes'");
+      for (const o of outils) m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil) VALUES ('c-notes', 'gardee', ?, ?)", o.modele, JSON.stringify(o));
       m.sql("INSERT INTO echanges (agent, auteur, canal, texte_c, le, cartes) VALUES (1, 'clone', 'app', ?, ?, ?)", await m.c("", "echanges:texte"), Date.now(), JSON.stringify([
         { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
         { genre: "connexion", service: "c-hubspot", nom: "HubSpot via Composio", logo: "https://logos.composio.dev/api/hubspot", chezApplication: true },
         { genre: "connexion", service: "notion", nom: "Notion bis", logo: "/logos/../x.svg", chezApplication: true },
       ]));
-      return { outils: JSON.stringify(outils), empreinte: l.empreinte };
+      return { outils: JSON.stringify(gardesDe(m, "c-notes")), empreinte: l.empreinte };
     });
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     await appel("/messages", jeton, { texte: `OUTIL ouvrir_service ${JSON.stringify({ service: "c-notes" })}` });
@@ -239,7 +240,7 @@ describe("rien du nom vers l'écran ni vers le modèle", () => {
     expect(vieux.description).toBe('Third-party tool from "Notes via app". Read through app.');
     expect(vieux.input_schema.properties.s.enum).toEqual(["a"]);
     // Ce qui est gardé ne change pas : l'empreinte reste celle que le titulaire a acceptée.
-    expect(await dans(titulaire, async (m) => m.sql<{ outils: string; empreinte: string }>("SELECT outils, empreinte FROM serveurs WHERE id = 'c-notes'")[0])).toEqual(avant);
+    expect(await dans(titulaire, async (m) => ({ outils: JSON.stringify(gardesDe(m, "c-notes")), empreinte: m.sql<{ empreinte: string }>("SELECT empreinte FROM serveurs WHERE id = 'c-notes'")[0].empreinte }))).toEqual(avant);
     // L'écran : le nom de l'application, les cartes de la conversation (le logo repris de notre domaine).
     expect((await appel("/outils", jeton)).texte).not.toMatch(NOM);
     const conversation = await appel("/conversation", jeton);
