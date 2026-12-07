@@ -56,6 +56,36 @@ export const TA = {
   reglages: "Réglages",
   sousPages: "Pages de la section",
   retourClients: "Clients",
+  // La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026), mot pour mot : deux groupes, la recherche en tête, le
+  // compte et la bascule du thème en bas
+  railConsole: "La console",
+  entreprises: "Entreprises",
+  clones: "Clones",
+  groupeMegga: "MEGGA",
+  chercher: "Chercher",
+  raccourciChercher: "⌘K",
+  menu: "Menu",
+  replierBarre: "Replier la barre",
+  deplierBarre: "Déplier la barre",
+  versThemeClair: "Thème clair",
+  versThemeSombre: "Thème sombre",
+  // La recherche (toile, K-Recherche)
+  fermerRecherche: "Fermer la recherche",
+  // Les pièces partagées des écrans (toile : .ke-voile, .ko-fond des Filtres, .ke-pages)
+  fermerDossier: "Fermer le dossier",
+  fermerFiltres: "Fermer les filtres",
+  pages: "Pages",
+  aucunResultatRecherche: "Aucun résultat.",
+  // La coquille (toile, Coquille) : l'erreur d'une page
+  souciSurvenu: "Un souci est survenu.",
+  reessayer: "Réessayer",
+  // Les pièces partagées des écrans (toile, console.css : .ke-pages, Filtres, le toast qui garde « Annuler »)
+  precedente: "Précédente",
+  suivante: "Suivante",
+  pageNSurN: (page: number, pages: number) => `${page} sur ${pages}`,
+  filtres: "Filtres",
+  effacer: "Effacer",
+  appliquer: "Appliquer",
 
   // La page d'une invitation
   invitationTitre: "Rejoindre l'admin",
@@ -173,6 +203,17 @@ export const TA = {
   leA: (jour: string, heure: string) => `le ${jour} à ${heure}`,
   versionN: (n: string) => `version ${n}`,
   retourJournal: "Journal",
+  // L'onglet Moteur du journal (toile, Journal.dc.html)
+  vuesJournal: { equipe: "Équipe", moteur: "Moteur" } as Record<string, string>,
+  genresMoteur: { installations: "Installations", base: "Base", envois: "Envois" } as Record<string, string>,
+  genreMoteurSeul: { installations: "Installation", base: "Base", envois: "Envois" } as Record<string, string>,
+  expireCourt: "Expiré",
+  envoiRefuse: "Envoi refusé",
+  ordreN2: (n: string) => `Ordre ${n}`,
+  aucuneEntreprise: "Aucune entreprise",
+  lAtelier: "L'atelier",
+  deposeParA: (heure: string, qui: string) => `${heure}, par ${qui}`,
+  moteurIncomplet: "Une partie du journal ne s'est pas lue.",
 
   // L'équipe en Dossiers (toile Console MEGGA, C-Equipe, lot D4)
   retourEquipe: "Équipe",
@@ -228,6 +269,9 @@ export const TA = {
     "accueil.brancher": "Connecter un outil, depuis l'espace du client",
     "accueil.stripe": "Ouvrir le paiement, depuis l'espace du client",
     "clients.pays": "Changer le pays d'un client",
+    "clients.fiche": "Changer l'identité d'un client", // nouveau, à valider par Julien
+    "clients.logo": "Changer le logo d'un client", // nouveau, à valider par Julien
+    "clients.logoSupprime": "Supprimer le logo d'un client", // nouveau, à valider par Julien
     "forfaits.regler": "Changer les forfaits",
     "abonnement.regler": "Régler un abonnement",
     "abonnement.retirer": "Retirer un abonnement",
@@ -251,16 +295,20 @@ export const TA = {
     "parrainage.regler": "Régler le parrainage des entreprises",
     "parrainage.refuser": "Refuser le parrainage d'une entreprise",
     "parrainage.code": "Suspendre ou rétablir le code de parrainage d'une entreprise",
+    "parrainage.rattacher": "Rattacher une entreprise à son parrain", // nouveau, à valider par Julien
     "clones.parrainage_refuse": "Refuser le parrainage d'un clone",
     "clones.parrainage_code": "Suspendre ou rétablir le code de parrainage d'un clone",
     "accueil.parrainage_code": "Nouveau code de parrainage, depuis l'espace du client",
     "accueil.parrain": "Code d'un parrain saisi, depuis l'espace du client",
     "clones.cherche": "Chercher un titulaire",
+    "clones.liste": "Chercher dans la grille des clones",
     "comptes.sansDoubleAuthentification": "Retirer la double authentification d'un compte",
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",
     "compte.nom": "Changer son nom",
     "compte.motDePasse": "Changer son mot de passe",
+    "compte.courriel": "Changer son e-mail", // nouveau
+    "compte.preuveFermee": "Session fermée après 5 codes faux", // nouveau, validé par Julien le 06.12.2026
     "compte.autresAppareils": "Déconnecter ses autres appareils",
     "compte.doubleAuthentification": "Activer sa double authentification",
     "compte.sansDoubleAuthentification": "Retirer sa double authentification",
@@ -586,7 +634,6 @@ export const TA = {
   aucuneDestination: "Aucune destination : rien n'est envoyé.",
   videRegles: "Aucune règle.",
   videDestinations: "Aucune destination.",
-  reglesProposees: "Règles proposées, pas encore enregistrées.",
   reglesEnregistrees: "Règles enregistrées.",
   confirmerRegles: "Enregistrer ces règles ?",
   confirmerDestination: "Ajouter cette destination ?",
@@ -612,8 +659,7 @@ export const TA = {
   tarifEn: (devise: string) => `Tarif en ${devise}`,
   montant: (n: number) => MONTANT.format(n),
   montantEn: (n: number, devise: string) => `${MONTANT.format(n)} ${devise}`,
-  /** Un poste des coûts : un modèle par son identifiant, la voix et l'écoute dites en clair. */
-  nomPoste: (poste: string) => (poste === "ecoute" ? "écoute" : poste),
+  /** Le bandeau des postes vus sans tarif (Raisonnement, Rapide, Voix, Écoute), jamais un modèle. */
   sansTarif: (postes: string) => `Sans tarif, donc pas compté : ${postes}.`,
   aucunPoste: "Rien de compté sur la période.",
   coutsIllisibles: (clients: string) => `Coûts illisibles, absents du total : ${clients}.`,
@@ -669,7 +715,6 @@ export const TA = {
   dApresModele: "Un modèle par métier",
   changements: "Les changements",
   exempleChangements: '{"ton": "chaleureux"}',
-  changementsAide: "Un objet JSON : chaque clé est un réglage. Dans modeles, voix, whatsapp, roles et gestion, les changements se fusionnent clé par clé ; ailleurs, la valeur remplace l'ancienne.",
   reglagesSimples: (champs: string) => `Vous réglez seulement : ${champs}. La voix se donne par son identifiant.`,
   dApresVersion: (n: number) => `D'après la version ${n}, la dernière.`,
   dApresEnService: (n: number) => `D'après la version ${n}, en service.`,
@@ -908,6 +953,9 @@ export const TA = {
   // Mon compte (la photo, le nom, le mot de passe, les appareils connectés)
   photoInvalide: "Cette photo n'est pas une image WebP, JPEG ou PNG.",
   photoTropLourde: "Cette photo dépasse 200 Ko.",
+  // Le logo d'une entreprise (page Identité) : nouveaux, à valider par Julien.
+  logoInvalide: "Ce logo n'est pas une image WebP, JPEG ou PNG.",
+  logoTropLourd: "Ce logo dépasse 512 Ko.",
   nomCompteManquant: "Donnez un nom, en 80 caractères au plus.",
   ancienMotDePasseManquant: "Donnez votre mot de passe actuel.",
   ancienMotDePasseFaux: "Le mot de passe actuel ne correspond pas.",
@@ -956,6 +1004,7 @@ export const TA = {
   motDePasseChoisiLe: (jour: string) => `Choisi le ${jour}`,
   parApplication: "Par application",
   active: "Active",
+  inactive: "Inactive",
   plusDeGestes: "Plus de gestes",
   /** Deux clés d'accès au même nom (posées depuis le même navigateur) : chacune avec le jour où elle a été ajoutée. */
   cleDu: (nom: string, jour: string) => `${nom} du ${jour}`,
@@ -986,6 +1035,14 @@ export const TA = {
   genreEtAdresse: (genre: string, adresse: string) => `${genre}, ${adresse}`,
   nouvelleDestination: "Nouvelle destination",
   ajouter: "Ajouter",
+  // Les toasts d'après un geste et les mots des fenêtres des Réglages (toile Console MEGGA, Reglages.dc.html, 06.12.2026)
+  zoom: "Zoom", // repris du logiciel du clone (TC.agents.zoom)
+  courrielChange: "E-mail changé.", // nouveau, validé par Julien le 06.12.2026
+  cleSupprimee: "Clé d'accès supprimée.", // nouveau, validé par Julien le 06.12.2026
+  regleSupprimee: "Règle supprimée.", // nouveau, validé par Julien le 06.12.2026
+  destinationAjoutee: "Destination ajoutée.", // nouveau, validé par Julien le 06.12.2026
+  destinationRetiree: "Destination retirée.", // nouveau, validé par Julien le 06.12.2026
+  cleSignatureCourte: "Clé de signature", // nouveau, validé par Julien le 06.12.2026
 
   // Le dossier d'un client, onglets Accès et Installation (lot D5) : ses comptes, ses jetons, ses clés, son pays, son installation
   gestesPour: (nom: string) => `Gestes pour ${nom}`,
@@ -1017,6 +1074,29 @@ export const TA = {
   majLeA: (quand: string) => `mis à jour le ${quand}`,
   expireLeA: (quand: string) => `expire le ${quand}`,
   ordreN: (n: string) => `ordre ${n}`,
+
+  // Un envoi refusé par Meta (toile, Meta-Refus.dc.html) : la seule table des codes, pour le Suivi d'une entreprise et le
+  // Journal (Moteur, Envois). Un code absent montre le message de Meta tel quel.
+  codesMeta: {
+    "131047": ["La personne n'a pas écrit depuis plus de 24 heures : seul un modèle approuvé peut partir.", "Envoyer un modèle approuvé, ou attendre qu'elle écrive."],
+    "131026": ["Le message n'a pas pu être remis : numéro sans WhatsApp, application trop ancienne ou conditions de WhatsApp pas acceptées.", "Vérifier le numéro avec l'entreprise."],
+    "131049": ["Meta a retenu ce message marketing : la personne en a reçu trop ces derniers temps.", "Espacer les messages marketing, puis réessayer plus tard."],
+    "131050": ["La personne a refusé les messages marketing de l'entreprise.", "Ne plus lui envoyer de modèle marketing."],
+    "130472": ["Le numéro fait partie d'un essai de Meta qui bloque les modèles marketing.", "Rien : l'essai dépend de Meta."],
+    "131031": ["Meta a verrouillé le compte WhatsApp Business de l'entreprise.", "L'entreprise lève le blocage avec Meta ; plus rien ne part d'ici là."],
+    "131042": ["Le moyen de paiement du compte WhatsApp Business manque ou a été refusé.", "L'entreprise met à jour son paiement chez Meta."],
+    "368": ["Meta bloque le numéro pour un temps, pour non-respect de ses règles.", "Attendre la fin du blocage et relire les derniers messages envoyés."],
+  } as Record<string, readonly [string, string]>,
+  code: "Code",
+  aFaire: "À faire",
+  messageDeMeta: "Message de Meta",
+  codeFois: (code: string, n: number) => `Code ${code}${n > 1 ? `, ${NOMBRE.format(n)} fois` : ""}`,
+  cause: "Cause",
+  fermerCause: "Fermer la cause",
+  voirCauseDe: (quoi: string) => `Voir la cause\u00a0: ${quoi}`,
+  fermerCauseDe: (quoi: string) => `Fermer la cause\u00a0: ${quoi}`,
+  voirCauseEtAutres: (quoi: string, n: number) => `Voir la cause\u00a0: ${quoi}, et ${NOMBRE.format(n)} ${n > 1 ? "autres alertes" : "autre alerte"}`,
+  aucunMessage: "Aucun message",
 
   // L'atelier (le moteur)
   moteurNonBranche: "Le moteur n'est pas branché à cette console.",

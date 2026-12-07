@@ -415,3 +415,22 @@ describe("les limites", () => {
     expect(erreurs).toEqual(Array(8).fill("adresse du serveur invalide"));
   });
 });
+
+describe("la lecture bornée du relais (sous-lot 26.0b)", () => {
+  afterEach(() => version(1));
+
+  it("une réponse d'un serveur MCP au-delà de 1 Mo, annoncée ou en flux sans longueur : refusée ; un appel d'outil reste incertain", async () => {
+    const { titulaire } = await inscrire("c46-geant@exemple.fr");
+    const url = "https://outils.example/mcp";
+    for (const geant of ["annonce", "flux"]) {
+      await env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: 1, geant }) });
+      const vu = await dans(titulaire, async (m) => ({
+        liste: await m.env.RELAIS.listerOutilsTiers({ url }).then(() => "", (e: Error) => e.message),
+        appel: await m.env.RELAIS.appelerOutilTiers({ url, outil: "lire_notes", arguments: {} }).then(() => "", (e: Error) => e.message),
+      }));
+      expect(vu, geant).toEqual({ liste: "réponse du serveur trop grande", appel: "incertain : le serveur d'outils n'a pas répondu clairement" });
+    }
+    await version(1);
+    expect((await dans(titulaire, async (m) => m.env.RELAIS.listerOutilsTiers({ url }))).outils.length).toBeGreaterThan(0);
+  });
+});

@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EcranUtilisation } from "@/app/clone/(logiciel)/utilisation/ecran";
-import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, joursDe, MAX_COULEURS, minutesRendues, nb, utilisationDe, vueDe } from "@/lib/clone-utilisation";
+import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, joursDe, LOGOS, MAX_COULEURS, minutesRendues, nb, utilisationDe, vueDe } from "@/lib/clone-utilisation";
 import { TC } from "@/lib/textes-clone";
 
 // La page Utilisation (docs/clone-agent/25) : ce que la porte rend (GET /utilisation) relu champ par champ, les jours de la
@@ -24,9 +25,10 @@ const PORTE = {
   services: [
     { id: "conversation", nom: "Conversations", credits: 3 },
     { id: "gmail", nom: "Gmail", credits: 4 },
-    { id: "c-notion", nom: "Notion", credits: 5, logo: "https://logos.composio.dev/api/notion" },
+    { id: "c-notion", nom: "Notion", credits: 5, logo: "/logos/notion.svg" },
     { id: "google_agenda", nom: "Agenda Google", credits: 0 },
     { id: "x", nom: "Piège", credits: 2, logo: "https://pirate.example/logo.png" },
+    { id: "c-hubspot", nom: "HubSpot", credits: 1, logo: "https://logos.composio.dev/api/hubspot" },
     { id: "../etc", nom: "Chemin", credits: 3 },
   ],
   agents: [{ id: "clone", nom: "Zephi", credits: 12 }],
@@ -43,12 +45,13 @@ describe("ce que la porte rend", () => {
       { jour: "2026-11-24", credits: 7, services: { gmail: 4, conversation: 3 }, agents: { clone: 7 } },
     ]);
     expect(u.services).toEqual([
-      { id: "c-notion", nom: "Notion", credits: 5, logo: "https://logos.composio.dev/api/notion" },
+      { id: "c-notion", nom: "Notion", credits: 5, logo: "/logos/notion.svg" },
       // Les comptes directs : leur nom de la console, leur logo officiel.
-      { id: "gmail", nom: "Gmail", credits: 4, logo: "https://logos.composio.dev/api/gmail" },
+      { id: "gmail", nom: "Gmail", credits: 4, logo: "/logos/gmail.svg" },
       { id: "conversation", nom: "Conversations", credits: 3 },
-      // Un logo d'ailleurs n'arrive jamais au navigateur.
+      // Un logo d'ailleurs n'arrive jamais au navigateur, l'ancienne adresse du fournisseur non plus (sous-lot 26.1).
       { id: "x", nom: "Piège", credits: 2 },
+      { id: "c-hubspot", nom: "HubSpot", credits: 1 },
     ]);
     expect(u.agents).toEqual([{ id: "clone", nom: "Zephi", credits: 12 }]);
   });
@@ -79,6 +82,15 @@ describe("ce que la porte rend", () => {
     const { lignes } = vueDe(u, "applications");
     expect(lignes.map((l) => l.parJour[1])).toEqual([2, 0, 1, 0]);
     expect(lignes.every((l) => /^#[0-9A-F]{6}$/.test(l.couleur))).toBe(true);
+  });
+});
+
+describe("les logos des comptes directs (sous-lot 26.1)", () => {
+  it("copiés dans public/logos, servis depuis notre domaine", () => {
+    for (const chemin of Object.values(LOGOS)) {
+      expect(chemin).toMatch(/^\/logos\/[a-z0-9_]+\.svg$/);
+      expect(existsSync(new URL(`../public${chemin}`, import.meta.url))).toBe(true);
+    }
   });
 });
 
@@ -168,7 +180,8 @@ describe("l'écran", () => {
     expect(h.match(/aria-label="[^"]+ crédits?"/g) ?? []).toHaveLength(27);
     expect(h).toContain(`aria-label="${dateLongue("2026-11-24")}, ${U.credits("7")}"`);
     expect(h).toContain("Notion");
-    expect(h).toContain("https://logos.composio.dev/api/gmail");
+    expect(h).toContain("/logos/gmail.svg");
+    expect(h).not.toMatch(/composio/i);
     expect(h).not.toContain(`aria-label="${U.repartition}"`);
   });
 

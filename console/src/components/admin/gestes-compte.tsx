@@ -17,7 +17,8 @@ export type GestesSurCompte = { id: string; nom: string; suspendu: boolean; sess
 
 const compte = (id: string) => `/api/admin/comptes/${encodeURIComponent(id)}`;
 
-export function MenuCompte({ c }: { c: GestesSurCompte }) {
+/** apres : les gestes de l'écran qui montre le compte (Retirer de l'équipe), au bout du même « … », sous un trait. */
+export function MenuCompte({ c, apres = [] }: { c: GestesSurCompte; apres?: ElementMenu[] }) {
   const { router } = useGeste();
   const { demander, fenetre } = useDemande();
   const [message, setMessage] = useState<{ texte: string; classe: string } | null>(null);
@@ -45,6 +46,7 @@ export function MenuCompte({ c }: { c: GestesSurCompte }) {
   if (c.deuxFacteurs) elements.push({ texte: TS.retirerDoubleAuthentification, faire: () => demander(TS.retirerPour(c.nom), TS.retirer, () => void agir(`${compte(c.id)}/double-authentification`, "DELETE")) });
   if (c.main && c.suspendu) elements.push({ texte: TA.reactiver, separe: elements.length > 0, faire: () => demander(TA.reactiverTitre(c.nom), TA.reactiver, () => void agir(`${compte(c.id)}/suspension`, "DELETE")) });
   if (c.main && !c.suspendu) elements.push({ texte: TA.suspendre, rouge: true, separe: elements.length > 0, faire: () => (setMotif(""), setMessage(null), setSuspendre(true)) });
+  apres.forEach((e, i) => elements.push({ ...e, separe: e.separe || (i === 0 && elements.length > 0) }));
 
   async function confirmerSuspension(e: React.FormEvent) {
     e.preventDefault();

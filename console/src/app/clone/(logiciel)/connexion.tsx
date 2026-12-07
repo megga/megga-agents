@@ -23,7 +23,7 @@ function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: bool
       className={`grid flex-none place-items-center overflow-hidden ${grande ? "size-16 rounded-2xl bg-[color-mix(in_srgb,var(--c-texte)_5%,white)]" : "size-10 rounded-[10px] bg-white"}`}
     >
       {carte.logo && !casse ? (
-        // eslint-disable-next-line @next/next/no-img-element -- un logo d'ailleurs, petit, sans optimisation à faire
+        // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
         <img src={carte.logo} alt="" referrerPolicy="no-referrer" className={grande ? "size-9" : "size-7"} onError={() => setCasse(true)} />
       ) : (
         <span aria-hidden="true" className={`font-semibold text-[#121416] ${grande ? "text-[26px]" : "text-[17px]"}`}>

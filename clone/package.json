@@ -5,10 +5,11 @@
   "scripts": {
     "construire-passerelle": "esbuild passerelle/src/index.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/passerelle/index.js --log-level=warning",
     "construire-relais": "esbuild relais/src/index.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/relais/index.js --log-level=warning",
-    "test": "npm run construire-passerelle && npm run construire-relais && vitest run && node --test outils/*.test.mjs",
-    "charge": "npm run construire-passerelle && npm run construire-relais && CHARGE=1 vitest run --silent=false",
+    "construire-applications": "wrangler deploy --dry-run -c applications/a.jsonc --outdir \"$PWD/.essai/applications-a\" && wrangler deploy --dry-run -c applications/b.jsonc --outdir \"$PWD/.essai/applications-b\" && esbuild test/applications-sortie.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/applications-sortie/index.js --log-level=warning",
+    "test": "npm run construire-passerelle && npm run construire-relais && npm run construire-applications && vitest run && node --test outils/*.test.mjs",
+    "charge": "npm run construire-passerelle && npm run construire-relais && npm run construire-applications && CHARGE=1 vitest run --silent=false",
     "typecheck": "tsc --noEmit",
-    "dev": "wrangler dev -c wrangler.jsonc -c passerelle/wrangler.jsonc -c relais/wrangler.jsonc"
+    "dev": "wrangler dev -c wrangler.jsonc -c passerelle/wrangler.jsonc -c relais/wrangler.jsonc -c applications/a.jsonc -c applications/b.jsonc"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.9.0",
@@ -18,10 +19,33 @@
     "wrangler": "4.166.0"
   },
   "dependencies": {
+    "@activepieces/piece-clockify": "0.3.4",
+    "@activepieces/piece-close": "0.3.3",
+    "@activepieces/piece-deepl": "0.3.1",
+    "@activepieces/piece-folk": "0.2.2",
+    "@activepieces/piece-invoiceninja": "0.5.4",
+    "@activepieces/piece-klaviyo": "0.2.4",
+    "@activepieces/piece-mailer-lite": "0.10.4",
+    "@activepieces/piece-odoo": "0.3.5",
+    "@activepieces/piece-sendinblue": "0.6.2",
+    "@activepieces/piece-stripe": "0.9.2",
+    "@activepieces/piece-woocommerce": "0.5.2",
+    "@activepieces/pieces-common": "0.12.5",
+    "@activepieces/pieces-framework": "0.32.0",
     "@anthropic-ai/sdk": "1.12.0",
+    "@notionhq/client": "2.2.14",
+    "@tryfabric/martian": "1.2.4",
+    "dayjs": "1.11.9",
+    "notion-to-md": "3.1.1",
     "unpdf": "2.2.3"
   },
   "overrides": {
-    "ws": "8.23.1"
+    "ws": "8.23.1",
+    "axios": "1.22.0",
+    "zod": "4.6.7",
+    "form-data": "4.0.6",
+    "nanoid": "3.3.20",
+    "deepmerge-ts": "8.0.2",
+    "expr-eval": "npm:expr-eval-fork@3.0.3"
   }
 }

@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* La console de MEGGA (l'admin) : les pièces de la toile Console MEGGA, préfixées ko- (admin.css). */
+@import "./admin.css";
 
 /* Le sombre de la maquette s'appelle « Nuit douce » : data-theme="douce" (posé par le thème, ou par l'appareil). */
 @custom-variant dark (&:is([data-theme="douce"] *));
@@ -170,28 +172,61 @@
   --champ-survol: #d5dfec;
   --trait-plein: #c9d6e6;
   --flottant: #ffffff;
-  --voile: rgba(1, 7, 20, 0.22);
-  --ombre: rgba(10, 30, 70, 0.18);
+  /* Le voile des fenêtres, sans flou et plus sombre (Julien, 02.12.2026) ; le toast d'après un geste (.ko-note). */
+  --voile: rgba(1, 7, 20, 0.36);
+  --ombre: rgba(10, 30, 70, 0.14);
+  --note: #010714;
+  --sur-note: #f7fafe;
+  --jauge: #05379a;
 }
 :root[data-theme="douce"] .dossiers,
 :root[data-theme="douce"].dossiers-actif {
-  --champ-5: #323338;
-  --champ-survol: #323338;
-  --trait-plein: #3a3b41;
-  --flottant: #2a2b30;
-  --voile: rgba(8, 9, 11, 0.38);
+  --champ-5: #2f3135;
+  --champ-survol: #2f3135;
+  --trait-plein: #37393e;
+  --flottant: #232528;
+  --voile: rgba(8, 9, 11, 0.56);
   --ombre: rgba(0, 0, 0, 0.5);
+  --note: #232528;
+  --sur-note: #ecedef;
+  --jauge: #ecedef;
 }
 @theme inline {
   --color-champ-5: var(--champ-5);
   --color-champ-survol: var(--champ-survol);
   --color-trait-plein: var(--trait-plein);
   --color-flottant: var(--flottant);
+  --color-note: var(--note);
+  --color-sur-note: var(--sur-note);
 }
 :root.dossiers-actif [data-slot="dialog-overlay"] {
   background: var(--voile);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/*
+ * Le zoom de la photo (toile, .kr-zoom) : une jauge pleine sans poignée, qui suit le doigt avec un ressort et grossit un peu
+ * quand on la saisit (Julien, 17.11.2026). Le curseur du navigateur, invisible par-dessus, porte le clavier et les lecteurs
+ * d'écran ; le contour clavier se pose sur la jauge.
+ */
+.kr-zoom { position: relative; flex: none; height: 40px; border-radius: 12px; background: var(--champ-5); overflow: hidden; transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.kr-zoom > i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 12px; background: var(--jauge); transition: width 0.34s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.kr-zoom:active { transform: scaleY(1.12); }
+.kr-zoom:active > i { transition: width 0.06s linear; }
+.kr-zoom > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.kr-zoom > input:disabled { cursor: default; }
+.kr-zoom:has(> input:focus-visible) { outline: 2px solid var(--bleu); outline-offset: 2px; }
+/* La photo dans son rond : elle suit le doigt sans retard, et revient en place avec un ressort après le zoom. */
+.kr-recadre > img { transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.kr-recadre.tire > img { transition: none; }
+/* Le toast d'après un geste (toile, .ko-note) : sombre, en bas à droite, il paraît puis s'efface seul. */
+.ko-note { animation: ko-note 2.8s ease both; }
+/* Un geste qui se défait : « Annuler » reste 6 s (toile, .kt). */
+.ko-note.ko-note-annulable { animation-duration: 6s; }
+@keyframes ko-note { 0% { opacity: 0; transform: translateY(8px); } 10%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .kr-zoom, .kr-zoom > i, .kr-recadre > img { transition: none; }
+  .ko-note { animation: none; }
 }
 /* À l'ouverture seulement : à la fermeture, le voile part avec la fenêtre (Base UI retire tout à la fin de sa sortie). */
 :root.dossiers-actif [data-slot="dialog-overlay"][data-open] {
@@ -371,8 +406,8 @@
   --ink: #010714;
   --muted: #5e636c;
   --faint: #6b717c;
-  /* Les boutons pleins gardent le rouge de la mascotte (règle de Julien du 17.11.2026) ; le bleu va aux onglets et à « Connecter ». */
-  --accent: #d2372d;
+  /* Tout bouton plein au bleu de la toile, shadcn compris (--primary) : plus jamais le rouge d'avant (Julien, 29.11.2026). */
+  --accent: #05379a;
   --on-accent: #ffffff;
   --bleu: #05379a;
   /* Un mot en bleu (l'écart de version) : le bleu en clair ; en sombre, le blanc cassé, car ce bleu en texte y est trop pâle. */
@@ -408,16 +443,17 @@
   --input: var(--trait);
   --ring: var(--ink);
 }
+/* Le sombre de l'admin : Graphite, celui de la toile (console.css, html[data-k-theme="sombre"]) et du logiciel du clone. */
 :root[data-theme="douce"] .dossiers,
 :root[data-theme="douce"].dossiers-actif {
-  --bg: #1a1b1e;
-  --side: #1e1f22;
-  --hover: #212226;
-  --line: #2c2d32;
+  --bg: #121416;
+  --side: #1b1d20;
+  --hover: #232528;
+  --line: #2e3034;
   --ink: #ecedef;
   --muted: #a0a3aa;
   --faint: #7c7f87;
-  --accent: #d2372d;
+  --accent: #0866ff;
   --on-accent: #ffffff;
   --bleu: #0866ff;
   --bleu-texte: var(--ink);
@@ -426,10 +462,10 @@
   --warn: #ffb224;
   --avis: #f2a33a;
   --soft: #2b2321;
-  --carte: #212226;
-  --champ: #2a2b30;
-  --eleve: #26272b;
-  --jauge-fond: #1a1b1e;
+  --carte: #1e2023;
+  --champ: #27292d;
+  --eleve: #1e2023;
+  --jauge-fond: #121416;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   --trait: rgba(255, 255, 255, 0.075);
   --trait-fort: rgba(255, 255, 255, 0.16);
@@ -441,6 +477,99 @@
 :root.dossiers-actif body {
   background: var(--bg);
 }
+/*
+ * Les badges d'état des Réglages (toile Console MEGGA, console.css, .ko-etat.ko-bon/.ko-souci/.ko-panne) : pleins, jamais
+ * transparents (règle n° 1 de Julien, 04.12.2026), texte blanc à 4,5:1 au moins ; des teintes un peu plus claires en Graphite.
+ */
+.dossiers,
+:root.dossiers-actif {
+  --etat-bon: #0f7a63;
+  --etat-souci: #b5531f;
+  --etat-panne: #c23a3a;
+  --etat-ecart: #5b52d6;
+  --etat-silence: #5e636c;
+  --sur-etat: #ffffff;
+}
+:root[data-theme="douce"] .dossiers,
+:root[data-theme="douce"].dossiers-actif {
+  --etat-bon: #14806a;
+  --etat-souci: #bd5a26;
+  --etat-panne: #c9403f;
+  --etat-ecart: #6159e0;
+  --etat-silence: #55595f;
+}
+.etat-plein {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--b, var(--etat-silence));
+  color: var(--sur-etat);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.etat-plein.etat-bon { --b: var(--etat-bon); }
+.etat-plein.etat-souci { --b: var(--etat-souci); }
+.etat-plein.etat-panne { --b: var(--etat-panne); }
+.etat-plein.etat-ecart { --b: var(--etat-ecart); }
+.etat-plein.etat-silence { --b: var(--etat-silence); }
+
+/*
+ * Le style HBoard de la toile (console.css, 04.12.2026) : l'entrée active en dégradé, les accents mesurés, les cartes douces de
+ * 24 et leurs tuiles de 20 (blanches en clair, le survol en Graphite). Couleurs pleines, jamais de transparence. --k-sur : la
+ * teinte des contrôles posés sur la surface courante (la page, une carte, une tuile).
+ */
+.dossiers,
+:root.dossiers-actif {
+  --c-hb-actif-1: #af8ff5;
+  --c-hb-actif-2: #8dabef;
+  --c-hb-actif-3: #66cbf2;
+  --c-hb-sur-actif: #ffffff;
+  --c-hb-violet: #5b52d6;
+  --c-hb-turquoise: #1fa98a;
+  --c-hb-orange: #c9622f;
+  --c-hb-rouge: #c94a48;
+  --c-hb-mauve: #8e4fe0;
+  --c-hb-carte: var(--carte);
+  --c-hb-tuile: var(--eleve);
+  --c-hb-sous: var(--carte);
+  --c-hb-droite: var(--side);
+  --c-hb-degrade: linear-gradient(90deg, var(--c-hb-actif-1), var(--c-hb-actif-2) 50%, var(--c-hb-actif-3));
+  --c-hb-degrade-rond: linear-gradient(135deg, var(--c-hb-actif-1), var(--c-hb-actif-3));
+  --k-sur: var(--c-hb-carte);
+}
+:root[data-theme="douce"] .dossiers,
+:root[data-theme="douce"].dossiers-actif {
+  --c-hb-violet: #675fe4;
+  --c-hb-turquoise: #5fe8ca;
+  --c-hb-orange: #e5835b;
+  --c-hb-rouge: #df5d5b;
+  --c-hb-mauve: #c183fa;
+  --c-hb-tuile: var(--hover);
+  --c-hb-sous: var(--champ);
+}
+@theme inline {
+  --color-hb-carte: var(--c-hb-carte);
+  --color-hb-tuile: var(--c-hb-tuile);
+  --color-hb-sous: var(--c-hb-sous);
+  --color-hb-droite: var(--c-hb-droite);
+  --color-hb-sur-actif: var(--c-hb-sur-actif);
+  --color-hb-violet: var(--c-hb-violet);
+  --color-hb-turquoise: var(--c-hb-turquoise);
+  --color-hb-orange: var(--c-hb-orange);
+  --color-hb-rouge: var(--c-hb-rouge);
+  --color-hb-mauve: var(--c-hb-mauve);
+  --color-k-sur: var(--k-sur);
+}
+
 /* Poppins se lit plus fort que Figtree : les graisses de la maquette se ramènent à celles du logiciel (500 et 600). */
 :is(.dossiers, :root.dossiers-actif) .font-extrabold { font-weight: 500; }
 :is(.dossiers, :root.dossiers-actif) .font-bold { font-weight: 600; }

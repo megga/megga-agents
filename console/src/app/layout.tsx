@@ -10,11 +10,12 @@ export const metadata: Metadata = {
   description: "Vos agents MEGGA",
 };
 
-// Avant le premier affichage : le thème (choisi, sinon celui de l'appareil), et l'anneau de focus au clavier seulement. Le
+// Avant le premier affichage : le thème de la console (clair pour qui n'a rien choisi, même quand l'appareil est en sombre ;
+// sombre, ou celui de l'appareil, s'il a été choisi ; règle de Julien du 26.11.2026, comme le logiciel du clone), et l'anneau de focus au clavier seulement. Le
 // logiciel du clone a le sien (data-theme-clone) : clair par défaut, même quand l'appareil est en sombre (Julien, 29.11.2026),
 // sombre ou « systeme » s'il a été choisi dans ses Réglages ; la couleur de vos bulles aussi (Réglages, Général).
 const DEMARRAGE = `(function(){var d=document.documentElement;function t(){var c=null;try{c=localStorage.getItem("theme")}catch(e){}
-var s=c?c==="sombre":matchMedia("(prefers-color-scheme: dark)").matches;d.setAttribute("data-theme",s?"douce":"light")}
+var s=c==="sombre"||(c==="appareil"&&matchMedia("(prefers-color-scheme: dark)").matches);d.setAttribute("data-theme",s?"douce":"light")}
 t();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",t);window.__theme=t;
 var k=null;try{k=localStorage.getItem("clone-theme")}catch(e){}d.setAttribute("data-theme-clone",k==="sombre"||k==="systeme"?k:"clair");
 var b=null;try{b=localStorage.getItem("clone-bulle-moi")}catch(e){}var C={bleu:"#3B82F6",violet:"#8B5CF6",rose:"#EC4899",rouge:"#EF4444",orange:"#F97316",ambre:"#F59E0B",vert:"#22C55E",turquoise:"#14B8A6"};

@@ -110,7 +110,7 @@ export type Carte =
   | { genre: "portrait" }
   | { genre: "autonomie"; domaine: (typeof DOMAINES_CURSEUR)[number]; suggestion: NiveauAutonomie }
   /** Une application à connecter, proposée par le clone dans la conversation (tiers.ts) : l'app lit son état dans /outils. */
-  | { genre: "connexion"; service: string; nom: string; logo?: string; chezApplication?: true }
+  | { genre: "connexion"; service: string; nom: string; logo?: string; chezApplication?: true; parCle?: true }
   /** Une demande arrêtée par le titulaire (lot G, arret.ts) : des nombres, jamais un texte. */
   | { genre: "arret"; tache: string; faites: number; attente: number; incertaines: number; annules: number }
   /**

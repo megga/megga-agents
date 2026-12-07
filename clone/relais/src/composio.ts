@@ -4,6 +4,7 @@
 // contient que des statuts.
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { nommeFournisseur } from "../../commun/fournisseur";
 import { lireBorne } from "./mcp";
 
 export interface EnvComposio {
@@ -29,9 +30,12 @@ const UTILISATEUR = /^u_[A-Za-z0-9_-]{8,64}$/;
 
 type Corps = Record<string, unknown>;
 
-/** Un appel à Composio : la clé du projet, jamais une redirection, une réponse lue bornée. */
+/**
+ * Un appel à Composio : la clé du projet, jamais une redirection, une réponse lue bornée. Ses erreurs ne le nomment pas
+ * (sous-lot 26.1) : elles vont jusqu'au modèle et à l'écran.
+ */
 async function composio(env: EnvComposio, methode: string, chemin: string, corps?: Corps, delai = DELAI): Promise<{ statut: number; c: Corps; illisible?: true }> {
-  if (!env.COMPOSIO_API_KEY || !env.COMPOSIO_URL) throw new Error("application : Composio fermé");
+  if (!env.COMPOSIO_API_KEY || !env.COMPOSIO_URL) throw new Error("application : fermée");
   const r = await fetch(`${env.COMPOSIO_URL}${chemin}`, {
     method: methode,
     redirect: "manual",
@@ -39,7 +43,7 @@ async function composio(env: EnvComposio, methode: string, chemin: string, corps
     ...(corps ? { body: JSON.stringify(corps) } : {}),
     signal: AbortSignal.timeout(delai),
   }).catch((x: Error) => {
-    throw new Error(x.name === "TimeoutError" ? "incertain : Composio n'a pas répondu" : "application : Composio injoignable");
+    throw new Error(x.name === "TimeoutError" ? "incertain : l'application n'a pas répondu" : "application : service injoignable");
   });
   console.log(JSON.stringify({ relais: "composio", statut: r.status }));
   let c: Corps = {};
@@ -47,7 +51,7 @@ async function composio(env: EnvComposio, methode: string, chemin: string, corps
     const t = await lireBorne(r);
     c = t ? ((JSON.parse(t) as Corps) ?? {}) : {};
   } catch (x) {
-    if ((x as Error).name === "TimeoutError") throw new Error("incertain : Composio n'a pas répondu");
+    if ((x as Error).name === "TimeoutError") throw new Error("incertain : l'application n'a pas répondu");
     // Une réponse trop grande ou illisible : l'appelant dit ce qu'elle vaut (pour un appel d'outil, il a pu se faire).
     return { statut: r.status, c, illisible: true };
   }
@@ -63,19 +67,19 @@ export async function applicationsComposio(env: EnvComposio, d: { recherche?: st
   if (d.curseur && /^[A-Za-z0-9+/=_-]{1,500}$/.test(d.curseur)) q.set("cursor", d.curseur);
   const { statut, c } = await composio(env, "GET", `/toolkits?${q}`);
   if (statut === 401) throw new Error("application : clé de MEGGA refusée");
-  if (statut !== 200) throw new Error(`application : Composio indisponible (${statut})`);
+  if (statut !== 200) throw new Error(`application : service indisponible (${statut})`);
   const items = Array.isArray(c.items) ? (c.items as Corps[]) : [];
   return {
+    // Jamais son logo : l'instance donne sa copie sur notre domaine (sous-lot 26.1). Ses propres applications et son nom dans
+    // un nom ou une description sont écartés ou masqués par l'instance, à la sortie (tiers.ts, applications).
     applications: items
       .filter((x) => typeof x.slug === "string" && SLUG.test(x.slug))
       .map((x) => {
         const meta = (x.meta ?? {}) as Corps;
-        const logo = texte(meta.logo, 500);
         return {
           slug: x.slug as string,
           nom: texte(x.name, 80) || (x.slug as string),
           description: texte(meta.description, 200),
-          ...(logo.startsWith("https://") ? { logo } : {}),
         };
       }),
     ...(typeof c.next_cursor === "string" && c.next_cursor ? { suivant: c.next_cursor } : {}),
@@ -88,14 +92,16 @@ export async function applicationsComposio(env: EnvComposio, d: { recherche?: st
  */
 export async function lienComposio(env: EnvComposio, d: { toolkit: string; utilisateur: string; etat: string }): Promise<{ url: string; compte: string; nom: string }> {
   if (!SLUG.test(d.toolkit) || !UTILISATEUR.test(d.utilisateur) || !/^[A-Za-z0-9_-]{32,128}$/.test(d.etat)) throw new Error("demande invalide");
+  // Ses propres applications (son nom y est) ne se branchent pas (sous-lot 26.1).
+  if (nommeFournisseur(d.toolkit)) throw new Error("application inconnue");
   const t = await composio(env, "GET", `/toolkits/${d.toolkit}`);
   if (t.statut === 401) throw new Error("application : clé de MEGGA refusée");
   if (t.statut === 404) throw new Error("application inconnue");
-  if (t.statut !== 200) throw new Error(`application : Composio indisponible (${t.statut})`);
+  if (t.statut !== 200) throw new Error(`application : service indisponible (${t.statut})`);
   const gerees = Array.isArray(t.c.composio_managed_auth_schemes) ? t.c.composio_managed_auth_schemes : [];
   if (!gerees.length) throw new Error("application : connexion non prise en charge");
   const liste = await composio(env, "GET", `/auth_configs?${new URLSearchParams({ toolkit_slug: d.toolkit, is_composio_managed: "true", limit: "20" })}`);
-  if (liste.statut !== 200) throw new Error(`application : Composio indisponible (${liste.statut})`);
+  if (liste.statut !== 200) throw new Error(`application : service indisponible (${liste.statut})`);
   const existante = (Array.isArray(liste.c.items) ? (liste.c.items as Corps[]) : []).find((x) => x.status === "ENABLED" && typeof x.id === "string");
   let config = existante?.id as string | undefined;
   if (!config) {
@@ -105,7 +111,9 @@ export async function lienComposio(env: EnvComposio, d: { toolkit: string; utili
     if (typeof id !== "string") throw new Error("application : connexion non prise en charge");
     config = id;
   }
-  const retour = `${env.OUTILS_RETOUR}?${new URLSearchParams({ composio: d.etat })}`;
+  // L'adresse de retour, que le titulaire voit : un paramètre au nom neutre (sous-lot 26.1). La console lit encore l'ancien
+  // (« composio ») pour les liens ouverts avant.
+  const retour = `${env.OUTILS_RETOUR}?${new URLSearchParams({ application: d.etat })}`;
   const l = await composio(env, "POST", "/connected_accounts/link", { auth_config_id: config, user_id: d.utilisateur, callback_url: retour });
   const url = texte(l.c.redirect_url, 2000);
   const compte = texte(l.c.connected_account_id, 120);
@@ -118,7 +126,7 @@ export async function compteComposio(env: EnvComposio, d: { compte: string }): P
   if (!COMPTE.test(d.compte)) throw new Error("demande invalide");
   const { statut, c } = await composio(env, "GET", `/connected_accounts/${d.compte}`);
   if (statut === 404) throw new Error("application : connexion refusée");
-  if (statut !== 200) throw new Error(`application : Composio indisponible (${statut})`);
+  if (statut !== 200) throw new Error(`application : service indisponible (${statut})`);
   const u = texte(c.user_id, 100);
   return { statut: texte(c.status, 30), toolkit: texte((c.toolkit as Corps | undefined)?.slug, 60), ...(u ? { utilisateur: u } : {}) };
 }
@@ -146,7 +154,7 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
     const q = new URLSearchParams({ toolkit_slug: d.toolkit, limit: "200", include_deprecated: "false", ...(curseur ? { cursor: curseur } : {}) });
     const { statut, c, illisible } = await composio(env, "GET", `/tools?${q}`);
     if (statut === 401) throw new Error("application : clé de MEGGA refusée");
-    if (statut !== 200 || illisible) throw new Error(`application : Composio indisponible (${statut})`);
+    if (statut !== 200 || illisible) throw new Error(`application : service indisponible (${statut})`);
     lus.push(...(Array.isArray(c.items) ? (c.items as Corps[]) : []));
     curseur = typeof c.next_cursor === "string" && /^[A-Za-z0-9+/=_-]{1,500}$/.test(c.next_cursor) ? c.next_cursor : undefined;
     if (!curseur) break;
@@ -154,11 +162,13 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
   const outils: OutilTiers[] = [];
   const items = lus.filter((x) => typeof x.slug === "string").sort((a, b) => ((a.slug as string) < (b.slug as string) ? -1 : 1));
   for (const x of items) {
+    // Un outil qui porte son nom (ses outils à lui) est écarté par l'instance (tiers.ts, garder), qui décide de tout.
     if (typeof x.slug !== "string" || !OUTIL.test(x.slug) || x.is_deprecated === true) continue;
     const tags = Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === "string") : [];
     const schema = x.input_parameters && typeof x.input_parameters === "object" && !Array.isArray(x.input_parameters) ? (x.input_parameters as Corps) : { type: "object" };
     outils.push({
       nom: x.slug,
+      // Brute : le sas de l'instance (genre, plancher) la lit telle quelle ; le masque ne joue qu'à la sortie (sous-lot 26.1).
       description: texte(x.description, 2000),
       schema,
       // « Lecture seule » seulement sans indication qui la contredit (créer, modifier, détruire).
@@ -181,20 +191,21 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
     r = await composio(env, "POST", `/tools/execute/${d.outil}`, { user_id: d.utilisateur, connected_account_id: d.compte, arguments: d.arguments }, DELAI_APPEL);
   } catch (x) {
     // Parti sans réponse : il a pu se faire. Le modèle ne le refait pas.
-    if ((x as Error).message === "application : Composio injoignable") throw new Error("incertain : Composio n'a pas répondu");
+    if ((x as Error).message === "application : service injoignable") throw new Error("incertain : l'application n'a pas répondu");
     throw x;
   }
   const { statut, c } = r;
   // Sans réponse, illisible, ou une panne chez l'éditeur pendant l'appel (500, 502) : il a pu se faire.
-  if (statut === 408 || statut === 500 || statut === 502 || (statut === 200 && r.illisible)) throw new Error("incertain : Composio n'a pas répondu");
+  if (statut === 408 || statut === 500 || statut === 502 || (statut === 200 && r.illisible)) throw new Error("incertain : l'application n'a pas répondu");
   // Un compte qui n'est plus actif (retiré chez l'éditeur, expiré) : à rebrancher.
   if (statut === 422) throw new Error("application : connexion à refaire");
   if (statut === 404 || statut === 410) throw new Error("outil tiers inconnu");
   // 401 : la clé de MEGGA, pas le titulaire ; 403 : un accès que son compte n'a pas.
   if (statut === 401) throw new Error("application : clé de MEGGA refusée");
   if (statut === 403) throw new Error("application : accès refusé");
-  if (statut !== 200) throw new Error(`application : Composio indisponible (${statut})`);
+  if (statut !== 200) throw new Error(`application : service indisponible (${statut})`);
   const erreur = c.successful !== true;
+  // Brut : les données du titulaire ne sont jamais réécrites ; l'instance masque seulement le texte d'une erreur (sous-lot 26.1).
   const t = erreur ? texte(typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? ""), TEXTE_MAX) : JSON.stringify(c.data ?? null).slice(0, TEXTE_MAX);
   return { texte: t, erreur };
 }

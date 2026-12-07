@@ -28,18 +28,18 @@ export function Compte({ entreprise, lien, image, monCompte }: {
 }) {
   const router = useRouter();
   const { demander, fenetre } = useDemande();
+  // Rien de choisi : clair (app/layout.tsx) ; « appareil » suit celui de l'appareil.
   const [theme, setTheme] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     try {
-      return localStorage.getItem("theme");
+      return localStorage.getItem("theme") ?? "clair";
     } catch {
-      return null;
+      return "clair";
     }
   });
-  function choisirTheme(t: "clair" | "sombre" | null) {
+  function choisirTheme(t: "clair" | "sombre" | "appareil") {
     try {
-      if (t) localStorage.setItem("theme", t);
-      else localStorage.removeItem("theme");
+      localStorage.setItem("theme", t);
     } catch {}
     setTheme(t);
     (window as unknown as { __theme?: () => void }).__theme?.();
@@ -50,7 +50,7 @@ export function Compte({ entreprise, lien, image, monCompte }: {
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/connexion");
   }
-  const choix: [string | null, string][] = [["clair", T.themeClair], ["sombre", T.themeSombre], [null, T.themeAppareil]];
+  const choix: [string, string][] = [["clair", T.themeClair], ["sombre", T.themeSombre], ["appareil", T.themeAppareil]];
   return (
     <div className="sticky bottom-0 mt-auto w-full bg-side px-2.5 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-[18px] before:h-[18px] before:bg-linear-to-b before:from-transparent before:to-side">
       <DropdownMenu>
@@ -74,7 +74,7 @@ export function Compte({ entreprise, lien, image, monCompte }: {
                 key={nom}
                 type="button"
                 aria-pressed={theme === v}
-                onClick={() => choisirTheme(v as "clair" | "sombre" | null)}
+                onClick={() => choisirTheme(v as "clair" | "sombre" | "appareil")}
                 className="rounded-full px-2.5 py-1 text-[12.5px] font-semibold text-ink hover:bg-hover aria-pressed:bg-ink aria-pressed:text-bg"
               >
                 {nom}

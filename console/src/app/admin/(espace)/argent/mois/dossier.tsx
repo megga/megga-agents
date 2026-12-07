@@ -1,180 +1,233 @@
-import Link from "next/link";
-import { BarresJours } from "@/components/admin/bento";
 import { Bandeau } from "@/components/admin/erreurs";
-import { initiale } from "@/components/console/avatar";
-import { peut, type Acces } from "@/lib/admin/acces";
-import { moisArgent, type LigneArgent } from "@/lib/admin/argent";
+import { peut, voitClient, type Acces } from "@/lib/admin/acces";
+import { moisArgent, moisCourant, type LigneArgent, type MoisArgent } from "@/lib/admin/argent";
+import { DEVISES, montantDevise, rentrees, signe, tauxDesFactures, type Devise } from "@/lib/admin/argent-devises";
+import { adresseLecture, arcsAnneau, meilleursClients, revenuParOffre, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
+import type { Poste } from "@/lib/admin/entreprises";
 import { bornerPayants } from "@/lib/admin/payants";
+import { coutsParPoste, lireRaisonnent, postesDistincts } from "@/lib/admin/postes-modeles";
 import { agregerReleves } from "@/lib/admin/releves";
 import { TA } from "@/lib/admin/textes";
+import { TAG } from "@/lib/admin/textes-argent";
+import { TE } from "@/lib/admin/textes-entreprises";
 import { jourZurich } from "@/lib/admin/usage";
-import { DossierArgent, SansAtelier } from "../cadre";
+import { BoutonToutVoir, EcranArgent, type PageToutVoir } from "../cadre";
 import { RemboursementsDuMois } from "../clones";
 import { LienPaiement } from "../paiement";
 import { BoutonRecharge } from "../recharge";
+import { CarteSuivre, TousLesClients } from "./listes";
+import { Pastille } from "./pastille";
+import { Rentrees } from "./rentrees";
 
-// Le dossier du mois en cours (toile Console MEGGA, C-Argent) : le revenu, le coût, la marge et les conversations ; le coût
-// jour par jour et par poste ; les abonnements ; les abonnés bientôt à court (recharger, avec tarifs.regler, seulement hors
-// Stripe : un abonné relié à Stripe se recharge par sa carte) et ceux en retard (le lien de paiement, ou le portail s'il est
-// relié à Stripe, à copier pour le lui envoyer, avec tarifs.regler) ; puis chaque abonné. La toile montre le revenu cumulé face au mois d'avant : sans historique ni revenu par jour à
-// l'atelier, c'est le coût par jour du relevé.
+// Le mois en cours dans Argent (toile Console MEGGA, Argent.dc.html, état Mois). L'atelier ne garde que ce mois-ci : ni
+// onglets des mois passés, ni variation sur le mois d'avant, ni courbe du revenu jour par jour (blocs C, absents).
+// Entreprises : la carte de tête (le revenu, le coût, la marge et le multiple visé, les conversations, « Coût par poste »),
+// les meilleurs clients (revenu et part, sans évolution) ; au panneau, l'anneau du revenu par offre et la carte Bientôt à
+// court / En retard. « Tout voir » ouvre les clients, les abonnements (leurs statuts, les recharges, les liens de paiement),
+// le coût par poste. Clones : les remboursements du mois seulement (le revenu, le coût, la marge des clones : blocs C).
+//
+// Plusieurs devises (toile, 07.12.2026) : la devise de lecture se choisit en haut (?devise=, sinon celle du catalogue) ; les totaux
+// (revenu, coût, marge, revenu par offre) s'y lisent, au taux réglé par le paiement de chaque facture (atelier, GET
+// /factures) ; chaque entreprise garde la sienne dans les listes. « Rentrées », à côté de « Coût par poste », ouvre les
+// factures du mois (filtre Devise, dossier d'une facture avec sa conversion et son taux). Sans taux : un tiret court.
 
-const CASE = "flex min-w-0 flex-col gap-1 rounded-[18px] bg-bg px-[18px] py-4 @max-[700px]:px-4 @max-[700px]:py-3.5";
-const BLOC = "flex min-w-0 flex-col gap-2.5 rounded-[18px] bg-bg px-5 py-[18px] @max-[700px]:p-4";
-const ETIQUETTE = "text-[13px] leading-[18px] font-[500] text-muted-ink";
-const CHIFFRE = "text-[26px] leading-[32px] font-[500] tracking-[-0.6px] whitespace-nowrap text-ink tabular-nums @max-[700px]:text-[23px] @max-[700px]:leading-[30px]";
-const SOUS = "text-[12.5px] leading-4 text-muted-ink";
-/** Un montant à deux décimales, comme sur la toile (le relevé compte au dix-millième). */
+/** Les factures lues pour les taux : trois mois, pour qu'une devise peu payée ce mois-ci ait encore un taux proche. */
+const JOURS_TAUX = 92;
 const deux = (n: number) => Math.round(n * 100) / 100;
-const STATUTS = [["actif", ""], ["essai", ""], ["retard", "text-warn"], ["parti", "text-faint"]] as const;
+const STATUTS = [["actif", ""], ["essai", ""], ["retard", "souci"], ["parti", "silence"]] as const;
+/** Les meilleurs clients montrés dans la carte ; les autres dans « Tout voir ». */
+const EN_CARTE = 6;
 
-function Case({ etiquette, valeur, unite, sous }: { etiquette: string; valeur: string; unite?: string; sous?: string }) {
+/** Un abonné près de son enveloppe vide : la jauge de ce qu'il a consommé, la recharge (ou ce qui l'empêche). */
+function Court({ l, recharger }: { l: LigneArgent; recharger: boolean }) {
+  const part = l.enveloppe > 0 ? Math.min(100, Math.round((l.consommees / l.enveloppe) * 100)) : 0;
   return (
-    <div className={CASE}>
-      <span className={ETIQUETTE}>{etiquette}</span>
-      <span className={CHIFFRE}>
-        {valeur}
-        {unite && <span className="ml-[5px] text-[15px] tracking-normal text-muted-ink">{unite}</span>}
-      </span>
-      {sous && <span className={SOUS}>{sous}</span>}
+    <div className="ag-court">
+      <div className="txt">
+        <b>{l.nom}</b>
+        <div className="ag-jauge limite"><i style={{ width: `${part}%` }} /></div>
+        <span className="s">{TA.conversationsSur(l.consommees, l.enveloppe)}</span>
+      </div>
+      {recharger && l.recharge && !l.rechargeEnCours && !l.stripeRelie ? (
+        <BoutonRecharge client={l.client} nom={l.nom} conversations={l.recharge.conversations} prix={l.recharge.prix}
+          prixTexte={TA.montantEn(l.recharge.prix, l.devise)} />
+      ) : l.rechargeEnCours ? <span className="s">{TA.rechargeEnCours}</span> : null}
     </div>
   );
 }
 
-/** Un abonné dans un bloc court : son initiale, son nom, ce qu'on en dit, un geste à droite. */
-function Court({ l, children, geste }: { l: LigneArgent; children: React.ReactNode; geste?: React.ReactNode }) {
+/** Un abonné en retard : le lien de paiement à créer puis copier (tarifs.regler). */
+function Retard({ l, lien }: { l: LigneArgent; lien: boolean }) {
   return (
-    <div className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-      <span aria-hidden className="grid size-9 place-items-center rounded-full bg-ink text-[14px] font-[600] text-bg">{initiale(l.nom)}</span>
-      <span className="flex min-w-0 flex-col gap-1.5">
-        <Link href={`/admin/clients/${encodeURIComponent(l.client)}`} className="truncate text-[14px] leading-5 font-[500] text-ink hover:underline">{l.nom}</Link>
-        {children}
-      </span>
-      {geste ?? <span />}
+    <div className="ag-court">
+      <div className="txt">
+        <b>{l.nom}</b>
+        {l.sansStripe && <span className="s souci">{TA.sansStripe}</span>}
+      </div>
+      {lien && <LienPaiement client={l.client} portail={l.stripeRelie} />}
     </div>
   );
 }
 
-export async function DossierMois({ a, niveau }: { a: Acces; niveau: "h1" | "h2" }) {
+/** Le coût par poste (Raisonnement, Rapide, Voix, Écoute), jamais un modèle nommé. */
+function Postes({ m, postes }: { m: MoisArgent; postes: { poste: Poste; cout: number }[] }) {
+  const max = Math.max(0, ...postes.map((p) => p.cout));
+  if (!postes.length) return <p className="ag-pj-vide">{TA.aucunPoste}</p>;
+  return (
+    <div className="ag-pj-liste">
+      {postes.map((p) => (
+        <div key={p.poste} className="ag-poste">
+          <span title={TE.postes[p.poste]}>{TE.postes[p.poste]}</span>
+          <div className="ag-jauge"><i style={{ width: `${max > 0 ? Math.round((p.cout / max) * 100) : 0}%` }} /></div>
+          <span>{TA.montantEn(deux(p.cout), m.postesEnLecture ? m.devise : m.deviseCouts)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type Entree = { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[]; devise: Devise | null; lecture: Devise };
+
+async function MoisEntreprises({ a, qui, vues, bascule, devise, lecture }: Entree) {
   // 31 jours de relevé : le 1er du mois y est encore le 31.
-  const [lu, liste, r] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients()), ouRefus(atelier.releves(31))]);
-  if (lu instanceof RefusChamps) return <SansAtelier message={lu.message} />;
+  const [lu, liste, r, rs, fa] = await Promise.all([
+    ouRefus(atelier.payants()),
+    ouRefus(atelier.clients()),
+    ouRefus(atelier.releves(31)),
+    ouRefus(lireRaisonnent(a, atelier)),
+    ouRefus(atelier.factures(JOURS_TAUX)),
+  ]);
+  const choixLecture = { code: lecture, choix: DEVISES.map((d) => ({ code: d, href: adresseLecture(qui, d) })) };
+  if (lu instanceof RefusChamps) {
+    return (
+      <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} devise={devise} lecture={choixLecture}>
+        <Bandeau>{lu.message}</Bandeau>
+      </EcranArgent>
+    );
+  }
   const v = bornerPayants(a, lu);
   const noms = new Map(liste instanceof RefusChamps ? [] : liste.clients.map((c) => [c.id, c.entreprise]));
-  const m = moisArgent(v, r instanceof RefusChamps ? null : r, a, noms, jourZurich(new Date()));
-  const recharge = peut(a, "tarifs.regler");
-  const maxPoste = Math.max(0, ...m.postes.map((p) => p.cout));
-  // Les postes sans tarif ne sont pas comptés : le coût serait sous-estimé sans le dire (comme la page Coûts d'avant, lot D2).
-  const sansTarif = r instanceof RefusChamps ? [] : agregerReleves(r, a).sansTarif;
-  return (
-    <DossierArgent icone="calendrier" nom={m.nom} sous={TA.enCoursJours(m.jour, m.jours)} niveau={niveau}>
-      {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
-      {v.releve_lisible && m.marge === null && v.devise_couts && <Bandeau etat="warn">{TA.devisesDifferentes(v.devise, v.devise_couts)}</Bandeau>}
-      {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.map(TA.nomPoste).join(", "))}</Bandeau>}
-      <div className="grid grid-cols-4 gap-2.5 @max-[1300px]:grid-cols-2">
-        <Case etiquette={TA.revenu} valeur={TA.montant(m.revenu)} unite={m.devise} />
-        <Case etiquette={TA.cout} valeur={TA.montant(m.cout)} unite={m.deviseCouts}
-          sous={m.parConversation === null ? undefined : TA.parConversationEn(TA.montant(m.parConversation), m.deviseCouts)} />
-        <Case etiquette={TA.marge} valeur={m.multiple === null ? TA.inconnu : TA.multipleDe(m.multiple)} sous={TA.visee(m.vise)} />
-        <Case etiquette={TA.conversations} valeur={TA.nombre(m.consommees)} sous={TA.surVendues(m.vendues)} />
-      </div>
-      {r instanceof RefusChamps ? (
-        <Bandeau etat="warn">{r.message}</Bandeau>
-      ) : (
-        <section aria-label={TA.coutParJourCourt} className={BLOC}>
-          <div className="flex items-center justify-between gap-3">
-            <span className={ETIQUETTE}>{TA.coutParJourCourt}</span>
-            <span className="text-[13px] text-faint">{m.deviseCouts}</span>
+  const aujourdhui = jourZurich(new Date());
+  // Les taux viennent de toutes les factures lues (un taux n'est pas une donnée d'un client) ; les rentrées montrées, du
+  // périmètre du membre seulement.
+  const factures = fa instanceof RefusChamps ? [] : fa.factures;
+  const connus = tauxDesFactures(factures);
+  const m = moisArgent(v, r instanceof RefusChamps ? null : r, a, noms, aujourdhui, lecture, factures, connus);
+  const debutS = Date.parse(`${moisCourant(aujourdhui).debut}T00:00:00Z`) / 1000;
+  const nomsForfaits = new Map(v.catalogue.forfaits.map((f) => [f.id, f.nom]));
+  const lesRentrees = rentrees(factures.filter((f) => voitClient(a, f.client)), debutS, lecture, connus, noms, nomsForfaits);
+  const regle = peut(a, "tarifs.regler");
+  // Les postes sans tarif ne sont pas comptés : le coût serait sous-estimé sans le dire.
+  // Les modèles rangés en postes d'après la configuration des agents (illisible : chacun compte pour le rapide).
+  const raisonnent = rs instanceof RefusChamps ? new Set<string>() : rs;
+  const sansTarif = r instanceof RefusChamps ? [] : postesDistincts(agregerReleves(r, a).sansTarif, raisonnent).map((p) => TE.postes[p]);
+  const postes = coutsParPoste(m.postes, raisonnent);
+  const clients = meilleursClients(m.lignes);
+  const offres = revenuParOffre(v, new Map(m.lignes.map((l) => [l.client, { revenu: l.revenuLecture, recharges: l.rechargesLecture }])));
+  const arcs = arcsAnneau(offres);
+  const revenu = m.revenu === null ? TA.inconnu : TA.nombre(Math.round(m.revenu));
+  const courts = m.courts.length
+    ? m.courts.map((l) => <Court key={l.client} l={l} recharger={regle} />)
+    : <p className="ag-vide">{TA.aucunACourt}</p>;
+  const retards = m.retards.length
+    ? m.retards.map((l) => <Retard key={l.client} l={l} lien={regle} />)
+    : <p className="ag-vide">{TA.aucunEnRetard}</p>;
+  const pages: Record<string, PageToutVoir> = {
+    clients: { titre: TAG.meilleursClients, nombre: clients.length, contenu: <TousLesClients clients={clients} lecture={lecture} devises={DEVISES} /> },
+    rentrees: { titre: TAG.rentrees, nombre: lesRentrees.length, nu: true, contenu: <Rentrees lignes={lesRentrees} lecture={lecture} devises={DEVISES} /> },
+    abonnements: {
+      titre: TA.abonnements,
+      contenu: (
+        <div className="ag-pj-liste">
+          <div className="ag-chips">
+            {STATUTS.map(([s, ton]) => (
+              <span key={s}><i>{TAG.statuts[s]}</i><b className={ton}>{TA.nombre(m.statuts[s])}</b></span>
+            ))}
           </div>
-          <div className="flex h-[150px] flex-col @max-[700px]:h-auto">
-            <BarresJours serie={m.coutParJour} format={(n) => TA.montantEn(n, m.deviseCouts)} nom={TA.coutParJourCourt} />
+          <div className="ag-bloc"><span className="ko-et">{TA.bientotACourt}</span>{courts}</div>
+          <div className="ag-bloc"><span className="ko-et">{TA.enRetard}</span>{retards}</div>
+        </div>
+      ),
+    },
+    couts: { titre: TA.coutParPoste, contenu: <Postes m={m} postes={postes} /> },
+  };
+  const panneau = (
+    <>
+      {offres.length > 0 && (
+        <section className="ag-carte ag-donut" aria-label={TAG.revenuParOffre}>
+          <h2>{TAG.revenuParOffre}</h2>
+          <div className="ag-ring">
+            <svg viewBox="0 0 42 42" aria-hidden>
+              {arcs.map((x, i) => (
+                <circle key={i} cx="21" cy="21" r="15.9" fill="none" strokeWidth="4" strokeLinecap="round"
+                  style={{ stroke: x.couleur, strokeDasharray: x.dasharray, strokeDashoffset: x.dashoffset }} />
+              ))}
+            </svg>
+            <div className="centre"><b>{revenu}</b><span>{signe(m.devise)}</span></div>
+          </div>
+          <div className="ag-leg">
+            {offres.map((o) => (
+              <span key={o.cle}><i style={{ background: o.couleur }} />{o.nom}<b>{`${o.part} %`}</b></span>
+            ))}
           </div>
         </section>
       )}
-      <div className="grid grid-cols-2 gap-3.5 @max-[1100px]:grid-cols-1">
-        <section aria-label={TA.coutParPoste} className={BLOC}>
-          <span className={ETIQUETTE}>{TA.coutParPoste}</span>
-          {m.postes.length ? (
-            <div className="grid grid-cols-[minmax(0,max-content)_minmax(64px,1fr)_max-content] items-center gap-x-3 gap-y-1 text-[14px] @max-[700px]:gap-x-2.5 @max-[700px]:text-[13px]">
-              {m.postes.map((p) => (
-                <div key={p.poste} className="contents">
-                  <span className="flex min-h-7 max-w-[240px] items-center truncate" title={TA.nomPoste(p.poste)}>{TA.nomPoste(p.poste)}</span>
-                  <span className="relative h-2 overflow-hidden rounded-full bg-jauge-fond">
-                    <i className="absolute inset-y-0 left-0 rounded-full bg-bleu" style={{ width: `${maxPoste > 0 ? Math.round((p.cout / maxPoste) * 100) : 0}%` }} />
-                  </span>
-                  <span className="text-right text-muted-ink tabular-nums">{TA.montantEn(deux(p.cout), m.deviseCouts)}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className={SOUS}>{TA.aucunPoste}</span>
-          )}
-        </section>
-        <section aria-label={TA.abonnements} className={BLOC}>
-          <span className={ETIQUETTE}>{TA.abonnements}</span>
-          {STATUTS.map(([s, classe]) => (
-            <div key={s} className="flex min-h-8 items-center justify-between gap-3 text-[14px]">
-              <span className={classe}>{TA.statutsAbonnement[s]}</span>
-              <b className="font-[500] tabular-nums">{TA.nombre(m.statuts[s])}</b>
-            </div>
-          ))}
-        </section>
-      </div>
-      <div className="grid grid-cols-2 gap-3.5 @max-[1100px]:grid-cols-1">
-        <section aria-label={TA.bientotACourt} className={BLOC}>
-          <span className={ETIQUETTE}>{TA.bientotACourt}</span>
-          {m.courts.length ? m.courts.map((l) => (
-            <Court
-              key={l.client}
-              l={l}
-              geste={recharge && l.forfait?.recharge && !l.rechargeEnCours && !l.stripeRelie ? (
-                <BoutonRecharge client={l.client} nom={l.nom} conversations={l.forfait.recharge.conversations} prix={l.forfait.recharge.prix}
-                  prixTexte={TA.montantEn(l.forfait.recharge.prix, m.devise)} />
-              ) : l.rechargeEnCours ? <span className="text-[12.5px] text-muted-ink">{TA.rechargeEnCours}</span> : undefined}
-            >
-              <span className="relative h-1.5 overflow-hidden rounded-full bg-jauge-fond">
-                <i className="absolute inset-y-0 left-0 rounded-full bg-avis" style={{ width: `${l.enveloppe > 0 ? Math.min(100, Math.round((l.consommees / l.enveloppe) * 100)) : 0}%` }} />
-              </span>
-              <span className="text-[12.5px] leading-4 text-faint tabular-nums">{TA.conversationsSur(l.consommees, l.enveloppe)}</span>
-            </Court>
-          )) : <span className={SOUS}>{TA.aucunACourt}</span>}
-        </section>
-        <section aria-label={TA.enRetard} className={BLOC}>
-          <span className={ETIQUETTE}>{TA.enRetard}</span>
-          {m.retards.length ? m.retards.map((l) => (
-            <Court key={l.client} l={l} geste={recharge ? <LienPaiement client={l.client} portail={l.stripeRelie} /> : undefined}>
-              {l.sansStripe && <span className="text-[12.5px] leading-4 text-warn">{TA.sansStripe}</span>}
-            </Court>
-          )) : <span className={SOUS}>{TA.aucunEnRetard}</span>}
-        </section>
-      </div>
-      <RemboursementsDuMois a={a} jour={jourZurich(new Date())} />
-      <section aria-label={TA.clientsPayants} className={BLOC}>
-        <div className="grid grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] gap-3 text-[12px] text-faint @max-[700px]:grid-cols-[minmax(0,1fr)_auto_auto]">
-          <span>{TA.clientsPayants}</span>
-          <span className="text-right @max-[700px]:hidden">{TA.conversations}</span>
-          <span className="text-right">{TA.revenu}</span>
-          <span className="text-right @max-[700px]:hidden">{TA.coutEn(m.deviseCouts)}</span>
-          <span className="text-right">{TA.multiple}</span>
-        </div>
-        {m.lignes.length ? m.lignes.map((l) => (
-          <div key={l.client} className="grid min-h-11 grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] items-center gap-3 text-[14px] @max-[700px]:grid-cols-[minmax(0,1fr)_auto_auto]">
-            <span className="flex min-w-0 flex-col">
-              <Link href={`/admin/clients/${encodeURIComponent(l.client)}`} className="truncate font-[500] text-ink hover:underline">{l.nom}</Link>
-              <span className={"truncate text-[12.5px] " + (l.forfait ? "text-muted-ink" : "text-warn")}>
-                {l.forfait ? `${l.forfait.nom}, ${TA.rythmes[l.rythme].toLowerCase()}, ${TA.statutsAbonnement[l.statut].toLowerCase()}` : TA.forfaitRetire}
-              </span>
-            </span>
-            <span className="text-right text-muted-ink tabular-nums @max-[700px]:hidden">{TA.conversationsSur(l.consommees, l.enveloppe)}</span>
-            <span className="text-right text-muted-ink tabular-nums">{TA.montant(l.revenu)}</span>
-            <span className="text-right text-muted-ink tabular-nums @max-[700px]:hidden">{TA.montant(l.cout)}</span>
-            <span className={"text-right tabular-nums " + (l.multiple !== null && l.multiple < m.vise ? "text-warn" : "text-muted-ink")}>
-              {l.multiple === null ? TA.inconnu : TA.multipleDe(l.multiple)}
-            </span>
-          </div>
-        )) : <span className={SOUS}>{TA.videPayants}</span>}
-      </section>
-    </DossierArgent>
+      <CarteSuivre courts={courts} retards={retards} />
+    </>
   );
+  return (
+    <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} devise={devise} panneau={panneau} pages={pages} lecture={choixLecture}>
+      {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
+      {fa instanceof RefusChamps && <Bandeau etat="warn">{fa.message}</Bandeau>}
+      {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.join(", "))}</Bandeau>}
+      {r instanceof RefusChamps && <Bandeau etat="warn">{r.message}</Bandeau>}
+      <section className="ag-hero" aria-label={m.nom}>
+        <div className="ag-ht"><h2>{m.nom}</h2></div>
+        <div className="ag-val"><b>{revenu}<small>{signe(m.devise)}</small></b></div>
+        <div className="ag-hb">
+          <span><i>{TA.cout}</i><b>{m.cout === null ? montantDevise(Math.round(m.coutBrut), m.deviseCouts) : montantDevise(Math.round(m.cout), m.devise)}</b></span>
+          <span>
+            <i>{TA.marge}</i>
+            <b className={m.multiple !== null && m.multiple < m.vise ? "souci" : undefined}>
+              {m.multiple === null ? TA.inconnu : TA.multipleDe(m.multiple)}
+              <small>{TA.visee(m.vise)}</small>
+            </b>
+          </span>
+          <span><i>{TA.conversations}</i><b>{TA.nombre(m.consommees)}</b></span>
+          <BoutonToutVoir page="rentrees" texte={TAG.rentrees} classe="ag-cout" />
+          <BoutonToutVoir page="couts" texte={TA.coutParPoste} classe="ag-cout" />
+        </div>
+      </section>
+      <section className="ag-carte ag-remplit" aria-label={TAG.meilleursClients}>
+        <div className="ag-th"><h2>{TAG.meilleursClients}</h2>{clients.length > 0 && <BoutonToutVoir page="clients" />}</div>
+        {clients.length ? (
+          <div className="ag-tab">
+            <span className="t">{TAG.entreprise}</span>
+            <span className="t">{TAG.revenuDuMois}</span>
+            <span className="t">{TAG.part}</span>
+            {clients.slice(0, EN_CARTE).map((c) => (
+              <div key={c.client}>
+                <div className="ag-cl"><Pastille nom={c.nom} /><b>{c.nom}</b></div>
+                <span className="ag-n">{montantDevise(Math.round(c.revenu), c.devise)}</span>
+                <span className="ag-n">{c.part === null ? TA.inconnu : `${TA.nombre(c.part)} %`}</span>
+              </div>
+            ))}
+          </div>
+        ) : <p className="ag-vide">{TA.videPayants}</p>}
+      </section>
+    </EcranArgent>
+  );
+}
+
+async function MoisClones({ a, qui, vues, bascule, devise }: Entree) {
+  return (
+    <EcranArgent key={qui} qui={qui} vue="mois" bascule={bascule} vues={vues} devise={devise}>
+      <RemboursementsDuMois a={a} jour={jourZurich(new Date())} />
+    </EcranArgent>
+  );
+}
+
+export async function VueMois(p: Entree) {
+  return p.qui === "clones" ? <MoisClones {...p} /> : <MoisEntreprises {...p} />;
 }

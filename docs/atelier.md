@@ -14,6 +14,8 @@ La même image que les agents, en service « atelier » (`MEGGA_SERVICE=atelier`
 | client | délivré par MEGGA, montré une fois | son seul agent : métier, prénom, voix, ton, outils à cocher |
 | client, par la console | `ADMIN_TOKEN` et l'en-tête `X-Megga-Client: <id>` | exactement ce que peut ce client : l'espace client de la console agit en son nom, sans jeton à garder |
 
+Avec `ADMIN_TOKEN`, l'en-tête facultatif `X-Megga-Membre: <identifiant>` dit quel membre de la console agit (l'identifiant de son compte : lettres, chiffres, `_` et `-`, 64 au plus ; autre chose est refusé, `400`). Il ne donne aucun droit : il est seulement noté au journal du moteur (dépôt d'un ordre, clé d'une installation enregistrée ou révoquée).
+
 Un client ne met jamais en service un brouillon préparé par MEGGA, même la première fois : MEGGA le met en service elle-même. Il peut toujours revenir à une version déjà publiée.
 
 Ce qu'un client ne peut pas toucher est repris tel quel de la version de base. Il ne met pas non plus en service une version qui change ce que MEGGA règle (le numéro WhatsApp, les modèles Meta, la gestion du site, les consignes écrites sur mesure) : revenir à une version d'avant n'est permis au client que si ces réglages sont les mêmes que ceux en service. Un modèle par métier qu'il applique garde les consignes sur mesure de MEGGA. Quand MEGGA reprend la main, le client peut encore préparer et essayer des versions, mais seul MEGGA les met en service.
@@ -59,8 +61,12 @@ Toutes sous `/atelier`, jeton en `Authorization: Bearer …`.
 | `GET /catalogue` | tous | métiers, outils, zones, modèles, réglages du client |
 | `GET /gabarits` | tous | les modèles par métier et leurs réglages |
 | `GET /clients` | tous | les clients et leur état (annuaire, conteneur) ; un client ne voit que le sien |
-| `POST /clients` | MEGGA | `{config}`, ou `{gabarit, client: {id, entreprise, zone, numero_id?}, nom_agent}` : un nouveau client (sans numéro : seulement par API) |
-| `GET /clients/{id}` | tous | le client, sa version en service et sa configuration |
+| `POST /clients` | MEGGA | `{config}`, ou `{gabarit, client: {id, entreprise, zone, numero_id?, langue?, fuseau?}, nom_agent}` : un nouveau client (sans numéro : seulement par API) ; `parrain?`, `pays?` et `fiche?` en plus, la fiche et le pays vérifiés avant la création |
+| `GET /clients/{id}` | tous | le client, sa version en service, sa configuration, son pays, sa fiche et son logo (`{type, octets, version}` ou null) |
+| `PATCH /clients/{id}/fiche` | MEGGA | les champs donnés de la fiche de l'entreprise ; `null` ou `""` vide un champ |
+| `GET /clients/{id}/logo` | tous | le logo lui-même, avec son type, `nosniff` et une politique qui n'autorise rien |
+| `PUT /clients/{id}/logo` | MEGGA | `{type, donnees}` : un logo PNG, JPEG ou WebP en base64, 512 Ko au plus |
+| `DELETE /clients/{id}/logo` | MEGGA | supprime le logo |
 | `GET /clients/{id}/versions` | tous | l'historique |
 | `GET /clients/{id}/versions/{v}` | tous | une version |
 | `POST /clients/{id}/valider` | tous | `{base?, changements}` : la configuration résultante, sans rien garder |
@@ -155,6 +161,21 @@ Les conversations d'un client ne se lisent que par lui : MEGGA suit la santé et
 
 Chaque jour du relevé rassemblé porte son coût (`cout`) et son détail poste par poste (`postes` : chaque modèle, la voix, l'écoute), pour l'écran Analyses de la console.
 
+**Le journal du moteur** (06.12.2026) : l'onglet Moteur du journal de la console, tous les clients à la fois, sans réveiller aucun conteneur (`atelier/moteur.py`).
+
+| Route | Rôle | Effet |
+|---|---|---|
+| `GET /moteur` | MEGGA | les événements du moteur, le plus récent d'abord, par pages de 50 (100 pages au plus) : `{lignes, page, pages, total, par_page, jours, incomplet}` |
+
+Paramètres, tous facultatifs : `page` ; `resultats` (`ok`, `refuse`, `expire`, séparés par des virgules) ; `genres` (`installations`, `base`, `envois`) ; `depuis` et `jusqua`, des jours de Zurich `AAAA-MM-JJ` inclus ; `clients` (les entreprises choisies, `:atelier` pour la base de l'atelier ; vide, aucune) ; `perimetre` et `membre`, pour un membre limité à une liste : les événements de ses clients et ses propres gestes, comme l'onglet Équipe. Un paramètre mal formé est refusé (`400`).
+
+Chaque ligne : `id`, `quand` (ISO 8601, UTC), `client`, `genre`, `action`, `resultat`, `raison`, `qui` (l'identifiant du membre ; `null` pour le moteur, un script ou une ligne d'avant), `detail` (des champs séparés ; `null` pour une ligne d'avant, qui garde sa phrase dans `texte`), `numero` et `ordre` (la vie d'un ordre de pilotage : genre, version, image, déposé quand et par qui, remis, son dernier état). `jours` : le nombre d'événements de chaque jour de Zurich de la page, sur toute la sélection. `incomplet` : les genres que la porte n'a pas pu donner.
+
+D'où il vient :
+- `installations` : le journal du pilotage (`megga_pilotage`, base de l'atelier), complété le 06.12.2026 de `qui` et `donnees` (sans migration destructive : les colonnes s'ajoutent, les lignes d'avant restent lisibles) ; refusé et en échec comptent pour Refusé, expiré pour Expiré ;
+- `base` : chaque geste sur la base d'une cellule (gel, dégel, restauration, migration, effacement, export, à la demande ou automatique), que l'objet du client écrit dans le journal central de la porte (`porte/src/journal.js`, table `journal`, migration `0006`), avec le membre que l'appelant donne : la porte note `X-Megga-Qui` s'il est envoyé, et les scripts doivent l'envoyer ; 90 jours gardés ;
+- `envois` : les envois refusés par Meta, que le relevé du conteneur porte (`envois_refuses` : la clé de l'entrée, l'heure, le code et le titre de Meta, séparés) et que la porte range au même journal central, une seule fois chacun.
+
 Les coûts reposent sur les prix d'achat de MEGGA : ils ne se montrent qu'à MEGGA, et un modèle sans tarif est signalé (`sans_tarif`) plutôt que compté à zéro sans le dire.
 
 **Les alertes envoyées** (20.11.2026) : une règle se règle en trois temps, comme chez Langfuse, la mesure, les seuils, l'envoi. Toutes les 5 minutes, le déclencheur de la porte (`triggers.crons`) demande à l'atelier d'évaluer chaque règle sur chaque client actif, d'après le relevé chiffré : aucun conteneur réveillé, aucune conversation lue.
@@ -174,17 +195,23 @@ Un message ne porte que le nom de la règle, celui de l'entreprise, la valeur et
 
 **Le pays de chaque client** (20.11.2026), pour la carte du monde de la console : `PUT /clients/{id}/pays` (MEGGA) `{pays: "CH"}` ou `{pays: null}`, un code ISO à deux lettres. C'est un réglage de l'atelier (`megga_reglages`, clé `pays`), pas de la configuration : le changer ne crée aucune version et ne touche aucun conteneur. `GET /clients` et `GET /clients/{id}` le portent.
 
+**La fiche de chaque entreprise et son logo** (06.12.2026), pour la page Identité de la console (`atelier/fiche.py`) : `numero_entreprise`, `tva`, `responsable_nom`, `responsable_email`, `responsable_telephone`, `site`, `adresse`, `code_postal`, `ville`, `devise` (07.12.2026, `CHF`, `EUR` ou `USD`). Hors de la configuration comme le pays : la changer ne crée aucune version. Deux tables à elle, `megga_entreprises_fiches` (une ligne par client, chaque champ borné, une révision qui refuse d'écraser une écriture faite au même instant : 409 après cinq essais) et `megga_entreprises_logos` (l'image à part, que `GET /clients/{id}` ne charge jamais). Les refus sont rendus champ par champ (422, `details`). Le site : `http` ou `https` seulement, sans identifiants dans l'adresse. Le logo est reconnu à ses premiers octets, jamais au seul type annoncé ; le SVG est refusé (il peut porter du script).
+
+**La devise de chaque entreprise** (07.12.2026, `atelier/devises.py`) : ses factures, ses recharges et ses avoirs restent dans cette devise. La devise effective est celle de la fiche ; sinon celle du catalogue d'avant, si elle se vend ; sinon celle que le pays propose (CHF pour la Suisse et le Liechtenstein, EUR pour la zone euro, USD pour les États-Unis, CHF ailleurs). `GET /clients` et `GET /clients/{id}` la portent (`devise`). Dès que l'entreprise a un abonnement ou une facture payée, sa devise effective ne change plus : `PATCH /clients/{id}/fiche` refuse tout changement (`409`) ; écrire la devise effective telle quelle reste permis. Pour que ni le pays ni le catalogue ne la changent par ricochet, la devise du moment s'écrit dans la fiche dès que l'entreprise paie : à son abonnement (`PUT /clients/{id}/abonnement`), à son lien de paiement, à un changement de pays, et pour chaque payeur sans devise dans sa fiche avant que `PUT /forfaits` change celle du catalogue.
+
+Ce que porte la configuration (entreprise, zone, `whatsapp.numero_id`, langue, fuseau, prénom de l'agent) se change par une version (`POST /clients/{id}/versions {changements}`, puis `activer`) ; la zone ne change plus une fois une version en service (409 : c'est un déménagement), l'identifiant jamais (400). Le modèle par métier n'est pas gardé comme tel : il se réapplique par `POST /clients/{id}/gabarit`.
+
 **Les forfaits et les clients payants** (20.11.2026, décisions de Julien) : l'unité vendue est la conversation (une personne servie sur une journée UTC, les « personnes » du relevé), l'enveloppe vide se recharge seule sous un seuil, Stripe tiendra les paiements, le prix vise trois fois notre coût (`multiplicateur`, un repère, pas un prix). Routes MEGGA (`atelier/routes_forfaits.py`) :
 
 | Route | Effet |
 |---|---|
-| `GET /forfaits`, `PUT /forfaits` | le catalogue : devise, multiplicateur, forfaits (prix mensuel, conversations par mois, remise annuelle en %, paquet de recharge) ; un forfait encore pris ne se retire pas (`409`) |
-| `GET /abonnements` | chaque client abonné et son mois en cours : enveloppe (forfait plus recharges du mois), conversations, reste, proche de l'enveloppe vide (sous son seuil, sinon sous 10 %), revenu, coût, marge ; puis les totaux |
+| `GET /forfaits`, `PUT /forfaits` | le catalogue : devise, multiplicateur, forfaits (prix mensuel, `prix_devises` : un prix saisi pour chaque devise, jamais converti, conversations par mois, remise annuelle en %, paquet de recharge et son `prix_devises`) ; un forfait encore pris ne se retire pas (`409`) |
+| `GET /abonnements` | chaque client abonné et son mois en cours : enveloppe (forfait plus recharges du mois), conversations, reste, proche de l'enveloppe vide (sous son seuil, sinon sous 10 %), sa devise, son revenu (dans sa devise, et `revenu_par_devise`), ses recharges (`prix` dans sa devise, `prix_par_devise`), `prix_manquant` sans prix dans sa devise, coût, marge ; puis les totaux, le revenu par devise |
 | `PUT /clients/{id}/abonnement` | forfait, rythme (`mensuel`, `annuel`), statut (`essai`, `actif`, `retard`, `parti`), début (`AAAA-MM-JJ`), seuil de recharge |
 | `DELETE /clients/{id}/abonnement` | retire un abonnement saisi par erreur |
 | `POST /clients/{id}/recharges` | `{conversations, prix}` une recharge achetée hors Stripe |
 
-Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tombe au dernier jour d'un mois plus court), même à l'année : un forfait annuel garde une enveloppe par mois, à son prix mensuel moins la remise. Seuls `actif` et `retard` encaissent leur forfait, à partir de leur début ; une recharge compte dans le mois où elle est achetée. Le coût total compte tous les abonnés, essais compris. La marge n'est donnée que si le catalogue et les tarifs sont dans la même devise. Sans Stripe branché, rien ne se recharge seul : le seuil ne fait que signaler le client.
+Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tombe au dernier jour d'un mois plus court), même à l'année : un forfait annuel garde une enveloppe par mois, à son prix mensuel moins la remise. Seuls `actif` et `retard` encaissent leur forfait, à partir de leur début ; une recharge compte dans le mois où elle est achetée. Le coût total compte tous les abonnés, essais compris. Sans Stripe branché, rien ne se recharge seul : le seuil ne fait que signaler le client.
 
 **Stripe** (21.11.2026, `atelier/stripe.py`, `atelier/routes_stripe.py`) : l'API est appelée directement, sans le SDK. Rien ne part chez Stripe que l'entreprise du client, son identifiant, le forfait et les montants.
 
@@ -192,6 +219,7 @@ Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tomb
 |---|---|---|
 | `POST /clients/{id}/stripe/lien` | MEGGA | le lien de paiement de l'abonnement (Checkout) : le forfait, son prix au mois ou à l'année (le prix mensuel moins la remise, fois douze) ; le client y saisit sa carte |
 | `POST /clients/{id}/stripe/portail` | MEGGA | le portail du client : sa carte, ses factures, la résiliation |
+| `GET /factures?jours=31` | MEGGA | les factures payées ou refusées et les recharges ajoutées à la main, chacune dans sa devise ; une facture payée porte son règlement (la devise du compte, le montant, le taux du jour), lu une fois chez Stripe ; une facture sans règlement trouvé ne se relit qu'un jour plus tard |
 | `POST /recharges/evaluer` | MEGGA | prélève une recharge pour chaque client actif sous son seuil ; la porte l'appelle toutes les 5 minutes, après les alertes |
 | `POST /stripe` (hors `/atelier`) | Stripe | ses événements, signés (`STRIPE_SIGNATURE`), refusés au-delà de 5 minutes |
 

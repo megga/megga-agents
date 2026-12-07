@@ -1,0 +1,118 @@
+// Un Worker d'applications, pour une famille d'intégrations (sous-lot 26.4) : sans adresse publique, appelé par le relais
+// seul, par RPC. Il ne garde rien entre deux appels.
+
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { LICENCES } from "./licences";
+import { DELAI_ACTION, DELAI_VERIFICATION, executer, outils, verifier, type Integration } from "./moteur";
+import { sortieFiltree, type Appel } from "./sortie";
+
+/**
+ * Rien d'une intégration n'est écrit au journal : leur client HTTP y met l'erreur de l'éditeur, qui peut reprendre un bout de
+ * la clé (« Invalid API Key provided: rk_test_abcd**** »). Le relais écrit seul, et seulement l'application et l'issue.
+ */
+const muet = () => {};
+for (const k of ["log", "info", "warn", "error", "debug", "trace"] as const) console[k] = muet;
+
+/**
+ * Le filtre de sortie (src/sortie.ts) : le code d'une intégration ne joint que les hôtes de son application, pour l'appel en
+ * cours (hotesDeLaCle sur la clé de cet appel : ses hôtes fixes, et pour la famille « b » celui de la clé) ; hors d'un
+ * appel, rien ne sort. Dans la famille « a » aussi, une intégration ne joint jamais l'hôte d'une autre application de la
+ * famille.
+ *
+ * Tout passe par ce `globalThis.fetch` : le client HTTP des intégrations (pieces-common, qui y passe aussi l'option
+ * `dispatcher` d'undici, sans effet ici), celui de Notion (src/fetch-natif.ts), et `node:http` et `node:https` de
+ * nodejs_compat, que workerd envoie par ce même `globalThis.fetch` (vérifié le 07.12.2026 sur workerd 2026-11-19 : un hôte
+ * hors liste est refusé, rien ne sort ; Odoo, en XML-RPC par `node:https`, y passe). Le SDK de Stripe passe par
+ * `node:https`, mais n'y envoie rien : il attend un événement « socket » que workerd n'émet pas. Ses trois actions sont des
+ * écritures, refusées en lecture seule (src/moteur.ts).
+ *
+ * Posé une fois, il ne se remplace plus : `fetch` devient non modifiable et non reconfigurable sur `globalThis`. Une
+ * intégration qui y remettrait un autre `fetch` lève une erreur (en code strict) ou ne change rien, et le filtre reste.
+ */
+let pose: ReturnType<typeof sortieFiltree>["appel"] | null = null;
+function filtrerSortie() {
+  // Un seul filtre par isolat, le même pour toutes les familles : il ne dépend que de l'appel en cours.
+  if (pose) return pose;
+  const s = sortieFiltree(globalThis.fetch);
+  Object.defineProperty(globalThis, "fetch", { value: s.fetch, writable: false, configurable: false, enumerable: true });
+  pose = s.appel;
+  return pose;
+}
+
+/** Une redirection reçue par la vérification : la sortie ne la suit pas ; l'éditeur n'a pas dit si la clé vaut. */
+const redirection = (statut?: number) => statut !== undefined && statut >= 300 && statut < 400;
+
+/** Les délais d'un appel ; les essais seuls en donnent d'autres (test/applications-sortie.ts). */
+export type Delais = { action: number; verification: number };
+
+/**
+ * Chaque intégration s'évalue à la demande, au premier appel qui la vise. Son code est tout de même dans le fichier unique
+ * du Worker (wrangler y intègre les `import()`), chargé au démarrage.
+ */
+export function creerApplications(famille: FamilleApplications, integrations: Record<string, () => Promise<Integration>>, delais: Delais = { action: DELAI_ACTION, verification: DELAI_VERIFICATION }) {
+  const appel = filtrerSortie();
+  /**
+   * Un appel, dans son contexte : ses hôtes, et sa fin, au délai donné ou à son retour. Toute requête encore en route est
+   * alors annulée, et plus rien ne part en son nom.
+   */
+  const dansUnAppel = async <T>(hotes: ReadonlySet<string>, ms: number, f: (v: Appel) => Promise<T>): Promise<T> => {
+    const fin = new AbortController();
+    const t = setTimeout(() => fin.abort(new Error("délai")), ms);
+    const v: Appel = { panne: false, hotes, fin: fin.signal };
+    try {
+      return await appel.run(v, () => f(v));
+    } finally {
+      clearTimeout(t);
+      fin.abort(new Error("appel fini"));
+    }
+  };
+  const chargees = new Map<string, Promise<Integration>>();
+  const trouver = async (id: string) => {
+    const a = applicationCle(id);
+    const charger = Object.hasOwn(integrations, id) ? integrations[id] : undefined;
+    if (!a || a.famille !== famille || !charger) throw new Error("application inconnue");
+    let i = chargees.get(id);
+    if (!i) {
+      // Un import manqué ne reste pas en mémoire : l'appel suivant le retente.
+      i = charger();
+      chargees.set(id, i);
+      i.catch(() => {
+        if (chargees.get(id) === i) chargees.delete(id);
+      });
+    }
+    return { a, i: await i };
+  };
+  /** L'application et sa clé, contrôlée une seconde fois ici (cleValide, adresseSure), et les hôtes permis pour cet appel. */
+  const cle = async (id: string, c: Cle) => {
+    const t = await trouver(id);
+    const hotes = cleValide(t.a, c) ? hotesDeLaCle(t.a, c) : null;
+    if (!hotes) throw new Error("clé invalide");
+    return { ...t, hotes };
+  };
+  return class Applications extends WorkerEntrypoint implements ApplicationsRpc {
+    async outils(d: { application: string }) {
+      // Aucune sortie : l'appel n'a aucun hôte permis.
+      return dansUnAppel(new Set(), delais.verification, async () => ({ outils: outils((await trouver(d.application)).i) }));
+    }
+    async verifier(d: { application: string; cle: Cle }) {
+      const { a, i, hotes } = await cle(d.application, d.cle);
+      // Les intégrations avalent l'erreur de leur vérification (Stripe et Notion rendent « non valide » sur toute erreur) : la
+      // sortie, elle, voit une panne ou une redirection. Une clé « refusée » pendant une panne, ou sur une redirection, n'est
+      // pas un refus.
+      return dansUnAppel(hotes, delais.verification, async (v) => {
+        const valide = await verifier(i, a, d.cle, v.fin);
+        if (!valide && (v.panne || redirection(v.statut))) throw new Error("application : injoignable");
+        return { valide };
+      });
+    }
+    async executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
+      const { a, i, hotes } = await cle(d.application, d.cle);
+      if (!d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments) || JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
+      return dansUnAppel(hotes, delais.action, (v) => executer(i, a, d.action, d.cle, d.arguments, v));
+    }
+    async licences() {
+      return LICENCES;
+    }
+  };
+}

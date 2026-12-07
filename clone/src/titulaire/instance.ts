@@ -1755,6 +1755,19 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Brancher une application à clé (sous-lot 26.4) : la clé collée dans la fenêtre de l'app, vérifiée, gardée chiffrée ;
+   * les demandes qui attendaient l'application reprennent.
+   */
+  async brancherCle(application: string, cle: unknown): Promise<{ outils: number }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      const r = await tiers.brancherCle(this.m, application, cle);
+      await reprise.apresConnexion(this.m);
+      return r;
+    });
+  }
+
   /** Le retour de Composio : l'application branchée. */
   async retourApplication(etat: string, compte: string, statut: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {

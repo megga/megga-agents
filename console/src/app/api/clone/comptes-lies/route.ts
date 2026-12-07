@@ -53,7 +53,7 @@ export async function POST(requete: Request): Promise<Response> {
 
   if (!cible) return refus(404, TC.erreurGenerale);
   try {
-    await exigerPreuve(b, s as Parameters<typeof exigerPreuve>[1], "/unlink-account", Date.now(), true);
+    await exigerPreuve(b, s as Parameters<typeof exigerPreuve>[1], "/unlink-account", Date.now(), "clone");
   } catch {
     return repondre(403, { erreur: T.preuveAttendue, preuve: true });
   }

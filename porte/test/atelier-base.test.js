@@ -125,7 +125,7 @@ const copieReussie = (txid) => ({ ok: true, etape: "copie", txid, lignes: 4, tab
 const verificationReussie = () => ({ ok: true, etape: "verification", lignes: 2, tables: 1, ecarts: [], comparees: 2, duree_s: 1.1 });
 
 test("l'atelier reçoit tels quels les outils de la base des cellules des clients, et a tout ce qu'ils lisent", () => {
-  assert.equal(OUTILS_DE_LA_BASE.length, 14);
+  assert.equal(OUTILS_DE_LA_BASE.length, 15);
   for (const nom of OUTILS_DE_LA_BASE) {
     assert.equal(typeof Atelier.prototype[nom], "function", nom);
     assert.equal(Atelier.prototype[nom], AgentEurope.prototype[nom], nom);

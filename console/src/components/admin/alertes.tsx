@@ -16,7 +16,7 @@ function EtatAlerte({ alerte }: { alerte: Alerte }) {
   return null;
 }
 
-export function TableauAlertes({ alertes, jours, avecClient = false, avecDetail = true, libelle = texteGenre }: {
+export function TableauAlertes({ alertes, avecClient = false, avecDetail = true, libelle = texteGenre }: {
   alertes: (Alerte & { client: string; nom?: string })[];
   jours: Jours;
   /** La colonne du client (son nom montré, sinon son identifiant) : sur l'écran de tous seulement. */
@@ -40,7 +40,7 @@ export function TableauAlertes({ alertes, jours, avecClient = false, avecDetail 
         <span key="quand" className="whitespace-nowrap">{TA.moment(a.quand)}</span>,
         ...(avecClient
           ? [
-              <Link key="client" href={`/admin/clients/${encodeURIComponent(a.client)}/alertes?jours=${jours}`} className="font-semibold text-ink hover:underline">
+              <Link key="client" href={`/admin/entreprises/${encodeURIComponent(a.client)}`} className="font-semibold text-ink hover:underline">
                 {a.nom ?? a.client}
               </Link>,
             ]

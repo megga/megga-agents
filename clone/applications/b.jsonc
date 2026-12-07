@@ -1,0 +1,17 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // Un Worker d'applications à clé (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md), la famille « b »
+  // (commun/applications.ts, APPLICATIONS_CLE) : l'hôte de chaque appel vient de la clé du titulaire. Sans adresse
+  // publique : seul le relais l'appelle, par sa liaison de service. Il ne garde rien et n'a aucun secret : la clé du
+  // titulaire lui arrive avec chaque appel.
+  "name": "megga-clone-applications-b",
+  "main": "familles/b.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Aucun journal chez Cloudflare : ni d'invocation, ni des intégrations (src/creer.ts les fait taire). Le relais note
+  // l'application et l'issue de chaque appel.
+  "observability": { "enabled": false }
+  // Pas d'alias : les trois intégrations sont des paquets publiés, déjà assemblés, qui n'importent ni node-fetch ni le cadre.
+}

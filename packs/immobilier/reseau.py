@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 from agno.run import RunContext
 
+from noyau.rappels import MOIS
 from noyau.whatsapp import chiffres
 
 from . import fiche as fiches
@@ -61,7 +62,6 @@ ETATS = {"livree": "le courtier lui a fait envoyer {quoi}", "modele": "le courti
          "attente": "le courtier a répondu ; {quoi} part à son prochain message", "rien": "le courtier a vu la demande ; rien à transmettre",
          "indisponible": "ce bien n'est plus disponible", "retire": "le courtier a vu la demande ; rien à transmettre"}
 QUOI = {"partenaire": "la fiche du bien", "normale": "la fiche du bien", "lignes": "quelques lignes sur le bien"}
-MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 
 CONSIGNES_VITRINE = """Ce que tu fais pour un partenaire (outil chercher_biens) :
 - Il décrit la recherche de son client (type de bien, commune ou région, budget, vente ou location, chambres, surface) : chercher_biens, avec ce qu'il a dit. Ajoute à la commune demandée ses voisines ; pour une région, ses communes. Le budget en nombre, dans sa devise ; pour un loyer, sa période. N'invente aucun critère ; s'il manque l'essentiel (le type, ou bien où), demande-le en une question.
@@ -323,12 +323,13 @@ class Reseau:
         if differes is not None:
             await asyncio.to_thread(differes.effacer, personne)
 
-    async def ecrire(self, personne: str, messages: list[dict], usage: str, variables: list[str] | None = None, garder: bool = True) -> str:
+    async def ecrire(self, personne: str, messages: list[dict], usage: str, variables: list[str] | None = None, garder: bool = True,
+                     langue: str = "") -> str:
         if self.s.conversations is None:
             for m in messages:
                 await self.s.exp.texte(personne, m.get("texte") or json.dumps(m, ensure_ascii=False))
             return "libre"
-        return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, garder=garder)
+        return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue=langue, garder=garder)
 
     # Le partenaire
 

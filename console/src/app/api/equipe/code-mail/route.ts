@@ -1,7 +1,7 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { noter } from "@/lib/admin/journal";
 import { TA } from "@/lib/admin/textes";
-import { auth, codeMailAttendu, facteursDe, sessionDe } from "@/lib/auth";
+import { auth, codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
 import { envoyerCourriel } from "@/lib/courriel-modele";
@@ -10,8 +10,9 @@ import { TC } from "@/lib/textes-clone";
 // Le code reçu par e-mail d'un membre de l'équipe entré par son mot de passe seul (décision de Julien du 29.11.2026) : sa
 // session attend ce code (codeAttendu, lib/auth.ts) et l'admin ne s'ouvre pas avant (lib/admin/garde.ts).
 // - « envoyer » : le code part à l'adresse du compte. 5 demandes par heure et par adresse IP, et par adresse e-mail.
-// - « verifier » : le bon code ouvre la session ; la connexion se note alors au journal, un code faux aussi. Un compte sans
-//   clé d'accès ni application en tire aussi sa preuve d'identité (10 minutes), comme un clone (api/clone/preuve).
+// - « verifier » : le bon code ouvre la session ; la connexion se note alors au journal, un code faux aussi. Il ne vaut jamais
+//   preuve d'identité : la preuve de la connexion ne compte pas (décision de Julien du 26.11.2026) ; un compte sans clé
+//   d'accès ni application la donne ensuite par api/admin/compte/preuve.
 // Hors de /api/admin : la garde de l'admin refuse justement une session qui attend ce code.
 
 const repondre = (statut: number, corps?: unknown) =>
@@ -49,9 +50,7 @@ export async function POST(requete: Request): Promise<Response> {
       await noterSansBloquer(() => noter(b, { qui: s.user.id, courriel: s.user.email, action: "compte.connexionRefusee", cible: null, resultat: "refuse code", detail: lieu }));
       return refus(400, TC.erreurCode);
     }
-    const f = await facteursDe(b, s.user.id);
-    const preuve = f.cle || f.code ? {} : { preuveLe: new Date() };
-    await (await auth().$context).internalAdapter.updateSession(s.session.token, { codeAttendu: false, ...preuve });
+    await (await auth().$context).internalAdapter.updateSession(s.session.token, { codeAttendu: false });
     await noterSansBloquer(() =>
       noter(b, { qui: s.user.id, courriel: s.user.email, action: "compte.connexion", cible: null, resultat: "ok", detail: { moyen: TA.moyensConnexion.codeMail, ...lieu } }),
     );

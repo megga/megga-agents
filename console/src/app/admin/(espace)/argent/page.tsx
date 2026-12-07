@@ -1,11 +1,15 @@
-import { gardePage } from "@/lib/admin/garde";
-import { DossierMois } from "./mois/dossier";
+import { lectureParDefaut } from "@/lib/admin/argent-devises";
+import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
+import { entreeArgent } from "./commun";
+import { VueMois } from "./mois/dossier";
 
-// L'arrivée dans Argent : sur un grand cadre, le mois en cours s'ouvre à côté de la liste (titré h2, la liste porte le h1) ;
-// sur un petit, la liste seule (cadre.tsx).
-export default async function PageArgent() {
-  const a = await gardePage("couts.voir");
-  return <DossierMois a={a} niveau="h2" />;
+// L'arrivée dans Argent : le mois en cours (toile, état Mois), des entreprises ou des clones (?qui=clones), ses totaux lus
+// dans la devise de l'adresse (?devise=EUR) ; sans elle, dans celle du catalogue si on la vend (CHF, EUR, USD), sinon en CHF.
+export default async function PageArgent({ searchParams }: PageProps<"/admin/argent">) {
+  const { a, qui, vues, bascule, devise } = await entreeArgent("mois", searchParams);
+  const catalogue = devise !== null || qui === "clones" ? null : await ouRefus(atelier.forfaits());
+  const lecture = devise ?? lectureParDefaut(catalogue instanceof RefusChamps ? null : catalogue?.devise);
+  return <VueMois a={a} qui={qui} vues={vues} bascule={bascule} devise={devise} lecture={lecture} />;
 }
 
 export const instant = false;

@@ -10,6 +10,11 @@
   "preview_urls": false,
   // Les journaux d'invocation sont coupés, comme pour la passerelle et la porte.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Les Workers d'applications à clé (sous-lot 26.4, applications/) : un par famille, joints par le relais seul.
+  "services": [
+    { "binding": "APPLICATIONS_A", "service": "megga-clone-applications-a", "entrypoint": "Applications" },
+    { "binding": "APPLICATIONS_B", "service": "megga-clone-applications-b", "entrypoint": "Applications" }
+  ],
   "vars": {
     // Le retour du consentement de Google : la console, qui remet le code et l'état à la porte, au nom du titulaire.
     // L'adresse est déclarée telle quelle dans le client OAuth de MEGGA, chez Google.

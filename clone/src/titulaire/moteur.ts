@@ -17,6 +17,7 @@ import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
 import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
@@ -663,7 +664,8 @@ async function executerOutil(
           // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
           contenu: (x as Error).message.startsWith("incertain")
             ? "Not confirmed: the provider did not answer, it may have been done. Do not retry; tell the user to check."
-            : `Failed: ${(x as Error).message}. Nothing was done.`,
+            : // Le message d'une erreur ne nomme jamais le fournisseur de connexions (sous-lot 26.1) : le modèle le redirait.
+              `Failed: ${sansFournisseur((x as Error).message)}. Nothing was done.`,
           erreur: true,
           action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
         };

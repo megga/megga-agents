@@ -31,7 +31,7 @@ import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./piece
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
-import { catalogue, composioPermis, estComposio, nettoyer, ouvrir, proposeur } from "./tiers";
+import { applicationFermee, catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle, texteVu } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
@@ -349,9 +349,10 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
 
 /**
  * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
- * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») par son nom.
+ * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») ou une application à clé
+ * (« k-<nom> ») par son nom.
  */
-const nomsDe = (service: string): string[] => (estComposio(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
+const nomsDe = (service: string): string[] => (estComposio(service) || estCle(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
 
 /** Un service tombe-t-il dans ces applications ? */
 export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
@@ -371,7 +372,8 @@ export function ouvreurPermis(m: Magasin, applications: readonly string[]): DefO
   const liste = ids
     .map((id) => {
       const c = catalogue(m).find((x) => x.id === id);
-      return `${id} (${nettoyer(c?.nom ?? noms.get(id) ?? id, 60)}${c?.sujet ? `: ${c.sujet}` : ""})`;
+      // Le nom gardé d'une application : sans celui du fournisseur de connexions (sous-lot 26.1).
+      return `${id} (${texteVu(c?.nom ?? noms.get(id) ?? id, 60)}${c?.sujet ? `: ${c.sujet}` : ""})`;
     })
     .join("; ");
   // La phrase du clone, sa liste remplacée.
@@ -381,16 +383,19 @@ export function ouvreurPermis(m: Magasin, applications: readonly string[]): DefO
 
 /**
  * La carte « Connecter », restreinte aux applications données : celle du clone (rien en niveau Strict), pour les services
- * du catalogue de MEGGA pas encore actifs et, quand le fournisseur de connexions est ouvert à ce titulaire, les autres
- * applications pas encore actives. Une liste fermée : une demande hors d'elle est refusée avant toute carte.
+ * du catalogue de MEGGA et les applications à clé offertes pas encore actifs et, quand le fournisseur de connexions est
+ * ouvert à ce titulaire, les autres applications pas encore actives. Une liste fermée : une demande hors d'elle est refusée
+ * avant toute carte.
  */
 export function proposeurPermis(m: Magasin, applications: readonly string[]): DefOutil | null {
   const tous = proposeur(m);
   if (!tous) return null;
   const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs").map((x) => [x.id, x.etat]));
-  const duCatalogue = catalogue(m).filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
-  const pris = new Set(catalogue(m).flatMap((c) => nomsDe(c.id)));
-  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif") : [];
+  const offerts = [...catalogue(m), ...serveursCle(m)];
+  const duCatalogue = offerts.filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
+  const pris = new Set(offerts.flatMap((c) => nomsDe(c.id)));
+  // Ni une application fermée par MEGGA (APPLICATIONS_FERMEES) : jamais proposée.
+  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif" && !applicationFermee(m.env, `c-${a}`)) : [];
   const ids = [...duCatalogue.map((c) => c.id), ...autres];
   if (!ids.length) return null;
   const liste = [...duCatalogue.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`), ...autres].join("; ");

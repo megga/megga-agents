@@ -106,22 +106,24 @@ beforeEach(async () => {
 });
 
 describe("la liste des Réglages", () => {
-  const cadre = async () => elements(await ListeReglages({ children: null } as never), CadreReglages)[0].props;
+  // La mise en page rend son préchargeur, puis la partie gardée (gardePage), appelée ici comme React le ferait.
+  const cadre = async () => {
+    const [, gardee] = (ListeReglages({ children: null } as never) as ReactElement<{ children: ReactElement<Record<string, unknown>>[] }>).props.children;
+    return elements(await (gardee.type as (p: unknown) => Promise<unknown>)(gardee.props), CadreReglages)[0].props;
+  };
 
-  it("Mon compte pour tout membre, son nom et son rôle ; les alertes et leurs destinations, d'après l'atelier", async () => {
-    expect(await cadre()).toMatchObject({ compte: { nom: "exploitant", sous: TA.nomEtRole("exploitant", "Exploitation") },
-      alertes: { sous: TA.nombreRegles(2) }, destinations: { sous: "E-mail, Slack" } });
+  // Les lignes n'ont pas de sous-titre (Julien, 06.12.2026) : la liste ne lit jamais l'atelier.
+  it("Mon compte pour tout membre, son nom ; les alertes et leurs destinations pour un périmètre complet, sans lire l'atelier", async () => {
+    expect(await cadre()).toMatchObject({ compte: { nom: "exploitant" }, alertes: true });
+    expect(simule.appels).toEqual([]);
   });
 
-  it("sans périmètre complet ou sans droit : Mon compte seul, et l'atelier n'est pas lu ; l'atelier muet : les lignes, sans précision", async () => {
+  it("sans périmètre complet ou sans droit : Mon compte seul", async () => {
     for (const qui of ["limite", "vide"]) {
       etat.qui = qui;
-      expect(await cadre(), qui).toMatchObject({ alertes: null, destinations: null });
+      expect(await cadre(), qui).toMatchObject({ alertes: false });
     }
     expect(simule.appels).toEqual([]);
-    etat.qui = "exploitant";
-    simule.alertes = new RefusChamps(502, TA.atelierInjoignable);
-    expect(await cadre()).toMatchObject({ alertes: { sous: "" }, destinations: { sous: "" } });
   });
 });
 
@@ -147,7 +149,6 @@ describe("le dossier des alertes", () => {
       { regle: { id: "cout" }, sous: `Coût des modèles et de la voix ${TA.comparaisons[">"]} 200 CHF`, etat: { texte: TA.etatsAlerte.ok, classe: "text-ok" } },
     ]);
     expect(elements(arbre, AjouterRegle)).toHaveLength(1);
-    expect(renderToStaticMarkup(arbre as ReactNode)).toContain(TA.nombreRegles(2));
   });
 
   it("en lecture (clients.voir, périmètre complet) : les règles sans geste ; un périmètre limité : 404 sans lire l'atelier", async () => {
@@ -173,8 +174,8 @@ describe("le dossier des destinations", () => {
   it("le genre et l'adresse (masquée par l'atelier), les règles qui y envoient ; « Ajouter » avec alertes.regler", async () => {
     const arbre = await destinations();
     expect(elements(arbre, LignesDestinations)[0].props).toEqual({ modifiable: true, vues: [
-      { id: "courriel", nom: TA.genreEtAdresse("E-mail", "alertes@megga.ai"), genre: "E-mail", adresse: "alertes@megga.ai", sous: TA.toutesLesRegles },
-      { id: "slack", nom: TA.genreEtAdresse("Slack", "https://hooks.slack.com/…cret"), genre: "Slack", adresse: "https://hooks.slack.com/…cret", sous: "Échecs en hausse" },
+      { id: "courriel", type: "courriel", nom: TA.genreEtAdresse("E-mail", "alertes@megga.ai"), genre: "E-mail", adresse: "alertes@megga.ai", sous: TA.toutesLesRegles },
+      { id: "slack", type: "slack", nom: TA.genreEtAdresse("Slack", "https://hooks.slack.com/…cret"), genre: "Slack", adresse: "https://hooks.slack.com/…cret", sous: "Échecs en hausse" },
     ] });
     expect(elements(arbre, AjouterDestination)[0].props).toEqual({ pris: ["courriel", "slack"] });
     etat.qui = "lecteur";
@@ -184,12 +185,19 @@ describe("le dossier des destinations", () => {
 });
 
 describe("les adresses d'avant des alertes", () => {
-  it("mènent aux Réglages pour un périmètre complet, aux Clients sinon", async () => {
-    for (const avant of [AvantAlertes, AvantRegles]) {
-      etat.qui = "exploitant";
-      await expect(avant()).rejects.toThrow("redirect:/admin/reglages/alertes");
-      etat.qui = "limite";
-      await expect(avant()).rejects.toThrow("redirect:/admin/clients");
+  it("les règles mènent aux Réglages pour un périmètre complet, aux Clients sinon", async () => {
+    etat.qui = "exploitant";
+    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/reglages/alertes");
+    etat.qui = "limite";
+    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/entreprises");
+  });
+
+  it("les alertes (les liens des e-mails) mènent à Santé pour qui voit les clients", async () => {
+    for (const qui of ["exploitant", "limite"]) {
+      etat.qui = qui;
+      await expect(AvantAlertes()).rejects.toThrow("redirect:/admin/sante");
     }
+    etat.qui = "vide";
+    await expect(AvantAlertes()).rejects.toThrow(/^redirect:\/admin$/);
   });
 });

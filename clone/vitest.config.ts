@@ -19,6 +19,9 @@ export default defineConfig(async () => ({
         bindings: {
           MODE: "essai",
           COMPOSIO: "ouvert",
+          APPLICATIONS_CLE: "ouvert",
+          // Rien de fermé : les essais de l'interrupteur par application (applications-fermees.test.ts) la posent eux-mêmes.
+          APPLICATIONS_FERMEES: "",
           PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
@@ -47,6 +50,13 @@ export default defineConfig(async () => ({
           FAUX: "faux-modeles",
           GARDE: "garde-sortie",
           COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" },
+          // Pour les essais seulement : le Worker d'applications à clé, joint en direct (ses avis de licence).
+          APPLICATIONS_ESSAI: { name: "megga-clone-applications-a", entrypoint: "Applications" },
+          APPLICATIONS_ESSAI_B: { name: "megga-clone-applications-b", entrypoint: "Applications" },
+          // Un Worker bâti comme la famille « b », avec une fausse intégration qui tente de sortir hors du filtre (test/applications-sortie.ts).
+          APPLICATIONS_ESSAI_SORTIE: { name: "megga-clone-applications-sortie", entrypoint: "Applications" },
+          // Le même, bâti comme la famille « a », avec la fausse intégration à la place de Notion.
+          APPLICATIONS_ESSAI_SORTIE_A: { name: "megga-clone-applications-sortie", entrypoint: "ApplicationsA" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
@@ -122,6 +132,37 @@ export default defineConfig(async () => ({
               MICROSOFT_JETONS_URL: "https://login.microsoft.example/common/oauth2/v2.0/token",
               MICROSOFT_GRAPH_URL: "https://graph.microsoft.example",
             },
+            // Les applications à clé (sous-lot 26.4) : les Workers des familles « a » et « b », joints par le relais seul.
+            serviceBindings: {
+              APPLICATIONS_A: { name: "megga-clone-applications-a", entrypoint: "Applications" },
+              APPLICATIONS_B: { name: "megga-clone-applications-b", entrypoint: "Applications" },
+            },
+            outboundService: "faux-modeles",
+          },
+          {
+            // Le Worker d'applications à clé de la famille « a » (Stripe, Notion et les autres), construit d'avance par wrangler dans
+            // .essai/ ; Stripe et Notion sont le faux fournisseur.
+            name: "megga-clone-applications-a",
+            modules: true,
+            scriptPath: "./.essai/applications-a/a.js",
+            ...COMPAT,
+            outboundService: "faux-modeles",
+          },
+          {
+            // La famille « b » (Invoice Ninja, Odoo, WooCommerce) : l'hôte de chaque appel vient de la clé. Les serveurs des
+            // titulaires d'essai sont le faux fournisseur.
+            name: "megga-clone-applications-b",
+            modules: true,
+            scriptPath: "./.essai/applications-b/b.js",
+            ...COMPAT,
+            outboundService: "faux-modeles",
+          },
+          {
+            // Le même filtre de sortie que la famille « b », face à une fausse intégration (test/applications-sortie.ts).
+            name: "megga-clone-applications-sortie",
+            modules: true,
+            scriptPath: "./.essai/applications-sortie/index.js",
+            ...COMPAT,
             outboundService: "faux-modeles",
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },

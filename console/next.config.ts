@@ -11,7 +11,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Les en-têtes de sécurité sur toute réponse, pages et routes (src/lib/entetes-securite.ts).
   async headers() {
-    return [{ source: "/:chemin*", headers: [...ENTETES_SECURITE] }];
+    return [
+      { source: "/:chemin*", headers: [...ENTETES_SECURITE] },
+      // Les logos des applications (public/logos/, sous-lot 26.1) : des images seules, même ouvertes à part ; la dernière
+      // politique l'emporte sur celle de toute la console.
+      { source: "/logos/:fichier", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; sandbox" }, { key: "Cache-Control", value: "public, max-age=86400" }] },
+    ];
   },
   // Un dossier de construction à part pour les essais de bout en bout (playwright.config.ts).
   distDir: process.env.NEXT_DIST_DIR || ".next",
