@@ -2,10 +2,14 @@
 // du catalogue (atelier/gabarits/catalogue/_workflows/<spécialiste>.json), qui contient la liste de ses workflows. Écrits et
 // relus par MEGGA, livrés avec le code : jamais le texte d'un fournisseur ni d'un modèle, jamais enregistrés à la volée.
 //
-// La forme est celle des workflows dynamiques de Mastra, réduite à quatre entrées : « mapping » (une correspondance),
+// La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à quatre entrées : « mapping » (une correspondance),
 // « tool » (un outil du clone), « agent » (la rédaction, par la passerelle) et « conditional » (un seul niveau). Ni boucle,
 // ni workflow imbriqué, ni attente datée ; ETAPES_MAX étapes au plus. Ce fichier ne fait que les lire et les vérifier :
-// un graphe invalide est refusé, jamais réparé. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
+// un graphe invalide est refusé, jamais réparé.
+//
+// Ce qu'un outil lit (un mail, l'agenda) est écrit par d'autres : ce qui en vient est « souillé », jusqu'au bout du graphe. Il
+// n'alimente que des clés de texte libre (TEXTE_LIBRE), jamais une adresse, un identifiant ni une date, et ne décide jamais
+// d'une condition. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
 // (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
@@ -15,6 +19,13 @@ import { definition, specialiste } from "./specialistes";
 export const OUTILS_WORKFLOW = ["chercher_mails", "lire_mail", "envoyer_mail", "archiver_mail", "creer_evenement", "voir_agenda"] as const;
 /** Les agents qu'un workflow peut appeler : un seul, qui rédige par la passerelle, sans aucun outil. */
 export const AGENTS_WORKFLOW = ["redaction"] as const;
+/**
+ * Les outils de la liste qui lisent un contenu écrit par d'autres : ce qu'ils rendent est souillé. Les mêmes que les lectures
+ * externes du moteur (moteur.ts, LECTURES_EXTERNES) ; un essai vérifie qu'ils restent d'accord avec le genre des outils.
+ */
+export const LECTURES_WORKFLOW: readonly string[] = ["chercher_mails", "lire_mail", "voir_agenda"];
+/** Les clés de texte libre : les seules qu'un contenu lu peut remplir. */
+export const TEXTE_LIBRE: readonly string[] = ["sujet", "corps", "prompt", "titre", "requete", "texte", "description"];
 export const ETAPES_MAX = 30;
 
 /** Un identifiant de workflow (« <spécialiste>.<nom> ») ou d'étape : des minuscules et des chiffres, séparés par des traits d'union. */
@@ -24,6 +35,8 @@ const CLE = /^[a-z_][a-z0-9_]*$/;
 /** Un chemin dans un résultat : des clés séparées par des points, jamais une clé du prototype. */
 const CHEMIN = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
+const nomSur = (v: unknown): v is string => typeof v === "string" && NOM.test(v) && !INTERDITS.has(v);
+const cleSure = (v: unknown): v is string => typeof v === "string" && CLE.test(v) && !INTERDITS.has(v);
 /** Une référence dans un gabarit : « ${initData.cle} » ou « ${stepResults.<étape>.<chemin>} ». */
 const REFERENCE = /\$\{([^}]*)\}/g;
 const TYPES_ENTREE = new Set(["string", "number", "integer", "boolean"]);
@@ -48,7 +61,7 @@ export interface Graphe {
   id: string;
   description?: string;
   metadata: { specialiste: string; version: number; source: "MEGGA" };
-  inputSchema: { type: "object"; properties: Record<string, { type: string }>; required?: string[] };
+  inputSchema: { type: "object"; properties: Record<string, { type: string; format?: "email" }>; required?: string[] };
   outputSchema: { type: "object" };
   graph: Entree[];
 }
@@ -64,8 +77,12 @@ const cheminSur = (p: unknown): p is string => typeof p === "string" && CHEMIN.t
 
 /** La correspondance lue de son texte : chaque clé avec sa source. Le texte est vérifié au chargement, relu tel quel ensuite. */
 export function correspondance(e: Correspondance): Record<string, Source> {
-  return JSON.parse(e.mapConfig) as Record<string, Source>;
+  return Object.assign(Object.create(null), JSON.parse(e.mapConfig)) as Record<string, Source>;
 }
+
+/** Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune paie une rédaction. */
+export const redactionsDe = (g: Graphe): number =>
+  g.graph.reduce((n, e) => n + (e.type === "agent" ? 1 : e.type === "conditional" ? e.steps.filter((s) => s.type === "agent").length : 0), 0);
 
 export type Reference = { initData: string } | { step: string; path: string } | { invalide: string };
 
@@ -97,18 +114,20 @@ export function verifier(g: unknown): Graphe {
     refus(`${id} : métadonnées invalides`);
   const spec = (meta as { specialiste: string }).specialiste;
   // L'identifiant porte son spécialiste : « <spécialiste>.<nom> ».
-  if (!id.startsWith(`${spec}.`) || !NOM.test(spec) || !NOM.test(id.slice(spec.length + 1))) refus(`${id} : identifiant invalide`);
+  if (!id.startsWith(`${spec}.`) || !nomSur(spec) || !nomSur(id.slice(spec.length + 1))) refus(`${id} : identifiant invalide`);
   if (g.description !== undefined && (typeof g.description !== "string" || g.description.length > 500)) refus(`${id} : description invalide`);
 
   // L'entrée : des champs simples, nommés ; ceux qui sont requis en font partie.
   const ent = g.inputSchema;
   if (!objet(ent) || !clesExactes(ent, ["type", "properties"], ["required"]) || ent.type !== "object" || !objet(ent.properties)) return refus(`${id} : entrée invalide`);
   const champs = Object.keys(ent.properties);
-  if (champs.length > CLES_MAX || champs.some((k) => !CLE.test(k) || !objet((ent.properties as Record<string, unknown>)[k])))
+  if (champs.length > CLES_MAX || champs.some((k) => !cleSure(k) || !objet((ent.properties as Record<string, unknown>)[k])))
     refus(`${id} : entrée invalide`);
   for (const k of champs) {
     const p = (ent.properties as Record<string, Record<string, unknown>>)[k];
-    if (!clesExactes(p, ["type"]) || !TYPES_ENTREE.has(String(p.type))) refus(`${id} : entrée « ${k} » invalide`);
+    // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée.
+    const ok = clesExactes(p, ["type"], ["format"]) && TYPES_ENTREE.has(String(p.type)) && (p.format === undefined || (p.format === "email" && p.type === "string"));
+    if (!ok) refus(`${id} : entrée « ${k} » invalide`);
   }
   if (ent.required !== undefined && (!Array.isArray(ent.required) || ent.required.some((k) => typeof k !== "string" || !champs.includes(k)))) refus(`${id} : entrée invalide`);
   if (!objet(g.outputSchema) || g.outputSchema.type !== "object") refus(`${id} : sortie invalide`);
@@ -123,9 +142,15 @@ export function verifier(g: unknown): Graphe {
   const pris = new Set<string>();
   const vus = new Set<string>();
   const nouvelle = (e: Record<string, unknown>) => {
-    if (typeof e.id !== "string" || !NOM.test(e.id) || pris.has(e.id)) refus(`${id} : identifiant d'étape invalide ou repris`);
+    if (!nomSur(e.id) || pris.has(e.id)) refus(`${id} : identifiant d'étape invalide ou repris`);
     pris.add(e.id as string);
   };
+  // Les étapes souillées (un contenu lu, ou ce qui en vient), et l'étape d'avant, dont la suivante reçoit le résultat.
+  const souillees = new Set<string>();
+  let precedente: string | null = null;
+  const lecture = (s: Record<string, unknown>) => s.type === "tool" && LECTURES_WORKFLOW.some((o) => s.toolId === `clone_${o}`);
+  /** Une étape simple est souillée si elle lit, ou si l'agent rédige à partir d'une entrée souillée. */
+  const souillee = (s: Record<string, unknown>) => lecture(s) || (s.type === "agent" && precedente !== null && souillees.has(precedente));
   const avant = (etape: unknown) => typeof etape === "string" && vus.has(etape);
   const simple = (e: Record<string, unknown>, dedans: boolean) => {
     if (e.type === "tool") {
@@ -150,21 +175,29 @@ export function verifier(g: unknown): Graphe {
       }
       if (!objet(cfg) || !Object.keys(cfg).length || Object.keys(cfg).length > CLES_MAX) return refus(`${id} : correspondance invalide`);
       for (const [cle, s] of Object.entries(cfg)) {
-        if (!CLE.test(cle) || !objet(s)) refus(`${id} : correspondance invalide`);
+        if (!cleSure(cle) || !objet(s)) refus(`${id} : correspondance invalide`);
         const src = s as Record<string, unknown>;
+        // Les étapes d'où la clé tire sa valeur.
+        const sources: unknown[] = [];
         if (clesExactes(src, ["template"])) {
           if (typeof src.template !== "string" || src.template.length > GABARIT_MAX) refus(`${id} : gabarit invalide`);
           for (const r of references(src.template as string)) {
             if ("invalide" in r) refus(`${id} : référence « ${r.invalide} » invalide`);
             else if ("initData" in r && !champs.includes(r.initData)) refus(`${id} : entrée « ${r.initData} » inconnue`);
             else if ("step" in r && !avant(r.step)) refus(`${id} : étape « ${r.step} » inconnue`);
+            else if ("step" in r) sources.push(r.step);
           }
         } else if (clesExactes(src, ["initData", "path"])) {
           if (src.initData !== true || typeof src.path !== "string" || !champs.includes(src.path)) refus(`${id} : entrée « ${String(src.path)} » inconnue`);
         } else if (clesExactes(src, ["step", "path"])) {
           if (!avant(src.step)) refus(`${id} : étape « ${String(src.step)} » inconnue`);
           if (!cheminSur(src.path)) refus(`${id} : chemin invalide`);
+          sources.push(src.step);
         } else refus(`${id} : correspondance invalide`);
+        if (sources.some((x) => souillees.has(x as string))) {
+          if (!TEXTE_LIBRE.includes(cle)) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
+          souillees.add(e.id as string);
+        }
       }
     } else if (e.type === "conditional") {
       if (!clesExactes(e, ["type", "id", "steps", "predicates"]) || !Array.isArray(e.steps) || !Array.isArray(e.predicates) || !e.steps.length || e.steps.length !== e.predicates.length)
@@ -181,15 +214,29 @@ export function verifier(g: unknown): Graphe {
             (p.op === "exists" && clesExactes(p, ["op", "value"])));
         if (!ok) refus(`${id} : prédicat invalide`);
       }
+      // Un contenu lu ne décide jamais d'une condition.
+      if (precedente !== null && souillees.has(precedente)) refus(`${id} : une condition ne lit pas un contenu reçu`);
       // Un seul niveau : dans une condition, un outil ou l'agent seulement.
       for (const s of e.steps as unknown[]) {
         if (!objet(s)) return refus(`${id} : condition invalide`);
         nouvelle(s);
         simple(s, true);
       }
-      for (const s of e.steps as { id: string }[]) vus.add(s.id);
-    } else simple(e, false);
+      // Plusieurs branches dont une peut se mettre en pause (un outil qui n'est pas une lecture) : la reprise ne saurait laquelle.
+      if ((e.steps as unknown[]).length > 1 && (e.steps as Record<string, unknown>[]).some((s) => s.type === "tool" && !lecture(s))) refus(`${id} : une condition à plusieurs branches n'écrit pas`);
+      for (const s of e.steps as Record<string, unknown>[]) {
+        if (souillee(s)) {
+          souillees.add(s.id as string);
+          souillees.add(e.id as string);
+        }
+        vus.add(s.id as string);
+      }
+    } else {
+      simple(e, false);
+      if (souillee(e)) souillees.add(e.id as string);
+    }
     vus.add(e.id as string);
+    precedente = e.id as string;
   }
   return g as unknown as Graphe;
 }
@@ -199,7 +246,7 @@ export function verifier(g: unknown): Graphe {
  * le nomment), le spécialiste connu du catalogue.
  */
 export function lireFichier(nom: string, contenu: unknown): Graphe[] {
-  if (!NOM.test(nom) || !specialiste(definition(), nom)) throw new WorkflowInvalide(`${nom} : spécialiste inconnu`);
+  if (!nomSur(nom) || !specialiste(definition(), nom)) throw new WorkflowInvalide(`${nom} : spécialiste inconnu`);
   if (!Array.isArray(contenu) || !contenu.length) throw new WorkflowInvalide(`${nom} : une liste de workflows attendue`);
   const graphes = contenu.map(verifier);
   for (const g of graphes) if (g.metadata.specialiste !== nom) throw new WorkflowInvalide(`${g.id} : rangé chez un autre spécialiste`);
