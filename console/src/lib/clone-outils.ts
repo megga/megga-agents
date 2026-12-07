@@ -119,7 +119,9 @@ export function serveur(v: unknown): ServeurOutils {
   return {
     id: texte(s.id, 100),
     nom: texte(s.nom, 100),
-    etat: (ETATS as readonly string[]).includes(s.etat as string) ? (s.etat as string) : "non_branche",
+    // Une application fermée par MEGGA (« fermee » du clone, sous-lot 26.0b) se montre comme une application plus proposée :
+    // aucun bouton pour la connecter, seulement Retirer.
+    etat: s.etat === "fermee" ? "hors_catalogue" : (ETATS as readonly string[]).includes(s.etat as string) ? (s.etat as string) : "non_branche",
     outils: Number.isInteger(s.outils) ? (s.outils as number) : 0,
     ...(c && typeof c.empreinte === "string"
       ? { changements: { empreinte: texte(c.empreinte, 64), ajoutes: liste(c.ajoutes).map(outilVu), retires: liste(c.retires).map((x) => texte(x, 128)), modifies: liste(c.modifies).map(outilVu) } }

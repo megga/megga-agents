@@ -42,6 +42,11 @@ export interface Env {
    */
   APPLICATIONS_CLE?: string;
   APPLICATIONS_CLE_TITULAIRES?: string;
+  /**
+   * Les applications fermées à tous les titulaires (sous-lot 26.0b) : des ids séparés par des virgules, en minuscules. Un id
+   * ferme l'application chez le fournisseur de connexions (« c-<id> ») et à clé (« k-<id> ») ; vide, rien n'est fermé.
+   */
+  APPLICATIONS_FERMEES?: string;
   // Secrets.
   CLE_SESSION: string;
   /**

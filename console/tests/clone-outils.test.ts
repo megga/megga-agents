@@ -81,6 +81,11 @@ describe("la liste des outils", () => {
   });
 });
 
+  it("une application fermée par MEGGA se montre comme une application plus proposée : retirable, jamais à connecter", async () => {
+    porte.reponse = [{ id: "c-notes", nom: "Notes", etat: "fermee", outils: 3 }];
+    expect(await (await liste(new Request("https://app.megga.ai/api/clone/outils/liste"))).json()).toEqual([{ id: "c-notes", nom: "Notes", etat: "hors_catalogue", outils: 3 }]);
+  });
+
 describe("les gestes", () => {
   it("depuis la console seule, des gestes connus, une empreinte pour accepter", async () => {
     expect((await geste(ecrit({ geste: "brancher", id: "notion" }, "https://pirate.example"))).status).toBe(403);

@@ -311,7 +311,7 @@ type Changements = { empreinte: string; ajoutes: OutilVu[]; retires: string[]; m
 export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: Changements; champs?: string[] }[] {
   const branches = new Map(m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente FROM serveurs").map((l) => [l.id, l]));
   // Le catalogue, puis les applications branchées par Composio quand Composio est ouvert à ce titulaire.
-  const applis = [...branches.values()].filter((l) => estComposio(l.id) && permis(m)).map((l): ServeurCatalogue => ({ id: l.id, nom: l.nom, url: l.url, composio: true }));
+  const applis = [...branches.values()].filter((l) => estComposio(l.id) && permis(m) && !fermee(m, l.id)).map((l): ServeurCatalogue => ({ id: l.id, nom: l.nom, url: l.url, composio: true }));
   // Puis les applications à clé, quand elles sont ouvertes à ce titulaire et absentes du catalogue.
   const liste = [...catalogue(m), ...applis, ...serveursCle(m)].map((c) => {
     const l = branches.get(c.id);
@@ -331,9 +331,12 @@ export function serveurs(m: Magasin): { id: string; nom: string; etat: string; o
     const champs = c.cle ? applicationCle(c.id.slice(CLE.length))?.champs.map((x) => x.nom) : undefined;
     return { id: c.id, nom: sansFournisseur(c.nom, 80), etat: l?.etat ?? "non_branche", outils: avant.length, ...(changements ? { changements } : {}), ...(champs ? { champs } : {}) };
   });
-  // Un serveur sorti du catalogue : plus offert au modèle, mais montré, pour que le titulaire le retire.
+  // Un serveur sorti du catalogue : plus offert au modèle, mais montré, pour que le titulaire le retire. Une application
+  // fermée par MEGGA (APPLICATIONS_FERMEES) : suspendue, ses outils gardés tels quels jusqu'à sa réouverture.
   const ids = new Set(liste.map((x) => x.id));
-  const sortis = [...branches.values()].filter((l) => !ids.has(l.id)).map((l) => ({ id: l.id, nom: sansFournisseur(l.nom, 80), etat: "hors_catalogue", outils: 0 }));
+  const sortis = [...branches.values()]
+    .filter((l) => !ids.has(l.id))
+    .map((l) => (fermee(m, l.id) ? { id: l.id, nom: sansFournisseur(l.nom, 80), etat: "fermee", outils: (JSON.parse(l.outils) as OutilGarde[]).length } : { id: l.id, nom: sansFournisseur(l.nom, 80), etat: "hors_catalogue", outils: 0 }));
   return [...liste, ...sortis];
 }
 
@@ -673,7 +676,9 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
   if (strict(m)) throw new Error("not available at the Strict level");
   // Par son id ou par son nom tel que le titulaire le dit (commun/recherche-applications.ts) : le catalogue d'abord, puis les
   // applications à clé, puis la copie du catalogue du fournisseur de connexions ; sa recherche en direct en dernier.
-  const sources = { catalogue: catalogue(m), cles: clesOffertes(m), bouton: permis(m) ? APPLICATIONS_BOUTON : null };
+  // Une application fermée par MEGGA (APPLICATIONS_FERMEES) n'y est jamais : ni trouvée, ni sa carte posée.
+  const ouvertes = <T extends { slug: string }>(l: T[]) => l.filter((a) => !fermee(m, `${COMPOSIO}${a.slug}`));
+  const sources = { catalogue: catalogue(m), cles: clesOffertes(m), bouton: permis(m) ? ouvertes(APPLICATIONS_BOUTON) : null };
   let t = chercherApplication(service, sources);
   const d = demande(service);
   if (t.voie === "aucune" && d && permis(m)) {
@@ -683,7 +688,7 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
     const recherche = texteDeRecherche(d);
     const trouvees = recherche ? (await m.env.RELAIS.applicationsComposio({ recherche })).applications : [];
     // Ni ses propres applications, ni son nom dans celui d'une autre (sous-lot 26.1).
-    const bouton = trouvees.filter((a) => !nommeFournisseur(`${a.slug} ${a.nom}`)).map((a) => ({ slug: a.slug, nom: texteVu(a.nom, 80) }));
+    const bouton = ouvertes(trouvees).filter((a) => !nommeFournisseur(`${a.slug} ${a.nom}`)).map((a) => ({ slug: a.slug, nom: texteVu(a.nom, 80) }));
     t = chercherApplication(service, { ...sources, bouton });
   }
   switch (t.voie) {
@@ -855,6 +860,7 @@ async function notifier(m: Magasin, texte: string): Promise<void> {
 export async function appeler(m: Magasin, modele: string, e: Record<string, unknown>): Promise<string> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
+  if (fermee(m, id)) throw new Error("application : fermée");
   const s = ligne(m, id);
   const c = serveurDe(m, id);
   if (!s || !c) throw new Error("outil tiers inconnu : serveur retiré");
@@ -930,6 +936,25 @@ export function composioPermis(env: { COMPOSIO?: string; COMPOSIO_TITULAIRES?: s
 
 const permis = (m: Magasin) => composioPermis(m.env, m.titulaire);
 
+/**
+ * Les applications fermées à tous les titulaires (APPLICATIONS_FERMEES, sous-lot 26.0b) : des ids séparés par des virgules,
+ * en minuscules, espaces ignorés, avec ou sans préfixe. Un id ferme l'application dans les deux voies : celle du fournisseur de connexions
+ * (« c-<id> ») et celle des applications à clé (« k-<id> »). Fermée, une application n'est ni proposée, ni branchée, ni
+ * offerte au modèle, ni appelée. Un compte déjà branché est gardé tel quel (sa ligne, sa connexion chiffrée) et suspendu :
+ * le titulaire peut le retirer, et tout remarche à la réouverture, sans rien rebrancher.
+ */
+export function applicationsFermees(env: { APPLICATIONS_FERMEES?: string }): Set<string> {
+  // Un id écrit avec son préfixe (« c-hubspot », « k-stripe ») ferme la même application : l'erreur ne laisse rien ouvert.
+  return new Set((env.APPLICATIONS_FERMEES ?? "").split(",").map((x) => x.trim().toLowerCase().replace(/^[ck]-/, "")).filter(Boolean));
+}
+
+/** Le serveur d'un id (« c-<id> », « k-<id> ») est-il fermé ? Un serveur du catalogue de MEGGA ne l'est jamais par cette liste. */
+export function applicationFermee(env: { APPLICATIONS_FERMEES?: string }, id: string): boolean {
+  if (!estComposio(id) && !estCle(id)) return false;
+  return applicationsFermees(env).has(id.slice(2).toLowerCase());
+}
+const fermee = (m: Magasin, id: string) => applicationFermee(m.env, id);
+
 /** Le titulaire chez Composio : un identifiant tiré au hasard, gardé ici ; jamais son nom ni son adresse. */
 function utilisateurComposio(m: Magasin): string {
   let u = m.reglage("composio_utilisateur");
@@ -942,6 +967,7 @@ function utilisateurComposio(m: Magasin): string {
 
 /** Le serveur d'un id : celui du catalogue, ou une application Composio branchée, tant que Composio est ouvert à ce titulaire. */
 function serveurDe(m: Magasin, id: string): ServeurCatalogue | undefined {
+  if (fermee(m, id)) return undefined;
   if (estCle(id)) return clesOffertes(m).some((a) => `${CLE}${a.id}` === id) ? serveurCle(id) : undefined;
   if (!estComposio(id)) return catalogue(m).find((x) => x.id === id);
   const l = permis(m) ? ligne(m, id) : undefined;
@@ -1050,7 +1076,7 @@ export async function applications(m: Magasin, recherche?: string, curseur?: str
   const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs WHERE id LIKE 'c-%'").map((x) => [x.id, x.etat]));
   // Ni ses propres applications, ni son nom ; le logo : sa copie sur notre domaine, jamais l'adresse qu'il rend (sous-lot 26.1).
   const applications = r.applications
-    .filter((a) => !nommeFournisseur(`${a.slug} ${a.nom}`))
+    .filter((a) => !nommeFournisseur(`${a.slug} ${a.nom}`) && !fermee(m, `${COMPOSIO}${a.slug}`))
     .map(({ logo: _, ...a }) => {
       const logo = logoCopie(a.slug);
       return { ...a, nom: texteVu(a.nom, 80), description: texteVu(a.description, 200), ...(logo ? { logo } : {}), etat: etats.get(`${COMPOSIO}${a.slug}`) ?? "non_branche" };
@@ -1063,6 +1089,7 @@ export async function brancherApplication(m: Magasin, slug: string): Promise<{ u
   if (!permis(m)) throw new Error("application : fermée");
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   if (!/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(slug) || nommeFournisseur(slug)) throw new Error("application inconnue");
+  if (fermee(m, `${COMPOSIO}${slug}`)) throw new Error("application : fermée");
   const l = ligne(m, `${COMPOSIO}${slug}`);
   if (l && l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
   await reessayerSuppressions(m);
@@ -1095,7 +1122,8 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
     throw new Error(message);
   };
   if (a.expire < Date.now()) return refuser("lien de branchement invalide ou expiré");
-  if (!permis(m)) return refuser("application : fermée");
+  // Fermée entre le lien et le retour : le compte ouvert par ce lien est retiré ; une ligne déjà là reste telle quelle.
+  if (!permis(m) || fermee(m, `${COMPOSIO}${a.slug}`)) return refuser("application : fermée");
   if (strict(m)) return refuser("niveau strict : aucun outil tiers");
   if (statut !== "success" || !egales(compte, a.compte)) return refuser("application : connexion refusée");
   // Jusqu'à ce que le compte soit gardé ici, toute panne le retire chez Composio : jamais un accès qu'aucune ligne ne montre.
@@ -1158,7 +1186,7 @@ const permisCle = (m: Magasin) => clesPermises(m.env, m.titulaire);
 function clesOffertes(m: Magasin): ApplicationCle[] {
   if (!permisCle(m)) return [];
   const ids = new Set(catalogue(m).map((c) => c.id));
-  return APPLICATIONS_CLE.filter((a) => !ids.has(a.id));
+  return APPLICATIONS_CLE.filter((a) => !ids.has(a.id) && !fermee(m, `${CLE}${a.id}`));
 }
 
 /** Les mêmes, comme serveurs : « k-<application> ». */
@@ -1223,7 +1251,7 @@ async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGa
  */
 export async function brancherCle(m: Magasin, application: string, cle: unknown): Promise<{ outils: number }> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
-  if (!permisCle(m)) throw new Error("application : fermée");
+  if (!permisCle(m) || fermee(m, `${CLE}${application}`)) throw new Error("application : fermée");
   const a = clesOffertes(m).find((x) => x.id === application);
   if (!a) throw new Error("application inconnue");
   if (!cleValide(a, cle)) throw new Error("clé invalide");

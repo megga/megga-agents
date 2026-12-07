@@ -297,3 +297,20 @@ describe("ouvert à qui", () => {
     expect((await appel("/applications", jeton, { slug: "notes" })).statut).toBe(400);
   });
 });
+
+describe("la lecture bornée du relais (sous-lot 26.0b)", () => {
+  it("une réponse du fournisseur de connexions au-delà de 1 Mo, annoncée ou en flux sans longueur : refusée ; un appel d'outil reste incertain", async () => {
+    const { titulaire } = await inscrire("c46c-geant@exemple.fr");
+    for (const geant of ["annonce", "flux"]) {
+      await regler({ geant });
+      const vu = await dans(titulaire, async (m) => ({
+        outils: await m.env.RELAIS.outilsComposio({ toolkit: "notes" }).then(() => "", (e: Error) => e.message),
+        appel: await m.env.RELAIS.appelerComposio({ outil: "NOTES_LIRE", utilisateur: "u_essaigeant1", compte: "ca_1", arguments: {} }).then(() => "", (e: Error) => e.message),
+      }));
+      expect(vu, geant).toEqual({ outils: "application : service indisponible (200)", appel: "incertain : l'application n'a pas répondu" });
+    }
+    // Une réponse ordinaire passe.
+    await regler({ geant: null });
+    expect((await dans(titulaire, async (m) => m.env.RELAIS.outilsComposio({ toolkit: "notes" }))).outils.length).toBeGreaterThan(0);
+  });
+});
