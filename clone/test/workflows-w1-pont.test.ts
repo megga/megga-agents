@@ -4,10 +4,10 @@
 // boucle de l'agent. Le serveur d'essai (« essai », mode essai seulement) tient lieu d'application.
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { GESTES, type Geste, GestesInvalides, lireGeste, lireGestes } from "../commun/gestes";
-import { definition } from "../commun/specialistes";
+import { definition, specialiste } from "../commun/specialistes";
 import { verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -66,8 +66,13 @@ async function avec<T>(g: Json, f: (id: string) => Promise<T>): Promise<T> {
     WORKFLOWS.delete(g.id);
   }
 }
-const lancer = (titulaire: string, id: string, entree: Json, parLeTitulaire = true, droits?: workflows.Droits) =>
-  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, ...(droits ? { droits } : {}) })) as Promise<Json>;
+const lancer = (titulaire: string, id: string, entree: Json, parLeTitulaire = true, droits?: workflows.Droits, agent?: number) =>
+  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, ...(droits ? { droits } : {}), ...(agent ? { agent } : {}) })) as Promise<Json>;
+/** Un agent comptable (2), qui ne fait que lire : ses droits sont relus avant chaque outil du workflow qu'il lance. */
+async function comptable(jeton: string): Promise<number> {
+  expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: "finance-bookkeeper-controller" }, outils: ["chercher_mails"] })).statut).toBe(201);
+  return 2;
+}
 /** Un lancement qui échoue pour ce motif-là (son compteur, workflows_echecs_<motif>, monte d'un). */
 async function echoue(titulaire: string, motif: string, f: () => Promise<Json>): Promise<Json> {
   const avant = await compteur(titulaire, `workflows_echecs_${motif}`);
@@ -307,12 +312,13 @@ describe("le pont dans l'instance", () => {
   });
 
   it("lancé par un agent : seuls les serveurs de ses applications sont candidats", async () => {
-    const { titulaire } = await brancheEssai("w1-droits-serveurs@exemple.fr");
+    const { jeton, titulaire } = await brancheEssai("w1-droits-serveurs@exemple.fr");
+    const agent = await comptable(jeton);
     // Le geste se fait aussi par une application de l'agent (stripe, pas branchée) : il est dans ses droits, au chargement.
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, stripe: { outil: "lister", champs: {} } } });
     await avec(graphe("droits", [geste("notes")]), async (id) => {
       // Le serveur d'essai, branché, n'est pas l'une de ses applications : rien ne part.
-      await echoue(titulaire, "pont_aucune", () => lancer(titulaire, id, {}, true, { outils: [], applications: ["stripe"], lecture: false }));
+      await echoue(titulaire, "pont_aucune", () => lancer(titulaire, id, {}, true, { outils: [], applications: ["stripe"], lecture: false }, agent));
       expect(await appelsOutils()).toEqual([]);
       // Le même, par le clone : le serveur d'essai fait le geste.
       expect((await lancer(titulaire, id, {})).etat).toBe("finie");
@@ -321,11 +327,16 @@ describe("le pont dans l'instance", () => {
   });
 
   it("lancé par un agent qui ne fait que lire : un outil qui écrit, selon le sas, échoue, même dit « lire » par la table", async () => {
-    const { titulaire } = await brancheEssai("w1-droits-lecture@exemple.fr");
+    const { jeton, titulaire } = await brancheEssai("w1-droits-lecture@exemple.fr");
+    const agent = await comptable(jeton);
+    // Aucun spécialiste n'a le serveur d'essai : mis dans une famille du comptable le temps de l'essai.
+    const famille = definition().familles[specialiste(definition(), "finance-bookkeeper-controller")!.familles_applications[0]];
+    famille.push("essai");
+    onTestFinished(() => void famille.pop());
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "creer_note", champs: { requete: "texte" } } } });
     const prepare = { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ requete: { initData: true, path: "requete" } }) };
     await avec(graphe("lecture", [prepare, geste("notes")], { requete: { type: "string" } }), async (id) => {
-      const r = await echoue(titulaire, "droits", () => lancer(titulaire, id, { requete: "Liste" }, true, { outils: [], applications: ["essai"], lecture: true }));
+      const r = await echoue(titulaire, "droits", () => lancer(titulaire, id, { requete: "Liste" }, true, { outils: [], applications: ["essai"], lecture: true }, agent));
       expect(await propositions(titulaire, r.id)).toEqual([]);
       expect(await appelsOutils()).toEqual([]);
     });

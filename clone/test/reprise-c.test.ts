@@ -630,6 +630,7 @@ describe("la migration 20 → 21", () => {
       m.sql("DROP TABLE reprises");
       m.sql("DROP TABLE etapes");
       m.sql("DROP INDEX taches_trace");
+      m.sql("DROP INDEX taches_parent");
       m.sql("ALTER TABLE taches DROP COLUMN trace");
       m.sql("ALTER TABLE taches DROP COLUMN parent");
       m.sql("UPDATE reglages SET valeur = '20' WHERE cle = 'schema'");
@@ -668,6 +669,7 @@ describe("la migration 20 → 21", () => {
     const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v20"));
     await runInDurableObject(vierge, async (o, etat) => {
       etat.storage.sql.exec("DROP INDEX taches_trace");
+      etat.storage.sql.exec("DROP INDEX taches_parent");
       etat.storage.sql.exec("ALTER TABLE taches DROP COLUMN trace");
       etat.storage.sql.exec("ALTER TABLE taches DROP COLUMN parent");
       (o as unknown as { migrer(): void }).migrer();

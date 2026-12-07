@@ -37,7 +37,7 @@ import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
-import { lanceur } from "./workflows";
+import { type Droits, lanceur } from "./workflows";
 
 /** Le premier agent : le clone. */
 export const PREMIER = 1;
@@ -501,6 +501,19 @@ export async function peutTravailler(m: Magasin, id: number): Promise<boolean> {
   if (!l) return false;
   const s = await specialiteDe(m, l);
   return !("catalogue" in s) || (!!specialiste(definition(), s.catalogue) && !!gabarit(definition(), s.catalogue));
+}
+
+/**
+ * Les droits actuels d'un agent du catalogue, comme tacheDe les calcule (sous-lot W1) : relus par un workflow avant chaque
+ * outil. null : l'agent n'existe plus, ou son spécialiste n'est plus au catalogue.
+ */
+export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | null> {
+  const l = ligne(m, id);
+  if (!l || id === PREMIER) return null;
+  const s = await specialiteDe(m, l);
+  if (!("catalogue" in s) || !specialiste(definition(), s.catalogue) || !gabarit(definition(), s.catalogue)) return null;
+  const outils = outilsDe(outilsGardes(l.outils));
+  return { outils: outils.map((o) => o.nom), applications: applicationsDe(definition(), s.catalogue), lecture: outils.every((o) => o.genre === "lire") };
 }
 
 /**

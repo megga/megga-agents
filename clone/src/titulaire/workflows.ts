@@ -33,7 +33,8 @@
 //
 // Le lancement par le modèle (sous-lot W1) : l'outil `lancer_workflow` (lanceur), branché comme la délégation. Le clone a tous
 // les workflows livrés, un agent du catalogue ceux de son spécialiste qui tiennent dans ses droits (les outils de sa liste,
-// ses applications, des lectures seulement s'il ne fait que lire), relus à chaque outil ; jamais une tâche née d'un mail reçu.
+// ses applications, des lectures seulement s'il ne fait que lire) ; avant chaque outil, ces droits sont recoupés avec ceux
+// qu'il a encore (jamais plus qu'au lancement ; l'agent supprimé, rien ne part) ; jamais une tâche née d'un mail reçu.
 // Une demande restée sur les modèles maison y garde les rédactions de ses workflows. Le
 // workflow est « lancé par le titulaire » seulement depuis sa propre demande, avant tout contenu lu ; depuis une routine ou
 // après une lecture, son entrée est un contenu reçu. Au plus un lancement par tour du modèle, trois par tâche, un par passage
@@ -52,7 +53,7 @@ import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
 import type { Magasin } from "./magasin";
 import { boiteConnue } from "./mains";
-import { servicePermis } from "./agents";
+import { droitsDeLAgent, servicePermis } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, type ResultatTache, texteDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
@@ -114,7 +115,10 @@ interface Etat {
   parLeTitulaire: boolean;
   /** L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). */
   attente?: { etape: string; item?: number; episode?: number };
-  /** Lancé par un agent du catalogue : ses droits, relus à chaque outil. Absent (le clone, un état d'avant) : aucune borne. */
+  /**
+   * Lancé par un agent du catalogue : ses droits au lancement, recoupés avant chaque outil avec ceux qu'il a encore (droitsActuels).
+   * Absent (le clone, un état d'avant) : aucune borne.
+   */
   droits?: Droits;
   /** La tâche de départ de la demande qui l'a lancé : l'arrêter arrête aussi le workflow. Absent : lancé hors d'une demande. */
   racine?: string;
@@ -451,9 +455,10 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const entree = valeur(precedent);
   if (e.type === "agent") return e.agentId === "extraction" && e.schema ? extraire(m, id, e.schema, entree, precedent, etat) : rediger(m, id, entree, precedent, etat);
   if (!entree || typeof entree !== "object" || Array.isArray(entree)) throw new Echec("entrée d'outil invalide");
+  const droits = await droitsActuels(m, id, etat.droits);
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
   const g = gesteDe(e.toolId);
-  const { nom, def, args, trace } = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent, etat.droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, etat.droits);
+  const { nom, def, args, trace } = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
   const tiers = estTiers(nom);
   const debut = Date.now();
   // Pas lancé par le titulaire : toute action est proposée, avec la raison d'une routine (routines.ts). L'arrêt du titulaire
@@ -499,6 +504,21 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     }
   }
   return { v: vide({ issue: d === "agir" ? "fait" : d }) };
+}
+
+/**
+ * Les droits d'un outil du workflow : ceux du lancement, recoupés avec ceux que l'agent a encore (agents.droitsDeLAgent),
+ * jamais plus. L'agent supprimé, ou son spécialiste retiré du catalogue : échec, rien ne part.
+ */
+async function droitsActuels(m: Magasin, id: string, gardes?: Droits): Promise<Droits | undefined> {
+  if (!gardes) return undefined;
+  const actuels = await droitsDeLAgent(m, agentDe(m, id));
+  if (!actuels) throw new Echec("agent ou spécialiste introuvable", "droits");
+  return {
+    outils: gardes.outils.filter((o) => actuels.outils.includes(o)),
+    applications: gardes.applications.filter((a) => actuels.applications.includes(a)),
+    lecture: gardes.lecture || actuels.lecture,
+  };
 }
 
 type Appel = { nom: string; def: DefOutil; args: Record<string, unknown>; trace: string };
@@ -818,11 +838,11 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
  * prochain point de contrôle (avant chaque étape, juste avant qu'une action ne parte) ; en pause ou prêt, il est abandonné
  * tout de suite. null : pas de workflow ouvert à ce nom.
  */
-export function arreter(m: Magasin, id: string): "arretee" | "abandonnee" | null {
+export function arreter(m: Magasin, id: string, compteur = "taches_arretees"): "arretee" | "abandonnee" | null {
   const l = m.sql<{ etat: string }>("SELECT etat FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", id)[0];
   if (!l) return null;
   noterArret(m, id);
-  m.compter("taches_arretees");
+  m.compter(compteur);
   if (l.etat === "en_cours") return "arretee";
   clore(m, id, "abandonnee", "arretee");
   return "abandonnee";
@@ -830,7 +850,8 @@ export function arreter(m: Magasin, id: string): "arretee" | "abandonnee" | null
 
 /**
  * La demande de cette tâche de départ est arrêtée (instance.arreterTache) : les workflows qu'elle a lancés, ouverts, le sont
- * aussi (en cours, au prochain point de contrôle ; en pause ou prêts, abandonnés tout de suite).
+ * aussi (en cours, au prochain point de contrôle ; en pause ou prêts, abandonnés tout de suite). Comptés à part : l'arrêt de
+ * la demande n'est pas compté une fois par workflow.
  */
 export function arreterLances(m: Magasin, racine: string): ("arretee" | "abandonnee")[] {
   const ids = m.sql<{ id: string }>(
@@ -838,7 +859,7 @@ export function arreterLances(m: Magasin, racine: string): ("arretee" | "abandon
      WHERE w.etat IN ('en_cours', 'en_pause', 'prete') AND t.parent IN (SELECT id FROM taches WHERE trace = ?1 OR id = ?1)`,
     racine,
   );
-  return ids.flatMap(({ id }) => arreter(m, id) ?? []);
+  return ids.flatMap(({ id }) => arreter(m, id, "workflows_arretes") ?? []);
 }
 
 /**

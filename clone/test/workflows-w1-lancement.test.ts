@@ -744,6 +744,87 @@ describe("arrêter la demande qui a lancé le workflow", () => {
     expect(await dans(titulaire, async (m) => (await import("../src/titulaire/arret")).annulerEnvois(vrai(m), parent))).toBe(1);
     expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "annule" }]);
   });
+
+  /** Le même envoi, lancé sans le titulaire : proposé dans « À valider », le workflow en pause. */
+  const proposerDepuis = (titulaire: string, parent: string, courriel: string) =>
+    injecte(ENVOI, () => dans(titulaire, async (m) => workflows.lancer(vrai(m), ESSAI, { ...ENTREE, courriel }, { parLeTitulaire: false, parent }))) as Promise<Json>;
+  /** La demande qui tourne encore (Magasin.enCours, comme pendant sa boucle), le temps de f. */
+  const enCoursPendant = async <T>(titulaire: string, tache: string, f: () => Promise<T>): Promise<T> => {
+    await dans(titulaire, async (m) => {
+      vrai(m).enCours = { tache, agent: 1, genre: "demande" };
+    });
+    try {
+      return await f();
+    } finally {
+      await dans(titulaire, async (m) => {
+        vrai(m).enCours = undefined;
+      });
+    }
+  };
+
+  it("la demande arrêtée par la route pendant qu'elle tourne : ses workflows en pause abandonnés, leurs mails dans leur fenêtre annulés ; l'arrêt compté une fois", async () => {
+    const courriel = "w1l-arret-en-cours@exemple.fr";
+    const { jeton, titulaire } = await envoisSeuls(courriel);
+    const parent = await demande(titulaire);
+    const enPause = await proposerDepuis(titulaire, parent, courriel);
+    const envoi = await injecte(ENVOI, () => lancerDepuis(titulaire, parent, { ...ENTREE, courriel }));
+    expect([(await etat(titulaire, enPause.id)).etat, (await etat(titulaire, envoi.id)).etat]).toEqual(["en_pause", "prete"]);
+    const r = await enCoursPendant(titulaire, parent, () => appel("/taches/arreter", jeton, { tache: parent }));
+    expect(r.corps).toEqual({ etat: "arretee", annules: 1 });
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "annule" }]);
+    for (const w of [enPause, envoi]) {
+      expect((await etat(titulaire, w.id)).etat).toBe("abandonnee");
+      expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", w.id)).toEqual([{ etat: "arretee" }]);
+    }
+    // Un arrêt de la demande, jamais compté pour chacun de ses workflows (la boucle le compte quand elle le relit).
+    expect(await compteur(titulaire, "taches_arretees")).toBe(0);
+    expect(await compteur(titulaire, "workflows_arretes")).toBe(2);
+  });
+
+  it("la route, la demande finie et son workflow qui tourne encore : « arretee » ; un workflow arrêté seul est compté une fois", async () => {
+    const { jeton, titulaire } = await preparer("w1l-arret-tourne@exemple.fr");
+    const parent = await demande(titulaire);
+    const w = await injecte(PAUSE, () => lancerDepuis(titulaire, parent));
+    const autre = await demande(titulaire);
+    const seul = await injecte(PAUSE, () => lancerDepuis(titulaire, autre));
+    // Le workflow en pleine étape.
+    await lignes(titulaire, "UPDATE workflows SET etat = 'en_cours' WHERE id = ?", w.id);
+    await lignes(titulaire, "UPDATE taches SET etat = 'finie' WHERE id = ?", parent);
+    expect((await appel("/taches/arreter", jeton, { tache: parent })).corps).toEqual({ etat: "arretee", annules: 0 });
+    // Il relira l'arrêt au prochain point de contrôle.
+    expect((await etat(titulaire, w.id)).etat).toBe("en_cours");
+    expect((await lignes(titulaire, "SELECT arret_le FROM taches WHERE id = ?", w.id))[0].arret_le).toBeGreaterThan(0);
+    expect(await compteur(titulaire, "taches_arretees")).toBe(0);
+    expect(await compteur(titulaire, "workflows_arretes")).toBe(1);
+    // Un autre workflow arrêté directement par le titulaire : compté une fois.
+    expect((await appel("/taches/arreter", jeton, { tache: seul.id })).corps).toEqual({ etat: "abandonnee", annules: 0 });
+    expect(await compteur(titulaire, "taches_arretees")).toBe(1);
+  });
+
+  it("un mail du workflow parti après un « oui » du titulaire n'est pas annulé par l'arrêt de la demande", async () => {
+    const courriel = "w1l-arret-oui@exemple.fr";
+    const { jeton, titulaire } = await envoisSeuls(courriel);
+    const parent = await demande(titulaire);
+    // Pas lancé par le titulaire : l'envoi est proposé.
+    const r = await proposerDepuis(titulaire, parent, courriel);
+    const [envoi] = await propositions(titulaire, r.id);
+    expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
+    expect((await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).statut).toBe(200);
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
+    await lignes(titulaire, "UPDATE taches SET etat = 'finie' WHERE id = ?", parent);
+    expect((await appel("/taches/arreter", jeton, { tache: parent })).corps).toEqual({ etat: "abandonnee", annules: 0 });
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
+  });
+
+  it("la carte d'arrêt d'une demande compte les actions faites et les propositions en attente de ses workflows", async () => {
+    const courriel = "w1l-arret-bilan@exemple.fr";
+    const { titulaire } = await envoisSeuls(courriel);
+    const parent = await demande(titulaire);
+    await proposerDepuis(titulaire, parent, courriel);
+    await injecte(ENVOI, () => lancerDepuis(titulaire, parent, { ...ENTREE, courriel }));
+    const bilan = await dans(titulaire, async (m) => (await import("../src/titulaire/arret")).bilanArret(vrai(m), parent));
+    expect(bilan).toEqual({ genre: "arret", tache: parent, faites: 1, attente: 1, incertaines: 0, annules: 0 });
+  });
 });
 
 describe("le workflow suit la demande qui le lance", () => {
@@ -813,5 +894,68 @@ describe("le workflow suit la demande qui le lance", () => {
     expect(r).toMatchObject({ etat: "echec" });
     expect(await compteur(titulaire, "workflows_abandonnes_credits")).toBe(0);
     expect(await compteur(titulaire, "workflows_echecs")).toBe(1);
+  });
+});
+
+describe("les droits de l'agent, relus avant chaque outil du workflow", () => {
+  /** Un rappel proposé, puis un envoi au titulaire lui-même, qui partirait seul. */
+  const ETAPES = [
+    ...PAUSE,
+    { type: "mapping", id: "envoi-prepare", mapConfig: JSON.stringify({ a: { initData: true, path: "courriel" }, sujet: { initData: true, path: "sujet" }, corps: { initData: true, path: "client" } }) },
+    { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
+  ];
+  /** Paul, comptable avec les outils du workflow, le lance depuis sa demande ; le workflow attend le « oui » sur le rappel. */
+  const lanceParPaul = async (courriel: string) => {
+    const { jeton, titulaire } = await preparer(courriel);
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT");
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO episodes (domaine, genre, resume_c, resultat, le) VALUES ('mails', 'envoyer', ?, 'valide', ?)", await m.c("envoyer_mail {}", "episodes:resume"), Date.now());
+    });
+    expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: COMPTABLE }, outils: ["chercher_mails", "envoyer_mail", "creer_evenement"] })).statut).toBe(201);
+    const appelLancer = { type: "outil" as const, id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree: { ...ENTREE, courriel } } };
+    const mere = { origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID(), agent: 2 };
+    const r = await dans(titulaire, async (m) => (await agents.tacheDe(vrai(m), 2, "Bonjour.")).workflow!.executer(appelLancer, mere, { aLu: false, aLuTiers: false }));
+    expect(JSON.parse(r.contenu)).toMatchObject({ status: "started", outcome: expect.stringContaining("paused") });
+    const [w] = await lances(titulaire);
+    const [rappel] = await propositions(titulaire, w.id);
+    expect(rappel).toMatchObject({ outil: "creer_evenement", etat: "en_attente" });
+    return { jeton, titulaire, id: w.id as string, rappel: rappel.id as number };
+  };
+  const oui = async (jeton: string, titulaire: string, id: string, rappel: number) => {
+    expect((await appel(`/a-valider/${rappel}`, jeton, { decision: "oui" })).statut).toBe(200);
+    expect((await etat(titulaire, id)).etat).toBe("prete");
+    await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'workflow'");
+  };
+
+  it("l'outil retiré de la liste de l'agent pendant la pause : au « oui », le workflow échoue, rien ne part", async () => {
+    await injecte(ETAPES, async () => {
+      // Sans retrait : l'envoi part seul, le workflow finit.
+      const temoin = await lanceParPaul("w1l-droits-temoin@exemple.fr");
+      await oui(temoin.jeton, temoin.titulaire, temoin.id, temoin.rappel);
+      expect(await dans(temoin.titulaire, async (m) => workflows.reprendre(vrai(m), temoin.id))).toBe("finie");
+      expect(await envoyes(temoin.titulaire)).toBe(1);
+
+      const { jeton, titulaire, id, rappel } = await lanceParPaul("w1l-droits-retire@exemple.fr");
+      expect((await appel("/agents/2", jeton, { outils: ["chercher_mails", "creer_evenement"] }, "PUT")).statut).toBe(200);
+      await oui(jeton, titulaire, id, rappel);
+      expect(await dans(titulaire, async (m) => workflows.reprendre(vrai(m), id))).toBe("echec");
+      expect(await envoyes(titulaire)).toBe(0);
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND genre = 'envoyer'", id)).toEqual([{ n: 0 }]);
+      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
+    });
+  });
+
+  it("l'agent supprimé pendant la pause : sa proposition close, la reprise échoue, rien ne part", async () => {
+    await injecte(ETAPES, async () => {
+      const { jeton, titulaire, id } = await lanceParPaul("w1l-droits-supprime@exemple.fr");
+      expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
+      // Sa proposition expirée : le workflow est prêt, la reprise passerait à l'envoi.
+      expect((await etat(titulaire, id)).etat).toBe("prete");
+      await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'workflow'");
+      expect(await dans(titulaire, async (m) => workflows.reprendre(vrai(m), id))).toBe("echec");
+      expect(await envoyes(titulaire)).toBe(0);
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND genre = 'envoyer'", id)).toEqual([{ n: 0 }]);
+      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
+    });
   });
 });
