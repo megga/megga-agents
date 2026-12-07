@@ -3,16 +3,17 @@
 // relus par MEGGA, livrés avec le code : jamais le texte d'un fournisseur ni d'un modèle, jamais enregistrés à la volée.
 //
 // La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à quatre entrées : « mapping » (une correspondance),
-// « tool » (un outil du clone), « agent » (la rédaction, par la passerelle) et « conditional » (un seul niveau). Ni boucle,
+// « tool » (un outil du clone, ou un geste d'une famille d'applications, sous-lot W1 : commun/gestes.ts), « agent » (la rédaction, par la passerelle) et « conditional » (un seul niveau). Ni boucle,
 // ni workflow imbriqué, ni attente datée ; ETAPES_MAX étapes au plus. Ce fichier ne fait que les lire et les vérifier :
 // un graphe invalide est refusé, jamais réparé.
 //
-// Ce qu'un outil lit (un mail, l'agenda) est écrit par d'autres : ce qui en vient est « souillé », jusqu'au bout du graphe. Il
+// Ce qu'un outil lit (un mail, l'agenda, la réponse d'un outil tiers) est écrit par d'autres : ce qui en vient est « souillé », jusqu'au bout du graphe. Il
 // n'alimente que des clés de texte libre (TEXTE_LIBRE), jamais une adresse, un identifiant ni une date, et ne décide jamais
 // d'une condition. Ils sont exécutés par un seul interprète, dans l'instance du titulaire
 // (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
+import { gesteDe, estGeste } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
@@ -151,14 +152,16 @@ export function verifier(g: unknown): Graphe {
   // Les étapes souillées (un contenu lu, ou ce qui en vient), et l'étape d'avant, dont la suivante reçoit le résultat.
   const souillees = new Set<string>();
   let precedente: string | null = null;
-  const lecture = (s: Record<string, unknown>) => s.type === "tool" && LECTURES_WORKFLOW.some((o) => s.toolId === `clone_${o}`);
+  // Un geste est une lecture si la table le dit « lire » (W1) : ce genre ne sert qu'ici, à durcir (le sas garde le sien).
+  const lecture = (s: Record<string, unknown>) => s.type === "tool" && (LECTURES_WORKFLOW.some((o) => s.toolId === `clone_${o}`) || gesteDe(s.toolId)?.geste.genre === "lire");
   /** Une étape simple est souillée si elle lit, ou si l'agent rédige à partir d'une entrée souillée. */
   const souillee = (s: Record<string, unknown>) => lecture(s) || (s.type === "agent" && precedente !== null && souillees.has(precedente));
   const avant = (etape: unknown) => typeof etape === "string" && vus.has(etape);
   const simple = (e: Record<string, unknown>, dedans: boolean) => {
     if (e.type === "tool") {
       if (!clesExactes(e, ["type", "id", "toolId"])) refus(`${id} : étape outil invalide`);
-      if (!OUTILS_WORKFLOW.some((o) => e.toolId === `clone_${o}`)) refus(`${id} : outil « ${String(e.toolId)} » non permis`);
+      // Un outil du clone de la liste, ou un geste de la table des gestes (W1) : rien d'autre.
+      if (!OUTILS_WORKFLOW.some((o) => e.toolId === `clone_${o}`) && !gesteDe(e.toolId)) refus(`${id} : outil « ${String(e.toolId)} » non permis`);
     } else if (e.type === "agent") {
       if (!clesExactes(e, ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
       if (!(AGENTS_WORKFLOW as readonly string[]).includes(String(e.agentId))) refus(`${id} : agent « ${String(e.agentId)} » non permis`);
@@ -233,7 +236,9 @@ export function verifier(g: unknown): Graphe {
         simple(s, true);
       }
       // Plusieurs branches dont une peut se mettre en pause (un outil qui n'est pas une lecture) : la reprise ne saurait laquelle.
-      if ((e.steps as unknown[]).length > 1 && (e.steps as Record<string, unknown>[]).some((s) => s.type === "tool" && !lecture(s))) refus(`${id} : une condition à plusieurs branches n'écrit pas`);
+      // Un geste peut toujours se mettre en pause, même pour lire (une lecture tierce est proposée après un contenu reçu).
+      if ((e.steps as unknown[]).length > 1 && (e.steps as Record<string, unknown>[]).some((s) => s.type === "tool" && (!lecture(s) || estGeste(s.toolId))))
+        refus(`${id} : une condition à plusieurs branches n'écrit pas`);
       for (const s of e.steps as Record<string, unknown>[]) {
         if (souillee(s)) {
           souillees.add(s.id as string);

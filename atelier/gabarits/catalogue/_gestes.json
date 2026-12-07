@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "gestes": {
+    "documents_notes__chercher": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "requete": { "type": "string" } } },
+      "applications": {
+        "essai": { "outil": "lire_notes", "champs": { "requete": "requete" } }
+      }
+    }
+  }
+}

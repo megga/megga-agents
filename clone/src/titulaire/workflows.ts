@@ -5,7 +5,8 @@
 // enchaînement que la boucle de l'agent : origine « mission », seules les clés du schéma de l'outil passent, et après une
 // lecture externe (LECTURES_EXTERNES) plus rien ne part seul. L'étape « agent » est une tâche du moteur (executerTache), sans
 // aucun outil, fille du workflow : la passerelle, le débit des crédits, le plafond du jour et les attentes de l'abonnement
-// sont les siens.
+// sont les siens. Une étape « tool » qui vise un geste (sous-lot W1, commun/gestes.ts) est l'outil d'une application
+// branchée, choisie ici (pont) : sa vraie définition gardée passe par le même executerOutil, et sa réponse est souillée.
 //
 // Ce qu'un outil lit est souillé (commun/workflows.ts) : dans un gabarit, il arrive échappé (un mail ne referme pas sa balise)
 // et le préfixe de MEGGA y est neutralisé ; il ne remplit qu'une clé de texte libre et ne décide jamais d'une condition. Un
@@ -28,16 +29,19 @@
 // jamais dans l'instance (choix de Julien du 22.11.2026) : ce qui vient d'une lecture faite dans une vraie boîte n'est jamais
 // écrit dans l'état, même si la boîte est retirée entre-temps, et une étape d'après la pause qui en aurait besoin échoue.
 
+import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
 import { correspondance, type Condition, type Correspondance, type EtapeAgent, type EtapeOutil, type Graphe, type Predicat, redactionsDe, remplir, TEXTE_LIBRE, type Valeur, workflowDe } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret } from "./arret";
 import type { Magasin } from "./magasin";
 import { boiteConnue } from "./mains";
+import { servicePermis } from "./agents";
 import { adresseSeule, executerOutil, executerTache, LECTURES_EXTERNES, texteDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
-import { OUTILS_CLONE } from "./outils";
+import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
+import { estTiers, outilTiers, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -76,6 +80,11 @@ interface Etat {
   choix: Record<string, number[]>;
   /** Un contenu écrit par d'autres a été lu (ou l'entrée en est un) : plus rien ne part seul. */
   lu: boolean;
+  /**
+   * La réponse d'un outil tiers a été lue (W1) : un outil tiers n'agit plus seul, même pour lire. Absent d'un état écrit
+   * avant W1 : faux.
+   */
+  luTiers?: boolean;
   /** Lancé par le titulaire lui-même ; sinon, l'entrée est souillée et toute action est proposée, reprise comprise. */
   parLeTitulaire: boolean;
   /** L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). */
@@ -335,29 +344,34 @@ function correspondre(e: Correspondance, etat: Etat): Resultat {
 async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat): Promise<Resultat | null> {
   const entree = valeur(precedent);
   if (e.type === "agent") return rediger(m, id, entree, precedent, etat);
-  const nom = e.toolId.slice("clone_".length);
-  const def = OUTILS_CLONE.find((o) => o.nom === nom);
-  if (!def) throw new Echec("outil inconnu");
   if (!entree || typeof entree !== "object" || Array.isArray(entree)) throw new Echec("entrée d'outil invalide");
-  // Seules les clés du schéma de l'outil passent au sas : une correspondance qui en ajoute d'autres ne les fait pas partir.
-  const cles = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
-  const args = Object.fromEntries(Object.entries(entree).filter(([k]) => cles.includes(k)));
+  // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
+  const g = gesteDe(e.toolId);
+  const { nom, def, args, trace } = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent) : outilDuClone(e.toolId, entree as Record<string, unknown>);
+  const tiers = estTiers(nom);
   const debut = Date.now();
   // Pas lancé par le titulaire : toute action est proposée, avec la raison d'une routine (routines.ts). L'arrêt du titulaire
   // est relu par le sas juste avant que l'action ne parte.
   const r = await executerOutil(
-    m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], etat.lu, false,
+    m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], etat.lu, !!etat.luTiers,
     etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => arretee(m, { id }),
   );
-  noter(m, id, { genre: "outil", nom, decision: r.action.decision });
+  noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
+  // La réponse d'un outil tiers (une lecture faite, une action faite seule, un refus de son serveur) est un contenu reçu :
+  // plus rien ne part seul, et plus aucun outil tiers n'agit seul, comme dans la boucle de l'agent (moteur.ts).
+  if (tiers && (r.action.decision === "lu" || r.action.decision === "agir" || r.lu === true)) {
+    etat.lu = true;
+    etat.luTiers = true;
+  }
   if (r.erreur && arretee(m, { id })) throw new Arret();
   // Un échec (une boîte pas branchée, une entrée refusée) arrête le workflow : la suite ne partirait pas sur du vide.
-  if (r.erreur) throw new Echec(`${nom} : échec`);
+  if (r.erreur) throw new Echec(`${trace} : échec`);
   const d = r.action.decision;
   if (d === "proposer" && r.action.aValider) {
     etat.attente = { etape: e.id, item: r.action.aValider };
     return null;
   }
+  if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), t: true };
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
     // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée ensuite.
@@ -381,6 +395,59 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   return { v: vide({ issue: d === "agir" ? "fait" : d }) };
 }
 
+type Appel = { nom: string; def: DefOutil; args: Record<string, unknown>; trace: string };
+
+/** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas. */
+function outilDuClone(toolId: string, entree: Record<string, unknown>): Appel {
+  const nom = toolId.slice("clone_".length);
+  const def = OUTILS_CLONE.find((o) => o.nom === nom);
+  if (!def) throw new Echec("outil inconnu");
+  // Une correspondance qui ajoute d'autres clés ne les fait pas partir.
+  const cles = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
+  return { nom, def, args: Object.fromEntries(Object.entries(entree).filter(([k]) => cles.includes(k))), trace: nom };
+}
+
+/**
+ * Le pont d'un geste (W1) : parmi les serveurs actifs et utilisables du titulaire, ceux dont un nom court a une entrée dans la
+ * table pour ce geste. Aucun : échec ; plusieurs : celui que nomme le champ « application », s'il en est, sinon échec (rien
+ * n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
+ * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table.
+ */
+function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precedent: Resultat): Appel {
+  const choisie = entree[CHAMP_APPLICATION];
+  // Le choix de l'application ne vient jamais d'un contenu reçu (l'entrée d'un workflow qu'on n'a pas lancé comprise).
+  if (choisie !== undefined && precedent.t) throw new Echec("application choisie par un contenu reçu");
+  if (choisie !== undefined && typeof choisie !== "string") throw new Echec("application invalide");
+  const candidates: { serveur: string; application: string }[] = [];
+  for (const { id: serveur } of m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le")) {
+    const application = Object.keys(geste.applications).find((a) => servicePermis(serveur, [a]));
+    if (application && utilisable(m, `t_${serveur}__${geste.applications[application].outil}`)) candidates.push({ serveur, application });
+  }
+  if (!candidates.length) throw new Echec("aucune application connectée pour ce geste");
+  const retenue = choisie !== undefined ? candidates.find((c) => c.application === choisie) : candidates.length === 1 ? candidates[0] : undefined;
+  if (!retenue) throw new Echec(choisie !== undefined ? "application demandée non connectée" : "plusieurs applications, préciser laquelle");
+  const c = geste.applications[retenue.application];
+  const nom = `t_${retenue.serveur}__${c.outil}`;
+  const [def] = outilTiers(m, nom);
+  if (!def) throw new Echec("outil de l'application absent");
+  // L'entrée du geste : ses champs requis présents, chacun de son type ; « application » et les champs de plus ne partent pas.
+  for (const k of geste.entree.required ?? []) if (entree[k] === undefined || entree[k] === null || entree[k] === "") throw new Echec("entrée du geste incomplète");
+  const proprietes = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
+  const args = vide<unknown>();
+  for (const [de, vers] of Object.entries(c.champs)) {
+    if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
+    const v = entree[de];
+    const t = geste.entree.properties[de].type;
+    const ok = t === "string" ? typeof v === "string" : t === "number" ? typeof v === "number" && Number.isFinite(v) : t === "integer" ? Number.isInteger(v) : typeof v === "boolean";
+    if (!ok) throw new Echec("entrée du geste invalide");
+    // Un champ que l'outil ne déclare plus : la correspondance n'est plus la bonne, rien ne part à moitié.
+    if (!proprietes.includes(vers)) throw new Echec("correspondance hors du schéma de l'outil");
+    args[vers] = v;
+  }
+  // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
+  return { nom, def, args: { ...args }, trace: `${retenue.serveur}:${def.genre}` };
+}
+
 /** L'agent de rédaction : une tâche fille du moteur, sans outil, payée et bornée comme une demande. */
 async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resultat, etat: Etat): Promise<Resultat> {
   const prompt = entree && typeof entree === "object" ? (entree as Record<string, unknown>).prompt : undefined;
@@ -402,7 +469,7 @@ async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resul
     // La même tâche de départ : l'arrêt du workflow arrête aussi sa rédaction (arret.ts).
     trace: id,
     // Ce que le workflow a lu : la tâche fille ne garde pas son fil si c'est un mail de Gmail (moteur.ts).
-    dejaLu: { aLu: etat.lu, aLuTiers: false },
+    dejaLu: { aLu: etat.lu, aLuTiers: !!etat.luTiers },
   });
   if (r.arretee || arretee(m, { id })) throw new Arret();
   if (r.echec || !r.reponse.trim()) throw new Echec("rédaction impossible");
