@@ -272,7 +272,10 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
 /** Les états d'une mission que le titulaire peut poser. */
 export const ETATS_MISSION = ["proposee", "acceptee", "refusee"] as const;
 
-/** Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé. */
+/**
+ * Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé, sauf
+ * une personne qui a une adresse (le Portrait ne la montre pas).
+ */
 export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
   const table = ({ fait: "faits", personne: "personnes", regle: "regles", mission: "missions" } as const)[c.genre];
   if (!table) throw new Error("genre inconnu");
@@ -301,7 +304,9 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     oublierQuestions(m, "fait", c.id);
     oublierVecteur(m, "fait", c.id);
   }
-  else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
+  // Le Portrait ne montre que le nom et le lien : corriger le lien ne confirme pas une adresse lue dans un mail (moteur.ts).
+  else if (c.genre === "personne")
+    m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
   else if (c.genre === "regle") {
     m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
     // Dite autrement : sa traduction d'avant ne vaut plus (lot C4.3), même confirmée.

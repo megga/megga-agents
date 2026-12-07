@@ -6,7 +6,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { faire } from "../src/titulaire/faire";
-import { VERSION_SCHEMA } from "../src/titulaire/schema";
+import { SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
 import { duClone } from "../src/titulaire/mains";
 import { brancherBoite } from "./c3-outils";
 import { dossier, PERSONNES_DEDUITES, sansCitations } from "../src/titulaire/lectures";
@@ -479,6 +479,8 @@ describe("les sources de l'ingestion", () => {
     await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
       for (const q of retirer) e.storage.sql.exec(q);
       e.storage.sql.exec("UPDATE reglages SET valeur = '2' WHERE cle = 'schema'");
+      // Comme au réveil : le SCHEMA d'abord (les tables neuves), puis les migrations.
+      e.storage.sql.exec(SCHEMA);
       (o as unknown as { migrer(): void }).migrer();
       expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('styles')").toArray().map((c) => c.name)).toContain("source");
       expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('personnes')").toArray().map((c) => c.name)).toEqual(expect.arrayContaining(["vu", "certitude"]));
@@ -487,6 +489,7 @@ describe("les sources de l'ingestion", () => {
     const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v2"));
     await runInDurableObject(vierge, async (o, e) => {
       for (const q of retirer) e.storage.sql.exec(q);
+      e.storage.sql.exec(SCHEMA);
       (o as unknown as { migrer(): void }).migrer();
       expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('mails')").toArray().map((c) => c.name)).toEqual(expect.arrayContaining(["externe", "fil", "source", "classe", "attend"]));
     });

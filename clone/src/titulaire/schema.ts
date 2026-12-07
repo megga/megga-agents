@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 25;
+export const VERSION_SCHEMA = 26;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -113,6 +113,14 @@ export const MIGRATIONS: Record<number, string[]> = {
     "INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important) SELECT s.id, 'attente', json_extract(j.value, '$.modele'), j.value, 0 FROM serveurs s, json_each(s.attente, '$.outils') j WHERE s.attente LIKE '{%' AND json_valid(s.attente) AND j.type = 'object'",
     "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
     "UPDATE serveurs SET outils = '[]'",
+  ],
+  // L'ancien code a pu confirmer une personne tirée des mails sans montrer son adresse (une réponse à la séance, une
+  // correction du Portrait) : elle repasse à confirmer, sauf celle que le titulaire a dite à l'accueil (choix de Julien du
+  // 07.12.2026). Les questions sur une personne ont pu être posées sans l'adresse : la consolidation les repose, avec elle.
+  // Aucune colonne : rien à ajouter aux PREUVES.
+  26: [
+    "UPDATE personnes SET confirme = 0 WHERE confirme = 1 AND courriel_c IS NOT NULL AND source <> 'accueil'",
+    "DELETE FROM questions WHERE genre = 'personne'",
   ],
 };
 

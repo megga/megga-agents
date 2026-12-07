@@ -90,7 +90,7 @@ describe("la migration", () => {
   /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
   const tout = async (titulaire: string): Promise<Record<string, string>> => {
     const t = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^(1[7-9]|2[0-5])$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^(1[7-9]|2[0-6])$/m, "") };
   };
 
   it("un clone au schéma d'avant, migré, a un seul agent, le sien, et ses données sont intactes", async () => {
