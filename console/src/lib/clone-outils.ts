@@ -101,6 +101,9 @@ export function cartesConnexion(v: unknown): CarteConnexion[] {
   return l;
 }
 
+/** Les outils gardés d'un service, au plus : OUTILS_MAX du clone (sous-lot 26.2). */
+const OUTILS_MAX = 1000;
+
 const texte = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
 /** La description d'un outil telle que le titulaire la lit : sans l'avertissement que le clone ajoute pour son modèle. */
@@ -115,7 +118,8 @@ const outilVu = (v: unknown): OutilVu => {
 export function serveur(v: unknown): ServeurOutils {
   const s = (v ?? {}) as Record<string, unknown>;
   const c = s.changements as Record<string, unknown> | undefined;
-  const liste = (x: unknown) => (Array.isArray(x) ? x.slice(0, 100) : []);
+  // Toute la liste qui attend l'accord : il porte sur son empreinte entière, jusqu'aux 1 000 outils que le clone garde.
+  const liste = (x: unknown) => (Array.isArray(x) ? x.slice(0, OUTILS_MAX) : []);
   return {
     id: texte(s.id, 100),
     nom: texte(s.nom, 100),

@@ -16,7 +16,7 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
@@ -100,7 +100,8 @@ export interface ResultatTache {
 
 /**
  * Ce qu'une reprise remet en place (lot C, reprise.ts) : les tours et la dépense faits, les services ouverts, la route maison,
- * et les recherches dans la conversation déjà faites (conversations.ts, deux par demande au plus).
+ * les recherches dans la conversation déjà faites (conversations.ts, deux par demande au plus), et les outils trouvés par
+ * CHERCHER dans un grand service (sous-lot 26.2), par leur nom.
  */
 export interface EtatBoucle {
   tours: number;
@@ -108,6 +109,7 @@ export interface EtatBoucle {
   ouverts: string[];
   maison: boolean;
   recherches?: number;
+  trouves?: string[];
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -339,9 +341,24 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   const permis = (nom: string) => !lien || lien.permis(nom.slice(2, nom.indexOf("__")));
   // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
   const tiersPermis = (o: DefOutil) => permis(o.nom) && !(lien?.lecture && o.genre !== "lire");
+  // Chercher un outil dans un grand service ouvert (sous-lot 26.2) : parmi les services que l'outil qui ouvre permet.
+  const chercheOutil = ouvreur ? chercheur(m, (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum, tiersPermis) : null;
+  if (chercheOutil) offerts.push(chercheOutil);
+  // Les outils trouvés par la recherche, dans cette tâche et ses reprises : ils restent offerts (son fil les appelle).
+  const trouves = new Set<string>();
+  const offrir = (o: DefOutil) => {
+    if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+  };
   // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
-  // Une tâche reprise (lot C) : les services qu'elle avait ouverts le restent (son fil appelle leurs outils).
-  if (ouvreur) for (const s of t.reprise?.ouverts ?? []) for (const o of outilsDe(m, s).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+  // Une tâche reprise (lot C) : les services qu'elle avait ouverts le restent (son fil appelle leurs outils), et les outils
+  // qu'elle y avait trouvés aussi, toujours par le même sas (un outil retiré ou en pause n'y est plus).
+  if (ouvreur) for (const s of t.reprise?.ouverts ?? []) for (const o of outilsDe(m, s, tiersPermis)) offrir(o);
+  if (ouvreur)
+    for (const n of t.reprise?.trouves ?? [])
+      for (const o of outilTiers(m, n).filter(tiersPermis)) {
+        offrir(o);
+        trouves.add(o.nom);
+      }
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
@@ -532,8 +549,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       // Ouvrir un service : ses outils offerts aux tours suivants. Rien ne sort : c'est une liste gardée dans l'instance.
       if (ouvreur && a.nom === OUVRIR) {
         const service = String((a.entree ?? {}).service ?? "");
-        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service).filter(tiersPermis) : [];
-        for (const o of neufs) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service, tiersPermis) : [];
+        for (const o of neufs) offrir(o);
         noter({ genre: "outil", nom: OUVRIR, decision: neufs.length ? "agir" : "refuser" });
         resultats.push(
           neufs.length
@@ -542,13 +559,48 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         );
         continue;
       }
-      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert : le même sas, le même contrôle ; son service
-      // est ouvert pour la suite (le fil ne garde jamais l'appel d'un outil absent de la liste).
-      if (ouvreur && estTiers(a.nom) && permis(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
-        const service = a.nom.slice(2, a.nom.indexOf("__"));
-        for (const o of outilsDe(m, service).filter(tiersPermis)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+      // Chercher un outil dans un service ouvert (sous-lot 26.2) : rien ne sort, sauf le texte cherché vers la passerelle de
+      // MEGGA. Les outils trouvés sont offerts aux tours suivants, sous le même sas que les autres : la recherche n'autorise rien.
+      if (chercheOutil && a.nom === CHERCHER) {
+        const e = a.entree ?? {};
+        const service = typeof e.service === "string" ? e.service : "";
+        const requete = typeof e.requete === "string" ? e.requete.trim() : "";
+        const ouvert = offerts.some((o) => estTiers(o.nom) && o.nom.slice(2, o.nom.indexOf("__")) === service);
+        const erreur = !(chercheOutil.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service)
+          ? "Unknown or unavailable service."
+          : !ouvert
+            ? `Open the service first with ${OUVRIR}.`
+            : !requete || requete.length > BORNES_OUTILS.requete
+              ? `Describe the tool in ${BORNES_OUTILS.requete} characters at most.`
+              : trouves.size >= BORNES_OUTILS.parTache
+                ? "No more tools can be added to this task."
+                : null;
+        const neufs = erreur ? [] : (await chercherOutils(m, service, requete, tiersPermis, new Set(offerts.map((o) => o.nom)))).slice(0, BORNES_OUTILS.parTache - trouves.size);
+        for (const o of neufs) {
+          offrir(o);
+          trouves.add(o.nom);
+        }
+        noter({ genre: "outil", nom: CHERCHER, decision: erreur ? "refuser" : "agir" });
+        resultats.push(
+          erreur
+            ? { type: "resultat", id: a.id, contenu: erreur, erreur: true }
+            : { type: "resultat", id: a.id, contenu: neufs.length ? `Tools of ${service} now available: ${neufs.map((o) => o.nom).join(", ")}.` : "No other tool of this service matches." },
+        );
+        continue;
       }
-      const ici = ouvreur ? [...offerts, ...outilsTiers(m).filter(tiersPermis)] : offerts;
+      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert ni trouvé : le même sas, le même contrôle ; son
+      // service est ouvert pour la suite, et l'outil reste offert (le fil ne garde jamais l'appel d'un outil absent de la liste).
+      // Il compte parmi les trouvés, dans la même borne que la recherche, même s'il était parmi ceux montrés : une reprise le
+      // retrouve, quoi que montre le service d'ici là. La borne atteinte, un outil caché n'est pas ajouté : refusé comme inconnu.
+      if (ouvreur && estTiers(a.nom) && permis(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
+        for (const o of outilsDe(m, a.nom.slice(2, a.nom.indexOf("__")), tiersPermis)) offrir(o);
+        if (trouves.size < BORNES_OUTILS.parTache)
+          for (const o of outilTiers(m, a.nom).filter(tiersPermis)) {
+            offrir(o);
+            trouves.add(o.nom);
+          }
+      }
+      const ici = offerts;
       const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop);
       actions.push(r.action);
       // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
@@ -603,7 +655,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", ...(recherches ? { recherches } : {}) };
+  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}) };
   return {
     reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),

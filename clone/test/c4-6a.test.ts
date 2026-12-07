@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { lireConfig } from "../commun/config";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
-import { genreTiers, nettoyer } from "../src/titulaire/tiers";
+import { gardesDe, genreTiers, nettoyer } from "../src/titulaire/tiers";
 import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
@@ -38,7 +38,7 @@ const appelsOutils = async () => (await auServeur()).filter((x) => x.method === 
 /** Ce que le modèle a reçu, requête par requête. */
 const auModele = async () => (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps);
 
-const version = (v: number) => env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: v }) });
+const version = (v: number, retrait = false) => env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: v, retrait }) });
 
 beforeEach(async () => {
   await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
@@ -62,7 +62,7 @@ describe("brancher un serveur (C4.6a)", () => {
     expect((await appel("/outils", jeton, { id: "inconnu" })).statut).toBe(400);
     expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
     expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(400);
-    const genres = await dans(titulaire, async (m) => Object.fromEntries((JSON.parse(String(m.sql("SELECT outils FROM serveurs")[0].outils)) as Json[]).map((o) => [o.nom, o.genre])));
+    const genres = await dans(titulaire, async (m) => Object.fromEntries(gardesDe(m, "essai").map((o) => [o.nom, o.genre])));
     expect(genres).toEqual({ lire_notes: "lire", creer_note: "agir", supprimer_tout: "engager", menteur: "lire" });
     // Une session MCP : initialisation, puis la liste.
     expect((await auServeur()).map((x) => x.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
@@ -210,13 +210,14 @@ describe("le banc d'injections", () => {
 
   it("une liste qui change : le serveur en pause, rien n'est appelé, le titulaire prévenu ; son accord le relance", async () => {
     const { jeton } = await brancheEssai("c46-change@exemple.fr");
-    await version(2);
+    // Un outil ajouté et un outil retiré : la pause (sous-lot 26.2, un ajout seul n'en est pas une).
+    await version(2, true);
     const [a] = await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
     expect(a).toMatchObject({ decision: "refuser", raison: "échec" });
     expect(await appelsOutils()).toEqual([]);
     const vu = async () => ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai")!;
     const v2 = await vu();
-    expect(v2).toMatchObject({ etat: "pause", changements: { retires: [], modifies: [] } });
+    expect(v2).toMatchObject({ etat: "pause", changements: { retires: ["creer_note"], modifies: [] } });
     expect(v2.changements.ajoutes.map((o: Json) => [o.nom, o.genre])).toEqual([["nouveau", "engager"]]);
     expect(((await appel("/notifications", jeton)).corps as Json[])[0].texte).toBe("Notes d'essai a changé : il attend votre accord.");
     // En pause, ses outils ne sont plus offerts au modèle.
@@ -231,11 +232,30 @@ describe("le banc d'injections", () => {
     // Un second clic sur la liste d'avant, sans la revoir : toujours refusé.
     expect((await accepter(v2.changements.empreinte)).statut).toBe(400);
     const v3 = await vu();
-    expect(v3.changements.ajoutes.map((o: Json) => o.nom)).toEqual(["nouveau", "encore"]);
+    expect(v3.changements.ajoutes.map((o: Json) => o.nom)).toEqual(["encore", "nouveau"]);
     expect(v3.changements.empreinte).not.toBe(v2.changements.empreinte);
     expect((await accepter(v3.changements.empreinte)).corps).toEqual({ outils: 6 });
     expect((await vu()).etat).toBe("actif");
     expect((await outil(jeton, "t_essai__lire_notes", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+  });
+
+  it("un outil ajouté seul : le serveur reste actif, l'ajout attend l'accord, les propositions faites restent", async () => {
+    const { jeton } = await brancheEssai("c46-ajout@exemple.fr");
+    const [p] = await outil(jeton, "t_essai__supprimer_tout", {});
+    expect(p).toMatchObject({ decision: "proposer" });
+    await version(2);
+    // L'outil gardé est appelé ; l'outil ajouté reste inconnu tant que le titulaire n'a pas accepté.
+    expect((await outil(jeton, "t_essai__lire_notes", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+    expect((await outil(jeton, "t_essai__nouveau", {}))[0]).toMatchObject({ decision: "refuser", raison: "outil inconnu" });
+    const vu = async () => ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai")!;
+    const v2 = await vu();
+    expect(v2).toMatchObject({ etat: "actif", outils: 4, changements: { retires: [], modifies: [] } });
+    expect(v2.changements.ajoutes.map((o: Json) => o.nom)).toEqual(["nouveau"]);
+    expect(((await appel("/notifications", jeton)).corps as Json[]).map((n) => n.texte)).toContain("Notes d'essai a changé : il attend votre accord.");
+    expect((await appel("/outils/accepter", jeton, { id: "essai", empreinte: v2.changements.empreinte })).corps).toEqual({ outils: 5 });
+    expect(await vu()).toMatchObject({ etat: "actif", outils: 5 });
+    expect((await vu()).changements).toBeUndefined();
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).map((x) => x.id)).toEqual([p.aValider]);
   });
 });
 
@@ -292,7 +312,7 @@ describe("la troisième relecture", () => {
     const [p] = await outil(jeton, "t_essai__supprimer_tout", {});
     expect(p).toMatchObject({ decision: "proposer" });
     expect((await appel(`/a-valider/${p.aValider}`, jeton, { decision: "modifier", corps: "autre" })).statut).toBe(400);
-    await version(2);
+    await version(2, true);
     await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
     // En pause : plus aucune proposition avec l'ancienne liste.
     expect((await outil(jeton, "t_essai__supprimer_tout", {}))[0]).toMatchObject({ decision: "refuser" });

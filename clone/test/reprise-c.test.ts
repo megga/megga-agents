@@ -364,7 +364,8 @@ describe("les déclencheurs, durcis", () => {
     // À rebrancher, avec une liste qui attend l'accord du titulaire : le retour la laisse en pause.
     const { jeton: j2, titulaire: t2 } = await inscrire("reprise-retour-pause@exemple.fr");
     expect((await brancherNotes(j2, t2)).statut).toBe(201);
-    await lignes(t2, "UPDATE serveurs SET etat = 'a_rebrancher', attente = json_object('empreinte', empreinte, 'outils', json(outils)) WHERE id = 'c-notes'");
+    await lignes(t2, "UPDATE serveurs SET etat = 'a_rebrancher', attente = empreinte WHERE id = 'c-notes'");
+    await lignes(t2, "INSERT INTO serveur_outils (serveur, liste, modele, outil, important) SELECT serveur, 'attente', modele, outil, important FROM serveur_outils WHERE serveur = 'c-notes' AND liste = 'gardee'");
     await message(j2, "Bonjour.");
     expect(await attendre(t2, await derniere(t2), "c-notes")).toBe(true);
     expect((await brancherNotes(j2, t2)).statut).toBe(201);
@@ -641,7 +642,7 @@ describe("la migration 20 → 21", () => {
     });
   const tout = async (titulaire: string) => {
     const { reprises: _r, etapes: _e, ...t } = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^2[0-5]$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^2[0-6]$/m, "") };
   };
 
   it("un clone au schéma 20, migré, garde ses données ; ses tâches d'avant n'ont pas de trace ; la reprise marche ensuite", async () => {
@@ -653,7 +654,7 @@ describe("la migration 20 → 21", () => {
     await reveiller(titulaire);
     await reveiller(titulaire);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
-    expect(VERSION_SCHEMA).toBe(25);
+    expect(VERSION_SCHEMA).toBe(26);
     expect(await tout(titulaire)).toEqual({ ...donnees });
     expect(await lignes(titulaire, "SELECT parent, trace FROM taches")).toEqual([{ parent: null, trace: null }]);
 

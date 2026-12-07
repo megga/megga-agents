@@ -6,7 +6,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
-import { composioPermis, empreinte, type OutilGarde } from "../src/titulaire/tiers";
+import { composioPermis, empreinte, gardesDe } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 
@@ -111,8 +111,9 @@ describe("dans le sas", () => {
     await (await brancherNotes(jeton)).retour();
     // Les règles d'avant : NOTES_ECRIRE était une lecture.
     await dans(titulaire, async (m) => {
-      const outils = (JSON.parse(String(m.sql("SELECT outils FROM serveurs WHERE id = 'c-notes'")[0].outils)) as OutilGarde[]).map((x) => (x.nom === "NOTES_ECRIRE" ? { ...x, genre: "lire" as const } : x));
-      m.sql("UPDATE serveurs SET outils = ?, empreinte = ? WHERE id = 'c-notes'", JSON.stringify(outils), await empreinte(outils));
+      const outils = gardesDe(m, "c-notes").map((x) => (x.nom === "NOTES_ECRIRE" ? { ...x, genre: "lire" as const } : x));
+      m.sql("UPDATE serveur_outils SET outil = ? WHERE serveur = 'c-notes' AND modele = 't_c-notes__NOTES_ECRIRE'", JSON.stringify(outils.find((x) => x.nom === "NOTES_ECRIRE")));
+      m.sql("UPDATE serveurs SET empreinte = ? WHERE id = 'c-notes'", await empreinte(outils));
     });
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     const premier = (await outil(jeton, "t_c-notes__NOTES_ECRIRE", { texte: "pain" }))[0];
@@ -120,7 +121,7 @@ describe("dans le sas", () => {
     expect((await chezComposio()).some((x) => x.chemin.endsWith("/tools/execute/NOTES_ECRIRE"))).toBe(false);
     expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "actif" });
     expect(((await appel("/notifications", jeton)).corps as Json[]).map((n) => n.texte).join()).not.toContain("a changé");
-    const genre = await dans(titulaire, async (m) => (JSON.parse(String(m.sql("SELECT outils FROM serveurs WHERE id = 'c-notes'")[0].outils)) as OutilGarde[]).find((x) => x.nom === "NOTES_ECRIRE")!.genre);
+    const genre = await dans(titulaire, async (m) => gardesDe(m, "c-notes").find((x) => x.nom === "NOTES_ECRIRE")!.genre);
     expect(genre).toBe("engager");
     // Le suivant : décidé sur le nouveau genre, proposé.
     expect((await outil(jeton, "t_c-notes__NOTES_ECRIRE", { texte: "pain" }))[0]).toMatchObject({ decision: "proposer" });
