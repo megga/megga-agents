@@ -114,9 +114,10 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
     "UPDATE serveurs SET outils = '[]'",
   ],
-  // L'identifiant de message de chaque mail du clone, gardé même vidé de son entrée : un mail « incertain » se retrouve
-  // chez le fournisseur, pour l'ingestion des envoyés (echeances.ts). Les sorties d'avant n'en ont pas.
-  26: ["ALTER TABLE sorties ADD COLUMN message_id TEXT"],
+  // L'identifiant de message de chaque mail du clone, gardé même vidé de son entrée, et l'heure de sa dernière recherche :
+  // un mail « incertain » se retrouve chez le fournisseur, pour l'ingestion des envoyés (echeances.ts). Les sorties d'avant
+  // n'en ont pas.
+  26: ["ALTER TABLE sorties ADD COLUMN message_id TEXT", "ALTER TABLE sorties ADD COLUMN cherche_le INTEGER"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -287,10 +288,12 @@ CREATE TABLE IF NOT EXISTS a_valider (
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
 -- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail ;
--- message_id : l'identifiant de message d'un mail, vidé une fois son externe cherché (echeances.ts).
+-- message_id : l'identifiant de message d'un mail, gardé tant qu'il a pu partir sans que le fournisseur le confirme (un essai
+-- sans réponse, incertain), pour retrouver son externe (echeances.ts) ; vidé dès que l'externe est connu, quand aucun essai
+-- n'a eu lieu (annulé, en échec), et sept jours après sa création ; cherche_le : sa dernière recherche.
 CREATE TABLE IF NOT EXISTS sorties (
   id INTEGER PRIMARY KEY, episode INTEGER, genre TEXT NOT NULL, entree_c TEXT, part_le INTEGER NOT NULL, etat TEXT NOT NULL,
-  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT, message_id TEXT);
+  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT, message_id TEXT, cherche_le INTEGER);
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);

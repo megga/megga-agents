@@ -101,13 +101,14 @@ export async function portrait(m: Magasin, avecDecisions = true) {
 /**
  * Ce que le titulaire a écrit lui-même, sans ce qu'il cite (lignes « > », et tout après « Le … a écrit : »,
  * « On … wrote: », « Am … schrieb … : », « Il … ha scritto: » ou un en-tête « De : », « Von: », « Da: »…), qui vient d'un autre.
- * En allemand et en italien, la ligne finit par le deux-points : « Il cliente ha scritto che… » reste.
+ * En allemand et en italien, la ligne finit par le deux-points : « Il cliente ha scritto che… » reste. Une espace
+ * insécable avant le deux-points compte comme une espace.
  */
 export function sansCitations(t: string): string {
   const garde: string[] = [];
   for (const l of t.split("\n")) {
     if (
-      /^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|Am .{0,200} schrieb .{0,200}:\s*$|Il .{0,200} ha scritto\s*:\s*$|-{2,}\s*(?:Original|Message d'origine)|(?:De|From|Von|Da|Gesendet|Inviato) ?:)/i.test(l)
+      /^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|Am .{0,200} schrieb .{0,200}:\s*$|Il .{0,200} ha scritto\s*:\s*$|-{2,}\s*(?:Original|Message d'origine)|(?:De|From|Von|Da|Gesendet|Inviato)[ \u00a0\u202f]?:)/i.test(l)
     )
       break;
     if (!/^\s*>/.test(l)) garde.push(l);
