@@ -20,6 +20,7 @@ import { BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, estTiers, filtre as
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
+import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
 import { etape } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
@@ -196,6 +197,12 @@ export interface Tache {
    * reprise l'appelle).
    */
   choix?: { permis: boolean; garder?: boolean };
+  /**
+   * Proposer une routine (la routine dite, routines-proposees.ts), à la profondeur 0, dans l'app, à la demande du titulaire
+   * seulement : `conversation`, l'agent de l'échange ; `agents`, ceux qui peuvent la mener (le clone et ses agents, ou l'agent
+   * de la conversation seul).
+   */
+  routine?: { conversation: number; agents: number[] };
 }
 
 /** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure ; la question va dans sa carte). */
@@ -341,6 +348,11 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Un fil qui appelle déjà l'outil (une question d'une étape d'avant de la demande) le garde dans la liste.
   const choix = t.choix && profondeur === 0 ? { ...t.choix, garder: !!t.choix.garder || !!fil?.includes(`"${DEMANDER_CHOIX}"`) } : undefined;
   if (choix && (choix.permis || choix.garder)) offerts.push(OUTIL_CHOIX);
+  // Proposer une routine : offert comme la question à choix, et seulement quand le titulaire est là, dans l'app, pour sa
+  // propre demande. Un fil qui l'appelle déjà (une reprise) le garde dans la liste, sans qu'il soit permis pour autant.
+  const outilR = t.routine && profondeur === 0 ? outilRoutine(t.routine.agents) : undefined;
+  const routine = outilR ? { permis: !!t.cartes && t.origine === "titulaire" && !t.proposer, garder: !!fil?.includes(`"${PROPOSER_ROUTINE}"`) } : undefined;
+  if (outilR && routine && (routine.permis || routine.garder)) offerts.push(outilR);
   // Un outil tiers dont le service est permis à la tâche (sous-lot 26.3) ; hors de ses familles, il reste inconnu.
   const permis = (nom: string) => !lien || lien.permis(nom.slice(2, nom.indexOf("__")));
   // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
@@ -394,6 +406,13 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     if (choix?.permis && (aLuTiers || aLuDocuments || aLuPieces || aLuPasse || (aLu && (await boiteConnue(m))))) {
       choix.permis = false;
       if (!choix.garder && !fil?.includes(`"${DEMANDER_CHOIX}"`)) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
+    }
+    // Proposer une routine : retiré dès que la tâche a lu un contenu écrit par d'autres (un mail, de toute boîte, l'agenda, un
+    // outil tiers, un document, une pièce jointe, un passé retrouvé). La carte ne montre pas la consigne : elle ne vient que
+    // des mots du titulaire.
+    if (routine?.permis && (aLu || aLuTiers || aLuDocuments || aLuPieces || aLuPasse)) {
+      routine.permis = false;
+      if (!routine.garder && !fil?.includes(`"${PROPOSER_ROUTINE}"`) && outilR) offerts.splice(offerts.indexOf(outilR), 1);
     }
     if (t.budget !== undefined && depense >= t.budget) {
       coupure = "budget";
@@ -501,6 +520,17 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         noter({ genre: "outil", nom: DEMANDER_CHOIX, decision: "refuser" });
         actions.push({ outil: DEMANDER_CHOIX, decision: "refuser", raison: "entrée invalide" });
         resultats.push({ type: "resultat", id: a.id, contenu, erreur: true });
+        continue;
+      }
+      // Proposer une routine : gardée chiffrée, posée en carte ; rien ne sort, rien n'est facturé de plus que la tâche.
+      if (a.nom === PROPOSER_ROUTINE && routine && t.routine) {
+        const r = routine.permis
+          ? await proposerRoutine(m, { tache: id, conversation: t.routine.conversation, agents: t.routine.agents }, a.entree ?? {})
+          : { contenu: "Not available now: answer the user in words instead.", erreur: true as const, raison: "après un contenu reçu" };
+        const decision = r.raison ? ("refuser" as const) : ("agir" as const);
+        actions.push({ outil: PROPOSER_ROUTINE, decision, ...(r.raison ? { raison: r.raison } : {}) });
+        noter({ genre: "outil", nom: PROPOSER_ROUTINE, decision });
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, ...(r.erreur ? { erreur: true } : {}) });
         continue;
       }
       // Confier à un agent (lot B) : sa tâche tourne sous les mêmes gardes ; ce qu'il a lu passe à celle-ci.

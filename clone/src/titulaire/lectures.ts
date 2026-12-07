@@ -17,6 +17,7 @@ import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
 import { etatQuestion } from "./reprise";
+import { lireCarte as carteRoutine } from "./routines-proposees";
 import type { VuePiece } from "../../commun/pieces";
 import { piecesLues } from "./pieces";
 
@@ -301,11 +302,16 @@ const LOGO = /^\/logos\/[a-z0-9_]{1,40}\.(svg|png|webp|jpg)$/;
 
 /**
  * Les cartes telles que l'app les lit (lot G) : une question à choix déchiffrée, avec son état et l'option choisie ; jamais
- * son chiffré. Une question illisible est montrée close, sans texte.
+ * son chiffré. Une question illisible est montrée close, sans texte. Une routine proposée (routines-proposees.ts), relue dans
+ * sa table : son titre, son agent, sa fréquence, sa prochaine occurrence, son état ; jamais sa consigne.
  */
 export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> {
   const l: Carte[] = [];
   for (const c of cartes) {
+    if (c.genre === "routine") {
+      l.push(await carteRoutine(m, c.id));
+      continue;
+    }
     if (c.genre === "connexion") {
       // Gardée avant le sous-lot 26.1, elle a pu porter un logo chez le fournisseur de connexions, ou son nom : le logo est
       // repris de notre domaine (/logos/), le nom relu.

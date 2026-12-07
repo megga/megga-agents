@@ -4,6 +4,7 @@
 import type { OutilDef } from "../../commun/modele";
 import { SERVICES as TOUS } from "../../commun/relais";
 import type { Domaine, DOMAINES_CURSEUR, Genre, NiveauAutonomie } from "./autonomie";
+import type { Frequence } from "./routines";
 
 const objet = (proprietes: Record<string, unknown>, requis: string[]) => ({ type: "object", properties: proprietes, required: requis, additionalProperties: false });
 const texte = (description: string) => ({ type: "string", description });
@@ -116,7 +117,14 @@ export type Carte =
    * Une question à choix posée par le modèle (lot G, question.ts). Gardée avec son rang dans la demande et `choix_c` seulement
    * (la question et ses options, chiffrées) ; lue (lectures.ts) avec la question, ses options, son état et l'option choisie.
    */
-  | { genre: "choix"; tache: string; rang?: number; choix_c?: string; question?: string; options?: string[]; etat?: "attend" | "choisie" | "close"; choisie?: number };
+  | { genre: "choix"; tache: string; rang?: number; choix_c?: string; question?: string; options?: string[]; etat?: "attend" | "choisie" | "close"; choisie?: number }
+  /**
+   * Une routine proposée dans la conversation (routines-proposees.ts). Gardée avec son identifiant seulement ; lue (lectures.ts)
+   * avec son titre, son agent, sa fréquence, le fuseau du titulaire, sa prochaine occurrence (ISO), son état et sa borne.
+   */
+  | { genre: "routine"; id: number; titre?: string; agent?: number; frequence?: Frequence; fuseau?: string; prochaine?: string | null; etat?: "attente" | "acceptee" | "refusee" | "close"; borne?: "jour" | "mois" }
+  /** Le plafond des routines atteint quand le modèle en proposait une : aucune carte de routine, celle-ci à la place. */
+  | { genre: "routines_pleines" };
 
 export const OUTILS_ACCUEIL: DefOutil[] = [
   {

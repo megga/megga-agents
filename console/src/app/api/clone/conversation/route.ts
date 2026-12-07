@@ -1,14 +1,15 @@
 import { auClone, RefusPorte } from "@/lib/clone";
-import { cartesConnexion } from "@/lib/clone-outils";
 import { piecesDe } from "@/lib/clone-pieces";
+import { cartesDuFil } from "@/lib/clone-routines";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // La conversation du titulaire avec son clone (lot C1.5b) : lue à la porte, au nom du titulaire seul ; la console n'en garde
 // rien. ?avant=<id> pour remonter. Les pièces jointes d'un message (lot H) : leur nom, leur taille et leur type, relus
-// (lib/clone-pieces.ts) ; jamais leur contenu, que la porte ne rend pas. Les cartes gardées : seulement celles qui proposent
-// une application, relues ici (lib/clone-outils.ts) ; un logo d'une autre adresse que /logos/ (gardé avant le sous-lot 26.1,
-// chez le fournisseur de connexions) n'arrive jamais au navigateur.
+// (lib/clone-pieces.ts) ; jamais leur contenu, que la porte ne rend pas. Les cartes d'une réponse : celles que l'écran montre,
+// relues (les applications à connecter, lib/clone-outils.ts ; les routines proposées, lib/clone-routines.ts), aucune autre ;
+// un logo d'une autre adresse que /logos/ (gardé avant le sous-lot 26.1, chez le fournisseur de connexions) n'arrive jamais
+// au navigateur.
 
 type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; pieces?: unknown; cartes?: unknown };
 const refus = (statut: number) => Response.json({ erreur: TC.erreurGenerale }, { status: statut, headers: { "cache-control": "no-store" } });
@@ -18,7 +19,7 @@ function relu(e: Echange): Echange {
   if (!e || typeof e !== "object" || (e.pieces === undefined && e.cartes === undefined)) return e;
   const { pieces, cartes, ...reste } = e;
   const l = pieces === undefined ? [] : piecesDe(pieces);
-  const c = cartes === undefined ? [] : cartesConnexion(cartes).map((x) => ({ genre: "connexion" as const, ...x }));
+  const c = cartes === undefined ? [] : cartesDuFil(cartes);
   return { ...reste, ...(l.length ? { pieces: l } : {}), ...(c.length ? { cartes: c } : {}) };
 }
 

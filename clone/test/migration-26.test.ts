@@ -37,12 +37,11 @@ describe("la migration 25 → 26", () => {
     });
 
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(26);
     const apres = await dans(titulaire, async (m: any) => ({
       schema: m.reglage("schema"),
       questions: m.sql("SELECT genre, ref FROM questions ORDER BY id"),
     }));
-    expect(apres).toEqual({ schema: "26", questions: [{ genre: "decision", ref: 7 }] });
+    expect(apres).toEqual({ schema: String(VERSION_SCHEMA), questions: [{ genre: "decision", ref: 7 }] });
 
     // Une seule fois : une question posée après la migration reste au réveil suivant.
     const reposee = await dans(titulaire, async (m: any) => {

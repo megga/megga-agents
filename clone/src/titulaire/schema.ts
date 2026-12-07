@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 26;
+export const VERSION_SCHEMA = 27;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -122,6 +122,9 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE personnes SET confirme = 0 WHERE confirme = 1 AND courriel_c IS NOT NULL AND source <> 'accueil'",
     "DELETE FROM questions WHERE genre = 'personne'",
   ],
+  // La routine dite (routines-proposees.ts) : les propositions, une table neuve (SCHEMA) ; le titre de chaque routine, NULL pour
+  // celles d'avant.
+  27: ["ALTER TABLE routines ADD COLUMN titre_c TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -153,6 +156,8 @@ CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
 CREATE INDEX IF NOT EXISTS echanges_agent ON echanges (agent, id);
 -- Les échanges qui attendent leur vecteur (l'échéance « conversations »).
 CREATE INDEX IF NOT EXISTS echanges_sans_vecteur ON echanges (id) WHERE v_c IS NULL AND cherche = 1;
+-- Les routines proposées dans une conversation : leur effacement avec l'agent.
+CREATE INDEX IF NOT EXISTS routines_proposees_conversation ON routines_proposees (conversation);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -171,6 +176,7 @@ export const PREUVES: [number, string, string][] = [
   [22, "taches", "arret_le"],
   [23, "echanges", "v_c"],
   [24, "serveurs", "ajouts"],
+  [26, "routines", "titre_c"],
 ];
 
 export const SCHEMA = `
@@ -314,11 +320,22 @@ CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NUL
 -- chiffrée ; frequence, en JSON (une_fois, jour, semaine, mois ; des nombres et des heures seulement) ; prochaine, l'instant UTC
 -- de la prochaine occurrence (NULL : aucune) ; derniere, l'instant prévu de la dernière occurrence menée ou sautée, son état
 -- (dernier_etat), sa tâche et sa réponse (derniere_reponse_c, chiffrée). Le fuseau reste celui de la config, jamais copié ici.
+-- titre_c : le titre, chiffré ; NULL pour une routine sans titre (celles d'avant le schéma 27).
 CREATE TABLE IF NOT EXISTS routines (
   id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-  prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL,
+  titre_c TEXT);
 -- Les tâches menées par chaque routine : sa suppression ferme leurs propositions et vide leur fil.
 CREATE TABLE IF NOT EXISTS routines_taches (routine INTEGER NOT NULL, tache TEXT NOT NULL);
+-- Les routines proposées dans la conversation (la routine dite, routines-proposees.ts) : la carte ne porte que l'identifiant.
+-- titre_c, consigne_c : chiffrées ; consigne_c vidée dès que la proposition est tranchée ou close. conversation : l'agent de
+-- l'échange ; agent : la cible, puis celle que le titulaire a gardée. tache : la tâche qui l'a proposée. frequence : en JSON,
+-- la forme d'une routine. borne : jour ou mois, quand la demande était plus fréquente que permis. etat : attente, acceptee,
+-- refusee, close ; routine : celle que l'acceptation a créée.
+CREATE TABLE IF NOT EXISTS routines_proposees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, agent INTEGER NOT NULL, tache TEXT NOT NULL,
+  titre_c TEXT NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, borne TEXT,
+  etat TEXT NOT NULL DEFAULT 'attente', routine INTEGER, cree_le INTEGER NOT NULL, tranchee_le INTEGER);
 
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.

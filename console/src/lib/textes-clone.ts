@@ -413,7 +413,58 @@ export const TC = {
     mission: "Une de vos missions",
     // Brouillon, texte à écrire par Julien.
     routine: "Une de vos routines",
+    // Une action proposée par une routine qui a un titre (la toile, À valider, 03.12.2026).
+    routineTitre: (titre: string) => `Routine « ${titre} »`,
     regle: "Une de vos règles",
+  },
+  // La routine dite (toile « Logiciel du clone », Main : roCarte et horaire) : la carte de la conversation, et sa phrase de « Quand ».
+  routine: {
+    sous: "Routine",
+    acceptee: "Routine acceptée",
+    refusee: "Routine refusée",
+    // Brouillon, texte à écrire par Julien.
+    fermee: "Routine fermée",
+    qui: "Qui",
+    prochaine: "Prochaine",
+    joursGroupe: "Jours",
+    /** Les pastilles des jours, du lundi au dimanche : leur lettre, et leur nom lu par un lecteur d'écran. */
+    pastilles: [
+      ["L", "Lundi"],
+      ["M", "Mardi"],
+      ["M", "Mercredi"],
+      ["J", "Jeudi"],
+      ["V", "Vendredi"],
+      ["S", "Samedi"],
+      ["D", "Dimanche"],
+    ],
+    /** Les jours dans une phrase, du dimanche (0) au samedi (6). */
+    jours: ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"],
+    mois: ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+    aujourdhui: "Aujourd’hui",
+    demain: "Demain",
+    hier: "Hier",
+    date: (jour: string, n: number, mois: string) => `${jour} ${n} ${mois}`,
+    instant: (jour: string, heure: string) => `${jour}, ${heure}`,
+    heure: (h: number, mn: number) => `${h} h${mn ? ` ${String(mn).padStart(2, "0")}` : ""}`,
+    chaqueJour: (heure: string) => `Chaque jour, ${heure}`,
+    enSemaine: (heure: string) => `En semaine, ${heure}`,
+    chaque: (jours: string, heure: string) => `Chaque ${jours}, ${heure}`,
+    chaqueMois: (jour: number, heure: string) => `Chaque mois, le ${jour === 1 ? "1er" : jour}, ${heure}`,
+    liste: (debut: string, dernier: string) => `${debut} et ${dernier}`,
+    // Dans la bulle, avec la carte : la demande était plus fréquente que permis ; ou, sans carte, les 20 routines atteintes.
+    borneJour: "Une fois par jour au plus.",
+    borneMois: "Le 28 au plus.",
+    pleines: "Vous avez déjà 20 routines.",
+    // Brouillon, texte à écrire par Julien.
+    listeAgents: "Agent",
+    // Brouillon, texte à écrire par Julien.
+    listeHeures: "Heure",
+    // Brouillon, texte à écrire par Julien.
+    agentIndisponible: "Cet agent n'est plus disponible.",
+    // Brouillon, texte à écrire par Julien.
+    enDouble: "Cette routine existe déjà.",
+    // Brouillon, texte à écrire par Julien.
+    datePassee: "Cette date est passée.",
   },
   a: "À",
   objet: "Objet",
