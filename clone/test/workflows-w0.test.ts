@@ -584,10 +584,12 @@ describe("la seconde relecture", () => {
     expect(x.corps).toEqual({ etat: "abandonnee", annules: 0 });
     expect((await etat(titulaire, r.id)).etat).toBe("abandonnee");
     expect(await lignes(titulaire, "SELECT etat, arret_le IS NOT NULL AS a FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "arretee", a: 1 }]);
+    // Sa proposition est close avec lui (W4) : le « oui » d'après est refusé, rien ne part.
     const [envoi] = await propositions(titulaire, r.id);
-    await decider(jeton, titulaire, envoi.id, "oui");
+    expect((await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).statut).toBe(400);
     expect((await etat(titulaire, r.id)).etat).toBe("abandonnee");
-    expect((await propositions(titulaire, r.id)).length).toBe(1);
+    expect((await propositions(titulaire, r.id)).map((x) => x.etat)).toEqual(["expire"]);
+    expect(await envoyes(titulaire)).toBe(0);
     // Rien à arrêter de plus.
     expect((await appel("/taches/arreter", jeton, { tache: r.id })).statut).toBe(404);
   });

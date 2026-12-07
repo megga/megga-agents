@@ -11,8 +11,9 @@
 // ne fait que les lire et les vérifier : un graphe invalide est refusé, jamais réparé.
 //
 // La boucle (W4) : { "type": "foreach", "id", "max", "items", "steps" }. « items » est une liste de l'entrée (un champ
-// « array » d'objets plats) ou le champ liste d'une extraction ; « max » (1 à BOUCLE_MAX) est déclaré, et une liste plus
-// longue fait échouer le workflow, jamais tronquée. Son corps : des correspondances, des outils, des agents et des calculs,
+// « array » d'objets plats) ou le champ liste d'une extraction ; « max » (1 à BOUCLE_MAX) est déclaré, au moins aussi grand
+// que le « maxItems » de la liste (sinon le graphe est refusé), et une liste plus longue fait échouer le workflow, jamais
+// tronquée. Son corps : des correspondances, des outils, des agents et des calculs,
 // jamais une condition ni une autre boucle ; un outil qui peut se mettre en pause n'en est que la dernière étape. Dans le
 // corps, « ${element.x} » ou « { "element": true, "path": "x" } » lit l'élément courant : il est souillé si la liste l'est.
 // Les étapes du corps ne se lisent pas hors de la boucle : la boucle rend « elements » (le résultat de la dernière étape du
@@ -37,8 +38,9 @@
 // condition a reçu : l'étape d'avant la condition est alors une correspondance. Un outil en tête du graphe, après un agent
 // (une extraction comprise) ou après une condition est refusé au chargement.
 //
-// La clé « pieces » (les pièces jointes d'un mail, W4 : des numéros de documents du titulaire, PIECES_MAX au plus) ne vient
-// que de l'entrée ou d'une constante du graphe : jamais d'une étape, d'un gabarit ni d'un élément de boucle. L'interprète
+// La clé « pieces » (les pièces jointes d'un mail, W4 : des numéros de documents du titulaire, PIECES_MAX au plus) n'est
+// permise que dans la correspondance juste avant « clone_envoyer_mail », et ne vient que de l'entrée ou d'une constante du
+// graphe : jamais d'une étape, d'un gabarit ni d'un élément de boucle. L'interprète
 // refuse aussi l'entrée d'un workflow que le titulaire n'a pas lancé, et propose toujours un mail qui en porte.
 //
 // Ils sont exécutés par un seul interprète, dans l'instance du titulaire (src/titulaire/workflows.ts).
@@ -205,6 +207,14 @@ const cheminSur = (p: unknown): p is string => typeof p === "string" && CHEMIN.t
 export function correspondance(e: Correspondance): Record<string, Source> {
   return Object.assign(Object.create(null), JSON.parse(e.mapConfig)) as Record<string, Source>;
 }
+
+/**
+ * Toutes les étapes d'un graphe, à plat : celles du premier niveau, celles de chaque branche d'une condition et celles du corps
+ * de chaque boucle (W4). Les contrôles faits au lancement (droits, adresses, titulaire) les parcourent toutes : rien ne leur
+ * échappe dans une branche ou dans une boucle.
+ */
+export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
+  g.graph.flatMap((e): (Entree | EtapeCorps)[] => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
 
 /**
  * Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un
@@ -423,6 +433,8 @@ export function verifier(g: unknown): Graphe {
       const src = s as Record<string, unknown>;
       // Les pièces jointes d'un mail (W4) : une liste de numéros de l'entrée, ou une constante du graphe ; rien d'autre.
       if (cle === CLE_PIECES) {
+        // Seulement devant l'envoi d'un mail : un autre outil ne les déclare pas, et rien ne part à moitié.
+        if (!objet(suivante) || suivante.type !== "tool" || suivante.toolId !== "clone_envoyer_mail") refus(`${id} : « ${CLE_PIECES} » ne précède que l'envoi d'un mail`);
         const deLEntree = clesExactes(src, ["initData", "path"]) && src.initData === true && typeof src.path === "string" && numeros(src.path) && (props[src.path].maxItems as number) <= PIECES_MAX;
         const constante =
           clesExactes(src, ["const"]) &&
@@ -586,15 +598,21 @@ export function verifier(g: unknown): Graphe {
       if ((e.max as number) > BOUCLE_MAX) refus(`${id} : une boucle a ${BOUCLE_MAX} éléments au plus`);
       const it = e.items as Record<string, unknown>;
       let schema: unknown;
+      let maxItems: unknown;
       let listeSouillee = false;
-      if (clesExactes(it, ["initData", "path"]) && it.initData === true && typeof it.path === "string" && champs.includes(it.path)) schema = props[it.path].items;
-      else if (clesExactes(it, ["step", "path"]) && avant(it.step) && typeof it.path === "string") {
-        const x = parId.get(it.step as string) as { type?: unknown; schema?: { properties?: Record<string, { type?: unknown; items?: unknown }> } };
+      if (clesExactes(it, ["initData", "path"]) && it.initData === true && typeof it.path === "string" && champs.includes(it.path)) {
+        schema = props[it.path].items;
+        maxItems = props[it.path].maxItems;
+      } else if (clesExactes(it, ["step", "path"]) && avant(it.step) && typeof it.path === "string") {
+        const x = parId.get(it.step as string) as { type?: unknown; schema?: { properties?: Record<string, { type?: unknown; items?: unknown; maxItems?: unknown }> } };
         const p = x.type === "agent" && x.schema?.properties && Object.hasOwn(x.schema.properties, it.path) ? x.schema.properties[it.path] : undefined;
         schema = p?.type === "array" ? p.items : undefined;
+        maxItems = p?.maxItems;
         listeSouillee = souillees.has(it.step as string);
       }
       if (!objet(schema) || schema.type !== "object") return refus(`${id} : la boucle ne parcourt pas une liste déclarée`);
+      // Une liste déclarée plus longue que la boucle : refusée ici, plutôt qu'un échec en route, après des étapes déjà faites.
+      if ((maxItems as number) > (e.max as number)) refus(`${id} : la liste parcourue peut dépasser les ${String(e.max)} éléments de la boucle`);
       element = schema as unknown as SchemaElement;
       if (listeSouillee) souillees.add(ELEMENT);
       precedente = ELEMENT;
@@ -644,7 +662,7 @@ export const FICHIERS: Record<string, unknown> = {
 };
 
 /** Le graphe écrit-il au titulaire lui-même : une correspondance qui prend son adresse de son compte (« titulaire: courriel ») ? */
-export const utiliseLeTitulaire = (g: Graphe): boolean => g.graph.some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
+export const utiliseLeTitulaire = (g: Graphe): boolean => toutesLesEtapes(g).some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
 
 /**
  * Les champs « format: email » de l'entrée qu'une correspondance reprend tels quels (« initData ») vers une clé hors
@@ -656,7 +674,7 @@ export const utiliseLeTitulaire = (g: Graphe): boolean => g.graph.some((e) => e.
 export function adressesControlees(g: Graphe): string[] {
   const props = g.inputSchema.properties;
   const champs = new Set<string>();
-  for (const e of g.graph)
+  for (const e of toutesLesEtapes(g))
     if (e.type === "mapping")
       for (const [cle, s] of Object.entries(correspondance(e)))
         if ("initData" in s && (props[s.path] as { format?: string } | undefined)?.format === "email" && !TEXTE_LIBRE.includes(cle)) champs.add(s.path);

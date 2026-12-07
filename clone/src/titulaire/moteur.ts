@@ -886,8 +886,9 @@ export async function executerOutil(
     // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
     // Le premier qui vaut, dans cet ordre ; seul « reglage » se valide en lot.
     const motifs: [boolean, Motif][] = [
-      // Une routine (lot E) : jamais en lot, quelle que soit la raison.
-      [!!proposer, "routine"],
+      // Une routine (lot E) : jamais en lot, quelle que soit la raison. Un mail avec des pièces jointes proposé par un workflow
+      // (sous-lot W4) garde son motif « pieces », hors lot lui aussi.
+      [!!proposer && !avecPieces, "routine"],
       [origine === "contenu" || aLu, "contenu"],
       [inconnus.length > 0, "inconnu"],
       [!!d.renforcee, "engagement"],

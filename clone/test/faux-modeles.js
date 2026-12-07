@@ -1252,7 +1252,7 @@ function graphe(url, methode, corps, autorisation) {
       ...(debut + top < tous.length ? { "@odata.nextLink": `https://graph.microsoft.example/v1.0${chemin}?${suite.searchParams}` } : {}),
     });
   }
-  // Les pièces jointes d'un brouillon (sous-lot W4) : d'un seul appel jusqu'à 3 Mo, sinon par une session de téléversement.
+  // Les pièces jointes d'un brouillon (sous-lot W4) : d'un seul appel sous 4 Mo, sinon par une session de téléversement.
   m = chemin.match(/^\/me\/messages\/([^/]+)\/attachments(?:\/(createUploadSession))?$/);
   if (m) {
     const x = msMessages.find((y) => y.id === decodeURIComponent(m[1]));
@@ -1264,14 +1264,16 @@ function graphe(url, methode, corps, autorisation) {
     const c = JSON.parse(corps);
     if (m[2]) {
       const i = c.AttachmentItem ?? {};
-      if (i.attachmentType !== "file" || !(i.size > 3 * 1024 * 1024)) return msErreur(400);
+      // Une pièce de moins de 3 Mo est refusée (ErrorAttachmentSizeShouldNotBeLessThanMinimumSize), comptée ici en Mio.
+      if (i.attachmentType !== "file" || !(i.size >= 3 * 1024 * 1024)) return msErreur(400);
       const session = `session-${msSessions.size + 1}`;
       msSessions.set(session, { message: x, name: i.name, contentType: i.contentType, size: i.size, recu: 0, morceaux: [] });
       return json({ uploadUrl: `https://graph.microsoft.example/televersement/${session}?jeton=essai` }, 201);
     }
     if (c["@odata.type"] !== "#microsoft.graph.fileAttachment" || typeof c.contentBytes !== "string") return msErreur(400);
+    // Un appel de plus de 4 Mo est refusé, compté ici en Mio : la pièce en base64 dans son enveloppe.
+    if (new TextEncoder().encode(corps).length > 4 * 1024 * 1024) return msErreur(413);
     const octets = Uint8Array.from(atob(c.contentBytes), (y) => y.charCodeAt(0));
-    if (octets.length > 3 * 1024 * 1024) return msErreur(413);
     x.attachments.push({ name: c.name, contentType: c.contentType, size: octets.length, octets });
     return json({ id: `piece-${x.attachments.length}`, name: c.name }, 201);
   }

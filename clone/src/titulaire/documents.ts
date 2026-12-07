@@ -1051,7 +1051,8 @@ export function numerosPieces(v: unknown): number[] | null {
 
 /**
  * Les pièces d'un envoi, vérifiées pour l'agent qui envoie : chacune à lui, non sensible, d'un type permis, 10 Mio au plus,
- * 3 au plus. Un document d'un autre agent se dit introuvable, comme un document supprimé : son existence ne se devine pas.
+ * 3 au plus, 20 Mio en tout. Un document d'un autre agent se dit introuvable, comme un document supprimé : son existence ne se
+ * devine pas.
  */
 export async function verifierPieces(m: Magasin, agent: number, v: unknown): Promise<{ pieces: Piece[] } | { refus: RefusPiece }> {
   const ids = numerosPieces(v);
@@ -1070,6 +1071,7 @@ export async function verifierPieces(m: Magasin, agent: number, v: unknown): Pro
     if (!nom) return { refus: "introuvable" };
     l.push({ id: d.id, nom, type: d.type, taille: d.taille });
   }
+  if (l.reduce((n, p) => n + p.taille, 0) > PIECES.total) return { refus: "refusee" };
   return { pieces: l };
 }
 
@@ -1083,13 +1085,18 @@ export async function piecesVues(m: Magasin, agent: number, v: unknown): Promise
   return l;
 }
 
-/** Les fichiers des pièces, au départ du mail : les règles relues, puis chaque fichier recousu (à cet agent seulement). */
+/**
+ * Les fichiers des pièces, au départ du mail : les règles relues, puis chaque fichier recousu (à cet agent seulement). Un
+ * document absent ou refusé rend son refus (définitif) ; une lecture en panne lève, pour que le départ soit réessayé.
+ */
 export async function fichiersPieces(m: Magasin, agent: number, v: unknown): Promise<{ fichiers: { nom: string; type: string; octets: Uint8Array }[] } | { refus: RefusPiece }> {
   const r = await verifierPieces(m, agent, v);
   if ("refus" in r) return r;
   const fichiers = [];
   for (const p of r.pieces) {
-    const f = await fichier(m, p.id, agent).catch(() => null);
+    const f = await fichier(m, p.id, agent).catch(() => {
+      throw new Error("pièce jointe illisible pour l'instant");
+    });
     if (!f || f.octets.length !== p.taille) return { refus: "introuvable" };
     fichiers.push({ nom: p.nom, type: p.type, octets: f.octets });
   }

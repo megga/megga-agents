@@ -1953,8 +1953,17 @@ export class Titulaire extends DurableObject<Env> {
       const valides: number[] = [];
       const ecartes: number[] = [];
       for (const id of [...new Set(ids)]) {
-        const v = m.sql<{ tache: string; etat: string; expire_le: number }>("SELECT tache, etat, expire_le FROM a_valider WHERE id = ?", id)[0];
-        if (!v || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now()) {
+        const v = m.sql<{ tache: string; genre: string; motif: string | null; outil: string; entree_c: string; etat: string; expire_le: number }>(
+          "SELECT tache, genre, motif, outil, entree_c, etat, expire_le FROM a_valider WHERE id = ?",
+          id,
+        )[0];
+        if (!v || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now() || !(await this.workflowEnGroupe(v))) {
+          ecartes.push(id);
+          continue;
+        }
+        // Un destinataire retiré du portrait depuis la proposition la fait écarter, comme dans le lot d'un genre.
+        const r = await this.revoirProposition(id);
+        if (!r || r.inconnus.length) {
           ecartes.push(id);
           continue;
         }
@@ -1968,6 +1977,17 @@ export class Titulaire extends DurableObject<Env> {
       if (valides.length) m.compter("validations_workflow", valides.length);
       return { valides, ecartes };
     });
+  }
+
+  /**
+   * Ce que « Tout valider pour ce workflow » laisse partir en groupe (choix de Julien du 07.12.2026) : jamais un engagement
+   * (payer, signer...), un destinataire inconnu ni un mail avec des pièces jointes. Ceux-là se valident un par un.
+   */
+  private async workflowEnGroupe(v: { genre: string; motif: string | null; outil: string; entree_c: string }): Promise<boolean> {
+    if (v.genre === "engager" || v.motif === "inconnu" || v.motif === "pieces") return false;
+    if (v.outil !== "envoyer_mail") return true;
+    const e = JSON.parse(await this.m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
+    return !(Array.isArray(e.pieces) && e.pieces.length);
   }
 
   private async revoirProposition(id: number) {

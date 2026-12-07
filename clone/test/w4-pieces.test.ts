@@ -245,3 +245,153 @@ describe("un mail avec pièces jointes chez Outlook", () => {
     expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti" });
   });
 });
+
+describe("Outlook : la frontière de l'appel direct", () => {
+  it("un appel direct ne dépasse jamais 4 000 000 octets ; au-delà, une session, et sous 3 Mio refusée par Graph, l'appel direct", async () => {
+    const { jeton, titulaire } = await inscrire("w4-frontiere@exemple.fr");
+    await outlook(jeton);
+    // La plus grande pièce dont l'appel tient en 4 000 000 octets, la suivante d'un octet, et une de 3 Mio tout juste.
+    const enveloppe = JSON.stringify({ "@odata.type": "#microsoft.graph.fileAttachment", name: "a.png", contentType: "image/png", contentBytes: "" }).length;
+    const juste = Math.floor((4_000_000 - enveloppe) / 4) * 3;
+    const a1 = octets(juste, 1);
+    const a2 = octets(juste + 1, 2);
+    const a3 = octets(3 * 1024 * 1024, 3);
+    const ids = [await deposer(titulaire, "a.png", "image/png", a1), await deposer(titulaire, "b.png", "image/png", a2), await deposer(titulaire, "c.png", "image/png", a3)];
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Frontière", corps: "Bonjour", pieces: ids });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    await fenetrePassee(titulaire);
+    const w = await ecrituresMicrosoft();
+    const chemins = w.map((x) => `${x.methode} ${x.chemin.replace(/ms-brouillon-\d+/, "B").replace(/session-\d+/, "S")}`);
+    expect(chemins).toEqual([
+      "POST /v1.0/me/messages",
+      "POST /v1.0/me/messages/B/attachments",
+      // Un octet de plus : la session d'abord, refusée sous 3 Mio, puis l'appel direct (sous 4 Mio).
+      "POST /v1.0/me/messages/B/attachments/createUploadSession",
+      "POST /v1.0/me/messages/B/attachments",
+      // 3 Mio tout juste : une session, jamais un appel de plus de 4 Mio.
+      "POST /v1.0/me/messages/B/attachments/createUploadSession",
+      ...Array.from({ length: Math.ceil(a3.length / (9 * 320 * 1024)) }, () => "PUT /televersement/S"),
+      "PATCH /v1.0/me/messages/B",
+      "POST /v1.0/me/messages/B/send",
+    ]);
+    const taille = (x: Ligne) => new TextEncoder().encode(x.corps).length;
+    expect(taille(w[1])).toBeLessThanOrEqual(4_000_000);
+    expect(taille(w[1]) + 4).toBeGreaterThan(4_000_000);
+    expect(taille(w[3])).toBeGreaterThan(4_000_000);
+    expect(taille(w[3])).toBeLessThanOrEqual(4 * 1024 * 1024);
+    const brouillon = w[1].chemin.split("/")[4];
+    const pieces = (await (await env.FAUX.fetch(`https://x/__pieces-outlook?id=${brouillon}`)).json()) as Json[];
+    expect(pieces.map((p) => [p.name, p.size])).toEqual([
+      ["a.png", a1.length],
+      ["b.png", a2.length],
+      ["c.png", a3.length],
+    ]);
+    expect(deBase64(pieces[1].contentBytes)).toEqual(a2);
+    expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti" });
+  });
+});
+
+describe("le plafond de 20 Mio par mail", () => {
+  it("deux pièces de 10 Mio passent, trois de 8 Mio sont refusées avant toute proposition", async () => {
+    const { jeton, titulaire } = await inscrire("w4-total@exemple.fr");
+    const dix = [await deposer(titulaire, "a.pdf", "application/pdf", pdf(["A"])), await deposer(titulaire, "b.pdf", "application/pdf", pdf(["B"]))];
+    const huit = [await deposer(titulaire, "c.pdf", "application/pdf", pdf(["C"])), await deposer(titulaire, "d.pdf", "application/pdf", pdf(["D"])), await deposer(titulaire, "e.pdf", "application/pdf", pdf(["E"]))];
+    // Les tailles seules comptent pour les règles : elles sont posées sans écrire 44 Mio.
+    for (const id of dix) await lignes(titulaire, "UPDATE documents SET taille = ? WHERE id = ?", 10 * 1024 * 1024, id);
+    for (const id of huit) await lignes(titulaire, "UPDATE documents SET taille = ? WHERE id = ?", 8 * 1024 * 1024, id);
+    const mail = { a: "julie@exemple.fr", sujet: "Lourd", corps: "Bonjour" };
+    expect(await outil(jeton, "envoyer_mail", { ...mail, pieces: dix })).toMatchObject({ decision: "proposer" });
+    expect(await outil(jeton, "envoyer_mail", { ...mail, pieces: huit })).toMatchObject({ decision: "refuser", raison: "entrée invalide" });
+    await dans(titulaire, async (m) => {
+      const v = m as unknown as VraiMagasin;
+      expect(await documents.verifierPieces(v, 1, huit)).toEqual({ refus: "refusee" });
+      expect("pieces" in (await documents.verifierPieces(v, 1, dix))).toBe(true);
+    });
+  });
+
+  it("le relais refuse plus de 20 Mio en tout, et accepte 20 Mio tout juste", async () => {
+    const { piecesConformes } = await import("../commun/relais");
+    const piece = (n: number) => ({ nom: "a.pdf", type: "application/pdf", octets: new Uint8Array(n) });
+    expect(piecesConformes([piece(10 * 1024 * 1024), piece(10 * 1024 * 1024)])).toBe(true);
+    expect(piecesConformes([piece(8 * 1024 * 1024), piece(8 * 1024 * 1024), piece(8 * 1024 * 1024)])).toBe(false);
+    expect(piecesConformes([piece(10 * 1024 * 1024), piece(10 * 1024 * 1024), piece(1)])).toBe(false);
+  });
+});
+
+describe("une lecture en panne au départ", () => {
+  /** Un morceau du fichier rendu illisible (son chiffré abîmé), puis rendu tel qu'il était ; rend la remise en état. */
+  const abimer = (titulaire: string, id: number) =>
+    dans(titulaire, async (m) => {
+      const [p] = m.sql("SELECT octets_c FROM documents_parts WHERE document = ? AND rang = 0", id) as { octets_c: ArrayBuffer }[];
+      const bon = new Uint8Array(p.octets_c).slice();
+      const abime = bon.slice();
+      abime[abime.length - 1] ^= 0xff;
+      m.sql("UPDATE documents_parts SET octets_c = ? WHERE document = ? AND rang = 0", abime, id);
+      return bon;
+    });
+  const reparer = (titulaire: string, id: number, bon: Uint8Array) =>
+    dans(titulaire, async (m) => {
+      m.sql("UPDATE documents_parts SET octets_c = ? WHERE document = ? AND rang = 0", bon, id);
+    });
+
+  it("fichiersPieces : absent, c'est un refus ; illisible, une erreur levée", async () => {
+    const { titulaire } = await inscrire("w4-lecture@exemple.fr");
+    const id = await deposer(titulaire, "devis.pdf", "application/pdf", pdf(["Devis"]));
+    const bon = await abimer(titulaire, id);
+    await dans(titulaire, async (m) => {
+      const v = m as unknown as VraiMagasin;
+      await expect(documents.fichiersPieces(v, 1, [id])).rejects.toThrow("pièce jointe illisible pour l'instant");
+      expect(await documents.fichiersPieces(v, 1, [id + 50])).toEqual({ refus: "introuvable" });
+    });
+    await reparer(titulaire, id, bon);
+    await dans(titulaire, async (m) => {
+      const f = await documents.fichiersPieces(m as unknown as VraiMagasin, 1, [id]);
+      expect("fichiers" in f && f.fichiers[0].nom).toBe("devis.pdf");
+    });
+  });
+
+  it("un morceau illisible au départ : le mail est réessayé, puis part une fois la lecture revenue", async () => {
+    const { jeton, titulaire } = await inscrire("w4-reessai@exemple.fr");
+    await gmail(jeton);
+    const fichier = pdf(["Devis de Julie"]);
+    const id = await deposer(titulaire, "devis.pdf", "application/pdf", fichier);
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour", pieces: [id] });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    const bon = await abimer(titulaire, id);
+    await fenetrePassee(titulaire);
+    expect(await ecrituresGoogle()).toEqual([]);
+    expect(await lignes(titulaire, "SELECT etat, essais FROM sorties")).toEqual([{ etat: "en_attente", essais: 1 }]);
+    await reparer(titulaire, id, bon);
+    await fenetrePassee(titulaire);
+    const [envoi] = await ecrituresGoogle();
+    expect(envoi.chemin).toBe("/upload/gmail/v1/users/me/messages/send");
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "parti" }]);
+  });
+});
+
+describe("la boîte d'exemple et les pièces", () => {
+  it("relit les pièces comme au départ, garde leurs noms avec le mail, et n'envoie rien d'illisible", async () => {
+    const { jeton, titulaire } = await inscrire("w4-exemple@exemple.fr");
+    const id = await deposer(titulaire, "devis.pdf", "application/pdf", pdf(["Devis"]));
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour", pieces: [id] });
+    expect(a.decision).toBe("proposer");
+    // Un morceau abîmé : le « oui » ne dit pas envoyé, rien n'est gardé.
+    const bon = await dans(titulaire, async (m) => {
+      const [p] = m.sql("SELECT octets_c FROM documents_parts WHERE document = ? AND rang = 0", id) as { octets_c: ArrayBuffer }[];
+      const b = new Uint8Array(p.octets_c).slice();
+      const x = b.slice();
+      x[0] ^= 0xff;
+      m.sql("UPDATE documents_parts SET octets_c = ? WHERE document = ? AND rang = 0", x, id);
+      return b;
+    });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps.etat).not.toBe("valide");
+    expect(await lignes(titulaire, "SELECT id FROM mails WHERE sens = 'envoye'")).toEqual([]);
+    await dans(titulaire, async (m) => {
+      m.sql("UPDATE documents_parts SET octets_c = ? WHERE document = ? AND rang = 0", bon, id);
+    });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    const corps = await dans(titulaire, async (m) => m.d((m.sql("SELECT corps_c FROM mails WHERE sens = 'envoye'") as { corps_c: string }[])[0].corps_c, "mails:corps"));
+    expect(corps).toBe("Bonjour\n\n[devis.pdf]");
+  });
+});

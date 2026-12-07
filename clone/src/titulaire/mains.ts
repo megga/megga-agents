@@ -291,20 +291,19 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     await notifier(m, m.reglage("coupe_megga") === "1" ? "Un mail n'est pas parti : votre clone est arrêté par MEGGA." : "Un mail n'est pas parti : votre clone est en pause.");
     return;
   }
-  // Les pièces jointes (sous-lot W4) : leurs règles relues et leurs fichiers recousus au départ. Un document supprimé, passé
-  // sensible ou trop lourd depuis le « oui » : le mail ne part pas, sans nouvel essai.
-  let pieces: { nom: string; type: string; octets: Uint8Array }[] = [];
-  if (mail.pieces?.length) {
-    const f = typeof mail.agent === "number" ? await fichiersPieces(m, mail.agent, mail.pieces) : ({ refus: "introuvable" } as const);
-    if ("refus" in f) {
-      m.compter("pieces_refusees");
-      await echouer(mail.sujet);
-      return;
-    }
-    pieces = f.fichiers;
-  }
   let r: { id: string; fil: string } | null = null;
   try {
+    // Les pièces jointes (sous-lot W4) : leurs règles relues et leurs fichiers recousus au départ. Un document supprimé, passé
+    // sensible ou trop lourd depuis le « oui » : le mail ne part pas, sans nouvel essai. Une lecture en panne est réessayée.
+    let pieces: { nom: string; type: string; octets: Uint8Array }[] = [];
+    if (mail.pieces?.length) {
+      const f = typeof mail.agent === "number" ? await fichiersPieces(m, mail.agent, mail.pieces) : ({ refus: "introuvable" } as const);
+      if ("refus" in f) {
+        m.compter("pieces_refusees");
+        throw new Error(f.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
+      }
+      pieces = f.fichiers;
+    }
     const acces = await accesPour(m, "mail", true);
     // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). La boîte le dit.
     if (s.essais > 0) r = await dejaParti(m, acces, mail, s.cree_le);

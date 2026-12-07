@@ -389,8 +389,14 @@ export async function lotAgendaMicrosoft(env: EnvMicrosoft, d: { acces: string; 
   };
 }
 
-/** Une pièce jointe envoyée d'un seul appel : jusqu'à 3 Mio (Graph refuse un appel de plus de 4 Mo). Au-delà, téléversée. */
-const PIECE_DIRECTE = 3 * 1024 * 1024;
+/**
+ * Graph joint d'un seul appel une pièce « de moins de 3 Mo » et refuse un appel de plus de 4 Mo ; une session de téléversement
+ * refuse une pièce de moins de 3 Mo (ErrorAttachmentSizeShouldNotBeLessThanMinimumSize). Le seuil porte sur l'appel tel qu'il
+ * part, la pièce en base64 dans son enveloppe : 4 000 000 octets au plus, sous 4 Mo qu'on les compte en Mo ou en Mio.
+ */
+const APPEL_DIRECT = 4_000_000;
+/** Le minimum d'une session compté au plus large (3 Mio) : une pièce plus petite que Graph y refuse repart d'un seul appel. */
+const MINIMUM_SESSION = 3 * 1024 * 1024;
 /** Une tranche du téléversement : un multiple de 320 Kio, sous 4 Mio, comme Graph le demande. */
 const TRANCHE = 9 * 320 * 1024;
 
@@ -412,9 +418,9 @@ function televersementPermis(v: unknown, base: string): v is string {
 }
 
 /**
- * Les pièces jointes d'un brouillon (sous-lot W4) : jusqu'à 3 Mio d'un seul appel, au-delà par une session de téléversement,
- * tranche par tranche (l'adresse rendue par Graph porte son propre accès : jamais le jeton du titulaire). Un brouillon repris
- * d'un essai d'avant garde les pièces déjà jointes, comptées par leur nom : aucune n'est jointe deux fois.
+ * Les pièces jointes d'un brouillon (sous-lot W4) : d'un seul appel jusqu'à APPEL_DIRECT, au-delà par une session de
+ * téléversement, tranche par tranche (l'adresse rendue par Graph porte son propre accès : jamais le jeton du titulaire). Un
+ * brouillon repris d'un essai d'avant garde les pièces déjà jointes, comptées par leur nom : aucune n'est jointe deux fois.
  */
 async function joindre(base: string, acces: string, id: string, pieces: PieceJointe[], repris: boolean): Promise<void> {
   const deja = new Map<string, number>();
@@ -427,13 +433,25 @@ async function joindre(base: string, acces: string, id: string, pieces: PieceJoi
       deja.set(p.nom, n - 1);
       continue;
     }
-    if (p.octets.length <= PIECE_DIRECTE) {
-      await ecrire(`${base}/me/messages/${segment(id)}/attachments`, acces, "POST", { "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: p.type, contentBytes: base64(p.octets) });
+    const directe = { "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: p.type, contentBytes: base64(p.octets) };
+    const joindreDirect = () => ecrire(`${base}/me/messages/${segment(id)}/attachments`, acces, "POST", directe);
+    if (new TextEncoder().encode(JSON.stringify(directe)).length <= APPEL_DIRECT) {
+      await joindreDirect();
       continue;
     }
-    const session = await ecrire<{ uploadUrl?: unknown }>(`${base}/me/messages/${segment(id)}/attachments/createUploadSession`, acces, "POST", {
-      AttachmentItem: { attachmentType: "file", name: p.nom, size: p.octets.length, contentType: p.type },
-    });
+    let session: { uploadUrl?: unknown } | null;
+    try {
+      session = await ecrire<{ uploadUrl?: unknown }>(`${base}/me/messages/${segment(id)}/attachments/createUploadSession`, acces, "POST", {
+        AttachmentItem: { attachmentType: "file", name: p.nom, size: p.octets.length, contentType: p.type },
+      });
+    } catch (x) {
+      // Entre 3 Mo et 3 Mio, Graph peut compter son minimum en Mio : la pièce part alors d'un seul appel, sous 4 Mio.
+      if (p.octets.length < MINIMUM_SESSION && (x as Error).message === "demande refusée par Microsoft (400)") {
+        await joindreDirect();
+        continue;
+      }
+      throw x;
+    }
     if (!televersementPermis(session?.uploadUrl, base)) throw new Error("Microsoft n'a pas confirmé la pièce jointe");
     for (let i = 0; i < p.octets.length; i += TRANCHE) {
       const tranche = p.octets.subarray(i, Math.min(i + TRANCHE, p.octets.length));

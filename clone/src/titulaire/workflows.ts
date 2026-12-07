@@ -63,13 +63,13 @@ import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, ARGS_MONTANT, besoinDuTitulaire, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
-  TEXTE_LIBRE, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
+  TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
 import { jourDe } from "./banque";
 import type { Magasin } from "./magasin";
-import { boiteConnue } from "./mains";
+import { annuler, boiteConnue, oublierTexte } from "./mains";
 import { droitsDeLAgent, servicePermis } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, type ResultatTache, texteDe } from "./moteur";
@@ -135,9 +135,11 @@ interface Etat {
   /**
    * L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). Une
    * boucle (W4) attend toutes ses propositions (items, dont la première est `item`) et tous ses mails partis seuls (episodes,
-   * dont le dernier est `episode` s'il n'y a aucune proposition).
+   * dont le dernier est `episode` s'il n'y a aucune proposition). Pour lire à la reprise l'issue du mail de chaque élément :
+   * `seuls`, le mail parti seul de chaque élément (par son rang) ; `envois`, le mail parti après le « oui » de chaque
+   * proposition (par son numéro), noté par apresDecision quand il attend dans sa fenêtre.
    */
-  attente?: { etape: string; item?: number; episode?: number; items?: number[]; episodes?: number[] };
+  attente?: { etape: string; item?: number; episode?: number; items?: number[]; episodes?: number[]; seuls?: Record<string, number>; envois?: Record<string, number> };
   /**
    * Lancé par un agent du catalogue : ses droits au lancement, recoupés avant chaque outil avec ceux qu'il a encore (droitsActuels).
    * Absent (le clone, un état d'avant) : aucune borne.
@@ -192,6 +194,9 @@ class Abandon extends Error {
     super(raison);
   }
 }
+
+/** Le workflow a été clos pendant qu'il tournait (balayerPerdus, une instance qui l'a cru perdu) : rien de plus ne part. */
+class Clos extends Error {}
 
 /** Le chiffrement de l'état est lié à sa ligne : un état ne se recopie pas sur un autre workflow. */
 const ctx = (id: string) => `workflows:etat:${id}`;
@@ -309,28 +314,70 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>): Promise<I
   try {
     return await f();
   } catch (x) {
+    if (x instanceof Clos) {
+      const e = m.sql<{ etat: string }>("SELECT etat FROM workflows WHERE id = ?", id)[0]?.etat;
+      return e === "finie" || e === "echec" ? e : "abandonnee";
+    }
     if (x instanceof Arret) {
-      clore(m, id, "abandonnee", "arretee");
+      await oublier(m, clore(m, id, "abandonnee", "arretee"));
       return "abandonnee";
     }
     if (x instanceof Abandon) {
       m.compter(`workflows_abandonnes_${x.raison}`);
-      clore(m, id, "abandonnee");
+      await oublier(m, clore(m, id, "abandonnee"));
       return "abandonnee";
     }
     m.compter(x instanceof Echec ? "workflows_echecs" : "workflows_pannes");
     if (x instanceof Echec && x.motif) m.compter(`workflows_echecs_${x.motif}`);
     console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue" }));
-    clore(m, id, "echec");
+    await oublier(m, clore(m, id, "echec"));
     return "echec";
   }
 }
 
-/** Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). */
-function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie"): void {
+/**
+ * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). En échec ou
+ * abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte reste à
+ * retirer du journal (oublier).
+ */
+function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie"): number[] {
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
   m.sql("UPDATE taches SET etat = ? WHERE id = ?", tache, id);
+  const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee");
   noter(m, id, { genre: "fin", decision: etat });
+  return annules;
+}
+
+/**
+ * Un workflow clos en échec ou abandonné (W4) : un élément de boucle qui échoue ne laisse pas partir ce que les éléments
+ * d'avant ont proposé. Ses propositions encore en attente sont échues tout de suite : plus de « oui », ni seul ni pour tout le
+ * workflow (instance.trancherUn et validerWorkflow refusent une proposition échue), et validation.expirerEchues les écrit au
+ * journal et les clôt sans rien faire partir. Ses mails envoyés seuls, encore dans leur fenêtre d'annulation et jamais tentés,
+ * sont annulés (mains.annuler), jamais un mail parti après un « oui ». Arrêté par le titulaire, c'est l'arrêt de la demande
+ * qui les annule et les compte (arret.annulerEnvois) : ils ne le sont pas ici. Rend les mails annulés.
+ */
+function fermerAttentes(m: Magasin, id: string, parLArret: boolean): number[] {
+  const n = m.sql("UPDATE a_valider SET expire_le = MIN(expire_le, ?) WHERE tache = ? AND etat = 'en_attente' RETURNING id", Date.now(), id).length;
+  if (n) m.compter("workflows_propositions_closes", n);
+  if (parLArret) return [];
+  const annules = m
+    .sql<{ episode: number }>(
+      `SELECT s.episode FROM sorties s JOIN episodes e ON e.id = s.episode
+       WHERE e.tache = ? AND e.resultat = 'fait' AND s.genre = 'mail' AND s.etat = 'en_attente'`,
+      id,
+    )
+    .map((x) => x.episode)
+    .filter((episode) => annuler(m, episode));
+  if (annules.length) m.compter("workflows_envois_annules", annules.length);
+  return annules;
+}
+
+/**
+ * Le texte des mails annulés à la clôture, retiré du journal (comme arret.annulerEnvois). Une panne ne fait pas échouer
+ * l'appelant : le journal ne montre jamais le texte d'un mail qui n'est pas parti (validation.journal).
+ */
+async function oublier(m: Magasin, episodes: number[]): Promise<void> {
+  for (const e of episodes) await oublierTexte(m, e).catch(() => m.compter("workflows_pannes"));
 }
 
 /**
@@ -364,7 +411,7 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
     const pourquoi = arret(m);
     if (pourquoi) {
       m.compter(`workflows_abandonnes_${pourquoi}`);
-      clore(m, id, "abandonnee");
+      await oublier(m, clore(m, id, "abandonnee"));
       return "abandonnee";
     }
     if (!Object.hasOwn(etat.resultats, e.id)) {
@@ -452,11 +499,15 @@ async function boucle(m: Magasin, id: string, g: Graphe, e: Boucle, etat: Etat):
   const schema = schemaElements(g, e);
   const items: number[] = [];
   const episodes: number[] = [];
+  const seuls = vide<number>();
   const sorties: Resultat[] = [];
-  for (const x of liste) {
+  for (const [rang, x] of liste.entries()) {
     if (stoppe(m, id, etat)) throw new Arret();
     const pourquoi = arret(m);
     if (pourquoi) throw new Abandon(pourquoi);
+    // Des nouvelles à chaque élément : une boucle longue n'est jamais prise pour perdue (balayerPerdus). Close entre-temps,
+    // elle s'arrête là.
+    if (!m.sql("UPDATE workflows SET maj_le = ? WHERE id = ? AND etat = 'en_cours' RETURNING id", Date.now(), id).length) throw new Clos();
     if (!x || typeof x !== "object" || Array.isArray(x)) throw new Echec("élément invalide");
     const el: Element = { r: { v: vide(x as Record<string, unknown>), ...(de.t ? { t: true as const } : {}), ...(de.boite ? { boite: true as const } : {}) }, schema };
     let precedent = el.r;
@@ -472,7 +523,10 @@ async function boucle(m: Magasin, id: string, g: Graphe, e: Boucle, etat: Etat):
           const a = etat.attente!;
           delete etat.attente;
           if (a.item !== undefined) items.push(a.item);
-          else if (a.episode !== undefined) episodes.push(a.episode);
+          else if (a.episode !== undefined) {
+            episodes.push(a.episode);
+            seuls[rang] = a.episode;
+          }
           r = { v: vide({ issue: a.item !== undefined ? "proposer" : "fait", ...(a.item !== undefined ? { aValider: a.item } : {}) }) };
         }
       }
@@ -488,14 +542,29 @@ async function boucle(m: Magasin, id: string, g: Graphe, e: Boucle, etat: Etat):
     ...(de.boite || sorties.some((r) => r.boite) ? { boite: true as const } : {}),
   };
   if (!items.length && !episodes.length) return false;
-  etat.attente = { etape: e.id, ...(items.length ? { item: items[0] } : { episode: episodes[episodes.length - 1] }), items, episodes };
+  etat.attente = { etape: e.id, ...(items.length ? { item: items[0] } : { episode: episodes[episodes.length - 1] }), items, episodes, seuls };
   return true;
 }
 
 /** Un instant écrit en ISO, à la seconde. */
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z");
-/** Un instant ISO qui dit son fuseau (« Z » ou « +01:00 ») : jamais une heure sans fuseau, qu'on lirait au hasard. */
+/** Un instant ISO qui dit son fuseau (« Z » ou « +01:00 »). */
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** Une heure locale, sans fuseau (« 2026-12-15T10:00:00 ») : celle du titulaire, comme creer_evenement la lit. */
+const INSTANT_LOCAL = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+
+/**
+ * L'instant d'un texte ISO : avec son fuseau, tel quel ; sans fuseau, une heure locale lue dans le fuseau du titulaire (une
+ * heure sautée par l'heure d'été n'existe pas). NaN si ce n'est ni l'un ni l'autre.
+ */
+function instantDe(x: unknown, fuseau: string): number {
+  if (typeof x !== "string") return NaN;
+  if (INSTANT.test(x)) return Date.parse(x);
+  const l = INSTANT_LOCAL.exec(x);
+  const t = l ? instantLocal(l[1], l[2], fuseau) : null;
+  const s = Number(l?.[3] ?? 0);
+  return t === null || s > 59 ? NaN : t + s * 1000 + Number((l![4] ?? "0").padEnd(3, "0"));
+}
 const HEURE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 /** Un écart borné : dix ans de jours, un an de minutes. */
 const JOURS_MAX = 3660;
@@ -578,8 +647,7 @@ function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resulta
     return typeof x === "string" && dateSure(x) ? x : refus();
   };
   const instant = (nom: string): number => {
-    const x = lire(args[nom] as Operande, nom);
-    const v = typeof x === "string" && INSTANT.test(x) ? Date.parse(x) : NaN;
+    const v = instantDe(lire(args[nom] as Operande, nom), m.config().fuseau);
     return Number.isFinite(v) ? v : refus();
   };
   const montant = (nom: string): { centimes: number; devise: string } => {
@@ -670,7 +738,7 @@ function occupe(agenda: unknown, debut: number, fin: number, fuseau: string): bo
   const borne = (x: unknown): number => {
     if (typeof x !== "string") return NaN;
     if (dateSure(x)) return instantLocal(x, "00:00", fuseau) ?? NaN;
-    return INSTANT.test(x) ? Date.parse(x) : NaN;
+    return instantDe(x, fuseau);
   };
   for (const ev of l) {
     if (!ev || typeof ev !== "object") return true;
@@ -1146,7 +1214,7 @@ async function planifierReprise(m: Magasin, id: string, episode: number | undefi
     await m.planifier("workflow", quandReprendre(sortie), { id, ...(episode === undefined ? {} : { episode }) });
   } catch {
     m.compter("workflows_pannes");
-    clore(m, id, "echec");
+    await oublier(m, clore(m, id, "echec"));
   }
 }
 
@@ -1159,8 +1227,9 @@ async function planifierReprise(m: Magasin, id: string, episode: number | undefi
  */
 export async function apresDecision(m: Magasin, tache: string, envoi?: { item: number; episode: number }): Promise<void> {
   try {
-    const l = m.sql<{ attend: number | null }>("SELECT attend FROM workflows WHERE id = ? AND etat = 'en_pause'", tache)[0];
+    const l = m.sql<{ attend: number | null; etat_c: string }>("SELECT attend, etat_c FROM workflows WHERE id = ? AND etat = 'en_pause'", tache)[0];
     if (!l || l.attend === null) return;
+    if (envoi) await noterEnvoi(m, tache, l.etat_c, envoi);
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE id = ? AND tache = ? AND etat <> 'en_attente'", l.attend, tache) === 0) return;
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE tache = ? AND etat = 'en_attente'", tache) > 0) return;
     if (!m.sql("UPDATE workflows SET etat = 'prete', maj_le = ? WHERE id = ? AND etat = 'en_pause' RETURNING id", Date.now(), tache).length) return;
@@ -1169,6 +1238,18 @@ export async function apresDecision(m: Magasin, tache: string, envoi?: { item: n
   } catch {
     m.compter("workflows_pannes");
   }
+}
+
+/**
+ * Le mail parti après le « oui » d'une proposition d'une boucle (W4), dans sa fenêtre d'annulation : noté dans l'état gardé,
+ * pour que la reprise lise son issue (annulé, en échec) plutôt que le « oui ». L'état écrit à la pause est repris tel quel
+ * (pourBase l'a déjà passé). Une proposition d'un autre genre d'attente : rien n'est écrit.
+ */
+async function noterEnvoi(m: Magasin, id: string, etatC: string, envoi: { item: number; episode: number }): Promise<void> {
+  const etat = JSON.parse(await m.d(etatC, ctx(id))) as Etat;
+  if (!etat.attente?.items?.includes(envoi.item)) return;
+  etat.attente.envois = { ...etat.attente.envois, [envoi.item]: envoi.episode };
+  m.sql("UPDATE workflows SET etat_c = ? WHERE id = ? AND etat = 'en_pause'", await m.c(JSON.stringify(etat), ctx(id)), id);
 }
 
 /**
@@ -1186,7 +1267,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     const pourquoi = arret(m);
     if (pourquoi || arretee(m, { id })) {
       m.compter(`workflows_abandonnes_${pourquoi ?? "arret"}`);
-      clore(m, id, "abandonnee", pourquoi ? "finie" : "arretee");
+      await oublier(m, clore(m, id, "abandonnee", pourquoi ? "finie" : "arretee"));
       return "abandonnee";
     }
     const g = workflowDe(l.workflow);
@@ -1198,7 +1279,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
       m.compter("workflows_abandonnes_arret");
-      clore(m, id, "abandonnee", "arretee");
+      await oublier(m, clore(m, id, "abandonnee", "arretee"));
       return "abandonnee";
     }
     const a = etat.attente;
@@ -1234,9 +1315,18 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
         if (!r) throw new Echec("résultat de la boucle absent");
         if (!r.efface) {
           const b = r.v as { elements: unknown[]; nombre: number };
-          const elements = b.elements.map((x) => {
+          // Le mail d'un élément (parti seul, ou après un « oui ») qui n'est pas parti : annulé dans sa fenêtre, en échec,
+          // incertain. Cette issue-là, jamais le « oui » ni « fait », comme la reprise d'une seule attente.
+          const duMail = (episode: number | undefined): string | undefined => {
+            const s = episode === undefined ? undefined : sortieDe(m, episode);
+            return s && SORTIES_CLOSES.has(s.etat) ? s.etat : undefined;
+          };
+          const elements = b.elements.map((x, rang) => {
             const item = x && typeof x === "object" ? (x as Record<string, unknown>).aValider : undefined;
-            return typeof item === "number" && issues.has(item) ? vide({ ...(x as Record<string, unknown>), issue: issues.get(item) }) : x;
+            if (typeof item === "number" && issues.has(item))
+              return vide({ ...(x as Record<string, unknown>), issue: duMail(a.envois?.[item]) ?? issues.get(item) });
+            const seul = duMail(a.seuls?.[rang]);
+            return seul && x && typeof x === "object" ? vide({ ...(x as Record<string, unknown>), issue: seul }) : x;
           });
           etat.resultats[a.etape] = { ...r, v: vide({ elements, nombre: b.nombre }) };
         }
@@ -1261,7 +1351,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     });
   } catch {
     m.compter("workflows_pannes");
-    clore(m, id, "echec");
+    await oublier(m, clore(m, id, "echec"));
     return "echec";
   }
 }
@@ -1356,19 +1446,19 @@ const decrireType = (p: ChampEntree): string => {
 };
 
 /**
- * Un workflow dans les droits d'un agent : chaque outil du clone de ses étapes dans sa liste ; chaque geste fait par au moins
- * une de ses applications, et seulement une lecture s'il ne fait que lire. Sans droits (le clone) : tous.
+ * Un workflow dans les droits d'un agent : chaque outil du clone de ses étapes (branches et corps des boucles compris) dans sa
+ * liste ; chaque geste fait par au moins une de ses applications, et seulement une lecture s'il ne fait que lire. Sans droits
+ * (le clone) : tous.
  */
 function dansLesDroits(g: Graphe, d?: Droits): boolean {
   if (!d) return true;
-  for (const e of g.graph)
-    for (const s of e.type === "conditional" ? e.steps : [e]) {
-      if (s.type !== "tool") continue;
-      const x = gesteDe(s.toolId);
-      if (!x) {
-        if (!d.outils.includes(s.toolId.slice("clone_".length))) return false;
-      } else if ((d.lecture && x.geste.genre !== "lire") || !Object.keys(x.geste.applications).some((a) => servicePermis(a, d.applications))) return false;
-    }
+  for (const s of toutesLesEtapes(g)) {
+    if (s.type !== "tool") continue;
+    const x = gesteDe(s.toolId);
+    if (!x) {
+      if (!d.outils.includes(s.toolId.slice("clone_".length))) return false;
+    } else if ((d.lecture && x.geste.genre !== "lire") || !Object.keys(x.geste.applications).some((a) => servicePermis(a, d.applications))) return false;
+  }
   return true;
 }
 

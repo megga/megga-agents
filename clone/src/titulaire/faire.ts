@@ -12,7 +12,7 @@ import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
-import { numerosPieces, verifierPieces } from "./documents";
+import { fichiersPieces, numerosPieces, verifierPieces } from "./documents";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
 import { oublierPersonne, oublierPreference } from "./apprendre";
 
@@ -77,16 +77,24 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       }
       // Une boîte (même à rebrancher) : chez elle, ou rien ; jamais la boîte d'exemple.
       if (await mains.boiteConnue(m)) return mains.prevoirEnvoi(m, e, pieces.length && accord ? { pieces, agent: accord.agent } : undefined);
+      // La boîte d'exemple relit les pièces comme au départ d'un vrai mail (règles et fichiers), et garde leurs noms avec le
+      // mail : jamais dit envoyé ce qui ne serait pas parti.
+      const noms: string[] = [];
+      if (pieces.length && accord) {
+        const f = await fichiersPieces(m, accord.agent, pieces);
+        if ("refus" in f) throw new Error(f.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
+        noms.push(...f.fichiers.map((x) => x.nom));
+      }
       m.sql(
         // Écrit par le clone : jamais repris par l'ingestion de la boîte d'exemple (lu_par_ingestion = 1).
         "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion) VALUES ('envoye', ?, ?, ?, ?, ?, 1, 1)",
         await m.c(await m.courriel(), "mails:de"),
         await m.c(s("a"), "mails:a"),
         await m.c(s("sujet"), "mails:sujet"),
-        await m.c(s("corps"), "mails:corps"),
+        await m.c(noms.length ? `${s("corps")}\n\n${noms.map((n) => `[${n}]`).join("\n")}` : s("corps"), "mails:corps"),
         maintenant,
       );
-      return "Sent.";
+      return noms.length ? `Sent with ${noms.length} attachment${noms.length > 1 ? "s" : ""}: ${noms.join(", ")}.` : "Sent.";
     }
     case "archiver_mail": {
       if (await mains.boiteConnue(m)) return mains.archiver(m, e);

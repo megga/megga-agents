@@ -8,13 +8,13 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { POIDS } from "../commun/offres";
-import { BOUCLE_MAX, besoinDuTitulaire, redactionsDe, verifier, WORKFLOWS } from "../commun/workflows";
+import { adressesControlees, BOUCLE_MAX, besoinDuTitulaire, redactionsDe, utiliseLeTitulaire, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as documents from "../src/titulaire/documents";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
 import * as workflows from "../src/titulaire/workflows";
-import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 import { pdf } from "./documents-fichiers";
 
 type Json = Record<string, any>;
@@ -85,10 +85,10 @@ async function decider(jeton: string, titulaire: string, item: number, decision:
   await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
 }
 
-/** L'entrée d'une boucle : une liste de clients (un nom, une adresse), dix au plus. */
+/** L'entrée d'une boucle : une liste de clients (un nom, une adresse), cinq au plus (le « max » des boucles qui la parcourent). */
 const ENTREE_CLIENTS = {
   type: "object",
-  properties: { clients: { type: "array", maxItems: 10, items: { type: "object", properties: { nom: { type: "string", maxLength: 40 }, courriel: { type: "string", format: "email" } }, required: ["nom", "courriel"] } } },
+  properties: { clients: { type: "array", maxItems: 5, items: { type: "object", properties: { nom: { type: "string", maxLength: 40 }, courriel: { type: "string", format: "email" } }, required: ["nom", "courriel"] } } },
   required: ["clients"],
 };
 /** Une relance à chaque client de l'entrée : la boucle propose un mail par élément. */
@@ -124,6 +124,8 @@ describe("la boucle, au chargement", () => {
     const longue = structuredClone(ENTREE_CLIENTS);
     longue.properties.clients.maxItems = 21;
     expect(() => verifier({ ...boucle({}), inputSchema: longue })).toThrow(/entrée « clients » invalide/);
+    // Une liste déclarée plus longue que la boucle qui la parcourt : refusée au chargement, avant toute étape.
+    expect(() => verifier(boucle({ max: 4 }))).toThrow(/la liste parcourue peut dépasser les 4 éléments de la boucle/);
   });
 
   it("une boucle dans une boucle, ou une condition dans une boucle, est refusée", () => {
@@ -159,6 +161,8 @@ describe("la boucle, au chargement", () => {
       ]);
     expect(redactionsDe(verifier(avec(schema(liste))) as never)).toBe(1 + 5);
     expect(() => verifier(avec(schema({ ...liste, maxItems: 21 })))).toThrow(/schéma d'extraction invalide/);
+    // Une liste extraite plus longue que la boucle : refusée de même.
+    expect(() => verifier(avec(schema({ ...liste, maxItems: 6 })))).toThrow(/peut dépasser les 5 éléments de la boucle/);
     expect(() => verifier(avec(schema(liste, { autres: liste })))).toThrow(/schéma d'extraction invalide/);
     // Pas de liste dans une liste.
     expect(() => verifier(avec(schema({ ...liste, items: { type: "object", properties: { sous: liste } } })))).toThrow(/schéma d'extraction invalide/);
@@ -168,13 +172,15 @@ describe("la boucle, au chargement", () => {
 describe("la boucle, menée", () => {
   it("une liste plus longue que « max » : échec avant le premier élément, rien n'est tronqué ni proposé", async () => {
     const { titulaire } = await inscrire("w4-liste-longue@exemple.fr");
-    const r = await injecte(relances(3), () => lancer(titulaire, { clients: clients(4) }));
+    // Refusé au chargement (la liste de l'entrée peut avoir cinq clients) ; l'interprète garde le même contrôle.
+    expect(() => verifier(relances(3))).toThrow(/peut dépasser les 3 éléments/);
+    const r = await injecte(relances(3), () => lancer(titulaire, { clients: clients(4) }), false);
     expect(r.etat).toBe("echec");
     expect(await propositions(titulaire, r.id)).toEqual([]);
     expect(await trace(titulaire, r.id)).toEqual(["fin::echec"]);
     expect(await compteur(titulaire, "workflows_echecs_liste_trop_longue")).toBe(1);
     // Une liste de l'entrée plus longue que son schéma est refusée au lancement.
-    expect(await injecte(relances(3), () => lancer(titulaire, { clients: clients(11) }))).toEqual({ refus: "entree" });
+    expect(await injecte(relances(), () => lancer(titulaire, { clients: clients(6) }))).toEqual({ refus: "entree" });
   });
 
   it("une proposition par élément, attendues ensemble : le workflow reprend à la dernière décision, chaque élément avec son issue", async () => {
@@ -197,7 +203,7 @@ describe("la boucle, menée", () => {
       expect(await envoyes(titulaire)).toBe(1);
       expect(await trace(titulaire, r.id)).toEqual(["outil:envoyer_mail:proposer", "outil:envoyer_mail:proposer", "reprise:workflow:boucle", "fin::finie"]);
       const ecrits = await lire();
-      expect(ecrits.find((e) => e.attente)?.attente).toEqual({ etape: "chaque-client", item: p1.id, items: [p1.id, p2.id], episodes: [] });
+      expect(ecrits.find((e) => e.attente)?.attente).toEqual({ etape: "chaque-client", item: p1.id, items: [p1.id, p2.id], episodes: [], seuls: {} });
       expect(dernier(ecrits, "chaque-client")).toEqual({
         v: { elements: [{ issue: "valide", aValider: p1.id }, { issue: "refuse", aValider: p2.id }], nombre: 2 },
       });
@@ -221,14 +227,14 @@ describe("la boucle, menée", () => {
   it("les crédits sont demandés pour « max » éléments, quelle que soit la liste reçue", async () => {
     const { titulaire } = await inscrire("w4-credits@exemple.fr");
     const g = graphe(
-      [{ type: "foreach", id: "chaque", max: 4, items: { initData: true, path: "clients" }, steps: [mapping("p", { prompt: { template: "Write.\n<x>${element.nom}</x>" } }), { type: "agent", id: "r", agentId: "redaction" }] }],
+      [{ type: "foreach", id: "chaque", max: 5, items: { initData: true, path: "clients" }, steps: [mapping("p", { prompt: { template: "Write.\n<x>${element.nom}</x>" } }), { type: "agent", id: "r", agentId: "redaction" }] }],
       ENTREE_CLIENTS,
     );
-    expect(redactionsDe(verifier(g) as never)).toBe(4);
+    expect(redactionsDe(verifier(g) as never)).toBe(5);
     await reglage(titulaire, "periode", new Date().toISOString().slice(0, 7));
     const reste = await dans(titulaire, async (m) => vrai(m).jauge().reste);
-    // Juste un crédit de moins que quatre rédactions : refusé avant tout appel, même pour une liste d'un élément.
-    await reglage(titulaire, "credits_utilises", String((await utilises(titulaire)) + reste - (4 * POIDS.style - 1)));
+    // Juste un crédit de moins que cinq rédactions : refusé avant tout appel, même pour une liste d'un élément.
+    await reglage(titulaire, "credits_utilises", String((await utilises(titulaire)) + reste - (5 * POIDS.style - 1)));
     await viderJournaux();
     expect(await injecte(g, () => lancer(titulaire, { clients: clients(1) }))).toEqual({ refus: "credits" });
     expect(await appelsModeles()).toEqual([]);
@@ -276,7 +282,7 @@ describe("la boucle, menée", () => {
 
   it("les besoins du titulaire suivent la boucle : une liste de l'entrée vers une adresse déclarée passe, vers une date non", () => {
     const g = (vers: Json) =>
-      verifier(graphe([{ type: "foreach", id: "chaque", max: 3, items: { initData: true, path: "clients" }, steps: [mapping("prep", { ...vers, sujet: { template: "x" }, corps: { template: "y" } }), envoi()] }], ENTREE_CLIENTS));
+      verifier(graphe([{ type: "foreach", id: "chaque", max: 5, items: { initData: true, path: "clients" }, steps: [mapping("prep", { ...vers, sujet: { template: "x" }, corps: { template: "y" } }), envoi()] }], ENTREE_CLIENTS));
     expect(besoinDuTitulaire(g({ a: { element: true, path: "courriel" } }) as never)).toBe(false);
     expect(besoinDuTitulaire(g({ a: { element: true, path: "nom" } }) as never)).toBe(true);
   });
@@ -328,9 +334,25 @@ describe("le calcul", () => {
     expect((await calculs(titulaire, [calc("d", "date_plus_jours", { date: k("2026-02-30"), jours: k(1) })])).r.etat).toBe("echec");
     // Le 29 mars 2026, 02:30 n'existe pas à Paris.
     expect((await calculs(titulaire, [calc("h", "instant", { date: k("2026-03-29"), heure: k("02:30") })])).r.etat).toBe("echec");
-    // Une heure sans fuseau n'est jamais lue au hasard.
-    expect((await calculs(titulaire, [calc("m", "instant_plus_minutes", { instant: k("2026-12-15T10:00:00"), minutes: k(5) })])).r.etat).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_calcul")).toBe(3);
+    // Un instant qui n'est ni ISO avec son fuseau, ni une heure locale.
+    expect((await calculs(titulaire, [calc("m", "instant_plus_minutes", { instant: k("15/12/2026 10:00"), minutes: k(5) })])).r.etat).toBe("echec");
+    // Une heure locale sautée par l'heure d'été n'existe pas non plus.
+    expect((await calculs(titulaire, [calc("m", "instant_plus_minutes", { instant: k("2026-03-29T02:30:00"), minutes: k(5) })])).r.etat).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_calcul")).toBe(4);
+  });
+
+  it("une heure sans fuseau est l'heure locale du titulaire, comme pour creer_evenement", async () => {
+    const { titulaire } = await inscrire("w4-heure-locale@exemple.fr");
+    const { r, valeur } = await calculs(titulaire, [
+      calc("hiver", "instant_plus_minutes", { instant: k("2026-12-15T10:00:00"), minutes: k(5) }),
+      calc("ete", "instant_plus_minutes", { instant: k("2026-07-15T10:00"), minutes: k(0) }),
+      calc("utc", "instant_plus_minutes", { instant: k("2026-12-15T10:00:00Z"), minutes: k(0) }),
+    ]);
+    expect(r.etat).toBe("finie");
+    // Europe/Paris : UTC+1 en hiver, UTC+2 en été ; un instant qui dit son fuseau reste tel quel.
+    expect(await valeur("hiver")).toEqual({ v: { valeur: "2026-12-15T09:05:00Z" } });
+    expect(await valeur("ete")).toEqual({ v: { valeur: "2026-07-15T08:00:00Z" } });
+    expect(await valeur("utc")).toEqual({ v: { valeur: "2026-12-15T10:00:00Z" } });
   });
 
   it("une opération ou un argument hors de la liste est refusé au chargement ; l'agenda d'un chevauchement est une lecture de voir_agenda", () => {
@@ -430,6 +452,23 @@ describe("le chevauchement dans F9 : aucune double réservation", () => {
     expect(await compteur(titulaire, "workflows_echecs_creneau_pris")).toBe(1);
   });
 
+  it("F9 avec une heure locale (sans fuseau) : lue dans le fuseau du titulaire pour la fenêtre et le chevauchement", async () => {
+    const LOCAL = { ...ENTREE_F9, debut: "2026-12-15T10:00:00", fin: "2026-12-15T11:00:00" };
+    // Libre : la réponse est proposée, au créneau tel que le titulaire l'a donné.
+    const libre = await preparer("w4-f9-local@exemple.fr");
+    const r = await lancer(libre.titulaire, LOCAL, true, F9);
+    expect(r.etat).toBe("en_pause");
+    expect(await trace(libre.titulaire, r.id)).toEqual(["outil:chercher_mails:lu", "outil:voir_agenda:lu", "outil:envoyer_mail:proposer"]);
+    expect(JSON.stringify(JSON.parse((await redactions())[0].corps).messages)).toContain("<slot>2026-12-15T10:00:00 to 2026-12-15T11:00:00</slot>");
+    // 10:00 à Paris, 09:00 UTC : un événement de 08:30 à 09:30 UTC le chevauche (lu en UTC, le créneau semblerait libre).
+    const pris = await preparer("w4-f9-local-pris@exemple.fr");
+    await occupe(pris.titulaire, "2026-12-15T08:30:00Z", "2026-12-15T09:30:00Z");
+    const s = await lancer(pris.titulaire, LOCAL, true, F9);
+    expect(s.etat).toBe("echec");
+    expect(await trace(pris.titulaire, s.id)).toEqual(["outil:chercher_mails:lu", "outil:voir_agenda:lu", "fin::echec"]);
+    expect(await compteur(pris.titulaire, "workflows_echecs_creneau_pris")).toBe(1);
+  });
+
   it("un agenda illisible compte comme pris, jamais comme libre", async () => {
     const { titulaire } = await inscrire("w4-agenda-illisible@exemple.fr");
     // Un événement aux heures illisibles.
@@ -467,10 +506,17 @@ describe("les pièces jointes d'un mail", () => {
     expect(() => verifier(large)).toThrow(/« pieces » ne vient que de l'entrée ou du graphe/);
     // Un élément de boucle ne les choisit pas non plus.
     const boucle = graphe(
-      [{ type: "foreach", id: "chaque", max: 2, items: { initData: true, path: "clients" }, steps: [mapping("prep", { a: { element: true, path: "courriel" }, sujet: { template: "x" }, corps: { template: "y" }, pieces: { element: true, path: "nom" } }), envoi()] }],
+      [{ type: "foreach", id: "chaque", max: 5, items: { initData: true, path: "clients" }, steps: [mapping("prep", { a: { element: true, path: "courriel" }, sujet: { template: "x" }, corps: { template: "y" }, pieces: { element: true, path: "nom" } }), envoi()] }],
       ENTREE_CLIENTS,
     );
     expect(() => verifier(boucle)).toThrow(/« pieces » ne vient que de l'entrée ou du graphe/);
+    // Seulement dans la correspondance juste avant l'envoi d'un mail : devant un autre outil, une condition, ou rien, refusé.
+    const ailleurs = (suite: Json[]) => graphe([mapping("prep", { titre: { template: "x" }, debut: { template: "y" }, fin: { template: "z" }, pieces: { const: [1] } }), ...suite], ENTREE_PIECES);
+    expect(() => verifier(ailleurs([{ type: "tool", id: "evt", toolId: "clone_creer_evenement" }]))).toThrow(/« pieces » ne précède que l'envoi d'un mail/);
+    expect(() => verifier(ailleurs([]))).toThrow(/« pieces » ne précède que l'envoi d'un mail/);
+    expect(() => verifier(ailleurs([{ type: "conditional", id: "si", steps: [envoi()], predicates: [{ op: "exists", value: { path: "inputData.titre" } }] }]))).toThrow(
+      /« pieces » ne précède que l'envoi d'un mail/,
+    );
     // Sans le titulaire, des pièces de l'entrée : le graphe a besoin de lui.
     expect(besoinDuTitulaire(verifier(avecPieces({ initData: true, path: "pieces" })) as never)).toBe(true);
     expect(besoinDuTitulaire(verifier(avecPieces({ const: [1] })) as never)).toBe(false);
@@ -517,7 +563,8 @@ describe("les pièces jointes d'un mail", () => {
       const avec = await injecte(avecPieces({ const: [a] }), () => lancer(titulaire, {}));
       expect(avec.etat).toBe("en_pause");
       const [p] = await propositions(titulaire, avec.id);
-      expect(p).toMatchObject({ outil: "envoyer_mail", raison: workflows.RAISON_PIECES, etat: "en_attente" });
+      // Le motif « pieces », jamais « routine » : hors lot l'un comme l'autre, mais c'est ce que l'écran doit dire.
+      expect(p).toMatchObject({ outil: "envoyer_mail", raison: workflows.RAISON_PIECES, motif: "pieces", etat: "en_attente" });
       expect(await entreeProposee(titulaire, p.id)).toMatchObject({ pieces: [a] });
       expect(await envoyes(titulaire)).toBe(1);
       // De l'entrée du titulaire, de même.
@@ -561,7 +608,7 @@ describe("la porte unique des outils, gardée aussi à l'exécution", () => {
     const cas = [
       graphe([envoi()]),
       graphe([{ type: "calcul", id: "c", op: "addition", args: { a: { const: 1 }, b: { const: 1 } } }, { type: "conditional", id: "si", steps: [envoi()], predicates: [{ op: "exists", value: { path: "inputData.valeur" } }] }]),
-      graphe([{ type: "foreach", id: "chaque", max: 2, items: { initData: true, path: "clients" }, steps: [envoi()] }], ENTREE_CLIENTS),
+      graphe([{ type: "foreach", id: "chaque", max: 5, items: { initData: true, path: "clients" }, steps: [envoi()] }], ENTREE_CLIENTS),
     ];
     for (const g of cas) expect(() => verifier(g)).toThrow(/ne suit pas une correspondance/);
     const entrees = [{ texte: "x" }, { texte: "x" }, { clients: clients(1) }];
@@ -573,5 +620,113 @@ describe("la porte unique des outils, gardée aussi à l'exécution", () => {
     expect(await compteur(titulaire, "workflows_echecs_sans_correspondance")).toBe(3);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider")).toEqual([{ n: 0 }]);
     expect(await envoyes(titulaire)).toBe(0);
+  });
+});
+
+describe("les contrôles du lancement descendent dans les boucles", () => {
+  /** Une relance à chaque client, au titulaire lui-même ou à l'adresse de l'entrée. */
+  const ENTREE = { ...structuredClone(ENTREE_CLIENTS), properties: { ...structuredClone(ENTREE_CLIENTS.properties), courriel: { type: "string", format: "email" } } };
+  const corps = (a: Json) => graphe([{ type: "foreach", id: "chaque", max: 5, items: { initData: true, path: "clients" }, steps: [mapping("prep", { a, sujet: { template: "x" }, corps: { template: "y" } }), envoi()] }], ENTREE);
+
+  it("l'adresse du titulaire et les adresses de l'entrée reprises dans le corps d'une boucle sont vues", () => {
+    expect(utiliseLeTitulaire(verifier(corps({ titulaire: "courriel" })) as never)).toBe(true);
+    expect(adressesControlees(verifier(corps({ initData: true, path: "courriel" })) as never)).toEqual(["courriel"]);
+    expect(utiliseLeTitulaire(verifier(corps({ element: true, path: "courriel" })) as never)).toBe(false);
+  });
+
+  it("un outil du corps hors des droits de l'agent : le workflow est inconnu pour lui, rien n'est écrit", async () => {
+    const { titulaire } = await inscrire("w4-droits-boucle@exemple.fr");
+    const avec = (outils: string[]) =>
+      injecte(relances(), () => dans(titulaire, async (m) => workflows.lancer(vrai(m), ESSAI, { clients: clients(1) }, { parLeTitulaire: true, droits: { outils, applications: [], lecture: false } }))) as Promise<Json>;
+    expect(await avec(["chercher_mails"])).toEqual({ refus: "inconnu" });
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
+    expect(await avec(["envoyer_mail"])).toHaveProperty("id");
+  });
+});
+
+describe("un élément qui échoue après une proposition", () => {
+  /** Un rendez-vous par client, à la date donnée : un client à la date illisible fait échouer son élément. */
+  const ENTREE_DATES = {
+    type: "object",
+    properties: {
+      clients: {
+        type: "array",
+        maxItems: 5,
+        items: { type: "object", properties: { nom: { type: "string", maxLength: 40 }, courriel: { type: "string", format: "email" }, quand: { type: "string", maxLength: 20 } }, required: ["nom", "courriel", "quand"] },
+      },
+    },
+    required: ["clients"],
+  };
+  const parDate = graphe(
+    [
+      {
+        type: "foreach",
+        id: "chaque",
+        max: 5,
+        items: { initData: true, path: "clients" },
+        steps: [
+          calc("veille", "date_plus_jours", { date: { element: true, path: "quand" }, jours: k(-1) }),
+          mapping("prep", { a: { element: true, path: "courriel" }, sujet: { template: "Demain" }, corps: { template: "À demain, ${element.nom}." } }),
+          envoi(),
+        ],
+      },
+    ],
+    ENTREE_DATES,
+  );
+
+  it("le workflow en échec : la proposition du premier élément n'est plus validable, ni seule ni pour tout le workflow ; son mail parti seul est annulé", async () => {
+    const { jeton, titulaire } = await inscrire("w4-echec-apres-proposition@exemple.fr");
+    await personne(titulaire, "client1@exemple.fr", 1);
+    // Le premier élément propose ; un mail du même workflow envoyé seul, encore dans sa fenêtre, écrit avec la proposition.
+    await lignes(
+      titulaire,
+      `CREATE TRIGGER envoi_seul AFTER INSERT ON a_valider BEGIN
+         INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (NEW.tache, 'mails', 'envoyer', 'x', 'fait', NEW.cree_le);
+         INSERT INTO sorties (episode, genre, part_le, etat, cree_le) VALUES (last_insert_rowid(), 'mail', NEW.cree_le + 3600000, 'en_attente', NEW.cree_le);
+       END`,
+    );
+    const liste = [
+      { nom: "Julie", courriel: "client1@exemple.fr", quand: "2026-12-20" },
+      { nom: "Paul", courriel: "client2@exemple.fr", quand: "bientôt" },
+    ];
+    const r = await injecte(parDate, () => lancer(titulaire, { clients: liste }));
+    expect(r.etat).toBe("echec");
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
+    expect(await lignes(titulaire, "SELECT etat, entree_c FROM sorties")).toEqual([{ etat: "annule", entree_c: null }]);
+    expect(await compteur(titulaire, "workflows_propositions_closes")).toBe(1);
+    expect(await compteur(titulaire, "workflows_envois_annules")).toBe(1);
+    // « Tout valider pour ce workflow » l'écarte ; un « oui » seul est refusé ; elle n'est plus dans « À valider ».
+    expect((await appel("/a-valider/workflow", jeton, { workflow: r.id, ids: [p.id] })).corps).toEqual({ valides: [], ecartes: [p.id] });
+    expect((await appel(`/a-valider/${p.id}`, jeton, { decision: "oui" })).statut).not.toBe(200);
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).some((x) => x.id === p.id)).toBe(false);
+    expect((await propositions(titulaire, r.id)).map((x) => x.etat)).toEqual(["expire"]);
+    expect(await envoyes(titulaire)).toBe(0);
+  });
+});
+
+describe("l'issue d'un élément après la reprise", () => {
+  it("un mail validé puis annulé dans sa fenêtre : l'élément reprend avec « annule », jamais « valide »", async () => {
+    const { jeton, titulaire } = await inscrire("w4-issue-annule@exemple.fr");
+    for (const [code, ecriture] of [["code-gmail", false], ["code-ecriture", true]] as const) {
+      const u = new URL((await appel("/comptes/lien", jeton, { service: "gmail", ...(ecriture ? { ecriture } : {}) })).corps.url);
+      expect((await appel("/comptes/retour", jeton, { code, etat: u.searchParams.get("state") })).statut).toBe(200);
+    }
+    const lire = await capturer(titulaire);
+    await injecte(relances(), async () => {
+      const r = await lancer(titulaire, { clients: clients(2) });
+      expect(r.etat).toBe("en_pause");
+      const [p1, p2] = await propositions(titulaire, r.id);
+      const oui = await appel(`/a-valider/${p1.id}`, jeton, { decision: "oui" });
+      expect(oui.corps, JSON.stringify(oui.corps)).toHaveProperty("envoi");
+      await (await instanceDe(env, titulaire, "europe")).annulerEnvoi(oui.corps.envoi);
+      expect((await appel(`/a-valider/${p2.id}`, jeton, { decision: "oui" })).statut).toBe(200);
+      await jouer(titulaire, "envoi");
+      await jouer(titulaire, "workflow");
+      expect((await etat(titulaire, r.id)).etat).toBe("finie");
+      expect(dernier(await lire(), "chaque-client")).toEqual({
+        v: { elements: [{ issue: "annule", aValider: p1.id }, { issue: "valide", aValider: p2.id }], nombre: 2 },
+      });
+    });
   });
 });

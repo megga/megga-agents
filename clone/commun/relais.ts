@@ -93,14 +93,20 @@ export interface PieceJointe {
   octets: Uint8Array;
 }
 
-/** Les bornes des pièces jointes, les mêmes pour l'instance et le relais. */
-export const BORNES_PIECES = { nombre: 3, taille: 10 * 1024 * 1024, types: ["application/pdf", "image/png", "image/jpeg", "text/csv"] as readonly string[] } as const;
+/** Les bornes des pièces jointes, les mêmes pour l'instance et le relais : 3 pièces, 10 Mio chacune, 20 Mio par mail. */
+export const BORNES_PIECES = {
+  nombre: 3,
+  taille: 10 * 1024 * 1024,
+  total: 20 * 1024 * 1024,
+  types: ["application/pdf", "image/png", "image/jpeg", "text/csv"] as readonly string[],
+} as const;
 
-/** Des pièces jointes dans leur forme : 3 au plus, chacune avec un nom, un type permis et 1 octet à 10 Mio. */
+/** Des pièces jointes dans leur forme : 3 au plus, chacune avec un nom, un type permis et 1 octet à 10 Mio, 20 Mio en tout. */
 export function piecesConformes(l: unknown): l is PieceJointe[] {
   return (
     Array.isArray(l) &&
     l.length <= BORNES_PIECES.nombre &&
+    l.reduce((n: number, p) => n + (p?.octets instanceof Uint8Array ? p.octets.length : 0), 0) <= BORNES_PIECES.total &&
     l.every(
       (p) =>
         p &&
