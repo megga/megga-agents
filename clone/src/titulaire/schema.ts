@@ -114,9 +114,14 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
     "UPDATE serveurs SET outils = '[]'",
   ],
-  // Les questions sur une personne posées par l'ancien code ont pu l'être sans son adresse : la consolidation les repose,
-  // avec l'adresse. Aucune colonne : rien à ajouter aux PREUVES.
-  26: ["DELETE FROM questions WHERE genre = 'personne'"],
+  // L'ancien code a pu confirmer une personne tirée des mails sans montrer son adresse (une réponse à la séance, une
+  // correction du Portrait) : elle repasse à confirmer, sauf celle que le titulaire a dite à l'accueil (choix de Julien du
+  // 07.12.2026). Les questions sur une personne ont pu être posées sans l'adresse : la consolidation les repose, avec elle.
+  // Aucune colonne : rien à ajouter aux PREUVES.
+  26: [
+    "UPDATE personnes SET confirme = 0 WHERE confirme = 1 AND courriel_c IS NOT NULL AND source <> 'accueil'",
+    "DELETE FROM questions WHERE genre = 'personne'",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
