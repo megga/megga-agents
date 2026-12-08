@@ -80,3 +80,9 @@ Le fournisseur sépare les comptes de deux titulaires, mais il les distingue par
 ## Ce qui reste à voir
 
 La version servie à l'exécution n'a pas été vue pour une application à compte connecté, faute d'un vrai compte. L'écran d'accord a été vu jusqu'au choix du compte Google, sans aller plus loin.
+
+## Décisions de Julien, le 08.12.2026
+
+La question 1 attend la réponse du programme startup du fournisseur, auquel MEGGA a postulé le 08.12.2026 : six mois d'offre payante offerts, qui ouvrent l'option sans conservation. 26.5 reste après cette réponse.
+
+L'écran de connexion du projet de production porte déjà le nom MEGGA et notre icône, réglés le 08.12.2026 sur l'offre gratuite. La mention du fournisseur en bas de l'écran et son nom sur l'écran de Google restent pour l'instant : les enlever demande une application OAuth à nous chez chaque éditeur, chantier laissé de côté.
