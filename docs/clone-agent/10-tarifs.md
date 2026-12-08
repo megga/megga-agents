@@ -9,6 +9,16 @@ Demande de Thomas (24.11.2026), qui remplace la grille du 21.11.2026 :
 
 La grille doit être rentable pour MEGGA et attirante pour le client. Elle est calculée sur **ce que le clone fait vraiment aujourd'hui** : le code de `clone/` (lots C1 à C4.6), les prix réglés dans la passerelle (`clone/passerelle/wrangler.jsonc`) et le coût d'ingestion mesuré en C3 ([17-essais-c3.md](17-essais-c3.md)). Ce qui n'a pas encore été mesuré sur de vrais titulaires est marqué comme hypothèse, et se recale dès que le relevé chiffré en a les chiffres.
 
+## Ce qui est appliqué, et ce qui ne l'est pas (08.12.2026)
+
+La grille de ce fichier a été adoptée le 29.11.2026 et codée depuis. **La source unique des prix est `clone/commun/offres.ts`** (`PRIX`, `ESSAI`, `PRIX_CREDIT_MILLIEMES`, `PAQUETS`, `TRANCHE`, `PLAFONDS_USAGE`), et la porte qui les applique est décrite dans [26-paiement.md](26-paiement.md) ; le catalogue de Stripe en est la copie (`clone/outils/catalogue-stripe.mjs`). Ce fichier garde le calcul qui justifie ces prix, pas les prix eux-mêmes : en cas d'écart, `offres.ts` et 26 font foi.
+
+Trois points de ce fichier ne sont pas ce que le code fait :
+
+- **L'usage seul, sans abonnement, n'existe pas.** `clone/src/porte/paiement.ts` le refuse (« usage : seulement pour un abonné », 409) : l'usage est une option d'un abonnement payant actif. Le porte-monnaie payé d'avance n'est pas codé. La colonne « à l'usage seul » des tables qui suivent sert de comparaison, et c'est elle qui justifie le prix des crédits ; elle ne décrit aucune offre en vente.
+- **Les paquets de crédits n'ont pas disparu.** Ils ont été gardés et élargis à 100, 500 et 1 000 crédits (`PAQUETS`), achetés avec la carte enregistrée, sans péremption, à côté de l'usage.
+- **L'essai donne les fonctions de l'offre choisie**, pas celles de Plus : « Essayer Pro » donne la réflexion approfondie. Sa dépense est bornée à 1 $ par jour en modèles et 1 000 mails triés, et un essai par personne se tient par l'empreinte de l'adresse et celle de la carte, gardées même après un effacement, pas par un téléphone vérifié.
+
 ## La grille en bref
 
 Les mêmes chiffres dans les trois devises : **dollars hors taxes** aux États-Unis, **euros TTC** en Europe, **francs suisses TTC** en Suisse. Paiement sur le web seulement (Stripe) : pas d'achat dans les magasins d'applications, qui prennent 15 à 30 %.
@@ -42,7 +52,9 @@ Dans toutes les offres : le portrait, la mémoire, les règles, « À valider »
 
 ## L'usage : seul ou en continuité d'un abonnement
 
-### Seul, sans abonnement
+### Seul, sans abonnement (conçu, pas codé)
+
+Non codé à ce jour : l'usage est réservé à un abonné payant actif (voir plus haut). Ce qui suit est la conception, gardée pour le jour où elle sera reprise.
 
 Pour qui veut essayer sans s'engager, ou se sert du clone par à-coups. Chaque crédit coûte **8 centimes**. Tout se paie en crédits, puisque rien n'est compris : une tâche, 1 crédit ; le tri, 1 crédit pour 25 mails ; le point du jour, 1 crédit. La consolidation de nuit et la mémoire restent comprises : elles ne tournent que les jours où le clone a travaillé.
 
@@ -60,7 +72,7 @@ Avec elle :
 - le dépassement se prélève **d'avance, par tranches de 10** : la tranche est payée quand le clone l'entame. Le client paie toujours avant nous ([13-architecture-mondiale.md](13-architecture-mondiale.md), « La trésorerie ») ;
 - **le clone propose l'offre du dessus** dès qu'elle reviendrait moins cher au titulaire pour ce qu'il consomme (un abonné Plus qui dépense 100 dans le mois a moins de crédits qu'un abonné Pro, voir plus bas).
 
-C'est ce qui remplace les recharges de 100 crédits de l'ancienne grille.
+C'est ce qui a remplacé la recharge unique de 100 crédits de l'ancienne grille. Les paquets achetés d'un coup ont été gardés et élargis à 100, 500 et 1 000 crédits (`PAQUETS`), à côté de l'usage : ils ne périment pas.
 
 ### L'abonnement est toujours plus intéressant que l'usage
 
@@ -83,9 +95,9 @@ La règle derrière la table, à garder si les prix bougent : **le crédit compr
 
 ## L'essai remplace le gratuit
 
-- **50 crédits offerts à l'inscription**, valables 14 jours, avec les fonctions de Plus. Les 9 brouillons du premier service (`BROUILLONS_OFFERTS`, [03-onboarding.md](03-onboarding.md)) et le jeu « Qui a écrit ça ? » y sont.
+- **50 crédits offerts à l'inscription**, valables 14 jours, avec les fonctions de l'offre choisie (« Essayer Pro » donne la réflexion approfondie), et une dépense bornée à 1 $ par jour en modèles et 1 000 mails triés (`ESSAI`). Les 9 brouillons du premier service (`BROUILLONS_OFFERTS`, [03-onboarding.md](03-onboarding.md)) et le jeu « Qui a écrit ça ? » y sont.
 - **La carte est demandée à l'inscription**, rien n'est prélevé pendant l'essai. À la fin, le titulaire choisit une offre ou l'usage ; sans choix, le clone se met en veille et ses données suivent la règle d'oubli (effacement après 12 mois d'inactivité, avec un avertissement avant).
-- **Un essai par personne** : téléphone vérifié et empreinte de la carte.
+- **Un essai par personne** : l'empreinte de l'adresse et celle de la carte, gardées même après un effacement, ce qui empêche un second essai (`0005_paiement.sql`, table `essais`).
 - **Coût d'un essai** : au plus environ 2,60 $ (les 50 crédits, l'ingestion de la boîte, 14 jours de tri, les 9 brouillons). Avec une carte demandée, on peut viser 25 à 40 % d'essais qui deviennent payants : un payant coûte alors 7 à 10 $ d'essais, rendus par sa marge dès le premier ou le deuxième mois.
 
 **Ce qui change par rapport à 13** : la valve du gratuit (des places gratuites calculées sur la marge du mois) n'a plus d'objet. La part des plafonds réservée aux gratuits dans la passerelle (`PART_GRATUIT`) devient celle des essais. Le seul coût sans recette est l'essai, borné par personne et par carte.
@@ -269,17 +281,22 @@ Les offres suivent les lots : on ne vend pas ce qui n'existe pas.
 
 Un titulaire déjà abonné garde son prix quand l'offre s'enrichit.
 
-## Ce que la grille change dans le code
+## Ce que la grille a changé dans le code
 
-Rien n'est encore changé : ce sont les travaux à prévoir, après accord de Julien.
+Écrit depuis, dans la porte (lot 3 de l'audit, [26-paiement.md](26-paiement.md)) :
 
-1. `clone/commun/offres.ts` : retirer `free` et `local`, ajouter `usage` (aucun crédit compris), le prix du crédit au-delà par offre, et le poids `style: 2` (une réponse dans le style du titulaire ou envoyée en son nom).
-2. `clone/src/index.ts` : l'inscription ouvre un essai (50 crédits, 14 jours), plus une offre `free` ; la fin d'un abonnement passe à l'usage seul, plus à `free`.
-3. `clone/src/titulaire/magasin.ts` et `moteur.ts` : le dépassement (option, plafond du mois, tranches de 10 prélevées d'avance), à la place des recharges de 100 crédits.
-4. La passerelle : `PART_GRATUIT` devient la part des essais.
-5. La console : l'écran des offres, l'option à l'usage, le plafond, le porte-monnaie.
+1. `clone/commun/offres.ts` : `plus`, `pro` et `ultra` sont les offres payantes (`PAYANTES`) ; `free` et `local` ne restent que pour les instances nées avant. Les prix au mois et à l'année, le prix du crédit au-delà par offre, les paquets, la tranche de 10, les plafonds de l'usage et le poids `style: 2` y sont.
+2. Le paiement : `clone/src/porte/paiement.ts`, `achats.ts`, `argent.ts`, `stripe.ts` et la migration `0005_paiement.sql` (l'abonnement, l'essai et ses empreintes, les paquets, l'usage prélevé à la tranche).
+
+Pas encore fait :
+
+3. **L'usage seul, sans abonnement**, et son porte-monnaie : à coder si la décision tient toujours.
+4. **La passerelle** : `PART_GRATUIT` vaut encore 0,3 (`clone/passerelle/wrangler.jsonc`) et n'est pas devenue la part des essais.
+5. **La console** : l'écran des offres, l'option à l'usage, le plafond.
 
 ## Questions pour Julien
+
+Ces questions sont celles du 24.11.2026, gardées telles quelles. Les décisions prises depuis, par Thomas le 29.11 et par Julien le 01.12, sont consignées dans [26-paiement.md](26-paiement.md), qui dit laquelle s'applique à quoi.
 
 1. **La fin du gratuit** : la version publique 1 était prévue « Free seul », sans Stripe (décision du 22.11.2026). Avec cette grille, elle ouvre avec l'essai, l'usage seul et Plus, donc avec Stripe branché. D'accord pour décaler l'ouverture jusque-là, ou garder un gratuit d'attente le temps de brancher Stripe ?
 2. **La carte demandée à l'essai** : meilleure conversion et moins d'abus, mais une porte d'entrée plus haute. D'accord ?
