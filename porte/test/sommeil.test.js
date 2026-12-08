@@ -151,3 +151,40 @@ test("un message arrivé pendant le sommeil est gardé, et l'alarme, tout de sui
   assert.ok(conteneurAppele(journal, "/whatsapp"));
   assert.equal(conteneur.running, true);
 });
+
+test("un message reçu pendant l'arrêt doux garde son réveil tout de suite, pas au prochain quart d'heure", async () => {
+  const { a, stock, conteneur, alarme } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  // La plateforme délivre les requêtes pendant les attentes de l'arrêt doux : une personne écrit juste après le SIGTERM.
+  const sigterm = conteneur.signal;
+  conteneur.signal = async (n) => {
+    await sigterm(n);
+    const r = await a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: "{}" }));
+    assert.equal(r.status, 202);
+  };
+  await a.alarm();
+  assert.equal(stock.get("webhooks").length, 1);
+  assert.ok(alarme() <= Date.now(), `l'alarme du message gardé est repoussée de ${Math.round((alarme() - Date.now()) / 1000)} s`);
+  // Au passage suivant, le message compte comme une conversation : le conteneur se rallume et le rejoue.
+  await a.alarm();
+  assert.equal(conteneur.running, true);
+});
+
+test("une clé que le conteneur refuse n'est pas une conversation : le sommeil n'est pas repoussé", async () => {
+  const { a, stock, conteneur } = objet();
+  const vrai = conteneur.getTcpPort;
+  conteneur.getTcpPort = (p) => {
+    const port = vrai(p);
+    return {
+      fetch: async (u) => {
+        const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
+        return chemin === "/api/messages" ? new Response("clé refusée", { status: 401 }) : port.fetch(u);
+      },
+    };
+  };
+  const avant = Date.now() - 16 * MINUTE;
+  stock.set("activite_le", avant);
+  const r = await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
+  assert.equal(r.status, 401);
+  assert.equal(stock.get("activite_le"), avant);
+});

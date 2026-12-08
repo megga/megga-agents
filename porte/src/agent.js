@@ -1356,9 +1356,17 @@ class AgentClient extends Conteneur {
 
   /** Un webhook de Meta : s'il n'arrive pas au conteneur, il est gardé pour être rejoué, rien ne se perd. */
   async fetch(requete) {
-    // Tout ce qui arrive ici est une conversation (WhatsApp, l'API, le site) : le conteneur reste éveillé SOMMEIL_MS de plus.
+    if (new URL(requete.url).pathname !== "/whatsapp" || requete.method !== "POST") {
+      // L'API et le site : la porte ne vérifie que la forme de la clé (index.js, messageApi et messageSite), le conteneur
+      // juge la clé elle-même. Une clé refusée n'est donc pas une conversation et ne repousse pas le sommeil : sinon
+      // n'importe qui, avec une clé bien formée et inventée, garderait le conteneur d'un client allumé en continu.
+      const reponse = await super.fetch(requete);
+      if (reponse.status !== 401 && reponse.status !== 403) await this.ctx.storage.put("activite_le", Date.now());
+      return reponse;
+    }
+    // Un webhook de Meta, dont la porte a déjà vérifié la signature (index.js, webhook) : une conversation, qui garde le
+    // conteneur éveillé SOMMEIL_MS de plus.
     await this.ctx.storage.put("activite_le", Date.now());
-    if (new URL(requete.url).pathname !== "/whatsapp" || requete.method !== "POST") return super.fetch(requete);
     const corps = await requete.text();
     const signature = requete.headers.get("x-hub-signature-256") ?? "";
     // Pendant le gel, tout webhook est gardé, même si un conteneur (de migration, de restauration) tourne : il est
@@ -1840,6 +1848,12 @@ class AgentClient extends Conteneur {
     // Réveillé par l'export, il est rendormi à la veille suivante ; endormi, l'objet repasse plus tard, ou au rappel.
     let suivante = maintenant + (c?.running ? VEILLE_MS : PASSE_SOMMEIL_MS);
     if (rappel !== null) suivante = Math.min(suivante, Math.max(rappel, maintenant + 5000));
+    // L'arrêt doux dure (les tours finis, puis SIGTERM) et la plateforme délivre les requêtes pendant ses attentes : une
+    // alarme a pu être posée entre-temps, plus proche (un message gardé par fetch, verifierBientot). Le sommeil ne la
+    // repousse jamais, comme veiller et garderWebhook ne repoussent pas celle qui est déjà là ; sans cela, un message
+    // reçu pendant l'arrêt attendrait PASSE_SOMMEIL_MS au lieu d'être rejoué tout de suite.
+    const posee = await stock.getAlarm();
+    if (posee !== null && posee < suivante) suivante = Math.max(posee, maintenant);
     await stock.setAlarm(suivante);
     return true;
   }
