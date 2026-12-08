@@ -197,9 +197,9 @@ export interface RelaisRpc {
   /** Retirer un compte branché chez Composio ; vrai s'il n'y est plus. */
   supprimerCompteComposio(d: { compte: string }): Promise<boolean>;
   /** Les outils d'une application de Composio. */
-  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number }>;
+  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number; version?: string }>;
   /** Appeler un outil de Composio par le compte branché du titulaire. */
-  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string }): Promise<ReponseTiers>;
   /** Les actions d'une application à clé (sous-lot 26.4), lues dans son Worker d'applications. */
   outilsApplication(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
   /** La clé du titulaire est-elle acceptée par l'application ? Vrai ou faux, rien d'autre. */
