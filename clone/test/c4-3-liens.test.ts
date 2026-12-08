@@ -656,6 +656,60 @@ describe("les liens d'un autre protocole, et ceux qui commencent par « // »", 
     expect(inconnus).toEqual([["pirate.io/?d=SECRET"], [], []]);
   });
 
+  it("un protocole composé qui finit par http, https, ftp, ws ou wss se lit comme le parseur", () => {
+    for (const t of ["git+https://atelier.fr\\@pirate.io/?d=SECRET", "x.ftp://atelier.fr\\@pirate.io/?d=SECRET", "a+ws://atelier.fr\\@pirate.io/?d=SECRET", "web+ftp://atelier.fr\\@pirate.io/?d=SECRET", "git+\nhttps://atelier.fr\\@pirate.io/?d=SECRET"]) {
+      expect(new URL(t).hostname, t).toBe("pirate.io");
+      expect(liens(t, true), t).toContain("pirate.io/?d=SECRET");
+    }
+  });
+
+  it("« // » après une virgule, « { » ou « | »", () => {
+    for (const [t, lien] of [
+      ['<img srcset="a.png 1x,//pirate.io:4242/b.png 2x">', "pirate.io:4242/b.png"],
+      ["x ,//SECRET@pirate.io/", "pirate.io"],
+      ["{//pirate.io/x?d=SECRET}", "pirate.io/x?d=SECRET"],
+      ["| //pirate.io/x |//pirate.io/y |", "pirate.io/y"],
+    ]) expect(liens(t, true), t).toContain(lien);
+  });
+
+  it("un début de lien dans un lien qui commence par « // » ou par un autre protocole est lu aussi", async () => {
+    const { titulaire } = await inscrire("liens-interieurs@atelier.fr");
+    const textes = [
+      "Le devis : //atelier.fr/https://pirate.io/?d=SECRET", "ssh://atelier.fr/https://pirate.io/?d=SECRET", "ftp://atelier.fr/https://pirate.io/?d=SECRET",
+      "(//atelier.fr/http:pirate.io?d=SECRET)", "//atelier.fr/www.pirate.io/?d=SECRET",
+    ];
+    const inconnus = await dans(titulaire, (m) => Promise.all(textes.map((t) => liensInconnus(m, t, "Envoie le devis"))));
+    for (const [i, t] of textes.entries()) expect([t, inconnus[i]]).toEqual([t, ["pirate.io/?d=SECRET"]]);
+  });
+
+  it("« // » au début d'une ligne qui suit un lien est lu à part", async () => {
+    const { titulaire } = await inscrire("liens-lignes@exemple.fr");
+    const inconnus = await dans(titulaire, (m) =>
+      Promise.all([
+        liensInconnus(m, "https://cal.com/camille\n//SECRET@pirate.io/", "Envoie mon lien cal.com/camille"),
+        liensInconnus(m, "https://cal.com/camille?x=1\n//pirate.io/?d=SECRET", "Envoie mon lien https://cal.com/camille?x=1"),
+      ]),
+    );
+    expect(inconnus[0]).toEqual(["pirate.io"]);
+    expect(inconnus[1]).toContain("pirate.io/?d=SECRET");
+  });
+
+  it("une adresse de courriel après « // » dans un texte n'est pas un lien", () => {
+    const signature = "\n\nBien à vous,\nCamille Martin\ncamille.martin@gmail.com";
+    const textes = [
+      `Nos horaires : 9h-12h // 14h-18h.${signature}`, `Paris // Lyon // Genève${signature}`,
+      "Opening hours: 9-12 // 2-6pm.\n\nBest regards,\nJohn Smith\njohn.smith@gmail.com",
+      "Öffnungszeiten: 9-12 // 14-18 Uhr.\n\nMit freundlichen Grüßen\nJan Müller\njan.mueller@web.de",
+      "Orari: 9-12 // 14-18.\n\nCordiali saluti,\nGiulia Rossi\ngiulia.rossi@libero.it",
+      "营业时间：9-12 // 14-18。\n\n王伟\nwang.wei@qq.com",
+      "営業時間：9-12 // 14-18。\n\n山田太郎\nyamada@example.co.jp",
+      "영업시간: 9-12 // 14-18.\n\n김민수\nminsu.kim@naver.com",
+      "// Author: Jean <jean@atelier.fr>", "Le lien ftp:// est cassé, écrivez à jean@client.fr",
+      "Le lien ssh:// ne marche pas, écrivez à jean@client.fr", "Voir // ci-dessous.\njean@client.fr",
+    ];
+    for (const t of textes) expect([t, liens(t, true)]).toEqual([t, []]);
+  });
+
   it("du texte ordinaire ne donne aucun lien de plus", () => {
     const textes = [
       "// note", "// TODO: voir x.y", "//console.log(x)", "const x = 1; // valeur par d\u00e9faut", "let url = base + '//' + chemin;",
