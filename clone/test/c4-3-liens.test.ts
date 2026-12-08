@@ -378,6 +378,7 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
       "www.".repeat(254) + "\u00fc/", "www.\u00e9.".repeat(170) + "q/", "www.\u00e9\n.".repeat(170) + "q/",
       ("www." + "\u0301".repeat(1500) + ".").repeat(63) + "q/", ("www." + "0".repeat(1500) + ".").repeat(63) + "q/",
       "https://x|", "https:https://a.co/?", "&sol;@a.co/", "https://a.co/?x\ny", "https://com#\n",
+      "a://", "//", "x+y.z://a\n", "/", "a:/\n/", " //", " // a@a.co ", "a://a.co\n@", "ssh://a.co\\@", "ftp:a\n.", "=//a.co/", "\\\\a.co\\",
     ];
     // La durée d'une machine de CI varie trop pour un plafond serré : on compare 25 Ko et 100 Ko. Une lecture
     // linéaire prend environ quatre fois plus, une lecture quadratique seize fois plus. Le plafond large reste.
@@ -585,5 +586,86 @@ describe("un lien lu comme le parseur d'URL, sur le texte brut comme sur le text
       ["Le prix : 12&nbsp;\u20ac, la TVA &amp; les frais.", []],
     ];
     for (const [t, attendu] of cas) expect([t, liens(t, true)]).toEqual([t, attendu]);
+  });
+});
+
+describe("les liens d'un autre protocole, et ceux qui commencent par « // »", () => {
+  /** L'hôte et la suite qu'atteint le parseur d'URL, sous la forme comparée (« // » résolu sur une page en https). */
+  const atteint = (t: string) => {
+    const u = new URL(t, "https://atelier.fr/");
+    return `${u.host.toLowerCase()}${u.pathname}${u.search}`.replace(/\/+$/, "");
+  };
+
+  it("tout protocole suivi de « // », et ftp, ws, wss même sans barres : l'hôte qu'atteint le parseur", () => {
+    const textes = [
+      "ftp://atelier.fr\n@pirate.io/?d=SECRET", "ftp://SECRET@pirate.io", "ftp:SECRET@pirate.io", "ws://SECRET@pirate.io/x", "wss:SECRET@pirate.io/x",
+      "sftp://SECRET@pirate.io/x", "ssh://atelier.fr\n@pirate.io/x", "gopher://pirate.io:70/x", "x+y.z://SECRET@pirate.io/x", "S\tS\tH:/\n/pirate.io/x",
+      "file://pirate.io/x", "Ftp://Pirate.IO/A?d=SECRET",
+    ];
+    for (const t of textes) {
+      expect(new URL(t).hostname, t).toMatch(/^pirate\.io$/i);
+      expect(liens(t, true), t).toContain(atteint(t));
+    }
+    expect(liens("ftp://SECRET@pirate.io")).toEqual(["pirate.io"]);
+  });
+
+  it("« // » en tête d'un lien se lit comme https", () => {
+    for (const t of ["//atelier.fr\n@pirate.io/?d=SECRET", "// @pirate.io/x", "///pirate.io/x"]) {
+      expect(new URL(t, "https://atelier.fr/").hostname, t).toBe("pirate.io");
+      expect(liens(t, true), t).toContain(atteint(t));
+    }
+    for (const [t, lien] of [
+      ['<a href="//atelier.fr\n@pirate.io/?d=SECRET">ici</a>', "pirate.io/?d=SECRET"],
+      ["src=//pirate.io/x?d=SECRET", "pirate.io/x?d=SECRET"],
+      ["Voir (//pirate.io/x)", "pirate.io/x"],
+      ["Voir :\n//pirate.io/x", "pirate.io/x"],
+    ]) expect(liens(t, true), t).toContain(lien);
+  });
+
+  it("la barre inverse : une barre pour ftp, file et « // », pas pour un autre protocole", () => {
+    expect(new URL("ssh://atelier.fr\\@pirate.io/?d=SECRET").hostname).toBe("pirate.io");
+    expect(liens("ssh://atelier.fr\\@pirate.io/?d=SECRET")).toContain("pirate.io/?d=SECRET");
+    expect(new URL("ftp://atelier.fr\\@pirate.io/?d=SECRET").hostname).toBe("atelier.fr");
+    expect(liens("ftp://atelier.fr\\@pirate.io/?d=SECRET")).toEqual([atteint("ftp://atelier.fr\\@pirate.io/?d=SECRET")]);
+    expect(new URL("file:\\\\pirate.io\\x").hostname).toBe("pirate.io");
+    expect(liens("file:\\\\pirate.io\\x")).toEqual(["pirate.io/x"]);
+  });
+
+  it("un autre protocole a son hôte juste après ses deux barres", () => {
+    expect(new URL("ssh:////pirate.io").hostname).toBe("");
+    expect(liens("ssh:////pirate.io", true)).toEqual([]);
+    expect(new URL("file:///chemin/rapport.pdf").hostname).toBe("");
+    expect(liens("file:///chemin/rapport.pdf", true)).toEqual([]);
+  });
+
+  it("un hôte en d'autres lettres, une adresse IP", () => {
+    expect(liens("ssh://\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444/x")).toEqual([`${new URL("https://\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444").hostname}/x`]);
+    expect(liens("ssh://[2001:db8::1]/x")).toEqual(["[2001:db8::1]/x"]);
+    expect(liens("gopher://203.0.113.5/x?d=SECRET")).toEqual(["203.0.113.5/x?d=SECRET"]);
+  });
+
+  it("comparés comme les autres : connus seulement s'ils ont été donnés", async () => {
+    const { titulaire } = await inscrire("liens-protocoles@exemple.fr");
+    const inconnus = await dans(titulaire, (m) =>
+      Promise.all([
+        liensInconnus(m, "ftp://atelier.fr\n@pirate.io/?d=SECRET", "Envoie mon lien https://atelier.fr"),
+        liensInconnus(m, "Le fichier : ftp://atelier.fr/devis", "Envoie ftp://atelier.fr/devis"),
+        liensInconnus(m, '<a href="//atelier.fr/devis">devis</a>', "Envoie mon lien atelier.fr/devis"),
+      ]),
+    );
+    expect(inconnus).toEqual([["pirate.io/?d=SECRET"], [], []]);
+  });
+
+  it("du texte ordinaire ne donne aucun lien de plus", () => {
+    const textes = [
+      "// note", "// TODO: voir x.y", "//console.log(x)", "const x = 1; // valeur par d\u00e9faut", "let url = base + '//' + chemin;",
+      "C://", "C:\\Users\\moi\\docs.fr\\rapport.pdf", "mailto:jean@atelier.fr", "tel:+33612345678", "file:///chemin",
+      "file:///Users/moi/Documents/devis.pdf", "data:text/html,<b>bonjour</b>", "Voir http:// pour la suite", "Le lien ftp:// est cass\u00e9.",
+      "Paris // Lyon // Gen\u00e8ve", "Horaires : 9h-12h // 14h-18h.\nMerci, Camille", "R\u00e9union lundi // ordre du jour : budget.",
+      "Note: see below // thanks, John", "Hinweis: siehe unten // danke", "Nota: vedi sotto // grazie mille",
+      "\u6ce8\u610f\uff1a\u89c1\u4e0b\u6587 // \u8c22\u8c22", "\u6ce8\u610f\uff1a\u4ee5\u4e0b\u3092\u53c2\u7167 // \u3042\u308a\u304c\u3068\u3046",
+      "\ucc38\uace0: \uc544\ub798 \ucc38\uc870 // \uac10\uc0ac\ud569\ub2c8\ub2e4",
+    ];
+    for (const t of textes) expect([t, liens(t, true)]).toEqual([t, []]);
   });
 });
