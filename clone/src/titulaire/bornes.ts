@@ -16,13 +16,13 @@ import { estDomaine } from "./domaines";
 import type { Magasin } from "./magasin";
 
 /**
- * Une étiquette d'hôte (le parseur d'URL accepte « _ »), le domaine de premier niveau (des lettres, ou sa forme ASCII
- * « xn--… »), et ce qui ne doit pas précéder un hôte : une lettre, un chiffre, « _ », « - », un « @ » (une adresse de
- * courriel), ou une étiquette suivie d'un point.
+ * Une étiquette d'hôte (des lettres avec leurs signes combinants, comme en devanagari ou en thaï ; le parseur d'URL accepte
+ * aussi « _ »), le domaine de premier niveau (des lettres, ou sa forme ASCII « xn--… »), et ce qui ne doit pas précéder un
+ * hôte : une lettre, un signe, un chiffre, « _ », « - », un « @ » (une adresse de courriel), ou une étiquette suivie d'un point.
  */
-const ETIQUETTE = String.raw`[\p{L}\p{N}_-]+`;
-const FIN = String.raw`(?:xn--[a-z0-9-]+|\p{L}{2,})`;
-const AVANT = String.raw`(?<![@\p{L}\p{N}_-])(?<![\p{L}\p{N}_-]\.)`;
+const ETIQUETTE = String.raw`[\p{L}\p{M}\p{N}_-]+`;
+const FIN = String.raw`(?:xn--[a-z0-9-]+|[\p{L}\p{M}]{2,})`;
+const AVANT = String.raw`(?<![@\p{L}\p{M}\p{N}_-])(?<![\p{L}\p{M}\p{N}_-]\.)`;
 /** Un hôte : un nom, une adresse IPv4, une adresse IPv6 entre crochets. */
 const HOTE = String.raw`(?:${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])`;
 /** Ce qui suit un hôte dans un lien : un point final permis, un port (même vide, comme le lit le parseur d'URL). */
@@ -37,7 +37,7 @@ const SUITE = String.raw`[^\s<>"'${"`"}]`;
  * (« exemple.fr ») n'en est pas un ici : trop de noms de fichiers lui ressemblent.
  */
 const LIEN = new RegExp(
-  String.raw`\bhttps?:\/*${SUITE}+|\bwww\.${SUITE}+|${AVANT}${HOTE}${APRES}[/?#]${SUITE}*|(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@${HOTE}${APRES}[/?#][^\s<>"'${"`"}@]+(?!${SUITE})`,
+  String.raw`\bhttps?:\/*${SUITE}+|\bwww\.${SUITE}+|${AVANT}${HOTE}${APRES}[/?#]${SUITE}*|(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+@${HOTE}${APRES}[/?#][^\s<>"'${"`"}@]+(?!${SUITE})`,
   "giu",
 );
 
@@ -48,7 +48,7 @@ const LIEN = new RegExp(
  * adresse de courriel ni à la suite d'un mot.
  */
 const HOTE_SEUL = new RegExp(
-  String.raw`${AVANT}${ETIQUETTE}\.${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}\.?(?::\d{1,5})?(?![\p{L}\p{N}_@/?#-]|\.[\p{L}\p{N}_])`,
+  String.raw`${AVANT}${ETIQUETTE}\.${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}\.?(?::\d{1,5})?(?![\p{L}\p{M}\p{N}_@/?#-]|\.[\p{L}\p{M}\p{N}_])`,
   "giu",
 );
 
@@ -86,6 +86,8 @@ export function formeLien(brut: string): string | null {
   } catch {
     return null;
   }
+  // Un protocole sans barres suivi d'un nombre (« http:80 ») n'est pas un lien : le parseur en ferait 0.0.0.80.
+  if (/^https?:(?![/])[\d:]*(?:[/?#]|$)/i.test(t)) return null;
   // Un hôte sans point, « www. » ôté, n'est pas un lien (« devis/2024 », « www.pirate »), sauf une adresse IPv6, entre crochets.
   const nom = u.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
   if (!nom.includes(".") && !nom.startsWith("[")) return null;
@@ -134,26 +136,71 @@ const suivant = (t: string, i: number) => (i + 1 < t.length ? String.fromCodePoi
  * Le texte tel qu'un lecteur le voit : les entités HTML décodées, sans caractère invisible, les points d'autres écritures
  * ramenés à « . » (en première lecture, hors d'une phrase en chinois, japonais ou coréen), puis en NFKC (lettres, barres et
  * points pleine largeur ramenés aux leurs), et, comme le fait le parseur d'URL dans un hôte, la barre inverse lue comme « / »
- * et le point encodé (« %2E ») comme « . ».
+ * et le point encodé (« %2E ») comme « . ». Sauf dans un chemin de fichier de Windows (« C:\\Users\\moi\\docs.fr\\rapport.pdf ») :
+ * un navigateur n'y lit pas une adresse web. Un chemin réseau (« \\\\serveur\\partage ») reste lu : dans un lien, il mène à cet
+ * hôte.
  */
+const LECTEUR = new RegExp(String.raw`(?<!${SUITE})[a-z]:\\${SUITE}*`, "giu");
+
 function lisible(texte: string, tousLesPoints = false): string {
   const t = sansEntites(texte.replace(INVISIBLES, "")).replace(INVISIBLES, "");
   const p = tousLesPoints
     ? t.replace(POINTS, ".").replace(/\uFF1F/gu, " ")
     : t.replace(POINTS, (_p, i: number, u: string) => (ASIATIQUE.test(suivant(u, i)) ? "\u3002" : "."));
-  return p.normalize("NFKC").replaceAll("\\", "/").replace(/%2e/gi, ".");
+  return p.normalize("NFKC").replace(LECTEUR, (x) => x.replaceAll("\\", "|")).replaceAll("\\", "/").replace(/%2e/gi, ".");
 }
 
 /**
- * Les tabulations, retours à la ligne et retours chariot qu'efface le parseur d'URL (« https://pirate\t.example/ » mène à
- * pirate.example). La troisième lecture les retire dans un lien écrit avec un protocole ou en « www. », là où ils coupent
- * l'hôte : collés à un point entre deux étiquettes, ou entre une étiquette et le chemin ou la requête qui la suivent. Une fin
- * de phrase après un lien s'y recolle aussi (« https://exemple.fr.\nMerci ») : cette lecture ne garde donc qu'un lien sur un
- * vrai domaine de premier niveau. Hors d'un lien, une fin de ligne reste une fin de ligne (« Info.\nNet. »).
+ * Les tabulations, retours à la ligne et retours chariot, qu'efface le parseur d'URL : « https://pirate\t.example/ » mène à
+ * pirate.example. La troisième lecture suit chaque lien écrit avec un protocole ou en « www. » et les retire comme lui, mais
+ * seulement dans l'hôte et ce qui le précède (identifiant, port), là où ils changent le serveur atteint : tant que l'hôte n'est
+ * pas complet (« https://exem\nple.fr »), et, l'hôte complet, devant « @ », « : », « . », « / », « ? », « # » ou une suite
+ * d'étiquette (« https://exemple.fr\nsuite » mène à exemple.frsuite). La lecture sans recollage reste comptée à côté, et la
+ * recollée ne garde qu'un lien sur un vrai domaine de premier niveau : un lien qui finit une ligne ne devient pas un lien de
+ * plus (« https://exemple.fr\nMerci » : « frmerci » n'est pas un domaine). Après un point final (« https://exemple.fr.\nMerci »)
+ * ou après l'hôte (« https://cal.com/camille.\nMerci »), rien ne se recolle : le serveur atteint ne change pas.
+ *
+ * Linéaire : chaque lien n'est suivi qu'une fois, et un début de lien déjà parcouru n'est pas repris.
  */
-const COUPURES = /(?<=[\p{L}\p{N}_-])[\t\n\r]+(?=\.[\p{L}\p{N}_-]|[/?][^\s])|(?<=[\p{L}\p{N}_-]\.)[\t\n\r]+(?=[\p{L}\p{N}_-])/gu;
-const COUPE = new RegExp(String.raw`\b(?:https?:|www\.)${SUITE}*(?:[\t\n\r]+${SUITE}+)+`, "giu");
-const recoller = (t: string) => t.replace(COUPE, (x) => x.replace(COUPURES, ""));
+const DEBUT = /(?<![\p{L}\p{M}\p{N}_-])(?:https?:\/*|www\.)/giu;
+const BLANC = /[\s<>"'`]/u;
+const HOTE_COMPLET = /[^.]\.[^.]/u;
+const ETIQUETTE_SEULE = /^[\p{L}\p{M}\p{N}_-]$/u;
+
+function recolles(t: string): string[] {
+  const vus: string[] = [];
+  DEBUT.lastIndex = 0;
+  for (let m = DEBUT.exec(t); m; m = DEBUT.exec(t)) {
+    let i = m.index + m[0].length;
+    let lien = m[0];
+    let hote = m[0].toLowerCase().startsWith("www.") ? "www." : "";
+    let avant = true;
+    let recolle = false;
+    while (i < t.length) {
+      const c = t[i];
+      if (c === "\t" || c === "\n" || c === "\r") {
+        let j = i;
+        while (j < t.length && (t[j] === "\t" || t[j] === "\n" || t[j] === "\r")) j++;
+        const s = t[j] ?? "";
+        if (!avant || !s || BLANC.test(s)) break;
+        if (HOTE_COMPLET.test(hote) && !"@:./?#".includes(s) && (hote.endsWith(".") || !ETIQUETTE_SEULE.test(s))) break;
+        recolle = true;
+        i = j;
+        continue;
+      }
+      if (BLANC.test(c)) break;
+      lien += c;
+      if (avant) {
+        if ("/?#".includes(c)) avant = false;
+        else hote = c === "@" ? "" : hote + c;
+      }
+      i++;
+    }
+    if (recolle) vus.push(lien);
+    DEBUT.lastIndex = Math.max(i, m.index + 1);
+  }
+  return vus;
+}
 
 /** Un lien trouvé sans protocole ni « www. » : son domaine de premier niveau n'est pas une extension de fichier. */
 const pasUnFichier = (brut: string) => /^(?:https?:|www\.)/i.test(brut) || !EXTENSIONS.has(premierNiveau(brut));
@@ -180,8 +227,8 @@ export function liens(texte: string, hotesSeuls = false): string[] {
     const n = premierNiveau(x);
     return !TOUT_ASIATIQUE.test(n) || estDomaine(n);
   });
-  const recollee = recoller(premiere);
-  const troisieme = recollee === premiere ? [] : [...recollee.matchAll(LIEN)].map((x) => x[0]).filter((x) => estDomaine(premierNiveau(x)));
+  // La troisième lecture ne garde qu'un lien sur un vrai domaine de premier niveau.
+  const troisieme = recolles(premiere).flatMap((t) => [...t.matchAll(LIEN)].map((x) => x[0])).filter((x) => estDomaine(premierNiveau(x)));
   const vus = [...lire(premiere, false), ...seconde, ...troisieme].map(formeLien);
   return [...new Set(vus.filter((x): x is string => !!x))];
 }

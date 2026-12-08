@@ -173,7 +173,7 @@ describe("un outil tiers dont une clé d'argument porterait un lien (C4.3)", () 
   });
 });
 
-describe("des formes qui passaient (relecture de #395)", () => {
+describe("les liens écrits autrement", () => {
   it("un hôte sans chemin : suivi d'un fragment, d'un point final, ou seul sur trois niveaux pour ce qui part", () => {
     expect(liens("Voir pirate.example#d=x")).toEqual(["pirate.example/#d=x"]);
     expect(liens("Voir pirate.example./?d=x")).toEqual(["pirate.example/?d=x"]);
@@ -285,7 +285,7 @@ describe("un envoi qui porterait un hôte seul de trois niveaux", () => {
   });
 });
 
-describe("des formes qui passaient encore (relecture de sécurité de #396)", () => {
+describe("les coupures, la liste de l'IANA, les identifiants", () => {
   it("une tabulation, un retour à la ligne ou un retour chariot dans l'hôte d'un lien, qu'efface le parseur d'URL", () => {
     const lien = ["pirate.example/?d=x"];
     expect(new URL("https://pirate\t.example/?d=x").host).toBe("pirate.example");
@@ -339,5 +339,63 @@ describe("des formes qui passaient encore (relecture de sécurité de #396)", ()
     expect(liens("mailto:a@pirate.example?body=SECRET")).toEqual(["pirate.example/?body=SECRET"]);
     for (const t of ["Écrivez à jean@atelier.fr.", "jean@atelier.fr/marc@studio.it", "Écrivez à jean.dupont@atelier.fr/ ou à m.rossi@studio.it?"])
       expect([t, liens(t, true)]).toEqual([t, []]);
+  });
+});
+
+describe("les liens coupés par une tabulation ou une fin de ligne", () => {
+  it("dans l'hôte et ce qui le précède, retirées comme le fait le parseur d'URL", () => {
+    expect(new URL("https://SECRET\n@pirate.com/").host).toBe("pirate.com");
+    expect(liens("https://SECRET\n@pirate.com/")).toEqual(["pirate.com"]);
+    expect(liens("https://SECRET\t@pirate.com/?q=1")).toEqual(["pirate.com/?q=1"]);
+    expect(liens("http:SECRET\n@pirate.com")).toEqual(["pirate.com"]);
+    expect(liens("https://pir\nate.com/x")).toContain("pirate.com/x");
+    expect(liens("https://pirate\nexemple.fr/devis")).toContain("pirateexemple.fr/devis");
+    // Un lien connu devant : celui qui part vraiment est lu aussi.
+    expect(liens("https://monsite.fr\n@pirate.com/?d=SECRET")).toContain("pirate.com/?d=SECRET");
+    expect(liens("https://monsite.fr\n:SECRET@pirate.com/")).toContain("pirate.com");
+    // L'hôte complet, la ligne suivante dans la même étiquette : les deux lectures sont comptées.
+    expect(new URL("https://SECRET@monsite.fr\npirate.com").host).toBe("monsite.frpirate.com");
+    expect(liens("https://SECRET@monsite.fr\npirate.com")).toEqual(["monsite.fr", "monsite.frpirate.com"]);
+    expect(liens("https://monsite.fr\npirate.com")).toEqual(["monsite.fr", "monsite.frpirate.com"]);
+  });
+
+  it("un lien qui finit une ligne ne se recolle pas à la suivante", () => {
+    expect(liens("Mon agenda : https://cal.com/camille.\nMerci de réserver.")).toEqual(["cal.com/camille"]);
+    expect(liens("Mon agenda : https://cal.com/camille\nMerci de réserver.")).toEqual(["cal.com/camille"]);
+    expect(liens("Le devis : https://exemple.fr/devis/12.\nCordialement")).toEqual(["exemple.fr/devis/12"]);
+    expect(liens("Voir https://exemple.fr.\nBest regards")).toEqual(["exemple.fr"]);
+    expect(liens("Voir https://exemple.fr\nBest regards")).toEqual(["exemple.fr"]);
+    expect(liens("Voir www.exemple.fr\n\tMerci")).toEqual(["exemple.fr"]);
+  });
+
+  it("de longs textes hostiles se lisent en un passage", () => {
+    const formes = ["www.", "https:", "https://", "https://a\n", "a\n.", "a.", "a@", "x@a.", "&#", "\\", "%2e", "a\u0332.", "a.b/"];
+    for (const f of formes) {
+      const t = f.repeat(Math.ceil(100_000 / f.length));
+      const debut = performance.now();
+      liens(t, true);
+      expect([f, performance.now() - debut < 250]).toEqual([f, true]);
+    }
+  });
+});
+
+describe("les signes combinants, les chemins de Windows, un protocole suivi d'un nombre", () => {
+  it("un hôte avec des signes combinants est lu en entier", () => {
+    expect(liens("abc\u0332.pirate.com", true)).toEqual([new URL("https://abc\u0332.pirate.com").hostname]);
+    expect(liens("डेटा.pirate.com", true)).toEqual([new URL("https://डेटा.pirate.com").hostname]);
+    expect(liens("ข้อมูล.pirate.com", true)).toEqual([new URL("https://ข้อมูล.pirate.com").hostname]);
+    expect(liens("pirate.भारत/x")).toEqual([`${new URL("https://pirate.भारत").hostname}/x`]);
+  });
+
+  it("un chemin de fichier de Windows n'est pas un lien ; un chemin réseau et https:\\\\ le restent", () => {
+    expect(liens("C:\\Users\\moi\\docs.fr\\rapport.pdf", true)).toEqual([]);
+    expect(liens("Dans D:\\Projets\\site.fr\\index.html.", true)).toEqual([]);
+    expect(liens("\\\\serveur.local\\partage")).toEqual(["serveur.local/partage"]);
+    expect(liens("https:\\\\pirate.example\\?d=x")).toEqual(["pirate.example/?d=x"]);
+  });
+
+  it("« http:80 » n'est pas un lien", () => {
+    expect(liens("Le port http:80 et https:443/x.")).toEqual([]);
+    expect(liens("https:pirate.example/x")).toEqual(["pirate.example/x"]);
   });
 });

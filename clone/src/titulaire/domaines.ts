@@ -4,8 +4,7 @@
 // ramené à cette forme par le parseur d'URL avant d'être cherché ici.
 //
 // Sert aux sorties bornées (bornes.ts) : un hôte seul n'est un lien que sur un vrai domaine, et un nom de fichier n'est écarté
-// que si son extension n'en est pas un. À recopier quand l'IANA en ajoute : un domaine qui manque ici laisserait passer un hôte
-// seul sur ce domaine, ou un hôte en chinois, japonais ou coréen écrit avec des points de ces écritures.
+// que si son extension n'en est pas un. À recopier quand l'IANA en ajoute.
 
 const LISTE =
   "aaa aarp abb abbott abbvie abc able abogado abudhabi ac academy accenture accountant accountants aco actor ad ads " +
