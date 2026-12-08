@@ -6,6 +6,10 @@ Ce fichier vit hors du dépôt, sur la machine de Thomas. Chaque session de la b
 
 Les écrans de la toile que Julien déclare finis, dans l'ordre à migrer. Vide : la boucle ne migre rien.
 
+## Mise en ligne vérifiée (rempli par Julien ou Thomas)
+
+La date à laquelle tous les écrans migrés sont en ligne et essayés. Vide : le nettoyage (N1) attend. Pour rejouer N1 ensuite, effacer son issue et relancer la boucle.
+
 ## Tâches
 
 | Tâche | Issue | Branche | PR | Note |
@@ -18,12 +22,13 @@ Les écrans de la toile que Julien déclare finis, dans l'ordre à migrer. Vide 
 | G2 | | | | |
 | G3 | | | | |
 | M0 | | | | |
+| N1 | | | | |
 | F1 | | | | |
 | F2 | | | | |
 | F3 | | | | |
 | F4 | | | | |
 
-Les écrans de la migration (M1, M2…) s'ajoutent ici, une ligne chacun, quand M0 est fait.
+Les écrans de la migration (M1, M2…) s'ajoutent ici, une ligne chacun, quand M0 est fait, avant N1.
 
 ## En cours
 

@@ -49,9 +49,11 @@ Une tâche bloquée ou en attente ne retient pas les suivantes, sauf si « aprè
 
 La toile est dans `docs/maquettes/logiciel/` (lire son `README.md`). Elle fait foi. Les textes visibles sont ceux de la toile, recopiés au signe près, jamais réécrits ; un texte qui manque dans la toile est noté dans l'état, pas inventé.
 
-**M0. Le relevé.** Pour chaque planche des pages « Maquette », « Pièces », « Connexion » et « Onboarding », dire si l'écran existe dans `console/src/app/clone/` et ce qui diffère : structure, états, textes, routes du clone dont il a besoin. Rendre `docs/maquettes/logiciel/RELEVE.md`, un tableau trié du plus petit écart au plus grand. Fusion permise (document seul).
+**M0. Le relevé.** Pour chaque planche des pages « Maquette », « Pièces », « Connexion » et « Onboarding », dire si l'écran existe dans `console/src/app/clone/` et ce qui diffère : structure, états, textes, routes du clone dont il a besoin. Rendre `docs/maquettes/logiciel/RELEVE.md`, un tableau trié du plus petit écart au plus grand. Y joindre la liste de ce qui existe dans `console/src/app/clone/` sans planche dans la toile : elle sert au nettoyage (N1). Fusion permise (document seul).
 
 **M1 à Mn. La migration**, après M0, un écran par PR, dans l'ordre écrit par Julien à la rubrique « Ordre de migration » de l'état. Si la rubrique est vide, ne rien migrer et passer au bloc F. Pour chaque écran : seulement des fichiers de `console/` ; les composants existants avant d'en créer ; clair et Graphite ; ordinateur et téléphone quand la toile a les deux ; les règles de `console/` déjà en place (contours d'un point d'écran, couleurs pleines, bouton d'action à droite, aucune phrase explicative ajoutée). Une route du clone qui manque : bloquée, « route à demander à Julien », avec sa forme attendue. Avant la PR : relecture du code, puis une revue de finition par un sous-agent neuf qui compare l'écran rendu à la planche et rend PASS ou HOLD avec ses écarts. Fusion permise si la PR ne touche que `console/`, CI verte, revue PASS.
+
+**N1. Le nettoyage**, la dernière tâche du bloc. Quand la toile est installée, il ne reste rien de ce qu'il y avait avant. Deux conditions, lues dans l'état : chaque écran de l'« Ordre de migration » a l'issue « fusionnée », et la rubrique « Mise en ligne vérifiée » porte une date. Sinon : bloquée, « attend la mise en ligne », et rien n'est supprimé. Les conditions remplies, la session retire de `console/` tout ce que les écrans de la toile ne servent plus : anciens écrans et leurs routes, composants, styles et variables (le rouge des anciens boutons compris), images, textes, essais de ces écrans, dépendances devenues inutiles. Chaque suppression a sa preuve, une recherche qui ne trouve plus aucun appel ; un doute, le fichier reste et il est noté. Après : build, essais et vérification des types verts, et chaque écran de la toile rouvert en local. La PR donne la liste de ce qui part, celle de ce qui reste avec la raison, et les routes du clone que plus rien n'appelle (à retirer par Julien, hors de cette PR). Rien hors de `console/`, aucune donnée, rien en production. Relecture du code et revue de finition. Issue : prête, attend Thomas.
 
 ### Bloc F, la fiabilité
 
@@ -65,7 +67,7 @@ La toile est dans `docs/maquettes/logiciel/` (lire son `README.md`). Elle fait f
 
 ## Hors boucle, avec Julien
 
-Ces étapes demandent une décision ou un compte réel ; la boucle ne les lance pas : ouvrir le relais en mode essai pour un titulaire de test, rejouer W1 à W5 et les applications à clé sur de vrais comptes, passer Stripe en réel, les écrans de 26.8 quand ils sont dessinés, l'audit d'avant la bêta.
+Ces étapes demandent une décision ou un compte réel ; la boucle ne les lance pas : ouvrir le relais en mode essai pour un titulaire de test, rejouer W1 à W5 et les applications à clé sur de vrais comptes, passer Stripe en réel, les écrans de 26.8 quand ils sont dessinés, l'audit d'avant la bêta, la mise en ligne des écrans migrés et, après N1, la suppression des anciennes versions déployées.
 
 ## La fin
 
