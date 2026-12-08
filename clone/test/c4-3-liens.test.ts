@@ -370,7 +370,7 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
     expect(liens("Voir www.exemple.fr\n\tMerci")).toEqual(["exemple.fr"]);
   });
 
-  it("de longs textes hostiles se lisent en un passage", () => {
+  it("de longs textes hostiles se lisent en un passage", { timeout: 60_000 }, () => {
     const formes = [
       "www.", "https:", "https://", "https://a\n", "a\n.", "a.", "a@", "x@a.", "&#", "\\", "%2e", "a\u0332.", "a.b/",
       "www.a\n!", "https:a\n.", "https://a.co\n@", "https:// @a.co\n", "https://a'@", "https:\n", "https://[", "https://a.co:\n",
@@ -379,17 +379,26 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
       ("www." + "\u0301".repeat(1500) + ".").repeat(63) + "q/", ("www." + "0".repeat(1500) + ".").repeat(63) + "q/",
       "https://x|", "https:https://a.co/?", "&sol;@a.co/", "https://a.co/?x\ny", "https://com#\n",
     ];
-    for (const f of formes) {
-      const t = f.repeat(Math.ceil(100_000 / f.length));
-      const debut = performance.now();
-      liens(t, true);
-      expect([f, performance.now() - debut < 250]).toEqual([f, true]);
-    }
+    // La durée d'une machine de CI varie trop pour un plafond serré : on compare 25 Ko et 100 Ko. Une lecture
+    // linéaire prend environ quatre fois plus, une lecture quadratique seize fois plus. Le plafond large reste.
+    const duree = (t: string) => {
+      let meilleure = Infinity;
+      for (let i = 0; i < 2; i++) {
+        const debut = performance.now();
+        liens(t, true);
+        meilleure = Math.min(meilleure, performance.now() - debut);
+      }
+      return meilleure;
+    };
+    const lineaire = (nom: string, texte: (taille: number) => string) => {
+      const petit = duree(texte(25_000));
+      const grand = duree(texte(100_000));
+      expect([nom, grand < 2000, grand < 8 * petit + 100]).toEqual([nom, true, true]);
+    };
+    for (const f of formes) lineaire(f, (taille) => f.repeat(Math.ceil(taille / f.length)));
     // Un seul début de lien suivi d'un très long hôte ou d'un très long port, coupés à chaque caractère.
-    for (const t of ["https://" + ".\n".repeat(50_000), "https://" + "a\n".repeat(50_000), "https://a" + ":\n".repeat(50_000)]) {
-      const debut = performance.now();
-      liens(t, true);
-      expect([t.slice(0, 12), performance.now() - debut < 250]).toEqual([t.slice(0, 12), true]);
+    for (const [debut, motif] of [["https://", ".\n"], ["https://", "a\n"], ["https://a", ":\n"]]) {
+      lineaire(debut + motif, (taille) => debut + motif.repeat(taille / 2));
     }
   });
 });
