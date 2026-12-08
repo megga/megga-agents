@@ -890,7 +890,9 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     # entier ne brûle que trois lignées n'est plus dit ici : porte/test/recopie.test.js le tient (lignee_neuve est faux sans
     # écriture en cours), avec porte/test/migration.test.js et porte/test/restauration.test.js.
     courante = b.harnais("etat", "GET")["lignee"]
-    ouvert = b.harnais("migrer?genre=retour")
+    # Au moins la lignée ouverte par la restauration : le retour ne repart jamais d'une lignée d'avant elle.
+    assert courante >= ouverte["cible"], (courante, ouverte)
+    ouvert =b.harnais("migrer?genre=retour")
     assert ouvert.get("lignee") == courante, ouvert  # ouvert sur la lignée en vigueur, jamais refusé en silence
     code, retour_s = b.service_migration(neon.url)
     assert code == 0
