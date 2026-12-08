@@ -534,7 +534,7 @@ export async function retourOutils(m: Magasin, code: string, etat: string): Prom
  * Un serveur branché : sa liste gardée et figée (son empreinte), un outil par ligne, et leurs vecteurs planifiés. Une liste
  * coupée à 1 000 outils compte son écart (un nombre seulement).
  */
-async function inscrire(m: Magasin, c: ServeurCatalogue, lue: { outils: OutilTiers[]; ecart?: number }, connexion: string | null): Promise<{ outils: number }> {
+async function inscrire(m: Magasin, c: ServeurCatalogue, lue: { outils: OutilTiers[]; ecart?: number; version?: string }, connexion: string | null): Promise<{ outils: number }> {
   const { gardes, ecart } = garder(c.id, c, lue);
   const e = await empreinte(gardes);
   m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le, connexion_c) VALUES (?, ?, ?, 'actif', ?, '[]', ?, ?, ?)", c.id, c.nom, c.url, e, Date.now(), Date.now(), connexion);
@@ -1190,19 +1190,22 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
     throw new Error("plafond d'outils tiers atteint ce mois-ci");
   }
   // La liste entière relue (jusqu'à 1 000 outils) et comparée par son empreinte : un seul outil changé met le serveur en
-  // pause. L'épinglage d'une version chez le fournisseur de connexions, qui éviterait de relire, reste à vérifier (26.0).
+  // pause. L'appel part à la version de cette liste (sous-lot 26.0b), celle que le sas vient de juger, jamais à une plus
+  // récente arrivée entre-temps : passée telle quelle, rien n'est gardé, chaque appel relit la liste.
   const lue = await listeDe(m, s, c);
   const { gardes } = garder(id, c, lue);
   const importants = importantsDe(lue.outils, gardes);
   const e2 = await empreinte(gardes);
   if ((await comparerRelue(m, s, c, gardes, importants, e2)) === "pause") throw new Error("outil tiers en pause : il a changé, il attend votre accord");
+  // Une application du fournisseur de connexions relue sans version : l'appel part sans, comme avant ; compté, jamais bloqué.
+  if (c.composio && !lue.version) m.compter("tiers_version_absente");
   // Cet appel a été décidé sur le genre gardé ; s'il est devenu plus strict, il ne part pas, et le suivant est décidé sur le
   // nouveau.
   if (gardeDe(m, modele)?.genre !== o.genre) throw new Error("outil tiers : ses règles ont changé, à redemander");
   // Compté seulement pour un appel parti : rendu, ou resté sans réponse (il a pu se faire).
   let r;
   try {
-    r = await executer(m, s, c, o, envoyes(o, e));
+    r = await executer(m, s, c, o, envoyes(o, e), lue.version);
   } catch (x) {
     if ((x as Error).message.startsWith("incertain")) m.poser(mois, faits + 1);
     throw x;
@@ -1309,30 +1312,48 @@ async function applicationPerdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Pro
 }
 
 /** La liste d'outils d'un serveur, par son transport : MCP (avec son jeton) ou Composio ; et son écart au-delà de 1 000. */
-async function listeDe(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<{ outils: OutilTiers[]; ecart?: number }> {
+async function listeDe(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<{ outils: OutilTiers[]; ecart?: number; version?: string }> {
   if (c.cle) return m.env.RELAIS.outilsApplication({ application: c.id.slice(CLE.length) });
   if (c.composio) return m.env.RELAIS.outilsComposio({ toolkit: applicationDe(c) });
   return avecJeton(m, l, c, (jeton) => m.env.RELAIS.listerOutilsTiers({ url: c.url, jeton }));
 }
 
-/** Un appel d'outil, par son transport. */
-async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>): Promise<ReponseTiers> {
+/** Un appel d'outil, par son transport ; pour une application du fournisseur de connexions, à la version de la liste relue. */
+async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, version?: string): Promise<ReponseTiers> {
   if (c.cle) return executerCle(m, l, c, o, args);
   if (!c.composio) return avecJeton(m, l, c, (jeton) => m.env.RELAIS.appelerOutilTiers({ url: c.url, jeton, outil: o.nom, arguments: args }));
   const compte = await compteDe(m, l);
   if (!compte) return applicationPerdue(m, l, c);
   try {
-    return await m.env.RELAIS.appelerComposio({ outil: o.nom, utilisateur: utilisateurComposio(m), compte, arguments: args });
+    return await m.env.RELAIS.appelerComposio({ outil: o.nom, utilisateur: utilisateurComposio(m), compte, arguments: args, ...(version ? { version } : {}) });
   } catch (x) {
     const message = (x as Error).message;
     if (message === "application : connexion à refaire") return applicationPerdue(m, l, c);
-    // Introuvable ou refusé : le compte a peut-être disparu chez Composio. Relu : parti ou plus actif, il est à rebrancher.
-    if (message === "outil tiers inconnu" || message === "application : accès refusé") {
+    // Le compte d'un autre titulaire : oublié ici, jamais retiré chez le fournisseur (il n'est pas à ce titulaire), et
+    // l'application à rebrancher, comme un compte perdu.
+    if (message === "application : compte étranger") return compteEtranger(m, l, c, x);
+    // Disparu, introuvable ou refusé : le compte a peut-être disparu chez le fournisseur. Relu : parti ou plus actif, il est à
+    // rebrancher ; relu actif mais à un autre titulaire, il est traité comme un compte étranger.
+    if (message === "application : compte introuvable" || message === "outil tiers inconnu" || message === "application : accès refusé") {
       const v = await m.env.RELAIS.compteComposio({ compte }).catch((y: Error) => (y.message === "application : connexion refusée" ? null : undefined));
+      if (v && v.utilisateur && v.utilisateur !== utilisateurComposio(m)) return compteEtranger(m, l, c, x);
       if (v === null || (v && v.statut !== "ACTIVE")) return applicationPerdue(m, l, c);
     }
     throw x;
   }
+}
+
+/**
+ * Le compte d'un autre titulaire : oublié ici, jamais retiré chez le fournisseur (il n'est pas à ce titulaire), et
+ * l'application à rebrancher, comme un compte perdu. Seulement si la connexion est encore celle de l'appel : un
+ * rebranchement fait pendant l'appel n'est jamais effacé par sa réponse.
+ */
+async function compteEtranger(m: Magasin, l: Ligne, c: ServeurCatalogue, x: unknown): Promise<never> {
+  const maintenant = ligne(m, l.id);
+  if (!maintenant || maintenant.connexion_c !== l.connexion_c) throw x;
+  m.compter("composio_compte_etranger");
+  m.sql("UPDATE serveurs SET connexion_c = NULL WHERE id = ? AND connexion_c IS ?", l.id, l.connexion_c);
+  return applicationPerdue(m, l, c);
 }
 
 /**
@@ -1447,10 +1468,9 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
   let garde = false;
   try {
     const v = await m.env.RELAIS.compteComposio({ compte: a.compte });
-    // Le compte d'un autre est refusé. Un compte qui ne nomme pas son utilisateur ne peut pas être refusé pour cela : la
-    // référence de l'API (v3.1, lue le 01.12.2026) dit ce champ abandonné à cette lecture, et le refuser couperait toute
-    // connexion. Il est compté (composio_sans_utilisateur) ; la preuve du propriétaire viendra d'ailleurs (relecture du plan
-    // 26, F5 : le relais qui vérifie lui-même à qui est le compte).
+    // Le compte d'un autre est refusé. L'API rend son utilisateur à cette lecture (v3.1, relevé du 08.12.2026, contre la
+    // référence lue le 01.12.2026 qui le disait abandonné). Un compte qui ne le nomme pas n'est pas refusé pour autant : il
+    // est compté (composio_sans_utilisateur), et un tel compte n'est jamais retiré au rebranchement, seulement oublié.
     if (!v.utilisateur) m.compter("composio_sans_utilisateur");
     if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || (v.utilisateur && v.utilisateur !== utilisateurComposio(m))) throw new Error("application : connexion refusée");
     const id = `${COMPOSIO}${a.slug}`;
@@ -1461,8 +1481,14 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
       const ancien = await compteDe(m, l);
       m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente && !l.ajouts ? "pause" : "actif", Date.now(), id);
       garde = true;
-      // L'ancien compte retiré chez Composio (au mieux) : ses jetons n'y restent pas.
-      if (ancien && ancien !== a.compte) await supprimerCompte(m, ancien);
+      // L'ancien compte retiré chez le fournisseur (au mieux) : ses jetons n'y restent pas. Il vient de nos liens, vérifié à
+      // son retour : il est à ce titulaire, et une panne de lecture ne le rend pas étranger. Seul un compte relu à un autre
+      // utilisateur est oublié ici, jamais retiré.
+      if (ancien && ancien !== a.compte) {
+        const u = await m.env.RELAIS.compteComposio({ compte: ancien }).then((x) => x.utilisateur, () => undefined);
+        if (u && u !== utilisateurComposio(m)) m.compter("composio_ancien_oublie");
+        else await supprimerCompte(m, ancien);
+      }
       return { outils: nombreDe(m, id) };
     }
     const r = await inscrire(m, { id, nom: a.nom, url: `composio:${a.slug}`, composio: true }, await m.env.RELAIS.outilsComposio({ toolkit: a.slug }), connexion);

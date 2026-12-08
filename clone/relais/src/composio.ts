@@ -28,6 +28,14 @@ const SLUG = /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
 const COMPTE = /^ca_[A-Za-z0-9_-]{1,100}$/;
 const UTILISATEUR = /^u_[A-Za-z0-9_-]{8,64}$/;
+/** La version d'une application (« 20261208_00 ») : une pour tous ses outils. « latest » n'en est pas une (toute casse) : elle
+ * suivrait la plus récente, jamais celle que le sas a jugée. */
+const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
+const versionValide = (v: unknown): v is string => typeof v === "string" && VERSION.test(v) && v.toLowerCase() !== "latest";
+
+/** Le type d'une application, en liste blanche : absent ou « api » (toute casse). Un serveur MCP chez lui (« mcp ») ou un type
+ * inconnu reste hors du lancement : jamais proposé, jamais branché. */
+const typeAccepte = (t: unknown) => t === undefined || t === null || (typeof t === "string" && t.toLowerCase() === "api");
 
 type Corps = Record<string, unknown>;
 
@@ -73,8 +81,10 @@ export async function applicationsComposio(env: EnvComposio, d: { recherche?: st
   return {
     // Jamais son logo : l'instance donne sa copie sur notre domaine (sous-lot 26.1). Ses propres applications et son nom dans
     // un nom ou une description sont écartés ou masqués par l'instance, à la sortie (tiers.ts, applications).
+    // Seules les applications de type « api » (ou sans type) sont proposées (typeAccepte) : l'API ne filtre pas ce type
+    // (aucun paramètre pour lui), elles sont triées ici, à la lecture.
     applications: items
-      .filter((x) => typeof x.slug === "string" && SLUG.test(x.slug))
+      .filter((x) => typeof x.slug === "string" && SLUG.test(x.slug) && typeAccepte(x.toolkit_type))
       .map((x) => {
         const meta = (x.meta ?? {}) as Corps;
         return {
@@ -99,6 +109,8 @@ export async function lienComposio(env: EnvComposio, d: { toolkit: string; utili
   if (t.statut === 401) throw new Error("application : clé de MEGGA refusée");
   if (t.statut === 404) throw new Error("application inconnue");
   if (t.statut !== 200) throw new Error(`application : service indisponible (${t.statut})`);
+  // Une application d'un autre type que « api » (un serveur MCP chez lui, un type inconnu) : jamais branchée.
+  if (!typeAccepte(t.c.toolkit_type)) throw new Error("application : connexion non prise en charge");
   const gerees = Array.isArray(t.c.composio_managed_auth_schemes) ? t.c.composio_managed_auth_schemes : [];
   if (!gerees.length) throw new Error("application : connexion non prise en charge");
   const liste = await composio(env, "GET", `/auth_configs?${new URLSearchParams({ toolkit_slug: d.toolkit, is_composio_managed: "true", limit: "20" })}`);
@@ -144,7 +156,7 @@ export async function supprimerCompteComposio(env: EnvComposio, d: { compte: str
  * Les outils d'une application. Les indications de Composio (lecture seule, destructif) sont rendues comme des annotations :
  * l'instance n'en fait une lecture que si Composio dit « lecture seule » et rien de destructif (choix de Julien du 25.11.2026).
  */
-export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number }> {
+export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number; version?: string }> {
   if (!SLUG.test(d.toolkit)) throw new Error("demande invalide");
   // Toute la liste, page par page (cinq au plus), dans l'ordre de leur nom, 1 000 au plus (sous-lot 26.2) : la même liste donne
   // la même empreinte, quel que soit l'ordre où Composio la rend. Au-delà, les 1 000 premiers par leur nom ; l'écart est rendu
@@ -164,9 +176,18 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
   const outils: OutilTiers[] = [];
   const items = lus.filter((x) => typeof x.slug === "string").sort((a, b) => ((a.slug as string) < (b.slug as string) ? -1 : 1));
   let ecart = curseur ? 1 : 0;
-  for (const x of items) {
-    // Un outil qui porte son nom (ses outils à lui) est écarté par l'instance (tiers.ts, garder), qui décide de tout.
-    if (typeof x.slug !== "string" || !OUTIL.test(x.slug) || x.is_deprecated === true) continue;
+  // La version de l'application (sous-lot 26.0b) : une seule pour tous ses outils. Elle part avec la liste jusqu'à l'instance,
+  // qui la garde avec l'empreinte et la renvoie à chaque appel : l'outil exécuté est celui que le sas a jugé. Une liste
+  // incohérente (plusieurs versions, ou des outils sans elle à côté d'outils qui l'ont, souvent une version publiée pendant
+  // la lecture) : refusée comme une panne passagère, jamais une liste amputée qui mettrait l'application en pause. Aucune
+  // version nulle part : rien n'est épinglé, comme avant.
+  const versionDe = (x: Corps) => (versionValide(x.version) ? x.version : "");
+  // Un outil qui porte son nom (ses outils à lui) est écarté par l'instance (tiers.ts, garder), qui décide de tout.
+  const valides = items.filter((x) => OUTIL.test(x.slug as string) && x.is_deprecated !== true);
+  const versions = [...new Set(valides.map(versionDe))];
+  if (versions.length > 1) throw new Error("application : service indisponible (versions mêlées)");
+  const version = versions[0] ?? "";
+  for (const x of valides) {
     const tags = Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === "string") : [];
     const schema = x.input_parameters && typeof x.input_parameters === "object" && !Array.isArray(x.input_parameters) ? (x.input_parameters as Corps) : { type: "object" };
     if (outils.length >= OUTILS_MAX) {
@@ -177,7 +198,7 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
     // d'autre n'en est supposé (elle ne choisit que les outils montrés d'abord).
     const important = tags.some((t) => t.toLowerCase() === "important") || x.important === true || x.is_important === true;
     outils.push({
-      nom: x.slug,
+      nom: x.slug as string,
       // Brute : le sas de l'instance (genre, plancher) la lit telle quelle ; le masque ne joue qu'à la sortie (sous-lot 26.1).
       description: texte(x.description, 2000),
       schema,
@@ -189,16 +210,17 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
       ...(important ? { important: true } : {}),
     });
   }
-  return { outils, ...(ecart ? { ecart } : {}) };
+  return { outils, ...(ecart ? { ecart } : {}), ...(version ? { version } : {}) };
 }
 
 /** Appeler un outil, au nom du titulaire opaque, par son compte branché ; le résultat en texte, borné. */
-export async function appelerComposio(env: EnvComposio, d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
+export async function appelerComposio(env: EnvComposio, d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string }): Promise<ReponseTiers> {
   if (!OUTIL.test(d.outil) || !UTILISATEUR.test(d.utilisateur) || !COMPTE.test(d.compte) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
+  if (d.version !== undefined && !versionValide(d.version)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
   let r: { statut: number; c: Corps; illisible?: true };
   try {
-    r = await composio(env, "POST", `/tools/execute/${d.outil}`, { user_id: d.utilisateur, connected_account_id: d.compte, arguments: d.arguments }, DELAI_APPEL);
+    r = await composio(env, "POST", `/tools/execute/${d.outil}`, { user_id: d.utilisateur, connected_account_id: d.compte, arguments: d.arguments, ...(d.version ? { version: d.version } : {}) }, DELAI_APPEL);
   } catch (x) {
     // Parti sans réponse : il a pu se faire. Le modèle ne le refait pas.
     if ((x as Error).message === "application : service injoignable") throw new Error("incertain : l'application n'a pas répondu");
@@ -207,7 +229,21 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
   const { statut, c } = r;
   // Sans réponse, illisible, ou une panne chez l'éditeur pendant l'appel (500, 502) : il a pu se faire.
   if (statut === 408 || statut === 500 || statut === 502 || (statut === 200 && r.illisible)) throw new Error("incertain : l'application n'a pas répondu");
-  // Un compte qui n'est plus actif (retiré chez l'éditeur, expiré) : à rebrancher.
+  // L'erreur nommée dans le corps d'abord (son slug, son code), le statut ensuite : un même 404 dit un compte disparu ou un
+  // outil inconnu.
+  if (statut !== 200) {
+    const e = (c.error && typeof c.error === "object" ? c.error : {}) as Corps;
+    const slug = typeof e.slug === "string" ? e.slug : "";
+    const code = Number(e.code);
+    // Un compte désactivé (1824) ou encore en cours de connexion (1706) : à rebrancher.
+    if (slug === "ActionExecute_ConnectedAccountInactive" || code === 1824 || code === 1706) throw new Error("application : connexion à refaire");
+    // Un compte disparu (1810) : l'instance le relit avant de le dire perdu.
+    if (slug === "ActionExecute_ConnectedAccountNotFound" || code === 1810) throw new Error("application : compte introuvable");
+    // Un compte qui n'est pas à ce titulaire (1812) : jamais une panne ; l'instance l'oublie sans le retirer.
+    if (code === 1812) throw new Error("application : compte étranger");
+    if (slug === "Tool_ToolNotFound") throw new Error("outil tiers inconnu");
+  }
+  // Un corps sans erreur nommée : le statut. Un compte qui n'est plus actif (retiré chez l'éditeur, expiré) : à rebrancher.
   if (statut === 422) throw new Error("application : connexion à refaire");
   if (statut === 404 || statut === 410) throw new Error("outil tiers inconnu");
   // 401 : la clé de MEGGA, pas le titulaire ; 403 : un accès que son compte n'a pas.

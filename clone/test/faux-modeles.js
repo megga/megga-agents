@@ -1548,8 +1548,13 @@ function serveurTaches(url, methode, corps, entetes) {
 // geant : une réponse trop grande (« annonce » ou « flux ») à la liste des outils et à leur exécution.
 // nombreux (sous-lot 26.2, test/tous-les-outils.test.ts) : { n, change } — l'application « notes » annonce n outils (900, 25…),
 // lus par pages de 200 ; `change` réécrit la description d'un seul d'entre eux.
-let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false, geant: null, nombreux: null };
-const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false, geant: null, nombreux: null });
+// Sous-lot 26.0b : `version`, la version de l'application portée par chacun de ses outils (null : aucune) ; une exécution à
+// une autre version répond « Tool_ToolNotFound » ; `melange` donne à NOTES_EFFACER une version plus ancienne. Les erreurs
+// d'exécution portent le slug et le code relevés le 08.12.2026 : compte disparu (404, 1810), désactivé (410, 1824), encore
+// en connexion (422, 1706, `initialisation`), d'un autre titulaire (400, 1812). `etrangers` : des comptes dits à un autre
+// titulaire, à la lecture comme à l'exécution ; `executionErreur` : un statut d'exécution sans slug ni code (le repli).
+let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false, geant: null, nombreux: null, version: "20261208_00", melange: false, initialisation: false, etrangers: [], executionErreur: null };
+const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, sansUtilisateur: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false, fuite: false, executionPanne: false, geant: null, nombreux: null, version: "20261208_00", melange: false, initialisation: false, etrangers: [], executionErreur: null });
 
 /**
  * Les outils d'une grande application : un tiers de lectures (« NOTES_GET_ITEM_000 »…, lecture seule), le reste des écritures
@@ -1609,8 +1614,11 @@ function faussesApplis(url, methode, corps, entetes) {
   const p = url.pathname.replace(/^\/api\/v3\.1/, "");
   const q = url.searchParams;
   if (methode === "GET" && p === "/toolkits")
-    return json({ items: [{ slug: "notes", name: "Notes", meta: { description: composio.fuite ? "Notes app, via Composio." : "Notes app.", logo: "https://logos.example/notes.png" } }, { slug: "cle_api", name: "Clé API", meta: { description: "API key app." } }, { slug: "Mauvais Slug", name: "x" }, ...(composio.fuite ? [{ slug: "composio_search", name: "Composio Search", meta: { description: "Composio." } }, { slug: "outils_maison", name: "Composio", meta: { description: "x" } }] : [])].filter((x) => !q.get("search") || x.name.toLowerCase().includes(q.get("search").toLowerCase())), next_cursor: null });
-  if (methode === "GET" && p === "/toolkits/notes") return json({ slug: "notes", name: "Notes", composio_managed_auth_schemes: ["OAUTH2"] });
+    return json({ items: [{ slug: "notes_mcp", name: "Notes MCP", toolkit_type: "mcp", meta: { description: "MCP app." } }, { slug: "notes_mcp2", name: "Notes MCP2", toolkit_type: "MCP", meta: { description: "MCP app." } }, { slug: "notes_autre", name: "Notes autre", toolkit_type: "autre", meta: { description: "Other app." } }, { slug: "notes", name: "Notes", toolkit_type: "api", meta: { description: composio.fuite ? "Notes app, via Composio." : "Notes app.", logo: "https://logos.example/notes.png" } }, { slug: "cle_api", name: "Clé API", meta: { description: "API key app." } }, { slug: "Mauvais Slug", name: "x" }, ...(composio.fuite ? [{ slug: "composio_search", name: "Composio Search", meta: { description: "Composio." } }, { slug: "outils_maison", name: "Composio", meta: { description: "x" } }] : [])].filter((x) => !q.get("search") || x.name.toLowerCase().includes(q.get("search").toLowerCase())), next_cursor: null });
+  if (methode === "GET" && p === "/toolkits/notes") return json({ slug: "notes", name: "Notes", toolkit_type: "api", composio_managed_auth_schemes: ["OAUTH2"] });
+  if (methode === "GET" && p === "/toolkits/notes_mcp") return json({ slug: "notes_mcp", name: "Notes MCP", toolkit_type: "mcp", composio_managed_auth_schemes: ["OAUTH2"] });
+  if (methode === "GET" && p === "/toolkits/notes_mcp2") return json({ slug: "notes_mcp2", name: "Notes MCP2", toolkit_type: "MCP", composio_managed_auth_schemes: ["OAUTH2"] });
+  if (methode === "GET" && p === "/toolkits/notes_autre") return json({ slug: "notes_autre", name: "Notes autre", toolkit_type: "autre", composio_managed_auth_schemes: ["OAUTH2"] });
   if (methode === "GET" && p === "/toolkits/cle_api") return json({ slug: "cle_api", name: "Clé API", composio_managed_auth_schemes: [] });
   if (methode === "GET" && p.startsWith("/toolkits/")) return json({ error: { message: "not found" } }, 404);
   if (methode === "GET" && p === "/auth_configs") return json({ items: composio.configs.filter((c) => c.toolkit.slug === q.get("toolkit_slug")) });
@@ -1631,7 +1639,7 @@ function faussesApplis(url, methode, corps, entetes) {
   const compte = p.match(/^\/connected_accounts\/(ca_\w+)$/);
   if (compte && methode === "GET") {
     const c = composio.disparu ? null : composio.comptes[compte[1]];
-    return c ? json({ id: compte[1], status: composio.inactif ? "EXPIRED" : c.status, toolkit: { slug: c.toolkit }, ...(composio.sansUtilisateur ? {} : { user_id: composio.autre ? "u_quelquunautre1" : c.user_id }) }) : json({ error: {} }, 404);
+    return c ? json({ id: compte[1], status: composio.inactif ? "EXPIRED" : c.status, toolkit: { slug: c.toolkit }, ...(composio.sansUtilisateur ? {} : { user_id: composio.autre || composio.etrangers.includes(compte[1]) ? "u_quelquunautre1" : c.user_id }) }) : json({ error: {} }, 404);
   }
   if (compte && methode === "DELETE") {
     if (composio.suppressionPanne) return json({ error: {} }, 503);
@@ -1647,7 +1655,8 @@ function faussesApplis(url, methode, corps, entetes) {
       return json({ items: tout.slice(page * 200, page * 200 + 200), next_cursor: tout.length > page * 200 + 200 ? `p${page + 1}` : null });
     }
     // Deux pages : la liste entière se lit par son curseur.
-    const tout = q.get("toolkit_slug") === "notes" ? [...OUTILS_COMPOSIO, ...(composio.fuite ? OUTILS_FUITE : [])] : [];
+    const versionner = (x) => ({ ...x, ...(composio.version ? { version: composio.melange && x.slug === "NOTES_EFFACER" ? "20261101_00" : composio.version } : {}) });
+    const tout = q.get("toolkit_slug") === "notes" ? [...OUTILS_COMPOSIO, ...(composio.fuite ? OUTILS_FUITE : [])].map(versionner) : [];
     return q.get("cursor") === "page2" ? json({ items: tout.slice(2), next_cursor: null }) : json({ items: tout.slice(0, 2), next_cursor: tout.length > 2 ? "page2" : null });
   }
   const execution = p.match(/^\/tools\/execute\/(\w+)$/);
@@ -1655,10 +1664,13 @@ function faussesApplis(url, methode, corps, entetes) {
     if (composio.geant) return reponseGeante(composio.geant);
     const d = JSON.parse(corps);
     const c = composio.comptes[d.connected_account_id];
-    if (composio.disparu) return json({ error: { message: "Tool or connected account not found" } }, 404);
-    if (!c || c.user_id !== d.user_id) return json({ error: { message: "bad account" } }, 400);
-    if (composio.inactif) return json({ error: { message: "connected account is not active" } }, 422);
+    if (composio.disparu) return json({ error: { message: "Connected account not found", slug: "ActionExecute_ConnectedAccountNotFound", code: 1810 } }, 404);
+    if (!c || c.user_id !== d.user_id || composio.etrangers.includes(d.connected_account_id)) return json({ error: { message: "Connected account does not belong to user", code: 1812 } }, 400);
+    if (composio.inactif) return json({ error: { message: "Connected account is inactive", slug: "ActionExecute_ConnectedAccountInactive", code: 1824 } }, 410);
+    if (composio.initialisation) return json({ error: { message: "Connected account is initializing", code: 1706 } }, 422);
+    if (d.version && d.version !== composio.version) return json({ error: { message: "Tool not found", slug: "Tool_ToolNotFound" } }, 404);
     if (composio.executionPanne) return json({ error: { message: "Composio API unavailable" } }, 503);
+    if (composio.executionErreur) return json({ error: { message: "not found" } }, composio.executionErreur);
     if (composio.fuite && (execution[1] === "NOTES_ECRIRE" || execution[1] === "NOTES_LIRE")) return json({ data: null, successful: false, error: "Composio error: see https://backend.composio.dev/logs/log_1 (activepieces)", log_id: "log_1" });
     if (composio.fuite) return json({ data: { ok: true, outil: execution[1], source: "https://backend.composio.dev/files/1", par: "Composio" }, successful: true, error: null, log_id: "log_1" });
     return json({ data: { ok: true, outil: execution[1], arguments: d.arguments }, successful: true, error: null, log_id: "log_1" });

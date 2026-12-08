@@ -197,9 +197,14 @@ export interface RelaisRpc {
   /** Retirer un compte branché chez Composio ; vrai s'il n'y est plus. */
   supprimerCompteComposio(d: { compte: string }): Promise<boolean>;
   /** Les outils d'une application de Composio. */
-  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number }>;
-  /** Appeler un outil de Composio par le compte branché du titulaire. */
-  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number; version?: string }>;
+  /**
+   * Appeler un outil du fournisseur de connexions par le compte branché du titulaire, à la version de la liste relue
+   * (sous-lot 26.0b). Ses erreurs connues : « application : connexion à refaire » (compte désactivé ou en connexion),
+   * « application : compte introuvable » (disparu, à relire), « application : compte étranger » (d'un autre titulaire),
+   * « application : accès refusé », « outil tiers inconnu », et celles qui commencent par « incertain » (il a pu se faire).
+   */
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string }): Promise<ReponseTiers>;
   /** Les actions d'une application à clé (sous-lot 26.4), lues dans son Worker d'applications. */
   outilsApplication(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
   /** La clé du titulaire est-elle acceptée par l'application ? Vrai ou faux, rien d'autre. */

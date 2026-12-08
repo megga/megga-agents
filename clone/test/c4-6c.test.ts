@@ -205,8 +205,11 @@ describe("aucun accès laissé chez Composio", () => {
     const { jeton } = await inscrire("c46c-disparu@exemple.fr");
     await (await brancherNotes(jeton)).retour();
     await regler({ disparu: true });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
     expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "a_rebrancher" });
+    // Relu avant d'être dit perdu (sous-lot 26.0b) : la lecture du compte suit l'exécution.
+    expect((await chezComposio()).some((x) => x.methode === "GET" && /\/connected_accounts\/ca_\w+$/.test(x.chemin))).toBe(true);
   });
 
   it("chaque appel parti compte dans le plafond du mois", async () => {
@@ -313,5 +316,141 @@ describe("la lecture bornée du relais (sous-lot 26.0b)", () => {
     // Une réponse ordinaire passe.
     await regler({ geant: null });
     expect((await dans(titulaire, async (m) => m.env.RELAIS.outilsComposio({ toolkit: "notes" }))).outils.length).toBeGreaterThan(0);
+  });
+});
+
+describe("le fournisseur de connexions, tel que relevé le 08.12.2026 (sous-lot 26.0b)", () => {
+  it("une application d'un autre type que « api » (un serveur MCP chez lui, « MCP », un type inconnu) : ni proposée, ni branchée", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-mcp@exemple.fr");
+    const cat = await dans(titulaire, async (m) => m.env.RELAIS.applicationsComposio({ recherche: "notes" }));
+    expect(cat.applications.map((a) => a.slug)).toEqual(["notes"]);
+    for (const slug of ["notes_mcp", "notes_mcp2", "notes_autre"])
+      expect(await appel("/applications", jeton, { slug })).toMatchObject({ statut: 400, corps: { erreur: "application : connexion non prise en charge" } });
+    expect((await chezComposio()).some((x) => x.chemin.endsWith("/connected_accounts/link"))).toBe(false);
+  });
+
+  it("une erreur d'exécution lue par son slug ou son code, avant le statut ; un corps sans eux : le statut", async () => {
+    const { titulaire } = await inscrire("c46c-erreurs@exemple.fr");
+    const compte = await dans(titulaire, async (m) => (await m.env.RELAIS.lienComposio({ toolkit: "notes", utilisateur: "u_essaierreurs1", etat: "e".repeat(32) })).compte);
+    const executer = (d: { utilisateur?: string; outil?: string; version?: string } = {}) =>
+      dans(titulaire, async (m) =>
+        m.env.RELAIS.appelerComposio({ outil: d.outil ?? "NOTES_LIRE", utilisateur: d.utilisateur ?? "u_essaierreurs1", compte, arguments: {}, ...(d.version ? { version: d.version } : {}) }).then(
+          () => "",
+          (e: Error) => e.message,
+        ),
+      );
+    expect(await executer()).toBe("");
+    await regler({ inactif: true });
+    expect(await executer()).toBe("application : connexion à refaire");
+    await regler({ inactif: false, initialisation: true });
+    expect(await executer()).toBe("application : connexion à refaire");
+    // Disparu : l'instance le relit avant de le dire perdu.
+    await regler({ initialisation: false, disparu: true });
+    expect(await executer()).toBe("application : compte introuvable");
+    await regler({ disparu: false });
+    // Le compte d'un autre titulaire : jamais une panne.
+    expect(await executer({ utilisateur: "u_quelquunautre1" })).toBe("application : compte étranger");
+    // Une version inconnue : l'outil est inconnu.
+    expect(await executer({ version: "20251201_00" })).toBe("outil tiers inconnu");
+    // Une version mal formée, ou « latest » (toute casse), ne part pas.
+    for (const version of ["../x", "latest", "LATEST", "Latest"]) expect(await executer({ version })).toBe("demande invalide");
+    // Un 404 ou un 410 sans slug ni code : l'outil est inconnu.
+    for (const executionErreur of [404, 410]) {
+      await regler({ executionErreur });
+      expect(await executer()).toBe("outil tiers inconnu");
+    }
+    await regler({ executionErreur: null });
+    // Un corps sans slug ni code : le repli sur le statut.
+    await regler({ executionPanne: true });
+    expect(await executer()).toBe("application : service indisponible (503)");
+  });
+
+  it("la version de la liste relue part avec l'appel ; une nouvelle, aux mêmes outils, part avec le suivant ; rien n'est gardé", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-version@exemple.fr");
+    await (await brancherNotes(jeton)).retour();
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+    const envoyee = async () => JSON.parse((await chezComposio()).filter((x) => x.chemin.endsWith("/tools/execute/NOTES_LIRE")).at(-1)!.corps).version;
+    expect(await envoyee()).toBe("20261208_00");
+    // Une version nouvelle, mêmes outils : ni pause, la nouvelle envoyée (le faux refuse toute autre version).
+    await regler({ version: "20261215_00" });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+    expect(await envoyee()).toBe("20261215_00");
+    expect(await dans(titulaire, async (m) => m.compte("SELECT count(*) AS n FROM reglages WHERE cle LIKE 'tiers_version%'"))).toBe(0);
+    expect(await dans(titulaire, async (m) => m.compte("SELECT count(*) AS n FROM compteurs WHERE nom = 'tiers_version_absente'"))).toBe(0);
+  });
+
+  it("sans version chez le fournisseur, ou « latest » : l'appel part sans, compté une fois par appel, jamais bloqué", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-sans-version@exemple.fr");
+    await regler({ version: null });
+    await (await brancherNotes(jeton)).retour();
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+    const absentes = () => dans(titulaire, async (m) => m.compte("SELECT valeur AS n FROM compteurs WHERE nom = 'tiers_version_absente'"));
+    expect(await absentes()).toBe(1);
+    await regler({ version: "latest" });
+    expect((await dans(titulaire, async (m) => m.env.RELAIS.outilsComposio({ toolkit: "notes" }))).version).toBeUndefined();
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+    expect(await absentes()).toBe(2);
+    for (const x of (await chezComposio()).filter((x) => x.chemin.endsWith("/tools/execute/NOTES_LIRE"))) expect(JSON.parse(x.corps)).not.toHaveProperty("version");
+  });
+
+  it("le compte d'un autre titulaire (1812) : à rebrancher, oublié ici, jamais retiré chez le fournisseur, compté", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-etranger@exemple.fr");
+    const b = await brancherNotes(jeton);
+    await b.retour();
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await regler({ etrangers: [b.compte] });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "a_rebrancher" });
+    expect(await dans(titulaire, async (m) => m.compte("SELECT valeur AS n FROM compteurs WHERE nom = 'composio_compte_etranger'"))).toBe(1);
+    expect(await dans(titulaire, async (m) => m.compte("SELECT count(*) AS n FROM serveurs WHERE id = 'c-notes' AND connexion_c IS NULL"))).toBe(1);
+    // Rebranché, puis le clone effacé : jamais un retrait de ce compte.
+    await regler({ etrangers: [] });
+    expect((await (await brancherNotes(jeton)).retour()).corps).toEqual({ outils: 3 });
+    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => (o as unknown as { effacer: () => Promise<Json> }).effacer());
+    expect((await chezComposio()).some((x) => x.methode === "DELETE" && x.chemin.endsWith(`/connected_accounts/${b.compte}`))).toBe(false);
+  });
+
+  it("rebranché, l'ancien compte : retiré s'il est relu à ce titulaire, seulement oublié s'il est à un autre", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-ancien@exemple.fr");
+    const premier = await brancherNotes(jeton);
+    await premier.retour();
+    await regler({ inactif: true });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
+    await regler({ inactif: false, etrangers: [premier.compte] });
+    expect((await (await brancherNotes(jeton)).retour()).corps).toEqual({ outils: 3 });
+    expect((await chezComposio()).some((x) => x.methode === "DELETE" && x.chemin.endsWith(`/connected_accounts/${premier.compte}`))).toBe(false);
+    expect(await dans(titulaire, async (m) => m.compte("SELECT valeur AS n FROM compteurs WHERE nom = 'composio_ancien_oublie'"))).toBe(1);
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+  });
+
+  it("rebranché, l'ancien compte relu sans utilisateur : retiré, il vient de nos liens", async () => {
+    const { jeton } = await inscrire("c46c-ancien-muet@exemple.fr");
+    const premier = await brancherNotes(jeton);
+    await premier.retour();
+    await regler({ inactif: true });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
+    await regler({ inactif: false, sansUtilisateur: true });
+    expect((await (await brancherNotes(jeton)).retour()).corps).toEqual({ outils: 3 });
+    expect((await chezComposio()).some((x) => x.methode === "DELETE" && x.chemin.endsWith(`/connected_accounts/${premier.compte}`))).toBe(true);
+  });
+
+  it("un refus relu sur un compte actif mais à un autre titulaire : traité comme un compte étranger, jamais retiré", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-relu-autre@exemple.fr");
+    const b = await brancherNotes(jeton);
+    await b.retour();
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await regler({ autre: true, executionErreur: 404 });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "a_rebrancher" });
+    expect(await dans(titulaire, async (m) => m.compte("SELECT valeur AS n FROM compteurs WHERE nom = 'composio_compte_etranger'"))).toBe(1);
+    expect((await chezComposio()).some((x) => x.methode === "DELETE")).toBe(false);
+  });
+
+  it("une liste à plusieurs versions : refusée comme une panne passagère, jamais amputée", async () => {
+    const { titulaire } = await inscrire("c46c-melange@exemple.fr");
+    await regler({ melange: true });
+    await expect(dans(titulaire, async (m) => m.env.RELAIS.outilsComposio({ toolkit: "notes" }))).rejects.toThrow("application : service indisponible (versions mêlées)");
   });
 });
