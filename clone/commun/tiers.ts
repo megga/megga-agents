@@ -142,8 +142,13 @@ export interface JetonsOutils {
   expire: number;
 }
 
-/** La réponse d'un appel : le texte rendu par le serveur, et s'il dit avoir échoué. */
+/**
+ * La réponse d'un appel : le texte rendu par le serveur, et s'il dit avoir échoué. `tronque` : le relais l'a coupé à sa borne ;
+ * `secret` : le relais y a trouvé un secret, et n'en rend rien (relais/src/borne.ts, W5).
+ */
 export interface ReponseTiers {
   texte: string;
   erreur: boolean;
+  tronque?: boolean;
+  secret?: boolean;
 }

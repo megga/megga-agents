@@ -5,6 +5,7 @@
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { nommeFournisseur } from "../../commun/fournisseur";
+import { reponseBornee } from "./borne";
 import { lireBorne } from "./mcp";
 
 export interface EnvComposio {
@@ -18,7 +19,6 @@ export interface EnvComposio {
 const DELAI = 20_000;
 /** Un outil peut agir longtemps chez l'éditeur : au-delà, l'appel est dit incertain, jamais refait. */
 const DELAI_APPEL = 60_000;
-const TEXTE_MAX = 20_000;
 /** Les outils gardés d'une application, au plus (sous-lot 26.2) : toute sa liste, cinq pages de 200. */
 export const OUTILS_MAX = 1000;
 
@@ -254,28 +254,8 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
   // Brut : les données du titulaire ne sont jamais réécrites ; l'instance masque seulement le texte d'une erreur (sous-lot 26.1).
   // Seul le message interne du fournisseur sur l'exécution est retiré (W3, choix de Julien du 08.12.2026) : il n'est pas une
   // donnée du titulaire et n'entre jamais dans une consigne.
-  const t = erreur ? texte(typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? ""), TEXTE_MAX) : borneLisible(JSON.stringify(sansMessageInterne(c.data ?? null)));
-  return { texte: t, erreur };
-}
-
-/**
- * Une réponse plus longue que TEXTE_MAX (W5, choix de Julien du 08.12.2026) : jamais coupée sans le dire. Elle devient un JSON
- * valide, `{"tronque":true,"debut":"<son début>"}`, d'au plus TEXTE_MAX signes : le modèle qui la lit sait que la liste est
- * incomplète. Le début est compté échappé (un guillemet ou une barre oblique inverse en prend deux), et jamais coupé au milieu
- * d'une paire de substitution.
- */
-const ENVELOPPE = JSON.stringify({ tronque: true, debut: "" }).length;
-export function borneLisible(s: string, max = TEXTE_MAX): string {
-  if (s.length <= max) return s;
-  let n = 0;
-  for (let cout = 0; n < s.length; n++) {
-    const x = s.charCodeAt(n);
-    const c = x === 34 || x === 92 ? 2 : 1;
-    if (ENVELOPPE + cout + c > max) break;
-    cout += c;
-  }
-  if (n > 0 && s.charCodeAt(n - 1) >= 0xd800 && s.charCodeAt(n - 1) <= 0xdbff) n--;
-  return JSON.stringify({ tronque: true, debut: s.slice(0, n) });
+  // Les secrets cherchés sur le texte entier, puis la borne, dite par un drapeau (relais/src/borne.ts).
+  return reponseBornee(erreur ? (typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? "")) : JSON.stringify(sansMessageInterne(c.data ?? null)), erreur);
 }
 
 /**

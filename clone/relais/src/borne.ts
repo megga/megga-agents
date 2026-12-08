@@ -1,0 +1,37 @@
+// La borne des réponses d'outils tiers (W5, seconde relecture, choix de Julien du 08.12.2026) : commune aux trois voies du relais
+// (serveur MCP, fournisseur de connexions, application à clé). Les secrets sont cherchés sur la réponse entière, avant toute
+// coupe : un secret à cheval sur la borne ne passe pas à moitié. La coupe se dit par un drapeau à part (`tronque`), jamais dans
+// le texte, que les données pourraient contrefaire.
+
+import type { ReponseTiers } from "../../commun/tiers";
+import { contientSecret } from "../../src/titulaire/secrets";
+
+export const TEXTE_MAX = 20_000;
+/** Le recul au plus, pour couper sur une virgule, une espace ou un retour à la ligne plutôt qu'au milieu d'une valeur. */
+const RECUL = 2_000;
+
+const haute = (x: number) => x >= 0xd800 && x <= 0xdbff;
+
+/**
+ * Un texte borné à `max` signes : tel quel s'il tient ; sinon coupé à la dernière virgule, espace ou retour à la ligne des
+ * RECUL derniers signes, ou, sans eux, à la borne, jamais au milieu d'une paire de substitution.
+ */
+export function couper(s: string, max = TEXTE_MAX): { texte: string; tronque: boolean } {
+  if (s.length <= max) return { texte: s, tronque: false };
+  let n = max;
+  const sep = Math.max(s.lastIndexOf(",", n - 1), s.lastIndexOf(" ", n - 1), s.lastIndexOf("\n", n - 1));
+  if (sep > 0 && sep >= n - RECUL) n = sep;
+  else if (haute(s.charCodeAt(n - 1))) n--;
+  return { texte: s.slice(0, n), tronque: true };
+}
+
+/**
+ * La réponse rendue à l'instance : un secret dans le texte entier (tel quel, ou ramené à ses formes simples comme l'instance le
+ * lit), et rien n'en part, seulement le drapeau `secret` (l'instance la remplace comme un secret trouvé chez elle) ; sinon le
+ * texte borné, avec `tronque` s'il a été coupé.
+ */
+export function reponseBornee(texte: string, erreur: boolean, max = TEXTE_MAX): ReponseTiers {
+  if (contientSecret(texte) || contientSecret(texte.normalize("NFKC"))) return { texte: "", erreur, secret: true };
+  const c = couper(texte, max);
+  return { texte: c.texte, erreur, ...(c.tronque ? { tronque: true } : {}) };
+}

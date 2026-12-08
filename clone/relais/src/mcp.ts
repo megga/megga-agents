@@ -4,13 +4,13 @@
 // des nombres.
 
 import { CATALOGUE, CATALOGUE_ESSAI, type OutilTiers, type ReponseTiers } from "../../commun/tiers";
+import { reponseBornee } from "./borne";
 
 const DELAI = 15_000;
 /** Une réponse plus grande est refusée : un serveur ne remplit pas la mémoire du relais. */
 const REPONSE_MAX = 1_000_000;
 /** Les outils gardés d'un serveur, au plus (sous-lot 26.2), comme pour une application. */
 const OUTILS_MAX = 1000;
-const TEXTE_MAX = 20_000;
 const VERSION_MCP = "2025-06-18";
 
 /**
@@ -226,9 +226,10 @@ export async function appelerOutilTiers(d: { url: string; jeton?: string; outil:
   await s.ouvrir();
   const r = (await s.demander("tools/call", { name: d.outil, arguments: d.arguments })) as { content?: unknown[]; isError?: unknown; structuredContent?: unknown };
   // Seulement le texte : ni image, ni lien vers une ressource, ni fichier.
+  // Les textes entiers (la réponse est déjà bornée à REPONSE_MAX), puis les secrets et la borne, dite par un drapeau (borne.ts).
   const textes = (Array.isArray(r?.content) ? r.content : [])
-    .map((c) => (c && typeof c === "object" && (c as { type?: unknown }).type === "text" ? texteBorne((c as { text?: unknown }).text, TEXTE_MAX) : ""))
+    .map((c) => (c && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string" ? ((c as { text: string }).text) : ""))
     .filter(Boolean);
-  if (!textes.length && r?.structuredContent && typeof r.structuredContent === "object") textes.push(JSON.stringify(r.structuredContent).slice(0, TEXTE_MAX));
-  return { texte: textes.join("\n").slice(0, TEXTE_MAX), erreur: r?.isError === true };
+  if (!textes.length && r?.structuredContent && typeof r.structuredContent === "object") textes.push(JSON.stringify(r.structuredContent));
+  return reponseBornee(textes.join("\n"), r?.isError === true);
 }
