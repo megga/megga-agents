@@ -156,13 +156,15 @@ const INVISIBLES = /(?![\t\n\v\f\r\u0085])[\p{Cf}\p{Cc}\p{Variation_Selector}\u0
 /**
  * Les entités HTML qu'un lecteur de mail affiche comme leur caractère : numériques (décimales, hexadécimales, autant de zéros
  * en tête qu'on veut, le point-virgule final facultatif, comme le lit un navigateur) et les nommées qui écrivent un lien
- * (« https&colon;//pirate&period;example »), le coupent (« &Tab; », « &NewLine; ») ou l'arrêtent (« &lt; », « &quot; »).
+ * (« https&colon;//pirate&period;example »), le coupent (« &Tab; », « &NewLine; »), l'arrêtent (« &lt; », « &quot; ») ou
+ * le précèdent (« &rpar; », « &verbar; », « &ast; » ; « &tilde; » est le petit tilde, pas « ~ »).
  */
-const ENTITES = /&#(?:[xX]0*([0-9a-fA-F]{1,6})|0*(\d{1,7}));?|&(amp|colon|period|sol|bsol|quest|equals|num|lowbar|percnt|commat|plus|comma|semi|hyphen|dash|nbsp|lt|gt|quot|apos|Tab|NewLine);?/g;
+const ENTITES = /&#(?:[xX]0*([0-9a-fA-F]{1,6})|0*(\d{1,7}));?|&(amp|colon|period|sol|bsol|quest|equals|num|lowbar|percnt|commat|plus|comma|semi|hyphen|dash|nbsp|lt|gt|quot|apos|Tab|NewLine|lpar|rpar|lsqb|rsqb|lbrack|rbrack|verbar|vert|VerticalLine|ast|midast|tilde);?/g;
 const NOMMEES: Record<string, string> = {
   amp: "&", colon: ":", period: ".", sol: "/", bsol: "\\", quest: "?", equals: "=", num: "#", lowbar: "_", percnt: "%",
   commat: "@", plus: "+", comma: ",", semi: ";", hyphen: "-", dash: "-", nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'",
-  Tab: "\t", NewLine: "\n",
+  Tab: "\t", NewLine: "\n", lpar: "(", rpar: ")", lsqb: "[", rsqb: "]", lbrack: "[", rbrack: "]", verbar: "|", vert: "|",
+  VerticalLine: "|", ast: "*", midast: "*", tilde: "\u02DC",
 };
 function sansEntites(t: string): string {
   return t.replace(ENTITES, (x, hexa?: string, decimal?: string, nom?: string) => {
@@ -261,7 +263,7 @@ const COUPE = "[\\t\\n\\r]*";
 /** Un mot que des coupures peuvent séparer, lettre à lettre. */
 const coupable = (x: string) => [...x].map((c) => `${c}${COUPE}`).join("");
 const DEBUT = new RegExp(
-  String.raw`(?<![\p{L}\p{M}\p{N}_-])(?:(?:${coupable("http")}(?:s${COUPE})?|${coupable("ftp")}|${coupable("ws")}(?:s${COUPE})?):[\t\n\r/\\]*|(?<www>www\.))` +
+  String.raw`(?:(?<![\p{L}\p{M}\p{N}_-])|(?<=(?:^|[^\p{L}\p{M}\p{N}_-])_+))(?:(?:${coupable("http")}(?:s${COUPE})?|${coupable("ftp")}|${coupable("ws")}(?:s${COUPE})?):[\t\n\r/\\]*|(?<www>www\.))` +
     String.raw`|(?<autre>:(?<=[a-z0-9+.-]${COUPE}:)${COUPE}\/${COUPE}\/)` +
     String.raw`|(?<barres>[/\\](?<=(?:^|[\s"'=(<,;{|])[/\\])${COUPE}[/\\])`,
   "giu",
@@ -294,7 +296,7 @@ function atteignable(lien: string): boolean {
   return estDomaine(h.replace(/\.$/, "").split(".").pop() ?? "");
 }
 
-function parcours(t: string, atteint: (lien: string) => boolean): string[] {
+function parcours(t: string, atteint: (lien: string) => boolean, destinees?: Destinee[]): string[] {
   const n = t.length;
   // Les tables, de droite à gauche : prochaine coupure, prochain arrêt, prochain « / ? # », prochain « ? # », prochain « : »,
   // prochain « ] », prochain caractère hors coupure, prochain signe qui fait compter un chemin recollé ; de gauche à droite,
@@ -498,31 +500,44 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
       lire(s, p, separateur, colle ? 1 : http ? 0 : 4, colle ? mot[s] : s, s + deux + 1, true);
     }
   }
-  destinations();
+  if (destinees) destinations(destinees);
   return vus;
 
   /**
-   * Les destinations, une passe à part. Un début de lien qui suit « ) », « ( », « , », « ] » ou « | » (des blancs entre
-   * deux ou non) est aussi lu comme la destination d'un lien Markdown ou d'un « url() » de CSS : jusqu'à la première « ) »
-   * sans sa « ( », au plus jusqu'au premier arrêt et jusqu'au début suivant de cette sorte. Même dans un lien déjà relevé :
+   * Les destinations, une passe à part. Un début de lien qui suit « ) », « ( », « , », « ] », « | », « * », « ~ » ou « _ »
+   * (des blancs entre deux ou non, ou une barre inverse, celle d'une échappée CSS comme « \\68ttps:// ») est aussi lu comme
+   * la destination d'un lien Markdown ou d'un « url() » de CSS : jusqu'à la première « ) » sans sa « ( », au plus jusqu'au
+   * premier arrêt et jusqu'au début suivant de cette sorte. Même dans un lien déjà relevé :
    * « [a](https://atelier.fr/devis)[b](https://autre.example/x) » mène aussi à autre.example, ce que le lien entier, lu
    * comme le parseur, ne montre pas.
    *
-   * Ce qui en sort s'ajoute aux autres lectures, qui gardent le lien entier : une destination ne fait jamais passer pour
-   * connu ce qui ne l'était pas. Linéaire : chaque destination s'arrête où commence la suivante.
+   * Chaque destination vient avec le lien entier qui la contient (du premier début avant elle jusqu'au premier arrêt) : si
+   * ce lien entier a été donné tel quel, ce qu'il contient l'a été aussi (liensInconnus). Linéaire : chaque destination
+   * s'arrête où commence la suivante.
    */
-  function destinations() {
-    // Chaque début de cette sorte : le caractère qui le précède, son hôte, ses séparateurs.
+  function destinations(destinees: Destinee[]) {
+    // Chaque début de cette sorte : le caractère qui le précède, son hôte, ses séparateurs, le lien entier.
     const avant: number[] = [];
     const hotes: number[] = [];
     const seps: Int32Array[] = [];
+    const entiers: (string | null)[] = [];
+    // Le premier début avant le prochain arrêt, celui du lien entier, et ce lien, lu une fois par arrêt ; au-delà de
+    // LONGUEUR, aucun (un lien tronqué ne vaut pas pour ce qu'il contient).
+    let entier = -1;
+    let texteEntier: string | null = null;
     DEBUT.lastIndex = 0;
     for (let m = DEBUT.exec(t); m; m = DEBUT.exec(t)) {
       const s = m.index;
       DEBUT.lastIndex = s + 1;
       const g = m.groups ?? {};
       const origine = g.www !== undefined || g.barres !== undefined || mot[s] < 0 ? s : mot[s];
-      const d = precedent[origine];
+      if (entier < 0 || arret[entier] !== arret[origine] || entier > origine) {
+        entier = origine;
+        const x = net.slice(place[entier], Math.min(place[arret[entier]], place[entier] + LONGUEUR + 1));
+        texteEntier = x.length > LONGUEUR ? null : x;
+      }
+      let d = precedent[origine];
+      if (d >= 0 && t[d] === "\\") d = precedent[d];
       if (d < 0 || !AVANT_DESTINATION.includes(t[d])) continue;
       let p = s + m[0].length;
       let sep = separateur;
@@ -534,9 +549,20 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
         else if (t[plein[p]] === "/") continue;
         else sep = separateurAutre;
       }
+      // « https:// » est trouvé deux fois, par « https: » et par « :// » : un seul début par hôte.
+      if (hotes.length && hotes[hotes.length - 1] === p) continue;
+      // « // » en texte libre suivi d'une coupure n'ouvre pas d'identifiant sur ce qui suit (comme dans lire).
+      if (g.barres !== undefined && !ouvreAttribut(origine)) {
+        const fin = arret[p];
+        const autorite = Math.min(sep[p], fin);
+        const a = autorite > p ? arobase[autorite - 1] : -1;
+        const direct = autorite < fin && coupure[a + 1] >= autorite;
+        if (a >= p && !direct && coupure[barreLigne[s]] === barreLigne[s]) continue;
+      }
       avant.push(d);
       hotes.push(p);
       seps.push(sep);
+      entiers.push(texteEntier);
     }
     if (!hotes.length) return;
 
@@ -563,16 +589,19 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
       let jusque = fin;
       const b = coupure[autorite];
       if (autorite < fin && b < fin) {
-        vus.push(`https://${h}${borne(autorite, b)}`);
+        destinees.push([`https://${h}${borne(autorite, b)}`, entiers[i]]);
         if (question[autorite] > b && signe[b - 1] >= fin) jusque = b;
       }
-      vus.push(`https://${h}${borne(autorite, jusque)}`);
+      destinees.push([`https://${h}${borne(autorite, jusque)}`, entiers[i]]);
     }
   }
 }
 
+/** Une destination lue par parcours et le lien entier, tel qu'écrit, qui la contient. */
+type Destinee = [lien: string, entier: string | null];
+
 /** Ce qui, juste avant un début de lien, en fait une destination : la fin d'un lien Markdown, une liste CSS, un tableau. */
-const AVANT_DESTINATION = ")(,]|";
+const AVANT_DESTINATION = ")(,]|*~_";
 
 /** Un lien trouvé sans protocole ni « www. » : son domaine de premier niveau n'est pas une extension de fichier. */
 const pasUnFichier = (brut: string) => /^(?:https?:|www\.)/i.test(brut) || !EXTENSIONS.has(premierNiveau(brut));
@@ -581,9 +610,18 @@ const pasUnFichier = (brut: string) => /^(?:https?:|www\.)/i.test(brut) || !EXTE
  * Les liens d'un texte, sous leur forme comparée, sans doublon, des trois lectures réunies, sur le texte lu et sur le texte
  * brut. Avec hotesSeuls, aussi les hôtes seuls de trois niveaux ou plus sur un vrai domaine (pour ce qui part vers
  * d'autres). Le texte d'une action et le contexte du titulaire passent ici tous les deux, avec la même option : la
- * comparaison reste juste (un hôte seul donné couvre ce même hôte).
+ * comparaison reste juste (un hôte seul donné couvre ce même hôte). Les destinations (parcours) en sont, sauf pour le
+ * contexte (lecture) : une destination plus courte que le lien qui la contient ne doit pas devenir un lien donné.
  */
 export function liens(texte: string, hotesSeuls = false): string[] {
+  return lecture(texte, hotesSeuls, true).liens;
+}
+
+/**
+ * Les liens d'un texte (voir liens) ; avec les destinations, aussi, pour chaque lien qui n'est qu'une destination, les
+ * liens entiers qui la contiennent, sous leur forme comparée (null quand l'un d'eux n'est pas lisible).
+ */
+function lecture(texte: string, hotesSeuls: boolean, avecDestinations: boolean): { liens: string[]; dans: Map<string, (string | null)[]> } {
   // Chaque lien n'est lu qu'une fois par le parseur : un texte qui répète un même lien ne le fait pas relire.
   const memoire = new Map<string, boolean>();
   const atteint = (lien: string) => {
@@ -619,8 +657,22 @@ export function liens(texte: string, hotesSeuls = false): string[] {
   const parcourus = new Set(
     [true, false].flatMap((barres) => [lisible(texte, { lecteur: false, barres }), lisible(texte, { brut: true, lecteur: false, barres })]),
   );
-  const vus = [...[...textes].flatMap((t) => lire(t, false)), ...seconde, ...[...parcourus].flatMap((t) => parcours(t, atteint))];
-  return [...new Set([...new Set(vus)].map(formeLien).filter((x): x is string => !!x))];
+  const destinees: Destinee[] = [];
+  const vus = [
+    ...[...textes].flatMap((t) => lire(t, false)), ...seconde,
+    ...[...parcourus].flatMap((t) => parcours(t, atteint, avecDestinations ? destinees : undefined)),
+  ];
+  const formes = new Set([...new Set(vus)].map(formeLien).filter((x): x is string => !!x));
+  const dans = new Map<string, (string | null)[]>();
+  for (const [lien, entier] of destinees) {
+    const f = formeLien(lien);
+    if (!f || formes.has(f)) continue;
+    const e = entier === null ? null : /^(?:https?:|www\.)/i.test(entier) ? formeLien(entier) : formeLien(enLien(entier) ?? "");
+    const deja = dans.get(f);
+    if (deja) deja.push(e);
+    else dans.set(f, [e]);
+  }
+  return { liens: [...formes, ...dans.keys()], dans };
 }
 
 /** L'hôte d'une forme comparée. */
@@ -644,22 +696,25 @@ async function contexte(m: Magasin, demande: string): Promise<{ liens: Set<strin
     const d = a.split("@")[1]?.toLowerCase().trim();
     if (d && !MESSAGERIES.has(d)) domaines.add(d.replace(/^www\./, ""));
   }
-  return { liens: new Set(textes.flatMap((t) => liens(t, true))), domaines };
+  return { liens: new Set(textes.flatMap((t) => lecture(t, true, false).liens)), domaines };
 }
 
 /**
  * Les liens d'une action que le titulaire n'a jamais donnés : ni dans sa demande, ni dans son portrait, ni sur un domaine
  * qui est le sien. Un lien donné vaut aussi pour ce qu'il contient plus loin (« exemple.fr/devis » couvre
- * « exemple.fr/devis/12 »), jamais pour d'autres paramètres.
+ * « exemple.fr/devis/12 »), jamais pour d'autres paramètres. Une destination prise dans un lien donné tel quel l'a été avec
+ * lui (« [x](https://cal.com/camille/a,www.b.fr) » quand « https://cal.com/camille/a,www.b.fr » a été donné).
  */
 export async function liensInconnus(m: Magasin, texte: string, demande: string): Promise<string[]> {
-  const l = liens(texte, true);
+  const { liens: l, dans } = lecture(texte, true, true);
   if (!l.length) return [];
   const c = await contexte(m, demande);
   const connu = (x: string) => {
     const h = hoteDe(x);
     if ([...c.domaines].some((d) => h === d || h.endsWith(`.${d}`))) return true;
     if (c.liens.has(x)) return true;
+    const entiers = dans.get(x);
+    if (entiers?.every((e) => e !== null && c.liens.has(e))) return true;
     // Ce que contient plus loin un lien donné avec un chemin (« cal.com/camille » couvre « cal.com/camille/30min ») ; jamais
     // tout un site donné sans chemin, jamais d'autres paramètres ni un autre fragment.
     if (/[?#]/.test(x)) return false;
