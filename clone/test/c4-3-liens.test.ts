@@ -375,6 +375,9 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
       "www.", "https:", "https://", "https://a\n", "a\n.", "a.", "a@", "x@a.", "&#", "\\", "%2e", "a\u0332.", "a.b/",
       "www.a\n!", "https:a\n.", "https://a.co\n@", "https:// @a.co\n", "https://a'@", "https:\n", "https://[", "https://a.co:\n",
       "www.a.co/\n?www.", "https://x@a.co/\n?https:", "h\nt\nt\np\ns\n:\n", "www.a.co\nwww.b.co\n", "@a.co/https:// ",
+      "www.".repeat(254) + "\u00fc/", "www.\u00e9.".repeat(170) + "q/", "www.\u00e9\n.".repeat(170) + "q/",
+      ("www." + "\u0301".repeat(1500) + ".").repeat(63) + "q/", ("www." + "0".repeat(1500) + ".").repeat(63) + "q/",
+      "https://x|", "https:https://a.co/?", "&sol;@a.co/", "https://a.co/?x\ny", "https://com#\n",
     ];
     for (const f of formes) {
       const t = f.repeat(Math.ceil(100_000 / f.length));
@@ -477,14 +480,100 @@ describe("un lien lu comme le parseur d'URL", () => {
       ["Bonjour,\nVoici le lien : https://cal.com/camille\nMerci de réserver un créneau.\nCamille", ["cal.com/camille"]],
       ["Site : https://atelier-camille.fr\nTél. 06 12 34 56 78\nE-mail : camille@atelier-camille.fr", ["atelier-camille.fr"]],
       ["Le devis : https://exemple.fr/devis/12.\nCordialement,\nCamille", ["exemple.fr/devis/12"]],
-      ["Réservez ici :\nhttps://cal.com/camille?ref=bilan\nÀ bientôt", ["cal.com/camille?ref=bilan"]],
+      // Une requête qui finit la ligne : le parseur la prolonge par la ligne suivante, relevée aussi.
+      ["Réservez ici :\nhttps://cal.com/camille?ref=bilan\nÀ bientôt", ["cal.com/camille?ref=bilan", "cal.com/camille?ref=bilan%C3%80"]],
       ["Lien : https://docs.exemple.fr/document/d/abc/edit\n\nBonne journée", ["docs.exemple.fr/document/d/abc/edit"]],
       ["https://exemple.fr\n\nhttps://autre.fr/page\n", ["exemple.fr", "autre.fr/page"]],
       ["Le site www.exemple.fr\nest en ligne.", ["exemple.fr"]],
       ["Voir 'https://exemple.fr/x' et \"https://autre.fr\".", ["exemple.fr/x", "autre.fr"]],
       ['<a href="https://exemple.fr/x">lien</a>', ["exemple.fr/x"]],
-      ["Voir https://exemple.fr/a/b?x=1#c\r\nMerci", ["exemple.fr/a/b?x=1#c"]],
+      ["Voir https://exemple.fr/a/b?x=1#c\r\nMerci", ["exemple.fr/a/b?x=1#c", "exemple.fr/a/b?x=1#cMerci"]],
       ["Le chemin C:\\Users\\moi\\docs.fr\\rapport.pdf et https://exemple.fr\tvoilà", ["exemple.fr"]],
+    ];
+    for (const [t, attendu] of cas) expect([t, liens(t, true)]).toEqual([t, attendu]);
+  });
+});
+
+describe("un lien lu comme le parseur d'URL, sur le texte brut comme sur le texte lu", () => {
+  /** L'hôte et la suite qu'atteint le parseur, sous la forme comparée. */
+  const parseur = (x: string) => formeLien(x.replace(/[\t\n\r]/g, ""));
+
+  it("une lettre suivie de « :\\ » après une coupure n'ouvre pas un chemin de Windows", () => {
+    for (const t of ["http\ns:\\\\pirate.com\\?d=SECRET", "https:\n//SECRET.pirate.i\no:\\@cal.com/camille"]) {
+      expect(parseur(t)).not.toBeNull();
+      expect(liens(t, true), t).toContain(parseur(t));
+    }
+    expect(parseur("http\ns:\\\\pirate.com\\?d=SECRET")).toBe("pirate.com/?d=SECRET");
+    expect(parseur("https:\n//SECRET.pirate.i\no:\\@cal.com/camille")).toBe("secret.pirate.io/@cal.com/camille");
+  });
+
+  it("le texte tel quel, sans entité décodée ni caractère pleine largeur ramené", () => {
+    const textes = [
+      "https://atelier.fr&sol;@pirate.io/?d=SECRET", "https://atelier.fr&quest;@pirate.io/?d=SECRET", "https://atelier.fr&num;@pirate.io/?d=SECRET",
+      "https://atelier.fr\uFF0F@pirate.io/?d=SECRET", "https://atelier.fr\uFF1F@pirate.io/?d=SECRET", "https://atelier.fr\uFF03@pirate.io/?d=SECRET",
+    ];
+    for (const t of textes) {
+      expect(formeLien(t), t).toBe("pirate.io/?d=SECRET");
+      expect(liens(t, true), t).toContain("pirate.io/?d=SECRET");
+    }
+    expect(new URL("https://cal.com&sol;camille&sol;@SECRET.pirate.io").host).toBe("secret.pirate.io");
+    expect(liens("https://cal.com&sol;camille&sol;@SECRET.pirate.io", true)).toContain("secret.pirate.io");
+    // Une entité qui finit le lien lu : la suite que lit le parseur est relevée.
+    expect(liens("https://cal.com/camille&nbsp;SECRET")).toContain("cal.com/camille&nbsp;SECRET");
+  });
+
+  it("un lien qui commence dans un lien que le parseur ne lit pas, ou qui ne mène nulle part, est lu", () => {
+    const cas: [string, string][] = [
+      ["Voir https://x|https://pirate.com/?d=SECRET", "pirate.com/?d=SECRET"],
+      ["Voir https:https://pirate.io/?d=SECRET", "pirate.io/?d=SECRET"],
+      ["https:/https://pirate.io/x?d=SECRET", "pirate.io/x?d=SECRET"],
+      ["https://:https://pirate.io/x?d=SECRET", "pirate.io/x?d=SECRET"],
+      ["Voir www.https://pirate.io/?d=SECRET", "pirate.io/?d=SECRET"],
+      ["Voir https://com#\nhttps://pir\nate.com/?d=SECRET", "pirate.com/?d=SECRET"],
+    ];
+    for (const [t, lien] of cas) expect(liens(t, true), t).toContain(lien);
+  });
+
+  it("un hôte long à écrire mais court une fois lu par le parseur est relevé ; un hôte trop long pour un nom de domaine ne l'est pas", () => {
+    const t = `https://${"%61".repeat(100)}\n.pirate.io/?d=SECRET`;
+    expect(liens(t)).toContain(parseur(t));
+    expect(parseur(t)).toBe(`${"a".repeat(100)}.pirate.io/?d=SECRET`);
+    const u = `https://${"\u0065\u0301".repeat(200)}\n.pirate.io/?d=SECRET`;
+    expect(liens(u)).toContain(parseur(u));
+  });
+
+  it("une requête ou un fragment sur la ligne : la suite recollée par le parseur compte aussi", () => {
+    const t = "R\u00e9servez : https://cal.com/camille?ref=bilan\nSECRET";
+    expect(parseur(t.slice(t.indexOf("https")))).toBe("cal.com/camille?ref=bilanSECRET");
+    expect(liens(t)).toEqual(["cal.com/camille?ref=bilan", "cal.com/camille?ref=bilanSECRET"]);
+    expect(liens("https://cal.com/camille#bilan\nSECRET")).toContain("cal.com/camille#bilanSECRET");
+  });
+
+  it("0.0.0.0 est un lien ; les autres adresses en 0.x.x.x n'en sont pas", () => {
+    expect(liens("http://0.0.0.0:8080/admin?d=SECRET")).toEqual(["0.0.0.0:8080/admin?d=SECRET"]);
+    expect(liens("http:0.0.0.0:8080/x\n?d=SECRET")).toContain("0.0.0.0:8080/x?d=SECRET");
+    expect(liens("Le port http:80 et https:443/x.")).toEqual([]);
+  });
+
+  it("une adresse IPv6 seule garde son crochet", () => {
+    expect(formeLien("https://[2606:4700::1111]")).toBe("[2606:4700::1111]");
+    expect(formeLien("https://[2606:4700::1111].")).toBe("[2606:4700::1111]");
+    expect(liens("https://[2606:4700::1111]")).toEqual(["[2606:4700::1111]"]);
+    expect(liens("Voir https://[2606:4700::1111].\nMerci")).toEqual(["[2606:4700::1111]"]);
+  });
+
+  it("du texte ordinaire ne donne toujours pas de lien de plus", () => {
+    const cas: [string, string[]][] = [
+      ["Bonjour,\nVoici le lien : https://cal.com/camille\nMerci de r\u00e9server.", ["cal.com/camille"]],
+      ["Le devis : https://exemple.fr/devis/12.\nCordialement", ["exemple.fr/devis/12"]],
+      ["Voir https://exemple.fr (et www.autre.fr).", ["exemple.fr", "autre.fr"]],
+      ["Le serveur tourne sur 0.0.0.0:8080 en local.", []],
+      ["Adresse [2001:db8::1] sans lien.", []],
+      ["Le chemin C:\\Users\\moi\\docs.fr\\rapport.pdf est \u00e0 jour.", []],
+      ["\u4f1a\u8b70\u306f\u660e\u65e5\u3067\u3059\u3002\u53c2\u52a0\u3067\u304d\u307e\u3059\u304b\uFF1F", []],
+      ["Rendez-vous lundi 10h.\nMerci, Camille", []],
+      ["Voir https://www.exemple.fr/page,\nou https://autre.fr.", ["exemple.fr/page", "autre.fr"]],
+      ["Le prix : 12&nbsp;\u20ac, la TVA &amp; les frais.", []],
     ];
     for (const [t, attendu] of cas) expect([t, liens(t, true)]).toEqual([t, attendu]);
   });
