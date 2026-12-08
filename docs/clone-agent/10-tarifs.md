@@ -176,6 +176,15 @@ Avec ces poids, 400 crédits font environ **275 tâches par mois**, soit 9 par j
 - le cache sur la conversation de la tâche, pas seulement sur les consignes ;
 - le jeu « Qui a écrit ça ? » joué avec le léger, pour savoir quand il tient le style (C5).
 
+### Ce que les prix ont changé dans l'architecture
+
+Quatre conséquences tirées de ces coûts le 24.11.2026, avec leur état au 08.12.
+
+1. **Gmail, Google Agenda et Outlook en direct, pas par Composio.** Ce sont les connecteurs qui servent le plus, des milliers d'appels par titulaire et par mois : au prix d'alors, 4 $ les 1 000 appels, ils coûteraient plusieurs dollars par mois à chaque titulaire. Fait : le relais parle lui-même à l'API de Google et à Microsoft Graph (`clone/commun/relais.ts`, `clone/relais/src/microsoft.ts`, « Outlook et son agenda, par Microsoft Graph, sur le modèle de Google »). Composio ne sert plus que pour la longue traîne, par une seule clé de projet où chaque titulaire n'est qu'un identifiant opaque (`clone/relais/src/composio.ts`, lot C4.6c). Reste à faire : le plafond d'appels par offre pour cette longue traîne n'existe pas.
+2. **Le batch pour tout ce qui peut attendre** : l'ingestion, la consolidation de nuit, le choix des exemples de style, à moitié prix. Pas fait : aucun appel au modèle ne part en batch aujourd'hui. C'est la plus grosse économie encore sur la table.
+3. **Le point du jour dans l'app d'abord**, parce qu'un message de modèle sur WhatsApp coûte 0,03 $ par jour et par titulaire. Sans objet pour l'instant : WhatsApp est mis de côté depuis le 22.11.2026 et son coût sort du calcul (voir plus haut). La raison d'origine, réserver ce canal aux offres payantes, est tombée avec l'offre gratuite.
+4. **La voix Flash par défaut** pour les vocaux du quotidien, la voix la plus fidèle pour les messages qui comptent. Pas fait : la voix arrive avec C7.
+
 ### Ce qui est compris dans chaque offre
 
 | Poste | Plus | Pro | Ultra | Calcul |
