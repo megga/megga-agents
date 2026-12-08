@@ -15,7 +15,7 @@ La grille de ce fichier a été adoptée le 29.11.2026 et codée depuis. **La so
 
 Trois points de ce fichier ne sont pas ce que le code fait :
 
-- **L'usage seul, sans abonnement, n'existe pas.** `clone/src/porte/paiement.ts` le refuse (« usage : seulement pour un abonné », 409) : l'usage est une option d'un abonnement payant actif. Le porte-monnaie payé d'avance n'est pas codé. La colonne « à l'usage seul » des tables qui suivent sert de comparaison, et c'est elle qui justifie le prix des crédits ; elle ne décrit aucune offre en vente.
+- **L'usage seul, sans abonnement, n'existe pas.** `clone/src/porte/paiement.ts` le refuse (« usage : seulement pour un abonné », 409) : l'usage est une option réservée à un abonné payant. La porte l'accepte dans les états `actif`, `impaye` et `pause`, jamais pendant l'essai ; l'achat d'un paquet, lui, demande l'état `actif`. Le porte-monnaie payé d'avance n'est pas codé. La colonne « à l'usage seul » des tables qui suivent sert de comparaison, et c'est elle qui justifie le prix des crédits ; elle ne décrit aucune offre en vente.
 - **Les paquets de crédits n'ont pas disparu.** Ils ont été gardés et élargis à 100, 500 et 1 000 crédits (`PAQUETS`), achetés avec la carte enregistrée, sans péremption, à côté de l'usage.
 - **L'essai donne les fonctions de l'offre choisie**, pas celles de Plus : « Essayer Pro » donne la réflexion approfondie. Sa dépense est bornée à 1 $ par jour en modèles et 1 000 mails triés, et un essai par personne se tient par l'empreinte de l'adresse et celle de la carte, gardées même après un effacement, pas par un téléphone vérifié.
 
@@ -54,7 +54,7 @@ Dans toutes les offres : le portrait, la mémoire, les règles, « À valider »
 
 ### Seul, sans abonnement (conçu, pas codé)
 
-Non codé à ce jour : l'usage est réservé à un abonné payant actif (voir plus haut). Ce qui suit est la conception, gardée pour le jour où elle sera reprise.
+Non codé à ce jour : l'usage est réservé à un abonné payant (voir plus haut). Ce qui suit est la conception, gardée pour le jour où elle sera reprise.
 
 Pour qui veut essayer sans s'engager, ou se sert du clone par à-coups. Chaque crédit coûte **8 centimes**. Tout se paie en crédits, puisque rien n'est compris : une tâche, 1 crédit ; le tri, 1 crédit pour 25 mails ; le point du jour, 1 crédit. La consolidation de nuit et la mémoire restent comprises : elles ne tournent que les jours où le clone a travaillé.
 
@@ -287,12 +287,12 @@ Un titulaire déjà abonné garde son prix quand l'offre s'enrichit.
 
 1. `clone/commun/offres.ts` : `plus`, `pro` et `ultra` sont les offres payantes (`PAYANTES`) ; `free` et `local` ne restent que pour les instances nées avant. Les prix au mois et à l'année, le prix du crédit au-delà par offre, les paquets, la tranche de 10, les plafonds de l'usage et le poids `style: 2` y sont.
 2. Le paiement : `clone/src/porte/paiement.ts`, `achats.ts`, `argent.ts`, `stripe.ts` et la migration `0005_paiement.sql` (l'abonnement, l'essai et ses empreintes, les paquets, l'usage prélevé à la tranche).
+3. La console : l'écran des offres avec sa bascule mois ou année (`console/src/app/clone/essai/offres.tsx`), puis « Forfait et crédits » avec l'achat d'un paquet, la bascule « continuer à l'usage » et le plafond du mois (`console/src/app/clone/(logiciel)/reglages/forfait.tsx`, `peutUsage`, `plafondDuMois`), sous 208 lignes d'essais (`console/tests/clone-forfait.test.ts`).
 
 Pas encore fait :
 
-3. **L'usage seul, sans abonnement**, et son porte-monnaie : à coder si la décision tient toujours.
-4. **La passerelle** : `PART_GRATUIT` vaut encore 0,3 (`clone/passerelle/wrangler.jsonc`) et n'est pas devenue la part des essais.
-5. **La console** : l'écran des offres, l'option à l'usage, le plafond.
+4. **L'usage seul, sans abonnement**, et son porte-monnaie : à coder si la décision tient toujours.
+5. **La passerelle** : `PART_GRATUIT` vaut encore 0,3 (`clone/passerelle/wrangler.jsonc`) et n'est pas devenue la part des essais ; les essais sont bornés ailleurs, par `PLACES_GRATUITES` dans la porte.
 
 ## Questions pour Julien
 
