@@ -29,7 +29,9 @@ export const OUTIL_CHOIX: DefOutil = {
   description:
     "Ask the user to choose between 2 to 4 options when the request cannot go on without their choice and you cannot decide for them. " +
     "Your work stops here: no other tool of this turn runs. When the user chooses, you get the result {\"choice\": n}, n being the option's number from 1, and you go on from there. " +
-    "Use it only for a real choice that changes what you do; never to confirm an action (actions already wait for the user's approval when needed).",
+    "Use it only for a real choice that changes what you do; never to confirm an action (actions already wait for the user's approval when needed). " +
+    "In the question and the options, call each item of an app (pipeline, folder, channel...) by the name the app shows, never by its id: \"Sales Geneva\", not \"123456\". " +
+    "If you only know an id, first get the names from the list in the service's tools.",
   schema: {
     type: "object",
     properties: {

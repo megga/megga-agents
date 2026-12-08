@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 27;
+export const VERSION_SCHEMA = 28;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -125,6 +125,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   // La routine dite (routines-proposees.ts) : les propositions, une table neuve (SCHEMA) ; le titre de chaque routine, NULL pour
   // celles d'avant.
   27: ["ALTER TABLE routines ADD COLUMN titre_c TEXT"],
+  // Les noms vus (sous-lot 26.6, noms-vus.ts) : les paires qu'une proposition d'appel tiers nomme, chiffrées, vidées avec
+  // son entrée ; NULL pour les propositions d'avant.
+  28: ["ALTER TABLE a_valider ADD COLUMN noms_c TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -177,6 +180,7 @@ export const PREUVES: [number, string, string][] = [
   [23, "echanges", "v_c"],
   [24, "serveurs", "ajouts"],
   [26, "routines", "titre_c"],
+  [27, "a_valider", "noms_c"],
 ];
 
 export const SCHEMA = `
@@ -289,10 +293,11 @@ CREATE TABLE IF NOT EXISTS morceaux (id INTEGER PRIMARY KEY, document INTEGER NO
 CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER NOT NULL, agent INTEGER NOT NULL, PRIMARY KEY (tache, document));
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
+-- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
-  motif TEXT);
+  motif TEXT, noms_c TEXT);
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
