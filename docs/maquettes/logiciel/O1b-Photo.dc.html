@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Votre avatar</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="onb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#ECEDEF}a:hover{color:#fff}
+/* Votre avatar (Julien, 29.11.2026 : « pas importer une photo de la personne, mais importer un avatar plutôt ») : une image
+   choisie dans la galerie de l'appareil, ou déposée sur l'ordinateur, devient le visage du clone. Ni caméra, ni portraits
+   générés. La zone garde sa place avant et après le choix : l'écran ne bouge pas. */
+.av-zone{height:368px;display:grid;place-items:center;border-radius:16px;background:#27292D;color:#7C7F87;overflow:hidden;transition:background-color .2s}
+.av-zone.survol{background:#2F3135;color:#A0A3AA}
+.av-zone img{display:block;max-width:100%;max-height:100%;object-fit:contain}
+label.btn,label.btn2{cursor:pointer}
+@media (prefers-reduced-motion:no-preference){
+  .av-zone img{animation:av-entre .4s cubic-bezier(.22,1,.36,1) both}
+  @keyframes av-entre{from{opacity:0;transform:scale(.96)}}
+}
+
+/* lot 2 : l'avatar a un prénom (comme un nouvel agent), et un fichier qui n'est pas une image le dit */
+.av-vide{display:flex;flex-direction:column;align-items:center;gap:10px}
+.av-err{font:500 14px/20px Poppins,sans-serif;color:#FF8E85}
+</style>
+</helmet>
+<div class="app">
+  <header class="tete"><img class="logo" src="/_blob/c257e17f7f0dc7f8313bb161fdf3a5fd" alt="MEGGA"><div class="avance" role="progressbar" aria-label="Question 1 sur 6" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1"><i style="--de: 16.67%; width: 16.67%"></i></div><div class="o-place"><dc-import name="Outils" hint-size="36px,36px"></dc-import></div></header>
+  <main class="zone">
+    <div class="socle sans">
+      <form class="carte">
+        <div class="haut"><a class="retour" href="O1-Clone.dc.html" aria-label="Retour"><img src="/_blob/2f6ef88fdc02494597c4b5807e2861c3" alt=""></a></div>
+        <h1 class="t">Votre avatar</h1>
+        <input id="av-fichier" class="sr" type="file" accept="image/*" onChange="{{ choisirFichier }}">
+        <div class="{{ classeZone }}" role="img" aria-label="Votre avatar" onDragOver="{{ survoler }}" onDragLeave="{{ quitter }}" onDrop="{{ deposer }}">
+          <sc-if value="{{ aImage }}" hint-placeholder-val="{{ false }}"><img src="{{ image }}" alt=""></sc-if>
+          <sc-if value="{{ sansImage }}" hint-placeholder-val="{{ true }}"><span class="av-vide"><svg width="44" height="44" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M0 96c0-35.3 28.7-64 64-64h384c35.3 0 64 28.7 64 64v320c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64zm323.8 106.5c-4.5-6.6-11.9-10.5-19.8-10.5s-15.4 3.9-19.8 10.5l-87 127.6l-26.5-33.1c-4.6-5.7-11.5-9-18.7-9s-14.2 3.3-18.7 9l-64 80c-5.8 7.2-6.9 17.1-2.9 25.4S78.8 416 88 416h336c8.9 0 17.1-4.9 21.2-12.8s3.6-17.4-1.4-24.7zM112 192a48 48 0 1 0 0-96a48 48 0 1 0 0 96"/></svg><sc-if value="{{ erreur }}" hint-placeholder-val="{{ false }}"><span class="av-err">Format non pris en charge</span></sc-if></span></sc-if>
+        </div>
+        <label class="sr" for="av-prenom">Son prénom</label><input id="av-prenom" class="champ" type="text" autocomplete="off" spellcheck="false" placeholder="Son prénom" value="{{ prenom }}" onChange="{{ ecrirePrenom }}">
+        <sc-if value="{{ sansImage }}" hint-placeholder-val="{{ true }}"><div class="rang actions"><label class="btn" for="av-fichier">Choisir une image</label></div></sc-if>
+        <sc-if value="{{ aImage }}" hint-placeholder-val="{{ false }}"><div class="rang actions"><label class="btn2" for="av-fichier">Changer d'image</label><a class="{{ classeContinuer }}" href="{{ lienContinuer }}" aria-disabled="{{ eteint }}" onClick="{{ continuer }}">Continuer</a></div></sc-if>
+      </form>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+// les réponses de l'onboarding (lot 2, 29.11.2026) : gardées à chaque geste, retrouvées en revenant ; « etape » dit où reprendre
+onb() { try { return JSON.parse(localStorage.getItem('megga-onb') || '{}') || {}; } catch (e) { return {}; } }
+majOnb(f) { try { const o = this.onb(); f(o); localStorage.setItem('megga-onb', JSON.stringify(o)); } catch (e) {} }
+suite(n, passee, apres) { this.majOnb((o) => { const p = (o.passees || []).filter((x) => x !== n); o.passees = passee ? [...p, n] : p; o.etape = apres; }); }
+
+constructor(p) { super(p); let im = ''; try { if (localStorage.getItem('megga-mascotte') === 'Photo') im = localStorage.getItem('megga-portrait') || ''; } catch (e) {} this.state = { image: im, survol: false, erreur: false, prenom: this.onb().nom || '' }; }
+// une image de la galerie (ou déposée) : lue sur place, gardée pour le logiciel quand on continue
+prendre(f) {
+if (!f) return;
+if (!/^image\//.test(f.type)) return this.setState({ erreur: true, survol: false });
+const r = new FileReader();
+r.onload = () => this.setState({ image: String(r.result || ''), survol: false, erreur: false });
+r.readAsDataURL(f);
+}
+renderVals() {
+const s = this.state;
+return {
+aImage: !!s.image, sansImage: !s.image, image: s.image, erreur: !!s.erreur,
+prenom: s.prenom, ecrirePrenom: (e) => this.setState({ prenom: e.target.value.slice(0, 40) }),
+classeContinuer: 'btn' + (s.prenom.trim() ? '' : ' off'), lienContinuer: s.prenom.trim() ? 'O2-Travail.dc.html' : '#', eteint: s.prenom.trim() ? 'false' : 'true',
+classeZone: 'av-zone' + (s.survol ? ' survol' : ''),
+choisirFichier: (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; this.prendre(f); },
+survoler: (e) => { e.preventDefault(); if (!this.state.survol) this.setState({ survol: true }); },
+quitter: () => this.setState({ survol: false }),
+deposer: (e) => { e.preventDefault(); this.prendre(e.dataTransfer && e.dataTransfer.files[0]); },
+// l'avatar devient le visage du clone dans le logiciel
+continuer: (e) => { const nom = s.prenom.trim(); if (!nom) { if (e && e.preventDefault) e.preventDefault(); return; } try { localStorage.setItem('megga-mascotte', 'Photo'); localStorage.setItem('megga-portrait', s.image); localStorage.setItem('megga-nom-clone', nom); } catch (x) {} this.majOnb((o) => { o.nom = nom; }); this.suite(1, false, '2'); }
+};
+}
+}
+</script>
+</body>
+</html>

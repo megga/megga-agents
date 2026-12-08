@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Apprendre</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.apprendre{flex:1;min-height:0;overflow-y:auto;padding:32px 24px 32px;scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.apprendre .colonne{max-width:1000px;gap:4px}
+.apprendre sc-for,.ap-bento sc-for,.ap-bento sc-if,.a-pas-carte sc-if{display:contents}
+.a-grille{display:grid;grid-template-columns:360px minmax(0,1fr);grid-template-areas:"score dims" "pas histo" "obs obs";gap:16px}
+.a-grille.sans-courbe{grid-template-areas:"score dims" "pas obs"}
+.a-grille>sc-if{display:contents}
+.z-score{grid-area:score}
+.z-pas{grid-area:pas;justify-content:center}
+.z-dims{grid-area:dims}
+.z-histo{grid-area:histo}
+.z-obs{grid-area:obs}
+.z-score .a-jauge{margin:auto}
+.a-carte{display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:18px;background:var(--c-carte)}
+.a-carte h2{margin:0;font:500 16px/22px Poppins,sans-serif;color:var(--c-texte)}
+.a-ligne{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.a-val{display:block;font-size:13px;line-height:18px;color:var(--c-texte-3)}
+.r-inter{position:relative;width:46px;height:28px;padding:0;border:0;border-radius:20px;background:var(--c-trait);cursor:pointer;flex:none;transition:background .25s ease}
+.r-inter i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;transition:transform .35s cubic-bezier(.34,1.3,.64,1)}
+.r-inter.on{background:var(--c-accent)}
+.r-inter.on i{transform:translateX(18px)}
+.r-inter:active i{width:26px}
+.r-inter.on:active i{transform:translateX(14px)}
+.a-jauge{position:relative;display:grid;place-items:center;width:220px;height:220px;margin:0 auto}
+.app .a-jauge svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.a-jauge .piste{stroke:var(--c-champ)}
+.a-jauge .arc{stroke:var(--c-accent);transition:stroke-dashoffset .95s cubic-bezier(.22,1,.36,1),stroke .3s ease}
+.a-eteint .a-jauge .arc{stroke:var(--c-texte-3)}
+.a-centre{position:relative;text-align:center}
+.a-score{font:600 48px/52px Poppins,sans-serif;letter-spacing:-1.5px;color:var(--c-texte);font-variant-numeric:tabular-nums}
+.a-score small{font-size:24px;letter-spacing:0}
+.a-libelle{font:500 13px/18px Poppins,sans-serif;color:var(--c-texte-2)}
+.a-gain{position:absolute;left:50%;top:-16px;transform:translateX(-50%);font:600 18px/22px Poppins,sans-serif;color:var(--c-vert-vif);opacity:0;pointer-events:none;white-space:nowrap}
+.a-gain.vu-a{animation:a-gain-a 1.4s ease-out}
+.a-gain.vu-b{animation:a-gain-b 1.4s ease-out}
+@keyframes a-gain-a{0%{opacity:0;transform:translate(-50%,10px)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,-24px)}}
+@keyframes a-gain-b{0%{opacity:0;transform:translate(-50%,10px)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,-24px)}}
+.a-puces{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.a-puce{padding:6px 12px;border-radius:30px;background:var(--c-champ);color:var(--c-texte);font:500 13px/18px Poppins,sans-serif;font-variant-numeric:tabular-nums}
+.a-puce.monte{color:var(--c-vert-vif)}
+.a-puce.baisse{color:var(--c-ambre)}
+.a-pas{display:flex;align-items:center;gap:14px}
+.a-pas img{width:56px;height:56px;object-fit:contain;flex:none}
+.a-pas .a-val{font-size:14px;line-height:20px;color:var(--c-texte-2)}
+.btn.plein,.btn2.plein{width:100%}
+.a-pas-carte .btn2.plein{margin-top:-6px}
+.a-dims{display:flex;flex-direction:column;gap:14px}
+.a-dim .a-ligne{color:var(--c-texte);font-size:14px;line-height:20px}
+.a-dim .pct,.ap-dim .pct{color:var(--c-texte-2);font-variant-numeric:tabular-nums}
+.a-barre{height:8px;margin-top:6px;border-radius:8px;background:var(--c-champ);overflow:hidden}
+.a-barre i{display:block;height:100%;border-radius:8px;background:var(--c-accent);transition:width .95s cubic-bezier(.22,1,.36,1),background .3s ease}
+.a-eteint .a-barre i{background:var(--c-texte-3)}
+@media (prefers-reduced-motion:no-preference){.a-dims .a-barre i{animation:a-pousse .9s cubic-bezier(.22,1,.36,1)}}
+@keyframes a-pousse{from{width:0}}
+.app .a-histo{display:block;width:100%;height:96px}
+.a-histo .aire{fill:var(--c-accent-doux);transition:d .95s cubic-bezier(.22,1,.36,1)}
+.a-histo .trait{fill:none;stroke:var(--c-accent);stroke-width:2;vector-effect:non-scaling-stroke;transition:d .95s cubic-bezier(.22,1,.36,1)}
+.a-canaux{display:grid;grid-template-columns:320px minmax(0,1fr);column-gap:56px;row-gap:14px}
+.sans-courbe .a-canaux{grid-template-columns:minmax(0,1fr)}
+.a-canal{display:flex;align-items:center;gap:14px}
+.a-canal .txt{flex:1;min-width:0;display:flex;flex-direction:column;color:var(--c-texte);font:400 14.5px/21px Poppins,sans-serif}
+.btn2.petit,.btn.petit{height:36px;padding:0 12px;font-size:14px;flex:none}
+.a-canal .oub{opacity:0;transition:opacity .2s ease}
+.a-canal:hover .oub,.a-canal:focus-within .oub{opacity:1}
+@media (hover:none){.a-canal .oub{opacity:1}}
+/* la séance de questions et la partie « Qui a écrit ça ? », dans un bento qui grandit depuis le bouton */
+.ap-voile{z-index:8;animation:ap-flou .45s ease both}
+.ap-voile.ap-sort{animation:ap-flou-sort .32s ease both;pointer-events:none}
+.ap-voile.ap-sort .ap-bento{animation:ap-bento-sort .32s cubic-bezier(.5,0,.75,.2) both}
+.ap-fond{position:absolute;inset:0;border:0;padding:0;background:none;cursor:default}
+.ap-bento{position:relative;z-index:1;display:flex;flex-direction:column;gap:16px;width:100%;max-width:520px;height:min(470px,100%);padding:22px 26px 26px;border-radius:26px;background:var(--c-carte);box-shadow:0 40px 90px var(--c-ombre);animation:ap-bento .62s cubic-bezier(.22,1,.36,1) both}
+.ap-bento.ap-jeu{max-width:860px;height:min(700px,100%)}
+.ap-bento h2{margin:0;font:500 20px/27px Poppins,sans-serif;letter-spacing:-.4px;color:var(--c-texte);overflow-wrap:anywhere}
+@keyframes ap-flou{from{background:rgba(8,9,11,0);}to{background:var(--c-voile);}}
+@keyframes ap-flou-sort{from{background:var(--c-voile);}to{background:rgba(8,9,11,0);}}
+@keyframes ap-bento{from{opacity:0;transform:var(--depart,translateY(18px)) scale(.35)}60%{opacity:1}to{opacity:1;transform:none}}
+@keyframes ap-bento-sort{from{opacity:1;transform:none}to{opacity:0;transform:translateY(16px) scale(.94)}}
+.a-seance-haut{display:flex;align-items:center;gap:16px;flex:none;min-height:40px}
+.a-progres{flex:1;display:flex;gap:6px}
+.a-progres i{flex:1;height:4px;border-radius:4px;background:var(--c-champ);overflow:hidden}
+.a-progres i b{display:block;width:0;height:100%;border-radius:4px;background:var(--c-accent);transition:width .55s cubic-bezier(.22,1,.36,1)}
+.a-progres i.ap-fait b{width:100%}
+.a-seance-score{position:relative;color:var(--c-texte);font:600 15px/20px Poppins,sans-serif;font-variant-numeric:tabular-nums}
+.a-seance-score .a-gain{top:-20px;font-size:14px}
+.ap-x{display:grid;place-items:center;width:40px;height:40px;margin-right:-10px;border:0;border-radius:12px;background:none;color:var(--c-texte-3);cursor:pointer;flex:none}
+.ap-x:hover{color:var(--c-texte);background:var(--c-champ)}
+.ap-corps{flex:1;min-height:0;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;background:var(--c-carte);scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.ap-etape{display:flex;flex-direction:column;gap:14px;min-height:100%}
+.ap-etape>*{animation:ap-monte-a .55s cubic-bezier(.22,1,.36,1) both}
+.ap-etape.ap-b>*{animation-name:ap-monte-b}
+.ap-etape>*:nth-child(2){animation-delay:.05s}
+.ap-etape>*:nth-child(3){animation-delay:.1s}
+.ap-etape>*:nth-child(n+4){animation-delay:.15s}
+@keyframes ap-monte-a{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+@keyframes ap-monte-b{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+.ap-etape .actions{margin-top:auto}
+.a-tag{align-self:flex-start;padding:4px 10px;border-radius:30px;background:var(--c-champ);color:var(--c-texte);font:500 12px/16px Poppins,sans-serif}
+.ap-champ{display:block;width:100%;border:0;border-radius:12px;background:var(--c-fond);color:var(--c-texte);font:400 15px/22px Poppins,sans-serif;outline:none}
+.ap-champ.a-texte{min-height:120px;padding:12px 14px;resize:none;flex:none}
+.ap-champ.ap-court{min-height:0;height:76px}
+.ap-champ.ap-faux-a{animation:ap-faux-a .42s ease;box-shadow:inset 0 0 0 1px #D2372D}
+.ap-champ.ap-faux-b{animation:ap-faux-b .42s ease;box-shadow:inset 0 0 0 1px #D2372D}
+@keyframes ap-faux-a{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+@keyframes ap-faux-b{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.ap-refus{margin-top:-6px;color:var(--c-rouge-texte);font:500 13px/18px Poppins,sans-serif}
+.btn.ap-eteint{opacity:.45}
+/* le retour après une réponse */
+.ap-retour{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+.ap-coche{width:72px;height:72px}
+.ap-coche circle{fill:var(--c-accent-doux);transform-origin:36px 36px;animation:ap-pop .6s cubic-bezier(.34,1.56,.64,1) both}
+.ap-coche path{fill:none;stroke:var(--c-accent);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:36;stroke-dashoffset:36;animation:ap-trace .45s .18s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes ap-pop{from{transform:scale(.3);opacity:0}to{transform:none;opacity:1}}
+@keyframes ap-trace{to{stroke-dashoffset:0}}
+.ap-dim{width:100%;max-width:300px;animation:ap-monte-a .5s .12s cubic-bezier(.22,1,.36,1) both}
+.ap-dim .a-ligne{color:var(--c-texte);font-size:14px;line-height:20px}
+.ap-dim .a-barre i{width:var(--a);animation:ap-de .95s .2s cubic-bezier(.22,1,.36,1) both}
+@keyframes ap-de{from{width:var(--de)}to{width:var(--a)}}
+/* la préparation d'un tour */
+.ap-squel{display:flex;flex-direction:column;gap:14px;animation:ap-apparait .3s ease both}
+.ap-squel i{display:block;border-radius:16px;background:linear-gradient(90deg,var(--c-champ) 0%,var(--c-champ-survol) 50%,var(--c-champ) 100%);background-size:200% 100%;animation:ap-luit 1.1s linear infinite}
+.ap-squel .l1{height:104px}
+.ap-squel .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ap-squel .duo i{height:190px}
+@keyframes ap-luit{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes ap-apparait{from{opacity:0}}
+/* « Qui a écrit ça ? » */
+.j-recu{display:flex;flex-direction:column;gap:2px;padding:14px 16px;border-radius:16px;background:var(--c-fond)}
+.j-recu b{color:var(--c-texte);font:500 15px/21px Poppins,sans-serif}
+.j-recu .de{color:var(--c-texte-3);font-size:13px;line-height:18px}
+.j-recu p{margin:6px 0 0;white-space:pre-line;color:var(--c-texte);font-size:14.5px;line-height:22px}
+.j-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.j-rep{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:16px;background:var(--c-fond);transition:opacity .4s ease,transform .5s cubic-bezier(.34,1.3,.64,1),background .35s ease}
+.j-rep .nom{color:var(--c-texte-3);font:500 13px/18px Poppins,sans-serif;transition:color .3s ease}
+.j-rep p{flex:1;margin:0;white-space:pre-line;color:var(--c-texte);font-size:14.5px;line-height:22px}
+.j-rep .btn2{align-self:flex-start}
+.j-rep.vraie{background:var(--c-accent-doux)}
+.j-rep.vraie .nom{color:var(--c-accent)}
+.j-rep.autre{opacity:.5}
+.j-rep.choisie{transform:scale(1.015)}
+.j-rep.autre.choisie{transform:scale(.985)}
+.j-suite{display:flex;align-items:center;gap:14px;flex-wrap:wrap;animation:ap-monte-a .5s cubic-bezier(.22,1,.36,1) both}
+.j-verdict{flex:1;min-width:160px;color:var(--c-texte);font:600 18px/24px Poppins,sans-serif;animation:ap-pop .55s cubic-bezier(.34,1.56,.64,1) both;transform-origin:left center}
+.j-suite .ap-champ{flex-basis:100%;order:3}
+/* la fin d'une séance ou d'une partie */
+.ap-fin{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center}
+.ap-fin img{width:88px;height:88px;object-fit:contain;animation:ap-pop .7s cubic-bezier(.34,1.56,.64,1) both}
+.ap-fin h2{max-width:420px;animation:ap-monte-a .5s .08s cubic-bezier(.22,1,.36,1) both}
+.ap-fin-score{display:flex;flex-direction:column;align-items:center;animation:ap-monte-a .5s .14s cubic-bezier(.22,1,.36,1) both}
+.ap-fin .a-puce{animation:ap-pop .55s .5s cubic-bezier(.34,1.56,.64,1) both}
+.ap-fin .actions{justify-content:center;margin-top:14px;animation:ap-monte-a .5s .2s cubic-bezier(.22,1,.36,1) both}
+@media (prefers-reduced-motion:reduce){.ap-voile,.ap-bento,.ap-etape>*,.a-gain,.ap-champ,.ap-coche circle,.ap-dim,.ap-squel,.ap-squel i,.j-suite,.j-verdict,.ap-fin *{animation:none !important}.ap-coche path{stroke-dashoffset:0;animation:none}.ap-dim .a-barre i{width:var(--a)}.a-jauge .arc,.a-barre i,.j-rep,.a-progres i b,.a-histo path{transition:none}}
+@container (max-width:700px){
+  .apprendre{padding:4px 16px 16px}
+  .a-grille{grid-template-columns:minmax(0,1fr);grid-template-areas:"score" "pas" "dims" "histo" "obs"}
+  .a-grille.sans-courbe{grid-template-areas:"score" "pas" "dims" "obs"}
+  .a-canaux{grid-template-columns:minmax(0,1fr)}
+  .a-carte{padding:18px}
+  .a-jauge{width:200px;height:200px}
+  .a-score{font-size:44px;line-height:48px}
+  .ap-voile{padding:0}
+  .ap-bento,.ap-bento.ap-jeu{max-width:none;height:100%;border-radius:0;padding:14px 18px 22px}
+  .j-duo,.ap-squel .duo{grid-template-columns:minmax(0,1fr)}
+  .ap-squel .duo i{height:120px}
+}
+/* le titre sur le bord des cartes, comme dans la Marketplace */
+.ap-titre{margin-left:0}
+</style>
+</helmet>
+<div class="ecran">
+<div class="app">
+  <div class="col-barre"><dc-import name="Rail" moment="{{ moment }}" assemble="{{ assemble }}" actif="apprendre" tel="{{ tel }}" mascotte="{{ nom }}" hint-size="272px,100%"></dc-import></div>
+
+  <main class="principal">
+    <div class="{{ classeRacine }}">
+      <div class="colonne">
+        <h1 class="titre ap-titre">Apprendre</h1>
+        <div class="{{ classeGrille }}">
+            <section class="a-carte z-score" aria-label="Mode Learning">
+              <div class="a-ligne"><div><h2>Mode Learning</h2><span class="a-val">{{ etatMode }}</span></div><button class="{{ classeMode }}" type="button" role="switch" aria-checked="{{ modeCoche }}" aria-label="Mode Learning" onClick="{{ basculerMode }}"><i></i></button></div>
+              <div class="a-jauge">
+                <svg width="220" height="220" viewBox="0 0 220 220" aria-hidden="true"><circle class="piste" cx="110" cy="110" r="96" fill="none" stroke-width="14"></circle><circle class="arc" cx="110" cy="110" r="96" fill="none" stroke-width="14" stroke-linecap="round" style="{{ styleArc }}"></circle></svg>
+                <div class="a-centre"><span class="{{ classeGain }}">{{ gainTxt }}</span><div class="a-score">{{ scoreTxt }}<small> %</small></div><div class="a-libelle">learning score</div></div>
+              </div>
+              <div class="a-puces"><sc-for list="{{ puces }}" as="p" hint-placeholder-count="2"><span class="{{ p.classe }}">{{ p.texte }}</span></sc-for></div>
+            </section>
+            <section class="a-carte z-pas a-pas-carte" aria-label="Le prochain pas">
+              <div class="a-pas"><img src="{{ tete }}" alt=""><div><h2>Le prochain pas</h2><span class="a-val">{{ pasVal }}</span></div></div>
+              <sc-if value="{{ aPasBouton }}" hint-placeholder-val="{{ true }}"><button class="btn plein" type="button" onClick="{{ pasAgir }}">{{ pasBouton }}</button></sc-if>
+              <sc-if value="{{ aPasLien }}" hint-placeholder-val="{{ false }}"><a class="btn plein" href="{{ pasLien }}">{{ pasBouton }}</a></sc-if>
+              <sc-if value="{{ aPas2 }}" hint-placeholder-val="{{ false }}"><button class="btn2 plein" type="button" onClick="{{ pas2Agir }}">{{ pas2Bouton }}</button></sc-if>
+            </section>
+            <section class="a-carte z-dims" aria-label="Ce qu’il sait de vous">
+              <h2>Ce qu’il sait de vous</h2>
+              <div class="a-dims"><sc-for list="{{ dims }}" as="d" hint-placeholder-count="5"><div class="a-dim"><div class="a-ligne"><span>{{ d.nom }}</span><span class="pct">{{ d.pct }}</span></div><span class="a-val">{{ d.aide }}</span><div class="a-barre"><i style="{{ d.style }}"></i></div></div></sc-for></div>
+            </section>
+            <sc-if value="{{ aCourbe }}" hint-placeholder-val="{{ true }}">
+              <section class="a-carte z-histo" aria-label="Les 90 derniers jours">
+                <h2>Les 90 derniers jours</h2>
+                <svg class="a-histo" viewBox="0 0 300 96" preserveAspectRatio="none" aria-hidden="true"><path class="aire" d="{{ aire }}" style="{{ styleAire }}"></path><path class="trait" d="{{ trait }}" style="{{ styleTrait }}"></path></svg>
+              </section>
+            </sc-if>
+            <section class="a-carte z-obs" aria-label="Ce que le mode Learning observe">
+              <h2>Ce que le mode Learning observe</h2>
+              <div class="a-canaux"><sc-for list="{{ canaux }}" as="c" hint-placeholder-count="2"><div class="a-canal"><span class="txt">{{ c.titre }}<span class="a-val">{{ c.val }}</span></span><sc-if value="{{ c.aOublier }}" hint-placeholder-val="{{ false }}"><button class="btn2 petit oub" type="button" onClick="{{ c.oublier }}">Oublier</button></sc-if><button class="{{ c.classe }}" type="button" role="switch" aria-checked="{{ c.coche }}" aria-label="{{ c.titre }}" onClick="{{ c.basculer }}"><i></i></button></div></sc-for></div>
+            </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <nav class="barre-bas" aria-label="Navigation">
+    <a href="{{ lienConversation }}"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208"/></svg></span>Conversations</a>
+    <a href="{{ lienValider }}"><span class="ico"><svg width="24" height="24" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96v320c0 35.3 28.7 64 64 64h320c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64zm273 177L209 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L303 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z"/></svg><sc-if value="{{ aNombreV }}" hint-placeholder-val="{{ true }}"><span class="nombre">4</span></sc-if></span>À valider</a>
+    <a href="{{ lienJournal }}"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24h110.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75m181 53c-13.3 0-24 10.7-24 24v104c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span>Journal</a>
+    <a class="on" href="{{ lienApprendre }}" aria-current="page"><span class="ico"><svg width="24" height="24" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 32c-8.1 0-16.1 1.4-23.7 4.1L15.8 137.4C6.3 140.9 0 149.9 0 160s6.3 19.1 15.8 22.6l57.9 20.9C57.3 229.3 48 259.8 48 291.9V320c0 28.4-10.8 57.7-22.3 80.8c-6.5 13-13.9 25.8-22.5 37.6c-3.2 4.3-4.1 9.9-2.3 15s6 8.9 11.2 10.2l64 16c4.2 1.1 8.7.3 12.4-2s6.3-6.1 7.1-10.4c8.6-42.8 4.3-81.2-2.1-108.7c-3.2-14.2-7.5-28.7-13.5-42v-24.6c0-30.2 10.2-58.7 27.9-81.5c12.9-15.5 29.6-28 49.2-35.7l157-61.7c8.2-3.2 17.5.8 20.7 9s-.8 17.5-9 20.7l-157 61.7c-12.4 4.9-23.3 12.4-32.2 21.6l159.6 57.6c7.6 2.7 15.6 4.1 23.7 4.1s16.1-1.4 23.7-4.1l280.6-101c9.5-3.4 15.8-12.5 15.8-22.6s-6.3-19.1-15.8-22.6L343.7 36.1c-7.6-2.7-15.6-4.1-23.7-4.1M128 408c0 35.3 86 72 192 72s192-36.7 192-72l-15.3-145.4L354.5 314c-11.1 4-22.8 6-34.5 6s-23.5-2-34.5-6l-142.2-51.4z"/></svg></span>Apprendre</a>
+  </nav>
+
+  <sc-if value="{{ aSeance }}" hint-placeholder-val="{{ false }}">
+    <div class="{{ se.classeVoile }}">
+      <button class="ap-fond" type="button" aria-label="Fermer" onClick="{{ se.fermer }}"></button>
+      <div class="{{ se.classeBento }}" role="dialog" aria-modal="true" aria-label="{{ se.titre }}" style="{{ se.style }}">
+        <div class="a-seance-haut">
+          <div class="a-progres"><sc-for list="{{ se.segments }}" as="g" hint-placeholder-count="5"><i class="{{ g.classe }}"><b></b></i></sc-for></div>
+          <sc-if value="{{ se.aScore }}" hint-placeholder-val="{{ true }}"><span class="a-seance-score"><span class="{{ classeGain }}">{{ gainTxt }}</span>{{ scoreTxt }} %</span></sc-if>
+          <button class="ap-x" type="button" aria-label="Fermer" onClick="{{ se.fermer }}"><svg width="20" height="20" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7L86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256L41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3l105.4 105.3c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256z"/></svg></button>
+        </div>
+        <div class="ap-corps">
+          <sc-if value="{{ se.qQuestion }}" hint-placeholder-val="{{ true }}">
+            <div class="{{ se.classeEtape }}">
+              <span class="a-tag">{{ se.dim }}</span>
+              <h2>{{ se.titreQ }}</h2>
+              <label class="sr" for="{{ se.idChamp }}">Votre réponse</label>
+              <textarea class="{{ se.classeChamp }}" id="{{ se.idChamp }}" maxlength="1000" value="{{ se.rep }}" onChange="{{ se.ecrire }}" onKeyDown="{{ se.touche }}" ref="{{ se.refChamp }}"></textarea>
+              <sc-if value="{{ se.aRefus }}" hint-placeholder-val="{{ false }}"><span class="ap-refus" role="alert">Réponse refusée : mot de passe, code ou clé.</span></sc-if>
+              <div class="actions"><button class="btn2" type="button" onClick="{{ se.passer }}">Passer</button><sc-if value="{{ se.aRappel }}" hint-placeholder-val="{{ false }}"><button class="btn2" type="button" onClick="{{ se.garder }}">Toujours vrai</button></sc-if><button class="{{ se.classeEnvoyer }}" type="button" onClick="{{ se.envoyer }}">Envoyer</button></div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ se.qRetour }}" hint-placeholder-val="{{ false }}">
+            <div class="ap-retour" role="status">
+              <svg class="ap-coche" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34"></circle><path d="M24 37l8 8 16-17"></path></svg>
+              <div class="ap-dim"><div class="a-ligne"><span>{{ se.retourNom }}</span><span class="pct">{{ se.retourPct }}</span></div><div class="a-barre"><i style="{{ se.retourStyle }}"></i></div></div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ se.jPrepa }}" hint-placeholder-val="{{ false }}">
+            <div class="ap-squel" aria-hidden="true"><i class="l1"></i><div class="duo"><i></i><i></i></div></div>
+          </sc-if>
+          <sc-if value="{{ se.jTour }}" hint-placeholder-val="{{ false }}">
+            <div class="{{ se.classeEtape }}">
+              <span class="a-tag">Qui a écrit ça ?</span>
+              <div class="j-recu"><b>{{ se.tour.sujet }}</b><span class="de">{{ se.tour.de }}</span><p>{{ se.tour.recu }}</p></div>
+              <div class="j-duo"><sc-for list="{{ se.reponses }}" as="r" hint-placeholder-count="2"><div class="{{ r.classe }}"><span class="nom">{{ r.nom }}</span><p>{{ r.texte }}</p><sc-if value="{{ r.aBouton }}" hint-placeholder-val="{{ true }}"><button class="btn2 petit" type="button" aria-label="{{ r.aria }}" onClick="{{ r.choisir }}">C’est la mienne</button></sc-if></div></sc-for></div>
+              <sc-if value="{{ se.revele }}" hint-placeholder-val="{{ false }}">
+                <div class="j-suite" role="status">
+                  <b class="j-verdict">{{ se.verdict }}</b>
+                  <button class="btn" type="button" onClick="{{ se.suivant }}" ref="{{ se.refSuivant }}">{{ se.boutonSuivant }}</button>
+                  <sc-if value="{{ se.aCloche }}" hint-placeholder-val="{{ false }}"><textarea class="ap-champ a-texte ap-court" aria-label="Ce qui cloche dans l’autre" placeholder="Ce qui cloche dans l’autre" maxlength="300" value="{{ se.remarque }}" onChange="{{ se.ecrireRemarque }}"></textarea></sc-if>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ se.fin }}" hint-placeholder-val="{{ false }}">
+            <div class="ap-fin">
+              <img src="{{ tete }}" alt="">
+              <sc-if value="{{ se.aResultat }}" hint-placeholder-val="{{ false }}"><h2>{{ se.resultat }}</h2></sc-if>
+              <div class="ap-fin-score"><span class="a-score">{{ scoreTxt }}<small> %</small></span><span class="a-libelle">learning score</span></div>
+              <sc-if value="{{ se.aGainFin }}" hint-placeholder-val="{{ true }}"><span class="{{ se.classeGainFin }}">{{ se.gainFin }}</span></sc-if>
+              <div class="actions"><button class="btn2" type="button" onClick="{{ se.fermer }}">Terminer</button><sc-if value="{{ se.aEncore }}" hint-placeholder-val="{{ true }}"><button class="btn" type="button" onClick="{{ se.encore }}">{{ se.boutonEncore }}</button></sc-if></div>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ confirmer }}" hint-placeholder-val="{{ false }}">
+    <div class="voile">
+      <div class="fen" role="dialog" aria-modal="true" aria-label="{{ question }}">
+        <h2>{{ question }}</h2>
+        <div class="actions"><button class="btn2" type="button" onClick="{{ annuler }}">Annuler</button><button class="btn" type="button" onClick="{{ confirmerAction }}">{{ boutonConfirmer }}</button></div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820},"mascotte":{"editor":"enum","options":["Nilo","Mimo","Lumo","Brio","Kumo","Tilo","Ouma","Zephi"],"default":"Zephi","section":"Mascotte"},"scenario":{"editor":"enum","options":["Naissance","Régulier","Pause"],"default":"Régulier","section":"Scénario"},"tel":{"editor":null},"assemble":{"editor":null}}'>
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+this.state = { par: {}, demande: null, seance: null, affiche: null };
+}
+componentWillUnmount() { cancelAnimationFrame(this._raf); clearTimeout(this._suite); clearTimeout(this._ferme); }
+
+// Le score affiché compte jusqu'au vrai score, comme un ressort qui se pose : la jauge suit par sa transition
+animer(de, a) {
+cancelAnimationFrame(this._raf);
+if (!isFinite(de) || !isFinite(a) || Math.abs(a - de) < 0.05) { if (this.state.affiche !== null) this.setState({ affiche: null }); return; }
+let t0 = null;
+const pas = (t) => { if (t0 === null) t0 = t; const k = Math.min(1, (t - t0) / 950), e = 1 - Math.pow(1 - k, 3); this.setState({ affiche: k < 1 ? de + (a - de) * e : null }); if (k < 1) this._raf = requestAnimationFrame(pas); };
+this.setState({ affiche: de });
+this._raf = requestAnimationFrame(pas);
+}
+
+// --- Les données, calculées une fois : le moteur de Thomas (PR 199) et ce qu'il sait servir ---
+donnees() {
+if (this._d) return this._d;
+// Le calcul de clone/commun/apprentissage.ts, à l'identique
+const POIDS = { ecriture: .25, decisions: .2, connaissances: .2, habitudes: .15, fidelite: .2 };
+const NOMS = { ecriture: 'Écriture', decisions: 'Décisions', connaissances: 'Connaissances', habitudes: 'Habitudes', fidelite: 'Fidélité' };
+const AIDE = { ecriture: 'son style, ses exemples', decisions: 'comment vous tranchez', connaissances: 'votre vie, vos proches', habitudes: 'vos horaires, vos rituels', fidelite: 'le jeu, vos validations' };
+const couvrir = (e, k) => 1 - Math.exp(-Math.max(0, e) / k);
+const conf = (n, m) => n > 0 ? n / (n + m) : 0;
+const calculer = (a, t) => {
+const jeu = a.jeuTours ? Math.min(1, a.jeuTrompes / a.jeuTours / .5) : 0, val = a.validations ? Math.min(1, a.sansRetouche / a.validations) : 0;
+const d = { ecriture: couvrir(4 * a.styles + a.exemples, 30), decisions: couvrir(2 * a.decisionsSures + .5 * Math.max(0, a.decisions - a.decisionsSures), 25),
+connaissances: couvrir(2 * a.faitsConfirmes + a.faitsDeduits + 1.5 * a.personnesConfirmees + .5 * a.personnesDeduites, 60),
+habitudes: couvrir(3 * a.regles + 3 * a.missions + 2 * a.habitudes + Math.min(a.evenements, 300) / 15, 25),
+fidelite: (conf(a.jeuTours, 10) * jeu + conf(a.validations, 20) * val) / 2 };
+const q = Object.keys(POIDS).reduce((x, k) => x + POIDS[k] * d[k], 0), m = 1 - Math.exp(-t.jours / 30);
+const brut = 1 + 98 * q * (.35 + .65 * m);
+const erosion = Math.min(.15 * (brut - 1), .4 * Math.max(0, (t.sans ?? 0) - 14) / 7);
+const prochaine = Object.keys(POIDS).reduce((b, k) => POIDS[k] * (1 - d[k]) > POIDS[b] * (1 - d[b]) ? k : b, 'ecriture');
+return { score: Math.min(98.9, Math.max(1, Math.round((brut - erosion) * 10) / 10)), erosion: Math.round(erosion * 10) / 10, d, prochaine };
+};
+const RIEN = { styles: 0, exemples: 0, decisions: 0, decisionsSures: 0, faitsConfirmes: 0, faitsDeduits: 0, personnesConfirmees: 0, personnesDeduites: 0, regles: 0, missions: 0, habitudes: 0, evenements: 0, jeuTours: 0, jeuTrompes: 0, validations: 0, sansRetouche: 0 };
+// La banque qui se renouvelle (clone/src/titulaire/banque.ts) : le moment, les lacunes, la banque fixe, les rappels, les mises en situation
+const F = (id, dim, g, t) => ({ id, dim, g, t, origine: 'fixe', min: g === 'exemple' ? 15 : 2 });
+const FIXES = [
+F('e1', 'ecriture', 'exemple', 'Un client vous demande un devis pour la semaine prochaine. Écrivez votre réponse comme vous l’enverriez.'),
+F('e2', 'ecriture', 'exemple', 'Un ami vous propose un dîner samedi, mais vous n’êtes pas libre. Répondez-lui comme d’habitude.'),
+F('e3', 'ecriture', 'exemple', 'Quelqu’un ne vous a pas répondu depuis une semaine. Écrivez votre relance.'),
+F('e4', 'ecriture', 'exemple', 'On vous demande un rendez-vous et vous proposez deux créneaux. Écrivez le message.'),
+F('e5', 'ecriture', 'exemple', 'Un proche vous souhaite votre anniversaire. Remerciez-le.'),
+F('e6', 'ecriture', 'exemple', 'Une entreprise vous démarche pour vous vendre un service. Écrivez votre refus.'),
+F('e7', 'ecriture', 'exemple', 'Vous avez pris du retard sur une réponse promise. Écrivez le mot d’excuse.'),
+F('e8', 'ecriture', 'exemple', 'Vous serez en retard de vingt minutes à un rendez-vous avec un proche. Écrivez le message.'),
+F('e9', 'ecriture', 'exemple', 'Écrivez la fin d’un de vos mails professionnels : la formule et la signature.'),
+F('e10', 'ecriture', 'fait', 'Quelles expressions ou quels mots revenez-vous souvent à écrire ou à dire ?'),
+F('d1', 'decisions', 'decision', 'Une lettre d’information que vous ne lisez jamais arrive. Qu’en faites-vous ?'),
+F('d2', 'decisions', 'decision', 'On vous propose une réunion sur un créneau déjà pris. Que faites-vous ?'),
+F('d3', 'decisions', 'decision', 'Un inconnu vous écrit pour une prise de contact professionnelle. Que faites-vous ?'),
+F('d4', 'decisions', 'decision', 'Une facture arrive. Que faites-vous en premier ?'),
+F('d5', 'decisions', 'decision', 'On vous demande un rendez-vous le vendredi en fin de journée. Acceptez-vous, et pourquoi ?'),
+F('d6', 'decisions', 'decision', 'Un mail urgent arrive pendant vos congés. Que doit-il se passer ?'),
+F('d7', 'decisions', 'decision', 'Vous êtes en copie d’un long échange qui ne vous concerne pas. Que faites-vous ?'),
+F('d8', 'decisions', 'decision', 'Un abonnement arrive à échéance. Comment décidez-vous de le garder ou non ?'),
+F('d9', 'decisions', 'decision', 'Deux rendez-vous importants tombent en même temps. Lequel gardez-vous, en général ?'),
+F('d10', 'decisions', 'decision', 'Un collègue vous demande de l’aide alors que vous êtes débordé. Que lui répondez-vous ?'),
+F('c1', 'connaissances', 'fait', 'Quel est votre métier, et pour qui travaillez-vous ?'),
+F('c2', 'connaissances', 'fait', 'Quelles langues parlez-vous, et dans laquelle écrivez-vous le plus ?'),
+F('c3', 'connaissances', 'fait', 'Dans quelle ville vivez-vous, et où travaillez-vous ?'),
+F('c4', 'connaissances', 'fait', 'Avec qui échangez-vous le plus ? Donnez les prénoms et le lien.'),
+F('c5', 'connaissances', 'fait', 'Sur quels projets travaillez-vous en ce moment ?'),
+F('c6', 'connaissances', 'fait', 'Quels outils et quelles applications utilisez-vous chaque jour ?'),
+F('c7', 'connaissances', 'fait', 'Dans quoi êtes-vous vraiment bon ? Que vous demande-t-on souvent ?'),
+F('c8', 'connaissances', 'fait', 'Qu’aimez-vous faire en dehors du travail ?'),
+F('c9', 'connaissances', 'fait', 'Qui sont vos clients ou vos interlocuteurs habituels ?'),
+F('c10', 'connaissances', 'fait', 'En deux phrases, quel a été votre parcours jusqu’ici ?'),
+F('h1', 'habitudes', 'habitude', 'À quelle heure commencez-vous et finissez-vous votre journée ?'),
+F('h2', 'habitudes', 'habitude', 'Quand préférez-vous vos rendez-vous : le matin ou l’après-midi ?'),
+F('h3', 'habitudes', 'habitude', 'Lisez-vous vos mails au fil de l’eau, ou à des moments fixes ?'),
+F('h4', 'habitudes', 'habitude', 'En combien de temps répondez-vous à un mail, d’habitude ?'),
+F('h5', 'habitudes', 'habitude', 'Quels jours ne travaillez-vous pas, ou peu ?'),
+F('h6', 'habitudes', 'habitude', 'Comment préférez-vous être joint : mail, message ou appel ?'),
+F('h7', 'habitudes', 'habitude', 'Que faites-vous chaque semaine sans faute ?'),
+F('h8', 'habitudes', 'habitude', 'Comment rangez-vous vos fichiers et vos factures ?'),
+F('h9', 'habitudes', 'habitude', 'À quels moments de l’année prenez-vous vos congés, d’habitude ?'),
+F('h10', 'habitudes', 'habitude', 'Combien de temps durent vos rendez-vous, en général ?')
+];
+const M = (id, dim, g, t) => ({ id, dim, g, t, origine: 'moment', min: 2 });
+const MOMENT = [
+M('m:s1', 'connaissances', 'fait', 'Qu’est-ce qui vous occupe le plus cette semaine ?'),
+M('m:s2', 'habitudes', 'habitude', 'Avez-vous des contraintes particulières cette semaine : absences, déplacements, échéances ?'),
+M('m:m1', 'connaissances', 'fait', 'Quels sont vos objectifs pour ce mois-ci ?'),
+M('m:m2', 'habitudes', 'habitude', 'Votre rythme change-t-il ce mois-ci : horaires, congés, déplacements ?'),
+M('m:m3', 'decisions', 'decision', 'Quelle décision avez-vous prise récemment, et pourquoi ?')
+];
+const L = (id, dim, g, t) => ({ id, dim, g, t, origine: 'lacune', min: g === 'exemple' ? 15 : 2 });
+const LACUNES = [
+L('p:julie', 'connaissances', 'personne', 'Qui est Julie Bernard pour vous, et comment lui parlez-vous ?'),
+L('w:julie:0', 'ecriture', 'exemple', 'Écrivez un court message à Julie Bernard pour lui proposer un rendez-vous.'),
+L('w:julie:1', 'ecriture', 'exemple', 'Écrivez un court message à Julie Bernard pour la remercier.'),
+L('w:julie:2', 'ecriture', 'exemple', 'Écrivez un court message à Julie Bernard pour la relancer sur un sujet en attente.'),
+L('w:marc:0', 'ecriture', 'exemple', 'Écrivez un court message à Marc pour lui proposer un rendez-vous.'),
+L('w:marc:1', 'ecriture', 'exemple', 'Écrivez un court message à Marc pour le remercier.'),
+L('w:marc:2', 'ecriture', 'exemple', 'Écrivez un court message à Marc pour le relancer sur un sujet en attente.'),
+L('a:atelier', 'habitudes', 'habitude', '« Point atelier » revient souvent dans votre agenda. De quoi s’agit-il, et peut-on le déplacer facilement ?')
+];
+const IL = [['un client', 'Un client', 'à un client', 'pro'], ['une collègue', 'Une collègue', 'à une collègue', 'pro'], ['votre responsable', 'Votre responsable', 'à votre responsable', 'pro'], ['un fournisseur', 'Un fournisseur', 'à un fournisseur', 'pro'], ['un ami', 'Un ami', 'à un ami', 'proche'], ['votre sœur', 'Votre sœur', 'à votre sœur', 'proche']];
+const ECRITS = [
+(i) => i[1] + ' vous propose un rendez-vous mardi à 9 h, mais vous n’êtes pas disponible. Répondez.',
+(i) => i[1] + ' vous remercie pour un service rendu. Répondez.',
+(i) => 'Vous devez demander un document ' + i[2] + '. Écrivez le message.',
+(i) => i[1] + ' vous relance pour une réponse que vous aviez oubliée. Répondez.',
+(i) => 'Vous annoncez ' + i[2] + ' que vous serez absent la semaine prochaine. Écrivez le message.',
+(i) => i[1] + ' vous demande un service que vous ne pouvez pas rendre. Refusez à votre façon.',
+(i) => 'Vous félicitez ' + i[0] + ' pour une bonne nouvelle. Écrivez le message.',
+(i) => i[1] + ' vous envoie une information inexacte. Corrigez-la à votre façon.'
+];
+const DEC = [
+['tous', (i) => i[1] + ' vous écrit un samedi soir pour une question qui n’est pas urgente. Répondez-vous tout de suite ?'],
+['tous', (i) => i[1] + ' vous envoie un long mail confus. Que faites-vous ?'],
+['tous', (i) => i[1] + ' vous invite à un événement qui ne vous tente pas. Que faites-vous ?'],
+['pro', (i) => i[1] + ' vous demande un geste sur le prix. Que faites-vous ?'],
+['tous', (i) => i[1] + ' vous demande de déplacer un rendez-vous pour la troisième fois. Que faites-vous ?'],
+['tous', (i) => i[1] + ' vous propose un appel « rapide », sans ordre du jour. Acceptez-vous ?'],
+['tous', (i) => i[1] + ' vous propose un créneau à l’heure du déjeuner. Acceptez-vous ?'],
+['pro', (i) => i[1] + ' vous envoie une facture plus élevée que prévu. Que faites-vous ?'],
+['tous', (i) => i[1] + ' vous demande de signer un document que vous n’avez pas lu en entier. Que faites-vous ?']
+];
+const brassage = (id) => { let h = 2166136261; for (let j = 0; j < id.length; j++) h = Math.imul(h ^ id.charCodeAt(j), 16777619); return h >>> 0; };
+const SIT = [];
+ECRITS.forEach((t, a) => IL.forEach((i, n) => SIT.push({ id: 'x:e:' + a + ':' + n, dim: 'ecriture', g: 'exemple', t: t(i), origine: 'situation', min: 15 })));
+DEC.forEach((d, s) => IL.forEach((i, n) => { if (d[0] === 'pro' && i[3] !== 'pro') return; SIT.push({ id: 'x:d:' + s + ':' + n, dim: 'decisions', g: 'decision', t: d[1](i), origine: 'situation', min: 2 }); }));
+SIT.sort((x, y) => brassage(x.id) - brassage(y.id));
+const ORIGINES = ['moment', 'lacune', 'fixe', 'rappel', 'situation'];
+// « Qui a écrit ça ? » (lot C3.5) : de vrais mails reçus, la réponse envoyée et celle du clone ; cinq tours par partie, trois parties par jour
+const J = (vraie, de, sujet, recu, vous, clone) => ({ vraie, de, sujet, recu, vous, clone });
+const TOURS = [
+J('a', 'Julie Bernard', 'Brochure : dernière relecture', 'Bonjour Camille,\nJ’ai relu la brochure : deux coquilles en page 4. Vous pouvez corriger avant l’impression ?\nMerci,\nJulie', 'Bonjour Julie,\nBien vu, c’est corrigé. Je vous renvoie le PDF dans l’heure.\nBelle journée,\nCamille', 'Bonjour Julie,\nMerci pour votre relecture attentive. Je corrige les deux coquilles de la page 4 et je vous renvoie le PDF rapidement.\nCordialement,\nCamille'),
+J('b', 'Marc', 'Dimanche ?', 'Salut Camille !\nOn fait une rando dimanche au-dessus de Montreux, tu viens ?', 'Salut Marc !\nCarrément, je suis partante. On prend le train de 8 h 12 ?\nBises', 'Salut Marc !\nAvec plaisir, dimanche me va très bien. Dis-moi à quelle heure on part.\nBises'),
+J('b', 'Imprimerie Duval', 'Devis : 2 000 flyers A5', 'Bonjour,\nVoici notre devis pour 2 000 flyers A5 : 380 CHF, livrés en cinq jours ouvrés.\nImprimerie Duval', 'Bonjour,\nMerci. C’est un peu au-dessus de mon budget : 340 CHF, c’est possible ?\nCamille', 'Bonjour,\nMerci pour le devis. Serait-il possible de revoir le prix à 340 CHF ?\nBelle journée,\nCamille'),
+J('a', 'Sophie', 'Anniversaire de maman', 'Coucou ! On lui offre quoi cette année ? J’ai pensé à un cours de céramique.', 'Super idée, elle va adorer. Je te fais un virement ce soir, tu me dis combien ?', 'Très bonne idée ! Je participe avec plaisir. Tiens-moi au courant du prix.'),
+J('b', 'Lucas Martin', 'Un logo pour notre café', 'Bonjour,\nNous ouvrons un café à Vevey et cherchons quelqu’un pour notre logo. Seriez-vous disponible en janvier ?\nLucas Martin', 'Bonjour Lucas,\nAvec plaisir ! Janvier me va. On s’appelle cette semaine ? Je suis libre jeudi après-midi.\nCamille', 'Bonjour Lucas,\nMerci pour votre message. Je suis disponible en janvier et votre projet m’intéresse beaucoup. Seriez-vous libre jeudi après-midi pour un appel ?\nBelle journée,\nCamille'),
+J('a', 'Nadia Rochat', 'Pièces de novembre', 'Bonjour Camille,\nIl me manque deux factures de fournisseurs pour novembre.\nNadia', 'Bonjour Nadia,\nOups, je vous les envoie ce soir. Merci !\nCamille', 'Bonjour Nadia,\nMerci de me le signaler. Je vous transmets les deux factures manquantes dès ce soir.\nBelle soirée,\nCamille'),
+J('a', 'Julie Bernard', 'Lancement du catalogue', 'Bonjour Camille,\nPourriez-vous venir mardi à 9 h pour lancer le catalogue ?\nJulie', 'Bonjour Julie,\nMardi 9 h, c’est noté. Je viens avec les premières pistes.\nÀ mardi,\nCamille', 'Bonjour Julie,\nMardi à 9 h me convient parfaitement. J’apporterai quelques premières pistes pour le catalogue.\nÀ mardi,\nCamille'),
+J('b', 'Léo', 'Un coup de main ?', 'Hello ! Tu aurais le temps de relire ma maquette avant vendredi ?', 'Je suis sous l’eau jusqu’à jeudi, mais vendredi matin oui. Ça te va ?', 'Avec plaisir ! Je regarde ça demain et je te fais un retour.'),
+J('a', 'Galerie Lumen', 'Invitation au vernissage', 'Bonjour,\nNous serions ravis de vous compter parmi nous jeudi 5 décembre à 18 h.\nGalerie Lumen', 'Bonjour,\nMerci pour l’invitation, je viendrai avec plaisir.\nCamille', 'Bonjour,\nMerci beaucoup pour cette invitation. Je serai ravie d’être présente jeudi 5 décembre à 18 h.\nBien à vous,\nCamille'),
+J('b', 'Marc', 'Les photos', 'Je t’envoie les photos de dimanche, la dernière est pour toi !', 'Haha merci, je la garde précieusement. Prochaine sortie en janvier ?', 'Merci Marc ! Elles sont superbes. On remet ça bientôt ?'),
+J('b', 'Lucas Martin', 'Votre tarif', 'Bonjour,\nQuel serait votre tarif pour un logo et une carte de visite ?\nLucas', 'Bonjour Lucas,\nPour le logo et la carte, comptez 1 800 CHF. Je vous envoie le détail demain.\nCamille', 'Bonjour Lucas,\nPour un logo et une carte de visite, mon tarif est de 1 800 CHF. Je vous prépare un devis détaillé.\nBelle journée,\nCamille'),
+J('a', 'Hélène Favre', 'Merci !', 'Bonjour Camille,\nLes nouveaux menus ont un succès fou. Merci encore pour votre travail !\nHélène', 'Bonjour Hélène,\nQuel plaisir de lire ça ! Merci à vous.\nCamille', 'Bonjour Hélène,\nMerci beaucoup pour ce retour, il me fait très plaisir. N’hésitez pas si vous avez d’autres projets.\nBelle journée,\nCamille'),
+J('b', 'Sophie', 'Noël', 'Tu montes à Fribourg pour Noël ou tu restes à Lausanne ?', 'Je monte le 23 au soir ! Je ramène le dessert.', 'Je pense monter le 23. Je m’occupe du dessert si tu veux.'),
+J('a', 'Imprimerie Duval', 'Bon à tirer', 'Bonjour,\nMerci de valider le bon à tirer ci-joint avant midi.\nImprimerie Duval', 'Bonjour,\nC’est validé, merci !\nCamille', 'Bonjour,\nJe valide le bon à tirer. Merci pour votre réactivité.\nBelle journée,\nCamille'),
+J('a', 'Julie Bernard', 'Facture de la brochure', 'Bonjour Camille,\nPouvez-vous m’envoyer la facture pour la brochure ?\nJulie', 'Bonjour Julie,\nLa voici. Merci encore pour ce beau projet !\nCamille', 'Bonjour Julie,\nVous trouverez la facture en pièce jointe. Merci pour votre confiance.\nBelle journée,\nCamille')
+];
+const R = (l) => Object.fromEntries(l.map((k) => [k, 1]));
+// Les trois scénarios de Thomas, choisis dans les ajustements de la toile (chiffres repris de sa maquette)
+const SCEN = {
+Naissance: { actif: false, canaux: { comptes: true, ecran: false }, a: { ...RIEN }, jours: 0, sans: null, histo: [], boite: false, repondues: {}, rappels: {}, ecranVu: false },
+'Régulier': { actif: true, canaux: { comptes: true, ecran: false }, jours: 22, sans: 0, boite: true, repondues: R(['e1', 'e2', 'd1', 'd2', 'c1', 'c2', 'c5', 'h1', 'h3']), rappels: {}, ecranVu: false,
+a: { ...RIEN, styles: 3, exemples: 22, decisions: 30, decisionsSures: 14, faitsConfirmes: 16, faitsDeduits: 27, personnesConfirmees: 5, personnesDeduites: 44, regles: 1, missions: 2, habitudes: 9, evenements: 272, jeuTours: 10, jeuTrompes: 2.4, validations: 44, sansRetouche: 24 } },
+Pause: { actif: false, canaux: { comptes: true, ecran: false }, jours: 64, sans: 75, boite: true, ecranVu: true,
+repondues: R(['e1', 'e2', 'e3', 'e4', 'd1', 'd2', 'd3', 'd4', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'h1', 'h2', 'h3', 'h4', 'p:julie']),
+rappels: { c1: 'Graphiste indépendante, pour des maisons d’édition et des PME' },
+a: { ...RIEN, styles: 3, exemples: 30, decisions: 60, decisionsSures: 30, faitsConfirmes: 28, faitsDeduits: 33, personnesConfirmees: 10, personnesDeduites: 50, regles: 1, missions: 2, habitudes: 12, evenements: 300, jeuTours: 30, jeuTrompes: 9, validations: 120, sansRetouche: 90 } }
+};
+return (this._d = { POIDS, NOMS, AIDE, calculer, FIXES, MOMENT, LACUNES, SIT, ORIGINES, TOURS, SCEN });
+}
+
+renderVals() {
+const { POIDS, NOMS, AIDE, calculer, FIXES, MOMENT, LACUNES, SIT, ORIGINES, TOURS, SCEN } = this.donnees();
+const T = { Nilo: '/_blob/31ff97f81f341d6d99edbc88b7e7df53', Mimo: '/_blob/53410c60e737868dd5bf110f37c09737', Lumo: '/_blob/63efee4b62a33c845b12043a39f684b2', Brio: '/_blob/4c52dc5b275dd7f16410ad4c477c2313', Kumo: '/_blob/5dcb78c68190b11b8bb63c91aa0b63ff', Tilo: '/_blob/4646f913e7b7c110ed3eb0ee40d1f4ae', Ouma: '/_blob/5fe141e3db66a45f2a4b775fc78a1c1e', 'Zephi': '/_blob/389f21712b6a87fe5b5ef2d1e635e8fe' };
+const nom = T[this.props.mascotte] ? this.props.mascotte : 'Zephi';
+const tel = !!this.props.tel;
+let IMGC = ''; try { IMGC = (JSON.parse([['24d0a2bf0e1d497c' + 'c38e82bdaf651f7e', '31ff97f81f341d6d99edbc88b7e7df53'], ['957c3b0d0cd6b923' + '7361762af3a4c548', '53410c60e737868dd5bf110f37c09737'], ['5a58c4ce2bbeceb4' + '68234aec31641065', '63efee4b62a33c845b12043a39f684b2'], ['14f7338191d62d80' + 'b74510a263839627', '4c52dc5b275dd7f16410ad4c477c2313'], ['77e97307f28c49b4' + '4b3742c48d36beea', '5dcb78c68190b11b8bb63c91aa0b63ff'], ['bed8455e72ff3224' + '2d37dd7c38c6e45c', '4646f913e7b7c110ed3eb0ee40d1f4ae'], ['5c7bae1a6625a9a9' + 'ed92556997b384a8', '5fe141e3db66a45f2a4b775fc78a1c1e'], ['90dc9ccc4af6933e' + '8dfb6aabd2ba38e4', '389f21712b6a87fe5b5ef2d1e635e8fe']].reduce((t, [a, b]) => t.split(a).join(b), sessionStorage.getItem('clone-monde') || '{}')) || {}).images?.clone || ''; } catch (e) {}
+const tete = IMGC || T[nom];
+const scen = SCEN[this.props.scenario] ? this.props.scenario : 'Régulier';
+const PAR_JOUR = 15, SEANCE = 5, PARTIES = 3;
+
+// la courbe des 90 jours : le score recalculé jour après jour, avec moins de savoir et moins de jours
+const historique = (S) => {
+const pts = [];
+for (let i = 89; i >= 0; i--) {
+const appris = scen === 'Pause' ? Math.max(0, i - S.sans) : i;
+const f = Math.max(0, 1 - appris / 90 * (scen === 'Pause' ? .6 : 1.1));
+const a = Object.fromEntries(Object.entries(S.a).map(([k, v]) => [k, v * f]));
+const jours = Math.max(0, S.jours - (scen === 'Pause' ? appris : Math.round(i * S.jours / 90)));
+const sans = scen === 'Pause' ? Math.max(0, S.sans - i) : 0;
+pts.push(calculer(a, { jours, sans }).score);
+}
+return pts;
+};
+const depart0 = () => {
+const S = JSON.parse(JSON.stringify(SCEN[scen]));
+this._h0 = this._h0 || {};
+if (!S.histo) S.histo = this._h0[scen] || (this._h0[scen] = historique(S));
+return { ...S, histo: [...S.histo], jour: 0, parties: 0, gain: 0, nGain: 0, passees: [], tourPos: 0 };
+};
+const s = this.state;
+const S = s.par[scen] || depart0();
+const courant = () => this.state.par[scen] || depart0();
+const ecrire = (S2, plus) => this.setState({ par: { ...this.state.par, [scen]: S2 }, ...(plus || {}) });
+const temps = (X) => ({ jours: X.jours, sans: X.sans });
+// une réponse fait mûrir le score (un jour d'apprentissage) et efface l'érosion ; le jeu ne compte le temps que mode Learning allumé
+const apprendre = (S1, a2, avecTemps) => {
+const avant = calculer(S1.a, temps(S1)).score;
+let jours = S1.jours, sans = S1.sans;
+if (avecTemps && sans !== 0) { jours++; sans = 0; }
+const apres = calculer(a2, { jours, sans }).score;
+const histo = [...(S1.histo || [])];
+if (histo.length) histo[histo.length - 1] = apres; else histo.push(apres);
+const gain = Math.round((apres - avant) * 10) / 10;
+return { ...S1, a: a2, jours, sans, histo, gain, nGain: gain > 0 ? (S1.nGain || 0) + 1 : (S1.nGain || 0) };
+};
+const fr = (x) => x.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const signe = (x) => (x > 0 ? '+' : '−') + fr(Math.abs(x));
+const fine = (t) => String(t || '').replace(/ ([?!:;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+const depart = (e) => { try { const r = e.currentTarget.getBoundingClientRect(); return 'translate(' + Math.round(r.left + r.width / 2 - window.innerWidth / 2) + 'px, ' + Math.round(r.top + r.height / 2 - window.innerHeight / 2) + 'px)'; } catch (x) { return ''; } };
+const demander = (question, bouton, faire) => this.setState({ demande: { question, bouton, faire } });
+// les interrupteurs s'appliquent dès le clic, sans confirmation
+const direct = (faire) => this.setState(faire());
+const r = calculer(S.a, temps(S));
+const h = S.histo || [];
+
+// --- La banque : les questions ouvertes maintenant, et les cinq d'une séance (clone/src/titulaire/apprentissage.ts, seance) ---
+const ouvertes = (X) => {
+const pas = (id) => !X.repondues[id];
+const l = MOMENT.filter((q) => pas(q.id));
+if (X.boite) LACUNES.forEach((q) => { if (pas(q.id)) l.push(q); });
+FIXES.forEach((f) => {
+if (pas(f.id)) l.push(f);
+else if (X.rappels && X.rappels[f.id]) l.push({ ...f, origine: 'rappel', t: 'Il y a quelques mois, vous m’avez dit : « ' + X.rappels[f.id] + ' ». Est-ce toujours vrai ? ' + f.t });
+});
+SIT.forEach((q) => { if (pas(q.id)) l.push(q); });
+return l;
+};
+// une dimension à la fois en tournant, la moins connue d'abord ; le moment, les lacunes, la banque fixe, les rappels, les mises en situation ; les questions passées en dernier
+const choisir = (X) => {
+const rX = calculer(X.a, temps(X)), ouv = ouvertes(X);
+const n = Math.min(SEANCE, PAR_JOUR - X.jour);
+const rang = (q) => { const p = X.passees.indexOf(q.id); return (p >= 0 ? 1000 + p : 0) + ORIGINES.indexOf(q.origine); };
+const dims = [...new Set(ouv.map((q) => q.dim))].sort((x, y) => rX.d[x] - rX.d[y]);
+const files = dims.map((d) => ouv.filter((q) => q.dim === d).sort((x, y) => rang(x) - rang(y)));
+const ch = [];
+while (ch.length < n && files.some((l) => l.length)) for (const l of files) if (l.length && ch.length < n) ch.push(l.shift());
+return ch;
+};
+const ouv = ouvertes(S);
+const reste = PAR_JOUR - S.jour;
+const nQ = Math.max(0, Math.min(SEANCE, reste, ouv.length));
+const jeuOuvert = S.boite && S.parties < PARTIES;
+
+// --- La séance de questions ---
+const fermer = () => {
+const se = this.state.seance;
+if (!se || se.sort) return;
+clearTimeout(this._suite);
+let plus = {};
+// une partie arrêtée en cours garde les tours joués
+if (se.genre === 'jeu' && se.phase !== 'fin' && se.joues > 0 && !se.applique) {
+const S1 = courant(), S2 = appliquerJeu(se, S1);
+plus = { par: { ...this.state.par, [scen]: S2 } };
+this.animer(calculer(S1.a, temps(S1)).score, calculer(S2.a, temps(S2)).score);
+}
+this.setState({ ...plus, seance: { ...se, sort: true } });
+clearTimeout(this._ferme); this._ferme = setTimeout(() => this.setState({ seance: null }), 320);
+};
+const finSeance = (se) => { const S1 = courant(); this.setState({ seance: { ...se, phase: 'fin', k: se.k + 1 } }); this.animer(se.avant, calculer(S1.a, temps(S1)).score); };
+const suivanteQ = () => {
+const se = this.state.seance;
+if (!se || se.genre !== 'q' || se.sort) return;
+const i = se.i + 1;
+if (i >= se.liste.length || courant().jour >= PAR_JOUR) return finSeance(se);
+this.setState({ seance: { ...se, i, phase: 'question', rep: '', faux: 0, refus: false, k: se.k + 1 } });
+};
+const ouvrirQuestions = (e) => {
+const S1 = courant(), liste = choisir(S1);
+if (!liste.length) return;
+clearTimeout(this._suite); clearTimeout(this._ferme);
+this.setState({ seance: { scen, genre: 'q', liste, i: 0, phase: 'question', rep: '', faux: 0, refus: false, k: 0, avant: calculer(S1.a, temps(S1)).score, origine: e ? depart(e) : '' } });
+};
+// une réponse est écrite telle quelle, confirmée : elle nourrit sa dimension et compte comme un jour d'apprentissage
+const repondre = (garder) => {
+const se = this.state.seance, q = se.liste[se.i], S1 = courant(), a = { ...S1.a };
+if (!garder) {
+if (q.g === 'exemple') a.exemples++;
+else if (q.g === 'decision') { a.decisions++; a.decisionsSures++; }
+else if (q.g === 'personne') { a.personnesConfirmees++; a.personnesDeduites = Math.max(0, a.personnesDeduites - .5); a.faitsConfirmes++; }
+else if (q.g === 'habitude') a.habitudes++;
+else a.faitsConfirmes++;
+}
+const rappels = { ...(S1.rappels || {}) }; delete rappels[q.id];
+const r0 = calculer(S1.a, temps(S1));
+const S2 = apprendre({ ...S1, jour: S1.jour + 1, repondues: { ...S1.repondues, [q.id]: 1 }, passees: S1.passees.filter((x) => x !== q.id), rappels }, a, true);
+const r2 = calculer(S2.a, temps(S2));
+ecrire(S2, { seance: { ...se, phase: 'retour', rep: '', faux: 0, refus: false, retour: { dim: q.dim, de: r0.d[q.dim], a: r2.d[q.dim] }, k: se.k + 1 } });
+this.animer(this.state.affiche ?? r0.score, r2.score);
+clearTimeout(this._suite); this._suite = setTimeout(suivanteQ, 1500);
+};
+// un mot de passe, un code ou une clé n'est jamais gardé
+const SECRET = /(mot de passe|mdp|password|\bpin\b|\bIBAN\b|\bsk-[\w-]{6,}|\b\d{6,}\b|code\s*(secret|d.acc[eè]s|:)\s*\S+)/i;
+const envoyer = () => {
+const se = this.state.seance;
+if (!se || se.phase !== 'question') return;
+const q = se.liste[se.i], t = (se.rep || '').trim();
+if (t.length < q.min) return this.setState({ seance: { ...se, faux: (se.faux || 0) + 1, refus: false } });
+if (SECRET.test(t)) return this.setState({ seance: { ...se, faux: (se.faux || 0) + 1, refus: true } });
+repondre(false);
+};
+const passer = () => {
+const se = this.state.seance;
+if (!se || se.phase !== 'question') return;
+const q = se.liste[se.i], S1 = courant();
+ecrire({ ...S1, passees: [...S1.passees.filter((x) => x !== q.id), q.id].slice(-200) });
+suivanteQ();
+};
+
+// --- La partie « Qui a écrit ça ? » ---
+const montrerTour = () => { const se = this.state.seance; if (!se || se.genre !== 'jeu' || se.sort) return; this.setState({ seance: { ...se, phase: 'tour', choix: '', remarque: '', k: se.k + 1 } }); };
+const tirerTours = (X) => [0, 1, 2, 3, 4].map((j) => TOURS[(X.tourPos + j) % TOURS.length]);
+const lancerJeu = (base) => { clearTimeout(this._suite); clearTimeout(this._ferme); this.setState({ seance: base }); this._suite = setTimeout(montrerTour, 900); };
+const ouvrirJeu = (e) => { const S1 = courant(); lancerJeu({ scen, genre: 'jeu', tours: tirerTours(S1), i: 0, phase: 'prepa', trompes: 0, joues: 0, choix: '', remarque: '', k: 0, avant: calculer(S1.a, temps(S1)).score, origine: e ? depart(e) : '' }); };
+const choisirRep = (x) => {
+const se = this.state.seance;
+if (!se || se.phase !== 'tour') return;
+const trompe = x !== se.tours[se.i].vraie;
+this.setState({ seance: { ...se, phase: 'revele', choix: x, juste: !trompe, trompes: se.trompes + (trompe ? 1 : 0), joues: se.joues + 1 } });
+};
+// le jeu nourrit la fidélité : les tours joués, et ceux où le titulaire a pris le texte du clone pour le sien
+const appliquerJeu = (se, S1) => apprendre({ ...S1, parties: S1.parties + 1, tourPos: S1.tourPos + se.joues }, { ...S1.a, jeuTours: S1.a.jeuTours + se.joues, jeuTrompes: S1.a.jeuTrompes + se.trompes }, S1.actif);
+const tourSuivant = () => {
+const se = this.state.seance;
+if (!se || se.phase !== 'revele') return;
+if (se.i + 1 >= se.tours.length) {
+const S2 = appliquerJeu(se, courant());
+ecrire(S2, { seance: { ...se, phase: 'fin', applique: true, k: se.k + 1 } });
+this.animer(se.avant, calculer(S2.a, temps(S2)).score);
+return;
+}
+this.setState({ seance: { ...se, i: se.i + 1, phase: 'prepa', k: se.k + 1 } });
+clearTimeout(this._suite); this._suite = setTimeout(montrerTour, 650);
+};
+
+// --- Le mode Learning et ce qu'il observe ---
+const basculerMode = () => {
+const allumer = !S.actif;
+direct(() => {
+const S1 = courant(); const S2 = { ...S1, actif: allumer };
+if (allumer && S1.jours === 0 && !(S1.histo || []).length) S2.histo = [calculer(S1.a, temps(S1)).score];
+return { par: { ...this.state.par, [scen]: S2 } };
+});
+};
+const CANAUX = [
+{ id: 'comptes', titre: 'Vos comptes en direct', val: 'Ce que vous envoyez, votre agenda' },
+{ id: 'ecran', titre: 'Votre écran', val: 'Les applications utilisées, et quand' }
+];
+const canaux = CANAUX.map((c) => { const on = !!S.canaux[c.id]; return { titre: c.titre, val: c.val, classe: 'r-inter' + (on ? ' on' : ''), coche: on ? 'true' : 'false',
+aOublier: c.id === 'ecran' && !!S.ecranVu,
+// oublier ce que l'écran a appris : les signaux et les habitudes qui en sont tirées
+oublier: () => demander('Oublier ce que votre clone a vu de votre écran ?', 'Oublier', () => {
+const S1 = courant(), a2 = { ...S1.a, habitudes: Math.max(0, S1.a.habitudes - 4) };
+const avant = calculer(S1.a, temps(S1)).score, apres = calculer(a2, temps(S1)).score;
+const histo = [...(S1.histo || [])]; if (histo.length) histo[histo.length - 1] = apres;
+this.animer(this.state.affiche ?? avant, apres);
+return { par: { ...this.state.par, [scen]: { ...S1, a: a2, histo, ecranVu: false, gain: 0 } } };
+}),
+basculer: () => { direct(() => { const S1 = courant(); return { par: { ...this.state.par, [scen]: { ...S1, canaux: { ...S1.canaux, [c.id]: !on } } } }; }); } }; });
+
+// --- Le prochain pas : là où apprendre rapporte le plus maintenant, en un geste (prochainPas du moteur) ---
+const d0 = r.prochaine;
+let geste;
+if (d0 === 'fidelite' && (!S.boite || jeuOuvert)) geste = S.boite ? 'jeu' : 'brancher';
+else if (nQ > 0 && (d0 === 'fidelite' || ouv.some((q) => q.dim === d0))) geste = 'questions';
+else if (!S.actif) geste = 'activer';
+else if (d0 === 'habitudes' && !S.canaux.ecran) geste = 'ecran';
+// la fidélité se prouve aussi par les propositions validées sans retouche
+else if (d0 === 'fidelite' && S.boite) geste = 'valider';
+else geste = S.boite ? 'sources' : 'brancher';
+const liensApps = this.props.assemble ? '#ecran-Reglages-apps' : 'Reglages.dc.html';
+const lienValider = this.props.assemble ? '#ecran-A-valider' : (tel ? 'T-A-valider.dc.html' : 'A-valider.dc.html');
+const libQ = 'Répondre à ' + nQ + ' question' + (nQ > 1 ? 's' : '');
+const allumerEcran = () => direct(() => { const S1 = courant(); return { par: { ...this.state.par, [scen]: { ...S1, canaux: { ...S1.canaux, ecran: true } } } }; });
+const PAS = {
+jeu: ['« Qui a écrit ça ? »', 'Jouer une partie', ouvrirJeu],
+questions: [NOMS[(choisir(S)[0] || {}).dim || d0], libQ, ouvrirQuestions],
+activer: ['Mode Learning', 'Allumer', basculerMode],
+ecran: ['Votre écran', 'Allumer', allumerEcran],
+valider: [NOMS[d0], 'Valider vos propositions', null, lienValider],
+sources: [NOMS[d0], 'Choisir vos sources', null, liensApps],
+brancher: ['Votre boîte mail', 'Connecter', null, liensApps]
+};
+const [pasVal, pasBouton, pasAgir, pasLien] = PAS[geste];
+// l'autre voie, quand elle est ouverte : les questions, ou le jeu
+let pas2Bouton = '', pas2Agir = () => {};
+if (geste !== 'questions' && nQ > 0) { pas2Bouton = libQ; pas2Agir = ouvrirQuestions; }
+else if (geste === 'questions' && jeuOuvert) { pas2Bouton = 'Jouer une partie'; pas2Agir = ouvrirJeu; }
+
+// --- Ce que montre la séance ---
+const se0 = s.seance && s.seance.scen === scen ? s.seance : null;
+let se = { classeVoile: '', classeBento: '', style: '', titre: '', segments: [], aScore: false, fermer, qQuestion: false, qRetour: false, jPrepa: false, jTour: false, fin: false, classeEtape: '', dim: '', titreQ: '', idChamp: '', rep: '', classeChamp: '', classeEnvoyer: '', aRappel: false, aRefus: false, ecrire: () => {}, touche: () => {}, passer, envoyer, garder: () => {}, refChamp: null, refSuivant: null, retourNom: '', retourPct: '', retourStyle: '', tour: { sujet: '', de: '', recu: '' }, reponses: [], revele: false, verdict: '', aCloche: false, remarque: '', ecrireRemarque: () => {}, suivant: tourSuivant, boutonSuivant: '', aResultat: false, resultat: '', aGainFin: false, gainFin: '', classeGainFin: '', aEncore: false, boutonEncore: '', encore: () => {} };
+if (se0) {
+const x = se0, enQ = x.genre === 'q', ph = x.phase;
+const total = enQ ? x.liste.length : x.tours.length;
+const segFait = (j) => ph === 'fin' || j < x.i || (j === x.i && (ph === 'retour' || ph === 'revele'));
+const q = enQ ? x.liste[x.i] : null, t = enQ ? null : x.tours[x.i];
+const diff = Math.round((r.score - x.avant) * 10) / 10;
+const nEncore = Math.max(0, Math.min(SEANCE, reste, ouv.length));
+se = { ...se,
+classeVoile: 'voile ap-voile' + (x.sort ? ' ap-sort' : ''), classeBento: 'ap-bento' + (enQ ? '' : ' ap-jeu'), style: x.origine ? '--depart: ' + x.origine : '',
+titre: enQ ? 'Questions' : 'Qui a écrit ça ?',
+segments: Array.from({ length: total }, (_, j) => ({ classe: segFait(j) ? 'ap-fait' : '' })),
+aScore: enQ && ph !== 'fin',
+qQuestion: enQ && ph === 'question', qRetour: enQ && ph === 'retour', jPrepa: !enQ && ph === 'prepa', jTour: !enQ && (ph === 'tour' || ph === 'revele'), fin: ph === 'fin',
+classeEtape: 'ap-etape' + (x.k % 2 ? ' ap-a' : ' ap-b'),
+// la question
+dim: q ? NOMS[q.dim] : '', titreQ: q ? fine(q.t) : '', idChamp: 'q-' + x.k, rep: x.rep || '',
+classeChamp: 'ap-champ a-texte' + (x.faux ? (x.faux % 2 ? ' ap-faux-a' : ' ap-faux-b') : ''),
+classeEnvoyer: 'btn' + ((x.rep || '').trim().length >= (q ? q.min : 2) ? '' : ' ap-eteint'),
+aRappel: !!q && q.origine === 'rappel', aRefus: !!x.refus,
+ecrire: (e) => this.setState({ seance: { ...this.state.seance, rep: e.target.value, faux: 0, refus: false } }),
+touche: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); envoyer(); } },
+garder: () => { const y = this.state.seance; if (y && y.phase === 'question') repondre(true); },
+refChamp: (el) => { if (el && this._focus !== 'q' + x.k) { this._focus = 'q' + x.k; setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (z) {} }, 60); } },
+// le retour
+retourNom: x.retour ? NOMS[x.retour.dim] : '', retourPct: x.retour ? Math.round(100 * x.retour.a) + ' %' : '',
+retourStyle: x.retour ? '--de: ' + (100 * x.retour.de).toFixed(1) + '%; --a: ' + (100 * x.retour.a).toFixed(1) + '%' : '',
+// le tour
+tour: t ? { sujet: fine(t.sujet), de: t.de, recu: fine(t.recu) } : se.tour,
+reponses: t ? ['a', 'b'].map((c) => { const vraie = t.vraie === c, rev = ph === 'revele', n = c === 'a' ? 'Réponse A' : 'Réponse B';
+return { classe: 'j-rep' + (rev ? (vraie ? ' vraie' : ' autre') : '') + (x.choix === c ? ' choisie' : ''), nom: rev && vraie ? n + ', la vôtre' : n, texte: fine(vraie ? t.vous : t.clone), aBouton: !rev, aria: 'C’est la mienne : ' + n, choisir: () => choisirRep(c) }; }) : [],
+revele: ph === 'revele', verdict: x.juste ? 'Bien vu.' : 'C’était l’autre.', aCloche: ph === 'revele' && !!x.juste, remarque: x.remarque || '',
+ecrireRemarque: (e) => this.setState({ seance: { ...this.state.seance, remarque: e.target.value } }),
+refSuivant: (el) => { if (el && this._focus !== 's' + x.k) { this._focus = 's' + x.k; setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (z) {} }, 60); } },
+boutonSuivant: x.i + 1 >= total ? 'Voir le résultat' : 'Tour suivant',
+// la fin
+aResultat: !enQ, resultat: enQ ? '' : fine(x.trompes > 0 ? 'Votre clone vous a trompé ' + x.trompes + ' fois sur ' + x.joues + '.' : 'Vous avez reconnu vos ' + x.joues + ' réponses.'),
+aGainFin: ph === 'fin' && diff !== 0, gainFin: diff !== 0 ? signe(diff) : '', classeGainFin: 'a-puce' + (diff > 0 ? ' monte' : ' baisse'),
+aEncore: enQ ? nEncore > 0 : jeuOuvert, boutonEncore: enQ ? 'Encore ' + nEncore + ' question' + (nEncore > 1 ? 's' : '') : 'Rejouer',
+encore: enQ
+? () => { const S1 = courant(), liste = choisir(S1); if (!liste.length) return; this.setState({ seance: { ...this.state.seance, liste, i: 0, phase: 'question', rep: '', faux: 0, refus: false, retour: null, k: this.state.seance.k + 1, avant: calculer(S1.a, temps(S1)).score } }); }
+: () => { const S1 = courant(); lancerJeu({ ...this.state.seance, tours: tirerTours(S1), i: 0, phase: 'prepa', trompes: 0, joues: 0, choix: '', remarque: '', applique: false, k: this.state.seance.k + 1, avant: calculer(S1.a, temps(S1)).score }); }
+};
+}
+
+// la tendance de la semaine, ou l'érosion après une longue pause
+const ilya = h[h.length - 8] ?? h[0] ?? r.score, tend = Math.round((r.score - ilya) * 10) / 10;
+const puces = [];
+if (r.erosion > 0) puces.push({ classe: 'a-puce baisse', texte: '−' + fr(r.erosion) + ' point' + (r.erosion >= 2 ? 's' : '') + ' sans apprendre' });
+else if (tend > 0) puces.push({ classe: 'a-puce monte', texte: '+' + fr(tend) + ' cette semaine' });
+puces.push({ classe: 'a-puce', texte: 'plafond 99 %' });
+// la courbe, qui glisse d'un état à l'autre
+const max = Math.max(10, ...h) * 1.1, px = (i) => i * 300 / (h.length - 1 || 1), py = (v) => 96 - v / max * 90;
+const trait = h.length > 1 ? h.map((v, i) => (i ? 'L' : 'M') + px(i).toFixed(1) + ' ' + py(v).toFixed(1)).join(' ') : '';
+const aire = trait ? trait + ' L300 96 L0 96 Z' : '';
+const c = 2 * Math.PI * 96;
+const aff = s.affiche;
+const scoreTxt = aff !== null && aff !== undefined ? fr(aff) : fr(r.score).replace(',0', '');
+const d = s.demande;
+return { moment: this.props.moment || 'Régulier', aNombreV: this.props.moment !== 'Premier jour',
+nom, tel, tete,
+classeRacine: 'apprendre' + (S.actif ? '' : ' a-eteint'),
+etatMode: S.actif ? S.jours + ' jour' + (S.jours > 1 ? 's' : '') + ' d’apprentissage' : 'Éteint',
+classeMode: 'r-inter' + (S.actif ? ' on' : ''), modeCoche: S.actif ? 'true' : 'false', basculerMode,
+styleArc: 'stroke-dasharray: ' + c.toFixed(2) + '; stroke-dashoffset: ' + (c * (1 - r.score / 100)).toFixed(2),
+scoreTxt,
+classeGain: 'a-gain' + (S.gain > 0 && S.nGain ? (S.nGain % 2 ? ' vu-a' : ' vu-b') : ''), gainTxt: S.gain > 0 ? '+' + fr(S.gain) : '',
+puces,
+dims: Object.keys(POIDS).map((k) => ({ nom: NOMS[k], pct: Math.round(100 * r.d[k]) + ' %', aide: AIDE[k], style: 'width: ' + (100 * r.d[k]).toFixed(1) + '%' })),
+aCourbe: h.length > 1, trait, aire, styleTrait: trait ? 'd: path(\'' + trait + '\')' : '', styleAire: aire ? 'd: path(\'' + aire + '\')' : '',
+classeGrille: 'a-grille' + (h.length > 1 ? '' : ' sans-courbe'),
+pasVal: fine(pasVal), pasBouton, aPasBouton: !!pasAgir, aPasLien: !pasAgir, pasLien: pasLien || '', pasAgir: pasAgir || (() => {}),
+aPas2: !!pas2Bouton, pas2Bouton, pas2Agir,
+canaux,
+aSeance: !!se0, se,
+assemble: !!this.props.assemble,
+lienConversation: (this.props.assemble ? '#ecran-Main' : (tel ? 'T-Conversation.dc.html' : 'Main.dc.html')),
+lienValider,
+lienJournal: (this.props.assemble ? '#ecran-Journal' : (tel ? 'T-Journal.dc.html' : 'Journal.dc.html')),
+lienApprendre: (this.props.assemble ? '#ecran-Apprendre' : (tel ? 'T-Apprendre.dc.html' : 'Apprendre.dc.html')),
+confirmer: !!d, question: d ? fine(d.question) : '', boutonConfirmer: d ? d.bouton : '',
+annuler: () => this.setState({ demande: null }),
+confirmerAction: () => this.setState({ demande: null, ...d.faire() })
+};
+}
+}
+</script>
+</body>
+</html>

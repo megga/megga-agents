@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Logiciel du clone</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:var(--c-fond)}
+.lg-racine{position:relative;width:100%;height:100vh;overflow:hidden;background:var(--c-fond)}
+.lg-voile{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:32px;background:var(--c-voile);animation:lg-flou .45s ease both}
+.lg-fond{position:absolute;inset:0;border:0;padding:0;background:none;cursor:default}
+.lg-bento{position:relative;z-index:1;width:min(1240px,100%);height:min(860px,100%);border-radius:26px;background:var(--c-fond);box-shadow:0 40px 90px var(--c-ombre);overflow:hidden;animation:lg-bento .62s cubic-bezier(.22,1,.36,1) both}
+.lg-x{position:absolute;top:34px;right:16px;z-index:5;display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:12px;background:none;color:var(--c-texte-3);cursor:pointer}
+.lg-x:hover{color:var(--c-texte);background:var(--c-champ)}
+.lg-tel .lg-voile{padding:0}
+.lg-tel .lg-bento{width:100%;height:100%;border-radius:0}
+.lg-tel .lg-x{top:10px;right:10px}
+@keyframes lg-flou{from{background:rgba(8,9,11,0);}to{background:var(--c-voile);}}
+/* fermer les Réglages : ils repartent comme ils sont venus, en se resserrant vers le bouton d'où ils sont sortis */
+.lg-voile.sort{animation:lg-flou-sort .4s ease both;pointer-events:none}
+.lg-voile.sort .lg-bento{animation:lg-bento-sort .4s cubic-bezier(.5,0,.75,.2) both}
+@keyframes lg-flou-sort{from{background:var(--c-voile);}to{background:rgba(8,9,11,0);}}
+@keyframes lg-bento-sort{from{opacity:1;transform:none}45%{opacity:1}to{opacity:0;transform:var(--depart,translateY(18px)) scale(.35)}}
+@keyframes lg-bento{from{opacity:0;transform:var(--depart,translateY(18px)) scale(.35)}60%{opacity:1}to{opacity:1;transform:none}}
+/* se déconnecter : le logiciel s'efface, puis « À bientôt » */
+.lg-racine.sortie>*{animation:lg-sortie .42s cubic-bezier(.4,0,.2,1) both}
+@keyframes lg-sortie{to{opacity:0;transform:scale(.985)}}
+.lg-adieu{position:absolute;inset:0;animation:lg-adieu .5s ease both}
+@keyframes lg-adieu{from{opacity:0}}
+/* la pastille d'appel flotte au-dessus de tous les écrans */
+.lg-appel{position:absolute;inset:0;z-index:35;pointer-events:none}
+/* la recherche flotte au-dessus de tout, Réglages compris (⌘K ou Ctrl+K, ou la loupe de la barre) */
+.lg-cherche{position:absolute;inset:0;z-index:40;pointer-events:none}
+/* l'argent (lot 2, 29.11.2026) : la page de Stripe, hors de MEGGA, simulée pour jouer le parcours (portail, facture, paiement) */
+.lg-st-voile{position:absolute;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--c-voile);animation:lg-flou .3s ease both}
+.lg-st{width:min(440px,100%);border-radius:14px;background:#FFFFFF;color:#1A1C21;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden;font:400 14px/20px system-ui,-apple-system,"Segoe UI",sans-serif;animation:lg-st-entre .35s cubic-bezier(.22,1,.36,1) both}
+.lg-st-haut{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;background:#EEF0F3;color:#5B606B;font-size:12.5px}
+.lg-st-haut svg{flex:none}
+.lg-st-corps{display:flex;flex-direction:column;gap:18px;padding:24px}
+.lg-st-corps h2{margin:0;font:600 19px/25px system-ui,-apple-system,"Segoe UI",sans-serif;color:#1A1C21}
+.lg-st-lignes{margin:0;display:flex;flex-direction:column}
+.lg-st-l{display:flex;justify-content:space-between;gap:16px;padding:10px 0;box-shadow:inset 0 -1px 0 #E6E8EC}
+.lg-st-l:last-child{box-shadow:none}
+.lg-st-l dt{color:#5B606B}
+.lg-st-l dd{margin:0;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+.lg-st-act{display:flex;align-items:center;flex-wrap:wrap-reverse;gap:10px}
+.lg-st-retour{margin-right:auto;height:36px;padding:0;border:0;background:none;color:#5B606B;font:500 14px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
+.lg-st-retour:hover{color:#1A1C21}
+.lg-st-btn,.lg-st-btn2{height:36px;padding:0 14px;border:0;border-radius:8px;background:#1A1C21;color:#FFFFFF;font:500 14px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}
+.lg-st-btn2{background:#EEF0F3;color:#1A1C21}
+.lg-st-btn2.rouge{color:#C62E2E}
+.lg-st button:focus-visible{outline:2px solid #1A1C21;outline-offset:2px}
+
+/* Lot 2, le logiciel (29.11.2026) : la session expirée ramène à la connexion ; « Écrire à MEGGA » ouvre la messagerie d'Intercom
+   (simulée ici comme la page de Stripe : un panneau blanc, hors de MEGGA) */
+.lg-sess-carte{width:min(380px,100%);display:flex;flex-direction:column;gap:22px;padding:28px;border-radius:24px;background:var(--c-fenetre);box-shadow:0 40px 90px var(--c-ombre);animation:lg-st-entre .35s cubic-bezier(.22,1,.36,1) both}
+.lg-sess-carte h2{margin:0;font:500 22px/28px Poppins,sans-serif;letter-spacing:-.5px;color:var(--c-texte)}
+.lg-sess-act{display:flex;justify-content:flex-end}
+.lg-sess-act .btn{height:36px;padding:0 12px;font-size:14px}
+.lg-aide{position:absolute;right:24px;bottom:24px;z-index:52;width:min(360px,calc(100% - 24px))}
+.lg-aide .lg-st-haut button{margin-left:auto;display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:8px;background:none;color:#5B606B;cursor:pointer}
+.lg-aide .lg-st-haut button:hover{background:#E2E5EA;color:#1A1C21}
+.lg-aide textarea{display:block;width:100%;min-height:110px;resize:none;border:0;border-radius:8px;background:#EEF0F3;padding:10px 12px;color:#1A1C21;font:400 14px/20px system-ui,-apple-system,"Segoe UI",sans-serif;outline:none;box-sizing:border-box}
+.lg-aide .lg-st-act{justify-content:flex-end}
+.lg-tel .lg-aide{right:12px;bottom:12px}
+@keyframes lg-st-entre{from{opacity:0;transform:translateY(14px) scale(.97)}}
+.lg-tel .lg-st-voile{padding:12px}
+@media (prefers-reduced-motion:reduce){.lg-st-voile,.lg-st{animation:none}.lg-voile.sort,.lg-voile.sort .lg-bento,.lg-voile,.lg-bento,.lg-racine.sortie>*,.lg-adieu{animation:none}}
+</style>
+</helmet>
+<div class="{{ classeRacine }}" onClick="{{ aller }}" onKeyDown="{{ cle }}">
+<sc-if value="{{ eMain }}" hint-placeholder-val="{{ true }}"><dc-import name="Main" moment="{{ moment }}" demo="{{ demo }}" nombre-valider="{{ nombreValider }}" reseau="{{ reseau }}" assemble="{{ true }}" tel="{{ false }}" mascotte="{{ mascotte }}" etat="{{ etat }}" abonnement="{{ abo.etat }}" offre="{{ abo.offre }}" rythme="{{ abo.rythme }}" pays="{{ pays }}" on-abo="{{ majAbo }}" on-stripe="{{ ouvrirStripe }}" connexion="{{ connexion }}" hint-size="100%,100%"></dc-import></sc-if>
+<sc-if value="{{ eAvalider }}" hint-placeholder-val="{{ false }}"><dc-import name="A-valider" moment="{{ moment }}" routine="{{ routine }}" securite="{{ securite }}" assemble="{{ true }}" tel="{{ false }}" mascotte="{{ mascotte }}" etat="{{ etat }}" abonnement="{{ abo.etat }}" hint-size="100%,100%"></dc-import></sc-if>
+<sc-if value="{{ eJournal }}" hint-placeholder-val="{{ false }}"><dc-import name="Journal" moment="{{ moment }}" reseau="{{ reseau }}" routines="{{ routines }}" nombre-valider="{{ nombreValider }}" abonnement="{{ abo.etat }}" offre="{{ abo.offre }}" rythme="{{ abo.rythme }}" pays="{{ pays }}" on-stripe="{{ ouvrirStripe }}" assemble="{{ true }}" tel="{{ false }}" mascotte="{{ mascotte }}" hint-size="100%,100%"></dc-import></sc-if>
+<sc-if value="{{ eMarketplace }}" hint-placeholder-val="{{ false }}"><dc-import name="Marketplace" moment="{{ moment }}" assemble="{{ true }}" tel="{{ false }}" mascotte="{{ mascotte }}" langue="{{ langue }}" hint-size="100%,100%"></dc-import></sc-if>
+<sc-if value="{{ eApprendre }}" hint-placeholder-val="{{ false }}"><dc-import name="Apprendre" moment="{{ moment }}" assemble="{{ true }}" tel="{{ false }}" mascotte="{{ mascotte }}" scenario="{{ scenario }}" hint-size="100%,100%"></dc-import></sc-if>
+<sc-if value="{{ eDeconnexion }}" hint-placeholder-val="{{ false }}"><div class="lg-adieu"><dc-import name="Deconnexion" assemble="{{ true }}" hint-size="100%,100%"></dc-import></div></sc-if>
+<div class="lg-appel"><dc-import name="Pastille" tel="{{ false }}" mascotte="{{ mascotte }}" ecran="{{ ecranCourant }}" on-aller="{{ allerVers }}" hint-size="100%,100%"></dc-import></div>
+<div class="lg-cherche"><dc-import name="Recherche" tel="{{ false }}" mascotte="{{ mascotte }}" ecran="{{ ecranCourant }}" on-aller="{{ allerVers }}" hint-size="100%,100%"></dc-import></div>
+<div class="lg-cherche"><dc-import name="Nouveau" tel="{{ false }}" mascotte="{{ mascotte }}" ecran="{{ ecranCourant }}" on-aller="{{ allerVers }}" hint-size="100%,100%"></dc-import></div>
+<sc-if value="{{ aReglages }}" hint-placeholder-val="{{ false }}">
+  <div class="{{ classeVoile }}">
+    <button class="lg-fond" type="button" aria-label="Fermer les réglages" onClick="{{ fermerReglages }}"></button>
+    <div class="lg-bento" role="dialog" aria-modal="true" aria-label="Réglages" style="{{ depart }}">
+      <button class="lg-x" type="button" aria-label="Fermer les réglages" onClick="{{ fermerReglages }}"><svg width="22" height="22" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7L86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256L41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3l105.4 105.3c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256z"/></svg></button>
+      <dc-import name="Reglages" securite="{{ securite }}" bento="{{ true }}" assemble="{{ true }}" tel="{{ false }}" mascotte="{{ mascotte }}" section="{{ sectionR }}" page="{{ pageR }}" utilisation="{{ utilisation }}" abonnement="{{ abo.etat }}" offre="{{ abo.offre }}" rythme="{{ abo.rythme }}" prevu="{{ abo.prevu }}" fin-essai="{{ abo.finEssai }}" pays="{{ pays }}" on-abo="{{ majAbo }}" on-stripe="{{ ouvrirStripe }}" hint-size="100%,100%"></dc-import>
+    </div>
+  </div>
+</sc-if>
+<sc-if value="{{ aStripe }}" hint-placeholder-val="{{ false }}">
+  <div class="lg-st-voile">
+    <div class="lg-st" role="dialog" aria-modal="true" aria-label="{{ stripe.titre }}">
+      <div class="lg-st-haut"><svg width="14" height="14" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"/></svg><span>Page de Stripe, hors de MEGGA</span></div>
+      <div class="lg-st-corps">
+        <h2>{{ stripe.titre }}</h2>
+        <dl class="lg-st-lignes"><sc-for list="{{ stripe.lignes }}" as="l" hint-placeholder-count="2"><div class="lg-st-l"><dt>{{ l.l }}</dt><dd>{{ l.v }}</dd></div></sc-for></dl>
+        <div class="lg-st-act"><button class="lg-st-retour" type="button" onClick="{{ stripe.fermer }}">Retour sur MEGGA</button><sc-for list="{{ stripe.actions }}" as="a" hint-placeholder-count="1"><button class="{{ a.classe }}" type="button" onClick="{{ a.agir }}">{{ a.texte }}</button></sc-for></div>
+      </div>
+    </div>
+  </div>
+</sc-if>
+<sc-if value="{{ aSession }}" hint-placeholder-val="{{ false }}">
+  <div class="lg-st-voile">
+    <div class="lg-sess-carte" role="dialog" aria-modal="true" aria-label="Session expirée">
+      <h2>Session expirée</h2>
+      <div class="lg-sess-act"><a class="btn" href="{{ lienConnexion }}">Se reconnecter</a></div>
+    </div>
+  </div>
+</sc-if>
+<sc-if value="{{ aAide }}" hint-placeholder-val="{{ false }}">
+  <div class="lg-st lg-aide" role="dialog" aria-label="Écrire à MEGGA">
+    <div class="lg-st-haut"><svg width="14" height="14" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208"/></svg><span>Messagerie d’Intercom, hors de MEGGA</span><button type="button" aria-label="Fermer" onClick="{{ fermerAide }}"><svg width="16" height="16" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7L86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256L41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3l105.4 105.3c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256z"/></svg></button></div>
+    <div class="lg-st-corps">
+      <h2>Écrire à MEGGA</h2>
+      <label class="sr" for="lg-aide-t">Votre message</label><textarea id="lg-aide-t" value="{{ aideTexte }}" onChange="{{ ecrireAide }}"></textarea>
+      <div class="lg-st-act"><button class="lg-st-btn" type="button" onClick="{{ envoyerAide }}">Envoyer</button></div>
+    </div>
+  </div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1280,&quot;height&quot;:820},&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Clair&quot;,&quot;Sombre&quot;,&quot;Système&quot;],&quot;default&quot;:&quot;Clair&quot;,&quot;section&quot;:&quot;Thème&quot;},&quot;mascotte&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Selon l'onboarding&quot;,&quot;Nilo&quot;,&quot;Mimo&quot;,&quot;Lumo&quot;,&quot;Brio&quot;,&quot;Kumo&quot;,&quot;Tilo&quot;,&quot;Ouma&quot;,&quot;Zephi&quot;],&quot;default&quot;:&quot;Selon l'onboarding&quot;,&quot;section&quot;:&quot;Mascotte&quot;},&quot;scenario&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Naissance&quot;,&quot;Régulier&quot;,&quot;Pause&quot;],&quot;default&quot;:&quot;Régulier&quot;,&quot;section&quot;:&quot;Apprendre&quot;},&quot;langue&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Français&quot;,&quot;English&quot;],&quot;default&quot;:&quot;Français&quot;,&quot;section&quot;:&quot;Marketplace&quot;},&quot;etat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Normal&quot;,&quot;Arrêté par MEGGA&quot;,&quot;Incident de sécurité&quot;],&quot;default&quot;:&quot;Normal&quot;,&quot;section&quot;:&quot;État du compte&quot;},&quot;abonnement&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Abonné&quot;,&quot;Essai&quot;,&quot;Essai épuisé&quot;,&quot;Crédits à 20 %&quot;,&quot;Crédits épuisés&quot;,&quot;À l'usage&quot;,&quot;Plafond atteint&quot;,&quot;Paiement refusé&quot;,&quot;En pause&quot;,&quot;Résilié&quot;,&quot;Sans abonnement&quot;],&quot;default&quot;:&quot;Abonné&quot;,&quot;section&quot;:&quot;Abonnement&quot;},&quot;pays&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Suisse&quot;,&quot;France&quot;],&quot;default&quot;:&quot;Suisse&quot;,&quot;section&quot;:&quot;Pays&quot;},&quot;connexion&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Réussie&quot;,&quot;Annulée chez l’application&quot;,&quot;Fenêtre bloquée&quot;,&quot;Clé d’API refusée&quot;,&quot;Application indisponible&quot;,&quot;Accès expiré&quot;,&quot;Accès insuffisant&quot;,&quot;Plusieurs comptes&quot;,&quot;Plafond atteint&quot;],&quot;default&quot;:&quot;Réussie&quot;,&quot;section&quot;:&quot;Connexion&quot;},&quot;utilisation&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Normale&quot;,&quot;Gros utilisateur&quot;],&quot;default&quot;:&quot;Normale&quot;,&quot;section&quot;:&quot;Utilisation&quot;},&quot;moment&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Régulier&quot;,&quot;Premier jour&quot;],&quot;default&quot;:&quot;Régulier&quot;,&quot;section&quot;:&quot;Moment&quot;},&quot;reseau&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;En ligne&quot;,&quot;Chargement&quot;,&quot;Erreur&quot;,&quot;Hors ligne&quot;,&quot;Session expirée&quot;],&quot;default&quot;:&quot;En ligne&quot;,&quot;section&quot;:&quot;Réseau&quot;},&quot;securite&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Clé et application&quot;,&quot;Application seule&quot;,&quot;Ni clé ni application&quot;],&quot;default&quot;:&quot;Clé et application&quot;,&quot;section&quot;:&quot;Sécurité du compte&quot;},&quot;demo&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Aucune&quot;,&quot;Question à choix&quot;,&quot;Tâche en cours&quot;,&quot;Routine proposée&quot;,&quot;Routine modifiée&quot;,&quot;Routine, autres cas&quot;,&quot;Pièces jointes&quot;],&quot;default&quot;:&quot;Aucune&quot;,&quot;section&quot;:&quot;Démonstration&quot;},&quot;routines&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Exemple&quot;,&quot;Aucune&quot;,&quot;Limite atteinte&quot;],&quot;default&quot;:&quot;Exemple&quot;,&quot;section&quot;:&quot;Routines&quot;},&quot;routine&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;section&quot;:&quot;Routines&quot;}}">
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+this.state = { ecran: 'Main', reglages: false, depart: '', sectionR: '', pageR: '', abo: null, stripe: null, aide: false, aideTexte: '' };
+// « Écrire à MEGGA » (Réglages, Aide ; avis d'arrêt) ouvre la messagerie d'Intercom
+try { this._aide = () => this.setState({ aide: true }); window.addEventListener('clone-aide', this._aide); } catch (e) {}
+}
+// la mascotte choisie à l'onboarding (écran 1), sauf si le panneau en impose une autre ; Zephi à défaut
+mascotteChoisie() {
+const NOMS = ['Nilo', 'Mimo', 'Lumo', 'Brio', 'Kumo', 'Tilo', 'Ouma', 'Zephi'];
+const p = this.props.mascotte;
+if (p && NOMS.includes(p)) return p;
+let lu = null; try { lu = localStorage.getItem('megga-mascotte'); } catch (x) {}
+return NOMS.includes(lu) ? lu : 'Zephi';
+}
+renderVals() {
+const e = this.state.ecran;
+// le thème choisi dans le panneau s'applique à tout le logiciel ; Réglages, Apparence, le change ensuite
+const th = this.props.theme ?? 'Clair';
+if (this._theme !== th) { this._theme = th; try { document.documentElement.setAttribute('data-theme-clone', th === 'Sombre' ? 'sombre' : th === 'Système' ? 'systeme' : 'clair'); } catch (x) {} }
+// chaque lien « #ecran-… » d'un écran ou de la barre ouvre l'écran voulu, sans quitter la maquette
+const aller = (ev) => {
+const a = ev.target && ev.target.closest ? ev.target.closest('a[href^="#ecran-"]') : null;
+if (!a) return;
+ev.preventDefault();
+const k = a.getAttribute('href').slice(7);
+if (k === 'Reglages' || k.indexOf('Reglages-') === 0) {
+// « #ecran-Reglages-compte-mdp » : les Réglages s'ouvrent sur Compte et sécurité, page Mot de passe
+const morceaux = k.split('-');
+// les Réglages s'ouvrent en bento, devant l'écran en cours, en grandissant depuis le lien cliqué
+let d = ''; try { const r = a.getBoundingClientRect(); d = 'translate(' + Math.round(r.left + r.width / 2 - window.innerWidth / 2) + 'px, ' + Math.round(r.top + r.height / 2 - window.innerHeight / 2) + 'px)'; } catch (x) {}
+const ouvrirR = () => { clearTimeout(this._ferme); this.setState({ reglages: true, reglagesSort: false, depart: d, sectionR: morceaux[1] || '', pageR: morceaux.slice(2).join('-') }); };
+// déjà ouverts et demandés depuis la recherche (qui passe au-dessus) : ils se referment et se rouvrent sur la page demandée
+if (this.state.reglages && a.closest && a.closest('.rc-racine')) { clearTimeout(this._ferme); this.setState({ reglages: false, reglagesSort: false }); clearTimeout(this._rouvre); this._rouvre = setTimeout(ouvrirR, 0); } else ouvrirR();
+} else if (k === 'Deconnexion') {
+// la confirmation des Réglages mène ici : les Réglages se ferment, le logiciel s'efface, puis « À bientôt »
+this.setState({ reglages: false, sortie: true });
+clearTimeout(this._sortie); this._sortie = setTimeout(() => this.setState({ ecran: 'Deconnexion', sortie: false }), 420);
+} else this.setState({ ecran: k, reglages: false });
+};
+// l'argent (lot 2) : l'état de l'abonnement vit ici, une seule fois ; le réglage d'aperçu le fixe, les pièces le font avancer
+// (portail de Stripe, paiement, « Continuer à l'usage »). Changer le réglage d'aperçu repart de l'état choisi.
+const leverAbo = this.props.abonnement ?? 'Abonné';
+const A0 = { etat: leverAbo, offre: 'Plus', rythme: 'mois', prevu: '', finEssai: false };
+const A = this.state.abo && this.state.abo.de === leverAbo ? this.state.abo : A0;
+const majAbo = (o) => this.setState((x) => { const cur = x.abo && x.abo.de === leverAbo ? x.abo : A0; return { abo: { ...cur, ...(o || {}), de: leverAbo } }; });
+const pays = this.props.pays ?? 'Suisse';
+const DEV = pays === 'France' ? '€' : 'CHF';
+const PRIX = { Plus: [20, 199], Pro: [100, 990], Ultra: [200, 1990] };
+const montant = (o, r) => (PRIX[o] || PRIX.Plus)[r === 'an' ? 1 : 0].toLocaleString('fr-CH').replace(/[’']/g, ' ') + ' ' + DEV;
+const periode = (r) => r === 'an' ? ' par an' : ' par mois';
+const ESSAI = A.etat === 'Essai' || A.etat === 'Essai épuisé';
+// la page de Stripe : le portail (carte, factures, changer d'offre, résilier), la facture à payer, le paiement d'une offre
+const ST = this.state.stripe;
+let stripe = null;
+if (ST) {
+const retour = (o) => { this.setState({ stripe: null }); if (o) majAbo(o); };
+const base = { titre: '', lignes: [], actions: [], fermer: () => this.setState({ stripe: null }) };
+const L = (l, v) => ({ l, v });
+if (ST.page === 'facture') stripe = { ...base, titre: 'Facture de MEGGA', lignes: [L('Montant', montant(A.offre, A.rythme)), L('Date', '16 novembre 2026'), L('Carte', 'Visa •••• 4242, refusée')], actions: [{ texte: 'Payer ' + montant(A.offre, A.rythme), classe: 'lg-st-btn', agir: () => retour({ etat: 'Abonné' }) }] };
+else if (ST.page === 'paiement') stripe = { ...base, titre: ST.offre + (ST.rythme === 'an' ? ', à l’année' : ', au mois'), lignes: [L('Aujourd’hui', montant(ST.offre, ST.rythme)), L('Ensuite', montant(ST.offre, ST.rythme) + periode(ST.rythme))], actions: [{ texte: 'Payer ' + montant(ST.offre, ST.rythme), classe: 'lg-st-btn', agir: () => retour({ etat: 'Abonné', offre: ST.offre, rythme: ST.rythme, prevu: '', finEssai: false }) }] };
+else if (ST.offre) {
+// le lien direct du portail vers le changement d'offre : la hausse se paie au prorata tout de suite, la baisse attend le renouvellement
+const monte = (PRIX[ST.offre] || PRIX.Plus)[0] > (PRIX[A.offre] || PRIX.Plus)[0] || ST.rythme !== A.rythme;
+const ecart = Math.max(0, (PRIX[ST.offre] || PRIX.Plus)[ST.rythme === 'an' ? 1 : 0] - (PRIX[A.offre] || PRIX.Plus)[A.rythme === 'an' ? 1 : 0]);
+stripe = { ...base, titre: 'Passer à ' + ST.offre + (ST.rythme !== A.rythme ? (ST.rythme === 'an' ? ', à l’année' : ', au mois') : ''), lignes: [L(ST.offre, montant(ST.offre, ST.rythme) + periode(ST.rythme)), ESSAI ? L('Aujourd’hui', '0 ' + DEV) : monte ? L('Aujourd’hui', ecart + ' ' + DEV) : L('À partir du', '16 décembre')],
+actions: [{ texte: 'Confirmer', classe: 'lg-st-btn', agir: () => retour(ESSAI || monte ? { offre: ST.offre, rythme: ST.rythme, prevu: '' } : { prevu: ST.offre }) }] };
+} else stripe = { ...base, titre: (ESSAI ? 'Essai de ' : '') + A.offre + ', ' + montant(A.offre, A.rythme) + periode(A.rythme),
+lignes: [L('Carte', 'Visa •••• 4242'), L('Factures', ESSAI ? 'Aucune' : A.rythme === 'an' ? '16 nov. 2026' : '16 nov. · 16 oct. · 16 sept.')],
+actions: A.etat === 'Résilié' ? [{ texte: 'Reprendre l’abonnement', classe: 'lg-st-btn', agir: () => retour({ etat: A.finEssai ? 'Essai' : 'Abonné', finEssai: false }) }]
+: A.etat === 'Sans abonnement' ? []
+: [{ texte: 'Changer de carte', classe: 'lg-st-btn2', agir: () => retour(A.etat === 'Paiement refusé' || A.etat === 'En pause' ? { etat: 'Abonné' } : null) },
+{ texte: ESSAI ? 'Annuler l’essai' : 'Résilier', classe: 'lg-st-btn2 rouge', agir: () => retour({ etat: 'Résilié', finEssai: ESSAI }) }] };
+}
+const argent = { abo: { etat: A.etat, offre: A.offre, rythme: A.rythme, prevu: A.prevu || '', finEssai: !!A.finEssai }, majAbo, pays, aStripe: !!stripe, stripe: stripe || { titre: '', lignes: [], actions: [], fermer: () => {} }, ouvrirStripe: (o) => this.setState({ stripe: o || { page: 'portail' } }) };
+// la pastille : l'écran où l'on est, et la conversation quand elle la demande
+const pastille = { ecranCourant: e, allerVers: (k) => { if (this.state.ecran !== k) this.setState({ ecran: k, reglages: false }); } };
+// ⌘K ou Ctrl+K, où que l'on soit dans le logiciel : la recherche
+const cle = (ev) => { if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey && (ev.key === 'k' || ev.key === 'K')) { ev.preventDefault(); try { window.dispatchEvent(new CustomEvent('clone-chercher')); } catch (x) {} } };
+return { ...pastille, ...argent, aller, cle, moment: this.props.moment || 'Régulier', demo: this.props.demo || 'Aucune', routines: this.props.routines || 'Exemple', routine: !!this.props.routine, nombreValider: 4 + (this.props.routine ? 1 : 0), reseau: this.props.reseau || 'En ligne', securite: this.props.securite || 'Clé et application',
+aSession: this.props.reseau === 'Session expirée', lienConnexion: 'O1-Connexion.dc.html',
+aAide: !!this.state.aide, aideTexte: this.state.aideTexte || '', ecrireAide: (e) => this.setState({ aideTexte: e.target.value }), fermerAide: () => this.setState({ aide: false }), envoyerAide: () => this.setState({ aide: false, aideTexte: '' }), classeRacine: 'lg-racine' + (this.state.sortie ? ' sortie' : ''), eDeconnexion: e === 'Deconnexion', eMain: e === 'Main', eAvalider: e === 'A-valider', eJournal: e === 'Journal', aReglages: this.state.reglages, depart: this.state.depart ? '--depart: ' + this.state.depart : '', classeVoile: 'lg-voile' + (this.state.reglagesSort ? ' sort' : ''), fermerReglages: (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); if (this.state.reglagesSort) return; this.setState({ reglagesSort: true }); clearTimeout(this._ferme); this._ferme = setTimeout(() => this.setState({ reglages: false, reglagesSort: false }), 400); }, eMarketplace: e === 'Marketplace', eApprendre: e === 'Apprendre', etat: this.props.etat ?? 'Normal', connexion: this.props.connexion ?? 'Réussie', sectionR: this.state.sectionR, pageR: this.state.pageR, mascotte: this.mascotteChoisie(), scenario: this.props.scenario ?? 'Régulier', langue: this.props.langue ?? 'Français', utilisation: this.props.utilisation ?? 'Normale' };
+}
+}
+</script>
+</body>
+</html>

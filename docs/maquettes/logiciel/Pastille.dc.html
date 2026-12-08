@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Pastille d'appel</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+/* La pastille d'appel (Julien, 27.11.2026 : « La pastille ») : l'appel vit au-dessus de tous les écrans.
+   On la glisse où l'on veut, elle s'aimante aux bords et s'en souvient ; un clic l'ouvre en carte. */
+.pas{position:absolute;inset:0;pointer-events:none;font:400 14px/20px Poppins,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.pas *{box-sizing:border-box}
+.pas svg{display:block;flex:none}
+.pas button{font:inherit;-webkit-tap-highlight-color:transparent}
+.pas button:focus{outline:none}
+.pas button:focus-visible{outline:2px solid #8DB6FF;outline-offset:2px}
+.pas img{-webkit-user-drag:none;-webkit-user-select:none;user-select:none}
+.pas-ondes{display:flex;align-items:center;justify-content:center;gap:3px;overflow:hidden}
+.pas-ondes i{display:block;width:3px;height:100%;border-radius:3px;background:currentColor;flex:none;transform:scaleY(.14);animation:pas-vague 1s ease-in-out infinite;animation-delay:calc(var(--k) * -73ms)}
+.pas-ondes i:nth-child(2n){animation-duration:.82s}
+.pas-ondes i:nth-child(3n){animation-duration:1.17s}
+.pas-ondes i:nth-child(5n){animation-duration:.69s}
+.pas-ondes.attente{--min:.1;--max:.2}
+.pas-ondes.reflexion{--min:.12;--max:.36}
+.pas-ondes.reflexion i{animation-duration:1.6s}
+.pas-ondes.moi{--min:.22;--max:.95}
+.pas-ondes.parle{--min:.25;--max:1}
+.pas-ondes.muet.moi,.pas-ondes.muet.attente{--min:.1;--max:.1}
+@keyframes pas-vague{0%,100%{transform:scaleY(var(--min,.12))}50%{transform:scaleY(var(--max,.22))}}
+.pa{position:absolute;pointer-events:auto;overflow:hidden;background:#1E2023;color:#F2F4F7;border-radius:26px;box-shadow:0 18px 44px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.16);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;animation:pa-arrive .42s cubic-bezier(.34,1.4,.64,1) both;transition:left .44s cubic-bezier(.22,1,.36,1),top .44s cubic-bezier(.22,1,.36,1),width .44s cubic-bezier(.22,1,.36,1),height .44s cubic-bezier(.22,1,.36,1),border-radius .44s cubic-bezier(.22,1,.36,1)}
+@keyframes pa-arrive{from{opacity:0;transform:scale(.6)}}
+.pa.ouverte{border-radius:30px;cursor:default}
+.pa.tire{transition:none;cursor:grabbing}
+.pa.sort{animation:pa-sort .3s cubic-bezier(.4,0,.2,1) forwards;pointer-events:none}
+@keyframes pa-sort{to{opacity:0;transform:scale(.85)}}
+.pa-c{display:flex;align-items:center;gap:8px;height:52px;padding:0 8px}
+.pa-ouvrir{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:40px;padding:0 4px 0 0;border:0;border-radius:22px;background:none;color:inherit;text-align:left;cursor:inherit}
+.pa-tete{position:relative;width:36px;height:36px;flex:none}
+.pa-tete img{display:block;width:100%;height:100%;border-radius:50%;object-fit:contain;background:rgba(255,255,255,.1)}
+.pa-tete .deux{position:absolute;right:-9px;bottom:-5px;width:24px;height:24px;box-shadow:0 0 0 2px #1E2023;animation:pa-deux .36s cubic-bezier(.34,1.56,.64,1) both}
+@keyframes pa-deux{from{opacity:0;transform:scale(.4)}}
+.pa-txt{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.pa-txt b{font:500 13.5px Poppins,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-txt span{font-size:12px;color:rgba(242,244,247,.6);font-variant-numeric:tabular-nums}
+.pa .pas-ondes{flex:1;min-width:24px;height:22px;color:rgba(242,244,247,.8)}
+.pa .pas-ondes.parle{color:#F2F4F7}
+.pa-rond{width:36px;height:36px;border:0;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.12);color:#F2F4F7;cursor:pointer;flex:none;transition:background .2s ease,color .2s ease}
+.pa-rond:hover{background:rgba(255,255,255,.2)}
+.pa-rond.coupe{background:#F2F4F7;color:#1E2023}
+.pa-rond.rouge{background:#E5484D;color:#fff}
+.pa-rond.rouge:hover{background:#D93A40}
+.pa-o{display:flex;flex-direction:column;gap:12px;height:100%;padding:12px 16px 14px;animation:pa-entre .3s .1s ease both}
+@keyframes pa-entre{from{opacity:0;transform:translateY(4px)}}
+.pa-o .pa-ouvrir{flex:none;height:52px;margin-left:-4px;padding-left:4px;cursor:grab}
+.pa-o .pa-tete{width:44px;height:44px}
+.pa-o .pa-txt b{font-size:15px}
+.pa-o .pas-ondes{flex:none;height:40px}
+.pa-ligne{margin:0;height:40px;overflow:hidden;font-size:13px;line-height:20px;color:rgba(242,244,247,.78);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pa-ligne b{font-weight:500;color:#F2F4F7;margin-right:6px}
+.pa-actions{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:4px;margin-top:auto}
+.pa-act{display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;border:0;background:none;color:rgba(242,244,247,.72);font-size:11.5px;line-height:14px;cursor:pointer}
+.pa-act:hover{color:#F2F4F7}
+.pa-act .pa-rond{width:46px;height:46px}
+.pa.tel:not(.ouverte) .pa-txt b{display:none}
+@media (prefers-reduced-motion:reduce){.pas-ondes i{animation:none;transform:scaleY(.3)}.pa,.pa-o,.pa-tete .deux{animation:none}}
+</style>
+</helmet>
+<div class="pas" ref="{{ refRacine }}">
+  <sc-if value="{{ vu }}" hint-placeholder-val="{{ false }}">
+    <div class="{{ classe }}" style="{{ style }}" role="group" aria-label="{{ aria }}" onPointerDown="{{ saisir }}" onKeyDown="{{ touche }}">
+      <sc-if value="{{ compacte }}" hint-placeholder-val="{{ true }}">
+        <div class="pa-c">
+          <button class="pa-ouvrir" type="button" aria-expanded="false" aria-label="{{ ouvrirTxt }}" onClick="{{ basculer }}">
+            <span class="pa-tete"><img src="{{ tete }}" alt=""><sc-if value="{{ aDeux }}" hint-placeholder-val="{{ false }}"><img class="deux" src="{{ tete2 }}" alt=""></sc-if></span>
+            <span class="pa-txt"><b>{{ nom }}</b><span>{{ duree }}</span></span>
+            <span class="{{ classeOndes }}" aria-hidden="true"><i style="--k: 0"></i><i style="--k: 1"></i><i style="--k: 2"></i><i style="--k: 3"></i><i style="--k: 4"></i><i style="--k: 5"></i><i style="--k: 6"></i><i style="--k: 7"></i><i style="--k: 8"></i></span>
+          </button>
+          <button class="{{ classeMicro }}" type="button" aria-pressed="{{ muetTxt }}" aria-label="{{ microTxt }}" onClick="{{ basculerMicro }}"><sc-if value="{{ microOuvert }}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M192 0c-53 0-96 43-96 96v160c0 53 43 96 96 96s96-43 96-96V96c0-53-43-96-96-96M64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24v40c0 89.1 66.2 162.7 152 174.4V464h-48c-13.3 0-24 10.7-24 24s10.7 24 24 24h144c13.3 0 24-10.7 24-24s-10.7-24-24-24h-48v-33.6c85.8-11.7 152-85.3 152-174.4v-40c0-13.3-10.7-24-24-24s-24 10.7-24 24v40c0 70.7-57.3 128-128 128S64 326.7 64 256z"/></svg></sc-if><sc-if value="{{ microCoupe }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2s-6.3 25.5 4.1 33.7l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L472.1 344.7c15.2-26 23.9-56.3 23.9-88.7v-40c0-13.3-10.7-24-24-24s-24 10.7-24 24v40c0 21.2-5.1 41.1-14.2 58.7L416 300.8V96c0-53-43-96-96-96s-96 43-96 96v54.3zM344 430.4c20.4-2.8 39.7-9.1 57.3-18.2l-43.1-33.9c-12.1 3.7-24.9 5.7-38.2 5.7c-70.7 0-128-57.3-128-128v-8.7L144.7 210c-.5 1.9-.7 3.9-.7 6v40c0 89.1 66.2 162.7 152 174.4V464h-48c-13.3 0-24 10.7-24 24s10.7 24 24 24h144c13.3 0 24-10.7 24-24s-10.7-24-24-24h-48z"/></svg></sc-if></button>
+          <button class="pa-rond rouge" type="button" aria-label="Raccrocher" onClick="{{ raccrocher }}"><svg style="transform: rotate(135deg)" width="16" height="16" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M164.9 24.6c-7.7-18.6-28-28.5-47.4-23.2l-88 24C12.1 30.2 0 46 0 64c0 247.4 200.6 448 448 448c18 0 33.8-12.1 38.6-29.5l24-88c5.3-19.4-4.6-39.7-23.2-47.4l-96-40c-16.3-6.8-35.2-2.1-46.3 11.6L304.7 368c-70.4-33.3-127.4-90.3-160.7-160.7l49.3-40.3c13.7-11.2 18.4-30 11.6-46.3l-40-96z"/></svg></button>
+        </div>
+      </sc-if>
+      <sc-if value="{{ ouverte }}" hint-placeholder-val="{{ false }}">
+        <div class="pa-o">
+          <button class="pa-ouvrir" type="button" aria-expanded="true" aria-label="{{ fermerTxt }}" onClick="{{ basculer }}">
+            <span class="pa-tete"><img src="{{ tete }}" alt=""><sc-if value="{{ aDeux }}" hint-placeholder-val="{{ false }}"><img class="deux" src="{{ tete2 }}" alt=""></sc-if></span>
+            <span class="pa-txt"><b>{{ nom }}</b><span>{{ duree }}</span></span>
+          </button>
+          <span class="{{ classeOndes }}" aria-hidden="true"><i style="--k: 0"></i><i style="--k: 1"></i><i style="--k: 2"></i><i style="--k: 3"></i><i style="--k: 4"></i><i style="--k: 5"></i><i style="--k: 6"></i><i style="--k: 7"></i><i style="--k: 8"></i><i style="--k: 9"></i><i style="--k: 10"></i><i style="--k: 11"></i><i style="--k: 12"></i><i style="--k: 13"></i><i style="--k: 14"></i><i style="--k: 15"></i><i style="--k: 16"></i><i style="--k: 17"></i><i style="--k: 18"></i><i style="--k: 19"></i><i style="--k: 20"></i><i style="--k: 21"></i><i style="--k: 22"></i><i style="--k: 23"></i><i style="--k: 24"></i><i style="--k: 25"></i><i style="--k: 26"></i><i style="--k: 27"></i><i style="--k: 28"></i><i style="--k: 29"></i></span>
+          <sc-if value="{{ aLigne }}" hint-placeholder-val="{{ true }}"><p class="pa-ligne"><b>{{ ligneNom }}</b>{{ ligneTexte }}</p></sc-if>
+          <div class="pa-actions" style="{{ styleActions }}">
+            <button class="pa-act" type="button" aria-pressed="{{ muetTxt }}" onClick="{{ basculerMicro }}"><span class="{{ classeMicro }}"><sc-if value="{{ microOuvert }}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M192 0c-53 0-96 43-96 96v160c0 53 43 96 96 96s96-43 96-96V96c0-53-43-96-96-96M64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24v40c0 89.1 66.2 162.7 152 174.4V464h-48c-13.3 0-24 10.7-24 24s10.7 24 24 24h144c13.3 0 24-10.7 24-24s-10.7-24-24-24h-48v-33.6c85.8-11.7 152-85.3 152-174.4v-40c0-13.3-10.7-24-24-24s-24 10.7-24 24v40c0 70.7-57.3 128-128 128S64 326.7 64 256z"/></svg></sc-if><sc-if value="{{ microCoupe }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2s-6.3 25.5 4.1 33.7l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L472.1 344.7c15.2-26 23.9-56.3 23.9-88.7v-40c0-13.3-10.7-24-24-24s-24 10.7-24 24v40c0 21.2-5.1 41.1-14.2 58.7L416 300.8V96c0-53-43-96-96-96s-96 43-96 96v54.3zM344 430.4c20.4-2.8 39.7-9.1 57.3-18.2l-43.1-33.9c-12.1 3.7-24.9 5.7-38.2 5.7c-70.7 0-128-57.3-128-128v-8.7L144.7 210c-.5 1.9-.7 3.9-.7 6v40c0 89.1 66.2 162.7 152 174.4V464h-48c-13.3 0-24 10.7-24 24s10.7 24 24 24h144c13.3 0 24-10.7 24-24s-10.7-24-24-24h-48z"/></svg></sc-if></span>Micro</button>
+            <sc-if value="{{ aConversation }}" hint-placeholder-val="{{ true }}"><button class="pa-act" type="button" onClick="{{ ouvrirConversation }}"><span class="pa-rond"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208"/></svg></span>Conversation</button></sc-if>
+            <button class="pa-act" type="button" onClick="{{ ouvrirVoix }}"><span class="pa-rond"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M495.9 166.6c3.2 8.7.5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4l-55.6 17.8c-8.8 2.8-18.6.3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4c-1.1-8.4-1.7-16.9-1.7-25.5s.6-17.1 1.7-25.4l-43.3-39.4c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160a80 80 0 1 0 0 160"/></svg></span>Voix</button>
+            <button class="pa-act" type="button" onClick="{{ raccrocher }}"><span class="pa-rond rouge"><svg style="transform: rotate(135deg)" width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M164.9 24.6c-7.7-18.6-28-28.5-47.4-23.2l-88 24C12.1 30.2 0 46 0 64c0 247.4 200.6 448 448 448c18 0 33.8-12.1 38.6-29.5l24-88c5.3-19.4-4.6-39.7-23.2-47.4l-96-40c-16.3-6.8-35.2-2.1-46.3 11.6L304.7 368c-70.4-33.3-127.4-90.3-160.7-160.7l49.3-40.3c13.7-11.2 18.4-30 11.6-46.3l-40-96z"/></svg></span>Raccrocher</button>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820},"mascotte":{"editor":null},"tel":{"editor":null},"ecran":{"editor":null},"onAller":{"editor":null}}'>
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+let m = null; try { m = JSON.parse(localStorage.getItem('clone-pastille-' + (p.tel ? 'tel' : 'ordi')) || 'null'); } catch (e) {}
+this.state = { W: p.tel ? 390 : 1280, H: p.tel ? 844 : 820, ouvert: false, tire: null, pos: (m && m.pos) || null, bord: (m && m.bord) || null, sortie: false, maj: 0 };
+}
+componentDidMount() {
+this._taille = () => this.mesurer();
+// « Appeler », d'où qu'il vienne (la conversation, le menu de la barre), passe par ici
+this._appeler = (ev) => { const d = (ev && ev.detail) || {}; this.demarrer(d.id || 'clone'); };
+this._suivre = () => this.setState({ maj: Date.now() });
+try { window.addEventListener('resize', this._taille); window.addEventListener('clone-appeler', this._appeler); window.addEventListener('clone-appel', this._suivre); } catch (e) {}
+this.mesurer();
+// seule sur la toile (avec les pièces), elle montre un appel en cours, sans voix
+if (this.props.ecran === undefined && !this.appel()) this.demarrer('clone', true);
+}
+componentDidUpdate() {
+const ouvert = !!this.state.ouvert && !!this.appel();
+if (ouvert && !this._dehors) { this._dehors = (ev) => { const t = ev.target; if (t && t.closest && t.closest('.pa')) return; this.setState({ ouvert: false }); }; try { window.addEventListener('pointerdown', this._dehors, true); } catch (e) {} }
+if (!ouvert && this._dehors) { try { window.removeEventListener('pointerdown', this._dehors, true); } catch (e) {} this._dehors = null; }
+}
+componentWillUnmount() {
+this.finir(true);
+clearTimeout(this._sort);
+if (this._lacher) this._lacher({ clientX: 0, clientY: 0 }, true);
+try { window.removeEventListener('resize', this._taille); window.removeEventListener('clone-appeler', this._appeler); window.removeEventListener('clone-appel', this._suivre); if (this._dehors) window.removeEventListener('pointerdown', this._dehors, true); } catch (e) {}
+}
+mesurer() { const r = this.racine; if (!r) return; const W = r.offsetWidth || this.state.W, H = r.offsetHeight || this.state.H; if (W !== this.state.W || H !== this.state.H) this.setState({ W, H }); }
+monde() { let M = {}; try { M = JSON.parse([['24d0a2bf0e1d497c' + 'c38e82bdaf651f7e', '31ff97f81f341d6d99edbc88b7e7df53'], ['957c3b0d0cd6b923' + '7361762af3a4c548', '53410c60e737868dd5bf110f37c09737'], ['5a58c4ce2bbeceb4' + '68234aec31641065', '63efee4b62a33c845b12043a39f684b2'], ['14f7338191d62d80' + 'b74510a263839627', '4c52dc5b275dd7f16410ad4c477c2313'], ['77e97307f28c49b4' + '4b3742c48d36beea', '5dcb78c68190b11b8bb63c91aa0b63ff'], ['bed8455e72ff3224' + '2d37dd7c38c6e45c', '4646f913e7b7c110ed3eb0ee40d1f4ae'], ['5c7bae1a6625a9a9' + 'ed92556997b384a8', '5fe141e3db66a45f2a4b775fc78a1c1e'], ['90dc9ccc4af6933e' + '8dfb6aabd2ba38e4', '389f21712b6a87fe5b5ef2d1e635e8fe']].reduce((t, [a, b]) => t.split(a).join(b), sessionStorage.getItem('clone-monde') || '{}')) || {}; } catch (e) {} return M; }
+// les agents, avec leurs noms et leurs visages du monde (comme la conversation)
+agents() {
+const T = { Nilo: '/_blob/31ff97f81f341d6d99edbc88b7e7df53', Mimo: '/_blob/53410c60e737868dd5bf110f37c09737', Lumo: '/_blob/63efee4b62a33c845b12043a39f684b2', Brio: '/_blob/4c52dc5b275dd7f16410ad4c477c2313', Kumo: '/_blob/5dcb78c68190b11b8bb63c91aa0b63ff', Tilo: '/_blob/4646f913e7b7c110ed3eb0ee40d1f4ae', Ouma: '/_blob/5fe141e3db66a45f2a4b775fc78a1c1e', 'Zephi': '/_blob/389f21712b6a87fe5b5ef2d1e635e8fe' };
+const mascotte = T[this.props.mascotte] ? this.props.mascotte : 'Zephi';
+const autres = Object.keys(T).filter((n) => n !== mascotte);
+const M = this.monde();
+const A = { clone: { nom: mascotte, tete: T[mascotte] }, compta: { nom: autres[5], tete: T[autres[5]] }, admin: { nom: autres[1], tete: T[autres[1]] }, reseaux: { nom: autres[2], tete: T[autres[2]] } };
+(M.crees || []).forEach((c) => { A[c.id] = { nom: c.nom, tete: c.tete }; });
+Object.keys(M.noms || {}).forEach((x) => { if (A[x]) A[x].nom = M.noms[x]; });
+Object.keys(M.images || {}).forEach((x) => { if (A[x]) A[x].tete = M.images[x]; });
+return A;
+}
+// --- l'appel, partagé par tout le logiciel : window.cloneAppel (celui en cours) et window.cloneAppels (ceux de la séance) ;
+// chaque changement est annoncé (« clone-appel ») : la conversation écrit l'échange dans son fil, la barre montre l'appel en cours
+appel() { try { const a = window.cloneAppel; return a && a.actif ? a : null; } catch (e) { return null; } }
+signaler(type) { try { window.dispatchEvent(new CustomEvent('clone-appel', { detail: { type } })); } catch (e) {} }
+plusTard(f, ms) { const id = setTimeout(() => { this._attentes = (this._attentes || []).filter((x) => x !== id); f(); }, ms); this._attentes = [...(this._attentes || []), id]; }
+demarrer(id, muette) {
+const A = this.agents();
+if (!A[id]) id = 'clone';
+if (this.appel()) this.finir(false);
+clearTimeout(this._sort);
+const M = this.monde(), VOIX = [['Douce', 'Féminine, chaleureuse', 'f', 1.08, 1], ['Posée', 'Masculine, rassurante', 'm', 0.92, 0.95], ['Souriante', 'Féminine, enjouée', 'f', 1.2, 1.05], ['Grave', 'Masculine, profonde', 'm', 0.78, 0.92], ['Dynamique', 'Féminine, rapide', 'f', 1.12, 1.15], ['Neutre', 'Mixte, équilibrée', 'n', 1, 1], ['Claire', 'Féminine, nette', 'f', 1.15, 1], ['Calme', 'Masculine, apaisante', 'm', 0.88, 0.9], ['Élégante', 'Féminine, raffinée', 'f', 1.02, 0.95], ['Énergique', 'Masculine, enthousiaste', 'm', 1, 1.12], ['Assurée', 'Masculine, professionnelle', 'm', 0.85, 1], ['Expressive', 'Féminine, vivante', 'f', 1.25, 1.02]], DEFAUT = { clone: 0, compta: 1, admin: 2, reseaux: 9 };
+const mv = (M.voix && M.voix[id]) || { v: DEFAUT[id] ?? 5, vitesse: 1 };
+const avant = (typeof window !== 'undefined' && window.cloneAppels) || [];
+const a = { n: (avant.length ? avant[avant.length - 1].n : 0) + 1, id, actif: true, debut: Date.now(), t: 0, etat: 'attente', muet: false, liaison: null, muette: !!muette,
+lignes: [{ sep: true, texte: 'Conversation vocale' }], voix: { V: VOIX[mv.v] || VOIX[0], i: mv.v, vitesse: mv.vitesse || 1 } };
+window.cloneAppels = [...avant, a];
+window.cloneAppel = a;
+this._k = 0; this._L = this.scenario(id, A);
+this._minuteur = setInterval(() => { if (!a.actif) return; a.t = Math.floor((Date.now() - a.debut) / 1000); this.signaler('maj'); }, 1000);
+this.setState({ ouvert: false, sortie: false });
+this.signaler('debut');
+this.plusTard(() => this.suivant(a), 900);
+}
+scenario(qui, A) {
+const autre = qui === 'clone' ? 'admin' : 'clone';
+const nq = (A[qui] || A.clone).nom, na = (A[autre] || A.clone).nom;
+return [
+{ de: 'moi', texte: "Qu'est-ce que j'ai jeudi ?" },
+{ liaison: true, de: autre, texte: nq + ' demande à ' + na + ' votre agenda de jeudi', fil: [{ de: qui, texte: "Qu'est-ce que Camille a jeudi ?" }, { de: autre, texte: "Un rendez-vous à 10 h avec Marc Rossi, à l'Atelier Nord." }] },
+{ de: qui, texte: "Jeudi, vous avez un rendez-vous à 10 h avec Marc Rossi, à l'Atelier Nord. Je lui envoie un rappel la veille ?" },
+{ de: 'moi', texte: 'Oui, envoie-lui un rappel.' },
+{ de: qui, texte: "C'est noté : le rappel partira mercredi soir." }
+];
+}
+suivant(a) {
+if (!a.actif) return;
+if (this._k >= this._L.length) { a.etat = 'attente'; this.signaler('maj'); return; }
+const l = this._L[this._k++];
+if (l.de === 'moi') {
+if (a.muet) { this._k--; this.plusTard(() => this.suivant(a), 400); return; }
+a.etat = 'moi';
+this.ecrire(a, 'moi', l.texte, 170, () => { a.etat = 'reflexion'; this.signaler('maj'); this.plusTard(() => this.suivant(a), 650); });
+} else if (l.liaison) {
+a.etat = 'reflexion'; a.liaison = l.de; a.lignes = [...a.lignes, l]; this.signaler('maj');
+this.plusTard(() => { a.liaison = null; this.suivant(a); }, 1800);
+} else {
+a.etat = 'parle';
+const voix = a.muette ? Promise.resolve() : this.parler(l.texte, a.voix);
+this.ecrire(a, l.de, l.texte, 125, () => { voix.then(() => { if (!a.actif) return; a.etat = 'attente'; this.signaler('maj'); this.plusTard(() => this.suivant(a), 1200); }); });
+}
+}
+ecrire(a, de, texte, pas, fin) {
+const mots = texte.split(' '), ligne = { de, texte: '' };
+let n = 0;
+a.lignes = [...a.lignes, ligne];
+const mot = () => { if (!a.actif) return; n++; ligne.texte = mots.slice(0, n).join(' '); a.lignes = a.lignes.slice(); this.signaler('maj'); if (n < mots.length) this.plusTard(mot, pas); else fin(); };
+mot();
+}
+// la voix de l'agent, réglée dans sa fiche (voix et vitesse)
+parler(texte, c) {
+return new Promise((ok) => {
+const secours = setTimeout(ok, Math.max(1500, texte.split(' ').length * 300));
+const S = typeof window !== 'undefined' && window.speechSynthesis; if (!S) return;
+try {
+const toutes = S.getVoices().filter((x) => x.lang.toLowerCase().indexOf('fr') === 0);
+const fem = /am[ée]lie|audrey|aur[ée]lie|marie|virginie|julie|l[ée]a|c[ée]line|flo|female|femme/i, mas = /thomas|daniel|nicolas|henri|paul|eddy|male|homme/i;
+const p = toutes.filter((x) => c.V[2] === 'm' ? mas.test(x.name) : c.V[2] === 'f' ? fem.test(x.name) : true);
+const liste = p.length ? p : toutes, choix = liste[c.i % Math.max(1, liste.length)];
+const u = new SpeechSynthesisUtterance(texte);
+if (choix) u.voice = choix;
+u.lang = choix ? choix.lang : 'fr-FR'; u.pitch = c.V[3]; u.rate = c.V[4] * c.vitesse;
+u.onend = u.onerror = () => { clearTimeout(secours); ok(); };
+S.cancel(); S.speak(u);
+} catch (e) {}
+});
+}
+finir(silencieux) {
+clearInterval(this._minuteur); (this._attentes || []).forEach(clearTimeout); this._attentes = [];
+const a = this.appel(); if (!a) return;
+a.actif = false; a.liaison = null;
+try { if (!a.muette && window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+const t = Math.floor((Date.now() - a.debut) / 1000);
+if (!silencieux) a.lignes = [...a.lignes, { sep: true, texte: 'Conversation vocale terminée, ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') }];
+if (window.cloneAppel === a) window.cloneAppel = null;
+this.setState({ ouvert: false, sortie: false });
+this.signaler('fin');
+}
+// la conversation ou la fiche de l'agent : directement si la conversation est à l'écran, sinon elle s'ouvre et reprend l'action
+agir(id, action) {
+try { localStorage.setItem('clone-conv', id); sessionStorage.setItem('clone-action', JSON.stringify({ id, action, x: '', t: Date.now() })); window.dispatchEvent(new CustomEvent('clone-agir', { detail: { id, action } })); } catch (e) {}
+this.setState({ ouvert: false });
+if (this.props.onAller) this.props.onAller('Main');
+}
+// --- glisser : en pixels du logiciel, quelle que soit la mise à l'échelle de la toile ; un clic qui suit un glisser ne compte pas
+saisir(e, f) {
+if (!e || e.button !== 0) return;
+const b = e.target && e.target.closest ? e.target.closest('button') : null;
+if (b && !b.classList.contains('pa-ouvrir')) return;
+const r = this.racine; let k = 1; try { const bb = r.getBoundingClientRect(); k = r.offsetWidth ? bb.width / r.offsetWidth : 1; } catch (x) {}
+const x0 = e.clientX, y0 = e.clientY; let bouge = false;
+const deplacer = (ev) => { const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k; if (!bouge && Math.abs(dx) + Math.abs(dy) > 5) bouge = true; if (bouge) f.bouge(dx, dy); };
+const lacher = (ev, annule) => { try { window.removeEventListener('pointermove', deplacer, true); window.removeEventListener('pointerup', lacher, true); window.removeEventListener('pointercancel', lacher, true); } catch (x) {} this._lacher = null; if (annule) return; if (bouge) this._apresGlisser = Date.now(); f.fin((ev.clientX - x0) / k, (ev.clientY - y0) / k, bouge); };
+this._lacher = lacher;
+try { window.addEventListener('pointermove', deplacer, true); window.addEventListener('pointerup', lacher, true); window.addEventListener('pointercancel', lacher, true); } catch (x) {}
+}
+renderVals() {
+const s = this.state, a = this.appel(), tel = !!this.props.tel;
+const vide = { refRacine: (el) => { this.racine = el; }, vu: false, classe: 'pa', style: '', aria: '', compacte: true, ouverte: false, tete: '', tete2: '', aDeux: false, nom: '', duree: '', classeOndes: 'pas-ondes', classeMicro: 'pa-rond', muetTxt: 'false', microTxt: '', microOuvert: true, microCoupe: false, ouvrirTxt: '', fermerTxt: '', aLigne: false, ligneNom: '', ligneTexte: '', aConversation: false, styleActions: '', saisir: () => {}, touche: () => {}, basculer: () => {}, basculerMicro: () => {}, raccrocher: () => {}, ouvrirConversation: () => {}, ouvrirVoix: () => {} };
+if (!a) return vide;
+const A = this.agents(), ag = A[a.id] || A.clone, ag2 = a.liaison ? (A[a.liaison] || A.clone) : null;
+const W = s.W, H = s.H, barre = W > 700 ? 272 : 0, m = tel ? 8 : 12;
+const arrete = (f) => (e) => { if (e && e.stopPropagation) e.stopPropagation(); f(e); };
+const borne = (v, a1, b1) => Math.max(a1, Math.min(b1, v));
+// dans la conversation de l'appel, le fil montre déjà l'échange : la carte ne le répète pas, et Conversation n'y mène nulle part
+let conv = ''; try { conv = localStorage.getItem('clone-conv') || 'clone'; } catch (x) {}
+const dansConv = this.props.ecran === 'Main' && conv === a.id;
+const ligne = [...a.lignes].reverse().find((l) => !l.sep && l.texte);
+const ouv = s.ouvert, w = ouv ? 352 : (tel ? 264 : 300), h = ouv ? (dansConv ? 212 : 276) : 52;
+// sa place se compte en pastille fermée : ouverte, la carte grandit autour de son centre
+const wc = tel ? 264 : 300, px = s.pos ? s.pos.x : (tel ? (W - wc) / 2 : barre + (W - barre) / 2 - wc / 2), py = s.pos ? s.pos.y : (tel ? 8 : 14);
+let x = s.tire ? s.tire.x : (ouv ? px + (tel ? 132 : 150) - 176 : px), y = s.tire ? s.tire.y : py;
+x = borne(x, m, W - m - w); y = borne(y, m, H - m - h);
+if (!s.tire && s.bord) { if (s.bord.x === 'g') x = m; if (s.bord.x === 'd') x = W - m - w; if (s.bord.y === 'h') y = m; if (s.bord.y === 'b') y = H - m - h; }
+const aimant = (v, min, max) => (v - min < 36 ? min : max - v < 36 ? max : v);
+// pas encore déplacée : au milieu de l'écran (hors barre sur ordinateur), calculé par la page elle-même
+const libre = !s.pos && !s.tire && !s.bord, decal = tel ? -w / 2 : 136 - w / 2;
+const basculer = (e) => { if (this._apresGlisser && Date.now() - this._apresGlisser < 250) return; if (e && e.stopPropagation) e.stopPropagation(); this.setState({ ouvert: !ouv }); };
+return {
+...vide,
+vu: true,
+classe: 'pa' + (ouv ? ' ouverte' : '') + (s.tire ? ' tire' : '') + (s.sortie ? ' sort' : '') + (tel ? ' tel' : ''),
+style: (libre ? 'left: calc(50% ' + (decal < 0 ? '- ' : '+ ') + Math.abs(decal) + 'px); top: ' + (tel ? 8 : 14) + 'px' : 'left: ' + Math.round(x) + 'px; top: ' + Math.round(y) + 'px') + '; width: ' + w + 'px; height: ' + h + 'px',
+aria: 'Appel avec ' + ag.nom, ouvrirTxt: 'Ouvrir l’appel avec ' + ag.nom, fermerTxt: 'Réduire l’appel',
+compacte: !ouv, ouverte: ouv,
+nom: ag.nom, tete: ag.tete, aDeux: !!ag2, tete2: ag2 ? ag2.tete : '',
+duree: Math.floor(a.t / 60) + ':' + String(a.t % 60).padStart(2, '0'),
+classeOndes: 'pas-ondes ' + a.etat + (a.muet ? ' muet' : ''),
+classeMicro: 'pa-rond' + (a.muet ? ' coupe' : ''), muetTxt: a.muet ? 'true' : 'false', microTxt: a.muet ? 'Réactiver le micro' : 'Couper le micro', microOuvert: !a.muet, microCoupe: a.muet,
+aLigne: !dansConv, ligneNom: ligne ? (ligne.liaison ? '' : ligne.de === 'moi' ? 'Vous' : (A[ligne.de] || A.clone).nom) : '', ligneTexte: ligne ? ligne.texte : '',
+aConversation: !dansConv, styleActions: '--n: ' + (dansConv ? 3 : 4),
+saisir: (e) => { const el = e && e.currentTarget, bx = el && typeof el.offsetLeft === 'number' ? el.offsetLeft : x, by = el && typeof el.offsetTop === 'number' ? el.offsetTop : y; this.saisir(e, {
+bouge: (dx, dy) => this.setState({ tire: { x: bx + dx, y: by + dy } }),
+fin: (dx, dy, bouge) => {
+if (!bouge) return;
+const r = this.racine, W = (r && r.offsetWidth) || s.W, H = (r && r.offsetHeight) || s.H;
+const nx = borne(bx + dx, m, W - m - w), ny = borne(by + dy, m, H - m - h), ax = aimant(nx, m, W - m - w), ay = aimant(ny, m, H - m - h);
+// près de sa place de départ (en haut, au milieu), elle y retourne : la page la recalcule pour toutes les tailles d'écran
+const hx = tel ? (W - wc) / 2 : 272 + (W - 272) / 2 - wc / 2, cx = ouv ? ax + 176 - (tel ? 132 : 150) : ax;
+if (Math.abs(cx - hx) < 64 && ay < 64) { this.setState({ tire: null, pos: null, bord: null, W, H }); try { localStorage.removeItem('clone-pastille-' + (tel ? 'tel' : 'ordi')); } catch (x2) {} return; }
+const pos = { x: ouv ? ax + 176 - (tel ? 132 : 150) : ax, y: ay }, bord = { x: ax === m ? 'g' : ax === W - m - w ? 'd' : '', y: ay === m ? 'h' : ay === H - m - h ? 'b' : '' };
+this.setState({ tire: null, pos, bord, W, H });
+try { localStorage.setItem('clone-pastille-' + (tel ? 'tel' : 'ordi'), JSON.stringify({ pos, bord })); } catch (x2) {}
+}
+}); },
+touche: (e) => { if (e.key === 'Escape' && ouv) { if (e.stopPropagation) e.stopPropagation(); this.setState({ ouvert: false }); } },
+basculer,
+basculerMicro: arrete(() => { a.muet = !a.muet; this.signaler('maj'); }),
+raccrocher: arrete(() => { if (s.sortie) return; this.setState({ sortie: true, ouvert: false }); this._sort = setTimeout(() => this.finir(false), 300); }),
+ouvrirConversation: arrete(() => this.agir(a.id, 'ouvrir')),
+ouvrirVoix: arrete(() => this.agir(a.id, 'voix'))
+};
+}
+}
+</script>
+</body>
+</html>

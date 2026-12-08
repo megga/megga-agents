@@ -1,0 +1,197 @@
+/* Console MEGGA : la DA du logiciel du clone (console-app.css, ses variables --c-* en clair et en sombre Graphite), et ce qui est propre à la console, préfixé k-. */
+.k-ic{display:block;flex:none;width:20px;height:20px}
+.k-ic.p{width:18px;height:18px}
+.k-ic.pp{width:16px;height:16px}
+.k-ic.g{width:24px;height:24px}
+.k-defile{overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.k-num{font-variant-numeric:tabular-nums}
+
+/* La santé d'un client : un mot en couleur, jamais un point */
+.k-panne{color:var(--c-rouge-texte)}
+.k-souci{color:var(--c-ambre)}
+.k-silence{color:var(--c-texte-3)}
+.k-ecart{color:var(--c-accent)}
+.k-bon{color:var(--c-vert)}
+
+/* Les visages des mascottes */
+.k-av{display:block;flex:none;width:40px;height:40px;border-radius:50%;object-fit:cover}
+.k-ini{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;background:var(--c-texte);color:var(--c-fond);font:600 15px Poppins,sans-serif}
+
+/* Les chiffres */
+.k-etiquette{font:500 13px/18px Poppins,sans-serif;color:var(--c-texte-2)}
+.k-chiffre{font:500 32px/38px Poppins,sans-serif;letter-spacing:-1px;color:var(--c-texte);font-variant-numeric:tabular-nums;white-space:nowrap}
+.k-unite{margin-left:5px;font-size:15px;letter-spacing:0;color:var(--c-texte-2)}
+.k-hausse{color:var(--c-vert)}
+.k-baisse{color:var(--c-rouge-texte)}
+
+/* Courbes et barres, à l'encre du bleu du logiciel */
+.k-courbe{display:block;width:100%;overflow:visible}
+.k-courbe .trait{fill:none;stroke:var(--c-accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.k-courbe .aire{fill:var(--c-accent-doux)}
+.k-courbe .avant{fill:none;stroke:var(--c-gris-4);stroke-width:1.5;stroke-dasharray:3 4;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.k-barres{display:flex;align-items:flex-end;gap:4px}
+.k-barres i{flex:1;min-height:3px;border-radius:4px 4px 2px 2px;background:color-mix(in srgb,var(--c-accent) 38%,transparent);transform-origin:50% 100%;animation:k-pousse .6s cubic-bezier(.22,1,.36,1) both}
+.k-barres i:nth-child(3n){animation-delay:.04s}
+.k-barres i:nth-child(3n+1){animation-delay:.08s}
+.k-barres i.creux{background:var(--c-champ-survol)}
+.k-barres i.ici{background:var(--c-accent)}
+@keyframes k-pousse{from{transform:scaleY(.2);opacity:0}}
+@media (prefers-reduced-motion:reduce){.k-barres i{animation:none}}
+
+/* Les jauges : un aplat plein, sans poignée */
+.k-jauge{position:relative;height:8px;border-radius:8px;background:var(--c-jauge-fond);overflow:hidden}
+.k-jauge i{position:absolute;top:0;bottom:0;left:0;border-radius:inherit;background:var(--c-jauge)}
+.k-jauge.limite i{background:var(--c-avis)}
+
+/* Le choix d'une période ou d'un onglet : la pilule qui glisse du logiciel, posée sur une carte */
+.k-glisse{background:var(--c-carte)}
+.k-glisse.sur-carte{background:var(--c-fond)}
+
+/* Boutons : ceux du logiciel (.btn bleu, .btn2 gris) ; un geste qui coupe prend le rouge de la mascotte */
+.btn.rouge{background:#D2372D;color:#FFFFFF}
+.btn,.btn2{gap:8px}
+.k-fin{display:flex;justify-content:flex-end;gap:10px}
+
+/* Une note qui passe, après un geste */
+.k-note{position:absolute;left:50%;bottom:28px;z-index:50;padding:10px 18px;border-radius:40px;background:var(--c-texte);color:var(--c-fond);font:500 14px/20px Poppins,sans-serif;white-space:nowrap;pointer-events:none;animation:k-note 2.8s ease both}
+@keyframes k-note{0%{opacity:0;transform:translate(-50%,10px)}10%,86%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,0)}}
+
+/* L'entrée douce d'un écran ou d'un panneau */
+.k-entre{animation:k-entre .5s cubic-bezier(.22,1,.36,1) both}
+@keyframes k-entre{from{opacity:0;transform:translateY(10px)}}
+.k-glisse-droite{animation:k-glisse-droite .5s cubic-bezier(.22,1,.36,1) both}
+@keyframes k-glisse-droite{from{opacity:0;transform:translateX(28px)}}
+@media (prefers-reduced-motion:reduce){.k-note,.k-entre,.k-glisse-droite{animation:none}}
+
+/* La console, modèle Dossiers (choix de Julien, 27.11.2026) : le rail, la liste, le dossier. Préfixe kd-. */
+.kd-rail{position:relative;width:76px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 0 14px;background:var(--c-barre)}
+.kd-rail>img{width:42px;height:42px;margin-bottom:12px;border-radius:50%;object-fit:cover}
+.kd-r{display:grid;place-items:center;width:46px;height:46px;border:0;border-radius:14px;background:none;color:var(--c-texte-2);cursor:pointer;text-decoration:none;transition:background .15s ease,color .15s ease}
+.kd-r:hover{background:var(--c-eleve);color:var(--c-texte)}
+.kd-r.on{background:var(--c-champ);color:var(--c-texte)}
+.kd-rail .bas{margin-top:auto}
+
+.kd-liste{width:344px;flex:none;display:flex;flex-direction:column;gap:12px;min-height:0;padding:22px 12px 12px}
+.kd-liste-haut{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 4px 0 10px}
+.kd-liste-haut h1{flex:1;min-width:0;margin:0;font:500 28px/35px Poppins,sans-serif;letter-spacing:-.84px;color:var(--c-texte)}
+.kd-liste-haut>span{font-size:14px;color:var(--c-texte-3);font-variant-numeric:tabular-nums}
+.kd-cherche{display:flex;align-items:center;gap:8px;flex:none;height:42px;margin:0 4px;padding:0 14px;border-radius:40px;background:var(--c-carte);color:var(--c-texte-3)}
+.kd-cherche input{flex:1;min-width:0;height:100%;border:0;background:none;outline:none;color:var(--c-texte);font:400 14px Poppins,sans-serif}
+.kd-filtre{flex:none;margin:0 4px;background:var(--c-carte)}
+.kd-lignes{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px}
+.kd-groupe{flex:none;margin:12px 0 4px 12px;font:500 13px Poppins,sans-serif;color:var(--c-texte-3)}
+.kd-groupe:first-child{margin-top:2px}
+.kd-ligne{display:flex;align-items:center;gap:14px;flex:none;width:100%;padding:11px 12px;border:0;border-radius:14px;background:none;color:var(--c-texte-2);font:400 13px/18px Poppins,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
+.kd-ligne:hover{background:var(--c-carte)}
+.kd-ligne.on{background:var(--c-champ)}
+.kd-ligne .txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.kd-ligne b{color:var(--c-texte);font:500 15px/22px Poppins,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kd-ligne .txt>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kd-ligne .droite{flex:none;color:var(--c-texte);font:500 14px Poppins,sans-serif;font-variant-numeric:tabular-nums}
+.kd-ligne .heure{flex:none;color:var(--c-texte-3);font-size:13px;font-variant-numeric:tabular-nums}
+.kd-ic{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;background:var(--c-carte);color:var(--c-texte-2)}
+.kd-ligne.on .kd-ic,.kd-ligne:hover .kd-ic{background:var(--c-eleve)}
+
+.kd-detail{flex:1;min-width:0;display:flex;padding:12px 12px 12px 0}
+.kd-dossier{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:18px;padding:24px 28px 0;border-radius:24px;background:var(--c-carte);color:var(--c-texte)}
+.kd-tete{display:flex;align-items:center;gap:16px;min-height:60px}
+.kd-tete>img{width:60px;height:60px;flex:none;border-radius:50%;object-fit:cover}
+.kd-tete>.k-ini{width:60px;height:60px;font-size:22px}
+.kd-tete>.kd-ic{width:60px;height:60px;border-radius:18px;background:var(--c-fond)}
+.kd-tete .txt{flex:1;min-width:0}
+.kd-tete b{display:block;font:500 22px/28px Poppins,sans-serif;letter-spacing:-.5px}
+.kd-tete .txt>span{font-size:14px;line-height:20px;color:var(--c-texte-2)}
+.kd-tete .actions{display:flex;align-items:center;gap:8px}
+.kd-onglets{align-self:flex-start;flex:none;background:var(--c-fond)}
+.kd-onglets-zone{flex:none;align-self:flex-start;max-width:100%}
+.kd-corps{flex:1;min-height:0;margin:0 -28px;padding:0 28px 28px}
+.kd-pile{display:flex;flex-direction:column;gap:14px}
+.kd-alerte{display:flex;align-items:center;gap:14px;padding:14px 14px 14px 18px;border-radius:16px;background:var(--c-souci)}
+.kd-alerte svg{color:var(--c-avis)}
+.kd-alerte p{margin:0;flex:1;min-width:0;font-weight:500}
+.kd-quatre{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kd-trois{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.kd-deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.kd-case{display:flex;flex-direction:column;gap:4px;min-width:0;padding:16px 18px;border-radius:18px;background:var(--c-fond)}
+.kd-case .k-chiffre{font-size:26px;line-height:32px;letter-spacing:-.6px}
+.kd-case .sous{font-size:12.5px;line-height:16px;color:var(--c-texte-2)}
+.kd-case .sous.k-hausse{color:var(--c-vert)}
+.kd-bloc{display:flex;flex-direction:column;gap:10px;min-width:0;padding:18px 20px;border-radius:18px;background:var(--c-fond)}
+.kd-bloc-haut{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:24px}
+.kd-bloc-haut>span:last-child{font-size:13px;color:var(--c-texte-3)}
+.kd-tl{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;min-height:34px;font-size:14px}
+.kd-tl>span{text-align:right;color:var(--c-texte-2);font-variant-numeric:tabular-nums}
+.kd-tl.quatre{grid-template-columns:minmax(0,1fr) auto auto auto}
+.kd-tl.tete{min-height:18px;font-size:12px;color:var(--c-texte-3)}
+.kd-tl.tete>span{color:var(--c-texte-3)}
+.kd-l{display:flex;align-items:center;gap:14px;min-height:56px}
+.kd-l .txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.kd-l b{font:500 15px/22px Poppins,sans-serif;color:var(--c-texte)}
+.kd-l .txt>span{font-size:13px;line-height:18px;color:var(--c-texte-2);font-variant-numeric:tabular-nums}
+.kd-l>.droite{flex:none;font-size:13px;color:var(--c-texte-3)}
+.kd-l .k-ini{width:40px;height:40px;font-size:15px}
+.kd-l img{width:40px;height:40px;flex:none;border-radius:50%;object-fit:cover}
+.kd-petit{height:36px;padding:0 14px;font-size:13px}
+.kd-plus{position:relative}
+.kd-menu{position:absolute;z-index:25;width:240px;padding:6px;border-radius:16px;background:var(--c-flottant);box-shadow:0 24px 60px var(--c-ombre);display:flex;flex-direction:column;gap:2px;animation:kd-menu .2s cubic-bezier(.22,1,.36,1) both}
+@keyframes kd-menu{from{opacity:0;transform:translateY(-6px) scale(.96)}}
+.kd-menu button{display:flex;align-items:center;gap:12px;height:40px;flex:none;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--c-texte);font:400 14px Poppins,sans-serif;text-align:left;cursor:pointer}
+.kd-menu button:hover{background:var(--c-champ-5)}
+.kd-menu button svg{color:var(--c-texte-2)}
+.kd-menu button.choisi{font-weight:600}
+.kd-menu button .coche{margin-left:auto;color:var(--c-texte)}
+.kd-menu .rouge,.kd-menu .rouge svg{color:var(--c-rouge-texte)}
+.kd-sep{height:1px;flex:none;margin:4px 10px;background:var(--c-trait)}
+@media (min-resolution:2dppx){.kd-sep{height:.5px}}
+.kd-fond{position:fixed;inset:0;z-index:24;border:0;padding:0;background:none;cursor:default}
+.kd-choix{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 14px;border:0;border-radius:40px;background:var(--c-carte);color:var(--c-texte);font:500 13px Poppins,sans-serif;cursor:pointer}
+.kd-choix:hover{background:var(--c-champ)}
+.kd-choix svg{color:var(--c-texte-3)}
+.kd-vide{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--c-texte-2)}
+.kd-vide img{width:140px;height:auto}
+.kd-vide b{font:500 20px/26px Poppins,sans-serif;color:var(--c-texte)}
+@media (prefers-reduced-motion:reduce){.kd-menu{animation:none}}
+
+/* Sur téléphone (le cadre fait moins de 700 de large) : une seule source par écran, comme le logiciel.
+   Le rail devient la barre du bas ; la liste prend l'écran ; le dossier s'ouvre en plein écran avec un retour ; le compte mène aux Réglages. */
+.kd-lib,.kd-compte,.kd-retour{display:none}
+@container (max-width:700px){
+  .app>.sc-host:has(>.kd-rail){order:9;flex:none}
+  .kd-rail{position:static;width:100%;height:68px !important;flex-direction:row;align-items:stretch;gap:0;padding:0 2px;background:var(--c-barre)}
+  .kd-rail>img,.kd-rail .bas{display:none}
+  .kd-r{flex:1;min-width:0;width:auto;height:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:0;color:var(--c-texte-3)}
+  .kd-r:hover,.kd-r.on,.kd-r.on:hover{background:none;color:var(--c-texte)}
+  .kd-lib{display:block;font:500 10.5px/14px Poppins,sans-serif;letter-spacing:-.15px;white-space:nowrap}
+  .kd-compte{display:grid;place-items:center;position:absolute;top:14px;right:14px;z-index:6;width:38px;height:38px;border-radius:12px;background:var(--c-texte);color:var(--c-fond);font:600 15px Poppins,sans-serif;text-decoration:none}
+  .app.kd-ouvert .kd-compte{display:none}
+  .kd-liste{width:100%;flex:1;min-height:0;padding:14px 8px 6px}
+  .kd-liste-haut{padding:0 52px 0 8px}
+  .kd-liste-haut h1{font-size:24px;line-height:30px}
+  .kd-ligne.on{background:none}
+  .kd-ligne.on .kd-ic{background:var(--c-carte)}
+  .kd-detail{display:none;flex:1;min-height:0;padding:6px 8px 8px}
+  .app.kd-ouvert .kd-liste{display:none}
+  .app.kd-ouvert .kd-detail{display:flex}
+  .kd-dossier{gap:14px;padding:6px 14px 0;border-radius:20px}
+  .kd-retour{display:flex;align-items:center;gap:2px;flex:none;align-self:flex-start;height:38px;margin:0 0 -6px -8px;padding:0 12px 0 2px;border:0;border-radius:20px;background:none;color:var(--c-texte);font:500 15px Poppins,sans-serif;cursor:pointer}
+  .kd-retour:hover{background:var(--c-champ)}
+  .kd-tete{flex-wrap:wrap;gap:12px;min-height:0}
+  .kd-tete>img,.kd-tete>.k-ini,.kd-tete>.kd-ic{width:48px;height:48px}
+  .kd-tete b{font-size:19px;line-height:25px}
+  .kd-tete .actions{order:3;width:100%;flex-wrap:wrap}
+  .kd-corps{margin:0 -14px;padding:0 14px 18px}
+  .kd-onglets-zone{flex:none;align-self:stretch;max-width:none;margin:0 -14px;padding:0 14px;overflow-x:auto;scrollbar-width:none}
+  .kd-onglets-zone::-webkit-scrollbar{display:none}
+  .kd-onglets{width:max-content}
+  .kd-quatre{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kd-deux{grid-template-columns:minmax(0,1fr)}
+  .kd-trois{gap:8px}
+  .kd-trois .k-chiffre{font-size:20px;line-height:26px}
+  .kd-case{padding:14px 16px}
+  .kd-case .k-chiffre{font-size:23px;line-height:30px}
+  .kd-bloc{padding:16px}
+  .kd-bloc-haut{flex-wrap:wrap}
+  .kd-l{gap:12px;flex-wrap:wrap}
+  .kd-l .txt{min-width:150px}
+  .k-note{bottom:84px}
+}

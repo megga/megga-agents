@@ -1,0 +1,1492 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Réglages</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.reglages{flex:1;min-height:0;display:grid;grid-template-columns:260px minmax(0,1fr);gap:32px;padding:32px;max-width:1120px;width:100%;margin:0}
+.r-menu{display:flex;flex-direction:column;gap:2px;min-height:0;overflow-y:auto;scrollbar-width:none}
+.r-menu button{display:flex;align-items:center;gap:12px;flex:none;height:44px;padding:0 12px;border:0;border-radius:12px;background:none;color:var(--c-texte-2);font:500 14.5px Poppins,sans-serif;cursor:pointer;text-align:left}
+.r-menu button:hover{background:var(--c-carte);color:var(--c-texte)}
+.r-menu button.on{background:var(--c-champ);color:var(--c-texte)}
+.r-menu .fl{display:none;margin-left:auto;color:var(--c-texte-3)}
+.r-volet{min-height:0;display:flex;flex-direction:column}
+.r-defile{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:28px;padding:4px 2px 32px;scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.r-groupe{display:flex;flex-direction:column;gap:8px;width:100%;max-width:560px}
+.c-tete{width:100%;max-width:560px}
+.c-voile{z-index:8;animation:c-flou .45s ease both}
+.voile.sur-bento{z-index:9;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;animation:none}
+.c-fond{position:absolute;inset:0;border:0;padding:0;background:none;cursor:default}
+.c-bento{position:relative;z-index:1;display:flex;flex-direction:column;gap:12px;width:100%;max-width:440px;padding:26px;border-radius:26px;background:var(--c-fenetre);box-shadow:0 40px 90px var(--c-ombre);animation:c-bento .62s cubic-bezier(.22,1,.36,1) both}
+.c-bento h2{margin:0;font:500 22px/28px Poppins,sans-serif;letter-spacing:-.5px;color:var(--c-texte)}
+.c-bento-sous{margin:-6px 0 2px;font-size:14px;line-height:20px;color:var(--c-texte-2);overflow-wrap:anywhere}
+.c-bento .c-qr{padding:4px 0}
+.c-bento .actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;margin-top:6px}
+.c-bento h2{overflow-wrap:anywhere}
+.c-etape{display:flex;flex-direction:column;gap:12px}
+.c-etape.rg-a{animation:rg-etape-a .45s cubic-bezier(.22,1,.36,1) both}
+.c-etape.rg-b{animation:rg-etape-b .45s cubic-bezier(.22,1,.36,1) both}
+@keyframes rg-etape-a{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes rg-etape-b{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+.c-meths{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.c-meth{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:12px 14px;border:0;border-radius:18px;background:var(--c-champ);color:var(--c-texte);text-align:left;cursor:pointer;font:inherit;transition:background .2s ease,transform .2s ease}
+.c-meth:hover{background:var(--c-champ-4)}
+.c-meth:active{transform:scale(.985)}
+.c-meth-ico{flex:none;display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:13px;background:var(--c-trait);color:#FFFFFF}
+.c-meth-ico.cle{background:#8E5CF7}
+.c-meth-ico.appli{background:#2FA65A}
+.c-meth-ico.mail{background:var(--c-accent)}
+.c-meth-ico.secours{background:#E8590C}
+.c-meth-txt{flex:1;min-width:0;display:flex;flex-direction:column;font:500 14.5px/20px Poppins,sans-serif}
+.c-meth-txt .v{font-weight:400;font-size:13px;line-height:18px;color:var(--c-texte-2);overflow-wrap:anywhere}
+.c-meth .c-fl{flex:none;color:var(--c-texte-3)}
+.c-meth.attente{background:var(--c-champ-4);cursor:default}
+.c-meth.attente .c-meth-ico{animation:c-pouls 1s ease-in-out infinite}
+@keyframes c-pouls{50%{transform:scale(.88)}}
+.r-champ.c-otp{height:58px;padding:0 0 0 .5em;font:500 26px/1 Poppins,sans-serif;letter-spacing:.5em;text-align:center}
+.r-champ.c-otp.long{padding-left:.16em;font-size:22px;letter-spacing:.16em}
+.r-champ.faux-a{animation:c-faux-a .42s ease;box-shadow:inset 0 0 0 1px #D2372D}
+.r-champ.faux-b{animation:c-faux-b .42s ease;box-shadow:inset 0 0 0 1px #D2372D}
+@keyframes c-faux-a{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+@keyframes c-faux-b{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.c-bento-inter{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;color:var(--c-texte);font:400 14.5px/21px Poppins,sans-serif}
+.c-autre{margin-right:auto;height:36px;padding:0 2px;border:0;background:none;color:var(--c-texte-2);font:500 14px Poppins,sans-serif;cursor:pointer;white-space:nowrap}
+.c-autre:hover{color:var(--c-texte)}
+@keyframes c-flou{from{background:rgba(8,9,11,0);}to{background:var(--c-voile);}}
+@keyframes c-bento{from{opacity:0;transform:var(--depart,translateY(18px)) scale(.35)}60%{opacity:1}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.c-voile,.c-bento,.c-etape,.c-meth-ico,.r-champ{animation:none !important}}
+.r-defile:has(.r-offres) .r-groupe{max-width:none}
+.r-groupe h2{margin:0 0 0 14px;font:500 13px/18px Poppins,sans-serif;color:var(--c-texte-3)}
+.r-carte{display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:18px;background:var(--c-carte)}
+.r-ligne{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;min-height:56px;padding:8px 10px 8px 12px;border-radius:12px}
+.r-txt{flex:1;min-width:0;display:flex;flex-direction:column;color:var(--c-texte);font:400 14.5px/21px Poppins,sans-serif}
+.r-txt .v{color:var(--c-texte-2);font-size:13px;line-height:19px}
+.r-fait{border-radius:12px}
+.r-fait>button{display:flex;align-items:center;width:100%;min-height:52px;padding:8px 12px;border:0;border-radius:12px;background:none;color:var(--c-texte);font:400 14.5px/21px Poppins,sans-serif;text-align:left;cursor:pointer}
+.r-fait>button:hover{background:var(--c-eleve)}
+.r-fait.ouvert{background:var(--c-eleve)}
+.r-plus{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:0 10px 10px 12px}
+.r-source{flex:1;min-width:160px;color:var(--c-texte-3);font-size:13px;line-height:19px}
+.r-act{display:flex;gap:8px;margin-left:auto}
+.r-petit{height:36px;padding:0 12px;border:0;border-radius:40px;background:var(--c-champ-5);color:var(--c-texte);font:500 14px Poppins,sans-serif;cursor:pointer;white-space:nowrap;flex:none}
+.r-petit:hover{background:var(--c-trait)}
+.r-petit.plein{background:var(--c-accent);color:#fff}
+.r-petit.rouge{color:var(--c-rouge-texte)}
+.r-champ{display:block;width:100%;height:44px;border:0;border-radius:10px;background:var(--c-fond);padding:0 14px;color:var(--c-texte);font:400 14.5px Poppins,sans-serif;outline:none}
+.r-edit{display:flex;flex-direction:column;gap:10px;padding:10px 10px 10px 12px}
+.r-edit .r-act{margin-left:auto}
+.r-seg{flex:none;background:var(--c-fond)}
+.r-inter{position:relative;width:46px;height:28px;padding:0;border:0;border-radius:20px;background:var(--c-trait);cursor:pointer;flex:none;transition:background .25s ease}
+.r-inter i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;transition:transform .35s cubic-bezier(.34,1.3,.64,1)}
+.r-inter.on{background:var(--c-accent)}
+.r-inter.on i{transform:translateX(18px)}
+.r-jauge{flex-basis:100%;height:6px;border-radius:6px;background:var(--c-jauge-fond);overflow:hidden}
+.r-jauge i{display:block;height:100%;border-radius:6px;background:var(--c-jauge)}
+@media (prefers-reduced-motion:no-preference){.r-jauge i{animation:pousse .9s cubic-bezier(.22,1,.36,1)}@keyframes pousse{from{width:0}}}
+.r-champ:-webkit-autofill,.r-champ:-webkit-autofill:hover,.r-champ:-webkit-autofill:focus,.r-champ:autofill{-webkit-box-shadow:0 0 0 40px var(--c-fond) inset;box-shadow:0 0 0 40px var(--c-fond) inset;-webkit-text-fill-color:var(--c-texte);caret-color:var(--c-texte)}
+.c-ligne .r-txt{min-width:min(170px,100%)}
+.c-tete{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:-6px}
+.c-retour{display:flex;align-items:center;gap:6px;height:36px;margin-left:-8px;padding:0 10px 0 6px;border:0;border-radius:20px;background:none;color:var(--c-texte-2);font:500 14px Poppins,sans-serif;cursor:pointer}
+.c-retour:hover{background:var(--c-carte);color:var(--c-texte)}
+.c-titre{margin:0 0 0 2px;font:500 22px/28px Poppins,sans-serif;letter-spacing:-.5px;color:var(--c-texte)}
+.c-nav,.c-ajout{width:100%;border:0;background:none;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.c-nav{flex-wrap:nowrap;gap:12px;min-height:52px}
+.c-lib{flex:none;color:var(--c-texte);font:400 14.5px/21px Poppins,sans-serif}
+.c-val{flex:1;min-width:0;text-align:right;color:var(--c-texte-2);font:400 14px/21px Poppins,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-nav:hover,.c-ajout:hover{background:var(--c-eleve)}
+.c-nav .c-fl{flex:none;color:var(--c-texte-3)}
+.c-cherche{display:flex;align-items:center;gap:10px;height:44px;margin:4px 4px 6px;padding:0 14px;border-radius:12px;background:var(--c-fond);color:var(--c-texte-3)}
+.c-cherche input{flex:1;min-width:0;border:0;background:none;outline:none;color:var(--c-texte);font:400 14.5px Poppins,sans-serif}
+.c-cherche input::placeholder{color:var(--c-texte-3)}
+.c-choix{width:100%;border:0;background:none;text-align:left;cursor:pointer;font:inherit;color:inherit;flex-wrap:nowrap;gap:12px;min-height:48px}
+.c-choix:hover{background:var(--c-eleve)}
+.c-choix .c-ok{flex:none;opacity:0;color:#FFFFFF}
+.c-choix.on,.c-choix.on:hover{background:var(--c-accent)}
+.c-choix.on .c-lib,.c-choix.on .c-val{color:#FFFFFF}
+.c-choix.on .c-ok{opacity:1}
+.c-ajout{flex-wrap:nowrap;gap:12px;color:#4C8DFF;font:500 14.5px/21px Poppins,sans-serif}
+.c-ajout svg{flex:none;width:40px;color:#4C8DFF}
+.c-etiq{flex:none;font-size:13px;color:var(--c-texte-2);white-space:nowrap}
+.c-survol{opacity:0;transition:opacity .15s ease}
+.c-el:hover .c-survol,.c-el:focus-within .c-survol{opacity:1}
+.c-form{padding-top:2px}
+.c-lab{font-size:13px;line-height:18px;color:var(--c-texte-2)}
+.c-force{display:flex;align-items:center;gap:12px}
+.c-force .r-jauge{flex:1}
+.c-force .v{flex:none;min-width:84px;font-size:13px;color:var(--c-texte-2);text-align:right}
+.c-qr{display:flex;align-items:center;flex-wrap:wrap;gap:20px;padding:8px 12px 4px}
+.c-qr img{width:148px;height:148px;border-radius:12px;flex:none}
+.c-cle{display:flex;flex-direction:column;gap:6px;min-width:0}
+.c-cle .v,.c-cle code{font-size:13px;color:var(--c-texte-2)}
+.c-cle code,.c-codes code{font:500 14px/20px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--c-texte);letter-spacing:.6px}
+.c-codes-zone{display:flex;flex-direction:column;gap:12px;padding:2px 12px 12px}
+.c-codes{display:grid;grid-template-columns:repeat(2,max-content);gap:8px 32px;padding:14px 18px;border-radius:12px;background:var(--c-fond);align-self:flex-start}
+.c-codes code.utilise{color:var(--c-gris-4);text-decoration:line-through}
+.c-codes-zone .r-act{margin-left:0}
+@container (max-width:700px){
+  .c-survol{opacity:1}
+  .c-retour{display:none}
+  .reglages{display:flex;flex-direction:column;padding:4px 16px 0;gap:0}
+  .reglages.ouvert .r-menu{display:none}
+  .reglages:not(.ouvert) .r-volet{display:none}
+  .r-volet{flex:1}
+  .r-menu button{height:52px;color:var(--c-texte)}
+  .r-menu button.on{background:none}
+  .r-menu .fl{display:block}
+  .r-defile{padding-bottom:16px;gap:22px}
+  .r-seg{flex:1 1 100%}
+  .r-seg button{padding:0 6px}
+}
+.r-bascule{align-self:center;background:var(--c-carte);margin-bottom:12px}
+.r-remise{padding:2px 7px;border-radius:20px;background:#1F945D;color:#FFFFFF;font:600 11.5px/16px Poppins,sans-serif}
+.r-offres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(7,auto);column-gap:8px;row-gap:0;padding:6px;border-radius:18px;background:var(--c-carte)}
+.r-offre{display:grid;grid-row:span 7;grid-template-rows:subgrid;row-gap:0;padding:18px 14px 14px;border-radius:14px;min-width:0}
+.r-offre.actuelle{background:var(--c-champ)}
+.r-offre h3{margin:0;display:flex;align-items:center;gap:8px;font:600 17px/22px Poppins,sans-serif;color:var(--c-texte)}
+.r-prix{margin:6px 0 14px;padding-bottom:14px;border-bottom:1px solid var(--c-champ-5);font:600 24px/28px Poppins,sans-serif;color:var(--c-texte);letter-spacing:-.5px}
+.r-prix b{font:inherit}
+.r-prix .u{display:block;font:400 12px/16px Poppins,sans-serif;color:var(--c-texte-3);letter-spacing:0}
+.r-rub{display:flex;align-items:center;gap:7px;font:500 13px/18px Poppins,sans-serif;color:var(--c-texte);margin-bottom:9px}
+.r-offre .emo{flex:none}
+.r-offre ul{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:7px}
+.r-offre li{display:flex;align-items:flex-start;gap:7px;font:400 12.5px/17px Poppins,sans-serif;color:var(--c-texte)}
+.r-offre li svg{flex:none;margin-top:1.5px;color:var(--c-texte-2)}
+.r-offre li.non{color:var(--c-gris-4)}
+.r-offre li.non svg{color:#4A4C52}
+.r-offre .r-petit,.r-actuelle{align-self:end;justify-self:start;margin-top:4px}
+.r-actuelle{height:36px;display:inline-flex;align-items:center;font:500 13.5px Poppins,sans-serif;color:var(--c-texte-2)}
+@supports not (grid-template-rows:subgrid){.r-offre{display:flex;flex-direction:column}}
+@container (max-width:700px){.r-offres{display:flex;flex-direction:column;gap:8px}.r-offre{display:flex;flex-direction:column}}
+/* Crédits du mois (Julien 27.11.2026) : la jauge, puis qui a dépensé quoi, jour par jour. Classes en cs- : dans Logiciel, les styles des pages sont communs */
+.r-carte.cs-carte{gap:0;padding:16px 18px 14px}
+.cs-tete{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:14px 18px}
+.cs-chiffre{display:flex;flex-direction:column;min-width:0}
+.cs-lib{font:400 14.5px/21px Poppins,sans-serif;color:var(--c-texte)}
+.cs-nb{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;margin-top:2px;font:400 14px/20px Poppins,sans-serif;color:var(--c-texte-2)}
+.cs-nb b{font:600 28px/34px Poppins,sans-serif;letter-spacing:-.8px;color:var(--c-texte);font-variant-numeric:tabular-nums}
+.cs-sous{font:400 13px/19px Poppins,sans-serif;color:var(--c-texte-2)}
+.r-seg.cs-vue{background:var(--c-fond)}
+.r-seg.cs-vue>button{height:32px;font-size:13.5px}
+.cs-jauge{height:8px;margin-top:14px;border-radius:8px;background:var(--c-jauge-fond);overflow:hidden}
+.cs-rempli{display:flex;height:100%;border-radius:10px;overflow:hidden;animation:cs-pousse-a 1s cubic-bezier(.22,1,.36,1) backwards}
+.cs-vb .cs-rempli{animation-name:cs-pousse-b}
+.cs-rempli i{display:block;flex:1 1 0;min-width:0;height:100%;background:var(--t);transition:opacity .3s ease}
+.cs-rempli{gap:2px}
+.cs-corps{display:flex;flex-direction:column;gap:14px;margin-top:18px}
+.cs-graphe{--g:3px;position:relative;display:flex;flex-direction:column;gap:8px;min-width:0}
+.cs-barres{position:relative;display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:var(--g);height:120px}
+.cs-j{position:relative;display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-width:0;padding:0;border:0;border-radius:5px;background:color-mix(in srgb,var(--c-texte) 4.5%,transparent);cursor:pointer;transition:background .2s ease}
+.cs-j:hover,.cs-j.sur{background:color-mix(in srgb,var(--c-texte) 9%,transparent)}
+.cs-j.futur{background:color-mix(in srgb,var(--c-texte) 2.5%,transparent);cursor:default}
+.cs-pile{display:flex;flex-direction:column;width:100%;border-radius:5px;overflow:hidden;transform-origin:50% 100%;animation:cs-monte-a .8s cubic-bezier(.22,1,.36,1) backwards;animation-delay:calc(var(--k,0) * 28ms)}
+.cs-vb .cs-pile{animation-name:cs-monte-b}
+.cs-pile i{display:block;flex:1 1 0;min-height:0;background:var(--t);transition:opacity .3s ease}
+.cs-pile{gap:1.5px}
+.cs-rempli i.cs-pale,.cs-pile i.cs-pale{opacity:.22}
+.cs-bulle{position:absolute;z-index:3;display:flex;align-items:baseline;gap:6px;padding:5px 10px;border-radius:10px;background:var(--c-flottant);box-shadow:0 10px 28px var(--c-ombre);font:500 12.5px/17px Poppins,sans-serif;color:var(--c-texte);white-space:nowrap;pointer-events:none;transform:translateX(-50%);transition:left .22s cubic-bezier(.22,1,.36,1),bottom .22s cubic-bezier(.22,1,.36,1),transform .22s cubic-bezier(.22,1,.36,1);animation:cs-bulle .22s ease backwards}
+.cs-bulle .v{font-weight:400;color:var(--c-texte-2)}
+.cs-axe{position:relative;height:18px;font:400 12px/18px Poppins,sans-serif;color:var(--c-texte-3)}
+.cs-axe>span{position:absolute;top:0;white-space:nowrap}
+.cs-axe .f{right:0}
+.cs-axe .a{color:var(--c-texte-2);font-weight:500}
+.cs-liste{min-width:0;padding-top:10px;box-shadow:inset 0 1px 0 var(--c-champ-5)}
+.cs-lignes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:2px 20px;max-height:162px;margin:0 -6px;padding:0 6px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.cs-l{display:flex;align-items:center;gap:10px;flex:none;width:100%;min-height:34px;padding:3px 10px 3px 3px;border:0;border-radius:12px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .2s ease,opacity .25s ease;animation:cs-entre-a .5s cubic-bezier(.22,1,.36,1) backwards;animation-delay:calc(var(--k,0) * 45ms)}
+.cs-vb .cs-l{animation-name:cs-entre-b}
+.cs-l:hover,.cs-l.on{background:var(--c-eleve)}
+.cs-l.cs-pale{opacity:.42}
+.cs-l.cs-vide .cs-val{color:var(--c-texte-3)}
+.cs-visuel{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:color-mix(in srgb,var(--t) 22%,transparent)}
+.cs-visuel img{display:block;width:22px;height:22px;object-fit:contain}
+.cs-visuel.app{border-radius:9px;background:color-mix(in srgb,var(--t) 16%,transparent)}
+.cs-visuel.app img{width:16px;height:16px}
+.cs-visuel svg{display:block;color:var(--c-texte-2)}
+.cs-sprite{display:block;width:24px;height:24px;background-repeat:no-repeat;background-size:720px 744px;transform:scale(.67)}
+.cs-sprite.p0{background-image:url(/_blob/0fb63e6585a89278d1ce58f3a86c7c07)}
+.cs-sprite.p1{background-image:url(/_blob/6a56cb577f5650544084273dceb0d3df)}
+.cs-sprite.p2{background-image:url(/_blob/93be20b11f3acdbc340e2b1e8b54fd3b)}
+.cs-nom{flex:1;min-width:0;display:flex;flex-direction:column;font:500 13.5px/18px Poppins,sans-serif;color:var(--c-texte);white-space:nowrap}
+.cs-nom>span{overflow:hidden;text-overflow:ellipsis}
+.cs-nom .v{font-weight:400;font-size:12px;line-height:16px;color:var(--c-texte-2)}
+.cs-val{flex:none;font:500 14px/18px Poppins,sans-serif;color:var(--c-texte);font-variant-numeric:tabular-nums;transition:color .2s ease}
+@keyframes cs-pousse-a{from{width:0}}
+@keyframes cs-pousse-b{from{width:0}}
+@keyframes cs-monte-a{from{transform:scaleY(0)}}
+@keyframes cs-monte-b{from{transform:scaleY(0)}}
+@keyframes cs-entre-a{from{opacity:0;transform:translateY(6px)}}
+@keyframes cs-entre-b{from{opacity:0;transform:translateY(6px)}}
+@keyframes cs-bulle{from{opacity:0}}
+@container (max-width:700px){
+  .r-carte.cs-carte{padding:14px 12px 12px}
+  .r-seg.cs-vue{flex:1 1 100%}
+  .cs-corps{gap:12px;margin-top:16px}
+  .cs-graphe{--g:2px}
+  .cs-barres{height:96px}
+  .cs-lignes{grid-template-columns:minmax(0,1fr);max-height:198px}
+}
+@media (prefers-reduced-motion:reduce){.cs-rempli,.cs-pile,.cs-l,.cs-bulle{animation:none}.cs-bulle{transition:none}}
+/* Parrainage (Julien 27.11.2026) : une carte cadeau ; le paquet, emballé dans son papier, dépasse de la carte. Classes en pp- */
+.r-carte.pp-carte{position:relative;gap:0}
+.pp-haut{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-height:140px;padding:16px 224px 14px 12px}
+.pp-titre{font:600 19px/26px Poppins,sans-serif;letter-spacing:-.4px;color:var(--c-texte);text-wrap:balance}
+.pp-sous{font:400 13.5px/19px Poppins,sans-serif;color:var(--c-texte-2)}
+.pp-haut .r-petit{margin-top:12px}
+.pp-cadeau{position:absolute;top:-36px;right:28px;width:186px;height:auto;overflow:visible;pointer-events:none;filter:drop-shadow(0 16px 18px rgba(150,30,20,.16));animation:pp-pose .9s cubic-bezier(.34,1.45,.64,1) backwards}
+.pp-boite{transform-box:fill-box;transform-origin:50% 100%;transform:rotate(-5deg)}
+.pp-couvercle{transform-box:fill-box;transform-origin:50% 100%;transition:transform .45s cubic-bezier(.34,1.45,.64,1)}
+.pp-carte:hover .pp-boite{animation:pp-secoue .8s ease}
+.pp-carte:hover .pp-couvercle{transform:translateY(-6px) rotate(-3deg)}
+.pp-eclats path{transform-box:fill-box;transform-origin:center;animation:pp-brille 3.2s ease-in-out infinite}
+.pp-eclats .pp-e2{animation-delay:-1.1s}
+.pp-eclats .pp-e3{animation-delay:-2.1s}
+@keyframes pp-pose{from{opacity:0;transform:translateY(-18px) scale(.9)}}
+@keyframes pp-secoue{0%,100%{transform:rotate(-5deg)}25%{transform:rotate(-10deg)}55%{transform:rotate(-1deg)}80%{transform:rotate(-6deg)}}
+@keyframes pp-brille{0%,100%{transform:scale(.6);opacity:.5}50%{transform:scale(1.15);opacity:1}}
+@container (max-width:700px){.pp-haut{min-height:132px;padding:18px 128px 14px 10px}.pp-cadeau{width:124px;right:8px;top:-22px}.pp-titre{font-size:17px;line-height:23px}}
+@media (prefers-reduced-motion:reduce){.pp-cadeau,.pp-eclats path,.pp-carte:hover .pp-boite{animation:none}.pp-couvercle{transition:none}}
+/* une ligne qui donne un nombre à droite (Crédits offerts) */
+.r-chiffre{flex:none;padding-right:4px;font:500 15px/20px Poppins,sans-serif;color:var(--c-texte);font-variant-numeric:tabular-nums}
+.ecran.en-bento{position:absolute;inset:0;width:auto;height:auto}
+.en-bento .reglages{padding:36px 72px 32px 32px;max-width:none}
+@container (max-width:700px){.en-bento .reglages{padding:36px 16px 0}}
+.r-apps{flex:1;min-height:0;display:flex;flex-direction:column;padding-top:4px}
+.r-apps>*{flex:1;min-height:0;display:flex;flex-direction:column;width:100%}
+.en-bento .r-groupe{max-width:none}
+.ecran .r-inter.on{background:var(--accent,var(--c-accent))}
+.ecran .r-inter.on i{background:var(--accent-rond,#FFFFFF)}
+.ecran .glisse::before{background:var(--accent,var(--c-accent))}
+.ecran .glisse>button.on,.ecran .glisse>button[aria-checked="true"]{color:var(--accent-texte,#FFFFFF)}
+.ecran .r-petit.plein{background:var(--accent,var(--c-accent));color:var(--accent-texte,#FFFFFF)}
+.ecran .btn{background:var(--accent,var(--c-accent));color:var(--accent-texte,#FFFFFF)}
+.g-desc{margin-top:2px}
+.g-compte{gap:14px}
+.g-avatar{display:grid;place-items:center;width:48px;height:48px;flex:none;padding:0;border:0;border-radius:50%;overflow:hidden;background:var(--c-champ);color:var(--c-texte);font:500 16px Poppins,sans-serif;letter-spacing:.3px;cursor:pointer;transition:background .2s ease}
+.g-avatar:hover{background:var(--c-champ-survol)}
+.g-avatar img{display:block;width:100%;height:100%;object-fit:cover}
+/* Photo de profil : on la déplace dans le cadre, on zoome, on la pivote ; le rond montre ce qui sera gardé */
+.c-bento.ph-bento{gap:18px;max-width:400px}
+.ph-cadre{position:relative;width:260px;height:260px;flex:none;align-self:center;border-radius:20px;overflow:hidden;background:var(--c-champ);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.ph-cadre:active{cursor:grabbing}
+.ph-cadre img{position:absolute;left:50%;top:50%;max-width:none;pointer-events:none}
+.ph-rond{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 200px color-mix(in srgb,var(--c-fenetre) 64%,transparent);pointer-events:none}
+.f-jauge.ph-jauge{background:var(--c-champ)}
+.ph-outils{display:flex;flex-wrap:wrap;gap:8px}
+.ph-o{height:36px;padding:0 14px;border:0;border-radius:40px;background:var(--c-champ);color:var(--c-texte);font:500 14px Poppins,sans-serif;cursor:pointer;white-space:nowrap}
+.ph-o:hover{background:var(--c-champ-survol)}
+/* le bento de la photo repart comme il est venu, vers la photo du compte */
+.c-voile.sort{animation:c-flou-sort .38s ease both;pointer-events:none}
+.c-voile.sort .c-bento{animation:c-bento-sort .38s cubic-bezier(.5,0,.75,.2) both}
+@keyframes c-flou-sort{from{background:var(--c-voile);}to{background:rgba(8,9,11,0);}}
+@keyframes c-bento-sort{from{opacity:1;transform:none}45%{opacity:1}to{opacity:0;transform:var(--depart,translateY(18px)) scale(.35)}}
+@media (prefers-reduced-motion:reduce){.c-voile.sort,.c-voile.sort .c-bento{animation:none}}
+.g-mail{display:flex;align-items:center;gap:6px}
+.g-copier{display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:8px;background:none;color:var(--c-texte-3);cursor:pointer}
+.g-copier:hover{color:var(--c-texte);background:var(--c-champ)}
+.g-zone{position:relative;flex:none}
+.g-zone.ouverte{z-index:4}
+.g-choix{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 14px;border:0;border-radius:40px;background:var(--c-champ);color:var(--c-texte);font:500 14px Poppins,sans-serif;cursor:pointer;white-space:nowrap}
+.g-choix:hover,.g-zone.ouverte .g-choix{background:var(--c-champ-survol)}
+.g-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:5;width:290px;max-height:320px;overflow-y:auto;padding:6px;border-radius:16px;background:var(--c-flottant);box-shadow:0 24px 60px var(--c-ombre);scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.g-zone.haut .g-menu{top:auto;bottom:calc(100% + 6px)}
+.g-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;padding:6px 12px;border:0;border-radius:10px;background:none;color:var(--c-texte);font:400 14px/20px Poppins,sans-serif;cursor:pointer;text-align:left}
+.g-menu button:hover{background:var(--c-champ-5)}
+.g-menu button svg{visibility:hidden;flex:none}
+.g-menu button.on{font-weight:500}
+.g-menu button.on svg{visibility:visible}
+.g-op{display:flex;flex-direction:column;min-width:0}
+.g-op-v{color:var(--c-texte-3);font-size:12.5px;line-height:17px;font-weight:400}
+.g-op-v:empty{display:none}
+.g-teintes{display:flex;flex-wrap:wrap;gap:8px;flex:none}
+.g-teinte{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:var(--t);color:#FFFFFF;cursor:pointer;transition:transform .15s ease}
+.g-teinte:hover{transform:scale(1.1)}
+.g-teinte svg{opacity:0;transition:opacity .15s ease}
+.g-teinte.on svg{opacity:1}
+.g-teinte.sombre{box-shadow:inset 0 0 0 1px var(--c-trait)}
+.g-fond{position:absolute;inset:0;z-index:3;border:0;padding:0;background:none;cursor:default}
+.g-dlg{max-width:480px}
+/* Supprimer le compte : la raison (un choix, « Autre » en dernier), des précisions, la confirmation, puis l'identité (plancher : clé ou application) */
+.c-bento.sp{max-width:460px}
+.sp-raisons{display:flex;flex-direction:column;gap:2px;max-height:320px;overflow-y:auto;margin:0 -6px;padding:0 6px;scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.sp-raison{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;width:100%;min-height:42px;padding:0 14px;border:0;border-radius:12px;background:none;color:var(--c-texte);font:400 14.5px/20px Poppins,sans-serif;text-align:left;cursor:pointer}
+.sp-raison:hover{background:var(--c-champ)}
+.sp-raison svg{flex:none;opacity:0;transition:opacity .15s ease}
+.sp-raison.on{background:var(--c-champ);font-weight:500}
+.sp-raison.on svg{opacity:1}
+.sp-raison:focus:not(:focus-visible){outline:none}
+.sp-lab{display:block;margin:4px 0 -4px;color:var(--c-texte-2);font:500 13px/18px Poppins,sans-serif}
+.sp .sp-texte{min-height:88px;max-height:160px;resize:none;background:var(--c-champ)}
+.sp .btn.attend{opacity:.45;pointer-events:none}
+/* boutons pleins toujours au bleu de la toile (Julien, 29.11.2026) : le rouge ne reste qu'au texte d'un geste destructif */
+.g-sources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px}
+.g-source{display:flex;align-items:center;gap:12px;height:56px;padding:0 12px;border:0;border-radius:14px;background:var(--c-eleve);color:var(--c-texte);font:500 14.5px Poppins,sans-serif;cursor:pointer;text-align:left}
+.g-source:hover{background:var(--c-champ)}
+.g-ia{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:10px;background:#FFFFFF;overflow:hidden}
+.g-ia i{display:block;width:28px;height:28px;background-repeat:no-repeat;background-size:840px 868px}
+.g-ia i.p0{background-image:url(/_blob/0fb63e6585a89278d1ce58f3a86c7c07)}
+.g-ia i.p1{background-image:url(/_blob/6a56cb577f5650544084273dceb0d3df)}
+.g-ia i.p2{background-image:url(/_blob/93be20b11f3acdbc340e2b1e8b54fd3b)}
+.g-etape{display:block;margin:6px 0 0;color:var(--c-texte-2);font:500 13px/18px Poppins,sans-serif}
+.g-demande{display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:14px;background:var(--c-fond)}
+.g-demande p{margin:0;color:var(--c-texte);font-size:14px;line-height:21px}
+.g-demande .r-petit{align-self:flex-start}
+.g-texte{display:block;width:100%;min-height:112px;padding:12px 14px;border:0;border-radius:12px;background:var(--c-fond);color:var(--c-texte);font:400 14px/21px Poppins,sans-serif;resize:vertical;outline:none}
+.g-dlg .btn.attend{opacity:.45;pointer-events:none}
+@container (max-width:700px){.g-sources{grid-template-columns:minmax(0,1fr)}.g-menu{width:min(290px,calc(100vw - 48px))}.g-compte>.r-txt{flex:1 1 calc(100% - 62px)}.g-compte>.r-petit{margin-left:62px}.g-teintes{flex-basis:100%}}
+
+.r-fixe{min-height:48px}
+/* l'argent (lot 2, 29.11.2026) : une flèche fine pour ce qui ouvre Stripe ; le récapitulatif avant de payer ; la case de l'UE */
+.r-petit.ar-btn{display:inline-flex;align-items:center;gap:6px}
+.ar-ext{flex:none;margin-right:-2px}
+.ar-lignes{display:flex;flex-direction:column;margin:2px 0 0;padding:4px 14px;border-radius:14px;background:var(--c-champ)}
+.ar-l{display:flex;justify-content:space-between;gap:16px;padding:9px 0;color:var(--c-texte-2);font:400 14.5px/21px Poppins,sans-serif}
+.ar-l+.ar-l{box-shadow:inset 0 1px 0 var(--c-champ-5)}
+.ar-l b{color:var(--c-texte);font-weight:500;font-variant-numeric:tabular-nums;text-align:right}
+/* Acheter des crédits (Q3, Thomas, 29.11.2026) : trois paquets au prix du crédit au-delà de l'offre ; le choisi en gras avec sa coche */
+.ac-paquets{display:flex;flex-direction:column;gap:8px}
+.ac-paquet{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:0 16px;border:0;border-radius:14px;background:var(--c-champ);color:var(--c-texte);font:400 15px/20px Poppins,sans-serif;text-align:left;cursor:pointer;transition:background .2s ease}
+.ac-paquet:hover{background:var(--c-champ-survol)}
+.ac-paquet span{flex:1;min-width:0}
+.ac-paquet b{font-weight:500;font-variant-numeric:tabular-nums}
+.ac-paquet.on{font-weight:600}
+.ac-paquet.on b{font-weight:600}
+.ac-coche{flex:none;width:16px;height:16px;visibility:hidden}
+.ac-paquet.on .ac-coche{visibility:visible}
+.ac-paquet:focus-visible{outline:2px solid var(--c-texte);outline-offset:2px}
+.ar-case{display:flex;align-items:flex-start;gap:10px;padding:4px 2px 0;border:0;background:none;color:var(--c-texte);font:400 14px/20px Poppins,sans-serif;text-align:left;cursor:pointer}
+.ar-boite{display:grid;place-items:center;flex:none;width:18px;height:18px;margin-top:1px;border-radius:6px;background:var(--c-champ-5)}
+.ar-boite svg{display:none;color:#FFFFFF}
+.ar-case.on .ar-boite{background:var(--c-accent)}
+.ar-case.on .ar-boite svg{display:block}
+.r-cadenas{flex:none;color:var(--c-texte-3)}
+.c-ajout.secondaire,.c-ajout.secondaire svg{color:var(--c-texte-2)}
+.c-ajout.secondaire:hover,.c-ajout.secondaire:hover svg{color:var(--c-texte)}
+</style>
+</helmet>
+<div class="{{ classeEcran }}" style="{{ styleAccent }}">
+<div class="app">
+  <sc-if value="{{ avecBarres }}" hint-placeholder-val="{{ true }}"><div class="col-barre"><dc-import name="Rail" assemble="{{ assemble }}" actif="reglages" tel="{{ tel }}" mascotte="{{ nom }}" hint-size="272px,100%"></dc-import></div></sc-if>
+
+  <main class="principal">
+    <div class="{{ classeReglages }}">
+      <nav class="r-menu" aria-label="Réglages">
+        <h1 class="titre">Réglages</h1>
+        <button class="{{ m.general }}" type="button" onClick="{{ voir.general }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M495.9 166.6c3.2 8.7.5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4l-55.6 17.8c-8.8 2.8-18.6.3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4c-1.1-8.4-1.7-16.9-1.7-25.5s.6-17.1 1.7-25.4l-43.3-39.4c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160a80 80 0 1 0 0 160"/></svg>Général<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.portrait }}" type="button" onClick="{{ voir.portrait }}"><svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M224 256a128 128 0 1 0 0-256a128 128 0 1 0 0 256m-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512h388.6c16.4 0 29.7-13.3 29.7-29.7c0-98.5-79.8-178.3-178.3-178.3z"/></svg>Portrait<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.autonomie }}" type="button" onClick="{{ voir.autonomie }}"><svg width="20" height="20" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M128 64c0-17.7 14.3-32 32-32h160c17.7 0 32 14.3 32 32v352h96V256c0-17.7 14.3-32 32-32h128c17.7 0 32 14.3 32 32s-14.3 32-32 32h-96v160c0 17.7-14.3 32-32 32H320c-17.7 0-32-14.3-32-32V96h-96v160c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32h96z"/></svg>Autonomie<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.apps }}" type="button" onClick="{{ voir.apps }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M448 96v128H288V96zm0 192v128H288V288zm-224-64H64V96h160zM64 288h160v128H64zm0-256C28.7 32 0 60.7 0 96v320c0 35.3 28.7 64 64 64h384c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64z"/></svg>Applications<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.point }}" type="button" onClick="{{ voir.point }}"><svg width="20" height="20" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 0C28.7 0 0 28.7 0 64v384c0 35.3 28.7 64 64 64h256c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0zm192 0v128h128zM112 256h160c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16m0 64h160c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16m0 64h160c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16"/></svg>Point du jour<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.donnees }}" type="button" onClick="{{ voir.donnees }}"><svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"/></svg>Confidentialité<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.compte }}" type="button" onClick="{{ voir.compte }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 0c4.6 0 9.2 1 13.4 2.9l188.3 79.9c22 9.3 38.4 31 38.3 57.2c-.5 99.2-41.3 280.7-213.6 363.2c-16.7 8-36.1 8-52.8 0C57.3 420.7 16.5 239.2 16 140c-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.8 1 251.4 0 256 0m0 66.8v378.1C394 378 431.1 230.1 432 141.4z"/></svg>Compte et sécurité<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.utilisation }}" type="button" onClick="{{ voir.utilisation }}"><svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M160 80c0-26.5 21.5-48 48-48h32c26.5 0 48 21.5 48 48v352c0 26.5-21.5 48-48 48h-32c-26.5 0-48-21.5-48-48zM0 272c0-26.5 21.5-48 48-48h32c26.5 0 48 21.5 48 48v160c0 26.5-21.5 48-48 48H48c-26.5 0-48-21.5-48-48zM368 96h32c26.5 0 48 21.5 48 48v288c0 26.5-21.5 48-48 48h-32c-26.5 0-48-21.5-48-48V144c0-26.5 21.5-48 48-48"/></svg>Utilisation<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.forfait }}" type="button" onClick="{{ voir.forfait }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96v320c0 35.3 28.7 64 64 64h384c35.3 0 64-28.7 64-64V192c0-35.3-28.7-64-64-64H80c-8.8 0-16-7.2-16-16s7.2-16 16-16h368c17.7 0 32-14.3 32-32s-14.3-32-32-32zm352 240a32 32 0 1 1 0 64a32 32 0 1 1 0-64"/></svg>Forfait et crédits<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+        <button class="{{ m.aide }}" type="button" onClick="{{ voir.aide }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 512a256 256 0 1 0 0-512a256 256 0 1 0 0 512m-86.2-346.7c7.9-22.3 29.1-37.3 52.8-37.3h58.3c34.9 0 63.1 28.3 63.1 63.1c0 22.6-12.1 43.5-31.7 54.8L280 264.4c-.2 13-10.9 23.6-24 23.6c-13.3 0-24-10.7-24-24v-13.5c0-8.6 4.6-16.5 12.1-20.8l44.3-25.4c4.7-2.7 7.6-7.7 7.6-13.1c0-8.4-6.8-15.1-15.1-15.1h-58.3c-3.4 0-6.4 2.1-7.5 5.3l-.4 1.2c-4.4 12.5-18.2 19-30.6 14.6s-19-18.2-14.6-30.6l.4-1.2zM224 352a32 32 0 1 1 64 0a32 32 0 1 1-64 0"/></svg>Aide<svg class="fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+      </nav>
+
+      <section class="r-volet" aria-label="{{ nomSection }}">
+        <button class="retour-tel" type="button" onClick="{{ retour }}"><svg width="20" height="20" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256L246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z"/></svg>{{ nomSection }}</button>
+        <sc-if value="{{ pasApps }}" hint-placeholder-val="{{ true }}"><div class="r-defile">
+          <sc-if value="{{ estCompte }}" hint-placeholder-val="{{ false }}">
+            <sc-if value="{{ cptSous }}" hint-placeholder-val="{{ false }}">
+              <div class="c-tete"><button class="c-retour" type="button" onClick="{{ cptRetour }}"><svg width="20" height="20" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256L246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z"/></svg>Compte et sécurité</button><h2 class="c-titre">{{ cptTitre }}</h2></div>
+            </sc-if>
+            <sc-for list="{{ compte }}" as="g" hint-placeholder-count="3">
+              <div class="r-groupe">
+                <sc-if value="{{ g.aTitre }}" hint-placeholder-val="{{ true }}"><h2>{{ g.titre }}</h2></sc-if>
+                <div class="r-carte">
+                  <sc-for list="{{ g.lignes }}" as="c" hint-placeholder-count="2">
+                    <sc-if value="{{ c.estNav }}" hint-placeholder-val="{{ false }}">
+                      <button class="r-ligne c-ligne c-nav" type="button" onClick="{{ c.ouvrirPage }}"><span class="c-lib">{{ c.texte }}</span><span class="c-val">{{ c.valeur }}</span><svg class="c-fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+                    </sc-if>
+                    <sc-if value="{{ c.estCherche }}" hint-placeholder-val="{{ false }}">
+                      <label class="c-cherche"><svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M416 208c0 45.9-14.9 88.3-40 122.7l126.6 126.7c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0s208 93.1 208 208M208 352a144 144 0 1 0 0-288a144 144 0 1 0 0 288"/></svg><span class="sr">Chercher une langue</span><input id="{{ c.idCherche }}" type="text" autocomplete="off" placeholder="Chercher une langue" value="{{ c.qLangue }}" onChange="{{ c.chercher }}"></label>
+                    </sc-if>
+                    <sc-if value="{{ c.estChoix }}" hint-placeholder-val="{{ false }}">
+                      <button class="{{ c.classeChoix }}" type="button" role="radio" aria-checked="{{ c.choisi }}" onClick="{{ c.choisir }}"><span class="c-lib">{{ c.texte }}</span><span class="c-val">{{ c.valeur }}</span><svg class="c-ok" width="18" height="18" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></button>
+                    </sc-if>
+                    <sc-if value="{{ c.estAjout }}" hint-placeholder-val="{{ false }}">
+                      <button class="{{ c.classeAjout }}" type="button" onClick="{{ c.ajouter }}"><svg width="22" height="22" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32v144H48c-17.7 0-32 14.3-32 32s14.3 32 32 32h144v144c0 17.7 14.3 32 32 32s32-14.3 32-32V288h144c17.7 0 32-14.3 32-32s-14.3-32-32-32H256z"/></svg><span>{{ c.texte }}</span></button>
+                    </sc-if>
+                    <sc-if value="{{ c.estLigne }}" hint-placeholder-val="{{ true }}">
+                    <div class="{{ c.classe }}">
+                      <sc-if value="{{ c.aLogo }}" hint-placeholder-val="{{ false }}"><span class="logo-outil"><img src="{{ c.logo }}" alt=""></span></sc-if>
+                      <span class="r-txt">{{ c.texte }}<sc-if value="{{ c.aValeur }}" hint-placeholder-val="{{ true }}"><span class="v">{{ c.valeur }}</span></sc-if></span>
+                      <sc-if value="{{ c.aEtiquette }}" hint-placeholder-val="{{ false }}"><span class="c-etiq">{{ c.etiquette }}</span></sc-if>
+                      <sc-if value="{{ c.aSeg }}" hint-placeholder-val="{{ false }}"><div class="r-seg glisse" role="radiogroup" aria-label="{{ c.texte }}" style="{{ c.seg.pos }}"><sc-for list="{{ c.seg.options }}" as="o" hint-placeholder-count="2"><button class="{{ o.classe }}" type="button" role="radio" aria-checked="{{ o.coche }}" onClick="{{ o.choisir }}">{{ o.nom }}</button></sc-for></div></sc-if>
+                      <sc-if value="{{ c.aInter }}" hint-placeholder-val="{{ false }}"><button class="{{ c.classeInter }}" type="button" role="switch" aria-checked="{{ c.coche }}" aria-label="{{ c.texte }}" onClick="{{ c.basculer }}"><i></i></button></sc-if>
+                      <sc-if value="{{ c.aBoutons }}" hint-placeholder-val="{{ true }}"><div class="{{ c.classeAct }}"><sc-for list="{{ c.boutons }}" as="b" hint-placeholder-count="1"><button class="{{ b.classe }}" type="button" onClick="{{ b.agir }}">{{ b.texte }}</button></sc-for></div></sc-if>
+                    </div>
+                    </sc-if>
+                    <sc-if value="{{ c.aQr }}" hint-placeholder-val="{{ false }}">
+                      <div class="c-qr"><img src="/_blob/f125c3ef3582e400041759a25b6a7606" alt="Code QR pour votre application d’authentification" width="148" height="148"><div class="c-cle"><span class="v">Clé de configuration</span><code>JBSW Y3DP EHPK 3PXP</code></div></div>
+                    </sc-if>
+                    <sc-if value="{{ c.aForm }}" hint-placeholder-val="{{ false }}">
+                      <div class="r-edit c-form">
+                        <sc-for list="{{ c.form.champs }}" as="f" hint-placeholder-count="1"><label class="{{ f.classeLab }}" for="{{ f.id }}">{{ f.label }}</label><input class="r-champ" id="{{ f.id }}" type="{{ f.type }}" autocomplete="{{ f.auto }}" inputmode="{{ f.mode }}" value="{{ f.valeur }}" onChange="{{ f.ecrire }}"></sc-for>
+                        <sc-if value="{{ c.form.aJauge }}" hint-placeholder-val="{{ false }}"><div class="c-force"><span class="r-jauge"><i style="{{ c.form.jauge }}"></i></span><span class="v">{{ c.form.force }}</span></div></sc-if>
+                        <div class="r-act"><button class="r-petit" type="button" onClick="{{ c.form.annuler }}">Annuler</button><button class="r-petit plein" type="button" onClick="{{ c.form.valider }}">{{ c.form.bouton }}</button></div>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ c.aCodes }}" hint-placeholder-val="{{ false }}">
+                      <div class="c-codes-zone"><div class="c-codes"><sc-for list="{{ c.codes }}" as="k" hint-placeholder-count="10"><code class="{{ k.classe }}">{{ k.t }}</code></sc-for></div><div class="r-act"><button class="r-petit" type="button" onClick="{{ c.copier }}">{{ c.texteCopier }}</button><button class="r-petit" type="button" onClick="{{ c.renouveler }}">Nouveaux codes</button></div></div>
+                    </sc-if>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-for>
+          </sc-if>
+          <sc-for list="{{ groupes }}" as="g" hint-placeholder-count="3">
+            <div class="r-groupe">
+              <sc-if value="{{ g.aTitre }}" hint-placeholder-val="{{ true }}"><h2>{{ g.titre }}</h2></sc-if>
+              <div class="r-carte">
+                <sc-for list="{{ g.lignes }}" as="l" hint-placeholder-count="2">
+                  <sc-if value="{{ l.estFait }}" hint-placeholder-val="{{ true }}">
+                    <div class="{{ l.classe }}">
+                      <sc-if value="{{ l.lecture }}" hint-placeholder-val="{{ true }}">
+                        <button type="button" aria-expanded="{{ l.ouvertTxt }}" onClick="{{ l.basculer }}">{{ l.texte }}</button>
+                      </sc-if>
+                      <sc-if value="{{ l.ouvert }}" hint-placeholder-val="{{ false }}">
+                        <div class="r-plus"><span class="r-source">{{ l.source }}</span><div class="r-act"><button class="r-petit" type="button" onClick="{{ l.corriger }}">Corriger</button><button class="r-petit rouge" type="button" onClick="{{ l.oublier }}">Oublier</button></div></div>
+                      </sc-if>
+                      <sc-if value="{{ l.edition }}" hint-placeholder-val="{{ false }}">
+                        <div class="r-edit"><label class="sr" for="{{ l.idChamp }}">Corriger</label><input class="r-champ" id="{{ l.idChamp }}" type="text" autocomplete="off" value="{{ brouillon }}" onChange="{{ ecrire }}"><div class="r-act"><button class="r-petit" type="button" onClick="{{ fermerEdition }}">Annuler</button><button class="r-petit plein" type="button" onClick="{{ l.enregistrer }}">Enregistrer</button></div></div>
+                      </sc-if>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ l.estChoix }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}</span><div class="r-seg glisse" role="radiogroup" aria-label="{{ l.texte }}" style="{{ l.pos }}"><sc-for list="{{ l.options }}" as="o" hint-placeholder-count="2"><button class="{{ o.classe }}" type="button" role="radio" aria-checked="{{ o.coche }}" onClick="{{ o.choisir }}">{{ o.nom }}</button></sc-for></div></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estInter }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}<sc-if value="{{ l.aDesc }}" hint-placeholder-val="{{ false }}"><span class="v g-desc">{{ l.desc }}</span></sc-if></span><button class="{{ l.classeInter }}" type="button" role="switch" aria-checked="{{ l.coche }}" aria-label="{{ l.texte }}" onClick="{{ l.basculer }}"><i></i></button></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estCarte }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne g-compte"><button class="g-avatar" type="button" aria-label="Photo de profil" onClick="{{ l.photo }}"><sc-if value="{{ l.aPhoto }}" hint-placeholder-val="{{ false }}"><img src="{{ l.photoSrc }}" alt=""></sc-if><sc-if value="{{ l.sansPhoto }}" hint-placeholder-val="{{ true }}">{{ l.initiales }}</sc-if></button><span class="r-txt">{{ l.texte }}<span class="v g-mail">{{ l.valeur }}<button class="g-copier" type="button" aria-label="{{ l.ariaCopier }}" onClick="{{ l.copier }}"><sc-if value="{{ l.copie }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if><sc-if value="{{ l.pasCopie }}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M208 0h124.1C344.8 0 357 5.1 366 14.1L433.9 82c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48M48 128h80v64H64v256h192v-32h64v48c0 26.5-21.5 48-48 48H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48"/></svg></sc-if></button></span></span><button class="r-petit" type="button" onClick="{{ l.deconnecter }}">Se déconnecter</button></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estListe }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}</span><div class="{{ l.classeZone }}"><button class="g-choix" type="button" aria-haspopup="listbox" aria-expanded="{{ l.ouvertTxt }}" onClick="{{ l.ouvrir }}">{{ l.valeur }}<svg width="14" height="14" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button><sc-if value="{{ l.ouvert }}" hint-placeholder-val="{{ false }}"><div class="g-menu" role="listbox" aria-label="{{ l.texte }}"><sc-for list="{{ l.options }}" as="o" hint-placeholder-count="6"><button class="{{ o.classe }}" type="button" role="option" aria-selected="{{ o.sel }}" onClick="{{ o.choisir }}"><span class="g-op">{{ o.nom }}<span class="g-op-v">{{ o.detail }}</span></span><svg width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></button></sc-for></div></sc-if></div></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estCouleurs }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}<span class="v">{{ l.valeur }}</span></span><div class="g-teintes" role="radiogroup" aria-label="{{ l.texte }}"><sc-for list="{{ l.teintes }}" as="t" hint-placeholder-count="8"><button class="{{ t.classe }}" type="button" role="radio" aria-checked="{{ t.sel }}" aria-label="{{ t.nom }}" title="{{ t.nom }}" style="{{ t.style }}" onClick="{{ t.choisir }}"><svg width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></button></sc-for></div></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estOutil }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="logo-outil"><img src="{{ l.logo }}" alt=""></span><span class="r-txt">{{ l.texte }}<span class="v">{{ l.valeur }}</span></span><button class="r-petit" type="button" onClick="{{ l.agir }}">{{ l.bouton }}</button></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estAction }}" hint-placeholder-val="{{ false }}">
+                    <sc-if value="{{ l.lecture }}" hint-placeholder-val="{{ true }}">
+                      <div class="r-ligne"><span class="r-txt">{{ l.texte }}<sc-if value="{{ l.aValeur }}" hint-placeholder-val="{{ true }}"><span class="v">{{ l.valeur }}</span></sc-if></span><sc-if value="{{ l.aBtn }}" hint-placeholder-val="{{ true }}"><button class="{{ l.classeBouton }}" type="button" onClick="{{ l.agir }}">{{ l.bouton }}<sc-if value="{{ l.externe }}" hint-placeholder-val="{{ false }}"><svg class="ar-ext" width="14" height="14" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 0c-17.7 0-32 14.3-32 32s14.3 32 32 32h82.7L201.4 265.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L448 109.3V192c0 17.7 14.3 32 32 32s32-14.3 32-32V32c0-17.7-14.3-32-32-32zM80 32C35.8 32 0 67.8 0 112v320c0 44.2 35.8 80 80 80h320c44.2 0 80-35.8 80-80V320c0-17.7-14.3-32-32-32s-32 14.3-32 32v112c0 8.8-7.2 16-16 16H80c-8.8 0-16-7.2-16-16V112c0-8.8 7.2-16 16-16h112c17.7 0 32-14.3 32-32s-14.3-32-32-32z"/></svg></sc-if></button></sc-if></div>
+                    </sc-if>
+                    <sc-if value="{{ l.edition }}" hint-placeholder-val="{{ false }}">
+                      <div class="r-edit"><label class="sr" for="{{ l.idChamp }}">{{ l.texte }}</label><input class="r-champ" id="{{ l.idChamp }}" type="text" autocomplete="off" value="{{ brouillon }}" onChange="{{ ecrire }}"><div class="r-act"><button class="r-petit" type="button" onClick="{{ fermerEdition }}">Annuler</button><button class="r-petit plein" type="button" onClick="{{ l.enregistrer }}">Enregistrer</button></div></div>
+                    </sc-if>
+                  </sc-if>
+                  <sc-if value="{{ l.estJauge }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}</span><span class="r-txt" style="flex: none; color: var(--c-texte-2); font-size: 13.5px">{{ l.valeur }}</span><span class="r-jauge"><i style="{{ l.largeur }}"></i></span></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estFixe }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne r-fixe"><span class="r-txt">{{ l.texte }}</span><svg class="r-cadenas" width="18" height="18" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"/></svg></div>
+                  </sc-if>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+          <sc-if value="{{ aConso }}" hint-placeholder-val="{{ false }}">
+            <div class="r-groupe">
+              <div class="{{ conso.classe }}">
+                <div class="cs-tete">
+                  <div class="cs-chiffre">
+                    <span class="cs-lib">{{ conso.titre }}</span>
+                    <span class="cs-nb"><b>{{ conso.nb }}</b>{{ conso.sur }}</span>
+                    <span class="cs-sous">{{ conso.sous }}</span>
+                  </div>
+                  <div class="r-seg glisse cs-vue" role="tablist" aria-label="Répartition des crédits" style="{{ conso.posVue }}"><button class="{{ conso.classeAgents }}" type="button" role="tab" aria-selected="{{ conso.selAgents }}" onClick="{{ conso.voirAgents }}">Agents</button><button class="{{ conso.classeApps }}" type="button" role="tab" aria-selected="{{ conso.selApps }}" onClick="{{ conso.voirApps }}">Applications</button></div>
+                </div>
+                <sc-if value="{{ conso.aJauge }}" hint-placeholder-val="{{ true }}">
+                  <div class="cs-jauge" role="img" aria-label="{{ conso.ariaJauge }}"><div class="cs-rempli" style="{{ conso.rempli }}"><sc-for list="{{ conso.parts }}" as="p" hint-placeholder-count="4"><i class="{{ p.classe }}" style="{{ p.style }}"></i></sc-for></div></div>
+                </sc-if>
+                <div class="cs-corps">
+                  <div class="cs-graphe" onMouseLeave="{{ conso.quitter }}">
+                    <div class="cs-barres">
+                      <sc-for list="{{ conso.jours }}" as="j" hint-placeholder-count="30">
+                        <sc-if value="{{ j.passe }}" hint-placeholder-val="{{ true }}"><button class="{{ j.classe }}" type="button" aria-label="{{ j.aria }}" aria-pressed="{{ j.presse }}" onMouseEnter="{{ j.survoler }}" onFocus="{{ j.survoler }}" onBlur="{{ conso.quitter }}" onClick="{{ j.choisir }}"><span class="cs-pile" style="{{ j.stylePile }}"><sc-for list="{{ j.morceaux }}" as="m" hint-placeholder-count="3"><i class="{{ m.classe }}" style="{{ m.style }}"></i></sc-for></span></button></sc-if>
+                        <sc-if value="{{ j.futur }}" hint-placeholder-val="{{ false }}"><span class="cs-j futur"></span></sc-if>
+                      </sc-for>
+                      <sc-if value="{{ conso.aBulle }}" hint-placeholder-val="{{ false }}"><span class="{{ conso.bulle.classe }}" style="{{ conso.bulle.style }}">{{ conso.bulle.jour }}<span class="v">{{ conso.bulle.val }}</span></span></sc-if>
+                    </div>
+                    <div class="cs-axe"><span>{{ conso.debutTxt }}</span><span class="a" style="{{ conso.posAuj }}">Aujourd’hui</span><span class="f">{{ conso.finTxt }}</span></div>
+                  </div>
+                  <div class="cs-liste">
+                    <div class="cs-lignes">
+                      <sc-for list="{{ conso.lignes }}" as="l" hint-placeholder-count="4">
+                        <button class="{{ l.classe }}" type="button" aria-pressed="{{ l.presse }}" style="{{ l.styleK }}" onMouseEnter="{{ l.survoler }}" onMouseLeave="{{ l.quitter }}" onClick="{{ l.choisir }}"><span class="{{ l.classeVisuel }}" style="{{ l.styleVisuel }}"><sc-if value="{{ l.aTete }}" hint-placeholder-val="{{ true }}"><img src="{{ l.tete }}" alt=""></sc-if><sc-if value="{{ l.aLogo }}" hint-placeholder-val="{{ false }}"><img src="{{ l.logo }}" alt=""></sc-if><sc-if value="{{ l.aSprite }}" hint-placeholder-val="{{ false }}"><i class="{{ l.classeSprite }}" style="{{ l.pos }}"></i></sc-if><sc-if value="{{ l.aIco }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208"/></svg></sc-if></span><span class="cs-nom">{{ l.nom }}<sc-if value="{{ l.aRole }}" hint-placeholder-val="{{ true }}"><span class="v">{{ l.role }}</span></sc-if></span><span class="cs-val">{{ l.val }}</span></button>
+                      </sc-for>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ aOffres }}" hint-placeholder-val="{{ false }}">
+            <div class="r-bascule glisse" role="tablist" aria-label="Paiement" style="{{ posBascule }}"><button class="{{ classeMois }}" type="button" role="tab" aria-selected="{{ selMois }}" onClick="{{ voirMois }}">Mensuel</button><button class="{{ classeAn }}" type="button" role="tab" aria-selected="{{ selAn }}" onClick="{{ voirAn }}">Annuel<span class="r-remise">2 mois offerts</span></button></div>
+            <div class="r-offres">
+              <sc-for list="{{ offres }}" as="o" hint-placeholder-count="4">
+                <div class="{{ o.classe }}">
+                  <h3><sc-if value="{{ o.icoUsage }}" hint-placeholder-val="{{ false }}"><svg class="emo" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><g fill="none"><path fill="#f9c23c" d="M16 30c7.732 0 14-6.268 14-14S23.732 2 16 2S2 8.268 2 16s6.268 14 14 14"/><path fill="#d3883e" d="M27 16c0 6.075-4.925 11-11 11S5 22.075 5 16S9.925 5 16 5s11 4.925 11 11m-4.68 3.89a.54.54 0 0 0-.51-.37h.03v-7.76c.43-.28.51-.97-.01-1.28l-5.39-3.26a.73.73 0 0 0-.78 0l-5.4 3.26c-.52.31-.44 1-.02 1.28v7.77h-.11c-.24 0-.45.16-.51.39l-.35 1.25c-.1.34.16.68.51.68h12.45c.35-.01.61-.36.5-.71zM11.9 11.88v7.64h1.66v-7.64zm3.31 0v7.64h1.69v-7.64zm3.35 0v7.64h1.62v-7.64z" opacity=".53"/></g></svg></sc-if><sc-if value="{{ o.icoPlus }}" hint-placeholder-val="{{ false }}"><svg class="emo" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><g fill="none"><path fill="#86d72f" d="M22.39 6.45c-2.29 0-4.32 1.08-5.63 2.75v-.47h-.01A7.155 7.155 0 0 0 9.61 2H2c0 3.95 3.2 7.15 7.15 7.15h5.19v12.46h2.42v-8h6.09c3.95 0 7.15-3.2 7.15-7.15h-7.61z"/><path fill="#6d4534" d="M15.55 21a8.99 8.99 0 0 0-8.99 8.99h17.99c0-4.965-4.025-8.99-9-8.99"/></g></svg></sc-if><sc-if value="{{ o.icoPro }}" hint-placeholder-val="{{ false }}"><svg class="emo" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><g fill="none"><path fill="#ca0b4a" d="M29.2 2.95c-.947-.947-2.7-.998-3.818-.425c-.913.314-1.874.667-2.854 1.063l.01.01c-2.575 1.095-6.427 3.04-9.51 5.902c-2.164 2.01-3.404 3.556-4.235 4.965l-5.298 1.95a1 1 0 0 0-.362 1.646l11.138 11.137a1 1 0 0 0 1.645-.362l2.204-5.986c1.608-.958 3.223-2.165 4.908-3.85c2.39-2.39 4.366-6.56 5.513-9.357l.009.008c.4-.99.758-1.961 1.074-2.883c.573-1.118.74-2.654-.424-3.818"/><path fill="#f4f4f4" d="M23.299 4.365c-2.517 1.04-6.478 2.978-9.59 5.868c-2.015 1.87-3.172 3.294-3.94 4.55c-.769 1.255-1.175 2.38-1.663 3.74l-.002.007c-.17.474-.35.977-.559 1.514l4.556 4.556c3.602-1.48 6.74-2.828 10.22-6.307c2.351-2.352 4.339-6.642 5.454-9.421z"/><path fill="#9b9b9b" d="M24.528 11.25a3.25 3.25 0 1 1-6.5 0a3.25 3.25 0 0 1 6.5 0"/><path fill="#83cbff" d="M23.528 11.25a2.25 2.25 0 1 1-4.5 0a2.25 2.25 0 0 1 4.5 0"/><path fill="#ff8257" d="M2.451 29.61C1.744 28.905 2.028 24 4.528 23c0 0 2.5-1 4.11.6c1.612 1.601.89 3.4.89 3.4c-.707 2.121-3.718 2.965-4.071 2.61c-.195-.194.156-.55 0-.706c-.157-.157-.398.022-1.06.353c-.472.236-1.663.637-1.946.354"/><path fill="#533566" d="M6.088 21.06a1.5 1.5 0 0 1 2.122 0l3.535 3.536a1.5 1.5 0 1 1-2.121 2.122l-3.536-3.536a1.5 1.5 0 0 1 0-2.121"/><path fill="#f92f60" d="M15.535 18.722c.442-1.2-.725-2.368-1.926-1.926l-7.114 2.619a1 1 0 0 0-.362 1.646l5.138 5.137a1 1 0 0 0 1.645-.362z"/></g></svg></sc-if><sc-if value="{{ o.icoUltra }}" hint-placeholder-val="{{ false }}"><svg class="emo" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><g fill="none"><path fill="#00a6ed" d="M24.21 7.9H7.79a.54.54 0 0 0-.42.21L2.15 15a.52.52 0 0 0 0 .67L15.59 29.9a.52.52 0 0 0 .76 0l13.44-14.23a.52.52 0 0 0 0-.67l-5.16-6.89a.54.54 0 0 0-.42-.21"/><path fill="#1c5cd7" d="M15.594 29.902c.156.166.333.176.402.16l.017-.097V13.996H2.91c-.2.266-.632.837-.754.996c-.152.2-.254.418 0 .688z"/><path fill="#0084ce" d="M15.996 7.9H7.79a.54.54 0 0 0-.42.21l-4.837 6.385c-.202.259-.406.712.501.712c3.37.002 6.156.009 8.106.009c1.046-1.566 2.724-4.077 4.856-7.316"/><path fill="#aeddff" d="m16 30.059l-4.86-14.83h9.72z"/><path fill="#26eafc" d="M24.047 7.9h-8.031v7.298h13.883a.6.6 0 0 0-.1-.197c-.094-.134-4.983-6.642-5.1-6.806s-.328-.295-.652-.295"/><path fill="#b4f6fc" d="m16 7.9l2.43 3.67l2.43 3.66h-9.72l2.43-3.66z"/></g></svg></sc-if>{{ o.nom }}</h3>
+                  <div class="r-prix"><b>{{ o.prix }}</b><span class="u">{{ o.unite }}</span></div>
+                  <sc-for list="{{ o.rubriques }}" as="r" hint-placeholder-count="3">
+                    <span class="r-rub"><sc-if value="{{ r.icoClone }}" hint-placeholder-val="{{ false }}"><svg class="emo" width="18" height="18" viewBox="0 0 32 32" aria-hidden="true"><path fill="#F9C23C" d="M10.52 7.052a1.17 1.17 0 0 1-.639-.636L8.93 4.257c-.178-.343-.69-.343-.858 0l-.952 2.16a1.28 1.28 0 0 1-.638.635l-1.214.524a.462.462 0 0 0 0 .838l1.214.524c.293.121.523.353.638.636l.952 2.169c.178.343.69.343.858 0l.952-2.17c.126-.282.356-.504.638-.635l1.214-.524a.462.462 0 0 0 0-.838zm15.054 6.503a3.73 3.73 0 0 1-1.922-1.977L20.79 4.81a1.432 1.432 0 0 0-2.58 0l-2.863 6.768a3.8 3.8 0 0 1-1.921 1.977l-3.622 1.64c-1.072.53-1.072 2.08 0 2.61l3.622 1.64a3.74 3.74 0 0 1 1.922 1.977l2.862 6.768a1.432 1.432 0 0 0 2.58 0l2.863-6.768a3.8 3.8 0 0 1 1.921-1.977l3.622-1.64c1.072-.53 1.072-2.08 0-2.61zM8.281 20.33c.16.392.454.696.822.872l1.55.725a.646.646 0 0 1 0 1.146l-1.55.725c-.368.176-.661.49-.822.872l-1.228 2.977a.61.61 0 0 1-1.106 0L4.72 24.67a1.66 1.66 0 0 0-.822-.872l-1.55-.725a.646.646 0 0 1 0-1.146l1.55-.725c.368-.176.661-.49.822-.872l1.228-2.977a.61.61 0 0 1 1.106 0z"/></svg></sc-if><sc-if value="{{ r.icoSait }}" hint-placeholder-val="{{ false }}"><svg class="emo" width="18" height="18" viewBox="0 0 32 32" aria-hidden="true"><g fill="none"><path fill="#433b6b" d="m5 29l-2-2l16-16l2 2z"/><path fill="#f4f4f4" d="m18 12l2 2l1.674-1.667c.435-.445.435-1.24 0-1.675l-.33-.331C20.9 9.89 20 10 19.5 10.5zM2.338 29.252l.41.41c.44.452 1.17.452 1.61-.01L6 28.007L4 26l-1.662 1.627a1.146 1.146 0 0 0 0 1.625"/><path fill="#f9c23c" d="M27.87 4.423c.131.284.352.508.644.635l1.215.527a.453.453 0 0 1 0 .83l-1.205.527a1.22 1.22 0 0 0-.643.635l-.954 2.167c-.17.341-.683.341-.854 0l-.954-2.167a1.26 1.26 0 0 0-.643-.635l-1.205-.527a.453.453 0 0 1 0-.83l1.205-.527a1.22 1.22 0 0 0 .643-.635l.954-2.167c.17-.341.683-.341.854 0zm-11.429 1.18a.88.88 0 0 1-.458-.438l-.676-1.49c-.125-.233-.49-.233-.614 0l-.676 1.49a.85.85 0 0 1-.458.438l-.864.36a.309.309 0 0 0 0 .574l.864.36a.9.9 0 0 1 .458.438l.676 1.49c.125.233.49.233.614 0l.676-1.49a.85.85 0 0 1 .458-.438l.864-.36a.309.309 0 0 0 0-.574zm9.51 10.695a.95.95 0 0 1-.46-.48l-.686-1.622c-.128-.261-.492-.261-.61 0l-.685 1.623a.95.95 0 0 1-.46.479l-.857.392c-.257.13-.257.5 0 .62l.856.392a.95.95 0 0 1 .46.48l.686 1.622c.128.261.492.261.61 0l.685-1.622a.95.95 0 0 1 .46-.48l.857-.392c.257-.13.257-.5 0-.62zM12 14a1 1 0 1 0 0-2a1 1 0 0 0 0 2m18-1a1 1 0 1 1-2 0a1 1 0 0 1 2 0M19 4a1 1 0 1 0 0-2a1 1 0 0 0 0 2m1 17a1 1 0 1 1-2 0a1 1 0 0 1 2 0"/></g></svg></sc-if><sc-if value="{{ r.icoService }}" hint-placeholder-val="{{ false }}"><svg class="emo" width="18" height="18" viewBox="0 0 32 32" aria-hidden="true"><g fill="none"><path fill="#E6E6E6" d="M12.096 2a2.78 2.78 0 0 0-1.9.694c-.837.75-.724 1.467-1.471 2.521A2.9 2.9 0 0 1 6.833 6.53l-.03.007a2.63 2.63 0 0 0-1.921 2.356c-.65 5.089 1.1 13 5.322 17.331a24.4 24.4 0 0 0 3.749 2.919a6.53 6.53 0 0 0 4.259 0a22.6 22.6 0 0 0 3.77-2.922c4.087-4.192 5.983-12.138 5.322-17.33a2.59 2.59 0 0 0-1.951-2.364a2.9 2.9 0 0 1-1.892-1.315c-.676-.954-.667-1.8-1.471-2.52a2.78 2.78 0 0 0-1.9-.695z"/><path fill="#AEDDFF" d="M20.009 3.5H16l-3.214 12.419L16 28.5c2 0 2-.5 4-2c0 0 6.5-4.5 6-17c0 0 .002-1.25-1-1.5c-2.5-.5-3.5-3.5-3.5-3.5c-.132-.334-.5-1-1.491-1"/><path fill="#00A6ED" d="M12.019 3.5h4.008v25c-2 0-2-.5-4-2c0 0-6.5-4.5-6-17c0 0-.002-1.25 1-1.5c2.5-.5 3.5-3.5 3.5-3.5c.132-.334.5-1 1.492-1"/></g></svg></sc-if>{{ r.titre }}</span>
+                    <ul><sc-for list="{{ r.lignes }}" as="x" hint-placeholder-count="3"><li class="{{ x.classe }}"><sc-if value="{{ x.oui }}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if><sc-if value="{{ x.non }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M432 256c0 17.7-14.3 32-32 32H48c-17.7 0-32-14.3-32-32s14.3-32 32-32h352c17.7 0 32 14.3 32 32"/></svg></sc-if><span>{{ x.texte }}</span></li></sc-for></ul>
+                  </sc-for>
+                  <sc-if value="{{ o.estActuelle }}" hint-placeholder-val="{{ false }}"><span class="r-actuelle">Votre offre</span></sc-if>
+                  <sc-if value="{{ o.autre }}" hint-placeholder-val="{{ true }}"><button class="r-petit ar-btn" type="button" onClick="{{ o.choisir }}">{{ o.bouton }}<sc-if value="{{ o.externe }}" hint-placeholder-val="{{ false }}"><svg class="ar-ext" width="14" height="14" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 0c-17.7 0-32 14.3-32 32s14.3 32 32 32h82.7L201.4 265.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L448 109.3V192c0 17.7 14.3 32 32 32s32-14.3 32-32V32c0-17.7-14.3-32-32-32zM80 32C35.8 32 0 67.8 0 112v320c0 44.2 35.8 80 80 80h320c44.2 0 80-35.8 80-80V320c0-17.7-14.3-32-32-32s-32 14.3-32 32v112c0 8.8-7.2 16-16 16H80c-8.8 0-16-7.2-16-16V112c0-8.8 7.2-16 16-16h112c17.7 0 32-14.3 32-32s-14.3-32-32-32z"/></svg></sc-if></button></sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-for list="{{ groupesApres }}" as="g" hint-placeholder-count="3">
+            <div class="r-groupe">
+              <sc-if value="{{ g.aTitre }}" hint-placeholder-val="{{ true }}"><h2>{{ g.titre }}</h2></sc-if>
+              <div class="r-carte">
+                <sc-for list="{{ g.lignes }}" as="l" hint-placeholder-count="2">
+                  <sc-if value="{{ l.estFait }}" hint-placeholder-val="{{ true }}">
+                    <div class="{{ l.classe }}">
+                      <sc-if value="{{ l.lecture }}" hint-placeholder-val="{{ true }}">
+                        <button type="button" aria-expanded="{{ l.ouvertTxt }}" onClick="{{ l.basculer }}">{{ l.texte }}</button>
+                      </sc-if>
+                      <sc-if value="{{ l.ouvert }}" hint-placeholder-val="{{ false }}">
+                        <div class="r-plus"><span class="r-source">{{ l.source }}</span><div class="r-act"><button class="r-petit" type="button" onClick="{{ l.corriger }}">Corriger</button><button class="r-petit rouge" type="button" onClick="{{ l.oublier }}">Oublier</button></div></div>
+                      </sc-if>
+                      <sc-if value="{{ l.edition }}" hint-placeholder-val="{{ false }}">
+                        <div class="r-edit"><label class="sr" for="{{ l.idChamp }}">Corriger</label><input class="r-champ" id="{{ l.idChamp }}" type="text" autocomplete="off" value="{{ brouillon }}" onChange="{{ ecrire }}"><div class="r-act"><button class="r-petit" type="button" onClick="{{ fermerEdition }}">Annuler</button><button class="r-petit plein" type="button" onClick="{{ l.enregistrer }}">Enregistrer</button></div></div>
+                      </sc-if>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ l.estChoix }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}</span><div class="r-seg glisse" role="radiogroup" aria-label="{{ l.texte }}" style="{{ l.pos }}"><sc-for list="{{ l.options }}" as="o" hint-placeholder-count="2"><button class="{{ o.classe }}" type="button" role="radio" aria-checked="{{ o.coche }}" onClick="{{ o.choisir }}">{{ o.nom }}</button></sc-for></div></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estInter }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}</span><button class="{{ l.classeInter }}" type="button" role="switch" aria-checked="{{ l.coche }}" aria-label="{{ l.texte }}" onClick="{{ l.basculer }}"><i></i></button></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estOutil }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="logo-outil"><img src="{{ l.logo }}" alt=""></span><span class="r-txt">{{ l.texte }}<span class="v">{{ l.valeur }}</span></span><button class="r-petit" type="button" onClick="{{ l.agir }}">{{ l.bouton }}</button></div>
+                  </sc-if>
+                  <sc-if value="{{ l.estAction }}" hint-placeholder-val="{{ false }}">
+                    <sc-if value="{{ l.lecture }}" hint-placeholder-val="{{ true }}">
+                      <div class="r-ligne"><span class="r-txt">{{ l.texte }}<sc-if value="{{ l.aValeur }}" hint-placeholder-val="{{ true }}"><span class="v">{{ l.valeur }}</span></sc-if></span><sc-if value="{{ l.aBtn }}" hint-placeholder-val="{{ true }}"><button class="{{ l.classeBouton }}" type="button" onClick="{{ l.agir }}">{{ l.bouton }}<sc-if value="{{ l.externe }}" hint-placeholder-val="{{ false }}"><svg class="ar-ext" width="14" height="14" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 0c-17.7 0-32 14.3-32 32s14.3 32 32 32h82.7L201.4 265.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L448 109.3V192c0 17.7 14.3 32 32 32s32-14.3 32-32V32c0-17.7-14.3-32-32-32zM80 32C35.8 32 0 67.8 0 112v320c0 44.2 35.8 80 80 80h320c44.2 0 80-35.8 80-80V320c0-17.7-14.3-32-32-32s-32 14.3-32 32v112c0 8.8-7.2 16-16 16H80c-8.8 0-16-7.2-16-16V112c0-8.8 7.2-16 16-16h112c17.7 0 32-14.3 32-32s-14.3-32-32-32z"/></svg></sc-if></button></sc-if></div>
+                    </sc-if>
+                    <sc-if value="{{ l.edition }}" hint-placeholder-val="{{ false }}">
+                      <div class="r-edit"><label class="sr" for="{{ l.idChamp }}">{{ l.texte }}</label><input class="r-champ" id="{{ l.idChamp }}" type="text" autocomplete="off" value="{{ brouillon }}" onChange="{{ ecrire }}"><div class="r-act"><button class="r-petit" type="button" onClick="{{ fermerEdition }}">Annuler</button><button class="r-petit plein" type="button" onClick="{{ l.enregistrer }}">Enregistrer</button></div></div>
+                    </sc-if>
+                  </sc-if>
+                  <sc-if value="{{ l.estJauge }}" hint-placeholder-val="{{ false }}">
+                    <div class="r-ligne"><span class="r-txt">{{ l.texte }}</span><span class="r-txt" style="flex: none; color: var(--c-texte-2); font-size: 13.5px">{{ l.valeur }}</span><span class="r-jauge"><i style="{{ l.largeur }}"></i></span></div>
+                  </sc-if>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+          <sc-if value="{{ aParrain }}" hint-placeholder-val="{{ false }}">
+            <div class="r-groupe">
+              <h2>Parrainage</h2>
+              <div class="r-carte pp-carte">
+                <div class="pp-haut">
+                  <span class="pp-titre">Offrez 100 crédits, recevez-en 100</span>
+                  <span class="pp-sous">{{ parr.sous }}</span>
+                  <button class="r-petit plein" type="button" onClick="{{ parr.inviter }}">Inviter quelqu’un</button>
+                </div>
+                <svg class="pp-cadeau" viewBox="0 0 180 150" aria-hidden="true"><defs><pattern id="pp-motif" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(14)"><rect width="22" height="22" fill="#D2372D"></rect><path d="M6 1.8l1.2 2.9 2.9 1.2-2.9 1.2L6 10 4.8 7.1 1.9 5.9l2.9-1.2z" fill="#FFFFFF" fill-opacity=".42"></path><path d="M16.5 12.5v5M14 15h5" stroke="#FFFFFF" stroke-opacity=".26" stroke-width="1.4" stroke-linecap="round"></path></pattern></defs><g class="pp-eclats"><path class="pp-e1" d="M152 14l2.3 5 5 2.3-5 2.3-2.3 5-2.3-5-5-2.3 5-2.3z" fill="#F6C343"></path><path class="pp-e2" d="M18 36l1.7 3.6 3.6 1.7-3.6 1.7L18 46.6l-1.7-3.6-3.6-1.7 3.6-1.7z" fill="#F08A80"></path><path class="pp-e3" d="M168 76l1.4 3 3 1.4-3 1.4-1.4 3-1.4-3-3-1.4 3-1.4z" fill="#F6C343"></path></g><g class="pp-boite"><path d="M28 70h124v61a13 13 0 0 1-13 13H41a13 13 0 0 1-13-13z" fill="url(#pp-motif)"></path><rect x="28" y="70" width="124" height="9" fill="#000000" fill-opacity=".12"></rect><rect x="81" y="70" width="18" height="74" fill="#F6C343"></rect><rect x="88" y="70" width="4" height="74" fill="#E3A92B"></rect><g class="pp-couvercle"><rect x="20" y="48" width="140" height="27" rx="10" fill="url(#pp-motif)"></rect><rect x="20" y="48" width="140" height="27" rx="10" fill="#FFFFFF" fill-opacity=".1"></rect><rect x="81" y="48" width="18" height="27" fill="#F6C343"></rect><rect x="88" y="48" width="4" height="27" fill="#E3A92B"></rect><path d="M90 48C78 30 58 24 54 34c-3.5 8.5 14 15 36 14z" fill="#F6C343"></path><path d="M90 48c12-18 32-24 36-14 3.5 8.5-14 15-36 14z" fill="#F6C343"></path><path d="M90 48C81 37 67 33 63.5 37.5c-2.5 3.5 10 9 26.5 10.5z" fill="#E3A92B" fill-opacity=".6"></path><path d="M90 48c9-11 23-15 26.5-10.5 2.5 3.5-10 9-26.5 10.5z" fill="#E3A92B" fill-opacity=".6"></path><rect x="83" y="41" width="14" height="13" rx="5" fill="#E3A92B"></rect></g></g></svg>
+                <div class="r-ligne"><span class="r-txt">Crédits offerts<span class="v">{{ parr.stats }}</span></span><span class="r-chiffre">{{ parr.offerts }}</span></div>
+              </div>
+            </div>
+          </sc-if>
+        </div></sc-if>
+        <sc-if value="{{ estApps }}" hint-placeholder-val="{{ false }}"><div class="r-apps"><dc-import name="Applications" tel="{{ tel }}" mascotte="{{ mascotteNom }}" page="{{ appsPage }}" parent="{{ appsParent }}" on-page="{{ ouvrirApp }}" hint-size="100%,100%"></dc-import></div></sc-if>
+      </section>
+    </div>
+  </main>
+
+  <sc-if value="{{ avecBarres }}" hint-placeholder-val="{{ true }}">
+  <nav class="barre-bas" aria-label="Navigation">
+    <a href="{{ lienConversation }}"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208"/></svg></span>Conversations</a>
+    <a href="{{ lienValider }}"><span class="ico"><svg width="24" height="24" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96v320c0 35.3 28.7 64 64 64h320c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64zm273 177L209 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L303 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z"/></svg><span class="nombre">4</span></span>À valider</a>
+    <a href="{{ lienJournal }}"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24h110.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75m181 53c-13.3 0-24 10.7-24 24v104c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span>Journal</a>
+    <a href="{{ lienApprendre }}"><span class="ico"><svg width="24" height="24" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 32c-8.1 0-16.1 1.4-23.7 4.1L15.8 137.4C6.3 140.9 0 149.9 0 160s6.3 19.1 15.8 22.6l57.9 20.9C57.3 229.3 48 259.8 48 291.9V320c0 28.4-10.8 57.7-22.3 80.8c-6.5 13-13.9 25.8-22.5 37.6c-3.2 4.3-4.1 9.9-2.3 15s6 8.9 11.2 10.2l64 16c4.2 1.1 8.7.3 12.4-2s6.3-6.1 7.1-10.4c8.6-42.8 4.3-81.2-2.1-108.7c-3.2-14.2-7.5-28.7-13.5-42v-24.6c0-30.2 10.2-58.7 27.9-81.5c12.9-15.5 29.6-28 49.2-35.7l157-61.7c8.2-3.2 17.5.8 20.7 9s-.8 17.5-9 20.7l-157 61.7c-12.4 4.9-23.3 12.4-32.2 21.6l159.6 57.6c7.6 2.7 15.6 4.1 23.7 4.1s16.1-1.4 23.7-4.1l280.6-101c9.5-3.4 15.8-12.5 15.8-22.6s-6.3-19.1-15.8-22.6L343.7 36.1c-7.6-2.7-15.6-4.1-23.7-4.1M128 408c0 35.3 86 72 192 72s192-36.7 192-72l-15.3-145.4L354.5 314c-11.1 4-22.8 6-34.5 6s-23.5-2-34.5-6l-142.2-51.4z"/></svg></span>Apprendre</a>
+  </nav>
+  </sc-if>
+  <input class="sr" id="g-photo" type="file" accept="image/*" tabindex="-1" aria-label="Choisir une photo" ref="{{ refPhoto }}" onChange="{{ photoChoisie }}">
+  <sc-if value="{{ aPhotoBento }}" hint-placeholder-val="{{ false }}">
+    <div class="{{ ph.classeVoile }}">
+      <button class="c-fond" type="button" aria-label="Fermer" onClick="{{ ph.fermer }}"></button>
+      <div class="c-bento ph-bento" role="dialog" aria-modal="true" aria-label="Photo de profil" style="{{ ph.depart }}">
+        <h2>Photo de profil</h2>
+        <div class="ph-cadre" onPointerDown="{{ ph.saisir }}" onWheel="{{ ph.molette }}"><img src="{{ ph.src }}" alt="" draggable="false" style="{{ ph.styleImg }}"><span class="ph-rond" aria-hidden="true"></span></div>
+        <div class="f-jauge ph-jauge" role="slider" tabindex="0" aria-label="Zoom" aria-valuemin="1" aria-valuemax="3" aria-valuenow="{{ ph.z }}" aria-valuetext="{{ ph.zTxt }}" style="{{ ph.styleJauge }}" onPointerDown="{{ ph.saisirZoom }}" onKeyDown="{{ ph.toucheZoom }}"><div class="f-remplir" style="{{ ph.largeur }}"></div><span class="f-j-lib">Zoom</span><span class="f-j-val">{{ ph.zTxt }}</span><span class="f-j-blanc" aria-hidden="true"><span class="f-j-lib">Zoom</span><span class="f-j-val">{{ ph.zTxt }}</span></span></div>
+        <div class="ph-outils"><button class="ph-o" type="button" onClick="{{ ph.pivoter }}">Pivoter</button><button class="ph-o" type="button" onClick="{{ ph.changer }}">Changer de photo</button><sc-if value="{{ ph.aSupprimer }}" hint-placeholder-val="{{ false }}"><button class="ph-o" type="button" onClick="{{ ph.supprimer }}">Supprimer</button></sc-if></div>
+        <div class="actions"><button class="btn2" type="button" onClick="{{ ph.fermer }}">Annuler</button><button class="btn" type="button" onClick="{{ ph.enregistrer }}">Enregistrer</button></div>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{ aBento }}" hint-placeholder-val="{{ false }}">
+    <div class="voile c-voile">
+      <button class="c-fond" type="button" aria-label="Fermer" onClick="{{ fermerBento }}"></button>
+      <div class="c-bento" role="dialog" aria-modal="true" aria-label="{{ bento.titre }}" style="{{ styleBento }}">
+        <div class="{{ bento.classeEtape }}">
+          <h2>{{ bento.titre }}</h2>
+          <sc-if value="{{ bento.aSous }}" hint-placeholder-val="{{ false }}"><p class="c-bento-sous">{{ bento.sous }}</p></sc-if>
+          <sc-if value="{{ bento.aChoix }}" hint-placeholder-val="{{ false }}"><div class="c-meths"><sc-for list="{{ bento.choix }}" as="m" hint-placeholder-count="3"><button class="{{ m.classe }}" type="button" onClick="{{ m.agir }}"><span class="{{ m.classeIco }}"><sc-if value="{{ m.estCle }}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24v-40h40c13.3 0 24-10.7 24-24v-40h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3m40-256a40 40 0 1 1 0 80a40 40 0 1 1 0-80"/></svg></sc-if><sc-if value="{{ m.estAppli }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 0c4.6 0 9.2 1 13.4 2.9l188.3 79.9c22 9.3 38.4 31 38.3 57.2c-.5 99.2-41.3 280.7-213.6 363.2c-16.7 8-36.1 8-52.8 0C57.3 420.7 16.5 239.2 16 140c-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.8 1 251.4 0 256 0m0 66.8v378.1C394 378 431.1 230.1 432 141.4z"/></svg></sc-if><sc-if value="{{ m.estSecours }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 0C28.7 0 0 28.7 0 64v384c0 35.3 28.7 64 64 64h256c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0zm192 0v128h128zM112 256h160c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16m0 64h160c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16m0 64h160c8.8 0 16 7.2 16 16s-7.2 16-16 16H112c-8.8 0-16-7.2-16-16s7.2-16 16-16"/></svg></sc-if><sc-if value="{{ m.estMail }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M48 64C21.5 64 0 85.5 0 112c0 15.1 7.1 29.3 19.2 38.4l217.6 163.2c11.4 8.5 27 8.5 38.4 0l217.6-163.2c12.1-9.1 19.2-23.3 19.2-38.4c0-26.5-21.5-48-48-48zM0 176v208c0 35.3 28.7 64 64 64h384c35.3 0 64-28.7 64-64V176L294.4 339.2a63.9 63.9 0 0 1-76.8 0z"/></svg></sc-if></span><span class="c-meth-txt">{{ m.titre }}<span class="v">{{ m.sous }}</span></span><svg class="c-fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-for></div></sc-if>
+          <sc-if value="{{ bento.qr }}" hint-placeholder-val="{{ false }}"><div class="c-qr"><img src="/_blob/f125c3ef3582e400041759a25b6a7606" alt="Code QR pour votre application d’authentification" width="148" height="148"><div class="c-cle"><span class="v">Clé de configuration</span><code>JBSW Y3DP EHPK 3PXP</code></div></div></sc-if>
+          <sc-for list="{{ bento.form.champs }}" as="f" hint-placeholder-count="1"><label class="{{ f.classeLab }}" for="{{ f.id }}">{{ f.label }}</label><input class="{{ f.classe }}" id="{{ f.id }}" type="{{ f.type }}" autocomplete="{{ f.auto }}" inputmode="{{ f.mode }}" value="{{ f.valeur }}" onChange="{{ f.ecrire }}"></sc-for>
+          <sc-if value="{{ bento.form.aJauge }}" hint-placeholder-val="{{ false }}"><div class="c-force"><span class="r-jauge"><i style="{{ bento.form.jauge }}"></i></span><span class="v">{{ bento.form.force }}</span></div></sc-if>
+          <sc-if value="{{ bento.form.aInter }}" hint-placeholder-val="{{ false }}"><div class="c-bento-inter"><span>{{ bento.form.inter.texte }}</span><button class="{{ bento.form.inter.classe }}" type="button" role="switch" aria-checked="{{ bento.form.inter.coche }}" aria-label="{{ bento.form.inter.texte }}" onClick="{{ bento.form.inter.agir }}"><i></i></button></div></sc-if>
+          <div class="actions"><sc-if value="{{ bento.form.aAutre }}" hint-placeholder-val="{{ false }}"><button class="c-autre" type="button" onClick="{{ bento.form.autre }}">{{ bento.form.autreTxt }}</button></sc-if><button class="btn2" type="button" onClick="{{ bento.form.annuler }}">{{ bento.form.annulerTxt }}</button><sc-if value="{{ bento.form.aPrincipal }}" hint-placeholder-val="{{ true }}"><button class="btn" type="button" onClick="{{ bento.form.valider }}">{{ bento.form.bouton }}</button></sc-if></div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{ gMenu }}" hint-placeholder-val="{{ false }}"><button class="g-fond" type="button" aria-label="Fermer la liste" onClick="{{ fermerMenu }}"></button></sc-if>
+  <sc-if value="{{ aDlg }}" hint-placeholder-val="{{ false }}">
+    <div class="voile c-voile">
+      <button class="c-fond" type="button" aria-label="Fermer" onClick="{{ dlg.fermer }}"></button>
+      <div class="c-bento g-dlg" role="dialog" aria-modal="true" aria-label="{{ dlg.titre }}">
+        <h2>{{ dlg.titre }}</h2>
+        <sc-if value="{{ dlg.estSources }}" hint-placeholder-val="{{ false }}"><div class="g-sources"><sc-for list="{{ dlg.sources }}" as="x" hint-placeholder-count="8"><button class="g-source" type="button" onClick="{{ x.choisir }}"><span class="g-ia"><i class="{{ x.planche }}" style="{{ x.pos }}"></i></span>{{ x.nom }}</button></sc-for></div></sc-if>
+        <sc-if value="{{ dlg.estCopier }}" hint-placeholder-val="{{ false }}"><span class="g-etape">1. Copier la demande</span><div class="g-demande"><p>{{ dlg.demande }}</p><button class="r-petit" type="button" onClick="{{ dlg.copier }}">{{ dlg.copierTxt }}</button></div><label class="g-etape" for="g-reponse">{{ dlg.etape2 }}</label><textarea id="g-reponse" class="g-texte" value="{{ dlg.texte }}" onChange="{{ dlg.ecrire }}"></textarea></sc-if>
+        <sc-if value="{{ dlg.estPaiement }}" hint-placeholder-val="{{ false }}"><div class="ar-lignes"><sc-for list="{{ dlg.lignesP }}" as="x" hint-placeholder-count="2"><div class="ar-l"><span>{{ x.l }}</span><b>{{ x.v }}</b></div></sc-for></div><sc-if value="{{ dlg.aCase }}" hint-placeholder-val="{{ false }}"><button class="{{ dlg.classeCase }}" type="button" role="checkbox" aria-checked="{{ dlg.caseTxt }}" onClick="{{ dlg.basculerCase }}"><span class="ar-boite"><svg width="11" height="11" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></span><span>{{ dlg.texteCase }}</span></button></sc-if></sc-if><sc-if value="{{ dlg.estAchat }}" hint-placeholder-val="{{ false }}"><div class="ac-paquets" role="radiogroup" aria-label="Crédits"><sc-for list="{{ dlg.paquets }}" as="x" hint-placeholder-count="3"><button class="{{ x.classe }}" type="button" role="radio" aria-checked="{{ x.coche }}" onClick="{{ x.choisir }}"><span>{{ x.nom }}</span><b>{{ x.prix }}</b><svg class="ac-coche" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></button></sc-for></div><sc-if value="{{ dlg.aCase }}" hint-placeholder-val="{{ false }}"><button class="{{ dlg.classeCase }}" type="button" role="checkbox" aria-checked="{{ dlg.caseTxt }}" onClick="{{ dlg.basculerCase }}"><span class="ar-boite"><svg width="11" height="11" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></span><span>{{ dlg.texteCase }}</span></button></sc-if></sc-if><sc-if value="{{ dlg.estInviter }}" hint-placeholder-val="{{ false }}"><label class="sr" for="g-invite">Adresse e-mail</label><input class="r-champ" id="g-invite" type="email" autocomplete="off" placeholder="Adresse e-mail" value="{{ dlg.mail }}" onChange="{{ dlg.ecrireMail }}"></sc-if>
+        <div class="actions"><sc-if value="{{ dlg.aAutre }}" hint-placeholder-val="{{ false }}"><button class="c-autre" type="button" onClick="{{ dlg.autre }}">{{ dlg.autreTxt }}</button></sc-if><button class="btn2" type="button" onClick="{{ dlg.fermer }}">{{ dlg.fermerTxt }}</button><sc-if value="{{ dlg.aPrincipal }}" hint-placeholder-val="{{ true }}"><button class="{{ dlg.classeBtn }}" type="button" onClick="{{ dlg.agir }}">{{ dlg.bouton }}</button></sc-if></div>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{ aSup }}" hint-placeholder-val="{{ false }}">
+    <div class="voile c-voile">
+      <button class="c-fond" type="button" aria-label="Fermer" onClick="{{ sup.fermer }}"></button>
+      <div class="c-bento sp" role="dialog" aria-modal="true" aria-label="{{ sup.titre }}">
+        <div class="{{ sup.classeEtape }}">
+          <h2>{{ sup.titre }}</h2>
+          <sc-if value="{{ sup.aSous }}" hint-placeholder-val="{{ false }}"><p class="c-bento-sous">{{ sup.sous }}</p></sc-if>
+          <sc-if value="{{ sup.estRaison }}" hint-placeholder-val="{{ true }}"><div class="sp-raisons" role="radiogroup" aria-label="{{ sup.titre }}"><sc-for list="{{ sup.raisons }}" as="r" hint-placeholder-count="7"><button class="{{ r.classe }}" type="button" role="radio" aria-checked="{{ r.coche }}" onClick="{{ r.choisir }}">{{ r.nom }}<svg width="18" height="18" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></button></sc-for></div><label class="sp-lab" for="sp-precisions">Précisions</label><textarea id="sp-precisions" class="g-texte sp-texte" value="{{ sup.precisions }}" onChange="{{ sup.ecrire }}"></textarea></sc-if>
+          <sc-if value="{{ sup.estMethodes }}" hint-placeholder-val="{{ false }}"><div class="c-meths"><sc-if value="{{ sup.aCle }}" hint-placeholder-val="{{ true }}"><button class="{{ sup.classeCle }}" type="button" onClick="{{ sup.parCle }}"><span class="c-meth-ico cle"><svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24v-40h40c13.3 0 24-10.7 24-24v-40h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3m40-256a40 40 0 1 1 0 80a40 40 0 1 1 0-80"/></svg></span><span class="c-meth-txt">Clé d’accès<span class="v">{{ sup.nomCle }}</span></span><svg class="c-fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-if><sc-if value="{{ sup.aAppli }}" hint-placeholder-val="{{ true }}"><button class="c-meth" type="button" onClick="{{ sup.parAppli }}"><span class="c-meth-ico appli"><svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 0c4.6 0 9.2 1 13.4 2.9l188.3 79.9c22 9.3 38.4 31 38.3 57.2c-.5 99.2-41.3 280.7-213.6 363.2c-16.7 8-36.1 8-52.8 0C57.3 420.7 16.5 239.2 16 140c-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.8 1 251.4 0 256 0m0 66.8v378.1C394 378 431.1 230.1 432 141.4z"/></svg></span><span class="c-meth-txt">Application d’authentification<span class="v">Code à 6 chiffres</span></span><svg class="c-fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-if></div></sc-if>
+          <sc-if value="{{ sup.estCode }}" hint-placeholder-val="{{ false }}"><label class="sr" for="sp-code">Code reçu</label><input class="{{ sup.classeCode }}" id="sp-code" type="text" autocomplete="one-time-code" inputmode="numeric" value="{{ sup.code }}" onChange="{{ sup.ecrireCode }}"></sc-if>
+          <div class="actions"><sc-if value="{{ sup.aAutre }}" hint-placeholder-val="{{ false }}"><button class="c-autre" type="button" onClick="{{ sup.autre }}">Autre méthode</button></sc-if><sc-if value="{{ sup.aRenvoi }}" hint-placeholder-val="{{ false }}"><button class="c-autre" type="button" onClick="{{ sup.renvoyer }}">Renvoyer le code</button></sc-if><button class="btn2" type="button" onClick="{{ sup.fermer }}">Annuler</button><sc-if value="{{ sup.aPrincipal }}" hint-placeholder-val="{{ true }}"><button class="{{ sup.classeBtn }}" type="button" onClick="{{ sup.valider }}">{{ sup.bouton }}</button></sc-if></div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{ confirmer }}" hint-placeholder-val="{{ false }}">
+    <div class="{{ classeVoile }}">
+      <div class="fen" role="dialog" aria-modal="true" aria-label="{{ question }}">
+        <h2>{{ question }}</h2>
+        <div class="actions"><button class="btn2" type="button" onClick="{{ annuler }}">Annuler</button><button class="btn" type="button" onClick="{{ confirmerAction }}">{{ boutonConfirmer }}</button></div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820},"mascotte":{"editor":"enum","options":["Nilo","Mimo","Lumo","Brio","Kumo","Tilo","Ouma","Zephi"],"default":"Zephi","section":"Mascotte"},"tel":{"editor":null},"assemble":{"editor":null},"section":{"editor":null},"page":{"editor":null},"bento":{"editor":null},"utilisation":{"editor":null},"abonnement":{"editor":null},"offre":{"editor":null},"rythme":{"editor":null},"prevu":{"editor":null},"finEssai":{"editor":null},"pays":{"editor":null}}'>
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+this.state = {
+section: p.section || 'general', ouvert: !p.tel || !!p.section, achat: p.section === 'forfait' && p.page === 'acheter' ? { pack: 0, ue: false } : null, achetes: 0, appsPage: p.section === 'apps' ? (p.page || '') : '', appsParent: '', deplie: '', edite: '', brouillon: '', demande: null, sup: null,
+portrait: [
+{ titre: 'Vous', faits: [
+{ id: 'metier', texte: 'Graphiste indépendante à Lausanne', source: "Vous l'avez dit à l'inscription" },
+{ id: 'atelier', texte: 'Votre atelier : Atelier Nord, rue de Genève 12', source: 'Appris dans Google Agenda, le 3 novembre' },
+{ id: 'horaires', texte: 'Vous travaillez de 8 h à 17 h, du lundi au vendredi', source: 'Appris dans vos mails, le 12 novembre' }
+] },
+{ titre: 'Vos proches', faits: [
+{ id: 'lea', texte: 'Léa, votre amie', source: 'Appris dans WhatsApp, le 8 novembre' },
+{ id: 'julie', texte: 'Julie Bernard, cliente, chez Maison Bernard', source: 'Appris dans vos mails, le 18 novembre' },
+{ id: 'marc', texte: 'Marc Rossi, votre imprimeur', source: 'Appris dans Google Agenda, le 20 novembre' }
+] },
+{ titre: 'Votre façon d’écrire', faits: [
+{ id: 'vous', texte: 'Vous vouvoyez vos clients et tutoyez vos amis', source: 'Appris dans vos mails envoyés' },
+{ id: 'signe', texte: 'Vous signez « Belle journée, Camille »', source: 'Appris dans vos mails envoyés' }
+] },
+{ titre: 'Vos habitudes', faits: [
+{ id: 'factures', texte: 'Vos factures vont dans Drive, dossier « Factures »', source: 'Appris dans Drive, le 2 novembre' },
+{ id: 'impayes', texte: 'Vous relancez les impayés le lundi', source: 'Appris dans vos mails, le 10 novembre' }
+] }
+],
+regles: [
+{ id: 'demarchage', texte: 'Refuser poliment les démarchages commerciaux', source: "Vous l'avez demandé aujourd'hui à 8 h 15" },
+{ id: 'mercredi', texte: 'Jamais de rendez-vous le mercredi matin', source: 'Vous l’avez demandé le 14 novembre' }
+],
+gen: { accent: 'clone', bulleMoi: (() => { let v = 'neutre'; try { v = document.documentElement.getAttribute('data-bulle-moi') || localStorage.getItem('clone-bulle-moi') || 'neutre'; } catch (e) {} return v; })(), langue: 'systeme', fuseau: 'auto', copie: false, menu: null, imp: null, inv: null, invites: [], importes: 0, source: '' },
+choix: { theme: ({ sombre: 'Sombre', systeme: 'Système' })[(typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme-clone')) || ''] || 'Clair', apercus: (() => { let a = ''; try { a = document.documentElement.getAttribute('data-apercus') || localStorage.getItem('clone-apercus') || ''; } catch (e) {} return ({ petit: 'Petits', moyen: 'Moyens' })[a] || 'Grands'; })(), ortho: 'Oui', mails: 'Seul', rdv: 'Me demander', whatsapp: 'Me demander', docs: 'Seul', payer: 'Me demander', heure: '8 h', ou: 'Conversation', jours: 'En semaine', garder: '1 an', forfait: 'Plus', annee: 'Au mois', depasse: 'Non', plafond: '20 CHF', 'plafond-Plus': '20 CHF', 'plafond-Pro': '100 CHF', 'plafond-Ultra': '200 CHF' },
+email: 'camille@exemple.ch', double: false, credits: 312, portemonnaie: 14.4,
+cpt: {
+nom: 'Camille Martin', email: 'camille@exemple.ch', langue: 'Français',
+mdp: 'Modifié le 2 septembre',
+cles: [{ id: 'mac', nom: 'MacBook Pro de Camille', fournisseur: 'apple', ajout: 'Ajoutée le 3 novembre', usage: 'utilisée aujourd’hui', sync: true }, { id: 'google', nom: 'Gestionnaire de mots de passe Google', fournisseur: 'google', ajout: 'Ajoutée le 18 novembre', usage: 'utilisée il y a 4 jours', sync: true }],
+double: true, appli: 'Ajoutée le 12 novembre', voirCodes: false, copie: false,
+codes: ['4F7K-29QD', 'M8XR-61TB', 'Q2VN-75HW', '7JDC-40LP', 'R9SE-13KA', 'B6YT-88MN', 'K3PW-52XC', 'H5LZ-07RG', 'T1QB-94DV', 'W8NF-36JE'], utilises: [1, 6],
+appareils: [{ id: 'mac', nav: 'Chrome', os: 'macOS', lieu: 'Lausanne', quand: 'actif maintenant', ici: true }, { id: 'iphone', nav: 'Safari', os: 'iPhone', lieu: 'Lausanne', quand: 'il y a 2 heures' }, { id: 'pc', nav: 'Firefox', os: 'Windows', lieu: 'Genève', quand: 'il y a 5 jours' }],
+activite: [{ id: 'a1', texte: 'Connexion avec une clé d’accès', v: 'Aujourd’hui, 8 h 02 · Lausanne · Chrome' }, { id: 'a2', texte: 'Nouvel appareil : Firefox sur Windows', v: '21 novembre · Genève', doute: true, appareil: 'pc' }, { id: 'a3', texte: 'Double authentification activée', v: '12 novembre' }, { id: 'a4', texte: 'Mot de passe modifié', v: '2 septembre' }],
+lies: [{ id: 'google', nom: 'Google', email: 'camille.martin@gmail.com', depuis: 'Lié le 3 novembre' }],
+page: p.page || '', flux: '', etape: 0, f1: '', f2: '', f3: '', voie: '', suite: null, q: null, faux: 0, pas: 0, deco: true
+}
+};
+this.state.choix = { alMail: 'Oui', alNav: 'Non', calme: 'Aucune', ...this.state.choix };
+try { const Q = (JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}).questions || {};
+if (Q.auto === 'Oui') this.state.choix.rdv = 'Seul';
+if (Q.pref === 'Oui') this.state.portrait = this.state.portrait.map((g) => g.titre === 'Votre façon d’écrire' ? { ...g, faits: [...g.faits, { id: 'relances', texte: 'Des relances de trois phrases au plus', source: 'Appris dans vos retouches, aujourd’hui' }] } : g);
+} catch (e) {}
+// ce que vous avez retenu d'une conversation (clic droit, Retenir) : un groupe à part, à la fin du Portrait
+try { const RET = (JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}).retenus || []; if (RET.length) this.state.portrait = [...this.state.portrait, { titre: 'Retenu dans vos conversations', faits: RET.map((x) => ({ id: x.id, texte: x.texte, source: x.source })) }]; } catch (e) {}
+}
+renderVals() {
+{ const SECU = this.props.securite || 'Clé et application'; if (this.state.secuDe !== SECU) { if (!this._cles0) this._cles0 = this.state.cpt.cles; this.state.cpt = { ...this.state.cpt, cles: SECU === 'Clé et application' ? this._cles0 : [], double: SECU !== 'Ni clé ni application' }; this.state.secuDe = SECU; } }
+const T = { Nilo: '/_blob/31ff97f81f341d6d99edbc88b7e7df53', Mimo: '/_blob/53410c60e737868dd5bf110f37c09737', Lumo: '/_blob/63efee4b62a33c845b12043a39f684b2', Brio: '/_blob/4c52dc5b275dd7f16410ad4c477c2313', Kumo: '/_blob/5dcb78c68190b11b8bb63c91aa0b63ff', Tilo: '/_blob/4646f913e7b7c110ed3eb0ee40d1f4ae', Ouma: '/_blob/5fe141e3db66a45f2a4b775fc78a1c1e', 'Zephi': '/_blob/389f21712b6a87fe5b5ef2d1e635e8fe' };
+const nom = T[this.props.mascotte] ? this.props.mascotte : 'Zephi';
+const s = this.state;
+const tel = !!this.props.tel;
+// la photo de profil : gardée avec son cadrage (déplacement, zoom, quart de tour) pour pouvoir y revenir
+const V_PH = 260, serre = (v, a, b) => Math.max(a, Math.min(b, v));
+const lirePhoto = () => { try { return JSON.parse(localStorage.getItem('clone-photo-moi') || 'null'); } catch (e) { return null; } };
+const PHOTO = lirePhoto();
+const geoPh = (p) => { const s0 = V_PH / Math.min(p.w, p.h), dw = p.w * s0 * p.z, dh = p.h * s0 * p.z, t = p.r % 180 !== 0; return { dw, dh, mx: Math.max(0, ((t ? dh : dw) - V_PH) / 2), my: Math.max(0, ((t ? dw : dh) - V_PH) / 2) }; };
+const bornePh = (p) => { const g = geoPh(p); return { ...p, x: serre(p.x, -g.mx, g.mx), y: serre(p.y, -g.my, g.my) }; };
+const majPh = (o) => this.setState((x) => x.ph ? { ph: bornePh({ ...x.ph, ...(typeof o === 'function' ? o(x.ph) : o) }) } : null);
+const suivrePointeur = (bouge) => { const fin = () => { window.removeEventListener('pointermove', bouge); window.removeEventListener('pointerup', fin); window.removeEventListener('pointercancel', fin); }; window.addEventListener('pointermove', bouge); window.addEventListener('pointerup', fin); window.addEventListener('pointercancel', fin); };
+const chargerImage = (src) => new Promise((ok, non) => { const i = new Image(); i.onload = () => ok(i); i.onerror = non; i.src = src; });
+const photoChoisie = (e) => {
+const f = e && e.target && e.target.files && e.target.files[0]; try { e.target.value = ''; } catch (x) {}
+if (!f || !/^image\//.test(f.type)) return;
+const l = new FileReader();
+l.onload = () => chargerImage(l.result).then((i) => { const k = Math.min(1, 1280 / Math.max(i.naturalWidth, i.naturalHeight)), w = Math.round(i.naturalWidth * k), h = Math.round(i.naturalHeight * k), c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h); g.drawImage(i, 0, 0, w, h); clearTimeout(this._phF); this.setState((x) => ({ ph: { orig: c.toDataURL('image/jpeg', 0.86), w, h, x: 0, y: 0, z: 1, r: 0, depart: (x.ph && x.ph.depart) || '' } })); }).catch(() => {});
+l.readAsDataURL(f);
+};
+const enregistrerPhoto = () => { const p = this.state.ph; if (!p) return; chargerImage(p.orig).then((i) => { const T = 320, k = T / V_PH, g0 = geoPh(p), c = document.createElement('canvas'); c.width = T; c.height = T; const g = c.getContext('2d'); g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, T, T); g.translate(T / 2 + p.x * k, T / 2 + p.y * k); g.rotate(p.r * Math.PI / 180); g.drawImage(i, -g0.dw * k / 2, -g0.dh * k / 2, g0.dw * k, g0.dh * k); try { localStorage.setItem('clone-photo-moi', JSON.stringify({ src: c.toDataURL('image/jpeg', 0.9), orig: p.orig, w: p.w, h: p.h, x: p.x, y: p.y, z: p.z, r: p.r })); } catch (x) {} fermerPh(); try { window.dispatchEvent(new Event('clone-photo')); } catch (x) {} }).catch(() => {}); };
+const fermerPh = () => { const p = this.state.ph; if (!p || p.sort) return; this.setState({ ph: { ...p, sort: true } }); clearTimeout(this._phF); this._phF = setTimeout(() => this.setState({ ph: null }), 380); };
+const phS = s.ph, phG = phS ? geoPh(phS) : null, phP = phS ? Math.round((phS.z - 1) / 2 * 1000) / 10 : 0;
+// l'argent (lot 2) : l'abonnement vient du logiciel (réglage d'aperçu « Abonnement ») ; seul, le volet garde le sien
+const ABO = this.props.abonnement || s.aboLocal || 'Abonné';
+const OFFRE = this.props.offre || s.choix.forfait;
+const PAIE_AN = this.props.rythme ? this.props.rythme === 'an' : s.choix.annee === 'À l\'année';
+const EN_ESSAI = ABO === 'Essai' || ABO === 'Essai épuisé', SANS_ABO = ABO === 'Sans abonnement';
+const DEV = this.props.pays === 'France' ? '€' : 'CHF', UE = this.props.pays === 'France';
+const versAbo = (o) => { if (this.props.onAbo) this.props.onAbo(o); else this.setState({ aboLocal: o.etat || ABO, choix: { ...this.state.choix, ...(o.offre ? { forfait: o.offre } : {}), ...(o.rythme ? { annee: o.rythme === 'an' ? 'À l\'année' : 'Au mois' } : {}) } }); };
+const versStripe = (o) => { if (this.props.onStripe) this.props.onStripe(o); else if (o.page === 'paiement') versAbo({ etat: 'Abonné', offre: o.offre, rythme: o.rythme }); };
+const SECTIONS = { general: 'Général', portrait: 'Portrait', autonomie: 'Autonomie', apps: 'Applications', point: 'Point du jour', donnees: 'Confidentialité', compte: 'Compte et sécurité', utilisation: 'Utilisation', forfait: 'Forfait et crédits', aide: 'Aide' };
+const demander = (question, bouton, faire) => this.setState({ demande: { question, bouton, faire } });
+const fait = (f, cle, idx) => {
+const ouvert = s.deplie === f.id && s.edite !== f.id;
+const edition = s.edite === f.id;
+const remplacer = (texte) => {
+// un souvenir retenu dans une conversation : la conversation l'apprend aussi (son menu propose de nouveau Retenir une fois oublié)
+if (String(f.id).indexOf('ret-') === 0) { try { const W = JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}; W.retenus = (W.retenus || []).filter((x) => texte !== null || x.id !== f.id).map((x) => x.id === f.id ? { ...x, texte, source: "Corrigé par vous aujourd'hui" } : x); sessionStorage.setItem('clone-monde', JSON.stringify(W)); } catch (e) {} }
+if (cle === 'regles') return { regles: texte === null ? s.regles.filter((x) => x.id !== f.id) : s.regles.map((x) => x.id === f.id ? { ...x, texte, source: "Corrigé par vous aujourd'hui" } : x) };
+return { portrait: s.portrait.map((g, i) => i !== idx ? g : { ...g, faits: texte === null ? g.faits.filter((x) => x.id !== f.id) : g.faits.map((x) => x.id === f.id ? { ...x, texte, source: "Corrigé par vous aujourd'hui" } : x) }) };
+};
+return {
+estFait: true, estChoix: false, estOutil: false, estAction: false, estJauge: false,
+texte: f.texte, source: f.source, idChamp: 'c-' + f.id,
+classe: 'r-fait' + (ouvert || edition ? ' ouvert' : ''),
+lecture: !edition, ouvert, edition, ouvertTxt: ouvert ? 'true' : 'false',
+basculer: () => this.setState({ deplie: s.deplie === f.id ? '' : f.id, edite: '' }),
+corriger: () => this.setState({ edite: f.id, brouillon: f.texte }),
+oublier: () => demander('Oublier « ' + f.texte + ' » ?', 'Oublier', () => ({ ...remplacer(null), deplie: '' })),
+enregistrer: () => { const t = s.brouillon.trim(); if (!t) return; this.setState({ ...remplacer(t), edite: '', deplie: '' }); }
+};
+};
+// un choix s'applique dès le clic, sans confirmation
+const changer = (cle, o, question, el) => { if (cle === 'theme') { const v = o === 'Sombre' ? 'sombre' : o === 'Système' ? 'systeme' : 'clair'; if (window.cTheme) { window.cTheme(v, el, (x) => this.setState({ choix: { ...this.state.choix, theme: ({ sombre: 'Sombre', systeme: 'Système' })[x] || 'Clair' } })); return; } try { document.documentElement.setAttribute('data-theme-clone', v); } catch (e) {} } if (cle === 'apercus') { const v = o === 'Petits' ? 'petit' : o === 'Moyens' ? 'moyen' : 'grand'; try { document.documentElement.setAttribute('data-apercus', v); localStorage.setItem('clone-apercus', v); } catch (e) {} } this.setState({ choix: { ...this.state.choix, [cle]: o } }); };
+const choix = (cle, texte, options, question) => (options.length === 2 && options[0] === 'Non' && options[1] === 'Oui') ? {
+estFait: false, estChoix: false, estOutil: false, estAction: false, estJauge: false, estInter: true, texte,
+coche: s.choix[cle] === 'Oui' ? 'true' : 'false', classeInter: 'r-inter' + (s.choix[cle] === 'Oui' ? ' on' : ''),
+basculer: () => changer(cle, s.choix[cle] === 'Oui' ? 'Non' : 'Oui', question)
+} : ({
+pos: '--n: ' + options.length + '; --i: ' + Math.max(0, options.indexOf(s.choix[cle])),
+estFait: false, estChoix: true, estOutil: false, estAction: false, estJauge: false, texte,
+options: options.map((o) => ({ nom: o, coche: s.choix[cle] === o ? 'true' : 'false', classe: s.choix[cle] === o ? 'on' : '', choisir: (ev) => { if (s.choix[cle] !== o) changer(cle, o, question, ev && ev.currentTarget); } }))
+});
+const action = (id, texte, valeur, bouton, agir, rouge, edition) => ({
+estFait: false, estChoix: false, estOutil: false, estAction: true, estJauge: false,
+texte, valeur, aValeur: !!valeur, bouton, agir, classeBouton: 'r-petit' + (rouge ? ' rouge' : ''), idChamp: 'c-' + id, aBtn: true, externe: false,
+lecture: !(edition && s.edite === id), edition: !!edition && s.edite === id, enregistrer: edition || (() => {})
+});
+const auto = (cle, texte) => choix(cle, texte, ['Me demander', 'Seul'], null);
+let groupes = [];
+const sec = s.section;
+if (sec === 'portrait') groupes = s.portrait.map((g, i) => ({ titre: g.titre, aTitre: true, lignes: g.faits.map((f) => fait(f, 'portrait', i)) })).filter((g) => g.lignes.length);
+if (sec === 'autonomie') groupes = [
+{ titre: 'Sans vous demander', aTitre: true, lignes: [
+auto('mails', 'Répondre aux mails courants'),
+auto('rdv', 'Accepter les rendez-vous'),
+auto('whatsapp', 'Répondre sur WhatsApp'),
+auto('docs', 'Ranger vos documents')
+] },
+// le plancher (décision de Thomas du 26.11.2026) : toujours votre accord, puis votre identité
+{ titre: 'Toujours avec votre accord', aTitre: true, lignes: ['Payer', 'Signer', 'Supprimer définitivement', 'Changer un mot de passe ou un moyen de paiement', 'Partager une pièce d’identité'].map((texte) => ({ estFait: false, estChoix: false, estOutil: false, estAction: false, estJauge: false, estFixe: true, texte })) },
+{ titre: 'Vos règles', aTitre: s.regles.length > 0, lignes: s.regles.map((f) => fait(f, 'regles', 0)) }
+].filter((g) => g.lignes.length);
+if (sec === 'point') groupes = [{ titre: '', aTitre: false, lignes: [
+choix('heure', 'Heure', ['7 h', '8 h', '9 h'], (o) => 'Recevoir le point du jour à ' + o + ' ?'),
+choix('ou', 'Où', ['Conversation', 'E-mail', 'WhatsApp'], (o) => o === 'Conversation' ? 'Recevoir le point du jour dans la conversation ?' : 'Recevoir le point du jour par ' + o + ' ?'),
+choix('jours', 'Quand', ['En semaine', 'Tous les jours'], (o) => 'Recevoir le point du jour ' + o.toLowerCase() + ' ?')
+] }, { titre: 'Alertes', aTitre: true, lignes: [
+choix('alMail', 'Par e-mail', ['Non', 'Oui']),
+choix('alNav', 'Dans le navigateur', ['Non', 'Oui']),
+choix('calme', 'Heures calmes', ['Aucune', '22 h à 7 h'])
+] }];
+if (sec === 'aide') groupes = [{ titre: '', aTitre: false, lignes: [
+action('ecrire', 'Écrire à MEGGA', '', 'Écrire', () => { try { window.dispatchEvent(new CustomEvent('clone-aide')); } catch (e) {} }, false)
+] },
+// le support (lot 2) : l'identifiant à donner, et les accès que vous avez ouverts (Montrer au support), fermés d'un clic
+{ titre: '', aTitre: false, lignes: [
+action('ident', 'Identifiant de support', 'MG-7Q4K-2PXD', 'Copier', () => { try { navigator.clipboard.writeText('MG-7Q4K-2PXD').catch(() => {}); } catch (e) {} }, false),
+...(() => { let L = []; try { L = (JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}).supports || []; } catch (e) {} return L; })().map((x) => action('acc-' + x.id, x.titre, 'Jusqu’au ' + x.jusqua, 'Fermer', () => { try { const W = JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}; W.supports = (W.supports || []).filter((y) => y.id !== x.id); sessionStorage.setItem('clone-monde', JSON.stringify(W)); } catch (e) {} this.setState({ maj: Date.now() }); }, false))
+] }, { titre: '', aTitre: false, lignes: [
+{ ...action('cgu', 'Conditions d’utilisation', '', 'Lire', () => { try { window.open('https://megga.ai/conditions/', '_blank', 'noopener'); } catch (e) {} }, false), externe: true, classeBouton: 'r-petit ar-btn' },
+{ ...action('pdc', 'Politique de confidentialité', '', 'Lire', () => { try { window.open('https://megga.ai/confidentialite/', '_blank', 'noopener'); } catch (e) {} }, false), externe: true, classeBouton: 'r-petit ar-btn' }
+] }];
+if (sec === 'donnees') groupes = [
+{ titre: '', aTitre: false, lignes: [
+choix('garder', 'Garder vos conversations', ['30 jours', '1 an', 'Toujours'], (o) => o === 'Toujours' ? 'Garder vos conversations pour toujours ?' : 'Garder vos conversations ' + o + ' ?')
+] },
+{ titre: '', aTitre: false, lignes: [
+action('export', 'Toutes vos données', '', 'Télécharger', () => demander('Télécharger toutes vos données ?', 'Télécharger', () => ({}))),
+action('effacer', 'Supprimer le compte', '', 'Supprimer', () => this.setState({ sup: { etape: 'raison', raison: '', precisions: '', voie: '', code: '', faux: 0, pas: 0 } }), true)
+] }
+];
+const LANGUES = [['Allemand', 'Deutsch'], ['Anglais', 'English'], ['Arabe', 'العربية'], ['Bengali', 'বাংলা'], ['Bulgare', 'Български'], ['Catalan', 'Català'], ['Chinois simplifié', '简体中文'], ['Chinois traditionnel', '繁體中文'], ['Coréen', '한국어'], ['Croate', 'Hrvatski'], ['Danois', 'Dansk'], ['Espagnol', 'Español'], ['Estonien', 'Eesti'], ['Finnois', 'Suomi'], ['Français', 'Français'], ['Grec', 'Ελληνικά'], ['Hébreu', 'עברית'], ['Hindi', 'हिन्दी'], ['Hongrois', 'Magyar'], ['Indonésien', 'Bahasa Indonesia'], ['Irlandais', 'Gaeilge'], ['Islandais', 'Íslenska'], ['Italien', 'Italiano'], ['Japonais', '日本語'], ['Letton', 'Latviešu'], ['Lituanien', 'Lietuvių'], ['Malais', 'Bahasa Melayu'], ['Néerlandais', 'Nederlands'], ['Norvégien', 'Norsk'], ['Ourdou', 'اردو'], ['Persan', 'فارسی'], ['Polonais', 'Polski'], ['Portugais (Brésil)', 'Português (Brasil)'], ['Portugais (Portugal)', 'Português (Portugal)'], ['Roumain', 'Română'], ['Romanche', 'Rumantsch'], ['Russe', 'Русский'], ['Serbe', 'Српски'], ['Slovaque', 'Slovenčina'], ['Slovène', 'Slovenščina'], ['Suédois', 'Svenska'], ['Swahili', 'Kiswahili'], ['Tagalog', 'Filipino'], ['Tamoul', 'தமிழ்'], ['Tchèque', 'Čeština'], ['Thaï', 'ไทย'], ['Turc', 'Türkçe'], ['Ukrainien', 'Українська'], ['Vietnamien', 'Tiếng Việt']];
+// Général : compte, invitation, apparence, langue et région, mémoire (« Améliorer MEGGA » retiré le 27.11.2026 : jamais d'entraînement sur les données du client)
+const G = s.gen;
+const majG = (o) => this.setState({ gen: { ...this.state.gen, ...o } });
+let couleurClone = '#3B82F6'; try { couleurClone = (JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}).couleur || couleurClone; } catch (e) {}
+const TEINTES = [['clone', 'Couleur de ' + nom, couleurClone], ['noir', 'Noir', '#0E0F11'], ['bleu', 'Bleu', 'var(--c-accent)'], ['violet', 'Violet', '#7C5CFF'], ['vert', 'Vert', '#1F9D61'], ['orange', 'Orange', '#EA7A12'], ['rouge', 'Rouge', '#D2372D'], ['rose', 'Rose', '#DB2E7A']];
+const FUSEAUX = [['auto', 'Automatique', 'Zurich · UTC+1'], ['Pacific/Honolulu', 'Honolulu', 'UTC−10'], ['America/Anchorage', 'Anchorage', 'UTC−9'], ['America/Los_Angeles', 'Los Angeles', 'UTC−8'], ['America/Denver', 'Denver', 'UTC−7'], ['America/Mexico_City', 'Mexico', 'UTC−6'], ['America/Chicago', 'Chicago', 'UTC−6'], ['America/New_York', 'New York', 'UTC−5'], ['America/Toronto', 'Montréal et Toronto', 'UTC−5'], ['America/Bogota', 'Bogota', 'UTC−5'], ['America/Halifax', 'Halifax', 'UTC−4'], ['America/Sao_Paulo', 'São Paulo', 'UTC−3'], ['America/Argentina/Buenos_Aires', 'Buenos Aires', 'UTC−3'], ['Atlantic/Azores', 'Açores', 'UTC−1'], ['Europe/London', 'Londres', 'UTC+0'], ['Europe/Lisbon', 'Lisbonne', 'UTC+0'], ['Africa/Dakar', 'Dakar', 'UTC+0'], ['Africa/Abidjan', 'Abidjan', 'UTC+0'], ['Europe/Zurich', 'Zurich', 'UTC+1'], ['Europe/Paris', 'Paris', 'UTC+1'], ['Europe/Brussels', 'Bruxelles', 'UTC+1'], ['Europe/Luxembourg', 'Luxembourg', 'UTC+1'], ['Europe/Berlin', 'Berlin', 'UTC+1'], ['Europe/Rome', 'Rome', 'UTC+1'], ['Europe/Madrid', 'Madrid', 'UTC+1'], ['Africa/Casablanca', 'Casablanca', 'UTC+1'], ['Africa/Algiers', 'Alger', 'UTC+1'], ['Africa/Tunis', 'Tunis', 'UTC+1'], ['Africa/Lagos', 'Lagos', 'UTC+1'], ['Europe/Athens', 'Athènes', 'UTC+2'], ['Europe/Helsinki', 'Helsinki', 'UTC+2'], ['Africa/Cairo', 'Le Caire', 'UTC+2'], ['Africa/Johannesburg', 'Johannesburg', 'UTC+2'], ['Europe/Istanbul', 'Istanbul', 'UTC+3'], ['Europe/Moscow', 'Moscou', 'UTC+3'], ['Asia/Riyadh', 'Riyad', 'UTC+3'], ['Africa/Nairobi', 'Nairobi', 'UTC+3'], ['Asia/Dubai', 'Dubaï', 'UTC+4'], ['Asia/Karachi', 'Karachi', 'UTC+5'], ['Asia/Kolkata', 'Bombay', 'UTC+5:30'], ['Asia/Bangkok', 'Bangkok', 'UTC+7'], ['Asia/Singapore', 'Singapour', 'UTC+8'], ['Asia/Hong_Kong', 'Hong Kong', 'UTC+8'], ['Asia/Tokyo', 'Tokyo', 'UTC+9'], ['Asia/Seoul', 'Séoul', 'UTC+9'], ['Australia/Sydney', 'Sydney', 'UTC+11'], ['Pacific/Auckland', 'Auckland', 'UTC+13']];
+const IA = [['ChatGPT', 1, 231], ['Claude', 0, 81], ['Gemini', 0, 655], ['Grok', 0, 737], ['Le Chat', 1, 131], ['Copilot', 1, 103], ['Perplexity', 1, 299], ['DeepSeek', 0, 440]];
+// une liste dessinée : s'ouvre vers le haut près du bas, se referme d'un clic à côté
+const liste = (id, texte, valeur, options, actuel, choisir) => {
+const ouvert = !!(G.menu && G.menu.id === id);
+return { estFait: false, estChoix: false, estOutil: false, estAction: false, estJauge: false, estListe: true, texte, valeur, ouvert, ouvertTxt: ouvert ? 'true' : 'false',
+classeZone: 'g-zone' + (ouvert ? ' ouverte' + (G.menu.haut ? ' haut' : '') : ''),
+ouvrir: (ev) => { let haut = false; try { const z = ev.currentTarget.getBoundingClientRect(), d = ev.currentTarget.closest('.r-defile').getBoundingClientRect(); haut = d.bottom - z.bottom < 260 && z.top - d.top > 260; } catch (e) {} majG({ menu: ouvert ? null : { id, haut } }); },
+options: options.map(([cle, nomO, detail]) => ({ nom: nomO, detail: detail || '', classe: cle === actuel ? 'on' : '', sel: cle === actuel ? 'true' : 'false', choisir: () => { majG({ menu: null }); choisir(cle); } })) };
+};
+// vos bulles : neutres, ou d'une couleur ; celles de chaque agent se choisissent dans sa fiche
+const BULLES = [['Neutre', 'neutre'], ['Bleu', '#3B82F6'], ['Violet', '#8B5CF6'], ['Rose', '#EC4899'], ['Rouge', '#EF4444'], ['Orange', '#F97316'], ['Ambre', '#F59E0B'], ['Vert', '#22C55E'], ['Turquoise', '#14B8A6']];
+const bulleMoi = BULLES.find((b) => b[1] === G.bulleMoi) || BULLES[0];
+const teinte = TEINTES.find((t) => t[0] === G.accent) || TEINTES[0];
+const fus = FUSEAUX.find((f) => f[0] === G.fuseau) || FUSEAUX[0];
+const lang = G.langue === 'systeme' ? null : LANGUES.find((x) => x[1] === G.langue);
+const nInv = G.invites.length;
+if (sec === 'general') groupes = [
+{ titre: 'Compte', aTitre: true, lignes: [
+{ estFait: false, estChoix: false, estOutil: false, estAction: false, estJauge: false, estCarte: true, texte: s.cpt.nom, valeur: s.cpt.email,
+initiales: s.cpt.nom.split(' ').map((m) => m.charAt(0)).join('').slice(0, 2).toUpperCase(),
+aPhoto: !!(PHOTO && PHOTO.src), sansPhoto: !(PHOTO && PHOTO.src), photoSrc: PHOTO ? PHOTO.src : '',
+photo: (ev) => { if (!PHOTO || !PHOTO.orig) { if (this.inputPhoto) this.inputPhoto.click(); return; } let d = ''; try { const z = ev.currentTarget.getBoundingClientRect(); d = '--depart: translate(' + Math.round(z.left + z.width / 2 - window.innerWidth / 2) + 'px, ' + Math.round(z.top + z.height / 2 - window.innerHeight / 2) + 'px)'; } catch (x) {} clearTimeout(this._phF); this.setState({ ph: bornePh({ orig: PHOTO.orig, w: PHOTO.w, h: PHOTO.h, x: PHOTO.x || 0, y: PHOTO.y || 0, z: PHOTO.z || 1, r: PHOTO.r || 0, depart: d, garde: true }) }); },
+copie: G.copie, pasCopie: !G.copie, ariaCopier: G.copie ? 'Adresse copiée' : 'Copier l’adresse e-mail',
+copier: () => { try { navigator.clipboard.writeText(s.cpt.email).catch(() => {}); } catch (e) {} majG({ copie: true }); },
+deconnecter: () => demander('Vous déconnecter ?', 'Se déconnecter', () => { setTimeout(() => { try { const r = document.querySelector('.lg-racine'); if (!r) return; const l = document.createElement('a'); l.href = '#ecran-Deconnexion'; r.appendChild(l); l.click(); l.remove(); } catch (e) {} }, 0); return {}; }) }
+] },
+{ titre: 'Apparence', aTitre: true, lignes: [
+choix('theme', 'Thème', ['Clair', 'Sombre', 'Système']),
+{ estFait: false, estChoix: false, estOutil: false, estAction: false, estJauge: false, estCouleurs: true, texte: 'Accent', valeur: teinte[1],
+teintes: TEINTES.map(([cle, n, c]) => ({ nom: n, sel: cle === G.accent ? 'true' : 'false', classe: 'g-teinte' + (cle === G.accent ? ' on' : '') + (cle === 'noir' ? ' sombre' : ''), style: '--t: ' + c, choisir: () => majG({ accent: cle }) })) },
+{ estFait: false, estChoix: false, estOutil: false, estAction: false, estJauge: false, estCouleurs: true, texte: 'Vos bulles', valeur: bulleMoi[0],
+teintes: BULLES.map(([n, c]) => ({ nom: n, sel: c === bulleMoi[1] ? 'true' : 'false', classe: 'g-teinte' + (c === bulleMoi[1] ? ' on' : '') + (c === 'neutre' ? ' sombre' : ''), style: c === 'neutre' ? '--t: var(--c-champ); color: var(--c-texte)' : '--t: ' + c, choisir: () => { if (c === bulleMoi[1]) return; try { document.documentElement.setAttribute('data-bulle-moi', c); localStorage.setItem('clone-bulle-moi', c); } catch (e) {} majG({ bulleMoi: c }); } })) },
+choix('apercus', 'Aperçus des documents', ['Petits', 'Moyens', 'Grands'])
+] },
+{ titre: 'Langue et région', aTitre: true, lignes: [
+liste('langue', 'Langue', lang ? lang[0] : 'Langue du système', [['systeme', 'Langue du système', 'Français']].concat(LANGUES.map(([fr, natif]) => [natif, fr, natif === fr ? '' : natif])), G.langue, (cle) => majG({ langue: cle })),
+liste('fuseau', 'Fuseau horaire', fus[0] === 'auto' ? 'Automatique' : fus[1], FUSEAUX, G.fuseau, (cle) => majG({ fuseau: cle })),
+choix('ortho', 'Vérifier l’orthographe pendant la saisie', ['Non', 'Oui'])
+] },
+{ titre: '', aTitre: false, lignes: [
+action('memoire', 'Importer de la mémoire', G.importes ? G.importes + ' souvenirs importés de ' + G.source : 'ChatGPT, Claude, Gemini…', 'Importer', () => majG({ imp: { etape: 'sources' }, menu: null }))
+] }
+];
+// la fenêtre : importer de la mémoire, ou inviter quelqu'un
+let dlg = null;
+if (G.imp) {
+const I = G.imp, fermer = () => majG({ imp: null });
+if (I.etape === 'sources') dlg = { titre: 'Importer de la mémoire', estSources: true, fermer, fermerTxt: 'Annuler', aPrincipal: false,
+sources: IA.map(([n, p, k]) => ({ nom: n, planche: 'p' + p, pos: 'background-position: ' + (-(k % 30) * 28) + 'px ' + (-Math.floor(k / 30) * 28) + 'px', choisir: () => majG({ imp: { etape: 'copier', source: n, texte: '', copie: false } }) })) };
+else if (I.etape === 'copier') {
+const DEMANDE = 'Fais la liste de tout ce que tu as retenu de moi : qui je suis, mon travail, mes proches, mes préférences, mes habitudes et ma façon d’écrire. Une information par ligne, sans commentaire.';
+const lignesTxt = (I.texte || '').split('\n').map((t) => t.replace(/^\s*([-–•*·]|\d+[.)])\s*/, '').trim()).filter((t) => t.length >= 6);
+const uniques = [...new Set(lignesTxt)].slice(0, 40);
+dlg = { titre: 'Depuis ' + I.source, estCopier: true, demande: DEMANDE, copierTxt: I.copie ? 'Copiée' : 'Copier',
+copier: () => { try { navigator.clipboard.writeText(DEMANDE).catch(() => {}); } catch (e) {} majG({ imp: { ...I, copie: true } }); },
+etape2: '2. Coller la réponse de ' + I.source, texte: I.texte, ecrire: (e) => majG({ imp: { ...this.state.gen.imp, texte: e.target.value } }),
+aAutre: true, autreTxt: 'Autre assistant', autre: () => majG({ imp: { etape: 'sources' } }),
+fermer, fermerTxt: 'Annuler', aPrincipal: true, bouton: 'Importer', classeBtn: 'btn' + (uniques.length ? '' : ' attend'),
+agir: () => {
+if (!uniques.length) return;
+const quand = 'Importé de ' + I.source + ' aujourd’hui';
+const groupe = { titre: 'Importé de ' + I.source, faits: uniques.map((t, k) => ({ id: 'imp-' + Date.now() + '-' + k, texte: t, source: quand })) };
+this.setState({ portrait: this.state.portrait.concat([groupe]), gen: { ...this.state.gen, imp: { etape: 'fait', n: uniques.length, source: I.source }, importes: (this.state.gen.importes || 0) + uniques.length, source: I.source } });
+} };
+} else dlg = { titre: I.n + (I.n > 1 ? ' souvenirs importés' : ' souvenir importé'), fermer, fermerTxt: 'Fermer', aPrincipal: true, bouton: 'Voir le Portrait', classeBtn: 'btn',
+agir: () => this.setState({ section: 'portrait', ouvert: true, gen: { ...this.state.gen, imp: null } }) };
+} else if (s.achat) {
+// Acheter des crédits (Q3, Thomas, 29.11.2026) : un achat ponctuel, sans changer d'offre, payé avec la carte enregistrée. Prix à confirmer :
+// celui du crédit au-delà de l'offre (6, 5,5 ou 5 centimes, grille de Thomas). Dans l'UE, la case « tout de suite » d'abord (conditions § 10).
+const Ac = s.achat, CT = ({ Plus: 6, Pro: 5.5, Ultra: 5 })[OFFRE] || 6, NBS = [100, 500, 1000];
+const fr = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ',')) + '\u00A0' + DEV;
+const nbA = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202F');
+const total = fr(NBS[Ac.pack] * CT / 100);
+dlg = { titre: 'Acheter des crédits', estAchat: true,
+paquets: NBS.map((n, k) => ({ nom: nbA(n) + ' crédits', prix: fr(n * CT / 100), classe: 'ac-paquet' + (k === Ac.pack ? ' on' : ''), coche: k === Ac.pack ? 'true' : 'false', choisir: () => this.setState({ achat: { ...this.state.achat, pack: k } }) })),
+aCase: UE, classeCase: 'ar-case' + (Ac.ue ? ' on' : ''), caseTxt: Ac.ue ? 'true' : 'false', texteCase: 'Je demande que le service commence tout de suite.',
+basculerCase: () => this.setState({ achat: { ...this.state.achat, ue: !this.state.achat.ue } }),
+fermer: () => this.setState({ achat: null }), fermerTxt: 'Annuler', aPrincipal: true, bouton: 'Payer ' + total, classeBtn: 'btn' + (UE && !Ac.ue ? ' attend' : ''),
+agir: () => { if (UE && !this.state.achat.ue) return; const n = NBS[this.state.achat.pack]; this.setState({ achat: null, achetes: (this.state.achetes || 0) + n }); if (['Crédits épuisés', 'Plafond atteint', 'Crédits à 20 %'].includes(ABO)) versAbo({ etat: 'Abonné' }); } };
+} else if (s.paie) {
+const Pa = s.paie, PXP = { Plus: [20, 199], Pro: [100, 990], Ultra: [200, 1990] }[Pa.offre] || [20, 199];
+const totalP = String(PXP[Pa.an ? 1 : 0]).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202F') + '\u00A0' + DEV;
+// la case de l'UE (conditions § 10) : sans essai, la personne demande que le service commence tout de suite ; texte à écrire par Julien
+dlg = { titre: Pa.offre + (Pa.an ? ', à l’année' : ', au mois'), estPaiement: true,
+lignesP: [{ l: 'Aujourd’hui', v: totalP }, { l: Pa.an ? 'Puis chaque année' : 'Puis chaque mois', v: totalP }],
+aCase: UE, classeCase: 'ar-case' + (Pa.ue ? ' on' : ''), caseTxt: Pa.ue ? 'true' : 'false', texteCase: 'Je demande que le service commence tout de suite.',
+basculerCase: () => this.setState({ paie: { ...this.state.paie, ue: !this.state.paie.ue } }),
+fermer: () => this.setState({ paie: null }), fermerTxt: 'Annuler', aPrincipal: true, bouton: 'Continuer', classeBtn: 'btn' + (UE && !Pa.ue ? ' attend' : ''),
+agir: () => { if (UE && !this.state.paie.ue) return; this.setState({ paie: null }); versStripe({ page: 'paiement', offre: Pa.offre, rythme: Pa.an ? 'an' : 'mois' }); } };
+} else if (G.inv) {
+const V = G.inv, ok = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((V.mail || '').trim());
+dlg = { titre: 'Inviter quelqu’un', estInviter: true, mail: V.mail, ecrireMail: (e) => majG({ inv: { ...this.state.gen.inv, mail: e.target.value } }),
+aAutre: true, autreTxt: V.lien ? 'Lien copié' : 'Copier le lien', autre: () => { try { navigator.clipboard.writeText('https://app.megga.ai/invitation/7Q2K-CM').catch(() => {}); } catch (e) {} majG({ inv: { ...V, lien: true } }); },
+fermer: () => majG({ inv: null }), fermerTxt: 'Annuler', aPrincipal: true, bouton: 'Envoyer l’invitation', classeBtn: 'btn' + (ok ? '' : ' attend'),
+agir: () => { if (ok) majG({ inv: null, invites: [V.mail.trim()].concat(this.state.gen.invites) }); } };
+}
+const VIDE_CPT = { flux: '', etape: 0, f1: '', f2: '', f3: '', voie: '', suite: null, q: null, faux: 0, pas: 0, deco: true };
+// typographie française : jamais de « ? » ni de « » » seul en début de ligne
+const fine = (t) => String(t || '').replace(/ ([?!:;»])/g, '\u00A0$1').replace(/« /g, '«\u00A0');
+let compte = [], cptSous = false, cptTitre = '', bento = null;
+if (sec === 'compte') {
+const C = s.cpt;
+const LOGO = { google: '/_blob/a58214e5546c5b1d8dbfe94e61c0b78d', apple: '/_blob/2d0a10616fc950890ba30964cdbed37f', microsoft: '/_blob/160dcbe04f3eacd8f61fdc30bbca1051', Chrome: '/_blob/662ef984e565ccf095203dc9eae5f27e', Safari: '/_blob/bac6d9a6c2515ffa6e8b6ea8a55defa5', Firefox: '/_blob/f1b1aab257fc5890ac15c7eb7cdf34ab', '1password': '/_blob/c69a4597b96ebe2f354c8eb7acf62ca9', securite: '/_blob/f62465b1772a70c8be82b456e7675288' };
+const vide = VIDE_CPT;
+const maj = (p) => ({ cpt: { ...this.state.cpt, ...p } });
+const note = (texte, plus) => [{ id: 'a' + Date.now(), texte, v: 'Aujourd’hui, à l’instant' + (plus ? ' · ' + plus : '') }, ...this.state.cpt.activite];
+const masque = (m) => { const i = m.indexOf('@'); if (i < 1) return m; const a = m.slice(0, i); return a.charAt(0) + '•••••' + (a.length > 2 ? a.slice(-1) : '') + m.slice(i); };
+const depart = (e) => { try { const r = e.currentTarget.getBoundingClientRect(); return 'translate(' + Math.round(r.left + r.width / 2 - window.innerWidth / 2) + 'px, ' + Math.round(r.top + r.height / 2 - window.innerHeight / 2) + 'px)'; } catch (x) { return ''; } };
+const fermer = () => this.setState({ cpt: { ...this.state.cpt, ...vide } });
+// passer à l'étape suivante du bento (le contenu glisse) ; « rate » secoue le champ
+const aller = (p) => this.setState({ cpt: { ...this.state.cpt, faux: 0, pas: (this.state.cpt.pas || 0) + 1, ...p } });
+const rate = () => this.setState({ cpt: { ...this.state.cpt, faux: (this.state.cpt.faux || 0) + 1 } });
+const champ = (cle, label, type, auto, mode, cache, code) => ({ id: 'cpt-' + C.flux + '-' + (C.voie || '') + C.etape + '-' + cle, label, classeLab: cache ? 'sr' : 'c-lab',
+classe: 'r-champ' + (code ? ' c-otp' + (code === 'secours' ? ' long' : '') : '') + (C.faux ? (C.faux % 2 ? ' faux-a' : ' faux-b') : ''), type: type || 'text', auto: auto || 'off', mode: mode || 'text', valeur: C[cle],
+ecrire: (e) => this.setState({ cpt: { ...this.state.cpt, [cle]: code === 'secours' ? e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 9) : code ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value, faux: 0 } }) });
+const B = (texte, agir, ton) => ({ texte, agir, classe: 'r-petit' + (ton ? ' ' + ton : '') });
+const flux = C.flux;
+const page = C.page || '';
+const code6 = (v) => /^\d{6}$/.test((v || '').trim());
+const mailOk = (t) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t);
+
+// Toute modification passe d'abord par « Confirmez que c'est vous » : un code part à l'adresse e-mail du compte.
+// Autre méthode : clé d'accès ou application d'authentification. Puis la modification, puis la confirmation.
+const preuveForte = (st) => st.cles.length > 0 || st.double;
+// une preuve vaut 10 minutes : pendant ce temps, les autres modifications s'ouvrent sans la redemander
+const DIX = 10 * 60 * 1000;
+const prouve = (st) => (st.preuve || 0) > Date.now();
+// mener à la suite : le formulaire, la confirmation dans le bento, ou l'affichage demandé
+const appliquer = (st, suite, par) => {
+const suivant = { ...st, ...vide, origine: st.origine, etape: 1, pas: (st.pas || 0) + 1 };
+if (suite.flux) return this.setState({ cpt: { ...suivant, flux: suite.flux, etape: suite.flux === 'email' && par === 'mail' ? 2 : 1, ...(suite.extra || {}) } });
+if (suite.demande) return this.setState({ cpt: { ...suivant, flux: 'q', q: suite.demande } });
+this.setState({ cpt: { ...st, ...vide, ...(suite.patch || {}) } });
+};
+const proteger = (suite) => (e) => { const st = this.state.cpt, origine = e ? depart(e) : '';
+if (prouve(st)) return appliquer({ ...st, origine, pas: -1 }, suite, '');
+this.setState({ cpt: { ...st, ...vide, flux: 'verif', voie: preuveForte(st) ? 'choix' : 'mail', etape: 1, pas: 0, origine, suite } }); };
+const confirmer = (question, bouton, faire) => ({ demande: { question, bouton, faire } });
+const terminerVerif = (plus) => { const st = { ...this.state.cpt, ...(plus || {}), preuve: Date.now() + DIX }; appliquer(st, st.suite || {}, st.voie); };
+// la confirmation finale se fait dans le bento lui-même
+const demanderIci = (question, bouton, faire) => aller({ q: { question, bouton, faire } });
+
+// --- Lignes ---
+const ligne = (o) => ({
+estLigne: true, estNav: false, estAjout: false, estCherche: false, estChoix: false, ouvrirPage: () => {}, ajouter: () => {}, chercher: () => {}, choisir: () => {}, classeChoix: '', choisi: 'false', idCherche: '', qLangue: '',
+classe: 'r-ligne c-ligne' + (o.el ? ' c-el' : ''), aLogo: !!o.logo, logo: o.logo || '', texte: o.texte, aValeur: !!o.valeur, valeur: o.valeur || '',
+aEtiquette: !!o.etiquette, etiquette: o.etiquette || '',
+aInter: !!o.inter, classeInter: 'r-inter' + (o.inter && o.inter.on ? ' on' : ''), coche: o.inter && o.inter.on ? 'true' : 'false', basculer: o.inter ? o.inter.agir : () => {},
+aSeg: false, seg: { pos: '', options: [] },
+aBoutons: !!(o.boutons && o.boutons.length), boutons: o.boutons || [], classeAct: 'r-act' + (o.el ? ' c-survol' : ''),
+aForm: false, form: { champs: [], aJauge: false, jauge: '', force: '', annuler: () => {}, valider: () => {}, bouton: '' }, aQr: false,
+aCodes: !!o.codes, codes: o.codes || [], copier: o.copier || (() => {}), texteCopier: o.texteCopier || '', renouveler: o.renouveler || (() => {})
+});
+const nav = (texte, valeur, pg) => ({ ...ligne({ texte, valeur }), estLigne: false, estNav: true, ouvrirPage: () => this.setState({ cpt: { ...this.state.cpt, ...vide, voirCodes: false, page: pg } }) });
+const ajout = (texte, agir, secondaire) => ({ ...ligne({ texte }), estLigne: false, estAjout: true, ajouter: agir, classeAjout: 'r-ligne c-ligne c-ajout' + (secondaire ? ' secondaire' : '') });
+
+// Nom et coordonnées
+const coord = [
+ligne({ texte: 'Nom', valeur: C.nom, boutons: [B('Modifier', proteger({ flux: 'nom', extra: { f1: C.nom } }))] }),
+ligne({ texte: 'E-mail', valeur: C.email, boutons: [B('Modifier', proteger({ flux: 'email' }))] })
+];
+
+// Langue (factice pour l'instant)
+const nomLangue = (l) => (LANGUES.find((x) => x[1] === l) || [l, l])[0];
+const qL = (C.qLangue || '').trim().toLowerCase();
+const langues = [
+{ ...ligne({ texte: '' }), estLigne: false, estCherche: true, idCherche: 'cpt-langue-q', qLangue: C.qLangue || '', chercher: (e) => this.setState({ cpt: { ...this.state.cpt, qLangue: e.target.value } }) },
+...LANGUES.filter(([fr, en]) => !qL || fr.toLowerCase().includes(qL) || en.toLowerCase().includes(qL)).map(([fr, en]) => ({ ...ligne({ texte: fr, valeur: en === fr ? '' : en }), estLigne: false, estChoix: true, classeChoix: 'r-ligne c-ligne c-choix' + (C.langue === en ? ' on' : ''), choisi: C.langue === en ? 'true' : 'false',
+choisir: () => { if (C.langue !== en) this.setState(maj({ langue: en, qLangue: '' })); } }))
+];
+
+// Clés d'accès (règles de Google, Apple, Microsoft, FIDO et du W3C, vérifiées le 26.11.2026) : le nom vient du gestionnaire,
+// l'état dit si la clé est synchronisée ; l'ajout et la suppression envoient une alerte par e-mail ; la dernière clé prévient
+const etatCle = (k) => k.sync ? 'Synchronisée' : 'Non synchronisée';
+const minus = (x) => x.charAt(0).toLowerCase() + x.slice(1);
+const cles = [
+...C.cles.map((k) => ligne({ el: true, logo: LOGO[k.securite ? 'securite' : k.fournisseur], texte: k.nom, valeur: etatCle(k) + ' · ' + minus(k.ajout) + ' · ' + k.usage,
+boutons: [B('Renommer', proteger({ flux: 'cle-' + k.id, extra: { f1: k.nom } })), B('Supprimer', C.cles.length === 1 ? proteger({ flux: 'derniere-cle', extra: { f1: k.id } }) : proteger(confirmer('Supprimer la clé d’accès « ' + k.nom + ' » ?', 'Supprimer', () => maj({ cles: this.state.cpt.cles.filter((x) => x.id !== k.id), activite: note('Clé d’accès supprimée : ' + k.nom, 'alerte envoyée par e-mail') }))), 'rouge')] })),
+ajout('Créer une clé d’accès', proteger({ flux: 'creer-cle' })),
+ajout('Utiliser une clé de sécurité', proteger({ flux: 'securite' }), true)
+];
+
+// Mot de passe
+const mdp = [ligne({ texte: C.mdp, boutons: [B('Modifier', proteger({ flux: 'mdp' }))] })];
+
+// Comptes liés : se connecter avec Google, Microsoft ou Apple. Lier ouvre la page du fournisseur après « Confirmez votre
+// identité », puis revient ici ; délier se confirme. Chaque geste s'écrit dans l'activité et part en alerte par e-mail.
+const FZ = [['google', 'Google', 'camille.martin@gmail.com'], ['microsoft', 'Microsoft', 'camille.martin@outlook.com'], ['apple', 'Apple', 'k7p2m9q4rx@privaterelay.appleid.com']];
+const lies = FZ.map(([id, nomF, adr]) => { const l = C.lies.find((x) => x.id === id);
+return l ? ligne({ el: true, logo: LOGO[id], texte: nomF, valeur: l.email + ' · ' + minus(l.depuis),
+boutons: [B('Délier', proteger(confirmer('Délier votre compte ' + nomF + ' ?', 'Délier', () => maj({ lies: this.state.cpt.lies.filter((x) => x.id !== id), activite: note(nomF + ' délié', 'alerte envoyée par e-mail') }))), 'rouge')] })
+: ligne({ logo: LOGO[id], texte: nomF, boutons: [B('Lier', proteger({ patch: { lies: [...C.lies, { id, nom: nomF, email: adr, depuis: 'Lié aujourd’hui' }], activite: note(nomF + ' lié', 'alerte envoyée par e-mail') } }))] }); });
+
+// Double authentification
+const restants = C.codes.length - C.utilises.length;
+const nouveaux = () => Array.from({ length: 10 }, () => { const n = () => Math.random().toString(36).slice(2, 6).toUpperCase(); return n() + '-' + n(); });
+const double = [
+ligne({ texte: C.double ? 'Activée' : 'Désactivée', inter: { on: C.double, agir: C.double ? proteger(confirmer('Désactiver la double authentification ?', 'Désactiver', () => maj({ double: false, voirCodes: false, activite: note('Double authentification désactivée') }))) : proteger({ flux: '2fa' }) } }),
+...(C.double ? [
+ligne({ texte: 'Application d’authentification', valeur: C.appli, boutons: [B('Changer', proteger({ flux: 'appli' }))] }),
+ligne({ texte: 'Codes de secours', valeur: restants + ' sur ' + C.codes.length + ' restants', boutons: [B(C.voirCodes ? 'Masquer' : 'Voir', C.voirCodes ? () => this.setState({ cpt: { ...this.state.cpt, voirCodes: false, copie: false } }) : proteger({ patch: { voirCodes: true, copie: false } }))],
+codes: C.voirCodes ? C.codes.map((t, i) => ({ t, classe: C.utilises.includes(i) ? 'utilise' : '' })) : null,
+texteCopier: C.copie ? 'Copiés' : 'Copier',
+copier: () => { try { navigator.clipboard.writeText(C.codes.filter((t, i) => !C.utilises.includes(i)).join('\n')).catch(() => {}); } catch (e) {} this.setState({ cpt: { ...this.state.cpt, copie: true } }); },
+renouveler: proteger(confirmer('Remplacer vos codes de secours ?', 'Remplacer', () => maj({ codes: nouveaux(), utilises: [], copie: false, voirCodes: true, activite: note('Nouveaux codes de secours') }))) })
+] : [])
+];
+
+// Appareils connectés : se déconnecter protège le compte, une simple confirmation suffit
+const autres = C.appareils.filter((a) => !a.ici);
+const appareils = [
+...C.appareils.map((a) => ligne({ el: !a.ici, logo: LOGO[a.nav], texte: a.nav + ' sur ' + a.os, valeur: a.lieu + ' · ' + a.quand, etiquette: a.ici ? 'Cet appareil' : '',
+boutons: a.ici ? [] : [B('Déconnecter', () => demander('Déconnecter ' + a.nav + ' sur ' + a.os + ' ?', 'Déconnecter', () => maj({ appareils: this.state.cpt.appareils.filter((x) => x.id !== a.id), activite: note(a.nav + ' sur ' + a.os + ' déconnecté') })))] })),
+...(autres.length > 1 ? [ligne({ texte: 'Tous les autres appareils', boutons: [B('Déconnecter', () => demander('Déconnecter les ' + autres.length + ' autres appareils ?', 'Déconnecter', () => maj({ appareils: this.state.cpt.appareils.filter((x) => x.ici), activite: note('Autres appareils déconnectés') })), 'rouge')] })] : [])
+];
+
+// Activité récente : « Ce n'était pas moi » déconnecte l'appareil, puis mène au changement de mot de passe (avec vérification)
+const activite = [
+...[...C.activite.filter((a) => a.doute), ...C.activite.filter((a) => !a.doute)].slice(0, 6).map((a) => ligne({ texte: a.texte, valeur: a.v,
+boutons: a.doute ? [B('Ce n’était pas moi', () => demander('Déconnecter cet appareil, puis changer votre mot de passe ?', 'Sécuriser', () => ({ cpt: { ...this.state.cpt, ...vide, page: 'mdp', ...(prouve(this.state.cpt) ? { flux: 'mdp' } : { flux: 'verif', voie: preuveForte(this.state.cpt) ? 'choix' : 'mail', suite: { flux: 'mdp' } }), etape: 1, pas: 0, origine: '',
+appareils: this.state.cpt.appareils.filter((x) => x.id !== a.appareil), activite: this.state.cpt.activite.map((x) => x.id === a.id ? { ...x, doute: false, v: x.v + ' · déconnecté' } : x) } })), 'rouge')] : [] }))
+];
+
+// --- Le bento : vérification, modification, confirmation ---
+const fen = (titre, o) => { o = o || {}; const f = o.form || {}; return {
+titre, sous: o.sous || '', aSous: !!o.sous, qr: !!o.qr, aChoix: !!o.choix, choix: o.choix || [],
+classeEtape: 'c-etape' + (C.pas ? (C.pas % 2 ? ' rg-a' : ' rg-b') : ''),
+form: { champs: f.champs || [], aJauge: !!f.aJauge, jauge: f.jauge || '', force: f.force || '',
+aInter: !!f.inter, inter: f.inter || { texte: '', classe: '', coche: 'false', agir: () => {} },
+aAutre: !!f.autre, autre: f.autre || (() => {}), autreTxt: f.autreTxt || 'Autre méthode', annulerTxt: f.annulerTxt || 'Annuler', annuler: fermer,
+aPrincipal: !!f.bouton, bouton: f.bouton || '', valider: f.valider || (() => {}) } }; };
+const fort = (m) => { let n = 0; if (m.length >= 8) n++; if (m.length >= 12) n++; if (/[A-Z]/.test(m) && /[a-z]/.test(m)) n++; if (/\d/.test(m)) n++; if (/[^A-Za-z0-9]/.test(m)) n++; return n; };
+const qr2fa = (titre, bouton, question, apres) => fen(titre, { qr: true, form: { champs: [champ('f1', 'Code à 6 chiffres', 'text', 'one-time-code', 'numeric', false, true)], bouton,
+valider: () => code6(C.f1) ? demanderIci(question, bouton, () => maj(apres())) : rate() } });
+if (flux === 'verif') {
+if (C.voie === 'secours') {
+const t = (C.f1 || '').replace(/-/g, ''), i = C.codes.findIndex((k, j) => k.replace(/-/g, '') === t && !C.utilises.includes(j));
+bento = fen('Confirmez votre identité', { sous: 'Code de secours', form: { champs: [champ('f1', 'Code de secours', 'text', 'off', 'text', true, 'secours')], autre: () => aller({ voie: 'choix', f1: '' }),
+bouton: 'Valider', valider: () => i < 0 ? rate() : terminerVerif({ utilises: [...C.utilises, i], activite: note('Code de secours utilisé') }) } });
+} else if (C.voie === 'appli') {
+bento = fen('Confirmez votre identité', { sous: 'Code de votre application', form: { champs: [champ('f1', 'Code reçu', 'text', 'one-time-code', 'numeric', true, true)], autre: () => aller({ voie: 'choix', f1: '' }),
+bouton: 'Valider', valider: () => code6(C.f1) ? terminerVerif() : rate() } });
+} else if (C.voie === 'mail') {
+bento = fen('Confirmez votre identité', { sous: 'Code envoyé à ' + masque(C.email), form: { champs: [champ('f1', 'Code reçu', 'text', 'one-time-code', 'numeric', true, true)],
+bouton: 'Valider', valider: () => code6(C.f1) ? terminerVerif() : rate() } });
+} else {
+const attente = C.voie === 'cle';
+bento = fen('Confirmez votre identité', { choix: [
+...(C.cles.length ? [{ estCle: true, estAppli: false, estSecours: false, estMail: false, classeIco: 'c-meth-ico cle', titre: 'Clé d’accès', sous: C.cles[0].nom, classe: 'c-meth' + (attente ? ' attente' : ''),
+agir: () => { if (this.state.cpt.voie === 'cle') return; this.setState({ cpt: { ...this.state.cpt, voie: 'cle' } }); setTimeout(() => { const st = this.state.cpt; if (st.flux === 'verif' && st.voie === 'cle') terminerVerif(); }, 1200); } }] : []),
+...(C.double ? [{ estCle: false, estAppli: true, estSecours: false, estMail: false, classeIco: 'c-meth-ico appli', titre: 'Application d’authentification', sous: 'Code à 6 chiffres', classe: 'c-meth', agir: () => aller({ voie: 'appli', f1: '' }) }] : []),
+...(C.double && C.codes.length > C.utilises.length ? [{ estCle: false, estAppli: false, estSecours: true, estMail: false, classeIco: 'c-meth-ico secours', titre: 'Code de secours', sous: 'Code à 8 caractères', classe: 'c-meth', agir: () => aller({ voie: 'secours', f1: '' }) }] : [])
+] });
+}
+}
+if (flux === 'nom') bento = fen('Votre nom', { form: { champs: [champ('f1', 'Nom', 'text', 'name', 'text', true)], bouton: 'Enregistrer',
+valider: () => { const t = C.f1.trim(); if (!t || t === C.nom) return rate(); demanderIci('Vous appeler « ' + t + ' » ?', 'Enregistrer', () => maj({ nom: t, activite: note('Nom modifié') })); } } });
+if (flux === 'email') { const t = C.f1.trim();
+bento = C.etape === 1 ? fen('Changer d’e-mail', { sous: 'Code envoyé à ' + C.email, form: { champs: [champ('f2', 'Code reçu', 'text', 'one-time-code', 'numeric', true, true)], bouton: 'Valider', valider: () => code6(C.f2) ? aller({ etape: 2, f1: '', f2: '' }) : rate() } })
+: C.etape === 2 ? fen('Nouvel e-mail', { form: { champs: [champ('f1', 'Nouvel e-mail', 'email', 'email', 'email', true)], bouton: 'Envoyer le code', valider: () => mailOk(t) && t !== C.email ? aller({ etape: 3, f2: '' }) : rate() } })
+: fen('Nouvel e-mail', { sous: 'Code envoyé à ' + t, form: { champs: [champ('f2', 'Code reçu', 'text', 'one-time-code', 'numeric', true, true)], bouton: 'Valider',
+valider: () => code6(C.f2) ? demanderIci('Remplacer ' + C.email + ' par ' + t + ' ?', 'Remplacer', () => maj({ email: t, appareils: this.state.cpt.appareils.filter((x) => x.ici), activite: note('E-mail modifié', 'alerte envoyée à ' + C.email + ' · autres appareils déconnectés').map((x) => x.doute ? { ...x, doute: false, v: x.v + ' · déconnecté' } : x) })) : rate() } }); }
+if (flux === 'mdp') { const nf = fort(C.f1 || ''); bento = fen('Changer de mot de passe', { form: { champs: [champ('f2', 'Mot de passe actuel', 'password', 'current-password'), champ('f1', 'Nouveau mot de passe', 'password', 'new-password')],
+aJauge: true, jauge: 'width: ' + (nf / 5 * 100) + '%', force: !C.f1 ? '' : nf < 3 ? 'Trop faible' : nf < 5 ? 'Correct' : 'Solide',
+inter: { texte: 'Déconnecter les autres appareils', classe: 'r-inter' + (C.deco ? ' on' : ''), coche: C.deco ? 'true' : 'false', agir: () => this.setState({ cpt: { ...this.state.cpt, deco: !this.state.cpt.deco } }) },
+bouton: 'Enregistrer', valider: () => { if (!C.f2 || nf < 3 || C.f1 === C.f2) return rate(); const deco = C.deco; demanderIci('Changer votre mot de passe ?', 'Changer', () => maj({ mdp: 'Modifié aujourd’hui', appareils: deco ? this.state.cpt.appareils.filter((x) => x.ici) : this.state.cpt.appareils, activite: deco ? note('Mot de passe modifié', 'autres appareils déconnectés').map((x) => x.doute ? { ...x, doute: false, v: x.v + ' · déconnecté' } : x) : note('Mot de passe modifié') })); } } }); }
+if (flux === 'creer-cle') {
+const deja = C.cles.some((k) => k.fournisseur === '1password');
+bento = deja ? fen('Cette clé d’accès existe déjà', { sous: '1Password', form: { annulerTxt: 'Fermer' } })
+: fen('Créer une clé d’accès', { sous: C.email, form: { bouton: 'Créer', valider: () => this.setState({ cpt: { ...this.state.cpt, ...vide, cles: [...this.state.cpt.cles, { id: 'k' + Date.now(), nom: '1Password', fournisseur: '1password', ajout: 'Ajoutée aujourd’hui', usage: 'jamais utilisée', sync: true }], activite: note('Clé d’accès ajoutée : 1Password', 'alerte envoyée par e-mail') } }) } });
+}
+if (flux === 'securite') {
+// on touche la clé ; le premier essai n'aboutit pas (Réessayer), le second l'ajoute ; seule, elle appelle une deuxième clé
+const toucher = () => { if (this.state.cpt.voie === 'attente') return; this.setState({ cpt: { ...this.state.cpt, voie: 'attente', pas: (this.state.cpt.pas || 0) + 1 } });
+setTimeout(() => { const st = this.state.cpt; if (st.flux !== 'securite' || st.voie !== 'attente') return;
+if (!st.essaisCle) return this.setState({ cpt: { ...st, voie: 'echec', essaisCle: 1, pas: (st.pas || 0) + 1 } });
+const n = st.cles.filter((x) => x.securite).length + 1, nom = n > 1 ? 'Clé de sécurité ' + n : 'Clé de sécurité';
+this.setState({ cpt: { ...st, voie: 'ajoutee', pas: (st.pas || 0) + 1, cles: [...st.cles, { id: 'k' + Date.now(), nom, fournisseur: 'securite', securite: true, ajout: 'Ajoutée aujourd’hui', usage: 'jamais utilisée', sync: false }], activite: note('Clé d’accès ajoutée : ' + nom, 'alerte envoyée par e-mail') } }); }, 1200); };
+const nS = C.cles.filter((x) => x.securite).length;
+bento = C.voie === 'echec' ? fen('La clé de sécurité n’a pas répondu', { form: { bouton: 'Réessayer', valider: toucher } })
+: C.voie === 'ajoutee' ? fen('Clé de sécurité ajoutée', nS === 1 ? { sous: 'Une seule clé de sécurité', form: { autre: () => this.setState({ cpt: { ...this.state.cpt, voie: '', pas: (this.state.cpt.pas || 0) + 1 } }), autreTxt: 'Ajouter une autre clé', annulerTxt: 'Terminé' } } : { form: { annulerTxt: 'Terminé' } })
+: fen('Utiliser une clé de sécurité', { choix: [{ estCle: true, estAppli: false, estSecours: false, estMail: false, classeIco: 'c-meth-ico cle', titre: 'Clé de sécurité', sous: 'USB, NFC ou Bluetooth', classe: 'c-meth' + (C.voie === 'attente' ? ' attente' : ''), agir: toucher }] });
+}
+if (flux === 'derniere-cle') { const kd = C.cles.find((x) => x.id === C.f1) || C.cles[0];
+bento = fen('Supprimer votre dernière clé d’accès ?', { sous: 'Il vous restera votre mot de passe.', form: { autre: () => this.setState({ cpt: { ...this.state.cpt, ...vide, flux: 'creer-cle', etape: 1, pas: (this.state.cpt.pas || 0) + 1 } }), autreTxt: 'Créer une autre clé', bouton: 'Supprimer',
+valider: () => this.setState({ cpt: { ...this.state.cpt, ...vide, cles: this.state.cpt.cles.filter((x) => kd && x.id !== kd.id), activite: note('Clé d’accès supprimée : ' + (kd ? kd.nom : ''), 'alerte envoyée par e-mail') } }) } });
+}
+const cleOuverte = flux.startsWith('cle-') ? C.cles.find((k) => 'cle-' + k.id === flux) : null;
+if (cleOuverte) bento = fen('Renommer la clé', { form: { champs: [champ('f1', 'Nom de la clé', 'text', 'off', 'text', true)], bouton: 'Enregistrer',
+valider: () => { const t = C.f1.trim(); if (!t || t === cleOuverte.nom) return rate(); demanderIci('Renommer la clé en « ' + t + ' » ?', 'Renommer', () => maj({ cles: this.state.cpt.cles.map((x) => x.id === cleOuverte.id ? { ...x, nom: t } : x) })); } } });
+if (flux === '2fa') bento = qr2fa('Activer la double authentification', 'Activer', 'Activer la double authentification ?', () => ({ double: true, appli: 'Ajoutée aujourd’hui', voirCodes: true, codes: nouveaux(), utilises: [], activite: note('Double authentification activée') }));
+if (flux === 'appli') bento = qr2fa('Nouvelle application', 'Remplacer', 'Remplacer votre application d’authentification ?', () => ({ appli: 'Ajoutée aujourd’hui', activite: note('Application d’authentification remplacée') }));
+if (C.q) bento = fen(fine(C.q.question), { form: { bouton: C.q.bouton, valider: () => { const r = C.q.faire() || {}; this.setState({ ...r, cpt: { ...(r.cpt || this.state.cpt), ...vide } }); } } });
+
+// --- Pages et résumé ---
+const TITRES = { langue: 'Langue', coord: 'Nom et coordonnées', cles: 'Clés d’accès', mdp: 'Mot de passe', lies: 'Comptes liés', '2fa': 'Double authentification', appareils: 'Appareils connectés', activite: 'Activité récente' };
+const PAGES = { langue: langues, coord, cles, mdp, lies, '2fa': double, appareils, activite };
+if (PAGES[page]) {
+cptSous = true; cptTitre = TITRES[page];
+compte = [{ titre: '', aTitre: false, lignes: PAGES[page] }];
+} else {
+const alerte = C.activite.find((a) => a.doute);
+const nA = C.appareils.length, nC = C.cles.length;
+compte = [
+...(nC ? [] : [{ titre: '', aTitre: false, lignes: [ajout('Créer une clé d’accès', proteger({ flux: 'creer-cle' }))] }]),
+{ titre: 'Vous', aTitre: true, lignes: [nav('Nom et coordonnées', '', 'coord')] },
+{ titre: 'Connexion', aTitre: true, lignes: [
+...(nC ? [nav('Clés d’accès', nC + (nC > 1 ? ' clés' : ' clé'), 'cles')] : []),
+nav('Mot de passe', C.mdp, 'mdp'),
+nav('Comptes liés', C.lies.length ? FZ.filter(([id]) => C.lies.some((x) => x.id === id)).map((x) => x[1]).join(', ') : 'Aucun', 'lies'),
+nav('Double authentification', C.double ? 'Activée' : 'Désactivée', '2fa')
+] },
+{ titre: 'Appareils et activité', aTitre: true, lignes: [
+nav('Appareils connectés', nA + (nA > 1 ? ' appareils' : ' appareil'), 'appareils'),
+nav('Activité récente', alerte ? alerte.texte.split(' : ')[0] + ', ' + alerte.v.split(' · ')[0] : (C.activite[0] ? C.activite[0].v.split(' · ')[0] : ''), 'activite')
+] }
+];
+}
+}
+let aOffres = false, offres = [], groupesApres = [], vueAnG = false;
+let aConso = false, conso = null, aParrain = false, parr = null;
+if (sec === 'forfait') {
+// L'argent (lot 2, 29.11.2026 ; conditions § 9 et 10, grille de Thomas) : l'abonnement en tête, puis les offres, puis les crédits épuisés,
+// puis le parrainage. Carte, factures, changement d'offre et résiliation passent par le portail de Stripe (Q2) : les boutons qui l'ouvrent
+// portent une flèche. Sans abonnement, choisir une offre mène au paiement de Stripe ; dans l'UE, la case « tout de suite » vient d'abord.
+const OFF = { Plus: { prix: 20, an: 199, compris: 400, dela: '6' }, Pro: { prix: 100, an: 990, compris: 2000, dela: '5,5' }, Ultra: { prix: 200, an: 1990, compris: 4500, dela: '5' } };
+const nb = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const pm = (v) => Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ',');
+const vueAn = s.vueAn ?? PAIE_AN;
+const f = OFFRE, o = OFF[f] || OFF.Plus;
+const prixDe = (n, an) => nb(an ? OFF[n].an : OFF[n].prix) + ' ' + DEV;
+const rythmeTxt = (an) => an ? ' par an' : ' par mois';
+const GRILLE = { Plus: ['400 crédits par mois', 'Environ 20 h rendues'], Pro: ['2 000 crédits par mois', 'Environ 100 h rendues'], Ultra: ['4 500 crédits par mois', 'Environ 225 h rendues'] };
+const TACHES = { Plus: '1 tâche à la fois', Pro: '3 tâches à la fois', Ultra: '10 tâches à la fois' };
+// Décision H du lot 3 (Julien, 01.12.2026) : « Tout l'historique lu » quitte les offres tant que le moteur ne le fait pas.
+// les offres ne promettent que ce que le clone sait faire au lancement (Q10) : ni disponibilité chiffrée, ni voix, appels, application de bureau, avatar ou deux clones
+const FONCTIONS = [['Réflexion approfondie', ['Pro', 'Ultra']]];
+const SUPPORT = { Plus: 'Support par e-mail', Pro: 'Support prioritaire', Ultra: 'Support dédié' };
+const oui = (texte) => ({ texte, oui: true, non: false, classe: 'oui' });
+const non = (texte) => ({ texte, oui: false, non: true, classe: 'non' });
+// 1. l'abonnement : où il en est, et le geste qui va avec (le portail ou la facture de Stripe)
+const nomO = (EN_ESSAI || (ABO === 'Résilié' && this.props.finEssai) ? 'Essai de ' + f : f + (PAIE_AN ? ', à l’année' : ', au mois'));
+const versPortail = (page, bouton, plein) => ({ bouton, externe: true, classeBouton: 'r-petit ar-btn' + (plein ? ' plein' : ''), agir: () => versStripe({ page }) });
+const ligneAbo = (valeur, geste) => ({ ...action('abo', nomO, valeur, '', () => {}, false), ...(geste || { aBtn: false }) });
+const lignesAbo = [];
+if (EN_ESSAI) {
+lignesAbo.push(ligneAbo('Jusqu’au 6 décembre, puis ' + prixDe(f, PAIE_AN) + rythmeTxt(PAIE_AN), versPortail('portail', 'Gérer')));
+// les crédits de l'essai épuisés : commencer l'abonnement tout de suite (la carte est déjà enregistrée) ; à confirmer par Thomas (Q3)
+if (ABO === 'Essai épuisé') lignesAbo.push({ ...action('commencer', 'Crédits de l’essai épuisés', '', 'Commencer maintenant', () => demander('Commencer ' + f + ' maintenant, ' + prixDe(f, PAIE_AN) + ' ?', 'Payer ' + prixDe(f, PAIE_AN), () => { versAbo({ etat: 'Abonné' }); return {}; }), false), classeBouton: 'r-petit plein' });
+} else if (ABO === 'Paiement refusé') lignesAbo.push(ligneAbo('Paiement de ' + prixDe(f, PAIE_AN) + ' refusé le 16 novembre', versPortail('facture', 'Payer', true)));
+else if (ABO === 'En pause') lignesAbo.push(ligneAbo('En pause, ' + prixDe(f, PAIE_AN) + ' à payer', versPortail('facture', 'Payer', true)));
+else if (ABO === 'Résilié') lignesAbo.push(ligneAbo(this.props.finEssai ? 'Annulé, accès jusqu’au 6 décembre' : 'Résilié, accès jusqu’au 15 décembre', versPortail('portail', 'Reprendre')));
+else if (SANS_ABO) lignesAbo.push({ ...action('abo', 'Aucun abonnement', 'Terminé le 15 novembre', '', () => {}, false), aBtn: false });
+else lignesAbo.push(ligneAbo(this.props.prevu ? 'Passe à ' + this.props.prevu + ' le 16 décembre' : 'Prochain paiement : ' + prixDe(f, PAIE_AN) + ' le ' + (PAIE_AN ? '16 novembre 2027' : '16 décembre'), versPortail('portail', 'Gérer')));
+groupes = [{ titre: 'Abonnement', aTitre: true, lignes: lignesAbo }];
+// 2. les offres : « Passer à … » ouvre le portail de Stripe sur le changement (hausse au prorata, baisse au renouvellement) ;
+// sans abonnement, « Choisir … » mène au paiement
+aOffres = true;
+vueAnG = vueAn;
+offres = ['Plus', 'Pro', 'Ultra'].map((n) => {
+const g = GRILLE[n];
+const actuelle = n === f && !SANS_ABO;
+const autreRythme = actuelle && vueAn !== PAIE_AN;
+return {
+nom: n, icoUsage: false, icoPlus: n === 'Plus', icoPro: n === 'Pro', icoUltra: n === 'Ultra',
+prix: pm(vueAn ? OFF[n].an / 12 : OFF[n].prix) + ' ' + DEV, unite: vueAn ? 'par mois, ' + nb(OFF[n].an) + ' ' + DEV + ' par an' : 'par mois',
+classe: 'r-offre' + (actuelle ? ' actuelle' : ''), estActuelle: actuelle && !autreRythme, autre: !actuelle || autreRythme, externe: !SANS_ABO,
+bouton: SANS_ABO ? 'Choisir ' + n : autreRythme ? (vueAn ? 'Passer à l\'annuel' : 'Passer au mensuel') : 'Passer à ' + n,
+choisir: () => { if (SANS_ABO) { if (UE) this.setState({ paie: { offre: n, an: vueAn, ue: false } }); else versStripe({ page: 'paiement', offre: n, rythme: vueAn ? 'an' : 'mois' }); } else versStripe({ page: 'portail', offre: n, rythme: vueAn ? 'an' : 'mois' }); },
+rubriques: [
+{ titre: 'Votre clone', icoClone: true, lignes: [oui(g[0]), oui(g[1]), oui(TACHES[n]), ...FONCTIONS.map(([x, qui]) => qui.includes(n) ? oui(x) : non(x))] },
+{ titre: 'Service', icoService: true, lignes: [oui(SUPPORT[n])] }
+]
+};
+});
+// le parrainage (docs/parrainage.md de Thomas, PR 233 à 235) : 100 crédits pour vous et 100 pour la personne invitée, à son
+// premier abonnement ; les crédits offerts ne périment pas. « Inviter quelqu'un » vit ici, à côté de ce qu'il rapporte, et plus
+// dans Général : une seule entrée. On ne voit jamais qui s'est inscrit, seulement combien. Une carte cadeau (Julien 27.11.2026).
+const PAR = { inscrits: 3, abonnes: 2, offerts: 200 };
+const parNb = (n, un, plusieurs) => n + ' ' + (n > 1 ? plusieurs : un);
+aParrain = true;
+parr = {
+sous: nInv ? (nInv > 1 ? nInv + ' invitations envoyées' : 'Invitation envoyée à ' + G.invites[0]) : 'Dès que la personne invitée s’abonne',
+inviter: () => majG({ inv: { mail: '', lien: false }, menu: null }),
+stats: parNb(PAR.inscrits, 'inscription', 'inscriptions') + ' · ' + parNb(PAR.abonnes, 'abonnement', 'abonnements'),
+offerts: nb(PAR.offerts)
+};
+// 3. les crédits épuisés (conditions § 9, Q3) : acheter des crédits, ou « Continuer à l'usage » jusqu'au plafond choisi, sinon le clone attend les crédits suivants.
+// L'allumer engage un paiement : confirmation. L'éteindre ou changer de plafond : au clic. Pas pendant l'essai ni sans abonnement (Q3, Thomas).
+const PLAFONDS = { Plus: ['20 CHF', '50 CHF', '100 CHF', 'Aucun'], Pro: ['100 CHF', '200 CHF', '500 CHF', 'Aucun'], Ultra: ['200 CHF', '500 CHF', '1 000 CHF', 'Aucun'] }[f] || ['20 CHF', '50 CHF', '100 CHF', 'Aucun'];
+const enDepassement = ABO === "À l'usage" || ABO === 'Plafond atteint';
+const depasse = enDepassement ? true : ABO === 'Crédits épuisés' ? false : s.choix.depasse === 'Oui';
+const plafondChoisi = s.choix['plafond-' + f] || PLAFONDS[0];
+const kP = Math.max(0, PLAFONDS.indexOf(plafondChoisi));
+const enDev = (x) => x === 'Aucun' ? x : x.replace('CHF', DEV).replace(' ', ' ');
+const ligneDepasse = { estFait: false, estChoix: false, estOutil: false, estAction: false, estJauge: false, estInter: true, texte: 'Continuer à l’usage',
+coche: depasse ? 'true' : 'false', classeInter: 'r-inter' + (depasse ? ' on' : ''),
+basculer: () => {
+if (depasse) { this.setState({ choix: { ...this.state.choix, depasse: 'Non' } }); if (enDepassement) versAbo({ etat: 'Crédits épuisés' }); return; }
+demander('Continuer à l’usage, ' + o.dela + ' centimes le crédit, ' + (plafondChoisi === 'Aucun' ? 'sans plafond' : 'jusqu’à ' + enDev(plafondChoisi) + ' par mois') + ' ?', 'Continuer', () => { if (ABO === 'Crédits épuisés') versAbo({ etat: "À l'usage" }); return { choix: { ...this.state.choix, depasse: 'Oui' } }; });
+} };
+const lignePlafond = { estFait: false, estChoix: true, estOutil: false, estAction: false, estJauge: false, texte: 'Plafond du mois', pos: '--n: ' + PLAFONDS.length + '; --i: ' + kP,
+options: PLAFONDS.map((x, k) => ({ nom: enDev(x), coche: k === kP ? 'true' : 'false', classe: k === kP ? 'on' : '', choisir: () => { if (k === kP) return; this.setState({ choix: { ...this.state.choix, ['plafond-' + f]: x } }); if (ABO === 'Plafond atteint' && k > kP) versAbo({ etat: "À l'usage" }); } })) };
+// acheter des crédits (Q3) : un achat ponctuel, à côté de « Continuer à l'usage » ; ne rien faire, c'est attendre les crédits suivants
+const ligneAchat = action('acheter', 'Acheter des crédits', s.achetes ? nb(s.achetes) + ' crédits achetés' : '', 'Acheter', () => this.setState({ achat: { pack: 0, ue: false } }), false);
+groupesApres = EN_ESSAI || SANS_ABO ? [] : [{ titre: 'Crédits épuisés', aTitre: true, lignes: [ligneAchat, ligneDepasse, ...(depasse ? [lignePlafond] : [])] }];
+}
+// Utilisation (Julien 27.11.2026) : l'analyse a sa page, pour garder Forfait et crédits court et laisser de la place
+// à qui a beaucoup d'agents et d'applications. Le réglage « Utilisation » du logiciel montre un gros utilisateur.
+if (sec === 'utilisation') {
+const nb = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const o = SANS_ABO ? null : EN_ESSAI ? { compris: 50 } : ({ Plus: { compris: 400 }, Pro: { compris: 2000 }, Ultra: { compris: 4500 } })[OFFRE];
+// Crédits du mois (Julien 27.11.2026, l'idée de l'utilisation de Grok, à notre façon) : la jauge, puis qui a dépensé quoi,
+// jour par jour. Les visages des agents et les logos des applications font la légende. Survoler ou toucher un jour met son
+// détail dans la liste ; toucher un agent ou une application le fait ressortir dans la jauge et dans les jours.
+// La période suit la facture (doc 22 de Thomas) : du 16 nov. au 15 déc. ; un crédit rend environ 3 minutes (doc 10).
+const VUE = s.csVue === 'apps' ? 'apps' : 'agents';
+// l'essai : 14 jours à partir du 22 novembre (premier paiement le 6 décembre), aujourd'hui le 27 ; sinon la période de la facture, du 16 novembre au 15 décembre
+const P0 = EN_ESSAI ? new Date(2026, 10, 22) : new Date(2026, 10, 16), NJ = EN_ESSAI ? 14 : 30, AUJ = EN_ESSAI ? 5 : 11;
+const JSEM = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], MC = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const leJour = (i) => new Date(P0.getFullYear(), P0.getMonth(), P0.getDate() + i);
+const court = (d) => d.getDate() + ' ' + MC[d.getMonth()];
+const long = (i) => { const d = leJour(i), t = JSEM[d.getDay()] + ' ' + court(d); return t.charAt(0).toUpperCase() + t.slice(1); };
+// les agents tels que leur fiche les règle (« clone-monde ») : prénom, visage, couleur ; un agent archivé garde ce qu'il a dépensé
+let W = {}; try { W = JSON.parse([['24d0a2bf0e1d497c' + 'c38e82bdaf651f7e', '31ff97f81f341d6d99edbc88b7e7df53'], ['957c3b0d0cd6b923' + '7361762af3a4c548', '53410c60e737868dd5bf110f37c09737'], ['5a58c4ce2bbeceb4' + '68234aec31641065', '63efee4b62a33c845b12043a39f684b2'], ['14f7338191d62d80' + 'b74510a263839627', '4c52dc5b275dd7f16410ad4c477c2313'], ['77e97307f28c49b4' + '4b3742c48d36beea', '5dcb78c68190b11b8bb63c91aa0b63ff'], ['bed8455e72ff3224' + '2d37dd7c38c6e45c', '4646f913e7b7c110ed3eb0ee40d1f4ae'], ['5c7bae1a6625a9a9' + 'ed92556997b384a8', '5fe141e3db66a45f2a4b775fc78a1c1e'], ['90dc9ccc4af6933e' + '8dfb6aabd2ba38e4', '389f21712b6a87fe5b5ef2d1e635e8fe']].reduce((t, [a, b]) => t.split(a).join(b), sessionStorage.getItem('clone-monde') || '{}')) || {}; } catch (e) {}
+const autresM = Object.keys(T).filter((x) => x !== nom);
+const GROS = this.props.utilisation === 'Gros utilisateur';
+// un gros utilisateur : les mêmes jours, plus chargés, répartis au hasard (toujours le même) entre plus d'agents et d'applications
+const alea = (g) => { let x = g; return () => { x = (x * 16807) % 2147483647; return (x - 1) / 2147483646; }; };
+const repartir = (totaux, poids, g) => { const r = alea(g), res = poids.map(() => []); totaux.forEach((t) => { const w = poids.map((p) => p * (0.55 + r() * 0.9)), sw = w.reduce((a, b) => a + b, 0), brut = w.map((x) => x / sw * t), ent = brut.map(Math.floor); let reste = t - ent.reduce((a, b) => a + b, 0); brut.map((x, k) => [x - ent[k], k]).sort((a, b) => b[0] - a[0]).forEach(([, k]) => { if (reste > 0) { ent[k]++; reste--; } }); ent.forEach((v, k) => res[k].push(v)); }); return res; };
+const TJ = [36, 33, 39, 30, 34, 11, 8, 42, 38, 35, 32, 24];
+const DEF_AG = [
+['clone', nom, 'Votre clone', '#3B82F6', 30, [13, 11, 14, 10, 12, 6, 4, 15, 12, 12, 10, 9]],
+['admin', autresM[1], 'Assistante administrative', '#8B5CF6', 20, [9, 8, 10, 7, 9, 2, 1, 11, 9, 9, 8, 6]],
+['reseaux', autresM[2], 'Community manager', '#F97316', 12, [4, 6, 3, 6, 3, 1, 1, 4, 9, 3, 6, 2]],
+['compta', autresM[5], 'Comptable', '#22C55E', 10, [5, 3, 7, 3, 5, 0, 0, 8, 3, 6, 3, 4]],
+...(GROS ? [['juriste', autresM[0], 'Juriste', '#EC4899', 9], ['ventes', autresM[3], 'Commercial', '#F59E0B', 8], ['voyages', autresM[4], 'Assistant voyages', '#14B8A6', 6], ['rh', autresM[6], 'Recrutement', '#EF4444', 5]] : [])
+];
+// pendant l'essai : le clone et un agent, six jours ; au-delà, les jours du mois gonflés jusqu'à l'alerte (328, il en reste 72) ou jusqu'au bout (400)
+const TJ_E = ABO === 'Essai épuisé' ? [6, 10, 10, 9, 8, 7] : [5, 6, 6, 5, 5, 4];
+const CIBLE = EN_ESSAI ? 0 : ABO === 'Crédits à 20 %' ? 328 : ['Crédits épuisés', "À l'usage", 'Plafond atteint'].includes(ABO) ? 400 : 0;
+const gonfler = (series) => { if (!CIBLE) return series; const tot = series.reduce((a, v) => a + v.reduce((b, x) => b + x, 0), 0); const k = CIBLE / tot; const r = series.map((v) => v.map((x) => Math.round(x * k))); let d = CIBLE - r.reduce((a, v) => a + v.reduce((b, x) => b + x, 0), 0); r[0][r[0].length - 1] += d; return r; };
+if (EN_ESSAI) DEF_AG.splice(2);
+const vAg = EN_ESSAI ? repartir(TJ_E, DEF_AG.map((d) => d[4]), 7) : GROS ? repartir(TJ, DEF_AG.map((d) => d[4]), 7) : gonfler(DEF_AG.map((d) => d[5]));
+const AGENTS = DEF_AG.map(([id, n, role, c], k) => ({ id, nom: (W.noms || {})[id] || n, role: (W.archives || []).includes(id) ? 'Archivé' : role, tete: (W.images || {})[id] || T[n], couleur: id === 'clone' ? (W.couleur || c) : ((W.couleurs || {})[id] || c), v: vAg[k] }));
+const L = (logo) => ({ logo }), SP = (planche, pos) => ({ sprite: 'background-position: ' + pos, planche });
+const DEF_AP = [
+['gmail', 'Gmail', '#EA4335', L('/_blob/c52e6266f838ea13508d50cb045d56e9'), 26, [14, 12, 15, 11, 13, 4, 2, 17, 14, 13, 12, 9]],
+['agenda', 'Google Agenda', '#4285F4', L('/_blob/4c364768e3aa1d89aeda2dce8d15213a'), 11, [5, 4, 5, 4, 4, 0, 0, 6, 5, 5, 4, 3]],
+['conversations', 'Conversations', '#14B8A6', { ico: true }, 9, [4, 5, 4, 4, 3, 2, 2, 4, 6, 3, 5, 3]],
+['drive', 'Google Drive', '#FBBC04', L('/_blob/4b9f72cf88b824e34cd0e352717f8ab5'), 8, [4, 3, 6, 3, 5, 1, 0, 6, 4, 5, 3, 3]],
+['whatsapp', 'WhatsApp', '#25D366', L('/_blob/3da52035387b43e672cae0d0437d3a3c'), 7, [3, 4, 3, 4, 2, 2, 2, 4, 4, 3, 3, 2]],
+['wise', 'Wise', '#9FE870', SP('p1', '-624px -648px'), 2, [1, 0, 1, 0, 2, 0, 0, 1, 0, 1, 0, 1]],
+...(GROS ? [
+['slack', 'Slack', '#7C3AED', SP('p1', '-600px -456px'), 7], ['notion', 'Notion', '#6B7280', SP('p1', '-408px -144px'), 6],
+['linkedin', 'LinkedIn', '#0A66C2', SP('p1', '-336px 0px'), 5], ['hubspot', 'HubSpot', '#FF7A59', SP('p0', '-384px -624px'), 4],
+['canva', 'Canva', '#00C4CC', SP('p0', '-384px -192px'), 3], ['trello', 'Trello', '#0079BF', SP('p1', '-480px -576px'), 3],
+['dropbox', 'Dropbox', '#0061FF', SP('p0', '-552px -384px'), 2.5], ['zoom', 'Zoom', '#2D8CFF', SP('p1', '-120px -720px'), 2],
+['stripe', 'Stripe', '#635BFF', SP('p1', '-480px -504px'), 1.5], ['airtable', 'Airtable', '#FCB400', SP('p0', '-432px -24px'), 1]
+] : [])
+];
+const vAp = EN_ESSAI ? repartir(TJ_E, DEF_AP.map((d) => d[4]), 11) : GROS ? repartir(TJ, DEF_AP.map((d) => d[4]), 11) : gonfler(DEF_AP.map((d) => d[5]));
+const APPS = DEF_AP.map(([id, n, c, vis], k) => ({ id, nom: n, role: '', couleur: c, ...vis, v: vAp[k] }));
+const somme = (v) => v.reduce((a, b) => a + b, 0);
+const ITEMS = (VUE === 'apps' ? APPS : AGENTS).map((x) => ({ ...x, t: somme(x.v) })).filter((x) => x.t > 0).sort((a, b) => b.t - a.t);
+const NP = ITEMS.length ? ITEMS[0].v.length : 0;
+const PJ = Array.from({ length: NP }, (_, i) => ITEMS.reduce((a, x) => a + (x.v[i] || 0), 0));
+const TOT = somme(PJ), MAXJ = Math.max(1, ...PJ);
+const focV = s.csSurvol || s.csFocus || '', foc = ITEMS.some((x) => x.id === focV) ? focV : '';
+const MAXC = 6, GRIS = '#9AA3B2', RANGES = ITEMS.length > MAXC + 1 ? ITEMS.slice(MAXC) : [];
+const dansAutres = (id) => RANGES.some((x) => x.id === id);
+const SERIES = RANGES.length ? [...ITEMS.slice(0, MAXC), { id: 'autres', couleur: GRIS, t: somme(RANGES.map((x) => x.t)), v: Array.from({ length: NP }, (_, i) => RANGES.reduce((a, x) => a + (x.v[i] || 0), 0)) }] : ITEMS;
+const focS = foc && dansAutres(foc) ? 'autres' : foc;
+const jF = typeof s.csFixe === 'number' ? s.csFixe : -1, jS = typeof s.csJour === 'number' && s.csJour >= 0 ? s.csJour : jF, jE = jS >= 0 && jS < NP ? jS : -1;
+const pale = (id) => focS && focS !== id ? 'cs-pale' : '';
+// le choisi passe au pied de chaque jour et au début de la jauge : ses jours se comparent depuis zéro
+const ordre = (id, bas) => focS === id ? '; order: ' + (bas ? 1 : -1) : '';
+const hPile = (i) => PJ[i] / MAXJ * 88;
+const credits = (n) => nb(n) + (n > 1 ? ' crédits' : ' crédit');
+const rendu = (c) => { const m = c * 3; const [n, u] = m < 60 ? [m, 'min'] : [Math.round(m / 60), 'h']; return 'Environ ' + n + '\u00a0' + u + ' rendue' + (n > 1 ? 's' : ''); };
+// Ce qui se pose au-dessus d'un jour (la bulle, « Aujourd'hui ») s'y accroche à proportion : jamais hors de la carte.
+const accroche = (i) => 'transform: translateX(-' + ((i + 0.5) / NJ * 100).toFixed(2) + '%)';
+const posCol = (i) => 'calc((100% - var(--g) * ' + (NJ - 1) + ') / ' + NJ + ' * ' + (i + 0.5) + ' + var(--g) * ' + i + ')';
+aConso = true;
+conso = {
+classe: 'r-carte cs-carte ' + (VUE === 'apps' ? 'cs-vb' : 'cs-va'),
+titre: EN_ESSAI ? 'Crédits de l’essai' : o ? 'Crédits du mois' : 'Crédits utilisés',
+nb: nb(TOT), sur: o ? 'sur ' + nb(o.compris) : '',
+// au-delà du forfait (« Continuer à l'usage ») : 46 crédits à 6 centimes, ou le plafond de 20 CHF atteint
+sous: [...(TOT ? [rendu(TOT)] : []),
+...(ABO === "À l'usage" ? ['Au-delà\u00A0: 46\u00A0crédits, 2,76\u00A0' + DEV] : ABO === 'Plafond atteint' ? ['Au-delà\u00A0: 333\u00A0crédits, 20\u00A0' + DEV] : []),
+...(EN_ESSAI ? ['Fin de l’essai le ' + court(leJour(NJ))] : ABO === 'Résilié' ? ['Accès jusqu’au 15\u00A0déc.'] : o ? ['Renouvellement le ' + court(leJour(NJ))] : [])].join(' · '),
+aJauge: !!o, ariaJauge: o ? credits(TOT) + ' sur ' + nb(o.compris) : '',
+rempli: o ? 'width: ' + Math.min(100, TOT / o.compris * 100).toFixed(1) + '%; gap: min(2px, ' + (25 / Math.max(1, SERIES.length)).toFixed(2) + '%)' : '',
+parts: SERIES.map((x) => ({ classe: pale(x.id), style: '--t: ' + x.couleur + '; flex-grow: ' + x.t + ordre(x.id, false) })),
+posVue: '--n: 2; --i: ' + (VUE === 'apps' ? 1 : 0),
+classeAgents: VUE === 'agents' ? 'on' : '', selAgents: VUE === 'agents' ? 'true' : 'false',
+classeApps: VUE === 'apps' ? 'on' : '', selApps: VUE === 'apps' ? 'true' : 'false',
+voirAgents: () => { if (this.state.csVue === 'apps') this.setState({ csVue: 'agents', csFocus: '', csSurvol: '' }); },
+voirApps: () => { if (this.state.csVue !== 'apps') this.setState({ csVue: 'apps', csFocus: '', csSurvol: '' }); },
+quitter: () => { if (this.state.csJour !== -1) this.setState({ csJour: -1 }); },
+jours: Array.from({ length: NJ }, (_, i) => {
+const passe = i < NP;
+return {
+passe, futur: !passe, classe: 'cs-j' + (i === jE ? ' sur' : ''), presse: i === jF ? 'true' : 'false',
+aria: passe ? long(i) + ', ' + credits(PJ[i]) : '',
+stylePile: passe ? 'height: ' + hPile(i).toFixed(1) + '%; --k: ' + i : '',
+morceaux: passe ? SERIES.filter((x) => x.v[i] > 0).reverse().map((x) => ({ classe: pale(x.id), style: '--t: ' + x.couleur + '; flex-grow: ' + x.v[i] + ordre(x.id, true) })) : [],
+survoler: () => { if (this.state.csJour !== i) this.setState({ csJour: i }); },
+choisir: () => this.setState({ csFixe: this.state.csFixe === i ? -1 : i })
+};
+}),
+aBulle: jE >= 0,
+bulle: jE >= 0 ? { classe: 'cs-bulle', style: 'left: ' + posCol(jE) + '; bottom: min(calc(' + hPile(jE).toFixed(1) + '% + 10px), calc(100% - 10px)); ' + accroche(jE), jour: long(jE), val: credits(PJ[jE]) } : { classe: 'cs-bulle', style: '', jour: '', val: '' },
+debutTxt: court(leJour(0)), finTxt: court(leJour(NJ - 1)), posAuj: 'left: ' + posCol(AUJ) + '; ' + accroche(AUJ),
+lignes: ITEMS.map((x, k) => {
+const val = jE >= 0 ? (x.v[jE] || 0) : x.t;
+return {
+classe: 'cs-l' + (foc === x.id ? ' on' : '') + (foc && foc !== x.id ? ' cs-pale' : '') + (jE >= 0 && !val ? ' cs-vide' : ''),
+presse: s.csFocus === x.id ? 'true' : 'false', styleK: '--k: ' + k,
+nom: x.nom, role: x.role || '', aRole: !!x.role, val: nb(val),
+classeVisuel: 'cs-visuel' + (VUE === 'apps' ? ' app' : ''), styleVisuel: '--t: ' + (dansAutres(x.id) ? GRIS : x.couleur), classeSprite: 'cs-sprite ' + (x.planche || 'p1'),
+aTete: !!x.tete, tete: x.tete || '', aLogo: !!x.logo, logo: x.logo || '', aSprite: !!x.sprite, pos: x.sprite || '', aIco: !!x.ico,
+survoler: () => { if (this.state.csSurvol !== x.id) this.setState({ csSurvol: x.id }); },
+quitter: () => { if (this.state.csSurvol) this.setState({ csSurvol: '' }); },
+choisir: () => this.setState({ csFocus: this.state.csFocus === x.id ? '' : x.id })
+};
+})
+};
+}
+const voir = (id) => () => this.setState({ section: id, ouvert: true, deplie: '', edite: '', appsPage: '', appsParent: '', gen: { ...this.state.gen, menu: null, copie: false }, cpt: { ...this.state.cpt, ...VIDE_CPT, page: '', voirCodes: false } });
+const m = {}, v = {};
+Object.keys(SECTIONS).forEach((id) => { m[id] = sec === id && (!tel || s.ouvert) ? 'on' : ''; v[id] = voir(id); });
+// Supprimer le compte (Julien 27.11.2026) : pourquoi (un choix, « Autre » en dernier) et des précisions, la confirmation,
+// puis l'identité au plancher (clé d'accès ou application, jamais le code par e-mail ni le code de secours). Rabais : plus tard.
+const SP = s.sup;
+let sup = null;
+if (SP) {
+const majS = (o) => this.setState({ sup: { ...this.state.sup, ...o } });
+const allerS = (o) => majS({ faux: 0, pas: (this.state.sup.pas || 0) + 1, ...o });
+const RAISONS = ['Trop cher', 'Je n’en ai plus besoin', 'Il ne fait pas ce que j’attendais', 'Trop compliqué à utiliser', 'Je m’inquiète pour mes données', 'Je passe à un autre service', 'Autre'];
+const CP = s.cpt;
+const supprimer = () => { this.setState({ sup: null }); setTimeout(() => { try { const r = document.querySelector('.lg-racine'); if (!r) return; const l = document.createElement('a'); l.href = '#ecran-Deconnexion'; r.appendChild(l); l.click(); l.remove(); } catch (e) {} }, 0); };
+const base = { titre: '', sous: '', aSous: false, classeEtape: 'c-etape' + (SP.pas ? (SP.pas % 2 ? ' rg-a' : ' rg-b') : ''), fermer: () => this.setState({ sup: null }),
+estRaison: false, raisons: [], precisions: SP.precisions || '', ecrire: (e) => majS({ precisions: e.target.value.slice(0, 2000) }),
+estMethodes: false, aCle: false, aAppli: false, classeCle: 'c-meth', nomCle: '', parCle: () => {}, parAppli: () => {},
+estCode: false, classeCode: 'r-champ c-otp' + (SP.faux ? (SP.faux % 2 ? ' faux-a' : ' faux-b') : ''), code: SP.code || '', ecrireCode: (e) => majS({ code: e.target.value.replace(/\D/g, '').slice(0, 6), faux: 0 }),
+aAutre: false, autre: () => allerS({ voie: '', code: '' }), aRenvoi: false, renvoyer: () => {}, aPrincipal: true, classeBtn: 'btn', bouton: '', valider: () => {} };
+if (SP.etape === 'raison') sup = { ...base, titre: 'Pourquoi partez-vous ?', estRaison: true,
+raisons: RAISONS.map((r) => ({ nom: r, classe: 'sp-raison' + (SP.raison === r ? ' on' : ''), coche: SP.raison === r ? 'true' : 'false', choisir: () => majS({ raison: r }) })),
+bouton: 'Continuer', classeBtn: 'btn' + (SP.raison ? '' : ' attend'), valider: () => { if (this.state.sup.raison) allerS({ etape: 'confirmer' }); } };
+else if (SP.etape === 'confirmer') sup = { ...base, titre: 'Supprimer définitivement votre compte ?', aSous: !SANS_ABO, sous: EN_ESSAI ? 'Votre essai s’arrête aussi.' : 'Votre abonnement ' + OFFRE + ' s’arrête aussi.',
+bouton: 'Supprimer définitivement', classeBtn: 'btn sp-rouge', valider: () => allerS({ etape: 'identite', voie: '' }) };
+else if (SP.etape === 'identite' && !CP.cles.length && !CP.double) sup = { ...base, titre: 'Confirmez votre identité', sous: (SP.renvoye ? 'Nouveau code envoyé à ' : 'Code envoyé à ') + String(CP.email || '').replace(/^(.)[^@]*/, '$1•••••'), aSous: true, estCode: true, aRenvoi: true, renvoyer: () => majS({ code: '', faux: 0, renvoye: true }),
+bouton: 'Valider', classeBtn: 'btn sp-rouge', valider: () => /^\d{6}$/.test(this.state.sup.code || '') ? supprimer() : majS({ faux: (this.state.sup.faux || 0) + 1 }) };
+else if (SP.etape === 'identite' && SP.voie === 'appli') sup = { ...base, titre: 'Confirmez votre identité', sous: 'Code de votre application', aSous: true, estCode: true, aAutre: !!CP.cles.length,
+bouton: 'Valider', classeBtn: 'btn sp-rouge', valider: () => /^\d{6}$/.test(this.state.sup.code || '') ? supprimer() : majS({ faux: (this.state.sup.faux || 0) + 1 }) };
+else sup = { ...base, titre: 'Confirmez votre identité', estMethodes: true, aPrincipal: false,
+aCle: !!CP.cles.length, nomCle: CP.cles.length ? CP.cles[0].nom : '', classeCle: 'c-meth' + (SP.voie === 'cle' ? ' attente' : ''),
+parCle: () => { if (this.state.sup.voie === 'cle') return; majS({ voie: 'cle' }); setTimeout(() => { const st = this.state.sup; if (st && st.etape === 'identite' && st.voie === 'cle') supprimer(); }, 1200); },
+aAppli: !!CP.double, parAppli: () => allerS({ voie: 'appli', code: '' }) };
+sup.titre = fine(sup.titre);
+}
+const d = s.demande;
+return {
+aSup: !!sup, sup: sup || { titre: '', sous: '', aSous: false, classeEtape: 'c-etape', fermer: () => {}, estRaison: false, raisons: [], precisions: '', ecrire: () => {}, estMethodes: false, aCle: false, aAppli: false, classeCle: 'c-meth', nomCle: '', parCle: () => {}, parAppli: () => {}, estCode: false, classeCode: 'r-champ c-otp', code: '', ecrireCode: () => {}, aAutre: false, autre: () => {}, aRenvoi: false, renvoyer: () => {}, aPrincipal: false, classeBtn: 'btn', bouton: '', valider: () => {} },
+nom, tel,
+styleAccent: G.accent === 'noir' ? '--accent: var(--c-texte); --accent-texte: var(--c-fond); --accent-rond: var(--c-fond)' : '--accent: ' + teinte[2] + '; --accent-texte: #FFFFFF; --accent-rond: #FFFFFF',
+gMenu: !!G.menu, fermerMenu: () => majG({ menu: null }),
+aDlg: !!dlg, dlg: dlg || { titre: '', estAchat: false, paquets: [], estPaiement: false, lignesP: [], aCase: false, classeCase: 'ar-case', caseTxt: 'false', texteCase: '', basculerCase: () => {}, estSources: false, sources: [], estCopier: false, demande: '', copierTxt: '', copier: () => {}, etape2: '', texte: '', ecrire: () => {}, estInviter: false, mail: '', ecrireMail: () => {}, aAutre: false, autreTxt: '', autre: () => {}, fermer: () => {}, fermerTxt: '', aPrincipal: false, bouton: '', classeBtn: 'btn', agir: () => {} },
+classeReglages: 'reglages' + (s.ouvert ? ' ouvert' : ''),
+classeEcran: 'ecran' + (this.props.bento ? ' en-bento' : ''), avecBarres: !this.props.bento,
+m, voir: v,
+nomSection: SECTIONS[sec],
+retour: (sec === 'apps' && s.appsPage) ? () => this.setState({ appsPage: s.appsParent || '', appsParent: '' }) : (sec === 'compte' && cptSous) ? () => this.setState({ cpt: { ...this.state.cpt, ...VIDE_CPT, page: '', voirCodes: false } }) : () => this.setState({ ouvert: false, deplie: '', edite: '' }),
+groupes,
+refPhoto: (el) => { this.inputPhoto = el; }, photoChoisie, aPhotoBento: !!phS,
+ph: phS ? {
+src: phS.orig, depart: phS.depart || '', z: phS.z.toFixed(2), zTxt: '×' + phS.z.toFixed(1).replace('.', ','),
+styleImg: 'width: ' + phG.dw.toFixed(1) + 'px; height: ' + phG.dh.toFixed(1) + 'px; transform: translate(-50%, -50%) translate(' + phS.x.toFixed(1) + 'px, ' + phS.y.toFixed(1) + 'px) rotate(' + phS.r + 'deg)',
+styleJauge: '--p: ' + phP + '%', largeur: 'width: ' + phP + '%',
+saisir: (e) => { if (e.button) return; e.preventDefault(); const p0 = this.state.ph, sx = e.clientX, sy = e.clientY; suivrePointeur((ev) => majPh({ x: p0.x + ev.clientX - sx, y: p0.y + ev.clientY - sy })); },
+molette: (e) => { const dy = e.deltaY; majPh((p) => ({ z: serre(p.z - dy * 0.003, 1, 3) })); },
+saisirZoom: (e) => { if (e.button) return; e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(), vers = (cx) => majPh({ z: 1 + serre((cx - b.left) / b.width, 0, 1) * 2 }); vers(e.clientX); suivrePointeur((ev) => vers(ev.clientX)); },
+toucheZoom: (e) => { const pas = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 0.1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -0.1 : 0; if (!pas) return; e.preventDefault(); majPh((p) => ({ z: serre(p.z + pas, 1, 3) })); },
+pivoter: () => majPh((p) => ({ r: (p.r + 90) % 360, x: -p.y, y: p.x })),
+changer: () => { if (this.inputPhoto) this.inputPhoto.click(); },
+aSupprimer: !!phS.garde,
+supprimer: () => { clearTimeout(this._phF); this.setState({ ph: null }); demander('Supprimer votre photo ?', 'Supprimer', () => { try { localStorage.removeItem('clone-photo-moi'); window.dispatchEvent(new Event('clone-photo')); } catch (x) {} return {}; }); },
+enregistrer: enregistrerPhoto, fermer: fermerPh, classeVoile: 'voile c-voile' + (phS.sort ? ' sort' : '')
+} : { classeVoile: 'voile c-voile', src: '', depart: '', z: '1', zTxt: '', styleImg: '', styleJauge: '', largeur: '', aSupprimer: false },
+estApps: sec === 'apps', mascotteNom: nom, pasApps: sec !== 'apps', appsPage: s.appsPage, appsParent: s.appsParent, ouvrirApp: (slug, parent) => this.setState({ appsPage: slug || '', appsParent: parent || '' }),
+estCompte: sec === 'compte', compte, cptSous, cptTitre,
+aBento: !!bento, classeVoile: 'voile' + (bento ? ' sur-bento' : ''), bento: bento || { titre: '', sous: '', aSous: false, qr: false, aChoix: false, choix: [], classeEtape: 'c-etape', form: { champs: [], aJauge: false, jauge: '', force: '', aInter: false, inter: { texte: '', classe: '', coche: 'false', agir: () => {} }, aAutre: false, autre: () => {}, annuler: () => {}, aPrincipal: false, valider: () => {}, bouton: '' } },
+styleBento: s.cpt && s.cpt.origine ? '--depart: ' + s.cpt.origine : '',
+fermerBento: () => this.setState({ cpt: { ...this.state.cpt, ...VIDE_CPT } }),
+cptRetour: () => this.setState({ cpt: { ...this.state.cpt, ...VIDE_CPT, page: '', voirCodes: false } }),
+groupesApres,
+aConso,
+conso: conso || { classe: '', jours: [], lignes: [], parts: [], bulle: {} },
+aParrain,
+parr: parr || { sous: '', inviter: () => {}, stats: '', offerts: '' },
+aOffres,
+offres,
+classeMois: vueAnG ? '' : 'on', classeAn: vueAnG ? 'on' : '', selMois: vueAnG ? 'false' : 'true', selAn: vueAnG ? 'true' : 'false',
+posBascule: '--n: 2; --i: ' + (vueAnG ? 1 : 0),
+voirMois: () => this.setState({ vueAn: false }), voirAn: () => this.setState({ vueAn: true }),
+brouillon: s.brouillon,
+ecrire: (e) => this.setState({ brouillon: e.target.value }),
+fermerEdition: () => this.setState({ edite: '' }),
+assemble: !!this.props.assemble,
+lienConversation: (this.props.assemble ? '#ecran-Main' : (tel ? 'T-Conversation.dc.html' : 'Main.dc.html')),
+lienValider: (this.props.assemble ? '#ecran-A-valider' : (tel ? 'T-A-valider.dc.html' : 'A-valider.dc.html')),
+lienJournal: (this.props.assemble ? '#ecran-Journal' : (tel ? 'T-Journal.dc.html' : 'Journal.dc.html')),
+lienApprendre: (this.props.assemble ? '#ecran-Apprendre' : (tel ? 'T-Apprendre.dc.html' : 'Apprendre.dc.html')),
+nombre: 3, aNombre: true,
+confirmer: !!d,
+question: d ? fine(d.question) : '',
+boutonConfirmer: d ? d.bouton : '',
+annuler: () => this.setState({ demande: null }),
+confirmerAction: () => this.setState({ demande: null, ...d.faire() })
+};
+}
+}
+</script>
+</body>
+</html>

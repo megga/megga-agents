@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Votre façon d'écrire</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="onb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#ECEDEF}a:hover{color:#fff}
+</style>
+</helmet>
+<div class="app">
+  <header class="tete"><img class="logo" src="/_blob/c257e17f7f0dc7f8313bb161fdf3a5fd" alt="MEGGA"><div class="avance" role="progressbar" aria-label="Question 5 sur 6" aria-valuemin="1" aria-valuemax="6" aria-valuenow="5"><i style="--de: 66.67%; width: 83.33%"></i></div><div class="o-place"><dc-import name="Outils" hint-size="36px,36px"></dc-import></div></header>
+  <main class="zone">
+    <div class="socle" style="margin-top: {{ socle }}">
+      <img class="m m-scene" src="{{ scene.src }}" alt="" style="{{ scene.style }}">
+      <form class="carte" style="{{ carte }}">
+        <div class="haut" style="{{ haut }}"><a class="retour" href="O4-Outils.dc.html" aria-label="Retour"><img src="/_blob/2f6ef88fdc02494597c4b5807e2861c3" alt=""></a></div>
+        <h1 class="t">Comment écrivez-vous ?</h1>
+        <div class="lbl">Vos messages
+          <div class="puces" role="radiogroup" aria-label="Vos messages">
+            <sc-for list="{{ longueurs }}" as="p" hint-placeholder-count="2"><button class="{{ p.classe }}" type="button" role="radio" aria-checked="{{ p.coche }}" onClick="{{ p.choisir }}">{{ p.nom }}</button></sc-for>
+          </div>
+        </div>
+        <div class="lbl">Avec vos clients
+          <div class="puces" role="radiogroup" aria-label="Avec vos clients">
+            <sc-for list="{{ adresses }}" as="p" hint-placeholder-count="3"><button class="{{ p.classe }}" type="button" role="radio" aria-checked="{{ p.coche }}" onClick="{{ p.choisir }}">{{ p.nom }}</button></sc-for>
+          </div>
+        </div>
+        <label class="lbl">Un message que vous avez envoyé
+          <span class="zone-texte court"><textarea>Bonjour Julie,
+Avec plaisir ! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.
+Belle journée,
+Camille</textarea></span>
+        </label>
+        <div class="rang actions"><a class="btn2" href="O6-Regles.dc.html" onClick="{{ passer }}">Passer</a><a class="btn" href="O6-Regles.dc.html" onClick="{{ continuer }}">Continuer</a></div>
+      </form>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820},"mascotte":{"editor":"enum","options":["Selon l&#39;écran 1","Nilo","Mimo","Lumo","Brio","Kumo","Tilo","Ouma","Zephi","Photo"],"default":"Selon l&#39;écran 1","section":"Mascotte"}}'>
+class Component extends DCLogic {
+// les réponses de l'onboarding (lot 2, 29.11.2026) : gardées à chaque geste, retrouvées en revenant ; « etape » dit où reprendre
+onb() { try { return JSON.parse(localStorage.getItem('megga-onb') || '{}') || {}; } catch (e) { return {}; } }
+majOnb(f) { try { const o = this.onb(); f(o); localStorage.setItem('megga-onb', JSON.stringify(o)); } catch (e) {} }
+suite(n, passee, apres) { this.majOnb((o) => { const p = (o.passees || []).filter((x) => x !== n); o.passees = passee ? [...p, n] : p; o.etape = apres; }); }
+
+componentDidMount() { this.ecouteMascotte(); }
+mascotte(n) {
+const T = /*MASCOTTES*/{"Nilo":{"nom":"Nilo","ecrans":{"2":{"src":"/_blob/291a500343399fb96facca75074911d3","style":"","socle":"292px"},"3":{"src":"/_blob/9dfb5a8ed3b157dd25bee801aa30587a","style":"top: -164px","socle":"180px"},"4":{"src":"/_blob/8e8ec981267e763b5e6f591252d75641","style":"width: 164px; top: -190px; right: 36px","socle":"196px"},"5":{"src":"/_blob/ee12293633c5dde388269366525c1652","style":"width: 240px; top: -174px; right: 10px","socle":"182px"},"6":{"src":"/_blob/34272e357213b6f9a176004cf72b7b63","style":"width: 300px; top: -266px; right: 10px","socle":"274px"},"7":{"src":"/_blob/2661c1dee8e528bcd378dafc7f8ac006","style":"","socle":"290px"},"8":{"src":"/_blob/22b8704b7c7af6e887809f96c975149c","style":"width: 250px; margin-left: -18px","socle":""}}},"Mimo":{"nom":"Mimo","ecrans":{"2":{"src":"/_blob/956939d693cc4963c64d3e23e85939ef","style":"width: 356px; top: -275px","socle":"284px"},"3":{"src":"/_blob/179b981e8528d58b818e5e16d3c7d7c5","style":"width: 330px; top: -227px","socle":"236px"},"4":{"src":"/_blob/a9985b4f0a44502019f19e08ef654198","style":"width: 260px; top: -179px; right: 36px","socle":"196px"},"5":{"src":"/_blob/ffeed39ab121d77a4ad11ff656284e04","style":"width: 280px; top: -198px; right: 10px","socle":"206px"},"6":{"src":"/_blob/3c754b316c05f6c756958ce90b9614da","style":"width: 300px; top: -262px; right: 10px","socle":"270px"},"7":{"src":"/_blob/639a24724b31fad4863e9e864cc218c2","style":"top: -316px","socle":"322px"},"8":{"src":"/_blob/f298b68fe1b38bc42c18865017ed7ba3","style":"width: 250px; margin-left: -18px","socle":""}}},"Lumo":{"nom":"Lumo","ecrans":{"2":{"src":"/_blob/23050fa1b361a3d4f0d7762f660a908b","style":"width: 356px; top: -332px","socle":"340px"},"3":{"src":"/_blob/8f0c57b950528656fbc40f98775195c9","style":"width: 300px; top: -288px","socle":"280px","carte":"padding-top: 72px","haut":"top: 71px"},"4":{"src":"/_blob/2bddf65b7b6e6685f3cb1f1f27610587","style":"width: 168px; top: -200px; right: 36px","socle":"206px"},"5":{"src":"/_blob/c0ea082c0c6e6c2c5f20d236602f87ea","style":"width: 300px; top: -173px; right: 10px","socle":"182px"},"6":{"src":"/_blob/5ba0e49033dfeafe89745f21d6b28302","style":"width: 260px; top: -292px; right: 10px","socle":"300px"},"7":{"src":"/_blob/6cf60694912c0ed87d1de9290eb136b7","style":"width: 230px; top: -284px","socle":"292px"},"8":{"src":"/_blob/a8c1b5583829655951e994baf8ea2ea7","style":"width: 250px; margin-left: -18px","socle":""}}},"Brio":{"nom":"Brio","ecrans":{"2":{"src":"/_blob/8e6341395c3821267c7abc4e1d27aedc","style":"width: 330px; top: -277px","socle":"285px"},"3":{"src":"/_blob/18c9a099e3db098c81fec72faf4137ab","style":"width: 310px; top: -287px","socle":"295px"},"4":{"src":"/_blob/b9f0e358e84b8c38043b24a35e7b2c5c","style":"width: 260px; top: -187px; right: 36px","socle":"196px"},"5":{"src":"/_blob/8ad55eafe819b0b76baf794b46b6bfaa","style":"width: 210px; top: -208px; right: 10px","socle":"216px","carte":"padding-top: 56px","haut":"top: 55px"},"6":{"src":"/_blob/92c3277c23a06ff469c0abd99468be39","style":"width: 280px; top: -249px; right: 10px","socle":"257px"},"7":{"src":"/_blob/16e16fb81caff4bd6da1273d195a7b32","style":"width: 330px; top: -242px","socle":"292px"},"8":{"src":"/_blob/6db25d40489d53c8ecef494babc2aa31","style":"width: 270px; margin-left: -18px","socle":""}}},"Kumo":{"nom":"Kumo","ecrans":{"2":{"src":"/_blob/026c012a674a00ada88a39ac493c43bb","style":"width: 215px; top: -299px; right: 14px","socle":"307px"},"3":{"src":"/_blob/b1d76b7d85bb07b92c4f3a7bc12faba6","style":"width: 190px; top: -240px; right: 14px","socle":"248px"},"4":{"src":"/_blob/9271efd2443e576d22b71bb07b61a119","style":"width: 185px; top: -198px; right: 36px","socle":"206px"},"5":{"src":"/_blob/a3dfcadd7961832fb213970f432936b5","style":"width: 230px; top: -230px; right: 10px","socle":"238px"},"8":{"src":"/_blob/f95978b95aafaebd30e300a49586f3c1","style":"width: 280px; margin-left: -24px","socle":""},"6":{"src":"/_blob/84918dcb210de1d8f28a935f2f671ad6","style":"width: 280px; top: -205px; right: auto; left: calc(50% - 140px)","socle":"213px"},"7":{"src":"/_blob/509bb3d1dc162911231a91f01126eb55","style":"width: 300px; top: -290px","socle":"298px"}}},"Tilo":{"nom":"Tilo","ecrans":{"2":{"src":"/_blob/06f35e547d636b9d89e00e9c45d0877b","style":"width: 220px; top: -295px; right: 14px","socle":"303px"},"3":{"src":"/_blob/4313bc1c3a0fc3c1fd1fa60a5fd545bd","style":"width: 320px; top: -155px; right: auto; left: calc(50% - 160px)","socle":"163px"},"4":{"src":"/_blob/ed6c5588f9490510ec3758af1489d6c1","style":"width: 230px; top: -222px; right: 36px","socle":"230px"},"5":{"src":"/_blob/112030f7ce0c0b6c2aff1e658cebb6d9","style":"width: 250px; top: -258px; right: 10px","socle":"266px"},"6":{"src":"/_blob/4871fa227dccbceab47de3b6c25a41df","style":"width: 200px; top: -288px; right: 10px","socle":"296px"},"7":{"src":"/_blob/1aaa56fd2c5493bea690aad71dbec54e","style":"width: 190px; top: -315px","socle":"322px"},"8":{"src":"/_blob/134ac930b9485fe63f5a905492069ca1","style":"width: 210px; margin-left: -10px","socle":""}}},"Ouma":{"nom":"Ouma","ecrans":{"2":{"src":"/_blob/03be00a1d1020d6c87d8cff58985e899","style":"width: 260px; top: -164px; right: 14px","socle":"172px","carte":"padding-top: 84px","haut":"top: 83px"},"3":{"src":"/_blob/8de45b6dad4450f56e1ae14c89505c7e","style":"width: 300px; top: -220px; right: 14px","socle":"228px"},"4":{"src":"/_blob/af9a693aed6619310b0b3635a79a2e90","style":"width: 240px; top: -234px; right: 36px","socle":"242px"},"5":{"src":"/_blob/cebdc0cf32470ad54248460f2f075c72","style":"width: 260px; top: -173px; right: 10px","socle":"181px","carte":"padding-top: 84px","haut":"top: 83px"},"6":{"src":"/_blob/213903be4fdd8a7d418b4293288f55c6","style":"width: 180px; top: -176px; right: 30px","socle":"184px","carte":"padding-top: 104px","haut":"top: 103px"},"7":{"src":"/_blob/fb5a7ff2d798fd1acc387920c001d93e","style":"width: 230px; top: -154px; left: 60%","socle":"160px"},"8":{"src":"/_blob/9d96322c4db39664ed0f850249b2cb84","style":"width: 270px; margin-left: -24px","socle":""}}},"Zephi":{"nom":"Zephi","ecrans":{"2":{"src":"/_blob/60277e776f1da1cd71148d4d8f3b7d09","style":"width: 480px; top: -151px; right: auto; left: -58px","socle":"159px","tel":{"style":"width: 260px; top: -82px; right: auto; left: -26px","socle":"90px"}},"3":{"src":"/_blob/2b5785137ed33d6107f34b17a044b17d","style":"width: 600px; top: -254px; right: auto; left: 13px","socle":"262px"},"4":{"src":"/_blob/bba35b34a2c0bf55a4eca026e40319e6","style":"width: 380px; top: -215px; right: 36px","socle":"223px"},"5":{"src":"/_blob/3e571ce629f732039c452ecbd88c1e45","style":"width: 320px; top: -221px; right: -12px","socle":"229px"},"6":{"src":"/_blob/53d4d82e3c96e38fe06cc3210db71570","style":"width: 170px; top: -293px; right: 24px","socle":"301px"},"7":{"src":"/_blob/7646c906c7378140ef7497d193dd3b70","style":"width: 180px; top: -40px; left: calc(100% + 16px); transform: none","socle":"","tel":{"style":"width: 100px; top: -222px; left: auto; right: 14px; transform: none","socle":"230px"}},"8":{"src":"/_blob/cd1bd147ceb662a749625457fd48edbb","style":"width: 260px; margin-left: -20px","socle":""}}},"Photo":{"nom":"","ecrans":{"7":{"src":"","style":"display: none","socle":"110px","tel":{"style":"display: none","socle":"84px"}},"8":{"src":"","style":"display: none","socle":""}}}}/*FIN*/;
+let lu = null; try { lu = localStorage.getItem('megga-mascotte'); } catch (e) {}
+const m = T[this.props.mascotte] || T[lu] || T.Nilo;
+const e = m.ecrans[n] || { style: 'display: none' };
+return { nom: m.nom, scene: { src: e.src, style: e.style || '' }, socle: e.socle || '', carte: e.carte || '', haut: e.haut || '' };
+}
+ecouteMascotte() { try { window.addEventListener('storage', (ev) => { if (ev.key === 'megga-mascotte') this.forceUpdate(); }); } catch (e) {} }
+constructor(p) { super(p); const o = this.onb(); this.state = { longueur: o.longueur || 'Courts', adresse: o.adresse || 'Selon la personne' }; }
+renderVals() {
+const groupe = (cle, noms) => noms.map((nom) => ({
+nom,
+coche: this.state[cle] === nom ? 'true' : 'false',
+classe: 'puce' + (this.state[cle] === nom ? ' on' : ''),
+choisir: () => { this.setState({ [cle]: nom }); this.majOnb((o) => { o[cle] = nom; }); }
+}));
+return {
+passer: () => this.suite(5, true, '6'), continuer: () => this.suite(5, false, '6'),
+
+...this.mascotte('5'),
+longueurs: groupe('longueur', ['Courts', 'Détaillés']),
+adresses: groupe('adresse', ['Tu', 'Vous', 'Selon la personne'])
+};
+}
+}
+</script>
+</body>
+</html>

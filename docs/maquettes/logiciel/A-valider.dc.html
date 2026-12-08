@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>À valider</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.detail-titre{display:none;margin:0;font:500 22px/28px Poppins,sans-serif;letter-spacing:-.6px;color:var(--c-texte)}
+@container (max-width:700px){.detail-titre{display:block}}
+.logo-outil .av-sprite{display:block;width:24px;height:24px;background:url(/_blob/6a56cb577f5650544084273dceb0d3df) no-repeat;background-size:720px 744px}
+.actions .btn .cadenas{flex:none;margin-right:8px}
+.c-voile{z-index:8;animation:c-flou .45s ease both}
+.c-fond{position:absolute;inset:0;border:0;padding:0;background:none;cursor:default}
+.c-bento{position:relative;z-index:1;display:flex;flex-direction:column;gap:12px;width:100%;max-width:440px;padding:26px;border-radius:26px;background:var(--c-carte);box-shadow:0 40px 90px var(--c-ombre);animation:c-bento .62s cubic-bezier(.22,1,.36,1) both}
+.c-bento h2{margin:0;font:500 22px/28px Poppins,sans-serif;letter-spacing:-.5px;color:var(--c-texte);overflow-wrap:anywhere}
+.c-bento-sous{margin:-6px 0 2px;font-size:14px;line-height:20px;color:var(--c-texte-2);overflow-wrap:anywhere}
+.c-bento .actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;margin-top:6px}
+.c-etape{display:flex;flex-direction:column;gap:12px}
+.c-etape.av-a{animation:av-etape-a .45s cubic-bezier(.22,1,.36,1) both}
+.c-etape.av-b{animation:av-etape-b .45s cubic-bezier(.22,1,.36,1) both}
+@keyframes av-etape-a{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes av-etape-b{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+.c-meths{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.c-meth{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:12px 14px;border:0;border-radius:18px;background:var(--c-champ);color:var(--c-texte);text-align:left;cursor:pointer;font:inherit;transition:background .2s ease,transform .2s ease}
+.c-meth:hover{background:var(--c-champ-4)}
+.c-meth:active{transform:scale(.985)}
+.c-meth-ico{flex:none;display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:13px;background:var(--c-trait);color:#FFFFFF}
+.c-meth-ico.cle{background:#8E5CF7}
+.c-meth-ico.appli{background:#2FA65A}
+.c-meth-txt{flex:1;min-width:0;display:flex;flex-direction:column;font:500 14.5px/20px Poppins,sans-serif}
+.c-meth-txt .v{font-weight:400;font-size:13px;line-height:18px;color:var(--c-texte-2);overflow-wrap:anywhere}
+.c-meth .c-fl{flex:none;color:var(--c-texte-3)}
+.c-meth.attente{background:var(--c-champ-4);cursor:default}
+.c-meth.attente .c-meth-ico{animation:c-pouls 1s ease-in-out infinite}
+@keyframes c-pouls{50%{transform:scale(.88)}}
+.c-lab{font-size:13px;line-height:18px;color:var(--c-texte-2)}
+.r-champ{display:block;width:100%;height:44px;border:0;border-radius:10px;background:var(--c-fond);padding:0 14px;color:var(--c-texte);font:400 14.5px Poppins,sans-serif;outline:none}
+.r-champ.c-otp{height:58px;padding:0 0 0 .5em;font:500 26px/1 Poppins,sans-serif;letter-spacing:.5em;text-align:center}
+.r-champ.faux-a{animation:c-faux-a .42s ease;box-shadow:inset 0 0 0 1px #D2372D}
+.r-champ.faux-b{animation:c-faux-b .42s ease;box-shadow:inset 0 0 0 1px #D2372D}
+@keyframes c-faux-a{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+@keyframes c-faux-b{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.c-autre{margin-right:auto;height:36px;padding:0 2px;border:0;background:none;color:var(--c-texte-2);font:500 14px Poppins,sans-serif;cursor:pointer;white-space:nowrap}
+.c-autre:hover{color:var(--c-texte)}
+@keyframes c-flou{from{background:rgba(8,9,11,0);}to{background:var(--c-voile);}}
+@keyframes c-bento{from{opacity:0;transform:var(--depart,translateY(18px)) scale(.35)}60%{opacity:1}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.c-voile,.c-bento,.c-etape,.c-meth-ico,.r-champ{animation:none !important}}
+.btn.eteint{opacity:.4;pointer-events:none}
+
+/* lot 2 : les dernières heures d’une carte (choix de Julien, 29.11.2026) */
+.ligne .txt .delai{display:block;margin-top:2px;font:500 12.5px/17px Poppins,sans-serif;color:var(--c-ambre)}
+</style>
+</helmet>
+<div class="ecran">
+<div class="app">
+  <div class="col-barre"><dc-import name="Rail" moment="{{ moment }}" assemble="{{ assemble }}" actif="valider" nombre="{{ nombre }}" tel="{{ tel }}" mascotte="{{ nom }}" hint-size="272px,100%"></dc-import></div>
+
+  <main class="principal">
+    <sc-if value="{{ vide }}" hint-placeholder-val="{{ false }}">
+      <div class="valider"><div class="vide"><img src="{{ tete }}" alt=""><h1>Rien à valider</h1></div></div>
+    </sc-if>
+
+    <sc-if value="{{ plein }}" hint-placeholder-val="{{ true }}">
+      <div class="{{ classeValider }}">
+        <div class="liste">
+          <h1 class="titre">À valider</h1>
+          <sc-for list="{{ items }}" as="it" hint-placeholder-count="3">
+            <button class="{{ it.classe }}" type="button" data-cible="{{ it.cible }}" aria-pressed="{{ it.choisi }}" onClick="{{ it.ouvrir }}" onContextMenu="{{ it.menu }}" onPointerDown="{{ it.appui }}"><span class="logo-outil"><sc-if value="{{ it.aImg }}" hint-placeholder-val="{{ true }}"><img src="{{ it.logo }}" alt=""></sc-if><sc-if value="{{ it.aSprite }}" hint-placeholder-val="{{ false }}"><i class="av-sprite" style="{{ it.pos }}"></i></sc-if></span><span class="txt"><b>{{ it.titre }}</b>{{ it.service }}<sc-if value="{{ it.aDelai }}" hint-placeholder-val="{{ false }}"><span class="delai">{{ it.delai }}</span></sc-if></span></button>
+          </sc-for>
+        </div>
+
+        <section class="detail" aria-label="{{ courant.titre }}">
+          <button class="retour-tel" type="button" onClick="{{ fermer }}"><svg width="18" height="18" viewBox="-160 -64 640 640" aria-hidden="true" style="transform: rotate(90deg)"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg>À valider</button>
+          <h2 class="detail-titre">{{ courant.titre }}</h2>
+          <div class="detail-tete"><span class="logo-outil"><sc-if value="{{ courant.aImg }}" hint-placeholder-val="{{ true }}"><img src="{{ courant.logo }}" alt=""></sc-if><sc-if value="{{ courant.aSprite }}" hint-placeholder-val="{{ false }}"><i class="av-sprite" style="{{ courant.pos }}"></i></sc-if></span><span class="txt"><b>{{ courant.origine }}</b></span></div>
+          <div class="apercu">
+            <div class="champs">
+              <sc-for list="{{ courant.champs }}" as="c" hint-placeholder-count="2"><span>{{ c.nom }}</span><b style="font-weight: 400">{{ c.valeur }}</b></sc-for>
+            </div>
+            <sc-if value="{{ lecture }}" hint-placeholder-val="{{ true }}"><p class="texte">{{ courant.texte }}</p></sc-if>
+            <sc-if value="{{ edition }}" hint-placeholder-val="{{ false }}"><label class="sr" for="brouillon">Le texte</label><textarea id="brouillon" value="{{ brouillon }}" onChange="{{ ecrire }}"></textarea></sc-if>
+          </div>
+          <div class="actions">
+            <sc-if value="{{ lectureSeule }}" hint-placeholder-val="{{ true }}">
+              <button class="btn2" type="button" onClick="{{ refuser }}">Refuser</button>
+              <sc-if value="{{ courant.modifiable }}" hint-placeholder-val="{{ true }}"><button class="btn2" type="button" onClick="{{ modifier }}">Modifier</button></sc-if>
+            </sc-if>
+            <sc-if value="{{ edition }}" hint-placeholder-val="{{ false }}"><button class="btn2" type="button" onClick="{{ annulerEdition }}">Annuler</button></sc-if>
+            <button class="{{ classeBtnValider }}" type="button" aria-disabled="{{ arreteTxt }}" onClick="{{ valider }}"><sc-if value="{{ courant.plancher }}" hint-placeholder-val="{{ false }}"><svg class="cadenas" width="18" height="18" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"/></svg></sc-if>Valider</button>
+          </div>
+        </section>
+      </div>
+    </sc-if>
+
+  </main>
+
+  <nav class="barre-bas" aria-label="Navigation">
+    <a href="{{ lienConversation }}"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208"/></svg></span>Conversations</a>
+    <a class="on" href="{{ lienValider }}" aria-current="page"><span class="ico"><svg width="24" height="24" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96v320c0 35.3 28.7 64 64 64h320c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64zm273 177L209 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L303 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z"/></svg><sc-if value="{{ aNombre }}" hint-placeholder-val="{{ true }}"><span class="nombre">{{ nombre }}</span></sc-if></span>À valider</a>
+    <a href="{{ lienJournal }}"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24h110.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75m181 53c-13.3 0-24 10.7-24 24v104c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span>Journal</a>
+    <a href="{{ lienApprendre }}"><span class="ico"><svg width="24" height="24" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 32c-8.1 0-16.1 1.4-23.7 4.1L15.8 137.4C6.3 140.9 0 149.9 0 160s6.3 19.1 15.8 22.6l57.9 20.9C57.3 229.3 48 259.8 48 291.9V320c0 28.4-10.8 57.7-22.3 80.8c-6.5 13-13.9 25.8-22.5 37.6c-3.2 4.3-4.1 9.9-2.3 15s6 8.9 11.2 10.2l64 16c4.2 1.1 8.7.3 12.4-2s6.3-6.1 7.1-10.4c8.6-42.8 4.3-81.2-2.1-108.7c-3.2-14.2-7.5-28.7-13.5-42v-24.6c0-30.2 10.2-58.7 27.9-81.5c12.9-15.5 29.6-28 49.2-35.7l157-61.7c8.2-3.2 17.5.8 20.7 9s-.8 17.5-9 20.7l-157 61.7c-12.4 4.9-23.3 12.4-32.2 21.6l159.6 57.6c7.6 2.7 15.6 4.1 23.7 4.1s16.1-1.4 23.7-4.1l280.6-101c9.5-3.4 15.8-12.5 15.8-22.6s-6.3-19.1-15.8-22.6L343.7 36.1c-7.6-2.7-15.6-4.1-23.7-4.1M128 408c0 35.3 86 72 192 72s192-36.7 192-72l-15.3-145.4L354.5 314c-11.1 4-22.8 6-34.5 6s-23.5-2-34.5-6l-142.2-51.4z"/></svg></span>Apprendre</a>
+  </nav>
+
+  <sc-if value="{{ aCtx }}" hint-placeholder-val="{{ false }}">
+    <div class="{{ ctx.classe }}" role="menu" aria-label="{{ ctx.titre }}" tabindex="-1" ref="{{ refCtx }}" onKeyDown="{{ ctx.touche }}" onContextMenu="{{ ctx.bloquer }}">
+      <sc-for list="{{ ctx.items }}" as="it" hint-placeholder-count="4">
+        <sc-if value="{{ it.estSep }}" hint-placeholder-val="{{ false }}"><hr role="separator"></sc-if>
+        <sc-if value="{{ it.estSimple }}" hint-placeholder-val="{{ true }}"><button class="{{ it.classe }}" type="button" role="menuitem" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><sc-if value="{{ it.aIco }}" hint-placeholder-val="{{ true }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i></sc-if><sc-if value="{{ it.aImg }}" hint-placeholder-val="{{ false }}"><img class="av-m" src="{{ it.img }}" alt=""></sc-if><span class="lib">{{ it.lib }}</span><sc-if value="{{ it.aOk }}" hint-placeholder-val="{{ false }}"><svg class="ok" width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if></button></sc-if>
+        <sc-if value="{{ it.estParent }}" hint-placeholder-val="{{ false }}"><button class="{{ it.classe }}" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="{{ it.ouvertTxt }}" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i><span class="lib">{{ it.lib }}</span><svg class="chev-m" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-if>
+      </sc-for>
+    </div>
+    <sc-if value="{{ aCtxSous }}" hint-placeholder-val="{{ false }}">
+      <div class="{{ ctxSous.classe }}" role="menu" aria-label="{{ ctxSous.titre }}" tabindex="-1" ref="{{ refCtxSous }}" onKeyDown="{{ ctxSous.touche }}" onContextMenu="{{ ctx.bloquer }}">
+        <sc-for list="{{ ctxSous.items }}" as="it" hint-placeholder-count="3">
+          <sc-if value="{{ it.estSep }}" hint-placeholder-val="{{ false }}"><hr role="separator"></sc-if>
+          <sc-if value="{{ it.estSimple }}" hint-placeholder-val="{{ true }}"><button class="{{ it.classe }}" type="button" role="menuitem" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><sc-if value="{{ it.aIco }}" hint-placeholder-val="{{ true }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i></sc-if><sc-if value="{{ it.aImg }}" hint-placeholder-val="{{ false }}"><img class="av-m" src="{{ it.img }}" alt=""></sc-if><span class="lib">{{ it.lib }}</span><sc-if value="{{ it.aOk }}" hint-placeholder-val="{{ false }}"><svg class="ok" width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if></button></sc-if>
+        </sc-for>
+      </div>
+    </sc-if>
+  </sc-if>
+
+  <sc-if value="{{ aPreuve }}" hint-placeholder-val="{{ false }}">
+    <div class="voile c-voile">
+      <button class="c-fond" type="button" aria-label="Fermer" onClick="{{ preuve.fermer }}"></button>
+      <div class="c-bento" role="dialog" aria-modal="true" aria-label="Confirmez votre identité" style="{{ preuve.style }}">
+        <div class="{{ preuve.classeEtape }}">
+          <h2>Confirmez votre identité</h2>
+          <p class="c-bento-sous">{{ preuve.sous }}</p>
+          <sc-if value="{{ preuve.aChoix }}" hint-placeholder-val="{{ true }}"><div class="c-meths"><sc-for list="{{ preuve.choix }}" as="m" hint-placeholder-count="2"><button class="{{ m.classe }}" type="button" onClick="{{ m.agir }}"><span class="{{ m.classeIco }}"><sc-if value="{{ m.estCle }}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24v-40h40c13.3 0 24-10.7 24-24v-40h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3m40-256a40 40 0 1 1 0 80a40 40 0 1 1 0-80"/></svg></sc-if><sc-if value="{{ m.estAppli }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 0c4.6 0 9.2 1 13.4 2.9l188.3 79.9c22 9.3 38.4 31 38.3 57.2c-.5 99.2-41.3 280.7-213.6 363.2c-16.7 8-36.1 8-52.8 0C57.3 420.7 16.5 239.2 16 140c-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.8 1 251.4 0 256 0m0 66.8v378.1C394 378 431.1 230.1 432 141.4z"/></svg></sc-if></span><span class="c-meth-txt">{{ m.titre }}<span class="v">{{ m.sous }}</span></span><svg class="c-fl" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-for></div></sc-if>
+          <sc-if value="{{ preuve.aCode }}" hint-placeholder-val="{{ false }}"><label class="c-lab" for="av-code">Code reçu</label><input class="{{ preuve.classeChamp }}" id="av-code" type="text" autocomplete="one-time-code" inputmode="numeric" value="{{ preuve.code }}" onChange="{{ preuve.ecrire }}"></sc-if>
+          <div class="actions"><sc-if value="{{ preuve.aAutre }}" hint-placeholder-val="{{ false }}"><button class="c-autre" type="button" onClick="{{ preuve.autre }}">Autre méthode</button></sc-if><sc-if value="{{ preuve.aRenvoi }}" hint-placeholder-val="{{ false }}"><button class="c-autre" type="button" onClick="{{ preuve.renvoyer }}">Renvoyer le code</button></sc-if><button class="btn2" type="button" onClick="{{ preuve.fermer }}">Annuler</button><sc-if value="{{ preuve.aCode }}" hint-placeholder-val="{{ false }}"><button class="btn" type="button" onClick="{{ preuve.valider }}">Valider</button></sc-if></div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820},"mascotte":{"editor":"enum","options":["Nilo","Mimo","Lumo","Brio","Kumo","Tilo","Ouma","Zephi"],"default":"Zephi","section":"Mascotte"},"tel":{"editor":null},"assemble":{"editor":null},"routine":{"editor":"boolean","default":false,"section":"Routines"},"etat":{"editor":null},"abonnement":{"editor":null}}'>
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+const GMAIL = '/_blob/c52e6266f838ea13508d50cb045d56e9', AGENDA = '/_blob/4c364768e3aa1d89aeda2dce8d15213a', WHATSAPP = '/_blob/3da52035387b43e672cae0d0437d3a3c';
+// une action proposée par une routine (03.12.2026) : son origine le dit ; elle arrive aussi quand le Journal mène ici
+const ROUTINE = { id: 'relances', logo: GMAIL, service: 'Gmail', titre: "Relance à l'atelier Rossi", origine: 'Routine « Relancer les factures impayées »', modifiable: true, reste: 46,
+champs: [{ nom: 'À', valeur: 'compta@atelier-rossi.ch' }, { nom: 'Objet', valeur: 'Facture 2026-118' }],
+texte: "Bonjour,\nNotre facture 2026-118 du 28 octobre est toujours ouverte. Pourriez-vous me dire où en est le paiement ?\nBelle journée,\nCamille" };
+this._routine = ROUTINE;
+this.state = {
+items: [...(p.routine ? [ROUTINE] : []),
+{ id: 'julie', logo: GMAIL, service: 'Gmail', titre: 'Relance à Julie Bernard', origine: "Vous l'avez demandé à 8 h 12", modifiable: true, reste: 46,
+champs: [{ nom: 'À', valeur: 'julie.bernard@exemple.ch' }, { nom: 'Objet', valeur: 'Devis de la brochure' }],
+texte: "Bonjour Julie,\nJe reviens vers vous pour le devis de la brochure envoyé le 18 novembre. Avez-vous pu le regarder ? Je reste disponible pour en parler.\nBelle journée,\nCamille" },
+{ id: 'marc', logo: AGENDA, service: 'Google Agenda', titre: 'Rendez-vous avec Marc Rossi', origine: 'Invitation reçue hier', modifiable: false, reste: 3,
+champs: [{ nom: 'Quand', valeur: 'Jeudi 4 décembre, de 10 h à 11 h' }, { nom: 'Où', valeur: 'Atelier Nord, Lausanne' }, { nom: 'Réponse', valeur: 'Accepter' }],
+texte: '' },
+{ id: 'lea', logo: WHATSAPP, service: 'WhatsApp', titre: 'Réponse à Léa', origine: 'Léa vous a écrit à 9 h 40', modifiable: true, reste: 46,
+champs: [{ nom: 'À', valeur: 'Léa' }],
+texte: 'Je serai là samedi vers 19 h. Je prends le dessert !' },
+// le plancher (décision de Thomas du 26.11.2026) : un engagement se valide avec la clé d'accès ou l'application, jamais un code de secours
+{ id: 'facture', sprite: 'background-position: -624px -648px', logo: '', service: 'Wise', titre: 'Payer la facture d’électricité', origine: 'Rangée dans Drive cette nuit', modifiable: false, plancher: true, reste: 40,
+champs: [{ nom: 'À', valeur: 'Énergie du Léman' }, { nom: 'Montant', valeur: '86,40 CHF' }, { nom: 'Facture', valeur: 'Novembre 2026' }],
+texte: '' }
+],
+choisi: 'julie', ouvert: false, edition: false, brouillon: '', menu: false, confirmer: false, pause: false, verif: null, preuve: 0
+};
+}
+// la recherche ouvre À valider sur une carte
+suivreCible() { const E = 'A-valider', poser = (c) => { if (c.id === 'relances' && !this.state.items.some((i) => i.id === c.id)) { this.setState({ items: [this._routine, ...this.state.items], choisi: c.id, ouvert: true, edition: false }); return; } if (this.state.items.some((i) => i.id === c.id)) this.setState({ choisi: c.id, ouvert: true, edition: false }); }; let c = null; try { c = JSON.parse(sessionStorage.getItem('clone-cible') || 'null'); } catch (e) {} if (c && c.ecran === E && Date.now() - (c.t || 0) < 10000) { try { sessionStorage.removeItem('clone-cible'); } catch (e) {} poser(c); } this._cible = (ev) => { const d = (ev && ev.detail) || {}; if (d.ecran !== E) return; try { sessionStorage.removeItem('clone-cible'); } catch (e) {} poser(d); }; try { window.addEventListener('clone-cible', this._cible); } catch (e) {} }
+componentDidMount() { this.suivreCible(); this._suivre = () => { this._dernierPointeur = Date.now(); }; try { window.addEventListener('pointerdown', this._suivre, true); } catch (e) {} }
+componentDidUpdate() { this.placerMenu(); this.placerSous(); }
+componentWillUnmount() { try { window.removeEventListener('clone-cible', this._cible); } catch (e) {} this.desarmerMenu(); this.finAppui(); try { window.removeEventListener('pointerdown', this._suivre, true); } catch (e) {} }
+// --- Le menu du clic droit (Julien, 27.11.2026) : le même dans tout le logiciel (barre, conversation, Journal, À valider). Clic droit, touche Menu ou Maj + F10, appui long sur téléphone.
+// Il s'ouvre au point du clic et se retourne près des bords ; un clic dehors, la molette, Échap ou Tab le ferment ; flèches, Origine, Fin et première lettre au clavier.
+ouvrirMenu(e, titre, items) {
+const ev = e || {};
+if (ev.preventDefault) ev.preventDefault();
+if (ev.stopPropagation) ev.stopPropagation();
+if (ev.type === 'contextmenu' && this._apresAppui && Date.now() - this._apresAppui < 900) return;
+if (ev.type !== 'appui') this.finAppui();
+// pas de séparateur en tête, en fin ni en double
+const liste = (items || []).filter((it, i, l) => !it.sep || (i > 0 && i < l.length - 1 && !l[i - 1].sep));
+if (!liste.length) return;
+const el = ev.currentTarget || null;
+const clavier = ev.type !== 'appui' && !(this._dernierPointeur && Date.now() - this._dernierPointeur < 1500);
+let x = ev.clientX || 0, y = ev.clientY || 0;
+if ((clavier || (!x && !y)) && el && el.getBoundingClientRect) { const r = el.getBoundingClientRect(); x = r.left + Math.min(24, r.width / 2); y = r.bottom - 6; }
+this._menuDe = el; this._n = (this._n || 0) + 1;
+this.setState({ menu: { n: this._n, x, y, titre, items: liste, clavier, sous: -1, sousClavier: false }, menuPret: 0, sousPret: '' });
+this.armerMenu();
+}
+// placé une fois mesuré : au point du clic, retourné vers la gauche ou le haut s'il déborde, toujours dans l'écran
+placerMenu() {
+const mn = this.state.menu, el = this.menuEl;
+if (!mn) { this._place = 0; return; }
+if (!el || this._place === mn.n) return;
+this._place = mn.n;
+try {
+el.style.left = '0px'; el.style.top = '0px';
+const o = el.getBoundingClientRect(), k = el.offsetWidth ? o.width / el.offsetWidth : 1, w = el.offsetWidth, h = el.offsetHeight;
+const c = (el.closest('.ecran') || document.documentElement).getBoundingClientRect();
+const x0 = (c.left - o.left) / k + 8, y0 = (c.top - o.top) / k + 8, x1 = (c.right - o.left) / k - 8, y1 = (c.bottom - o.top) / k - 8;
+const px = (mn.x - o.left) / k, py = (mn.y - o.top) / k;
+let l = px, t = py, ox = 'left', oy = 'top';
+if (l + w > x1) { l = px - w; ox = 'right'; }
+if (t + h > y1) { t = py - h; oy = 'bottom'; }
+l = Math.max(x0, Math.min(l, x1 - w)); t = Math.max(y0, Math.min(t, y1 - h));
+el.style.left = Math.round(l) + 'px'; el.style.top = Math.round(t) + 'px'; el.style.transformOrigin = ox + ' ' + oy;
+} catch (x) {}
+this.setState({ menuPret: mn.n });
+// le focus passe au menu une fois qu'il est visible (un élément encore caché ne le prend pas)
+setTimeout(() => { try { const m = this.state.menu; if (!m || m.n !== mn.n) return; if (mn.clavier) { const b = el.querySelector('button'); if (b) b.focus(); } else el.focus({ preventScroll: true }); } catch (x) {} }, 0);
+}
+// le sous-menu se pose contre le menu, à la hauteur de sa ligne ; à gauche s'il n'a pas la place à droite
+placerSous() {
+const mn = this.state.menu, el = this.sousEl, pe = this.menuEl;
+if (!mn || mn.sous < 0) { this._placeSous = ''; return; }
+if (!el || !pe) return;
+const cle = mn.n + ':' + mn.sous; if (this._placeSous === cle) return; this._placeSous = cle;
+try {
+el.style.left = '0px'; el.style.top = '0px';
+const o = el.getBoundingClientRect(), k = el.offsetWidth ? o.width / el.offsetWidth : 1, w = el.offsetWidth, h = el.offsetHeight;
+const c = (el.closest('.ecran') || document.documentElement).getBoundingClientRect();
+const x0 = (c.left - o.left) / k + 8, y0 = (c.top - o.top) / k + 8, x1 = (c.right - o.left) / k - 8, y1 = (c.bottom - o.top) / k - 8;
+const pr = pe.getBoundingClientRect(), b = pe.querySelector('[data-i="' + mn.sous + '"]'), br = b ? b.getBoundingClientRect() : pr;
+let l = (pr.right - o.left) / k - 4, t = (br.top - o.top) / k - 6, ox = 'left';
+// sur téléphone, il n'y a pas la place à côté : le sous-menu prend la place du menu
+if (this.props.tel) { l = (pr.left - o.left) / k; t = (pr.top - o.top) / k; }
+else if (l + w > x1) { l = (pr.left - o.left) / k - w + 4; ox = 'right'; }
+l = Math.max(x0, Math.min(l, x1 - w)); t = Math.max(y0, Math.min(t, y1 - h));
+el.style.left = Math.round(l) + 'px'; el.style.top = Math.round(t) + 'px'; el.style.transformOrigin = ox + ' top';
+} catch (x) {}
+this.setState({ sousPret: cle });
+setTimeout(() => { try { const m = this.state.menu; if (!m || m.n !== mn.n || m.sous !== mn.sous) return; if (mn.sousClavier) { const b = el.querySelector('button'); if (b) b.focus(); } else if (this.props.tel) el.focus({ preventScroll: true }); } catch (x) {} }, 0);
+}
+armerMenu() {
+if (this._fermeMenu) return;
+const f = (ev) => { const t = ev && ev.target; if (t && t.closest && t.closest('.menu-ctx')) return; this.fermerMenu(false); };
+this._fermeMenu = f;
+try { window.addEventListener('pointerdown', f, true); window.addEventListener('wheel', f, { capture: true, passive: true }); window.addEventListener('resize', f); window.addEventListener('blur', f); } catch (x) {}
+}
+desarmerMenu() {
+const f = this._fermeMenu; if (!f) return; this._fermeMenu = null;
+try { window.removeEventListener('pointerdown', f, true); window.removeEventListener('wheel', f, true); window.removeEventListener('resize', f); window.removeEventListener('blur', f); } catch (x) {}
+}
+fermerMenu(rendre) {
+this.desarmerMenu();
+if (!this.state.menu) return;
+const de = this._menuDe; this._menuDe = null;
+this.setState({ menu: null, menuPret: 0, sousPret: '' });
+if (rendre && de && de.focus) { try { de.focus({ preventScroll: true }); } catch (x) {} }
+}
+ouvrirSous(i, clavier) {
+const mn = this.state.menu; if (!mn) return;
+if (mn.sous === i) { if (clavier) { this._placeSous = ''; this.setState({ menu: { ...mn, sousClavier: true } }); } return; }
+this.setState({ menu: { ...mn, sous: i, sousClavier: !!clavier }, sousPret: '' });
+}
+fermerSous(rendre) {
+const mn = this.state.menu; if (!mn || mn.sous < 0) return;
+const i = mn.sous;
+this.setState({ menu: { ...mn, sous: -1 }, sousPret: '' });
+if (rendre) setTimeout(() => { try { const b = this.menuEl && this.menuEl.querySelector('[data-i="' + i + '"]'); if (b) b.focus(); } catch (x) {} }, 0);
+}
+toucheMenu(e, sous) {
+const pan = e.currentTarget; if (!pan || !pan.querySelectorAll) return;
+const btns = Array.from(pan.querySelectorAll('button')), act = pan.ownerDocument ? pan.ownerDocument.activeElement : null, i = btns.indexOf(act), k = e.key;
+const aller = (j) => { const b = btns[(j + btns.length) % btns.length]; if (b) b.focus(); };
+const stop = () => { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); };
+if (k === 'ArrowDown') { stop(); aller(i < 0 ? 0 : i + 1); }
+else if (k === 'ArrowUp') { stop(); aller(i < 0 ? -1 : i - 1); }
+else if (k === 'Home' || k === 'PageUp') { stop(); aller(0); }
+else if (k === 'End' || k === 'PageDown') { stop(); aller(-1); }
+else if (k === 'ArrowRight' && !sous) { if (act && act.getAttribute && act.getAttribute('aria-haspopup') === 'menu') { stop(); this.ouvrirSous(+act.getAttribute('data-i'), true); } }
+else if (sous && (k === 'ArrowLeft' || k === 'Escape')) { stop(); this.fermerSous(true); }
+else if (k === 'Escape' || k === 'Tab') { stop(); this.fermerMenu(true); }
+else if (k && k.length === 1 && k !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+const c = k.toLowerCase();
+for (let d = 1; d <= btns.length; d++) { const b = btns[(Math.max(i, -1) + d + btns.length) % btns.length]; if (b && (b.textContent || '').trim().toLowerCase().indexOf(c) === 0) { b.focus(); break; } }
+}
+}
+// l'appui long (téléphone, doigt ou stylet) : 480 ms sans bouger ; le clic qui suit le lâcher ne compte pas
+appui(e, ouvrir) {
+if (!e || e.button !== 0) return;
+const tactile = e.pointerType === 'touch' || e.pointerType === 'pen';
+if (!tactile && !this.props.tel) return;
+this.finAppui();
+const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY, a = { fait: false };
+const bloque = (ev) => { if (ev.preventDefault) ev.preventDefault(); if (ev.stopPropagation) ev.stopPropagation(); window.removeEventListener('click', bloque, true); };
+a.fin = () => { const f = a.fait; this.finAppui(); if (f) setTimeout(() => window.removeEventListener('click', bloque, true), 80); };
+a.bouge = (ev) => { if (!a.fait && (Math.abs(ev.clientX - x0) > 8 || Math.abs(ev.clientY - y0) > 8)) this.finAppui(); };
+a.t = setTimeout(() => { a.fait = true; this._apresAppui = Date.now(); try { window.addEventListener('click', bloque, true); if (navigator.vibrate) navigator.vibrate(10); } catch (x) {} ouvrir({ type: 'appui', clientX: x0, clientY: y0, currentTarget: el, button: 2 }); }, 480);
+this._appui = a;
+try { window.addEventListener('pointermove', a.bouge, true); window.addEventListener('pointerup', a.fin, true); window.addEventListener('pointercancel', a.fin, true); } catch (x) {}
+}
+finAppui() {
+const a = this._appui; if (!a) return; this._appui = null; clearTimeout(a.t);
+try { window.removeEventListener('pointermove', a.bouge, true); window.removeEventListener('pointerup', a.fin, true); window.removeEventListener('pointercancel', a.fin, true); } catch (x) {}
+}
+// ce que le gabarit affiche du menu ouvert et de son sous-menu
+valsMenu() {
+const s = this.state, mn = s.menu;
+const rendre = (liste, sous) => liste.map((it, i) => {
+const parent = !sous && !!it.sous, ouvert = parent && !!mn && mn.sous === i;
+return { estSep: !!it.sep, estSimple: !it.sep && !parent, estParent: !it.sep && parent, idx: String(i), lib: it.lib || '',
+classe: [it.rouge ? 'rouge' : '', it.on ? 'on' : '', ouvert ? 'ouvert' : '', it.retour ? 'retour' : ''].filter(Boolean).join(' '),
+aIco: !!it.ico, classeIco: 'ico-m i-' + (it.ico || 'vide'), aImg: !!it.img, img: it.img || '', aOk: !!it.on, ouvertTxt: ouvert ? 'true' : 'false',
+agir: (ev) => { if (it.retour) { this.fermerSous(!!ev && ev.detail === 0); return; } if (parent) { this.ouvrirSous(i, !!ev && ev.detail === 0); return; } this.fermerMenu(!!(mn && mn.clavier)); if (it.faire) it.faire(); },
+survol: (ev) => { const m = this.state.menu; if (sous || !m || this.props.tel || (ev && ev.pointerType === 'touch')) return; if (parent) this.ouvrirSous(i, false); else if (m.sous >= 0) this.fermerSous(false); } };
+});
+const p = mn && mn.sous >= 0 ? mn.items[mn.sous] : null, aSous = !!(p && p.sous), tel = !!this.props.tel;
+return {
+aCtx: !!mn,
+ctx: mn ? { classe: 'menu-ctx' + (s.menuPret === mn.n ? ' pret' : '') + (tel && aSous && s.sousPret === mn.n + ':' + mn.sous ? ' cache' : ''), titre: mn.titre || '', items: rendre(mn.items, false), touche: (e) => this.toucheMenu(e, false), bloquer: (e) => { if (e && e.preventDefault) e.preventDefault(); } } : { classe: 'menu-ctx', titre: '', items: [], touche: () => {}, bloquer: () => {} },
+aCtxSous: aSous,
+ctxSous: aSous ? { classe: 'menu-ctx menu-sous' + (s.sousPret === mn.n + ':' + mn.sous ? ' pret' : ''), titre: p.lib, items: rendre(tel ? [{ lib: p.lib, ico: 'retour', retour: true }, { sep: true }, ...p.sous] : p.sous, true), touche: (e) => this.toucheMenu(e, true) } : { classe: 'menu-ctx menu-sous', titre: '', items: [], touche: () => {} },
+refCtx: (el) => { this.menuEl = el; },
+refCtxSous: (el) => { this.sousEl = el; }
+};
+}
+renderVals() {
+// le premier jour (lot 2) : rien à valider
+const PREMIER = this.props.moment === 'Premier jour';
+const T = { Nilo: '/_blob/31ff97f81f341d6d99edbc88b7e7df53', Mimo: '/_blob/53410c60e737868dd5bf110f37c09737', Lumo: '/_blob/63efee4b62a33c845b12043a39f684b2', Brio: '/_blob/4c52dc5b275dd7f16410ad4c477c2313', Kumo: '/_blob/5dcb78c68190b11b8bb63c91aa0b63ff', Tilo: '/_blob/4646f913e7b7c110ed3eb0ee40d1f4ae', Ouma: '/_blob/5fe141e3db66a45f2a4b775fc78a1c1e', 'Zephi': '/_blob/389f21712b6a87fe5b5ef2d1e635e8fe' };
+const nom = T[this.props.mascotte] ? this.props.mascotte : 'Zephi';
+const s = PREMIER ? { ...this.state, items: [] } : this.state;
+const tel = !!this.props.tel;
+const courant = s.items.find((i) => i.id === s.choisi) || s.items[0] || { titre: '', logo: '', service: '', origine: '', champs: [], texte: '', modifiable: false };
+const deco = (i) => ({ ...i, aImg: !i.sprite, aSprite: !!i.sprite, pos: i.sprite || '', plancher: !!i.plancher });
+// la preuve d'identité au plancher : une clé d'accès ou le code de l'application, valable 10 minutes
+const prouve = s.preuve && Date.now() - s.preuve < 600000;
+const retirer = (id) => {
+const reste = s.items.filter((i) => i.id !== id), garde = id !== courant.id && reste.some((i) => i.id === courant.id);
+this.setState(garde ? { items: reste } : { items: reste, choisi: reste[0] ? reste[0].id : '', ouvert: false, edition: false });
+};
+const validerCarte = (it, el) => { if (this.props.etat === 'Arrêté par MEGGA' || ['Essai épuisé', 'Crédits épuisés', 'Plafond atteint', 'En pause', 'Sans abonnement'].includes(this.props.abonnement)) return; if (it.plancher && !prouve) { let d = ''; try { const r = el.getBoundingClientRect(); d = 'translate(' + Math.round(r.left + r.width / 2 - window.innerWidth / 2) + 'px, ' + Math.round(r.top + r.height / 2 - window.innerHeight / 2) + 'px)'; } catch (x) {} return this.setState({ verif: { id: it.id, voie: ({ 'Ni clé ni application': 'mail', 'Application seule': 'appli' })[this.props.securite] || 'choix', code: '', faux: 0, depart: d } }); } retirer(it.id); };
+// le menu du clic droit d'une carte (27.11.2026) : Valider, Modifier, Refuser, comme ses boutons ; Valider prend le cadenas au plancher
+const menuCarte = (it) => (e) => {
+const el = e && e.currentTarget, items = [];
+if (this.props.etat !== 'Arrêté par MEGGA' && !['Essai épuisé', 'Crédits épuisés', 'Plafond atteint', 'En pause', 'Sans abonnement'].includes(this.props.abonnement)) items.push({ lib: 'Valider', ico: it.plancher ? 'cadenas' : 'valider', faire: () => validerCarte(it, el) });
+if (it.modifiable) items.push({ lib: 'Modifier', ico: 'renommer', faire: () => this.setState({ choisi: it.id, ouvert: true, edition: true, brouillon: it.texte }) });
+items.push({ sep: true }, { lib: 'Refuser', ico: 'refuser', rouge: true, faire: () => retirer(it.id) });
+this.ouvrirMenu(e, it.titre, items);
+};
+let IMGC = ''; try { IMGC = (JSON.parse([['24d0a2bf0e1d497c' + 'c38e82bdaf651f7e', '31ff97f81f341d6d99edbc88b7e7df53'], ['957c3b0d0cd6b923' + '7361762af3a4c548', '53410c60e737868dd5bf110f37c09737'], ['5a58c4ce2bbeceb4' + '68234aec31641065', '63efee4b62a33c845b12043a39f684b2'], ['14f7338191d62d80' + 'b74510a263839627', '4c52dc5b275dd7f16410ad4c477c2313'], ['77e97307f28c49b4' + '4b3742c48d36beea', '5dcb78c68190b11b8bb63c91aa0b63ff'], ['bed8455e72ff3224' + '2d37dd7c38c6e45c', '4646f913e7b7c110ed3eb0ee40d1f4ae'], ['5c7bae1a6625a9a9' + 'ed92556997b384a8', '5fe141e3db66a45f2a4b775fc78a1c1e'], ['90dc9ccc4af6933e' + '8dfb6aabd2ba38e4', '389f21712b6a87fe5b5ef2d1e635e8fe']].reduce((t, [a, b]) => t.split(a).join(b), sessionStorage.getItem('clone-monde') || '{}')) || {}).images?.clone || ''; } catch (e) {}
+return {
+...this.valsMenu(),
+nom, tete: IMGC || T[nom], tel,
+assemble: !!this.props.assemble,
+lienConversation: (this.props.assemble ? '#ecran-Main' : (tel ? 'T-Conversation.dc.html' : 'Main.dc.html')),
+lienValider: (this.props.assemble ? '#ecran-A-valider' : (tel ? 'T-A-valider.dc.html' : 'A-valider.dc.html')),
+lienJournal: (this.props.assemble ? '#ecran-Journal' : (tel ? 'T-Journal.dc.html' : 'Journal.dc.html')),
+lienApprendre: (this.props.assemble ? '#ecran-Apprendre' : (tel ? 'T-Apprendre.dc.html' : 'Apprendre.dc.html')),
+nombre: s.items.length, aNombre: s.items.length > 0, moment: this.props.moment || 'Régulier',
+vide: s.items.length === 0, plein: s.items.length > 0,
+classeValider: 'valider' + (s.ouvert ? ' ouvert' : ''),
+items: s.items.map((i) => ({ ...deco(i), aDelai: i.reste <= 12, delai: 'Plus que ' + i.reste + ' h', cible: 'v-' + i.id, choisi: i.id === courant.id ? 'true' : 'false', classe: 'ligne' + (i.id === courant.id ? ' on' : ''), ouvrir: () => this.setState({ choisi: i.id, ouvert: true, edition: false }), menu: menuCarte(i), appui: (e) => this.appui(e, menuCarte(i)) })),
+courant: deco(courant),
+edition: s.edition, lecture: !s.edition && !!courant.texte, lectureSeule: !s.edition,
+brouillon: s.brouillon,
+ecrire: (e) => this.setState({ brouillon: e.target.value }),
+modifier: () => this.setState({ edition: true, brouillon: courant.texte }),
+annulerEdition: () => this.setState({ edition: false }),
+refuser: () => retirer(courant.id),
+classeBtnValider: 'btn' + (this.props.etat === 'Arrêté par MEGGA' || ['Essai épuisé', 'Crédits épuisés', 'Plafond atteint', 'En pause', 'Sans abonnement'].includes(this.props.abonnement) ? ' eteint' : ''), arreteTxt: this.props.etat === 'Arrêté par MEGGA' || ['Essai épuisé', 'Crédits épuisés', 'Plafond atteint', 'En pause', 'Sans abonnement'].includes(this.props.abonnement) ? 'true' : 'false',
+valider: (e) => validerCarte(courant, e && e.currentTarget),
+aPreuve: !!s.verif,
+preuve: (() => {
+const v = s.verif;
+if (!v) return { style: '', classeEtape: 'c-etape', sous: '', aChoix: false, choix: [], aCode: false, aAutre: false, aRenvoi: false, renvoyer: () => {}, code: '', classeChamp: 'r-champ c-otp', ecrire: () => {}, autre: () => {}, valider: () => {}, fermer: () => {} };
+const cible = s.items.find((i) => i.id === v.id) || courant;
+const finir = () => { const reste = this.state.items.filter((i) => i.id !== v.id), cur = this.state.choisi, garde = cur !== v.id && reste.some((i) => i.id === cur); this.setState({ verif: null, preuve: Date.now(), items: reste, ...(garde ? {} : { choisi: reste[0] ? reste[0].id : '', ouvert: false, edition: false }) }); };
+const enCle = () => !!(this.state.verif && this.state.verif.voie === 'cle');
+const SECU = this.props.securite || 'Clé et application';
+return { style: v.depart ? '--depart: ' + v.depart : '', classeEtape: 'c-etape ' + (v.voie === 'appli' || v.voie === 'mail' ? 'av-b' : 'av-a'), sous: v.voie === 'appli' ? 'Code de votre application' : v.voie === 'mail' ? (v.renvoye ? 'Nouveau code envoyé à ' : 'Code envoyé à ') + 'c•••••@exemple.ch' : cible.titre,
+aChoix: v.voie !== 'appli' && v.voie !== 'mail', aCode: v.voie === 'appli' || v.voie === 'mail',
+choix: [
+{ estCle: true, estAppli: false, avec: SECU === 'Clé et application', classeIco: 'c-meth-ico cle', titre: 'Clé d’accès', sous: 'MacBook Pro de Camille', classe: 'c-meth' + (v.voie === 'cle' ? ' attente' : ''), agir: () => { if (enCle()) return; this.setState({ verif: { ...this.state.verif, voie: 'cle' } }); setTimeout(() => { const w = this.state.verif; if (w && w.id === v.id && w.voie === 'cle') finir(); }, 1200); } },
+{ estCle: false, estAppli: true, avec: SECU !== 'Ni clé ni application', classeIco: 'c-meth-ico appli', titre: 'Application d’authentification', sous: 'Code à 6 chiffres', classe: 'c-meth', agir: () => { if (enCle()) return; this.setState({ verif: { ...this.state.verif, voie: 'appli', code: '', faux: 0 } }); } }
+].filter((x) => x.avec),
+code: v.code, classeChamp: 'r-champ c-otp' + (v.faux ? (v.faux % 2 ? ' faux-a' : ' faux-b') : ''),
+ecrire: (e) => this.setState({ verif: { ...this.state.verif, code: e.target.value } }),
+autre: () => this.setState({ verif: { ...this.state.verif, voie: 'choix', code: '', faux: 0 } }), aAutre: v.voie === 'appli' && SECU === 'Clé et application', aRenvoi: v.voie === 'mail', renvoyer: () => this.setState({ verif: { ...this.state.verif, code: '', faux: 0, renvoye: true } }),
+valider: () => { const w = this.state.verif; if (/^\d{6}$/.test((w.code || '').replace(/\s/g, ''))) return finir(); this.setState({ verif: { ...w, faux: w.faux + 1 } }); },
+fermer: () => { if (enCle()) return; this.setState({ verif: null }); } };
+})(),
+fermer: () => this.setState({ ouvert: false, edition: false }),
+menuOuvert: s.menu ? 'true' : 'false',
+menuVisible: s.menu,
+basculerMenu: () => this.setState({ menu: !s.menu }),
+enPause: s.pause,
+pauseTexte: s.pause ? 'Reprendre' : 'Mettre en pause',
+questionPause: s.pause ? 'Reprendre avec ' + nom + ' ?' : 'Mettre ' + nom + ' en pause ?',
+demanderPause: () => this.setState({ menu: false, pause: !s.pause }),
+confirmer: s.confirmer,
+annuler: () => this.setState({ confirmer: false }),
+confirmerPause: () => this.setState({ confirmer: false, pause: !s.pause })
+};
+}
+}
+</script>
+</body>
+</html>

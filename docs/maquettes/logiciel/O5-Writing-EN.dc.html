@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How do you write, in English</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="onb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#ECEDEF}a:hover{color:#fff}
+</style>
+</helmet>
+<div class="app">
+  <header class="tete"><img class="logo" src="/_blob/c257e17f7f0dc7f8313bb161fdf3a5fd" alt="MEGGA"><div class="avance" role="progressbar" aria-label="Question 5 sur 6" aria-valuemin="1" aria-valuemax="6" aria-valuenow="5"><i style="--de: 66.67%; width: 83.33%"></i></div><div class="o-place"><dc-import name="Outils" hint-size="36px,36px"></dc-import></div></header>
+  <main class="zone">
+    <div class="socle" style="margin-top: 182px">
+      <img class="m m-scene" src="/_blob/ee12293633c5dde388269366525c1652" alt="" style="width: 240px; top: -174px; right: 10px">
+      <form class="carte">
+        <div class="haut"><a class="retour" href="O4-Outils.dc.html" aria-label="Back"><img src="/_blob/2f6ef88fdc02494597c4b5807e2861c3" alt=""></a></div>
+        <h1 class="t">How do you write?</h1>
+        <div class="lbl">Your messages
+          <div class="puces" role="radiogroup" aria-label="Your messages">
+            <sc-for list="{{ longueurs }}" as="p" hint-placeholder-count="2"><button class="{{ p.classe }}" type="button" role="radio" aria-checked="{{ p.coche }}" onClick="{{ p.choisir }}">{{ p.nom }}</button></sc-for>
+          </div>
+        </div>
+        <div class="lbl">Your tone
+          <div class="puces" role="radiogroup" aria-label="Your tone">
+            <sc-for list="{{ tons }}" as="p" hint-placeholder-count="3"><button class="{{ p.classe }}" type="button" role="radio" aria-checked="{{ p.coche }}" onClick="{{ p.choisir }}">{{ p.nom }}</button></sc-for>
+          </div>
+        </div>
+        <label class="lbl">A message you sent
+          <span class="zone-texte court"><textarea>Hi Julie,
+Happy to! I'll send the quote by tomorrow. End of June works.
+Best,
+Camille</textarea></span>
+        </label>
+        <div class="rang actions"><a class="btn2" href="O6-Regles.dc.html">Skip</a><a class="btn" href="O6-Regles.dc.html">Continue</a></div>
+      </form>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { longueur: 'Concise', ton: 'Friendly' }; }
+renderVals() {
+const groupe = (cle, noms) => noms.map((nom) => ({
+nom,
+coche: this.state[cle] === nom ? 'true' : 'false',
+classe: 'puce' + (this.state[cle] === nom ? ' on' : ''),
+choisir: () => this.setState({ [cle]: nom })
+}));
+return {
+longueurs: groupe('longueur', ['Concise', 'Detailed']),
+tons: groupe('ton', ['Friendly', 'Neutral', 'Formal'])
+};
+}
+}
+</script>
+</body>
+</html>

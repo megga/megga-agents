@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Téléphone : votre essai</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+
+
+
+:root{
+  --fond:#121416; --carte:#1E2023; --champ:#27292D; --fenetre:#232528; --champ-fen:#2F3135;
+  --texte:#ECEDEF; --second:#A0A3AA; --discret:#7C7F87;
+  --bleu:#0866FF; --erreur:#FF8E85; --rouge:#E5484D; --voile:rgba(8,9,11,.66);
+  --police:Poppins,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--second);font:400 15px/26px var(--police);-webkit-font-smoothing:antialiased}
+button,input{font-family:inherit}
+a{color:inherit}
+#app{min-height:100%;max-width:430px;margin:0 auto;display:flex;flex-direction:column;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 32px}
+.tete{height:78px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;flex:none}
+.logo{height:22px;width:auto;display:block}
+.rond{width:36px;height:36px;border-radius:50%;background:var(--carte)}
+.zone{margin:auto 0;width:100%;padding-top:24px}
+.socle{position:relative}
+.socle.haut{margin-top:190px}
+.carte{position:relative;background:var(--carte);border-radius:16px;padding:40px 32px 32px;display:flex;flex-direction:column;gap:20px}
+.carte.serre{padding:28px;gap:14px}
+.centre-txt{text-align:center}
+.t{margin:0;font:500 28px/35px var(--police);letter-spacing:-.84px;color:var(--texte);text-wrap:balance}
+.lbl{display:flex;flex-direction:column;gap:8px;font:500 15px var(--police);color:var(--texte)}
+.champ{height:46px;border:0;border-radius:40px;background:var(--champ);padding:0 16px;color:var(--texte);font:400 15px var(--police);outline:none;width:100%}
+.champ::placeholder{color:var(--discret)}
+.champ:focus-visible,.code input:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
+.mdp{position:relative;display:block}
+.mdp .champ{padding-right:48px}
+.oeil{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:40px;background:none;color:var(--second);display:grid;place-items:center;cursor:pointer}
+.oeil:hover{color:var(--texte)}
+.oeil:focus-visible{outline:2px solid var(--texte);outline-offset:0}
+.oeil svg{width:20px;height:20px}
+.code{display:flex;gap:8px}
+.code input{width:100%;min-width:0;height:52px;border:0;border-radius:12px;background:var(--champ);color:var(--texte);font:500 22px var(--police);text-align:center;outline:none}
+.pile{display:flex;flex-direction:column;align-items:center;gap:16px}
+.rang{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.btn,.btn2{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:8px 12px;border:0;border-radius:40px;font:500 14px/17.5px var(--police);white-space:nowrap;text-decoration:none;cursor:pointer}
+.btn{background:var(--bleu);color:#fff}
+.btn2{background:var(--champ);color:var(--texte)}
+.fen .btn2{background:var(--champ-fen)}
+.btn.off{background:var(--champ);color:var(--discret);cursor:default}
+.btn.rouge{background:var(--rouge)}
+.btn2 svg{width:18px;height:18px}
+.btn:focus-visible,.btn2:focus-visible,.lien:focus-visible,.choix:focus-visible{outline:2px solid var(--texte);outline-offset:2px}
+.lien{font:500 14px var(--police);color:var(--texte);text-decoration:none;background:none;border:0;padding:0;cursor:pointer}
+.lien.off{color:var(--discret);cursor:default}
+.err{font:500 14px/20px var(--police);color:var(--erreur);margin:0}
+.info{font:500 14px/20px var(--police);color:var(--texte);margin:0;background:var(--champ);border-radius:12px;padding:12px 16px}
+.envoi{margin:0;font:400 15px/24px var(--police);color:var(--second)}
+.envoi b{color:var(--texte);font-weight:500;word-break:break-all}
+.bas{margin:20px 0 0;text-align:center;font-size:14px}
+.case{display:flex;gap:10px;align-items:flex-start;font:400 14px/20px var(--police);color:var(--texte);cursor:pointer;text-align:left;background:none;border:0;padding:0}
+.case u{text-underline-offset:3px}
+.boite{width:18px;height:18px;border-radius:6px;background:var(--champ);flex:none;margin-top:1px;display:grid;place-items:center}
+.case.on .boite{background:var(--bleu)}
+.boite svg{width:11px;height:11px;color:#fff;display:none}
+.case.on .boite svg{display:block}
+.liste{position:relative}
+.liste-btn{height:46px;border:0;border-radius:40px;background:var(--champ);padding:0 14px 0 16px;color:var(--discret);font:400 15px var(--police);display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;cursor:pointer}
+.liste-btn.rempli{color:var(--texte)}
+.liste-btn svg{width:16px;height:16px;color:var(--second)}
+.liste-menu{position:absolute;z-index:6;left:0;right:0;top:52px;background:var(--fenetre);border-radius:16px;padding:6px;max-height:220px;overflow:auto}
+.liste-menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:10px 12px;color:var(--texte);font:400 15px var(--police);cursor:pointer}
+.liste-menu button:hover{background:var(--champ-fen)}
+.liste-menu{padding:0;max-height:none;overflow:hidden}
+.liste-options{max-height:232px;overflow:auto;padding:6px}
+.liste-options button{display:flex;align-items:center;gap:10px}
+.liste-options button[aria-selected=true]{background:var(--champ-fen)}
+.liste-cherche{display:block;width:100%;height:44px;border:0;border-radius:16px 16px 0 0;background:var(--champ-fen);padding:0 16px;color:var(--texte);font:400 15px var(--police);outline:none}
+.liste-cherche::placeholder{color:var(--discret)}
+.liste-menu.vers-haut{top:auto;bottom:52px;display:flex;flex-direction:column-reverse}
+.vers-haut .liste-cherche{border-radius:0 0 16px 16px}
+.choisi{display:flex;align-items:center;gap:10px;min-width:0}
+.drap{width:20px;height:20px;border-radius:50%;flex:none;background-color:var(--champ-fen);background-size:cover;background-position:center}
+.choix{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;border-radius:16px;background:var(--champ);padding:16px;color:var(--texte);font:500 15px/20px var(--police);text-align:left;cursor:pointer}
+.tag{flex:none;border-radius:40px;background:var(--bleu);padding:4px 10px;font:500 12px/16px var(--police);color:#fff}
+.qr{width:160px;height:160px;border-radius:12px;background:var(--texte);padding:12px;align-self:center}
+.qr svg{width:100%;height:100%;display:block}
+.cle{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--champ);border-radius:40px;padding:5px 5px 5px 16px;font:500 14px var(--police);color:var(--texte);letter-spacing:.5px}
+.cle .btn2{height:32px;background:var(--carte)}
+.codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.codes span{background:var(--champ);border-radius:12px;padding:8px 0;text-align:center;font:500 14px var(--police);color:var(--texte);letter-spacing:.5px}
+.texte{margin:0;font:400 15px/26px var(--police);color:var(--second)}
+.ligne-compte{display:flex;flex-direction:column;gap:8px}
+.ligne-compte button{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;border-radius:14px;background:var(--champ);padding:14px 16px;color:var(--texte);font:500 15px var(--police);cursor:pointer;text-align:left}
+.ligne-compte button.danger{color:var(--erreur)}
+.ligne-compte svg{width:16px;height:16px;color:var(--second)}
+
+.m{position:absolute;z-index:2;height:auto;display:block;pointer-events:none}
+.m-nilo{right:28px;top:-171px;width:170px}
+.m-mimo{left:50%;transform:translateX(-50%);top:-134px;width:220px}
+.m-kumo{right:14px;top:-160px;width:230px}
+.m-zephi{right:12px;top:-154px;width:280px}
+.m-lumo{right:28px;top:-185px;width:170px}
+.m-ouma{position:relative;margin:0 auto;width:170px}
+.m-tilo{position:relative;margin:0 auto -14px;width:200px}
+.m-creation{right:26px;top:-140px;width:112px}
+.socle.haut:has(.m-creation){margin-top:156px}
+.voile{position:fixed;inset:0;z-index:5;background:var(--voile);display:flex;align-items:center;justify-content:center;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.fen{width:100%;max-width:398px;background:var(--fenetre);border-radius:16px;padding:32px;display:flex;flex-direction:column;gap:24px}
+.fen .t{font-size:22px;line-height:27.5px;letter-spacing:-.66px}
+.fen .champ{background:var(--champ-fen)}
+.ecrans{position:fixed;z-index:7;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));height:32px;padding:0 12px;border:0;border-radius:40px;background:var(--fenetre);color:var(--second);font:500 13px var(--police);cursor:pointer}
+.menu-ecrans{position:fixed;z-index:8;inset:0;background:var(--voile);display:flex;justify-content:flex-end}
+.menu-ecrans .feuille{width:min(320px,100%);height:100%;overflow:auto;background:var(--fenetre);padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px))}
+.feuille h3{margin:18px 8px 6px;font:500 12px var(--police);letter-spacing:.06em;text-transform:uppercase;color:var(--discret)}
+.feuille button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px;color:var(--texte);font:400 14px var(--police);cursor:pointer}
+.feuille button:hover,.feuille button.actif{background:var(--champ-fen)}
+
+
+
+:root{--fin:1px}@media (min-resolution:2dppx){:root{--fin:.5px}}@media (min-resolution:3dppx){:root{--fin:.34px}}
+.es-rythme{position:relative;display:grid;grid-template-columns:2fr 3fr;align-self:stretch;padding:4px;border-radius:40px;background:var(--champ)}
+.es-rythme i{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px) * .4);border-radius:40px;background:var(--texte);transition:left .35s cubic-bezier(.34,1.3,.64,1),width .35s cubic-bezier(.34,1.3,.64,1)}
+.es-rythme.an i{left:calc(4px + (100% - 8px) * .4);width:calc((100% - 8px) * .6)}
+.es-rythme button{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;border:0;border-radius:40px;background:none;color:var(--second);font:500 14px var(--police);white-space:nowrap;cursor:pointer;transition:color .25s ease}
+.es-rythme button[aria-checked="true"]{color:var(--fond)}
+.es-remise{padding:2px 7px;border-radius:20px;background:#1F945D;color:#FFFFFF;font:600 11.5px/16px var(--police)}
+.es-offres{display:flex;flex-direction:column;gap:8px}
+.es-offre{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:12px 16px;border:0;border-radius:16px;background:var(--champ);color:var(--texte);text-align:left;cursor:pointer;transition:background .2s ease}
+.es-offre:hover{background:var(--champ-fen)}
+.es-offre.on{background:#37393E}
+.es-nom{flex:1;min-width:0;display:flex;flex-direction:column;font:500 15px/20px var(--police)}
+.es-offre.on .es-nom{font-weight:600}
+.es-nom .v,.es-prix .v{font:400 13px/18px var(--police);color:var(--second)}
+.es-prix{flex:none;display:flex;flex-direction:column;align-items:flex-end;font:500 15px/20px var(--police);font-variant-numeric:tabular-nums}
+.es-coche{flex:none;width:16px;height:16px;color:var(--texte);visibility:hidden}
+.es-offre.on .es-coche{visibility:visible}
+.es-offre:focus-visible,.es-rythme button:focus-visible{outline:2px solid var(--texte);outline-offset:2px}
+.es-recap{display:flex;flex-direction:column;padding:2px 16px;border-radius:16px;background:var(--champ)}
+.es-l{display:flex;justify-content:space-between;gap:16px;padding:11px 0;font:400 15px/22px var(--police);color:var(--second)}
+.es-l+.es-l{box-shadow:inset 0 1px 0 #37393E}
+.es-l b{font-weight:500;color:var(--texte);font-variant-numeric:tabular-nums;text-align:right}
+
+/* Concept B : les trois offres côte à côte, chacune avec son bouton ; le rythme en haut, ou un interrupteur dans chaque offre */
+.ob-zone{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;width:960px;margin:0 auto;padding-bottom:36px}
+.ob-zone .es-rythme{align-self:center;width:360px}
+.ob-offres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%}
+.ob-offre{display:flex;flex-direction:column;padding:22px 22px 24px;border-radius:18px;background:var(--carte);color:var(--texte)}
+.ob-offre.choisie{background:#26282C}
+.ob-haut{font:600 17px/22px var(--police)}
+.ob-prix{margin:8px 0 18px;font:600 26px/30px var(--police);letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.ob-prix .u{display:block;margin-top:3px;font:400 12.5px/16px var(--police);letter-spacing:0;color:var(--second)}
+.ob-an{display:flex;align-items:center;gap:9px;align-self:flex-start;margin:-4px 0 16px;padding:0;border:0;background:none;color:var(--second);font:500 13px/18px var(--police);cursor:pointer}
+.ob-an:hover{color:var(--texte)}
+.ob-inter{position:relative;flex:none;width:32px;height:20px;border-radius:20px;background:#37393E;transition:background .25s ease}
+.ob-inter i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#FFFFFF;transition:transform .3s cubic-bezier(.34,1.3,.64,1)}
+.ob-an[aria-checked="true"] .ob-inter{background:var(--bleu)}
+.ob-an[aria-checked="true"] .ob-inter i{transform:translateX(12px)}
+.ob-an:focus-visible{outline:2px solid var(--texte);outline-offset:3px;border-radius:8px}
+.ob-offre .btn,.ob-offre .btn2{width:100%}
+.ob-titre{display:flex;flex-direction:column;align-items:center;gap:6px}
+.ob-sous{margin:0;font:400 15px/22px var(--police);color:var(--second)}
+.ob-lignes{display:flex;flex-direction:column;gap:8px;margin-top:18px;padding-top:18px;box-shadow:inset 0 var(--fin) 0 #3A3C41}
+.ob-l{display:flex;align-items:flex-start;gap:8px;font:400 13.5px/19px var(--police);color:var(--texte)}
+.ob-l svg{flex:none;width:14px;height:14px;margin-top:2.5px;color:var(--second)}
+.ob-l.non{color:#6B6E75}
+.ob-l.non svg{color:#4A4C52}
+.ob-zone .bas{margin:2px 0 0}
+.ob-zone .case{align-self:center}
+.case:focus-visible{outline:2px solid var(--texte);outline-offset:4px;border-radius:6px}
+.btn2.off{color:var(--discret);cursor:default}
+
+body{margin:0}
+.ecran{position:relative;overflow:hidden;background:#121416}
+.ecran #app{min-height:900px;box-sizing:border-box}
+
+/* Votre essai sur téléphone : le titre, le rythme, puis les offres qui glissent de côté (comme les offres du site) ; l'offre venue du site au premier plan */
+.ob-zone.te-zone{width:auto;margin:0;gap:18px;padding:8px 0 0;justify-content:flex-start;align-items:stretch}
+.te-zone .es-rythme{width:100%}
+.ob-offres.te-offres{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -16px;padding:0 16px 4px;width:auto;scrollbar-width:none;scroll-padding:0 16px}
+.te-offres::-webkit-scrollbar{display:none}
+.te-offres .ob-offre{flex:0 0 calc(100% - 40px);scroll-snap-align:start}
+.te-zone .bas{margin:0}
+
+.compagnon,.m2{display:none}
+#app{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+body{margin:0}
+.ecran{position:relative;overflow:hidden;background:#121416}
+.ecran #app{min-height:844px;box-sizing:border-box}
+a.btn,a.btn2,a.lien{text-decoration:none;cursor:pointer}
+
+</style>
+</helmet>
+<div class="ecran" style="width: 390px; height: 844px;">
+<div id="app"><div class="tete"><img class="logo" src="/_blob/65557a2814416767a8f936860702f186" alt="MEGGA"></div><div class="ob-zone te-zone">
+   <div class="ob-titre"><h2 class="t centre-txt">{{ titre }}</h2><sc-if value="{{ essai }}" hint-placeholder-val="{{ true }}"><p class="ob-sous">0 CHF pendant 14 jours</p></sc-if></div>
+   <sc-if value="{{ rythmeHaut }}" hint-placeholder-val="{{ true }}"><div class="{{ classeRythme }}" role="radiogroup" aria-label="Rythme de paiement"><i></i><button type="button" role="radio" aria-checked="{{ moisTxt }}" onClick="{{ auMois }}">Au mois</button><button type="button" role="radio" aria-checked="{{ anTxt }}" onClick="{{ aLAnnee }}">À l’année<span class="es-remise">2 mois offerts</span></button></div></sc-if>
+   <sc-if value="{{ aCase }}" hint-placeholder-val="{{ false }}"><button class="{{ classeCase }}" type="button" role="checkbox" aria-checked="{{ caseTxt }}" onClick="{{ basculerCase }}"><span class="boite"><svg viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></span><span>Je demande que le service commence tout de suite.</span></button></sc-if>
+   <div class="ob-offres te-offres">
+     <sc-for list="{{ offresB }}" as="o" hint-placeholder-count="3"><section class="{{ o.classe }}" aria-label="{{ o.nom }}"><span class="ob-haut">{{ o.nom }}</span><span class="ob-prix">{{ o.prix }}<span class="u">{{ o.unite }}</span></span><sc-if value="{{ o.aInter }}" hint-placeholder-val="{{ false }}"><button class="ob-an" type="button" role="switch" aria-checked="{{ o.anTxt }}" onClick="{{ o.basculerAn }}"><span class="ob-inter"><i></i></span>À l’année<span class="es-remise">2 mois offerts</span></button></sc-if><a class="{{ o.classeBtn }}" href="{{ lien }}" onClick="{{ continuer }}">{{ o.bouton }}</a><span class="ob-lignes"><sc-for list="{{ o.lignes }}" as="x" hint-placeholder-count="5"><span class="{{ x.classe }}"><sc-if value="{{ x.oui }}" hint-placeholder-val="{{ true }}"><svg viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if><sc-if value="{{ x.non }}" hint-placeholder-val="{{ false }}"><svg viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M432 256c0 17.7-14.3 32-32 32H48c-17.7 0-32-14.3-32-32s14.3-32 32-32h352c17.7 0 32 14.3 32 32"/></svg></sc-if>{{ x.texte }}</span></sc-for></span></section></sc-for>
+   </div>
+   <p class="bas"><a class="lien" href="Deconnexion.dc.html">Se déconnecter</a></p>
+</div></div>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}, "cas": {"editor": "enum", "options": ["Premier essai", "Sans essai, en Suisse", "Sans essai, dans l&#39;UE"], "default": "Premier essai", "section": "Essai"}, "offre": {"editor": "enum", "options": ["Plus", "Pro", "Ultra"], "default": "Plus", "section": "Offre venue du site"}}'>
+class Component extends DCLogic {
+// l'offre venue du site au premier plan des offres qui glissent
+componentDidMount() { setTimeout(() => { try { const l = document.querySelector('.te-offres'); const c = l && l.querySelector('.choisie'); if (l && c) l.scrollLeft = c.offsetLeft - l.offsetLeft - 16; } catch (e) {} }, 60); }
+constructor(p) { super(p); this.state = { offre: null, an: false, anPar: {}, ue: false }; }
+renderVals() {
+// Décision H du lot 3 (Julien, 01.12.2026) : la lecture des mails à l'onboarding quitte les offres tant que le moteur ne la règle pas par offre.
+const OFF = [['Plus', 20, 199, '400 crédits par mois', 'Environ 20 h rendues', '1 tâche à la fois', '12 mois de mails lus', false, 'Support par e-mail'], ['Pro', 100, 990, '2 000 crédits par mois', 'Environ 100 h rendues', '3 tâches à la fois', 'Tout l\'historique lu', true, 'Support prioritaire'], ['Ultra', 200, 1990, '4 500 crédits par mois', 'Environ 225 h rendues', '10 tâches à la fois', 'Tout l\'historique lu', true, 'Support dédié']];
+const nb = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const choisie = this.state.offre || this.props.offre || 'Plus';
+const an = this.state.an;
+const o = OFF.find((x) => x[0] === choisie) || OFF[0];
+const prix = (x) => nb(an ? x[2] : x[1]) + ' CHF';
+const rythme = { classeRythme: 'es-rythme' + (an ? ' an' : ''), moisTxt: an ? 'false' : 'true', anTxt: an ? 'true' : 'false', auMois: () => this.setState({ an: false }), aLAnnee: () => this.setState({ an: true }) };
+const lignesA = (x) => [{ texte: x[3], oui: true }, { texte: x[4], oui: true }, { texte: x[5], oui: true }, { texte: 'Réflexion approfondie', oui: x[7] }, { texte: x[8], oui: true }].map((l) => ({ texte: l.texte, oui: l.oui, non: !l.oui, classe: 'ob-l' + (l.oui ? '' : ' non') }));
+const offresA = OFF.map((x) => ({ nom: x[0], credits: x[3], prix: prix(x), classe: 'es-offre' + (x[0] === o[0] ? ' on' : ''), coche: x[0] === o[0] ? 'true' : 'false', choisir: () => this.setState({ offre: x[0] }) }));
+const pm = (v) => Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ',');
+// le rythme : un choix en haut pour les trois offres, ou un interrupteur dans chaque offre (comme Linear)
+const parOffre = false;
+// le cas (conditions § 9 et 10) : le premier essai ; sans essai (déjà utilisé), en Suisse ; sans essai dans l'UE, la case « tout de suite » d'abord
+const cas = this.props.cas || 'Premier essai', essai = cas === 'Premier essai', ue = cas.indexOf('UE') > -1, DEV = ue ? '€' : 'CHF';
+const pret = essai || !ue || this.state.ue;
+const anDe = (x) => parOffre ? !!this.state.anPar[x[0]] : an;
+return { ...rythme, rythmeHaut: !parOffre, titre: essai ? 'Votre essai' : 'Votre offre', essai,
+aCase: !essai && ue, classeCase: 'case' + (this.state.ue ? ' on' : ''), caseTxt: this.state.ue ? 'true' : 'false', basculerCase: () => this.setState({ ue: !this.state.ue }),
+lien: pret ? 'T1-Clone.dc.html' : '#', continuer: (e) => { if (!pret && e && e.preventDefault) e.preventDefault(); },
+offresB: OFF.map((x) => { const a = anDe(x); return { nom: x[0], prix: (a ? pm(x[2] / 12) : nb(x[1])) + ' ' + DEV, unite: a ? 'par mois, ' + nb(x[2]) + ' ' + DEV + ' par an' : 'par mois', lignes: lignesA(x),
+classe: 'ob-offre' + (x[0] === o[0] ? ' choisie' : ''), classeBtn: (x[0] === o[0] ? 'btn' : 'btn2') + (pret ? '' : ' off'), bouton: (essai ? 'Essayer ' : 'Choisir ') + x[0],
+aInter: parOffre, anTxt: a ? 'true' : 'false', basculerAn: () => this.setState({ anPar: { ...this.state.anPar, [x[0]]: !this.state.anPar[x[0]] } }) }; })
+};
+}
+}
+</script>
+</body>
+</html>
