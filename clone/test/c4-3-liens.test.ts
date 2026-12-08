@@ -201,6 +201,11 @@ describe("les liens écrits autrement", () => {
 
   it("le chemin, la requête et le fragment gardent leur casse ; seul l'hôte est mis en minuscules", async () => {
     expect(formeLien("https://Pirate.EXAMPLE/AbC?D=Xy#Z")).toBe("pirate.example/AbC?D=Xy#Z");
+    // La ponctuation et les barres finales sont ôtées, guillemet fermant et chevron compris ; le reste du lien est gardé.
+    expect(formeLien("https://a.co/x\u00BB>.,;:!?)]}")).toBe("a.co/x");
+    expect(formeLien("https://a.co/x///")).toBe("a.co/x");
+    expect(formeLien("https://a.co/x.y")).toBe("a.co/x.y");
+    expect(liens("Voir (https://a.co/x).")).toEqual(["a.co/x"]);
     expect(formeLien("pirate.example./a")).toBe("pirate.example/a");
     const { titulaire } = await inscrire("liens-casse@exemple.fr");
     const inconnus = await dans(titulaire, (m) =>
@@ -370,7 +375,7 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
     expect(liens("Voir www.exemple.fr\n\tMerci")).toEqual(["exemple.fr"]);
   });
 
-  it("de longs textes hostiles se lisent en un passage", () => {
+  it("de longs textes hostiles se lisent en un passage", { timeout: 300_000 }, () => {
     const formes = [
       "www.", "https:", "https://", "https://a\n", "a\n.", "a.", "a@", "x@a.", "&#", "\\", "%2e", "a\u0332.", "a.b/",
       "www.a\n!", "https:a\n.", "https://a.co\n@", "https:// @a.co\n", "https://a'@", "https:\n", "https://[", "https://a.co:\n",
@@ -379,17 +384,45 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
       ("www." + "\u0301".repeat(1500) + ".").repeat(63) + "q/", ("www." + "0".repeat(1500) + ".").repeat(63) + "q/",
       "https://x|", "https:https://a.co/?", "&sol;@a.co/", "https://a.co/?x\ny", "https://com#\n",
     ];
-    for (const f of formes) {
-      const t = f.repeat(Math.ceil(100_000 / f.length));
+    // La durée d'une machine de CI varie trop pour un plafond serré : on compare k copies et 4k copies. Une lecture
+    // linéaire prend environ quatre fois plus, une lecture quadratique seize fois plus. k part de 25 Ko et double tant
+    // que le petit texte se lit en moins de 20 ms (et que le grand reste sous 400 Ko). Le petit texte est lu quatre
+    // fois dans la même mesure : les deux mesures font alors le même travail pour une lecture linéaire, et une machine
+    // chargée les interrompt autant l'une que l'autre. Le plafond large reste.
+    const lecture = (t: string, fois = 1) => {
       const debut = performance.now();
-      liens(t, true);
-      expect([f, performance.now() - debut < 250]).toEqual([f, true]);
-    }
+      for (let i = 0; i < fois; i++) liens(t, true);
+      return (performance.now() - debut) / fois;
+    };
+    const lineaire = (nom: string, tete: string, motif: string, queue = "") => {
+      const texte = (k: number) => tete + motif.repeat(k) + queue;
+      let k = Math.max(1, Math.ceil((25_000 - tete.length) / motif.length));
+      while (Math.min(lecture(texte(k)), lecture(texte(k))) < 20 && texte(8 * k).length <= 400_000) k *= 2;
+      const petitTexte = texte(k);
+      const grandTexte = texte(4 * k);
+      // Au moins trois passes ; d'autres, vingt au plus, tant que la comparaison échoue : un cœur lent ou une machine
+      // chargée ralentit une mesure, jamais ne l'accélère : une lecture quadratique reste au-dessus du seuil dès que le
+      // petit texte est mesuré une fois sans à-coup.
+      let petit = Infinity;
+      let grand = Infinity;
+      const bon = () => grand < 5000 && grand < 8 * Math.max(petit, 10);
+      for (let i = 0; i < 20; i++) {
+        petit = Math.min(petit, lecture(petitTexte, 4));
+        grand = Math.min(grand, lecture(grandTexte));
+        if (grand > 5000 || (i >= 2 && bon())) break;
+      }
+      const mesure = [nom, Math.round(petit * 10) / 10, Math.round(grand * 10) / 10];
+      expect([...mesure, bon()]).toEqual([...mesure, true]);
+    };
+    for (const f of formes) lineaire(JSON.stringify(f).slice(0, 40), "", f);
     // Un seul début de lien suivi d'un très long hôte ou d'un très long port, coupés à chaque caractère.
-    for (const t of ["https://" + ".\n".repeat(50_000), "https://" + "a\n".repeat(50_000), "https://a" + ":\n".repeat(50_000)]) {
-      const debut = performance.now();
-      liens(t, true);
-      expect([t.slice(0, 12), performance.now() - debut < 250]).toEqual([t.slice(0, 12), true]);
+    for (const [debut, motif] of [["https://", ".\n"], ["https://", "a\n"], ["https://a", ":\n"]]) {
+      lineaire(`un seul ${JSON.stringify(debut)} puis ${JSON.stringify(motif)}`, debut, motif);
+    }
+    // Un seul lien suivi d'une très longue ponctuation, puis d'une lettre : la ponctuation finale se rogne en un passage,
+    // quel que soit le moteur d'expressions qui fait tourner le clone.
+    for (const [debut, motif] of [["https://a.co/", "."], ["https://a.co/", "/"], ["https://a.co/", ","], ["https://a", "."]]) {
+      lineaire(`un seul ${JSON.stringify(debut)} puis ${JSON.stringify(motif)} et une lettre`, debut, motif, "x");
     }
   });
 });
