@@ -498,8 +498,81 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
       lire(s, p, separateur, colle ? 1 : http ? 0 : 4, colle ? mot[s] : s, s + deux + 1, true);
     }
   }
+  destinations();
   return vus;
+
+  /**
+   * Les destinations, une passe à part. Un début de lien qui suit « ) », « ( », « , », « ] » ou « | » (des blancs entre
+   * deux ou non) est aussi lu comme la destination d'un lien Markdown ou d'un « url() » de CSS : jusqu'à la première « ) »
+   * sans sa « ( », au plus jusqu'au premier arrêt et jusqu'au début suivant de cette sorte. Même dans un lien déjà relevé :
+   * « [a](https://atelier.fr/devis)[b](https://autre.example/x) » mène aussi à autre.example, ce que le lien entier, lu
+   * comme le parseur, ne montre pas.
+   *
+   * Ce qui en sort s'ajoute aux autres lectures, qui gardent le lien entier : une destination ne fait jamais passer pour
+   * connu ce qui ne l'était pas. Linéaire : chaque destination s'arrête où commence la suivante.
+   */
+  function destinations() {
+    // Chaque début de cette sorte : le caractère qui le précède, son hôte, ses séparateurs.
+    const avant: number[] = [];
+    const hotes: number[] = [];
+    const seps: Int32Array[] = [];
+    DEBUT.lastIndex = 0;
+    for (let m = DEBUT.exec(t); m; m = DEBUT.exec(t)) {
+      const s = m.index;
+      DEBUT.lastIndex = s + 1;
+      const g = m.groups ?? {};
+      const origine = g.www !== undefined || g.barres !== undefined || mot[s] < 0 ? s : mot[s];
+      const d = precedent[origine];
+      if (d < 0 || !AVANT_DESTINATION.includes(t[d])) continue;
+      let p = s + m[0].length;
+      let sep = separateur;
+      if (g.www !== undefined) p = s;
+      else if (g.barres !== undefined) p = barre[p];
+      else if (g.autre !== undefined) {
+        const nom = mot[s] < 0 ? "" : sans(mot[s], s).toLowerCase().replace(/^[^a-z]+/, "");
+        if (SPECIAUX.has(nom)) p = barre[p];
+        else if (t[plein[p]] === "/") continue;
+        else sep = separateurAutre;
+      }
+      avant.push(d);
+      hotes.push(p);
+      seps.push(sep);
+    }
+    if (!hotes.length) return;
+
+    // La première « ) » sans sa « ( » après chaque place : là où la profondeur cumulée retombe sous celle de la place.
+    const profondeur = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) profondeur[i + 1] = profondeur[i] + (t[i] === "(" ? 1 : t[i] === ")" ? -1 : 0);
+    const premiere = new Int32Array(2 * n + 3).fill(-1);
+    const ferme = new Int32Array(n + 1);
+    for (let k = n; k >= 0; k--) {
+      const j = premiere[profondeur[k] + n];
+      ferme[k] = j < 0 ? n : j - 1;
+      premiere[profondeur[k] + n + 1] = k;
+    }
+
+    for (let i = 0; i < hotes.length; i++) {
+      const p = hotes[i];
+      const sep = seps[i];
+      const fin = Math.max(p, Math.min(arret[p], ferme[p], i + 1 < avant.length ? avant[i + 1] : n));
+      const autorite = Math.min(sep[p], fin);
+      const a = autorite > p ? arobase[autorite - 1] : -1;
+      const h = hote(a >= p ? a + 1 : p, autorite, autorite === fin);
+      if (h === null || !atteint(`https://${h}`)) continue;
+      // Le chemin s'arrête à la première coupure ; la suite recollée compte selon la règle de la troisième lecture.
+      let jusque = fin;
+      const b = coupure[autorite];
+      if (autorite < fin && b < fin) {
+        vus.push(`https://${h}${borne(autorite, b)}`);
+        if (question[autorite] > b && signe[b - 1] >= fin) jusque = b;
+      }
+      vus.push(`https://${h}${borne(autorite, jusque)}`);
+    }
+  }
 }
+
+/** Ce qui, juste avant un début de lien, en fait une destination : la fin d'un lien Markdown, une liste CSS, un tableau. */
+const AVANT_DESTINATION = ")(,]|";
 
 /** Un lien trouvé sans protocole ni « www. » : son domaine de premier niveau n'est pas une extension de fichier. */
 const pasUnFichier = (brut: string) => /^(?:https?:|www\.)/i.test(brut) || !EXTENSIONS.has(premierNiveau(brut));

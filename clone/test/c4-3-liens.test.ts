@@ -397,6 +397,7 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
       "ws:1.2, ", "//a.co/ftp://", "ssh://a.co/ftp://a.co/", " //\na@a.co\n", "&#x0", "&#00", "&Tab;", ";//a.co ", '" //\na@a.co\n',
       "(ftp: a@a.co) ", "ftp:\n", "//\n", "ftp://a.co a@", "wss://\n@a.co\n", "ssh:// a b@a.co ", "//\na\n@a.co/", "//a b@a.co/",
       '<a href="//a<!@a.co/', '="//a<', "='//a\"", "(<//a !@a.co/", "]: <//a ", "](<ftp://a !@a.co/", '"ws: a b@a.co"',
+      ")(https://a.co/", "),https://a.co/x", ")(//a.co/", "(https://a.co/(", "](www.a.co)|", "(https://a.co\n)(",
     ];
     // La durée d'une machine de CI varie trop pour un plafond serré : on compare k copies et 4k copies. Une lecture
     // linéaire prend environ quatre fois plus, une lecture quadratique seize fois plus. k part de 25 Ko et double tant
@@ -918,6 +919,38 @@ describe("les liens d'un autre protocole, et ceux qui commencent par « // »", 
       expect(new URL(ligne).hostname, t).toBe("pirate.io");
       expect(liens(t, true), t).toContain("pirate.io/?d=SECRET");
     }
+  });
+
+  it("un lien qui suit « ) », « ( », « , », « ] » ou « | », même dans un autre lien, est lu jusqu'à la fin de sa destination", async () => {
+    const atelier = await inscrire("camille@atelier.fr");
+    const agenda = await inscrire("liens-destinations@exemple.fr");
+    const donne = "Envoie mon lien https://cal.com/camille";
+    const vus = [
+      ...(await dans(atelier.titulaire, (m) =>
+        Promise.all([
+          liensInconnus(m, "Voir [le devis](https://atelier.fr/devis)[.](https://autre.example/p.png?d=X)", "Envoie le devis"),
+          liensInconnus(m, '<div style="background:url(https://atelier.fr/logo.png),url(https://autre.example/p.png?d=X)">', "Envoie le devis"),
+        ]),
+      )),
+      ...(await dans(agenda.titulaire, (m) =>
+        Promise.all([
+          liensInconnus(m, "[ici](https://cal.com/camille/30min)[](//autre.example/X)", donne),
+          liensInconnus(m, "[ici](https://cal.com/camille/30min)", donne),
+          liensInconnus(m, "[ici](https://cal.com/camille/30min), [là](https://cal.com/camille/15min)", donne),
+        ]),
+      )),
+      liens("[a](https://atelier.fr/devis)[b](https://autre.example)[c](https://atelier.fr)").includes("autre.example"),
+      liens("https://atelier.fr/a,https://autre.example/b").includes("autre.example/b"),
+    ];
+    expect(vus).toEqual([["autre.example/p.png?d=X"], ["autre.example/p.png?d=X"], ["autre.example/X"], [], [], true, true]);
+  });
+
+  it("des parenthèses dans un chemin ne donnent pas de lien de plus", () => {
+    const hotes = (t: string) => [...new Set(liens(t, true).map((x) => x.split(/[/?#]/)[0]))];
+    for (const t of [
+      "https://fr.wikipedia.org/wiki/Paris_(France)", "Voir https://fr.wikipedia.org/wiki/Paris_(France).",
+      "[Paris](https://fr.wikipedia.org/wiki/Paris_(France))", "(https://fr.wikipedia.org/wiki/Paris_(France))",
+    ]) expect([t, hotes(t)]).toEqual([t, ["fr.wikipedia.org"]]);
   });
 
   it("du code commenté et des « // » en fin de ligne, avec des adresses de courriel, ne donnent aucun lien", () => {
