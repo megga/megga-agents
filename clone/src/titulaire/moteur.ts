@@ -16,9 +16,10 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
+import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
 import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
 import { etape } from "./trace";
@@ -123,6 +124,8 @@ export interface EtatBoucle {
   maison: boolean;
   recherches?: number;
   trouves?: string[];
+  /** Les noms lus avec leurs identifiants dans les lectures tierces de la tâche (sous-lot 26.6, noms-vus.ts). */
+  vus?: NomsFiges;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -385,6 +388,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   if (chercheOutil) offerts.push(chercheOutil);
   // Les outils trouvés par la recherche, dans cette tâche et ses reprises : ils restent offerts (son fil les appelle).
   const trouves = new Set<string>();
+  // Les noms vus dans ses lectures tierces (sous-lot 26.6), reprises comprises : pour l'aperçu de ses propositions seulement.
+  const vus = depuisEtat(t.reprise?.vus);
   const offrir = (o: DefOutil) => {
     if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
   };
@@ -649,7 +654,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
           }
       }
       const ici = offerts;
-      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop);
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop, vus);
       actions.push(r.action);
       // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
       noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
@@ -703,7 +708,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}) };
+  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}), ...(vus.size ? { vus: versEtat(vus) } : {}) };
   return {
     reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),
@@ -734,6 +739,7 @@ export async function executerOutil(
   aLuTiers = false,
   proposer?: string,
   stop?: () => boolean,
+  vus?: NomsVus,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -909,6 +915,14 @@ export async function executerOutil(
       const contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
+      // Les noms lus avec leurs identifiants (sous-lot 26.6) : relevés par programme, gardés dans la tâche ; le modèle ne
+      // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.
+      if (vus && service)
+        try {
+          relever(vus, service, a.nom, contenu);
+        } catch {
+          // Rien : l'aperçu sera sans ces noms.
+        }
       return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
       await incertaine(x, genre, resume);
@@ -957,11 +971,16 @@ export async function executerOutil(
     ];
     const motif: Motif = motifs.find(([oui]) => oui)?.[1] ?? "reglage";
     // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
-    const entree = await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree");
+    const fige = await figer(m, a.nom, e);
+    const entree = await m.c(JSON.stringify(fige), "a_valider:entree");
+    // Les noms que l'aperçu d'un appel tiers montrera à côté de ses arguments (sous-lot 26.6) : seulement les paires du même
+    // service que ses arguments nomment, chiffrées avec la proposition.
+    const paires = tiers && vus && service ? pairesPour(vus, service, aEnvoyer(m, a.nom, fige)?.arguments ?? {}, a.nom) : [];
+    const noms = paires.length ? await m.c(JSON.stringify(paires), "a_valider:noms") : null;
     // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
     if (stop?.()) return arreteIci(a.nom);
     m.sql(
-      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif, noms_c) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
@@ -971,6 +990,7 @@ export async function executerOutil(
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
       motif,
+      noms,
     );
     const id = m.dernier();
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });

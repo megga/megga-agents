@@ -476,10 +476,10 @@ describe("la migration 26 → 27", () => {
     expect(MIGRATIONS[27]).toEqual(["ALTER TABLE routines ADD COLUMN titre_c TEXT"]);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(27);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "27" }]);
+    expect(VERSION_SCHEMA).toBe(28);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "28" }]);
     const apres = await toutDechiffre(titulaire);
-    expect({ ...apres, reglages: apres.reglages.replace(/^27$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^26$/m, ""), routines_proposees: "" });
+    expect({ ...apres, reglages: apres.reglages.replace(/^28$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^26$/m, ""), routines_proposees: "" });
     expect((await appel("/routines", jeton)).corps).toMatchObject([{ titre: null, consigne: "Bonjour." }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'routines_proposees_conversation'")).toEqual([{ n: 1 }]);
     // Le clone propose ensuite comme un neuf.

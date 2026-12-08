@@ -173,6 +173,27 @@ describe("les déclencheurs", () => {
     );
     expect(await reprises(titulaire)).toMatchObject([{ etat: "faite", nombre: 1 }]);
   });
+
+  it("une clé collée : la demande qui posait la carte de l'application à clé reprend", async () => {
+    const { jeton, titulaire } = await inscrire("reprise-cle@exemple.fr");
+    // Brevo, une application à clé (sous-lot 26.4) qu'aucun serveur du catalogue ne cache : sa clé vérifiée par le faux Brevo.
+    const r = await message(jeton, suite([["proposer_connexion", { service: "k-brevo" }]]));
+    expect(r.cartes).toMatchObject([{ genre: "connexion", service: "k-brevo", parCle: true }]);
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "attend" }]);
+    // Une clé refusée ne branche rien : la demande attend encore.
+    expect((await appel("/applications/cle", jeton, { application: "brevo", cle: { secret_text: "xkeysib-mauvaise-cle-1" } })).statut).toBe(400);
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "attend" }]);
+    expect((await appel("/applications/cle", jeton, { application: "brevo", cle: { secret_text: "xkeysib-cle-essai-brevo1" } })).statut).toBe(201);
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "prete", declencheur: "connexion" }]);
+    await viderJournaux();
+    await jouer(titulaire, "reprise");
+    const appels = await appelsModele();
+    expect(appels).toHaveLength(1);
+    expect(dernierTexte(appels[0].corps)).toBe(
+      "MEGGA: The user has now connected: k-brevo. Continue the request from there with what you already have: do not redo what is done, do not read again what you already read, and do not ask again for what was declined.",
+    );
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "faite", nombre: 1 }]);
+  });
 });
 
 describe("les bornes", () => {
@@ -643,7 +664,7 @@ describe("la migration 20 → 21", () => {
     });
   const tout = async (titulaire: string) => {
     const { reprises: _r, etapes: _e, ...t } = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^2[0-7]$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^2[0-8]$/m, "") };
   };
 
   it("un clone au schéma 20, migré, garde ses données ; ses tâches d'avant n'ont pas de trace ; la reprise marche ensuite", async () => {
@@ -655,7 +676,7 @@ describe("la migration 20 → 21", () => {
     await reveiller(titulaire);
     await reveiller(titulaire);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
-    expect(VERSION_SCHEMA).toBe(27);
+    expect(VERSION_SCHEMA).toBe(28);
     expect(await tout(titulaire)).toEqual({ ...donnees });
     expect(await lignes(titulaire, "SELECT parent, trace FROM taches")).toEqual([{ parent: null, trace: null }]);
 

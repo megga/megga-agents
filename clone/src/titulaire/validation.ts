@@ -12,6 +12,7 @@ import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
 import { apresDecision } from "./reprise";
 import { aEnvoyer, estTiers } from "./tiers";
+import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
 export const LOT_APRES = 5;
@@ -28,7 +29,12 @@ export type Apercu =
   | { outil: "etiqueter_mail"; mail: MailVu; etiquette: string }
   | { outil: "modifier_evenement"; evenement: EvenementVu; titre?: string; debut?: string; fin?: string }
   | { outil: "repondre_invitation"; evenement: EvenementVu; reponse: string }
-  | { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> }
+  /**
+   * Un appel tiers : ses arguments exacts, ce qui partira ; noms (sous-lot 26.6, noms-vus.ts) : pour un argument dont la
+   * valeur est un identifiant lu dans le même service par la même tâche, le nom lu avec lui (pour un tableau, un nom par
+   * élément, null sans nom).
+   */
+  | { outil: string; serveur: string; nom: string; arguments: Record<string, unknown>; noms?: Noms }
   | { outil: string };
 
 export type CauseLisible =
@@ -226,19 +232,36 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
 /** Une proposition peut-elle partir en lot : son motif est un réglage du titulaire, et son genre est sûr. */
 export const enLot = (m: Magasin, v: { domaine: string; genre: string; motif: string | null }) => v.motif === ("reglage" satisfies Motif) && sur(m, v.domaine, v.genre);
 
+/** Les paires gardées avec une proposition (sous-lot 26.6) ; aucune si elles ne se lisent pas. */
+async function nomsDe(m: Magasin, c: string | null): Promise<Vu[]> {
+  if (!c) return [];
+  try {
+    return pairesRelues(JSON.parse(await m.d(c, "a_valider:noms")));
+  } catch {
+    return [];
+  }
+}
+
+/** L'aperçu d'un appel tiers, avec les noms de ses arguments tels qu'ils sont (le titulaire voit ce qui partira). */
+function avecNoms(a: Apercu, paires: Vu[]): Apercu {
+  if (!paires.length || !("arguments" in a)) return a;
+  const noms = nommer(paires, a.arguments, a.outil);
+  return noms ? { ...a, noms } : a;
+}
+
 /** La file : les propositions qui attendent encore (une proposition échue n'y est plus, même avant son alarme). */
 export async function attente(m: Magasin) {
   const annu = await annuaire(m);
   const surs = new Map<string, boolean>();
   const l = [];
-  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number }>(
+  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' AND expire_le > ? ORDER BY id",
     Date.now(),
   )) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil }));
+    const apercuLu = avecNoms(await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
     l.push({
       id: v.id,
       domaine: v.domaine,
@@ -326,9 +349,9 @@ export async function expirerEchues(m: Magasin): Promise<number> {
   return n;
 }
 
-/** Close une proposition : son état, et son entrée vidée (ce qui est parti reste au journal, chiffré). */
+/** Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). */
 export function clore(m: Magasin, id: number, etat: string): void {
-  m.sql("UPDATE a_valider SET etat = ?, entree_c = '' WHERE id = ?", etat, id);
+  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL WHERE id = ?", etat, id);
 }
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */

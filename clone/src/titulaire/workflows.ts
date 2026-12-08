@@ -75,6 +75,7 @@ import { droitsDeLAgent, servicePermis } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, type ResultatTache, texteDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
+import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
@@ -150,6 +151,11 @@ interface Etat {
   racine?: string;
   /** La demande qui l'a lancé restait sur les modèles maison (niveau strict, ou route maison) : ses rédactions aussi. */
   strict?: true;
+  /**
+   * Les noms lus avec leurs identifiants dans les lectures tierces du workflow (sous-lot 26.6, noms-vus.ts) : pour l'aperçu
+   * de ses propositions seulement. Absent : aucun.
+   */
+  vus?: NomsFiges;
 }
 
 /**
@@ -414,7 +420,9 @@ async function pourBase(m: Magasin, etat: Etat): Promise<string> {
   const resultats = vide<Resultat>();
   for (const [k, r] of Object.entries(etat.resultats)) resultats[k] = r.t && (r.boite || connue) ? { v: null, efface: true } : r;
   const sansEntree = !etat.parLeTitulaire && (marques || connue);
-  return JSON.stringify({ ...etat, resultats, ...(sansEntree ? { entree: {}, entreeEffacee: true } : {}) });
+  // Les noms vus viennent d'un contenu lu : retirés comme lui ; la suite propose sans noms.
+  const { vus: _vus, ...reste } = etat;
+  return JSON.stringify({ ...reste, resultats, ...(sansEntree ? { entree: {}, entreeEffacee: true } : {}) });
 }
 
 /** L'état écrit après une étape, seulement si le workflow est toujours en cours (sinon, il a été clos entre-temps). */
@@ -920,10 +928,13 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   if (avecPieces && !Object.hasOwn(args, CLE_PIECES)) throw new Echec("pièces jointes hors du schéma de l'outil", "pieces_sans_outil");
   // Pas lancé par le titulaire : toute action est proposée, avec la raison d'une routine (routines.ts). L'arrêt du titulaire
   // est relu par le sas juste avant que l'action ne parte.
+  // Les noms vus dans ses lectures tierces (sous-lot 26.6), gardés dans son état d'une étape à l'autre, pause comprise.
+  const vus = depuisEtat(etat.vus);
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], etat.lu, !!etat.luTiers,
-    avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat),
+    avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus,
   );
+  if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
   // La réponse d'un outil tiers (une lecture faite, une action faite seule, un refus de son serveur) est un contenu reçu :
   // plus rien ne part seul, et plus aucun outil tiers n'agit seul, comme dans la boucle de l'agent (moteur.ts).

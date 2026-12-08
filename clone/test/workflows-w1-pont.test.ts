@@ -259,6 +259,34 @@ describe("le pont dans l'instance", () => {
     });
   });
 
+  it("les noms vus (sous-lot 26.6) : gardés dans l'état chiffré d'une étape à l'autre, ils nomment la proposition qui suit", async () => {
+    await env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: 1, affaires: true }) });
+    onTestFinished(async () => void (await env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: 1, affaires: false }) })));
+    const t = await inscrire("w1-noms-vus@exemple.fr");
+    expect((await appel("/outils", t.jeton, { id: "essai" })).corps).toEqual({ outils: 5 });
+    await viderJournaux();
+    const AFFAIRE = "documents_notes__creer_affaire";
+    ajouterGeste(AFFAIRE, {
+      genre: "engager",
+      entree: { type: "object", properties: { pipeline_id: { type: "string" } }, required: ["pipeline_id"] },
+      applications: { essai: { outil: "creer_affaire", champs: { pipeline_id: "pipeline_id" } } },
+    });
+    const pipeline = { type: "mapping", id: "pipeline", mapConfig: JSON.stringify({ pipeline_id: { const: "123" } }) };
+    await avec(graphe("noms-vus", [avant(), geste("notes"), pipeline, geste("affaire", AFFAIRE)]), async (id) => {
+      const r = await lancer(t.titulaire, id, { courriel: "julie@exemple.fr", sujet: "Notes" });
+      expect(r.etat).toBe("en_pause");
+      expect(await trace(t.titulaire, r.id)).toEqual(["outil:essai:lire:lu", "outil:essai:engager:proposer"]);
+      const [p] = await propositions(t.titulaire, r.id);
+      expect(p).toMatchObject({ outil: "t_essai__creer_affaire", etat: "en_attente" });
+      const [item] = (await appel("/a-valider", t.jeton)).corps as Json[];
+      expect(item.apercu).toMatchObject({ arguments: { pipeline_id: "123" }, noms: { pipeline_id: "Ventes Genève" } });
+      // Dans l'état chiffré du workflow en pause, jamais en clair dans la ligne.
+      expect(JSON.stringify(await lignes(t.titulaire, "SELECT * FROM workflows WHERE id = ?", r.id))).not.toContain("Ventes");
+      const lu = await dans(t.titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT etat_c FROM workflows WHERE id = ?", r.id)[0].etat_c, `workflows:etat:${r.id}`)));
+      expect(lu.vus).toEqual([["essai", [["pipelin", "123", "Ventes Genève"]]]]);
+    });
+  });
+
   it("après une lecture tierce, une seconde lecture tierce n'agit plus seule : elle est proposée", async () => {
     const { titulaire } = await brancheEssai("w1-deux-lectures@exemple.fr");
     await avec(graphe("deux-lectures", [avant(), geste("notes"), avant("entre"), geste("encore")]), async (id) => {
