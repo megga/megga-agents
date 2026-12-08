@@ -252,7 +252,6 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
       }),
       { id: AUTRE },
     );
-    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts.
     // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts ; les deux points de W5 du comptable.
     expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual(
       [AUTRE, ID, "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.point-paiements"].sort(),

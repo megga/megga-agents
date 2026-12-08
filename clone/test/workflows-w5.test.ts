@@ -8,13 +8,13 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { GESTES, gesteDe, GestesInvalides, LECTURES_DECLAREES, lectureDeclaree, lecturesDeclareesValides, lireGestes } from "../commun/gestes";
+import { GESTES, gesteDe, GestesInvalides, LECTURES_DECLAREES, lectureDeclaree, lecturesDeclareesValides, lireGeste, lireGestes } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { contientSecret } from "../src/titulaire/secrets";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { borneLisible } from "../relais/src/composio";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -71,7 +71,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "point-paiements",
     specialiste: "finance-bookkeeper-controller",
     slug: "stripe",
-    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 100 } },
+    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 25 } },
     lu: "F-0042",
   },
   {
@@ -85,7 +85,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "revue-pipeline",
     specialiste: "sales-pipeline-analyst",
     slug: "hubspot",
-    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 100, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
+    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 25, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
     // Le nom de l'affaire arrive pseudonymisé ([PERSONNE_1]) dans la consigne, comme tout nom lu ; le montant, tel quel.
     lu: "12000",
   },
@@ -93,14 +93,15 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "synthese-demandes",
     specialiste: "customer-success-manager",
     slug: "zendesk",
-    lecture: { outil: "ZENDESK_SEARCH_ZENDESK", args: { query: "type:ticket created>7days", per_page: 100, sort_by: "created_at" } },
+    lecture: { outil: "ZENDESK_SEARCH_ZENDESK", args: { query: "type:ticket created>7days", per_page: 25, sort_by: "created_at" } },
     lu: "Livraison en retard",
   },
   {
     nom: "tableau-visites-semaine",
     specialiste: "support-analytics-reporter",
     slug: "google_analytics",
-    entree: { propriete: "properties/123456" },
+    // Le titulaire tape le numéro seul ; le pont pose « properties/ » devant.
+    entree: { propriete: "123456" },
     lecture: {
       outil: "GOOGLE_ANALYTICS_RUN_REPORT",
       args: {
@@ -124,7 +125,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "point-avancement",
     specialiste: "project-manager-senior",
     slug: "linear",
-    lecture: { outil: "LINEAR_LIST_LINEAR_ISSUES", args: { first: 100, include_transitions: false } },
+    lecture: { outil: "LINEAR_LIST_LINEAR_ISSUES", args: { first: 25, include_transitions: false } },
     lu: "Refaire la vitrine",
   },
 ];
@@ -160,6 +161,26 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
     expect(JSON.stringify(table)).not.toMatch(/PAYMENT_INTENT|STRIPE_LIST_CHARGES|STRIPE_SEARCH_CHARGES|DISPUTES|SEARCH_CONSOLE|LIST_ACCOUNT_SUMMARIES/);
     // Aucune date calculée : des périodes relatives écrites par MEGGA.
     expect(JSON.stringify(table)).not.toMatch(/horloge|\d{4}-\d{2}-\d{2}/);
+  });
+
+  it("toute entrée Stripe ou Linear de la table est un geste « lire » : aucun paiement ni aucune écriture de projet", () => {
+    const g = lireGestes(table);
+    const vus = [...g.entries()].filter(([, x]) => Object.keys(x.applications).some((a) => /^(stripe|linear)(?:$|[^a-z0-9])/.test(a)));
+    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", "gestion_projet__tickets"]);
+    for (const [n, x] of vus) expect(x.genre, n).toBe("lire");
+  });
+
+  it("un préfixe de MEGGA : sur le chemin d'un champ du geste seulement, des lettres puis « / »", () => {
+    const geste = (prefixes: unknown, x: Json = {}) => () =>
+      lireGeste("analytique__essai", {
+        genre: "lire",
+        entree: { type: "object", properties: { propriete: { type: "string" }, ...x.props }, required: ["propriete"] },
+        applications: { google_analytics: { outil: "GOOGLE_ANALYTICS_RUN_REPORT", champs: { propriete: "property", ...x.champs }, prefixes, ...x.app } },
+      });
+    expect(geste({ property: "properties/" })).not.toThrow();
+    for (const p of [{}, { autre: "properties/" }, { property: "../" }, { property: "properties" }, { property: "Properties/" }, { property: "https://x/" }, { property: 1 }, []])
+      expect(geste(p), JSON.stringify(p)).toThrow(GestesInvalides);
+    expect(geste({ property: "properties/" }, { app: { entiers: ["property"] } })).toThrow(GestesInvalides);
   });
 
   it("un point de W5 ne fait qu'une lecture tierce : une deuxième serait proposée, puis perdue à la pause", () => {
@@ -245,32 +266,48 @@ describe("les sept points dans l'interprète", () => {
 });
 
 describe("les bornes des sept points", () => {
-  /** Valider ce qui attend avant le mail (une lecture proposée), jusqu'au mail. */
-  async function jusquAuMail(jeton: string, titulaire: string, id: string) {
-    for (let i = 0; i < 6; i++) {
-      const p = (await propositions(titulaire, id)).filter((x) => x.etat === "en_attente");
-      if (p.length === 0 || p[0].outil === "envoyer_mail") return p[0];
-      await decider(jeton, titulaire, p[0].id as number, "oui");
-    }
-    throw new Error("le mail n'arrive pas");
-  }
-
   it("un client_secret dans une facture lue n'atteint ni la consigne ni le mail", async () => {
     await regler({ w3: { secretFacture: true } });
     const { jeton, titulaire } = await titulaireAvec("w5-secret@exemple.fr", "stripe");
     const r = await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" });
-    const mail = await jusquAuMail(jeton, titulaire, r.id);
     expect((await executions()).map((x) => x.outil)).toEqual(["STRIPE_LIST_INVOICES"]);
     for (const c of await consignes()) expect(c).not.toMatch(/_secret_|client_secret/);
-    if (mail) expect(JSON.stringify(await entreeProposee(titulaire, mail.id as number))).not.toMatch(/_secret_|client_secret/);
+    const props = await propositions(titulaire, r.id);
+    expect(props.map((x) => x.outil)).toEqual(["envoyer_mail"]);
+    expect(JSON.stringify(await entreeProposee(titulaire, props[0].id as number))).not.toMatch(/_secret_|client_secret/);
+    await decider(jeton, titulaire, props[0].id as number, "oui");
+    expect((await etat(titulaire, r.id)).etat).toBe("finie");
+  });
+
+  const VISITES = "support-analytics-reporter.tableau-visites-semaine";
+  it("la propriété Analytics : le numéro tapé, ou déjà préfixé, part seul derrière « properties/ »", async () => {
+    for (const [i, propriete] of ["123456", "properties/987"].entries()) {
+      await viderJournaux();
+      const { titulaire } = await titulaireAvec(`w5-ga-tape-${i}@exemple.fr`, "google_analytics");
+      const r = await lancer(titulaire, VISITES, { sujet: "Le point", propriete });
+      expect((await executions()).map((x) => x.args.property), propriete).toEqual([propriete.startsWith("properties/") ? propriete : `properties/${propriete}`]);
+      expect((await propositions(titulaire, r.id)).map((x) => x.outil), propriete).toEqual(["envoyer_mail"]);
+    }
   });
 
   it("la propriété Analytics que le titulaire n'a pas tapée (tirée de son dossier par le modèle) : le rapport est proposé, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w5-ga-dossier@exemple.fr", "google_analytics");
-    const r = await lancer(titulaire, "support-analytics-reporter.tableau-visites-semaine", { sujet: "Le point", propriete: "properties/123456" }, true, ["sujet"]);
+    const r = await lancer(titulaire, VISITES, { sujet: "Le point", propriete: "123456" }, true, ["sujet"]);
     expect(await executions()).toEqual([]);
     expect((await etat(titulaire, r.id)).etat).toBe("en_pause");
     expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-google_analytics__GOOGLE_ANALYTICS_RUN_REPORT"]);
+  });
+
+  it("une propriété qui n'est pas un numéro : le workflow échoue avant la lecture, rien ne part ni n'est proposé", async () => {
+    const { titulaire } = await titulaireAvec("w5-ga-forme@exemple.fr", "google_analytics");
+    const formes = ["12a", "../x", "properties/../1", "properties/", "accounts/1", "1".repeat(21), " 123", "１２３"];
+    for (const propriete of formes) {
+      const r = await lancer(titulaire, VISITES, { sujet: "Le point", propriete });
+      expect((await etat(titulaire, r.id)).etat, propriete).toBe("echec");
+      expect(await propositions(titulaire, r.id), propriete).toEqual([]);
+    }
+    expect(await executions()).toEqual([]);
+    expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_pont_entree'")).toEqual([{ valeur: formes.length }]);
   });
 
   it("sans propriété, le tableau des visites n'est pas lancé", async () => {
@@ -311,5 +348,29 @@ describe("les bornes des sept points", () => {
     expect(await executions()).toEqual([]);
     expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 1, attend: 1 });
     expect(await propositions(titulaire, r.id)).toEqual([{ id: 1, outil: "t_c-stripe__STRIPE_LIST_INVOICES", motif: "routine", etat: "en_attente" }]);
+  });
+});
+
+describe("la coupure du relais : jamais sans le dire", () => {
+  it("une réponse courte passe telle quelle ; une longue devient un JSON valide, marqué « tronque », de 20 000 signes au plus", () => {
+    expect(borneLisible('{"a":1}')).toBe('{"a":1}');
+    const juste = "x".repeat(20_000);
+    expect(borneLisible(juste)).toBe(juste);
+    for (const long of [
+      JSON.stringify({ data: Array.from({ length: 3000 }, (_, i) => ({ id: i, nom: `Facture ${i}` })) }),
+      JSON.stringify({ q: '"\\'.repeat(9000) }),
+      JSON.stringify({ e: "😀".repeat(12_000) }),
+    ]) {
+      const t = borneLisible(long);
+      expect(t.length).toBeLessThanOrEqual(20_000);
+      const x = JSON.parse(t) as Json;
+      expect(Object.keys(x)).toEqual(["tronque", "debut"]);
+      expect(x.tronque).toBe(true);
+      expect(long.startsWith(x.debut)).toBe(true);
+      expect(x.debut.length).toBeGreaterThan(9000);
+      // Jamais une moitié de paire de substitution au bout.
+      expect(/[\uD800-\uDBFF]$/.test(x.debut)).toBe(false);
+    }
+    expect(borneLisible("y".repeat(50), 40)).toBe(JSON.stringify({ tronque: true, debut: "y".repeat(13) }));
   });
 });

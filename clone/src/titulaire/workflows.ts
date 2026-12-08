@@ -60,7 +60,7 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES } from "../../commun/gestes";
+import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES, NUMERO_PREFIXE } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -1112,6 +1112,13 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
     if (c.entiers?.includes(vers)) {
       if (typeof v !== "string" || !/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = Number(v);
+    }
+    // Un numéro derrière un préfixe de MEGGA (« prefixes », W5) : des chiffres, ou déjà préfixé ; sinon l'étape échoue.
+    const pre = c.prefixes && Object.hasOwn(c.prefixes, vers) ? c.prefixes[vers] : undefined;
+    if (pre !== undefined) {
+      const n = typeof v === "string" && v.startsWith(pre) ? v.slice(pre.length) : v;
+      if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) throw new Echec("entrée du geste invalide", "pont_entree");
+      v = pre + n;
     }
     poser(vers, v);
     chemins.push(vers);

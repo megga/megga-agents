@@ -47,6 +47,11 @@ export const TEXTE_LIBRE_OUTIL: readonly string[] = [
 const NOM_TIERS_MAX = 64;
 const nomTiersMax = (application: string, outil: string) => `t_c-${application}__${outil}`.length <= NOM_TIERS_MAX;
 
+/** Un préfixe écrit par MEGGA devant un numéro (« properties/ ») : des lettres minuscules, puis une barre oblique. */
+const PREFIXE = /^[a-z]{1,32}\/$/;
+/** Le numéro reçu pour un champ préfixé : des chiffres seuls, au plus 20. */
+export const NUMERO_PREFIXE = /^\d{1,20}$/;
+
 export type GenreGeste = "lire" | "engager";
 export type Scalaire = string | number | boolean;
 export interface Correspondance {
@@ -62,6 +67,11 @@ export interface Correspondance {
   constantes?: Record<string, Scalaire>;
   /** Les chemins qui reçoivent un entier écrit en chiffres (« 1234 » → 1234) : une autre chaîne fait échouer l'étape. */
   entiers?: string[];
+  /**
+   * Chemin → préfixe écrit par MEGGA (W5, « properties/ ») : le champ reçoit un numéro écrit en chiffres (au plus 20), posé
+   * derrière le préfixe ; le numéro déjà préfixé passe tel quel ; toute autre chaîne fait échouer l'étape.
+   */
+  prefixes?: Record<string, string>;
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
 }
@@ -221,7 +231,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
     // Un nom que l'instance couperait : l'outil serait introuvable, refusé ici plutôt qu'à la première étape.
     if (!nomTiersMax(app, c.outil as string)) refus(`${app} : nom d'outil trop long`);
@@ -262,6 +272,18 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       // Une chaîne de chiffres du geste, jamais un texte libre ni une valeur lue : un identifiant écrit en chiffres.
       if (!de || properties[de].type !== "string" || TEXTE_LIBRE.includes(de) || lusGeste.includes(de)) refus(`${app} : entier « ${String(ch)} » invalide`);
     }
+    const prefixes = vide<string>();
+    if (c.prefixes !== undefined) {
+      if (!objet(c.prefixes) || !Object.keys(c.prefixes).length) refus(`${app} : préfixes invalides`);
+      for (const [ch, pre] of Object.entries(c.prefixes as Record<string, unknown>)) {
+        const de = Object.keys(vers).find((k) => vers[k] === ch);
+        // Un numéro du geste, ni texte libre, ni valeur lue, ni entier ; un préfixe de lettres suivi d'une barre oblique.
+        if (!de || properties[de].type !== "string" || TEXTE_LIBRE.includes(de) || lusGeste.includes(de) || ((entiers as unknown[] | undefined) ?? []).includes(ch))
+          refus(`${app} : préfixe « ${ch} » invalide`);
+        if (typeof pre !== "string" || !PREFIXE.test(pre)) refus(`${app} : préfixe « ${ch} » invalide`);
+        prefixes[ch] = pre as string;
+      }
+    }
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
@@ -292,6 +314,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(libresOutil.length ? { libres: [...libresOutil] } : {}),
       ...(Object.keys(constantes).length ? { constantes } : {}),
       ...(entiers !== undefined ? { entiers: [...(entiers as string[])] } : {}),
+      ...(Object.keys(prefixes).length ? { prefixes } : {}),
       ...(Object.keys(identite).length ? { identite } : {}),
     };
   }
