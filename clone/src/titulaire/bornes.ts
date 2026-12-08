@@ -16,13 +16,13 @@ import { estDomaine } from "./domaines";
 import type { Magasin } from "./magasin";
 
 /**
- * Une étiquette d'hôte (le parseur d'URL accepte « _ »), le domaine de premier niveau (des lettres, ou sa forme ASCII
- * « xn--… »), et ce qui ne doit pas précéder un hôte : une lettre, un chiffre, « _ », « - », un « @ » (une adresse de
- * courriel), ou une étiquette suivie d'un point.
+ * Une étiquette d'hôte (des lettres avec leurs signes combinants, comme en devanagari ou en thaï ; le parseur d'URL accepte
+ * aussi « _ »), le domaine de premier niveau (des lettres, ou sa forme ASCII « xn--… »), et ce qui ne doit pas précéder un
+ * hôte : une lettre, un signe, un chiffre, « _ », « - », un « @ » (une adresse de courriel), ou une étiquette suivie d'un point.
  */
-const ETIQUETTE = String.raw`[\p{L}\p{N}_-]+`;
-const FIN = String.raw`(?:xn--[a-z0-9-]+|\p{L}{2,})`;
-const AVANT = String.raw`(?<![@\p{L}\p{N}_-])(?<![\p{L}\p{N}_-]\.)`;
+const ETIQUETTE = String.raw`[\p{L}\p{M}\p{N}_-]+`;
+const FIN = String.raw`(?:xn--[a-z0-9-]+|[\p{L}\p{M}]{2,})`;
+const AVANT = String.raw`(?<![@\p{L}\p{M}\p{N}_-])(?<![\p{L}\p{M}\p{N}_-]\.)`;
 /** Un hôte : un nom, une adresse IPv4, une adresse IPv6 entre crochets. */
 const HOTE = String.raw`(?:${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])`;
 /** Ce qui suit un hôte dans un lien : un point final permis, un port (même vide, comme le lit le parseur d'URL). */
@@ -37,7 +37,7 @@ const SUITE = String.raw`[^\s<>"'${"`"}]`;
  * (« exemple.fr ») n'en est pas un ici : trop de noms de fichiers lui ressemblent.
  */
 const LIEN = new RegExp(
-  String.raw`\bhttps?:\/*${SUITE}+|\bwww\.${SUITE}+|${AVANT}${HOTE}${APRES}[/?#]${SUITE}*|(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@${HOTE}${APRES}[/?#][^\s<>"'${"`"}@]+(?!${SUITE})`,
+  String.raw`\bhttps?:\/*${SUITE}+|\bwww\.${SUITE}+|${AVANT}${HOTE}${APRES}[/?#]${SUITE}*|(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+@${HOTE}${APRES}[/?#][^\s<>"'${"`"}@]+(?!${SUITE})`,
   "giu",
 );
 
@@ -48,7 +48,7 @@ const LIEN = new RegExp(
  * adresse de courriel ni à la suite d'un mot.
  */
 const HOTE_SEUL = new RegExp(
-  String.raw`${AVANT}${ETIQUETTE}\.${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}\.?(?::\d{1,5})?(?![\p{L}\p{N}_@/?#-]|\.[\p{L}\p{N}_])`,
+  String.raw`${AVANT}${ETIQUETTE}\.${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}\.?(?::\d{1,5})?(?![\p{L}\p{M}\p{N}_@/?#-]|\.[\p{L}\p{M}\p{N}_])`,
   "giu",
 );
 
@@ -74,18 +74,34 @@ function premierNiveau(brut: string): string {
 }
 
 /**
+ * Un lien lu par le parseur d'URL, null s'il ne le lit pas. canParse d'abord : un échec de lecture coûte une exception dans
+ * le moteur des Workers, et un texte hostile peut en provoquer une à chaque début de lien.
+ */
+const analyse = (x: string): URL | null => (URL.canParse(x) ? new URL(x) : null);
+
+/**
  * La forme comparée d'un lien : sans protocole, sans « www. », l'hôte en minuscules et sans point final, le port, le
  * chemin, la requête et le fragment gardés tels quels, sans ponctuation finale ni barre finale. null si ce n'est pas un lien
  * lisible.
  */
 export function formeLien(brut: string): string | null {
-  const t = brut.replace(/[.,;:!?)\]}»>]+$/u, "");
-  let u: URL;
-  try {
-    u = new URL(/^https?:/i.test(t) ? t : `https://${t}`);
-  } catch {
-    return null;
-  }
+  let t = brut.replace(/[.,;:!?)\]}»>]+$/u, "");
+  // Le « ] » qui ferme une adresse IPv6 reste (« https://[2606:4700::1111]. »).
+  if (t.lastIndexOf("[") > t.lastIndexOf("]") && brut.indexOf("]", t.length) >= 0) t = brut.slice(0, brut.indexOf("]", t.length) + 1);
+  const u = analyse(/^https?:/i.test(t) ? t : `https://${t}`);
+  if (!u) return null;
+  return forme(u);
+}
+
+/**
+ * Un hôte en 0.x.x.x (« http:80 », un port écrit sans barres, que le parseur lit 0.0.0.80) ne mène à aucun serveur au
+ * dehors, sauf 0.0.0.0, qui mène à la machine elle-même. Une adresse IPv4 écrite en un seul nombre (« https:16843009 ») en
+ * est une : elle reste un lien.
+ */
+const enZero = (hote: string) => hote !== "0.0.0.0" && /^0\.\d+\.\d+\.\d+$/.test(hote);
+
+function forme(u: URL): string | null {
+  if (enZero(u.hostname)) return null;
   // Un hôte sans point, « www. » ôté, n'est pas un lien (« devis/2024 », « www.pirate »), sauf une adresse IPv6, entre crochets.
   const nom = u.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
   if (!nom.includes(".") && !nom.startsWith("[")) return null;
@@ -102,12 +118,13 @@ const INVISIBLES = /(?![\t\n\v\f\r\u0085])[\p{Cf}\p{Cc}\p{Variation_Selector}\u0
 
 /**
  * Les entités HTML qu'un lecteur de mail affiche comme leur caractère : numériques (décimales, hexadécimales, le point-virgule
- * final facultatif, comme le lit un navigateur) et les nommées qui écrivent un lien (« https&colon;//pirate&period;example »).
+ * final facultatif, comme le lit un navigateur) et les nommées qui écrivent un lien (« https&colon;//pirate&period;example »)
+ * ou l'arrêtent (« &lt; », « &quot; »).
  */
-const ENTITES = /&#(?:[xX]([0-9a-fA-F]{1,6})|(\d{1,7}));?|&(amp|colon|period|sol|bsol|quest|equals|num|lowbar|percnt|commat|plus|comma|semi|hyphen|dash|nbsp);?/g;
+const ENTITES = /&#(?:[xX]([0-9a-fA-F]{1,6})|(\d{1,7}));?|&(amp|colon|period|sol|bsol|quest|equals|num|lowbar|percnt|commat|plus|comma|semi|hyphen|dash|nbsp|lt|gt|quot|apos);?/g;
 const NOMMEES: Record<string, string> = {
   amp: "&", colon: ":", period: ".", sol: "/", bsol: "\\", quest: "?", equals: "=", num: "#", lowbar: "_", percnt: "%",
-  commat: "@", plus: "+", comma: ",", semi: ";", hyphen: "-", dash: "-", nbsp: " ",
+  commat: "@", plus: "+", comma: ",", semi: ";", hyphen: "-", dash: "-", nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'",
 };
 function sansEntites(t: string): string {
   return t.replace(ENTITES, (x, hexa?: string, decimal?: string, nom?: string) => {
@@ -134,35 +151,188 @@ const suivant = (t: string, i: number) => (i + 1 < t.length ? String.fromCodePoi
  * Le texte tel qu'un lecteur le voit : les entités HTML décodées, sans caractère invisible, les points d'autres écritures
  * ramenés à « . » (en première lecture, hors d'une phrase en chinois, japonais ou coréen), puis en NFKC (lettres, barres et
  * points pleine largeur ramenés aux leurs), et, comme le fait le parseur d'URL dans un hôte, la barre inverse lue comme « / »
- * et le point encodé (« %2E ») comme « . ».
+ * et le point encodé (« %2E ») comme « . ». Sauf dans un chemin de fichier de Windows (« C:\\Users\\moi\\docs.fr\\rapport.pdf ») :
+ * un navigateur n'y lit pas une adresse web. Un chemin réseau (« \\\\serveur\\partage ») reste lu : dans un lien, il mène à cet
+ * hôte. Une lettre qui suit une tabulation ou une fin de ligne n'ouvre pas un chemin de Windows : le parseur d'URL efface la
+ * coupure et la lit dans ce qui précède. La troisième lecture (parcours) ne cherche aucun chemin de Windows.
+ *
+ * Le texte brut (brut) n'a ni entité décodée, ni NFKC, ni point d'une autre écriture ramené : c'est ce que lit le parseur
+ * d'URL quand le texte lui est donné tel quel, et une entité ou un caractère pleine largeur peut y déplacer l'hôte
+ * (« https://atelier.fr&sol;@pirate.example/ » mène à pirate.example).
  */
-function lisible(texte: string, tousLesPoints = false): string {
-  const t = sansEntites(texte.replace(INVISIBLES, "")).replace(INVISIBLES, "");
-  const p = tousLesPoints
-    ? t.replace(POINTS, ".").replace(/\uFF1F/gu, " ")
-    : t.replace(POINTS, (_p, i: number, u: string) => (ASIATIQUE.test(suivant(u, i)) ? "\u3002" : "."));
-  return p.normalize("NFKC").replaceAll("\\", "/").replace(/%2e/gi, ".");
+const LECTEUR = new RegExp(String.raw`(?<!${SUITE}|[\t\n\r])[a-z]:\\${SUITE}*`, "giu");
+
+type Lecture = { tousLesPoints?: boolean; lecteur?: boolean; brut?: boolean };
+
+function lisible(texte: string, { tousLesPoints = false, lecteur = true, brut = false }: Lecture = {}): string {
+  let p = texte.replace(INVISIBLES, "");
+  if (!brut) {
+    const t = sansEntites(p).replace(INVISIBLES, "");
+    p = (tousLesPoints
+      ? t.replace(POINTS, ".").replace(/\uFF1F/gu, " ")
+      : t.replace(POINTS, (_p, i: number, u: string) => (ASIATIQUE.test(suivant(u, i)) ? "\u3002" : "."))
+    ).normalize("NFKC");
+  }
+  if (lecteur) p = p.replace(LECTEUR, (x) => x.replaceAll("\\", "|"));
+  return p.replaceAll("\\", "/").replace(/%2e/gi, ".");
 }
 
 /**
- * Les tabulations, retours à la ligne et retours chariot qu'efface le parseur d'URL (« https://pirate\t.example/ » mène à
- * pirate.example). La troisième lecture les retire dans un lien écrit avec un protocole ou en « www. », là où ils coupent
- * l'hôte : collés à un point entre deux étiquettes, ou entre une étiquette et le chemin ou la requête qui la suivent. Une fin
- * de phrase après un lien s'y recolle aussi (« https://exemple.fr.\nMerci ») : cette lecture ne garde donc qu'un lien sur un
- * vrai domaine de premier niveau. Hors d'un lien, une fin de ligne reste une fin de ligne (« Info.\nNet. »).
+ * Les tabulations, retours à la ligne et retours chariot, qu'efface le parseur d'URL : « https://pirate\t.example/ » mène à
+ * pirate.example. La troisième lecture part de chaque début de lien (un protocole, qui peut lui-même être coupé, ou
+ * « www. ») et lit ce qu'atteindrait le parseur : tout ce qui suit jusqu'au premier blanc, guillemet, « < » ou « > »,
+ * tabulations et fins de ligne effacées. L'hôte est celui qui suit le dernier « @ » avant le premier « / », « ? » ou « # »,
+ * et compte toujours, s'il a un point et finit sur un vrai domaine de premier niveau, ou s'il est une adresse IP
+ * (« https://exemple.fr\nMerci » : « frmerci » n'est pas un domaine ; « https://exemple.fr.\nBest » mène bien à
+ * exemple.fr.best). Le chemin s'arrête à la première coupure, et le chemin recollé compte aussi si la ligne porte déjà une
+ * requête ou un fragment, si la suite porte une requête, un fragment ou « .. », ou si une ligne recollée commence par « / »,
+ * « ? », « # », « & », « = », « % » ou « ; » : un lien sans requête qui finit une ligne ne devient pas un lien de plus
+ * (« https://cal.com/camille.\nMerci »).
+ *
+ * Le parseur prend aussi pour identifiant tout ce qui précède un « @ » avant le premier « / », « ? » ou « # », blancs et
+ * guillemets compris : l'hôte qui suit un tel « @ » est relevé, jusqu'à « / », « ? », « # », un blanc ou la fin.
+ *
+ * Linéaire : un passage pour les tables, chaque début de lien lu une fois, un début qui tombe dans un lien déjà relevé n'est
+ * pas relu (ce qu'il atteindrait est dans ce lien, relevé en entier), un même hôte n'est lu qu'une fois, un hôte trop long
+ * pour un nom de domaine n'est pas lu, et un chemin recollé est tronqué au-delà de LONGUEUR. Un début dans un lien que le
+ * parseur ne lit pas, ou qui ne mène à aucun serveur, est lu.
  */
-const COUPURES = /(?<=[\p{L}\p{N}_-])[\t\n\r]+(?=\.[\p{L}\p{N}_-]|[/?][^\s])|(?<=[\p{L}\p{N}_-]\.)[\t\n\r]+(?=[\p{L}\p{N}_-])/gu;
-const COUPE = new RegExp(String.raw`\b(?:https?:|www\.)${SUITE}*(?:[\t\n\r]+${SUITE}+)+`, "giu");
-const recoller = (t: string) => t.replace(COUPE, (x) => x.replace(COUPURES, ""));
+const DEBUT = /(?<![\p{L}\p{M}\p{N}_-])(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p[\t\n\r]*(?:s[\t\n\r]*)?:[\t\n\r/]*|www\.)/giu;
+const COUPURES = /[\t\n\r]/g;
+/** Ce qui arrête un lien dans un texte : un blanc (hors coupures), un guillemet ou une apostrophe, « < », « > ». */
+const ARRET = /[\s<>"'`]/u;
+const PONCTUATION_FINALE = /[.,;:!?)\]}»]+$/u;
+/** Au-delà, un chemin recollé est tronqué et marqué : il ne peut plus passer pour un lien donné. */
+const LONGUEUR = 2048;
+
+/**
+ * Un nom de domaine a 253 caractères au plus, 254 avec le point final. Le poids d'un hôte minore la longueur du nom qu'en
+ * tire le parseur : un caractère pèse 1, sauf ce que le parseur peut fondre dans un autre ou ramener à une adresse IPv4, qui
+ * pèse 0 (chiffres, lettres de a à f, « x », « % » d'un caractère encodé, signes combinants, voyelles et finales du hangeul, et
+ * ce qui s'écrit ainsi en NFKC). Un hôte qui pèse plus de HOTE_LONG ne mène à aucun serveur : il n'est pas lu.
+ */
+const HOTE_LONG = 254;
+const LEGER = /^[0-9a-fx%\p{M}\p{N}\u1160-\u11ff]*$/u;
+const leger = (c: number) => (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70) || c === 120 || c === 88 || c === 37;
+
+/** Un lien que le parseur lit, avec un point dans l'hôte, sur un vrai domaine de premier niveau ou une adresse IP. */
+function atteignable(lien: string): boolean {
+  const u = analyse(lien);
+  if (!u || forme(u) === null) return false;
+  const h = u.hostname;
+  if (h.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(h)) return true;
+  return estDomaine(h.replace(/\.$/, "").split(".").pop() ?? "");
+}
+
+function parcours(t: string): string[] {
+  const n = t.length;
+  // Les tables, de droite à gauche : prochaine coupure, prochain arrêt, prochain « / ? # », prochain « ? # », prochain « : »,
+  // prochain « ] », prochain caractère hors coupure, prochain signe qui fait compter un chemin recollé ; de gauche à droite,
+  // dernier « @ » et la place de chaque caractère dans le texte sans coupures.
+  const coupure = new Int32Array(n + 1), arret = new Int32Array(n + 1), separateur = new Int32Array(n + 1), question = new Int32Array(n + 1);
+  const deuxPoints = new Int32Array(n + 1), crochet = new Int32Array(n + 1), plein = new Int32Array(n + 1), signe = new Int32Array(n + 1);
+  const arobase = new Int32Array(n + 1), place = new Int32Array(n + 1);
+  for (const x of [coupure, arret, separateur, question, deuxPoints, crochet, plein, signe]) x[n] = n;
+  for (let i = n - 1; i >= 0; i--) {
+    const c = t[i];
+    const coupe = c === "\t" || c === "\n" || c === "\r";
+    coupure[i] = coupe ? i : coupure[i + 1];
+    arret[i] = !coupe && ARRET.test(c) ? i : arret[i + 1];
+    separateur[i] = c === "/" || c === "?" || c === "#" || c === "\\" ? i : separateur[i + 1];
+    question[i] = c === "?" || c === "#" ? i : question[i + 1];
+    deuxPoints[i] = c === ":" ? i : deuxPoints[i + 1];
+    crochet[i] = c === "]" ? i : crochet[i + 1];
+    plein[i] = coupe ? plein[i + 1] : i;
+    const apres = t[plein[i + 1]] ?? "";
+    const compte = c === "?" || c === "#" || (c === "." && apres === ".") || (coupe && apres !== "" && "/?#&=%;".includes(apres));
+    signe[i] = compte ? i : signe[i + 1];
+  }
+  for (let i = 0, dernier = -1; i < n; i++) arobase[i] = dernier = t[i] === "@" ? i : dernier;
+  for (let i = 0; i < n; i++) place[i + 1] = place[i] + (coupure[i] === i ? 0 : 1);
+  const net = t.replace(COUPURES, "");
+  const sans = (a: number, b: number) => net.slice(place[a], place[b]);
+  // Le poids cumulé du texte sans coupures ; un caractère hors du plan de base pèse sur sa première moitié.
+  const poids = new Int32Array(net.length + 1);
+  const connus = new Map<number, number>();
+  for (let k = 0; k < net.length; k++) {
+    const c = net.charCodeAt(k);
+    let w = 0;
+    if (c < 0x80) w = leger(c) ? 0 : 1;
+    else if (c < 0xdc00 || c > 0xdfff) {
+      const cp = net.codePointAt(k)!;
+      w = connus.get(cp) ?? (LEGER.test(String.fromCodePoint(cp).normalize("NFKC").toLowerCase()) ? 0 : 1);
+      connus.set(cp, w);
+    }
+    poids[k + 1] = poids[k] + w;
+  }
+
+  /** L'hôte et le port qui commencent en a, jusqu'à la borne ; la ponctuation finale ôtée quand rien ne suit. */
+  const hote = (a: number, borne: number, seul: boolean): string | null => {
+    const fin = t[a] === "[" ? Math.min(crochet[a] + 1, borne) : Math.min(deuxPoints[a], borne);
+    if (poids[place[fin]] - poids[place[a]] > HOTE_LONG) return null;
+    const port = fin < borne && t[fin] === ":" ? sans(fin, Math.min(borne, fin + 64)) : "";
+    const h = sans(a, fin);
+    if (!seul || port || (h.startsWith("[") && h.endsWith("]"))) return h + port;
+    return h.replace(PONCTUATION_FINALE, "");
+  };
+  /** Le texte de a à b sans coupures, tronqué et marqué au-delà de LONGUEUR. */
+  const borne = (a: number, b: number) => {
+    const x = sans(a, b);
+    return x.length > LONGUEUR ? `${x.slice(0, LONGUEUR)}#\u2026` : x;
+  };
+
+  const vus: string[] = [];
+  const debuts = new Set<number>();
+  const arobases = new Set<number>();
+  let lu = 0;
+  DEBUT.lastIndex = 0;
+  for (let m = DEBUT.exec(t); m; m = DEBUT.exec(t)) {
+    const s = m.index;
+    DEBUT.lastIndex = s + 1;
+    const p = /^w/i.test(m[0]) ? s : s + m[0].length;
+    const fin = arret[p];
+    const autorite = Math.min(separateur[p], fin);
+    const a = autorite > p ? arobase[autorite - 1] : -1;
+    const debut = a >= p ? a + 1 : p;
+    // Un début dans un lien déjà relevé, ou dont l'hôte a déjà été lu, n'est pas relu.
+    if (s >= lu && !debuts.has(debut)) {
+      debuts.add(debut);
+      const h = hote(debut, autorite, autorite === fin);
+      if (h !== null && atteignable(`https://${h}`)) {
+        let jusque = autorite < fin ? fin : autorite;
+        const b = coupure[autorite];
+        if (autorite < fin && b < fin) {
+          vus.push(`https://${h}${borne(autorite, b)}`);
+          if (question[autorite] > b && signe[b - 1] >= fin) jusque = b;
+        }
+        vus.push(`https://${h}${borne(autorite, jusque)}`);
+        lu = jusque;
+      }
+    }
+    // Un « @ » au-delà d'un blanc ou d'un guillemet, avant le premier « / ? # » : l'hôte qui le suit, jusqu'au premier
+    // « / ? # », blanc ou guillemet, et, lu ligne par ligne, jusqu'à la première coupure.
+    const sep = separateur[p];
+    const x = sep > p ? arobase[sep - 1] : -1;
+    if (x >= p && x >= fin && !arobases.has(x)) {
+      arobases.add(x);
+      const b = Math.min(sep, arret[x + 1]);
+      const chemin = b === sep && sep < n ? borne(sep, Math.min(arret[sep], coupure[sep])) : "";
+      for (const h of [hote(x + 1, b, b !== sep), coupure[x + 1] < b ? hote(x + 1, coupure[x + 1], true) : null]) {
+        if (h !== null && atteignable(`https://${h}`)) vus.push(`https://${h}${chemin}`);
+      }
+    }
+  }
+  return vus;
+}
 
 /** Un lien trouvé sans protocole ni « www. » : son domaine de premier niveau n'est pas une extension de fichier. */
 const pasUnFichier = (brut: string) => /^(?:https?:|www\.)/i.test(brut) || !EXTENSIONS.has(premierNiveau(brut));
 
 /**
- * Les liens d'un texte, sous leur forme comparée, sans doublon, des trois lectures réunies. Avec hotesSeuls, aussi les hôtes
- * seuls de trois niveaux ou plus sur un vrai domaine (pour ce qui part vers d'autres). Le texte d'une action et le contexte
- * du titulaire passent ici tous les deux, avec la même option : la comparaison reste juste (un hôte seul donné couvre ce même
- * hôte).
+ * Les liens d'un texte, sous leur forme comparée, sans doublon, des trois lectures réunies, sur le texte lu et sur le texte
+ * brut. Avec hotesSeuls, aussi les hôtes seuls de trois niveaux ou plus sur un vrai domaine (pour ce qui part vers
+ * d'autres). Le texte d'une action et le contexte du titulaire passent ici tous les deux, avec la même option : la
+ * comparaison reste juste (un hôte seul donné couvre ce même hôte).
  */
 export function liens(texte: string, hotesSeuls = false): string[] {
   const lire = (t: string, seconde: boolean) => [
@@ -176,13 +346,16 @@ export function liens(texte: string, hotesSeuls = false): string[] {
   const premiere = lisible(texte);
   // La seconde lecture ne garde un hôte qui finit en chinois, japonais ou coréen que sur un vrai domaine en ces écritures :
   // sans quoi « 資料は明日。詳細/日程 » deviendrait un lien.
-  const seconde = lire(lisible(texte, true), true).filter((x) => {
+  const seconde = lire(lisible(texte, { tousLesPoints: true }), true).filter((x) => {
     const n = premierNiveau(x);
     return !TOUT_ASIATIQUE.test(n) || estDomaine(n);
   });
-  const recollee = recoller(premiere);
-  const troisieme = recollee === premiere ? [] : [...recollee.matchAll(LIEN)].map((x) => x[0]).filter((x) => estDomaine(premierNiveau(x)));
-  const vus = [...lire(premiere, false), ...seconde, ...troisieme].map(formeLien);
+  // Le texte brut est lu comme la première lecture, et la troisième lecture, sans chemin de Windows, parcourt les deux : un
+  // même texte n'est lu qu'une fois.
+  const brut = lisible(texte, { brut: true });
+  const textes = new Set([premiere, brut]);
+  const parcourus = new Set([lisible(texte, { lecteur: false }), lisible(texte, { brut: true, lecteur: false })]);
+  const vus = [...[...textes].flatMap((t) => lire(t, false)), ...seconde, ...[...parcourus].flatMap(parcours)].map(formeLien);
   return [...new Set(vus.filter((x): x is string => !!x))];
 }
 
