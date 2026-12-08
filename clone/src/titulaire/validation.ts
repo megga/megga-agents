@@ -9,7 +9,7 @@ import { type Piece, piecesVues } from "./documents";
 import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
-import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
+import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
 import { apresDecision } from "./reprise";
 import { aEnvoyer, estTiers } from "./tiers";
 
@@ -214,7 +214,7 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
   }
   const inconnus = await destinatairesInconnus(m, outil, e, demande ? [texteDe(demande)] : []);
   const d = decider(
-    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesDe(e) },
+    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesPourRegles(e, estTiers(outil)) },
     m.config().clone.autonomie,
     await reglesDures(m),
     m.reglage("pause") === "1",

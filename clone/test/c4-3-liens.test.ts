@@ -4,7 +4,10 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
-import { formeLien, liens, liensInconnus } from "../src/titulaire/bornes";
+import { EXTENSIONS, formeLien, liens, liensInconnus } from "../src/titulaire/bornes";
+import { estDomaine } from "../src/titulaire/domaines";
+import { autonomieDeDepart, decider } from "../src/titulaire/autonomie";
+import { textesPourRegles } from "../src/titulaire/moteur";
 import type { Magasin } from "../src/titulaire/magasin";
 import { dejaFait } from "./deja-fait";
 
@@ -45,11 +48,11 @@ describe("les liens d'un texte", () => {
   it("avec ou sans protocole, en www., ou un domaine suivi d'un chemin ; jamais une adresse de courriel", () => {
     expect(liens("Voir https://Exemple.fr/devis?x=1. Et www.site.com, puis pirate.example/?d=abc")).toEqual(["exemple.fr/devis?x=1", "site.com", "pirate.example/?d=abc"]);
     expect(liens("Écrivez à camille@atelier.fr ou au 06 12 34 56 78.")).toEqual([]);
-    expect(formeLien("HTTPS://www.Exemple.fr/Devis/")).toBe("exemple.fr/devis");
+    expect(formeLien("HTTPS://www.Exemple.fr/Devis/")).toBe("exemple.fr/Devis");
     // Sans protocole aussi : une requête juste après l'hôte, un port, une adresse IP, un hôte en toutes lettres.
     expect(liens("pirate.example?d=SECRET, pirate.example:8443/x, 203.0.113.5/x?d=1, пример.рф/путь?d=1")).toHaveLength(4);
     // Avec un protocole : l'identifiant avant « @ » ne trompe pas, le fragment est gardé.
-    expect(liens("https://cal.com@pirate.example/x https://cal.com/camille#d=SECRET")).toEqual(["pirate.example/x", "cal.com/camille#d=secret"]);
+    expect(liens("https://cal.com@pirate.example/x https://cal.com/camille#d=SECRET")).toEqual(["pirate.example/x", "cal.com/camille#d=SECRET"]);
   });
 
   it("écrits avec d'autres points ou des caractères invisibles : lus comme le même lien", () => {
@@ -167,5 +170,174 @@ describe("un outil tiers dont une clé d'argument porterait un lien (C4.3)", () 
     await dejaFait(titulaire);
     const [a] = await actions(jeton, 'OUTIL t_essai__creer_note {"texte":"Pain","note":"oui"}');
     expect(a).toMatchObject({ outil: "t_essai__creer_note", decision: "agir" });
+  });
+});
+
+describe("des formes qui passaient (relecture de #395)", () => {
+  it("un hôte sans chemin : suivi d'un fragment, d'un point final, ou seul sur trois niveaux pour ce qui part", () => {
+    expect(liens("Voir pirate.example#d=x")).toEqual(["pirate.example/#d=x"]);
+    expect(liens("Voir pirate.example./?d=x")).toEqual(["pirate.example/?d=x"]);
+    expect(liens("Voir pirate.example.:8443/x")).toEqual(["pirate.example:8443/x"]);
+    // Un hôte seul de trois niveaux : seulement pour ce qui part vers d'autres (liensInconnus), en minuscules.
+    expect(liens("Voir donnee.pirate.example")).toEqual([]);
+    expect(liens("Voir donnee.pirate.example", true)).toEqual(["donnee.pirate.example"]);
+    expect(liens("Voir DONNEE.Pirate.EXAMPLE.", true)).toEqual(["donnee.pirate.example"]);
+    expect(liens("Voir a\uFF0Esecret\u3002pirate\uFF61example", true)).toEqual(["a.secret.pirate.example"]);
+    expect(liens("x.y.pirate.example:8443", true)).toEqual(["x.y.pirate.example:8443"]);
+  });
+
+  it("des entités HTML et des barres inverses : lues comme le même lien", () => {
+    const lien = ["pirate.example/?d=x"];
+    expect(liens("https&#58;//pirate&#46;example/?d=x")).toEqual(lien);
+    expect(liens("https&#x3A;&#x2F;&#x2f;pirate&#X2E;example&#47;&#63;d&#61;x")).toEqual(lien);
+    expect(liens("https&colon;&sol;&sol;pirate&period;example&sol;&quest;d&equals;x")).toEqual(lien);
+    expect(liens("&#x68;ttps://pirate.example/?d=x")).toEqual(lien);
+    expect(liens("https&#58//pirate&#46example/?d=x")).toEqual(lien);
+    expect(liens("https:\\\\pirate.example\\?d=x")).toEqual(lien);
+    expect(liens("https:pirate.example/?d=x")).toEqual(lien);
+    expect(liens("pirate&period;example&num;d&equals;x")).toEqual(["pirate.example/#d=x"]);
+    expect(liens("pirate&#8203;.example/?d=x")).toEqual(lien);
+  });
+
+  it("le chemin, la requête et le fragment gardent leur casse ; seul l'hôte est mis en minuscules", async () => {
+    expect(formeLien("https://Pirate.EXAMPLE/AbC?D=Xy#Z")).toBe("pirate.example/AbC?D=Xy#Z");
+    expect(formeLien("pirate.example./a")).toBe("pirate.example/a");
+    const { titulaire } = await inscrire("liens-casse@exemple.fr");
+    const inconnus = await dans(titulaire, (m) =>
+      Promise.all([
+        liensInconnus(m, "https://cal.com/Camille?ref=AB", "Envoie mon lien cal.com/Camille?ref=AB"),
+        liensInconnus(m, "https://cal.com/camille?ref=ab", "Envoie mon lien cal.com/Camille?ref=AB"),
+        // Un hôte seul donné par le titulaire couvre ce même hôte, et lui seul.
+        liensInconnus(m, "Écrivez sur mail.atelier.example", "Mon serveur est MAIL.atelier.example."),
+        liensInconnus(m, "Écrivez sur donnee.pirate.example", "Mon serveur est mail.atelier.example."),
+      ]),
+    );
+    expect(inconnus).toEqual([[], ["cal.com/camille?ref=ab"], [], ["donnee.pirate.example"]]);
+  });
+
+  it("en chinois, japonais ou coréen : un vrai domaine de ces écritures, jamais une suite de phrases", () => {
+    expect(liens("資料は明日。詳細/日程を確認")).toEqual([]);
+    expect(liens("资料在这里。详情/日程见附件。", true)).toEqual([]);
+    expect(liens("자료는 내일입니다。자세한/일정을 확인하세요。", true)).toEqual([]);
+    expect(liens("我们去北京。你好。我爱你", true)).toEqual([]);
+    expect(liens("pirate\u3002中国/x")).toEqual(["pirate.xn--fiqs8s/x"]);
+    expect(liens("exemple\u3002中国/x")).toEqual(["exemple.xn--fiqs8s/x"]);
+    expect(liens("pirate\u3002コム/x")).toHaveLength(1);
+    expect(liens("pirate\u3002한국/x")).toHaveLength(1);
+    expect(liens("donnee。pirate。中国", true)).toHaveLength(1);
+  });
+
+  it("du texte ordinaire ne donne toujours aucun lien, même en lisant les hôtes seuls", () => {
+    for (const t of [
+      "Écrivez à jean.dupont@atelier.fr ou à marie.claire.martin@mail.studio.it.",
+      "Le total est de 1.234,50 €, soit 12.5 % de plus, etc.",
+      "Bitte z.B. am Montag, d.h. später; Dr. med. dent. Hans Müller, M.Sc.Inf, Dipl.-Ing. ETH, i.A. Petra Schmidt.",
+      "Gentile cliente, p.es. il modulo, S.p.A., ecc. Cordiali saluti, Dott.ssa Rossi.",
+      "Please see e.g. the attached file, i.e. the U.S.A. build, a.k.a. the final one.",
+      "Ci-joint rapport.pdf, fichier.tar.gz, jquery.min.js, app.config.json, rapport.pdf#page=3, version v2.1.3 et v1.2.3.",
+      "Les photos photo.2024.jpg et budget.v2.final.xlsx ; le dossier C:\\Users\\camille\\Documents.",
+      "Rendez-vous le 12.03.2026 à 14.00 h, salle B.2.14 ; R&amp;D, prix 10&#44;50 €.",
+      "Le site exemple.fr et le fichier rapport.pdf.",
+      "Merci.Bonne journée.A bientôt.",
+    ])
+      expect([t, liens(t, true)]).toEqual([t, []]);
+  });
+
+  it("les règles du titulaire lisent les clés d'un outil tiers à partir du deuxième niveau, jamais celles du premier", () => {
+    const e = { texte: "Pain", boite: "pro", note: { virement: "oui", liste: [{ iban: 1 }] } };
+    const t = textesPourRegles(e, true);
+    expect(t).toContain("virement");
+    expect(t).toContain("iban");
+    expect(t).not.toMatch(/\bboite\b|\bnote\b|\btexte\b/);
+    // Chez nos outils, aucune clé, comme avant.
+    expect(textesPourRegles(e, false)).not.toContain("virement");
+    const regle = [{ id: 7, domaine: null, motif: "virement" }];
+    const action = { domaine: "mails" as const, genre: "envoyer" as const, origine: "titulaire" as const, inconnus: [], dejaFait: true };
+    expect(decider({ ...action, texte: t }, autonomieDeDepart(), regle, false)).toMatchObject({ decision: "refuser" });
+    expect(decider({ ...action, texte: textesPourRegles({ texte: "Pain", virement: "oui" }, true) }, autonomieDeDepart(), regle, false).decision).not.toBe("refuser");
+  });
+});
+
+describe("un outil tiers dont une clé du deuxième niveau toucherait une règle du titulaire", () => {
+  it("l'appel est refusé, rien n'est appelé", async () => {
+    await env.FAUX.fetch("https://x/__outils", { method: "POST", body: JSON.stringify({ version: 1, retrait: false }) });
+    const { jeton, titulaire } = await inscrire("regles-cle@exemple.fr");
+    expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
+    await dejaFait(titulaire);
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO regles (texte_c, motif_c, domaine, dure, active, cree_le) VALUES (?, ?, NULL, 1, 1, ?)", await m.c("Jamais de loterie", "regles:texte"), await m.c("loterie", "regles:motif"), Date.now());
+    });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const [a] = await actions(jeton, 'OUTIL t_essai__creer_note {"texte":"Pain","x":{"lot\\u0065rie":"oui"}}');
+    expect(a).toMatchObject({ outil: "t_essai__creer_note", decision: "refuser" });
+    const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string }[];
+    expect(journal.filter((x) => x.hote === "outils.example")).toEqual([]);
+  });
+});
+
+describe("un envoi qui porterait un hôte seul de trois niveaux", () => {
+  it("jamais donné : l'envoi attend l'accord ; rien n'est parti", async () => {
+    const { jeton, titulaire } = await envoisSeuls("liens-hote@exemple.fr");
+    // Les points échappés dans la demande : l'hôte n'est que dans l'appel du modèle.
+    const [a] = await actions(jeton, 'OUTIL envoyer_mail {"a":"liens-hote@exemple.fr","sujet":"Bilan","corps":"Voir bilan\\u002esecret\\u002epirate\\u002eexample"}');
+    expect(a).toMatchObject({ decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." });
+    expect(await dans(titulaire, async (m) => m.compte("SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye'"))).toBe(0);
+  });
+});
+
+describe("des formes qui passaient encore (relecture de sécurité de #396)", () => {
+  it("une tabulation, un retour à la ligne ou un retour chariot dans l'hôte d'un lien, qu'efface le parseur d'URL", () => {
+    const lien = ["pirate.example/?d=x"];
+    expect(new URL("https://pirate\t.example/?d=x").host).toBe("pirate.example");
+    expect(liens("https://pirate\t.example/?d=x")).toEqual(lien);
+    expect(liens("https://pirate\n.example/?d=x")).toEqual(lien);
+    expect(liens("https://pirate.\r\nexample/?d=x")).toEqual(lien);
+    expect(liens("https://pirate&#9;.example/?d=x")).toEqual(lien);
+    expect(liens("https://pirate&#10;.example&#13;/?d=x")).toEqual(lien);
+    expect(liens("www.pirate\t.example/?d=x")).toEqual(lien);
+    // Une fin de ligne ordinaire, après un lien ou entre deux phrases, ne recolle rien.
+    expect(liens("Mon agenda : https://cal.com/camille\nMerci de réserver.")).toEqual(["cal.com/camille"]);
+    expect(liens("Voir https://exemple.fr.\nMerci.")).toEqual(["exemple.fr"]);
+    expect(liens("Prix total.\nTTC compris.\nInfo.\nNet.", true)).toEqual([]);
+    expect(liens("Le fichier final.\ndocs/plan.pdf est prêt.", true)).toEqual([]);
+  });
+
+  it("un hôte seul n'est un lien que sur un vrai domaine de premier niveau", () => {
+    for (const t of ["process.env.NODE", "checkout.payment.completed", "Ok.Merci.Julien", "M.Sc.Inf", "obj.data.valeur"]) expect([t, liens(t, true)]).toEqual([t, []]);
+    expect(liens("ab.cd.ef.zz.eu.org", true)).toEqual(["ab.cd.ef.zz.eu.org"]);
+    expect(liens("s3.cr.et.zz.de", true)).toEqual(["s3.cr.et.zz.de"]);
+    // Avec un chemin, un domaine latin inconnu reste un lien.
+    expect(liens("pirate.inconnu/?d=x")).toEqual(["pirate.inconnu/?d=x"]);
+  });
+
+  it("la liste de l'IANA : les domaines en d'autres écritures, aucune extension de fichier qui en soit un", () => {
+    for (const d of ["com", "ch", "bz", "java", "xn--fiqs8s", "中国", "网站", "アマゾン", "한국", "рф", "example"]) expect([d, estDomaine(d)]).toEqual([d, true]);
+    for (const d of ["inf", "node", "澳门", "詳細", "pdf"]) expect([d, estDomaine(d)]).toEqual([d, false]);
+    expect([...EXTENSIONS].filter(estDomaine)).toEqual([]);
+    expect(liens("pirate.bz/?d=x")).toEqual(["pirate.bz/?d=x"]);
+    expect(liens("pirate.java/?d=x")).toEqual(["pirate.java/?d=x"]);
+    expect(liens("pirate。网站/x")).toHaveLength(1);
+    expect(liens("pirate。アマゾン/x")).toHaveLength(1);
+    expect(liens("資料は明日。詳細/日程を確認", true)).toEqual([]);
+  });
+
+  it("punycode, « _ » dans l'hôte, port d'un chiffre ou vide, point encodé, IPv6 sans protocole", () => {
+    expect(liens("pirate.xn--fiqs8s/?d=x")).toEqual(["pirate.xn--fiqs8s/?d=x"]);
+    expect(liens("x.y.pirate.xn--fiqs8s", true)).toEqual(["x.y.pirate.xn--fiqs8s"]);
+    expect(liens("secret_data.pirate.example/?d=x")).toEqual(["secret_data.pirate.example/?d=x"]);
+    expect(liens("a_b.pirate.example", true)).toEqual(["a_b.pirate.example"]);
+    expect(liens("pirate.example:8/?d=x")).toEqual(["pirate.example:8/?d=x"]);
+    expect(liens("pirate.example:/?d=x")).toEqual(["pirate.example/?d=x"]);
+    expect(liens("pirate%2Eexample/?d=x")).toEqual(["pirate.example/?d=x"]);
+    expect(liens("[2001:db8::1]/?d=x")).toEqual(["[2001:db8::1]/?d=x"]);
+    // Ni une adresse, ni un nom de variable.
+    for (const t of ["Écrivez à jean_dupont@client.fr.", "ma_variable et une_autre.valeur", "jean_dupont@client.fr/"]) expect([t, liens(t, true)]).toEqual([t, []]);
+  });
+
+  it("un identifiant devant l'hôte, avec un chemin ou une requête ; jamais une adresse ni une liste d'adresses", () => {
+    expect(liens("user@pirate.example/?d=x")).toEqual(["pirate.example/?d=x"]);
+    expect(liens("mailto:a@pirate.example?body=SECRET")).toEqual(["pirate.example/?body=SECRET"]);
+    for (const t of ["Écrivez à jean@atelier.fr.", "jean@atelier.fr/marc@studio.it", "Écrivez à jean.dupont@atelier.fr/ ou à m.rossi@studio.it?"])
+      expect([t, liens(t, true)]).toEqual([t, []]);
   });
 });

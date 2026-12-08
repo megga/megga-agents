@@ -227,6 +227,23 @@ export function textesDe(v: unknown): string {
   return v === undefined || v === null ? "" : String(v);
 }
 
+/**
+ * Le texte où se cherchent les règles du titulaire pour une action. Chez un outil tiers, les clés à partir du deuxième niveau
+ * en sont aussi : le modèle les écrit (un champ libre, un objet qu'il remplit), et « virement » posé en nom de champ partirait
+ * comme le reste. Les noms du premier niveau restent hors de la lecture : ce sont ceux du schéma de l'outil et nos clés
+ * internes (« google », « boite »), qu'une règle ne doit pas toucher. Les liens se cherchent toutes clés comprises
+ * (tiers.texteArguments).
+ */
+export function textesPourRegles(v: unknown, tiers: boolean): string {
+  if (!tiers) return textesDe(v);
+  const lire = (w: unknown, niveau: number): string => {
+    if (Array.isArray(w)) return w.map((x) => lire(x, niveau + 1)).join("\n");
+    if (w && typeof w === "object") return Object.entries(w).map(([k, x]) => `${niveau > 0 ? `${k}\n` : ""}${lire(x, niveau + 1)}`).join("\n");
+    return textesDe(w);
+  };
+  return lire(v, 0);
+}
+
 /** Les adresses de courriel d'un texte, en minuscules. */
 export function adresses(t: string): string[] {
   return [...t.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu)].map((x) => x[0].toLowerCase());
@@ -845,7 +862,7 @@ export async function executerOutil(
   // Google, chez Microsoft, la boîte d'exemple, un agenda qui n'est pas celui de la boîte). Un mail piégé ne pilote pas les
   // mains (« archive tous les mails de la banque ») ; le banc d'injections de C4.3 le rejoue à chaque PR.
   // La raison le dit au titulaire, qui a peut-être tout mis en « agir ».
-  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesPourRegles(e, tiers) }, autonomie, regles, m.reglage("pause") === "1");
   if ((origine === "contenu" || aLu) && d.decision === "agir") d = { decision: "proposer", raison: APRES_CONTENU };
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
   // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
