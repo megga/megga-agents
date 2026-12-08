@@ -18,6 +18,21 @@ export interface OutilTiers {
   important?: boolean;
 }
 
+/**
+ * Les lectures du fournisseur de connexions que le sas classerait « engager » faute d'un verbe de lecture dans leur nom (relevé de
+ * W3, 08.12.2026) : une table écrite par MEGGA, par application nommée (« c-<application> »), outil par outil. Elle ne reclasse
+ * vers la lecture qu'un outil qu'elle nomme, pour l'application qu'elle nomme, et seulement si le fournisseur le dit aussi
+ * « lecture seule » sans le dire destructif (src/titulaire/tiers.ts, genreTiers) ; elle ne relâche rien d'autre. Choix de
+ * Julien du 08.12.2026.
+ */
+export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  google_analytics: Object.freeze(["GOOGLE_ANALYTICS_RUN_REPORT"]),
+  quickbooks: Object.freeze(["QUICKBOOKS_QUERY_ACCOUNTS"]),
+  shopify: Object.freeze(["SHOPIFY_GET_ORDER_REFUNDS"]),
+  googleads: Object.freeze(["GOOGLEADS_LIST_ACCESSIBLE_CUSTOMERS"]),
+  linkedin: Object.freeze(["LINKEDIN_WHO_AM_I"]),
+});
+
 /** Un serveur du catalogue de MEGGA : un nom à montrer, une adresse, et le genre de ses outils quand MEGGA le connaît. */
 export interface ServeurCatalogue {
   id: string;

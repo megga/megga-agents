@@ -5,7 +5,7 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
-import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, LECTURES_DECLAREES, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { APPLICATIONS_CLE, applicationCle, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
@@ -79,6 +79,10 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   // Une application à clé (sous-lot 26.4) : la même règle, sur le classement que son intégration déclare (lecture,
   // recherche), figé avec le code de nos Workers d'applications.
   if ((c?.composio || c?.cle) && o.annotations?.readOnlyHint === true && lectureComposio(o)) return "lire";
+  // Une lecture déclarée par MEGGA (W3, LECTURES_DECLAREES) : seulement l'outil nommé, de l'application nommée du fournisseur de
+  // connexions, et toujours « lecture seule » chez lui ; le plancher la retient encore (un nom qui paie, signe, supprime...).
+  if (c?.composio && estComposio(c.id) && o.annotations?.readOnlyHint === true && LECTURES_DECLAREES[c.id.slice(COMPOSIO.length)]?.includes(o.nom) && !auPlancher(o, true))
+    return "lire";
   if (connu === "lire") return "lire";
   // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
   // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.

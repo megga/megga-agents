@@ -60,11 +60,11 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, gesteDe, type Geste } from "../../commun/gestes";
+import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, ARGS_MONTANT, besoinDuTitulaire, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
-  TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
+  lusDe, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -79,7 +79,7 @@ import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { estTiers, outilTiers, utilisable } from "./tiers";
+import { estTiers, outilTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -453,7 +453,7 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
       // Une seule porte vers les outils, gardée ici aussi (W4) : un outil, seul ou dans une branche, suit une correspondance. Un
       // graphe qui ne passerait pas par verifier ne fait rien partir.
       const apresCorrespondance = i > 0 && g.graph[i - 1].type === "mapping";
-      if (e.type === "mapping") etat.resultats[e.id] = await correspondre(m, g, e, etat);
+      if (e.type === "mapping") etat.resultats[e.id] = await correspondre(m, g, e, etat, undefined, lusDe(g.graph[i + 1]));
       else if (e.type === "calcul") etat.resultats[e.id] = calculer(m, e, etat);
       else if (e.type === "foreach") {
         if (await boucle(m, id, g, e, etat)) return pause(m, id, i, etat);
@@ -544,7 +544,7 @@ async function boucle(m: Magasin, id: string, g: Graphe, e: Boucle, etat: Etat):
     let precedent = el.r;
     for (const [j, s] of e.steps.entries()) {
       let r: Resultat | null;
-      if (s.type === "mapping") r = await correspondre(m, g, s, etat, el);
+      if (s.type === "mapping") r = await correspondre(m, g, s, etat, el, lusDe(e.steps[j + 1]));
       else if (s.type === "calcul") r = calculer(m, s, etat, el);
       else {
         if (s.type === "tool" && (j === 0 || e.steps[j - 1].type !== "mapping")) throw new Echec("outil sans correspondance", "sans_correspondance");
@@ -813,9 +813,11 @@ const echapper = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;
  * du titulaire lui-même (« titulaire: courriel », W2) est lue de son compte. Dans le corps d'une boucle (W4), `el` est
  * l'élément courant : il suit les mêmes règles que le résultat d'une étape, et un champ adresse déclaré de son schéma passe
  * comme celui d'une extraction. Une constante du graphe n'est jamais souillée. Les pièces jointes (« pieces ») ne viennent
- * que de l'entrée du titulaire ou d'une constante : jamais d'un contenu reçu.
+ * que de l'entrée du titulaire ou d'une constante : jamais d'un contenu reçu. `lus` (W3) : les champs du geste que l'étape
+ * suivante appelle et qu'une valeur lue peut remplir (commun/workflows.ts, lusDe) ; ils se traitent comme du texte libre ici,
+ * l'action est forcée à « proposer » par simple.
  */
-async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat, el?: Element): Promise<Resultat> {
+async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat, el?: Element, lus: readonly string[] = []): Promise<Resultat> {
   const v = vide<unknown>();
   let t = false;
   let boite = false;
@@ -825,7 +827,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       v[cle] = piecesDe(s, etat);
       continue;
     }
-    const libre = TEXTE_LIBRE.includes(cle);
+    const libre = TEXTE_LIBRE.includes(cle) || lus.includes(cle);
     const souille = (r?: Resultat) => {
       if (!libre) throw new Echec(`contenu lu vers « ${cle} »`, "contenu_recu");
       t = true;
@@ -918,7 +920,11 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const droits = await droitsActuels(m, id, etat.droits);
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
   const g = gesteDe(e.toolId);
-  const { nom, def, args, trace } = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
+  const appel = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
+  const { nom, def, trace } = appel;
+  // Les identités du compte connecté (W3), lues juste avant l'appel ; posées dans l'objet qui part, jamais dans l'entrée.
+  for (const x of appel.identites ?? []) appel.poser!(x.chemin, await lireIdentite(m, id, x, etat));
+  const args = appel.args;
   const tiers = estTiers(nom);
   const debut = Date.now();
   // Un mail qui porte des pièces jointes (W4) : toujours proposé, jamais envoyé seul. Un outil qui ne les déclare pas ne les
@@ -930,8 +936,11 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   // est relu par le sas juste avant que l'action ne parte.
   // Les noms vus dans ses lectures tierces (sous-lot 26.6), gardés dans son état d'une étape à l'autre, pause comprise.
   const vus = depuisEtat(etat.vus);
+  // Un geste qui reçoit une valeur lue (texte libre ou « lus », W3) : son action est proposée comme après tout contenu reçu,
+  // même si rien n'a marqué la lecture (une garde de plus, pas la seule : etat.lu l'est déjà après toute lecture).
+  const apresLu = etat.lu || (!!g && !!precedent.t);
   const r = await executerOutil(
-    m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], etat.lu, !!etat.luTiers,
+    m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus,
   );
   if (vus.size) etat.vus = versEtat(vus);
@@ -989,7 +998,15 @@ async function droitsActuels(m: Magasin, id: string, gardes?: Droits): Promise<D
   };
 }
 
-type Appel = { nom: string; def: DefOutil; args: Record<string, unknown>; trace: string };
+type Appel = {
+  nom: string;
+  def: DefOutil;
+  args: Record<string, unknown>;
+  trace: string;
+  /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
+  identites?: { chemin: string; nom: string; serveur: string }[];
+  poser?: (chemin: string, v: unknown) => void;
+};
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
 function outilDuClone(toolId: string, entree: Record<string, unknown>, droits?: Droits): Appel {
@@ -1032,19 +1049,74 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   // L'entrée du geste : ses champs requis présents, chacun de son type ; « application » et les champs de plus ne partent pas.
   for (const k of geste.entree.required ?? []) if (entree[k] === undefined || entree[k] === null || entree[k] === "") throw new Echec("entrée du geste incomplète");
   const proprietes = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
-  const args = vide<unknown>();
+  let args = vide<unknown>();
+  // Un chemin (W3, « VendorRef.value », « Line.0.Amount ») : son premier nom déclaré par l'outil, sinon la correspondance n'est
+  // plus la bonne et rien ne part à moitié. Les objets et listes du chemin sont créés ici, sans prototype ; la table a refusé
+  // au chargement deux chemins qui s'écraseraient.
+  const poser = (ch: string, v: unknown) => {
+    const seg = ch.split(".");
+    if (!proprietes.includes(seg[0])) throw new Echec("correspondance hors du schéma de l'outil");
+    let o = args as Record<string, unknown>;
+    for (const [i, k] of seg.slice(0, -1).entries()) {
+      if (!Object.hasOwn(o, k)) o[k] = /^\d+$/.test(seg[i + 1]) ? [] : vide<unknown>();
+      o = o[k] as Record<string, unknown>;
+    }
+    o[seg[seg.length - 1]] = v;
+  };
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
-    const v = entree[de];
+    let v = entree[de];
     const t = geste.entree.properties[de].type;
     const ok = t === "string" ? typeof v === "string" : t === "number" ? typeof v === "number" && Number.isFinite(v) : t === "integer" ? Number.isInteger(v) : typeof v === "boolean";
     if (!ok) throw new Echec("entrée du geste invalide");
-    // Un champ que l'outil ne déclare plus : la correspondance n'est plus la bonne, rien ne part à moitié.
-    if (!proprietes.includes(vers)) throw new Echec("correspondance hors du schéma de l'outil");
-    args[vers] = v;
+    // Un identifiant écrit en chiffres (« entiers », W3) : converti, ou l'étape échoue ; jamais arrondi ni deviné.
+    if (c.entiers?.includes(vers)) {
+      if (typeof v !== "string" || !/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide");
+      v = Number(v);
+    }
+    poser(vers, v);
   }
+  // Les constantes écrites par MEGGA dans la table (W3) : posées à chaque appel, jamais remplacées par l'entrée.
+  for (const [ch, v] of Object.entries(c.constantes ?? {})) poser(ch, v);
+  // L'objet qui part, sans prototype nul au premier niveau ; les identités lues ensuite (simple) y sont posées par `poser`.
+  args = { ...args };
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
-  return { nom, def, args: { ...args }, trace: `${retenue.serveur}:${def.genre}` };
+  return {
+    nom, def, args, trace: `${retenue.serveur}:${def.genre}`,
+    ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
+    poser,
+  };
+}
+
+/**
+ * Une identité du compte connecté (W3, IDENTITES) : lue par sa lecture nommée dans la table, chez le serveur retenu, dans le
+ * sas comme toute lecture tierce (executerOutil : arrêt, pause, plafond, liste relue). Jamais fournie par un modèle ni par un
+ * contenu lu : l'outil de lecture doit être gardé « lire » par le sas, et la réponse rendre une valeur de la forme attendue,
+ * sinon l'étape échoue. Après elle, plus rien ne part seul (une réponse tierce), comme après toute lecture.
+ */
+async function lireIdentite(m: Magasin, id: string, x: { chemin: string; nom: string; serveur: string }, etat: Etat): Promise<string> {
+  const ident = IDENTITES[x.nom];
+  const nom = `t_${x.serveur}__${ident.outil}`;
+  const [def] = outilTiers(m, nom);
+  if (!def || def.genre !== "lire" || !utilisable(m, nom)) throw new Echec("identité du compte illisible", "identite");
+  const vus = depuisEtat(etat.vus);
+  const r = await executerOutil(m, { type: "outil", id: crypto.randomUUID(), nom, entree: {} }, [def], "mission", id, [], etat.lu, !!etat.luTiers, undefined, () => stoppe(m, id, etat), vus);
+  if (vus.size) etat.vus = versEtat(vus);
+  noter(m, id, { genre: "outil", nom: `${x.serveur}:identite`, decision: r.action.decision });
+  if (r.erreur && stoppe(m, id, etat)) throw new Arret();
+  if (r.erreur || r.action.decision !== "lu") throw new Echec("identité du compte illisible", "identite");
+  etat.lu = true;
+  etat.luTiers = true;
+  const texte = texteDuResultat(r.contenu);
+  let reponse: unknown;
+  try {
+    reponse = texte === null ? undefined : JSON.parse(texte);
+  } catch {
+    reponse = undefined;
+  }
+  const v = ident.valeur(reponse);
+  if (!v) throw new Echec("identité du compte illisible", "identite");
+  return v;
 }
 
 /** L'agent de rédaction : une tâche fille du moteur, sans outil, payée et bornée comme une demande. */

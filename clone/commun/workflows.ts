@@ -48,6 +48,15 @@
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
 import { CHAMP_APPLICATION, gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
+
+/**
+ * Les champs du geste que l'étape suivante appelle directement (jamais dans une branche) et qu'une valeur lue peut remplir
+ * (« lus », W3) : un geste « engager », toujours proposé, la valeur montrée dans l'aperçu.
+ */
+export function lusDe(suivante: unknown): readonly string[] {
+  if (!suivante || typeof suivante !== "object" || (suivante as { type?: unknown }).type !== "tool") return [];
+  return gesteDe((suivante as { toolId?: unknown }).toolId)?.geste.lus ?? [];
+}
 import { definition, specialiste } from "./specialistes";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
@@ -488,7 +497,7 @@ export function verifier(g: unknown): Graphe {
         const adresse =
           (clesExactes(src, ["step", "path"]) && !!adressesExtraites.get(src.step as string)?.includes(src.path as string)) ||
           (clesExactes(src, ["element", "path"]) && (element!.properties[src.path as string] as { format?: string }).format === "email");
-        if (!TEXTE_LIBRE.includes(cle) && !adresse) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
+        if (!TEXTE_LIBRE.includes(cle) && !adresse && !lusDe(suivante).includes(cle)) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
         if (cle === "prompt" && !("template" in src)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
         souillees.add(e.id as string);
       }
@@ -756,7 +765,7 @@ export function besoinDuTitulaire(g: Graphe): boolean {
         adresse = (element?.schema?.properties[s.path] as { format?: string } | undefined)?.format === "email";
       }
       if (!recu) continue;
-      if (!TEXTE_LIBRE.includes(cle) && !adresse) besoin();
+      if (!TEXTE_LIBRE.includes(cle) && !adresse && !lusDe(suivante).includes(cle)) besoin();
       porte = true;
     }
     if (porte) {

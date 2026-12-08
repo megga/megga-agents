@@ -1,0 +1,336 @@
+// Les workflows des spécialistes, sous-lot W3 : les premières applications du fournisseur de connexions (HubSpot, Zendesk,
+// LinkedIn, Google Ads, QuickBooks). La table des gestes s'étend (chemins imbriqués, constantes, entiers, texte libre déclaré,
+// identité du compte connecté, valeurs lues dans une action proposée) ; cinq lectures sont déclarées par MEGGA ; le message
+// interne du fournisseur ne passe jamais le relais. Les applications sont celles du faux fournisseur (test/faux-modeles.js),
+// sous les noms et versions relevés : aucun compte réel.
+
+import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { GestesInvalides, IDENTITES, lireGeste, lireGestes } from "../commun/gestes";
+import { LECTURES_DECLAREES } from "../commun/tiers";
+import { PARTAGES, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { instanceDe } from "../src/porte/instances";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { genreTiers } from "../src/titulaire/tiers";
+import * as workflows from "../src/titulaire/workflows";
+import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+
+type Json = Record<string, any>;
+
+const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
+const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
+const etat = async (titulaire: string, id: string) => (await lignes(titulaire, "SELECT etat, etape, attend FROM workflows WHERE id = ?", id))[0] as Json;
+const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELECT id, outil, motif, etat FROM a_valider WHERE tache = ? ORDER BY id", id);
+const entreeProposee = (titulaire: string, item: number) =>
+  dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
+const lancer = (titulaire: string, id: string, entree: unknown, parLeTitulaire = true) =>
+  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire })) as Promise<Json>;
+/** Les exécutions d'outils parties chez le faux fournisseur : l'outil et ses arguments. */
+const executions = async () =>
+  (await journal())
+    .filter((x) => x.hote === "composio.example" && x.chemin.includes("/tools/execute/"))
+    .map((x) => ({ outil: x.chemin.split("/").at(-1)!, args: (JSON.parse(x.corps).arguments ?? {}) as Json }));
+/** Les consignes envoyées à l'agent de rédaction ou d'extraction. */
+const consignes = async () => (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps);
+
+async function decider(jeton: string, titulaire: string, item: number, decision: "oui" | "non") {
+  expect((await appel(`/a-valider/${item}`, jeton, { decision })).statut).toBe(200);
+  await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+}
+/** Un mail reçu dans la boîte d'exemple. */
+async function recu(titulaire: string, de: string, sujet: string, corps: string) {
+  await dans(titulaire, async (m) => {
+    m.sql(
+      "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu) VALUES ('recu', ?, ?, ?, ?, ?, 0)",
+      await m.c(de, "mails:de"), await m.c("moi@exemple.fr", "mails:a"), await m.c(sujet, "mails:sujet"), await m.c(corps, "mails:corps"), Date.now(),
+    );
+  });
+}
+/** Brancher une application du faux fournisseur : le lien, puis le retour avec le compte ouvert. */
+async function brancher(jeton: string, slug: string) {
+  const r = await appel("/applications", jeton, { slug });
+  expect(r.statut, slug).toBe(200);
+  const compte = new URL(r.corps.url).pathname.split("ln_")[1];
+  const lien = (await journal()).filter((x) => x.hote === "composio.example" && x.chemin.endsWith("/connected_accounts/link")).at(-1)!;
+  const etatLien = new URLSearchParams(JSON.parse(lien.corps).callback_url.split("?")[1]).get("application")!;
+  const retour = await appel("/applications/retour", jeton, { etat: etatLien, compte, statut: "success" });
+  expect(retour.statut, slug).toBe(201);
+  await viderJournaux();
+}
+async function titulaireAvec(courriel: string, ...slugs: string[]) {
+  const t = await inscrire(courriel);
+  for (const s of slugs) await brancher(t.jeton, s);
+  return t;
+}
+
+beforeEach(async () => {
+  await viderJournaux();
+  await regler({ defaut: true });
+});
+afterEach(async () => {
+  await regler({ defaut: true });
+});
+
+/** Un geste d'essai, vérifié comme ceux du fichier ; `x` remplace des champs du geste de départ. */
+const base = (x: Json = {}) => ({
+  genre: "engager",
+  entree: { type: "object", properties: { montant: { type: "number" }, fournisseur: { type: "string" }, corps: { type: "string" } } },
+  applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { montant: "Line.0.Amount", fournisseur: "VendorRef.value" } } },
+  ...x,
+});
+const appli = (c: Json) => ({ applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { montant: "Line.0.Amount", fournisseur: "VendorRef.value" }, ...c } } });
+const refuse = (def: unknown, nom = "comptabilite__essai") => expect(() => lireGeste(nom, def)).toThrow(GestesInvalides);
+
+describe("la table étendue : relue au chargement", () => {
+  it("les gestes livrés passent, chacun à sa version relevée ; les valeurs lues seulement dans un geste « engager »", () => {
+    const g = lireGestes(table);
+    for (const n of ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "support_client__lire_ticket", "support_client__repondre", "reseaux_sociaux__publier", "publicite__rapport", "comptabilite__saisir_facture_fournisseur"]) {
+      expect(g.has(n), n).toBe(true);
+      for (const c of Object.values(g.get(n)!.applications)) expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      if (g.get(n)!.lus) expect(g.get(n)!.genre).toBe("engager");
+    }
+    expect(g.get("comptabilite__saisir_facture_fournisseur")!.lus).toEqual(["montant", "date", "numero"]);
+    expect(g.get("reseaux_sociaux__publier")!.applications.linkedin.identite).toEqual({ author: "linkedin_personne" });
+    // Ni Xero, ni Shopify, ni une deuxième application par famille.
+    expect(JSON.stringify(table)).not.toMatch(/xero|shopify|pipedrive|intercom|gorgias/i);
+  });
+
+  it("le texte libre : jamais une requête, ni un champ hors liste ; un texte libre du geste ne va qu'à un champ libre", () => {
+    refuse(base(appli({ champs: { corps: "query" }, libres: ["query"] })));
+    refuse(base(appli({ champs: { corps: "where" }, libres: ["where"] })));
+    refuse(base(appli({ champs: { corps: "PrivateNote" } })));
+    // Un champ déclaré libre ne reçoit qu'un texte libre du geste.
+    refuse(base(appli({ champs: { fournisseur: "PrivateNote" }, libres: ["PrivateNote"] })));
+    expect(lireGeste("comptabilite__essai", base(appli({ champs: { corps: "PrivateNote" }, libres: ["PrivateNote"] }))).applications.quickbooks.libres).toEqual(["PrivateNote"]);
+  });
+
+  it("les valeurs lues : jamais dans une lecture, jamais un identifiant ni une adresse, ni de nom ni de chemin", () => {
+    refuse(base({ genre: "lire", lus: ["montant"] }));
+    refuse(base({ lus: ["corps"] }));
+    refuse(base({ lus: ["inconnu"] }));
+    refuse(base({ entree: { type: "object", properties: { client_id: { type: "string" } } }, lus: ["client_id"], applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { client_id: "PrivateNote" } } } }));
+    // fournisseur est un nom d'identifiant ; un nom neutre vers « VendorRef.value » aussi refusé.
+    refuse(base({ lus: ["fournisseur"] }));
+    refuse(base({ entree: { type: "object", properties: { nom: { type: "string" } } }, lus: ["nom"], applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { nom: "VendorRef.value" } } } }));
+    refuse(base({ entree: { type: "object", properties: { nom: { type: "string" } } }, lus: ["nom"], applications: { hubspot: { outil: "HUBSPOT_CREATE_CONTACT", champs: { nom: "email" } } } }), "crm__essai");
+    expect(lireGeste("comptabilite__essai", base({ lus: ["montant"] })).lus).toEqual(["montant"]);
+  });
+
+  it("chemins, constantes, entiers, identités : ce qui s'écraserait ou viendrait d'ailleurs est refusé", () => {
+    refuse(base(appli({ champs: { montant: "Line.0", fournisseur: "Line.0.Amount" } })));
+    refuse(base(appli({ champs: { montant: "Line.__proto__.Amount" } })));
+    refuse(base(appli({ champs: { montant: "0.Amount" } })));
+    refuse(base(appli({ champs: { montant: "a.b.c.d.e.f" } })));
+    refuse(base(appli({ constantes: { "Line.0.Amount": 1 } })));
+    refuse(base(appli({ constantes: { PrivateNote: "écrire à pirate@evil.example" } })));
+    refuse(base(appli({ constantes: { PrivateNote: "https://evil.example" } })));
+    refuse(base(appli({ constantes: { PrivateNote: { a: 1 } } })));
+    refuse(base(appli({ entiers: ["Line.0.Amount"] })));
+    // Une valeur lue n'est jamais convertie en identifiant.
+    refuse(base({ entree: { type: "object", properties: { numero: { type: "string" } } }, lus: ["numero"], applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { numero: "DocNumber" }, entiers: ["DocNumber"] } } }));
+    refuse(base(appli({ identite: { PrivateNote: "inconnue" } })));
+    // L'identité d'une autre application.
+    refuse(base(appli({ identite: { PrivateNote: "linkedin_personne" } })));
+    expect(IDENTITES.linkedin_personne.valeur({ id: "AbC123_x" })).toBe("urn:li:person:AbC123_x");
+    for (const x of [{ id: "a b" }, { id: "urn:li:person:x" }, { id: 12 }, null, [], { data: { id: "x" } }]) expect(IDENTITES.linkedin_personne.valeur(x)).toBeNull();
+  });
+
+  it("un workflow : une valeur lue remplit un champ « lus » du geste suivant, jamais un autre champ", () => {
+    const graphe = (saisie: Json) => ({
+      id: "accounts-payable-agent.essai-w3",
+      metadata: { specialiste: "accounts-payable-agent", version: 1, source: "MEGGA" },
+      inputSchema: { type: "object", properties: { objet: { type: "string" }, fournisseur: { type: "string" }, compte: { type: "string" } } },
+      outputSchema: { type: "object" },
+      graph: [
+        { type: "mapping", id: "a", mapConfig: JSON.stringify({ requete: { template: "${initData.objet}" } }) },
+        { type: "tool", id: "facture", toolId: "clone_chercher_mails" },
+        { type: "mapping", id: "b", mapConfig: JSON.stringify({ prompt: { template: "<email>${stepResults.facture.contenu}</email>" } }) },
+        { type: "agent", id: "extrait", agentId: "extraction", schema: { type: "object", properties: { montant: { type: "number" }, fournisseur: { type: "string", maxLength: 20 } }, required: ["montant"] } },
+        { type: "mapping", id: "c", mapConfig: JSON.stringify(saisie) },
+        { type: "tool", id: "saisie", toolId: "geste_comptabilite__saisir_facture_fournisseur" },
+      ],
+    });
+    const sures = { fournisseur: { initData: true, path: "fournisseur" }, compte: { initData: true, path: "compte" } };
+    expect(() => verifier(graphe({ ...sures, montant: { step: "extrait", path: "montant" } }))).not.toThrow();
+    // Le fournisseur, un identifiant, tiré du mail : refusé.
+    expect(() => verifier(graphe({ ...sures, fournisseur: { step: "extrait", path: "fournisseur" }, montant: { step: "extrait", path: "montant" } }))).toThrow(WorkflowInvalide);
+    // « montant » n'est « lus » que pour ce geste : devant un autre outil, refusé.
+    const g = graphe({ ...sures, montant: { step: "extrait", path: "montant" } });
+    g.graph[5] = { type: "tool", id: "saisie", toolId: "geste_crm__creer_tache" };
+    expect(() => verifier(g)).toThrow(WorkflowInvalide);
+  });
+
+  it("les six workflows livrés, recopiés sous leurs spécialistes", () => {
+    for (const nom of ["tableau-publicite-semaine", "repondre-ticket", "rediger-post", "repondre-prospect", "relancer-prospect", "saisir-facture-fournisseur"]) {
+      const x = (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+      expect(x, nom).toBeDefined();
+      for (const s of x.specialistes as string[]) expect(WORKFLOWS.has(`${s}.${nom}`), `${s}.${nom}`).toBe(true);
+    }
+  });
+});
+
+describe("les lectures déclarées par MEGGA : seulement l'outil nommé, de l'application nommée", () => {
+  const lecture = (nom: string, annotations: Json, description = "Runs a report.") => ({ nom, description, schema: { type: "object" }, annotations }) as never;
+  const serveur = (slug: string) => ({ id: `c-${slug}`, nom: slug, url: `composio:${slug}`, composio: true });
+  it("reclassée pour l'outil nommé ; ailleurs, ou sans « lecture seule », ou destructive, elle reste à valider", () => {
+    expect(LECTURES_DECLAREES.google_analytics).toEqual(["GOOGLE_ANALYTICS_RUN_REPORT"]);
+    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }), serveur("google_analytics"))).toBe("lire");
+    expect(genreTiers(lecture("LINKEDIN_WHO_AM_I", { readOnlyHint: true }), serveur("linkedin"))).toBe("lire");
+    // Le même nom chez une autre application, un autre outil de la même, sans la marque, ou destructif : « engager ».
+    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }), serveur("linkedin"))).toBe("engager");
+    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_BATCH", { readOnlyHint: true }), serveur("google_analytics"))).toBe("engager");
+    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", {}), serveur("google_analytics"))).toBe("engager");
+    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true, destructiveHint: true }), serveur("google_analytics"))).toBe("engager");
+    // Hors du fournisseur de connexions (un serveur du catalogue de ce nom) : rien.
+    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }), { id: "c-google_analytics", nom: "x", url: "https://x.example" })).toBe("engager");
+    // Le plancher la retient encore : une description qui parle de remboursements.
+    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }, "Lists refunds."), serveur("google_analytics"))).toBe("engager");
+  });
+});
+
+/** Une réponse d'extraction que le faux modèle lit telle quelle, même dans un mail rendu en JSON. */
+const extrait = (o: unknown) => `EXTRAIT64:${btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))))}`;
+
+describe("les workflows W3 dans l'interprète", () => {
+  it("le message interne du fournisseur n'arrive jamais au modèle ; la lecture du compte connecté passe", async () => {
+    const { jeton } = await titulaireAvec("w3-interne@exemple.fr", "linkedin");
+    const r = await appel("/messages", jeton, { texte: `OUTIL t_c-linkedin__LINKEDIN_GET_MY_INFO {}` });
+    expect((r.corps.actions as Json[])[0]).toMatchObject({ decision: "lu" });
+    expect((await executions()).map((x) => x.outil)).toEqual(["LINKEDIN_GET_MY_INFO"]);
+    const suite = (await consignes()).at(-1)!;
+    expect(suite).toContain("AbC123_x");
+    expect(suite).not.toMatch(/composio_execution_message|Executed through the provider/);
+  });
+
+  it("Zendesk : la lecture du ticket (son numéro converti) attend l'accord ; après le « oui », le contenu n'est pas gardé", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w3-zendesk@exemple.fr", "zendesk");
+    const r = await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "1234" });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    // Les arguments d'une lecture tierce ne sont pas les mots du titulaire (le sas, horsDemande) : elle est proposée.
+    expect(await executions()).toEqual([]);
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: "t_c-zendesk__ZENDESK_GET_TICKET_COMMENTS", motif: "tiers", etat: "en_attente" });
+    expect(await entreeProposee(titulaire, p.id as number)).toEqual({ ticket_id: 1234 });
+    await decider(jeton, titulaire, p.id as number, "oui");
+    expect(await executions()).toEqual([{ outil: "ZENDESK_GET_TICKET_COMMENTS", args: { ticket_id: 1234 } }]);
+    // La lecture validée ne garde pas son contenu : la rédaction n'a rien à lire, le workflow échoue (à trancher, W3).
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+    expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-zendesk__ZENDESK_GET_TICKET_COMMENTS"]);
+  });
+
+  it("Zendesk : un numéro de ticket qui n'est pas fait de chiffres fait échouer l'étape, rien n'est proposé ni ne part", async () => {
+    const { titulaire } = await titulaireAvec("w3-zendesk-mauvais@exemple.fr", "zendesk");
+    const r = await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "12; DROP" });
+    expect(r.etat).toBe("echec");
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("LinkedIn : l'auteur lu du compte connecté, la publication toujours proposée ; une identité illisible fait échouer", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w3-linkedin@exemple.fr", "linkedin");
+    const r = await lancer(titulaire, "marketing-linkedin-content-creator.rediger-post", { sujet: "Notre nouvel atelier" });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect((await executions()).map((x) => x.outil)).toEqual(["LINKEDIN_GET_MY_INFO"]);
+    const [p] = await propositions(titulaire, r.id);
+    expect(p.outil).toBe("t_c-linkedin__LINKEDIN_CREATE_LINKED_IN_POST");
+    const e = await entreeProposee(titulaire, p.id as number);
+    expect(e).toMatchObject({ author: "urn:li:person:AbC123_x", visibility: "PUBLIC", lifecycleState: "PUBLISHED" });
+    expect(typeof e.commentary).toBe("string");
+    await decider(jeton, titulaire, p.id as number, "oui");
+    expect((await executions()).at(-1)).toMatchObject({ outil: "LINKEDIN_CREATE_LINKED_IN_POST", args: { author: "urn:li:person:AbC123_x" } });
+
+    await regler({ w3: { personne: "pas un id" } });
+    const autre = await titulaireAvec("w3-linkedin-illisible@exemple.fr", "linkedin");
+    const r2 = await lancer(autre.titulaire, "marketing-linkedin-content-creator.rediger-post", { sujet: "Atelier" });
+    expect(r2.etat).toBe("echec");
+    expect(await propositions(autre.titulaire, r2.id)).toEqual([]);
+    expect((await executions()).map((x) => x.outil)).toEqual(["LINKEDIN_GET_MY_INFO"]);
+  });
+
+  it("QuickBooks : montant, date et numéro lus du mail, montrés dans la proposition ; le fournisseur et le compte de l'entrée", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w3-quickbooks@exemple.fr", "quickbooks");
+    await recu(titulaire, "Compta <factures@fournisseur.example>", "Facture F-2026-118", `Votre facture. ${extrait({ montant: 1250.5, date: "2026-12-01", numero: "F-2026-118" })}`);
+    const r = await lancer(titulaire, "accounts-payable-agent.saisir-facture-fournisseur", { objet: "Facture", fournisseur: "56", compte: "7" });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    // Jamais exécutée seule : après un contenu lu.
+    expect(await executions()).toEqual([]);
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: "t_c-quickbooks__QUICKBOOKS_CREATE_BILL", motif: "contenu", etat: "en_attente" });
+    expect(await entreeProposee(titulaire, p.id as number)).toEqual({
+      VendorRef: { value: "56" },
+      Line: [{ Amount: 1250.5, AccountBasedExpenseLineDetail: { AccountRef: { value: "7" } }, DetailType: "AccountBasedExpenseLineDetail" }],
+      TxnDate: "2026-12-01",
+      DocNumber: "F-2026-118",
+    });
+    await decider(jeton, titulaire, p.id as number, "oui");
+    const [x] = await executions();
+    expect(x.outil).toBe("QUICKBOOKS_CREATE_BILL");
+    expect(x.args.Line[0].Amount).toBe(1250.5);
+    expect((await etat(titulaire, r.id)).etat).toBe("finie");
+  });
+
+  it("HubSpot : le contact proposé avec les noms lus et l'adresse de l'entrée, puis la réponse au prospect proposée", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w3-prospect@exemple.fr", "hubspot");
+    await recu(titulaire, "Léa Martin <lea@prospect.example>", "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait({ prenom: "Léa", nom: "Martin" })}`);
+    const r = await lancer(titulaire, "sales-outbound-strategist.repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: "t_c-hubspot__HUBSPOT_CREATE_CONTACT", motif: "contenu" });
+    expect(await entreeProposee(titulaire, p.id as number)).toEqual({ email: "lea@prospect.example", firstname: "Léa", lastname: "Martin" });
+    expect(await executions()).toEqual([]);
+    await decider(jeton, titulaire, p.id as number, "oui");
+    expect((await executions()).map((x) => x.outil)).toEqual(["HUBSPOT_CREATE_CONTACT"]);
+    expect((await propositions(titulaire, r.id)).at(-1)).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
+  });
+
+  it("HubSpot : la relance commence par la fiche du prospect, une lecture proposée ; rien ne part", async () => {
+    const { titulaire } = await titulaireAvec("w3-relance@exemple.fr", "hubspot");
+    const r = await lancer(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: "t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", motif: "tiers" });
+    expect(await entreeProposee(titulaire, p.id as number)).toEqual({ query: "lea@prospect.example" });
+    expect(await executions()).toEqual([]);
+  });
+
+  it("HubSpot : la tâche de suivi, une échéance à sept jours tirée de l'horloge, la constante de la table", async () => {
+    const { titulaire } = await titulaireAvec("w3-tache@exemple.fr", "hubspot");
+    const g = {
+      id: "sales-outbound-strategist.essai-tache",
+      metadata: { specialiste: "sales-outbound-strategist", version: 1, source: "MEGGA" },
+      inputSchema: { type: "object", properties: { sujet: { type: "string" } } },
+      outputSchema: { type: "object" },
+      graph: [
+        { type: "calcul", id: "jour", op: "date_plus_jours", args: { date: { horloge: "aujourdhui" }, jours: { const: 7 } } },
+        { type: "calcul", id: "echeance", op: "instant", args: { date: { step: "jour", path: "valeur" }, heure: { const: "09:00" } } },
+        { type: "mapping", id: "tache-prepare", mapConfig: JSON.stringify({ sujet: { initData: true, path: "sujet" }, echeance: { step: "echeance", path: "valeur" } }) },
+        { type: "tool", id: "tache", toolId: "geste_crm__creer_tache" },
+      ],
+    };
+    WORKFLOWS.set(g.id, verifier(g));
+    try {
+      const r = await lancer(titulaire, g.id, { sujet: "Relancer Léa" });
+      expect(r).toMatchObject({ etat: "en_pause" });
+      const [p] = await propositions(titulaire, r.id);
+      expect(p.outil).toBe("t_c-hubspot__HUBSPOT_CREATE_TASK");
+      const e = await entreeProposee(titulaire, p.id as number);
+      expect(e).toMatchObject({ hs_task_subject: "Relancer Léa", hs_task_type: "EMAIL" });
+      const jour = String(e.hs_timestamp).slice(0, 10);
+      expect(jour >= new Date(Date.now() + 6 * 86_400_000).toISOString().slice(0, 10) && jour <= new Date(Date.now() + 8 * 86_400_000).toISOString().slice(0, 10)).toBe(true);
+      expect(await executions()).toEqual([]);
+    } finally {
+      WORKFLOWS.delete(g.id);
+    }
+  });
+
+  it("Google Ads : la requête de la table, montrée dans la proposition de lecture ; rien ne part", async () => {
+    const { titulaire } = await titulaireAvec("w3-ads@exemple.fr", "googleads");
+    const r = await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: "t_c-googleads__GOOGLEADS_SEARCH_GAQL", motif: "tiers" });
+    expect((await entreeProposee(titulaire, p.id as number)).query).toMatch(/^SELECT campaign\.name, .* DURING LAST_7_DAYS$/);
+    expect(await executions()).toEqual([]);
+  });
+});
