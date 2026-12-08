@@ -286,21 +286,22 @@ describe("les workflows W3 dans l'interprète", () => {
     expect((await propositions(titulaire, r.id)).at(-1)).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
   });
 
-  it("HubSpot : la relance, une adresse dans la lecture : le filtre du sas la dit personnelle, la lecture reste proposée", async () => {
+  it("HubSpot : la relance lit la fiche seule (l'adresse de l'entrée), propose le mail, puis la tâche de suivi", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-relance@exemple.fr", "hubspot");
     const r = await lancer(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" });
     expect(r).toMatchObject({ etat: "en_pause" });
-    // Le filtre (tiers.ts, filtre) passe avant la lecture sans demande et ne connaît pas d'exception : une adresse est une
-    // donnée personnelle, elle ne part qu'avec l'accord du titulaire.
-    const [p] = await propositions(titulaire, r.id);
-    expect(p).toMatchObject({ outil: "t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", motif: "tiers", etat: "en_attente" });
-    expect(await entreeProposee(titulaire, p.id as number)).toEqual({ query: "lea@prospect.example" });
-    expect(await executions()).toEqual([]);
-    await decider(jeton, titulaire, p.id as number, "oui");
-    // La fiche lue après le « oui » n'est pas gardée : la rédaction n'a rien à lire, le workflow échoue (point ouvert, W3).
+    // L'adresse, une donnée personnelle pour le filtre du sas, vient telle quelle de l'entrée du titulaire : elle part seule.
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example" } }]);
+    expect((await consignes()).at(-1)).toContain("<contact>");
+    const [envoi] = await propositions(titulaire, r.id);
+    expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
+    await decider(jeton, titulaire, envoi.id as number, "oui");
+    const tache = (await propositions(titulaire, r.id)).at(-1)!;
+    expect(tache).toMatchObject({ outil: "t_c-hubspot__HUBSPOT_CREATE_TASK", etat: "en_attente" });
     expect((await executions()).map((x) => x.outil)).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
-    expect((await etat(titulaire, r.id)).etat).toBe("echec");
-    expect((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_chemin_absent'"))[0]?.valeur).toBe(1);
+    await decider(jeton, titulaire, tache.id as number, "oui");
+    expect((await executions()).map((x) => x.outil)).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "HUBSPOT_CREATE_TASK"]);
+    expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
   it("HubSpot : la tâche de suivi, une échéance à sept jours tirée de l'horloge, la constante de la table", async () => {
@@ -449,6 +450,48 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
       });
     }
     expect(await executions()).toEqual([]);
+  });
+
+  it("une adresse, donnée personnelle : jamais remplie par une routine ; proposée par un agent, après un contenu lu, dans un geste « engager » ou une constante", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w3-adresse@exemple.fr", "hubspot");
+    const ADR = "lea@prospect.example";
+    const proposee = async (r: Json, outil: string, quoi: string) => {
+      expect(r.etat, quoi).toBe("en_pause");
+      expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat]), quoi).toEqual([[`t_c-hubspot__${outil}`, "en_attente"]]);
+    };
+    const lecture = [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__chercher_contact")];
+    await avec("adresse", lecture, { courriel: { type: "string" } }, async (id) => {
+      // Sans le titulaire, son entrée n'est qu'un contenu reçu : elle ne remplit pas même le champ, rien n'est proposé ni ne part.
+      const routine = await lancer(titulaire, id, { courriel: ADR }, false);
+      expect(routine.etat).toBe("echec");
+      expect(await propositions(titulaire, routine.id)).toEqual([]);
+      expect((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_contenu_recu'"))[0]?.valeur).toBe(1);
+      expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "customer-service" }, outils: ["chercher_mails"] })).statut).toBe(201);
+      await proposee(await lancerPar(titulaire, id, { courriel: ADR }, { agent: 2, droits: { outils: [], applications: ["hubspot"], lecture: false } }), "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "agent");
+    });
+    const mails = [{ type: "mapping", id: "demande-prepare", mapConfig: JSON.stringify({ requete: { template: "offre" } }) }, { type: "tool", id: "demande", toolId: "clone_chercher_mails" }];
+    await avec("adresse-apres-lu", [...mails, depuis("courriel", { initData: true, path: "courriel" }), geste("crm__chercher_contact")], { courriel: { type: "string" } }, async (id) =>
+      proposee(await lancer(titulaire, id, { courriel: ADR }), "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "après lu"),
+    );
+    const entree = { type: "object", properties: { courriel: { type: "string" } }, required: ["courriel"] };
+    ajouter("crm__essai_engager", { genre: "engager", entree, applications: { hubspot: { outil: "HUBSPOT_CREATE_CONTACT", version: "20261116_01", champs: { courriel: "email" } } } });
+    await avec("adresse-engager", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__essai_engager")], { courriel: { type: "string" } }, async (id) =>
+      proposee(await lancer(titulaire, id, { courriel: ADR }), "HUBSPOT_CREATE_CONTACT", "engager"),
+    );
+    // La table n'écrit jamais d'adresse ; un nom propre écrit par elle, et non par le titulaire, garde le verdict « personnel ».
+    const constante = (query: string) => ({ genre: "lire", entree, applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "limit" }, constantes: { query } } } });
+    expect(() => lireGeste("crm__essai_constante", constante(ADR))).toThrow(GestesInvalides);
+    ajouter("crm__essai_constante", constante("Léa Martin"));
+    await avec("adresse-constante", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__essai_constante")], { courriel: { type: "string" } }, async (id) =>
+      proposee(await lancer(titulaire, id, { courriel: ADR }), "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "constante"),
+    );
+    expect(await executions()).toEqual([]);
+    // Le témoin : la même adresse de l'entrée, avec une constante sans donnée personnelle, part seule.
+    GESTES.set("crm__essai_constante", lireGeste("crm__essai_constante", constante("atelier")));
+    await avec("adresse-temoin", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__essai_constante")], { courriel: { type: "string" } }, async (id) => {
+      expect((await lancer(titulaire, id, { courriel: ADR })).etat).toBe("finie");
+      expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "atelier", limit: ADR } }]);
+    });
   });
 
   it("une donnée sensible dans l'entrée du titulaire : refusée par le filtre du sas, le workflow échoue, rien ne part", async () => {

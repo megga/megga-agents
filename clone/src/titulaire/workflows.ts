@@ -950,9 +950,13 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   // contenu lu, pas un agent), chaque champ parti tiré tel quel de son entrée ; les constantes de la table et les identités
   // du compte connecté sont écrites par MEGGA ou lues par l'interprète. Sinon, la règle commune : proposée. Le filtre des
   // données sensibles s'applique avant, toujours (executerOutil).
+  // Les chemins des valeurs de son entrée (`lectureSure`) : une donnée personnelle qu'il a écrite lui-même y part aussi sans
+  // demande (choix de Julien du 08.12.2026, option 1) ; toute autre reste proposée.
   const lectureSure =
     !!g && g.geste.genre === "lire" && tiers && def.genre === "lire" && etat.parLeTitulaire && !precedent.t && !etat.droits && agentDe(m, id) === 1 &&
-    (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k));
+    (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k))
+      ? (appel.chemins ?? [])
+      : undefined;
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure,
@@ -1019,6 +1023,8 @@ type Appel = {
   trace: string;
   /** Les champs du geste partis vers l'outil (W3) : ceux que simple contrôle pour une lecture sans demande. */
   envoyes?: string[];
+  /** Leurs chemins dans les arguments de l'outil (W3) : ce que le filtre du sas met de côté pour une lecture sans demande. */
+  chemins?: string[];
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
@@ -1080,9 +1086,11 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
     o[seg[seg.length - 1]] = v;
   };
   const envoyes: string[] = [];
+  const chemins: string[] = [];
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
     envoyes.push(de);
+    chemins.push(vers);
     let v = entree[de];
     const t = geste.entree.properties[de].type;
     const ok = t === "string" ? typeof v === "string" : t === "number" ? typeof v === "number" && Number.isFinite(v) : t === "integer" ? Number.isInteger(v) : typeof v === "boolean";
@@ -1100,7 +1108,7 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   args = { ...args };
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
-    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes,
+    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins,
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };

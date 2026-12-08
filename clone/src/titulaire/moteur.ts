@@ -728,6 +728,18 @@ function compterPaliers(m: Magasin, rep: { palier?: string; montee?: string; app
   }
 }
 
+/** Les arguments sans les valeurs à ces chemins (« VendorRef.value », « Line.0.Amount ») : une copie, l'appel reste entier. */
+function sansChemins(e: Record<string, unknown>, chemins: readonly string[]): Record<string, unknown> {
+  const copie = structuredClone(e);
+  for (const ch of chemins) {
+    const seg = ch.split(".");
+    let o: unknown = copie;
+    for (const k of seg.slice(0, -1)) o = o && typeof o === "object" && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined;
+    if (o && typeof o === "object") delete (o as Record<string, unknown>)[seg[seg.length - 1]];
+  }
+  return copie;
+}
+
 export async function executerOutil(
   m: Magasin,
   a: Extract<Bloc, { type: "outil" }>,
@@ -740,7 +752,7 @@ export async function executerOutil(
   proposer?: string,
   stop?: () => boolean,
   vus?: NomsVus,
-  lectureSure = false,
+  lectureSure?: readonly string[],
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -826,11 +838,16 @@ export async function executerOutil(
       return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
     }
     personnel = f === "personnel";
+    // Une lecture sans demande d'un workflow (W3, `lectureSure` : les chemins des valeurs tirées telles quelles de l'entrée du
+    // titulaire, posés par src/titulaire/workflows.ts, simple) : le verdict « personnel » est refait sans ces valeurs ; seul
+    // ce qui reste (constantes, identités) le garde. Un « refus » l'est déjà, plus haut.
+    const sure = lectureSure && origine === "mission" && genre === "lire";
+    if (personnel && sure) personnel = (await filtreTiers(m, texteArguments(sansChemins(e, lectureSure)))) !== "libre";
     // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
     // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
     // Sauf une lecture d'un workflow dont chaque argument vient du titulaire ou de MEGGA (W3, `lectureSure`, posé par
     // src/titulaire/workflows.ts, simple) : seulement pour une mission et une lecture.
-    if (!personnel && !(lectureSure && origine === "mission" && genre === "lire"))
+    if (!personnel && !sure)
       personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
   }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
