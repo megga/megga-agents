@@ -79,13 +79,20 @@ function premierNiveau(brut: string): string {
  */
 const analyse = (x: string): URL | null => (URL.canParse(x) ? new URL(x) : null);
 
+/** s sans les caractères de finale à sa fin, en un passage (une expression ancrée en fin relirait la suite à chaque place). */
+const rogne = (s: string, finale: string) => {
+  let k = s.length;
+  while (k > 0 && finale.includes(s[k - 1])) k--;
+  return s.slice(0, k);
+};
+
 /**
  * La forme comparée d'un lien : sans protocole, sans « www. », l'hôte en minuscules et sans point final, le port, le
  * chemin, la requête et le fragment gardés tels quels, sans ponctuation finale ni barre finale. null si ce n'est pas un lien
  * lisible.
  */
 export function formeLien(brut: string): string | null {
-  let t = brut.replace(/[.,;:!?)\]}»>]+$/u, "");
+  let t = rogne(brut, ".,;:!?)]}\u00BB>");
   // Le « ] » qui ferme une adresse IPv6 reste (« https://[2606:4700::1111]. »).
   if (t.lastIndexOf("[") > t.lastIndexOf("]") && brut.indexOf("]", t.length) >= 0) t = brut.slice(0, brut.indexOf("]", t.length) + 1);
   const u = analyse(/^https?:/i.test(t) ? t : `https://${t}`);
@@ -106,7 +113,7 @@ function forme(u: URL): string | null {
   const nom = u.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
   if (!nom.includes(".") && !nom.startsWith("[")) return null;
   const hote = `${nom}${u.port ? `:${u.port}` : ""}`;
-  const chemin = `${u.pathname}${u.search}${u.hash}`.replace(/\/+$/, "");
+  const chemin = rogne(`${u.pathname}${u.search}${u.hash}`, "/");
   return `${hote}${chemin}`;
 }
 
@@ -201,7 +208,7 @@ const DEBUT = /(?<![\p{L}\p{M}\p{N}_-])(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p[\t\n\r
 const COUPURES = /[\t\n\r]/g;
 /** Ce qui arrête un lien dans un texte : un blanc (hors coupures), un guillemet ou une apostrophe, « < », « > ». */
 const ARRET = /[\s<>"'`]/u;
-const PONCTUATION_FINALE = /[.,;:!?)\]}»]+$/u;
+const PONCTUATION_FINALE = ".,;:!?)]}\u00BB";
 /** Au-delà, un chemin recollé est tronqué et marqué : il ne peut plus passer pour un lien donné. */
 const LONGUEUR = 2048;
 
@@ -273,7 +280,7 @@ function parcours(t: string): string[] {
     const port = fin < borne && t[fin] === ":" ? sans(fin, Math.min(borne, fin + 64)) : "";
     const h = sans(a, fin);
     if (!seul || port || (h.startsWith("[") && h.endsWith("]"))) return h + port;
-    return h.replace(PONCTUATION_FINALE, "");
+    return rogne(h, PONCTUATION_FINALE);
   };
   /** Le texte de a à b sans coupures, tronqué et marqué au-delà de LONGUEUR. */
   const borne = (a: number, b: number) => {
