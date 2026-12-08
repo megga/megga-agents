@@ -18,16 +18,6 @@ export interface OutilTiers {
   important?: boolean;
 }
 
-/**
- * Les lectures du fournisseur de connexions que le sas classerait « engager » faute d'un verbe de lecture dans leur nom, et dont
- * un geste de la table a besoin : une table écrite par MEGGA, par application nommée (« c-<application> »), outil par outil.
- * Elle ne reclasse vers la lecture qu'un outil qu'elle nomme, pour l'application qu'elle nomme, et seulement si le fournisseur
- * le dit aussi « lecture seule » sans le dire destructif (src/titulaire/tiers.ts, genreTiers) ; le plancher la retient encore.
- * Elle relâche aussi la boucle de l'agent hors workflow : n'y entre qu'un outil qu'un geste appelle. Vide aujourd'hui (relecture
- * de W3, 08.12.2026) : les gestes livrés n'appellent que des outils déjà classés « lire ».
- */
-export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = Object.freeze({});
-
 /** Un serveur du catalogue de MEGGA : un nom à montrer, une adresse, et le genre de ses outils quand MEGGA le connaît. */
 export interface ServeurCatalogue {
   id: string;

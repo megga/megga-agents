@@ -125,15 +125,19 @@ const SEGMENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Sans zéro en tête : « 01 » et « 1 » ne désignent jamais deux chemins pour la même place. */
 const INDICE = /^(0|[1-9]\d?)$/;
 const CHEMIN_MAX = 5;
-/** Un nom de champ du geste qui dit un identifiant ou une adresse : jamais rempli par une valeur lue. */
-const NOM_IDENTIFIANT = /(^|_)(id|ids|identifiant|urn|courriel|adresse|email|mail|lien|url|compte|ticket|commande|contact|fournisseur|client|personne|auteur|destinataire)$/;
+/**
+ * Un nom de champ du geste qui dit un identifiant, une référence, un numéro, un code ou une adresse : jamais rempli par une
+ * valeur lue, sauf vers une étiquette nommée (ETIQUETTES_LUES) de chaque application qui le reçoit.
+ */
+const NOM_IDENTIFIANT =
+  /(^|_)(id|ids|identifiant|urn|courriel|adresse|email|mail|lien|url|compte|ticket|commande|contact|fournisseur|client|personne|auteur|destinataire|reference|numero|telephone|iban|code)$/;
 /**
  * Un segment de chemin d'outil qui dit un identifiant, une référence, un compte, un code ou une adresse, en casse chameau
  * (« VendorRef », « PhoneNumber »), après un tiret bas, ou collé en minuscules (« vendorref », « associatedcompanyid ») : jamais
  * rempli par une valeur lue ni déclaré libre. Chaque segment compte, pas seulement le dernier.
  */
 const CIBLE_IDENTIFIANT =
-  /(Id|Ids|ID|Ref|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier|Number)$|(^|_)(id|ids|ref|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier|number)$|[a-z](ref|id|ids)$/;
+  /(Id|Ids|ID|Ref|Reference|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier|Number|No|Num|Recipients|Key|Token|Link|Website|Domain|Username|Handle)$|(^|_)(id|ids|ref|reference|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier|number|no|num|key|token|link|website|domain|username|handle)$|[a-z](ref|id|ids)$/;
 /**
  * Les seules cibles en « Number » qu'une valeur lue peut remplir : l'étiquette d'un document, montrée dans l'aperçu d'une
  * action toujours proposée (le numéro d'une facture reçue). Par application et par chemin exact ; choix de Julien du 08.12.2026.
@@ -193,7 +197,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   if (lus !== undefined) {
     if (x.genre !== "engager" || !Array.isArray(lus) || !lus.length || new Set(lus).size !== lus.length) refus("lus invalides");
     for (const k of lus as unknown[]) {
-      if (typeof k !== "string" || !Object.hasOwn(properties, k) || TEXTE_LIBRE.includes(k) || NOM_IDENTIFIANT.test(k) || properties[k].type === "boolean")
+      if (typeof k !== "string" || !Object.hasOwn(properties, k) || TEXTE_LIBRE.includes(k) || properties[k].type === "boolean")
         refus(`lu « ${String(k)} » invalide`);
     }
   }
@@ -235,6 +239,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       if (libresOutil.includes(a) && !TEXTE_LIBRE.includes(de)) refus(`${app} : « ${a} » libre reçoit « ${de} »`);
       // Une valeur lue n'atteint jamais un identifiant, une référence ni une adresse de l'outil.
       if (lusGeste.includes(de) && !etiquette(app, a) && a.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg))) refus(`${app} : lu « ${de} » vers « ${a} »`);
+      // Un nom qui dit un identifiant ou un numéro (« numero ») : lu seulement vers une étiquette nommée de cette application.
+      if (lusGeste.includes(de) && NOM_IDENTIFIANT.test(de) && !etiquette(app, a)) refus(`${app} : lu « ${de} » vers « ${a} »`);
     }
     const entiers = c.entiers;
     if (entiers !== undefined && (!Array.isArray(entiers) || !entiers.length || new Set(entiers).size !== entiers.length)) refus(`${app} : entiers invalides`);
@@ -300,6 +306,14 @@ export function reservesConnus(gestes: ReadonlyMap<string, Geste>, noms: readonl
   for (const n of noms) if (!gestes.has(n)) throw new GestesInvalides(`gestes : « ${n} », réservé au titulaire, absent de la table`);
 }
 reservesConnus(GESTES, GESTES_DU_TITULAIRE);
+
+/** Chaque lecture d'identité garde un nom que l'instance ne coupe pas : sinon elle serait introuvable, à la première étape. */
+export function identitesValides(ids: Readonly<Record<string, Identite>>): void {
+  for (const [n, i] of Object.entries(ids))
+    if (!forme(i.application, APPLICATION, BORNES.nom) || !forme(i.outil, OUTIL, BORNES.outil) || !nomTiersMax(i.application, i.outil))
+      throw new GestesInvalides(`identité « ${n} » : nom d'outil invalide ou trop long`);
+}
+identitesValides(IDENTITES);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

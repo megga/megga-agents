@@ -243,8 +243,9 @@ export async function lancer(
   const e = entreeValide(g, entree);
   if (!e) return { refus: "entree" };
   // Sans le titulaire, jamais un workflow qui publie en son nom (relecture de W3), même hors du lanceur. Un workflow qui a
-  // seulement besoin de lui (besoinDuTitulaire) échoue de lui-même en route, avant de lire (correspondre) : l'interprète garde
-  // cette défense, ses essais la vérifient seule.
+  // seulement besoin de lui (besoinDuTitulaire) n'est pas refusé ici : le lanceur le refuse avant (reserveAuTitulaire) ; lancé
+  // sans lui malgré tout, son entrée est un contenu reçu, chaque action est proposée, et une valeur de l'entrée qui remplirait un
+  // identifiant ou une adresse inconnue fait échouer l'étape (correspondre). Ses essais vérifient cette défense par un appel direct.
   if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
@@ -1106,10 +1107,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
     let v = entree[de];
     const t = geste.entree.properties[de].type;
     const ok = t === "string" ? typeof v === "string" : t === "number" ? typeof v === "number" && Number.isFinite(v) : t === "integer" ? Number.isInteger(v) : typeof v === "boolean";
-    if (!ok) throw new Echec("entrée du geste invalide");
+    if (!ok) throw new Echec("entrée du geste invalide", "pont_entree");
     // Un identifiant écrit en chiffres (« entiers », W3) : converti, ou l'étape échoue ; jamais arrondi ni deviné.
     if (c.entiers?.includes(vers)) {
-      if (typeof v !== "string" || !/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide");
+      if (typeof v !== "string" || !/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = Number(v);
     }
     poser(vers, v);
@@ -1627,6 +1628,28 @@ async function adressesDeLEntreeSures(m: Magasin, g: Graphe, entree: Record<stri
   return true;
 }
 
+/** Un texte ramené à une forme simple pour le comparer : NFKC, minuscules, espaces repliés. */
+const normal = (t: string) => t.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Une valeur de l'entrée écrite telle quelle par le titulaire dans sa demande (W3, relecture) : un texte qui y figure tel quel
+ * (après `normal`) et porte au moins une lettre ou un chiffre ; un nombre, présent comme nombre isolé. Un booléen, une valeur
+ * d'une liste permise, une liste ou un objet ne le sont jamais : le modèle les choisit.
+ */
+export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
+  if (p && typeof p === "object" && Array.isArray((p as { enum?: unknown }).enum)) return false;
+  const texte = normal(demande);
+  if (typeof v === "string") {
+    const x = normal(v);
+    return /[\p{L}\p{N}]/u.test(x) && texte.includes(x);
+  }
+  if (typeof v === "number" && Number.isFinite(v)) {
+    const n = String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^\\p{N}.,])${n}($|[^\\p{N}.,]|[.,](?!\\p{N}))`, "u").test(texte);
+  }
+  return false;
+}
+
 /**
  * L'outil qui lance un workflow (W1), branché comme la délégation (moteur.ts) : `specialiste` absent, le clone et tous les
  * workflows livrés (un workflow partagé une fois) ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
@@ -1708,10 +1731,14 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
       if (faits >= (routine ? BORNES_LANCEMENT.parRoutine : BORNES_LANCEMENT.parTache)) return refus(wf, routine ? "routine" : "tache");
       // Une demande restée sur les modèles maison y garde ses rédactions (comme une délégation, delegation.ts).
       const strict = parent.niveau === "strict" || route === "maison";
-      // Les champs de l'entrée que le titulaire a tapés (W3) : chacun fait de ses mots, comme le sas les compte (moteur.ts,
-      // executerOutil, horsDemande) ; le modèle a pu tirer les autres de son dossier.
+      // Les champs de l'entrée que le titulaire a tapés (W3) : chacun écrit tel quel dans sa demande (tapeTelQuel), et fait de
+      // ses mots comme le sas les compte (moteur.ts, executerOutil, horsDemande) ; le modèle a pu tirer les autres de son dossier.
       const demande = textesDe((parent.demande ?? parent.nouveaux).flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []))));
-      const tapes = parLeTitulaire ? Object.keys(valide).filter((k) => !horsDemande({ [k]: valide[k] }, g.inputSchema as unknown as Record<string, unknown>, demande)) : [];
+      const tapes = parLeTitulaire
+        ? Object.keys(valide).filter(
+            (k) => tapeTelQuel(valide[k], g.inputSchema.properties[k], demande) && !horsDemande({ [k]: valide[k] }, g.inputSchema as unknown as Record<string, unknown>, demande),
+          )
+        : [];
       const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
       if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");

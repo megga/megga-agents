@@ -1,14 +1,13 @@
 // Les workflows des spécialistes, sous-lot W3 : les premières applications du fournisseur de connexions (HubSpot, Zendesk,
 // LinkedIn, Google Ads, QuickBooks). La table des gestes s'étend (chemins imbriqués, constantes, entiers, texte libre déclaré,
-// identité du compte connecté, valeurs lues dans une action proposée) ; cinq lectures sont déclarées par MEGGA ; le message
-// interne du fournisseur ne passe jamais le relais. Les applications sont celles du faux fournisseur (test/faux-modeles.js),
+// identité du compte connecté, valeurs lues dans une action proposée) ; une lecture lancée par le titulaire, de ses propres
+// valeurs, part sans demande ; le message interne du fournisseur ne passe jamais le relais. Les applications sont celles du faux fournisseur (test/faux-modeles.js),
 // sous les noms et versions relevés : aucun compte réel.
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { GESTES, GESTES_DU_TITULAIRE, GestesInvalides, IDENTITES, lireGeste, lireGestes, reservesConnus } from "../commun/gestes";
-import { LECTURES_DECLAREES } from "../commun/tiers";
+import { GESTES, GESTES_DU_TITULAIRE, GestesInvalides, identitesValides, IDENTITES, lireGeste, lireGestes, reservesConnus } from "../commun/gestes";
 import { besoinDuTitulaire, copieDuClone, PARTAGES, reserveAuTitulaire, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -153,6 +152,21 @@ describe("la table étendue : relue au chargement", () => {
     expect(lireGeste("comptabilite__essai", base(appli({ champs: { corps: "Line.0.Description" }, libres: ["Line.0.Description"] }))).applications.quickbooks.libres).toEqual(["Line.0.Description"]);
   });
 
+  it("seconde relecture : référence, numéro, clé, jeton, lien, domaine... jamais lus ; « numero » seulement vers l'étiquette nommée ; les identités au chargement", () => {
+    const lu = (vers: string, de = "montant") => base({ entree: { type: "object", properties: { [de]: { type: "string" } } }, lus: [de], applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { [de]: vers } } } });
+    for (const vers of ["PaymentReference", "toRecipients", "InvoiceNo", "invoice_num", "api_key", "Link", "AccessToken", "CompanyWebsite", "EmailDomain", "Username", "SocialHandle", "reference", "no"])
+      expect(() => lireGeste("comptabilite__essai", lu(vers)), vers).toThrow(GestesInvalides);
+    // Un nom qui dit un numéro, une référence, un code : lu seulement vers DocNumber, l'étiquette nommée de QuickBooks.
+    for (const de of ["numero", "reference", "code", "telephone", "iban"]) expect(() => lireGeste("comptabilite__essai", lu("PrivateNote", de)), de).toThrow(GestesInvalides);
+    expect(lireGeste("comptabilite__essai", lu("DocNumber", "numero")).lus).toEqual(["numero"]);
+    // La table livrée se charge toujours.
+    expect(lireGestes(table).size).toBe(GESTES.size);
+    // Une lecture d'identité dont le nom serait coupé par l'instance : refusée au chargement.
+    expect(() => identitesValides(IDENTITES)).not.toThrow();
+    expect(() => identitesValides({ x: { application: "linkedin", outil: "L".repeat(80), valeur: () => null } })).toThrow(GestesInvalides);
+    expect(() => identitesValides({ x: { application: "linkedin", outil: "A B", valeur: () => null } })).toThrow(GestesInvalides);
+  });
+
   it("un workflow : une valeur lue remplit un champ « lus » du geste suivant, jamais un autre champ", () => {
     const graphe = (saisie: Json) => ({
       id: "accounts-payable-agent.essai-w3",
@@ -204,18 +218,13 @@ describe("le message interne du fournisseur, retiré au relais", () => {
   });
 });
 
-describe("les lectures déclarées par MEGGA : seulement celles dont un geste a besoin", () => {
-  const lecture = (nom: string, annotations: Json, description = "Runs a report.") => ({ nom, description, schema: { type: "object" }, annotations }) as never;
+describe("les lectures des gestes : classées « lire » par la règle commune du sas", () => {
+  const lecture = (nom: string, annotations: Json, description: string) => ({ nom, description, schema: { type: "object" }, annotations }) as never;
   const serveur = (slug: string) => ({ id: `c-${slug}`, nom: slug, url: `composio:${slug}`, composio: true });
-  it("aucune aujourd'hui : les lectures relevées hors du lot restent à valider ; un nom du prototype ne lève rien", () => {
-    expect(LECTURES_DECLAREES).toEqual({});
-    for (const [slug, outil] of [["google_analytics", "GOOGLE_ANALYTICS_RUN_REPORT"], ["linkedin", "LINKEDIN_WHO_AM_I"]])
-      expect(genreTiers(lecture(outil, { readOnlyHint: true }), serveur(slug)), outil).toBe("engager");
-    for (const slug of ["constructor", "__proto__", "toString", "hasOwnProperty"])
-      expect(() => genreTiers(lecture("constructor", { readOnlyHint: true }), serveur(slug)), slug).not.toThrow();
-    // Chaque outil d'un geste du fournisseur de connexions est déjà classé « lire » ou « engager » sans la table.
+  it("GAQL et l'identité LinkedIn sont des lectures ; sans « lecture seule », non", () => {
     expect(genreTiers(lecture("GOOGLEADS_SEARCH_GAQL", { readOnlyHint: true }, "Run a search."), serveur("googleads"))).toBe("lire");
     expect(genreTiers(lecture("LINKEDIN_GET_MY_INFO", { readOnlyHint: true }, "Get my info."), serveur("linkedin"))).toBe("lire");
+    expect(genreTiers(lecture("GOOGLEADS_SEARCH_GAQL", {}, "Run a search."), serveur("googleads"))).toBe("engager");
   });
 });
 
@@ -255,6 +264,7 @@ describe("les workflows W3 dans l'interprète", () => {
     const { titulaire } = await titulaireAvec("w3-zendesk-mauvais@exemple.fr", "zendesk");
     const r = await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "12; DROP" });
     expect(r.etat).toBe("echec");
+    expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom LIKE 'workflows_echecs_%'")).toEqual([{ nom: "workflows_echecs_pont_entree", valeur: 1 }]);
     expect(await propositions(titulaire, r.id)).toEqual([]);
     expect(await executions()).toEqual([]);
   });
@@ -411,7 +421,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     GESTES.set(nom, lireGeste(nom, def));
   };
 
-  it("la même lecture, lancée par une routine : proposée, rien ne part", async () => {
+  it("la défense de l'interprète, par un appel direct (une routine ne se voit pas offrir ce workflow) : la même lecture sans le titulaire, proposée, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-ads-routine@exemple.fr", "googleads");
     const r = await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" }, false);
     expect(r).toMatchObject({ etat: "en_pause" });
@@ -477,6 +487,11 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
         const r = await lancer(titulaire, id, { courriel: "atelier" });
         expect(r, nom).toMatchObject({ etat: "en_pause" });
         expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat]), nom).toEqual([[`t_c-hubspot__${outil}`, "en_attente"]]);
+        if (nom === "crm__essai_lire") {
+          // Le genre du sas, jamais celui de la table : la trace dit « engager », la proposition est un engagement.
+          expect((await propositions(titulaire, r.id))[0].motif).toBe("engagement");
+          expect(await lignes(titulaire, "SELECT genre, nom, decision FROM etapes WHERE tache = ?", r.id)).toEqual([{ genre: "outil", nom: "c-hubspot:engager", decision: "proposer" }]);
+        }
       });
     }
     expect(await executions()).toEqual([]);
@@ -527,8 +542,8 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   it("lancé par le clone : seule une valeur que le titulaire a tapée fait partir la lecture ; une adresse tirée de son dossier est proposée", async () => {
     const { titulaire } = await titulaireAvec("w3-tapee@exemple.fr", "hubspot");
     const RELANCE = "sales-outbound-strategist.relancer-prospect";
-    const entree = { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" };
-    const parLeClone = (texte: string) =>
+    const lea = { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" };
+    const parLeClone = (texte: string, entree: Json = lea) =>
       dans(titulaire, async (m) => {
         const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], id: crypto.randomUUID() };
         const x = await workflows.lanceur(m as unknown as VraiMagasin)!.executer(
@@ -540,11 +555,34 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     // « relance Léa » : le modèle a mis l'adresse de Léa, tirée du dossier ; elle n'est pas de la main du titulaire.
     const r = await parLeClone("relance Léa");
     expect((await propositions(titulaire, r)).map((x) => [x.outil, x.motif])).toEqual([["t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "tiers"]]);
+    // Les mots de l'adresse sont tous dans le message, l'adresse non : proposée.
+    const r3 = await parLeClone("Relance Léa, chez prospect, son site example");
+    expect((await propositions(titulaire, r3)).map((x) => x.outil)).toEqual(["t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
+    // Une autre adresse du message : celle de Marc, tirée du dossier, est proposée.
+    const r4 = await parLeClone("Relance Paul de Acme (paul@acme.com) et vois avec Marc", { ...lea, courriel: "marc@acme.com" });
+    expect((await propositions(titulaire, r4)).map((x) => x.outil)).toEqual(["t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
     expect(await executions()).toEqual([]);
     // L'adresse dans son message : elle part seule.
     const r2 = await parLeClone("Relance lea@prospect.example sur notre offre");
     expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example" } }]);
     expect((await propositions(titulaire, r2))[0]).toMatchObject({ outil: "envoyer_mail" });
+  });
+
+  it("tapé tel quel : un texte présent dans la demande, avec une lettre ou un chiffre ; un nombre isolé ; jamais un choix", () => {
+    const tape = workflows.tapeTelQuel;
+    expect(tape("Lea@Prospect.example", { type: "string" }, "relance  LEA@prospect.EXAMPLE stp")).toBe(true);
+    expect(tape("lea@prospect.example", { type: "string" }, "relance Léa, chez prospect, son site example")).toBe(false);
+    expect(tape("***", { type: "string" }, "note *** importante")).toBe(false);
+    expect(tape("", { type: "string" }, "relance")).toBe(false);
+    expect(tape(true, { type: "boolean" }, "true, oui")).toBe(false);
+    expect(tape("EMAIL", { type: "string", enum: ["EMAIL", "CALL"] }, "EMAIL")).toBe(false);
+    expect(tape(["a"], { type: "array" }, "a")).toBe(false);
+    expect(tape({ a: 1 }, { type: "object" }, "a 1")).toBe(false);
+    expect(tape(1234, { type: "integer" }, "le ticket 1234.")).toBe(true);
+    expect(tape(1234, { type: "integer" }, "le ticket 12345")).toBe(false);
+    expect(tape(1234, { type: "integer" }, "le ticket 1234,5")).toBe(false);
+    expect(tape(12.5, { type: "number" }, "12.5 euros")).toBe(true);
+    expect(tape(12.5, { type: "number" }, "1205 euros")).toBe(false);
   });
 
   it("un geste qui reçoit des valeurs lues, vers un outil que le sas dit « lire » : l'étape échoue, rien ne part", async () => {
