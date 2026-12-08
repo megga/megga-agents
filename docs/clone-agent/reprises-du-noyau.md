@@ -16,7 +16,7 @@ Rien ici n'est une décision : c'est une liste de reprises possibles, à ranger 
 | #41 | le transfert vers un humain | l'agent qui se tait tant qu'une personne tient la conversation |
 | #39 | la base de connaissances | la recherche par le sens sans rien envoyer dehors, et son seuil |
 | #53 | les modèles d'accueil par métier | les scénarios d'interdits, et la licence gardée avec le texte repris |
-| #56 | un essai qui dépendait de l'heure | la règle d'écriture des essais qui cherchent une absence |
+| #56 | un essai qui dépendait de l'heure | rien : déjà corrigé sur `main`, autrement (voir plus bas) |
 
 ## Le sas par outil (#38)
 
@@ -57,6 +57,8 @@ Un défaut noté dans la PR vaut d'être gardé en tête : un serveur MCP qui re
 ## Ce qui ne se reprend pas
 
 Les huit modèles d'accueil par métier (#53) sont faits pour une entreprise qui accueille ses clients sur WhatsApp ; le clone représente une personne. Seuls leurs scénarios d'interdits servent. Si un texte venu de agency-agents est repris un jour, sa licence MIT se garde avec lui (`LICENCE-agency-agents.txt` sur la branche de #53).
+
+La correction de #56 est déjà sur `main`, par une autre voie : l'essai `test_le_suivi_ne_porte_jamais_une_conversation` ne cherche plus « 4321 » dans le texte brut du relevé, il passe par une aide (`trouve`) qui ne compte un chiffre privé que s'il n'est collé ni à un autre chiffre ni à une lettre, ce qui écarte les heures Unix (`tests/test_lot6_pilote.py`, troisième relecture). La PR n'a plus rien à apporter. La règle qu'elle énonce vaut quand même pour le clone : un essai qui vérifie l'absence d'une valeur courte ne doit jamais la chercher dans un texte qui porte des nombres.
 
 Le modèle de recherche embarqué du 9.2 est posé dans une image Docker de 1,13 Go et demande AVX2 : l'instance du clone tourne sur Workers. L'idée se reprend, la mise en oeuvre non.
 
