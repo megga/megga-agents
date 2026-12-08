@@ -4,7 +4,7 @@ Le plan est dans `PLAN.md`. La boucle le déroule seule, une session de Claude p
 
 ## Avant de lancer
 
-1. Mettre le dépôt à jour : `git fetch origin && git switch main && git pull`.
+1. Mettre le dépôt à jour : `git fetch origin && git switch main && git pull`. Le plan et la toile restent sur la branche `megga/plan-thomas-maquette`, sans fusion : la boucle en tient une copie dans `~/.megga-plan-thomas/plan`, remise à jour à chaque session. Une autre branche : `BRANCHE=...`. Le script `boucle.sh` se prend sur cette branche (`git show origin/megga/plan-thomas-maquette:docs/plan-thomas/boucle.sh > boucle.sh`).
 2. Ranger les cibles des essais d'attaque (le message de Julien du 08.12.2026) dans `megga-securite/CIBLES.md`.
 3. Choisir le mode de permission des sessions. Personne n'est là pour répondre à une demande d'accord, donc deux choix seulement tiennent :
    - `MODE=bypassPermissions` : les sessions font tout sans demander. À réserver à un clone du dépôt dédié à la boucle, sur une machine sans secret de production à portée.

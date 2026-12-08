@@ -7,6 +7,8 @@
 # MODE      obligatoire : le mode de permission des sessions (voir LISEZ-MOI.md). Rien n'est choisi d'office.
 # SECURITE  le dossier de megga-securite, ajouté aux sessions (blocs S).
 # ETAT      le fichier d'état (défaut : ~/.megga-plan-thomas/ETAT.md), hors du dépôt.
+# BRANCHE   la branche qui porte le plan et la toile (défaut : megga/plan-thomas-maquette). Elle n'a pas à être fusionnée :
+#           la boucle en tient une copie en lecture dans le dossier de l'état. Le code des tâches part toujours de origin/main.
 # MODELE    facultatif : le modèle des sessions.
 # Arrêt : créer le fichier « ARRET » à côté du fichier d'état, ou Ctrl-C.
 set -u
@@ -16,6 +18,8 @@ ETAT="${ETAT:-$HOME/.megga-plan-thomas/ETAT.md}"
 DOSSIER="$(dirname "$ETAT")"
 JOURNAL="$DOSSIER/journal"
 MAX="${MAX:-80}"
+BRANCHE="${BRANCHE:-megga/plan-thomas-maquette}"
+PLAN="$DOSSIER/plan"
 
 if [ -z "${MODE:-}" ]; then
   echo "MODE manque. Lis docs/plan-thomas/LISEZ-MOI.md et choisis le mode de permission." >&2
@@ -31,11 +35,18 @@ for n in $(seq 1 "$MAX"); do
   [ -f "$DOSSIER/ARRET" ] && { echo "Arrêt demandé."; exit 0; }
   head -1 "$ETAT" | grep -q "PLAN TERMINÉ" && { echo "Plan terminé."; exit 0; }
 
-  git -C "$DEPOT" fetch -q origin main || true
-  consigne="$(git -C "$DEPOT" show origin/main:docs/plan-thomas/CONSIGNE.md 2>/dev/null || cat "$DEPOT/docs/plan-thomas/CONSIGNE.md")"
+  # La copie du plan : un worktree en lecture, remis à jour à chaque session (le plan peut changer entre deux tâches).
+  git -C "$DEPOT" fetch -q origin main "$BRANCHE" || true
+  if [ -d "$PLAN" ]; then
+    git -C "$PLAN" checkout -q --detach "origin/$BRANCHE" 2>/dev/null || git -C "$PLAN" checkout -q --detach FETCH_HEAD || true
+  else
+    git -C "$DEPOT" worktree add -q --detach "$PLAN" "origin/$BRANCHE" || { echo "Branche $BRANCHE introuvable sur origin." >&2; exit 2; }
+  fi
+  consigne="$(cat "$PLAN/docs/plan-thomas/CONSIGNE.md")"
   args=(-p "$consigne
 
-Fichier d'état : $ETAT" --permission-mode "$MODE" --add-dir "$DOSSIER")
+Fichier d'état : $ETAT
+Dossier du plan et de la toile (lecture seule) : $PLAN" --permission-mode "$MODE" --add-dir "$DOSSIER" --add-dir "$PLAN")
   [ -n "${SECURITE:-}" ] && args+=(--add-dir "$SECURITE")
   [ -n "${MODELE:-}" ] && args+=(--model "$MODELE")
 
