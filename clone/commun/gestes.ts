@@ -100,6 +100,13 @@ export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
   },
 });
 
+/**
+ * Les gestes qu'un workflow ne fait jamais sans le titulaire (choix de Julien du 08.12.2026) : une routine ne se voit jamais
+ * offrir un workflow qui les appelle, et une demande où quelque chose a déjà été lu ne le lance pas. Publier au nom du compte
+ * connecté : aucune publication programmée.
+ */
+export const GESTES_DU_TITULAIRE: readonly string[] = ["reseaux_sociaux__publier"];
+
 export class GestesInvalides extends Error {}
 
 /** Une famille ou un geste : des minuscules et des chiffres, séparés par un tiret bas (jamais deux). */

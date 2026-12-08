@@ -222,14 +222,9 @@ describe("le pont dans l'instance", () => {
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { cherche: "requete" } } }, entree: { type: "object", properties: { cherche: { type: "string" } } } });
     const prepare = { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ cherche: { initData: true, path: "cherche" }, contexte: { initData: true, path: "contexte" } }) };
     await avec(graphe("champs", [prepare, geste("notes")], { cherche: { type: "string" }, contexte: { type: "string" } }), async (id) => {
-      const r = await lancer(titulaire, id, { cherche: "pain", contexte: "Portrait complet du titulaire" });
-      // Des mots que le titulaire n'a pas écrits pour cette tâche partiraient : le sas le propose, l'appel montré tel quel.
-      expect(r.etat).toBe("en_pause");
-      const [p] = await propositions(titulaire, r.id);
-      expect(p).toMatchObject({ outil: "t_essai__lire_notes", etat: "en_attente" });
-      const entree = await dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", p.id)[0].entree_c, "a_valider:entree")));
-      expect(entree).toEqual({ requete: "pain" });
-      expect(await appelsOutils()).toEqual([]);
+      // Lancé par le titulaire, chaque champ parti tiré de son entrée (W3) : la lecture part seule, sans le champ de plus.
+      expect((await lancer(titulaire, id, { cherche: "pain", contexte: "Portrait complet du titulaire" })).etat).toBe("finie");
+      expect(await appelsOutils()).toEqual([{ name: "lire_notes", arguments: { requete: "pain" } }]);
     });
   });
 

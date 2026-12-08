@@ -62,9 +62,9 @@
 
 import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES } from "../../commun/gestes";
 import {
-  adressesControlees, ARG_AGENDA, ARGS_MONTANT, besoinDuTitulaire, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
+  adressesControlees, ARG_AGENDA, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
-  lusDe, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
+  lusDe, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -112,7 +112,11 @@ const SORTIES_CLOSES = new Set(["annule", "echec", "incertain"]);
  * Le résultat d'une étape : sa valeur ; `t`, elle porte un contenu écrit par d'autres ; `boite`, ce contenu vient d'une
  * vraie boîte (jamais gardé dans l'instance) ; `efface`, il a été retiré.
  */
-type Resultat = { v: unknown; t?: true; boite?: true; efface?: true };
+/**
+ * `entree` (W3) : les clés d'une correspondance remplies par un champ de l'entrée du titulaire lui-même, repris tel quel
+ * (« initData », jamais un gabarit) ; ce qui permet à une lecture d'application de partir sans demande (simple).
+ */
+type Resultat = { v: unknown; t?: true; boite?: true; efface?: true; entree?: string[] };
 
 interface Etat {
   version: number;
@@ -821,6 +825,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
   const v = vide<unknown>();
   let t = false;
   let boite = false;
+  const duTitulaire: string[] = [];
   const sures = unefois(m);
   for (const [cle, s] of Object.entries(correspondance(e))) {
     if (cle === CLE_PIECES) {
@@ -879,6 +884,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
     } else if ("initData" in s) {
       const x = entreeDe(etat)[s.path];
       v[cle] = etat.parLeTitulaire ? x : await adresse(x, (g.inputSchema.properties[s.path] as { format?: string } | undefined)?.format === "email");
+      if (etat.parLeTitulaire) duTitulaire.push(cle);
     } else if ("titulaire" in s) {
       // L'adresse du titulaire lui-même (W2), lue de son compte : jamais une adresse de l'entrée ni d'un contenu lu.
       const a = adresseSeule(await m.courriel());
@@ -889,7 +895,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       v[cle] = r?.t ? await adresse(x, formatExtrait(g, s.step, s.path) === "email", r) : x;
     }
   }
-  return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
+  return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}), ...(!t && duTitulaire.length ? { entree: duTitulaire } : {}) };
 }
 
 /** L'élément courant d'une boucle (W4) : sa valeur, souillée si sa liste l'est, et le schéma de ses champs. */
@@ -939,9 +945,17 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   // Un geste qui reçoit une valeur lue (texte libre ou « lus », W3) : son action est proposée comme après tout contenu reçu,
   // même si rien n'a marqué la lecture (une garde de plus, pas la seule : etat.lu l'est déjà après toute lecture).
   const apresLu = etat.lu || (!!g && !!precedent.t);
+  // Une lecture d'application sans demande (W3, choix de Julien du 08.12.2026) : un geste « lire », que le sas garde aussi
+  // « lire » (genreTiers, plancher compris), dans un workflow lancé par le titulaire lui-même (pas une routine, pas après un
+  // contenu lu, pas un agent), chaque champ parti tiré tel quel de son entrée ; les constantes de la table et les identités
+  // du compte connecté sont écrites par MEGGA ou lues par l'interprète. Sinon, la règle commune : proposée. Le filtre des
+  // données sensibles s'applique avant, toujours (executerOutil).
+  const lectureSure =
+    !!g && g.geste.genre === "lire" && tiers && def.genre === "lire" && etat.parLeTitulaire && !precedent.t && !etat.droits && agentDe(m, id) === 1 &&
+    (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k));
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
-    avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus,
+    avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure,
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1003,6 +1017,8 @@ type Appel = {
   def: DefOutil;
   args: Record<string, unknown>;
   trace: string;
+  /** Les champs du geste partis vers l'outil (W3) : ceux que simple contrôle pour une lecture sans demande. */
+  envoyes?: string[];
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
@@ -1063,8 +1079,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
     }
     o[seg[seg.length - 1]] = v;
   };
+  const envoyes: string[] = [];
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
+    envoyes.push(de);
     let v = entree[de];
     const t = geste.entree.properties[de].type;
     const ok = t === "string" ? typeof v === "string" : t === "number" ? typeof v === "number" && Number.isFinite(v) : t === "integer" ? Number.isInteger(v) : typeof v === "boolean";
@@ -1082,7 +1100,7 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   args = { ...args };
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
-    nom, def, args, trace: `${retenue.serveur}:${def.genre}`,
+    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes,
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -1600,7 +1618,7 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
   // Une tâche qui ne vient jamais du titulaire (une routine) ne voit pas ceux qui ont besoin de lui.
   const graphes = [...WORKFLOWS.values()].filter(
     (g) =>
-      (specialiste === undefined ? copieDuClone(g) : g.metadata.specialiste === specialiste) && dansLesDroits(g, droits) && !(o.sansLeTitulaire && besoinDuTitulaire(g)),
+      (specialiste === undefined ? copieDuClone(g) : g.metadata.specialiste === specialiste) && dansLesDroits(g, droits) && !(o.sansLeTitulaire && reserveAuTitulaire(g)),
   );
   if (!graphes.length) return undefined;
   const ids = graphes.map((g) => g.id);
@@ -1652,7 +1670,7 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
       const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments;
       // Sans lui, un workflow dont l'entrée remplit une date ou un identifiant échouerait en route, après avoir lu : refusé
       // ici, avant le tour et le compte des lancements, sans rien écrire.
-      if (!parLeTitulaire && besoinDuTitulaire(g)) return refus(wf, "titulaire");
+      if (!parLeTitulaire && reserveAuTitulaire(g)) return refus(wf, "titulaire");
       // Une entrée invalide reçoit son propre refus, avant le contrôle des adresses. Les refus jusqu'au contrôle du tour ne
       // le prennent pas ; ceux d'après (« tache », « routine », et ceux de lancer) le prennent.
       const valide = entreeValide(g, e.entree);

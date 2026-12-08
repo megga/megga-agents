@@ -47,7 +47,7 @@
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
-import { CHAMP_APPLICATION, gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
+import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 
 /**
  * Les champs du geste que l'étape suivante appelle directement (jamais dans une branche) et qu'une valeur lue peut remplir
@@ -685,6 +685,15 @@ export function adressesControlees(g: Graphe): string[] {
       for (const [cle, s] of Object.entries(correspondance(e)))
         if ("initData" in s && (props[s.path] as { format?: string } | undefined)?.format === "email" && !TEXTE_LIBRE.includes(cle)) champs.add(s.path);
   return [...champs];
+}
+
+/**
+ * Le workflow ne part que lancé par le titulaire lui-même : il en a besoin pour aller au bout (besoinDuTitulaire), ou il appelle
+ * un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
+ * lancement sans le titulaire est refusé avant tout tour.
+ */
+export function reserveAuTitulaire(g: Graphe): boolean {
+  return besoinDuTitulaire(g) || toutesLesEtapes(g).some((e) => e.type === "tool" && GESTES_DU_TITULAIRE.some((n) => e.toolId === `${PREFIXE_GESTE}${n}`));
 }
 
 /**

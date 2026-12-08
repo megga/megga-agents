@@ -740,6 +740,7 @@ export async function executerOutil(
   proposer?: string,
   stop?: () => boolean,
   vus?: NomsVus,
+  lectureSure = false,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -827,7 +828,10 @@ export async function executerOutil(
     personnel = f === "personnel";
     // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
     // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
-    if (!personnel) personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
+    // Sauf une lecture d'un workflow dont chaque argument vient du titulaire ou de MEGGA (W3, `lectureSure`, posé par
+    // src/titulaire/workflows.ts, simple) : seulement pour une mission et une lecture.
+    if (!personnel && !(lectureSure && origine === "mission" && genre === "lire"))
+      personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
   }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
   // entrerait dans les consignes de toutes ses tâches suivantes).
