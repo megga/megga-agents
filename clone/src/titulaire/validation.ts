@@ -12,7 +12,7 @@ import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
 import { apresDecision } from "./reprise";
 import { aEnvoyer, estTiers } from "./tiers";
-import { nommer, type Noms } from "./noms-vus";
+import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
 export const LOT_APRES = 5;
@@ -233,20 +233,19 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
 export const enLot = (m: Magasin, v: { domaine: string; genre: string; motif: string | null }) => v.motif === ("reglage" satisfies Motif) && sur(m, v.domaine, v.genre);
 
 /** Les paires gardées avec une proposition (sous-lot 26.6) ; aucune si elles ne se lisent pas. */
-async function nomsDe(m: Magasin, c: string | null): Promise<Map<string, string | null>> {
-  if (!c) return new Map();
+async function nomsDe(m: Magasin, c: string | null): Promise<Vu[]> {
+  if (!c) return [];
   try {
-    const l: unknown = JSON.parse(await m.d(c, "a_valider:noms"));
-    return new Map(Array.isArray(l) ? l.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") : []);
+    return pairesRelues(JSON.parse(await m.d(c, "a_valider:noms")));
   } catch {
-    return new Map();
+    return [];
   }
 }
 
 /** L'aperçu d'un appel tiers, avec les noms de ses arguments tels qu'ils sont (le titulaire voit ce qui partira). */
-function avecNoms(a: Apercu, paires: Map<string, string | null>): Apercu {
-  if (!paires.size || !("arguments" in a)) return a;
-  const noms = nommer(paires, a.arguments);
+function avecNoms(a: Apercu, paires: Vu[]): Apercu {
+  if (!paires.length || !("arguments" in a)) return a;
+  const noms = nommer(paires, a.arguments, a.outil);
   return noms ? { ...a, noms } : a;
 }
 

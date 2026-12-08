@@ -916,8 +916,13 @@ export async function executerOutil(
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
       // Les noms lus avec leurs identifiants (sous-lot 26.6) : relevés par programme, gardés dans la tâche ; le modèle ne
-      // reçoit que le résultat, tel quel.
-      if (vus && service) relever(vus, service, contenu);
+      // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.
+      if (vus && service)
+        try {
+          relever(vus, service, a.nom, contenu);
+        } catch {
+          // Rien : l'aperçu sera sans ces noms.
+        }
       return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
       await incertaine(x, genre, resume);
@@ -970,7 +975,7 @@ export async function executerOutil(
     const entree = await m.c(JSON.stringify(fige), "a_valider:entree");
     // Les noms que l'aperçu d'un appel tiers montrera à côté de ses arguments (sous-lot 26.6) : seulement les paires du même
     // service que ses arguments nomment, chiffrées avec la proposition.
-    const paires = tiers && vus && service ? pairesPour(vus, service, aEnvoyer(m, a.nom, fige)?.arguments ?? {}) : [];
+    const paires = tiers && vus && service ? pairesPour(vus, service, aEnvoyer(m, a.nom, fige)?.arguments ?? {}, a.nom) : [];
     const noms = paires.length ? await m.c(JSON.stringify(paires), "a_valider:noms") : null;
     // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
     if (stop?.()) return arreteIci(a.nom);

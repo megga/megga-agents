@@ -24,7 +24,7 @@ const INVISIBLES = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 const simple = (t: string) => t.normalize("NFKC").replace(INVISIBLES, "");
 
 /** Ce qu'un texte coupé garde en plus de sa longueur finale : le nom entier à la coupure se voit encore, et se masque. */
-const MARGE = 64;
+export const MARGE = 64;
 
 /** Le texte nomme-t-il le fournisseur ou les intégrations ? */
 export const nommeFournisseur = (t: string): boolean => NOM_1.test(simple(t));

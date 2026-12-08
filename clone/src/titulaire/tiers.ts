@@ -14,7 +14,7 @@ import type { Magasin } from "./magasin";
 import type { DefOutil } from "./outils";
 import { contientSecret, sansSecret } from "./secrets";
 import { logoCopie } from "../../commun/logos";
-import { nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
+import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
 import { motsDe } from "./documents";
 import { decoder, encoder } from "./sens";
 
@@ -55,10 +55,12 @@ export const nettoyer = (t: string, max: number) =>
     .slice(0, max);
 
 /**
- * Un texte venu d'un serveur, tel qu'il sort vers le modèle ou l'écran : nettoyé, borné, puis sans le nom du fournisseur de
- * connexions ni celui des intégrations (commun/fournisseur.ts, sous-lot 26.1). Jamais pour une donnée du titulaire.
+ * Un texte venu d'un serveur, tel qu'il sort vers le modèle ou l'écran : nettoyé, sans le nom du fournisseur de connexions
+ * ni celui des intégrations (commun/fournisseur.ts, sous-lot 26.1), puis borné. Le masque passe avant la coupure : nettoyé
+ * avec une marge, un nom à cheval sur la borne se voit encore entier, et sort masqué (« …app »), jamais en morceau
+ * (« …comp »). Un texte qui ne nomme pas le fournisseur sort comme avant. Jamais pour une donnée du titulaire.
  */
-export const texteVu = (t: string, max: number) => sansFournisseur(nettoyer(t, max), max);
+export const texteVu = (t: string, max: number) => sansFournisseur(nettoyer(t, max + MARGE), max);
 
 /** Le serveur vient-il du fournisseur de connexions ou des intégrations des applications à clé ? */
 const duFournisseur = (c: ServeurCatalogue) => !!(c.composio || c.cle);
