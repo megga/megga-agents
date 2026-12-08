@@ -122,12 +122,18 @@ const OUTIL = /^[A-Za-z0-9_-]+$/;
  * une liste, jamais en tête ; CHEMIN_MAX segments au plus.
  */
 const SEGMENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const INDICE = /^\d{1,2}$/;
+/** Sans zéro en tête : « 01 » et « 1 » ne désignent jamais deux chemins pour la même place. */
+const INDICE = /^(0|[1-9]\d?)$/;
 const CHEMIN_MAX = 5;
 /** Un nom de champ du geste qui dit un identifiant ou une adresse : jamais rempli par une valeur lue. */
 const NOM_IDENTIFIANT = /(^|_)(id|ids|identifiant|urn|courriel|adresse|email|mail|lien|url|compte|ticket|commande|contact|fournisseur|client|personne|auteur|destinataire)$/;
-/** Un segment de chemin d'outil qui dit un identifiant, une référence ou une adresse : jamais rempli par une valeur lue. */
-const CIBLE_IDENTIFIANT = /(Id|Ids|ID|Ref|Urn|Uri|Url|URL|Email|Mail|Address|Addr)$|(^|_)(id|ids|ref|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients)$/;
+/**
+ * Un segment de chemin d'outil qui dit un identifiant, une référence, un compte, un code ou une adresse, en casse chameau
+ * (« VendorRef », « PhoneNumber »), après un tiret bas, ou collé en minuscules (« vendorref », « associatedcompanyid ») : jamais
+ * rempli par une valeur lue ni déclaré libre. Chaque segment compte, pas seulement le dernier.
+ */
+const CIBLE_IDENTIFIANT =
+  /(Id|Ids|ID|Ref|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier)$|(^|_)(id|ids|ref|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier)$|[a-z](ref|id|ids)$/;
 /** Une constante : un scalaire, une chaîne courte sans adresse ni lien. */
 const CONSTANTE_MAX = 300;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
@@ -212,7 +218,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     const libres = c.libres;
     if (libres !== undefined && (!Array.isArray(libres) || !libres.length || new Set(libres).size !== libres.length)) refus(`${app} : libres invalides`);
     for (const l of (libres as unknown[] | undefined) ?? [])
-      if (typeof l !== "string" || !Object.values(vers).includes(l) || !TEXTE_LIBRE_OUTIL.includes(dernier(l))) refus(`${app} : libre « ${String(l)} » invalide`);
+      if (typeof l !== "string" || !Object.values(vers).includes(l) || !TEXTE_LIBRE_OUTIL.includes(dernier(l)) || l.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg)))
+        refus(`${app} : libre « ${String(l)} » invalide`);
     const libresOutil = (libres as string[] | undefined) ?? [];
     for (const [de, a] of Object.entries(vers)) {
       // Un champ de texte libre (qu'un contenu lu peut remplir) ne passe qu'à un champ de texte libre : celui d'un outil du
@@ -281,6 +288,12 @@ export function lireGestes(x: unknown, familles?: Record<string, string[]>): Map
 
 /** Les gestes livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer. */
 export const GESTES = lireGestes(table);
+
+/** Chaque geste réservé au titulaire est un geste de la table : un nom mal écrit ne réserverait rien (relecture de W3). */
+export function reservesConnus(gestes: ReadonlyMap<string, Geste>, noms: readonly string[]): void {
+  for (const n of noms) if (!gestes.has(n)) throw new GestesInvalides(`gestes : « ${n} », réservé au titulaire, absent de la table`);
+}
+reservesConnus(GESTES, GESTES_DU_TITULAIRE);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

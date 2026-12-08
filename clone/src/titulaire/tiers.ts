@@ -65,6 +65,9 @@ export const texteVu = (t: string, max: number) => sansFournisseur(nettoyer(t, m
 /** Le serveur vient-il du fournisseur de connexions ou des intégrations des applications à clé ? */
 const duFournisseur = (c: ServeurCatalogue) => !!(c.composio || c.cle);
 
+/** Un outil de LECTURES_DECLAREES pour cette application : une clé propre de la table, jamais une du prototype (« constructor »). */
+const declaree = (app: string, outil: string): boolean => Object.hasOwn(LECTURES_DECLAREES, app) && LECTURES_DECLAREES[app].includes(outil);
+
 /**
  * Le genre d'un outil : celui que MEGGA lui a donné dans son catalogue ; sinon « engager », toujours proposé. Les annotations
  * du serveur ne font jamais monter l'autonomie (un serveur peut dire « lecture seule » d'un outil qui efface tout) : un outil
@@ -81,7 +84,7 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   if ((c?.composio || c?.cle) && o.annotations?.readOnlyHint === true && lectureComposio(o)) return "lire";
   // Une lecture déclarée par MEGGA (W3, LECTURES_DECLAREES) : seulement l'outil nommé, de l'application nommée du fournisseur de
   // connexions, et toujours « lecture seule » chez lui ; le plancher la retient encore (un nom qui paie, signe, supprime...).
-  if (c?.composio && estComposio(c.id) && o.annotations?.readOnlyHint === true && LECTURES_DECLAREES[c.id.slice(COMPOSIO.length)]?.includes(o.nom) && !auPlancher(o, true))
+  if (c?.composio && estComposio(c.id) && o.annotations?.readOnlyHint === true && declaree(c.id.slice(COMPOSIO.length), o.nom) && !auPlancher(o, true))
     return "lire";
   if (connu === "lire") return "lire";
   // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot

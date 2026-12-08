@@ -64,7 +64,7 @@ import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES } from "../../commun/
 import {
   adressesControlees, ARG_AGENDA, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
-  lusDe, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
+  lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -73,13 +73,13 @@ import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
 import { droitsDeLAgent, servicePermis } from "./agents";
 import { court } from "./extraction";
-import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, type ResultatTache, texteDe } from "./moteur";
+import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { estTiers, outilTiers, texteDuResultat, utilisable } from "./tiers";
+import { estTiers, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -139,6 +139,11 @@ interface Etat {
   /** Lancé par le titulaire lui-même ; sinon, l'entrée est souillée et toute action est proposée, reprise comprise. */
   parLeTitulaire: boolean;
   /**
+   * Les champs de l'entrée que le titulaire a tapés lui-même dans sa demande (W3, lanceur) : écrite par le modèle, l'entrée
+   * n'en est pas la preuve. Seuls eux font partir une lecture d'application sans demande (simple) ; absent, aucun.
+   */
+  tapes?: string[];
+  /**
    * L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). Une
    * boucle (W4) attend toutes ses propositions (items, dont la première est `item`) et tous ses mails partis seuls (episodes,
    * dont le dernier est `episode` s'il n'y a aucune proposition). Pour lire à la reprise l'issue du mail de chaque élément :
@@ -174,7 +179,7 @@ export interface Droits {
 }
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
-export type Lancement = { id: string; etat: Issue } | { refus: "inconnu" | "entree" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
+export type Lancement = { id: string; etat: Issue } | { refus: "inconnu" | "entree" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
 
 /** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
@@ -231,12 +236,16 @@ export async function lancer(
   m: Magasin,
   id: string,
   entree: unknown,
-  o: { parLeTitulaire: boolean; parent?: string; agent?: number; droits?: Droits; strict?: boolean },
+  o: { parLeTitulaire: boolean; parent?: string; agent?: number; droits?: Droits; strict?: boolean; tapes?: string[] },
 ): Promise<Lancement> {
   const g = workflowDe(id);
   if (!g || !dansLesDroits(g, o.droits)) return { refus: "inconnu" };
   const e = entreeValide(g, entree);
   if (!e) return { refus: "entree" };
+  // Sans le titulaire, jamais un workflow qui publie en son nom (relecture de W3), même hors du lanceur. Un workflow qui a
+  // seulement besoin de lui (besoinDuTitulaire) échoue de lui-même en route, avant de lire (correspondre) : l'interprète garde
+  // cette défense, ses essais la vérifient seule.
+  if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
   // Un graphe qui écrit au titulaire lui-même (« titulaire: courriel ») : sans adresse à son compte, il échouerait en route,
@@ -249,6 +258,7 @@ export async function lancer(
   const racine = o.parent === undefined ? undefined : (racineDe(m, o.parent) ?? o.parent);
   const etat: Etat = {
     version: g.metadata.version, workflow: id, rang: 0, entree: e, resultats: vide(), choix: vide(), lu: !o.parLeTitulaire, parLeTitulaire: o.parLeTitulaire,
+    ...(o.parLeTitulaire && o.tapes?.length ? { tapes: o.tapes } : {}),
     ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
   };
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
@@ -884,7 +894,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
     } else if ("initData" in s) {
       const x = entreeDe(etat)[s.path];
       v[cle] = etat.parLeTitulaire ? x : await adresse(x, (g.inputSchema.properties[s.path] as { format?: string } | undefined)?.format === "email");
-      if (etat.parLeTitulaire) duTitulaire.push(cle);
+      if (etat.parLeTitulaire && etat.tapes?.includes(s.path)) duTitulaire.push(cle);
     } else if ("titulaire" in s) {
       // L'adresse du titulaire lui-même (W2), lue de son compte : jamais une adresse de l'entrée ni d'un contenu lu.
       const a = adresseSeule(await m.courriel());
@@ -1068,6 +1078,9 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   if (!def) throw new Echec("outil de l'application absent", "pont_outil_absent");
   // Le genre du sas, jamais celui de la table : un agent qui ne fait que lire n'appelle pas un outil qui écrit.
   if (droits?.lecture && def.genre !== "lire") throw new Echec("écriture hors des droits de l'agent", "droits");
+  // Un geste qui reçoit des valeurs lues (W3) n'appelle jamais un outil que le sas dit « lire » : une lecture part sans
+  // demande, et ce qu'un contenu a écrit ne doit pas choisir ce qu'elle lit (relecture de W3).
+  if (geste.lus?.length && def.genre === "lire") throw new Echec("valeur lue vers une lecture", "pont_lus_lecture");
   // L'entrée du geste : ses champs requis présents, chacun de son type ; « application » et les champs de plus ne partent pas.
   for (const k of geste.entree.required ?? []) if (entree[k] === undefined || entree[k] === null || entree[k] === "") throw new Echec("entrée du geste incomplète");
   const proprietes = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
@@ -1090,7 +1103,6 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
     envoyes.push(de);
-    chemins.push(vers);
     let v = entree[de];
     const t = geste.entree.properties[de].type;
     const ok = t === "string" ? typeof v === "string" : t === "number" ? typeof v === "number" && Number.isFinite(v) : t === "integer" ? Number.isInteger(v) : typeof v === "boolean";
@@ -1101,6 +1113,7 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       v = Number(v);
     }
     poser(vers, v);
+    chemins.push(vers);
   }
   // Les constantes écrites par MEGGA dans la table (W3) : posées à chaque appel, jamais remplacées par l'entrée.
   for (const [ch, v] of Object.entries(c.constantes ?? {})) poser(ch, v);
@@ -1695,7 +1708,11 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
       if (faits >= (routine ? BORNES_LANCEMENT.parRoutine : BORNES_LANCEMENT.parTache)) return refus(wf, routine ? "routine" : "tache");
       // Une demande restée sur les modèles maison y garde ses rédactions (comme une délégation, delegation.ts).
       const strict = parent.niveau === "strict" || route === "maison";
-      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
+      // Les champs de l'entrée que le titulaire a tapés (W3) : chacun fait de ses mots, comme le sas les compte (moteur.ts,
+      // executerOutil, horsDemande) ; le modèle a pu tirer les autres de son dossier.
+      const demande = textesDe((parent.demande ?? parent.nouveaux).flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []))));
+      const tapes = parLeTitulaire ? Object.keys(valide).filter((k) => !horsDemande({ [k]: valide[k] }, g.inputSchema as unknown as Record<string, unknown>, demande)) : [];
+      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
       if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");
       return rendu(wf, { status: "started", outcome: ISSUES[r.etat] }, [{ outil: LANCER_WORKFLOW, decision: "agir" }], false);

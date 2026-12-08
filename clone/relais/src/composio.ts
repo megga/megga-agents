@@ -258,13 +258,15 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
   return { texte: t, erreur };
 }
 
-/** Le champ interne du fournisseur, à toute profondeur (bornée), dans les objets comme dans les listes. */
+/**
+ * Le champ interne du fournisseur, à toute profondeur (bornée), dans les objets comme dans les listes. Au-delà de la borne, la
+ * réponse entière est refusée : ni rendue sans filtre, ni réécrite (une branche coupée changerait les données du titulaire).
+ */
 const MESSAGE_INTERNE = "composio_execution_message";
-const PROFONDEUR_MAX = 32;
+export const PROFONDEUR_MAX = 32;
 export function sansMessageInterne(v: unknown, profondeur = 0): unknown {
   if (!v || typeof v !== "object") return v;
-  // Au-delà de la borne : la branche est coupée plutôt que rendue sans filtre.
-  if (profondeur >= PROFONDEUR_MAX) return null;
+  if (profondeur >= PROFONDEUR_MAX) throw new Error("incertain : réponse trop profonde");
   if (Array.isArray(v)) return v.map((x) => sansMessageInterne(x, profondeur + 1));
   // Sans prototype : une clé « __proto__ » des données reste une clé comme une autre.
   const o = Object.create(null) as Record<string, unknown>;

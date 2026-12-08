@@ -48,6 +48,7 @@
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
 import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
+import { definition, specialiste } from "./specialistes";
 
 /**
  * Les champs du geste que l'étape suivante appelle directement (jamais dans une branche) et qu'une valeur lue peut remplir
@@ -57,7 +58,6 @@ export function lusDe(suivante: unknown): readonly string[] {
   if (!suivante || typeof suivante !== "object" || (suivante as { type?: unknown }).type !== "tool") return [];
   return gesteDe((suivante as { toolId?: unknown }).toolId)?.geste.lus ?? [];
 }
-import { definition, specialiste } from "./specialistes";
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
 export const OUTILS_WORKFLOW = ["chercher_mails", "lire_mail", "envoyer_mail", "archiver_mail", "creer_evenement", "voir_agenda"] as const;
@@ -693,7 +693,12 @@ export function adressesControlees(g: Graphe): string[] {
  * lancement sans le titulaire est refusé avant tout tour.
  */
 export function reserveAuTitulaire(g: Graphe): boolean {
-  return besoinDuTitulaire(g) || toutesLesEtapes(g).some((e) => e.type === "tool" && GESTES_DU_TITULAIRE.some((n) => e.toolId === `${PREFIXE_GESTE}${n}`));
+  return besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+}
+
+/** Le workflow appelle-t-il un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier) ? */
+export function publieAuNomDuTitulaire(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => e.type === "tool" && GESTES_DU_TITULAIRE.some((n) => e.toolId === `${PREFIXE_GESTE}${n}`));
 }
 
 /**

@@ -7,13 +7,14 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { GESTES, GestesInvalides, IDENTITES, lireGeste, lireGestes } from "../commun/gestes";
+import { GESTES, GESTES_DU_TITULAIRE, GestesInvalides, IDENTITES, lireGeste, lireGestes, reservesConnus } from "../commun/gestes";
 import { LECTURES_DECLAREES } from "../commun/tiers";
 import { besoinDuTitulaire, copieDuClone, PARTAGES, reserveAuTitulaire, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { PROFONDEUR_MAX, sansMessageInterne } from "../relais/src/composio";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -24,8 +25,9 @@ const etat = async (titulaire: string, id: string) => (await lignes(titulaire, "
 const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELECT id, outil, motif, etat FROM a_valider WHERE tache = ? ORDER BY id", id);
 const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
+/** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui (le lanceur le calcule, voir plus bas). */
 const lancer = (titulaire: string, id: string, entree: unknown, parLeTitulaire = true) =>
-  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire })) as Promise<Json>;
+  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, tapes: parLeTitulaire ? Object.keys(entree as Json) : [] })) as Promise<Json>;
 /** Les exécutions d'outils parties chez le faux fournisseur : l'outil et ses arguments. */
 const executions = async () =>
   (await journal())
@@ -136,6 +138,18 @@ describe("la table étendue : relue au chargement", () => {
     for (const x of [{ id: "a b" }, { id: "urn:li:person:x" }, { id: 12 }, null, [], { data: { id: "x" } }]) expect(IDENTITES.linkedin_personne.valeur(x)).toBeNull();
   });
 
+  it("relecture : un indice sans zéro en tête ; un identifiant, un compte ou un code, à tout segment, jamais lu ni libre", () => {
+    refuse(base(appli({ champs: { montant: "Line.01.Amount", fournisseur: "VendorRef.value" } })));
+    expect(lireGeste("comptabilite__essai", base(appli({ champs: { montant: "Line.10.Amount", fournisseur: "VendorRef.value" } }))).applications.quickbooks.champs.montant).toBe("Line.10.Amount");
+    const lu = (vers: string) => base({ lus: ["montant"], applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { montant: vers, fournisseur: "VendorRef.value" } } } });
+    for (const vers of ["vendorref", "associatedcompanyid", "MobilePhone", "BankAccount", "CustomerIban", "PromoCode", "ExternalIdentifier", "account_code", "phone", "vendorref.Amount", "Line.0.AccountRef.Amount"])
+      expect(() => lireGeste("comptabilite__essai", lu(vers)), vers).toThrow(GestesInvalides);
+    expect(lireGeste("comptabilite__essai", lu("Line.0.Amount")).lus).toEqual(["montant"]);
+    // Un chemin libre dont un segment dit un compte : refusé, même si son dernier nom est un texte libre.
+    refuse(base(appli({ champs: { corps: "AccountRef.Description" }, libres: ["AccountRef.Description"] })));
+    expect(lireGeste("comptabilite__essai", base(appli({ champs: { corps: "Line.0.Description" }, libres: ["Line.0.Description"] }))).applications.quickbooks.libres).toEqual(["Line.0.Description"]);
+  });
+
   it("un workflow : une valeur lue remplit un champ « lus » du geste suivant, jamais un autre champ", () => {
     const graphe = (saisie: Json) => ({
       id: "accounts-payable-agent.essai-w3",
@@ -170,22 +184,35 @@ describe("la table étendue : relue au chargement", () => {
   });
 });
 
-describe("les lectures déclarées par MEGGA : seulement l'outil nommé, de l'application nommée", () => {
+describe("le message interne du fournisseur, retiré au relais", () => {
+  const imbrique = (n: number): unknown => (n === 0 ? { feuille: 1, composio_execution_message: "x" } : n % 2 ? [imbrique(n - 1)] : { a: imbrique(n - 1) });
+  it("retiré à toute profondeur permise ; au-delà, la réponse est refusée, jamais réécrite", () => {
+    expect(JSON.stringify(sansMessageInterne(imbrique(PROFONDEUR_MAX - 1)))).not.toContain("composio_execution_message");
+    expect(JSON.stringify(sansMessageInterne(imbrique(PROFONDEUR_MAX - 1)))).toContain('"feuille":1');
+    expect(() => sansMessageInterne(imbrique(PROFONDEUR_MAX))).toThrow("incertain : réponse trop profonde");
+    expect(() => sansMessageInterne(imbrique(PROFONDEUR_MAX + 50))).toThrow("incertain : réponse trop profonde");
+  });
+  it("une clé « __proto__ » des données reste une donnée : ni prototype changé, ni message interne", () => {
+    const brut = JSON.parse('{"__proto__":{"pollue":true,"composio_execution_message":"x"},"b":[{"composio_execution_message":"y","c":2}]}');
+    const r = sansMessageInterne(brut) as Json;
+    expect(Object.getPrototypeOf(r)).toBeNull();
+    expect(JSON.stringify(r)).toBe('{"__proto__":{"pollue":true},"b":[{"c":2}]}');
+    expect(({} as Json).pollue).toBeUndefined();
+  });
+});
+
+describe("les lectures déclarées par MEGGA : seulement celles dont un geste a besoin", () => {
   const lecture = (nom: string, annotations: Json, description = "Runs a report.") => ({ nom, description, schema: { type: "object" }, annotations }) as never;
   const serveur = (slug: string) => ({ id: `c-${slug}`, nom: slug, url: `composio:${slug}`, composio: true });
-  it("reclassée pour l'outil nommé ; ailleurs, ou sans « lecture seule », ou destructive, elle reste à valider", () => {
-    expect(LECTURES_DECLAREES.google_analytics).toEqual(["GOOGLE_ANALYTICS_RUN_REPORT"]);
-    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }), serveur("google_analytics"))).toBe("lire");
-    expect(genreTiers(lecture("LINKEDIN_WHO_AM_I", { readOnlyHint: true }), serveur("linkedin"))).toBe("lire");
-    // Le même nom chez une autre application, un autre outil de la même, sans la marque, ou destructif : « engager ».
-    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }), serveur("linkedin"))).toBe("engager");
-    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_BATCH", { readOnlyHint: true }), serveur("google_analytics"))).toBe("engager");
-    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", {}), serveur("google_analytics"))).toBe("engager");
-    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true, destructiveHint: true }), serveur("google_analytics"))).toBe("engager");
-    // Hors du fournisseur de connexions (un serveur du catalogue de ce nom) : rien.
-    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }), { id: "c-google_analytics", nom: "x", url: "https://x.example" })).toBe("engager");
-    // Le plancher la retient encore : une description qui parle de remboursements.
-    expect(genreTiers(lecture("GOOGLE_ANALYTICS_RUN_REPORT", { readOnlyHint: true }, "Lists refunds."), serveur("google_analytics"))).toBe("engager");
+  it("aucune aujourd'hui : les lectures relevées hors du lot restent à valider ; un nom du prototype ne lève rien", () => {
+    expect(LECTURES_DECLAREES).toEqual({});
+    for (const [slug, outil] of [["google_analytics", "GOOGLE_ANALYTICS_RUN_REPORT"], ["linkedin", "LINKEDIN_WHO_AM_I"]])
+      expect(genreTiers(lecture(outil, { readOnlyHint: true }), serveur(slug)), outil).toBe("engager");
+    for (const slug of ["constructor", "__proto__", "toString", "hasOwnProperty"])
+      expect(() => genreTiers(lecture("constructor", { readOnlyHint: true }), serveur(slug)), slug).not.toThrow();
+    // Chaque outil d'un geste du fournisseur de connexions est déjà classé « lire » ou « engager » sans la table.
+    expect(genreTiers(lecture("GOOGLEADS_SEARCH_GAQL", { readOnlyHint: true }, "Run a search."), serveur("googleads"))).toBe("lire");
+    expect(genreTiers(lecture("LINKEDIN_GET_MY_INFO", { readOnlyHint: true }, "Get my info."), serveur("linkedin"))).toBe("lire");
   });
 });
 
@@ -353,7 +380,7 @@ describe("les workflows W3 dans l'interprète", () => {
 describe("une lecture d'application sans demande (W3) : seulement lancée par le titulaire, chaque argument de lui ou de MEGGA", () => {
   const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
   const lancerPar = (titulaire: string, id: string, entree: unknown, o: Json) =>
-    dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire: true, ...o })) as Promise<Json>;
+    dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire: true, tapes: Object.keys(entree as Json), ...o })) as Promise<Json>;
   /** Un workflow d'essai du spécialiste du service client, vérifié, livré le temps d'un essai. */
   async function avec<T>(nom: string, graph: Json[], properties: Json, f: (id: string) => Promise<T>): Promise<T> {
     const g = {
@@ -494,6 +521,46 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     });
   });
 
+  it("lancé par le clone : seule une valeur que le titulaire a tapée fait partir la lecture ; une adresse tirée de son dossier est proposée", async () => {
+    const { titulaire } = await titulaireAvec("w3-tapee@exemple.fr", "hubspot");
+    const RELANCE = "sales-outbound-strategist.relancer-prospect";
+    const entree = { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" };
+    const parLeClone = (texte: string) =>
+      dans(titulaire, async (m) => {
+        const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], id: crypto.randomUUID() };
+        const x = await workflows.lanceur(m as unknown as VraiMagasin)!.executer(
+          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: RELANCE, entree } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+        );
+        expect(JSON.parse(x.contenu)).toMatchObject({ workflow: RELANCE, status: "started" });
+        return (m.sql("SELECT w.id FROM workflows w JOIN taches t ON t.id = w.id WHERE t.parent = ?", tache.id)[0] as Json).id as string;
+      });
+    // « relance Léa » : le modèle a mis l'adresse de Léa, tirée du dossier ; elle n'est pas de la main du titulaire.
+    const r = await parLeClone("relance Léa");
+    expect((await propositions(titulaire, r)).map((x) => [x.outil, x.motif])).toEqual([["t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "tiers"]]);
+    expect(await executions()).toEqual([]);
+    // L'adresse dans son message : elle part seule.
+    const r2 = await parLeClone("Relance lea@prospect.example sur notre offre");
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example" } }]);
+    expect((await propositions(titulaire, r2))[0]).toMatchObject({ outil: "envoyer_mail" });
+  });
+
+  it("un geste qui reçoit des valeurs lues, vers un outil que le sas dit « lire » : l'étape échoue, rien ne part", async () => {
+    const { titulaire } = await titulaireAvec("w3-lus-lecture@exemple.fr", "hubspot");
+    ajouter("crm__essai_lus", {
+      genre: "engager",
+      entree: { type: "object", properties: { courriel: { type: "string" }, nom: { type: "string" } }, required: ["courriel"] },
+      lus: ["nom"],
+      applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "query", nom: "limit" } } },
+    });
+    await avec("lus-lecture", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__essai_lus")], { courriel: { type: "string" } }, async (id) => {
+      const r = await lancer(titulaire, id, { courriel: "atelier" });
+      expect(r.etat).toBe("echec");
+      expect(await propositions(titulaire, r.id)).toEqual([]);
+    });
+    expect(await compteur(titulaire, "workflows_echecs_pont_lus_lecture")).toBe(1);
+    expect(await executions()).toEqual([]);
+  });
+
   it("une donnée sensible dans l'entrée du titulaire : refusée par le filtre du sas, le workflow échoue, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-sensible@exemple.fr", "hubspot");
     await avec("sensible", [depuis("courriel", { initData: true, path: "q" }), geste("crm__chercher_contact")], { q: { type: "string" } }, async (id) => {
@@ -531,6 +598,11 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     expect(r.offerts.filter((x) => x.endsWith(".rediger-post"))).toEqual([]);
     expect(r.titulaire).toContain(clone.id);
     expect(r.actions).toEqual([{ outil: "lancer_workflow", decision: "refuser", raison: "titulaire" }]);
+    // Lancé sans lui hors du lanceur : refusé aussi.
+    expect(await lancer(titulaire, clone.id, { sujet: "Atelier" }, false)).toEqual({ refus: "titulaire" });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
+    // Un nom réservé qui n'est pas un geste de la table : le clone ne démarre pas.
+    expect(() => reservesConnus(GESTES, GESTES_DU_TITULAIRE)).not.toThrow();
+    expect(() => reservesConnus(GESTES, [...GESTES_DU_TITULAIRE, "reseaux_sociaux__publie"])).toThrow(GestesInvalides);
   });
 });
