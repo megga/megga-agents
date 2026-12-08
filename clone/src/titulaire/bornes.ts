@@ -230,14 +230,17 @@ function lisible(texte: string, { tousLesPoints = false, lecteur = true, brut = 
  * qui finit une ligne ne devient pas un lien de plus (« https://cal.com/camille.\nMerci »).
  *
  * Le parseur prend aussi pour identifiant tout ce qui précède un « @ » avant le premier « / », « ? » ou « # », blancs et
- * guillemets compris : l'hôte qui suit un tel « @ » est relevé, jusqu'à « / », « ? », « # », un blanc ou la fin. Pour
- * http et https (même collés à un autre protocole, « git+https »), toujours. Pour les autres débuts, seulement dans un
- * attribut, quand le début suit un guillemet ou une apostrophe, des blancs entre deux ou non (le parseur ôte les blancs en
- * tête d'un lien) : l'identifiant va alors jusqu'au « @ » sans guillemet ni chevron, et l'hôte jusqu'à « / », « ? », « # »,
- * la fin de l'attribut ou la fin du texte ; en texte libre, seulement quand l'identifiant n'est fait que de blancs, en tête
- * de ligne, et que l'hôte va jusqu'à « / », « ? », « # » ou la fin de la ligne. Pour ces autres débuts encore, en texte
- * libre, un début suivi d'une coupure n'ouvre pas d'identifiant sur ce qui suit : l'hôte qui suit la coupure est lu, mais
- * pas celui qui suivrait un « @ » plus loin (« Merci //\nJean\njean@client.fr » n'est pas un lien).
+ * guillemets compris : l'hôte qui suit un tel « @ » est relevé, jusqu'à « / », « ? », « # », un blanc ou la fin. Après un
+ * protocole écrit (http, https, ftp, ws, wss, même collés à un autre protocole, « git+https », ou tout protocole suivi de
+ * « :// »), toujours, coupures comprises. Après « // », dans trois cas. Dans un attribut : « // » suit un guillemet ou une
+ * apostrophe écrits après « = » ou « ( », ou un « < » écrit après « ( » ou « ]: » (une destination Markdown), des blancs
+ * entre deux ou non (le parseur ôte les blancs en tête d'un lien) ; l'identifiant va alors jusqu'au dernier « @ » avant le
+ * guillemet, l'apostrophe ou le « > » qui ferme l'attribut, et l'hôte jusqu'à « / », « ? », « # », la fin de l'attribut ou
+ * la fin du texte. Quand l'hôte qui suit le « @ » est suivi d'un « / », d'un « ? » ou d'un « # » sur sa ligne (une
+ * adresse de courriel qui finit une ligne de code commenté ne l'est pas). Quand l'identifiant n'est fait que de blancs, en
+ * tête de ligne, et que l'hôte va jusqu'à la fin de la ligne. Hors de ces cas, « // » suivi d'une coupure n'ouvre pas
+ * d'identifiant sur ce qui suit : l'hôte qui suit la coupure est lu, pas celui qui suivrait un « @ » plus loin
+ * (« Merci //\nJean\njean@client.fr » n'est pas un lien, « //\nJean\n@client.fr/x » en est un).
  *
  * Linéaire : un passage pour les tables, chaque début de lien lu une fois, un hôte qui commence à une même place n'est lu
  * qu'une fois par façon de le lire, un hôte trop long pour un nom de domaine n'est pas lu, et un chemin recollé est
@@ -302,10 +305,11 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
   // Prochain « / ? # » sans la barre inverse (un autre protocole), prochain caractère hors barres et coupures, début du mot
   // de protocole (lettres, chiffres, « + . - », coupures comprises) qui finit avant chaque caractère.
   const separateurAutre = new Int32Array(n + 1), barre = new Int32Array(n + 1), mot = new Int32Array(n + 1);
-  // Prochain caractère hors barres (une coupure arrête), prochain guillemet, apostrophe ou chevron, prochain caractère qui
-  // n'est pas un blanc ; de gauche à droite, dernière coupure.
-  const barreLigne = new Int32Array(n + 1), guillemet = new Int32Array(n + 1), rempli = new Int32Array(n + 1), coupee = new Int32Array(n + 1);
-  for (const x of [coupure, arret, separateur, question, deuxPoints, crochet, plein, signe, separateurAutre, barre, barreLigne, guillemet, rempli]) x[n] = n;
+  // Prochain caractère hors barres (une coupure arrête), prochain guillemet, prochaine apostrophe, prochain « > », prochain
+  // caractère qui n'est pas un blanc ; de gauche à droite, dernière coupure.
+  const barreLigne = new Int32Array(n + 1), rempli = new Int32Array(n + 1), coupee = new Int32Array(n + 1);
+  const guillemet = new Int32Array(n + 1), apostrophe = new Int32Array(n + 1), chevron = new Int32Array(n + 1);
+  for (const x of [coupure, arret, separateur, question, deuxPoints, crochet, plein, signe, separateurAutre, barre, barreLigne, rempli, guillemet, apostrophe, chevron]) x[n] = n;
   for (let i = n - 1; i >= 0; i--) {
     const c = t[i];
     const coupe = c === "\t" || c === "\n" || c === "\r";
@@ -315,7 +319,9 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
     separateurAutre[i] = c === "/" || c === "?" || c === "#" ? i : separateurAutre[i + 1];
     barre[i] = coupe || c === "/" || c === "\\" ? barre[i + 1] : i;
     barreLigne[i] = c === "/" || c === "\\" ? barreLigne[i + 1] : i;
-    guillemet[i] = c === '"' || c === "'" || c === "`" || c === "<" || c === ">" ? i : guillemet[i + 1];
+    guillemet[i] = c === '"' ? i : guillemet[i + 1];
+    apostrophe[i] = c === "'" ? i : apostrophe[i + 1];
+    chevron[i] = c === ">" ? i : chevron[i + 1];
     rempli[i] = /\s/u.test(c) ? rempli[i + 1] : i;
     question[i] = c === "?" || c === "#" ? i : question[i + 1];
     deuxPoints[i] = c === ":" ? i : deuxPoints[i + 1];
@@ -378,8 +384,8 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
 
   const vus: string[] = [];
   const debuts = new Set<number>();
-  // Les « @ » déjà lus, pour http et https, et pour les autres débuts.
-  const arobases = [new Set<number>(), new Set<number>()];
+  // Les « @ » déjà lus : par un protocole avec chacun des deux jeux de séparateurs, par « // ».
+  const arobases = [new Set<number>(), new Set<number>(), new Set<number>()];
   // Jusqu'où va le dernier lien relevé, par sorte de début : http, https et « www. » (0), protocole collé (1), « // » (2),
   // « // » au début d'une ligne (3), ftp, ws et wss (4), autre protocole (5), fin d'un nom de protocole coupé (6).
   const lus = [0, 0, 0, 0, 0, 0, 0];
@@ -391,18 +397,34 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
   }
 
   /**
-   * Le lien d'un début en s, son hôte en p, lu avec ses séparateurs (sep) ; origine : où le parseur commencerait à le lire ;
-   * apres : la place qui suit son « : », ou sa première barre ; http : la règle de http et https pour l'identifiant.
+   * Ce qui ferme l'attribut ou la destination où commence un lien en origine : le guillemet ou l'apostrophe qui le précède,
+   * s'ils suivent « = » ou « ( » ; « > », si « < » le précède et suit « ( » ou « ]: » (Markdown) ; des blancs entre deux ou
+   * non. null en texte libre.
    */
-  const lire = (s: number, p: number, sep: Int32Array, sorte: number, origine: number, apres: number, http: boolean) => {
+  const ouvreAttribut = (origine: number): Int32Array | null => {
     const avant = precedent[origine];
-    const attribut = avant >= 0 && (t[avant] === '"' || t[avant] === "'");
+    if (avant < 0) return null;
+    const ouvrant = precedent[avant];
+    const o = ouvrant >= 0 ? t[ouvrant] : "";
+    if (t[avant] === '"' || t[avant] === "'") return o === "=" || o === "(" ? (t[avant] === '"' ? guillemet : apostrophe) : null;
+    if (t[avant] === "<" && (o === "(" || (o === ":" && t[ouvrant - 1] === "]"))) return chevron;
+    return null;
+  };
+
+  /**
+   * Le lien d'un début en s, son hôte en p, lu avec ses séparateurs (sep) ; origine : où le parseur commencerait à le lire ;
+   * apres : où commencent les barres qui le suivent ; protocole : vrai pour un protocole écrit, faux pour « // ».
+   */
+  const lire = (s: number, p: number, sep: Int32Array, sorte: number, origine: number, apres: number, protocole: boolean) => {
+    const ferme = protocole ? null : ouvreAttribut(origine);
     const fin = arret[p];
     const autorite = Math.min(sep[p], fin);
     const a = autorite > p ? arobase[autorite - 1] : -1;
     const debut = a >= p ? a + 1 : p;
-    // En texte libre, un début suivi d'une coupure n'ouvre pas d'identifiant sur ce qui suit.
-    const vide = !http && !attribut && a >= p && coupure[barreLigne[apres]] === barreLigne[apres];
+    // « // » en texte libre suivi d'une coupure n'ouvre pas d'identifiant sur ce qui suit, sauf si l'hôte qui suit le « @ »
+    // est suivi d'un « / », « ? » ou « # » sur sa ligne.
+    const direct = autorite < fin && coupure[a + 1] >= autorite;
+    const vide = !protocole && !ferme && a >= p && !direct && coupure[barreLigne[apres]] === barreLigne[apres];
     const couvert = s < lus[sorte] || (sorte !== 3 && sorte !== 6 && s < lus[0]);
     // « // » au début d'une ligne, dans un lien de sa sorte, est relu jusqu'à la fin de sa ligne.
     const ligneSeule = couvert && sorte === 3;
@@ -427,14 +449,14 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
     // autres que http et https).
     const q = sep[p];
     const x = q > p ? arobase[q - 1] : -1;
-    const lues = arobases[http ? 0 : 1];
+    const lues = arobases[!protocole ? 2 : sep === separateur ? 0 : 1];
     if (x < p || x < fin || lues.has(x)) return;
-    const dansAttribut = attribut && guillemet[p] > x;
-    if (!http && !dansAttribut && !(rempli[p] >= x && ligne[origine])) return;
-    lues.add(x);
+    const dansAttribut = ferme !== null && ferme[p] > x;
     const b = Math.min(q, arret[x + 1]);
+    if (!protocole && !dansAttribut && !(b === q && q < n && coupure[x + 1] >= q) && !(rempli[p] >= x && ligne[origine])) return;
+    lues.add(x);
     const chemin = b === q && q < n ? borne(q, Math.min(arret[q], coupure[q])) : "";
-    const jusqueLaFin = http || b === q || (dansAttribut && (b === n || !/\s/u.test(t[b]))) ? hote(x + 1, b, b !== q || dansAttribut) : null;
+    const jusqueLaFin = protocole || b === q || (dansAttribut && (b === n || !/\s/u.test(t[b]))) ? hote(x + 1, b, b !== q || dansAttribut) : null;
     for (const h of [jusqueLaFin, coupure[x + 1] < b ? hote(x + 1, coupure[x + 1], true) : null]) {
       if (h !== null && atteint(`https://${h}`)) vus.push(`https://${h}${chemin}`);
     }
@@ -444,8 +466,8 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
   const nature = (nom: string) => (/^[a-z][a-z0-9+.-]*$/.test(nom) ? SPECIAUX.has(nom) : null);
   /** Un protocole suivi de « :// » (le « : » en s, l'hôte en p), lu selon sa nature. */
   const autre = (s: number, p: number, special: boolean, sorte: number, origine: number) => {
-    if (special) lire(s, barre[p], separateur, sorte, origine, s + 1, false);
-    else if (t[plein[p]] !== "/") lire(s, p, separateurAutre, sorte, origine, s + 1, false);
+    if (special) lire(s, barre[p], separateur, sorte, origine, s + 1, true);
+    else if (t[plein[p]] !== "/") lire(s, p, separateurAutre, sorte, origine, s + 1, true);
   };
 
   DEBUT.lastIndex = 0;
@@ -473,7 +495,7 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
       const p = s + m[0].length;
       // Un protocole collé à ce qui le précède (« git+https », « x.ftp », « x\nhttps ») : le parseur lit le mot entier.
       const colle = mot[s] >= 0;
-      lire(s, p, separateur, colle ? 1 : http ? 0 : 4, colle ? mot[s] : s, s + deux + 1, http);
+      lire(s, p, separateur, colle ? 1 : http ? 0 : 4, colle ? mot[s] : s, s + deux + 1, true);
     }
   }
   return vus;
