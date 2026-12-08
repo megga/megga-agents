@@ -98,7 +98,39 @@ export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
       return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `urn:li:person:${id}` : null;
     },
   },
+  // La propriété Analytics lue par les rapports (W5, choix de Julien du 08.12.2026) : prise d'office quand le compte connecté
+  // n'en a qu'une ; plusieurs, aucune, une page de plus ou une forme inattendue, l'étape échoue (motif « identite »).
+  google_analytics_propriete: {
+    application: "google_analytics",
+    outil: "GOOGLE_ANALYTICS_LIST_ACCOUNT_SUMMARIES",
+    valeur: (r: unknown) => {
+      const o = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+      if (!o(r) || !Array.isArray(r.accountSummaries) || (Object.hasOwn(r, "nextPageToken") && r.nextPageToken)) return null;
+      const vues: unknown[] = [];
+      for (const a of r.accountSummaries) {
+        if (!o(a)) return null;
+        if (!Object.hasOwn(a, "propertySummaries")) continue;
+        if (!Array.isArray(a.propertySummaries)) return null;
+        for (const p of a.propertySummaries) vues.push(o(p) && Object.hasOwn(p, "property") ? p.property : null);
+      }
+      const [p] = vues;
+      return vues.length === 1 && typeof p === "string" && /^properties\/\d{1,20}$/.test(p) ? p : null;
+    },
+  },
 });
+
+/**
+ * Les lectures déclarées par MEGGA (W5, choix de Julien du 08.12.2026) : un outil du fournisseur de connexions que le sas
+ * classerait « engager » faute d'un verbe de lecture dans son nom, et qu'un geste « lire » de la table appelle (vérifié au
+ * chargement, plus bas). Par application, outil par outil. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour
+ * l'application nommée, pour un outil « lecture seule » sans marque destructive, et jamais pour un outil que le plancher retient.
+ */
+export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  google_analytics: Object.freeze(["GOOGLE_ANALYTICS_RUN_REPORT"]),
+});
+/** Un outil déclaré pour cette application : une clé propre de la table, jamais une du prototype (« constructor »). */
+export const lectureDeclaree = (application: string, outil: string): boolean =>
+  Object.hasOwn(LECTURES_DECLAREES, application) && LECTURES_DECLAREES[application].includes(outil);
 
 /**
  * Les gestes qu'un workflow ne fait jamais sans le titulaire (choix de Julien du 08.12.2026) : une routine ne se voit jamais
@@ -314,6 +346,15 @@ export function identitesValides(ids: Readonly<Record<string, Identite>>): void 
       throw new GestesInvalides(`identité « ${n} » : nom d'outil invalide ou trop long`);
 }
 identitesValides(IDENTITES);
+
+/** Chaque lecture déclarée est l'outil d'un geste « lire » de la table, pour la même application : sinon le clone ne démarre pas. */
+export function lecturesDeclareesValides(gestes: ReadonlyMap<string, Geste>, declarees: Readonly<Record<string, readonly string[]>>): void {
+  for (const [app, outils] of Object.entries(declarees))
+    for (const outil of outils)
+      if (![...gestes.values()].some((g) => g.genre === "lire" && Object.hasOwn(g.applications, app) && g.applications[app].outil === outil))
+        throw new GestesInvalides(`lecture déclarée « ${app} : ${outil} » : aucun geste « lire » de la table ne l'appelle`);
+}
+lecturesDeclareesValides(GESTES, LECTURES_DECLAREES);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

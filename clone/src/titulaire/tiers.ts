@@ -4,6 +4,7 @@
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
 import { contientA } from "../../passerelle/src/classes";
+import { lectureDeclaree } from "../../commun/gestes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { APPLICATIONS_CLE, applicationCle, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
@@ -79,6 +80,11 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   // Une application à clé (sous-lot 26.4) : la même règle, sur le classement que son intégration déclare (lecture,
   // recherche), figé avec le code de nos Workers d'applications.
   if ((c?.composio || c?.cle) && o.annotations?.readOnlyHint === true && lectureComposio(o)) return "lire";
+  // Une lecture déclarée par MEGGA (W5, LECTURES_DECLAREES de commun/gestes.ts) : l'outil nommé, de l'application nommée du
+  // fournisseur de connexions seulement, « lecture seule » chez lui ; le plancher passe avant (un nom ou une description qui
+  // paie, signe, supprime... reste « engager »).
+  if (c?.composio && estComposio(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o) && lectureDeclaree(c.id.slice(COMPOSIO.length), o.nom))
+    return "lire";
   if (connu === "lire") return "lire";
   // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
   // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.
