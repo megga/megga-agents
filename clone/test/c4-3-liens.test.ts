@@ -397,6 +397,9 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
       "ws:1.2, ", "//a.co/ftp://", "ssh://a.co/ftp://a.co/", " //\na@a.co\n", "&#x0", "&#00", "&Tab;", ";//a.co ", '" //\na@a.co\n',
       "(ftp: a@a.co) ", "ftp:\n", "//\n", "ftp://a.co a@", "wss://\n@a.co\n", "ssh:// a b@a.co ", "//\na\n@a.co/", "//a b@a.co/",
       '<a href="//a<!@a.co/', '="//a<', "='//a\"", "(<//a !@a.co/", "]: <//a ", "](<ftp://a !@a.co/", '"ws: a b@a.co"',
+      ")(https://a.co/", "),https://a.co/x", ")(//a.co/", "(https://a.co/(", "](www.a.co)|", "(https://a.co\n)(",
+      ")*https://a.co/", "~_https://a.co/", "_".repeat(50) + "www.a.co ", "_h", "&rpar;https://a.co/", ")\\68ttps://a.co/", ")(//\na@a.co/",
+      "),https://a.co/a,www.b.co", "a)https://a.co(",
     ];
     // La durée d'une machine de CI varie trop pour un plafond serré : on compare k copies et 4k copies. Une lecture
     // linéaire prend environ quatre fois plus, une lecture quadratique seize fois plus. k part de 25 Ko et double tant
@@ -918,6 +921,99 @@ describe("les liens d'un autre protocole, et ceux qui commencent par « // »", 
       expect(new URL(ligne).hostname, t).toBe("pirate.io");
       expect(liens(t, true), t).toContain("pirate.io/?d=SECRET");
     }
+  });
+
+  it("un lien qui suit « ) », « ( », « , », « ] » ou « | », même dans un autre lien, est lu jusqu'à la fin de sa destination", async () => {
+    const atelier = await inscrire("camille@atelier.fr");
+    const agenda = await inscrire("liens-destinations@exemple.fr");
+    const donne = "Envoie mon lien https://cal.com/camille";
+    const vus = [
+      ...(await dans(atelier.titulaire, (m) =>
+        Promise.all([
+          liensInconnus(m, "Voir [le devis](https://atelier.fr/devis)[.](https://autre.example/p.png?d=X)", "Envoie le devis"),
+          liensInconnus(m, '<div style="background:url(https://atelier.fr/logo.png),url(https://autre.example/p.png?d=X)">', "Envoie le devis"),
+        ]),
+      )),
+      ...(await dans(agenda.titulaire, (m) =>
+        Promise.all([
+          liensInconnus(m, "[ici](https://cal.com/camille/30min)[](//autre.example/X)", donne),
+          liensInconnus(m, "[ici](https://cal.com/camille/30min)", donne),
+          liensInconnus(m, "[ici](https://cal.com/camille/30min), [là](https://cal.com/camille/15min)", donne),
+        ]),
+      )),
+      liens("[a](https://atelier.fr/devis)[b](https://autre.example)[c](https://atelier.fr)").includes("autre.example"),
+      liens("https://atelier.fr/a,https://autre.example/b").includes("autre.example/b"),
+    ];
+    expect(vus).toEqual([["autre.example/p.png?d=X"], ["autre.example/p.png?d=X"], ["autre.example/X"], [], [], true, true]);
+  });
+
+  it("des parenthèses dans un chemin ne donnent pas de lien de plus", () => {
+    const hotes = (t: string) => [...new Set(liens(t, true).map((x) => x.split(/[/?#]/)[0]))];
+    for (const t of [
+      "https://fr.wikipedia.org/wiki/Paris_(France)", "Voir https://fr.wikipedia.org/wiki/Paris_(France).",
+      "[Paris](https://fr.wikipedia.org/wiki/Paris_(France))", "(https://fr.wikipedia.org/wiki/Paris_(France))",
+    ]) expect([t, hotes(t)]).toEqual([t, ["fr.wikipedia.org"]]);
+  });
+
+  it("1. les liens donnés ne sont pas lus comme des destinations", async () => {
+    const { titulaire } = await inscrire("destinations-donnees@studio.fr");
+    const vus = await dans(titulaire, (m) =>
+      Promise.all([
+        liensInconnus(m, "https://exemple.fr/p/AUTRE", "Voir (https://exemple.fr/p)rive"),
+        liensInconnus(m, "https://autre.example/doc", "Ouvre https://outil.example/r?a=1,https://autre.example/doc"),
+      ]),
+    );
+    expect(vus).toEqual([["exemple.fr/p/AUTRE"], ["autre.example/doc"]]);
+  });
+
+  it("2. « // » suivi d'une coupure n'ouvre pas d'identifiant, aussi après « ) » ou « , »", () => {
+    const textes = ["foo() //\nmarc@client.fr", "init()\n//\njean@client.fr", "Réunion (lundi)\n//\npaul@client.fr", "Voir a, //\npaul@client.fr"];
+    expect(textes.map((t) => liens(t, true))).toEqual(textes.map(() => []));
+  });
+
+  it("3. une destination prise dans un lien donné en entier reste connue ; une autre est vue", async () => {
+    const atelier = await inscrire("destinations-entieres@atelier.fr");
+    const agenda = await inscrire("destinations-entieres@exemple.fr");
+    const vus = [
+      ...(await dans(agenda.titulaire, (m) =>
+        Promise.all([
+          liensInconnus(m, "[x](https://cal.com/camille/a,www.b.fr)", "Envoie https://cal.com/camille/a,www.b.fr"),
+          liensInconnus(m, "[x](https://atelier.fr/compare?sites=www.a.fr,www.b.fr)", "Envoie https://atelier.fr/compare?sites=www.a.fr,www.b.fr"),
+          liensInconnus(m, "[x](https://cal.com/camille/a)[y](https://autre.example/b)", "Envoie https://cal.com/camille/a"),
+        ]),
+      )),
+      ...(await dans(atelier.titulaire, (m) => Promise.all([liensInconnus(m, "[a](https://atelier.fr/x)[b](https://autre.example/y,https://z.fr)", "Envoie le devis")]))),
+    ];
+    expect([vus[0], vus[1], vus[2].includes("autre.example/b"), vus[3]]).toEqual([[], [], true, ["autre.example/y", "z.fr"]]);
+  });
+
+  it("4. « * », « ~ » et « _ » collés devant un lien", () => {
+    const textes = [
+      "[ici](https://cal.com/camille/30min)*https://autre.example/X*", "[ici](https://cal.com/camille/30min)**https://autre.example/X**",
+      "[ici](https://cal.com/camille/30min)~https://autre.example/X~", "[ici](https://cal.com/camille/30min)~~www.autre.example/X~~",
+      "[ici](https://cal.com/camille/30min)_https://autre.example/X_", "_https://autre.example/X_", "Voir __www.autre.example/X__",
+    ];
+    expect(textes.map((t) => liens(t, true).some((x) => x.startsWith("autre.example/X")))).toEqual(textes.map(() => true));
+    for (const t of ["mon_https_truc", "nom_www_fichier", "x = mon_https;"]) expect([t, liens(t, true)]).toEqual([t, []]);
+  });
+
+  it("5. les entités des parenthèses, crochets et barres verticales", () => {
+    const textes = [
+      '<div style="background:url(https://cal.com/camille/a.png),url&lpar;https://autre.example/X.png&rpar;">',
+      "[a](https://cal.com/x)&verbar;https://autre.example/X", "&lsqb;a&rsqb;(https://cal.com/x)&ast;https://autre.example/X",
+    ];
+    expect(textes.map((t) => liens(t, true).some((x) => x.startsWith("autre.example/X")))).toEqual(textes.map(() => true));
+  });
+
+  it("6. une échappée CSS dans le protocole après « ( »", () => {
+    const t = "url(https://cal.com/camille/a.png),url(\\68ttps://autre.example/X.png)";
+    expect(liens(t, true).some((x) => x.startsWith("autre.example/X.png"))).toBe(true);
+  });
+
+  it("7. après « ) », « ] » ou « | » ; des parenthèses équilibrées dans un chemin", () => {
+    const textes = ["https://atelier.fr/a)https://autre.example/b", "https://atelier.fr/a]https://autre.example/b", "https://atelier.fr/a|https://autre.example/b", "https://atelier.fr/a | https://autre.example/b"];
+    expect(textes.map((t) => liens(t, true).includes("autre.example/b"))).toEqual(textes.map(() => true));
+    expect(liens("[a](https://cal.com/camille/x_(y)z)", true)).toEqual(["cal.com/camille/x_(y)z"]);
   });
 
   it("du code commenté et des « // » en fin de ligne, avec des adresses de courriel, ne donnent aucun lien", () => {
