@@ -75,7 +75,10 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
     const noms = fichiers.map(([c]) => c.split("/").at(-1)!.replace(/\.json$/, ""));
     expect(noms.sort()).toEqual(Object.keys(FICHIERS).sort());
     for (const [chemin, contenu] of fichiers) expect(lireFichier(chemin.split("/").at(-1)!.replace(/\.json$/, ""), contenu).length).toBeGreaterThan(0);
-    expect([...WORKFLOWS.keys()].filter((k) => k.startsWith("finance-bookkeeper-controller."))).toEqual([ID]);
+    // Ses copies des workflows partagés (W5 : les points des paiements et du mois) viennent de _partages.json.
+    expect([...WORKFLOWS.keys()].filter((k) => k.startsWith("finance-bookkeeper-controller.")).sort()).toEqual(
+      [ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel"].sort(),
+    );
   });
 
   it("un outil hors de la liste, un agent inconnu, une entrée non permise, un champ de plus ou une source autre que MEGGA sont refusés", () => {

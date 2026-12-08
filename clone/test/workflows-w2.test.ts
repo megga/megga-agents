@@ -113,7 +113,7 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     }
   });
 
-  it("la table des gestes ne porte aucune application de paiement, de notes, de rendez-vous ou de projets, en mot entier ou en préfixe", () => {
+  it("la table des gestes ne porte aucune application de notes, de rendez-vous ou de projets hors Linear, en mot entier ou en préfixe", () => {
     const gestes = (table as Json).gestes as Record<string, Json>;
     // Les clés des gestes, les noms des applications et leurs outils : chacun cherché en sous-chaîne, en minuscules.
     const noms = [
@@ -122,10 +122,12 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     ].map((x) => x.toLowerCase());
     expect(noms.length).toBeGreaterThan(0);
     // Un nom interdit en mot entier, ou en tête d'un nom d'application ou d'outil (« notion_pages », « stripe-connect »).
-    const interdits = ["stripe", "notion", "calcom", "cal_com", "cal.com", "linear", "clickup"];
+    // Stripe et Linear sont entrés en W5 (choix de Julien du 08.12.2026, w5-releve.md) : leurs lectures sont dans
+    // workflows-w5.test.ts, sans aucune intention de paiement.
+    const interdits = ["notion", "calcom", "cal_com", "cal.com", "clickup"];
     const vise = (interdit: string) => new RegExp(`(?:^|[^a-z0-9])${interdit.replaceAll(".", "\\.")}(?:$|[^a-z0-9])`);
     // Le motif attrape les vrais noms, et laisse les noms voisins.
-    for (const x of ["stripe", "notion_pages", "cal.com", "cal_com_events", "linear-app", "t_x__clickup_task", "calcom"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(true);
+    for (const x of ["notion_pages", "cal.com", "cal_com_events", "t_x__clickup_task", "calcom"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(true);
     for (const x of ["google_calendar", "nonlinear", "calendrier", "notionnel"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(false);
     for (const interdit of interdits) expect(noms.filter((x) => vise(interdit).test(x)), interdit).toEqual([]);
   });
@@ -143,6 +145,14 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       "repondre-prospect": "sales-outbound-strategist",
       "relancer-prospect": "sales-outbound-strategist",
       "saisir-facture-fournisseur": "accounts-payable-agent",
+      // W5.
+      "point-paiements": "finance-bookkeeper-controller",
+      "point-mensuel": "finance-bookkeeper-controller",
+      "revue-pipeline": "sales-pipeline-analyst",
+      "synthese-demandes": "customer-success-manager",
+      "tableau-visites-semaine": "support-analytics-reporter",
+      "resultats-campagnes": "marketing-email-strategist",
+      "point-avancement": "project-manager-senior",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);

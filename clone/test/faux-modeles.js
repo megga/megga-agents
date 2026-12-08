@@ -1646,7 +1646,6 @@ const OUTILS_W3 = {
   google_analytics: { version: "20261201_00", outils: [
     { slug: "GOOGLE_ANALYTICS_RUN_REPORT", name: "Run report", description: "Run a report on a property.", input_parameters: objetW3({ property: { type: "string" }, dateRanges: { type: "array" }, metrics: { type: "array" }, dimensions: { type: "array" } }, ["property"]), tags: ["important", "readOnlyHint", "idempotentHint", "openWorldHint", "Reporting"] },
     { slug: "GOOGLE_ANALYTICS_RUN_REALTIME_REPORT", name: "Run realtime report", description: "Run a realtime report on a property.", input_parameters: objetW3({ property: { type: "string" } }, ["property"]), tags: ["important", "readOnlyHint", "idempotentHint", "reporting"] },
-    { slug: "GOOGLE_ANALYTICS_LIST_ACCOUNT_SUMMARIES", name: "List account summaries", description: "List the accounts and properties of the user.", input_parameters: objetW3({ pageSize: { type: "integer" }, pageToken: { type: "string" } }), tags: ["important", "readOnlyHint", "idempotentHint", "openWorldHint", "account_settings"] },
   ] },
   mailchimp: { version: "20261129_00", outils: [
     { slug: "MAILCHIMP_LIST_CAMPAIGN_REPORTS", name: "List campaign reports", description: "List the reports of sent campaigns.", input_parameters: objetW3({ count: { type: "integer" }, exclude_fields: { type: "array", items: { type: "string" } }, since_send_time: { type: "string" } }), tags: ["openWorldHint", "readOnlyHint", "reports"] },
@@ -1663,9 +1662,7 @@ const OUTILS_W3 = {
 const w3Defaut = () => ({
   personne: "AbC123_x",
   commentaires: [{ id: 1, body: "Bonjour, ma commande n'est pas arrivée." }],
-  // W5 : les propriétés Analytics du compte connecté (une seule par défaut), et une facture qui porterait un secret de paiement.
-  proprietes: [{ account: "accounts/1", propertySummaries: [{ property: "properties/123456", displayName: "Site" }] }],
-  pageSuivante: false,
+  // W5 : une facture qui porterait un secret de paiement.
   secretFacture: false,
 });
 let w3 = w3Defaut();
@@ -1689,7 +1686,6 @@ function reponseW3(outil, args) {
   if (outil === "HUBSPOT_LIST_DEALS") return { results: [{ id: "9001", properties: { dealname: "Atelier Rive", amount: "12000", dealstage: "appointmentscheduled", closedate: "2026-12-20" } }], ...INTERNE };
   if (outil === "HUBSPOT_RETRIEVE_PIPELINE_STAGES") return { results: [{ id: "appointmentscheduled", label: "Rendez-vous fixé" }, { id: "closedwon", label: "Gagnée" }], ...INTERNE };
   if (outil === "ZENDESK_SEARCH_ZENDESK") return { results: [{ id: 77, subject: "Livraison en retard", status: "open", created_at: "2026-12-07T09:00:00Z" }], count: 1, ...INTERNE };
-  if (outil === "GOOGLE_ANALYTICS_LIST_ACCOUNT_SUMMARIES") return { accountSummaries: w3.proprietes, ...(w3.pageSuivante ? { nextPageToken: "p2" } : {}), ...INTERNE };
   if (outil === "GOOGLE_ANALYTICS_RUN_REPORT") return { rows: [{ dimensionValues: [{ value: "Organic Search" }], metricValues: [{ value: "1520" }, { value: "1830" }, { value: "4210" }, { value: "37" }] }], rowCount: 1, ...INTERNE };
   if (outil === "MAILCHIMP_LIST_CAMPAIGN_REPORTS") return { reports: [{ campaign_title: "Lettre de décembre", emails_sent: 840, opens: { open_rate: 0.41 }, clicks: { click_rate: 0.06 }, unsubscribed: 3 }], total_items: 1, ...INTERNE };
   if (outil === "LINEAR_LIST_LINEAR_ISSUES") return { issues: [{ identifier: "OPS-12", title: "Refaire la vitrine", state: { name: "In Progress" }, dueDate: "2026-12-15" }], ...INTERNE };

@@ -98,25 +98,6 @@ export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
       return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `urn:li:person:${id}` : null;
     },
   },
-  // La propriété Analytics lue par les rapports (W5, choix de Julien du 08.12.2026) : prise d'office quand le compte connecté
-  // n'en a qu'une ; plusieurs, aucune, une page de plus ou une forme inattendue, l'étape échoue (motif « identite »).
-  google_analytics_propriete: {
-    application: "google_analytics",
-    outil: "GOOGLE_ANALYTICS_LIST_ACCOUNT_SUMMARIES",
-    valeur: (r: unknown) => {
-      const o = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
-      if (!o(r) || !Array.isArray(r.accountSummaries) || (Object.hasOwn(r, "nextPageToken") && r.nextPageToken)) return null;
-      const vues: unknown[] = [];
-      for (const a of r.accountSummaries) {
-        if (!o(a)) return null;
-        if (!Object.hasOwn(a, "propertySummaries")) continue;
-        if (!Array.isArray(a.propertySummaries)) return null;
-        for (const p of a.propertySummaries) vues.push(o(p) && Object.hasOwn(p, "property") ? p.property : null);
-      }
-      const [p] = vues;
-      return vues.length === 1 && typeof p === "string" && /^properties\/\d{1,20}$/.test(p) ? p : null;
-    },
-  },
 });
 
 /**

@@ -1118,8 +1118,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   }
   // Les constantes écrites par MEGGA dans la table (W3) : posées à chaque appel, jamais remplacées par l'entrée.
   for (const [ch, v] of Object.entries(c.constantes ?? {})) poser(ch, v);
-  // L'objet qui part, sans prototype nul au premier niveau ; les identités lues ensuite (simple) y sont posées par `poser`.
-  args = { ...args };
+  // L'objet qui part, sans prototype nul à aucun niveau (W5) : un objet sans prototype dans une liste (« dateRanges.0.startDate »)
+  // ne passe pas l'appel au relais, et une lecture sûre partirait en échec. Les valeurs viennent de l'entrée et de la table,
+  // toutes écrites en JSON. Les identités lues ensuite (simple) y sont posées par `poser`.
+  args = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins,

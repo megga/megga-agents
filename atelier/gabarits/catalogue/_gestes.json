@@ -126,29 +126,6 @@
         }
       }
     },
-    "facturation_paiement__solde": {
-      "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
-      "applications": {
-        "stripe": {
-          "outil": "STRIPE_RETRIEVE_BALANCE",
-          "version": "20261208_00",
-          "champs": {}
-        }
-      }
-    },
-    "facturation_paiement__mouvements": {
-      "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
-      "applications": {
-        "stripe": {
-          "outil": "STRIPE_LIST_BALANCE_TRANSACTIONS",
-          "version": "20261208_00",
-          "champs": {},
-          "constantes": { "limit": 100 }
-        }
-      }
-    },
     "facturation_paiement__factures_ouvertes": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },
@@ -173,18 +150,6 @@
         }
       }
     },
-    "comptabilite__creances": {
-      "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
-      "applications": {
-        "quickbooks": {
-          "outil": "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT",
-          "version": "20261207_00",
-          "champs": {},
-          "constantes": { "date_macro": "Today" }
-        }
-      }
-    },
     "crm__affaires": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },
@@ -194,18 +159,6 @@
           "version": "20261116_01",
           "champs": {},
           "constantes": { "limit": 100, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
-        }
-      }
-    },
-    "crm__etapes_pipeline": {
-      "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
-      "applications": {
-        "hubspot": {
-          "outil": "HUBSPOT_RETRIEVE_PIPELINE_STAGES",
-          "version": "20261116_01",
-          "champs": {},
-          "constantes": { "objectType": "deals", "pipelineId": "default" }
         }
       }
     },
@@ -223,14 +176,13 @@
     },
     "analytique__rapport_semaine": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
+      "entree": { "type": "object", "properties": { "propriete": { "type": "string" } }, "required": ["propriete"] },
       "applications": {
         "google_analytics": {
           "outil": "GOOGLE_ANALYTICS_RUN_REPORT",
           "version": "20261201_00",
-          "champs": {},
-          "constantes": { "dateRanges.0.startDate": "7daysAgo", "dateRanges.0.endDate": "yesterday", "metrics.0.name": "activeUsers", "metrics.1.name": "sessions", "metrics.2.name": "screenPageViews", "metrics.3.name": "keyEvents", "dimensions.0.name": "sessionDefaultChannelGroup" },
-          "identite": { "property": "google_analytics_propriete" }
+          "champs": { "propriete": "property" },
+          "constantes": { "dateRanges.0.startDate": "7daysAgo", "dateRanges.0.endDate": "yesterday", "metrics.0.name": "activeUsers", "metrics.1.name": "sessions", "metrics.2.name": "screenPageViews", "metrics.3.name": "keyEvents", "dimensions.0.name": "sessionDefaultChannelGroup" }
         }
       }
     },
