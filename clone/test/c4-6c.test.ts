@@ -425,6 +425,29 @@ describe("le fournisseur de connexions, tel que relevé le 08.12.2026 (sous-lot 
     expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
   });
 
+  it("rebranché, l'ancien compte relu sans utilisateur : retiré, il vient de nos liens", async () => {
+    const { jeton } = await inscrire("c46c-ancien-muet@exemple.fr");
+    const premier = await brancherNotes(jeton);
+    await premier.retour();
+    await regler({ inactif: true });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
+    await regler({ inactif: false, sansUtilisateur: true });
+    expect((await (await brancherNotes(jeton)).retour()).corps).toEqual({ outils: 3 });
+    expect((await chezComposio()).some((x) => x.methode === "DELETE" && x.chemin.endsWith(`/connected_accounts/${premier.compte}`))).toBe(true);
+  });
+
+  it("un refus relu sur un compte actif mais à un autre titulaire : traité comme un compte étranger, jamais retiré", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-relu-autre@exemple.fr");
+    const b = await brancherNotes(jeton);
+    await b.retour();
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await regler({ autre: true, executionErreur: 404 });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "a_rebrancher" });
+    expect(await dans(titulaire, async (m) => m.compte("SELECT valeur AS n FROM compteurs WHERE nom = 'composio_compte_etranger'"))).toBe(1);
+    expect((await chezComposio()).some((x) => x.methode === "DELETE")).toBe(false);
+  });
+
   it("une liste à plusieurs versions : refusée comme une panne passagère, jamais amputée", async () => {
     const { titulaire } = await inscrire("c46c-melange@exemple.fr");
     await regler({ melange: true });

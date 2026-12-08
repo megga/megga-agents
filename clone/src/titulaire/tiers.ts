@@ -1331,19 +1331,29 @@ async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde
     if (message === "application : connexion à refaire") return applicationPerdue(m, l, c);
     // Le compte d'un autre titulaire : oublié ici, jamais retiré chez le fournisseur (il n'est pas à ce titulaire), et
     // l'application à rebrancher, comme un compte perdu.
-    if (message === "application : compte étranger") {
-      m.compter("composio_compte_etranger");
-      m.sql("UPDATE serveurs SET connexion_c = NULL WHERE id = ?", l.id);
-      return applicationPerdue(m, l, c);
-    }
+    if (message === "application : compte étranger") return compteEtranger(m, l, c, x);
     // Disparu, introuvable ou refusé : le compte a peut-être disparu chez le fournisseur. Relu : parti ou plus actif, il est à
-    // rebrancher.
+    // rebrancher ; relu actif mais à un autre titulaire, il est traité comme un compte étranger.
     if (message === "application : compte introuvable" || message === "outil tiers inconnu" || message === "application : accès refusé") {
       const v = await m.env.RELAIS.compteComposio({ compte }).catch((y: Error) => (y.message === "application : connexion refusée" ? null : undefined));
+      if (v && v.utilisateur && v.utilisateur !== utilisateurComposio(m)) return compteEtranger(m, l, c, x);
       if (v === null || (v && v.statut !== "ACTIVE")) return applicationPerdue(m, l, c);
     }
     throw x;
   }
+}
+
+/**
+ * Le compte d'un autre titulaire : oublié ici, jamais retiré chez le fournisseur (il n'est pas à ce titulaire), et
+ * l'application à rebrancher, comme un compte perdu. Seulement si la connexion est encore celle de l'appel : un
+ * rebranchement fait pendant l'appel n'est jamais effacé par sa réponse.
+ */
+async function compteEtranger(m: Magasin, l: Ligne, c: ServeurCatalogue, x: unknown): Promise<never> {
+  const maintenant = ligne(m, l.id);
+  if (!maintenant || maintenant.connexion_c !== l.connexion_c) throw x;
+  m.compter("composio_compte_etranger");
+  m.sql("UPDATE serveurs SET connexion_c = NULL WHERE id = ? AND connexion_c IS ?", l.id, l.connexion_c);
+  return applicationPerdue(m, l, c);
 }
 
 /**
@@ -1471,12 +1481,13 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
       const ancien = await compteDe(m, l);
       m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente && !l.ajouts ? "pause" : "actif", Date.now(), id);
       garde = true;
-      // L'ancien compte retiré chez le fournisseur (au mieux) : ses jetons n'y restent pas. Seulement s'il est relu à ce
-      // titulaire : un compte d'un autre, sans utilisateur dit, ou illisible est seulement oublié ici, jamais retiré.
+      // L'ancien compte retiré chez le fournisseur (au mieux) : ses jetons n'y restent pas. Il vient de nos liens, vérifié à
+      // son retour : il est à ce titulaire, et une panne de lecture ne le rend pas étranger. Seul un compte relu à un autre
+      // utilisateur est oublié ici, jamais retiré.
       if (ancien && ancien !== a.compte) {
         const u = await m.env.RELAIS.compteComposio({ compte: ancien }).then((x) => x.utilisateur, () => undefined);
-        if (u === utilisateurComposio(m)) await supprimerCompte(m, ancien);
-        else m.compter("composio_ancien_oublie");
+        if (u && u !== utilisateurComposio(m)) m.compter("composio_ancien_oublie");
+        else await supprimerCompte(m, ancien);
       }
       return { outils: nombreDe(m, id) };
     }
