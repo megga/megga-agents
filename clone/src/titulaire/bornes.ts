@@ -28,6 +28,8 @@ const HOTE = String.raw`(?:${ETIQUETTE}(?:\.${ETIQUETTE})*\.${FIN}|\d{1,3}(?:\.\
 /** Ce qui suit un hôte dans un lien : un point final permis, un port (même vide, comme le lit le parseur d'URL). */
 const APRES = String.raw`\.?(?::\d{0,5})?`;
 const SUITE = String.raw`[^\s<>"'${"`"}]`;
+/** La ponctuation qui peut finir un lien dans une phrase, pour une classe d'expression. */
+const PONCTUATION = String.raw`.,;:!?)\]}\u00BB`;
 
 /**
  * Les liens d'un texte : avec un protocole (même sans barres, « https:pirate.example », qu'un navigateur suit aussi), en
@@ -46,10 +48,12 @@ const LIEN = new RegExp(
  * « https:… ») ou qui commencent par « // » (après un blanc, un guillemet, « = », « ( », « < », « , », « { », « | », ou en
  * tête du texte), qu'un navigateur résout en https. Après une coupure, « // » est laissé à la troisième lecture, qui sait
  * s'il continue un lien. Gardés seulement s'ils mènent à un vrai domaine de premier niveau ou à une adresse IP (enLien,
- * atteignable) : « // note », « C:// », « file:///chemin » n'en sont pas.
+ * atteignable) : « // note », « C:// », « file:///chemin » n'en sont pas. ftp, ws ou wss sans barres suivis seulement de
+ * chiffres et de points (« ws:8.11.0 », un numéro de version) non plus.
  */
+const VERSION = String.raw`[\d.]+[${PONCTUATION}]*(?!${SUITE})`;
 const AUTRES = new RegExp(
-  String.raw`(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/${SUITE}+|\b(?:ftp|wss?):\/*${SUITE}+|(?<=^|[^\S\t\n\r]|["'=(<,{|])\/\/${SUITE}+`,
+  String.raw`(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/${SUITE}+|\b(?:ftp|wss?):(?!${VERSION})\/*${SUITE}+|(?<=^|[^\S\t\n\r]|["'=(<,{|])\/\/${SUITE}+`,
   "giu",
 );
 
@@ -96,7 +100,7 @@ const TOUT_ASIATIQUE = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hang
 
 /** Le domaine de premier niveau d'un lien brut, tel qu'écrit (sans protocole, identifiant, port ni point final). */
 function premierNiveau(brut: string): string {
-  const h = brut.replace(/^(?:(?:https?|ftp|wss?):\/*|(?:[a-z0-9+.-]+:)?\/\/)/i, "").split(/[/?#\\]/)[0];
+  const h = brut.replace(/^https?:\/*/i, "").split(/[/?#\\]/)[0];
   return (h.slice(h.lastIndexOf("@") + 1).replace(/:\d*$/, "").replace(/\.$/, "").split(".").pop() ?? "").toLowerCase();
 }
 
@@ -229,22 +233,29 @@ function lisible(texte: string, { tousLesPoints = false, lecteur = true, brut = 
  * qui finit une ligne ne devient pas un lien de plus (« https://cal.com/camille.\nMerci »).
  *
  * Le parseur prend aussi pour identifiant tout ce qui précède un « @ » avant le premier « / », « ? » ou « # », blancs et
- * guillemets compris : l'hôte qui suit un tel « @ » est relevé, jusqu'à « / », « ? », « # », un blanc ou la fin. Pour un
- * début autre que http, https ou « www. », seulement quand le lien ouvre une ligne (le parseur lit alors la ligne
- * entière) et que l'hôte va jusqu'à « / », « ? », « # », la fin de la ligne ou la fin du texte : sans quoi le parseur ne
- * le lit pas (« Horaires : 9h-12h // 14h-18h », puis une adresse de courriel plus loin).
+ * guillemets compris : l'hôte qui suit un tel « @ » est relevé, jusqu'à « / », « ? », « # », un blanc ou la fin. Pour
+ * http et https (même collés à un autre protocole, « git+https »), toujours. Pour les autres débuts, seulement dans un
+ * attribut, quand le début suit un guillemet, « = », « ( » ou « < » : l'identifiant va alors jusqu'au « @ » sans guillemet
+ * ni chevron, et l'hôte jusqu'à « / », « ? », « # », la fin de l'attribut ou la fin du texte ; en texte libre, seulement
+ * quand l'identifiant n'est fait que de blancs, en tête de ligne, et que l'hôte va jusqu'à « / », « ? », « # » ou la fin
+ * de la ligne. Pour ces autres débuts encore, en texte libre, rien n'est lu au-delà d'une fin de ligne qui suit le début
+ * sans rien entre deux (« // » en fin de ligne n'ouvre pas les lignes suivantes).
  *
- * Linéaire : un passage pour les tables, chaque début de lien lu une fois, un début qui tombe dans un lien déjà relevé par
- * un début de sa sorte n'est pas relu (ce qu'il atteindrait est dans ce lien, relevé en entier), un même hôte n'est lu
- * qu'une fois par sorte, un hôte trop long pour un nom de domaine n'est pas lu, et un chemin recollé est tronqué au-delà
- * de LONGUEUR. Un début dans un lien que le parseur ne lit pas, ou qui ne mène à aucun serveur, est lu. Les sortes : http,
- * https et « www. » ; un protocole qui finit par http, https, ftp, ws ou wss (« git+https:// », « web+ftp: ») ; les autres
- * protocoles, ftp, ws, wss et « // » ; « // » au début d'une ligne. Un lien relevé par http, https ou « www. » couvre les
- * débuts des trois premières sortes, un lien d'une autre sorte ne couvre que les débuts de la sienne : « https:// » dans
- * un lien qui commence par « // » est relu, comme « // » au début d'une ligne qui suit un lien.
+ * Linéaire : un passage pour les tables, chaque début de lien lu une fois, un hôte qui commence à une même place n'est lu
+ * qu'une fois par façon de le lire, un hôte trop long pour un nom de domaine n'est pas lu, et un chemin recollé est
+ * tronqué au-delà de LONGUEUR. Les débuts sont de plusieurs sortes : http, https et « www. » ; un protocole collé qui
+ * finit par http, https, ftp, ws ou wss ; « // » ; « // » au début d'une ligne ; ftp, ws et wss ; un autre protocole suivi
+ * de « :// » ; la fin d'un nom de protocole coupé. Un début qui tombe dans un lien déjà relevé par un début de sa sorte,
+ * ou de la première sorte, n'est pas relu (ce qu'il atteindrait est dans ce lien, relevé en entier). Sauf « // » au début
+ * d'une ligne, que seul un lien de sa sorte couvre, et encore : il est relu jusqu'à la fin de sa ligne ; et la fin d'un nom
+ * coupé, que seul un lien de sa sorte couvre. Un début dans un lien que le parseur ne lit pas, ou qui ne mène à aucun
+ * serveur, est lu.
  *
  * Un autre protocole que http, https, ftp, ws et wss (« ssh:// », « file:// », un protocole inventé) a son hôte juste après
- * ses deux barres ; « // » en tête d'un lien se lit comme https. La barre inverse est lue des deux façons (lisible, barres).
+ * ses deux barres ; « // » en tête d'un lien se lit comme https. Un nom de protocole coupé par une fin de ligne est lu en
+ * entier et, à part, depuis la dernière coupure, comme le lirait un outil qui ne voit que cette ligne. ftp, ws ou wss sans
+ * barres suivis seulement de chiffres et de points ne sont pas lus. La barre inverse est lue des deux façons (lisible,
+ * barres).
  */
 const COUPE = "[\\t\\n\\r]*";
 /** Un mot que des coupures peuvent séparer, lettre à lettre. */
@@ -294,7 +305,10 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
   // Prochain « / ? # » sans la barre inverse (un autre protocole), prochain caractère hors barres et coupures, début du mot
   // de protocole (lettres, chiffres, « + . - », coupures comprises) qui finit avant chaque caractère.
   const separateurAutre = new Int32Array(n + 1), barre = new Int32Array(n + 1), mot = new Int32Array(n + 1);
-  for (const x of [coupure, arret, separateur, question, deuxPoints, crochet, plein, signe, separateurAutre, barre]) x[n] = n;
+  // Prochain caractère hors barres (une coupure arrête), prochain guillemet, apostrophe ou chevron, prochain caractère qui
+  // n'est pas un blanc ; de gauche à droite, dernière coupure.
+  const barreLigne = new Int32Array(n + 1), guillemet = new Int32Array(n + 1), rempli = new Int32Array(n + 1), coupee = new Int32Array(n + 1);
+  for (const x of [coupure, arret, separateur, question, deuxPoints, crochet, plein, signe, separateurAutre, barre, barreLigne, guillemet, rempli]) x[n] = n;
   for (let i = n - 1; i >= 0; i--) {
     const c = t[i];
     const coupe = c === "\t" || c === "\n" || c === "\r";
@@ -303,6 +317,9 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
     separateur[i] = c === "/" || c === "?" || c === "#" || c === "\\" ? i : separateur[i + 1];
     separateurAutre[i] = c === "/" || c === "?" || c === "#" ? i : separateurAutre[i + 1];
     barre[i] = coupe || c === "/" || c === "\\" ? barre[i + 1] : i;
+    barreLigne[i] = c === "/" || c === "\\" ? barreLigne[i + 1] : i;
+    guillemet[i] = c === '"' || c === "'" || c === "`" || c === "<" || c === ">" ? i : guillemet[i + 1];
+    rempli[i] = /\s/u.test(c) ? rempli[i + 1] : i;
     question[i] = c === "?" || c === "#" ? i : question[i + 1];
     deuxPoints[i] = c === ":" ? i : deuxPoints[i + 1];
     crochet[i] = c === "]" ? i : crochet[i + 1];
@@ -312,6 +329,10 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
     signe[i] = compte ? i : signe[i + 1];
   }
   for (let i = 0, dernier = -1; i < n; i++) arobase[i] = dernier = t[i] === "@" ? i : dernier;
+  for (let i = 0, derniere = -1; i < n; i++) {
+    coupee[i] = derniere;
+    if (coupure[i] === i) derniere = i;
+  }
   for (let i = 0, depart = -1; i < n; i++) {
     mot[i] = depart;
     const c = t[i];
@@ -360,72 +381,98 @@ function parcours(t: string, atteint: (lien: string) => boolean): string[] {
 
   const vus: string[] = [];
   const debuts = new Set<number>();
-  // Les « @ » déjà lus, pour http, https et « www. », et pour les autres débuts.
+  // Les « @ » déjà lus, pour http et https, et pour les autres débuts.
   const arobases = [new Set<number>(), new Set<number>()];
-  // Jusqu'où va le dernier lien relevé, par sorte de début (voir plus haut).
-  const lus = [0, 0, 0, 0];
-  DEBUT.lastIndex = 0;
-  for (let m = DEBUT.exec(t); m; m = DEBUT.exec(t)) {
-    const s = m.index;
-    DEBUT.lastIndex = s + 1;
-    const g = m.groups ?? {};
-    let p = g.www !== undefined ? s : s + m[0].length;
-    let sep = separateur;
-    let sorte = 0;
-    // Où commence ce que le parseur lirait comme le lien : le protocole entier.
-    let origine = s;
-    if (g.autre !== undefined) {
-      sorte = 2;
-      if (mot[s] >= 0) origine = mot[s];
-      // Le protocole qui précède « :// », sans ce qui précède sa première lettre.
-      const nom = mot[s] < 0 ? "" : sans(mot[s], s).toLowerCase().replace(/^[^a-z]+/, "");
-      if (SPECIAUX.has(nom)) p = barre[p];
-      else if (t[plein[p]] === "/") continue;
-      else sep = separateurAutre;
-    } else if (g.barres !== undefined) {
-      p = barre[p];
-      sorte = s > 0 && coupure[s - 1] === s - 1 ? 3 : 2;
-    } else if (g.www === undefined) {
-      // Un protocole collé à ce qui le précède (« git+https », « x.ftp », « x\nhttps ») : le parseur lit le mot entier.
-      if (mot[s] >= 0) {
-        sorte = 1;
-        origine = mot[s];
-      } else if (!/^h/i.test(m[0])) sorte = 2;
-    }
+  // Jusqu'où va le dernier lien relevé, par sorte de début : http, https et « www. » (0), protocole collé (1), « // » (2),
+  // « // » au début d'une ligne (3), ftp, ws et wss (4), autre protocole (5), fin d'un nom de protocole coupé (6).
+  const lus = [0, 0, 0, 0, 0, 0, 0];
+  const ATTRIBUT = "\"'=(<";
+
+  /**
+   * Le lien d'un début en s, son hôte en p, lu avec ses séparateurs (sep) ; origine : où le parseur commencerait à le lire ;
+   * apres : la place qui suit son « : », ou sa première barre ; http : la règle de http et https pour l'identifiant.
+   */
+  const lire = (s: number, p: number, sep: Int32Array, sorte: number, origine: number, apres: number, http: boolean) => {
+    const attribut = origine > 0 && ATTRIBUT.includes(t[origine - 1]);
+    // En texte libre, un début qui finit sa ligne n'ouvre pas les suivantes.
+    const vide = !http && !attribut && coupure[barreLigne[apres]] === barreLigne[apres];
     const fin = arret[p];
     const autorite = Math.min(sep[p], fin);
     const a = autorite > p ? arobase[autorite - 1] : -1;
     const debut = a >= p ? a + 1 : p;
-    const cle = debut * 2 + (sep === separateur ? 0 : 1);
-    // Un début dans un lien déjà relevé, ou dont l'hôte a déjà été lu, n'est pas relu.
-    if (s >= lus[sorte] && (sorte === 3 || s >= lus[0]) && !debuts.has(cle)) {
+    const couvert = s < lus[sorte] || (sorte !== 3 && sorte !== 6 && s < lus[0]);
+    // « // » au début d'une ligne, dans un lien de sa sorte, est relu jusqu'à la fin de sa ligne.
+    const ligneSeule = couvert && sorte === 3;
+    const cle = (debut * 2 + (sep === separateur ? 0 : 1)) * 2 + (ligneSeule ? 1 : 0);
+    if ((!couvert || ligneSeule) && !vide && !debuts.has(cle)) {
       debuts.add(cle);
       const h = hote(debut, autorite, autorite === fin);
       if (h !== null && atteint(`https://${h}`)) {
         let jusque = autorite < fin ? fin : autorite;
         const b = coupure[autorite];
-        if (autorite < fin && b < fin) {
+        if (ligneSeule) jusque = Math.min(jusque, b);
+        else if (autorite < fin && b < fin) {
           vus.push(`https://${h}${borne(autorite, b)}`);
           if (question[autorite] > b && signe[b - 1] >= fin) jusque = b;
         }
         vus.push(`https://${h}${borne(autorite, jusque)}`);
-        lus[sorte] = jusque;
+        if (!ligneSeule) lus[sorte] = jusque;
       }
     }
     // Un « @ » au-delà d'un blanc ou d'un guillemet, avant le premier « / ? # » : l'hôte qui le suit, jusqu'au premier
-    // « / ? # », blanc ou guillemet, et, lu ligne par ligne, jusqu'à la première coupure. Pour un début autre que http,
-    // https ou « www. », seulement en tête de ligne, et sans blanc ni guillemet après l'hôte.
+    // « / ? # », blanc ou guillemet, et, lu ligne par ligne, jusqu'à la première coupure (voir plus haut pour les débuts
+    // autres que http et https).
     const q = sep[p];
     const x = q > p ? arobase[q - 1] : -1;
-    const lues = arobases[sorte === 0 ? 0 : 1];
-    if (x >= p && x >= fin && (sorte === 0 || ligne[origine]) && !lues.has(x)) {
-      lues.add(x);
-      const b = Math.min(q, arret[x + 1]);
-      const chemin = b === q && q < n ? borne(q, Math.min(arret[q], coupure[q])) : "";
-      const jusqueLaFin = sorte === 0 || b === q ? hote(x + 1, b, b !== q) : null;
-      for (const h of [jusqueLaFin, coupure[x + 1] < b ? hote(x + 1, coupure[x + 1], true) : null]) {
-        if (h !== null && atteint(`https://${h}`)) vus.push(`https://${h}${chemin}`);
+    const lues = arobases[http ? 0 : 1];
+    if (x < p || x < fin || lues.has(x)) return;
+    const dansAttribut = attribut && guillemet[p] > x;
+    if (!http && !dansAttribut && !(rempli[p] >= x && ligne[origine])) return;
+    lues.add(x);
+    const b = Math.min(q, arret[x + 1]);
+    const chemin = b === q && q < n ? borne(q, Math.min(arret[q], coupure[q])) : "";
+    const jusqueLaFin = http || b === q || (dansAttribut && (b === n || !/\s/u.test(t[b]))) ? hote(x + 1, b, b !== q || dansAttribut) : null;
+    for (const h of [jusqueLaFin, coupure[x + 1] < b ? hote(x + 1, coupure[x + 1], true) : null]) {
+      if (h !== null && atteint(`https://${h}`)) vus.push(`https://${h}${chemin}`);
+    }
+  };
+
+  /** Vrai si le parseur lit ce protocole comme https, faux sinon, null si ce n'est pas un nom de protocole. */
+  const nature = (nom: string) => (/^[a-z][a-z0-9+.-]*$/.test(nom) ? SPECIAUX.has(nom) : null);
+  /** Un protocole suivi de « :// » (le « : » en s, l'hôte en p), lu selon sa nature. */
+  const autre = (s: number, p: number, special: boolean, sorte: number, origine: number) => {
+    if (special) lire(s, barre[p], separateur, sorte, origine, s + 1, false);
+    else if (t[plein[p]] !== "/") lire(s, p, separateurAutre, sorte, origine, s + 1, false);
+  };
+
+  DEBUT.lastIndex = 0;
+  for (let m = DEBUT.exec(t); m; m = DEBUT.exec(t)) {
+    const s = m.index;
+    DEBUT.lastIndex = s + 1;
+    const g = m.groups ?? {};
+    if (g.www !== undefined) lire(s, s, separateur, 0, s, s, true);
+    else if (g.barres !== undefined) lire(s, barre[s + m[0].length], separateur, s > 0 && coupure[s - 1] === s - 1 ? 3 : 2, s, s, false);
+    else if (g.autre !== undefined) {
+      const p = s + m[0].length;
+      // Le protocole qui précède « :// », sans ce qui précède sa première lettre ; coupé, aussi sa fin, depuis la
+      // dernière coupure, avec sa propre nature.
+      const nom = mot[s] < 0 ? "" : sans(mot[s], s).toLowerCase().replace(/^[^a-z]+/, "");
+      const special = SPECIAUX.has(nom);
+      autre(s, p, special, 5, mot[s] >= 0 ? mot[s] : s);
+      const c = coupee[s];
+      if (mot[s] >= 0 && c >= mot[s]) {
+        const fin = nature(t.slice(c + 1, s).toLowerCase());
+        if (fin !== null && fin !== special) autre(s, p, fin, 6, c + 1);
       }
+    } else {
+      const http = /^h/i.test(m[0]);
+      const deux = m[0].indexOf(":");
+      const p = s + m[0].length;
+      // ftp, ws ou wss sans barres suivis seulement de chiffres et de points : un numéro de version.
+      if (!http && !/[/\\]/.test(m[0].slice(deux)) && arret[p] - p <= 64 && /^[\d.]+$/.test(rogne(sans(p, arret[p]), PONCTUATION_FINALE))) continue;
+      // Un protocole collé à ce qui le précède (« git+https », « x.ftp », « x\nhttps ») : le parseur lit le mot entier.
+      const colle = mot[s] >= 0;
+      lire(s, p, separateur, colle ? 1 : http ? 0 : 4, colle ? mot[s] : s, s + deux + 1, http);
     }
   }
   return vus;
