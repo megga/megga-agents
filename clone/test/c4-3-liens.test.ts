@@ -201,6 +201,11 @@ describe("les liens écrits autrement", () => {
 
   it("le chemin, la requête et le fragment gardent leur casse ; seul l'hôte est mis en minuscules", async () => {
     expect(formeLien("https://Pirate.EXAMPLE/AbC?D=Xy#Z")).toBe("pirate.example/AbC?D=Xy#Z");
+    // La ponctuation et les barres finales sont ôtées, guillemet fermant et chevron compris ; le reste du lien est gardé.
+    expect(formeLien("https://a.co/x\u00BB>.,;:!?)]}")).toBe("a.co/x");
+    expect(formeLien("https://a.co/x///")).toBe("a.co/x");
+    expect(formeLien("https://a.co/x.y")).toBe("a.co/x.y");
+    expect(liens("Voir (https://a.co/x).")).toEqual(["a.co/x"]);
     expect(formeLien("pirate.example./a")).toBe("pirate.example/a");
     const { titulaire } = await inscrire("liens-casse@exemple.fr");
     const inconnus = await dans(titulaire, (m) =>
@@ -414,7 +419,8 @@ describe("les liens coupés par une tabulation ou une fin de ligne", () => {
     for (const [debut, motif] of [["https://", ".\n"], ["https://", "a\n"], ["https://a", ":\n"]]) {
       lineaire(`un seul ${JSON.stringify(debut)} puis ${JSON.stringify(motif)}`, debut, motif);
     }
-    // Un seul lien suivi d'une très longue ponctuation, puis d'une lettre : la ponctuation finale se rogne en un passage.
+    // Un seul lien suivi d'une très longue ponctuation, puis d'une lettre : la ponctuation finale se rogne en un passage,
+    // quel que soit le moteur d'expressions qui fait tourner le clone.
     for (const [debut, motif] of [["https://a.co/", "."], ["https://a.co/", "/"], ["https://a.co/", ","], ["https://a", "."]]) {
       lineaire(`un seul ${JSON.stringify(debut)} puis ${JSON.stringify(motif)} et une lettre`, debut, motif, "x");
     }

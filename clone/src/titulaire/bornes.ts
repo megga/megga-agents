@@ -79,7 +79,10 @@ function premierNiveau(brut: string): string {
  */
 const analyse = (x: string): URL | null => (URL.canParse(x) ? new URL(x) : null);
 
-/** s sans les caractères de finale à sa fin, en un passage (une expression ancrée en fin relirait la suite à chaque place). */
+/**
+ * s sans les caractères de finale à sa fin, en un passage. Une expression ancrée en fin peut relire la suite à chaque
+ * place selon le moteur d'expressions (c'est le cas sous Node) ; la boucle ne dépend d'aucun moteur.
+ */
 const rogne = (s: string, finale: string) => {
   let k = s.length;
   while (k > 0 && finale.includes(s[k - 1])) k--;
