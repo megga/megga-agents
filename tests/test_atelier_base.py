@@ -387,6 +387,32 @@ def relancer(t) -> TestClient:
     return ouvrir(t.url, faux=t.stripe, porte=t.porte)
 
 
+def attendre(etat, raison: str, borne: float = 30.0, pas: float = 0.05):
+    """Attend que `etat()` rende quelque chose de vrai, au plus `borne` secondes, et le rend. Une condition, jamais un délai
+    fixe : sur un poste chargé, un délai écrit en dur fait échouer un essai sain (relecture du 08.12.2026)."""
+    debut = time.monotonic()
+    while True:
+        vu = etat()
+        if vu:
+            return vu
+        assert time.monotonic() - debut < borne, raison
+        time.sleep(pas)
+
+
+def test_l_aide_d_attente_rend_la_condition_et_echoue_bornee():
+    """L'aide des essais d'en dessous, vérifiée : elle rend ce qu'elle a vu, elle attend une condition qui tarde, et elle
+    échoue dans sa borne au lieu d'attendre sans fin."""
+    regards = {"n": 0}
+
+    def au_troisieme_regard():
+        regards["n"] += 1
+        return "parti" if regards["n"] >= 3 else None
+
+    assert attendre(au_troisieme_regard, "jamais parti") == "parti" and regards["n"] == 3
+    with pytest.raises(AssertionError, match="jamais vrai"):
+        attendre(lambda: False, "jamais vrai", borne=0.2)
+
+
 def test_le_rattrapage_au_demarrage_traite_les_evenements_manques(atelier):
     """Des événements que l'atelier n'a jamais reçus (un gel : Stripe a reçu 503) sont traités au démarrage, dans l'ordre,
     avant la route. Avant : rien, jusqu'à la relance de Stripe (des heures plus tard, et jamais après un 200)."""
@@ -884,10 +910,16 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     assert code == 3
     assert "encore en lecture seule" in b.harnais("terminer_migration")["raison"]
     neon.droit_ecriture(True)
-    b.harnais("migrer?genre=retour")
+    # Le retour ramène la lignée en vigueur, celle que porte la base restaurée : elle est lue dans la réserve, jamais écrite
+    # en dur. Un bail tiré pendant une écriture encore en cours ouvre légitimement une lignée neuve de plus
+    # (porte/src/recopie.js, nouveauBail), et le numéro attendu glissait d'un (relecture du 08.12.2026).
+    courante = b.harnais("etat", "GET")["lignee"]
+    assert b.harnais("migrer?genre=retour")["lignee"] == courante, "le retour s'ouvre sur la lignée en vigueur"
     code, retour_s = b.service_migration(neon.url)
     assert code == 0
-    assert b.harnais("terminer_migration") == {"retour": True, "lignee": 3}  # la lignée de la restauration
+    assert b.harnais("terminer_migration") == {"retour": True, "lignee": courante}
+    quitte = b.harnais("etat", "GET")
+    assert quitte["active"] is False and courante in [a["lignee"] for a in quitte["abandonnees"]], quitte
     retour = b.harnais("migration", "GET")["retour"]
     assert retour["ecarts"] == [] and retour["comparees"] > 0, retour
     # 6. De nouveau sur « Neon » : la recharge rattrapée, la récompense, l'échec, le registre ; un événement relivré n'est
@@ -974,15 +1006,18 @@ def test_un_evenement_que_l_atelier_ne_sait_pas_appliquer_ne_bloque_pas_le_rattr
 
 
 class PorteEnPanne(PorteAlertes):
-    """La porte : en panne pour les e-mails tant que `panne`, ou lente (`delai` secondes par e-mail)."""
+    """La porte : en panne pour les e-mails tant que `panne`, ou lente (`delai` secondes par e-mail). `entres` note chaque
+    envoi dès qu'il lui arrive, avant son délai et son issue : ce qu'une requête lui a confié avant de répondre."""
 
     def __init__(self, **k):
         super().__init__(**k)
         self.panne, self.delai = False, 0.0
+        self.entres: list = []
 
     async def courriel_gabarit(self, a, donnees, theme="clair"):
         import asyncio
 
+        self.entres.append((a, resume(donnees)))
         await asyncio.sleep(self.delai)
         if self.panne:
             raise RuntimeError("porte injoignable")
@@ -1986,9 +2021,12 @@ def test_un_rattachement_n_attend_que_son_propre_e_mail(url):
     assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
     porte.panne, porte.delai = False, 1.0
     creer_filleul(t, "f2", "100000000000012")  # sans code : aucun rattachement
-    debut = time.monotonic()
+    porte.entres.clear()
     r = t.put("/atelier/clients/f2/parrain", headers=MEGGA, json={"code": code_de(t)})
-    assert r.status_code == 200 and time.monotonic() - debut < 1.8
+    # L'effet, jamais la durée mesurée à l'horloge (un poste chargé la dépassait) : avant de répondre, la requête n'a confié
+    # à la porte que son propre e-mail. Les deux de f1 y seraient si elle les envoyait, l'un après l'autre, avant de
+    # répondre, et la porte les note dès qu'ils lui arrivent (relecture du 08.12.2026).
+    assert r.status_code == 200 and porte.entres == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
     assert sujets(t) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
 
 
@@ -2285,9 +2323,9 @@ def test_un_rattachement_n_envoie_pas_les_e_mails_des_autres_meme_hors_delai(url
     assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
     porte.panne, porte.delai = False, 1.0
     creer_filleul(t, "f2", "100000000000012")
-    debut = time.monotonic()
+    porte.entres.clear()
     r = t.put("/atelier/clients/f2/parrain", headers=MEGGA, json={"code": code_de(t)})
-    assert r.status_code == 200 and time.monotonic() - debut < 1.8
+    assert r.status_code == 200 and porte.entres == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
     assert sujets(t) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
 
 
@@ -2492,10 +2530,14 @@ def test_la_conclusion_en_echec_d_un_envoi_coupe_est_lue_et_journalisee(url, mon
         return vrai(self, filleul, bit)
 
     monkeypatch.setattr(Parrainages, "_retirer", retirer)
-    porte.delai = 3.0
+    porte.delai = 10.0  # bien au-delà de l'attente de l'arrêt (0,3 s) : l'envoi est coupé, sa conclusion est lue
+    assert porte.courriels == [], "les deux e-mails de f1 sont dus, aucun n'est encore parti"
+    caplog.clear()
     with caplog.at_level(logging.WARNING):
+        # L'arrêt doit tomber pendant que la porte tarde : on attend que l'e-mail lui soit parvenu (la porte le note avant
+        # de tarder), au lieu d'un délai fixe que le démarrage d'un poste chargé dépasse (relecture du 08.12.2026).
         with relancer(t):
-            time.sleep(0.5)
+            attendre(lambda: porte.courriels, "la porte n'a reçu aucun e-mail du parrainage")
         gc.collect()
         tout = [r.getMessage() for r in caplog.records]
     assert "courriel de parrainage : conclusion en échec (OperationalError)" in tout, tout
