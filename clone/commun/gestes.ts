@@ -133,7 +133,13 @@ const NOM_IDENTIFIANT = /(^|_)(id|ids|identifiant|urn|courriel|adresse|email|mai
  * rempli par une valeur lue ni déclaré libre. Chaque segment compte, pas seulement le dernier.
  */
 const CIBLE_IDENTIFIANT =
-  /(Id|Ids|ID|Ref|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier)$|(^|_)(id|ids|ref|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier)$|[a-z](ref|id|ids)$/;
+  /(Id|Ids|ID|Ref|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier|Number)$|(^|_)(id|ids|ref|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier|number)$|[a-z](ref|id|ids)$/;
+/**
+ * Les seules cibles en « Number » qu'une valeur lue peut remplir : l'étiquette d'un document, montrée dans l'aperçu d'une
+ * action toujours proposée (le numéro d'une facture reçue). Par application et par chemin exact ; choix de Julien du 08.12.2026.
+ */
+const ETIQUETTES_LUES: Readonly<Record<string, readonly string[]>> = Object.freeze({ quickbooks: Object.freeze(["DocNumber"]) });
+const etiquette = (app: string, chemin: string) => Object.hasOwn(ETIQUETTES_LUES, app) && ETIQUETTES_LUES[app].includes(chemin);
 /** Une constante : un scalaire, une chaîne courte sans adresse ni lien. */
 const CONSTANTE_MAX = 300;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
@@ -228,7 +234,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       // Un champ déclaré « libres » ne reçoit qu'un champ de texte libre du geste : rien d'autre ne s'y glisse.
       if (libresOutil.includes(a) && !TEXTE_LIBRE.includes(de)) refus(`${app} : « ${a} » libre reçoit « ${de} »`);
       // Une valeur lue n'atteint jamais un identifiant, une référence ni une adresse de l'outil.
-      if (lusGeste.includes(de) && a.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg))) refus(`${app} : lu « ${de} » vers « ${a} »`);
+      if (lusGeste.includes(de) && !etiquette(app, a) && a.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg))) refus(`${app} : lu « ${de} » vers « ${a} »`);
     }
     const entiers = c.entiers;
     if (entiers !== undefined && (!Array.isArray(entiers) || !entiers.length || new Set(entiers).size !== entiers.length)) refus(`${app} : entiers invalides`);

@@ -131,6 +131,9 @@ describe("la table étendue : relue au chargement", () => {
     refuse(base(appli({ entiers: ["Line.0.Amount"] })));
     // Une valeur lue n'est jamais convertie en identifiant.
     refuse(base({ entree: { type: "object", properties: { numero: { type: "string" } } }, lus: ["numero"], applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { numero: "DocNumber" }, entiers: ["DocNumber"] } } }));
+    // « Number » est un identifiant, sauf l'étiquette nommée de l'application nommée (QuickBooks, DocNumber).
+    refuse(base({ entree: { type: "object", properties: { numero: { type: "string" } } }, lus: ["numero"], applications: { quickbooks: { outil: "QUICKBOOKS_CREATE_BILL", champs: { numero: "PhoneNumber" } } } }));
+    refuse(base({ entree: { type: "object", properties: { numero: { type: "string" } } }, lus: ["numero"], applications: { hubspot: { outil: "HUBSPOT_CREATE_TASK", champs: { numero: "DocNumber" } } } }));
     refuse(base(appli({ identite: { PrivateNote: "inconnue" } })));
     // L'identité d'une autre application.
     refuse(base(appli({ identite: { PrivateNote: "linkedin_personne" } })));
