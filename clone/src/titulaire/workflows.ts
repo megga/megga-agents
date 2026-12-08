@@ -60,7 +60,7 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES } from "../../commun/gestes";
+import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES, NUMERO_PREFIXE } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -73,13 +73,13 @@ import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
 import { droitsDeLAgent, servicePermis } from "./agents";
 import { court } from "./extraction";
-import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, type ResultatTache, texteDe, textesDe } from "./moteur";
+import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { estTiers, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -819,6 +819,52 @@ const enTexte = (v: unknown) => (v === undefined || v === null ? "" : typeof v =
 /** Une valeur placée dans un gabarit : elle ne peut ni ouvrir ni refermer une balise. */
 const echapper = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
+/** Le recul au plus pour couper un morceau sur une virgule, une espace ou un retour à la ligne. */
+const RECUL = 2_000;
+
+/**
+ * Une consigne d'agent (« prompt ») plus longue que la borne d'un message (MESSAGE_MAX) : refaite avec ses morceaux insérés
+ * bornés à la place que laisse le gabarit, partagée entre eux (les plus courts gardés entiers d'abord). Elle tient alors sous la
+ * borne de texteDe, qui ne coupe plus rien en silence (W5). Un gabarit qui ne laisse pas de place : l'étape échoue.
+ */
+function consigneBornee(gabarit: string, morceaux: string[], total: number): string {
+  const fixe = total - morceaux.reduce((n, x) => n + x.length, 0);
+  let reste = MESSAGE_MAX - fixe;
+  if (reste < morceaux.length * (MARQUE_COUPE.length + 16)) throw new Echec("consigne trop longue");
+  const parts = new Array<number>(morceaux.length);
+  const ordre = morceaux.map((_, i) => i).sort((a, b) => morceaux[a].length - morceaux[b].length);
+  for (const [k, i] of ordre.entries()) {
+    parts[i] = Math.min(morceaux[i].length, Math.floor(reste / (ordre.length - k)));
+    reste -= parts[i];
+  }
+  let j = 0;
+  return remplir(gabarit, () => {
+    const i = j++;
+    return morceaux[i].length <= parts[i] ? morceaux[i] : couperMorceau(morceaux[i], parts[i]);
+  });
+}
+
+/** La fin d'un morceau coupé : le bloc d'un résultat tiers refermé (échappé comme lui), puis la ligne de MEGGA (tiers.ts, COUPE). */
+const MARQUE_COUPE = `\n&gt;&gt;&gt;${COUPE}`;
+
+/**
+ * Un morceau inséré, borné à `max` signes marque comprise : coupé à la dernière virgule, espace ou retour à la ligne des RECUL
+ * derniers signes, sinon à la borne, jamais au milieu d'une paire de substitution ni d'une entité échappée (« &amp; »).
+ */
+export function couperMorceau(t: string, max: number): string {
+  const marque = t.includes("&lt;&lt;&lt;\n") ? MARQUE_COUPE : COUPE;
+  let n = Math.max(0, max - marque.length);
+  const sep = Math.max(t.lastIndexOf(",", n - 1), t.lastIndexOf(" ", n - 1), t.lastIndexOf("\n", n - 1));
+  if (sep > 0 && sep >= n - RECUL) n = sep;
+  else {
+    const c = t.charCodeAt(n - 1);
+    if (c >= 0xd800 && c <= 0xdbff) n--;
+    const entite = /&[a-z0-9#]{0,6}$/.exec(t.slice(Math.max(0, n - 8), n));
+    if (entite) n -= entite[0].length;
+  }
+  return t.slice(0, n) + marque;
+}
+
 /**
  * Une correspondance : chaque clé prise dans l'entrée ou dans le résultat d'une étape d'avant. Elle porte ce qu'elle reprend ;
  * un contenu lu (l'entrée d'un workflow qu'on n'a pas lancé comprise) ne remplit qu'une clé de texte libre. Dans un gabarit,
@@ -876,19 +922,23 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       if (x === undefined) throw new Echec(`champ absent : ${path}`, "chemin_absent");
       return { x, r: el.r };
     };
-    if ("template" in s)
-      v[cle] = remplir(s.template, (r) => {
+    if ("template" in s) {
+      // Chaque morceau inséré, gardé dans l'ordre : une consigne trop longue est refaite avec eux, bornés (consigneBornee).
+      const morceaux: string[] = [];
+      const garde = (t: string) => (morceaux.push(t), t);
+      const plein = remplir(s.template, (r) => {
         if ("initData" in r) {
           const x = entreeDe(etat)[r.initData];
           if (!etat.parLeTitulaire) souille();
-          return echapper(enTexte(x));
+          return garde(echapper(enTexte(x)));
         }
-        if ("invalide" in r) return "";
+        if ("invalide" in r) return garde("");
         const { x, r: res } = "element" in r ? delElement(r.element) : deLEtape(r.step, r.path);
         if (res?.t) souille(res);
-        return res?.t ? echapper(enTexte(x)) : enTexte(x);
+        return garde(res?.t ? echapper(enTexte(x)) : enTexte(x));
       });
-    else if ("const" in s) v[cle] = structuredClone(s.const);
+      v[cle] = cle === "prompt" && plein.length > MESSAGE_MAX ? consigneBornee(s.template, morceaux, plein.length) : plein;
+    } else if ("const" in s) v[cle] = structuredClone(s.const);
     else if ("element" in s) {
       const { x, r } = delElement(s.path);
       v[cle] = r.t ? await adresse(x, (el?.schema?.properties[s.path] as { format?: string } | undefined)?.format === "email", r) : x;
@@ -1113,13 +1163,22 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       if (typeof v !== "string" || !/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = Number(v);
     }
+    // Un numéro derrière un préfixe de MEGGA (« prefixes », W5) : des chiffres, ou déjà préfixé ; sinon l'étape échoue.
+    const pre = c.prefixes && Object.hasOwn(c.prefixes, vers) ? c.prefixes[vers] : undefined;
+    if (pre !== undefined) {
+      const n = typeof v === "string" && v.startsWith(pre) ? v.slice(pre.length) : v;
+      if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) throw new Echec("entrée du geste invalide", "pont_entree");
+      v = pre + n;
+    }
     poser(vers, v);
     chemins.push(vers);
   }
   // Les constantes écrites par MEGGA dans la table (W3) : posées à chaque appel, jamais remplacées par l'entrée.
   for (const [ch, v] of Object.entries(c.constantes ?? {})) poser(ch, v);
-  // L'objet qui part, sans prototype nul au premier niveau ; les identités lues ensuite (simple) y sont posées par `poser`.
-  args = { ...args };
+  // L'objet qui part, sans prototype nul à aucun niveau (W5) : un objet sans prototype dans une liste (« dateRanges.0.startDate »)
+  // ne passe pas l'appel au relais, et une lecture sûre partirait en échec. Les valeurs viennent de l'entrée et de la table,
+  // toutes écrites en JSON. Les identités lues ensuite (simple) y sont posées par `poser`.
+  args = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins,

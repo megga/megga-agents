@@ -125,6 +125,91 @@
           "constantes": { "Line.0.DetailType": "AccountBasedExpenseLineDetail" }
         }
       }
+    },
+    "facturation_paiement__factures_ouvertes": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "stripe": {
+          "outil": "STRIPE_LIST_INVOICES",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "status": "open", "limit": 25 }
+        }
+      }
+    },
+    "comptabilite__compte_resultat": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "summarize_column_by": "Month" }
+        }
+      }
+    },
+    "crm__affaires": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_LIST_DEALS",
+          "version": "20261116_01",
+          "champs": {},
+          "constantes": { "limit": 25, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
+        }
+      }
+    },
+    "support_client__demandes_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "zendesk": {
+          "outil": "ZENDESK_SEARCH_ZENDESK",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "query": "type:ticket created>7days", "per_page": 25, "sort_by": "created_at" }
+        }
+      }
+    },
+    "analytique__rapport_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "propriete": { "type": "string" } }, "required": ["propriete"] },
+      "applications": {
+        "google_analytics": {
+          "outil": "GOOGLE_ANALYTICS_RUN_REPORT",
+          "version": "20261201_00",
+          "champs": { "propriete": "property" },
+          "prefixes": { "property": "properties/" },
+          "constantes": { "dateRanges.0.startDate": "7daysAgo", "dateRanges.0.endDate": "yesterday", "metrics.0.name": "activeUsers", "metrics.1.name": "sessions", "metrics.2.name": "screenPageViews", "metrics.3.name": "keyEvents", "dimensions.0.name": "sessionDefaultChannelGroup" }
+        }
+      }
+    },
+    "emailing__rapports_campagnes": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "mailchimp": {
+          "outil": "MAILCHIMP_LIST_CAMPAIGN_REPORTS",
+          "version": "20261129_00",
+          "champs": {},
+          "constantes": { "count": 5, "exclude_fields.0": "reports._links" }
+        }
+      }
+    },
+    "gestion_projet__tickets": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "linear": {
+          "outil": "LINEAR_LIST_LINEAR_ISSUES",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "first": 25, "include_transitions": false }
+        }
+      }
     }
   }
 }

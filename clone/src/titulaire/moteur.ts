@@ -216,7 +216,9 @@ export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupu
   return x;
 }
 
-export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
+/** La borne d'un message écrit par MEGGA pour une tâche ; une consigne de workflow est bornée avant (workflows.ts, consigneBornee). */
+export const MESSAGE_MAX = 20000;
+export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, MESSAGE_MAX) }] });
 
 /**
  * Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »), sans les clés :

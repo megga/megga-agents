@@ -5,6 +5,7 @@
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { nommeFournisseur } from "../../commun/fournisseur";
+import { reponseBornee } from "./borne";
 import { lireBorne } from "./mcp";
 
 export interface EnvComposio {
@@ -18,7 +19,6 @@ export interface EnvComposio {
 const DELAI = 20_000;
 /** Un outil peut agir longtemps chez l'éditeur : au-delà, l'appel est dit incertain, jamais refait. */
 const DELAI_APPEL = 60_000;
-const TEXTE_MAX = 20_000;
 /** Les outils gardés d'une application, au plus (sous-lot 26.2) : toute sa liste, cinq pages de 200. */
 export const OUTILS_MAX = 1000;
 
@@ -254,8 +254,8 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
   // Brut : les données du titulaire ne sont jamais réécrites ; l'instance masque seulement le texte d'une erreur (sous-lot 26.1).
   // Seul le message interne du fournisseur sur l'exécution est retiré (W3, choix de Julien du 08.12.2026) : il n'est pas une
   // donnée du titulaire et n'entre jamais dans une consigne.
-  const t = erreur ? texte(typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? ""), TEXTE_MAX) : JSON.stringify(sansMessageInterne(c.data ?? null)).slice(0, TEXTE_MAX);
-  return { texte: t, erreur };
+  // Les secrets cherchés sur le texte entier, puis la borne, dite par un drapeau (relais/src/borne.ts).
+  return reponseBornee(erreur ? (typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? "")) : JSON.stringify(sansMessageInterne(c.data ?? null)), erreur);
 }
 
 /**

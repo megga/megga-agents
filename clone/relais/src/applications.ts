@@ -4,6 +4,7 @@
 
 import { applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { reponseBornee } from "./borne";
 
 export interface EnvApplications {
   /** Un Worker d'applications par famille (applications/<famille>.jsonc). Sans lui, ses applications sont fermées. */
@@ -59,7 +60,8 @@ export async function appelerApplication(env: EnvApplications, d: { application:
   try {
     const r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
     noter(d.application, "executer", r.erreur ? "erreur" : "ok");
-    return { texte: String(r.texte).slice(0, 20_000), erreur: r.erreur === true };
+    // Les secrets cherchés sur le texte entier, puis la borne, dite par un drapeau (borne.ts).
+    return reponseBornee(String(r.texte), r.erreur === true);
   } catch (x) {
     const m = (x as Error).message;
     noter(d.application, "executer", m.startsWith("incertain") ? "incertain" : m.startsWith("application : ") ? m.slice(14) : "echec");

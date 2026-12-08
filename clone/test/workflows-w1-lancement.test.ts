@@ -252,12 +252,15 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
       }),
       { id: AUTRE },
     );
-    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts.
-    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual([AUTRE, ID].sort());
+    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts ; les deux points de W5 du comptable.
+    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual(
+      [AUTRE, ID, "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.point-paiements"].sort(),
+    );
     expect(enums.margaux).toBeNull();
-    expect(enums.paul).toEqual([ID]);
+    // Paul envoie des mails : les deux points de W5 du comptable (une lecture d'application, un mail au titulaire) tiennent aussi.
+    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel"]);
     expect(enums.lea).toBeNull();
-    expect(enums.analyste).toEqual([AUTRE]);
+    expect(enums.analyste).toEqual(["finance-financial-analyst.point-mensuel", AUTRE]);
     expect(enums.autre).toBeNull();
     expect(enums.sansDroits).toBeUndefined();
     expect(enums.horsListe).toEqual({ refus: "inconnu" });
@@ -281,7 +284,8 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
           };
         }),
       );
-      expect(enums.ecrit).toEqual([ESSAI]);
+      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tient aussi dans ses droits.
+      expect(enums.ecrit).toEqual(["finance-bookkeeper-controller.point-paiements", ESSAI]);
       expect(enums.lit).toBeNull();
       expect(enums.ailleurs).toBeNull();
     } finally {
