@@ -14,7 +14,8 @@
 //
 // L'acceptation passe par `routines.creer` : les mêmes contrôles, le même plafond, la même planification qu'une routine créée
 // par POST /routines ; aucun autre chemin. Une proposition sans réponse est close après 48 h, calculé à la lecture et à
-// l'acceptation, sans échéance. Le fuseau reste celui de la config, jamais copié ici.
+// l'acceptation ; sa consigne est vidée au plus tard la nuit suivante (la consolidation). Le fuseau reste celui de la config,
+// jamais copié ici.
 //
 // Les bornes : trois propositions par demande, vingt en attente au plus ; une demande plus fréquente que permis devient chaque
 // jour (borne « jour »), un jour du mois au-delà du 28 devient le 28 (borne « mois »), et la carte le porte.
@@ -94,7 +95,20 @@ function echue(l: Pick<Ligne, "cree_le" | "frequence">, maintenant: number): boo
   }
 }
 
-/** Les propositions échues encore en attente : closes, leur consigne vidée. Écrit à la proposition, à l'acceptation, au refus. */
+/**
+ * Les propositions d'un tour dont les cartes ne sont pas gardées (une tâche en panne) : closes, leur consigne vidée. Sans carte,
+ * le titulaire ne pourrait pas y répondre, et la même demande refaite les trouverait en attente.
+ */
+export function abandonner(m: Magasin, cartes: Carte[]): void {
+  for (const c of cartes)
+    if (c.genre === "routine")
+      m.sql("UPDATE routines_proposees SET etat = 'close', consigne_c = '', tranchee_le = ? WHERE id = ? AND etat = 'attente'", Date.now(), c.id);
+}
+
+/**
+ * Les propositions échues encore en attente : closes, leur consigne vidée. Écrit à la proposition, à l'acceptation, au refus,
+ * et chaque nuit à la consolidation (instance.ts).
+ */
 export function echoir(m: Magasin, maintenant = Date.now()): void {
   for (const l of m.sql<Ligne>("SELECT id, cree_le, frequence FROM routines_proposees WHERE etat = 'attente'"))
     if (echue(l, maintenant)) m.sql("UPDATE routines_proposees SET etat = 'close', consigne_c = '', tranchee_le = ? WHERE id = ?", maintenant, l.id);
@@ -179,10 +193,12 @@ export async function proposer(m: Magasin, ici: { tache: string; conversation: n
   if (!(await travaille(m, agent))) return ecartee({ contenu: "Not done: this agent cannot work now.", erreur: true, raison: "agent indisponible" });
   if (m.compte("SELECT COUNT(*) AS n FROM routines_proposees WHERE tache = ?", ici.tache) >= PAR_DEMANDE)
     return ecartee({ contenu: `Not done: at most ${PAR_DEMANDE} routines per request.`, erreur: true, raison: "routines par demande" });
-  // Le même travail déjà prévu, ou déjà proposé et en attente : aucune carte.
-  if (await doublon(m, agent, f.frequence, consigne)) return ecartee({ contenu: "Already scheduled.", raison: "routine en double" });
+  // Le même travail déjà prévu (actif ou en pause), ou déjà proposé et en attente : aucune carte, et le modèle sait lequel.
+  const deja = await doublon(m, agent, f.frequence, consigne);
+  if (deja) return ecartee({ contenu: deja === "active" ? "Already scheduled." : "Already exists as a paused routine: it does not run now.", raison: "routine en double" });
   for (const p of m.sql<{ consigne_c: string }>("SELECT consigne_c FROM routines_proposees WHERE etat = 'attente' AND agent = ? AND frequence = ?", agent, JSON.stringify(f.frequence)))
-    if (memeConsigne(await m.d(p.consigne_c, CONSIGNE).catch(() => ""), consigne)) return ecartee({ contenu: "Already scheduled.", raison: "routine en double" });
+    if (memeConsigne(await m.d(p.consigne_c, CONSIGNE).catch(() => ""), consigne))
+      return ecartee({ contenu: "Already proposed: its card waits for the user's answer, nothing runs before. Do not say it is scheduled.", raison: "routine en double" });
   // Le plafond des routines atteint : la carte le dit au titulaire, le modèle n'a rien à en dire.
   if (m.compte("SELECT COUNT(*) AS n FROM routines") >= ROUTINES_MAX) {
     m.carte({ genre: "routines_pleines" });

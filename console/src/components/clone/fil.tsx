@@ -17,16 +17,29 @@ export { COLONNE, FIL } from "./styles";
 // sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
 
 
-/** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
-export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
+/**
+ * Le clone parle : son visage, puis sa bulle. dedans : les cartes posées dans la bulle, sous son texte (la routine, comme la
+ * toile, .bulle .ro-carte) ; cartes : celles posées sous la bulle (une application, connexion.tsx). La couleur de la bulle,
+ * pleine, est dans --c-bulle : une carte posée dedans en part.
+ */
+export function MessageClone({ children, dedans, cartes }: { children?: React.ReactNode; dedans?: React.ReactNode; cartes?: React.ReactNode }) {
   // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
   const couleur = useCouleurClone();
   return (
     <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={{ "--b": couleur } as React.CSSProperties}>
       <VisageClone className="mt-1.5 size-8" />
       <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
-        {children && (
-          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 whitespace-pre-wrap text-c-texte">{children}</div>
+        {(children || dedans) && (
+          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-(--c-bulle) px-4 py-2.5 whitespace-pre-wrap text-c-texte [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))]">
+            {dedans ? (
+              <>
+                {children ? <p className="m-0">{children}</p> : null}
+                {dedans}
+              </>
+            ) : (
+              children
+            )}
+          </div>
         )}
         {cartes}
       </div>

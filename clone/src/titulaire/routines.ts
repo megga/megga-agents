@@ -69,7 +69,7 @@ export type Etat = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "pla
 export interface Routine {
   id: number;
   agent: number;
-  /** Son titre ; null pour une routine sans titre (celles d'avant le schéma 25). */
+  /** Son titre ; null pour une routine sans titre (celles d'avant le schéma 27). */
   titre: string | null;
   consigne: string;
   frequence: Frequence;
@@ -238,10 +238,13 @@ async function replanifier(m: Magasin, id: number, apres = Date.now()): Promise<
 /** Le même travail, au même rythme, déjà prévu : le même agent, la même fréquence, la même consigne (casse et blancs à part). */
 export const memeConsigne = (a: string, b: string) => a.toLowerCase().replace(/\s+/g, " ").trim() === b.toLowerCase().replace(/\s+/g, " ").trim();
 
-/** Une routine qui fait déjà exactement cela ? Rien de plus fin : deviner que deux consignes se valent serait faux. */
-export async function doublon(m: Magasin, agent: number, frequence: Frequence, consigne: string): Promise<boolean> {
-  for (const r of m.sql<{ consigne_c: string }>("SELECT consigne_c FROM routines WHERE agent = ? AND frequence = ?", agent, JSON.stringify(frequence)))
-    if (memeConsigne(await m.d(r.consigne_c, "routines:consigne").catch(() => ""), consigne)) return true;
+/**
+ * Une routine qui fait déjà exactement cela ? Rien de plus fin : deviner que deux consignes se valent serait faux. Elle se dit
+ * active ou en pause ; false s'il n'y en a aucune.
+ */
+export async function doublon(m: Magasin, agent: number, frequence: Frequence, consigne: string): Promise<false | "active" | "pause"> {
+  for (const r of m.sql<{ consigne_c: string; active: number }>("SELECT consigne_c, active FROM routines WHERE agent = ? AND frequence = ?", agent, JSON.stringify(frequence)))
+    if (memeConsigne(await m.d(r.consigne_c, "routines:consigne").catch(() => ""), consigne)) return r.active ? "active" : "pause";
   return false;
 }
 

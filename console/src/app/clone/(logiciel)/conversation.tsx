@@ -468,18 +468,17 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
             ) : (
               <MessageClone
                 key={m.id}
-                cartes={
-                  m.cartes?.length || m.routines?.length ? (
-                    <>
-                      {m.cartes?.map((c) => (
-                        <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
-                      ))}
-                      {m.routines?.map((c) => c.genre === "routine" && <CarteRoutine key={c.id} carte={c} remplacer={remplacerRoutine} />)}
-                    </>
-                  ) : undefined
+                cartes={m.cartes?.map((c) => (
+                  <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
+                ))}
+                // La routine proposée, dans la bulle, sous le texte (la toile, .bulle .ro-carte).
+                dedans={
+                  m.routines?.some((c) => c.genre === "routine")
+                    ? m.routines.map((c) => c.genre === "routine" && <CarteRoutine key={c.id} carte={c} remplacer={remplacerRoutine} />)
+                    : undefined
                 }
               >
-                {/* La réponse, puis ce que la toile écrit avec la carte (la borne de la demande, les 20 routines atteintes). */}
+                {/* La réponse, puis ce que la toile écrit au-dessus de la carte (la borne de la demande, les 20 routines atteintes). */}
                 {[m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n") || null}
               </MessageClone>
             ),
