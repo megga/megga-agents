@@ -9,8 +9,12 @@
 // un geste « lire » y est une lecture, dont le résultat est souillé ; à l'exécution, toute réponse d'un outil tiers l'est,
 // quel que soit ce genre.
 //
-// W1 ne livre qu'un geste, branché sur le serveur d'essai (« essai », au catalogue des essais seulement) : les vrais outils
-// des applications (Stripe, Notion, …) ne sont pas encore relevés, aucun nom n'est inventé.
+// W1 livrait un geste, branché sur le serveur d'essai (« essai », au catalogue des essais seulement). W3 ajoute ceux des
+// applications du premier lot, écrits d'après le schéma de leurs outils relevé le 08.12.2026 (la version de chaque liste est
+// notée dans la table) ; aucun nom n'est inventé. Pour les décrire, une correspondance peut aussi (W3) viser un champ
+// imbriqué (« VendorRef.value », « Line.0.Amount »), poser une constante écrite par MEGGA, convertir une chaîne de chiffres en
+// entier, déclarer des champs de texte libre de l'outil, et lire un identifiant du compte connecté (IDENTITES). Un geste
+// « engager » peut enfin nommer les champs qu'une valeur lue peut remplir (« lus ») : jamais un identifiant ni une adresse.
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { definition } from "./specialistes";
@@ -27,6 +31,15 @@ export const CHAMP_APPLICATION = "application";
  */
 export const TEXTE_LIBRE: readonly string[] = ["sujet", "corps", "prompt", "titre", "requete", "texte", "description"];
 /**
+ * Les champs d'un outil d'application qui peuvent être déclarés de texte libre (« libres », W3) : un corps, un commentaire, une
+ * note, un objet. Une liste fermée, par dernier segment du chemin : jamais « query », « where » ni le champ d'un langage de
+ * requête (une requête écrite par un contenu lu lirait autre chose que ce que le workflow dit).
+ */
+export const TEXTE_LIBRE_OUTIL: readonly string[] = [
+  "body", "body_text", "message_body", "commentary", "content", "note", "hs_note_body", "hs_task_body", "hs_task_subject",
+  "subject", "caption", "Description", "PrivateNote",
+];
+/**
  * Le nom d'un outil tiers tel que l'instance le garde (src/titulaire/tiers.ts, garder) : « t_<serveur>__<outil> », coupé à 64
  * signes, hors de [A-Za-z0-9_-] remplacé. Le serveur d'une application passée par le fournisseur de connexions ou par une clé
  * porte deux signes de plus que son nom court (« c-… », « k-… »).
@@ -35,18 +48,64 @@ const NOM_TIERS_MAX = 64;
 const nomTiersMax = (application: string, outil: string) => `t_c-${application}__${outil}`.length <= NOM_TIERS_MAX;
 
 export type GenreGeste = "lire" | "engager";
+export type Scalaire = string | number | boolean;
 export interface Correspondance {
   /** Le nom de l'outil chez le serveur de l'application. */
   outil: string;
-  /** Champ du geste → champ de l'outil : seuls ceux-là passent. */
+  /** Champ du geste → chemin dans l'entrée de l'outil (« VendorRef.value », « Line.0.Amount ») : seuls ceux-là passent. */
   champs: Record<string, string>;
+  /** La version de la liste d'outils d'après laquelle la correspondance est écrite (relevé de W3) : une note, rien ne s'y règle. */
+  version?: string;
+  /** Les chemins de l'outil de texte libre (TEXTE_LIBRE_OUTIL), qu'un champ de texte libre du geste peut remplir. */
+  libres?: string[];
+  /** Chemin → valeur écrite par MEGGA, posée à chaque appel : jamais une adresse ni un lien. */
+  constantes?: Record<string, Scalaire>;
+  /** Les chemins qui reçoivent un entier écrit en chiffres (« 1234 » → 1234) : une autre chaîne fait échouer l'étape. */
+  entiers?: string[];
+  /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
+  identite?: Record<string, string>;
 }
 export interface Geste {
   genre: GenreGeste;
   entree: { type: "object"; properties: Record<string, { type: string }>; required?: string[] };
   /** Par nom court d'application (commun/specialistes.ts, agents.servicePermis). */
   applications: Record<string, Correspondance>;
+  /**
+   * Les champs du geste (hors texte libre) qu'une valeur lue peut remplir (W3, choix de Julien du 08.12.2026) : un montant, une
+   * date, un nom. Seulement pour un geste « engager », dont l'action est alors toujours proposée, la valeur montrée dans
+   * l'aperçu ; jamais un identifiant ni une adresse, ni de nom ni de chemin d'outil.
+   */
+  lus?: string[];
 }
+
+/**
+ * Les identités du compte connecté qu'une correspondance peut poser (W3) : lues par l'interprète au moment de l'appel, par la
+ * lecture nommée ici (dans le sas, comme toute lecture tierce), jamais fournies par un modèle ni par un contenu lu. `valeur`
+ * rend la valeur à poser depuis la réponse de la lecture, ou null : l'étape échoue.
+ */
+export interface Identite {
+  application: string;
+  outil: string;
+  valeur: (reponse: unknown) => string | null;
+}
+export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
+  // L'auteur d'une publication : la personne du compte connecté, « urn:li:person:<id> ».
+  linkedin_personne: {
+    application: "linkedin",
+    outil: "LINKEDIN_GET_MY_INFO",
+    valeur: (r: unknown) => {
+      const id = r && typeof r === "object" && !Array.isArray(r) && Object.hasOwn(r, "id") ? (r as { id: unknown }).id : undefined;
+      return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `urn:li:person:${id}` : null;
+    },
+  },
+});
+
+/**
+ * Les gestes qu'un workflow ne fait jamais sans le titulaire (choix de Julien du 08.12.2026) : une routine ne se voit jamais
+ * offrir un workflow qui les appelle, et une demande où quelque chose a déjà été lu ne le lance pas. Publier au nom du compte
+ * connecté : aucune publication programmée.
+ */
+export const GESTES_DU_TITULAIRE: readonly string[] = ["reseaux_sociaux__publier"];
 
 export class GestesInvalides extends Error {}
 
@@ -58,7 +117,35 @@ const APPLICATION = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/;
 const CHAMP = /^[a-z_][a-z0-9_]*$/;
 /** Le nom d'un outil chez son serveur (tel que l'instance le garde, rien n'y est remplacé), et d'un de ses champs. */
 const OUTIL = /^[A-Za-z0-9_-]+$/;
-const CHAMP_OUTIL = /^[A-Za-z0-9_]+$/;
+/**
+ * Un chemin dans l'entrée d'un outil : des noms séparés par des points, un nombre (deux chiffres au plus) pour la place dans
+ * une liste, jamais en tête ; CHEMIN_MAX segments au plus.
+ */
+const SEGMENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Sans zéro en tête : « 01 » et « 1 » ne désignent jamais deux chemins pour la même place. */
+const INDICE = /^(0|[1-9]\d?)$/;
+const CHEMIN_MAX = 5;
+/**
+ * Un nom de champ du geste qui dit un identifiant, une référence, un numéro, un code ou une adresse : jamais rempli par une
+ * valeur lue, sauf vers une étiquette nommée (ETIQUETTES_LUES) de chaque application qui le reçoit.
+ */
+const NOM_IDENTIFIANT =
+  /(^|_)(id|ids|identifiant|urn|courriel|adresse|email|mail|lien|url|compte|ticket|commande|contact|fournisseur|client|personne|auteur|destinataire|reference|numero|telephone|iban|code)$/;
+/**
+ * Un segment de chemin d'outil qui dit un identifiant, une référence, un compte, un code ou une adresse, en casse chameau
+ * (« VendorRef », « PhoneNumber »), après un tiret bas, ou collé en minuscules (« vendorref », « associatedcompanyid ») : jamais
+ * rempli par une valeur lue ni déclaré libre. Chaque segment compte, pas seulement le dernier.
+ */
+const CIBLE_IDENTIFIANT =
+  /(Id|Ids|ID|Ref|Reference|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier|Number|No|Num|Recipients|Key|Token|Link|Website|Domain|Username|Handle)$|(^|_)(id|ids|ref|reference|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier|number|no|num|key|token|link|website|domain|username|handle)$|[a-z](ref|id|ids)$/;
+/**
+ * Les seules cibles en « Number » qu'une valeur lue peut remplir : l'étiquette d'un document, montrée dans l'aperçu d'une
+ * action toujours proposée (le numéro d'une facture reçue). Par application et par chemin exact ; choix de Julien du 08.12.2026.
+ */
+const ETIQUETTES_LUES: Readonly<Record<string, readonly string[]>> = Object.freeze({ quickbooks: Object.freeze(["DocNumber"]) });
+const etiquette = (app: string, chemin: string) => Object.hasOwn(ETIQUETTES_LUES, app) && ETIQUETTES_LUES[app].includes(chemin);
+/** Une constante : un scalaire, une chaîne courte sans adresse ni lien. */
+const CONSTANTE_MAX = 300;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
 const TYPES = new Set(["string", "number", "integer", "boolean"]);
 const BORNES = { gestes: 200, applications: 50, champs: 20, nom: 40, outil: 100 };
@@ -67,6 +154,14 @@ const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const clesExactes = (o: Record<string, unknown>, requises: string[], facultatives: string[] = []) =>
   requises.every((k) => k in o) && Object.keys(o).every((k) => requises.includes(k) || facultatives.includes(k));
 const forme = (v: unknown, re: RegExp, max: number): v is string => typeof v === "string" && v.length <= max && re.test(v) && !INTERDITS.has(v);
+const chemin = (v: unknown): v is string => {
+  if (typeof v !== "string" || v.length > BORNES.outil) return false;
+  const s = v.split(".");
+  return s.length <= CHEMIN_MAX && SEGMENT.test(s[0]) && s.every((x) => (SEGMENT.test(x) || INDICE.test(x)) && !INTERDITS.has(x));
+};
+const dernier = (c: string) => c.slice(c.lastIndexOf(".") + 1);
+/** Deux chemins dont l'un contient l'autre (« a.b » et « a.b.c ») ou égaux : ils s'écraseraient. */
+const sechevauchent = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 /** Un dictionnaire sans prototype. */
 const vide = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 
@@ -78,7 +173,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const [famille, geste, ...reste] = nom.split("__");
   if (reste.length || !forme(famille, MOT, BORNES.nom) || !forme(geste, MOT, BORNES.nom)) refus("nom invalide");
   if (!Object.hasOwn(familles, famille)) refus(`famille « ${famille} » inconnue`);
-  if (!objet(x) || !clesExactes(x, ["genre", "entree", "applications"])) return refus("champs invalides");
+  if (!objet(x) || !clesExactes(x, ["genre", "entree", "applications"], ["lus"])) return refus("champs invalides");
   if (x.genre !== "lire" && x.genre !== "engager") refus("genre invalide");
 
   const ent = x.entree;
@@ -96,32 +191,102 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const requis = ent.required;
   if (requis !== undefined && (!Array.isArray(requis) || requis.some((k) => typeof k !== "string" || !champs.includes(k)) || new Set(requis).size !== requis.length)) refus("entrée invalide");
 
+  // Les champs qu'une valeur lue peut remplir (W3) : un geste « engager » seulement, toujours proposé ; ni texte libre (déjà
+  // permis), ni identifiant, ni adresse.
+  const lus = x.lus;
+  if (lus !== undefined) {
+    if (x.genre !== "engager" || !Array.isArray(lus) || !lus.length || new Set(lus).size !== lus.length) refus("lus invalides");
+    for (const k of lus as unknown[]) {
+      if (typeof k !== "string" || !Object.hasOwn(properties, k) || TEXTE_LIBRE.includes(k) || properties[k].type === "boolean")
+        refus(`lu « ${String(k)} » invalide`);
+    }
+  }
+  const lusGeste = (lus as string[] | undefined) ?? [];
+
   const apps = x.applications;
   if (!objet(apps) || !Object.keys(apps).length || Object.keys(apps).length > BORNES.applications) return refus("applications invalides");
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs)) return refus(`${app} : correspondance invalide`);
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+      return refus(`${app} : correspondance invalide`);
     // Un nom que l'instance couperait : l'outil serait introuvable, refusé ici plutôt qu'à la première étape.
     if (!nomTiersMax(app, c.outil as string)) refus(`${app} : nom d'outil trop long`);
+    if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
+    /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
+    const cibles: string[] = [];
+    const poser = (ch: unknown, quoi: string): string => {
+      if (!chemin(ch) || cibles.some((y) => sechevauchent(y, ch))) refus(`${app} : ${quoi} « ${String(ch)} » invalide`);
+      cibles.push(ch as string);
+      return ch as string;
+    };
     const vers = vide<string>();
-    const pris = new Set<string>();
     for (const [de, a] of Object.entries(c.champs)) {
-      // Un champ du geste vers un seul champ de l'outil, jamais deux champs du geste vers le même.
-      if (!champs.includes(de) || !forme(a, CHAMP_OUTIL, BORNES.outil) || pris.has(a)) refus(`${app} : champ « ${de} » invalide`);
-      // Un champ de texte libre (qu'un contenu lu peut remplir) ne passe qu'à un champ de texte libre.
-      if (TEXTE_LIBRE.includes(de) && !TEXTE_LIBRE.includes(a as string)) refus(`${app} : texte libre « ${de} » vers « ${String(a)} »`);
-      pris.add(a as string);
-      vers[de] = a as string;
+      if (!champs.includes(de)) refus(`${app} : champ « ${de} » invalide`);
+      vers[de] = poser(a, "champ");
+    }
+    const libres = c.libres;
+    if (libres !== undefined && (!Array.isArray(libres) || !libres.length || new Set(libres).size !== libres.length)) refus(`${app} : libres invalides`);
+    for (const l of (libres as unknown[] | undefined) ?? [])
+      if (typeof l !== "string" || !Object.values(vers).includes(l) || !TEXTE_LIBRE_OUTIL.includes(dernier(l)) || l.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg)))
+        refus(`${app} : libre « ${String(l)} » invalide`);
+    const libresOutil = (libres as string[] | undefined) ?? [];
+    for (const [de, a] of Object.entries(vers)) {
+      // Un champ de texte libre (qu'un contenu lu peut remplir) ne passe qu'à un champ de texte libre : celui d'un outil du
+      // clone (TEXTE_LIBRE) ou un chemin déclaré « libres » de cet outil.
+      if (TEXTE_LIBRE.includes(de) && !TEXTE_LIBRE.includes(a) && !libresOutil.includes(a)) refus(`${app} : texte libre « ${de} » vers « ${a} »`);
+      // Un champ déclaré « libres » ne reçoit qu'un champ de texte libre du geste : rien d'autre ne s'y glisse.
+      if (libresOutil.includes(a) && !TEXTE_LIBRE.includes(de)) refus(`${app} : « ${a} » libre reçoit « ${de} »`);
+      // Une valeur lue n'atteint jamais un identifiant, une référence ni une adresse de l'outil.
+      if (lusGeste.includes(de) && !etiquette(app, a) && a.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg))) refus(`${app} : lu « ${de} » vers « ${a} »`);
+      // Un nom qui dit un identifiant ou un numéro (« numero ») : lu seulement vers une étiquette nommée de cette application.
+      if (lusGeste.includes(de) && NOM_IDENTIFIANT.test(de) && !etiquette(app, a)) refus(`${app} : lu « ${de} » vers « ${a} »`);
+    }
+    const entiers = c.entiers;
+    if (entiers !== undefined && (!Array.isArray(entiers) || !entiers.length || new Set(entiers).size !== entiers.length)) refus(`${app} : entiers invalides`);
+    for (const ch of (entiers as unknown[] | undefined) ?? []) {
+      const de = Object.keys(vers).find((k) => vers[k] === ch);
+      // Une chaîne de chiffres du geste, jamais un texte libre ni une valeur lue : un identifiant écrit en chiffres.
+      if (!de || properties[de].type !== "string" || TEXTE_LIBRE.includes(de) || lusGeste.includes(de)) refus(`${app} : entier « ${String(ch)} » invalide`);
+    }
+    const constantes = vide<Scalaire>();
+    if (c.constantes !== undefined) {
+      if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
+      for (const [ch, v] of Object.entries(c.constantes as Record<string, unknown>)) {
+        const ok =
+          (typeof v === "string" && v.length <= CONSTANTE_MAX && !v.includes("@") && !v.includes("://")) ||
+          (typeof v === "number" && Number.isFinite(v)) ||
+          typeof v === "boolean";
+        if (!ok) refus(`${app} : constante « ${ch} » invalide`);
+        constantes[poser(ch, "constante")] = v as Scalaire;
+      }
+    }
+    const identite = vide<string>();
+    if (c.identite !== undefined) {
+      if (!objet(c.identite) || !Object.keys(c.identite).length) refus(`${app} : identité invalide`);
+      for (const [ch, n] of Object.entries(c.identite as Record<string, unknown>)) {
+        // Une identité de cette application seulement : celle d'une autre serait lue chez un autre serveur.
+        if (typeof n !== "string" || !Object.hasOwn(IDENTITES, n) || IDENTITES[n].application !== app) refus(`${app} : identité « ${String(n)} » inconnue`);
+        identite[poser(ch, "identité")] = n as string;
+      }
     }
     // Un champ requis du geste part toujours : chaque application le reçoit.
     for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
-    applications[app] = { outil: c.outil as string, champs: vers };
+    applications[app] = {
+      outil: c.outil as string,
+      champs: vers,
+      ...(c.version !== undefined ? { version: c.version as string } : {}),
+      ...(libresOutil.length ? { libres: [...libresOutil] } : {}),
+      ...(Object.keys(constantes).length ? { constantes } : {}),
+      ...(entiers !== undefined ? { entiers: [...(entiers as string[])] } : {}),
+      ...(Object.keys(identite).length ? { identite } : {}),
+    };
   }
   return {
     genre: x.genre as GenreGeste,
     entree: { type: "object", properties, ...(requis ? { required: [...(requis as string[])] } : {}) },
     applications,
+    ...(lusGeste.length ? { lus: [...lusGeste] } : {}),
   };
 }
 
@@ -135,6 +300,20 @@ export function lireGestes(x: unknown, familles?: Record<string, string[]>): Map
 
 /** Les gestes livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer. */
 export const GESTES = lireGestes(table);
+
+/** Chaque geste réservé au titulaire est un geste de la table : un nom mal écrit ne réserverait rien (relecture de W3). */
+export function reservesConnus(gestes: ReadonlyMap<string, Geste>, noms: readonly string[]): void {
+  for (const n of noms) if (!gestes.has(n)) throw new GestesInvalides(`gestes : « ${n} », réservé au titulaire, absent de la table`);
+}
+reservesConnus(GESTES, GESTES_DU_TITULAIRE);
+
+/** Chaque lecture d'identité garde un nom que l'instance ne coupe pas : sinon elle serait introuvable, à la première étape. */
+export function identitesValides(ids: Readonly<Record<string, Identite>>): void {
+  for (const [n, i] of Object.entries(ids))
+    if (!forme(i.application, APPLICATION, BORNES.nom) || !forme(i.outil, OUTIL, BORNES.outil) || !nomTiersMax(i.application, i.outil))
+      throw new GestesInvalides(`identité « ${n} » : nom d'outil invalide ou trop long`);
+}
+identitesValides(IDENTITES);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

@@ -47,8 +47,17 @@
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
-import { CHAMP_APPLICATION, gesteDe, estGeste, TEXTE_LIBRE } from "./gestes";
+import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
+
+/**
+ * Les champs du geste que l'étape suivante appelle directement (jamais dans une branche) et qu'une valeur lue peut remplir
+ * (« lus », W3) : un geste « engager », toujours proposé, la valeur montrée dans l'aperçu.
+ */
+export function lusDe(suivante: unknown): readonly string[] {
+  if (!suivante || typeof suivante !== "object" || (suivante as { type?: unknown }).type !== "tool") return [];
+  return gesteDe((suivante as { toolId?: unknown }).toolId)?.geste.lus ?? [];
+}
 
 /** Les outils du clone qu'un workflow peut appeler, par leur nom (« clone_<nom> » dans le graphe) ; chacun passe par le sas. */
 export const OUTILS_WORKFLOW = ["chercher_mails", "lire_mail", "envoyer_mail", "archiver_mail", "creer_evenement", "voir_agenda"] as const;
@@ -488,7 +497,7 @@ export function verifier(g: unknown): Graphe {
         const adresse =
           (clesExactes(src, ["step", "path"]) && !!adressesExtraites.get(src.step as string)?.includes(src.path as string)) ||
           (clesExactes(src, ["element", "path"]) && (element!.properties[src.path as string] as { format?: string }).format === "email");
-        if (!TEXTE_LIBRE.includes(cle) && !adresse) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
+        if (!TEXTE_LIBRE.includes(cle) && !adresse && !lusDe(suivante).includes(cle)) refus(`${id} : un contenu lu ne remplit pas « ${cle} »`);
         if (cle === "prompt" && !("template" in src)) refus(`${id} : un contenu lu hors balise dans « prompt »`);
         souillees.add(e.id as string);
       }
@@ -679,6 +688,20 @@ export function adressesControlees(g: Graphe): string[] {
 }
 
 /**
+ * Le workflow ne part que lancé par le titulaire lui-même : il en a besoin pour aller au bout (besoinDuTitulaire), ou il appelle
+ * un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
+ * lancement sans le titulaire est refusé avant tout tour.
+ */
+export function reserveAuTitulaire(g: Graphe): boolean {
+  return besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+}
+
+/** Le workflow appelle-t-il un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier) ? */
+export function publieAuNomDuTitulaire(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => e.type === "tool" && GESTES_DU_TITULAIRE.some((n) => e.toolId === `${PREFIXE_GESTE}${n}`));
+}
+
+/**
  * Le graphe a-t-il besoin du titulaire ? Vrai si, lancé sans lui (une routine, une demande où quelque chose a déjà été lu), il
  * peut échouer en cours de route, après avoir lu et compté son lancement. La règle est prudente : elle compte comme un échec
  * ce qui n'échoue que dans certains cas. Sans vraie boîte branchée, la pause n'efface pas l'entrée (pourBase). Une
@@ -756,7 +779,7 @@ export function besoinDuTitulaire(g: Graphe): boolean {
         adresse = (element?.schema?.properties[s.path] as { format?: string } | undefined)?.format === "email";
       }
       if (!recu) continue;
-      if (!TEXTE_LIBRE.includes(cle) && !adresse) besoin();
+      if (!TEXTE_LIBRE.includes(cle) && !adresse && !lusDe(suivante).includes(cle)) besoin();
       porte = true;
     }
     if (porte) {

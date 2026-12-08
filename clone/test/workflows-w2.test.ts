@@ -8,7 +8,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { adressesControlees, besoinDuTitulaire, charger, copieDuClone, deplier, PARTAGES, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { adressesControlees, besoinDuTitulaire, charger, reserveAuTitulaire, copieDuClone, deplier, PARTAGES, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import * as agents from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -136,6 +136,13 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     expect(Object.fromEntries((PARTAGES as Json[]).map((x) => [x.nom, x.specialistes[0]]))).toEqual({
       [FIXER]: "specialized-chief-of-staff",
       [PREPARER]: "specialized-chief-of-staff",
+      // W3.
+      "tableau-publicite-semaine": "paid-media-ppc-strategist",
+      "repondre-ticket": "customer-service",
+      "rediger-post": "marketing-linkedin-content-creator",
+      "repondre-prospect": "sales-outbound-strategist",
+      "relancer-prospect": "sales-outbound-strategist",
+      "saisir-facture-fournisseur": "accounts-payable-agent",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);
@@ -619,8 +626,9 @@ describe("lancé par le clone (lancer_workflow)", () => {
       agent: workflows.lanceur(vrai(m), "specialized-chief-of-staff", tous, { sansLeTitulaire: true }),
       demande: !!workflows.lanceur(vrai(m)),
     }));
-    // Tous les workflows livrés ont besoin du titulaire : rien n'est offert à une routine, l'outil est absent.
-    expect([...WORKFLOWS.values()].every((g) => besoinDuTitulaire(g))).toBe(true);
+    // Tous les workflows livrés sont réservés au titulaire (ils ont besoin de lui, ou publient : W3) : rien n'est offert à une
+    // routine, l'outil est absent.
+    expect([...WORKFLOWS.values()].every((g) => reserveAuTitulaire(g))).toBe(true);
     expect(r.clone).toBeUndefined();
     expect(r.agent).toBeUndefined();
     expect(r.demande).toBe(true);
@@ -893,7 +901,7 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
 
   it("la vraie tâche d'une routine, du clone ou d'un agent du catalogue : lancer_workflow n'est pas offert quand tous les workflows ont besoin du titulaire", async () => {
     const { jeton, titulaire } = await inscrire("w2-routine-tache@exemple.fr");
-    expect([...WORKFLOWS.values()].every((g) => besoinDuTitulaire(g))).toBe(true);
+    expect([...WORKFLOWS.values()].every((g) => reserveAuTitulaire(g))).toBe(true);
     // Un agent du chef de cabinet, avec tous les outils de F9 et F5 : seuls ses besoins du titulaire les écartent.
     const cree = await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails", "voir_agenda", "envoyer_mail", "creer_evenement"] });
     expect(cree.statut).toBe(201);

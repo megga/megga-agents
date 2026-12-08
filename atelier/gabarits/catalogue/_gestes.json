@@ -7,6 +7,124 @@
       "applications": {
         "essai": { "outil": "lire_notes", "champs": { "requete": "requete" } }
       }
+    },
+    "crm__chercher_contact": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
+      "applications": {
+        "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } }
+      }
+    },
+    "crm__creer_contact": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "courriel": { "type": "string" }, "prenom": { "type": "string" }, "nom": { "type": "string" } },
+        "required": ["courriel"]
+      },
+      "lus": ["prenom", "nom"],
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_CONTACT",
+          "version": "20261116_01",
+          "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname" }
+        }
+      }
+    },
+    "crm__creer_tache": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "sujet": { "type": "string" }, "corps": { "type": "string" }, "echeance": { "type": "string" } },
+        "required": ["sujet", "echeance"]
+      },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_TASK",
+          "version": "20261116_01",
+          "champs": { "sujet": "hs_task_subject", "corps": "hs_task_body", "echeance": "hs_timestamp" },
+          "libres": ["hs_task_subject", "hs_task_body"],
+          "constantes": { "hs_task_type": "EMAIL" }
+        }
+      }
+    },
+    "support_client__lire_ticket": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "ticket": { "type": "string" } }, "required": ["ticket"] },
+      "applications": {
+        "zendesk": { "outil": "ZENDESK_GET_TICKET_COMMENTS", "version": "20261208_00", "champs": { "ticket": "ticket_id" }, "entiers": ["ticket_id"] }
+      }
+    },
+    "support_client__repondre": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "ticket": { "type": "string" }, "corps": { "type": "string" } }, "required": ["ticket", "corps"] },
+      "applications": {
+        "zendesk": {
+          "outil": "ZENDESK_REPLY_ZENDESK_TICKET",
+          "version": "20261208_00",
+          "champs": { "ticket": "ticket_id", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["ticket_id"],
+          "constantes": { "public": true }
+        }
+      }
+    },
+    "reseaux_sociaux__publier": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "texte": { "type": "string" } }, "required": ["texte"] },
+      "applications": {
+        "linkedin": {
+          "outil": "LINKEDIN_CREATE_LINKED_IN_POST",
+          "version": "20261207_00",
+          "champs": { "texte": "commentary" },
+          "libres": ["commentary"],
+          "constantes": { "visibility": "PUBLIC", "lifecycleState": "PUBLISHED" },
+          "identite": { "author": "linkedin_personne" }
+        }
+      }
+    },
+    "publicite__rapport": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "googleads": {
+          "outil": "GOOGLEADS_SEARCH_GAQL",
+          "version": "20261125_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS"
+          }
+        }
+      }
+    },
+    "comptabilite__saisir_facture_fournisseur": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": {
+          "fournisseur": { "type": "string" },
+          "compte": { "type": "string" },
+          "montant": { "type": "number" },
+          "date": { "type": "string" },
+          "numero": { "type": "string" }
+        },
+        "required": ["fournisseur", "compte", "montant"]
+      },
+      "lus": ["montant", "date", "numero"],
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_CREATE_BILL",
+          "version": "20261207_00",
+          "champs": {
+            "fournisseur": "VendorRef.value",
+            "compte": "Line.0.AccountBasedExpenseLineDetail.AccountRef.value",
+            "montant": "Line.0.Amount",
+            "date": "TxnDate",
+            "numero": "DocNumber"
+          },
+          "constantes": { "Line.0.DetailType": "AccountBasedExpenseLineDetail" }
+        }
+      }
     }
   }
 }

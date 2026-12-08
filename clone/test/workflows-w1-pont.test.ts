@@ -113,8 +113,8 @@ beforeEach(async () => {
 });
 
 describe("la table des gestes : de la donnée relue par MEGGA, vérifiée au démarrage", () => {
-  it("le fichier livré passe : un seul geste, sur le serveur d'essai, sa famille connue", () => {
-    expect([...lireGestes(table).keys()]).toEqual([CHERCHER]);
+  it("le fichier livré passe : le geste d'essai, sur le serveur d'essai, sa famille connue (W3 en ajoute d'autres)", () => {
+    expect([...lireGestes(table).keys()][0]).toBe(CHERCHER);
     expect(Object.keys(GESTES.get(CHERCHER)!.applications)).toEqual(["essai"]);
     expect(Object.hasOwn(definition().familles, "documents_notes")).toBe(true);
   });

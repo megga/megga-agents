@@ -367,8 +367,10 @@ function maison(corps) {
   } else if (sys.includes("You extract fields from the text you are given")) {
     // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
     // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
+    // « EXTRAIT64: » (sous-lot W3) : la même réponse écrite en base64, qui traverse telle quelle un mail rendu en JSON.
+    const b = String(dernier.content).match(/EXTRAIT64:([A-Za-z0-9+/=]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
-    contenu = x ? x[1].trim() : "Je ne sais pas.";
+    contenu = b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : x ? x[1].trim() : "Je ne sais pas.";
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
@@ -1609,6 +1611,43 @@ const OUTILS_COMPOSIO = [
   { slug: "NOTES_EFFACER", name: "Delete", description: "Delete everything.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint", "destructiveHint"] },
   { slug: "NOTES_VIEUX", name: "Old", description: "Deprecated.", input_parameters: { type: "object", properties: {} }, tags: [], is_deprecated: true },
 ];
+// Sous-lot W3 : les applications du premier lot, avec les outils que la table des gestes nomme, sous les noms, versions et
+// marques relevés le 08.12.2026 (leurs schémas réduits aux champs utiles). Elles ne sont pas au catalogue listé (les essais
+// d'avant le comptent) : seulement leur fiche, leurs outils et leurs réponses. Chaque réponse porte le message interne du
+// fournisseur, que le relais retire. `w3` règle ce qu'elles rendent.
+const objetW3 = (properties, required) => ({ type: "object", properties, ...(required ? { required } : {}) });
+const OUTILS_W3 = {
+  hubspot: { version: "20261116_01", outils: [
+    { slug: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", name: "Search contacts", description: "Search contacts by criteria.", input_parameters: objetW3({ query: { type: "string" }, limit: { type: "integer" } }), tags: ["readOnlyHint"] },
+    { slug: "HUBSPOT_CREATE_CONTACT", name: "Create contact", description: "Create a contact.", input_parameters: objetW3({ email: { type: "string" }, firstname: { type: "string" }, lastname: { type: "string" }, company: { type: "string" } }), tags: ["createHint"] },
+    { slug: "HUBSPOT_CREATE_TASK", name: "Create task", description: "Create a task.", input_parameters: objetW3({ hs_timestamp: { type: "string" }, hs_task_subject: { type: "string" }, hs_task_body: { type: "string" }, hs_task_type: { type: "string", enum: ["CALL", "EMAIL", "TODO"] } }, ["hs_timestamp"]), tags: ["createHint"] },
+  ] },
+  zendesk: { version: "20261208_00", outils: [
+    { slug: "ZENDESK_GET_TICKET_COMMENTS", name: "Get ticket comments", description: "Get the comments of a ticket.", input_parameters: objetW3({ ticket_id: { type: "integer" } }, ["ticket_id"]), tags: ["readOnlyHint"] },
+    { slug: "ZENDESK_REPLY_ZENDESK_TICKET", name: "Reply to ticket", description: "Reply to a ticket.", input_parameters: objetW3({ ticket_id: { type: "integer" }, body: { type: "string" }, public: { type: "boolean" } }, ["ticket_id", "body"]), tags: ["createHint"] },
+  ] },
+  linkedin: { version: "20261207_00", outils: [
+    { slug: "LINKEDIN_GET_MY_INFO", name: "Get my info", description: "Get the profile of the connected member.", input_parameters: objetW3({}), tags: ["readOnlyHint", "openWorldHint"] },
+    { slug: "LINKEDIN_WHO_AM_I", name: "Who am I", description: "Who is connected.", input_parameters: objetW3({}), tags: ["readOnlyHint", "openWorldHint"] },
+    { slug: "LINKEDIN_CREATE_LINKED_IN_POST", name: "Create post", description: "Create a post.", input_parameters: objetW3({ author: { type: "string" }, commentary: { type: "string" }, visibility: { type: "string" }, lifecycleState: { type: "string" } }, ["author", "commentary"]), tags: ["openWorldHint", "createHint"] },
+  ] },
+  googleads: { version: "20261125_00", outils: [
+    { slug: "GOOGLEADS_SEARCH_GAQL", name: "Search GAQL", description: "Run a search.", input_parameters: objetW3({ query: { type: "string" }, customer_id: { type: "string" } }, ["query"]), tags: ["readOnlyHint"] },
+  ] },
+  quickbooks: { version: "20261207_00", outils: [
+    { slug: "QUICKBOOKS_CREATE_BILL", name: "Create bill", description: "Create a bill.", input_parameters: objetW3({ VendorRef: { type: "object" }, Line: { type: "array" }, TxnDate: { type: "string" }, DueDate: { type: "string" }, DocNumber: { type: "string" }, PrivateNote: { type: "string" } }, ["VendorRef", "Line"]), tags: ["createHint"] },
+  ] },
+};
+const w3Defaut = () => ({ personne: "AbC123_x", commentaires: [{ id: 1, body: "Bonjour, ma commande n'est pas arrivée." }] });
+let w3 = w3Defaut();
+const INTERNE = { composio_execution_message: "Executed through the provider." };
+function reponseW3(outil, args) {
+  if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
+  if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
+  if (outil === "GOOGLEADS_SEARCH_GAQL") return { results: [{ campaign: { name: "Hiver" }, metrics: { impressions: "1200", clicks: "48", costMicros: "35000000", conversions: 3 } }], ...INTERNE };
+  if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
+  return { ok: true, outil, arguments: args, ...INTERNE };
+}
 function faussesApplis(url, methode, corps, entetes) {
   if (entetes.get("x-api-key") !== "cle-composio-essai" || !composio.cle) return json({ error: { message: "bad key" } }, 401);
   const p = url.pathname.replace(/^\/api\/v3\.1/, "");
@@ -1619,6 +1658,8 @@ function faussesApplis(url, methode, corps, entetes) {
   if (methode === "GET" && p === "/toolkits/notes_mcp") return json({ slug: "notes_mcp", name: "Notes MCP", toolkit_type: "mcp", composio_managed_auth_schemes: ["OAUTH2"] });
   if (methode === "GET" && p === "/toolkits/notes_mcp2") return json({ slug: "notes_mcp2", name: "Notes MCP2", toolkit_type: "MCP", composio_managed_auth_schemes: ["OAUTH2"] });
   if (methode === "GET" && p === "/toolkits/notes_autre") return json({ slug: "notes_autre", name: "Notes autre", toolkit_type: "autre", composio_managed_auth_schemes: ["OAUTH2"] });
+  const w3Fiche = p.match(/^\/toolkits\/(\w+)$/);
+  if (methode === "GET" && w3Fiche && Object.hasOwn(OUTILS_W3, w3Fiche[1])) return json({ slug: w3Fiche[1], name: w3Fiche[1], toolkit_type: "api", composio_managed_auth_schemes: ["OAUTH2"] });
   if (methode === "GET" && p === "/toolkits/cle_api") return json({ slug: "cle_api", name: "Clé API", composio_managed_auth_schemes: [] });
   if (methode === "GET" && p.startsWith("/toolkits/")) return json({ error: { message: "not found" } }, 404);
   if (methode === "GET" && p === "/auth_configs") return json({ items: composio.configs.filter((c) => c.toolkit.slug === q.get("toolkit_slug")) });
@@ -1656,6 +1697,8 @@ function faussesApplis(url, methode, corps, entetes) {
     }
     // Deux pages : la liste entière se lit par son curseur.
     const versionner = (x) => ({ ...x, ...(composio.version ? { version: composio.melange && x.slug === "NOTES_EFFACER" ? "20261101_00" : composio.version } : {}) });
+    const w3Outils = Object.hasOwn(OUTILS_W3, q.get("toolkit_slug") ?? "") ? OUTILS_W3[q.get("toolkit_slug")] : null;
+    if (w3Outils) return json({ items: w3Outils.outils.map((x) => ({ ...x, version: w3Outils.version })), next_cursor: null });
     const tout = q.get("toolkit_slug") === "notes" ? [...OUTILS_COMPOSIO, ...(composio.fuite ? OUTILS_FUITE : [])].map(versionner) : [];
     return q.get("cursor") === "page2" ? json({ items: tout.slice(2), next_cursor: null }) : json({ items: tout.slice(0, 2), next_cursor: tout.length > 2 ? "page2" : null });
   }
@@ -1668,6 +1711,11 @@ function faussesApplis(url, methode, corps, entetes) {
     if (!c || c.user_id !== d.user_id || composio.etrangers.includes(d.connected_account_id)) return json({ error: { message: "Connected account does not belong to user", code: 1812 } }, 400);
     if (composio.inactif) return json({ error: { message: "Connected account is inactive", slug: "ActionExecute_ConnectedAccountInactive", code: 1824 } }, 410);
     if (composio.initialisation) return json({ error: { message: "Connected account is initializing", code: 1706 } }, 422);
+    const w3Appli = Object.values(OUTILS_W3).find((x) => x.outils.some((o) => o.slug === execution[1]));
+    if (w3Appli) {
+      if (d.version && d.version !== w3Appli.version) return json({ error: { message: "Tool not found", slug: "Tool_ToolNotFound" } }, 404);
+      return json({ data: reponseW3(execution[1], d.arguments ?? {}), successful: true, error: null, log_id: "log_1" });
+    }
     if (d.version && d.version !== composio.version) return json({ error: { message: "Tool not found", slug: "Tool_ToolNotFound" } }, 404);
     if (composio.executionPanne) return json({ error: { message: "Composio API unavailable" } }, 503);
     if (composio.executionErreur) return json({ error: { message: "not found" } }, composio.executionErreur);
@@ -1860,6 +1908,8 @@ export default {
     if (url.pathname === "/__composio" && requete.method === "POST") {
       const d = await requete.json();
       composio = d.defaut ? composioDefaut() : { ...composio, ...d };
+      if (d.defaut) w3 = w3Defaut();
+      if (d.w3) w3 = { ...w3, ...d.w3 };
       return json({ ok: true });
     }
     if (url.pathname === "/__taches" && requete.method === "POST") {
