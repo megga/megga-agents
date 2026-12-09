@@ -217,7 +217,9 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           </>
         ) : (
           <span className="flex flex-col items-center gap-2.5">
-            <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden>
+            {/* La zone vide se nomme, comme la planche la nomme : sans cela rien n'est annoncé. Le rôle porte sur le dessin et
+                non sur la zone, pour ne pas rendre muet le refus annoncé dedans. */}
+            <svg width="44" height="44" viewBox="0 0 24 24" role="img" aria-label={P.avatarTitre}>
               <path opacity="0.4" d="M16.34 2H7.67C4.28 2 2 4.38 2 7.92v8.16C2 19.62 4.28 22 7.67 22h8.66c3.39 0 5.67-2.38 5.67-5.92V7.92C22 4.38 19.73 2 16.34 2Z" fill="currentColor" />
               <path d="M11.28 9.53c0 1.37-1.12 2.49-2.49 2.49S6.3 10.9 6.3 9.53s1.12-2.49 2.49-2.49 2.49 1.12 2.49 2.49Zm8.96 4.12c-.23-.23-.48-.46-.73-.69-.95-.88-2.33-.88-3.28 0l-3.36 3.08c-.73.67-1.88.73-2.68.13l-.18-.13c-.82-.62-2-.55-2.74.17l-2.27 2.2c.25.84.8 1.53 1.53 1.97.43.25.93.4 1.47.4h8.66c.54 0 1.04-.15 1.47-.4 1.17-.71 1.87-1.98 1.87-3.43v-1.6l-.76-.7Z" fill="currentColor" />
             </svg>

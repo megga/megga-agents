@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { Construire } from "@/components/clone/premiers-pas/construction";
 import { NOMBRE_INTEGRATIONS } from "@/components/clone/premiers-pas/outils";
 import { Pret } from "@/components/clone/premiers-pas/pret";
+import { Avatar } from "@/components/clone/premiers-pas/questions";
 import {
   AVATAR,
   avatarValide,
@@ -125,6 +126,23 @@ describe("les réponses gardées", () => {
     // Un avatar sans prénom n'est pas un clone : on revient à la mascotte par défaut.
     expect(lireReponses(JSON.stringify({ clone: { avatar: true, nom: "   " } })).clone).toEqual({ mascotte: "Nilo" });
     expect(lireReponses(JSON.stringify({ clone: { avatar: true, nom: "N".repeat(80) } })).clone).toEqual({ avatar: true, nom: "N".repeat(40) });
+  });
+});
+
+describe("la zone de l'avatar", () => {
+  // La planche O1b-Photo nomme la zone « Votre avatar ». Vide, son dessin portait aria-hidden : rien n'était annoncé.
+  it("se nomme quand elle est vide", () => {
+    const h = renderToStaticMarkup(
+      createElement(Avatar, { image: null, nom: "", retour: () => {}, continuer: () => {} }),
+    );
+    expect(h).toContain(`role="img" aria-label="${TC.premiersPas.avatarTitre}"`);
+  });
+
+  it("laisse l'image porter le nom quand il y en a une", () => {
+    const h = renderToStaticMarkup(
+      createElement(Avatar, { image: "data:image/png;base64,iVBORw0KGgo=", nom: "Lou", retour: () => {}, continuer: () => {} }),
+    );
+    expect(h).toMatch(new RegExp(`<img[^>]*alt="${TC.premiersPas.avatarTitre}"`));
   });
 });
 
