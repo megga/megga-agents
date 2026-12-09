@@ -13,7 +13,8 @@ import { TC } from "@/lib/textes-clone";
 // Le mot de passe oublié (docs/clone-agent/24, étape 4) : le courriel, puis le code reçu et le nouveau mot de passe. Après,
 // tous les appareils sont déconnectés ; la connexion demande toujours la clé d'accès ou le code de l'application.
 // Le premier temps est aux mesures de la toile (C. Mot de passe oublié : Kumo et Brio) : le titre au milieu, 20 px entre les
-// blocs de la carte, et « Retour à la connexion » sous la carte. Les deux temps suivants (C bis, C ter) gardent leur forme.
+// blocs de la carte, le bleu du bouton sur ses 36 px (Button lui laissait un liseré transparent), et « Retour à la connexion »
+// sous la carte. Les deux temps suivants (C bis, C ter) gardent leur forme.
 
 type Etape = "courriel" | "code" | "fait";
 
@@ -110,7 +111,8 @@ export function Oubli() {
       titre={TC.oubliTitre}
       titreCentre
       bas={
-        <Link href="/connexion" className={`${LIEN} ${CONTOUR}`}>
+        // Comme la toile (.lien) : rien ne change au survol.
+        <Link href="/connexion" className={`${LIEN} ${CONTOUR} hover:no-underline!`}>
           {TC.oubliRetour}
         </Link>
       }
@@ -122,7 +124,7 @@ export function Oubli() {
         </div>
         <Erreur texte={erreur} />
         <Actions>
-          <Button type="submit" disabled={envoi} className={`${BOUTON} ${CONTOUR_BOUTON}`}>{TC.oubliRecevoir}</Button>
+          <Button type="submit" disabled={envoi} className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{TC.oubliRecevoir}</Button>
         </Actions>
       </form>
     </EntreeClone>
