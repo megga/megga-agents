@@ -74,7 +74,7 @@ export function BentoReglages({
           <Dialog.Backdrop data-slot="dialog-overlay" className="fixed inset-0 isolate z-50 duration-100 data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0" />
           <Dialog.Popup
             data-slot="dialog-content"
-            className="@container fixed top-1/2 left-1/2 z-50 flex h-[min(860px,calc(100dvh-64px))] w-[min(1240px,calc(100%-64px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[26px] bg-c-fond text-c-texte-2 outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 max-[700px]:h-dvh max-[700px]:w-full max-[700px]:rounded-none"
+            className="@container fixed top-1/2 left-1/2 z-50 flex h-[min(860px,calc(100dvh-64px))] w-[min(1240px,calc(100%-64px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[26px] bg-c-fond! text-c-texte-2 outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 max-[700px]:h-dvh max-[700px]:w-full max-[700px]:rounded-none"
           >
           <button
             type="button"
