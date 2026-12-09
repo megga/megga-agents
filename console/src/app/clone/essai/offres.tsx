@@ -32,15 +32,22 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
   const [deconnexion, setDeconnexion] = useState(false);
 
   const offres = useRef<HTMLDivElement>(null);
+  // Jusqu'à quand un appui sur une offre ne compte pas (voir le glissement de l'ouverture).
+  const sourd = useRef(0);
 
   const pret = essai || !p.renonciation || toutDeSuite;
 
   // Au téléphone (toile T-Essai), les offres glissent de côté : l'offre venue du site arrive au premier plan, à 16 px du
-  // bord. Sur un ordinateur la grille ne défile pas, et la ligne reste sans effet.
+  // bord. Sur un ordinateur la grille ne défile pas, et la ligne reste sans effet. La page du serveur s'est d'abord montrée
+  // avec Plus devant : si la rangée a bougé, un appui parti vers l'ancienne place d'un bouton ne choisit rien pendant une
+  // demi-seconde (le doigt tomberait sur l'offre d'à côté).
   useLayoutEffect(() => {
     const l = offres.current;
     const c = l?.querySelector<HTMLElement>("[data-choisie]");
-    if (l && c) l.scrollLeft += c.getBoundingClientRect().left - l.getBoundingClientRect().left - 16;
+    if (!l || !c) return;
+    const avant = l.scrollLeft;
+    l.scrollLeft += c.getBoundingClientRect().left - l.getBoundingClientRect().left - 16;
+    if (l.scrollLeft !== avant) sourd.current = performance.now() + 500;
   }, []);
 
   // Revenu de Stripe par « Retour », la page reprise du cache du navigateur : les boutons se rallument.
@@ -137,7 +144,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
                   type="button"
                   disabled={envoi !== null}
                   aria-disabled={!pret}
-                  onClick={() => void choisir(o)}
+                  onClick={(e) => void (e.timeStamp >= sourd.current && choisir(o))}
                   className={`${BOUTON_OFFRE} ${!pret ? BOUTON_ETEINT : choisie ? BOUTON : BOUTON2}`}
                 >
                   {libelle(o)}
