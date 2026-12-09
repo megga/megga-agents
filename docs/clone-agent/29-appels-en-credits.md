@@ -18,28 +18,30 @@ Ce plan couvre le compte des minutes d'appel dans les crédits du clone. L'appel
 |---|---|
 | Le moteur | Le clone (règle du moteur unique) ; l'atelier et le noyau Python ne changent pas |
 | L'unité | Les crédits du clone, sans seconde jauge |
-| Le poids d'une minute | Selon la zone du pays : 8, 16, 32 ou 64 crédits ; il remplace `minuteAppel: 6` |
+| Le poids d'une minute | Selon la zone de la ligne appelée : 6, 8, 16, 32 ou 64 crédits ; il remplace `minuteAppel: 6` |
 | L'arrondi | À la minute entamée |
-| La zone d'un appel | D'après l'indicatif du numéro (appel passé) ou de l'appelant (appel reçu), avec la grille des pays de ce dossier |
+| La zone d'un appel | Par pays et par ligne : réseau fixe ou mobile du numéro appelé (appel passé), ou ligne de réception (appel reçu), avec la grille de ce dossier |
+| Ce que voit le client | Une liste des prix par pays (réseau fixe, réseau mobile, appel entrant), sans numéro de zone, et un petit tableau de repères par prix. Les zones ne servent qu'au moteur |
 | Les crédits épuisés en cours d'appel | Une réserve de 10 minutes à l'ouverture ; l'appel finit toujours ; le reste est débité à la fin, ou payé par l'usage s'il est allumé |
 | La durée maximale | 30 minutes par appel ; l'agent raccroche poliment avant |
 | Le report | Les règles des crédits, telles quelles |
 | Les offres | Pro et Ultra seulement ([10-tarifs.md](10-tarifs.md)) |
 | Le coût réel | Au relevé chiffré de MEGGA ; hors du plafond du jour des modèles (`plafondJour`), qui reste un garde-fou des modèles |
-| Tania | Offre Ultra par l'accès offert (`POST /interne/admin/offert`), facture de 500 CHF à part ; ses appels sont pris dans ses 4 500 crédits (2 heures vers la France font 960 crédits) |
+| Tania | Offre Ultra par l'accès offert (`POST /interne/admin/offert`), facture de 500 CHF à part ; ses appels sont pris dans ses 4 500 crédits (2 heures vers un fixe français font 720 crédits, vers un mobile 960) |
 
 ## La grille
 
-La zone d'un pays se fixe par sa ligne Telnyx la plus chère, fixe ou mobile (tarif public à l'usage, avant remises, relevé le 09.12.2026). Le coût réel d'une minute ajoute 0,112 $ à la ligne : la plateforme d'agents d'ElevenLabs (0,08 $), le modèle de langage (0,03 $, estimation) et l'API vocale de Telnyx (0,002 $).
+La zone se fixe par ligne, et non par pays : un même pays a une zone pour le réseau fixe, une pour le mobile et une pour l'appel reçu, chacune d'après le tarif public à l'usage de Telnyx pour cette ligne, avant remises (relevé le 09.12.2026). La France est ainsi en zone 5 vers un fixe, en zone 1 vers un mobile et en zone 5 pour un appel reçu. Le coût réel d'une minute ajoute 0,112 $ à la ligne : la plateforme d'agents d'ElevenLabs (0,08 $), le modèle de langage (0,03 $, estimation) et l'API vocale de Telnyx (0,002 $).
 
-| Zone | Ligne Telnyx la plus chère | Crédits par minute | Coût réel le plus haut | Prix au client (5 à 6 centimes le crédit) | Pays |
+| Zone | Ligne Telnyx | Crédits par minute | Coût réel le plus haut | Prix au client (5 à 6 centimes le crédit) | Lignes, sur 113 pays : fixe, mobile, reçu |
 |---|---|---|---|---|---|
-| 1 | jusqu'à 0,06 $ | 8 | 0,155 CHF | 0,40 à 0,48 | 43, dont la France, l'Allemagne, la Belgique, le Royaume-Uni, les États-Unis |
-| 2 | jusqu'à 0,22 $ | 16 | 0,30 CHF | 0,80 à 0,96 | 37, dont la Suisse, le Luxembourg, la Turquie, le Maroc, le Japon |
-| 3 | jusqu'à 0,55 $ | 32 | 0,60 CHF | 1,60 à 1,92 | 30, dont les Émirats, la Russie, l'Ukraine, l'Égypte |
-| 4 | au-delà | 64 | 0,92 CHF | 3,20 à 3,84 | la Côte d'Ivoire, les Seychelles, la Tunisie |
+| 5 | jusqu'à 0,01 $ | 6 | 0,110 CHF | 0,30 à 0,36 | 23, 6, 62 (États-Unis, Canada, Porto Rico, Islande, Malte entiers ; fixes de la France, de l'Allemagne, de l'Italie, du Royaume-Uni) |
+| 1 | jusqu'à 0,06 $ | 8 | 0,155 CHF | 0,40 à 0,48 | 28, 37, 21 |
+| 2 | jusqu'à 0,22 $ | 16 | 0,30 CHF | 0,80 à 0,96 | 38, 37, 20 |
+| 3 | jusqu'à 0,55 $ | 32 | 0,60 CHF | 1,60 à 1,92 | 21, 30, 8 |
+| 4 | au-delà | 64 | 0,92 CHF | 3,20 à 3,84 | 3, 3, 2 (la Côte d'Ivoire, les Seychelles, la Tunisie) |
 
-Au crédit le moins cher (5 centimes, Ultra), la marge la plus basse de la grille est de ×2,6. Un appel reçu suit la zone de son tarif de réception : 8 crédits dans la plupart des pays, plus dans 26 pays où Telnyx facture cher la réception (le Maroc, l'Égypte, le Qatar…).
+Au crédit le moins cher (5 centimes, Ultra), la marge la plus basse de la grille est de ×2,6 (la Belgique mobile, la République dominicaine, la Jamaïque, la Corée du Sud, le Pakistan et le Kosovo). La zone 5 vaut ×2,7. Quatre pays n'ont pas de tarif de réception publié (l'Arménie, l'Azerbaïdjan, le Kirghizistan, le Soudan) : l'appel reçu y prend la zone de leur ligne fixe.
 
 Les 103 pays que Telnyx n'offre pas (Monaco, le Liechtenstein, la Slovénie, le Nigeria, le Sénégal, le Liban…) sont refusés : l'agent ne les appelle pas.
 
@@ -49,8 +51,9 @@ La grille complète, pays par pays, est dans [29-appels-pays.csv](29-appels-pays
 
 ### A. La grille dans le code (`clone/commun/offres.ts`)
 
-- `ZONES_APPEL` : le pays (code ISO) vers ses zones, sortante et reçue, tirées du fichier de la grille ; un pays absent est refusé.
-- `CREDITS_ZONE = { 1: 8, 2: 16, 3: 32, 4: 64 }` et `creditsAppel(zone, secondes)` : `ceil(secondes / 60) × CREDITS_ZONE[zone]`.
+- `ZONES_APPEL` : le pays (code ISO) vers ses trois zones, `fixe`, `mobile` et `recu`, tirées du fichier de la grille ; un pays absent est refusé.
+- `CREDITS_ZONE = { 1: 8, 2: 16, 3: 32, 4: 64, 5: 6 }` et `creditsAppel(zone, secondes)` : `ceil(secondes / 60) × CREDITS_ZONE[zone]`.
+- La ligne d'un numéro appelé : `libphonenumber-js` donne son type (fixe, mobile). Un numéro de type incertain (fixe ou mobile, ou inconnu) prend la zone la plus chère des deux.
 - Le pays d'un numéro par son indicatif : `libphonenumber-js` (licence MIT, métadonnées réduites), parce que l'indicatif +1 couvre plus de vingt pays (les États-Unis, le Canada, la Jamaïque, Porto Rico…) qui ne sont pas dans la même zone.
 - `minuteAppel` quitte `POIDS` ; `10-tarifs.md` et l'essai `c4-4` suivent.
 
@@ -76,7 +79,7 @@ La grille complète, pays par pays, est dans [29-appels-pays.csv](29-appels-pays
 
 ### F. Les essais
 
-- Le poids par zone, l'arrondi, l'indicatif +1 et un pays refusé.
+- Le poids par zone (les cinq), l'arrondi, l'indicatif +1, le type fixe ou mobile d'un numéro, un numéro de type incertain, et un pays refusé.
 - La réserve : une tâche pendant l'appel ne la prend pas ; un appel sans assez de crédits ne part pas.
 - La fin rejouée deux fois ne débite qu'une fois ; l'appel perdu est réglé à 30 minutes.
 - L'usage allumé paie les tranches à l'ouverture et à la fin ; l'offre Plus est refusée.
