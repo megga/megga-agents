@@ -413,18 +413,24 @@ describe("l'écran 7, le clone se construit (toile O7-Analyse)", () => {
       createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), pret: () => {}, revenir: () => {}, ailleurs: () => {}, ...p }),
     );
   const IMAGE = "data:image/png;base64,AAAA";
+  /** La vignette : la seule balise span posée au-dessus de la carte. */
+  const VIGNETTE = '<span class="absolute top-[-100px]';
+  /** Ce que la vignette contient. */
+  const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
 
   it("montre la scène de la mascotte, sans vignette", () => {
     const h = rendre({ nom: "Nilo", mascotte: "Nilo", avatar: null });
     expect(h).toContain("Nilo se construit");
     expect(h).toContain("--socle:290px");
-    expect(h).not.toContain("rounded-[18px]");
+    expect(h).toContain("<img");
+    expect(h).not.toContain(VIGNETTE);
   });
 
   it("montre l'image de l'avatar dans sa vignette", () => {
     const h = rendre({ nom: "Lou", mascotte: null, avatar: IMAGE });
     expect(h).toContain("Lou se construit");
-    expect(h).toContain(`src="${IMAGE}"`);
+    expect(dans(h)).toContain(`src="${IMAGE}"`);
+    expect(dans(h)).not.toContain("<svg");
     expect(h).toContain("--socle:110px");
     expect(h).toContain("--socle-t:84px");
   });
@@ -432,8 +438,10 @@ describe("l'écran 7, le clone se construit (toile O7-Analyse)", () => {
   it("garde la vignette, grise avec son icône, pour un clone sans mascotte ni image", () => {
     const h = rendre({ nom: "", mascotte: null, avatar: null });
     expect(h).toContain("Votre clone se construit");
-    expect(h).toContain("rounded-[18px]");
-    expect(h).not.toContain("<img");
+    expect(h).toContain(VIGNETTE);
+    expect(dans(h)).toContain("text-faint");
+    expect(dans(h)).toContain("<svg");
+    expect(dans(h)).not.toContain("<img");
     expect(h).toContain("--socle:110px");
     expect(h).toContain("--socle-t:84px");
   });

@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOUTON, Erreur } from "@/components/clone/entree-styles";
+import { BOUTON, CONTOUR, Erreur } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { appeler, enSortie } from "./garde";
-import { CONTOUR } from "./questions";
 import { SCENES_7 } from "./scenes";
 
 // 7. Le clone se construit (toile O7-Analyse, T7-Analyse) ; 7 bis, la construction échoue (O7b-Echec) : les étapes que la
@@ -186,7 +185,8 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
 
   return (
     <div
-      className="relative w-full max-w-[560px] mt-(--socle) max-[700px]:mt-(--socle-t)"
+      // La marge suit la scène : remontée au-dessus de la carte, elle prend sa place du téléphone.
+      className={`relative w-full max-w-[560px] mt-(--socle) max-[700px]:mt-(--socle-t) ${aCote ? "max-[1000px]:mt-(--socle-t)" : ""}`}
       style={{ "--socle": `${s ? s.ordi.socle : 110}px`, "--socle-t": `${s ? s.tel.socle : 84}px` } as React.CSSProperties}
     >
       {s && (
