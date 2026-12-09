@@ -115,36 +115,180 @@ def milliers(n: int, langue: str) -> str:
     return f"{n:,}".replace(",", "," if langue == "en" else "’")
 
 
-def fiche_libre(e: dict, description: list, contact: dict | None, site: str = "") -> dict:
+# Les cases de la couverture, dans leur ordre ; au plus CASES_MAX y tiennent (pdf.js), les autres chiffres vont dans les
+# détails (10.12.2026 : l'année, la surface utile et les distances d'une plaquette se perdaient sans bruit).
+CASES = ("surface", "chambres", "sdb", "pieces", "terrain")
+EN_M2 = ("surface", "terrain")
+CASES_MAX = 4
+DETAILS_MAX = 60
+DETAIL_MAX = 500
+_ESPACES = "    "
+_UNITE_M2 = re.compile(r"\s*(?:m²|m2|m\s?2|mètres? carrés?|sq\.?\s?m)\s*$", re.I)
+
+
+def nombre(champ: str, v) -> int | float:
+    """Un chiffre de la couverture, lu sans ambiguïté : un entier, un décimal (5,5 ou 5.5), « 250 », « 1’200 m² » ;
+    sinon une ValueError qui dit quel champ et pourquoi."""
+    nom = f"chiffres.{champ}"
+    if isinstance(v, bool) or v is None:
+        raise ValueError(f"{nom} : {v!r} n'est pas un nombre")
+    if isinstance(v, (int, float)):
+        if v != v or v < 0 or v in (float("inf"),):
+            raise ValueError(f"{nom} : {v!r} n'est pas un nombre positif")
+        return int(v) if isinstance(v, float) and v.is_integer() else v
+    if not isinstance(v, str):
+        raise ValueError(f"{nom} : {type(v).__name__} n'est pas un nombre")
+    t = v.strip()
+    if champ in EN_M2:
+        t = _UNITE_M2.sub("", t)
+    t = t.strip(_ESPACES)
+    # Les milliers : une apostrophe ou une espace entre groupes de trois chiffres (« 1’200 », « 1 200 »).
+    if re.fullmatch(rf"\d{{1,3}}(?:[’'{_ESPACES}]\d{{3}})+", t):
+        return int(re.sub(rf"[’'{_ESPACES}]", "", t))
+    if re.fullmatch(r"\d+", t):
+        return int(t)
+    m = re.fullmatch(r"(\d+)[.,](\d+)", t)
+    if m:
+        if len(m.group(2)) == 3:  # « 1,200 » ou « 1.200 » : mille deux cents, ou un virgule deux ?
+            raise ValueError(f"{nom} : « {court(v, 40)} » est ambigu (mille ou décimal ?) ; écris 1200 ou 1,2")
+        x = float(f"{m.group(1)}.{m.group(2)}")
+        return int(x) if x.is_integer() else x
+    unite = " (seule l'unité m² est comprise, pour surface et terrain)" if re.search(r"\d", t) else ""
+    raise ValueError(f"{nom} : « {court(v, 40)} » n'est pas un nombre sans ambiguïté{unite} ; écris par exemple 250 ou 5,5")
+
+
+def chiffre_affiche(n: int | float, langue: str) -> str:
+    """Un nombre tel qu'il s'affiche : les milliers d'un entier, un décimal tel quel (5,5 en français, 5.5 en anglais)."""
+    if isinstance(n, int):
+        return milliers(n, langue)
+    return repr(n).replace(".", "." if langue == "en" else ",")
+
+
+def libelle_de(cle: str) -> str:
+    """Le libellé d'un chiffre sans case : « surface_utile » devient « Surface utile »."""
+    t = " ".join(re.sub(r"[_\-]+", " ", str(cle)).split())
+    return t[:1].upper() + t[1:]
+
+
+def cle_libelle(t) -> str:
+    """Un libellé comparable : sans accents, en minuscules, espaces resserrés."""
+    s = "".join(c for c in unicodedata.normalize("NFD", str(t or "")) if unicodedata.category(c) != "Mn")
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", s.lower()).split())
+
+
+def fiche_libre(e: dict, description: list, contact: dict | None, site: str = "", pertes: list | None = None) -> dict:
     """Une fiche à partir de ce que le courtier donne sur WhatsApp, pour un bien qui n'est pas sur le site : la
-    même forme que celle que rend la gestion du site."""
+    même forme que celle que rend la gestion du site.
+
+    Rien ne se perd sans bruit (10.12.2026) : un chiffre illisible lève une ValueError qui nomme le champ ; un chiffre
+    sans case (année, surface utile, distance…) et ceux au-delà des quatre de la couverture passent dans les détails ;
+    une coupe (titre trop long, détails en trop…) s'ajoute à `pertes`, une phrase par coupe."""
     langue = "en" if e.get("langue") == "en" else "fr"
     l = LIBELLES[langue]
     c = e.get("chiffres") or {}
+    if not isinstance(c, dict):
+        raise ValueError("chiffres : un objet {surface, chambres, sdb, pieces, terrain, et tout autre chiffre sous son nom}")
+    pertes = pertes if pertes is not None else []
 
-    def entier(v):
-        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    def coupe(nom: str, t, n: int) -> str:
+        brut = " ".join(str(t or "").split())
+        if len(brut) > n:
+            pertes.append(f"{nom} coupé à {n} caractères (« {brut[n:n + 30]}… » ne paraît pas)")
+        return brut[:n]
 
-    chiffres = [x for x in (
-        entier(c.get("surface")) is not None and {"libelle": l["surface"], "valeur": f"{milliers(c['surface'], langue)} m²"},
-        entier(c.get("chambres")) is not None and {"libelle": l["chambres"], "valeur": str(c["chambres"])},
-        entier(c.get("sdb")) is not None and {"libelle": l["sdb"], "valeur": str(c["sdb"])},
-        entier(c.get("pieces")) is not None and {"libelle": l["pieces"], "valeur": str(c["pieces"])},
-        entier(c.get("terrain")) is not None and {"libelle": l["terrain"], "valeur": f"{milliers(c['terrain'], langue)} m²"},
-    ) if x][:4]
+    chiffres, en_plus = [], []
+    for cle in CASES:
+        if c.get(cle) is None or c.get(cle) == "":
+            continue
+        n = nombre(cle, c[cle])
+        valeur = f"{chiffre_affiche(n, langue)} m²" if cle in EN_M2 else chiffre_affiche(n, langue)
+        (chiffres if len(chiffres) < CASES_MAX else en_plus).append([l[cle], valeur])
+    for cle, v in c.items():
+        if cle in CASES or v is None or v == "":
+            continue
+        if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+            raise ValueError(f"chiffres.{court(cle, 40)} : {court(v, 40)!r} n'est pas un chiffre (un nombre ou un texte court)")
+        en_plus.append([libelle_de(cle), str(v)])
+
     details = []
     for d in e.get("details") or []:
+        if isinstance(d, (list, tuple)) and len(d) == 2:  # déjà découpée (les faits d'un PDF)
+            details.append([str(d[0]).strip(), str(d[1]).strip()])
+            continue
         p = re.split(r"\s*:\s*", str(d))
         if len(p) >= 2 and p[0].strip() and ":".join(p[1:]).strip():
-            details.append([court(p[0], 60), court(" : ".join(p[1:]), 120)])
+            details.append([p[0].strip(), " : ".join(p[1:]).strip()])
+        elif str(d).strip():
+            raise ValueError(f"details : « {court(d, 60)} » n'a pas la forme « Libellé : valeur »")
+    # Les chiffres en plus d'abord, sauf ceux qu'une ligne des détails donne déjà sous le même libellé.
+    deja = {cle_libelle(x[0]) for x in details}
+    details = [x for x in en_plus if cle_libelle(x[0]) not in deja] + details
+    if len(details) > DETAILS_MAX:
+        pertes.append(f"détails : {len(details) - DETAILS_MAX} ligne(s) au-delà des {DETAILS_MAX} ne paraissent pas "
+                      f"({', '.join(court(x[0], 30) for x in details[DETAILS_MAX:][:5])}…)")
+    details = [[coupe(f"détail « {court(a, 30)} »", a, 60), coupe(f"détail « {court(a, 30)} »", b, DETAIL_MAX)]
+               for a, b in details[:DETAILS_MAX]]
+    equipements = [x for x in e.get("equipements") or [] if court(x, 40)]
+    if len(equipements) > 24:
+        pertes.append(f"équipements : {len(equipements) - 24} au-delà des 24 ne paraissent pas")
     return {
-        "langue": langue, "titre": court(e.get("titre"), 140), "adresse": court(e.get("adresse"), 120), "confidentiel": None,
-        "prix": court(e.get("prix"), 60) or l["sur"], "accroche": court(e.get("accroche"), 1000), "description": description,
-        "chiffres": chiffres, "details": details[:30],
-        "equipements": [court(x, 40) for x in e.get("equipements") or [] if court(x, 40)][:24], "reference": None, "photos": [],
+        "langue": langue, "titre": coupe("titre", e.get("titre"), 140), "adresse": coupe("adresse", e.get("adresse"), 120),
+        "confidentiel": None, "prix": coupe("prix", e.get("prix"), 60) or l["sur"], "accroche": coupe("accroche", e.get("accroche"), 1000),
+        "description": description, "chiffres": [{"libelle": a, "valeur": b} for a, b in chiffres], "details": details,
+        "equipements": [coupe(f"équipement « {court(x, 20)} »", x, 40) for x in equipements[:24]], "reference": None, "photos": [],
         "contact": contact and {"nom": contact.get("nom", ""), "fonction": contact.get("fonction", ""), "email": contact.get("email", ""),
                                 "telephone": contact.get("telephone", ""), "site": site},
     }
+
+
+# Les faits d'une plaquette transcrite (redaction.decouper_transcription) vers les champs d'une fiche, sans modèle.
+FAITS_CASES = {
+    "surface": ("surface habitable", "surface habitable nette", "surface", "living area", "living space"),
+    "terrain": ("surface du terrain", "surface terrain", "terrain", "parcelle", "surface de la parcelle", "land area", "plot", "plot area"),
+    "chambres": ("chambres", "chambres a coucher", "nombre de chambres", "bedrooms"),
+    "sdb": ("salles de bains", "salles de bain", "salle de bains", "salle de bain", "bathrooms"),
+    "pieces": ("pieces", "nombre de pieces", "rooms"),
+}
+FAITS_PRIX = ("prix", "prix de vente", "price", "loyer", "loyer mensuel", "rent")
+FAITS_ADRESSE = ("adresse", "address")
+FAITS_LIEU = ("commune", "localite", "ville", "quartier", "lieu", "location")
+FAITS_EQUIPEMENTS = ("equipements", "prestations", "amenities", "equipements et prestations")
+
+
+def depuis_faits(faits: list) -> dict:
+    """Les faits d'une plaquette ({chiffres, prix, adresse, equipements, details}) : chaque fait trouve une place, aucun
+    ne se perd ; un chiffre qui ne se lit pas sans ambiguïté reste en détail, tel qu'écrit."""
+    sortie = {"chiffres": {}, "prix": "", "adresse": "", "equipements": [], "details": []}
+    lieux = []
+    for f in faits:
+        if not isinstance(f, (list, tuple)) or len(f) != 2:
+            continue
+        libelle, valeur = str(f[0]).strip(), str(f[1]).strip()
+        k = cle_libelle(libelle)
+        case = next((c for c, noms in FAITS_CASES.items() if k in noms), None)
+        if case and case not in sortie["chiffres"]:
+            try:
+                nombre(case, valeur)
+                sortie["chiffres"][case] = valeur
+                continue
+            except ValueError:
+                pass
+        if k in FAITS_PRIX and not sortie["prix"]:
+            sortie["prix"] = valeur
+        elif k in FAITS_ADRESSE and not sortie["adresse"]:
+            sortie["adresse"] = valeur
+        elif k in FAITS_LIEU:
+            lieux.append([libelle, valeur])
+        elif k in FAITS_EQUIPEMENTS and not sortie["equipements"]:
+            sortie["equipements"] = [x.strip() for x in re.split(r"[;,•]", valeur) if x.strip()]
+        else:
+            sortie["details"].append([libelle, valeur])
+    # La commune et le quartier : l'adresse s'ils la font, sinon un détail s'ils n'y sont pas déjà.
+    if not sortie["adresse"] and lieux:
+        sortie["adresse"] = ", ".join(v for _, v in lieux)
+    else:
+        sortie["details"] += [x for x in lieux if cle_libelle(x[1]) not in cle_libelle(sortie["adresse"])]
+    return sortie
 
 
 def anonymiser(fiche: dict, marque: str = "") -> dict:

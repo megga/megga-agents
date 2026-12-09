@@ -40,3 +40,14 @@ test("le bilan dit les photos vraiment posées : une image que pdf-lib ne lit pa
   const lignes = String(r.stderr).split("\n").filter((l) => l.trim());
   assert.deepEqual(JSON.parse(lignes.at(-1)), { photos: 2 });
 });
+
+test("un cinquième chiffre ne se perd pas : il ouvre les détails (10.12.2026)", async () => {
+  const { composerFiche } = await import("../src/pdf.js");
+  const ressources = await import("../modeles/four-seasons-properties/ressources.js");
+  const chiffres = ["Surface habitable", "Chambres", "Salles de bains", "Pièces", "Surface du terrain"].map((libelle, i) => ({ libelle, valeur: String(i + 2) }));
+  const trace = [];
+  await composerFiche({ ...FICHE, chiffres }, [], { version: "anonyme", ressources, trace });
+  const texte = trace.join("\n");
+  assert.ok(texte.includes("Surface du terrain"), texte);
+  assert.ok(trace.indexOf("Surface du terrain") < trace.indexOf("Étage"));
+});

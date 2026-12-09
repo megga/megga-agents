@@ -277,7 +277,8 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
   }
 
   // ── Les détails, sur une page à eux, comme sur le modèle ──────
-  const details = fiche.details || [];
+  // Les chiffres au-delà des quatre de la couverture ne se perdent pas : ils ouvrent les détails (10.12.2026).
+  const details = [...(fiche.chiffres || []).slice(4).map((c) => [c.libelle, c.valeur]), ...(fiche.details || [])];
   if (details.length) {
     nouvellePage();
     for (const [libelle, valeur] of details) {
