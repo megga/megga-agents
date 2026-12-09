@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Construire } from "@/components/clone/premiers-pas/construction";
 import { NOMBRE_INTEGRATIONS } from "@/components/clone/premiers-pas/outils";
+import { Pret } from "@/components/clone/premiers-pas/pret";
 import {
   AVATAR,
   avatarValide,
@@ -452,5 +453,45 @@ describe("l'écran 7, le clone se construit (toile O7-Analyse)", () => {
     expect(dans(h)).not.toContain("<img");
     expect(h).toContain("--socle:110px");
     expect(h).toContain("--socle-t:84px");
+  });
+});
+
+describe("l'écran 8, votre clone est prêt (toile O8-Pret)", () => {
+  const rendre = (p: { prenom: string; nom: string; mascotte: "Nilo" | "Kumo" | null; avatar: string | null }) =>
+    renderToStaticMarkup(createElement(Pret, { utilisateur: "u1", outils: [], pasFini: () => {}, ailleurs: () => {}, entrer: async () => null, ...p }));
+  const IMAGE = "data:image/png;base64,AAAA";
+  /** La vignette : la seule balise span posée au-dessus du titre. */
+  const VIGNETTE = '<span class="grid h-[210px] w-[168px]';
+  /** Ce que la vignette contient. */
+  const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
+
+  it("montre la scène de la mascotte à sa marge, sans vignette", () => {
+    const h = rendre({ prenom: "Camille", nom: "Kumo", mascotte: "Kumo", avatar: null });
+    expect(h).toContain("Camille, voici Kumo, votre clone");
+    expect(h).toContain("--ml:-24px");
+    expect(h).toContain("--mlt:-15px");
+    expect(h).not.toContain(VIGNETTE);
+  });
+
+  it("montre l'image de l'avatar dans sa vignette", () => {
+    const h = rendre({ prenom: "Camille", nom: "Lou", mascotte: null, avatar: IMAGE });
+    expect(h).toContain("Camille, voici Lou, votre clone");
+    expect(dans(h)).toContain(`src="${IMAGE}"`);
+    expect(dans(h)).not.toContain("<svg");
+  });
+
+  it("garde la vignette, grise avec son icône, pour un clone sans mascotte ni image", () => {
+    const h = rendre({ prenom: "", nom: "", mascotte: null, avatar: null });
+    expect(h).toContain("Voici votre clone");
+    expect(h).toContain(VIGNETTE);
+    expect(dans(h)).toContain("text-faint");
+    expect(dans(h)).toContain("<svg");
+    expect(dans(h)).not.toContain("<img");
+  });
+
+  it("éteint « Entrer » tant que les missions ne sont pas lues, à la carte de 16 px de rayon", () => {
+    const h = rendre({ prenom: "Camille", nom: "Nilo", mascotte: "Nilo", avatar: null });
+    expect(h).toContain("rounded-[16px] bg-eleve");
+    expect(h).toMatch(/<button type="button" disabled=""[^>]*focus-visible:outline-ink[^>]*>Entrer<\/button>/);
   });
 });
