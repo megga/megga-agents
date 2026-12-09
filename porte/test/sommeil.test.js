@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { AgentEurope } from "../src/agent.js";
+import { leverEndormi, signalerSommeil } from "../src/releves.js";
 
 // Le sommeil d'un client (06.12.2026) : sans conversation depuis 15 minutes, l'alarme arrête son conteneur en douceur,
 // puis repasse sans le toucher et ne le réveille que pour ce qui est dû.
@@ -101,12 +103,15 @@ test("endormi, l'objet ne touche pas au conteneur et signale qu'il dort, au ryth
   const { a, journal, stock, sql, conteneur, alarme } = objet({ running: false });
   stock.set("activite_le", Date.now() - 3 * 3600_000);
   stock.set("releve_le", Date.now() - 16 * MINUTE);
+  stock.set("arret_doux", true); // arrêté en douceur par l'objet (arreterEnDouceur)
+  const avant = Date.now();
   await a.alarm();
   assert.equal(conteneur.running, false);
   assert.ok(!journal.some((j) => j[0] === "demarrer" || j[0] === "conteneur"));
   const signal = sql.filter(([q]) => q.startsWith("UPDATE etats"));
   assert.equal(signal.length, 1);
   assert.match(signal[0][0], /'\$\.demarre', json\('false'\), '\$\.endormi', json\(\?\)/);
+  assert.ok(signal[0][1][0] >= avant); // l'heure avance : la règle « Agent silencieux » ne se lève pas
   assert.deepEqual(signal[0][1].slice(1), ["true", "[]", 0, "essai"]);
   assert.ok(alarme() - Date.now() > 14 * MINUTE);
 
@@ -189,66 +194,117 @@ test("une clé que le conteneur refuse n'est pas une conversation : le sommeil n
   assert.equal(stock.get("activite_le"), avant);
 });
 
-// « Endormi » n'est écrit que si c'est vrai (relecture du 09.12.2026).
+// « Endormi » n'est écrit que si c'est vrai (relectures du 09.12.2026).
 
-const signaux = (sql) => sql.filter(([q]) => q.startsWith("UPDATE etats"));
+const signaux = (sql) => sql.filter(([q]) => q.startsWith("UPDATE etats SET maj_le"));
+const levees = (sql) => sql.filter(([q]) => q.startsWith("UPDATE etats SET etat = json_set(etat, '$.endormi', json('false'))"));
+const passe = (stock) => stock.set("releve_le", Date.now() - 16 * MINUTE);
 
 test("un arrêt qui n'aboutit pas : rien n'est rangé « endormi », la demande de redémarrage reste, la veille suivante réessaie", async () => {
   const { a, journal, stock, sql, conteneur, alarme } = objet();
   stock.set("activite_le", Date.now() - 16 * MINUTE);
   stock.set("a_redemarrer", true);
+  stock.set("arret_doux", true); // le témoin d'un arrêt d'avant ne survit pas à un nouvel arrêt
   // Ni SIGTERM ni destroy() n'aboutissent : le conteneur reste allumé.
   conteneur.signal = async () => { throw new Error("refusé"); };
   conteneur.destroy = async () => { journal.push(["destroy"]); throw new Error("refusé"); };
-  // Le relevé d'avant l'arrêt échoue ici (le faux conteneur rend « {} ») : rien d'autre que le signal n'écrirait l'état.
   await a.alarm();
   assert.equal(conteneur.running, true);
   assert.ok(journal.some((j) => j[0] === "destroy"));
-  assert.equal(signaux(sql).length, 0);
+  assert.equal(stock.get("arret_doux"), undefined);
   assert.equal(stock.get("a_redemarrer"), true);
   assert.ok(stock.get("alertes").some((x) => x.quoi === "arret" && !x.resolue));
   const t = alarme() - Date.now();
   assert.ok(t > 3 * MINUTE && t <= 4 * MINUTE, `la veille suivante dans ${Math.round(t / 1000)} s`);
-
-  // Même le rythme des relevés passé, un conteneur allumé n'est jamais signalé endormi.
-  stock.set("releve_le", Date.now() - 16 * MINUTE);
-  const { signalerSommeil } = await import("../src/releves.js");
+  // Le rythme des relevés n'y est pour rien (releve_le est retiré après un arrêt qui n'est pas doux) : un conteneur
+  // allumé n'est jamais signalé.
+  assert.equal(stock.get("releve_le"), undefined);
+  assert.equal(signaux(sql).length, 0);
   assert.equal(await signalerSommeil(a), false);
   assert.equal(signaux(sql).length, 0);
 });
 
-test("un arrêt de dernier recours (destroy) : arrêté, mais rangé en panne, pas « endormi », jusqu'à l'acquittement", async () => {
+test("un arrêt de dernier recours (destroy) : arrêté, rangé tout de suite en panne, jamais « endormi »", async () => {
   const { a, journal, stock, sql, conteneur } = objet();
   stock.set("activite_le", Date.now() - 16 * MINUTE);
   conteneur.signal = async () => { throw new Error("refusé"); };
   await a.alarm();
   assert.equal(conteneur.running, false);
   assert.ok(journal.some((j) => j[0] === "destroy"));
-  assert.equal(signaux(sql).length, 0); // le dernier relevé vient d'être essayé
-
-  // Un quart d'heure plus tard, la passe du sommeil : la panne est rangée, endormi est faux.
-  stock.set("releve_le", Date.now() - 16 * MINUTE);
-  await a.alarm();
+  assert.equal(stock.get("arret_doux"), undefined);
+  // Sans attendre le quart d'heure : la panne est rangée, endormi est faux.
   assert.equal(signaux(sql).length, 1);
   const [, endormi, pannes, n24, client] = signaux(sql)[0][1];
   assert.equal(endormi, "false");
   assert.deepEqual(JSON.parse(pannes).map((x) => x.quoi), ["arret"]);
   assert.equal(n24, 1);
   assert.equal(client, "essai");
-  assert.ok(!journal.some((j) => j[0] === "demarrer"));
 
-  // La panne acquittée par une personne : la passe suivante le range endormi.
+  // La panne acquittée par une personne : elle quitte la ligne, mais cet arrêt-là ne devient pas un sommeil.
   await a.acquitter();
-  stock.set("releve_le", Date.now() - 16 * MINUTE);
+  passe(stock);
   await a.alarm();
   assert.equal(signaux(sql).length, 2);
-  assert.deepEqual(signaux(sql)[1][1].slice(1, 3), ["true", "[]"]);
+  assert.deepEqual(signaux(sql)[1][1].slice(1, 3), ["false", "[]"]);
+  assert.ok(!journal.some((j) => j[0] === "demarrer"));
 });
 
-test("l'export du jour rallume le conteneur : il n'est pas signalé endormi, et la veille suivante le rendort", async () => {
+test("un conteneur trouvé arrêté sans que l'objet l'ait arrêté (panne, plateforme) n'est pas rangé « endormi »", async () => {
+  const { a, stock, sql } = objet({ running: false });
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  passe(stock);
+  await a.alarm();
+  assert.equal(signaux(sql).length, 1);
+  assert.equal(signaux(sql)[0][1][1], "false");
+});
+
+test("l'arrêt doux pose le témoin ; au réveil, la ligne ne dit plus « endormi » et le relevé n'attend pas", async () => {
+  const { a, journal, stock, sql, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  await a.alarm();
+  assert.equal(conteneur.running, false);
+  assert.equal(stock.get("arret_doux"), true);
+  passe(stock);
+  await a.alarm();
+  assert.equal(signaux(sql).at(-1)[1][1], "true");
+  assert.equal(levees(sql).length, 0);
+
+  // Un message par l'API réveille le conteneur, hors de l'alarme.
+  await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
+  assert.equal(conteneur.running, true);
+  assert.equal(stock.get("arret_doux"), undefined);
+  assert.equal(levees(sql).length, 1);
+  assert.deepEqual(levees(sql)[0][1], ["essai"]);
+  assert.equal(stock.get("releve_le"), undefined);
+  // Le passage suivant de l'alarme relève tout de suite, sans attendre le quart d'heure posé par le signal.
+  journal.length = 0;
+  await a.alarm();
+  assert.ok(conteneurAppele(journal, "/interne/releve"));
+  // Éveillé, une requête de plus n'écrit rien.
+  await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
+  assert.equal(levees(sql).length, 1);
+});
+
+test("un démarrage pendant l'écriture du signal : la ligne ne reste pas « endormi »", async () => {
+  const { a, stock, sql, conteneur } = objet({ running: false });
+  stock.set("arret_doux", true);
+  passe(stock);
+  const prepare = a.env.ANNUAIRE.prepare;
+  a.env.ANNUAIRE.prepare = (q) => {
+    const p = prepare(q);
+    return { bind: (...v) => { const b = p.bind(...v); return { ...b, run: async () => { if (q.includes("maj_le")) conteneur.running = true; return b.run(); } }; } };
+  };
+  assert.equal(await signalerSommeil(a), true);
+  assert.equal(signaux(sql)[0][1][1], "true");
+  assert.equal(levees(sql).length, 1);
+  assert.ok(sql.indexOf(levees(sql)[0]) > sql.indexOf(signaux(sql)[0]));
+});
+
+test("l'export du jour rallume le conteneur : il n'est pas signalé endormi, et la veille suivante vient dans 4 minutes", async () => {
   const { a, stock, sql, conteneur, alarme } = objet({ running: false });
   stock.set("activite_le", Date.now() - 3 * 3600_000);
-  stock.set("releve_le", Date.now() - 16 * MINUTE);
+  stock.set("arret_doux", true);
+  passe(stock);
   const recopie = a.recopie();
   recopie.active = async () => true;
   a.recopie = () => recopie;
@@ -260,4 +316,77 @@ test("l'export du jour rallume le conteneur : il n'est pas signalé endormi, et 
   assert.equal(signaux(sql).length, 0);
   const t = alarme() - Date.now();
   assert.ok(t > 3 * MINUTE && t <= 4 * MINUTE);
+});
+
+test("le sommeil ne masque pas un relevé en échec : l'heure n'avance pas, l'échec reste", async () => {
+  const { a, stock, sql } = objet({ running: false });
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  stock.set("arret_doux", true);
+  const echec = { depuis: 1, essais: 2, quand: 2, message: "relevé 500" };
+  stock.set("releve_echec", echec);
+  passe(stock);
+  await a.alarm();
+  assert.equal(signaux(sql).length, 1);
+  assert.equal(signaux(sql)[0][1][0], null); // COALESCE(NULL, maj_le) : « Agent silencieux » se lèvera
+  assert.equal(signaux(sql)[0][1][1], "true");
+  assert.deepEqual(stock.get("releve_echec"), echec);
+});
+
+test("l'échec du signal est gardé à part, et le signal suivant qui réussit l'efface", async () => {
+  const { a, stock, sql } = objet({ running: false });
+  stock.set("arret_doux", true);
+  passe(stock);
+  const prepare = a.env.ANNUAIRE.prepare;
+  a.env.ANNUAIRE.prepare = () => { throw new Error("annuaire indisponible"); };
+  assert.equal(await signalerSommeil(a), false);
+  assert.equal(stock.get("releve_echec").sommeil, true);
+  assert.equal(stock.get("releve_echec").message, "annuaire indisponible");
+  a.env.ANNUAIRE.prepare = prepare;
+  passe(stock);
+  const avant = Date.now();
+  assert.equal(await signalerSommeil(a), true);
+  assert.ok(signaux(sql)[0][1][0] >= avant); // l'échec du signal seul ne retient pas l'heure
+  assert.equal(stock.get("releve_echec"), undefined);
+});
+
+test("les deux écritures sur un vrai SQLite : seuls les champs du sommeil changent, pour ce client seul", async () => {
+  const base = new DatabaseSync(":memory:");
+  base.exec("CREATE TABLE etats (client TEXT PRIMARY KEY, etat TEXT NOT NULL, maj_le INTEGER NOT NULL)");
+  const depart = JSON.stringify({ demarre: true, pannes_en_cours: [], pannes_24h: 0, image: { version: "1" }, rappels_en_attente: 2, derniere_activite: 5 });
+  for (const c of ["essai", "autre"]) base.prepare("INSERT INTO etats VALUES (?, ?, 100)").run(c, depart);
+  const ligne = (c) => { const l = base.prepare("SELECT etat, maj_le FROM etats WHERE client = ?").get(c); return { etat: JSON.parse(l.etat), maj_le: l.maj_le }; };
+  const { a, stock } = objet({ running: false });
+  a.env.ANNUAIRE = { prepare: (q) => ({ bind: (...v) => ({ run: async () => base.prepare(q).run(...v) }) }) };
+  stock.set("arret_doux", true);
+  stock.set("alertes", [{ quand: Date.now(), quoi: "webhooks", message: "privé : ne sort pas", resolue: null }]);
+  passe(stock);
+  const avant = Date.now();
+  assert.equal(await signalerSommeil(a), true);
+  let l = ligne("essai");
+  assert.ok(l.maj_le >= avant);
+  assert.equal(l.etat.demarre, false);
+  assert.equal(l.etat.endormi, true);
+  assert.deepEqual(Object.keys(l.etat.pannes_en_cours[0]).sort(), ["quand", "quoi"]);
+  assert.equal(l.etat.pannes_en_cours[0].quoi, "webhooks");
+  assert.equal(l.etat.pannes_24h, 1);
+  assert.deepEqual([l.etat.image, l.etat.rappels_en_attente, l.etat.derniere_activite], [{ version: "1" }, 2, 5]);
+  assert.deepEqual(ligne("autre"), { etat: JSON.parse(depart), maj_le: 100 });
+
+  // Un relevé en échec : l'heure reste, le reste s'écrit.
+  stock.set("releve_echec", { depuis: 1, essais: 1, quand: 1, message: "relevé 500" });
+  stock.delete("arret_doux");
+  passe(stock);
+  const heure = l.maj_le;
+  assert.equal(await signalerSommeil(a), true);
+  l = ligne("essai");
+  assert.equal(l.maj_le, heure);
+  assert.equal(l.etat.endormi, false);
+
+  // La levée au réveil ne touche que « endormi ».
+  base.prepare("UPDATE etats SET etat = json_set(etat, '$.endormi', json('true')) WHERE client = 'essai'").run();
+  assert.equal(await leverEndormi(a), true);
+  l = ligne("essai");
+  assert.equal(l.etat.endormi, false);
+  assert.equal(l.maj_le, heure);
+  assert.deepEqual(ligne("autre"), { etat: JSON.parse(depart), maj_le: 100 });
 });

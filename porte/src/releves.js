@@ -6,8 +6,6 @@
 // de la liste permise (fournisseur, genre du journal, version de l'image) est écarté, quoi qu'envoie le conteneur ; un
 // modèle au nom non permis garde ses jetons sous « inconnu », que les coûts signalent sans tarif.
 
-import { PANNE_ARRET } from "./arret.js";
-
 export const RELEVE_MS = 15 * 60 * 1000;
 // Un an et un mois d'historique, puis les jours les plus anciens s'effacent.
 const JOURS_GARDES = 400;
@@ -181,40 +179,77 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
   }
 }
 
+// Le témoin d'un arrêt doux, dans le stockage de l'objet (agent.js : posé par arreterEnDouceur quand le conteneur est arrêté
+// sans destroy(), retiré avant tout arrêt et avant tout démarrage). Lui seul permet d'écrire « endormi ».
+export const ARRET_DOUX = "arret_doux";
+// L'attente au plus de la levée de « endormi » avant un démarrage : l'annuaire lent ne retarde pas un réveil.
+const LEVEE_MS = 2_000;
+
 /**
  * Endormi (agent.js, endormir), l'objet d'un client ne demande rien au conteneur : au même rythme que les relevés, il
  * signale seulement où il en est, sur la ligne de son état (etats) : l'heure (maj_le, que la règle « Agent silencieux »
  * lit), demarre à faux, ses pannes du moment et endormi. Ses chiffres restent ceux du dernier relevé, pris avant le
  * sommeil ; le premier relevé après le réveil reprend les jours manqués (joursARelire).
  *
- * « Endormi » n'est écrit vrai que si c'est vrai (relecture du 09.12.2026) :
+ * « Endormi » n'est écrit vrai que si c'est vrai (relectures du 09.12.2026) :
  *   - un conteneur allumé (l'arrêt n'a pas abouti, ou l'export du jour vient de le rallumer) n'est pas signalé du tout :
  *     rien n'est écrit, le relevé de la veille suivante dira son état ;
- *   - un arrêt qui n'a pas été doux (SIGTERM refusé ou sans effet, destroy() de dernier recours : src/arret.js) laisse
- *     une panne « arret » que seule une personne acquitte. Tant qu'elle est en cours, endormi est écrit faux, et la panne
- *     est rangée avec les autres (pannes_en_cours) : la console montre le client en panne, pas au repos.
- * Un objet sans ligne d'état (jamais relevé) n'en crée pas : il reste silencieux, ce qui est vrai. Rien n'est levé ; un
- * échec est gardé comme celui d'un relevé.
+ *   - il faut le témoin d'un arrêt doux (ARRET_DOUX). Après un destroy() de dernier recours, ou pour un conteneur trouvé
+ *     arrêté sans que l'objet l'ait arrêté (une panne, la plateforme), endormi est écrit faux ; la panne « arret », rangée
+ *     avec les autres (pannes_en_cours), montre le client en panne dans la console, pas au repos ;
+ *   - un démarrage survenu pendant les attentes de l'écriture la reprend (leverEndormi).
+ * Le sommeil ne masque pas non plus un relevé en échec : tant que le dernier relevé a échoué, l'heure (maj_le) n'avance
+ * pas, et la règle « Agent silencieux » se lève comme pour un client éveillé. Seul un relevé réussi efface cet échec.
+ * Un objet sans ligne d'état (jamais relevé) n'en crée pas : il reste silencieux, ce qui est vrai. Rien n'est levé ; l'échec
+ * du signal lui-même est gardé comme celui d'un relevé, marqué « sommeil », et le signal suivant qui réussit l'efface.
  */
 export async function signalerSommeil(objetClient, maintenant = Date.now()) {
   const stock = objetClient.ctx.storage;
-  if (objetClient.ctx.container?.running) return false;
+  const allume = () => Boolean(objetClient.ctx.container?.running);
+  if (allume()) return false;
   if (maintenant - ((await stock.get("releve_le")) ?? 0) < RELEVE_MS) return false;
   const client = await objetClient.nom().catch(() => undefined);
   if (!client || !objetClient.env.ANNUAIRE) return false;
   await stock.put("releve_le", maintenant);
+  const echec = (await stock.get("releve_echec").catch(() => null)) ?? null;
+  const releveEnEchec = Boolean(echec) && !echec.sommeil;
   try {
     const pannes = pannesRangees(await objetClient.etat(), maintenant);
-    const endormi = !pannes.pannes_en_cours.some((p) => p.quoi === PANNE_ARRET);
+    const doux = (await stock.get(ARRET_DOUX)) === true;
     await objetClient.env.ANNUAIRE.prepare(
-      "UPDATE etats SET maj_le = ?, etat = json_set(etat, '$.demarre', json('false'), '$.endormi', json(?), " +
+      "UPDATE etats SET maj_le = COALESCE(?, maj_le), etat = json_set(etat, '$.demarre', json('false'), '$.endormi', json(?), " +
         "'$.pannes_en_cours', json(?), '$.pannes_24h', ?) WHERE client = ?",
-    ).bind(maintenant, endormi ? "true" : "false", JSON.stringify(pannes.pannes_en_cours), pannes.pannes_24h, client).run();
-    await stock.delete("releve_echec");
+    ).bind(releveEnEchec ? null : maintenant, doux ? "true" : "false", JSON.stringify(pannes.pannes_en_cours), pannes.pannes_24h, client).run();
+    // Un démarrage pendant ces attentes (une requête arrive, la plateforme la délivre) : la ligne ne reste pas « endormi ».
+    if (doux && (allume() || (await stock.get(ARRET_DOUX)) !== true)) await leverEndormi(objetClient);
+    if (echec?.sommeil) await stock.delete("releve_echec");
     return true;
   } catch (e) {
-    const avant = (await stock.get("releve_echec").catch(() => null)) ?? { depuis: maintenant, essais: 0 };
-    await stock.put("releve_echec", { depuis: avant.depuis, essais: avant.essais + 1, quand: maintenant, message: String(e?.message ?? e).slice(0, 200) }).catch(() => {});
+    if (!releveEnEchec) {
+      const avant = echec ?? { depuis: maintenant, essais: 0 };
+      await stock.put("releve_echec", { depuis: avant.depuis, essais: avant.essais + 1, quand: maintenant, message: String(e?.message ?? e).slice(0, 200), sommeil: true }).catch(() => {});
+    }
+    return false;
+  }
+}
+
+/**
+ * Avant un démarrage du conteneur (agent.js, leverSommeil) : la ligne d'état ne dit plus « endormi », et le prochain
+ * passage de l'alarme fait un relevé sans attendre le quart d'heure. Rien n'est levé, et l'attente est bornée : le réveil
+ * d'un client ne dépend jamais de l'annuaire. Une écriture perdue est reprise par ce premier relevé, qui remplace l'état.
+ */
+export async function leverEndormi(objetClient) {
+  try {
+    await objetClient.ctx.storage.delete("releve_le");
+    const client = await objetClient.nom().catch(() => undefined);
+    if (!client || !objetClient.env.ANNUAIRE) return false;
+    let minuteur;
+    const ecrit = objetClient.env.ANNUAIRE.prepare("UPDATE etats SET etat = json_set(etat, '$.endormi', json('false')) WHERE client = ?").bind(client).run()
+      .then(() => true, () => false);
+    const fait = await Promise.race([ecrit, new Promise((r) => (minuteur = setTimeout(() => r(false), LEVEE_MS)))]);
+    clearTimeout(minuteur);
+    return fait;
+  } catch {
     return false;
   }
 }

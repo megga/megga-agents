@@ -14,7 +14,7 @@ import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
 import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
-import { releverAtelierSiDu, releverSiDu, signalerSommeil } from "./releves.js";
+import { ARRET_DOUX, leverEndormi, releverAtelierSiDu, releverSiDu, signalerSommeil } from "./releves.js";
 
 // Le port du conteneur et le chemin de sa santé se lisent sur la classe (Conteneur.port, Conteneur.cheminSante) : le noyau
 // écoute sur 8080 et répond sur /sante ; la console de MEGGA, qui hérite de Conteneur dans son propre Worker, a les siens
@@ -424,11 +424,16 @@ export class Conteneur extends DurableObject {
    */
   arreterEnDouceur(raison) {
     this.arret ??= (async () => {
-      const r = await arreterEnDouceur(this.ctx.container, {
+      const c = this.ctx.container;
+      // Le témoin d'un arrêt doux (releves.js, ARRET_DOUX) : retiré avant tout arrêt, posé seulement quand le conteneur est
+      // arrêté sans destroy(). Une écriture manquée ne peut donc que le laisser absent, jamais vrai à tort.
+      if (c?.running) await this.ctx.storage.delete(ARRET_DOUX);
+      const r = await arreterEnDouceur(c, {
         vider: () => this.vider(),
         attenteMs: ARRET_DOUX_MS,
         alerter: (quoi, m) => this.noterAlerte(quoi, `${raison} : ${m}`),
       });
+      if (r.tournait && r.doux === true && !c.running) await this.ctx.storage.put(ARRET_DOUX, true).catch(() => {});
       if (r.tournait && (await this.recopie().active())) await this.recopie().retirerBail();
       return r;
     })().finally(() => (this.arret = undefined));
@@ -567,9 +572,20 @@ export class Conteneur extends DurableObject {
   pret() {
     this.demarrage ??= (async () => {
       if (this.arret) await this.arret; // un arrêt doux en cours va au bout avant tout redémarrage
+      if (!this.ctx.container?.running) await this.leverSommeil();
       await this.demarrer();
     })().finally(() => (this.demarrage = undefined));
     return this.demarrage;
+  }
+
+  /**
+   * Avant tout démarrage du conteneur (pret, une restauration, une migration) : l'arrêt doux d'avant ne vaut plus pour
+   * ce qui va tourner. L'objet d'un client lève en plus « endormi » sur sa ligne d'état (AgentClient).
+   */
+  async leverSommeil() {
+    if ((await this.ctx.storage.get(ARRET_DOUX)) === undefined) return false;
+    await this.ctx.storage.delete(ARRET_DOUX);
+    return true;
   }
 
   async demarrer() {
@@ -793,8 +809,16 @@ class AgentClient extends Conteneur {
     return { ...o, etape: "service" };
   }
 
+  /** Le témoin retiré, la ligne d'état du client ne dit plus « endormi » (releves.js, leverEndormi : borné, ne lève rien). */
+  async leverSommeil() {
+    if (!(await super.leverSommeil())) return false;
+    await leverEndormi(this);
+    return true;
+  }
+
   /** Le service « restauration » : un conteneur sans secret ni configuration, avec la réserve et l'entrée des exports. */
   async demarrerRestauration(c) {
+    await this.leverSommeil();
     const identifiant = await this.nomConnu();
     const r = this.recopie();
     const { famille, juridiction } = this.constructor;
@@ -982,6 +1006,7 @@ class AgentClient extends Conteneur {
    * cellule (la copie la lit en lecture seule ; le retour y écrit). Jamais l'entrée des exports.
    */
   async demarrerMigration(c) {
+    await this.leverSommeil();
     const identifiant = await this.nomConnu();
     const r = this.recopie();
     const m = (await r.charger()).migration;
@@ -1834,6 +1859,8 @@ class AgentClient extends Conteneur {
       await releverSiDu(this, c.getTcpPort(this.constructor.port), await this.jeton(), maintenant);
       const arret = await this.arreterEnDouceur("sommeil");
       console.log(JSON.stringify({ evt: "sommeil", objet: this.ctx.id.toString(), doux: arret?.doux ?? null }));
+      // Un arrêt de dernier recours est rangé tout de suite (sa panne, endormi à faux), sans attendre le quart d'heure.
+      if (arret?.tournait && arret.doux !== true) await stock.delete("releve_le");
     }
     // Un redémarrage demandé (une configuration nouvelle) est fait dès que le conteneur est arrêté : le prochain démarrage
     // la prend. Encore allumé (ni SIGTERM ni destroy() n'ont abouti), la demande reste, et la veille suivante réessaie.
@@ -1845,8 +1872,8 @@ class AgentClient extends Conteneur {
     } else if ((await this.recopie().charger()).abandonnees?.length) {
       await this.purgerLignees(maintenant).catch(() => null);
     }
-    // Rien n'est signalé pour un conteneur allumé (l'arrêt n'a pas abouti, ou l'export vient de le rallumer), et un arrêt
-    // qui n'a pas été doux n'est pas rangé « endormi » (releves.js, signalerSommeil).
+    // Rien n'est signalé pour un conteneur allumé (l'arrêt n'a pas abouti, ou l'export vient de le rallumer), et sans le
+    // témoin d'un arrêt doux il n'est pas rangé « endormi » (releves.js, signalerSommeil).
     await signalerSommeil(this, maintenant);
     // Encore allumé, il est rendormi à la veille suivante ; endormi, l'objet repasse plus tard, ou au rappel.
     let suivante = maintenant + (c?.running ? VEILLE_MS : PASSE_SOMMEIL_MS);
