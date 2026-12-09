@@ -14,7 +14,7 @@ import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
 import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
-import { ARRET_DOUX, leverEndormi, releverAtelierSiDu, releverSiDu, signalerSommeil } from "./releves.js";
+import { SOMMEIL_DOUX, leverEndormi, releverAtelierSiDu, releverSiDu, signalerSommeil } from "./releves.js";
 
 // Le port du conteneur et le chemin de sa santé se lisent sur la classe (Conteneur.port, Conteneur.cheminSante) : le noyau
 // écoute sur 8080 et répond sur /sante ; la console de MEGGA, qui hérite de Conteneur dans son propre Worker, a les siens
@@ -425,15 +425,18 @@ export class Conteneur extends DurableObject {
   arreterEnDouceur(raison) {
     this.arret ??= (async () => {
       const c = this.ctx.container;
-      // Le témoin d'un arrêt doux (releves.js, ARRET_DOUX) : retiré avant tout arrêt, posé seulement quand le conteneur est
-      // arrêté sans destroy(). Une écriture manquée ne peut donc que le laisser absent, jamais vrai à tort.
-      if (c?.running) await this.ctx.storage.delete(ARRET_DOUX);
+      // Le témoin d'un sommeil doux (releves.js, SOMMEIL_DOUX) : retiré avant tout arrêt, posé seulement quand l'arrêt du
+      // sommeil laisse le conteneur arrêté sans destroy(). Une écriture manquée ne peut donc que le laisser absent, jamais
+      // vrai à tort ; si le retrait échoue, il n'est pas reposé.
+      const retire = !c?.running || (await this.ctx.storage.delete(SOMMEIL_DOUX).then(() => true, () => false));
       const r = await arreterEnDouceur(c, {
         vider: () => this.vider(),
         attenteMs: ARRET_DOUX_MS,
         alerter: (quoi, m) => this.noterAlerte(quoi, `${raison} : ${m}`),
       });
-      if (r.tournait && r.doux === true && !c.running) await this.ctx.storage.put(ARRET_DOUX, true).catch(() => {});
+      // Arrêté ou non, lu au retour de l'arrêt : une requête peut relancer le conteneur juste après.
+      if (r.tournait) r.arrete = !c.running;
+      if (retire && raison === "sommeil" && r.doux === true && r.arrete) await this.ctx.storage.put(SOMMEIL_DOUX, true).catch(() => {});
       if (r.tournait && (await this.recopie().active())) await this.recopie().retirerBail();
       return r;
     })().finally(() => (this.arret = undefined));
@@ -572,19 +575,18 @@ export class Conteneur extends DurableObject {
   pret() {
     this.demarrage ??= (async () => {
       if (this.arret) await this.arret; // un arrêt doux en cours va au bout avant tout redémarrage
-      if (!this.ctx.container?.running) await this.leverSommeil();
       await this.demarrer();
     })().finally(() => (this.demarrage = undefined));
     return this.demarrage;
   }
 
   /**
-   * Avant tout démarrage du conteneur (pret, une restauration, une migration) : l'arrêt doux d'avant ne vaut plus pour
-   * ce qui va tourner. L'objet d'un client lève en plus « endormi » sur sa ligne d'état (AgentClient).
+   * Avant tout démarrage du conteneur (lancerConteneur, une restauration, une migration) : le sommeil d'avant ne vaut
+   * plus pour ce qui va tourner. L'objet d'un client lève en plus « endormi » sur sa ligne d'état (AgentClient).
    */
   async leverSommeil() {
-    if ((await this.ctx.storage.get(ARRET_DOUX)) === undefined) return false;
-    await this.ctx.storage.delete(ARRET_DOUX);
+    if ((await this.ctx.storage.get(SOMMEIL_DOUX)) === undefined) return false;
+    await this.ctx.storage.delete(SOMMEIL_DOUX);
     return true;
   }
 
@@ -668,6 +670,8 @@ export class Conteneur extends DurableObject {
     // Le commit déployé (wrangler deploy --tag), quand l'image construite par Cloudflare ne le connaît pas.
     const revision = this.env.VERSION_PORTE?.tag;
     if (revision) env.MEGGA_REVISION = revision;
+    // Le seul passage de tout démarrage du service, relance comprise (demarrer) : le témoin du sommeil est levé ici.
+    await this.leverSommeil();
     if (await this.recopie().active()) await this.demarrerRecopie(c, env);
     else {
       if (await this.gel()) throw new Error("cellule gelée"); // posé pendant les attentes ci-dessus
@@ -809,10 +813,16 @@ class AgentClient extends Conteneur {
     return { ...o, etape: "service" };
   }
 
-  /** Le témoin retiré, la ligne d'état du client ne dit plus « endormi » (releves.js, leverEndormi : borné, ne lève rien). */
+  /**
+   * Le témoin retiré, la ligne d'état du client ne dit plus « endormi », et le prochain passage de l'alarme fait un relevé
+   * sans attendre le quart d'heure. L'écriture dans l'annuaire (releves.js, leverEndormi, qui ne lève rien) n'est pas
+   * attendue : le réveil d'un client ne dépend jamais de l'annuaire. Perdue, ce premier relevé la reprend.
+   */
   async leverSommeil() {
     if (!(await super.leverSommeil())) return false;
-    await leverEndormi(this);
+    await this.ctx.storage.delete("releve_le").catch(() => {});
+    this.levee = leverEndormi(this);
+    this.ctx.waitUntil?.(this.levee);
     return true;
   }
 
@@ -1385,6 +1395,9 @@ class AgentClient extends Conteneur {
       // L'API et le site : la porte ne vérifie que la forme de la clé (index.js, messageApi et messageSite), le conteneur
       // juge la clé elle-même. Une clé refusée n'est donc pas une conversation et ne repousse pas le sommeil : sinon
       // n'importe qui, avec une clé bien formée et inventée, garderait le conteneur d'un client allumé en continu.
+      // Un conteneur que cette requête réveille a sa veille tout de suite, comme par un webhook : le relevé et, sans
+      // conversation, le retour au sommeil n'attendent pas la passe du quart d'heure. La requête n'échoue jamais pour elle.
+      if (!this.ctx.container?.running) await this.veiller().catch(() => {});
       const reponse = await super.fetch(requete);
       if (reponse.status !== 401 && reponse.status !== 403) await this.ctx.storage.put("activite_le", Date.now());
       return reponse;
@@ -1846,25 +1859,32 @@ class AgentClient extends Conteneur {
       return false;
     }
     if (maintenant - activite < SOMMEIL_MS) return false;
-    if (((await stock.get("webhooks")) ?? []).length) return false;
+    // Les webhooks gardés, ceux d'un gel compris (rejoués au dégel par l'alarme, qui passe par ici).
+    if (await this.webhooksGardes()) return false;
     const rappel = (await stock.get("prochain_rappel")) ?? null;
     if (rappel !== null && rappel <= maintenant + 1000) {
       await stock.put("activite_le", maintenant);
       return false;
     }
+    // Une requête est en train de réveiller le conteneur (une à deux minutes à froid, et son heure n'est notée qu'à la
+    // réponse) : il n'est pas arrêté sous elle. La veille suit, et le rendort plus tard s'il n'y a pas eu de conversation.
+    if (this.demarrage) return false;
     const c = this.ctx.container;
+    let arret = null;
     if (c?.running) {
       // Le dernier relevé d'abord : les chiffres du jour sont complets dans l'annuaire pendant le sommeil.
       await stock.delete("releve_le");
       await releverSiDu(this, c.getTcpPort(this.constructor.port), await this.jeton(), maintenant);
-      const arret = await this.arreterEnDouceur("sommeil");
+      arret = await this.arreterEnDouceur("sommeil");
       console.log(JSON.stringify({ evt: "sommeil", objet: this.ctx.id.toString(), doux: arret?.doux ?? null }));
-      // Un arrêt de dernier recours est rangé tout de suite (sa panne, endormi à faux), sans attendre le quart d'heure.
-      if (arret?.tournait && arret.doux !== true) await stock.delete("releve_le");
+      // L'arrêt est rangé tout de suite, sans attendre le quart d'heure : la ligne ne dit plus « démarré », et un arrêt de
+      // dernier recours y porte sa panne.
+      if (arret?.tournait) await stock.delete("releve_le");
     }
-    // Un redémarrage demandé (une configuration nouvelle) est fait dès que le conteneur est arrêté : le prochain démarrage
-    // la prend. Encore allumé (ni SIGTERM ni destroy() n'ont abouti), la demande reste, et la veille suivante réessaie.
-    if (!c?.running) await stock.delete("a_redemarrer");
+    // Un redémarrage demandé (une configuration nouvelle) est fait dès que le conteneur a été arrêté : le prochain
+    // démarrage la prend. Encore allumé au retour de l'arrêt (ni SIGTERM ni destroy() n'ont abouti), la demande reste, et
+    // la veille suivante réessaie.
+    if (arret?.arrete !== false) await stock.delete("a_redemarrer");
     if (await this.recopie().active()) {
       await this.exporterSiDu(maintenant).catch(() => null);
       await this.purgerLignees(maintenant).catch(() => null);
@@ -1873,7 +1893,7 @@ class AgentClient extends Conteneur {
       await this.purgerLignees(maintenant).catch(() => null);
     }
     // Rien n'est signalé pour un conteneur allumé (l'arrêt n'a pas abouti, ou l'export vient de le rallumer), et sans le
-    // témoin d'un arrêt doux il n'est pas rangé « endormi » (releves.js, signalerSommeil).
+    // témoin d'un sommeil doux il n'est pas rangé « endormi » (releves.js, signalerSommeil).
     await signalerSommeil(this, maintenant);
     // Encore allumé, il est rendormi à la veille suivante ; endormi, l'objet repasse plus tard, ou au rappel.
     let suivante = maintenant + (c?.running ? VEILLE_MS : PASSE_SOMMEIL_MS);
