@@ -120,7 +120,7 @@ const FIN = String.raw`(?![A-Za-z0-9_-])`;
 const suite = (signes: string, n: number) => String.raw`(?=${signes}{0,64}?(?:[A-Za-z]\d|\d[A-Za-z]))${signes}{${n}}`;
 const cle = (corps: string, drapeaux = "", debut = DEBUT) => new RegExp(debut + corps, drapeaux);
 
-/** Reprises par l'instance, qui retire aussi ces clés d'un message (src/titulaire/secrets.ts, par `trouveCle`). */
+/** Reprises par l'instance, qui retire aussi ces clés d'un message (commun/secrets.ts, par `trouveCle`). */
 export const MOTIFS_CLES: readonly RegExp[] = [
   // Clés à préfixe « sk- », suivi ou non d'un second préfixe.
   cle(String.raw`sk-${suite("[A-Za-z0-9_-]", 20)}`),

@@ -168,7 +168,7 @@ SPECIFIQUE = {
 - La preuve d'identité : session de 3 heures ; `forteLe` (clé d'accès ou application), `courrielLe` (code par e-mail, comptes sans clé ni application), `preuveLe` ; moins de 10 minutes pour un geste au plancher (payer, signer, supprimer) ou sur les facteurs ; cinq mauvais codes ferment la session. Tout est décrit dans `console/README.md`.
 - Toute modification sensible du compte (nom, e-mail, mot de passe, clés d'accès, double authentification, codes de secours) passe d'abord par « Confirmez votre identité » ; changer d'e-mail demande un code à l'ancienne et à la nouvelle adresse, puis une alerte à l'ancienne ; changer de mot de passe demande aussi l'actuel.
 - Les appareils connectés montrent leur ville, jamais l'adresse IP, et la ville s'efface avec la session.
-- Le clone : sas de pseudonymisation qui échoue fermé, aucun nom ni e-mail ni IBAN en clair vers un modèle extérieur, un mail piégé ne fait rien partir, secrets remplacés avant tout (`clone/src/titulaire/secrets.ts`), sorties bornées (`bornes.ts`).
+- Le clone : sas de pseudonymisation qui échoue fermé, aucun nom ni e-mail ni IBAN en clair vers un modèle extérieur, un mail piégé ne fait rien partir, secrets remplacés avant tout (`clone/commun/secrets.ts`), sorties bornées (`bornes.ts`).
 - Les essais de sécurité existants : `clone/test/securite.test.ts`. Les relevés et essais de sécurité privés ne passent jamais dans megga-agents, ni le code ni les résultats.
 - Pour un écran de sécurité, compare aux pratiques publiques (OWASP, Google, Apple, Microsoft, GitHub) et cite tes sources.
 """,
