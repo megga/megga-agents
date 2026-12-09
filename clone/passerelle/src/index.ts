@@ -8,7 +8,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { Bloc, Classe, Connu, DemandeDescription, Message, Montee, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
+import type { Bloc, Classe, Connu, DemandeDescription, Message, Montee, OutilDef, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
 import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
@@ -105,6 +105,39 @@ function versGoogle(fil: ContenuGoogle[], ajouts: Anthropic.Beta.Messages.BetaMe
   }
 }
 
+/** Les clés d'un schéma d'outil qui portent un texte libre : la description d'un champ, son titre. */
+const CLES_TEXTE = new Set(["description", "title"]);
+
+/**
+ * Les descriptions d'un outil (V1) : la sienne, et celles des champs de son schéma, à toute profondeur. Elles sont du texte
+ * comme les consignes (une description d'outil tiers vient de son serveur) : classées, lues par le détecteur, pseudonymisées
+ * et contrôlées avant la sortie. Le nom de l'outil, les clés et les listes de valeurs du schéma n'en sont pas : ils restent
+ * tels quels, le modèle les rend dans ses appels.
+ */
+function descriptionsOutil(o: OutilDef): string[] {
+  const l = [o.description];
+  const voir = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(voir);
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) {
+        if (CLES_TEXTE.has(k) && typeof x === "string") l.push(x);
+        else voir(x);
+      }
+  };
+  voir(o.schema);
+  return l.filter((t) => t.trim());
+}
+
+/** Un outil dont chaque description est passée par `f`, le reste gardé à l'identique. */
+function outilTransforme(o: OutilDef, f: (s: string) => string): OutilDef {
+  const refaire = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(refaire);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, CLES_TEXTE.has(k) && typeof x === "string" ? f(x) : refaire(x)]));
+    return v;
+  };
+  return { nom: o.nom, description: f(o.description), schema: refaire(o.schema) as Record<string, unknown> };
+}
+
 const textes = (m: Message[]) => m.flatMap((x) => x.blocs.map((b) => (b.type === "texte" ? b.texte : b.type === "resultat" ? b.contenu : JSON.stringify(b.entree))));
 
 export class Passerelle extends WorkerEntrypoint<Env> {
@@ -120,7 +153,15 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     const systemeLibre = decoupe.filter((m) => !m.fixe).map((m) => m.texte).join("\n");
 
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
+    // Les descriptions des outils offerts aussi (V1), sur leurs formats seulement : le vocabulaire y nomme un champ
+    // (« password »), il ne dit rien de personne.
+    const descriptions = req.outils.map((o) => descriptionsOutil(o).join("\n"));
     const c = classer([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], true, req.sensibles);
+    const cd = classer(descriptions, true, [], true);
+    if (cd.classe === "A") {
+      c.classe = "A";
+      c.raisons = [...new Set([...c.raisons, ...cd.raisons])];
+    }
     if (RANG[c.classe] > RANG[fil.classe]) fil.classe = c.classe;
 
     // 2. La route. Une tâche passée par les modèles maison y reste : son fil contient des données en clair.
@@ -135,19 +176,22 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     let systemeSortant = "";
     let variableSortant = "";
     let ajouts: Anthropic.Beta.Messages.BetaMessageParam[] = [];
+    // Les outils tels qu'ils partent chez le fournisseur extérieur : leurs descriptions pseudonymisées (V1).
+    let outilsSortants: OutilDef[] = req.outils;
     // Ce que coûte le détecteur d'entités, ajouté au coût de l'appel.
     let coutDetection = 0;
     const PRIX_DETECTION = lirePrix(this.env.PRIX_MAISON_PETIT);
 
     if (route === "exterieur" && this.env.DETECTEUR !== "0") {
       // 2 bis. Le détecteur d'entités maison, sur tous les textes que la tâche ne lui a pas encore montrés : les consignes
-      // (un style ou un fait peut porter un prénom en minuscules), le dossier du tour et les messages. Chaque texte est lu en
+      // (un style ou un fait peut porter un prénom en minuscules), le dossier du tour, les messages et les descriptions des
+      // outils, une par outil (V1). Chaque texte est lu en
       // entier, par morceaux. Trop long, indisponible ou au plafond : la tâche reste sur les modèles maison (le sas échoue
       // fermé).
       fil.detectes ??= [];
       fil.lus ??= [];
       const aLire: string[] = [];
-      for (const t of [systemeLibre, req.variable ?? "", ...textes(req.nouveaux)]) {
+      for (const t of [systemeLibre, req.variable ?? "", ...textes(req.nouveaux), ...descriptions]) {
         if (!t.trim()) continue;
         const e = await empreinte(t);
         if (!fil.lus.includes(e)) {
@@ -182,8 +226,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (route === "exterieur") {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
       // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1) n'est pas un nom.
-      const p = (s: string, consignes = false) => {
-        const r = pseudonymiser(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES);
+      const p = (s: string, consignes = false, noms = true) => {
+        const r = pseudonymiser(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES, noms);
         masques += r.masques;
         return r.texte;
       };
@@ -207,10 +251,18 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             : { type: "text" as const, text: b.type === "texte" ? p(b.texte) : p(JSON.stringify(b.entree)) },
         ),
       }));
-      // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A.
+      // Les descriptions d'outils (V1) : les valeurs connues, celles du détecteur, les formats et les valeurs déjà masquées
+      // dans la tâche, sans les règles sur les noms propres. Les descriptions de MEGGA nomment des produits (« Invoice
+      // Ninja ») que ces règles prendraient pour des personnes ; un nom dans la description d'un outil tiers est trouvé par
+      // le détecteur, qui les lit toutes. Après les messages : un nom qu'ils ont fait masquer l'est ici aussi.
+      outilsSortants = req.outils.map((o) => outilTransforme(o, (x) => p(x, false, false)));
+      // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A. Les descriptions des
+      // outils en sont (V1) ; leurs noms et les listes de valeurs de leurs schémas non : un nom de service (« notion ») que
+      // le détecteur a pris pour une organisation y ferait une fausse fuite à chaque tour.
       const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
-      const fuiteTrouvee = fuite(sortant, fil.table, connus);
-      if (fuiteTrouvee || contientA(sortant)) {
+      const sortantOutils = JSON.stringify(outilsSortants.map(descriptionsOutil));
+      const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
+      if (fuiteTrouvee || contientA(sortant) || contientA(sortantOutils, true)) {
         route = "maison";
         motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
       }
@@ -253,7 +305,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     const gratuit = req.gratuit === true;
     // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel). Le modèle léger, sur une
     // requête qui peut passer le seuil, est réservé au prix long.
-    const caracteres = JSON.stringify([systemeSortant, variableSortant, fournisseur === "google" ? (fil.google ?? []) : fil.natif, ajouts, req.outils]).length;
+    const caracteres = JSON.stringify([systemeSortant, variableSortant, fournisseur === "google" ? (fil.google ?? []) : fil.natif, ajouts, outilsSortants]).length;
     const maximum = (p: Palier) => coutMaximal(prixDe(p, Math.ceil(caracteres / 2) > SEUIL_LONG), caracteres, 16_000);
     if (route === "exterieur") {
       reserve = await reserverSur(this.env, fournisseur, maximum(palier), gratuit);
@@ -291,8 +343,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const appeler = async (p: Palier): Promise<Sortie> => {
           const s: Sortie =
             fournisseur === "google"
-              ? await appelerGoogle(this.env, p, systemeTour, fil.google ?? [], req.outils, moteur.reflexion[p], fil.appelsGoogle ?? tableAppels())
-              : await appelerExterieur(this.env, p, systemeTour, fil.natif, req.outils, moteur.reflexion[p]);
+              ? await appelerGoogle(this.env, p, systemeTour, fil.google ?? [], outilsSortants, moteur.reflexion[p], fil.appelsGoogle ?? tableAppels())
+              : await appelerExterieur(this.env, p, systemeTour, fil.natif, outilsSortants, moteur.reflexion[p]);
           const reel = cout(prixDe(p, s.long), s.usage);
           // La dépense du jour de MEGGA compte le pire ; le coût rendu à l'instance reste celui de l'usage (zéro).
           paye = s.facturationIncertaine ? Math.max(reel, maximum(p)) : reel;

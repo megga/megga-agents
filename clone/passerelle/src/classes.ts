@@ -236,18 +236,26 @@ export interface Classement {
 }
 
 /**
- * La classe d'un ensemble de textes. `personnel` : ces textes viennent de la vie du titulaire (toujours vrai pour
- * une requête de l'instance), donc au moins B.
+ * Les détecteurs d'un texte qui décrit un outil (V1) : les formats seulement. Le vocabulaire (« password », « therapy »)
+ * dit de quoi parle un texte écrit sur quelqu'un ; dans une description d'outil, il nomme un champ (« the customer's
+ * password ») et ne porte aucune donnée.
  */
-export function classer(textes: string[], personnel: boolean, sensibles: string[] = []): Classement {
+const DETECTEURS_FORMATS = DETECTEURS.filter((d) => d.raison !== "vocabulaire");
+
+/**
+ * La classe d'un ensemble de textes. `personnel` : ces textes viennent de la vie du titulaire (toujours vrai pour
+ * une requête de l'instance), donc au moins B. `formats` : les formats seulement, sans le vocabulaire (les descriptions
+ * d'outils, V1).
+ */
+export function classer(textes: string[], personnel: boolean, sensibles: string[] = [], formats = false): Classement {
   const raisons = new Set<string>();
   if (sensibles.length) raisons.add("marque-sensible");
-  for (const t of textes) for (const d of DETECTEURS) if (d.trouve(t)) raisons.add(d.raison);
+  for (const t of textes) for (const d of formats ? DETECTEURS_FORMATS : DETECTEURS) if (d.trouve(t)) raisons.add(d.raison);
   if (raisons.size) return { classe: "A", raisons: [...raisons] };
   return { classe: personnel ? "B" : "C", raisons: [] };
 }
 
-/** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? */
-export function contientA(texte: string): boolean {
-  return DETECTEURS.some((d) => d.trouve(texte));
+/** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? `formats` : comme classer. */
+export function contientA(texte: string, formats = false): boolean {
+  return (formats ? DETECTEURS_FORMATS : DETECTEURS).some((d) => d.trouve(texte));
 }
