@@ -60,6 +60,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [26-paiement.md](26-paiement.md) | le paiement du clone (lot 3 de l'audit) : la grille, l'essai, Stripe en test puis en réel, le clone qui attend, le paiement refusé, la résiliation, le contrat de `/paiement` pour la console, la mise en route |
 | [27-applications-a-cle.md](27-applications-a-cle.md) | les applications à clé d'API (sous-lot 26.4) : la clé chiffrée du titulaire, le Worker d'applications par famille, le même sas, les licences, le démarrage mesuré |
 | [28-restauration.md](28-restauration.md) | ramener un clone à un instant donné (plan F2) : la route d'administration fermée par défaut, la procédure, ce qu'un retour fait revenir ou disparaître, ce qui a été mesuré et ce qui manque |
+| [29-appels-en-credits.md](29-appels-en-credits.md) | les minutes d'appel en crédits : quatre zones par pays (8, 16, 32, 64 crédits la minute), la réserve à l'ouverture, le débit à la fin, la grille des 113 pays ([29-appels-pays.csv](29-appels-pays.csv)) |
 
 ## Les principes qui ne bougent pas
 
