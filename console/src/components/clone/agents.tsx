@@ -36,7 +36,8 @@ type Contexte = {
 
 const DEPART: Depart = { bw: 160, bh: 48, by: 12 };
 const rien = async () => ({ ok: false as const, erreur: TC.erreurGenerale });
-const AgentsContexte = createContext<Contexte>({
+/** Exporté pour les essais d'un écran qui lit les agents (Utilisation) : ailleurs, `FournirAgents` et `useAgents`. */
+export const AgentsContexte = createContext<Contexte>({
   agents: null,
   relire: async () => {},
   versions: {},

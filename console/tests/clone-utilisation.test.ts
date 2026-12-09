@@ -5,12 +5,17 @@ import { describe, expect, it } from "vitest";
 import { EcranUtilisation } from "@/app/clone/(logiciel)/utilisation/ecran";
 import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, joursDe, LOGOS, MAX_COULEURS, minutesRendues, nb, numeroAgent, utilisationDe, vueDe } from "@/lib/clone-utilisation";
 import { prix } from "@/lib/clone-paiement";
+import { AgentsContexte } from "@/components/clone/agents";
+import { type AgentVu, COULEUR_CLONE } from "@/lib/clone-agents";
 import { TC } from "@/lib/textes-clone";
 
 // La page Utilisation (docs/clone-agent/25) : ce que la porte rend (GET /utilisation) relu champ par champ, les jours de la
 // période, les dates et les nombres à la française, le partage des couleurs (au-delà de sept, « Autres »), et l'écran.
 
 const U = TC.utilisation;
+/** Un contexte d'agents sans gestes, pour rendre l'écran avec sa liste. */
+const rien = async () => ({ ok: false as const, erreur: "" });
+const AGENTS_VIDE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien };
 
 /** Une utilisation telle que la porte la rend, avec des champs en trop et des valeurs à écarter. */
 const PORTE = {
@@ -235,6 +240,9 @@ describe("l'écran", () => {
     const sans = rendre({ u, sansAbonnement: true, arret: "2026-11-30" });
     expect(sans).toContain("Crédits utilisés");
     expect(sans).not.toContain(U.creditsDuMois);
+    // Pas de forfait : ni « sur 400 », ni jauge.
+    expect(sans).not.toContain(U.sur("400"));
+    expect(sans).not.toContain('role="img"');
     expect(sous(sans)).toBe(U.rendu(936));
     // Rien de dépensé, rien à dire : la ligne n'est pas là.
     const vide = utilisationDe({ ...PORTE, jauge: { inclus: 0, recharges: 0, utilises: 0, reste: 0 }, jours: [], services: [], agents: [] })!;
@@ -250,6 +258,29 @@ describe("la vue des agents", () => {
     expect(numeroAgent("agent-0")).toBeNull();
     expect(numeroAgent("agent-7x")).toBeNull();
     expect(numeroAgent("constructor")).toBeNull();
+  });
+
+  it("dans l'écran : le visage, le rôle et la couleur de la fiche ; les agents supprimés en gris, sans visage", () => {
+    const u = utilisationDe({
+      ...PORTE,
+      agents: [{ id: "clone", nom: "Zephi", credits: 8 }, { id: "agent-2", nom: "Mimo", credits: 4 }, { id: "agents-supprimes", nom: "Agents supprimés", credits: 2 }],
+    })!;
+    const agents: AgentVu[] = [
+      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null },
+      { id: 2, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: "#22c55e", image: { mascotte: "Mimo" } },
+    ];
+    const h = renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...AGENTS_VIDE, agents } }, createElement(EcranUtilisation, { u })));
+    expect(h).toContain(TC.votreClone);
+    expect(h).toContain("Comptable");
+    expect(h).toContain(`color-mix(in srgb, ${COULEUR_CLONE} 22%, transparent)`);
+    expect(h).toContain("color-mix(in srgb, #22c55e 22%, transparent)");
+    expect(h).toContain(`color-mix(in srgb, ${GRIS_AUTRES} 22%, transparent)`);
+    // Deux visages (le clone, Mimo) ; les agents supprimés gardent leur initiale.
+    expect(h.match(/<img /g) ?? []).toHaveLength(2);
+    // Les onglets : chacun mène au panneau, qui porte le nom de l'onglet choisi.
+    const panneau = /role="tabpanel" aria-labelledby="([^"]+)"/.exec(h)?.[1];
+    expect(h).toMatch(new RegExp(`id="${panneau}"[^>]*role="tab"[^>]*aria-selected="true"[^>]*tabindex="0"`));
+    expect(h).toMatch(/aria-selected="false"[^>]*tabindex="-1"/);
   });
 
   it("la couleur de la fiche d'un agent passe avant la palette ; une application garde la sienne", () => {

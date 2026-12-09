@@ -1,10 +1,10 @@
 "use client";
 
-import { type PointerEvent, useState } from "react";
+import { type PointerEvent, useId, useState } from "react";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { type AgentVu, couleurDe, specialiteDe } from "@/lib/clone-agents";
 import { type Devise, prix } from "@/lib/clone-paiement";
-import { AUTRES, dateCourte, dateLongue, type Ligne, minutesRendues, nb, numeroAgent, type Utilisation, vueDe } from "@/lib/clone-utilisation";
+import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, type Ligne, minutesRendues, nb, numeroAgent, type Utilisation, vueDe } from "@/lib/clone-utilisation";
 import { TC } from "@/lib/textes-clone";
 
 // Utilisation (docs/clone-agent/25), d'après la toile du logiciel (Réglages, Utilisation) : le chiffre du mois et sa jauge
@@ -83,8 +83,12 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
   const couleurs: Record<string, string> = {};
   for (const a of u.agents) {
     const g = agentDe(a.id);
+    // Les agents supprimés, ensemble et sans fiche : un gris, jamais la teinte d'un agent.
     if (g) couleurs[a.id] = couleurDe(g);
+    else if (agents && numeroAgent(a.id) === null) couleurs[a.id] = GRIS_AUTRES;
   }
+  const id = useId();
+  const onglet = (v: "applications" | "agents") => `${id}-onglet-${v}`;
   const [jourSurvol, setJourSurvol] = useState(-1);
   const [jourFixe, setJourFixe] = useState(-1);
   const [choisi, setChoisi] = useState("");
@@ -98,7 +102,8 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
   // Une ligne rangée dans « Autres » fait ressortir « Autres » dans la jauge et les jours.
   const serie = enAvant && lignes.find((l) => l.id === enAvant)?.dansAutres ? AUTRES : enAvant;
   const pale = (id: string) => (serie && serie !== id ? "ut-pale" : "");
-  const total = u.jauge.inclus + u.jauge.recharges;
+  // Sans abonnement, pas de forfait : ni « sur », ni jauge (la toile), quoi que la porte compte encore.
+  const total = sansAbonnement ? 0 : u.jauge.inclus + u.jauge.recharges;
   const hauteur = (i: number) => (parJour[i] / max) * 88;
   const position = (i: number) => `calc((100% - var(--g) * ${jours.length - 1}) / ${jours.length} * ${i + 0.5} + var(--g) * ${i})`;
   // Ce qui se pose au-dessus d'un jour (la bulle, « Aujourd'hui ») s'y accroche à proportion : au bord gauche le premier
@@ -139,7 +144,18 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
             </p>
           )}
         </div>
-        <div role="tablist" aria-label={U.repartition} className="relative grid flex-none grid-cols-2 rounded-[80px] bg-c-fond p-1 @max-[700px]:w-full">
+        <div
+          role="tablist"
+          aria-label={U.repartition}
+          className="relative grid flex-none grid-cols-2 rounded-[80px] bg-c-fond p-1 @max-[700px]:w-full"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+            e.preventDefault();
+            const cible = e.key === "Home" ? "agents" : e.key === "End" ? "applications" : vue === "agents" ? "applications" : "agents";
+            changer(cible);
+            document.getElementById(onglet(cible))?.focus();
+          }}
+        >
           <span
             aria-hidden="true"
             className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-bleu transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)]"
@@ -148,9 +164,12 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
           {(["agents", "applications"] as const).map((v) => (
             <button
               key={v}
+              id={onglet(v)}
               type="button"
               role="tab"
               aria-selected={vue === v}
+              aria-controls={`${id}-panneau`}
+              tabIndex={vue === v ? 0 : -1}
               onClick={() => changer(v)}
               className={`relative z-[1] h-8 rounded-full px-3 text-[13.5px] font-semibold whitespace-nowrap transition-colors duration-[250ms] ${vue === v ? "text-white" : "text-c-texte-2 hover:text-c-texte"}`}
             >
@@ -175,95 +194,97 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
         </div>
       )}
 
-      <div className="mt-[18px] flex flex-col gap-2 [--g:3px] @max-[700px]:mt-4 @max-[700px]:[--g:2px]" onPointerLeave={(e) => souris(e) && setJourSurvol(-1)}>
-        <div className="relative grid h-[120px] gap-[var(--g)] @max-[700px]:h-[96px]" style={{ gridTemplateColumns: `repeat(${jours.length}, minmax(0, 1fr))` }}>
-          {jours.map((j, i) => {
-            // Les jours à venir : une piste claire, rien à survoler.
-            if (auj >= 0 && i > auj) return <span key={j} aria-hidden="true" className="h-full rounded-[5px] bg-[color-mix(in_srgb,var(--c-texte)_2.5%,transparent)]" />;
-            const morceaux = series.filter((s) => s.parJour[i] > 0).reverse();
-            return (
-              <button
-                key={j}
-                type="button"
-                aria-label={`${dateLongue(j)}, ${U.credits(nb(parJour[i]))}`}
-                aria-pressed={jourFixe === i}
-                onPointerEnter={(e) => souris(e) && setJourSurvol(i)}
-                onFocus={(e) => auClavier(e.currentTarget) && setJourSurvol(i)}
-                onBlur={() => setJourSurvol(-1)}
-                onClick={() => setJourFixe(jourFixe === i ? -1 : i)}
-                className={`flex h-full min-w-0 flex-col justify-end rounded-[5px] transition-colors ${i === jour ? "bg-[color-mix(in_srgb,var(--c-texte)_9%,transparent)]" : "bg-[color-mix(in_srgb,var(--c-texte)_4.5%,transparent)] hover:bg-[color-mix(in_srgb,var(--c-texte)_9%,transparent)]"}`}
-              >
-                {parJour[i] > 0 && (
-                  <span
-                    key={vue}
-                    className="ut-pile flex w-full flex-col gap-[1.5px] overflow-hidden rounded-[5px]"
-                    style={{ height: `${hauteur(i)}%`, animationDelay: `${i * 28}ms` }}
-                  >
-                    {morceaux.map((s) => (
-                      <i key={s.id} className={`block min-h-0 transition-opacity duration-300 ${pale(s.id)}`} style={{ flex: `${s.parJour[i]} 1 0`, background: s.couleur, order: serie === s.id ? 1 : 0 }} />
-                    ))}
-                    {/* Les crédits du jour qui ne sont à aucune application (les tâches d'avant leur suivi) : un gris neutre, au pied. */}
-                    {sansPart[i] > 0 && <i className={`block min-h-0 bg-faint/45 transition-opacity duration-300 ${serie ? "ut-pale" : ""}`} style={{ flex: `${sansPart[i]} 1 0`, order: 2 }} />}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-          {jour >= 0 && (auj < 0 || jour <= auj) && (
-            <span
-              className="ut-bulle pointer-events-none absolute z-[3] flex items-baseline gap-1.5 rounded-[10px] bg-c-flottant px-2.5 py-[5px] text-[12.5px] leading-[17px] font-semibold whitespace-nowrap text-c-texte shadow-[0_10px_28px_var(--c-ombre)]"
-              // Au-dessus de la colonne, sans jamais monter sur la jauge.
-              style={{ left: position(jour), bottom: `min(calc(${hauteur(jour)}% + 10px), calc(100% - 10px))`, transform: accroche(jour) }}
-            >
-              {dateLongue(jours[jour])}
-              <span className="font-normal text-muted-ink">{U.credits(nb(parJour[jour]))}</span>
-            </span>
-          )}
-        </div>
-        <div className="relative h-[18px] text-[12px] leading-[18px] whitespace-nowrap text-faint" aria-hidden="true">
-          {(auj < 0 || auj > 3) && <span className="absolute left-0">{dateCourte(jours[0])}</span>}
-          {auj >= 0 && (
-            <span className="absolute font-semibold text-muted-ink" style={{ left: position(auj), transform: accroche(auj) }}>
-              {U.aujourdhui}
-            </span>
-          )}
-          {(auj < 0 || auj < jours.length - 4) && <span className="absolute right-0">{dateCourte(jours[jours.length - 1])}</span>}
-        </div>
-      </div>
-
-      {lignes.length > 0 && (
-        <div className="mt-3.5 min-w-0 pt-2.5 shadow-[inset_0_var(--fin)_0_var(--c-champ-5)] @max-[700px]:mt-3">
-          <div key={vue} className="-mx-1.5 grid max-h-[162px] grid-cols-2 content-start gap-x-5 gap-y-0.5 overflow-y-auto px-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:max-h-[198px] @max-[700px]:grid-cols-1">
-            {lignes.map((l, k) => {
-              const valeur = jour >= 0 ? l.parJour[jour] : l.credits;
-              const agent = vue === "agents" ? agentDe(l.id) : undefined;
-              const role = agent ? (agent.premier ? TC.votreClone : specialiteDe(agent)) : "";
+      <div id={`${id}-panneau`} role="tabpanel" aria-labelledby={onglet(vue)} className="mt-[18px] flex flex-col gap-3.5 @max-[700px]:mt-4 @max-[700px]:gap-3">
+        <div className="flex flex-col gap-2 [--g:3px] @max-[700px]:[--g:2px]" onPointerLeave={(e) => souris(e) && setJourSurvol(-1)}>
+          <div className="relative grid h-[120px] gap-[var(--g)] @max-[700px]:h-[96px]" style={{ gridTemplateColumns: `repeat(${jours.length}, minmax(0, 1fr))` }}>
+            {jours.map((j, i) => {
+              // Les jours à venir : une piste claire, rien à survoler.
+              if (auj >= 0 && i > auj) return <span key={j} aria-hidden="true" className="h-full rounded-[5px] bg-[color-mix(in_srgb,var(--c-texte)_2.5%,transparent)]" />;
+              const morceaux = series.filter((s) => s.parJour[i] > 0).reverse();
               return (
                 <button
-                  key={l.id}
+                  key={j}
                   type="button"
-                  aria-pressed={choisi === l.id}
-                  onPointerEnter={(e) => souris(e) && setSurvol(l.id)}
-                  onPointerLeave={(e) => souris(e) && setSurvol("")}
-                  onClick={() => setChoisi(choisi === l.id ? "" : l.id)}
-                  className={`ut-ligne flex min-h-[34px] w-full items-center gap-2.5 rounded-[12px] py-[3px] pr-2.5 pl-[3px] text-left transition-[background-color,opacity] duration-[250ms] ${
-                    enAvant === l.id ? "bg-c-eleve" : "hover:bg-c-eleve"
-                  } ${enAvant && enAvant !== l.id ? "opacity-[.42]" : ""}`}
-                  // Les premières lignes arrivent l'une après l'autre ; au-delà de la huitième, toutes ensemble.
-                  style={{ animationDelay: `${Math.min(k, 8) * 45}ms` }}
+                  aria-label={`${dateLongue(j)}, ${U.credits(nb(parJour[i]))}`}
+                  aria-pressed={jourFixe === i}
+                  onPointerEnter={(e) => souris(e) && setJourSurvol(i)}
+                  onFocus={(e) => auClavier(e.currentTarget) && setJourSurvol(i)}
+                  onBlur={() => setJourSurvol(-1)}
+                  onClick={() => setJourFixe(jourFixe === i ? -1 : i)}
+                  className={`flex h-full min-w-0 flex-col justify-end rounded-[5px] transition-colors ${i === jour ? "bg-[color-mix(in_srgb,var(--c-texte)_9%,transparent)]" : "bg-[color-mix(in_srgb,var(--c-texte)_4.5%,transparent)] hover:bg-[color-mix(in_srgb,var(--c-texte)_9%,transparent)]"}`}
                 >
-                  <Visuel l={l} agent={agent} rond={vue === "agents"} />
-                  <span className="flex min-w-0 flex-1 flex-col text-[13.5px] leading-[18px] font-semibold whitespace-nowrap">
-                    <span className="truncate">{l.nom}</span>
-                    {role && <span className="truncate text-[12px] leading-4 font-normal text-c-texte-2">{role}</span>}
-                  </span>
-                  <span className={`flex-none text-[14px] leading-[18px] font-semibold tabular-nums transition-colors duration-200 ${jour >= 0 && !valeur ? "text-faint" : ""}`}>{nb(valeur)}</span>
+                  {parJour[i] > 0 && (
+                    <span
+                      key={vue}
+                      className="ut-pile flex w-full flex-col gap-[1.5px] overflow-hidden rounded-[5px]"
+                      style={{ height: `${hauteur(i)}%`, animationDelay: `${i * 28}ms` }}
+                    >
+                      {morceaux.map((s) => (
+                        <i key={s.id} className={`block min-h-0 transition-opacity duration-300 ${pale(s.id)}`} style={{ flex: `${s.parJour[i]} 1 0`, background: s.couleur, order: serie === s.id ? 1 : 0 }} />
+                      ))}
+                      {/* Les crédits du jour qui ne sont à aucune application (les tâches d'avant leur suivi) : un gris neutre, au pied. */}
+                      {sansPart[i] > 0 && <i className={`block min-h-0 bg-faint/45 transition-opacity duration-300 ${serie ? "ut-pale" : ""}`} style={{ flex: `${sansPart[i]} 1 0`, order: 2 }} />}
+                    </span>
+                  )}
                 </button>
               );
             })}
+            {jour >= 0 && (auj < 0 || jour <= auj) && (
+              <span
+                className="ut-bulle pointer-events-none absolute z-[3] flex items-baseline gap-1.5 rounded-[10px] bg-c-flottant px-2.5 py-[5px] text-[12.5px] leading-[17px] font-semibold whitespace-nowrap text-c-texte shadow-[0_10px_28px_var(--c-ombre)]"
+                // Au-dessus de la colonne, sans jamais monter sur la jauge.
+                style={{ left: position(jour), bottom: `min(calc(${hauteur(jour)}% + 10px), calc(100% - 10px))`, transform: accroche(jour) }}
+              >
+                {dateLongue(jours[jour])}
+                <span className="font-normal text-muted-ink">{U.credits(nb(parJour[jour]))}</span>
+              </span>
+            )}
+          </div>
+          <div className="relative h-[18px] text-[12px] leading-[18px] whitespace-nowrap text-faint" aria-hidden="true">
+            {(auj < 0 || auj > 3) && <span className="absolute left-0">{dateCourte(jours[0])}</span>}
+            {auj >= 0 && (
+              <span className="absolute font-semibold text-muted-ink" style={{ left: position(auj), transform: accroche(auj) }}>
+                {U.aujourdhui}
+              </span>
+            )}
+            {(auj < 0 || auj < jours.length - 4) && <span className="absolute right-0">{dateCourte(jours[jours.length - 1])}</span>}
           </div>
         </div>
-      )}
+
+        {lignes.length > 0 && (
+          <div className="min-w-0 pt-2.5 shadow-[inset_0_var(--fin)_0_var(--c-champ-5)]">
+            <div key={vue} className="-mx-1.5 grid max-h-[162px] grid-cols-2 content-start gap-x-5 gap-y-0.5 overflow-y-auto px-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:max-h-[198px] @max-[700px]:grid-cols-1">
+              {lignes.map((l, k) => {
+                const valeur = jour >= 0 ? l.parJour[jour] : l.credits;
+                const agent = vue === "agents" ? agentDe(l.id) : undefined;
+                const role = agent ? (agent.premier ? TC.votreClone : specialiteDe(agent)) : "";
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    aria-pressed={choisi === l.id}
+                    onPointerEnter={(e) => souris(e) && setSurvol(l.id)}
+                    onPointerLeave={(e) => souris(e) && setSurvol("")}
+                    onClick={() => setChoisi(choisi === l.id ? "" : l.id)}
+                    className={`ut-ligne flex min-h-[34px] w-full items-center gap-2.5 rounded-[12px] py-[3px] pr-2.5 pl-[3px] text-left transition-[background-color,opacity] duration-[250ms] ${
+                      enAvant === l.id ? "bg-c-eleve" : "hover:bg-c-eleve"
+                    } ${enAvant && enAvant !== l.id ? "opacity-[.42]" : ""}`}
+                    // Les premières lignes arrivent l'une après l'autre ; au-delà de la huitième, toutes ensemble.
+                    style={{ animationDelay: `${Math.min(k, 8) * 45}ms` }}
+                  >
+                    <Visuel l={l} agent={agent} rond={vue === "agents"} />
+                    <span className="flex min-w-0 flex-1 flex-col text-[13.5px] leading-[18px] font-semibold whitespace-nowrap">
+                      <span className="truncate">{l.nom}</span>
+                      {role && <span className="truncate text-[12px] leading-4 font-normal text-c-texte-2">{role}</span>}
+                    </span>
+                    <span className={`flex-none text-[14px] leading-[18px] font-semibold tabular-nums transition-colors duration-200 ${jour >= 0 && !valeur ? "text-faint" : ""}`}>{nb(valeur)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
