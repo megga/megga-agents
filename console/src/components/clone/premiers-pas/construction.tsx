@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOUTON, Erreur } from "@/components/clone/entree-styles";
+import { BOUTON, CONTOUR, Erreur } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
@@ -185,8 +185,9 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
 
   return (
     <div
-      className="relative w-full max-w-[560px] mt-(--socle) max-[700px]:mt-(--socle-t)"
-      style={{ "--socle": `${s ? s.ordi.socle : avatar ? 110 : 0}px`, "--socle-t": `${s ? s.tel.socle : avatar ? 84 : 0}px` } as React.CSSProperties}
+      // La marge suit la scène : remontée au-dessus de la carte, elle prend sa place du téléphone.
+      className={`relative w-full max-w-[560px] mt-(--socle) max-[700px]:mt-(--socle-t) ${aCote ? "max-[1000px]:mt-(--socle-t)" : ""}`}
+      style={{ "--socle": `${s ? s.ordi.socle : 110}px`, "--socle-t": `${s ? s.tel.socle : 84}px` } as React.CSSProperties}
     >
       {s && (
         // eslint-disable-next-line @next/next/no-img-element -- une image fixe, déjà à sa taille ; décorative
@@ -214,13 +215,18 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
           className={`pointer-events-none absolute top-(--t) right-(--d) left-(--g) z-[2] h-auto w-(--l) max-w-none translate-x-(--x) select-none max-[700px]:top-(--tt) max-[700px]:right-(--dt) max-[700px]:left-(--gt) max-[700px]:w-(--lt) max-[700px]:translate-x-(--xt) ${aCote ? "max-[1000px]:top-(--tt) max-[1000px]:right-(--dt) max-[1000px]:left-(--gt) max-[1000px]:w-(--lt) max-[1000px]:translate-x-(--xt)" : ""}`}
         />
       )}
-      {!s && avatar && (
-        <span className="absolute top-[-100px] left-1/2 z-[2] grid h-[150px] w-[120px] -translate-x-1/2 place-items-center overflow-hidden rounded-[18px] bg-line max-[700px]:top-[-76px] max-[700px]:h-[120px] max-[700px]:w-[96px]">
-          {/* eslint-disable-next-line @next/next/no-img-element -- l'avatar du clone */}
-          <img src={avatar} alt="" className="block size-full object-cover" />
+      {!s && (
+        // Sans mascotte : la vignette de l'avatar ; sans image à montrer, la vignette grise et son icône (la toile, .photo-clone).
+        <span className="absolute top-[-100px] left-1/2 z-[2] grid h-[150px] w-[120px] -translate-x-1/2 place-items-center overflow-hidden rounded-[18px] bg-line text-faint max-[700px]:top-[-76px] max-[700px]:h-[120px] max-[700px]:w-[96px]">
+          {avatar ? (
+            // eslint-disable-next-line @next/next/no-img-element -- l'avatar du clone
+            <img src={avatar} alt="" className="block size-full object-cover" />
+          ) : (
+            <IconeClone nom="portrait" className="size-11" />
+          )}
         </span>
       )}
-      <div className="relative flex flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-[72px] pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[46px] max-[700px]:pb-6">
+      <div className="relative flex flex-col gap-[22px] rounded-[16px] bg-eleve px-9 pt-[72px] pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[46px] max-[700px]:pb-6">
         {refus && (
           // Sur la ligne du titre, comme la flèche des questions.
           <button
@@ -229,7 +235,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
             onClick={() => revenir(refus.etape)}
             className="absolute top-[71px] left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-[43px] max-[700px]:left-2"
           >
-            <IconeClone nom="chevronGauche" className="size-5" />
+            <IconeClone nom="chevronGauche" className="size-[18px]" />
           </button>
         )}
         <h1
@@ -245,7 +251,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
             return (
               <li
                 key={e.cle}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] ${e.etat === "fait" ? "text-muted-ink" : e.etat === "attente" ? "text-faint" : "bg-champ font-medium text-ink"}`}
+                className={`flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[15px] leading-6 ${e.etat === "fait" ? "text-muted-ink" : e.etat === "attente" ? "text-faint" : "bg-champ font-medium text-ink"}`}
               >
                 {e.etat === "fait" ? (
                   <IconeClone nom="coche" className="size-4" />
@@ -273,7 +279,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         {echoue && (
           <div className="flex justify-end">
             {/* aria-disabled, pas disabled : le focus reste sur le bouton pendant l'essai, et après un échec. */}
-            <button type="button" aria-disabled={occupe} className={`${BOUTON} aria-disabled:opacity-60`} onClick={() => void reessayer()}>
+            <button type="button" aria-disabled={occupe} className={`${BOUTON} ${CONTOUR} aria-disabled:opacity-60`} onClick={() => void reessayer()}>
               {TC.reessayer}
             </button>
           </div>

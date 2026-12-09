@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { Construire } from "@/components/clone/premiers-pas/construction";
 import { NOMBRE_INTEGRATIONS } from "@/components/clone/premiers-pas/outils";
 import {
   AVATAR,
@@ -401,5 +404,53 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     expect(lireProfilOuNull({ nom: " Lou ", mascotte: null, avatar: true })).toEqual({ nom: "Lou", mascotte: null, avatar: true });
     for (const v of [null, {}, { mascotte: "Godzilla" }, { avatar: true, nom: "" }, { avatar: "oui", nom: "Lou" }]) expect(lireProfilOuNull(v), JSON.stringify(v)).toBeNull();
     expect(PROFIL_DEFAUT).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+  });
+});
+
+describe("l'écran 7, le clone se construit (toile O7-Analyse)", () => {
+  const rendre = (p: { nom: string; mascotte: "Nilo" | "Zephi" | null; avatar: string | null }) =>
+    renderToStaticMarkup(
+      createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), pret: () => {}, revenir: () => {}, ailleurs: () => {}, ...p }),
+    );
+  const IMAGE = "data:image/png;base64,AAAA";
+  /** La vignette : la seule balise span posée au-dessus de la carte. */
+  const VIGNETTE = '<span class="absolute top-[-100px]';
+  /** Ce que la vignette contient. */
+  const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
+
+  it("montre la scène de la mascotte, sans vignette", () => {
+    const h = rendre({ nom: "Nilo", mascotte: "Nilo", avatar: null });
+    expect(h).toContain("Nilo se construit");
+    expect(h).toContain("--socle:290px");
+    expect(h).toContain("--l:320px");
+    expect(h).not.toContain(VIGNETTE);
+    expect(h).not.toContain("max-[1000px]:mt-(--socle-t)");
+  });
+
+  it("donne à Zephi, posé à côté de la carte, sa marge du téléphone sous 1 000 px", () => {
+    const h = rendre({ nom: "Zephi", mascotte: "Zephi", avatar: null });
+    expect(h).toContain("--socle:0px");
+    expect(h).toContain("--socle-t:230px");
+    expect(h).toContain("max-[1000px]:mt-(--socle-t)");
+  });
+
+  it("montre l'image de l'avatar dans sa vignette", () => {
+    const h = rendre({ nom: "Lou", mascotte: null, avatar: IMAGE });
+    expect(h).toContain("Lou se construit");
+    expect(dans(h)).toContain(`src="${IMAGE}"`);
+    expect(dans(h)).not.toContain("<svg");
+    expect(h).toContain("--socle:110px");
+    expect(h).toContain("--socle-t:84px");
+  });
+
+  it("garde la vignette, grise avec son icône, pour un clone sans mascotte ni image", () => {
+    const h = rendre({ nom: "", mascotte: null, avatar: null });
+    expect(h).toContain("Votre clone se construit");
+    expect(h).toContain(VIGNETTE);
+    expect(dans(h)).toContain("text-faint");
+    expect(dans(h)).toContain("<svg");
+    expect(dans(h)).not.toContain("<img");
+    expect(h).toContain("--socle:110px");
+    expect(h).toContain("--socle-t:84px");
   });
 });

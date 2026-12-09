@@ -16,6 +16,8 @@ export const CODE =
 export const BOUTON = "h-9 rounded-full bg-bleu px-3 text-[14px] font-medium text-on-bleu hover:bg-bleu/90 disabled:opacity-60";
 /** Le bouton plein tant qu'il attend (la toile, .btn.off) : le gris des champs, le texte discret. */
 export const BOUTON_ETEINT = "h-9 cursor-default rounded-full bg-champ px-3 text-[14px] font-medium text-faint hover:bg-champ active:not-aria-[haspopup]:translate-y-0 disabled:opacity-100";
+/** Le contour au clavier d'un bouton de la toile (.btn:focus-visible) : clair, là où la règle commune le met en bleu (bleu sur bleu pour « Continuer »). */
+export const CONTOUR = "focus-visible:outline-ink";
 /** Le bouton second : le gris des champs. */
 export const BOUTON2 = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-ink hover:bg-hover disabled:opacity-60";
 /** Le bouton second dans une fenêtre (« Annuler ») : un gris d'un ton plus clair que la fenêtre. */
