@@ -16,7 +16,7 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
@@ -834,7 +834,8 @@ export async function executerOutil(
     // Un serveur passé en pause pendant la tâche (sa liste a changé) : plus rien ne se propose avec son ancienne liste.
     if (!utilisable(m, a.nom))
       return { contenu: "Not done: this third-party tool is paused until the user accepts its new list.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil tiers en pause" } };
-    const f = await filtreTiers(m, texteArguments(e));
+    // Une valeur d'une liste que le schéma de l'outil déclare à sa place (« Last Month ») n'est pas un nom propre (G1).
+    const f = await filtreTiers(m, texteArguments(e), choixDe(e, def.schema as Record<string, unknown>));
     if (f === "refus") {
       m.compter("tiers_refus");
       return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
@@ -844,7 +845,10 @@ export async function executerOutil(
     // titulaire, posés par src/titulaire/workflows.ts, simple) : le verdict « personnel » est refait sans ces valeurs ; seul
     // ce qui reste (constantes, identités) le garde. Un « refus » l'est déjà, plus haut.
     const sure = lectureSure && origine === "mission" && genre === "lire";
-    if (personnel && sure) personnel = (await filtreTiers(m, texteArguments(sansChemins(e, lectureSure)))) !== "libre";
+    if (personnel && sure) {
+      const reste = sansChemins(e, lectureSure);
+      personnel = (await filtreTiers(m, texteArguments(reste), choixDe(reste, def.schema as Record<string, unknown>))) !== "libre";
+    }
     // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
     // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
     // Sauf une lecture d'un workflow dont chaque argument vient du titulaire ou de MEGGA (W3, `lectureSure`, posé par

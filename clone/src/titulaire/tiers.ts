@@ -1043,12 +1043,35 @@ export function schemaVu(v: Record<string, unknown>): Record<string, unknown> {
  * Ce qu'une action peut envoyer à un serveur : « refus » (une donnée sensible, un secret), « personnel » (tout ce que le sas
  * masquerait avant Claude : le titulaire, ses personnes, un courriel, un téléphone, une adresse, un numéro, un lien, un nom
  * propre), ou « libre ». Les clés des arguments comptent comme leurs valeurs.
+ * `choix` (G1, choixDe) : les valeurs que les arguments prennent dans une liste que le schéma de l'outil déclare à leur
+ * place (« Last Month ») ; entières et bornées, elles ne passent pas pour un nom propre (la même valeur à une autre place
+ * non plus : elle part déjà), et restent lues pour tout le reste (pseudonymiser, `fixes`).
  */
-export async function filtre(m: Magasin, texte: string): Promise<"refus" | "personnel" | "libre"> {
+export async function filtre(m: Magasin, texte: string, choix: readonly string[] = []): Promise<"refus" | "personnel" | "libre"> {
   // Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas.
-  const t = texte.replace(/[[\]]/g, " ");
+  const sansCrochets = (x: string) => x.replace(/[[\]]/g, " ");
+  const t = sansCrochets(texte);
   if (contientA(t) || contientSecret(t)) return "refus";
-  return pseudonymiser(t, nouvelleTable(), await m.connus()).masques > 0 ? "personnel" : "libre";
+  const fixes = new Set(choix.map((x) => sansCrochets(x).replace(/\s+/g, " ").trim()).filter(Boolean));
+  return pseudonymiser(t, nouvelleTable(), await m.connus(), false, fixes).masques > 0 ? "personnel" : "libre";
+}
+
+/**
+ * Les valeurs des arguments prises dans une liste que le schéma de l'outil déclare à leur place même (G1) : une chaîne
+ * qu'un `enum` de son nœud contient, au premier niveau, dans un objet ou une liste déclarés. Une clé que le schéma ne
+ * déclare pas, une valeur hors de la liste, ou la même valeur à une autre place, n'en sont pas.
+ */
+export function choixDe(e: Record<string, unknown>, schema: Record<string, unknown>): string[] {
+  const choix: string[] = [];
+  const voir = (v: unknown, n: Noeud | undefined) => {
+    if (!n || v == null) return;
+    if (typeof v === "string") {
+      if (Array.isArray(n.enum) && n.enum.includes(v)) choix.push(v);
+    } else if (Array.isArray(v)) for (const x of v) voir(x, n.items);
+    else if (typeof v === "object" && n.properties) for (const [k, w] of Object.entries(v)) if (Object.hasOwn(n.properties, k)) voir(w, n.properties[k]);
+  };
+  voir(e, { properties: (schema.properties as Record<string, Noeud>) ?? {} });
+  return choix;
 }
 
 /** Les mots d'un texte, ramenés à leur forme simple : minuscules, sans accents, lettres et chiffres seulement. */

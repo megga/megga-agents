@@ -20,7 +20,7 @@ import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs"
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_VISION, vecteursMaison } from "./maison";
 import { morceaux } from "./catalogue";
-import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
+import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -181,8 +181,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     if (route === "exterieur") {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
+      // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1), entière et bornée, n'est pas un nom.
       const p = (s: string, consignes = false) => {
-        const r = pseudonymiser(s, fil.table, connus, consignes);
+        const r = pseudonymiser(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES);
         masques += r.masques;
         return r.texte;
       };
