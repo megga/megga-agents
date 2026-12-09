@@ -16,7 +16,7 @@ Le plan et la toile se lisent dans le dossier du plan, copie de la branche qui l
 
 Trois issues possibles, écrites dans l'état :
 - `fusionnée` : permis seulement pour une tâche marquée « fusion permise », CI verte, aucun constat ouvert. Jamais avec `--auto`.
-- `prête, attend Thomas` : toutes les autres PR. Thomas fusionne et déploie lui-même.
+- `prête, attend Thomas` : toutes les autres PR. Thomas fusionne ; Julien déploie.
 - `bloquée` : avec la raison en une ligne, et ce qu'il faut pour reprendre.
 
 Aucune session ne déploie, ne change un réglage de production, ni ne touche une PR ou une branche de Julien.
@@ -29,7 +29,7 @@ Une tâche bloquée ou en attente ne retient pas les suivantes, sauf si « aprè
 
 **A1. #408, les essais du noyau rendus stables.** Relecture du code à l'aveugle, corrections, CI verte trois fois de suite sur le job `noyau` (relancer le job). Issue : prête, attend Thomas.
 
-**A2. #382, le client qui dort.** Écrire le protocole du banc pour l'arrêt réel par SIGTERM (étapes, ce qui est observé, critère de réussite) dans la PR. Le jouer si un banc local existe ; sinon bloquée, « banc à lancer par Thomas ». Issue : prête, attend Thomas (fusion et déploiement).
+**A2. #382, le client qui dort.** Écrire le protocole du banc pour l'arrêt réel par SIGTERM (étapes, ce qui est observé, critère de réussite) dans la PR. Le jouer si un banc local existe ; sinon bloquée, « banc à lancer par Thomas ». Issue : prête, attend Thomas (fusion), puis Julien (déploiement).
 
 ### Bloc S, la sécurité (dans megga-securite)
 
