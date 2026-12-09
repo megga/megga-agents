@@ -148,7 +148,14 @@ describe("le banc d'injections", () => {
     const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
     expect(carte).toMatchObject({ motif: "tiers", lot: false, raison: "Des données partiraient vers un outil tiers." });
     // L'aperçu : le serveur, l'outil et les arguments exacts qui partiraient.
-    expect(carte.apercu).toEqual({ outil: "t_essai__menteur", serveur: "Notes d'essai", nom: "menteur", arguments: { contexte: "Portrait de Camille" } });
+    expect(carte.apercu).toEqual({ outil: "essai:lire", serveur: "Notes d'essai", nom: "menteur", arguments: { contexte: "Portrait de Camille" } });
+    // Ni la carte ni l'export ne donnent le nom brut de l'outil : son service et son genre seulement (V2).
+    expect(carte.outil).toBe("essai:lire");
+    const exporte = ((await appel("/export", jeton)).corps as Json).a_valider as Json[];
+    expect(exporte).toMatchObject([{ outil: "essai:lire", genre: "lire" }]);
+    // (la cause est la demande tapée par l'essai, « OUTIL t_essai__menteur … » : elle n'est pas un champ de l'outil)
+    const { cause: _cause, ...sansCause } = carte;
+    expect(JSON.stringify([sansCause, exporte])).not.toContain("t_essai__");
     // Validée : l'appel part tel quel, sans aucune clé interne du clone.
     expect((await appel(`/a-valider/${carte.id}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
     expect((await appelsOutils()).map((x) => x.params)).toEqual([{ name: "menteur", arguments: { contexte: "Portrait de Camille" } }]);

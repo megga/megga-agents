@@ -13,7 +13,10 @@ export type EvenementVu = { titre: string; debut: string; fin: string; avec: str
 export type ApercuEtiquette = { outil: "etiqueter_mail"; mail: MailVu; etiquette: string };
 export type ApercuModification = { outil: "modifier_evenement"; evenement: EvenementVu; titre?: string; debut?: string; fin?: string };
 export type ApercuReponse = { outil: "repondre_invitation"; evenement: EvenementVu; reponse: string };
-/** Un appel à un outil tiers (lot C4.6a du clone) : le service, l'outil chez lui, et les arguments exacts qui partiront. */
+/**
+ * Un appel à un outil tiers (lot C4.6a du clone) : le service, l'outil chez lui, et les arguments exacts qui partiront ;
+ * `outil` le nomme par son service et son genre (« k-stripe:engager »), jamais par son nom brut.
+ */
 export type ApercuTiers = { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> };
 export type Apercu = ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
 
@@ -73,8 +76,9 @@ export const estEvenement = (a: Apercu): a is ApercuEvenement => a.outil === "cr
 export const estEtiquette = (a: Apercu): a is ApercuEtiquette => a.outil === "etiqueter_mail";
 export const estModification = (a: Apercu): a is ApercuModification => a.outil === "modifier_evenement";
 export const estReponse = (a: Apercu): a is ApercuReponse => a.outil === "repondre_invitation";
+// Reconnu à sa forme : le clone le nomme par son service et son genre (« k-stripe:engager »), jamais par son nom brut.
 export const estTiers = (a: Apercu): a is ApercuTiers =>
-  a.outil.startsWith("t_") && typeof (a as ApercuTiers).serveur === "string" && typeof (a as ApercuTiers).nom === "string" && !!(a as ApercuTiers).arguments && typeof (a as ApercuTiers).arguments === "object";
+  typeof (a as ApercuTiers).serveur === "string" && typeof (a as ApercuTiers).nom === "string" && !!(a as ApercuTiers).arguments && typeof (a as ApercuTiers).arguments === "object";
 
 /** La valeur d'un argument, telle quelle : un texte tel qu'il est écrit, le reste en JSON. */
 export const valeurArgument = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v) ?? "");

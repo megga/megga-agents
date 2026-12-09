@@ -57,7 +57,7 @@ describe("l'aperçu d'un appel tiers proposé", () => {
     // Les arguments, tels qu'ils partiront. « 123 » est un pipeline sous « pipeline_id », un contact sous « contact_ids » ;
     // « 9 », lu avec deux noms, n'en a aucun ; « 5 » a un nom en forme d'adresse, jamais montré. Ni « stage_id: 1 » (aucune
     // étape lue : le pipeline 1 n'est pas une étape), ni « titre: "123" » (pas une clé d'identifiant), ni un montant.
-    expect(item.apercu).toEqual({ outil: "t_essai__creer_affaire", serveur: "Notes d'essai", nom: "creer_affaire", arguments: args, noms: { pipeline_id: "Ventes Genève", contact_ids: [null, "Jean Dupont", null, null] } });
+    expect(item.apercu).toEqual({ outil: "essai:engager", serveur: "Notes d'essai", nom: "creer_affaire", arguments: args, noms: { pipeline_id: "Ventes Genève", contact_ids: [null, "Jean Dupont", null, null] } });
     // Chiffrés avec la proposition, seulement les paires qu'elle nomme, avec leur sorte.
     const [ligne] = await lignes(titulaire, "SELECT noms_c FROM a_valider WHERE id = ?", item.id);
     expect(ligne.noms_c).not.toContain("Ventes");
@@ -299,7 +299,7 @@ describe("la migration 27 → 28", () => {
     const apres = await toutDechiffre(titulaire);
     expect({ ...apres, reglages: apres.reglages.replace(/^28$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^27$/m, "") });
     const [item] = await file(jeton);
-    expect(item.apercu).toEqual({ outil: "t_essai__creer_affaire", serveur: "Notes d'essai", nom: "creer_affaire", arguments: { pipeline_id: "123" } });
+    expect(item.apercu).toEqual({ outil: "essai:engager", serveur: "Notes d'essai", nom: "creer_affaire", arguments: { pipeline_id: "123" } });
   });
 
   it("une instance pas encore née, construite sous la version 27 : la colonne manquante dit sa version", async () => {

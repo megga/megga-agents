@@ -254,7 +254,7 @@ describe("chercher un outil", () => {
     expect((r.corps.actions as Json[]).find((a) => a.outil === "t_c-notes__NOTES_PAY_SUPPLIER")).toMatchObject({ decision: "proposer" });
     expect((await chezComposio()).some((x) => x.chemin.endsWith("/tools/execute/NOTES_PAY_SUPPLIER"))).toBe(false);
     // Au plancher : la carte le dit, et le « oui » demande la preuve d'identité.
-    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.outil === "t_c-notes__NOTES_PAY_SUPPLIER")).toMatchObject({ genre: "engager", plancher: true });
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.outil === "c-notes:engager")).toMatchObject({ genre: "engager", plancher: true });
     expect(await dans(titulaire, async (m) => tiers.auPlancherModele(m, "t_c-notes__NOTES_PAY_SUPPLIER"))).toBe(true);
   });
 

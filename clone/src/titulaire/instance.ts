@@ -1912,7 +1912,13 @@ export class Titulaire extends DurableObject<Env> {
     // Au plancher, quand MEGGA exige la preuve (PLANCHER_PREUVE) : la carte le dit (plancher), l'écran y met le cadenas et la
     // preuve d'identité y tient lieu de confirmation ; un autre engagement garde la sienne.
     const exige = this.env.PLANCHER_PREUVE === "1";
-    return (await validation.attente(m)).map((v) => ({ ...v, plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil) }));
+    // Un outil tiers sort par son service et son genre, dans la carte comme dans son aperçu (V2) : le plancher se lit avant.
+    return (await validation.attente(m)).map((v) => ({
+      ...v,
+      outil: tiers.outilVuDehors(v.outil, v.genre),
+      apercu: { ...v.apercu, outil: tiers.outilVuDehors(v.apercu.outil, v.genre) },
+      plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil),
+    }));
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
