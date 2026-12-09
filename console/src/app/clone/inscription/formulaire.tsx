@@ -168,11 +168,13 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     setErreur(null);
     setEnvoi(true);
     const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
-    // Un refus ou une panne (hors 409, un compte qui n'attend plus : la page le mène ailleurs) : le compte est encore là, la
-    // page reviendrait la même, boutons éteints ; on le dit et on reste.
+    // Un refus ou une panne (hors 409, un compte qui n'attend plus : la page le mène ailleurs) : on le dit et on reste, les
+    // boutons rallumés. La page est relue : si le compte est encore là elle revient la même, avec l'erreur ; s'il est parti
+    // malgré la réponse (l'effacement fait, sa recopie non confirmée), elle repart à neuf.
     if (!r || (r.status !== 204 && r.status !== 409)) {
       setErreur(TC.erreurGenerale);
       setEnvoi(false);
+      router.refresh();
       return;
     }
     // La session vient de se fermer : la page se refait à neuf, sans compte.
