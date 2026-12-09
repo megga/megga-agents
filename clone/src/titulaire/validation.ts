@@ -11,7 +11,7 @@ import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
 import { apresDecision } from "./reprise";
-import { aEnvoyer, estTiers } from "./tiers";
+import { aEnvoyer, estTiers, outilVuDehors } from "./tiers";
 import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
@@ -326,11 +326,13 @@ export async function journal(m: Magasin, limite = 100) {
     const sortie = await sortieDe(m, e.id);
     const parti = PARTIES.has(e.resultat) && (!sortie || sortie.etat === "parti");
     if (!parti) delete entree.corps;
+    // Un outil tiers par son service et son genre, comme dans « À valider » (V2) : jamais son nom brut.
+    const apercuLu = await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null, agentDeTache(m, e.tache));
     l.push({
       id: e.id,
       domaine: e.domaine,
       genre: e.genre,
-      apercu: await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null, agentDeTache(m, e.tache)),
+      apercu: { ...apercuLu, outil: outilVuDehors(apercuLu.outil, e.genre) },
       cause: await causeDe(m, e.tache, annu).catch(() => null),
       resultat: e.resultat,
       // Ce que Google en dit (lot C4.2) : en_attente (annulable), parti, annule, echec ; et le lien vers l'objet.

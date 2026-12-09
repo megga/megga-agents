@@ -13,6 +13,7 @@ import { comptesBranches } from "./comptes";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
+import { outilVuDehors } from "./tiers";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
@@ -375,9 +376,16 @@ export async function aValider(m: Magasin) {
   for (const v of m.sql<{ id: number; domaine: string; genre: string; outil: string; entree_c: string; raison: string; expire_le: number }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' ORDER BY id",
   ))
-    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: v.outil, entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: new Date(v.expire_le).toISOString() });
+    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: outilVuDehors(v.outil, v.genre), entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: new Date(v.expire_le).toISOString() });
   return l;
 }
+
+/** Le résumé d'un épisode (« outil {entrée} ») : un outil tiers par son service et son genre, jamais son nom brut (V2). */
+const resumeVu = (resume: string, genre: string) => {
+  const blanc = resume.indexOf(" ");
+  const outil = blanc < 0 ? resume : resume.slice(0, blanc);
+  return outilVuDehors(outil, genre) + resume.slice(outil.length);
+};
 
 /** Le journal, du plus récent au plus ancien : les `limite` dernières lignes (toutes pour l'export). */
 export async function journal(m: Magasin, limite = 100) {
@@ -386,7 +394,7 @@ export async function journal(m: Magasin, limite = 100) {
     "SELECT * FROM episodes ORDER BY id DESC LIMIT ?",
     limite,
   ))
-    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: await m.d(e.resume_c, "episodes:resume"), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
+    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: resumeVu(await m.d(e.resume_c, "episodes:resume"), e.genre), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
   return l;
 }
 
