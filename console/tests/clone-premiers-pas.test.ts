@@ -408,7 +408,7 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
 });
 
 describe("l'écran 7, le clone se construit (toile O7-Analyse)", () => {
-  const rendre = (p: { nom: string; mascotte: "Nilo" | null; avatar: string | null }) =>
+  const rendre = (p: { nom: string; mascotte: "Nilo" | "Zephi" | null; avatar: string | null }) =>
     renderToStaticMarkup(
       createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), pret: () => {}, revenir: () => {}, ailleurs: () => {}, ...p }),
     );
@@ -422,8 +422,16 @@ describe("l'écran 7, le clone se construit (toile O7-Analyse)", () => {
     const h = rendre({ nom: "Nilo", mascotte: "Nilo", avatar: null });
     expect(h).toContain("Nilo se construit");
     expect(h).toContain("--socle:290px");
-    expect(h).toContain("<img");
+    expect(h).toContain("--l:320px");
     expect(h).not.toContain(VIGNETTE);
+    expect(h).not.toContain("max-[1000px]:mt-(--socle-t)");
+  });
+
+  it("donne à Zephi, posé à côté de la carte, sa marge du téléphone sous 1 000 px", () => {
+    const h = rendre({ nom: "Zephi", mascotte: "Zephi", avatar: null });
+    expect(h).toContain("--socle:0px");
+    expect(h).toContain("--socle-t:230px");
+    expect(h).toContain("max-[1000px]:mt-(--socle-t)");
   });
 
   it("montre l'image de l'avatar dans sa vignette", () => {
