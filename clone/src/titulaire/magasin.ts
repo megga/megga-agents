@@ -22,6 +22,20 @@ export function cleDeZone(env: Env, zone: string): ReturnType<typeof clesDeZone>
   return nom ? clesDeZone(env[nom] as string | undefined) : null;
 }
 
+/**
+ * Le titulaire est-il dans la liste du retour à un instant donné (plan F2, src/porte/restauration.ts) ? Tant qu'il y est, son
+ * instance se tient pour coupée par MEGGA dès sa construction, quel que soit l'état que le retour lui a rendu : ni alarme ni
+ * requête ne peut agir entre le redémarrage et la recoupure. « fermee » (par défaut) : personne.
+ */
+export function enRestauration(env: Env, titulaire: string | null): boolean {
+  if (env.RESTAURATION !== "essai" || !titulaire) return false;
+  return (env.RESTAURATION_TITULAIRES ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .includes(titulaire);
+}
+
 export class Magasin {
   private coffre: Coffre | null = null;
   /** Les cartes que l'agent d'accueil fait apparaître pendant un tour (un tour à la fois : instance.ts, enSerie). */
@@ -67,6 +81,8 @@ export class Magasin {
     // La coupure générale de MEGGA (COUPURE_GENERALE, docs/clone-agent/22) vaut une coupure de chaque titulaire : tout ce qui
     // lit « coupe_megga » s'arrête (modèles, actions, envois, ingestion), sans rien écrire dans l'instance.
     if (cle === "coupe_megga" && this.env.COUPURE_GENERALE === "1") return "1";
+    // Un titulaire en cours de retour à un instant donné (plan F2) : coupé, même si l'état rendu ne l'est pas.
+    if (cle === "coupe_megga" && this.env.RESTAURATION === "essai" && enRestauration(this.env, this.brut("titulaire"))) return "1";
     return this.brut(cle);
   }
 
