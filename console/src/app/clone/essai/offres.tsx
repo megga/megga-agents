@@ -40,7 +40,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
   // Au téléphone (toile T-Essai), les offres glissent de côté : l'offre venue du site arrive au premier plan, à 16 px du
   // bord. Sur un ordinateur la grille ne défile pas, et la ligne reste sans effet. La page du serveur s'est d'abord montrée
   // avec Plus devant : si la rangée a bougé, un appui parti vers l'ancienne place d'un bouton ne choisit rien pendant une
-  // demi-seconde (le doigt tomberait sur l'offre d'à côté).
+  // demi-seconde (le doigt tomberait sur l'offre d'à côté). La garde suppose un glissement immédiat (aucun `scroll-behavior`).
   useLayoutEffect(() => {
     const l = offres.current;
     const c = l?.querySelector<HTMLElement>("[data-choisie]");
@@ -144,7 +144,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
                   type="button"
                   disabled={envoi !== null}
                   aria-disabled={!pret}
-                  onClick={(e) => void (e.timeStamp >= sourd.current && choisir(o))}
+                  onClick={() => void (performance.now() >= sourd.current && choisir(o))}
                   className={`${BOUTON_OFFRE} ${!pret ? BOUTON_ETEINT : choisie ? BOUTON : BOUTON2}`}
                 >
                   {libelle(o)}
