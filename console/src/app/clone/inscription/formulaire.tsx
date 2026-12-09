@@ -4,7 +4,7 @@ import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
@@ -80,6 +80,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const [confidentialite, setConfidentialite] = useState(false);
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
   const [envoi, setEnvoi] = useState(false);
+  // La création seule change le libellé du bouton ; envoi éteint les boutons pendant toute requête.
+  const [creation, setCreation] = useState(false);
   // identifiants, puis presque (« Presque fini »), puis le code reçu par e-mail.
   const [etape, setEtape] = useState<"identifiants" | "presque" | "code">(compte ? "presque" : "identifiants");
   const [code, setCode] = useState("");
@@ -137,6 +139,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     if (!choix) return;
     setErreur(null);
     setEnvoi(true);
+    setCreation(true);
     const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
@@ -147,6 +150,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     if (!r?.ok || !corps.suite) {
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
+      setCreation(false);
       return;
     }
     try {
@@ -161,33 +165,69 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   /** « Changer de compte » : un compte né d'un fournisseur est effacé (aucun accord donné) ; sinon, retour à l'e-mail. */
   async function changerDeCompte() {
     if (!compte) return (setErreur(null), setEtape("identifiants"));
+    setErreur(null);
     setEnvoi(true);
-    await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    // Un refus ou une panne (hors 409, un compte qui n'attend plus : la page le mène ailleurs) : on le dit et on reste, les
+    // boutons rallumés. La page est relue : si le compte est encore là elle revient la même, avec l'erreur ; s'il est parti
+    // malgré la réponse (l'effacement fait, sa recopie non confirmée), elle repart à neuf.
+    if (!r || (r.status !== 204 && r.status !== 409)) {
+      setErreur(TC.erreurGenerale);
+      setEnvoi(false);
+      router.refresh();
+      return;
+    }
     // La session vient de se fermer : la page se refait à neuf, sans compte.
     router.replace("/clone/inscription");
     router.refresh();
   }
 
+  /**
+   * Le lien sous la carte du code : le chemin de « Changer de compte ». Par e-mail, le code saisi est oublié et les deux
+   * accords sont à redonner (ils valaient pour l'adresse d'avant).
+   */
+  async function changerDAdresse() {
+    if (!compte) {
+      setCode("");
+      setConditions(false);
+      setConfidentialite(false);
+    }
+    await changerDeCompte();
+  }
+
+  // Le code de l'inscription, aux mesures de la toile (D. Code d'inscription : Zephi et Ouma) : le titre et l'adresse au
+  // milieu, le bleu du bouton sur ses 36 px, et « Changer d'adresse » sous la carte, qui ramène au premier temps.
   if (etape === "code")
     return (
-      <EntreeClone scene="verification" titre={TC.verificationTitre}>
+      <EntreeClone
+        scene="verification"
+        titre={TC.verificationTitre}
+        titreCentre
+        bas={
+          // Comme la toile (.lien) : rien ne change au survol.
+          // Un compte né d'un fournisseur n'a pas d'adresse à changer : le geste efface ce compte, il garde son nom.
+          <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline! disabled:cursor-default`} onClick={() => void changerDAdresse()}>
+            {compte ? TC.changerDeCompte : TC.changerAdresse}
+          </button>
+        }
+      >
         <form onSubmit={creer} className="flex flex-col gap-5">
-          <p className="m-0 text-[15px] leading-6 text-muted-ink">
+          <p className="m-0 text-center text-[15px] leading-6 text-muted-ink">
             {TC.codeEnvoyeA} <b className="font-medium break-all text-ink">{courriel}</b>
           </p>
           <div className="flex flex-col gap-2">
             <Label htmlFor="code-courriel" className="sr-only">{TC.codeCourrielTitre}</Label>
-            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE} />
+            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE_TOILE} />
           </div>
           <Erreur texte={erreur} />
           <Actions
             lien={
-              <button type="button" disabled={envoi} className={LIEN} onClick={() => void demanderCode()}>
+              <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline!`} onClick={() => void demanderCode()}>
                 {TC.renvoyer}
               </button>
             }
           >
-            <Button type="submit" disabled={envoi} aria-live="polite" className={BOUTON}>{envoi ? TC.creation : TC.creer}</Button>
+            <Button type="submit" disabled={envoi} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{creation ? TC.creation : TC.creer}</Button>
           </Actions>
         </form>
       </EntreeClone>
