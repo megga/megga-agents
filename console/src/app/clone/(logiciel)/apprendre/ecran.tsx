@@ -17,9 +17,10 @@ import { Seance } from "./seance";
 // interrupteurs s'appliquent dès le geste ; seul l'oubli de l'écran se confirme.
 
 const A = TC.apprendre;
-const CARTE = "flex flex-col gap-3.5 rounded-[18px] bg-c-carte p-5 text-c-texte @max-[700px]:p-4";
+const CARTE = "flex flex-col gap-3.5 rounded-[18px] bg-c-carte p-5 text-c-texte @max-[700px]:p-[18px]";
 const H2 = "m-0 text-[16px] font-medium leading-[22px]";
-const VAL = "block text-[13px] leading-[18px] text-muted-ink";
+const VAL = "block text-[13px] leading-[18px] text-c-texte-3";
+const PUCE = "rounded-full bg-c-champ px-3 py-1.5 text-[13px] leading-[18px] font-medium tabular-nums";
 
 /** Un interrupteur : il s'applique dès le geste (règle de Julien du 26.11.2026). */
 export function Interrupteur({ coche, libelle, basculer, occupe = false }: { coche: boolean; libelle: string; basculer: () => void; occupe?: boolean }) {
@@ -31,11 +32,10 @@ export function Interrupteur({ coche, libelle, basculer, occupe = false }: { coc
       aria-label={libelle}
       disabled={occupe}
       onClick={basculer}
-      className={`relative h-7 w-[46px] flex-none rounded-full transition-colors duration-200 ${coche ? "bg-bleu" : "bg-line"}`}
+      className={`group/inter relative h-7 w-[46px] flex-none rounded-full transition-colors duration-[250ms] ${coche ? "bg-c-accent" : "bg-c-trait"}`}
     >
       <i
-        className="absolute top-[3px] left-[3px] size-[22px] rounded-full bg-white transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)]"
-        style={{ transform: coche ? "translateX(18px)" : "none" }}
+        className={`absolute top-[3px] left-[3px] h-[22px] w-[22px] rounded-full bg-white transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] group-active/inter:w-[26px] ${coche ? "translate-x-[18px] group-active/inter:translate-x-[14px]" : ""}`}
       />
     </button>
   );
@@ -122,14 +122,17 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
   const { trait, aire } = courbe(etat.historique);
   const ilYa = etat.tendance;
   const c = 2 * Math.PI * 96;
+  // La grille de la planche (.a-grille) : deux colonnes, sans courbe l'observation prend sa place. Une seule colonne sous 900 px
+  // de large, pas 700 comme la planche : entre les deux, barre ouverte, la colonne de droite n'aurait plus que quelques dizaines de
+  // points (la planche n'est dessinée qu'à 1280 et 390).
   const grille = trait
-    ? "min-[900px]:[grid-template-areas:'score_dims'_'pas_histo'_'obs_obs']"
-    : "min-[900px]:[grid-template-areas:'score_dims'_'pas_obs']";
+    ? "[grid-template-areas:'score_dims'_'pas_histo'_'obs_obs'] @max-[900px]:[grid-template-areas:'score'_'pas'_'dims'_'histo'_'obs']"
+    : "[grid-template-areas:'score_dims'_'pas_obs'] @max-[900px]:[grid-template-areas:'score'_'pas'_'dims'_'obs']";
 
   return (
     <>
       <div
-        className={`grid gap-4 [grid-template-areas:'score'_'pas'_'dims'_'histo'_'obs'] min-[900px]:grid-cols-[360px_minmax(0,1fr)] ${grille}`}
+        className={`grid grid-cols-[360px_minmax(0,1fr)] gap-4 @max-[900px]:grid-cols-[minmax(0,1fr)] ${grille}`}
         data-testid="apprendre"
       >
         <section className={`${CARTE} [grid-area:score]`} aria-label={A.mode}>
@@ -140,9 +143,9 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
             </div>
             <Interrupteur coche={etat.actif} libelle={A.mode} occupe={occupe} basculer={() => regler({ actif: !etat.actif }, { ...etat, actif: !etat.actif })} />
           </div>
-          <div className="relative mx-auto grid size-[220px] place-items-center @max-[700px]:size-[200px]">
+          <div className="relative m-auto grid size-[220px] place-items-center @max-[700px]:size-[200px]">
             <svg className="absolute inset-0 size-full -rotate-90" viewBox="0 0 220 220" aria-hidden="true">
-              <circle cx="110" cy="110" r="96" fill="none" strokeWidth="14" stroke="var(--hover)" />
+              <circle cx="110" cy="110" r="96" fill="none" strokeWidth="14" stroke="var(--c-champ)" />
               <circle
                 className="ap-arc"
                 cx="110"
@@ -151,31 +154,31 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
                 fill="none"
                 strokeWidth="14"
                 strokeLinecap="round"
-                stroke={etat.actif ? "var(--bleu)" : "var(--faint)"}
+                stroke={etat.actif ? "var(--c-accent)" : "var(--c-texte-3)"}
                 strokeDasharray={c.toFixed(2)}
                 strokeDashoffset={(c * (1 - etat.score / 100)).toFixed(2)}
               />
             </svg>
             <div className="relative text-center">
               {gain && (
-                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-4 left-0 w-full text-[18px] font-semibold text-ok">
+                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 text-[18px] leading-[22px] font-bold whitespace-nowrap text-c-vert-vif">
                   {signe(gain.x)}
                 </span>
               )}
-              <div className="text-[48px] font-semibold leading-[52px] tracking-[-1.5px] tabular-nums @max-[700px]:text-[44px]" data-testid="score">
+              <div className="text-[48px] leading-[52px] font-bold tracking-[-1.5px] tabular-nums @max-[700px]:text-[44px] @max-[700px]:leading-[48px]" data-testid="score">
                 {fr(affiche, Math.abs(affiche - etat.score) < 0.05)}
                 <small className="text-[24px] tracking-normal"> %</small>
               </div>
-              <div className="text-[13px] font-medium text-muted-ink">{A.libelle}</div>
+              <div className="text-[13px] leading-[18px] font-medium text-c-texte-2">{A.libelle}</div>
             </div>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             {etat.erosion > 0 ? (
-              <span className="rounded-full bg-c-fond px-3 py-1.5 text-[13px] font-medium text-warn tabular-nums">{A.erosion(fr(etat.erosion), etat.erosion >= 2)}</span>
+              <span className={`${PUCE} text-c-ambre`}>{A.erosion(fr(etat.erosion), etat.erosion >= 2)}</span>
             ) : ilYa > 0 ? (
-              <span className="rounded-full bg-c-fond px-3 py-1.5 text-[13px] font-medium text-ok tabular-nums">{A.semaine(signe(ilYa))}</span>
+              <span className={`${PUCE} text-c-vert-vif`}>{A.semaine(signe(ilYa))}</span>
             ) : null}
-            <span className="rounded-full bg-c-fond px-3 py-1.5 text-[13px] font-medium">{A.plafond}</span>
+            <span className={PUCE}>{A.plafond}</span>
           </div>
         </section>
 
@@ -184,7 +187,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
             <VisageClone className="size-14" />
             <div>
               <h2 className={H2}>{A.prochainPas}</h2>
-              <span className="block text-[14px] leading-5 text-muted-ink">{fine(pas.val)}</span>
+              <span className="block text-[14px] leading-5 text-c-texte-2">{fine(pas.val)}</span>
             </div>
           </div>
           {pas.lien ? (
@@ -215,11 +218,11 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
               <div key={d}>
                 <div className="flex items-center justify-between gap-3.5 text-[14px] leading-5">
                   <span>{A.noms[d]}</span>
-                  <span className="text-muted-ink tabular-nums">{etat.dimensions[d]} %</span>
+                  <span className="text-c-texte-2 tabular-nums">{etat.dimensions[d]} %</span>
                 </div>
                 <span className={VAL}>{A.aides[d]}</span>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-c-jauge-fond">
-                  <i className="ap-barre block h-full rounded-full" style={{ width: `${etat.dimensions[d]}%`, background: etat.actif ? "var(--bleu)" : "var(--faint)" }} />
+                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-c-champ">
+                  <i className="ap-barre block h-full rounded-full" style={{ width: `${etat.dimensions[d]}%`, background: etat.actif ? "var(--c-accent)" : "var(--c-texte-3)" }} />
                 </div>
               </div>
             ))}
@@ -230,15 +233,15 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
           <section className={`${CARTE} [grid-area:histo]`} aria-label={A.jours90}>
             <h2 className={H2}>{A.jours90}</h2>
             <svg className="ap-courbe block h-24 w-full" viewBox="0 0 300 96" preserveAspectRatio="none" aria-hidden="true">
-              <path d={aire} style={{ d: `path('${aire}')` } as CSSProperties} fill="color-mix(in srgb, var(--bleu) 14%, transparent)" />
-              <path d={trait} style={{ d: `path('${trait}')` } as CSSProperties} fill="none" stroke="var(--bleu)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+              <path d={aire} style={{ d: `path('${aire}')` } as CSSProperties} fill="var(--c-accent-doux)" />
+              <path d={trait} style={{ d: `path('${trait}')` } as CSSProperties} fill="none" stroke="var(--c-accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
             </svg>
           </section>
         )}
 
         <section className={`${CARTE} [grid-area:obs]`} aria-label={A.observe}>
           <h2 className={H2}>{A.observe}</h2>
-          <div className={`grid gap-x-14 gap-y-3.5 ${trait ? "min-[900px]:grid-cols-[320px_minmax(0,1fr)]" : ""}`}>
+          <div className={`grid gap-x-14 gap-y-3.5 ${trait ? "grid-cols-[320px_minmax(0,1fr)] @max-[900px]:grid-cols-[minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]"}`}>
             <div className="flex items-center gap-3.5">
               <span className="flex min-w-0 flex-1 flex-col text-[14.5px] leading-[21px]">
                 {A.comptes}
@@ -259,7 +262,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
               {etat.ecranObserve && (
                 <button
                   type="button"
-                  className={`${CONTOUR} h-9 px-3.5 text-[13px] opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100`}
+                  className={`${CONTOUR} opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100`}
                   onClick={() => setOubli(true)}
                 >
                   {A.oublier}
