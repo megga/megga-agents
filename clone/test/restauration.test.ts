@@ -3,10 +3,13 @@
 // Le moteur local des Workers n'a pas de retour à un instant donné : ici, la route le dit (501) et rien n'est armé.
 // Le retour lui-même se joue sur un clone d'essai en ligne (e2e/restauration.mjs, docs/clone-agent/28-restauration.md).
 
-import { env, SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
+import { instanceDe } from "../src/porte/instances";
 import { FENETRE_MS, permise, RECENT_MS, restaurer } from "../src/porte/restauration";
+import type { Titulaire } from "../src/titulaire/instance";
+import type { Magasin } from "../src/titulaire/magasin";
 
 const ADMIN = "admin-essai";
 type Json = Record<string, any>;
@@ -24,10 +27,11 @@ const inscrire = async (courriel: string) =>
 
 /** L'environnement de la porte, la restauration en essai pour ces titulaires. */
 const essai = (...ids: string[]) => ({ ...(env as unknown as Env), RESTAURATION: "essai", RESTAURATION_TITULAIRES: ids.join(", ") }) as Env;
-/** Un titulaire né il y a une heure (l'annuaire seul : l'instant de naissance que lit la route). */
+/** Un titulaire né il y a une heure : dans l'annuaire (la route) et dans son instance (armerRestauration). */
 async function neIlYaUneHeure(courriel: string) {
   const a = await inscrire(courriel);
   await (env as unknown as Env).ANNUAIRE.prepare("UPDATE titulaires SET cree_le = cree_le - 3600000 WHERE id = ?").bind(a.titulaire).run();
+  await dans(a.titulaire, async (m) => m.poser("cree_le", Number(m.reglage("cree_le")) - 3600_000));
   return a;
 }
 const SIGNET = "0000000a-0000000b-00000000-0123456789abcdef0123456789abcdef";
@@ -84,11 +88,61 @@ describe("le retour à un instant donné", () => {
     const avant = (await appel("/conversation?avant=9999999999999", { jeton: a.jeton })).corps;
     expect((await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: a.titulaire } })).corps).toEqual({ coupe: true });
     const e = essai(a.titulaire);
-    for (const c of [{ quand: Date.now() - 600_000 }, { signet: SIGNET }]) {
-      const r = await restaurer(e, { titulaire: a.titulaire, ...c });
-      expect(r).toEqual({ statut: 501, corps: { erreur: "retour à un instant donné indisponible sur ce moteur" } });
-    }
+    const r = await restaurer(e, { titulaire: a.titulaire, quand: Date.now() - 600_000 });
+    expect(r).toEqual({ statut: 501, corps: { erreur: "retour à un instant donné indisponible sur ce moteur" } });
+    // Un signet que l'instance n'a pas rendu : refusé avant le stockage.
+    expect((await restaurer(e, { titulaire: a.titulaire, signet: SIGNET })).corps.erreur).toBe("signet : celui que le dernier retour de ce titulaire a rendu");
     expect((await appel("/moi", { jeton: a.jeton })).corps).toMatchObject({ pause: true, coupe: true });
     expect((await appel("/conversation?avant=9999999999999", { jeton: a.jeton })).corps).toEqual(avant);
   });
+
+  it("dans la liste du retour, l'instance se tient pour coupée, même si sa base dit le contraire ; hors de la liste, non", async () => {
+    const a = await neIlYaUneHeure("rest5@exemple.fr");
+    await dans(a.titulaire, async (m) => {
+      expect([m.brut("coupe_megga"), m.reglage("coupe_megga")]).toEqual([null, null]);
+      await avecListe(m, "essai", `t_autre, ${a.titulaire}`, async () => expect([m.brut("coupe_megga"), m.reglage("coupe_megga")]).toEqual([null, "1"]));
+      await avecListe(m, "fermee", a.titulaire, async () => expect(m.reglage("coupe_megga")).toBe(null));
+      await avecListe(m, "essai", "t_autre", async () => expect(m.reglage("coupe_megga")).toBe(null));
+    });
+    // Le message du titulaire ne fait rien tourner tant qu'il est dans la liste.
+    await dans(a.titulaire, async (m) =>
+      avecListe(m, "essai", a.titulaire, async () => {
+        const o = await instanceDe(env as unknown as Env, a.titulaire, "europe");
+        expect((await o.message("Bonjour")).reponse).toBe("Votre clone est en pause.");
+      }),
+    );
+  });
+
+  it("l'instance : refus avant sa naissance ; le témoin dit si le retour a eu lieu ; seul le signet gardé est accepté", async () => {
+    const a = await neIlYaUneHeure("rest6@exemple.fr");
+    await dans(a.titulaire, async (m, o) => {
+      expect(await o.armerRestauration({ quand: Number(m.reglage("cree_le")) - 1 })).toEqual({ refus: "quand : avant la naissance du titulaire" });
+      // Le témoin de l'armement encore là : le retour n'a pas eu lieu, rien n'est tracé, le clone est coupé.
+      m.poser("restauration_temoin", "temoin-1");
+      expect(await o.apresRestauration({ temoin: "temoin-1", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET })).toEqual({ applique: false });
+      expect([m.brut("coupe_megga"), m.brut("restauration_annuler")]).toEqual(["1", null]);
+      // Un autre témoin : le retour a eu lieu, la trace est posée et le signet d'annulation devient le seul accepté.
+      expect(await o.apresRestauration({ temoin: "temoin-2", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET })).toEqual({ applique: true });
+      expect(m.brut("restauration_annuler")).toBe(SIGNET);
+      expect(m.brut("restauration_vers")).toBe("2026-12-09T00:00:00.000Z");
+      expect(await o.armerRestauration({ signet: SIGNET.replace("a-", "c-") })).toMatchObject({ refus: expect.any(String) });
+      await expect(o.armerRestauration({ signet: SIGNET })).rejects.toThrow(/point-in-time recovery/);
+    });
+  });
 });
+
+const dans = async <T>(titulaire: string, f: (m: Magasin, o: Titulaire) => Promise<T>) =>
+  runInDurableObject(await instanceDe(env as unknown as Env, titulaire, "europe"), async (o) => f((o as unknown as { m: Magasin }).m, o as unknown as Titulaire));
+
+/** Le temps de `f`, la restauration réglée ainsi pour l'instance ; les valeurs d'avant remises ensuite. */
+async function avecListe<T>(m: Magasin, mode: string, liste: string, f: () => Promise<T>) {
+  const e = m.env as { RESTAURATION?: string; RESTAURATION_TITULAIRES?: string };
+  const avant = [e.RESTAURATION, e.RESTAURATION_TITULAIRES];
+  e.RESTAURATION = mode;
+  e.RESTAURATION_TITULAIRES = liste;
+  try {
+    return await f();
+  } finally {
+    [e.RESTAURATION, e.RESTAURATION_TITULAIRES] = avant;
+  }
+}

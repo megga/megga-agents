@@ -7,6 +7,9 @@
 // Il écrit : deux agents « Avant » et « Apres » (retirés à la fin), une coupure et une relance (deux notifications au
 // titulaire), deux retours de son instance. Ne jamais le lancer sur un vrai titulaire.
 //
+// SESSION et CLE_ADMIN se lisent d'un fichier (umask 077, hors du dépôt) : `set -a; . ./restauration.env; set +a`, jamais
+// sur la ligne de commande, qui finit dans l'historique.
+//
 //   PORTE_URL   la porte du clone (http://127.0.0.1:8787 par défaut, celle de e2e/demarrer.sh) ; https hors de la machine
 //   SESSION     le jeton de session du titulaire d'essai ; jamais écrit dans la sortie
 //   TITULAIRE   son identifiant opaque (t_…), celui de RESTAURATION_TITULAIRES
@@ -65,6 +68,21 @@ async function exiger(chemin, o, attendu = 200) {
   if (r.statut !== attendu) throw new Panne(`${chemin} : ${r.statut} ${r.json?.erreur ?? ""}`.trim());
   return r.json;
 }
+async function heureDeLaPorte() {
+  let r;
+  try {
+    r = await fetch(PORTE + "/moi", { headers: { authorization: `Bearer ${SESSION}` }, signal: AbortSignal.timeout(60_000) });
+  } catch (e) {
+    throw new Panne(`/moi : porte injoignable (${e?.name ?? "erreur"})`);
+  }
+  const t = Date.parse(r.headers.get("date") ?? "");
+  // wrangler dev n'envoie pas d'en-tête Date ; sur la machine même, l'horloge de la porte est celle-ci.
+  if (!Number.isFinite(t)) {
+    if (local) return Date.now();
+    throw new Panne("/moi : pas d'en-tête Date");
+  }
+  return t;
+}
 const prenoms = async () => (await exiger("/agents")).map((a) => a.prenom);
 const repere = async (prenom) => (await exiger("/agents", { corps: { prenom, specialite: { libre: "repère de restauration" } } }, 201)).id;
 const mesures = {};
@@ -89,8 +107,10 @@ try {
   ids.push(await repere("Avant"));
   console.log("repère « Avant » posé ; une minute d'attente");
   await dormir(ATTENTE_MS);
-  const instant = Date.now();
-  await dormir(3_000);
+  // L'instant pris sur l'horloge de la porte (en-tête Date, à la seconde), jamais sur celle de cette machine : un décalage
+  // ferait tomber un repère du mauvais côté. Dix secondes d'écart avec chaque repère.
+  const instant = await heureDeLaPorte();
+  await dormir(10_000);
   ids.push(await repere("Apres"));
   console.log("instant noté, repère « Apres » posé ; une minute d'attente");
   await dormir(ATTENTE_MS);
@@ -119,6 +139,7 @@ try {
   for (const id of ids) await appel(`/agents/${id}`, { methode: "DELETE" }).catch(() => undefined);
 }
 console.log(JSON.stringify({ mesures }));
+console.log("À faire ensuite : retirer le titulaire de RESTAURATION_TITULAIRES ; tant qu'il y est, son clone reste coupé.");
 if (constats < 0) process.exit(3);
 console.log(constats ? `${constats} constat(s) faux` : "tout est tenu");
 process.exit(constats ? 1 : 0);

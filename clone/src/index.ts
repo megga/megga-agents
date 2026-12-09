@@ -555,7 +555,7 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   // Le retour d'une instance à un instant donné (plan F2) : fermé par défaut, sur un clone déjà coupé.
   if (r.method === "POST" && chemin === "/interne/admin/restaurer") {
     const x = await restauration.restaurer(env, await lireCorps(r));
-    return x.statut === 200 ? reponse(x.corps) : erreur(String(x.corps.erreur), x.statut);
+    return reponse(x.corps, x.statut);
   }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;

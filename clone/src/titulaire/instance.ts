@@ -479,20 +479,50 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
-   * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé) : armer le
-   * retour à l'instant, ou au signet donné (une annulation). Rend le signet visé et celui de l'état d'avant, pour annuler.
-   * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
+   * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé et en liste de
+   * retour) : armer le retour à l'instant, ou au signet d'annulation que cette instance a gardé de son dernier retour. Rend le
+   * signet visé et celui de l'état d'avant, ou un refus. Rien ne change tant que l'instance ne redémarre pas (redemarrer).
    */
-  async armerRestauration(cible: { quand: number } | { signet: string }): Promise<{ signet: string; annuler: string }> {
+  async armerRestauration(cible: { quand: number } | { signet: string }): Promise<{ signet: string; annuler: string; temoin: string } | { refus: string }> {
+    const m = this.m;
     const s = this.ctx.storage;
-    const signet = "signet" in cible ? cible.signet : await s.getBookmarkForTime(cible.quand);
+    if (!m.reglage("titulaire")) return { refus: "instance non initialisée" };
+    let signet: string;
+    if ("signet" in cible) {
+      // Seul le signet d'annulation du dernier retour de cette instance : jamais celui d'une autre, ni un signet inventé.
+      if (cible.signet !== m.brut("restauration_annuler")) return { refus: "signet : celui que le dernier retour de ce titulaire a rendu" };
+      signet = cible.signet;
+    } else {
+      // Avant la naissance de l'instance (l'annuaire écrit la sienne un peu plus tôt), elle serait vide.
+      if (cible.quand < Number(m.reglage("cree_le") ?? Infinity)) return { refus: "quand : avant la naissance du titulaire" };
+      signet = await s.getBookmarkForTime(cible.quand);
+    }
     const annuler = await s.onNextSessionRestoreBookmark(signet);
-    return { signet, annuler };
+    // Un témoin écrit après l'armement : ni l'instant visé ni l'état d'annulation ne l'ont. Encore là après le redémarrage,
+    // il dit que le retour n'a pas eu lieu.
+    const temoin = crypto.randomUUID();
+    m.poser("restauration_temoin", temoin);
+    return { signet, annuler, temoin };
   }
 
   /** Redémarrer l'instance : un retour armé s'applique à ce moment. L'appel en cours finit en erreur, c'est attendu. */
   async redemarrer(): Promise<void> {
     this.ctx.abort("restauration");
+  }
+
+  /**
+   * Après le redémarrage : la coupure d'abord, que l'état rendu peut ne pas avoir ; puis, si le témoin de l'armement n'est plus
+   * là (le retour a eu lieu), la trace dans l'instance rendue : quand, vers quoi, et le signet pour annuler, le seul que
+   * armerRestauration acceptera ensuite.
+   */
+  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean }> {
+    const m = this.m;
+    await this.couperParMegga(true);
+    if (m.brut("restauration_temoin") === trace.temoin) return { applique: false };
+    m.poser("restauration_le", Date.now());
+    m.poser("restauration_vers", trace.vers);
+    m.poser("restauration_annuler", trace.annuler);
+    return { applique: true };
   }
 
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
