@@ -104,21 +104,31 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
       date_macro: { type: "string", enum: ["Today", "This Month", "Last Month"] },
       start_date: { type: "string" },
       prenom: { type: "string", enum: ["Camille"] },
+      contact: { type: "string", enum: ["Paul Durand", "Claire Bernard"] },
+      note: { type: "string" },
       periodes: { type: "array", items: { type: "string", enum: ["This Month", "Last Month"] } },
       filtre: { type: "object", properties: { periode: { type: "string", enum: ["Last Month"] } } },
     },
   };
 
-  it("choixDe : les seules valeurs que l'énumération déclare à leur place", () => {
-    expect(choixDe({ date_macro: "Last Month", start_date: "This Month" }, schema)).toEqual(["Last Month"]);
-    expect(choixDe({ periodes: ["This Month", "Julie Martin"], filtre: { periode: "Last Month", autre: "This Month" } }, schema)).toEqual(["This Month", "Last Month"]);
-    expect(choixDe({ inconnu: "Last Month", date_macro: "Julie Martin" }, schema)).toEqual([]);
+  it("choixDe : les seules valeurs que l'énumération déclare à leur place, faites des mots de liste de MEGGA", () => {
+    expect(choixDe({ date_macro: "Last Month", start_date: "This Month" }, schema)).toEqual({ reste: { date_macro: null, start_date: "This Month" }, valeurs: ["Last Month"] });
+    expect(choixDe({ periodes: ["This Month", "Julie Martin"], filtre: { periode: "Last Month", autre: "This Month" } }, schema)).toEqual({
+      reste: { periodes: [null, "Julie Martin"], filtre: { periode: null, autre: "This Month" } },
+      valeurs: ["This Month", "Last Month"],
+    });
+    expect(choixDe({ inconnu: "Last Month", date_macro: "Julie Martin" }, schema).valeurs).toEqual([]);
+    // Un nom qu'un serveur a mis dans son énumération n'est jamais un choix : il reste à sa place, jugé comme avant.
+    expect(choixDe({ contact: "Paul Durand", prenom: "Camille" }, schema).valeurs).toEqual([]);
   });
 
-  it("le filtre : la période passe ; un nom au même endroit, ailleurs, ou une valeur connue dans la liste attendent l'accord", async () => {
+  it("le filtre : la période passe ; un nom au même endroit, ailleurs, dans l'énumération ou une valeur connue attendent l'accord", async () => {
     const { titulaire } = await inscrire("g1-filtre@exemple.fr");
     const verdicts = await dans(titulaire, async (m) => {
-      const f = (e: Json) => filtre(m as unknown as VraiMagasin, texteArguments(e), choixDe(e, schema));
+      const f = (e: Json) => {
+        const c = choixDe(e, schema);
+        return filtre(m as unknown as VraiMagasin, texteArguments(e), { reste: texteArguments(c.reste), valeurs: c.valeurs });
+      };
       return {
         periode: await f({ date_macro: "Last Month" }),
         liste: await f({ periodes: ["This Month", "Last Month"], filtre: { periode: "Last Month" } }),
@@ -126,7 +136,11 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
         autrePlace: await f({ start_date: "Last Month" }),
         aCote: await f({ date_macro: "Last Month", start_date: "Julie Martin" }),
         dansLaListe: await f({ periodes: ["Last Month", "Julie Martin"] }),
+        memeValeurAilleurs: await f({ date_macro: "Last Month", start_date: '"Last Month"' }),
+        nomDeServeur: await f({ contact: "Paul Durand" }),
+        nomDeServeurRecopie: await f({ contact: "Paul Durand", note: 'rdv avec "Paul Durand" demain' }),
         connu: await f({ prenom: "Camille" }),
+        secret: await f({ date_macro: "Last Month", start_date: "mot de passe Tournesol-8841-Brume" }),
         sansSchema: await filtre(m as unknown as VraiMagasin, texteArguments({ date_macro: "Last Month" })),
       };
     });
@@ -137,7 +151,11 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
       autrePlace: "personnel",
       aCote: "personnel",
       dansLaListe: "personnel",
+      memeValeurAilleurs: "personnel",
+      nomDeServeur: "personnel",
+      nomDeServeurRecopie: "personnel",
       connu: "personnel",
+      secret: "refus",
       sansSchema: "personnel",
     });
   });

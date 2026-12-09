@@ -102,7 +102,8 @@ const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
  * d'outils, dossier du tour), un nom coupé par une ligne (« Julie\nMartin », un e-mail coupé à 72 colonnes) est masqué.
  * `fixes` (G1) : des valeurs d'une liste déclarée (« Last Month »), que la seule règle des mots à majuscule à la suite
  * (l'étape 3) laisse passer quand ce qu'elle prendrait en est une, entière, ou plusieurs une par ligne (une liste
- * d'arguments), bornée par un bout de ligne ou un guillemet : jamais au milieu d'une phrase.
+ * d'arguments), bornée de chaque côté par un bout de ligne ou un guillemet (une valeur JSON, ou citée : « le canal
+ * "Organic Search" ») ; jamais collée à d'autres mots.
  * Jamais pour une valeur connue, un format, une entreprise à forme juridique, un nom après un titre (« Mr. ») ou un mot
  * qui l'annonce (« à »), ni une valeur déjà masquée ailleurs (l'étape 4).
  */

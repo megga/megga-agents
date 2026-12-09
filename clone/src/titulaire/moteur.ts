@@ -835,7 +835,8 @@ export async function executerOutil(
     if (!utilisable(m, a.nom))
       return { contenu: "Not done: this third-party tool is paused until the user accepts its new list.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil tiers en pause" } };
     // Une valeur d'une liste que le schéma de l'outil déclare à sa place (« Last Month ») n'est pas un nom propre (G1).
-    const f = await filtreTiers(m, texteArguments(e), choixDe(e, def.schema as Record<string, unknown>));
+    const c = choixDe(e, def.schema as Record<string, unknown>);
+    const f = await filtreTiers(m, texteArguments(e), { reste: texteArguments(c.reste), valeurs: c.valeurs });
     if (f === "refus") {
       m.compter("tiers_refus");
       return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
@@ -847,7 +848,8 @@ export async function executerOutil(
     const sure = lectureSure && origine === "mission" && genre === "lire";
     if (personnel && sure) {
       const reste = sansChemins(e, lectureSure);
-      personnel = (await filtreTiers(m, texteArguments(reste), choixDe(reste, def.schema as Record<string, unknown>))) !== "libre";
+      const c = choixDe(reste, def.schema as Record<string, unknown>);
+      personnel = (await filtreTiers(m, texteArguments(reste), { reste: texteArguments(c.reste), valeurs: c.valeurs })) !== "libre";
     }
     // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
     // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
