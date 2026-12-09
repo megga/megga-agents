@@ -276,7 +276,7 @@ export const TC = {
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
   // Les textes légaux, sur le site (lot 1 de l'audit) : un lien, jamais une page du logiciel.
-  conditionsUtilisation: "Conditions d'utilisation",
+  conditionsUtilisation: "Conditions d’utilisation",
   politiqueConfidentialite: "Politique de confidentialité",
   // La connexion de Gmail ou d'Outlook (toile v250) : l'accord exprès pour les données sensibles, suivi du lien vers la politique.
   accordBoite: "J'accepte que mon clone lise mes e-mails, données sensibles comprises.",
