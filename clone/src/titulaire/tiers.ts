@@ -1075,7 +1075,8 @@ const MOTS_DE_LISTE = new Set([
 
 /**
  * Les valeurs des arguments prises dans une liste que le schéma de l'outil déclare à leur place même (G1), faites des seuls
- * MOTS_DE_LISTE : une chaîne qu'un `enum` de son nœud contient, au premier niveau, dans un objet ou une liste déclarés. Rend
+ * MOTS_DE_LISTE : une chaîne qu'un `enum` de son nœud (ou d'une branche anyOf, oneOf) contient, au premier niveau, dans un
+ * objet ou une liste déclarés. Rend
  * ces valeurs, et les arguments sans elles (chacune remplacée par null) : le reste est jugé sans elles, elles seules.
  */
 export function choixDe(e: Record<string, unknown>, schema: Record<string, unknown>): { reste: Record<string, unknown>; valeurs: string[] } {
@@ -1083,7 +1084,9 @@ export function choixDe(e: Record<string, unknown>, schema: Record<string, unkno
   const voir = (v: unknown, n: Noeud | undefined): unknown => {
     if (!n || v == null) return v;
     if (typeof v === "string") {
-      if (Array.isArray(n.enum) && n.enum.includes(v) && /^[A-Za-z]+(?: [A-Za-z]+)*$/.test(v) && v.split(" ").every((x) => MOTS_DE_LISTE.has(x))) {
+      // L'énumération du nœud, ou d'une de ses branches (« anyOf » d'un champ facultatif) ; un « $ref » n'est pas suivi.
+      const liste = [n, ...(Array.isArray(n.anyOf) ? n.anyOf : []), ...(Array.isArray(n.oneOf) ? n.oneOf : [])].some((x) => Array.isArray(x?.enum) && x.enum.includes(v));
+      if (liste && /^[A-Za-z]+(?: [A-Za-z]+)*$/.test(v) && v.split(" ").every((x) => MOTS_DE_LISTE.has(x))) {
         valeurs.push(v);
         return null;
       }
@@ -1110,7 +1113,7 @@ const mots = (t: string) =>
 /** Au-delà, des choix (oui ou non, une valeur d'une liste) pourraient faire passer une donnée bit par bit. */
 const CHOIX_MAX = 3;
 
-type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud };
+type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud; anyOf?: Noeud[]; oneOf?: Noeud[] };
 
 /**
  * Les arguments portent-ils un mot que le titulaire n'a pas écrit pour cette tâche ? Un outil tiers n'agit seul qu'avec ses

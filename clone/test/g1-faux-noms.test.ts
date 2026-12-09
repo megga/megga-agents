@@ -7,7 +7,7 @@
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../passerelle/src/pseudonymes";
+import { fuite, nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../passerelle/src/pseudonymes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { choixDe, filtre, texteArguments } from "../src/titulaire/tiers";
@@ -72,13 +72,17 @@ describe("le sas : une valeur fixe n'est pas un nom, le reste est masqué comme 
     expect(masques("Organic Search Martin", VALEURS_FIXES)).toBe(1);
   });
 
-  it("bornée par un bout de ligne ou un guillemet, même échappé ; jamais au milieu d'une phrase", () => {
-    expect(masques('{"value":"Organic Search"}', VALEURS_FIXES)).toBe(0);
-    expect(masques('{\\"value\\":\\"Organic Search\\"}', VALEURS_FIXES)).toBe(0);
-    expect(masques("canal\nOrganic Search\n", VALEURS_FIXES)).toBe(0);
-    expect(masques("voir Organic Search demain", VALEURS_FIXES)).toBe(1);
-    expect(masques('"Organic Search demain"', VALEURS_FIXES)).toBe(1);
-    expect(masques('{"value":"Organic  Search"}', VALEURS_FIXES)).toBe(1);
+  it("une valeur fixe de l'arrivée : en clair où qu'elle soit, jamais dans la table ; collée à un nom, masquée avec lui", () => {
+    const table = nouvelleTable();
+    const r = pseudonymiser('{"rows":[{"value":"Organic Search"}],"note":"Top channel was Organic Search this week"}', table, [], false, VALEURS_FIXES);
+    expect(r.masques).toBe(0);
+    expect(table.jetons).toEqual({});
+    expect(fuite(r.texte, table, [])).toBeNull();
+    // Un tour suivant de la même tâche : toujours en clair.
+    expect(masques("Et Organic Search le mois dernier ?", VALEURS_FIXES, [], table)).toBe(0);
+    expect(masques("Organic Search Martin", VALEURS_FIXES, [], table)).toBe(1);
+    expect(masques("Organic  Search Martin", VALEURS_FIXES)).toBe(1);
+    expect(masques("Organic\tSearch", VALEURS_FIXES)).toBe(1);
   });
 
   it("un nom après un titre ou un mot qui l'annonce, une valeur connue, un format : masqués même dans la liste", () => {
@@ -108,6 +112,7 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
       note: { type: "string" },
       periodes: { type: "array", items: { type: "string", enum: ["This Month", "Last Month"] } },
       filtre: { type: "object", properties: { periode: { type: "string", enum: ["Last Month"] } } },
+      facultatif: { anyOf: [{ type: "string", enum: ["Last Fiscal Year"] }, { type: "null" }] },
     },
   };
 
@@ -118,6 +123,7 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
       valeurs: ["This Month", "Last Month"],
     });
     expect(choixDe({ inconnu: "Last Month", date_macro: "Julie Martin" }, schema).valeurs).toEqual([]);
+    expect(choixDe({ facultatif: "Last Fiscal Year" }, schema).valeurs).toEqual(["Last Fiscal Year"]);
     // Un nom qu'un serveur a mis dans son énumération n'est jamais un choix : il reste à sa place, jugé comme avant.
     expect(choixDe({ contact: "Paul Durand", prenom: "Camille" }, schema).valeurs).toEqual([]);
   });
@@ -190,6 +196,7 @@ describe("l'arrivée : un canal Analytics arrive au modèle tel quel, un nom à 
     expect(recu).toContain("1520");
     expect(recu).toContain("Organic Search");
     expect(recu).not.toContain("Julie Martin");
-    expect(recu).toMatch(/\[PERSONNE_\d+\]/);
+    // Le corps de la requête est du JSON : le rapport, cité dans le texte, y est échappé.
+    expect(recu).toContain('{\\"value\\":\\"[PERSONNE_1]\\"}');
   });
 });

@@ -181,7 +181,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     if (route === "exterieur") {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
-      // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1), entière et bornée, n'est pas un nom.
+      // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1) n'est pas un nom.
       const p = (s: string, consignes = false) => {
         const r = pseudonymiser(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES);
         masques += r.masques;
