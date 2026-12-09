@@ -680,6 +680,10 @@ export const TC = {
     /** Pendant l'essai (lot 3 de l'audit) : ses 50 crédits, et sa fin à la place du renouvellement. */
     creditsEssai: "Crédits de l’essai",
     finEssai: (d: string) => `fin de l’essai le ${d}`,
+    /** Sans abonnement : ce qui a été dépensé, sans forfait ni renouvellement. */
+    creditsUtilises: "Crédits utilisés",
+    /** Un abonnement résilié : jusqu'où l'accès reste ouvert, à la place du renouvellement. */
+    accesJusquAu: (d: string) => `accès jusqu’au ${d}`,
     /** Ce que l'usage a payé au-delà de l'offre dans la période (« Continuer à l'usage »). */
     auDela: (credits: string, prix: string) => `Au-delà\u00A0: ${credits}\u00A0crédits, ${prix}`,
     agents: "Agents",

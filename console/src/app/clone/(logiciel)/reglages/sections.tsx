@@ -120,7 +120,10 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       ]);
       // Pendant l'essai, ses crédits et sa fin ; au-delà de l'offre, ce que l'usage a payé (lot 3 de l'audit).
       const auDela = p && p.usage.credits > 0 ? { credits: p.usage.credits, montant: p.usage.montant, devise: p.devise } : null;
-      return { contenu: u ? <EcranUtilisation u={u} essai={p?.etat === "essai"} auDela={auDela} /> : <Panne /> };
+      // Sans abonnement : ni forfait ni renouvellement ; résilié (abonnement actif, comme dans Forfait) : jusqu'où l'accès
+      // reste ouvert (le jour en UTC, comme la période).
+      const arret = p?.etat === "actif" && p.arret ? new Date(p.arret).toISOString().slice(0, 10) : null;
+      return { contenu: u ? <EcranUtilisation u={u} essai={p?.etat === "essai"} sansAbonnement={p?.etat === "sans"} arret={arret} auDela={auDela} /> : <Panne /> };
     }
     case "forfait": {
       // Le retour de la page de paiement de Stripe (?session=cs_..., « Choisir » sans abonnement) : l'abonnement relu tout de
