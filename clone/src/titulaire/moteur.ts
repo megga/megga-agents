@@ -335,10 +335,16 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   const noter = (e: Omit<Parameters<typeof etape>[1], "trace" | "tache" | "agent">) => etape(m, { trace: t.trace ?? id, tache: id, agent: t.agent ?? 1, ...e });
 
   const actions: ActionMenee[] = [];
-  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait.
+  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait. Une écriture restée sans réponse
+  // (« incertain ») ou un appel tiers refusé dont les arguments sont partis (« echec ») a pu se faire : jamais rendue, ni pour
+  // cette tâche ni pour une tâche qu'elle a lancée (V3, comme les bornes d'une délégation ou d'une routine). Ses actions la
+  // disent « refuser » : seul le journal le sait.
   let credits = t.cout;
+  const douteuse = () =>
+    m.compte("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('incertain', 'echec') AND genre <> 'lire' AND tache IN (SELECT id FROM taches WHERE id = ?1 OR parent = ?1)", id) > 0;
   const rembourser = () => {
     if (actions.some((a) => a.decision === "agir" || a.decision === "proposer")) return;
+    if (douteuse()) return;
     if (credits) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
     credits = 0;
   };
