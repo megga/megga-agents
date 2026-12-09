@@ -110,9 +110,9 @@ const CLES_TEXTE = new Set(["description", "title"]);
 
 /**
  * Les descriptions d'un outil (V1) : la sienne, et celles des champs de son schéma, à toute profondeur. Elles sont du texte
- * comme les consignes (une description d'outil tiers vient de son serveur) : classées, lues par le détecteur, pseudonymisées
- * et contrôlées avant la sortie. Le nom de l'outil, les clés et les listes de valeurs du schéma n'en sont pas : ils restent
- * tels quels, le modèle les rend dans ses appels.
+ * (une description d'outil tiers vient de son serveur) : retenues si elles portent un format de classe A, lues par le
+ * détecteur, pseudonymisées et contrôlées avant la sortie. Seulement elles : le nom de l'outil, les clés et les listes de
+ * valeurs (enum) du schéma partent tels quels, sans contrôle (le modèle les rend dans ses appels).
  */
 function descriptionsOutil(o: OutilDef): string[] {
   const l = [o.description];
@@ -127,6 +127,16 @@ function descriptionsOutil(o: OutilDef): string[] {
   voir(o.schema);
   return l.filter((t) => t.trim());
 }
+
+/** Ce qui remplace une description qui porte un format de classe A (une carte, un IBAN, une clé, même en exemple). */
+const RETENUE = "(description withheld)";
+
+/**
+ * Une description avant le sas (V1) : retenue entière si elle porte un format de classe A, sans faire passer la tâche en
+ * classe A (une documentation cite une carte d'essai) ; sinon, un jeton écrit en dur (« [TITULAIRE] ») y perd ses crochets,
+ * pour qu'un modèle qui le recopierait dans un appel ne reçoive jamais, au retour, la vraie valeur.
+ */
+const descriptionNeutre = (x: string) => (contientA(x, true) ? RETENUE : x.replace(/\[([A-Z]+(?:_\d+)?)\]/g, "($1)"));
 
 /** Un outil dont chaque description est passée par `f`, le reste gardé à l'identique. */
 function outilTransforme(o: OutilDef, f: (s: string) => string): OutilDef {
@@ -152,16 +162,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     const decoupe = await morceaux(req.systeme);
     const systemeLibre = decoupe.filter((m) => !m.fixe).map((m) => m.texte).join("\n");
 
+    // Les outils offerts, leurs descriptions neutralisées (V1) : elles ne changent pas la classe de la tâche.
+    const outilsNeutres = req.outils.map((o) => outilTransforme(o, descriptionNeutre));
+    const descriptions = outilsNeutres.map((o) => descriptionsOutil(o).join("\n"));
+
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
-    // Les descriptions des outils offerts aussi (V1), sur leurs formats seulement : le vocabulaire y nomme un champ
-    // (« password »), il ne dit rien de personne.
-    const descriptions = req.outils.map((o) => descriptionsOutil(o).join("\n"));
     const c = classer([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], true, req.sensibles);
-    const cd = classer(descriptions, true, [], true);
-    if (cd.classe === "A") {
-      c.classe = "A";
-      c.raisons = [...new Set([...c.raisons, ...cd.raisons])];
-    }
     if (RANG[c.classe] > RANG[fil.classe]) fil.classe = c.classe;
 
     // 2. La route. Une tâche passée par les modèles maison y reste : son fil contient des données en clair.
@@ -184,40 +190,46 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     if (route === "exterieur" && this.env.DETECTEUR !== "0") {
       // 2 bis. Le détecteur d'entités maison, sur tous les textes que la tâche ne lui a pas encore montrés : les consignes
-      // (un style ou un fait peut porter un prénom en minuscules), le dossier du tour, les messages et les descriptions des
-      // outils, une par outil (V1). Chaque texte est lu en
-      // entier, par morceaux. Trop long, indisponible ou au plafond : la tâche reste sur les modèles maison (le sas échoue
-      // fermé).
+      // (un style ou un fait peut porter un prénom en minuscules), le dossier du tour et les messages ; puis, à part, les
+      // descriptions des outils, une par outil (V1) : une description piégée ne lit jamais dans le même texte que les
+      // messages. Chaque texte est lu en entier, par morceaux. Trop long, indisponible ou au plafond : la tâche reste sur
+      // les modèles maison (le sas échoue fermé).
       fil.detectes ??= [];
       fil.lus ??= [];
-      const aLire: string[] = [];
-      for (const t of [systemeLibre, req.variable ?? "", ...textes(req.nouveaux), ...descriptions]) {
-        if (!t.trim()) continue;
-        const e = await empreinte(t);
-        if (!fil.lus.includes(e)) {
-          aLire.push(t);
-          fil.lus.push(e);
+      const nouveauxDe = async (l: string[]) => {
+        const aLire: string[] = [];
+        for (const t of l) {
+          if (!t.trim()) continue;
+          const e = await empreinte(t);
+          if (!fil.lus!.includes(e)) {
+            aLire.push(t);
+            fil.lus!.push(e);
+          }
         }
-      }
-      if (aLire.length) {
+        return aLire;
+      };
+      for (const aLire of [await nouveauxDe([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)]), await nouveauxDe(descriptions)]) {
+        if (!aLire.length || route !== "exterieur") continue;
         const texte = aLire.join("\n\n");
         const resa = await reserverSur(this.env, "maison", coutMaximal(PRIX_DETECTION, texte.length, 8_000 * Math.ceil(texte.length / MORCEAU)), req.gratuit === true);
         if (!resa) {
           route = "maison";
           motif = "detecteur-plafond";
-        } else {
-          try {
-            const d = await detecter(this.env, texte);
-            coutDetection = cout(PRIX_DETECTION, d.usage);
-            for (const x of d.connus) if (!fil.detectes.some((y) => y.valeur.toLowerCase() === x.valeur.toLowerCase())) fil.detectes.push(x);
-          } catch (x) {
-            route = "maison";
-            motif = "detecteur-indisponible";
-            // Ce que les appels faits ont consommé reste dû, même quand le détecteur échoue ensuite.
-            if (x instanceof EchecDetection) coutDetection = cout(PRIX_DETECTION, x.usage);
-          }
-          await reglerSur(this.env, "maison", resa, coutDetection, req.gratuit === true);
+          continue;
         }
+        let du = 0;
+        try {
+          const d = await detecter(this.env, texte);
+          du = cout(PRIX_DETECTION, d.usage);
+          for (const x of d.connus) if (!fil.detectes.some((y) => y.valeur.toLowerCase() === x.valeur.toLowerCase())) fil.detectes.push(x);
+        } catch (x) {
+          route = "maison";
+          motif = "detecteur-indisponible";
+          // Ce que les appels faits ont consommé reste dû, même quand le détecteur échoue ensuite.
+          if (x instanceof EchecDetection) du = cout(PRIX_DETECTION, x.usage);
+        }
+        coutDetection += du;
+        await reglerSur(this.env, "maison", resa, du, req.gratuit === true);
       }
     }
     // Les valeurs connues de l'instance, et celles que le détecteur a trouvées dans la tâche.
@@ -226,8 +238,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (route === "exterieur") {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
       // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1) n'est pas un nom.
-      const p = (s: string, consignes = false, noms = true) => {
-        const r = pseudonymiser(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES, noms);
+      const p = (s: string, consignes = false) => {
+        const r = pseudonymiser(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES);
         masques += r.masques;
         return r.texte;
       };
@@ -239,6 +251,16 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           return p(s);
         }
       };
+      // Les descriptions d'outils (V1) : les valeurs connues, celles du détecteur, les formats et les valeurs déjà masquées
+      // dans la tâche ; les règles sur les noms propres seulement quand le détecteur est coupé. Les descriptions de MEGGA
+      // nomment des produits (« Invoice Ninja ») que ces règles prendraient pour des personnes ; un nom dans la description
+      // d'un outil tiers est trouvé par le détecteur, qui les lit toutes. Deux passages : avant les consignes et les messages,
+      // pour qu'une valeur qu'une description fait masquer le soit aussi dans les messages ; après, pour qu'un nom que les
+      // messages font masquer le soit aussi dans les descriptions. Ni l'un ni l'autre ne compte dans `masques` : les mêmes
+      // descriptions repartent à chaque tour.
+      const sansRegles = this.env.DETECTEUR !== "0";
+      const pOutils = () => outilsNeutres.map((o) => outilTransforme(o, (x) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte));
+      pOutils();
       const parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
       systemeSortant = parts.map((m) => m.texte).join("");
       const systemeControle = parts.map((m) => (m.fixe ? "\n" : m.texte)).join("");
@@ -251,14 +273,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             : { type: "text" as const, text: b.type === "texte" ? p(b.texte) : p(JSON.stringify(b.entree)) },
         ),
       }));
-      // Les descriptions d'outils (V1) : les valeurs connues, celles du détecteur, les formats et les valeurs déjà masquées
-      // dans la tâche, sans les règles sur les noms propres. Les descriptions de MEGGA nomment des produits (« Invoice
-      // Ninja ») que ces règles prendraient pour des personnes ; un nom dans la description d'un outil tiers est trouvé par
-      // le détecteur, qui les lit toutes. Après les messages : un nom qu'ils ont fait masquer l'est ici aussi.
-      outilsSortants = req.outils.map((o) => outilTransforme(o, (x) => p(x, false, false)));
+      outilsSortants = pOutils();
       // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A. Les descriptions des
-      // outils en sont (V1) ; leurs noms et les listes de valeurs de leurs schémas non : un nom de service (« notion ») que
-      // le détecteur a pris pour une organisation y ferait une fausse fuite à chaque tour.
+      // outils en sont (V1), sur leurs formats (le vocabulaire y nomme un champ, « password ») ; leurs noms et les listes
+      // de valeurs de leurs schémas non : un nom de service (« notion ») que le détecteur a pris pour une organisation y
+      // ferait une fausse fuite à chaque tour.
       const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
       const sortantOutils = JSON.stringify(outilsSortants.map(descriptionsOutil));
       const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);

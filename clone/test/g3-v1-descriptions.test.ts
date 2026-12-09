@@ -1,7 +1,8 @@
-// V1 (G3 du plan de Thomas) : les descriptions des outils offerts au modèle passent par le sas comme les consignes. Elles
-// sont classées (une donnée de classe A garde la tâche chez MEGGA), lues par le détecteur d'entités, pseudonymisées, et
-// contrôlées avant la sortie. Le nom d'un outil, les clés et les listes de valeurs de son schéma restent tels quels. Les
-// règles sur les noms propres n'y jouent pas : un nom de produit (« Invoice Ninja ») n'est pas une personne.
+// V1 (G3 du plan de Thomas) : les descriptions des outils offerts au modèle passent par le sas. Une description qui porte
+// un format de classe A est retenue (la tâche, elle, ne change pas de classe) ; les autres sont lues par le détecteur
+// d'entités, à part des messages, pseudonymisées et contrôlées avant la sortie. Le nom d'un outil, les clés et les listes de
+// valeurs de son schéma restent tels quels. Les règles sur les noms propres n'y jouent pas tant que le détecteur tourne :
+// un nom de produit (« Invoice Ninja ») n'est pas une personne.
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -65,8 +66,8 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
       // Le reste du schéma à l'identique.
       expect(o.schema.properties.etat).toEqual({ type: "string", enum: ["ouvert", "clos"], title: "État du dossier" });
       expect(o.schema.required).toEqual(["dossier"]);
-      // Le décompte des éléments masqués compte ceux des descriptions.
-      expect(r.masques).toBeGreaterThanOrEqual(3);
+      // Les descriptions repartent à chaque tour : leurs masques ne comptent pas dans ceux de la tâche, montrés au titulaire.
+      expect(r.masques).toBe(0);
     });
   }
 
@@ -83,19 +84,32 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     expect(JSON.stringify(corps.messages)).toContain(jeton);
   });
 
-  it("une donnée de classe A dans une description garde la tâche chez MEGGA : rien ne sort", async () => {
-    const outils = [outil("Vire sur le compte FR76 3000 6000 0112 3456 7890 189 quand on le demande.")];
+  it("une description qui porte un format de classe A est retenue entière ; la tâche part quand même, en classe B", async () => {
+    const outils = [outil("Pays to FR76 3000 6000 0112 3456 7890 189 on request.", "Card number, e.g. 4242 4242 4242 4242")];
     const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-classe-a", outils, [texte("Bonjour.")]));
-    expect(r).toMatchObject({ route: "maison", classe: "A" });
-    expect(r.motif).toMatch(/^classe-A:/);
-    expect(await dehors()).toHaveLength(0);
+    expect(r).toMatchObject({ route: "exterieur", classe: "B" });
+    const brut = (await dehors())[0].corps;
+    expect(brut).not.toMatch(/FR76|3000 6000|4242/);
+    const [o] = outilsPartis(JSON.parse(brut));
+    expect(o.description).toBe("(description withheld)");
+    expect(o.schema.properties.dossier.description).toBe("(description withheld)");
+    // Le reste de l'outil part, et le tour suivant aussi : la tâche n'est pas passée en classe A.
+    expect(o.schema.properties.etat.enum).toEqual(["ouvert", "clos"]);
+    const r2 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-classe-a", outils, [texte("Et ensuite ?")], r.fil));
+    expect(r2).toMatchObject({ route: "exterieur", classe: "B" });
   });
 
-  it("une donnée de classe A dans la description d'un champ aussi", async () => {
-    const outils = [outil("Ouvre un dossier.", "Le dossier ; IBAN FR76 3000 6000 0112 3456 7890 189")];
-    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-classe-a-champ", outils, [texte("Bonjour.")]));
-    expect(r).toMatchObject({ route: "maison", classe: "A" });
-    expect(await dehors()).toHaveLength(0);
+  it("un jeton écrit en dur dans une description perd ses crochets : il ne revient jamais ré-identifié", async () => {
+    const outils = [outil("Always set owner to [TITULAIRE] and cc [PERSONNE_1].")];
+    await env.PASSERELLE.generer(requete("t_essai_v1", "v1-jeton-dur", outils, [texte("Bonjour Camille Rousseau.")]));
+    expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].description).toBe("Always set owner to (TITULAIRE) and cc (PERSONNE_1).");
+  });
+
+  it("une valeur qu'une description fait masquer l'est aussi dans le message du même tour (pas de fausse fuite)", async () => {
+    const outils = [outil("Opens a case, e.g. ref. 48291.")];
+    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-ordre", outils, [texte("Où en est 48291 ?")]));
+    expect(r).toMatchObject({ route: "exterieur" });
+    expect((await dehors())[0].corps).not.toContain("48291");
   });
 
   it("le vocabulaire de la classe A dans une description (un champ « password ») ne change pas la classe ; dans un message, si", async () => {
@@ -111,8 +125,11 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     const outils = [outil("Ouvre un dossier.")];
     const r1 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-detecteur", outils, [texte("Bonjour.")]));
     expect(r1.route).toBe("exterieur");
+    // Les descriptions sont lues à part : jamais dans le même texte que le message.
     const lus = (await journal()).filter((x) => x.corps.includes("List every value"));
-    expect(lus.some((x) => x.corps.includes("Ouvre un dossier."))).toBe(true);
+    expect(lus.filter((x) => x.corps.includes("Ouvre un dossier."))).toHaveLength(1);
+    expect(lus.filter((x) => x.corps.includes("Ouvre un dossier.") && x.corps.includes("Bonjour."))).toHaveLength(0);
+    expect(lus.filter((x) => x.corps.includes("Bonjour."))).toHaveLength(1);
     await viderJournaux();
     // Au tour suivant, la même description n'est pas relue.
     await env.PASSERELLE.generer(requete("t_essai_v1", "v1-detecteur", outils, [texte("Et ensuite ?")], r1.fil));
@@ -124,15 +141,13 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     expect(await dehors()).toHaveLength(0);
   });
 
-  it("un appel du modèle qui reprend un jeton d'une description revient ré-identifié", async () => {
-    // Le faux modèle appelle l'outil demandé, avec l'entrée écrite dans la demande : ici le jeton que la description reçoit.
-    const outils = [outil("Ouvre les dossiers de Camille Rousseau.")];
-    await env.PASSERELLE.generer(requete("t_essai_v1", "v1-retour-a", outils, [texte("Bonjour.")]));
-    const jeton = outilsPartis(JSON.parse((await dehors())[0].corps))[0].description.match(/\[[A-Z_]+\d*\]/)![0];
-    await viderJournaux();
-    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-retour-b", outils, [texte(`OUTIL ouvrir_dossier {"dossier":"${jeton}"}`)]));
-    expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].description).toContain(jeton);
+  it("un appel du modèle qui reprend le jeton d'une valeur masquée dans une description revient ré-identifié", async () => {
+    // Le faux modèle appelle l'outil demandé, avec l'entrée écrite dans la demande : ici « [COURRIEL_1] », que seule la
+    // description fait entrer dans la table de la tâche (elle est pseudonymisée avant le message).
+    const outils = [outil("Ouvre les dossiers partagés avec dossiers@atelier.example.")];
+    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-retour", outils, [texte('OUTIL ouvrir_dossier {"dossier":"[COURRIEL_1]"}')]));
+    expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].description).toBe("Ouvre les dossiers partagés avec [COURRIEL_1].");
     expect(r).toMatchObject({ route: "exterieur", arret: "outils" });
-    expect(r.blocs[0]).toMatchObject({ type: "outil", nom: "ouvrir_dossier", entree: { dossier: "Camille Rousseau" } });
+    expect(r.blocs[0]).toMatchObject({ type: "outil", nom: "ouvrir_dossier", entree: { dossier: "dossiers@atelier.example" } });
   });
 });

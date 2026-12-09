@@ -244,18 +244,20 @@ const DETECTEURS_FORMATS = DETECTEURS.filter((d) => d.raison !== "vocabulaire");
 
 /**
  * La classe d'un ensemble de textes. `personnel` : ces textes viennent de la vie du titulaire (toujours vrai pour
- * une requête de l'instance), donc au moins B. `formats` : les formats seulement, sans le vocabulaire (les descriptions
- * d'outils, V1).
+ * une requête de l'instance), donc au moins B.
  */
-export function classer(textes: string[], personnel: boolean, sensibles: string[] = [], formats = false): Classement {
+export function classer(textes: string[], personnel: boolean, sensibles: string[] = []): Classement {
   const raisons = new Set<string>();
   if (sensibles.length) raisons.add("marque-sensible");
-  for (const t of textes) for (const d of formats ? DETECTEURS_FORMATS : DETECTEURS) if (d.trouve(t)) raisons.add(d.raison);
+  for (const t of textes) for (const d of DETECTEURS) if (d.trouve(t)) raisons.add(d.raison);
   if (raisons.size) return { classe: "A", raisons: [...raisons] };
   return { classe: personnel ? "B" : "C", raisons: [] };
 }
 
-/** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? `formats` : comme classer. */
+/**
+ * Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? `formats` : les formats
+ * seulement, sans le vocabulaire (les descriptions d'outils, V1).
+ */
 export function contientA(texte: string, formats = false): boolean {
   return (formats ? DETECTEURS_FORMATS : DETECTEURS).some((d) => d.trouve(texte));
 }

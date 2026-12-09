@@ -178,7 +178,8 @@ describe("le sas renforcé", () => {
     expect(sortie).not.toMatch(/zéphyrine|Atelier Lumen|Les Granges/i);
     // Une valeur inventée par le détecteur, absente du texte, ne sert à rien.
     expect(sortie).not.toContain("Inventée");
-    expect(await detections()).toHaveLength(1);
+    // Une lecture pour les consignes et le message, une autre, à part, pour les descriptions des outils (V1).
+    expect(await detections()).toHaveLength(2);
   });
 
   it("relit aussi les consignes stables : un prénom en minuscules dans un fait confirmé ne sort pas", async () => {
