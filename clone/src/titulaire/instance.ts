@@ -480,29 +480,55 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé et en liste de
-   * retour) : armer le retour à l'instant, ou au signet d'annulation que cette instance a gardé de son dernier retour. Rend le
-   * signet visé et celui de l'état d'avant, ou un refus. Rien ne change tant que l'instance ne redémarre pas (redemarrer).
+   * retour) : armer le retour à l'instant, ou au signet d'annulation que cette instance a gardé (24 heures au plus). Rend le
+   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, ou un refus.
+   * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
    */
-  async armerRestauration(cible: { quand: number } | { signet: string }): Promise<{ signet: string; annuler: string; temoin: string } | { refus: string }> {
+  async armerRestauration(cible: { quand: number } | { signet: string }): Promise<
+    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus?: { stripe: string[]; credits_offerts: number } } | { refus: string }
+  > {
     const m = this.m;
     const s = this.ctx.storage;
     if (!m.reglage("titulaire")) return { refus: "instance non initialisée" };
     let signet: string;
+    let perdus: { stripe: string[]; credits_offerts: number } | undefined;
     if ("signet" in cible) {
-      // Seul le signet d'annulation du dernier retour de cette instance : jamais celui d'une autre, ni un signet inventé.
+      // Seul le signet d'annulation gardé par cette instance, depuis moins de 24 heures : jamais celui d'une autre, ni un signet
+      // inventé, ni un vieux signet qui déferait des jours d'activité.
       if (cible.signet !== m.brut("restauration_annuler")) return { refus: "signet : celui que le dernier retour de ce titulaire a rendu" };
+      if (Date.now() - Number(m.brut("restauration_annuler_le") ?? 0) > 86_400_000) return { refus: "signet : gardé depuis plus de 24 heures" };
       signet = cible.signet;
     } else {
       // Avant la naissance de l'instance (l'annuaire écrit la sienne un peu plus tôt), elle serait vide.
       if (cible.quand < Number(m.reglage("cree_le") ?? Infinity)) return { refus: "quand : avant la naissance du titulaire" };
+      // Ce que le retour fera oublier : les événements de Stripe appliqués depuis l'instant (à rejouer), les crédits offerts.
+      perdus = {
+        stripe: m.sql<{ id: string }>("SELECT id FROM stripe_vus WHERE le >= ? ORDER BY le", cible.quand).map((x) => x.id),
+        credits_offerts: m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE le >= ?", cible.quand),
+      };
       signet = await s.getBookmarkForTime(cible.quand);
     }
+    const argent = this.argentDuRetour();
     const annuler = await s.onNextSessionRestoreBookmark(signet);
-    // Un témoin écrit après l'armement : ni l'instant visé ni l'état d'annulation ne l'ont. Encore là après le redémarrage,
-    // il dit que le retour n'a pas eu lieu.
+    // Écrits après l'armement, donc absents de l'état visé comme de l'état d'annulation : le témoin, encore là après le
+    // redémarrage, dit que le retour n'a pas eu lieu ; le signet d'annulation permet alors de désarmer (un retour à cet état).
     const temoin = crypto.randomUUID();
     m.poser("restauration_temoin", temoin);
-    return { signet, annuler, temoin };
+    m.poser("restauration_annuler", annuler);
+    m.poser("restauration_annuler_le", Date.now());
+    return { signet, annuler, temoin, argent, ...(perdus ? { perdus } : {}) };
+  }
+
+  /** L'argent de l'instance, en nombres : avant et après un retour, pour la réconciliation. */
+  private argentDuRetour(): Record<string, number | string> {
+    const m = this.m;
+    return {
+      offre: m.reglage("offre") ?? "",
+      credits_achetes: Number(m.reglage("credits_achetes") ?? 0),
+      ...m.jauge(),
+      stripe_vus: m.compte("SELECT COUNT(*) AS n FROM stripe_vus"),
+      credits_vus: m.compte("SELECT COUNT(*) AS n FROM credits_vus"),
+    };
   }
 
   /** Redémarrer l'instance : un retour armé s'applique à ce moment. L'appel en cours finit en erreur, c'est attendu. */
@@ -511,18 +537,23 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
-   * Après le redémarrage : la coupure d'abord, que l'état rendu peut ne pas avoir ; puis, si le témoin de l'armement n'est plus
-   * là (le retour a eu lieu), la trace dans l'instance rendue : quand, vers quoi, et le signet pour annuler, le seul que
-   * armerRestauration acceptera ensuite.
+   * Après le redémarrage. Le témoin de l'armement encore là : le retour n'a pas eu lieu. Sinon, la trace d'abord (quand, vers
+   * quoi, le signet pour annuler, seul accepté ensuite), puis la coupure, que l'état rendu peut ne pas avoir et qui peut
+   * échouer (une clé de zone retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
    */
-  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean }> {
+  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean; argent: Record<string, number | string> }> {
     const m = this.m;
-    await this.couperParMegga(true);
-    if (m.brut("restauration_temoin") === trace.temoin) return { applique: false };
+    if (m.brut("restauration_temoin") === trace.temoin) {
+      await this.couperParMegga(true);
+      return { applique: false, argent: this.argentDuRetour() };
+    }
+    m.sql("DELETE FROM reglages WHERE cle = 'restauration_temoin'");
     m.poser("restauration_le", Date.now());
     m.poser("restauration_vers", trace.vers);
     m.poser("restauration_annuler", trace.annuler);
-    return { applique: true };
+    m.poser("restauration_annuler_le", Date.now());
+    await this.couperParMegga(true);
+    return { applique: true, argent: this.argentDuRetour() };
   }
 
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
@@ -2297,7 +2328,22 @@ export class Titulaire extends DurableObject<Env> {
         outils = null;
       }
       await this.ctx.storage.deleteAlarm();
+      // Un retour à un instant donné armé mais pas appliqué (plan F2) s'appliquerait au prochain démarrage, même après
+      // deleteAll : il est remplacé par un retour à l'état vide d'après l'effacement.
+      // Une instance déjà effacée n'a plus de tables : rien d'armé.
+      let retourArme = false;
+      try {
+        retourArme = this.m.brut("restauration_temoin") !== null;
+      } catch {
+        retourArme = false;
+      }
       await this.ctx.storage.deleteAll();
+      if (retourArme)
+        try {
+          await this.ctx.storage.onNextSessionRestoreBookmark(await this.ctx.storage.getCurrentBookmark());
+        } catch {
+          console.log(JSON.stringify({ instance: "effacement-retour-arme-non-desarme" }));
+        }
       this.m.oublierCle();
       return {
         efface: true as const,

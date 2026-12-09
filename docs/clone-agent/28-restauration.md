@@ -17,26 +17,28 @@ Le moteur local des Workers (workerd sous `wrangler dev` et sous les essais) ré
 | Règle | Pourquoi |
 |---|---|
 | `RESTAURATION` vaut `fermee` en production ; en `essai`, seuls les titulaires de `RESTAURATION_TITULAIRES` ; aucun mode ouvert à tous ; fermée, la route répond 404 | une restauration se décide titulaire par titulaire |
-| tant qu'un titulaire est dans la liste, son instance se tient pour coupée par MEGGA, dès sa construction, sans rien lire de sa base | l'état rendu peut dater d'avant la coupure : ni alarme, ni envoi, ni message ne part entre le redémarrage et la recoupure. Une liste oubliée laisse le clone coupé, jamais ouvert |
+| tant que `RESTAURATION` vaut `essai` et que le titulaire est dans la liste, son instance se tient pour coupée par MEGGA, dès sa construction, quel que soit l'état que le retour lui a rendu | l'état rendu peut dater d'avant la coupure : ni alarme, ni envoi, ni message ne part entre le redémarrage et la recoupure. Une liste oubliée laisse le clone coupé ; repasser à `fermee` avec la liste remplie lève cette garde. La fiche et le relevé lisent la coupure propre de l'instance et peuvent dire « non coupé » pendant que la garde coupe tout |
 | le titulaire est actif dans l'annuaire et déjà coupé (`/interne/admin/couper`), sinon 409 | la coupure est notée dans l'instance et dans l'annuaire avant le retour |
 | l'instant est entre 29 jours et une minute avant maintenant, et après la naissance du titulaire, dans l'annuaire comme dans l'instance | un jour de marge sur la fenêtre de Cloudflare ; avant sa naissance, l'instance serait vide alors que l'annuaire la dit active |
-| un signet n'est accepté que s'il est celui que le dernier retour de ce titulaire a rendu, gardé dans son instance | personne ne fait passer à un titulaire le signet d'un autre, ni un signet inventé |
+| un signet n'est accepté que s'il est celui que le dernier retour de ce titulaire a rendu, gardé dans son instance dès l'armement, et depuis moins de 24 heures | personne ne fait passer à un titulaire le signet d'un autre, ni un signet inventé, ni un vieux signet qui déferait des jours d'activité ; un retour armé mais pas appliqué se désarme par lui |
 | un témoin est écrit dans l'instance juste après l'armement ; encore là après le redémarrage, le retour n'a pas eu lieu (502) | la route ne dit jamais « fait » sans preuve |
-| après le redémarrage, la porte recoupe l'instance et y écrit la trace du retour : sa date, l'instant visé, le signet d'annulation | le retour se lit ensuite dans l'instance elle-même |
-| chaque étape va au journal de la porte avec l'identifiant du titulaire, l'instant visé et les signets, dès l'armement | si la suite échoue, l'annulation reste possible |
+| après le redémarrage, l'instance écrit la trace du retour (sa date, l'instant visé, le signet d'annulation), puis se recoupe | le retour se lit dans l'instance elle-même, même si la recoupure échoue |
+| l'argent de l'instance est relevé avant et après (offre, crédits achetés, jauge, nombre d'événements de Stripe et de crédits offerts déjà vus), avec les identifiants des événements de Stripe appliqués depuis l'instant | la réconciliation sait quoi rejouer |
+| l'effacement d'un titulaire désarme un retour armé et pas appliqué | sans cela, le retour s'appliquerait au démarrage suivant, même après `deleteAll`, et ramènerait ses données |
+| chaque étape va au journal de la porte avec l'identifiant du titulaire, l'instant visé, les signets et l'argent, dès l'armement | la trace reste hors de l'instance |
 | la route ne relance jamais le clone | MEGGA vérifie d'abord (section 3) |
 
-Réponse : `{ signet, annuler, arme_ms, redemarre_ms, total_ms }`. Le signet `annuler` ramène l'instance à l'état d'avant le retour. Un échec après l'armement (500 ou 502) rend aussi les deux signets. Sur le moteur local, la route répond 501 et n'arme rien.
+Réponse : `{ signet, annuler, argent: { avant, apres, perdus }, arme_ms, redemarre_ms, total_ms }`. Le signet `annuler` ramène l'instance à l'état d'avant le retour. Un 502 « armé mais pas encore appliqué » ou un 500 rend aussi les deux signets, et `annuler` reste accepté. Un 502 « état incertain » (la réponse de l'instance perdue) ne les rend pas : un nouveau retour à l'heure de la coupure remplace alors tout retour armé sans rien perdre, le clone étant coupé depuis. Sur le moteur local, la route répond 501 et n'arme rien.
 
 ## 3. La procédure
 
 1. Fixer l'instant : la dernière seconde où les données du titulaire étaient justes. Noter l'heure en UTC et en millisecondes.
 2. Ouvrir la route pour ce titulaire seul : `RESTAURATION=essai`, `RESTAURATION_TITULAIRES=<t_…>`, puis redéployer la porte. C'est un déploiement, fait par Thomas ou Julien. Dès ce moment, le clone du titulaire est coupé.
 3. Couper le clone : `POST /interne/admin/couper { titulaire }`. Le titulaire reçoit « MEGGA a mis votre clone en pause. ». Il en recevra une seconde au retour si l'état rendu n'était pas coupé.
-4. Revenir à l'instant : `POST /interne/admin/restaurer { titulaire, quand }`. Garder `annuler` hors du dépôt, avec la date. Sur un 502 ou un 500, ne rien relancer : la réponse dit quoi faire, le titulaire reste dans la liste.
+4. Revenir à l'instant : `POST /interne/admin/restaurer { titulaire, quand }`. Garder `annuler` et `argent` hors du dépôt, avec la date. Sur un 502 ou un 500, ne rien relancer et laisser le titulaire dans la liste : désarmer par `annuler` (ou, sans lui, par un retour à l'heure de la coupure), puis reprendre en 4.
 5. Vérifier, clone toujours coupé : la fiche (`GET /interne/admin/titulaire?id=…`), le relevé et, avec l'accord du titulaire, ce qu'il voit. Une lecture en clair prouve que la clé de l'instance s'ouvre encore (section 4, la clé de zone).
 6. Réconcilier ce que le retour a fait revenir ou disparaître (section 4), avant toute relance.
-7. Si le résultat est faux : `POST /interne/admin/restaurer { titulaire, signet: annuler }`, puis reprendre en 1.
+7. Si le résultat est faux : `POST /interne/admin/restaurer { titulaire, signet: annuler }` dans les 24 heures, puis reprendre en 1.
 8. Relancer : `POST /interne/admin/relancer { titulaire }`, puis vider `RESTAURATION_TITULAIRES` et redéployer la porte. Le clone ne repart vraiment qu'à ce moment.
 
 ## 4. Ce qu'un retour fait revenir ou disparaître
@@ -45,7 +47,7 @@ Tout ce qui est dans l'instance revient à l'instant ; tout ce qui est hors d'el
 
 | Dans l'instance | Effet du retour | À faire |
 |---|---|---|
-| crédits achetés, consommation, factures créditées (`stripe_vus`) | les crédits achetés après l'instant disparaissent ; ceux consommés reviennent ; un événement de Stripe d'après l'instant est oublié et Stripe ne le relivrera pas | relire chez Stripe les factures et événements d'après l'instant et les réappliquer (aucun outil pour cela aujourd'hui) |
+| crédits achetés, consommation, factures créditées (`stripe_vus`) | les crédits achetés après l'instant disparaissent ; ceux consommés reviennent ; un événement de Stripe d'après l'instant est oublié et Stripe ne le relivrera pas | réappliquer les événements listés dans `argent.perdus.stripe`, et ceux arrivés entre la coupure et le retour (aucun outil pour cela aujourd'hui) |
 | remboursements (`retirerAchetes`) | un remboursement d'après l'instant est défait : le titulaire garde l'argent rendu et retrouve les crédits | retirer de nouveau les crédits remboursés |
 | crédits offerts par l'équipe ou le parrainage (`credits_vus`) | ceux d'après l'instant disparaissent alors que l'annuaire les dit donnés ; leur empreinte disparaît aussi, donc un nouvel octroi passerait | les offrir de nouveau, une fois chacun |
 | jetons des comptes branchés (`comptes.jetons_c`, applications, outils tiers) | un compte débranché après l'instant revient branché, jetons valables s'il n'a pas été révoqué chez le fournisseur (les comptes Microsoft sont seulement oubliés en local) ; un jeton renouvelé entre-temps revient à l'ancien, que le fournisseur peut avoir invalidé | redébrancher ce que le titulaire avait retiré, avant la relance, sinon l'ingestion reprend ; lui demander de rebrancher ce qui ne répond plus |
@@ -55,7 +57,7 @@ Tout ce qui est dans l'instance revient à l'instant ; tout ce qui est hors d'el
 | réglages, pause, coupure, version du schéma | reviennent à l'instant ; la porte recoupe ; une instance d'avant une migration la repasse au redémarrage | rien de plus |
 | connexions et activité du compte | les traces d'après l'instant disparaissent ; les sessions, elles, sont dans l'annuaire et restent valables ou révoquées comme aujourd'hui | rien ; le retour est tracé dans l'instance et au journal de la porte |
 
-Un titulaire effacé n'est jamais ramené : l'annuaire ne le dit plus actif, la route répond 404.
+Un titulaire effacé n'est jamais ramené : l'annuaire ne le dit plus actif, la route répond 404, et l'effacement désarme un retour encore armé.
 
 ## 5. Ce qui a été mesuré
 
@@ -63,20 +65,20 @@ Banc local, 09.12.2026, `clone/e2e/restauration.mjs` sur un titulaire d'essai (`
 
 | Étape | Résultat |
 |---|---|
-| couper | 20 ms |
+| couper | 15 ms |
 | revenir à l'instant | 501, rien n'est armé : le moteur local ne sait pas le faire |
-| relancer, retirer les repères | 7 ms ; titulaire relancé, plus de repère |
+| relancer, retirer les repères | 6 ms ; plus de repère ; le clone reste coupé tant que le titulaire est dans la liste |
 
-Les essais `clone/test/restauration.test.ts` tiennent les refus de la section 2, la garde de la liste (l'instance se dit coupée, un message ne fait rien tourner), le témoin, le signet gardé et le cas local (501, données et coupure intactes).
+Les essais `clone/test/restauration.test.ts` tiennent les refus de la section 2, la garde de la liste (l'instance se dit coupée, un message ne fait rien tourner), le témoin, le signet gardé et le cas local (501, données et coupure intactes), le signet refusé après 24 heures. Le désarmement à l'effacement ne se joue pas en local : un retour ne s'y arme jamais.
 
-Le temps d'un vrai retour n'est donc pas mesuré. Pour le mesurer, sur un clone d'essai en ligne où la route est ouverte pour un titulaire d'essai, avec la session et la clé dans un fichier hors du dépôt (`umask 077`), jamais sur la ligne de commande :
+Le temps d'un vrai retour n'est donc pas mesuré. Pour le mesurer, sur un clone d'essai en ligne où la route est ouverte pour un titulaire d'essai, avec la session et la clé dans un fichier hors du dépôt (`umask 077`, par exemple `~/.config/megga/restauration.env`), jamais sur la ligne de commande ni dans le dossier du dépôt :
 
 ```
-set -a; . ./restauration.env; set +a   # PORTE_URL, SESSION, TITULAIRE, CLE_ADMIN
+set -a; . ~/.config/megga/restauration.env; set +a   # PORTE_URL, SESSION, TITULAIRE, CLE_ADMIN
 node clone/e2e/restauration.mjs
 ```
 
-Le script dure un peu plus de deux minutes (deux attentes d'une minute, la route refusant un instant plus récent). Il vérifie que « Avant » est là et « Apres » absent après le retour, lus en clair, que le clone est resté coupé, puis que l'annulation rend les deux repères. Il imprime les durées : `couper_ms`, `restaurer_ms` (dont `retour_arme_ms` et `retour_redemarre_ms`), `premiere_lecture_ms`, `annuler_ms`, `relancer_ms`.
+Le script dure un peu plus de deux minutes (deux attentes d'une minute, la route refusant un instant plus récent). Il vérifie que « Avant » est là et « Apres » absent après le retour, lus en clair, que le clone est resté coupé, puis que l'annulation rend les deux repères. Sur un 500 ou un 502 du retour, il ne relance rien et laisse les repères. Il imprime les durées : `couper_ms`, `restaurer_ms` (dont `retour_arme_ms` et `retour_redemarre_ms`), `premiere_lecture_ms`, `annuler_ms`, `relancer_ms`.
 
 ## 6. Ce qui manque
 

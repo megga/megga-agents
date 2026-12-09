@@ -119,13 +119,17 @@ describe("le retour à un instant donné", () => {
       expect(await o.armerRestauration({ quand: Number(m.reglage("cree_le")) - 1 })).toEqual({ refus: "quand : avant la naissance du titulaire" });
       // Le témoin de l'armement encore là : le retour n'a pas eu lieu, rien n'est tracé, le clone est coupé.
       m.poser("restauration_temoin", "temoin-1");
-      expect(await o.apresRestauration({ temoin: "temoin-1", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET })).toEqual({ applique: false });
-      expect([m.brut("coupe_megga"), m.brut("restauration_annuler")]).toEqual(["1", null]);
-      // Un autre témoin : le retour a eu lieu, la trace est posée et le signet d'annulation devient le seul accepté.
-      expect(await o.apresRestauration({ temoin: "temoin-2", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET })).toEqual({ applique: true });
-      expect(m.brut("restauration_annuler")).toBe(SIGNET);
-      expect(m.brut("restauration_vers")).toBe("2026-12-09T00:00:00.000Z");
+      const pas = await o.apresRestauration({ temoin: "temoin-1", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET });
+      expect(pas).toMatchObject({ applique: false, argent: { offre: "free", credits_achetes: 0, stripe_vus: 0, credits_vus: 0 } });
+      expect([m.brut("coupe_megga"), m.brut("restauration_annuler"), m.brut("restauration_temoin")]).toEqual(["1", null, "temoin-1"]);
+      // Un autre témoin : le retour a eu lieu, le témoin part, la trace est posée et le signet d'annulation devient le seul accepté.
+      expect((await o.apresRestauration({ temoin: "temoin-2", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET })).applique).toBe(true);
+      expect([m.brut("restauration_annuler"), m.brut("restauration_vers"), m.brut("restauration_temoin")]).toEqual([SIGNET, "2026-12-09T00:00:00.000Z", null]);
       expect(await o.armerRestauration({ signet: SIGNET.replace("a-", "c-") })).toMatchObject({ refus: expect.any(String) });
+      // Gardé depuis plus de 24 heures : refusé.
+      m.poser("restauration_annuler_le", Date.now() - 86_400_000 - 1000);
+      expect(await o.armerRestauration({ signet: SIGNET })).toEqual({ refus: "signet : gardé depuis plus de 24 heures" });
+      m.poser("restauration_annuler_le", Date.now());
       await expect(o.armerRestauration({ signet: SIGNET })).rejects.toThrow(/point-in-time recovery/);
     });
   });

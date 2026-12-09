@@ -7,7 +7,7 @@
 // Il écrit : deux agents « Avant » et « Apres » (retirés à la fin), une coupure et une relance (deux notifications au
 // titulaire), deux retours de son instance. Ne jamais le lancer sur un vrai titulaire.
 //
-// SESSION et CLE_ADMIN se lisent d'un fichier (umask 077, hors du dépôt) : `set -a; . ./restauration.env; set +a`, jamais
+// SESSION et CLE_ADMIN se lisent d'un fichier hors du dépôt (umask 077, par exemple ~/.config/megga/restauration.env) : `set -a; . ~/.config/megga/restauration.env; set +a`, jamais
 // sur la ligne de commande, qui finit dans l'historique.
 //
 //   PORTE_URL   la porte du clone (http://127.0.0.1:8787 par défaut, celle de e2e/demarrer.sh) ; https hors de la machine
@@ -42,7 +42,12 @@ const local = ["127.0.0.1", "localhost", "[::1]"].includes(adresse.hostname);
 if (adresse.protocol !== "https:" && !(local && adresse.protocol === "http:")) sortir(2, "PORTE_URL : https hors de la machine.");
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
-class Panne extends Error {}
+class Panne extends Error {
+  constructor(message, statut = 0) {
+    super(message);
+    this.statut = statut;
+  }
+}
 async function appel(chemin, { corps, admin = false, methode } = {}) {
   let r;
   try {
@@ -65,7 +70,7 @@ async function appel(chemin, { corps, admin = false, methode } = {}) {
 }
 async function exiger(chemin, o, attendu = 200) {
   const r = await appel(chemin, o);
-  if (r.statut !== attendu) throw new Panne(`${chemin} : ${r.statut} ${r.json?.erreur ?? ""}`.trim());
+  if (r.statut !== attendu) throw new Panne(`${chemin} : ${r.statut} ${r.json?.erreur ?? ""}`.trim(), r.statut);
   return r.json;
 }
 async function heureDeLaPorte() {
@@ -133,6 +138,12 @@ try {
   if (!(e instanceof Panne)) throw e;
   console.error(e.message);
   constats = -1;
+  // Un 500 ou un 502 du retour : un retour peut rester armé. Rien n'est relancé ni retiré : la procédure (section 3) décide.
+  if (e.message.startsWith("/interne/admin/restaurer") && [500, 502].includes(e.statut)) {
+    console.error("Retour peut-être armé : clone laissé coupé, repères laissés ; suivre docs/clone-agent/28-restauration.md.");
+    coupe = false;
+    ids.length = 0;
+  }
 } finally {
   // Rendre le titulaire d'essai comme il était : relancé, sans repère.
   if (coupe) await chrono("relancer_ms", () => appel("/interne/admin/relancer", { admin: true, corps: { titulaire: TITULAIRE } })).catch(() => undefined);

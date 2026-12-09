@@ -62,24 +62,27 @@ export async function restaurer(env: Env, c: Record<string, unknown>, maintenant
     // Le moteur local refuse avant tout armement. Ailleurs, la réponse a pu se perdre après l'armement : le retour s'appliquerait
     // au prochain redémarrage de l'instance, qui reste coupée tant que le titulaire est dans la liste.
     if (local) return refus(501, "retour à un instant donné indisponible sur ce moteur");
-    return refus(502, "état incertain : le retour peut être armé ; garder le titulaire dans la liste et le clone coupé, puis rejouer");
+    return refus(502, "état incertain : le retour peut être armé ; garder le titulaire dans la liste et le clone coupé, puis rejouer avec quand à l'heure de la coupure, ce qui remplace tout retour armé");
   }
   if ("refus" in arme) return refus(400, arme.refus);
   // Les signets au journal dès l'armement : si la suite échoue, l'annulation reste possible.
-  console.log(JSON.stringify({ porte: "restauration-armee", titulaire: ligne.id, vers, signet: arme.signet, annuler: arme.annuler }));
+  console.log(JSON.stringify({ porte: "restauration-armee", titulaire: ligne.id, vers, signet: arme.signet, annuler: arme.annuler, argent_avant: arme.argent, perdus: arme.perdus }));
   const arme_ms = Date.now() - debut;
   // Le redémarrage coupe l'instance en plein appel : une erreur est attendue, et le témoin dira si le retour a eu lieu.
   await (await instanceDe(env, ligne.id, ligne.zone)).redemarrer().catch(() => undefined);
   const avantRecoupe = Date.now();
   let applique: boolean;
+  let argent_apres: Record<string, number | string>;
   try {
-    applique = (await (await instanceDe(env, ligne.id, ligne.zone)).apresRestauration({ temoin: arme.temoin, vers, annuler: arme.annuler })).applique;
+    ({ applique, argent: argent_apres } = await (await instanceDe(env, ligne.id, ligne.zone)).apresRestauration({ temoin: arme.temoin, vers, annuler: arme.annuler }));
   } catch {
     console.log(JSON.stringify({ porte: "restauration-sans-recoupure", titulaire: ligne.id }));
-    return { statut: 500, corps: { erreur: "retour fait ou armé, recoupure en échec : garder le titulaire dans la liste", signet: arme.signet, annuler: arme.annuler } };
+    return { statut: 500, corps: { erreur: "retour fait ou armé, recoupure en échec : garder le titulaire dans la liste ; le signet annuler reste accepté", signet: arme.signet, annuler: arme.annuler } };
   }
   const fin = Date.now();
-  console.log(JSON.stringify({ porte: "restauration-faite", titulaire: ligne.id, vers, applique, arme_ms, redemarre_ms: fin - avantRecoupe }));
-  if (!applique) return { statut: 502, corps: { erreur: "retour armé mais pas encore appliqué : garder le titulaire dans la liste et le clone coupé", signet: arme.signet, annuler: arme.annuler } };
-  return { statut: 200, corps: { signet: arme.signet, annuler: arme.annuler, arme_ms, redemarre_ms: fin - avantRecoupe, total_ms: fin - debut } };
+  console.log(JSON.stringify({ porte: "restauration-faite", titulaire: ligne.id, vers, applique, arme_ms, redemarre_ms: fin - avantRecoupe, argent_apres }));
+  const argent = { avant: arme.argent, apres: argent_apres, ...(arme.perdus ? { perdus: arme.perdus } : {}) };
+  if (!applique)
+    return { statut: 502, corps: { erreur: "retour armé mais pas encore appliqué : garder le titulaire dans la liste et le clone coupé ; le signet annuler le désarme", signet: arme.signet, annuler: arme.annuler } };
+  return { statut: 200, corps: { signet: arme.signet, annuler: arme.annuler, argent, arme_ms, redemarre_ms: fin - avantRecoupe, total_ms: fin - debut } };
 }
