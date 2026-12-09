@@ -676,16 +676,14 @@ export const TC = {
       const [n, unite] = minutes < 60 ? [minutes, "min"] : [Math.round(minutes / 60), "h"];
       return `Environ ${n}\u00a0${unite} rendue${n > 1 ? "s" : ""}`;
     },
-    renouvellement: (d: string) => `Renouvellement le ${d}`,
+    renouvellement: (d: string) => `renouvellement le ${d}`,
     /** Pendant l'essai (lot 3 de l'audit) : ses 50 crédits, et sa fin à la place du renouvellement. */
     creditsEssai: "Crédits de l’essai",
-    finEssai: (d: string) => `Fin de l’essai le ${d}`,
+    finEssai: (d: string) => `fin de l’essai le ${d}`,
     /** Sans abonnement : ce qui a été dépensé, sans forfait ni renouvellement. */
     creditsUtilises: "Crédits utilisés",
     /** Un abonnement résilié : jusqu'où l'accès reste ouvert, à la place du renouvellement. */
-    accesJusquAu: (d: string) => `Accès jusqu’au ${d}`,
-    /** Ce qui sépare les mentions sous le chiffre. */
-    separateur: " · ",
+    accesJusquAu: (d: string) => `accès jusqu’au ${d}`,
     /** Ce que l'usage a payé au-delà de l'offre dans la période (« Continuer à l'usage »). */
     auDela: (credits: string, prix: string) => `Au-delà\u00A0: ${credits}\u00A0crédits, ${prix}`,
     agents: "Agents",

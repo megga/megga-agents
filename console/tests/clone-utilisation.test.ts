@@ -171,15 +171,15 @@ describe("le partage des couleurs", () => {
 
 describe("l'écran", () => {
   const rendre = (props: Parameters<typeof EcranUtilisation>[0]) => renderToStaticMarkup(createElement(EcranUtilisation, props));
-  const sous = (h: string) => /data-testid="sous-chiffre">([^<]*)</.exec(h)?.[1] ?? null;
+  const sous = (h: string) => /data-testid="sous-chiffre">([^<]*)</.exec(h.replaceAll("<!-- -->", ""))?.[1] ?? null;
   const LE_1ER = dateCourte("2026-12-01");
 
-  it("le chiffre du mois, le temps rendu et le renouvellement d'un trait, les jours et la liste", () => {
+  it("le chiffre du mois, le temps rendu, le renouvellement, les jours et la liste", () => {
     const h = rendre({ u: utilisationDe(PORTE)! });
     expect(h).toContain(U.creditsDuMois);
     expect(h).toContain("312");
     expect(h).toContain(U.sur("400"));
-    expect(sous(h)).toBe(`${U.rendu(936)} · Renouvellement le ${LE_1ER}`);
+    expect(sous(h)).toBe(`${U.rendu(936)}, renouvellement le ${LE_1ER}`);
     expect(h).toContain(U.jauge("312", "400"));
     // Les 27 premiers jours se survolent ; les trois à venir sont des pistes.
     expect(h.match(/aria-label="[^"]+, \d+ crédits?"/g) ?? []).toHaveLength(27);
@@ -214,19 +214,24 @@ describe("l'écran", () => {
     expect(sous(h)).toBe(`Renouvellement le ${LE_1ER}`);
   });
 
-  it("l'essai : ses crédits et sa fin ; au-delà de l'offre : ce que l'usage a payé, sur la même ligne", () => {
+  it("l'essai : ses crédits et sa fin ; au-delà de l'offre : ce que l'usage a payé, sur sa ligne", () => {
     const u = utilisationDe(PORTE)!;
     const essai = rendre({ u, essai: true });
     expect(essai).toContain("Crédits de l’essai");
-    expect(sous(essai)).toBe(`${U.rendu(936)} · Fin de l’essai le ${LE_1ER}`);
+    expect(sous(essai)).toBe(`${U.rendu(936)}, fin de l’essai le ${LE_1ER}`);
     const usage = rendre({ u, auDela: { credits: 46, montant: 276, devise: "chf" } });
-    expect(sous(usage)).toBe(`${U.rendu(936)} · ${U.auDela("46", prix(276, "chf"))} · Renouvellement le ${LE_1ER}`);
-    expect(sous(usage)).toContain("Au-delà : 46 crédits, ");
+    expect(sous(usage)).toBe(`${U.rendu(936)}, renouvellement le ${LE_1ER}`);
+    expect(usage).toContain(`data-testid="au-dela">${U.auDela("46", prix(276, "chf"))}</p>`);
+    expect(essai).not.toContain("au-dela");
+    expect(usage).toContain("Au-delà\u00A0: 46\u00A0crédits, ");
   });
 
   it("résilié : jusqu'où l'accès reste ouvert ; sans abonnement : « Crédits utilisés », sans renouvellement", () => {
     const u = utilisationDe(PORTE)!;
-    expect(sous(rendre({ u, arret: "2026-11-30" }))).toBe(`${U.rendu(936)} · Accès jusqu’au ${dateCourte("2026-11-30")}`);
+    expect(sous(rendre({ u, arret: "2026-11-30" }))).toBe(`${U.rendu(936)}, accès jusqu’au ${dateCourte("2026-11-30")}`);
+    // Seule sur la ligne, la mention prend sa majuscule.
+    const rien = utilisationDe({ ...PORTE, jauge: { inclus: 400, recharges: 0, utilises: 0, reste: 400 }, jours: [], services: [], agents: [] })!;
+    expect(sous(rendre({ u: rien, arret: "2026-11-30" }))).toBe(`Accès jusqu’au ${dateCourte("2026-11-30")}`);
     const sans = rendre({ u, sansAbonnement: true, arret: "2026-11-30" });
     expect(sans).toContain("Crédits utilisés");
     expect(sans).not.toContain(U.creditsDuMois);

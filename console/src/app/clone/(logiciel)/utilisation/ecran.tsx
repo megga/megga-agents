@@ -70,7 +70,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
   sansAbonnement?: boolean;
   /** Un abonnement résilié : le jour (AAAA-MM-JJ) jusqu'où l'accès reste ouvert, à la place du renouvellement. */
   arret?: string | null;
-  /** Ce que « Continuer à l'usage » a payé dans la période, au-delà de l'offre (des centimes). */
+  /** Ce que « Continuer à l'usage » a payé dans la période, au-delà de l'offre (des centimes), sur sa propre ligne. */
   auDela?: { credits: number; montant: number; devise: Devise } | null;
 }) {
   const [vue, setVue] = useState<"applications" | "agents">("agents");
@@ -107,12 +107,10 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
   const minutes = minutesRendues(u.jauge.utilises);
   // Pendant l'essai (lot 3 de l'audit) : ses crédits, et sa fin à la place du renouvellement (la fin de la période).
   const titre = essai ? U.creditsEssai : sansAbonnement ? U.creditsUtilises : U.creditsDuMois;
-  // Sous le chiffre, d'un trait : le temps rendu, ce que l'usage a payé au-delà, puis la fin de l'essai, de l'accès ou le renouvellement.
-  const sous = [
-    ...(minutes > 0 ? [U.rendu(minutes)] : []),
-    ...(auDela ? [U.auDela(nb(auDela.credits), prix(auDela.montant, auDela.devise))] : []),
-    ...(essai ? [U.finEssai(dateCourte(u.periode.renouvellement))] : sansAbonnement ? [] : arret ? [U.accesJusquAu(dateCourte(arret))] : [U.renouvellement(dateCourte(u.periode.renouvellement))]),
-  ].join(U.separateur);
+  // Sous le chiffre : le temps rendu, puis la fin de l'essai, de l'accès (résilié) ou le renouvellement ; rien de tel sans
+  // abonnement. La toile les sépare d'un point médian, que la console n'écrit pas : une virgule, comme avant.
+  const fin = essai ? U.finEssai(dateCourte(u.periode.renouvellement)) : sansAbonnement ? "" : arret ? U.accesJusquAu(dateCourte(arret)) : U.renouvellement(dateCourte(u.periode.renouvellement));
+  const sous = [...(minutes > 0 ? [U.rendu(minutes)] : []), ...(fin ? [fin] : [])].join(", ");
   const changer = (v: "applications" | "agents") => {
     if (v === vue) return;
     setVue(v);
@@ -131,7 +129,13 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
           </p>
           {sous && (
             <p className="m-0 text-[13px] leading-[19px] text-muted-ink" data-testid="sous-chiffre">
-              {sous}
+              {sous.charAt(0).toUpperCase()}
+              {sous.slice(1)}
+            </p>
+          )}
+          {auDela && (
+            <p className="m-0 text-[13px] leading-[19px] text-muted-ink" data-testid="au-dela">
+              {U.auDela(nb(auDela.credits), prix(auDela.montant, auDela.devise))}
             </p>
           )}
         </div>
