@@ -99,8 +99,11 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
     const html = renderToStaticMarkup(createElement(EcranAide, { identifiant: "MG-7Q4K-2PXD", contact: "support@megga.ai" }));
     expect(html).toContain('href="mailto:support@megga.ai"');
     for (const href of Object.values(LIENS_LEGAUX)) expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
-    expect(html).toContain(TC.conditionsUtilisation.replaceAll("'", "&#x27;"));
+    // Les textes de la toile, au signe près : l'apostrophe courbe, l'identifiant dans la police du logiciel, le signe de sortie.
+    expect(html).toContain("Conditions d’utilisation");
     expect(html).toContain(TC.politiqueConfidentialite);
+    expect(html).toContain('<span class="text-[13px] leading-[19px] text-c-texte-2 select-all">MG-7Q4K-2PXD</span>');
+    expect((html.match(/viewBox="-64 -64 640 640"/g) ?? []).length).toBe(2);
     expect(html).not.toContain("app.megga.ai/conditions");
   });
 });
