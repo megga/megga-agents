@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BOUTON, Erreur } from "@/components/clone/entree-styles";
+import { BOUTON, CONTOUR, Erreur } from "@/components/clone/entree-styles";
+import { IconeClone } from "@/components/clone/icones";
 import type { Construction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { appeler } from "./garde";
@@ -109,7 +110,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
         // aria-disabled, pas disabled : le focus reste sur la croix pendant le retrait, et après un échec.
         aria-disabled={retrait !== null}
         onClick={() => void retirer(m.id)}
-        className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ink max-[700px]:opacity-100 [@media(hover:none)]:opacity-100"
+        className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none transition-opacity duration-150 group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ink max-[700px]:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden>
           <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -134,17 +135,22 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
             className="ml-(--ml) block h-[210px] w-auto select-none max-[700px]:ml-(--mlt) max-[700px]:h-[150px]"
           />
         )}
-        {!s && avatar && (
-          <span className="grid h-[210px] w-[168px] place-items-center overflow-hidden rounded-[18px] bg-line max-[700px]:h-[150px] max-[700px]:w-[120px]">
-            {/* eslint-disable-next-line @next/next/no-img-element -- l'avatar choisi (dans le navigateur, ou servi par la console) */}
-            <img src={avatar} alt="" className="block size-full object-cover" />
+        {!s && (
+          // Sans mascotte : la vignette de l'avatar ; sans image à montrer, la vignette grise et son icône (la toile, .photo-clone).
+          <span className="grid h-[210px] w-[168px] place-items-center overflow-hidden rounded-[18px] bg-line text-faint max-[700px]:h-[150px] max-[700px]:w-[120px]">
+            {avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element -- l'avatar choisi (dans le navigateur, ou servi par la console)
+              <img src={avatar} alt="" className="block size-full object-cover" />
+            ) : (
+              <IconeClone nom="portrait" className="size-14" />
+            )}
           </span>
         )}
         <h1 className="m-0 text-center text-[28px] outline-none leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px]">
           {P.voici(prenom, nom)}
         </h1>
       </div>
-      <div className="flex w-full flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-7 pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[22px] max-[700px]:pb-6">
+      <div className="flex w-full flex-col gap-[22px] rounded-[16px] bg-eleve px-9 pt-7 pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[22px] max-[700px]:pb-6">
         {(seul.length > 0 || accord.length > 0) && (
           <section ref={liste} className="flex flex-col gap-2">
             <h2 className="m-0 text-[15px] font-medium text-muted-ink outline-none">{P.cequIlFera}</h2>
@@ -165,7 +171,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
             <h2 className="m-0 text-[15px] font-medium text-muted-ink">{P.outilsAConnecter}</h2>
             <div className="flex max-h-24 flex-wrap gap-2 overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin] max-[700px]:gap-1.5">
               {logos.map((e) => (
-                <span key={e.s} role="img" aria-label={e.n} title={e.n} className="grid size-11 place-items-center rounded-xl bg-white max-[700px]:size-[38px] max-[700px]:rounded-[10px]">
+                <span key={e.s} role="img" aria-label={e.n} title={e.n} className="grid size-11 place-items-center rounded-[12px] bg-white max-[700px]:size-[38px] max-[700px]:rounded-[10px] max-[700px]:[&_i]:scale-[.85]">
                   <Logo e={e} />
                 </span>
               ))}
@@ -177,7 +183,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
           <button
             type="button"
             disabled={envoi || missions === null}
-            className={BOUTON}
+            className={`${BOUTON} ${CONTOUR}`}
             onClick={async () => {
               setErreur(null);
               setEnvoi(true);
