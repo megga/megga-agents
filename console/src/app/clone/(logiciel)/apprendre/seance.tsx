@@ -16,6 +16,8 @@ import { useCompte } from "./compte";
 const A = TC.apprendre;
 /** Sur un téléphone, les boutons d'une rangée d'actions se partagent la largeur (la toile, .actions) ; l'écran, pas le bento. */
 const ACTIONS_TEL = "max-[700px]:*:flex-1";
+/** Le corps du bento (la toile, .ap-corps) : il défile dans sa hauteur, sous une barre fine. */
+export const CORPS = "flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]";
 /** Le champ d'une réponse (la toile, .ap-champ) ; court : ce qui cloche dans l'autre. */
 export const CHAMP = "w-full flex-none resize-none rounded-xl bg-c-fond px-3.5 py-3 text-[15px] leading-[22px] text-c-texte outline-none";
 /** L'étiquette d'une étape (la toile, .a-tag) : la dimension d'une question, le nom du jeu. */
@@ -65,7 +67,7 @@ export function Fin({ avant, apres, phrase, suite }: { avant: number; apres: num
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2.5 text-center" data-testid="fin">
       <VisageClone className="ap-pop size-[88px]" />
-      {phrase && <h2 className="ap-entre m-0 max-w-[420px] text-[20px] font-medium leading-[27px] tracking-[-0.4px]">{fine(phrase)}</h2>}
+      {phrase && <h2 className="ap-entre m-0 max-w-[420px] text-[20px] leading-[27px] font-medium tracking-[-0.4px] [animation-delay:.08s] [overflow-wrap:anywhere]">{fine(phrase)}</h2>}
       <div className="ap-entre flex flex-col items-center [animation-delay:.14s]">
         <span className="text-[48px] leading-[52px] font-bold tracking-[-1.5px] tabular-nums max-[700px]:text-[44px] max-[700px]:leading-[48px]">
           {fr(affiche, Math.abs(affiche - apres) < 0.05)}
@@ -219,7 +221,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
           {phase !== "fin" && (
             <span className="relative text-[15px] leading-5 font-bold tabular-nums">
               {gain && (
-                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 text-[14px] whitespace-nowrap text-c-vert-vif">
+                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 text-[14px] leading-[22px] whitespace-nowrap text-c-vert-vif">
                   {signe(gain.x)}
                 </span>
               )}
@@ -228,7 +230,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
           )}
           <BoutonFermer fermer={quitter} />
         </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        <div className={CORPS}>
           {!questions ? (
             <div className="flex flex-col gap-3.5" aria-hidden="true">
               <i className="ap-luit block h-6 w-28 rounded-full" />

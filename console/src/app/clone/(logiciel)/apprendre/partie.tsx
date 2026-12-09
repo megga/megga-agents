@@ -8,7 +8,7 @@ import { type EtatJeu, nomDe, type TourJeu } from "@/lib/clone-accueil";
 import { type EtatApprentissage, fine } from "@/lib/clone-apprentissage";
 import { TC } from "@/lib/textes-clone";
 import { CONTOUR, PLEIN } from "../gestes";
-import { BENTO, BoutonFermer, CHAMP, Fin, Segments, TAG } from "./seance";
+import { BENTO, BoutonFermer, CHAMP, CORPS, Fin, Segments, TAG } from "./seance";
 
 // La partie « Qui a écrit ça ? » (lot C3.5) dans Apprendre, comme la toile : deux réponses à un vrai mail reçu, la sienne et
 // celle du clone. On dit laquelle est la sienne ; le verdict la montre, et, la sienne reconnue, on peut dire ce qui cloche
@@ -185,7 +185,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
           <Segments total={total} faits={phase === "fin" ? total : joues} />
           <BoutonFermer fermer={quitter} />
         </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        <div className={CORPS}>
           {phase === "prepa" ? (
             <div className="ap-apparait flex flex-col gap-3.5" aria-hidden="true">
               <i className="ap-luit block h-[104px] rounded-2xl" />

@@ -262,7 +262,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
               {etat.ecranObserve && (
                 <button
                   type="button"
-                  className={`${CONTOUR} opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100`}
+                  className={`${CONTOUR} opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100`}
                   onClick={() => setOubli(true)}
                 >
                   {A.oublier}
