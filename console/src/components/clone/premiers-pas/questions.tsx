@@ -34,6 +34,8 @@ const ETEINT = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-fain
 /** Une puce de la toile : grise, blanche une fois choisie. */
 const PUCE =
   "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
+/** Le contour au clavier d'un bouton de la toile (.btn:focus-visible) : clair, là où la règle commune le met en bleu (bleu sur bleu pour « Continuer »). */
+const CONTOUR = "focus-visible:outline-ink";
 /** Une liste qui défile dans sa hauteur, avec la barre fine de la toile. */
 const DEFILE = "overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]";
 
@@ -84,8 +86,8 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
           );
         })}
       </div>
-      <Boutons avant={<button type="button" className={BOUTON2} onClick={versAvatar}>{P.importerAvatar}</button>}>
-        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={versAvatar}>{P.importerAvatar}</button>}>
+        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
       </Boutons>
     </Carte>
   );

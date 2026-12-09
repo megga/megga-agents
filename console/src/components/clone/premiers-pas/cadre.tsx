@@ -13,6 +13,7 @@ import type { Pose, Scene } from "./scenes";
 // Graphite (Julien, 28.11.2026 : l'onboarding reste en sombre), le logo en haut à gauche, la barre de progression au milieu de
 // l'en-tête, puis une carte au milieu de l'écran, avec la scène de la mascotte posée dessus. Un écran ne grandit jamais : chaque
 // liste a sa hauteur et défile dedans. Le téléphone (moins de 700 px) reprend les mesures de la toile en 390 de large.
+// Les rayons de 16 px de la toile s'écrivent rounded-[16px] : rounded-2xl vaut 21,6 px dans ce thème (globals.css, --radius-2xl).
 
 /** La page : la palette de l'entrée (globals.css, .entree-clone), l'en-tête et la zone où la carte se centre. */
 export function Cadre({ question, children }: { question: number | null; children: React.ReactNode }) {
@@ -30,7 +31,10 @@ export function Cadre({ question, children }: { question: number | null; childre
   );
 }
 
-/** La barre fine de la progression, de la question 1 à la question 6 ; elle glisse d'une question à l'autre. */
+/**
+ * La barre fine de la progression, de la question 1 à la question 6 ; elle glisse d'une question à l'autre, et à l'arrivée
+ * elle part de la question d'avant (la toile, --de).
+ */
 function Progression({ question }: { question: number }) {
   return (
     <div
@@ -42,8 +46,8 @@ function Progression({ question }: { question: number }) {
       className="absolute top-1/2 left-1/2 h-1 w-[200px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[6px] bg-champ max-[700px]:w-[112px]"
     >
       <i
-        className="block h-full rounded-[6px] bg-ink transition-[width] duration-600 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none"
-        style={{ width: `${(question / QUESTIONS) * 100}%` }}
+        className="block h-full rounded-[6px] bg-ink transition-[width] duration-600 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none starting:w-(--de)!"
+        style={{ width: `${(question / QUESTIONS) * 100}%`, "--de": `${((question - 1) / QUESTIONS) * 100}%` } as React.CSSProperties}
       />
     </div>
   );
