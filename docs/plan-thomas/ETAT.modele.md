@@ -4,7 +4,7 @@ Ce fichier vit hors du dépôt, sur la machine de Thomas. Chaque session de la b
 
 ## Ordre de migration (rempli par Julien)
 
-Les écrans de la toile que Julien déclare finis, dans l'ordre à migrer. Vide : la boucle ne migre rien.
+Les écrans de la toile que Julien déclare finis, dans l'ordre à migrer. Vide : l'ordre par défaut de `PLAN.md` s'applique (les écrans à écart de 1 du relevé, sauf ceux qui attendent Julien).
 
 ## Mise en ligne vérifiée (rempli par Julien ou Thomas)
 
