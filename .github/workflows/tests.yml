@@ -9,10 +9,18 @@ permissions:
   contents: read
 
 jobs:
-  noyau:
+  # La suite du noyau en tranches parallèles (tests/conftest.py, MEGGA_TRANCHE), chacune sur son propre Postgres neuf :
+  # en une seule fois, pytest prenait 13 min. Chaque tranche ramasse toute la suite et n'en joue que sa part ; aucun
+  # essai n'est retiré. La liste va de 1 à n sans trou ni doublon : n est sa longueur (strategy.job-total).
+  noyau-tranche:
+    name: noyau (tranche ${{ matrix.tranche }})
     runs-on: ubuntu-latest
-    # Le dernier passage vert a pris 9 min (pytest 7 min 45) : au-delà de 20, un essai bloqué, pas un essai lent.
+    # Une tranche passe en 4 min environ : au-delà de 20, un essai bloqué, pas un essai lent.
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tranche: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:17
@@ -41,6 +49,18 @@ jobs:
           tar -xzf "$RUNNER_TEMP/litestream.tar.gz" -C "$RUNNER_TEMP" litestream
           echo "MEGGA_LITESTREAM_ESSAI=$RUNNER_TEMP/litestream" >> "$GITHUB_ENV"
       - run: .venv/bin/python -m pytest -q
+        env:
+          MEGGA_TRANCHE: ${{ matrix.tranche }}/${{ strategy.job-total }}
+
+  # Le nom « noyau » reste celui d'une seule vérification : verte seulement si toutes les tranches le sont.
+  noyau:
+    needs: noyau-tranche
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTAT: ${{ needs.noyau-tranche.result }}
+        run: test "$RESULTAT" = success
 
   porte:
     runs-on: ubuntu-latest
