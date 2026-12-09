@@ -14,7 +14,7 @@ import { TC } from "@/lib/textes-clone";
 
 const E = TC.essai;
 const RYTHMES = ["mois", "an"] as const;
-// La toile (O7c-Essai-Offres) écrit le nom, le prix d'une offre et « 2 mois offerts » en Poppins 600 ; les classes de graisse
+// La toile (O7c-Essai-Offres) écrit le nom, le prix d'une offre et « 2 mois offerts » en Poppins 600 ; les classes grasses
 // des écrans d'entrée rendent toutes 500 (globals.css, .entree-clone), d'où la valeur écrite.
 const GRAS = "font-[600]";
 // Le bouton d'une offre (.btn, .btn2) : l'interligne de la toile, le contour clair au clavier.
@@ -158,7 +158,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
 
         <Erreur texte={erreur} />
         <p className="m-0 mt-0.5 text-center text-[14px] leading-[26px]">
-          <button type="button" className={`${LIEN} hover:no-underline! ${CONTOUR}`} onClick={() => setDeconnexion(true)}>
+          <button type="button" className={`${LIEN} leading-5 hover:no-underline! ${CONTOUR}`} onClick={() => setDeconnexion(true)}>
             {TC.seDeconnecter}
           </button>
         </p>

@@ -786,7 +786,7 @@ export const TC = {
   essai: {
     titre: "Votre essai",
     titreSans: "Votre offre",
-    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours} jours`,
+    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours}\u00A0jours`,
     rythme: "Rythme de paiement",
     auMois: "Au mois",
     aLAnnee: "À l’année",

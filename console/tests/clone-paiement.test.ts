@@ -77,7 +77,7 @@ describe("l'écran « Votre essai »", () => {
   it("le premier essai : son titre, 0 CHF pendant 14 jours, trois offres « Essayer », Plus en bouton plein", () => {
     const h = ecran({});
     expect(h).toContain(TC.essai.titre);
-    expect(h).toContain("0 CHF pendant 14 jours");
+    expect(h).toContain("0 CHF pendant 14\u00A0jours");
     for (const n of ["Plus", "Pro", "Ultra"]) expect(h).toContain(TC.essai.essayer(n));
     expect(h).toContain("20 CHF");
     expect(h).not.toContain(TC.essai.toutDeSuite);
@@ -91,7 +91,7 @@ describe("l'écran « Votre essai »", () => {
     expect(h).toContain(TC.essai.choisir("Pro"));
     expect(h).toContain(TC.essai.toutDeSuite);
     expect(h).toContain("100 €");
-    expect(h).not.toContain("pendant 14 jours");
+    expect(h).not.toContain("pendant 14\u00A0jours");
     // La demande pas encore cochée : les boutons sont dits éteints.
     expect(h).toContain('aria-disabled="true"');
   });
