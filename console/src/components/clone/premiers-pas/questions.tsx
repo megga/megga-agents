@@ -193,6 +193,7 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           void prendre(f);
         }}
       />
+      {/* La rangée et la colonne bornées à la zone : sans elles, max-h-full ne retient rien et une image haute est coupée. */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -203,7 +204,7 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           e.preventDefault();
           void prendre(e.dataTransfer.files[0]);
         }}
-        className={`relative grid h-[368px] place-items-center overflow-hidden rounded-[16px] transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
+        className={`relative grid h-[368px] grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden rounded-[16px] transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
       >
         {image ? (
           <>
