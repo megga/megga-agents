@@ -41,10 +41,12 @@ const SCENES: Record<Scene, { haut?: Haut; compagnon?: { image: StaticImageData;
 /** Sur un téléphone, les mascottes à 62 % de leur taille. */
 const TEL = 0.62;
 
-export function EntreeClone({ scene, titre, bas, serre = false, children }: {
+export function EntreeClone({ scene, titre, titreCentre = false, bas, serre = false, children }: {
   scene: Scene;
   /** Le titre dans la carte (la connexion n'en a pas). */
   titre?: string;
+  /** Le titre au milieu de la carte (la toile, .t.centre-txt). */
+  titreCentre?: boolean;
   /** La ligne sous la carte (« Pas encore de compte ? Créer mon compte »). */
   bas?: React.ReactNode;
   /** La carte serrée des formulaires longs. */
@@ -79,7 +81,7 @@ export function EntreeClone({ scene, titre, bas, serre = false, children }: {
               />
             )}
             <div className={`relative z-[1] flex flex-col rounded-[16px] bg-eleve ${serre ? "gap-3.5 p-9 max-[480px]:p-7" : "gap-5 px-10 pt-11 pb-9 max-[480px]:px-7 max-[480px]:pt-9 max-[480px]:pb-7"}`}>
-              {titre && <h1 className={TITRE}>{titre}</h1>}
+              {titre && <h1 className={titreCentre ? `${TITRE} text-center` : TITRE}>{titre}</h1>}
               {children}
             </div>
           </div>

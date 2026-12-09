@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON2, CHAMP, CONTOUR, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON2, CHAMP_15, CONTOUR, CONTOUR_BOUTON, ETIQUETTE_TOILE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,19 +28,6 @@ function IconeCle() {
   );
 }
 export { retourSur } from "./retour";
-
-/**
- * Le champ aux mesures de la toile (.champ) : 15 px à toutes les largeurs (le champ commun passe à 14 px sur un ordinateur), et
- * aucun liseré (la classe « trait » du composant Input l'emportait sur le border-0 du champ commun).
- */
-const CHAMP_15 = `${CHAMP} border-0! md:text-[15px]`;
-/**
- * Le contour au clavier des deux boutons (la toile, .btn:focus-visible : 2 px, clair, à 2 px). Le composant Button retire tout
- * contour (outline-none) : sans cette classe, ces boutons n'en avaient aucun au clavier.
- */
-const CONTOUR_BOUTON = `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid ${CONTOUR}`;
-/** L'étiquette à l'interligne de la toile (.lbl : celui de la police, 22,5 px). */
-const ETIQUETTE_TOILE = `${ETIQUETTE} leading-[22.5px]`;
 
 /** L'adresse où Google, Microsoft ou Apple renvoient une erreur (?error=<code>, dite par messageErreur dans page.tsx). */
 const RETOUR_ERREUR = "/connexion";

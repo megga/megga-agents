@@ -134,6 +134,7 @@ export const TC = {
   oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)
   oubliTitre: "Mot de passe oublié",
   oubliRecevoir: "Recevoir un code",
+  oubliRetour: "Retour à la connexion", // comme la toile (C. Mot de passe oublié), sous la carte
   oubliCodeParti: (courriel: string) => `Si ${courriel} a un compte, un code vient d'y partir.`,
   oubliChanger: "Changer le mot de passe",
   oubliFait: "Mot de passe changé. Tous vos appareils sont déconnectés.",
