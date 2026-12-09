@@ -8,6 +8,9 @@ export const VIDER_MS = 120_000;
 // Après SIGTERM : le noyau s'arrête (20 s au plus sous Litestream), puis Litestream fait sa dernière recopie (15 s au
 // plus), le tout borné à 45 s par son shutdown-timeout : 15 s de marge.
 export const ARRET_DOUX_MS = 60_000;
+// La panne notée quand l'arrêt n'a pas été doux. Une personne l'acquitte (agent.js, ALERTES_A_ACQUITTER) ; tant qu'elle est
+// en cours, le client n'est pas rangé « endormi » (releves.js, signalerSommeil).
+export const PANNE_ARRET = "arret";
 
 /**
  * Arrête un conteneur en douceur. `vider` : une fonction qui demande /interne/vider (ou rien, pour l'atelier, qui n'a pas
@@ -33,7 +36,7 @@ export async function arreterEnDouceur(c, { vider = null, attenteMs = ARRET_DOUX
   const t = maintenant();
   while (signale && c.running && maintenant() - t < attenteMs) await attendre(250);
   if (!c.running) return { tournait: true, doux: true, vide_ms, arret_ms: maintenant() - t };
-  await alerter("arret", signale ? `pas arrêté ${Math.round(attenteMs / 1000)} s après SIGTERM : destroy() de dernier recours` : "SIGTERM refusé : destroy() de dernier recours");
+  await alerter(PANNE_ARRET, signale ? `pas arrêté ${Math.round(attenteMs / 1000)} s après SIGTERM : destroy() de dernier recours` : "SIGTERM refusé : destroy() de dernier recours");
   await c.destroy().catch(() => {});
   return { tournait: true, doux: false, vide_ms, arret_ms: maintenant() - t };
 }

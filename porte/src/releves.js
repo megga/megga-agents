@@ -6,6 +6,8 @@
 // de la liste permise (fournisseur, genre du journal, version de l'image) est écarté, quoi qu'envoie le conteneur ; un
 // modèle au nom non permis garde ses jetons sous « inconnu », que les coûts signalent sans tarif.
 
+import { PANNE_ARRET } from "./arret.js";
+
 export const RELEVE_MS = 15 * 60 * 1000;
 // Un an et un mois d'historique, puis les jours les plus anciens s'effacent.
 const JOURS_GARDES = 400;
@@ -99,13 +101,20 @@ export function nettoyer(brut) {
   };
 }
 
-/** L'état rangé avec le relevé : conteneur démarré, pannes en cours et récentes (genre et heures, sans message). */
-export function etatRange(etat, releve, maintenant) {
+/** Les pannes rangées avec l'état : celles en cours (genre et heure, sans message) et le compte des dernières 24 heures. */
+function pannesRangees(etat, maintenant) {
   const alertes = Array.isArray(etat?.alertes) ? etat.alertes : [];
   return {
-    demarre: Boolean(etat?.demarre),
     pannes_en_cours: alertes.filter((a) => !a.resolue).map((a) => ({ quoi: String(a.quoi).slice(0, 20), quand: nombre(a.quand) })),
     pannes_24h: alertes.filter((a) => nombre(a.quand) > maintenant - 24 * 3600 * 1000).length,
+  };
+}
+
+/** L'état rangé avec le relevé : conteneur démarré, pannes en cours et récentes (genre et heures, sans message). */
+export function etatRange(etat, releve, maintenant) {
+  return {
+    demarre: Boolean(etat?.demarre),
+    ...pannesRangees(etat, maintenant),
     image: releve.image,
     rappels_en_attente: releve.rappels_en_attente,
     derniere_activite: releve.derniere_activite,
@@ -174,21 +183,33 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
 
 /**
  * Endormi (agent.js, endormir), l'objet d'un client ne demande rien au conteneur : au même rythme que les relevés, il
- * signale seulement qu'il dort, sur la ligne de son état (etats) : l'heure (maj_le, que la règle « Agent silencieux » lit),
- * demarre à faux et endormi à vrai. Ses chiffres restent ceux du dernier relevé, pris avant le sommeil ; le premier
- * relevé après le réveil reprend les jours manqués (joursARelire). Un objet sans ligne d'état (jamais relevé) n'en crée
- * pas : il reste silencieux, ce qui est vrai. Rien n'est levé ; un échec est gardé comme celui d'un relevé.
+ * signale seulement où il en est, sur la ligne de son état (etats) : l'heure (maj_le, que la règle « Agent silencieux »
+ * lit), demarre à faux, ses pannes du moment et endormi. Ses chiffres restent ceux du dernier relevé, pris avant le
+ * sommeil ; le premier relevé après le réveil reprend les jours manqués (joursARelire).
+ *
+ * « Endormi » n'est écrit vrai que si c'est vrai (relecture du 09.12.2026) :
+ *   - un conteneur allumé (l'arrêt n'a pas abouti, ou l'export du jour vient de le rallumer) n'est pas signalé du tout :
+ *     rien n'est écrit, le relevé de la veille suivante dira son état ;
+ *   - un arrêt qui n'a pas été doux (SIGTERM refusé ou sans effet, destroy() de dernier recours : src/arret.js) laisse
+ *     une panne « arret » que seule une personne acquitte. Tant qu'elle est en cours, endormi est écrit faux, et la panne
+ *     est rangée avec les autres (pannes_en_cours) : la console montre le client en panne, pas au repos.
+ * Un objet sans ligne d'état (jamais relevé) n'en crée pas : il reste silencieux, ce qui est vrai. Rien n'est levé ; un
+ * échec est gardé comme celui d'un relevé.
  */
 export async function signalerSommeil(objetClient, maintenant = Date.now()) {
   const stock = objetClient.ctx.storage;
+  if (objetClient.ctx.container?.running) return false;
   if (maintenant - ((await stock.get("releve_le")) ?? 0) < RELEVE_MS) return false;
   const client = await objetClient.nom().catch(() => undefined);
   if (!client || !objetClient.env.ANNUAIRE) return false;
   await stock.put("releve_le", maintenant);
   try {
+    const pannes = pannesRangees(await objetClient.etat(), maintenant);
+    const endormi = !pannes.pannes_en_cours.some((p) => p.quoi === PANNE_ARRET);
     await objetClient.env.ANNUAIRE.prepare(
-      "UPDATE etats SET maj_le = ?, etat = json_set(etat, '$.demarre', json('false'), '$.endormi', json('true')) WHERE client = ?",
-    ).bind(maintenant, client).run();
+      "UPDATE etats SET maj_le = ?, etat = json_set(etat, '$.demarre', json('false'), '$.endormi', json(?), " +
+        "'$.pannes_en_cours', json(?), '$.pannes_24h', ?) WHERE client = ?",
+    ).bind(maintenant, endormi ? "true" : "false", JSON.stringify(pannes.pannes_en_cours), pannes.pannes_24h, client).run();
     await stock.delete("releve_echec");
     return true;
   } catch (e) {

@@ -106,8 +106,8 @@ test("endormi, l'objet ne touche pas au conteneur et signale qu'il dort, au ryth
   assert.ok(!journal.some((j) => j[0] === "demarrer" || j[0] === "conteneur"));
   const signal = sql.filter(([q]) => q.startsWith("UPDATE etats"));
   assert.equal(signal.length, 1);
-  assert.match(signal[0][0], /'\$\.endormi', json\('true'\)/);
-  assert.equal(signal[0][1][1], "essai");
+  assert.match(signal[0][0], /'\$\.demarre', json\('false'\), '\$\.endormi', json\(\?\)/);
+  assert.deepEqual(signal[0][1].slice(1), ["true", "[]", 0, "essai"]);
   assert.ok(alarme() - Date.now() > 14 * MINUTE);
 
   // Moins d'un quart d'heure plus tard : rien de plus.
@@ -187,4 +187,77 @@ test("une clé que le conteneur refuse n'est pas une conversation : le sommeil n
   const r = await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
   assert.equal(r.status, 401);
   assert.equal(stock.get("activite_le"), avant);
+});
+
+// « Endormi » n'est écrit que si c'est vrai (relecture du 09.12.2026).
+
+const signaux = (sql) => sql.filter(([q]) => q.startsWith("UPDATE etats"));
+
+test("un arrêt qui n'aboutit pas : rien n'est rangé « endormi », la demande de redémarrage reste, la veille suivante réessaie", async () => {
+  const { a, journal, stock, sql, conteneur, alarme } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  stock.set("a_redemarrer", true);
+  // Ni SIGTERM ni destroy() n'aboutissent : le conteneur reste allumé.
+  conteneur.signal = async () => { throw new Error("refusé"); };
+  conteneur.destroy = async () => { journal.push(["destroy"]); throw new Error("refusé"); };
+  // Le relevé d'avant l'arrêt échoue ici (le faux conteneur rend « {} ») : rien d'autre que le signal n'écrirait l'état.
+  await a.alarm();
+  assert.equal(conteneur.running, true);
+  assert.ok(journal.some((j) => j[0] === "destroy"));
+  assert.equal(signaux(sql).length, 0);
+  assert.equal(stock.get("a_redemarrer"), true);
+  assert.ok(stock.get("alertes").some((x) => x.quoi === "arret" && !x.resolue));
+  const t = alarme() - Date.now();
+  assert.ok(t > 3 * MINUTE && t <= 4 * MINUTE, `la veille suivante dans ${Math.round(t / 1000)} s`);
+
+  // Même le rythme des relevés passé, un conteneur allumé n'est jamais signalé endormi.
+  stock.set("releve_le", Date.now() - 16 * MINUTE);
+  const { signalerSommeil } = await import("../src/releves.js");
+  assert.equal(await signalerSommeil(a), false);
+  assert.equal(signaux(sql).length, 0);
+});
+
+test("un arrêt de dernier recours (destroy) : arrêté, mais rangé en panne, pas « endormi », jusqu'à l'acquittement", async () => {
+  const { a, journal, stock, sql, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  conteneur.signal = async () => { throw new Error("refusé"); };
+  await a.alarm();
+  assert.equal(conteneur.running, false);
+  assert.ok(journal.some((j) => j[0] === "destroy"));
+  assert.equal(signaux(sql).length, 0); // le dernier relevé vient d'être essayé
+
+  // Un quart d'heure plus tard, la passe du sommeil : la panne est rangée, endormi est faux.
+  stock.set("releve_le", Date.now() - 16 * MINUTE);
+  await a.alarm();
+  assert.equal(signaux(sql).length, 1);
+  const [, endormi, pannes, n24, client] = signaux(sql)[0][1];
+  assert.equal(endormi, "false");
+  assert.deepEqual(JSON.parse(pannes).map((x) => x.quoi), ["arret"]);
+  assert.equal(n24, 1);
+  assert.equal(client, "essai");
+  assert.ok(!journal.some((j) => j[0] === "demarrer"));
+
+  // La panne acquittée par une personne : la passe suivante le range endormi.
+  await a.acquitter();
+  stock.set("releve_le", Date.now() - 16 * MINUTE);
+  await a.alarm();
+  assert.equal(signaux(sql).length, 2);
+  assert.deepEqual(signaux(sql)[1][1].slice(1, 3), ["true", "[]"]);
+});
+
+test("l'export du jour rallume le conteneur : il n'est pas signalé endormi, et la veille suivante le rendort", async () => {
+  const { a, stock, sql, conteneur, alarme } = objet({ running: false });
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  stock.set("releve_le", Date.now() - 16 * MINUTE);
+  const recopie = a.recopie();
+  recopie.active = async () => true;
+  a.recopie = () => recopie;
+  a.exporterSiDu = async () => { conteneur.running = true; };
+  a.purgerLignees = async () => {};
+  a.evaluerBase = async () => {};
+  await a.alarm();
+  assert.equal(conteneur.running, true);
+  assert.equal(signaux(sql).length, 0);
+  const t = alarme() - Date.now();
+  assert.ok(t > 3 * MINUTE && t <= 4 * MINUTE);
 });

@@ -1835,8 +1835,9 @@ class AgentClient extends Conteneur {
       const arret = await this.arreterEnDouceur("sommeil");
       console.log(JSON.stringify({ evt: "sommeil", objet: this.ctx.id.toString(), doux: arret?.doux ?? null }));
     }
-    // Un redémarrage demandé (une configuration nouvelle) est fait : le prochain démarrage la prend.
-    await stock.delete("a_redemarrer");
+    // Un redémarrage demandé (une configuration nouvelle) est fait dès que le conteneur est arrêté : le prochain démarrage
+    // la prend. Encore allumé (ni SIGTERM ni destroy() n'ont abouti), la demande reste, et la veille suivante réessaie.
+    if (!c?.running) await stock.delete("a_redemarrer");
     if (await this.recopie().active()) {
       await this.exporterSiDu(maintenant).catch(() => null);
       await this.purgerLignees(maintenant).catch(() => null);
@@ -1844,8 +1845,10 @@ class AgentClient extends Conteneur {
     } else if ((await this.recopie().charger()).abandonnees?.length) {
       await this.purgerLignees(maintenant).catch(() => null);
     }
+    // Rien n'est signalé pour un conteneur allumé (l'arrêt n'a pas abouti, ou l'export vient de le rallumer), et un arrêt
+    // qui n'a pas été doux n'est pas rangé « endormi » (releves.js, signalerSommeil).
     await signalerSommeil(this, maintenant);
-    // Réveillé par l'export, il est rendormi à la veille suivante ; endormi, l'objet repasse plus tard, ou au rappel.
+    // Encore allumé, il est rendormi à la veille suivante ; endormi, l'objet repasse plus tard, ou au rappel.
     let suivante = maintenant + (c?.running ? VEILLE_MS : PASSE_SOMMEIL_MS);
     if (rappel !== null) suivante = Math.min(suivante, Math.max(rappel, maintenant + 5000));
     // L'arrêt doux dure (les tours finis, puis SIGTERM) et la plateforme délivre les requêtes pendant ses attentes : une
