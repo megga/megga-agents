@@ -38,10 +38,17 @@ describe("le mot de passe de l'application d'authentification", () => {
   });
 });
 
+// Le choix est celui de la toile (E. Double authentification, les états : « Clé d'accès sans réponse ») : le titre au milieu,
+// la clé d'abord, « Passer » en dernier.
 describe("le choix de la première protection", () => {
-  it("garde son titre et la ligne de la page", () => {
-    const rendu = renderToStaticMarkup(createElement(PremiereFois, { note: createElement("p", null, "Une ligne") }));
-    expect(rendu).toMatch(/^<h1 class="[^"]*">Sécurisez votre compte<\/h1><p>Une ligne<\/p>/);
-    expect(rendu).not.toMatch(/^<h1 class="[^"]*text-center/);
+  const rendu = renderToStaticMarkup(createElement(PremiereFois, { note: createElement("p", null, "Une ligne") }));
+
+  it("a pour titre « Sécurisez votre compte », au milieu, puis la ligne de la page", () => {
+    expect(rendu).toMatch(/^<h1 class="[^"]*text-center[^"]*">Sécurisez votre compte<\/h1><p>Une ligne<\/p>/);
+  });
+
+  it("propose la clé d'accès, recommandée, puis l'application, puis « Passer »", () => {
+    expect(rendu).toMatch(/Clé d&#x27;accès<span[^>]*>Recommandé<\/span><\/button><button[^>]*>Application d&#x27;authentification<\/button>.*>Passer<\/button>/);
+    expect(rendu).not.toContain('role="alert"');
   });
 });

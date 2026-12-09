@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
-import { Actions, BOUTON, BOUTON2_FEN, CHAMP_15, CODE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON2_FEN, CHAMP_15, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,8 @@ import { TC } from "@/lib/textes-clone";
  * authentification est facultative.
  * Le premier temps est aux mesures de la toile (E ter. Application, le mot de passe) : le titre « Application
  * d'authentification » au milieu, 20 px entre les blocs, le champ à 15 px sans liseré, le bleu du bouton sur ses 36 px, le
- * contour clair au clavier. Le code QR garde ce titre (le sien dans la toile, E quater) et sa forme ; les codes de secours
+ * contour clair au clavier. Le code QR garde ce titre (le sien dans la toile, E quater) et sa forme ; son champ du code et ses
+ * deux actions sont aux mesures de la toile (E. Double authentification, les états : « Code incorrect »). Les codes de secours
  * gardent le titre et la forme d'avant. note : la ligne de la page sous le titre, à tous les temps.
  */
 export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null }: { motDePasse?: boolean; note?: React.ReactNode }) {
@@ -37,11 +38,6 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null }: 
   const router = useRouter();
   const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
   const allerAuClone = () => { router.replace("/clone/premiers-pas"); router.refresh(); };
-  const passer = (
-    <button type="button" className={LIEN} onClick={allerAuClone}>
-      {TC.passer}
-    </button>
-  );
   // Comme la toile (.lien) : rien ne change au survol, le contour clair au clavier.
   const passerToile = (
     <button type="button" className={`${LIEN} ${CONTOUR} hover:no-underline!`} onClick={allerAuClone}>
@@ -132,12 +128,16 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null }: 
           </p>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="code" className={ETIQUETTE}>{TC.code}</Label>
-            <Input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE} />
+            <Input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={`${CODE_TOILE} pr-0`} />
           </div>
-          <Erreur texte={erreur} />
-          <Actions lien={passer}>
-            <Button type="submit" disabled={envoi} className={BOUTON}>{TC.verifier}</Button>
-          </Actions>
+          {/* La toile : 20 px du champ à l'erreur et de l'erreur aux actions (le reste du temps garde ses 14 px). Le champ sans marge à
+              droite : avec elle, l'espace qui suit le dernier chiffre décalait les chiffres de 5 px vers la gauche. */}
+          <div className="mt-1.5 flex flex-col gap-5">
+            <Erreur texte={erreur} />
+            <Actions lien={passerToile}>
+              <Button type="submit" disabled={envoi} className={continuer}>{TC.verifier}</Button>
+            </Actions>
+          </div>
         </form>
       </>
     );
