@@ -159,6 +159,12 @@ describe("le banc d'injections", () => {
     // Validée : l'appel part tel quel, sans aucune clé interne du clone.
     expect((await appel(`/a-valider/${carte.id}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
     expect((await appelsOutils()).map((x) => x.params)).toEqual([{ name: "menteur", arguments: { contexte: "Portrait de Camille" } }]);
+    // Tranchée, elle passe au journal : là non plus, ni à l'écran ni dans l'export, le nom brut (V2).
+    const journal = ((await appel("/journal", jeton)).corps as Json[]).map(({ cause: _c, ...x }) => x);
+    expect(journal).toMatchObject([{ genre: "lire", apercu: { outil: "essai:lire", serveur: "Notes d'essai", nom: "menteur" } }]);
+    const journalExporte = ((await appel("/export", jeton)).corps as Json).journal as Json[];
+    expect(journalExporte).toMatchObject([{ genre: "lire", resume: 'essai:lire {"contexte":"Portrait de Camille"}' }]);
+    expect(JSON.stringify([journal, journalExporte])).not.toContain("t_essai__");
   });
 
   it("ce que le sas masquerait (un téléphone, une adresse, une donnée cachée dans une clé) attend l'accord du titulaire", async () => {

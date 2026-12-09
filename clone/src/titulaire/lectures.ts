@@ -380,6 +380,13 @@ export async function aValider(m: Magasin) {
   return l;
 }
 
+/** Le résumé d'un épisode (« outil {entrée} ») : un outil tiers par son service et son genre, jamais son nom brut (V2). */
+const resumeVu = (resume: string, genre: string) => {
+  const blanc = resume.indexOf(" ");
+  const outil = blanc < 0 ? resume : resume.slice(0, blanc);
+  return outilVuDehors(outil, genre) + resume.slice(outil.length);
+};
+
 /** Le journal, du plus récent au plus ancien : les `limite` dernières lignes (toutes pour l'export). */
 export async function journal(m: Magasin, limite = 100) {
   const l = [];
@@ -387,7 +394,7 @@ export async function journal(m: Magasin, limite = 100) {
     "SELECT * FROM episodes ORDER BY id DESC LIMIT ?",
     limite,
   ))
-    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: await m.d(e.resume_c, "episodes:resume"), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
+    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: resumeVu(await m.d(e.resume_c, "episodes:resume"), e.genre), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
   return l;
 }
 

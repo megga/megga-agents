@@ -24,8 +24,9 @@ const PREFIXE = "t_";
 export const estTiers = (nom: string) => nom.startsWith(PREFIXE) && nom.includes("__");
 
 /**
- * Le nom d'un outil tel qu'il sort de l'instance (V2, « À valider » et l'export ; comme la trace, moteur.ts) : un outil
- * tiers par son service et son genre (« k-stripe:engager »), jamais son nom brut ; un autre outil, tel quel.
+ * Le nom d'un outil tel qu'il sort de l'instance vers l'écran (V2 : « À valider », le journal, leur export ; comme la trace,
+ * moteur.ts) : un outil tiers par son service et son genre (« k-stripe:engager »), jamais son nom brut ; un autre outil,
+ * tel quel.
  */
 export const outilVuDehors = (nom: string, genre: string) => (estTiers(nom) ? `${nom.slice(PREFIXE.length, nom.indexOf("__"))}:${genre}` : nom);
 
