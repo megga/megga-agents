@@ -34,7 +34,7 @@ async function brancheEssai(courriel: string) {
  * Une demande dont le premier tour appelle l'outil demandé, puis dont la passerelle tombe en panne au tour suivant : la tâche
  * échoue, et le moteur rend ou garde son crédit. Rend ce que la demande a coûté en crédits, et les résultats du journal.
  */
-async function demandeQuiEchoue(titulaire: string, texte: string) {
+async function demandeQuiEchoue(titulaire: string, texte: string, avantPanne?: (m: Magasin, tache: string) => Promise<void>) {
   return runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
     const inst = o as unknown as { m: Magasin; message(t: string): Promise<Json> };
     const m = inst.m;
@@ -49,6 +49,7 @@ async function demandeQuiEchoue(titulaire: string, texte: string) {
             // Le premier tour de la demande passe ; le suivant, en panne. Les appels de contrôle (cohérence) passent aussi.
             if (r.tache.startsWith("coherence-")) return vraiEnv.PASSERELLE.generer(r);
             if (tours++ === 0) return vraiEnv.PASSERELLE.generer(r);
+            await avantPanne?.(m, r.tache);
             throw new Error("passerelle en panne");
           },
         },
@@ -70,6 +71,27 @@ beforeEach(async () => {
 });
 
 describe("V3 : une écriture incertaine n'est jamais rendue", () => {
+  /** Une tâche fille (une délégation, un workflow) dont le journal porte `resultat`, sur une action du genre donné. */
+  const fille = (resultat: string, genre: string) => async (m: Magasin, mere: string) => {
+    const id = crypto.randomUUID();
+    m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, parent, trace) VALUES (?, 'titulaire', 'standard', 'finie', 0, ?, ?, ?)", id, Date.now(), mere, mere);
+    m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'administratif', ?, ?, ?, ?)", id, genre, await m.c("t_essai__creer_note {}", "episodes:resume"), resultat, Date.now());
+  };
+
+  it("une écriture incertaine dans une tâche lancée par la demande, puis une panne de la demande : le crédit reste dû", async () => {
+    const { titulaire } = await brancheEssai("v3-fille@exemple.fr");
+    const r = await demandeQuiEchoue(titulaire, 'OUTIL t_essai__lire_notes {"requete":"pain"}', fille("incertain", "agir"));
+    expect(r.echec).toBe(true);
+    expect(r.credits).toBeGreaterThan(0);
+  });
+
+  it("une lecture tierce refusée (« echec » sur une lecture), puis une panne : rien n'a pu se faire, la tâche est rendue", async () => {
+    const { titulaire } = await brancheEssai("v3-lecture-refusee@exemple.fr");
+    const r = await demandeQuiEchoue(titulaire, 'OUTIL t_essai__lire_notes {"requete":"pain"}', fille("echec", "lire"));
+    expect(r.echec).toBe(true);
+    expect(r.credits).toBe(0);
+  });
+
   it("une écriture restée sans réponse, puis une panne : la tâche échoue, son crédit reste dû", async () => {
     const { titulaire } = await brancheEssai("v3-incertain@exemple.fr");
     const r = await demandeQuiEchoue(titulaire, 'OUTIL t_essai__creer_note {"texte":"note PANNE502"}');
