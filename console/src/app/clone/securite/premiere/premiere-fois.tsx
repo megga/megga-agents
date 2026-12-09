@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
-import { Actions, BOUTON2, Erreur } from "@/components/clone/entree-styles";
+import { Actions, BOUTON2, Erreur, TITRE } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
@@ -16,10 +16,12 @@ import { MiseEnPlace } from "./mise-en-place";
  * La première fois, sans clé ni code : une clé d'accès d'abord (le navigateur la demande : empreinte, visage, code de
  * l'appareil), ou une application de codes (MiseEnPlace), ou passer. Juste après l'inscription, la session est déjà prouvée
  * (le code du courriel) : rien à redonner. Plus tard, un code reçu par courriel prouve l'identité (lib/auth.ts).
+ * Le titre de la carte est rendu ici et dans MiseEnPlace, pas par la page : il change avec le temps. note : la ligne que la
+ * page pose sous le titre (un parrainage ignoré), à tous les temps.
  */
 const SANS_FACTEUR = { cle: false, code: false };
 
-export function PremiereFois({ motDePasse = true }: { motDePasse?: boolean }) {
+export function PremiereFois({ motDePasse = true, note = null }: { motDePasse?: boolean; note?: React.ReactNode }) {
   const { demanderPreuve, fenetre } = useAvecPreuve(SANS_FACTEUR);
   const [appli, setAppli] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -42,25 +44,29 @@ export function PremiereFois({ motDePasse = true }: { motDePasse?: boolean }) {
     setErreur(TS.erreurCle);
   }
 
-  if (appli) return <MiseEnPlace motDePasse={motDePasse} />;
+  if (appli) return <MiseEnPlace motDePasse={motDePasse} note={note} />;
   // Deux choix en lignes (la clé d'abord, recommandée), puis « Passer » : la toile, « Sécurisez votre compte ».
   const choix = "flex w-full items-center justify-between gap-3 rounded-2xl bg-champ p-4 text-left text-[15px] leading-5 font-medium text-ink hover:bg-hover disabled:opacity-60";
   return (
-    <div className="flex flex-col gap-3.5">
-      {fenetre}
-      <button type="button" disabled={envoi} className={choix} onClick={() => void ajouter()}>
-        {TC.premiereCle}
-        <span className="flex-none rounded-full bg-bleu px-2.5 py-1 text-[12px] leading-4 font-medium text-on-bleu">{TC.recommande}</span>
-      </button>
-      <button type="button" disabled={envoi} className={choix} onClick={() => setAppli(true)}>
-        {TC.premiereAppli}
-      </button>
-      <Erreur texte={erreur} />
-      <Actions>
-        <Button type="button" className={BOUTON2} onClick={allerAuClone}>
-          {TC.passer}
-        </Button>
-      </Actions>
-    </div>
+    <>
+      <h1 className={TITRE}>{TC.premiereTitre}</h1>
+      {note}
+      <div className="flex flex-col gap-3.5">
+        {fenetre}
+        <button type="button" disabled={envoi} className={choix} onClick={() => void ajouter()}>
+          {TC.premiereCle}
+          <span className="flex-none rounded-full bg-bleu px-2.5 py-1 text-[12px] leading-4 font-medium text-on-bleu">{TC.recommande}</span>
+        </button>
+        <button type="button" disabled={envoi} className={choix} onClick={() => setAppli(true)}>
+          {TC.premiereAppli}
+        </button>
+        <Erreur texte={erreur} />
+        <Actions>
+          <Button type="button" className={BOUTON2} onClick={allerAuClone}>
+            {TC.passer}
+          </Button>
+        </Actions>
+      </div>
+    </>
   );
 }
