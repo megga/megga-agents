@@ -82,10 +82,10 @@ export function Fin({ avant, apres, phrase, suite }: { avant: number; apres: num
 /**
  * Le bento : il grandit depuis le bouton (cx-fen), plein écran sur téléphone, et sa taille ne bouge pas d'une étape à l'autre.
  * Son fond est celui d'une carte (ap-bento, la toile : .ap-bento), pas le blanc des autres fenêtres.
- * Porté hors de l'écran, il suit la largeur de la fenêtre du navigateur ; ce qu'il contient suit la sienne.
+ * Porté hors de l'écran, il suit la largeur de la fenêtre du navigateur, et ce qu'il contient aussi (max-[700px]).
  */
 export const BENTO =
-  "cx-fen ap-bento @container flex w-full flex-col gap-4 rounded-[26px] px-[26px] pt-[22px] pb-[26px] max-[700px]:h-dvh max-[700px]:max-w-none max-[700px]:rounded-none max-[700px]:px-[18px] max-[700px]:pt-3.5 max-[700px]:pb-[22px]";
+  "cx-fen ap-bento flex w-full border-0! flex-col gap-4 rounded-[26px] px-[26px] pt-[22px] pb-[26px] max-[700px]:h-dvh max-[700px]:max-w-none! max-[700px]:rounded-none max-[700px]:px-[18px] max-[700px]:pt-3.5 max-[700px]:pb-[22px]";
 
 export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissage; depart: string; fermer: () => void; relire: () => Promise<EtatApprentissage | null> }) {
   const [ouvert, setOuvert] = useState(true);
@@ -94,6 +94,8 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
   const [phase, setPhase] = useState<"question" | "retour" | "fin">("question");
   const [rep, setRep] = useState("");
   const [secousse, setSecousse] = useState(0);
+  // Le liseré rouge d'une réponse refusée ou trop courte : la première frappe l'efface.
+  const [faux, setFaux] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [score, setScore] = useState(etat.score);
@@ -117,6 +119,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
     setRep("");
     setRefus(null);
     setSecousse(0);
+    setFaux(false);
     setRetour(null);
     setPhase(l.length ? "question" : "fin");
   }, []);
@@ -145,6 +148,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
     setRep("");
     setRefus(null);
     setSecousse(0);
+    setFaux(false);
     setRetour(null);
     setPhase("question");
   };
@@ -164,6 +168,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
     if (r.statut !== 200) {
       setOccupe(false);
       setSecousse((s) => s + 1);
+      setFaux(true);
       setRefus(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
       if (r.corps.erreur === A.plafondJour) finir(await relire());
       return;
@@ -185,6 +190,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
     if (!q) return;
     if (rep.trim().length < q.minimum) {
       setSecousse((s) => s + 1);
+      setFaux(true);
       return;
     }
     void repondre({ reponse: rep.trim() });
@@ -213,7 +219,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
           {phase !== "fin" && (
             <span className="relative text-[15px] leading-5 font-bold tabular-nums">
               {gain && (
-                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-5 left-0 w-full text-center text-[14px] whitespace-nowrap text-c-vert-vif">
+                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 text-[14px] whitespace-nowrap text-c-vert-vif">
                   {signe(gain.x)}
                 </span>
               )}
@@ -245,6 +251,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                 onChange={(e) => {
                   setRep(e.target.value);
                   setRefus(null);
+                  setFaux(false);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -252,8 +259,8 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                     envoyerReponse();
                   }
                 }}
-                className={`${CHAMP} min-h-[120px] ${secousse ? "secoue" : ""}`}
-                style={secousse && (refus || rep.trim().length < q.minimum) ? { boxShadow: "inset 0 0 0 var(--fin) #d2372d" } : undefined}
+                className={`${CHAMP} min-h-[120px] ${secousse ? "ap-faux" : ""}`}
+                style={faux ? { boxShadow: "inset 0 0 0 var(--fin) #d2372d" } : undefined}
               />
               {refus && (
                 <span role="alert" className="-mt-1.5 text-[13px] leading-[18px] font-medium text-c-rouge">

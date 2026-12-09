@@ -85,7 +85,8 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await expect(page).toHaveURL(`${APP}/clone/apprendre`);
   const ecran = page.getByTestId("apprendre");
   await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "false");
-  await expect(ecran.getByText("Éteint")).toBeVisible();
+  // L'écran arrive en deux temps (le rendu du serveur, puis sa reprise) : un instant, le texte peut s'y trouver deux fois.
+  await expect(ecran.getByText("Éteint").first()).toBeVisible();
   await capture(page, "apprendre-1-clair");
 
   // Le mode Learning s'allume d'un geste, sans confirmation.

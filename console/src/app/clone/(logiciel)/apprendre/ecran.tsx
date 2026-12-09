@@ -122,15 +122,17 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
   const { trait, aire } = courbe(etat.historique);
   const ilYa = etat.tendance;
   const c = 2 * Math.PI * 96;
-  // La grille de la planche (.a-grille) : deux colonnes, une seule sous 700 px de large ; sans courbe, l'observation prend sa place.
+  // La grille de la planche (.a-grille) : deux colonnes, sans courbe l'observation prend sa place. Une seule colonne sous 900 px
+  // de large, pas 700 comme la planche : entre les deux, barre ouverte, la colonne de droite n'aurait plus que quelques dizaines de
+  // points (la planche n'est dessinée qu'à 1280 et 390).
   const grille = trait
-    ? "[grid-template-areas:'score_dims'_'pas_histo'_'obs_obs'] @max-[700px]:[grid-template-areas:'score'_'pas'_'dims'_'histo'_'obs']"
-    : "[grid-template-areas:'score_dims'_'pas_obs'] @max-[700px]:[grid-template-areas:'score'_'pas'_'dims'_'obs']";
+    ? "[grid-template-areas:'score_dims'_'pas_histo'_'obs_obs'] @max-[900px]:[grid-template-areas:'score'_'pas'_'dims'_'histo'_'obs']"
+    : "[grid-template-areas:'score_dims'_'pas_obs'] @max-[900px]:[grid-template-areas:'score'_'pas'_'dims'_'obs']";
 
   return (
     <>
       <div
-        className={`grid grid-cols-[360px_minmax(0,1fr)] gap-4 @max-[700px]:grid-cols-[minmax(0,1fr)] ${grille}`}
+        className={`grid grid-cols-[360px_minmax(0,1fr)] gap-4 @max-[900px]:grid-cols-[minmax(0,1fr)] ${grille}`}
         data-testid="apprendre"
       >
         <section className={`${CARTE} [grid-area:score]`} aria-label={A.mode}>
@@ -159,7 +161,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
             </svg>
             <div className="relative text-center">
               {gain && (
-                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-4 left-0 w-full text-[18px] leading-[22px] font-bold whitespace-nowrap text-c-vert-vif">
+                <span key={gain.cle} className="ap-gain pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 text-[18px] leading-[22px] font-bold whitespace-nowrap text-c-vert-vif">
                   {signe(gain.x)}
                 </span>
               )}
@@ -239,7 +241,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
 
         <section className={`${CARTE} [grid-area:obs]`} aria-label={A.observe}>
           <h2 className={H2}>{A.observe}</h2>
-          <div className={`grid gap-x-14 gap-y-3.5 ${trait ? "grid-cols-[320px_minmax(0,1fr)] @max-[700px]:grid-cols-[minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]"}`}>
+          <div className={`grid gap-x-14 gap-y-3.5 ${trait ? "grid-cols-[320px_minmax(0,1fr)] @max-[900px]:grid-cols-[minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]"}`}>
             <div className="flex items-center gap-3.5">
               <span className="flex min-w-0 flex-1 flex-col text-[14.5px] leading-[21px]">
                 {A.comptes}

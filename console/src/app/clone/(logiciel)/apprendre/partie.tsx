@@ -187,7 +187,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
           {phase === "prepa" ? (
-            <div className="flex flex-col gap-3.5" aria-hidden="true">
+            <div className="ap-apparait flex flex-col gap-3.5" aria-hidden="true">
               <i className="ap-luit block h-[104px] rounded-2xl" />
               <div className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">
                 <i className="ap-luit block h-[190px] rounded-2xl max-[700px]:h-[120px]" />
@@ -213,7 +213,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                     <div
                       key={x}
                       data-testid={`reponse-${x}`}
-                      className={`flex flex-col gap-2.5 rounded-2xl px-4 py-3.5 [transition:opacity_.4s_ease,scale_.5s_cubic-bezier(.34,1.3,.64,1),background-color_.35s_ease] ${
+                      className={`flex flex-col gap-2.5 rounded-2xl px-4 py-3.5 [transition:opacity_.4s_ease,scale_.5s_cubic-bezier(.34,1.3,.64,1),background-color_.35s_ease] motion-reduce:transition-none ${
                         verdict ? (vraie ? "bg-c-accent-doux" : "bg-c-fond opacity-50") : "bg-c-fond"
                       } ${choix === x ? (verdict && !vraie ? "scale-[.985]" : "scale-[1.015]") : ""}`}
                     >
