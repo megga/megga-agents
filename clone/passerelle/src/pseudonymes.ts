@@ -83,16 +83,39 @@ export interface Resultat {
 }
 
 /**
+ * Des valeurs fixes d'une liste déclarée, que les règles des noms propres prennent pour des personnes : les groupes de canaux
+ * par défaut de Google Analytics (« Organic Search »), dont le nom est écrit par Google, jamais par un client. Seulement
+ * celles de plusieurs mots à majuscule (un mot seul n'est pas masqué). Hors des consignes, et pour la seule règle des mots
+ * à majuscule (pseudonymiser, `fixes`) : une valeur connue, un format, un nom collé à elle restent masqués (G1).
+ */
+export const VALEURS_FIXES: ReadonlySet<string> = new Set([
+  "Organic Search", "Paid Search", "Organic Social", "Paid Social", "Organic Video", "Paid Video", "Organic Shopping",
+  "Paid Shopping", "Paid Other", "Mobile Push Notifications",
+]);
+
+/** Une valeur ramenée à sa forme de comparaison avec `fixes` : espaces ramassés, bords ôtés. */
+const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/**
  * Pseudonymise un texte. La table est complétée en place. `consignes` : les consignes du système, où la fin d'une ligne et
  * le début de la suivante (« …Assistant\nWhen you write ») ne font pas un nom ; partout ailleurs (messages, résultats
  * d'outils, dossier du tour), un nom coupé par une ligne (« Julie\nMartin », un e-mail coupé à 72 colonnes) est masqué.
+ * `fixes` (G1) : des valeurs d'une liste déclarée (« Last Month »), que la seule règle des mots à majuscule à la suite
+ * (l'étape 3) laisse passer quand ce qu'elle prendrait en est une, entière, ou plusieurs une par ligne (une liste
+ * d'arguments) ; jamais collée à d'autres mots à majuscule (« Organic Search Martin »). Une liste sans aucun nom : la
+ * passerelle n'y met que VALEURS_FIXES, le filtre des outils tiers une seule valeur jugée seule (tiers.ts, choixDe).
+ * Jamais pour une valeur connue, un format, une entreprise à forme juridique, un nom après un titre (« Mr. ») ou un mot
+ * qui l'annonce (« à »), ni une valeur déjà masquée ailleurs (l'étape 4).
  */
-export function pseudonymiser(texte: string, table: Table, connus: Connu[], consignes = false): Resultat {
+export function pseudonymiser(texte: string, table: Table, connus: Connu[], consignes = false, fixes?: ReadonlySet<string>): Resultat {
   let masques = 0;
   const compter = (j: string) => {
     masques++;
     return j;
   };
+  // Ce que la règle des mots à majuscule prendrait : une valeur fixe entière, ou des valeurs fixes une par ligne. Jamais un
+  // jeton : une valeur fixe n'entre pas dans la table, l'étape 4 et le contrôle de sortie (fuite) ne la cherchent pas.
+  const fixe = (m: string) => !!fixes?.size && m.split("\n").every((l) => fixes.has(l) && ramasser(l) === l);
   let t = texte;
 
   // 1. Les courriels et les téléphones d'abord, connus ou non : un prénom ne doit pas être remplacé au milieu
@@ -210,6 +233,7 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
     const reste = mots.length - i;
     if (reste === 0 || (reste === 1 && i === 0)) return m;
     const debut = mots[i].index ?? 0;
+    if (fixe(m.slice(debut))) return m;
     return m.slice(0, debut) + compter(jetonDe(table, m.slice(debut).replace(/\s+/g, " "), reste >= 2 ? "PERSONNE" : "PRENOM"));
   });
   t = remplacerHorsJetons(

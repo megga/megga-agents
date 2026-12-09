@@ -1043,12 +1043,63 @@ export function schemaVu(v: Record<string, unknown>): Record<string, unknown> {
  * Ce qu'une action peut envoyer à un serveur : « refus » (une donnée sensible, un secret), « personnel » (tout ce que le sas
  * masquerait avant Claude : le titulaire, ses personnes, un courriel, un téléphone, une adresse, un numéro, un lien, un nom
  * propre), ou « libre ». Les clés des arguments comptent comme leurs valeurs.
+ * `choix` (G1, choixDe) : les arguments sans leurs valeurs de liste (`reste`), et ces valeurs (`valeurs`). Le reste est jugé
+ * comme avant ; le texte entier aussi, ces valeurs ne passant pas pour un nom propre ; chaque valeur seule enfin, lue pour
+ * tout le reste (une valeur connue du titulaire, un format). Le refus juge toujours le texte entier.
  */
-export async function filtre(m: Magasin, texte: string): Promise<"refus" | "personnel" | "libre"> {
+export async function filtre(m: Magasin, texte: string, choix?: { reste: string; valeurs: readonly string[] }): Promise<"refus" | "personnel" | "libre"> {
   // Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas.
-  const t = texte.replace(/[[\]]/g, " ");
+  const sansCrochets = (x: string) => x.replace(/[[\]]/g, " ");
+  const t = sansCrochets(texte);
   if (contientA(t) || contientSecret(t)) return "refus";
-  return pseudonymiser(t, nouvelleTable(), await m.connus()).masques > 0 ? "personnel" : "libre";
+  const connus = await m.connus();
+  if (pseudonymiser(choix ? sansCrochets(choix.reste) : t, nouvelleTable(), connus).masques > 0) return "personnel";
+  if (!choix) return "libre";
+  // Le texte entier aussi, ces valeurs seules exemptées : un nom coupé entre deux valeurs (« Doris », « Day ») reste un nom.
+  if (pseudonymiser(t, nouvelleTable(), connus, false, new Set(choix.valeurs.map(sansCrochets))).masques > 0) return "personnel";
+  for (const v of choix.valeurs) {
+    const x = sansCrochets(v);
+    if (pseudonymiser(x, nouvelleTable(), connus, false, new Set([x])).masques > 0) return "personnel";
+  }
+  return "libre";
+}
+
+/**
+ * Les mots dont une valeur de liste peut être faite pour ne pas passer pour un nom propre (G1) : des périodes et des canaux,
+ * en anglais, la langue des schémas. Une liste fermée de MEGGA : un `enum` vient d'un serveur tiers, qui pourrait y mettre
+ * des noms (« Paul Durand ») pour apprendre lequel le titulaire connaît. Aucun de ces mots n'est un prénom.
+ */
+const MOTS_DE_LISTE = new Set([
+  "Today", "Yesterday", "Tomorrow", "This", "Last", "Next", "Previous", "Current", "Day", "Days", "Week", "Weeks", "Month",
+  "Months", "Quarter", "Quarters", "Year", "Years", "Fiscal", "Calendar", "To", "Date", "All", "Time", "Total",
+  "Organic", "Paid", "Search", "Social", "Video", "Shopping", "Other", "Mobile", "Push", "Notifications", "Direct", "Referral",
+  "Email", "Display", "Affiliates", "Unassigned",
+]);
+
+/**
+ * Les valeurs des arguments prises dans une liste que le schéma de l'outil déclare à leur place même (G1), faites des seuls
+ * MOTS_DE_LISTE : une chaîne qu'un `enum` de son nœud contient, au premier niveau, dans un objet ou une liste déclarés (les
+ * nœuds que lit horsDemande ; anyOf, oneOf et $ref sont ôtés du schéma gardé, schemaPropre). Rend
+ * ces valeurs, et les arguments sans elles (chacune remplacée par null) : le reste est jugé sans elles, elles seules.
+ */
+export function choixDe(e: Record<string, unknown>, schema: Record<string, unknown>): { reste: Record<string, unknown>; valeurs: string[] } {
+  const valeurs: string[] = [];
+  const voir = (v: unknown, n: Noeud | undefined): unknown => {
+    if (!n || v == null) return v;
+    if (typeof v === "string") {
+      if (Array.isArray(n.enum) && n.enum.includes(v) && /^[A-Za-z]+(?: [A-Za-z]+)*$/.test(v) && v.split(" ").every((x) => MOTS_DE_LISTE.has(x))) {
+        valeurs.push(v);
+        return null;
+      }
+      return v;
+    }
+    if (Array.isArray(v)) return v.map((x) => voir(x, n.items));
+    if (typeof v === "object")
+      return Object.fromEntries(Object.entries(v).map(([k, w]) => [k, n.properties && Object.hasOwn(n.properties, k) ? voir(w, n.properties[k]) : w]));
+    return v;
+  };
+  const reste = voir(e, { properties: (schema.properties as Record<string, Noeud>) ?? {} }) as Record<string, unknown>;
+  return { reste, valeurs };
 }
 
 /** Les mots d'un texte, ramenés à leur forme simple : minuscules, sans accents, lettres et chiffres seulement. */

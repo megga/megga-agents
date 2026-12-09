@@ -111,7 +111,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
         dimensions: [{ name: "sessionDefaultChannelGroup" }],
       },
     },
-    // « Organic Search » arrive pseudonymisé ([PERSONNE_1]) : le filtre des noms le prend pour une personne (relevé du 08.12.2026).
+    // « Organic Search » arrive tel quel : une valeur fixe des canaux d'Analytics n'est pas un nom (G1, test/g1-faux-noms.test.ts).
     lu: "1520",
   },
   {
