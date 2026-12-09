@@ -6,6 +6,7 @@
 
 import type { Connu } from "../../commun/modele";
 import { appelerMaison, type EnvMaison } from "./maison";
+import { fuite, nouvelleTable } from "./pseudonymes";
 
 export const DETECTION = `List every value in this text that could identify a real person or organisation: names of people (even without capitals), companies, places smaller than a city, street addresses, identifiers (client, contract, file, case or account numbers), usernames.
 Answer with one JSON object only: {"entites":[{"valeur":"","genre":"personne"}]}, genre being personne, organisation, adresse or identifiant. Copy each value exactly as written.
@@ -36,6 +37,19 @@ export const DETECTION_MAX = 200_000;
 const TROP_COURANTS = new Set(
   "les des une the and und der die das von pour avec sans dans sur qui que est are was user text content type role tool_result tool_use_id is_error true false null".split(" "),
 );
+
+/**
+ * L'ossature des messages qui partent (leurs clés et leurs valeurs fixes, aux deux formats) : le contrôle de sortie de la
+ * passerelle la lit avec les textes. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool »,
+ * « toolu ») n'est pas une donnée de personne, et y ferait une fuite à chaque tour : elle n'est jamais retenue (V1, une
+ * description d'outil tiers piégée).
+ */
+const OSSATURE = JSON.stringify([
+  { role: "user", content: [{ type: "text", text: "" }, { type: "tool_result", tool_use_id: "toolu_", content: "", is_error: false }] },
+  { role: "model", parts: [{ text: "" }, { functionResponse: { id: "", name: "", response: { output: "", error: "" } } }] },
+  { s: "", v: "", m: [], o: [null, true] },
+]);
+const dansOssature = (valeur: string) => fuite(OSSATURE, nouvelleTable(), [{ valeur, genre: "identifiant" }]) !== null;
 
 type Usage = { entree: number; sortie: number; cache: number };
 
@@ -97,7 +111,7 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
     const valeur = typeof e?.valeur === "string" ? e.valeur.trim() : "";
     const genre = GENRES[typeof e?.genre === "string" ? e.genre : ""];
     // Trois signes au moins, pas un mot courant, présent tel quel dans le texte (sans tenir compte de la casse).
-    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
+    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature(valeur) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
     if (!connus.some((c) => c.valeur.toLowerCase() === valeur.toLowerCase())) connus.push({ valeur, genre });
   }
   return { connus, usage };
