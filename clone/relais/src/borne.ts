@@ -4,7 +4,7 @@
 // le texte, que les données pourraient contrefaire.
 
 import type { ReponseTiers } from "../../commun/tiers";
-import { contientSecret } from "../../src/titulaire/secrets";
+import { contientSecret } from "../../commun/secrets";
 
 export const TEXTE_MAX = 20_000;
 /** Le recul au plus, pour couper sur une virgule, une espace ou un retour à la ligne plutôt qu'au milieu d'une valeur. */
