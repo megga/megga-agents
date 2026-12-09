@@ -236,13 +236,6 @@ export interface Classement {
 }
 
 /**
- * Les détecteurs d'un texte qui décrit un outil (V1) : les formats seulement. Le vocabulaire (« password », « therapy »)
- * dit de quoi parle un texte écrit sur quelqu'un ; dans une description d'outil, il nomme un champ (« the customer's
- * password ») et ne porte aucune donnée.
- */
-const DETECTEURS_FORMATS = DETECTEURS.filter((d) => d.raison !== "vocabulaire");
-
-/**
  * La classe d'un ensemble de textes. `personnel` : ces textes viennent de la vie du titulaire (toujours vrai pour
  * une requête de l'instance), donc au moins B.
  */
@@ -254,10 +247,7 @@ export function classer(textes: string[], personnel: boolean, sensibles: string[
   return { classe: personnel ? "B" : "C", raisons: [] };
 }
 
-/**
- * Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? `formats` : les formats
- * seulement, sans le vocabulaire (les descriptions d'outils, V1).
- */
-export function contientA(texte: string, formats = false): boolean {
-  return (formats ? DETECTEURS_FORMATS : DETECTEURS).some((d) => d.trouve(texte));
+/** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? */
+export function contientA(texte: string): boolean {
+  return DETECTEURS.some((d) => d.trouve(texte));
 }

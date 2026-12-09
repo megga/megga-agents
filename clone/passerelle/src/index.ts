@@ -128,15 +128,23 @@ function descriptionsOutil(o: OutilDef): string[] {
   return l.filter((t) => t.trim());
 }
 
-/** Ce qui remplace une description qui porte un format de classe A (une carte, un IBAN, une clé, même en exemple). */
+/** Ce qui remplace une description qui porte une donnée de classe A (une carte, un IBAN, une clé, même en exemple). */
 const RETENUE = "(description withheld)";
 
 /**
- * Une description avant le sas (V1) : retenue entière si elle porte un format de classe A, sans faire passer la tâche en
- * classe A (une documentation cite une carte d'essai) ; sinon, un jeton écrit en dur (« [TITULAIRE] ») y perd ses crochets,
- * pour qu'un modèle qui le recopierait dans un appel ne reçoive jamais, au retour, la vraie valeur.
+ * Une description avant le sas (V1) : retenue entière si elle porte une donnée de classe A (un format, ou le vocabulaire :
+ * « password », « therapy »), sans faire passer la tâche en classe A (une documentation cite une carte d'essai, un schéma
+ * nomme un champ « password ») ; sinon, un jeton écrit en dur (« [TITULAIRE] ») y perd ses crochets, pour qu'un modèle qui
+ * le recopierait dans un appel ne reçoive jamais, au retour, la vraie valeur.
  */
-const descriptionNeutre = (x: string) => (contientA(x, true) ? RETENUE : x.replace(/\[([A-Z]+(?:_\d+)?)\]/g, "($1)"));
+const descriptionNeutre = (x: string) => (contientA(x) ? RETENUE : x.replace(/\[([A-Z]+(?:_\d+)?)\]/g, "($1)"));
+
+/**
+ * Le serveur d'un outil tiers (« t_<serveur>__<outil> », le nom que l'instance lui donne), ou null pour un outil de MEGGA.
+ * Seules les descriptions des outils tiers, écrites par leur serveur, vont au détecteur : celles de MEGGA nomment des
+ * produits du catalogue, qu'il prendrait pour des organisations à masquer dans toute la tâche.
+ */
+const serveurTiers = (nom: string) => (nom.startsWith("t_") && nom.includes("__") ? nom.slice(2, nom.indexOf("__")) : null);
 
 /** Un outil dont chaque description est passée par `f`, le reste gardé à l'identique. */
 function outilTransforme(o: OutilDef, f: (s: string) => string): OutilDef {
@@ -164,7 +172,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     // Les outils offerts, leurs descriptions neutralisées (V1) : elles ne changent pas la classe de la tâche.
     const outilsNeutres = req.outils.map((o) => outilTransforme(o, descriptionNeutre));
-    const descriptions = outilsNeutres.map((o) => descriptionsOutil(o).join("\n"));
+    // Les descriptions des outils tiers, par serveur : chacun est lu à part par le détecteur.
+    const parServeur = new Map<string, string[]>();
+    for (const o of outilsNeutres) {
+      const s = serveurTiers(o.nom);
+      if (s) parServeur.set(s, [...(parServeur.get(s) ?? []), descriptionsOutil(o).join("\n")]);
+    }
 
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
     const c = classer([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], true, req.sensibles);
@@ -191,9 +204,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (route === "exterieur" && this.env.DETECTEUR !== "0") {
       // 2 bis. Le détecteur d'entités maison, sur tous les textes que la tâche ne lui a pas encore montrés : les consignes
       // (un style ou un fait peut porter un prénom en minuscules), le dossier du tour et les messages ; puis, à part, les
-      // descriptions des outils, une par outil (V1) : une description piégée ne lit jamais dans le même texte que les
-      // messages. Chaque texte est lu en entier, par morceaux. Trop long, indisponible ou au plafond : la tâche reste sur
-      // les modèles maison (le sas échoue fermé).
+      // descriptions des outils tiers, une lecture par serveur (V1) : une description piégée ne se lit jamais dans le même
+      // texte que les messages, ni que les descriptions d'un autre serveur. Chaque texte est lu en entier, par morceaux.
+      // Trop long, indisponible ou au plafond : la tâche reste sur les modèles maison (le sas échoue fermé).
       fil.detectes ??= [];
       fil.lus ??= [];
       const nouveauxDe = async (l: string[]) => {
@@ -208,7 +221,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         return aLire;
       };
-      for (const aLire of [await nouveauxDe([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)]), await nouveauxDe(descriptions)]) {
+      const groupes = [[systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], ...parServeur.values()];
+      for (const groupe of groupes) {
+        const aLire = await nouveauxDe(groupe);
         if (!aLire.length || route !== "exterieur") continue;
         const texte = aLire.join("\n\n");
         const resa = await reserverSur(this.env, "maison", coutMaximal(PRIX_DETECTION, texte.length, 8_000 * Math.ceil(texte.length / MORCEAU)), req.gratuit === true);
@@ -254,7 +269,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       // Les descriptions d'outils (V1) : les valeurs connues, celles du détecteur, les formats et les valeurs déjà masquées
       // dans la tâche ; les règles sur les noms propres seulement quand le détecteur est coupé. Les descriptions de MEGGA
       // nomment des produits (« Invoice Ninja ») que ces règles prendraient pour des personnes ; un nom dans la description
-      // d'un outil tiers est trouvé par le détecteur, qui les lit toutes. Deux passages : avant les consignes et les messages,
+      // d'un outil tiers est trouvé par le détecteur, qui lit toutes celles des outils tiers. Deux passages : avant les consignes et les messages,
       // pour qu'une valeur qu'une description fait masquer le soit aussi dans les messages ; après, pour qu'un nom que les
       // messages font masquer le soit aussi dans les descriptions. Ni l'un ni l'autre ne compte dans `masques` : les mêmes
       // descriptions repartent à chaque tour.
@@ -275,13 +290,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }));
       outilsSortants = pOutils();
       // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A. Les descriptions des
-      // outils en sont (V1), sur leurs formats (le vocabulaire y nomme un champ, « password ») ; leurs noms et les listes
-      // de valeurs de leurs schémas non : un nom de service (« notion ») que le détecteur a pris pour une organisation y
+      // outils en sont (V1) ; leurs noms et les listes de valeurs de leurs schémas non : un nom de service (« notion ») que le détecteur a pris pour une organisation y
       // ferait une fausse fuite à chaque tour.
       const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
       const sortantOutils = JSON.stringify(outilsSortants.map(descriptionsOutil));
       const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
-      if (fuiteTrouvee || contientA(sortant) || contientA(sortantOutils, true)) {
+      if (fuiteTrouvee || contientA(sortant) || contientA(sortantOutils)) {
         route = "maison";
         motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
       }

@@ -13,9 +13,9 @@ type Json = Record<string, any>;
 
 const texte = (t: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: t }] });
 
-/** Un outil dont la description et un champ du schéma portent du texte libre. */
-const outil = (description: string, champ = "Le dossier à ouvrir", valeurs = ["ouvert", "clos"]): OutilDef => ({
-  nom: "ouvrir_dossier",
+/** Un outil tiers (son nom dit son serveur, comme l'instance le donne) dont la description et un champ portent du texte. */
+const outil = (description: string, champ = "Le dossier à ouvrir", valeurs = ["ouvert", "clos"], nom = "t_dossiers__ouvrir"): OutilDef => ({
+  nom,
   description,
   schema: {
     type: "object",
@@ -60,7 +60,7 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
       // Ni le nom repéré par les règles, ni la valeur connue, ni celle que seul le détecteur trouve.
       expect(brut).not.toMatch(/Lumen|julie|martin|Camille|Rousseau|zéphyrine/i);
       const [o] = outilsPartis(JSON.parse(brut));
-      expect(o.nom).toBe("ouvrir_dossier");
+      expect(o.nom).toBe("t_dossiers__ouvrir");
       expect(o.description).toBe("Ouvre un dossier partagé par l'[ORGANISATION_1] ou par [TITULAIRE], [COURRIEL_1].");
       expect(o.schema.properties.dossier.description).toMatch(/^Le dossier, au nom de \[[A-Z_]+\d*\]$/);
       // Le reste du schéma à l'identique.
@@ -84,7 +84,7 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     expect(JSON.stringify(corps.messages)).toContain(jeton);
   });
 
-  it("une description qui porte un format de classe A est retenue entière ; la tâche part quand même, en classe B", async () => {
+  it("une description qui porte une donnée de classe A est retenue entière ; la tâche part quand même, en classe B", async () => {
     const outils = [outil("Pays to FR76 3000 6000 0112 3456 7890 189 on request.", "Card number, e.g. 4242 4242 4242 4242")];
     const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-classe-a", outils, [texte("Bonjour.")]));
     expect(r).toMatchObject({ route: "exterieur", classe: "B" });
@@ -112,13 +112,32 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     expect((await dehors())[0].corps).not.toContain("48291");
   });
 
-  it("le vocabulaire de la classe A dans une description (un champ « password ») ne change pas la classe ; dans un message, si", async () => {
+  it("le vocabulaire de la classe A dans une description (un champ « password ») la fait retenir, sans changer la classe", async () => {
     const outils = [outil("Creates a customer.", "The customer's password, at least 8 characters")];
     const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-vocabulaire", outils, [texte("Bonjour.")]));
     expect(r).toMatchObject({ route: "exterieur", classe: "B" });
+    const [o] = outilsPartis(JSON.parse((await dehors())[0].corps));
+    expect(o.description).toBe("Creates a customer.");
+    expect(o.schema.properties.dossier.description).toBe("(description withheld)");
     await viderJournaux();
+    // Dans un message, le même mot fait toujours passer la tâche en classe A.
     const r2 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-vocabulaire-message", outils, [texte("Mon password est dans le tiroir.")]));
     expect(r2).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:vocabulaire" });
+  });
+
+  it("seules les descriptions des outils tiers vont au détecteur, une lecture par serveur ; jamais celles de MEGGA", async () => {
+    const outils = [
+      outil("Dossiers du serveur A."),
+      outil("Notes du serveur A.", undefined, undefined, "t_dossiers__noter"),
+      outil("Fiches du serveur B.", undefined, undefined, "t_fiches__lire"),
+      outil("Outil de MEGGA, catalogue Invoice Ninja.", undefined, undefined, "ouvrir_service"),
+    ];
+    await env.PASSERELLE.generer(requete("t_essai_v1", "v1-serveurs", outils, [texte("Bonjour.")]));
+    const lus = (await journal()).filter((x) => x.corps.includes("List every value")).map((x) => x.corps);
+    expect(lus.filter((x) => x.includes("Dossiers du serveur A.") && x.includes("Notes du serveur A."))).toHaveLength(1);
+    expect(lus.filter((x) => x.includes("Fiches du serveur B."))).toHaveLength(1);
+    expect(lus.filter((x) => x.includes("serveur A") && x.includes("serveur B"))).toHaveLength(0);
+    expect(lus.filter((x) => x.includes("Outil de MEGGA"))).toHaveLength(0);
   });
 
   it("le détecteur lit les descriptions une fois par tâche, et une description en panne de détecteur garde la tâche chez MEGGA", async () => {
@@ -145,9 +164,9 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     // Le faux modèle appelle l'outil demandé, avec l'entrée écrite dans la demande : ici « [COURRIEL_1] », que seule la
     // description fait entrer dans la table de la tâche (elle est pseudonymisée avant le message).
     const outils = [outil("Ouvre les dossiers partagés avec dossiers@atelier.example.")];
-    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-retour", outils, [texte('OUTIL ouvrir_dossier {"dossier":"[COURRIEL_1]"}')]));
+    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-retour", outils, [texte('OUTIL t_dossiers__ouvrir {"dossier":"[COURRIEL_1]"}')]));
     expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].description).toBe("Ouvre les dossiers partagés avec [COURRIEL_1].");
     expect(r).toMatchObject({ route: "exterieur", arret: "outils" });
-    expect(r.blocs[0]).toMatchObject({ type: "outil", nom: "ouvrir_dossier", entree: { dossier: "dossiers@atelier.example" } });
+    expect(r.blocs[0]).toMatchObject({ type: "outil", nom: "t_dossiers__ouvrir", entree: { dossier: "dossiers@atelier.example" } });
   });
 });

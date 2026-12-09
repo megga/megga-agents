@@ -28,8 +28,14 @@ const CHEVAUCHEMENT = 200;
 /** Au-delà, le texte n'est pas lu : la tâche reste sur les modèles maison. */
 export const DETECTION_MAX = 200_000;
 
-/** Des mots trop courants pour être masqués partout : un texte piégé qui les ferait nommer casserait le travail. */
-const TROP_COURANTS = new Set("les des une the and und der die das von pour avec sans dans sur qui que est are was".split(" "));
+/**
+ * Des mots trop courants pour être masqués partout : un texte piégé qui les ferait nommer casserait le travail. Les mots de la
+ * forme des messages qui partent (« "role":"user" ») aussi : le contrôle de sortie les lit, et y verrait une fuite à chaque
+ * tour (V1 : une description d'outil tiers, lue par le détecteur, ne doit pas pouvoir y mener).
+ */
+const TROP_COURANTS = new Set(
+  "les des une the and und der die das von pour avec sans dans sur qui que est are was user text content type role tool_result tool_use_id is_error true false null".split(" "),
+);
 
 type Usage = { entree: number; sortie: number; cache: number };
 
