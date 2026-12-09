@@ -13,9 +13,10 @@ import { describe, expect, it } from "vitest";
  *
  * L'essai lit ligne à ligne, parce que le dépôt écrit un `className` par ligne. Il ne voit donc pas une composition par
  * variables (`${CHAMP} focus-visible:outline-2`, où le `outline-none` vient de la constante) : il garde la forme écrite à
- * la main, celle par laquelle les sept cas de l'onboarding sont arrivés.
+ * la main, celle par laquelle les sept cas de l'onboarding sont arrivés. Une largeur de zéro
+ * (`focus-visible:outline-0`) ne compte pas : elle ne demande aucun contour.
  */
-const LARGEUR = /(?:focus-visible|group-focus-visible|peer-focus-visible|focus-within):outline-(?:\[|[0-9])/;
+const LARGEUR = /(?:focus-visible|group-focus-visible|peer-focus-visible|focus-within):outline-(?:\[|[1-9])/;
 
 function fichiers(dossier: string): string[] {
   return readdirSync(dossier).flatMap((n) => {
