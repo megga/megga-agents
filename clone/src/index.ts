@@ -9,6 +9,7 @@ import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as argent from "./porte/argent";
+import * as restauration from "./porte/restauration";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
@@ -551,6 +552,11 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && chemin === "/interne/admin/rembourser") return reponse(await argent.rembourser(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/credits") return reponse(await argent.offrir(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/portail") return reponse(await argent.portail(env, texte((await lireCorps(r)).titulaire, "titulaire", 64)));
+  // Le retour d'une instance à un instant donné (plan F2) : fermé par défaut, sur un clone déjà coupé.
+  if (r.method === "POST" && chemin === "/interne/admin/restaurer") {
+    const x = await restauration.restaurer(env, await lireCorps(r));
+    return x.statut === 200 ? reponse(x.corps) : erreur(String(x.corps.erreur), x.statut);
+  }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;
     return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));

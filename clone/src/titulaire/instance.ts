@@ -478,6 +478,23 @@ export class Titulaire extends DurableObject<Env> {
     m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
   }
 
+  /**
+   * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé) : armer le
+   * retour à l'instant, ou au signet donné (une annulation). Rend le signet visé et celui de l'état d'avant, pour annuler.
+   * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
+   */
+  async armerRestauration(cible: { quand: number } | { signet: string }): Promise<{ signet: string; annuler: string }> {
+    const s = this.ctx.storage;
+    const signet = "signet" in cible ? cible.signet : await s.getBookmarkForTime(cible.quand);
+    const annuler = await s.onNextSessionRestoreBookmark(signet);
+    return { signet, annuler };
+  }
+
+  /** Redémarrer l'instance : un retour armé s'applique à ce moment. L'appel en cours finit en erreur, c'est attendu. */
+  async redemarrer(): Promise<void> {
+    this.ctx.abort("restauration");
+  }
+
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
     this.m.titulaire;
     if (!DOMAINES.includes(domaine) || !GENRES.includes(genre) || !NIVEAUX.includes(niveau)) throw new Error("réglage d'autonomie inconnu");
