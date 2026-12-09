@@ -73,6 +73,7 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
   // La case est hors de vue (sr-only) : check() la refuse même forcé, le clic lui est donc envoyé.
   await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
+  await expect(fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/)).toBeChecked();
   await confirmer(page, "Connecter Gmail");
   await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
 

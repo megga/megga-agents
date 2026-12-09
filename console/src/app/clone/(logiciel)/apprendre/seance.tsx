@@ -2,6 +2,7 @@
 
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
+import { IconeClone } from "@/components/clone/icones";
 import { VisageClone } from "@/components/clone/mascotte";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { type Dimension, type EtatApprentissage, ecart, fine, fr, type QuestionSeance, questionsPossibles, signe } from "@/lib/clone-apprentissage";
@@ -38,12 +39,7 @@ async function lireQuestions(): Promise<QuestionSeance[]> {
 export function BoutonFermer({ fermer }: { fermer: () => void }) {
   return (
     <button type="button" aria-label={A.fermer} onClick={fermer} className="-mr-2.5 grid size-10 flex-none place-items-center rounded-xl text-c-texte-3 hover:bg-c-champ hover:text-c-texte">
-      <svg width="20" height="20" viewBox="-128 -64 640 640" aria-hidden="true">
-        <path
-          fill="currentColor"
-          d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7L86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256L41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3l105.4 105.3c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256z"
-        />
-      </svg>
+      <IconeClone nom="retirer" className="size-5" />
     </button>
   );
 }
