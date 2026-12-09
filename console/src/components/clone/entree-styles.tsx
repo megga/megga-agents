@@ -19,6 +19,11 @@ export const ETIQUETTE_TOILE = `${ETIQUETTE} leading-[22.5px]`;
 /** Le champ d'un code : grands chiffres espacés, au milieu. */
 export const CODE =
   "h-[52px] w-full rounded-xl border-0 bg-champ pl-[.5em] text-center text-[22px] font-medium tracking-[.5em] text-ink shadow-none outline-none focus-visible:ring-0 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)]";
+/**
+ * Le champ d'un code aux mesures de la toile (.code input) : 22 px à toutes les largeurs (le champ commun passe à 14 px sur un
+ * ordinateur), 12 px de rayon, et aucun liseré (la classe « trait » du composant Input l'emportait sur le border-0 commun).
+ */
+export const CODE_TOILE = `${CODE} rounded-[12px] border-0! md:text-[22px]`;
 /** Le bouton plein : le bleu ; aux mesures communes (36 px, 12 px de côté, Poppins 500 en 14 px). */
 export const BOUTON = "h-9 rounded-full bg-bleu px-3 text-[14px] font-medium text-on-bleu hover:bg-bleu/90 disabled:opacity-60";
 /** Le bouton plein tant qu'il attend (la toile, .btn.off) : le gris des champs, le texte discret. */

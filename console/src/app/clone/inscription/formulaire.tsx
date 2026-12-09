@@ -4,7 +4,7 @@ import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
@@ -168,26 +168,44 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     router.refresh();
   }
 
+  /** « Changer d'adresse », au temps du code : le code saisi est oublié, puis le chemin de « Changer de compte ». */
+  async function changerDAdresse() {
+    setCode("");
+    await changerDeCompte();
+  }
+
+  // Le code de l'inscription, aux mesures de la toile (D. Code d'inscription : Zephi et Ouma) : le titre et l'adresse au
+  // milieu, le bleu du bouton sur ses 36 px, et « Changer d'adresse » sous la carte, qui ramène au premier temps.
   if (etape === "code")
     return (
-      <EntreeClone scene="verification" titre={TC.verificationTitre}>
+      <EntreeClone
+        scene="verification"
+        titre={TC.verificationTitre}
+        titreCentre
+        bas={
+          // Comme la toile (.lien) : rien ne change au survol.
+          <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} cursor-pointer border-0 bg-transparent p-0 hover:no-underline! disabled:cursor-default`} onClick={() => void changerDAdresse()}>
+            {TC.changerAdresse}
+          </button>
+        }
+      >
         <form onSubmit={creer} className="flex flex-col gap-5">
-          <p className="m-0 text-[15px] leading-6 text-muted-ink">
+          <p className="m-0 text-center text-[15px] leading-6 text-muted-ink">
             {TC.codeEnvoyeA} <b className="font-medium break-all text-ink">{courriel}</b>
           </p>
           <div className="flex flex-col gap-2">
             <Label htmlFor="code-courriel" className="sr-only">{TC.codeCourrielTitre}</Label>
-            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE} />
+            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE_TOILE} />
           </div>
           <Erreur texte={erreur} />
           <Actions
             lien={
-              <button type="button" disabled={envoi} className={LIEN} onClick={() => void demanderCode()}>
+              <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline!`} onClick={() => void demanderCode()}>
                 {TC.renvoyer}
               </button>
             }
           >
-            <Button type="submit" disabled={envoi} aria-live="polite" className={BOUTON}>{envoi ? TC.creation : TC.creer}</Button>
+            <Button type="submit" disabled={envoi} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{envoi ? TC.creation : TC.creer}</Button>
           </Actions>
         </form>
       </EntreeClone>
