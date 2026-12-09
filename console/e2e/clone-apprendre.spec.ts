@@ -71,7 +71,8 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  // La case est hors de vue (sr-only) : check() la refuse même forcé, le clic lui est donc envoyé.
+  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
   await confirmer(page, "Connecter Gmail");
   await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
 
@@ -136,11 +137,11 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
     if (n === 1) await capture(page, "apprendre-5-tour");
     // La réponse du clone (le faux modèle) dit « je vous réponds demain » ; l'autre est la sienne.
     const sienne = (await tour.getByTestId("reponse-a").textContent())?.includes("je vous réponds demain") ? "b" : "a";
-    await tour.getByTestId(`reponse-${sienne}`).getByRole("button", { name: "C'est la mienne" }).click();
+    await tour.getByTestId(`reponse-${sienne}`).getByRole("button", { name: "C’est la mienne" }).click();
     await expect(tour.getByText("Bien vu.")).toBeVisible();
     await expect(tour.getByTestId(`reponse-${sienne}`)).toContainText(", la vôtre");
     if (n === 1) {
-      await tour.getByRole("textbox", { name: "Ce qui cloche dans l'autre" }).fill("Je ne dis jamais « je vous réponds demain ».");
+      await tour.getByRole("textbox", { name: "Ce qui cloche dans l’autre" }).fill("Je ne dis jamais « je vous réponds demain ».");
       await capture(page, "apprendre-6-bien-vu");
     }
     await tour.getByRole("button", { name: n === 5 ? "Voir le résultat" : "Tour suivant" }).click();

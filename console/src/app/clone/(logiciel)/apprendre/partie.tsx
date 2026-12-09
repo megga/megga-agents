@@ -8,7 +8,7 @@ import { type EtatJeu, nomDe, type TourJeu } from "@/lib/clone-accueil";
 import { type EtatApprentissage, fine } from "@/lib/clone-apprentissage";
 import { TC } from "@/lib/textes-clone";
 import { CONTOUR, PLEIN } from "../gestes";
-import { BENTO, BoutonFermer, Fin, Segments } from "./seance";
+import { BENTO, BoutonFermer, CHAMP, Fin, Segments, TAG } from "./seance";
 
 // La partie « Qui a écrit ça ? » (lot C3.5) dans Apprendre, comme la toile : deux réponses à un vrai mail reçu, la sienne et
 // celle du clone. On dit laquelle est la sienne ; le verdict la montre, et, la sienne reconnue, on peut dire ce qui cloche
@@ -189,40 +189,40 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
           {phase === "prepa" ? (
             <div className="flex flex-col gap-3.5" aria-hidden="true">
               <i className="ap-luit block h-[104px] rounded-2xl" />
-              <div className="grid grid-cols-2 gap-3 @max-[700px]:grid-cols-1">
-                <i className="ap-luit block h-[190px] rounded-2xl @max-[700px]:h-[120px]" />
-                <i className="ap-luit block h-[190px] rounded-2xl @max-[700px]:h-[120px]" />
+              <div className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">
+                <i className="ap-luit block h-[190px] rounded-2xl max-[700px]:h-[120px]" />
+                <i className="ap-luit block h-[190px] rounded-2xl max-[700px]:h-[120px]" />
               </div>
             </div>
           ) : (phase === "tour" || phase === "revele") && tour ? (
             <div key={`t-${tour.id}`} className="ap-etape flex min-h-full flex-col gap-3.5" data-testid={`tour-${joues + (phase === "tour" ? 1 : 0)}`}>
-              <span className="self-start rounded-full bg-c-fond px-2.5 py-1 text-[12px] font-medium">{TC.jeu}</span>
-              <div className="flex flex-col gap-0.5 rounded-2xl bg-c-champ px-4 py-3.5">
+              <span className={TAG}>{TC.jeu}</span>
+              <div className="flex flex-col gap-0.5 rounded-2xl bg-c-fond px-4 py-3.5">
                 <b className="text-[15px] font-medium leading-[21px]">{fine(tour.sujet)}</b>
                 {nomDe(tour.de) && (
-                  <span className="text-[13px] leading-[18px] text-muted-ink" data-testid="expediteur">
+                  <span className="text-[13px] leading-[18px] text-c-texte-3" data-testid="expediteur">
                     {nomDe(tour.de)}
                   </span>
                 )}
                 <p className="m-0 mt-1.5 text-[14.5px] leading-[22px] whitespace-pre-line">{fine(tour.recu)}</p>
               </div>
-              <div className="grid grid-cols-2 gap-3 @max-[700px]:grid-cols-1">
+              <div className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">
                 {(["a", "b"] as const).map((x) => {
                   const vraie = verdict?.vrai === x;
                   return (
                     <div
                       key={x}
                       data-testid={`reponse-${x}`}
-                      className={`flex flex-col gap-2.5 rounded-2xl px-4 py-3.5 transition-[opacity,transform,background] duration-500 ease-[cubic-bezier(.34,1.3,.64,1)] ${
-                        verdict ? (vraie ? "bg-c-accent-doux" : "bg-c-champ opacity-50") : "bg-c-champ"
+                      className={`flex flex-col gap-2.5 rounded-2xl px-4 py-3.5 [transition:opacity_.4s_ease,scale_.5s_cubic-bezier(.34,1.3,.64,1),background-color_.35s_ease] ${
+                        verdict ? (vraie ? "bg-c-accent-doux" : "bg-c-fond opacity-50") : "bg-c-fond"
                       } ${choix === x ? (verdict && !vraie ? "scale-[.985]" : "scale-[1.015]") : ""}`}
                     >
-                      <span className={`text-[13px] font-medium leading-[18px] ${verdict && vraie ? "text-bleu" : "text-muted-ink"}`}>
+                      <span className={`text-[13px] leading-[18px] font-medium transition-colors duration-300 ${verdict && vraie ? "text-c-accent" : "text-c-texte-3"}`}>
                         {verdict && vraie ? `${nom(x)}, ${TC.laVotre.toLowerCase()}` : nom(x)}
                       </span>
                       <p className="m-0 flex-1 text-[14.5px] leading-[22px] whitespace-pre-line">{fine(x === "a" ? tour.a : tour.b)}</p>
                       {!verdict && (
-                        <button type="button" className={`${CONTOUR} h-9 self-start px-3.5 text-[13px]`} aria-label={TC.laMienneDe(nom(x))} disabled={!!choix} onClick={() => void repondre(x)}>
+                        <button type="button" className={`${CONTOUR} self-start`} aria-label={TC.laMienneDe(nom(x))} disabled={!!choix} onClick={() => void repondre(x)}>
                           {TC.laMienne}
                         </button>
                       )}
@@ -232,7 +232,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
               </div>
               {verdict && (
                 <div role="status" className="ap-entre flex flex-wrap items-center gap-3.5">
-                  <b className="ap-pop min-w-40 flex-1 origin-left text-[18px] font-semibold leading-6">{verdict.juste ? TC.bienVu : TC.rate}</b>
+                  <b className="ap-pop min-w-40 flex-1 origin-left text-[18px] leading-6 font-bold">{verdict.juste ? TC.bienVu : TC.rate}</b>
                   <button type="button" className={PLEIN} autoFocus onClick={() => void suivant()}>
                     {verdict.finie ? TC.voirResultat : TC.suivant}
                   </button>
@@ -246,13 +246,13 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                         setRemarque(e.target.value);
                         setSouci(null);
                       }}
-                      className="order-3 h-[76px] w-full flex-none basis-full resize-none rounded-xl bg-c-champ px-3.5 py-3 text-[15px] leading-[22px] outline-none"
+                      className={`${CHAMP} order-3 h-[76px] basis-full`}
                     />
                   )}
                 </div>
               )}
               {souci && (
-                <span role="alert" className="text-[13px] font-medium text-marque">
+                <span role="alert" className="text-[13px] leading-[18px] font-medium text-c-rouge">
                   {souci}
                 </span>
               )}
