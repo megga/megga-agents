@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON2, CHAMP, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON2, CHAMP, CONTOUR, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +28,16 @@ function IconeCle() {
   );
 }
 export { retourSur } from "./retour";
+
+/** Le champ aux mesures de la toile (.champ, 15 px à toutes les largeurs : le champ commun passe à 14 px sur un ordinateur). */
+const CHAMP_15 = `${CHAMP} md:text-[15px]`;
+/**
+ * Le contour au clavier des deux boutons (la toile, .btn:focus-visible : 2 px, clair, à 2 px). Le composant Button retire tout
+ * contour (outline-none) : sans cette classe, ces boutons n'en avaient aucun au clavier.
+ */
+const CONTOUR_BOUTON = `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid ${CONTOUR}`;
+/** L'étiquette à l'interligne de la toile (.lbl : celui de la police, 22,5 px). */
+const ETIQUETTE_TOILE = `${ETIQUETTE} leading-[22.5px]`;
 
 /** L'adresse où Google, Microsoft ou Apple renvoient une erreur (?error=<code>, dite par messageErreur dans page.tsx). */
 const RETOUR_ERREUR = "/connexion";
@@ -105,7 +115,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   const bas = clone && !inscription ? (
     <>
       {TC.pasDeCompte}{" "}
-      <a href="/clone/inscription" className="font-medium text-ink no-underline hover:underline">{TC.titre}</a>
+      <a href="/clone/inscription" className={`font-medium text-ink no-underline hover:underline ${CONTOUR}`}>{TC.titre}</a>
     </>
   ) : inscriptionPossible ? (
     <>
@@ -125,8 +135,10 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
 
   // La nouvelle DA (toile Logiciel du clone, A. Connexion : Nilo et Brio) : Google, Microsoft, Apple d'abord (décisions de Julien
   // du 29.11.2026), puis « ou » et l'e-mail ; « Mot de passe oublié » à gauche, « Se connecter » à droite ; la clé d'accès en bas.
+  // La carte serrée de la toile (.carte.serre : 36 px autour, 14 px entre les blocs) : avec une erreur, l'écran tient encore
+  // dans 900 px de haut sans défiler.
   return (
-    <EntreeClone scene="connexion" titre={inscription ? titre : undefined} bas={bas}>
+    <EntreeClone scene="connexion" serre titre={inscription ? titre : undefined} bas={bas}>
       {!inscription && <h1 className="sr-only">{titre}</h1>}
       {!inscription && fournisseurs.length > 0 && (
         <>
@@ -135,27 +147,29 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
         </>
       )}
 
-      <form onSubmit={valider} className="flex flex-col gap-5">
+      <form onSubmit={valider} className="flex flex-col gap-3.5">
         {inscription && (
           <div className="flex flex-col gap-2">
-            <Label htmlFor="entreprise" className={ETIQUETTE}>{T.entreprise}</Label>
-            <Input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className={CHAMP} />
+            <Label htmlFor="entreprise" className={ETIQUETTE_TOILE}>{T.entreprise}</Label>
+            <Input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className={CHAMP_15} />
           </div>
         )}
         <div className="flex flex-col gap-2">
-          <Label htmlFor="courriel" className={ETIQUETTE}>{T.courriel}</Label>
-          <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
+          <Label htmlFor="courriel" className={ETIQUETTE_TOILE}>{T.courriel}</Label>
+          <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP_15} />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{T.motDePasse}</Label>
+          <Label htmlFor="mot-de-passe" className={ETIQUETTE_TOILE}>{T.motDePasse}</Label>
           <Input
             id="mot-de-passe"
             type="password"
             required
             autoComplete={inscription ? "new-password" : "current-password"}
+            // Les huit points de la toile, à la connexion seulement (la création d'un compte n'a pas de planche).
+            placeholder={inscription ? undefined : "••••••••"}
             value={motDePasse}
             onChange={(e) => setMotDePasse(e.target.value)}
-            className={CHAMP}
+            className={CHAMP_15}
           />
         </div>
         <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
@@ -163,13 +177,13 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
           lien={
             // Un compte suspendu : pas de mot de passe à retrouver, seulement le support.
             clone && !inscription && erreur !== T.compteSuspendu ? (
-              <a href="/connexion/oublie" className={LIEN}>
+              <a href="/connexion/oublie" className={`${LIEN} ${CONTOUR}`}>
                 {TC.oubliLien}
               </a>
             ) : undefined
           }
         >
-          <Button type="submit" disabled={etape !== "repos"} aria-live="polite" className={BOUTON}>
+          <Button type="submit" disabled={etape !== "repos"} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON}`}>
             {etape === "connecte" ? T.connecte : etape === "envoi" ? (inscription ? T.creationEnCours : T.connexionEnCours) : inscription ? T.creerCompte : T.seConnecter}
           </Button>
         </Actions>
@@ -177,7 +191,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
 
       {!inscription && (
         <div className="flex justify-center">
-          <Button type="button" disabled={etape !== "repos"} className={`${BOUTON2} gap-2`} onClick={avecCle}>
+          <Button type="button" disabled={etape !== "repos"} className={`${BOUTON2} ${CONTOUR_BOUTON} gap-2`} onClick={avecCle}>
             <IconeCle />
             {T.avecCle}
           </Button>

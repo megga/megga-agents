@@ -78,12 +78,12 @@ export function EntreeClone({ scene, titre, bas, serre = false, children }: {
                 className="pointer-events-none absolute top-(--t) right-(--d) z-[2] h-auto w-(--l) select-none max-[700px]:top-(--tt) max-[700px]:right-2 max-[700px]:w-(--lt)"
               />
             )}
-            <div className={`relative z-[1] flex flex-col rounded-2xl bg-eleve ${serre ? "gap-3.5 p-9 max-[480px]:p-7" : "gap-5 px-10 pt-11 pb-9 max-[480px]:px-7 max-[480px]:pt-9 max-[480px]:pb-7"}`}>
+            <div className={`relative z-[1] flex flex-col rounded-[16px] bg-eleve ${serre ? "gap-3.5 p-9 max-[480px]:p-7" : "gap-5 px-10 pt-11 pb-9 max-[480px]:px-7 max-[480px]:pt-9 max-[480px]:pb-7"}`}>
               {titre && <h1 className={TITRE}>{titre}</h1>}
               {children}
             </div>
           </div>
-          {bas && <p className="mt-5 mb-0 text-center text-[14px] text-muted-ink">{bas}</p>}
+          {bas && <p className="mt-5 mb-0 text-center text-[14px] leading-[26px] text-muted-ink">{bas}</p>}
         </div>
       </main>
       {s.compagnon && (
