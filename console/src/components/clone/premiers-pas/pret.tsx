@@ -120,7 +120,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
   );
 
   return (
-    <div className="flex w-full max-w-[560px] flex-col items-center gap-[18px] max-[700px]:gap-3.5">
+    <div className="flex w-full flex-col items-center gap-[18px] max-[700px]:gap-3.5">
       <div className="flex flex-col items-center gap-2.5">
         {s && (
           // eslint-disable-next-line @next/next/no-img-element -- une image fixe ; décorative, le nom est écrit dessous
@@ -150,7 +150,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
           {P.voici(prenom, nom)}
         </h1>
       </div>
-      <div className="flex w-full flex-col gap-[22px] rounded-[16px] bg-eleve px-9 pt-7 pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[22px] max-[700px]:pb-6">
+      <div className="flex w-full max-w-[560px] flex-col gap-[22px] rounded-[16px] bg-eleve px-9 pt-7 pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[22px] max-[700px]:pb-6">
         {(seul.length > 0 || accord.length > 0) && (
           <section ref={liste} className="flex flex-col gap-2">
             <h2 className="m-0 text-[15px] font-medium text-muted-ink outline-none">{P.cequIlFera}</h2>
@@ -171,7 +171,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
             <h2 className="m-0 text-[15px] font-medium text-muted-ink">{P.outilsAConnecter}</h2>
             <div className="flex max-h-24 flex-wrap gap-2 overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin] max-[700px]:gap-1.5">
               {logos.map((e) => (
-                <span key={e.s} role="img" aria-label={e.n} title={e.n} className="grid size-11 place-items-center rounded-[12px] bg-white max-[700px]:size-[38px] max-[700px]:rounded-[10px] max-[700px]:[&_i]:scale-[.85]">
+                <span key={e.s} role="img" aria-label={e.n} title={e.n} className="grid size-11 place-items-center rounded-[12px] bg-white max-[700px]:size-[38px] max-[700px]:rounded-[10px] max-[700px]:[&_i]:scale-[.85] [&_b]:text-[15px] [&>span]:rounded-none">
                   <Logo e={e} />
                 </span>
               ))}
