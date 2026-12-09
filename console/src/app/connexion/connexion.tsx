@@ -29,8 +29,11 @@ function IconeCle() {
 }
 export { retourSur } from "./retour";
 
-/** Le champ aux mesures de la toile (.champ, 15 px à toutes les largeurs : le champ commun passe à 14 px sur un ordinateur). */
-const CHAMP_15 = `${CHAMP} md:text-[15px]`;
+/**
+ * Le champ aux mesures de la toile (.champ) : 15 px à toutes les largeurs (le champ commun passe à 14 px sur un ordinateur), et
+ * aucun liseré (la classe « trait » du composant Input l'emportait sur le border-0 du champ commun).
+ */
+const CHAMP_15 = `${CHAMP} border-0! md:text-[15px]`;
 /**
  * Le contour au clavier des deux boutons (la toile, .btn:focus-visible : 2 px, clair, à 2 px). Le composant Button retire tout
  * contour (outline-none) : sans cette classe, ces boutons n'en avaient aucun au clavier.

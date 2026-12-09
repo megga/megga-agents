@@ -28,7 +28,7 @@ export type Scene = "connexion" | "code" | "oubli" | "creation" | "presque" | "v
 type Haut = { image: StaticImageData; largeur: number; haut: number; droite: number; marge: number };
 /** Les mesures de la toile (ordinateur) : la mascotte sur la carte, et le compagnon à gauche. */
 const SCENES: Record<Scene, { haut?: Haut; compagnon?: { image: StaticImageData; largeur: number } }> = {
-  connexion: { haut: { image: connexionNilo, largeur: 200, haut: -165, droite: 12, marge: 150 }, compagnon: { image: connexionBrio, largeur: 300 } },
+  connexion: { haut: { image: connexionNilo, largeur: 200, haut: -165, droite: 12, marge: 150 }, compagnon: { image: connexionBrio, largeur: 270 } },
   code: { haut: { image: codeMimo, largeur: 270, haut: -226, droite: 6, marge: 250 }, compagnon: { image: codeLumo, largeur: 270 } },
   oubli: { haut: { image: oubliKumo, largeur: 300, haut: -197, droite: 0, marge: 250 }, compagnon: { image: oubliBrio, largeur: 300 } },
   creation: { haut: { image: creationLumo, largeur: 170, haut: -213, droite: 22, marge: 160 } },
