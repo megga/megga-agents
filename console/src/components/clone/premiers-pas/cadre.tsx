@@ -107,7 +107,7 @@ export function Carte({ scene, large = false, sansScene = false, retour, titre, 
           className="pointer-events-none absolute top-(--t) right-(--d) left-(--g) z-[2] h-auto w-(--l) max-w-none select-none max-[700px]:top-(--tt) max-[700px]:right-(--dt) max-[700px]:left-(--gt) max-[700px]:w-(--lt)"
         />
       )}
-      <div className="relative flex flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-(--pad) pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-(--pad-t) max-[700px]:pb-6">
+      <div className="relative flex flex-col gap-[22px] rounded-[16px] bg-eleve px-9 pt-(--pad) pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-(--pad-t) max-[700px]:pb-6">
         {retour && (
           <button
             type="button"
