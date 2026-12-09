@@ -128,12 +128,16 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null }: 
           </p>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="code" className={ETIQUETTE}>{TC.code}</Label>
-            <Input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE_TOILE} />
+            <Input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={`${CODE_TOILE} pr-0`} />
           </div>
-          <Erreur texte={erreur} />
-          <Actions lien={passerToile}>
-            <Button type="submit" disabled={envoi} className={continuer}>{TC.verifier}</Button>
-          </Actions>
+          {/* La toile : 20 px du champ à l'erreur et de l'erreur aux actions (le reste du temps garde ses 14 px). Le champ sans marge à
+              droite : avec elle, l'espace qui suit le dernier chiffre décalait les chiffres de 5 px vers la gauche. */}
+          <div className="mt-1.5 flex flex-col gap-5">
+            <Erreur texte={erreur} />
+            <Actions lien={passerToile}>
+              <Button type="submit" disabled={envoi} className={continuer}>{TC.verifier}</Button>
+            </Actions>
+          </div>
         </form>
       </>
     );
