@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
-import { Actions, BOUTON, BOUTON2_FEN, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON2_FEN, CHAMP_15, CODE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -19,8 +19,12 @@ import { TC } from "@/lib/textes-clone";
  * Microsoft ou Apple n'en a pas, motDePasse à false : ce temps saute), le code QR à scanner puis le premier code à 6 chiffres,
  * enfin les codes de secours, notés avant d'entrer dans l'espace. Avant les codes de secours, on peut passer : la double
  * authentification est facultative.
+ * Le premier temps est aux mesures de la toile (E ter. Application, le mot de passe) : le titre « Application
+ * d'authentification » au milieu, 20 px entre les blocs, le champ à 15 px sans liseré, le bleu du bouton sur ses 36 px, le
+ * contour clair au clavier. Le code QR garde ce titre (le sien dans la toile, E quater) et sa forme ; les codes de secours
+ * gardent le titre et la forme d'avant. note : la ligne de la page sous le titre, à tous les temps.
  */
-export function MiseEnPlace({ motDePasse: avecMotDePasse = true }: { motDePasse?: boolean }) {
+export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null }: { motDePasse?: boolean; note?: React.ReactNode }) {
   const { demanderPreuve, fenetre } = useAvecPreuve({ cle: false, code: false });
   const [motDePasse, setMotDePasse] = useState("");
   const [uri, setUri] = useState<string | null>(null);
@@ -32,11 +36,25 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true }: { motDePasse?
   const [envoi, setEnvoi] = useState(false);
   const router = useRouter();
   const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
+  const allerAuClone = () => { router.replace("/clone/premiers-pas"); router.refresh(); };
   const passer = (
-    <button type="button" className={LIEN} onClick={() => { router.replace("/clone/premiers-pas"); router.refresh(); }}>
+    <button type="button" className={LIEN} onClick={allerAuClone}>
       {TC.passer}
     </button>
   );
+  // Comme la toile (.lien) : rien ne change au survol, le contour clair au clavier.
+  const passerToile = (
+    <button type="button" className={`${LIEN} ${CONTOUR} hover:no-underline!`} onClick={allerAuClone}>
+      {TC.passer}
+    </button>
+  );
+  const titreAppli = (
+    <>
+      <h1 className={`${TITRE} text-center`}>{TC.premiereAppli}</h1>
+      {note}
+    </>
+  );
+  const continuer = `${BOUTON} ${CONTOUR_BOUTON} border-0!`;
 
   async function commencer(): Promise<void> {
     setErreur(null);
@@ -72,10 +90,11 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true }: { motDePasse?
   if (!uri && !avecMotDePasse)
     return (
       <>
+        {titreAppli}
         {fenetre}
         <Erreur texte={erreur} />
-        <Actions lien={passer}>
-          <Button type="button" disabled={envoi} className={BOUTON} onClick={() => void commencer()}>{TC.continuer}</Button>
+        <Actions lien={passerToile}>
+          <Button type="button" disabled={envoi} className={continuer} onClick={() => void commencer()}>{TC.continuer}</Button>
         </Actions>
       </>
     );
@@ -84,15 +103,17 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true }: { motDePasse?
     return (
       // La fenêtre de la preuve hors du formulaire : un submit dans un portail remonterait jusqu'à lui.
       <>
+        {titreAppli}
         {fenetre}
-        <form onSubmit={(e) => (e.preventDefault(), void commencer())} className="flex flex-col gap-3.5">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{TC.confirmerMotDePasse}</Label>
-            <Input id="mot-de-passe" type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
+        <form onSubmit={(e) => (e.preventDefault(), void commencer())} className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="mot-de-passe" className={ETIQUETTE_TOILE}>{TC.confirmerMotDePasse}</Label>
+            {/* Les huit points de la toile. */}
+            <Input id="mot-de-passe" type="password" required autoComplete="current-password" placeholder="••••••••" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP_15} />
           </div>
           <Erreur texte={erreur} />
-          <Actions lien={passer}>
-            <Button type="submit" disabled={envoi} className={BOUTON}>{TC.continuer}</Button>
+          <Actions lien={passerToile}>
+            <Button type="submit" disabled={envoi} className={continuer}>{TC.continuer}</Button>
           </Actions>
         </form>
       </>
@@ -100,44 +121,51 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true }: { motDePasse?
 
   if (!verifie)
     return (
-      <form onSubmit={verifier} className="flex flex-col gap-3.5">
-        <div className="mx-auto w-[180px] rounded-2xl bg-white p-2" dangerouslySetInnerHTML={{ __html: qr }} />
-        <p className="m-0 text-center text-[12.5px] text-muted-ink">
-          {TC.cle}
-          <br />
-          <code className="text-[13px] font-semibold tracking-wide text-ink select-all">{cleDe(uri)}</code>
-        </p>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="code" className={ETIQUETTE}>{TC.code}</Label>
-          <Input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE} />
-        </div>
-        <Erreur texte={erreur} />
-        <Actions lien={passer}>
-          <Button type="submit" disabled={envoi} className={BOUTON}>{TC.verifier}</Button>
-        </Actions>
-      </form>
+      <>
+        {titreAppli}
+        <form onSubmit={verifier} className="flex flex-col gap-3.5">
+          <div className="mx-auto w-[180px] rounded-2xl bg-white p-2" dangerouslySetInnerHTML={{ __html: qr }} />
+          <p className="m-0 text-center text-[12.5px] text-muted-ink">
+            {TC.cle}
+            <br />
+            <code className="text-[13px] font-semibold tracking-wide text-ink select-all">{cleDe(uri)}</code>
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="code" className={ETIQUETTE}>{TC.code}</Label>
+            <Input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE} />
+          </div>
+          <Erreur texte={erreur} />
+          <Actions lien={passer}>
+            <Button type="submit" disabled={envoi} className={BOUTON}>{TC.verifier}</Button>
+          </Actions>
+        </form>
+      </>
     );
 
   return (
-    <div className="flex flex-col gap-3.5">
-      <p className={ETIQUETTE}>{TC.codesSecours}</p>
-      <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 text-[14px] font-medium tracking-[.5px] text-ink select-all">
-        {secours.map((c) => (
-          <li key={c} className="rounded-xl bg-champ py-2 text-center">{c}</li>
-        ))}
-      </ul>
-      <Actions>
-        <Button type="button" className={BOUTON} onClick={() => setConfirmer(true)}>{TC.codesNotes}</Button>
-      </Actions>
-      <Dialog open={confirmer} onOpenChange={setConfirmer}>
-        <DialogContent className="max-w-[420px] rounded-2xl border-0 p-8">
-          <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.codesNotesConfirmer}</DialogTitle>
-          <Actions>
-            <Button type="button" className={BOUTON2_FEN} onClick={() => setConfirmer(false)}>{TC.annuler}</Button>
-            <Button type="button" className={BOUTON} onClick={() => { router.replace("/clone/premiers-pas"); router.refresh(); }}>{TC.codesNotes}</Button>
-          </Actions>
-        </DialogContent>
-      </Dialog>
-    </div>
+    <>
+      <h1 className={TITRE}>{TC.premiereTitre}</h1>
+      {note}
+      <div className="flex flex-col gap-3.5">
+        <p className={ETIQUETTE}>{TC.codesSecours}</p>
+        <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 text-[14px] font-medium tracking-[.5px] text-ink select-all">
+          {secours.map((c) => (
+            <li key={c} className="rounded-xl bg-champ py-2 text-center">{c}</li>
+          ))}
+        </ul>
+        <Actions>
+          <Button type="button" className={BOUTON} onClick={() => setConfirmer(true)}>{TC.codesNotes}</Button>
+        </Actions>
+        <Dialog open={confirmer} onOpenChange={setConfirmer}>
+          <DialogContent className="max-w-[420px] rounded-2xl border-0 p-8">
+            <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.codesNotesConfirmer}</DialogTitle>
+            <Actions>
+              <Button type="button" className={BOUTON2_FEN} onClick={() => setConfirmer(false)}>{TC.annuler}</Button>
+              <Button type="button" className={BOUTON} onClick={() => { router.replace("/clone/premiers-pas"); router.refresh(); }}>{TC.codesNotes}</Button>
+            </Actions>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </>
   );
 }
