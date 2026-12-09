@@ -80,6 +80,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const [confidentialite, setConfidentialite] = useState(false);
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
   const [envoi, setEnvoi] = useState(false);
+  // La création seule change le libellé du bouton ; envoi éteint les boutons pendant toute requête.
+  const [creation, setCreation] = useState(false);
   // identifiants, puis presque (« Presque fini »), puis le code reçu par e-mail.
   const [etape, setEtape] = useState<"identifiants" | "presque" | "code">(compte ? "presque" : "identifiants");
   const [code, setCode] = useState("");
@@ -137,6 +139,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     if (!choix) return;
     setErreur(null);
     setEnvoi(true);
+    setCreation(true);
     const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
@@ -147,6 +150,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     if (!r?.ok || !corps.suite) {
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
+      setCreation(false);
       return;
     }
     try {
@@ -161,16 +165,31 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   /** « Changer de compte » : un compte né d'un fournisseur est effacé (aucun accord donné) ; sinon, retour à l'e-mail. */
   async function changerDeCompte() {
     if (!compte) return (setErreur(null), setEtape("identifiants"));
+    setErreur(null);
     setEnvoi(true);
-    await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    // Un refus ou une panne (hors 409, un compte qui n'attend plus : la page le mène ailleurs) : le compte est encore là, la
+    // page reviendrait la même, boutons éteints ; on le dit et on reste.
+    if (!r || (r.status !== 204 && r.status !== 409)) {
+      setErreur(TC.erreurGenerale);
+      setEnvoi(false);
+      return;
+    }
     // La session vient de se fermer : la page se refait à neuf, sans compte.
     router.replace("/clone/inscription");
     router.refresh();
   }
 
-  /** « Changer d'adresse », au temps du code : le code saisi est oublié, puis le chemin de « Changer de compte ». */
+  /**
+   * Le lien sous la carte du code : le chemin de « Changer de compte ». Par e-mail, le code saisi est oublié et les deux
+   * accords sont à redonner (ils valaient pour l'adresse d'avant).
+   */
   async function changerDAdresse() {
-    setCode("");
+    if (!compte) {
+      setCode("");
+      setConditions(false);
+      setConfidentialite(false);
+    }
     await changerDeCompte();
   }
 
@@ -184,8 +203,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
         titreCentre
         bas={
           // Comme la toile (.lien) : rien ne change au survol.
-          <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} cursor-pointer border-0 bg-transparent p-0 hover:no-underline! disabled:cursor-default`} onClick={() => void changerDAdresse()}>
-            {TC.changerAdresse}
+          // Un compte né d'un fournisseur n'a pas d'adresse à changer : le geste efface ce compte, il garde son nom.
+          <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline! disabled:cursor-default`} onClick={() => void changerDAdresse()}>
+            {compte ? TC.changerDeCompte : TC.changerAdresse}
           </button>
         }
       >
@@ -205,7 +225,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
               </button>
             }
           >
-            <Button type="submit" disabled={envoi} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{envoi ? TC.creation : TC.creer}</Button>
+            <Button type="submit" disabled={envoi} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{creation ? TC.creation : TC.creer}</Button>
           </Actions>
         </form>
       </EntreeClone>
