@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { poppins } from "@/app/admin/police";
 import { seDeconnecter } from "@/app/clone/(logiciel)/deconnexion";
 import { LogoMegga } from "@/components/admin/logo-megga";
@@ -31,7 +31,17 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
   const [erreur, setErreur] = useState<string | null>(null);
   const [deconnexion, setDeconnexion] = useState(false);
 
+  const offres = useRef<HTMLDivElement>(null);
+
   const pret = essai || !p.renonciation || toutDeSuite;
+
+  // Au téléphone (toile T-Essai), les offres glissent de côté : l'offre venue du site arrive au premier plan, à 16 px du
+  // bord. Sur un ordinateur la grille ne défile pas, et la ligne reste sans effet.
+  useLayoutEffect(() => {
+    const l = offres.current;
+    const c = l?.querySelector<HTMLElement>("[data-choisie]");
+    if (l && c) l.scrollLeft += c.getBoundingClientRect().left - l.getBoundingClientRect().left - 16;
+  }, []);
 
   // Revenu de Stripe par « Retour », la page reprise du cache du navigateur : les boutons se rallument.
   useEffect(() => {
@@ -67,7 +77,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
       <header className="flex h-[88px] flex-none items-center px-10 max-[700px]:h-[78px] max-[700px]:px-6">
         <LogoMegga className="h-[26px] w-auto text-ink max-[700px]:h-[22px]" />
       </header>
-      <main className="flex flex-1 flex-col items-center justify-center gap-[22px] px-10 pb-[84px] max-[700px]:px-4 max-[700px]:pb-12">
+      <main className="flex flex-1 flex-col items-center justify-center gap-[22px] px-10 pb-[84px] max-[700px]:justify-start max-[700px]:gap-[18px] max-[700px]:px-4 max-[700px]:pt-2 max-[700px]:pb-[calc(64px+env(safe-area-inset-bottom,0px))]">
         <div className="flex flex-col items-center gap-1.5 text-center">
           <h1 className={TITRE}>{essai ? E.titre : E.titreSans}</h1>
           {essai && <p className="m-0 text-[15px] leading-[22px] text-muted-ink">{E.gratuit(prix(0, p.devise), p.essai.jours)}</p>}
@@ -77,7 +87,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
           role="radiogroup"
           aria-label={E.rythme}
           onKeyDown={(e) => flechesRadio(e, RYTHMES, RYTHMES.indexOf(rythme), setRythme)}
-          className="relative grid w-[360px] max-w-full grid-cols-[2fr_3fr] rounded-full bg-champ p-1"
+          className="relative grid w-[360px] max-w-full grid-cols-[2fr_3fr] rounded-full bg-champ p-1 max-[700px]:w-full"
         >
           <span
             aria-hidden
@@ -112,12 +122,12 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
           </button>
         )}
 
-        <div className="grid w-full max-w-[960px] grid-cols-3 gap-3 max-[700px]:-mx-4 max-[700px]:flex max-[700px]:w-[calc(100%+32px)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:overflow-x-auto max-[700px]:px-4 max-[700px]:[scrollbar-width:none]">
+        <div ref={offres} className="grid w-full max-w-[960px] grid-cols-3 gap-3 max-[700px]:-mx-4 max-[700px]:flex max-[700px]:w-[calc(100%+32px)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 max-[700px]:gap-2.5 max-[700px]:overflow-x-auto max-[700px]:px-4 max-[700px]:pb-1 max-[700px]:[scrollbar-width:none] max-[700px]:[&::-webkit-scrollbar]:hidden">
           {OFFRES.map((o) => {
             const total = p.prix[o][rythme];
             const choisie = o === voulue;
             return (
-              <section key={o} aria-label={E.noms[o]} className={`flex flex-col rounded-[18px] p-[22px] pb-6 max-[700px]:w-[78%] max-[700px]:flex-none max-[700px]:snap-center ${choisie ? "bg-[#26282C]" : "bg-carte"}`}>
+              <section key={o} aria-label={E.noms[o]} data-choisie={choisie || undefined} className={`flex flex-col rounded-[18px] p-[22px] pb-6 max-[700px]:w-[calc(100%-40px)] max-[700px]:flex-none max-[700px]:snap-start ${choisie ? "bg-[#26282C]" : "bg-carte"}`}>
                 <span className={`text-[17px] leading-[22px] ${GRAS}`}>{E.noms[o]}</span>
                 <span className={`mt-2 mb-[18px] text-[26px] leading-[30px] ${GRAS} tracking-[-0.5px] tabular-nums`}>
                   {prix(rythme === "an" ? parMoisDeLAnnee(total) : total, p.devise)}
@@ -157,7 +167,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
         </div>
 
         <Erreur texte={erreur} />
-        <p className="m-0 mt-0.5 text-center text-[14px] leading-[26px]">
+        <p className="m-0 mt-0.5 text-center text-[14px] leading-[26px] max-[700px]:mt-0">
           <button type="button" className={`${LIEN} leading-5 hover:no-underline! ${CONTOUR}`} onClick={() => setDeconnexion(true)}>
             {TC.seDeconnecter}
           </button>
