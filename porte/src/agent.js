@@ -580,9 +580,13 @@ export class Conteneur extends DurableObject {
     return this.demarrage;
   }
 
-  /** Un réveil à froid est en cours : le démarrage du moment (pret) a lancé le conteneur, et n'a pas fini. */
+  /**
+   * Un réveil est en cours : le démarrage du moment (pret) n'a pas fini, et il a lancé le conteneur (lancerConteneur), va
+   * le lancer (conteneur encore arrêté), ou l'attend (allumé, mais sa santé ne répond pas encore : demarrer). La simple
+   * vérification de santé d'un conteneur qui répond n'en est pas un.
+   */
   get reveilEnCours() {
-    return Boolean(this.demarrage && this.reveil === this.demarrage);
+    return Boolean(this.demarrage && (this.reveil === this.demarrage || !this.ctx.container?.running));
   }
 
   /**
@@ -662,6 +666,7 @@ export class Conteneur extends DurableObject {
         throw new Error(`refus de l'amorce : ${refus}`);
       }
       if (!suivi) suivre();
+      this.reveil = this.demarrage; // allumé mais pas encore prêt : la passe du sommeil ne l'arrête pas (reveilEnCours)
       await scheduler.wait(200);
     }
     throw new Error("le conteneur ne répond pas", { cause: derniere });

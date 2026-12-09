@@ -352,7 +352,30 @@ test("une requête en train de réveiller le conteneur : la passe du sommeil ne 
   // Le démarrage fini, le réveil retombe seul ; une simple vérification de santé (pret, conteneur allumé) n'en est pas un.
   a.demarrage = undefined;
   assert.equal(a.reveilEnCours, false);
+  conteneur.running = true;
+  a.reveil = undefined;
   a.demarrage = Promise.resolve();
+  assert.equal(a.reveilEnCours, false);
+});
+
+test("par le vrai chemin (pret, lancerConteneur) : le réveil est marqué, la passe du sommeil attend, puis il retombe", async () => {
+  const { a, journal, stock, conteneur, parLancer } = objet({ running: false });
+  parLancer();
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  let finir;
+  const attente = new Promise((r) => (finir = r));
+  const lancer = a.demarrer;
+  a.demarrer = async () => { await lancer(); await attente; }; // lancé, pas encore prêt
+  const pret = a.pret();
+  // Avant même le lancement : un démarrage en cours sur un conteneur arrêté est un réveil.
+  assert.equal(a.reveilEnCours, true);
+  for (let i = 0; i < 20 && !conteneur.running; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(conteneur.running, true);
+  assert.equal(a.reveilEnCours, true); // allumé, marqué par lancerConteneur
+  assert.equal(await a.endormir(), false);
+  assert.ok(!journal.some((j) => j[0] === "signal"));
+  finir();
+  await pret;
   assert.equal(a.reveilEnCours, false);
 });
 
