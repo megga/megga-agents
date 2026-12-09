@@ -33,7 +33,7 @@ const P = TC.premiersPas;
 const ETEINT = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-faint cursor-default";
 /** Une puce de la toile : grise, blanche une fois choisie. */
 const PUCE =
-  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
+  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
 /** Une liste qui défile dans sa hauteur, avec la barre fine de la toile. */
 const DEFILE = "overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]";
 
@@ -75,7 +75,7 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
               data-mascotte={m}
               tabIndex={coche || (!choisi && i === 0) ? 0 : -1}
               onClick={() => choisir(m)}
-              className="flex flex-col items-center gap-2.5 rounded-[16px] bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
+              className="flex flex-col items-center gap-2.5 rounded-[16px] bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
               <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} className="block h-[92px] w-auto max-w-full object-contain max-[700px]:h-[60px]" />

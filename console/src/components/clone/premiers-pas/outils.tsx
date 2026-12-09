@@ -155,7 +155,7 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
                 setFamille(f);
                 setQ("");
               }}
-              className="h-[34px] flex-none rounded-full px-[13px] text-[14px] font-medium whitespace-nowrap text-muted-ink outline-none hover:bg-champ hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-checked:bg-champ aria-checked:font-[600] aria-checked:text-ink"
+              className="h-[34px] flex-none rounded-full px-[13px] text-[14px] font-medium whitespace-nowrap text-muted-ink outline-none hover:bg-champ hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-checked:bg-champ aria-checked:font-[600] aria-checked:text-ink"
             >
               {P.famille[f]}
             </button>
@@ -234,7 +234,7 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, viser, basculer }: {
       tabIndex={visee ? 0 : -1}
       onFocus={() => viser(e.s)}
       onClick={() => !eteinte && basculer(e.s)}
-      className="group flex h-[52px] min-w-0 items-center gap-2.5 rounded-[14px] bg-champ px-3 text-left text-[14px] text-ink outline-none [contain-intrinsic-size:auto_52px] [content-visibility:auto] hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-champ aria-pressed:bg-line aria-pressed:font-[600] max-[700px]:h-12 max-[700px]:gap-2 max-[700px]:px-2.5 max-[700px]:text-[13px]"
+      className="group flex h-[52px] min-w-0 items-center gap-2.5 rounded-[14px] bg-champ px-3 text-left text-[14px] text-ink outline-none [contain-intrinsic-size:auto_52px] [content-visibility:auto] hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-champ aria-pressed:bg-line aria-pressed:font-[600] max-[700px]:h-12 max-[700px]:gap-2 max-[700px]:px-2.5 max-[700px]:text-[13px]"
     >
       <Logo e={e} />
       <span className="min-w-0 truncate">{e.n}</span>

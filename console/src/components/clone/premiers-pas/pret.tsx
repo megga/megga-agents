@@ -110,7 +110,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
         // aria-disabled, pas disabled : le focus reste sur la croix pendant le retrait, et après un échec.
         aria-disabled={retrait !== null}
         onClick={() => void retirer(m.id)}
-        className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none transition-opacity duration-150 group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ink max-[700px]:opacity-100 [@media(hover:none)]:opacity-100"
+        className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none transition-opacity duration-150 group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink max-[700px]:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden>
           <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
