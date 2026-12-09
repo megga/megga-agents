@@ -203,12 +203,12 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           e.preventDefault();
           void prendre(e.dataTransfer.files[0]);
         }}
-        className={`relative grid h-[368px] place-items-center overflow-hidden rounded-2xl transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
+        className={`relative grid h-[368px] place-items-center overflow-hidden rounded-[16px] transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
       >
         {image ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- l'image locale choisie, encore dans le navigateur */}
-            <img src={image} alt={P.avatarTitre} className="block size-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
+            <img src={image} alt={P.avatarTitre} className="block max-h-full max-w-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
             {/* Une autre image refusée : l'image d'avant reste, le refus se dit en bas de la zone. */}
             {refus > 0 && (
               <span key={refus} role="alert" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-bg px-3 py-1.5 text-[14px] leading-5 font-medium whitespace-nowrap text-rouge">
@@ -246,14 +246,14 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
       />
       {prenomRefuse && <Erreur texte={TC.nomInvalide} />}
       {image ? (
-        <Boutons avant={<button type="button" className={BOUTON2} onClick={() => fichier.current?.click()}>{P.changerImage}</button>}>
-          <button type="button" disabled={!pret} className={pret ? BOUTON : ETEINT} onClick={() => pret && continuer(image, prenom)}>
+        <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={() => fichier.current?.click()}>{P.changerImage}</button>}>
+          <button type="button" disabled={!pret} className={pret ? `${BOUTON} ${CONTOUR}` : ETEINT} onClick={() => pret && continuer(image, prenom)}>
             {TC.continuer}
           </button>
         </Boutons>
       ) : (
         <Boutons>
-          <button type="button" className={BOUTON} onClick={() => fichier.current?.click()}>{P.choisirImage}</button>
+          <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={() => fichier.current?.click()}>{P.choisirImage}</button>
         </Boutons>
       )}
     </Carte>
