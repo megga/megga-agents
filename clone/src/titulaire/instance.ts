@@ -485,13 +485,12 @@ export class Titulaire extends DurableObject<Env> {
    * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
    */
   async armerRestauration(cible: { quand: number } | { signet: string }): Promise<
-    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus?: { stripe: string[]; credits_offerts: number } } | { refus: string }
+    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number } } | { refus: string }
   > {
     const m = this.m;
     const s = this.ctx.storage;
     if (!m.reglage("titulaire")) return { refus: "instance non initialisée" };
     let signet: string;
-    let perdus: { stripe: string[]; credits_offerts: number } | undefined;
     if ("signet" in cible) {
       // Seul le signet d'annulation gardé par cette instance, depuis moins de 24 heures : jamais celui d'une autre, ni un signet
       // inventé, ni un vieux signet qui déferait des jours d'activité.
@@ -501,13 +500,16 @@ export class Titulaire extends DurableObject<Env> {
     } else {
       // Avant la naissance de l'instance (l'annuaire écrit la sienne un peu plus tôt), elle serait vide.
       if (cible.quand < Number(m.reglage("cree_le") ?? Infinity)) return { refus: "quand : avant la naissance du titulaire" };
-      // Ce que le retour fera oublier : les événements de Stripe appliqués depuis l'instant (à rejouer), les crédits offerts.
-      perdus = {
-        stripe: m.sql<{ id: string }>("SELECT id FROM stripe_vus WHERE le >= ? ORDER BY le", cible.quand).map((x) => x.id),
-        credits_offerts: m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE le >= ?", cible.quand),
-      };
       signet = await s.getBookmarkForTime(cible.quand);
     }
+    // Ce que le retour fera oublier, depuis l'instant visé (ou, pour une annulation, depuis l'armement du retour annulé) :
+    // les événements de Stripe et les factures créditées (identifiants, à rejouer), le nombre de crédits offerts.
+    const depuis = "signet" in cible ? Number(m.brut("restauration_annuler_le") ?? 0) : cible.quand;
+    const perdus = {
+      stripe: m.sql<{ id: string }>("SELECT id FROM stripe_vus WHERE le >= ? ORDER BY le", depuis).map((x) => x.id),
+      factures: m.sql<{ cle: string }>("SELECT cle FROM credits_vus WHERE le >= ? AND cle LIKE 'facture:%' ORDER BY le", depuis).map((x) => x.cle.slice("facture:".length)),
+      credits_offerts: m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE le >= ? AND cle NOT LIKE 'facture:%'", depuis),
+    };
     const argent = this.argentDuRetour();
     const annuler = await s.onNextSessionRestoreBookmark(signet);
     // Écrits après l'armement, donc absents de l'état visé comme de l'état d'annulation : le témoin, encore là après le
@@ -516,7 +518,7 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_temoin", temoin);
     m.poser("restauration_annuler", annuler);
     m.poser("restauration_annuler_le", Date.now());
-    return { signet, annuler, temoin, argent, ...(perdus ? { perdus } : {}) };
+    return { signet, annuler, temoin, argent, perdus };
   }
 
   /** L'argent de l'instance, en nombres : avant et après un retour, pour la réconciliation. */
@@ -2285,6 +2287,19 @@ export class Titulaire extends DurableObject<Env> {
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
   async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie"; composio?: "retire" | "non_confirme"; outils?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
+      // Un retour à un instant donné armé mais pas appliqué (plan F2) s'appliquerait au démarrage suivant, même après deleteAll,
+      // et ramènerait tout. L'effacement est refusé avant de rien toucher ; MEGGA désarme le retour, puis l'effacement repasse.
+      // Une instance déjà effacée n'a plus de tables : rien d'armé.
+      let retourArme = false;
+      try {
+        retourArme = this.m.brut("restauration_temoin") !== null;
+      } catch {
+        retourArme = false;
+      }
+      if (retourArme) {
+        console.log(JSON.stringify({ instance: "effacement-refuse-retour-arme", titulaire: this.m.brut("titulaire") }));
+        throw new Error("effacement impossible pour l'instant : réessayez plus tard");
+      }
       // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
       let j: JetonsGardes | null = null;
@@ -2330,20 +2345,7 @@ export class Titulaire extends DurableObject<Env> {
       await this.ctx.storage.deleteAlarm();
       // Un retour à un instant donné armé mais pas appliqué (plan F2) s'appliquerait au prochain démarrage, même après
       // deleteAll : il est remplacé par un retour à l'état vide d'après l'effacement.
-      // Une instance déjà effacée n'a plus de tables : rien d'armé.
-      let retourArme = false;
-      try {
-        retourArme = this.m.brut("restauration_temoin") !== null;
-      } catch {
-        retourArme = false;
-      }
       await this.ctx.storage.deleteAll();
-      if (retourArme)
-        try {
-          await this.ctx.storage.onNextSessionRestoreBookmark(await this.ctx.storage.getCurrentBookmark());
-        } catch {
-          console.log(JSON.stringify({ instance: "effacement-retour-arme-non-desarme" }));
-        }
       this.m.oublierCle();
       return {
         efface: true as const,

@@ -43,9 +43,10 @@ if (adresse.protocol !== "https:" && !(local && adresse.protocol === "http:")) s
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 class Panne extends Error {
-  constructor(message, statut = 0) {
+  constructor(message, statut = 0, json = null) {
     super(message);
     this.statut = statut;
+    this.json = json;
   }
 }
 async function appel(chemin, { corps, admin = false, methode } = {}) {
@@ -70,7 +71,7 @@ async function appel(chemin, { corps, admin = false, methode } = {}) {
 }
 async function exiger(chemin, o, attendu = 200) {
   const r = await appel(chemin, o);
-  if (r.statut !== attendu) throw new Panne(`${chemin} : ${r.statut} ${r.json?.erreur ?? ""}`.trim(), r.statut);
+  if (r.statut !== attendu) throw new Panne(`${chemin} : ${r.statut} ${r.json?.erreur ?? ""}`.trim(), r.statut, r.json);
   return r.json;
 }
 async function heureDeLaPorte() {
@@ -138,9 +139,11 @@ try {
   if (!(e instanceof Panne)) throw e;
   console.error(e.message);
   constats = -1;
-  // Un 500 ou un 502 du retour : un retour peut rester armé. Rien n'est relancé ni retiré : la procédure (section 3) décide.
-  if (e.message.startsWith("/interne/admin/restaurer") && [500, 502].includes(e.statut)) {
+  // Un 500, un 502, un délai dépassé ou une connexion tombée pendant le retour : un retour peut rester armé. Rien n'est relancé
+  // ni retiré : la procédure (section 3) décide.
+  if (e.message.startsWith("/interne/admin/restaurer") && [0, 500, 502].includes(e.statut)) {
     console.error("Retour peut-être armé : clone laissé coupé, repères laissés ; suivre docs/clone-agent/28-restauration.md.");
+    if (e.json?.annuler) console.error(`signet : ${e.json.signet}\nannuler : ${e.json.annuler}`);
     coupe = false;
     ids.length = 0;
   }

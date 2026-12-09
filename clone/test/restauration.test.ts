@@ -133,6 +133,17 @@ describe("le retour à un instant donné", () => {
       await expect(o.armerRestauration({ signet: SIGNET })).rejects.toThrow(/point-in-time recovery/);
     });
   });
+
+  it("l'effacement est refusé tant qu'un retour est armé, sans rien toucher ; désarmé, il passe", async () => {
+    const a = await neIlYaUneHeure("rest7@exemple.fr");
+    await dans(a.titulaire, async (m) => m.poser("restauration_temoin", "temoin-arme"));
+    await dans(a.titulaire, async (m, o) => {
+      await expect(o.effacer()).rejects.toThrow("effacement impossible pour l'instant");
+      expect([m.brut("titulaire"), m.brut("restauration_temoin")]).toEqual([a.titulaire, "temoin-arme"]);
+      m.sql("DELETE FROM reglages WHERE cle = 'restauration_temoin'");
+      expect((await o.effacer()).efface).toBe(true);
+    });
+  });
 });
 
 const dans = async <T>(titulaire: string, f: (m: Magasin, o: Titulaire) => Promise<T>) =>

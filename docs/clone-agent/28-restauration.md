@@ -23,12 +23,12 @@ Le moteur local des Workers (workerd sous `wrangler dev` et sous les essais) ré
 | un signet n'est accepté que s'il est celui que le dernier retour de ce titulaire a rendu, gardé dans son instance dès l'armement, et depuis moins de 24 heures | personne ne fait passer à un titulaire le signet d'un autre, ni un signet inventé, ni un vieux signet qui déferait des jours d'activité ; un retour armé mais pas appliqué se désarme par lui |
 | un témoin est écrit dans l'instance juste après l'armement ; encore là après le redémarrage, le retour n'a pas eu lieu (502) | la route ne dit jamais « fait » sans preuve |
 | après le redémarrage, l'instance écrit la trace du retour (sa date, l'instant visé, le signet d'annulation), puis se recoupe | le retour se lit dans l'instance elle-même, même si la recoupure échoue |
-| l'argent de l'instance est relevé avant et après (offre, crédits achetés, jauge, nombre d'événements de Stripe et de crédits offerts déjà vus), avec les identifiants des événements de Stripe appliqués depuis l'instant | la réconciliation sait quoi rejouer |
-| l'effacement d'un titulaire désarme un retour armé et pas appliqué | sans cela, le retour s'appliquerait au démarrage suivant, même après `deleteAll`, et ramènerait ses données |
+| l'argent de l'instance est relevé avant et après (offre, crédits achetés, jauge, nombre d'événements de Stripe et de crédits offerts déjà vus), avec ce que le retour fera oublier depuis l'instant (ou, pour une annulation, depuis le retour annulé) : les identifiants des événements de Stripe et des factures créditées, le nombre de crédits offerts | la réconciliation sait quoi rejouer ; les remboursements ne sont pas listés, l'écart des crédits achetés entre avant et après les montre |
+| l'effacement d'un titulaire est refusé tant qu'un retour est armé et pas appliqué (le témoin est encore là), avant de rien toucher ; le refus va au journal de l'instance avec l'identifiant du titulaire | sinon le retour s'appliquerait au démarrage suivant, même après `deleteAll`, et ramènerait ses données. MEGGA désarme le retour, puis le titulaire peut s'effacer |
 | chaque étape va au journal de la porte avec l'identifiant du titulaire, l'instant visé, les signets et l'argent, dès l'armement | la trace reste hors de l'instance |
 | la route ne relance jamais le clone | MEGGA vérifie d'abord (section 3) |
 
-Réponse : `{ signet, annuler, argent: { avant, apres, perdus }, arme_ms, redemarre_ms, total_ms }`. Le signet `annuler` ramène l'instance à l'état d'avant le retour. Un 502 « armé mais pas encore appliqué » ou un 500 rend aussi les deux signets, et `annuler` reste accepté. Un 502 « état incertain » (la réponse de l'instance perdue) ne les rend pas : un nouveau retour à l'heure de la coupure remplace alors tout retour armé sans rien perdre, le clone étant coupé depuis. Sur le moteur local, la route répond 501 et n'arme rien.
+Réponse : `{ signet, annuler, argent: { avant, apres, perdus }, arme_ms, redemarre_ms, total_ms }`. Le signet `annuler` ramène l'instance à l'état d'avant le retour. Un 502 « armé mais pas encore appliqué » rend aussi les deux signets, et `annuler` désarme. Un 500 (recoupure en échec) les rend, mais `annuler` peut être refusé si l'instance n'a pas pu écrire sa trace. Un 502 « état incertain » (la réponse de l'instance perdue) ne les rend pas. Dans ces deux derniers cas, la sortie est un nouveau retour à l'heure de la coupure : il remplace tout retour armé, et ne fait perdre que ce que l'instance a écrit depuis la coupure (événements de Stripe, crédits offerts, gestes du titulaire dans la console), listé dans sa réponse. Sur le moteur local, la route répond 501 et n'arme rien.
 
 ## 3. La procédure
 
@@ -47,7 +47,7 @@ Tout ce qui est dans l'instance revient à l'instant ; tout ce qui est hors d'el
 
 | Dans l'instance | Effet du retour | À faire |
 |---|---|---|
-| crédits achetés, consommation, factures créditées (`stripe_vus`) | les crédits achetés après l'instant disparaissent ; ceux consommés reviennent ; un événement de Stripe d'après l'instant est oublié et Stripe ne le relivrera pas | réappliquer les événements listés dans `argent.perdus.stripe`, et ceux arrivés entre la coupure et le retour (aucun outil pour cela aujourd'hui) |
+| crédits achetés, consommation, factures créditées (`stripe_vus`, `credits_vus`) | les crédits achetés après l'instant disparaissent ; ceux consommés reviennent ; un événement de Stripe d'après l'instant est oublié et Stripe ne le relivrera pas | réappliquer les événements et les factures listés dans `argent.perdus` (aucun outil pour cela aujourd'hui) |
 | remboursements (`retirerAchetes`) | un remboursement d'après l'instant est défait : le titulaire garde l'argent rendu et retrouve les crédits | retirer de nouveau les crédits remboursés |
 | crédits offerts par l'équipe ou le parrainage (`credits_vus`) | ceux d'après l'instant disparaissent alors que l'annuaire les dit donnés ; leur empreinte disparaît aussi, donc un nouvel octroi passerait | les offrir de nouveau, une fois chacun |
 | jetons des comptes branchés (`comptes.jetons_c`, applications, outils tiers) | un compte débranché après l'instant revient branché, jetons valables s'il n'a pas été révoqué chez le fournisseur (les comptes Microsoft sont seulement oubliés en local) ; un jeton renouvelé entre-temps revient à l'ancien, que le fournisseur peut avoir invalidé | redébrancher ce que le titulaire avait retiré, avant la relance, sinon l'ingestion reprend ; lui demander de rebrancher ce qui ne répond plus |
@@ -57,7 +57,7 @@ Tout ce qui est dans l'instance revient à l'instant ; tout ce qui est hors d'el
 | réglages, pause, coupure, version du schéma | reviennent à l'instant ; la porte recoupe ; une instance d'avant une migration la repasse au redémarrage | rien de plus |
 | connexions et activité du compte | les traces d'après l'instant disparaissent ; les sessions, elles, sont dans l'annuaire et restent valables ou révoquées comme aujourd'hui | rien ; le retour est tracé dans l'instance et au journal de la porte |
 
-Un titulaire effacé n'est jamais ramené : l'annuaire ne le dit plus actif, la route répond 404, et l'effacement désarme un retour encore armé.
+Un titulaire effacé n'est jamais ramené : l'annuaire ne le dit plus actif, la route répond 404, et l'effacement attend qu'aucun retour ne soit armé.
 
 ## 5. Ce qui a été mesuré
 
@@ -69,7 +69,7 @@ Banc local, 09.12.2026, `clone/e2e/restauration.mjs` sur un titulaire d'essai (`
 | revenir à l'instant | 501, rien n'est armé : le moteur local ne sait pas le faire |
 | relancer, retirer les repères | 6 ms ; plus de repère ; le clone reste coupé tant que le titulaire est dans la liste |
 
-Les essais `clone/test/restauration.test.ts` tiennent les refus de la section 2, la garde de la liste (l'instance se dit coupée, un message ne fait rien tourner), le témoin, le signet gardé et le cas local (501, données et coupure intactes), le signet refusé après 24 heures. Le désarmement à l'effacement ne se joue pas en local : un retour ne s'y arme jamais.
+Les essais `clone/test/restauration.test.ts` tiennent les refus de la section 2, la garde de la liste (l'instance se dit coupée, un message ne fait rien tourner), le témoin, le signet gardé et le cas local (501, données et coupure intactes), le signet refusé après 24 heures, l'effacement refusé tant qu'un témoin d'armement est là.
 
 Le temps d'un vrai retour n'est donc pas mesuré. Pour le mesurer, sur un clone d'essai en ligne où la route est ouverte pour un titulaire d'essai, avec la session et la clé dans un fichier hors du dépôt (`umask 077`, par exemple `~/.config/megga/restauration.env`), jamais sur la ligne de commande ni dans le dossier du dépôt :
 
@@ -78,7 +78,7 @@ set -a; . ~/.config/megga/restauration.env; set +a   # PORTE_URL, SESSION, TITUL
 node clone/e2e/restauration.mjs
 ```
 
-Le script dure un peu plus de deux minutes (deux attentes d'une minute, la route refusant un instant plus récent). Il vérifie que « Avant » est là et « Apres » absent après le retour, lus en clair, que le clone est resté coupé, puis que l'annulation rend les deux repères. Sur un 500 ou un 502 du retour, il ne relance rien et laisse les repères. Il imprime les durées : `couper_ms`, `restaurer_ms` (dont `retour_arme_ms` et `retour_redemarre_ms`), `premiere_lecture_ms`, `annuler_ms`, `relancer_ms`.
+Le script dure un peu plus de deux minutes (deux attentes d'une minute, la route refusant un instant plus récent). Il vérifie que « Avant » est là et « Apres » absent après le retour, lus en clair, que le clone est resté coupé, puis que l'annulation rend les deux repères. Sur un 500, un 502 ou une coupure de la connexion pendant le retour, il ne relance rien, laisse les repères et affiche les signets reçus. Il imprime les durées : `couper_ms`, `restaurer_ms` (dont `retour_arme_ms` et `retour_redemarre_ms`), `premiere_lecture_ms`, `annuler_ms`, `relancer_ms`.
 
 ## 6. Ce qui manque
 
@@ -87,5 +87,5 @@ Le script dure un peu plus de deux minutes (deux attentes d'une minute, la route
 - La liste des envois d'après l'instant, pour prévenir le titulaire d'un mail marqué « pas parti » alors qu'il est parti.
 - La règle de garde des anciennes clés de zone (30 jours après une rotation), à écrire dans la procédure de rotation.
 - Le geste dans la console de MEGGA, avec son journal des gestes : la route s'appelle aujourd'hui à la clé, hors de la console.
-- Un verrou entre `restaurer` et `relancer` : deux gestes croisés laisseraient l'annuaire relancé et l'instance coupée. La garde de la liste garde le clone coupé jusqu'au vidage de la liste.
+- Un verrou entre `restaurer` et les autres gestes : un `relancer` croisé laisserait l'annuaire relancé et l'instance coupée (la garde de la liste garde le clone coupé jusqu'au vidage de la liste) ; un effacement croisé avec un retour peut laisser la trace du retour dans une instance vidée, sans données du titulaire.
 - Un retour de l'annuaire seul, pour une panne de D1 : `wrangler d1 time-travel restore` le fait pour tous les titulaires d'un coup ; sa procédure n'est pas écrite ici.

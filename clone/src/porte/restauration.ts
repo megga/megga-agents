@@ -77,11 +77,11 @@ export async function restaurer(env: Env, c: Record<string, unknown>, maintenant
     ({ applique, argent: argent_apres } = await (await instanceDe(env, ligne.id, ligne.zone)).apresRestauration({ temoin: arme.temoin, vers, annuler: arme.annuler }));
   } catch {
     console.log(JSON.stringify({ porte: "restauration-sans-recoupure", titulaire: ligne.id }));
-    return { statut: 500, corps: { erreur: "retour fait ou armé, recoupure en échec : garder le titulaire dans la liste ; le signet annuler reste accepté", signet: arme.signet, annuler: arme.annuler } };
+    return { statut: 500, corps: { erreur: "retour fait ou armé, recoupure en échec : garder le titulaire dans la liste ; annuler peut être refusé, la sortie est un retour à l'heure de la coupure", signet: arme.signet, annuler: arme.annuler } };
   }
   const fin = Date.now();
   console.log(JSON.stringify({ porte: "restauration-faite", titulaire: ligne.id, vers, applique, arme_ms, redemarre_ms: fin - avantRecoupe, argent_apres }));
-  const argent = { avant: arme.argent, apres: argent_apres, ...(arme.perdus ? { perdus: arme.perdus } : {}) };
+  const argent = { avant: arme.argent, apres: argent_apres, perdus: arme.perdus };
   if (!applique)
     return { statut: 502, corps: { erreur: "retour armé mais pas encore appliqué : garder le titulaire dans la liste et le clone coupé ; le signet annuler le désarme", signet: arme.signet, annuler: arme.annuler } };
   return { statut: 200, corps: { signet: arme.signet, annuler: arme.annuler, argent, arme_ms, redemarre_ms: fin - avantRecoupe, total_ms: fin - debut } };
