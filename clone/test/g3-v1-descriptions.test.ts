@@ -184,11 +184,15 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
   it("une valeur du détecteur qu'on trouve dans l'ossature des messages (« user », « tool », « toolu ») n'est jamais retenue", async () => {
     const AI = {
       async run() {
-        const entites = ["user", "tool", "toolu", "role", "Error", "zéphyrine"].map((valeur) => ({ valeur, genre: "personne" }));
+        const entites = ["user", "tool", "toolu", "Appel", "Personne", "Role Martin", "withheld", "zéphyrine"].map((valeur) => ({ valeur, genre: "personne" }));
         return { choices: [{ message: { content: JSON.stringify({ entites }) }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
       },
     };
-    const d = await detecter({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" } as never, "user tool toolu role Error zéphyrine");
+    const d = await detecter({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" } as never, "user tool toolu Appel Personne Role Martin withheld zéphyrine");
     expect(d.connus).toEqual([{ valeur: "zéphyrine", genre: "personne" }]);
+    // De bout en bout : un nom écarté ainsi ne fait pas de fausse fuite ; la tâche, avec un jeton et un résultat d'outil, part.
+    const { fuite, nouvelleTable } = await import("../passerelle/src/pseudonymes");
+    const sortant = JSON.stringify({ s: "", v: "", m: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "appel_1", content: "Écris à [PERSONNE_1].", is_error: false }] }] });
+    expect(fuite(sortant, nouvelleTable(), d.connus)).toBeNull();
   });
 });

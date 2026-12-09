@@ -39,17 +39,19 @@ const TROP_COURANTS = new Set(
 );
 
 /**
- * L'ossature des messages qui partent (leurs clés et leurs valeurs fixes, aux deux formats) : le contrôle de sortie de la
- * passerelle la lit avec les textes. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool »,
- * « toolu ») n'est pas une donnée de personne, et y ferait une fuite à chaque tour : elle n'est jamais retenue (V1, une
- * description d'outil tiers piégée).
+ * L'ossature de ce que le contrôle de sortie de la passerelle lit (index.ts, `sortant`, toujours au premier format, et les
+ * descriptions d'outils) : ses clés, ses valeurs fixes, les identifiants d'appel des deux fournisseurs, les noms des jetons et
+ * la description retenue. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool », « appel »,
+ * « Personne »), ou dont le premier mot y est (une personne : « Role Martin »), n'est pas une donnée à masquer : elle y ferait
+ * une fuite à chaque tour, et n'est jamais retenue (V1, une description d'outil tiers piégée).
  */
 const OSSATURE = JSON.stringify([
-  { role: "user", content: [{ type: "text", text: "" }, { type: "tool_result", tool_use_id: "toolu_", content: "", is_error: false }] },
-  { role: "model", parts: [{ text: "" }, { functionResponse: { id: "", name: "", response: { output: "", error: "" } } }] },
-  { s: "", v: "", m: [], o: [null, true] },
+  { s: "", v: "", m: [{ role: "user", content: [{ type: "text", text: "" }, { type: "tool_result", tool_use_id: "toolu_ appel_", content: "", is_error: [false, true] }] }] },
+  "[TITULAIRE] [PERSONNE_1] [PRENOM_1] [ORGANISATION_1] [COURRIEL_1] [TELEPHONE_1] [ADRESSE_1] [NUMERO_1] [LIEN_1]",
+  "(description withheld)",
+  null,
 ]);
-const dansOssature = (valeur: string) => fuite(OSSATURE, nouvelleTable(), [{ valeur, genre: "identifiant" }]) !== null;
+const dansOssature = (c: Connu) => fuite(OSSATURE, nouvelleTable(), [c]) !== null;
 
 type Usage = { entree: number; sortie: number; cache: number };
 
@@ -111,7 +113,7 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
     const valeur = typeof e?.valeur === "string" ? e.valeur.trim() : "";
     const genre = GENRES[typeof e?.genre === "string" ? e.genre : ""];
     // Trois signes au moins, pas un mot courant, présent tel quel dans le texte (sans tenir compte de la casse).
-    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature(valeur) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
+    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature({ valeur, genre }) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
     if (!connus.some((c) => c.valeur.toLowerCase() === valeur.toLowerCase())) connus.push({ valeur, genre });
   }
   return { connus, usage };
