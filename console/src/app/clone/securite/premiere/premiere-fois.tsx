@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
-import { Actions, BOUTON2, Erreur, TITRE } from "@/components/clone/entree-styles";
+import { Actions, BOUTON2, CONTOUR, CONTOUR_BOUTON, Erreur, TITRE } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
@@ -18,6 +18,8 @@ import { MiseEnPlace } from "./mise-en-place";
  * (le code du courriel) : rien à redonner. Plus tard, un code reçu par courriel prouve l'identité (lib/auth.ts).
  * Le titre de la carte est rendu ici et dans MiseEnPlace, pas par la page : il change avec le temps. note : la ligne que la
  * page pose sous le titre (un parrainage ignoré), à tous les temps.
+ * La carte est aux mesures de la toile (E. Double authentification, les états : « Clé d'accès sans réponse ») : le titre au
+ * milieu, 20 px entre les blocs, les deux choix à 16 px de rayon, l'erreur avant « Passer », le contour clair au clavier.
  */
 const SANS_FACTEUR = { cle: false, code: false };
 
@@ -46,12 +48,12 @@ export function PremiereFois({ motDePasse = true, note = null }: { motDePasse?: 
 
   if (appli) return <MiseEnPlace motDePasse={motDePasse} note={note} />;
   // Deux choix en lignes (la clé d'abord, recommandée), puis « Passer » : la toile, « Sécurisez votre compte ».
-  const choix = "flex w-full items-center justify-between gap-3 rounded-2xl bg-champ p-4 text-left text-[15px] leading-5 font-medium text-ink hover:bg-hover disabled:opacity-60";
+  const choix = `flex w-full items-center justify-between gap-3 rounded-[16px] bg-champ p-4 text-left text-[15px] leading-5 font-medium text-ink hover:bg-hover disabled:opacity-60 ${CONTOUR}`;
   return (
     <>
-      <h1 className={TITRE}>{TC.premiereTitre}</h1>
+      <h1 className={`${TITRE} text-center`}>{TC.premiereTitre}</h1>
       {note}
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-5">
         {fenetre}
         <button type="button" disabled={envoi} className={choix} onClick={() => void ajouter()}>
           {TC.premiereCle}
@@ -62,7 +64,7 @@ export function PremiereFois({ motDePasse = true, note = null }: { motDePasse?: 
         </button>
         <Erreur texte={erreur} />
         <Actions>
-          <Button type="button" className={BOUTON2} onClick={allerAuClone}>
+          <Button type="button" className={`${BOUTON2} ${CONTOUR_BOUTON} border-0!`} onClick={allerAuClone}>
             {TC.passer}
           </Button>
         </Actions>
