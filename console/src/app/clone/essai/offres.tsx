@@ -5,7 +5,7 @@ import { poppins } from "@/app/admin/police";
 import { seDeconnecter } from "@/app/clone/(logiciel)/deconnexion";
 import { LogoMegga } from "@/components/admin/logo-megga";
 import { ActiverEntree } from "@/components/clone/entree-activer";
-import { Actions, BOUTON, BOUTON2, BOUTON2_FEN, BOUTON_ETEINT, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON2, BOUTON2_FEN, BOUTON_ETEINT, CONTOUR, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
 import { flechesRadio } from "@/components/clone/glisse";
 import { appeler } from "@/components/clone/premiers-pas/garde";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -14,6 +14,11 @@ import { TC } from "@/lib/textes-clone";
 
 const E = TC.essai;
 const RYTHMES = ["mois", "an"] as const;
+// La toile (O7c-Essai-Offres) écrit le nom, le prix d'une offre et « 2 mois offerts » en Poppins 600 ; les classes de graisse
+// des écrans d'entrée rendent toutes 500 (globals.css, .entree-clone), d'où la valeur écrite.
+const GRAS = "font-[600]";
+// Le bouton d'une offre (.btn, .btn2) : l'interligne de la toile, le contour clair au clavier.
+const BOUTON_OFFRE = `w-full leading-[17.5px] ${CONTOUR}`;
 
 export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
   const p = paiement;
@@ -62,7 +67,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
       <header className="flex h-[88px] flex-none items-center px-10 max-[700px]:h-[78px] max-[700px]:px-6">
         <LogoMegga className="h-[26px] w-auto text-ink max-[700px]:h-[22px]" />
       </header>
-      <main className="flex flex-1 flex-col items-center justify-center gap-[22px] px-4 pb-12">
+      <main className="flex flex-1 flex-col items-center justify-center gap-[22px] px-10 pb-[84px] max-[700px]:px-4 max-[700px]:pb-12">
         <div className="flex flex-col items-center gap-1.5 text-center">
           <h1 className={TITRE}>{essai ? E.titre : E.titreSans}</h1>
           {essai && <p className="m-0 text-[15px] leading-[22px] text-muted-ink">{E.gratuit(prix(0, p.devise), p.essai.jours)}</p>}
@@ -76,7 +81,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
         >
           <span
             aria-hidden
-            className={`absolute top-1 bottom-1 rounded-full bg-ink transition-[left,width] duration-300 ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${rythme === "an" ? "left-[calc(4px+(100%-8px)*.4)] w-[calc((100%-8px)*.6)]" : "left-1 w-[calc((100%-8px)*.4)]"}`}
+            className={`absolute top-1 bottom-1 rounded-full bg-ink transition-[left,width] duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${rythme === "an" ? "left-[calc(4px+(100%-8px)*.4)] w-[calc((100%-8px)*.6)]" : "left-1 w-[calc((100%-8px)*.4)]"}`}
           />
           {RYTHMES.map((r) => (
             <button
@@ -86,16 +91,16 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
               aria-checked={rythme === r}
               tabIndex={rythme === r ? 0 : -1}
               onClick={() => setRythme(r)}
-              className={`relative z-[1] inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium whitespace-nowrap transition-colors ${rythme === r ? "text-bg" : "text-muted-ink"}`}
+              className={`relative z-[1] inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium whitespace-nowrap transition-colors duration-[250ms] ease-[ease] ${CONTOUR} ${rythme === r ? "text-bg" : "text-muted-ink"}`}
             >
               {r === "mois" ? E.auMois : E.aLAnnee}
-              {r === "an" && <span className="rounded-[20px] bg-[#1F945D] px-[7px] py-0.5 text-[11.5px] leading-4 font-medium text-white">{E.deuxMois}</span>}
+              {r === "an" && <span className={`rounded-[20px] bg-[#1F945D] px-[7px] py-0.5 text-[11.5px] leading-4 ${GRAS} text-white`}>{E.deuxMois}</span>}
             </button>
           ))}
         </div>
 
         {!essai && p.renonciation && (
-          <button type="button" role="checkbox" aria-checked={toutDeSuite} onClick={() => setToutDeSuite(!toutDeSuite)} className="flex items-start gap-2.5 text-left text-[14px] leading-5 text-ink">
+          <button type="button" role="checkbox" aria-checked={toutDeSuite} onClick={() => setToutDeSuite(!toutDeSuite)} className={`flex items-start gap-2.5 rounded-[6px] text-left text-[14px] leading-5 text-ink focus-visible:outline-offset-4 ${CONTOUR}`}>
             <span className={`mt-px grid size-[18px] flex-none place-items-center rounded-[6px] ${toutDeSuite ? "bg-bleu" : "bg-champ"}`}>
               {toutDeSuite && (
                 <svg viewBox="0 0 24 24" aria-hidden className="size-[11px] text-white">
@@ -113,8 +118,8 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
             const choisie = o === voulue;
             return (
               <section key={o} aria-label={E.noms[o]} className={`flex flex-col rounded-[18px] p-[22px] pb-6 max-[700px]:w-[78%] max-[700px]:flex-none max-[700px]:snap-center ${choisie ? "bg-[#26282C]" : "bg-carte"}`}>
-                <span className="text-[17px] leading-[22px] font-medium">{E.noms[o]}</span>
-                <span className="mt-2 mb-[18px] text-[26px] leading-[30px] font-medium tracking-[-0.5px] tabular-nums">
+                <span className={`text-[17px] leading-[22px] ${GRAS}`}>{E.noms[o]}</span>
+                <span className={`mt-2 mb-[18px] text-[26px] leading-[30px] ${GRAS} tracking-[-0.5px] tabular-nums`}>
                   {prix(rythme === "an" ? parMoisDeLAnnee(total) : total, p.devise)}
                   <span className="mt-[3px] block text-[12.5px] leading-4 font-normal tracking-normal text-muted-ink">{rythme === "an" ? E.parAn(prix(total, p.devise)) : E.parMois}</span>
                 </span>
@@ -123,11 +128,11 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
                   disabled={envoi !== null}
                   aria-disabled={!pret}
                   onClick={() => void choisir(o)}
-                  className={`w-full ${!pret ? BOUTON_ETEINT : choisie ? BOUTON : BOUTON2}`}
+                  className={`${BOUTON_OFFRE} ${!pret ? BOUTON_ETEINT : choisie ? BOUTON : BOUTON2}`}
                 >
                   {libelle(o)}
                 </button>
-                <ul className="m-0 mt-[18px] flex list-none flex-col gap-2 p-0 pt-[18px] shadow-[inset_0_var(--fin)_0_var(--line)]">
+                <ul className="m-0 mt-[18px] flex list-none flex-col gap-2 p-0 pt-[18px] shadow-[inset_0_var(--fin)_0_#3A3C41]">
                   {E.lignes[o].map(([texte, oui]) => (
                     <li key={texte} className={`flex items-start gap-2 text-[13.5px] leading-[19px] ${oui ? "text-ink" : "text-[#6B6E75]"}`}>
                       {oui ? (
@@ -152,8 +157,8 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
         </div>
 
         <Erreur texte={erreur} />
-        <p className="m-0 mt-0.5 text-center">
-          <button type="button" className={LIEN} onClick={() => setDeconnexion(true)}>
+        <p className="m-0 mt-0.5 text-center text-[14px] leading-[26px]">
+          <button type="button" className={`${LIEN} hover:no-underline! ${CONTOUR}`} onClick={() => setDeconnexion(true)}>
             {TC.seDeconnecter}
           </button>
         </p>

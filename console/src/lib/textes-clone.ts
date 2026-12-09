@@ -789,7 +789,7 @@ export const TC = {
     gratuit: (prix: string, jours: number) => `${prix} pendant ${jours} jours`,
     rythme: "Rythme de paiement",
     auMois: "Au mois",
-    aLAnnee: "À l'année",
+    aLAnnee: "À l’année",
     deuxMois: "2 mois offerts",
     parMois: "par mois",
     parAn: (total: string) => `par mois, ${total} par an`,
