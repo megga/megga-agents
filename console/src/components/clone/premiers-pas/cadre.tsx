@@ -119,7 +119,7 @@ export function Carte({ scene, large = false, sansScene = false, retour, titre, 
             onClick={retour}
             className="absolute top-(--haut) left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-(--haut-t) max-[700px]:left-2"
           >
-            <IconeClone nom="chevronGauche" className="size-5" />
+            <IconeClone nom="chevronGauche" className="size-[18px]" />
           </button>
         )}
         <h1 className={`${TITRE} outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px] ${retour ? "pl-[34px] max-[700px]:pl-8" : ""}`}>{titre}</h1>
