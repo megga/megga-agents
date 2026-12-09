@@ -8,7 +8,8 @@ et le choix du modèle en écartait. Ici, pypdf lit la structure du PDF (référ
 chiffrement, filtres et prédicteurs) et Pillow décode et réencode les images.
 
 Une photo sort en JPEG : telle quelle si elle en est déjà un en couleurs et pèse au plus ENVOI_MAX (ce que WhatsApp
-accepte pour une image), sans ses métadonnées (EXIF, lieu de la prise de vue, XMP, commentaires), sinon réencodée. Le PDF se parcourt page après page, formes imbriquées comprises ; chaque image
+accepte pour une image), sans ses métadonnées (EXIF, lieu de la prise de vue, XMP, commentaires), sinon réencodée. Le PDF se parcourt page après page, formes imbriquées comprises, et seules
+les images que les pages dessinent comptent (10.12.2026) ; chaque image
 garde la clé de son objet dans le PDF (« o12 »), qui ne dépend pas de l'ordre ni des autres images.
 
 Un PDF reçu vient de n'importe qui (relecture de sécurité du 06.12.2026) : il se traite dans un processus à part
@@ -43,6 +44,7 @@ import threading
 import time
 import warnings
 import weakref
+import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,8 +53,8 @@ from PIL import Image, ImageCms, ImageOps, Jpeg2KImagePlugin, JpegImagePlugin, P
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import DependencyError, LimitReachedError
 from pypdf.filters import decode_stream_data
-from pypdf.generic import (ArrayObject, DictionaryObject, IndirectObject, NameObject, NullObject, NumberObject,
-                           StreamObject)
+from pypdf.generic import (ArrayObject, ContentStream, DictionaryObject, IndirectObject, NameObject, NullObject,
+                           NumberObject, StreamObject)
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)  # un PDF un peu abîmé n'emplit pas le journal
 journal = logging.getLogger("megga")
@@ -78,6 +80,20 @@ ENVOI_MAX = 4_800_000
 COTE_ENVOI = 4096
 VIGNETTE = 512
 PROFONDEUR = 12  # des formes dans des formes
+# Ce que la page dessine : ses flux de contenu se lisent (pypdf les découpe en opérations), au plus FLUX_MAX octets
+# décompressés par flux, FLUX_TOTAL_MAX pour tout le PDF, et OPERATIONS_MAX opérations en tout. Une page qui ne se lit
+# pas, ou qui passe ces plafonds, reprend toutes les images que ses ressources déclarent.
+FLUX_MAX = 8_000_000
+FLUX_TOTAL_MAX = 64_000_000
+OPERATIONS_MAX = 2_000_000
+# Une image dessinée sur au moins 80 % des pages lues, et sur 3 pages au moins, est un logo ou un bandeau.
+PARTOUT_PART = 0.8
+PARTOUT_PAGES = 3
+# Une carte ou un plan : une image en couleurs indexées (une palette) dont 4 couleurs couvrent au moins 70 % des
+# pixels. Mesuré le 10.12.2026 : la carte de situation d'une plaquette, 78 % ; des photos réduites à une palette de
+# 256 couleurs, de 3 % à 63 %.
+CARTE_COULEURS = 4
+CARTE_PART = 0.7
 # Le processus à part : sa mémoire (espace d'adresses, sous Linux) ; le temps de travail d'une tâche entière (l'inventaire,
 # les vignettes, les photos, la copie allégée), compté à part du temps passé à attendre son tour derrière un autre PDF
 # (ATTENTE_MAX au plus) ; le temps sans nouvelle d'une image ; combien de fois il peut tomber sur une même tâche avant que
@@ -105,7 +121,7 @@ BALAYAGES_MAX = 100
 PERTES = {"format": "format d'image illisible", "abimee": "image abîmée dans le PDF", "trop_grande": "image trop grande",
           "temps": "pas traitées à temps", "occupe": "un autre PDF en cours de traitement"}
 AUTRES = {"petite": "petites images, logos ou icônes", "grise": "images en noir et blanc, plans ou masques",
-          "double": "photos en double"}
+          "double": "photos en double", "partout": "logos ou bandeaux répétés sur les pages", "carte": "cartes ou plans"}
 FORMATS = {"/DCTDecode": "JPEG", "/DCT": "JPEG", "/JPXDecode": "JPEG2000"}
 CLE = re.compile(r"o\d{1,9}(\.\d{1,5})?")
 
@@ -126,6 +142,22 @@ class Inventaire:
     photos: list[Trouvee] = field(default_factory=list)
     ecartees: Counter = field(default_factory=Counter)  # ce qui n'est pas une photo, par cause (AUTRES)
     perdues: Counter = field(default_factory=Counter)  # les photos qui ne sortiront pas, par cause (PERTES)
+    cartes: list[Trouvee] = field(default_factory=list)  # les cartes et plans (comptés aussi dans ecartees["carte"])
+
+
+class _Plafond(Exception):
+    """Un flux de contenu au-delà de FLUX_MAX, FLUX_TOTAL_MAX ou OPERATIONS_MAX."""
+
+
+@dataclass
+class _Dessins:
+    """Ce que les pages dessinent : les images dans l'ordre des pages puis du flux, chacune une fois ; les masques
+    qu'elles désignent ; sur combien de pages lues chacune est dessinée ; combien de pages se sont lues."""
+
+    images: list[IndirectObject] = field(default_factory=list)
+    masques: set = field(default_factory=set)
+    presence: Counter = field(default_factory=Counter)
+    lues: int = 0
 
 
 def _r(v):
@@ -678,6 +710,19 @@ def _image(ob: StreamObject, cote: int | None, masque: bool = True) -> tuple[Ima
     return (_masque(ob, im) if masque else im), None
 
 
+def _carte(ob: StreamObject, espace: Espace, largeur: int, hauteur: int) -> bool:
+    """Une image en couleurs indexées est une carte ou un plan si CARTE_COULEURS couleurs couvrent au moins CARTE_PART
+    de ses pixels (des aplats). Une photo réduite à une palette garde ses couleurs étalées : elle reste une photo, comme
+    toute image qui ne se décode pas ici."""
+    try:
+        im = _pixels(ob, _donnees(ob), espace, largeur, hauteur, _nombre(ob.get("/BitsPerComponent"), 8))
+        h = im.histogram()
+    except Exception:  # noqa: BLE001 - abîmée, trop grande, la mémoire refusée : la photo dira sa cause plus tard
+        return False
+    total = sum(h)
+    return bool(total) and sum(sorted(h)[-CARTE_COULEURS:]) >= CARTE_PART * total
+
+
 class Plaquette:
     """Un PDF ouvert une fois : l'inventaire de ses photos (à la première demande), puis chacune à la demande. Un verrou :
     pypdf lit dans un seul flux. Elle travaille dans le processus à part (PdfRecu) ; les essais l'appellent aussi
@@ -702,39 +747,130 @@ class Plaquette:
         """pypdf garde chaque objet lu : une image lue ne reste pas en mémoire."""
         self._r.resolved_objects.pop((ref.generation, ref.idnum), None)
 
-    def _images_des_pages(self) -> tuple[list[IndirectObject], set]:
-        """Les images posées sur les pages, dans l'ordre des pages, formes imbriquées et motifs compris ; et les
-        masques (SMask, Mask) qu'elles désignent."""
-        images, masques, vues = [], set(), set()
-
-        def ressources(res, profondeur: int) -> None:
-            res = _r(res)
-            if not isinstance(res, DictionaryObject) or profondeur > PROFONDEUR:
-                return
-            for famille in ("/XObject", "/Pattern"):
-                table = _r(res.get(famille))
-                if not isinstance(table, DictionaryObject):
+    def _declarees(self, res, profondeur: int, vues: set) -> list[IndirectObject]:
+        """Les images que des ressources déclarent, formes imbriquées et motifs compris, dessinées ou non : ce que
+        reprend une page dont le flux ne se lit pas."""
+        res, images = _r(res), []
+        if not isinstance(res, DictionaryObject) or profondeur > PROFONDEUR:
+            return images
+        for famille in ("/XObject", "/Pattern"):
+            table = _r(res.get(famille))
+            if not isinstance(table, DictionaryObject):
+                continue
+            for ref in table.values():
+                if not isinstance(ref, IndirectObject):
                     continue
-                for ref in table.values():
-                    if not isinstance(ref, IndirectObject):
-                        continue
-                    cle = (ref.idnum, ref.generation)
-                    if cle in vues:
-                        continue
-                    vues.add(cle)
-                    ob = ref.get_object()
-                    if not isinstance(ob, DictionaryObject):
-                        continue
-                    if ob.get("/Subtype") == "/Image" and famille == "/XObject":
-                        images.append(ref)
-                        masques.update(_masques(ob))
-                        self._oublier(ref)
-                    elif "/Resources" in ob:
-                        ressources(ob.get("/Resources"), profondeur + 1)
+                cle = (ref.idnum, ref.generation)
+                if cle in vues:
+                    continue
+                vues.add(cle)
+                ob = ref.get_object()
+                if not isinstance(ob, DictionaryObject):
+                    continue
+                if ob.get("/Subtype") == "/Image" and famille == "/XObject":
+                    images.append(ref)
+                    self._oublier(ref)
+                elif "/Resources" in ob:
+                    images += self._declarees(ob.get("/Resources"), profondeur + 1, vues)
+        return images
 
+    def _flux(self, contenu, budget: dict) -> bytes:
+        """Les octets d'un flux de contenu (ou d'un tableau de flux), décompressés sous les plafonds. _Plafond au-delà."""
+        contenu = _r(contenu)
+        morceaux = list(contenu) if isinstance(contenu, ArrayObject) else [contenu]
+        if len(morceaux) > 10_000:
+            raise _Plafond
+        sortie = bytearray()
+        for m in morceaux:
+            m = _r(m)
+            if not isinstance(m, StreamObject):
+                continue
+            reste = min(FLUX_MAX - len(sortie), budget["octets"])
+            filtres = _filtres(m)
+            if filtres in (["/FlateDecode"], ["/Fl"]) and "/DecodeParms" not in m and "/DP" not in m:
+                # Décompressé au plus juste : jamais plus de `reste` octets en mémoire. Un flux abîmé lève zlib.error :
+                # la page reprend ce qu'elle déclare plutôt que ce qu'une réparation en devinerait.
+                octets = zlib.decompressobj().decompress(bytes(m._data or b""), reste + 1)
+            else:
+                octets = _donnees(m)
+            if len(octets) > reste:
+                raise _Plafond
+            budget["octets"] -= len(octets)
+            sortie += octets + b"\n"
+        return bytes(sortie)
+
+    def _dessinees(self, contenu, res, profondeur: int, pile: frozenset, budget: dict, formes: dict) -> list:
+        """Les images qu'un flux dessine (Do), dans l'ordre, en descendant dans les formes qu'il dessine et dans les
+        motifs qu'il emploie (scn, SCN) ; une forme dessinée plusieurs fois ne se lit qu'une fois. Chaque image :
+        (sa référence, ses masques). Les images en ligne (BI ID EI) ne sont pas des objets : jamais des photos ici."""
+        res = _r(res)
+        if profondeur > PROFONDEUR or not isinstance(res, DictionaryObject):
+            return []
+        flux = ContentStream(None, self._r)
+        flux.set_data(self._flux(contenu, budget))
+        operations = flux.operations
+        budget["operations"] -= len(operations)
+        if budget["operations"] < 0:
+            raise _Plafond
+        trouvees = []
+        for operandes, operateur in operations:
+            if operateur == b"Do":
+                famille = "/XObject"
+            elif operateur in (b"scn", b"SCN"):
+                famille = "/Pattern"
+            else:
+                continue
+            if not operandes or not isinstance(operandes[-1], NameObject):
+                continue
+            table = _r(res.get(famille))
+            if not isinstance(table, DictionaryObject) or operandes[-1] not in table:
+                continue
+            ref = table.raw_get(operandes[-1])
+            if not isinstance(ref, IndirectObject):
+                continue
+            cle = (ref.idnum, ref.generation)
+            ob = ref.get_object()
+            if not isinstance(ob, StreamObject):
+                continue
+            if famille == "/XObject" and ob.get("/Subtype") == "/Image":
+                trouvees.append((ref, _masques(ob)))
+                self._oublier(ref)
+                continue
+            if cle in pile or not (ob.get("/Subtype") == "/Form" or _nombre(ob.get("/PatternType")) == 1):
+                continue
+            # Une forme sans ressources emploie celles de qui la dessine (un motif, jamais).
+            propres = "/Resources" in ob
+            memo = cle if propres else (*cle, id(res))
+            if memo not in formes:
+                formes[memo] = self._dessinees(ob, ob.get("/Resources") if propres else res, profondeur + 1,
+                                               pile | {cle}, budget, formes)
+            trouvees += formes[memo]
+        return trouvees
+
+    def _images_des_pages(self) -> _Dessins:
+        """Les images dessinées sur les pages, dans l'ordre des pages puis de leur flux, formes imbriquées et motifs
+        compris : une image déclarée mais jamais dessinée n'en est pas. Une page dont le flux ne se lit pas (abîmé, ou
+        au-delà des plafonds) reprend les images que ses ressources déclarent, sans compter parmi les pages lues."""
+        d, budget, formes, declarees = _Dessins(), {"octets": FLUX_TOTAL_MAX, "operations": OPERATIONS_MAX}, {}, set()
+        vues = set()
         for page in self._r.pages:
-            ressources(page.get("/Resources"), 0)
-        return images, masques
+            try:
+                trouvees = self._dessinees(page.get("/Contents"), page.get("/Resources"), 0, frozenset(), budget, formes)
+                d.lues += 1
+                d.presence.update({(ref.idnum, ref.generation) for ref, _ in trouvees})
+            except Exception:  # noqa: BLE001 - pypdf lève de tout sur un flux abîmé ; _Plafond aussi
+                trouvees = [(ref, set()) for ref in self._declarees(page.get("/Resources"), 0, declarees)]
+                for ref, _ in trouvees:
+                    try:
+                        d.masques.update(_masques(ref.get_object()))
+                    finally:
+                        self._oublier(ref)
+            for ref, masques in trouvees:
+                d.masques.update(masques)
+                if (ref.idnum, ref.generation) not in vues:
+                    vues.add((ref.idnum, ref.generation))
+                    d.images.append(ref)
+        return d
 
     def _toutes_les_images(self, masques: set) -> list[IndirectObject]:
         """Sans arbre des pages lisible : toutes les images du fichier, dans l'ordre de leurs numéros, sauf les masques.
@@ -759,13 +895,20 @@ class Plaquette:
     def _inventorier(self) -> Inventaire:
         inv = Inventaire()
         try:
-            refs, masques = self._images_des_pages()
+            d = self._images_des_pages()
         except Exception:  # noqa: BLE001 - un arbre des pages abîmé
-            refs, masques = [], set()
+            d = _Dessins()
+        refs, partout = d.images, set()
+        if refs and d.lues >= PARTOUT_PAGES:
+            seuil = max(PARTOUT_PAGES, PARTOUT_PART * d.lues)
+            partout = {cle for cle, n in d.presence.items() if n >= seuil}
         if not refs:
-            refs = self._toutes_les_images(masques)
+            refs = self._toutes_les_images(d.masques)
         empreintes = set()
         for ref in refs:
+            if (ref.idnum, ref.generation) in partout:
+                inv.ecartees["partout"] += 1
+                continue
             try:
                 cause, trouvee, empreinte = self._classer(ref, ref.get_object())
             except Exception:  # noqa: BLE001 - pypdf lève de tout sur un objet abîmé
@@ -774,6 +917,8 @@ class Plaquette:
                 self._oublier(ref)
             if cause in AUTRES:
                 inv.ecartees[cause] += 1
+                if cause == "carte":
+                    inv.cartes.append(trouvee)
             elif cause in PERTES:
                 inv.perdues[cause] += 1
             elif empreinte in empreintes:
@@ -800,9 +945,12 @@ class Plaquette:
         # Un JPEG se décode réduit jusqu'au huitième : 64 fois PIXELS_MAX au plus.
         if largeur * hauteur > {"JPEG": PIXELS_MAX * 64, "JPEG2000": PIXELS_MAX}.get(fmt, PIXELS_BRUTS_MAX):
             return "trop_grande", None, b""
-        if fmt is None and _espace(ob.get("/ColorSpace")).mode is None:
+        espace = _espace(ob.get("/ColorSpace")) if fmt is None else None
+        if espace is not None and espace.mode is None:
             return "format", None, b""
         cle = f"o{ref.idnum}" + (f".{ref.generation}" if ref.generation else "")
+        if espace is not None and espace.mode == "P" and _carte(ob, espace, largeur, hauteur):
+            return "carte", Trouvee(cle, largeur, hauteur), b""
         return None, Trouvee(cle, largeur, hauteur), hashlib.sha1(ob._data).digest()
 
     # Une photo
@@ -1137,7 +1285,8 @@ class PdfRecu:
         b = await _travail(self._demande("inventaire", photos_max=photos_max))
         self.memoire = b.memoire
         f = b.fin
-        inv = Inventaire([Trouvee(*x) for x in f["photos"]], Counter(f["ecartees"]), Counter(f["perdues"]))
+        inv = Inventaire([Trouvee(*x) for x in f["photos"]], Counter(f["ecartees"]), Counter(f["perdues"]),
+                         [Trouvee(*x) for x in f.get("cartes") or []])
         if f.get("au_dela"):
             inv.perdues["au_dela"] += int(f["au_dela"])
         return inv
@@ -1293,7 +1442,8 @@ def _principal() -> None:
         if tache == "inventaire":
             inv, n = p.inventaire, int(demande["photos_max"])
             dire(fin={"photos": [[t.cle, t.largeur, t.hauteur] for t in inv.photos[:n]], "au_dela": max(0, len(inv.photos) - n),
-                      "ecartees": dict(inv.ecartees), "perdues": dict(inv.perdues)}, memoire=_memoire_de_pointe())
+                      "ecartees": dict(inv.ecartees), "perdues": dict(inv.perdues),
+                      "cartes": [[t.cle, t.largeur, t.hauteur] for t in inv.cartes]}, memoire=_memoire_de_pointe())
             return
         for cle in demande["cles"]:
             if not CLE.fullmatch(str(cle)):
