@@ -173,7 +173,9 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
     await stock.delete("releve_echec");
     return true;
   } catch (e) {
-    const avant = (await stock.get("releve_echec").catch(() => null)) ?? { depuis: maintenant, essais: 0 };
+    // L'échec d'un signal du sommeil (signalerSommeil) n'est pas celui d'un relevé : le compte repart de zéro.
+    const garde = (await stock.get("releve_echec").catch(() => null)) ?? null;
+    const avant = garde && !garde.sommeil ? garde : { depuis: maintenant, essais: 0 };
     await stock.put("releve_echec", { depuis: avant.depuis, essais: avant.essais + 1, quand: maintenant, message: String(e?.message ?? e).slice(0, 200) }).catch(() => {});
     return false;
   }
@@ -200,7 +202,8 @@ export const RELEVES_RATES = 2;
  *     n'est pas signalé du tout : rien n'est écrit, le relevé de la veille suivante dira son état ;
  *   - il faut le témoin d'un sommeil doux (SOMMEIL_DOUX). Après un destroy() de dernier recours, ou pour un conteneur
  *     trouvé arrêté autrement que par le sommeil (une panne, la plateforme, un refus de l'amorce), endormi est écrit
- *     faux ; ses pannes, rangées à chaque signal (pannes_en_cours), le montrent en panne dans la console, pas au repos ;
+ *     faux ; ses pannes, s'il en a, sont rangées à chaque signal (pannes_en_cours) et le montrent en panne dans la
+ *     console ; sans panne (un gel levé, la fin d'une restauration), la ligne dit seulement : arrêté, pas endormi ;
  *   - un démarrage survenu pendant les attentes de l'écriture la reprend (leverEndormi).
  * Un relevé qui échoue de suite n'est pas masqué non plus (RELEVES_RATES) ; seul un relevé réussi efface cet échec.
  * Un objet sans ligne d'état (jamais relevé) n'en crée pas : il reste silencieux, ce qui est vrai. Rien n'est levé ; l'échec
@@ -209,7 +212,7 @@ export const RELEVES_RATES = 2;
  */
 export async function signalerSommeil(objetClient, maintenant = Date.now()) {
   const stock = objetClient.ctx.storage;
-  const allume = () => Boolean(objetClient.ctx.container?.running || objetClient.demarrage);
+  const allume = () => Boolean(objetClient.ctx.container?.running || objetClient.reveilEnCours);
   if (allume()) return false;
   if (maintenant - ((await stock.get("releve_le")) ?? 0) < RELEVE_MS) return false;
   const client = await objetClient.nom().catch(() => undefined);

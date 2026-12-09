@@ -336,7 +336,9 @@ test("une requête en train de réveiller le conteneur : la passe du sommeil ne 
   const { a, journal, stock, sql, conteneur } = objet();
   stock.set("activite_le", Date.now() - 16 * MINUTE);
   let finir;
-  a.demarrage = new Promise((r) => (finir = r)); // un démarrage en cours (pret)
+  a.demarrage = new Promise((r) => (finir = r)); // un démarrage en cours (pret)…
+  a.reveil = a.demarrage; // … qui a lancé le conteneur (lancerConteneur)
+  assert.equal(a.reveilEnCours, true);
   assert.equal(await a.endormir(), false);
   assert.equal(conteneur.running, true);
   assert.ok(!journal.some((j) => j[0] === "signal"));
@@ -345,7 +347,73 @@ test("une requête en train de réveiller le conteneur : la passe du sommeil ne 
   conteneur.running = false;
   passe(stock);
   assert.equal(await signalerSommeil(a), false);
+  assert.equal(await a.endormir(), false);
   finir();
+  // Le démarrage fini, le réveil retombe seul ; une simple vérification de santé (pret, conteneur allumé) n'en est pas un.
+  a.demarrage = undefined;
+  assert.equal(a.reveilEnCours, false);
+  a.demarrage = Promise.resolve();
+  assert.equal(a.reveilEnCours, false);
+});
+
+test("une conversation arrivée pendant le dernier relevé : le conteneur n'est pas arrêté", async () => {
+  const { a, journal, stock, sql, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  const port = conteneur.getTcpPort;
+  conteneur.getTcpPort = (p) => ({
+    fetch: async (u) => {
+      if (new URL(typeof u === "string" ? u : u.url).pathname === "/interne/releve") stock.set("activite_le", Date.now() + 1000);
+      return port(p).fetch(u);
+    },
+  });
+  assert.equal(await a.endormir(), false);
+  assert.equal(conteneur.running, true);
+  assert.ok(!journal.some((j) => j[0] === "signal"));
+  assert.equal(signaux(sql).length, 0);
+});
+
+test("une requête pendant l'arrêt doux pose la veille ; une réponse en erreur n'est pas une conversation, sauf 429", async () => {
+  const { a, stock, conteneur, alarme } = objet();
+  const statut = { v: 404 };
+  const port = conteneur.getTcpPort;
+  conteneur.getTcpPort = (p) => ({
+    fetch: async (u) => (new URL(typeof u === "string" ? u : u.url).pathname === "/api/messages" ? new Response("", { status: statut.v }) : port(p).fetch(u)),
+  });
+  const avant = Date.now() - 16 * MINUTE;
+  stock.set("activite_le", avant);
+  for (const v of [404, 500, 503]) {
+    statut.v = v;
+    await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
+    assert.equal(stock.get("activite_le"), avant, `statut ${v}`);
+  }
+  assert.equal(alarme(), null); // allumé, sans arrêt en cours : la veille n'est pas reposée par la requête
+  a.arret = Promise.resolve({ tournait: true }); // un arrêt doux en cours
+  await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
+  assert.ok(alarme() !== null && alarme() <= Date.now() + 4 * MINUTE);
+  a.arret = undefined;
+  statut.v = 429;
+  await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
+  assert.ok(stock.get("activite_le") > avant);
+});
+
+test("un annuaire qui ne répond pas au réveil ne retient pas le conteneur", async () => {
+  const { a, stock, conteneur, parLancer } = objet({ running: false });
+  parLancer();
+  stock.set("sommeil_doux", true);
+  a.env.ANNUAIRE.prepare = () => ({ bind: () => ({ run: () => new Promise(() => {}) }) });
+  await a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
+  assert.equal(conteneur.running, true);
+});
+
+test("l'échec d'un signal du sommeil ne compte pas comme un relevé raté", async () => {
+  const { a, stock, conteneur } = objet();
+  stock.set("releve_echec", { depuis: 1, essais: 3, quand: 2, message: "annuaire indisponible", sommeil: true });
+  const { releverSiDu } = await import("../src/releves.js");
+  const port = { fetch: async () => new Response("non", { status: 500 }) };
+  assert.equal(await releverSiDu(a, port, "jeton"), false);
+  assert.equal(stock.get("releve_echec").essais, 1);
+  assert.equal(stock.get("releve_echec").sommeil, undefined);
+  assert.equal(conteneur.running, true);
 });
 
 test("des webhooks gardés pendant un gel empêchent le sommeil : l'alarme les rejoue", async () => {

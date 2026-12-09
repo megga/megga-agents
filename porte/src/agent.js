@@ -580,6 +580,11 @@ export class Conteneur extends DurableObject {
     return this.demarrage;
   }
 
+  /** Un réveil à froid est en cours : le démarrage du moment (pret) a lancé le conteneur, et n'a pas fini. */
+  get reveilEnCours() {
+    return Boolean(this.demarrage && this.reveil === this.demarrage);
+  }
+
   /**
    * Avant tout démarrage du conteneur (lancerConteneur, une restauration, une migration) : le sommeil d'avant ne vaut
    * plus pour ce qui va tourner. L'objet d'un client lève en plus « endormi » sur sa ligne d'état (AgentClient).
@@ -670,7 +675,9 @@ export class Conteneur extends DurableObject {
     // Le commit déployé (wrangler deploy --tag), quand l'image construite par Cloudflare ne le connaît pas.
     const revision = this.env.VERSION_PORTE?.tag;
     if (revision) env.MEGGA_REVISION = revision;
-    // Le seul passage de tout démarrage du service, relance comprise (demarrer) : le témoin du sommeil est levé ici.
+    // Le seul passage de tout démarrage du service, relance comprise (demarrer) : le réveil est marqué (reveilEnCours,
+    // qui retombe seul à la fin du démarrage), et le témoin du sommeil est levé ici.
+    this.reveil = this.demarrage;
     await this.leverSommeil();
     if (await this.recopie().active()) await this.demarrerRecopie(c, env);
     else {
@@ -1393,13 +1400,16 @@ class AgentClient extends Conteneur {
   async fetch(requete) {
     if (new URL(requete.url).pathname !== "/whatsapp" || requete.method !== "POST") {
       // L'API et le site : la porte ne vérifie que la forme de la clé (index.js, messageApi et messageSite), le conteneur
-      // juge la clé elle-même. Une clé refusée n'est donc pas une conversation et ne repousse pas le sommeil : sinon
-      // n'importe qui, avec une clé bien formée et inventée, garderait le conteneur d'un client allumé en continu.
-      // Un conteneur que cette requête réveille a sa veille tout de suite, comme par un webhook : le relevé et, sans
-      // conversation, le retour au sommeil n'attendent pas la passe du quart d'heure. La requête n'échoue jamais pour elle.
-      if (!this.ctx.container?.running) await this.veiller().catch(() => {});
+      // juge la clé elle-même. Une requête refusée n'est donc pas une conversation et ne repousse pas le sommeil : sinon
+      // n'importe qui, avec une clé bien formée et inventée, garderait le conteneur d'un client allumé en continu. Refusée :
+      // toute réponse en erreur (le noyau en rend aussi avant de juger la clé : 404, 503), sauf 429, qu'il ne rend qu'à
+      // une clé acceptée.
+      // Un conteneur que cette requête réveille (arrêté, ou en cours d'arrêt) a sa veille tout de suite, comme par un
+      // webhook : le relevé et, sans conversation, le retour au sommeil n'attendent pas la passe du quart d'heure. La
+      // requête n'échoue jamais pour elle.
+      if (!this.ctx.container?.running || this.arret) await this.veiller().catch(() => {});
       const reponse = await super.fetch(requete);
-      if (reponse.status !== 401 && reponse.status !== 403) await this.ctx.storage.put("activite_le", Date.now());
+      if (reponse.status < 400 || reponse.status === 429) await this.ctx.storage.put("activite_le", Date.now());
       return reponse;
     }
     // Un webhook de Meta, dont la porte a déjà vérifié la signature (index.js, webhook) : une conversation, qui garde le
@@ -1868,18 +1878,20 @@ class AgentClient extends Conteneur {
     }
     // Une requête est en train de réveiller le conteneur (une à deux minutes à froid, et son heure n'est notée qu'à la
     // réponse) : il n'est pas arrêté sous elle. La veille suit, et le rendort plus tard s'il n'y a pas eu de conversation.
-    if (this.demarrage) return false;
+    if (this.reveilEnCours) return false;
     const c = this.ctx.container;
     let arret = null;
     if (c?.running) {
       // Le dernier relevé d'abord : les chiffres du jour sont complets dans l'annuaire pendant le sommeil.
       await stock.delete("releve_le");
       await releverSiDu(this, c.getTcpPort(this.constructor.port), await this.jeton(), maintenant);
+      // Relu après les attentes du relevé : une conversation arrivée entre-temps, ou un réveil, et le conteneur reste.
+      if (this.reveilEnCours || maintenant - ((await stock.get("activite_le")) ?? 0) < SOMMEIL_MS) return false;
       arret = await this.arreterEnDouceur("sommeil");
       console.log(JSON.stringify({ evt: "sommeil", objet: this.ctx.id.toString(), doux: arret?.doux ?? null }));
       // L'arrêt est rangé tout de suite, sans attendre le quart d'heure : la ligne ne dit plus « démarré », et un arrêt de
-      // dernier recours y porte sa panne.
-      if (arret?.tournait) await stock.delete("releve_le");
+      // dernier recours (ou un conteneur tombé pendant le relevé) n'y est pas dit endormi.
+      await stock.delete("releve_le");
     }
     // Un redémarrage demandé (une configuration nouvelle) est fait dès que le conteneur a été arrêté : le prochain
     // démarrage la prend. Encore allumé au retour de l'arrêt (ni SIGTERM ni destroy() n'ont abouti), la demande reste, et
@@ -1896,7 +1908,7 @@ class AgentClient extends Conteneur {
     // témoin d'un sommeil doux il n'est pas rangé « endormi » (releves.js, signalerSommeil).
     await signalerSommeil(this, maintenant);
     // Encore allumé, il est rendormi à la veille suivante ; endormi, l'objet repasse plus tard, ou au rappel.
-    let suivante = maintenant + (c?.running ? VEILLE_MS : PASSE_SOMMEIL_MS);
+    let suivante = maintenant + (c?.running || this.reveilEnCours ? VEILLE_MS : PASSE_SOMMEIL_MS);
     if (rappel !== null) suivante = Math.min(suivante, Math.max(rappel, maintenant + 5000));
     // L'arrêt doux dure (les tours finis, puis SIGTERM) et la plateforme délivre les requêtes pendant ses attentes : une
     // alarme a pu être posée entre-temps, plus proche (un message gardé par fetch, verifierBientot). Le sommeil ne la
