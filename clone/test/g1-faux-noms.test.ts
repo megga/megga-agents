@@ -112,7 +112,8 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
       note: { type: "string" },
       periodes: { type: "array", items: { type: "string", enum: ["This Month", "Last Month"] } },
       filtre: { type: "object", properties: { periode: { type: "string", enum: ["Last Month"] } } },
-      facultatif: { anyOf: [{ type: "string", enum: ["Last Fiscal Year"] }, { type: "null" }] },
+      fin: { type: "string", enum: ["Last Fiscal Year", "Day"] },
+      mots: { type: "array", items: { type: "string", enum: ["Day", "Week"] } },
     },
   };
 
@@ -123,7 +124,7 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
       valeurs: ["This Month", "Last Month"],
     });
     expect(choixDe({ inconnu: "Last Month", date_macro: "Julie Martin" }, schema).valeurs).toEqual([]);
-    expect(choixDe({ facultatif: "Last Fiscal Year" }, schema).valeurs).toEqual(["Last Fiscal Year"]);
+    expect(choixDe({ fin: "Last Fiscal Year" }, schema).valeurs).toEqual(["Last Fiscal Year"]);
     // Un nom qu'un serveur a mis dans son énumération n'est jamais un choix : il reste à sa place, jugé comme avant.
     expect(choixDe({ contact: "Paul Durand", prenom: "Camille" }, schema).valeurs).toEqual([]);
   });
@@ -146,6 +147,9 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
         nomDeServeur: await f({ contact: "Paul Durand" }),
         nomDeServeurRecopie: await f({ contact: "Paul Durand", note: 'rdv avec "Paul Durand" demain' }),
         connu: await f({ prenom: "Camille" }),
+        exercice: await f({ fin: "Last Fiscal Year" }),
+        nomCoupe: await f({ mots: ["Doris", "Day"] }),
+        titreCoupe: await f({ mots: ["Mr", "Day"] }),
         secret: await f({ date_macro: "Last Month", start_date: "mot de passe Tournesol-8841-Brume" }),
         sansSchema: await filtre(m as unknown as VraiMagasin, texteArguments({ date_macro: "Last Month" })),
       };
@@ -161,6 +165,9 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
       nomDeServeur: "personnel",
       nomDeServeurRecopie: "personnel",
       connu: "personnel",
+      exercice: "libre",
+      nomCoupe: "personnel",
+      titreCoupe: "personnel",
       secret: "refus",
       sansSchema: "personnel",
     });

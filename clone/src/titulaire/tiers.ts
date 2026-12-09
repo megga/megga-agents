@@ -1044,8 +1044,8 @@ export function schemaVu(v: Record<string, unknown>): Record<string, unknown> {
  * masquerait avant Claude : le titulaire, ses personnes, un courriel, un téléphone, une adresse, un numéro, un lien, un nom
  * propre), ou « libre ». Les clés des arguments comptent comme leurs valeurs.
  * `choix` (G1, choixDe) : les arguments sans leurs valeurs de liste (`reste`), et ces valeurs (`valeurs`). Le reste est jugé
- * comme avant ; chaque valeur l'est seule, sans être prise pour un nom propre, et reste lue pour tout le reste (une valeur
- * connue du titulaire, un format). Le refus juge toujours le texte entier.
+ * comme avant ; le texte entier aussi, ces valeurs ne passant pas pour un nom propre ; chaque valeur seule enfin, lue pour
+ * tout le reste (une valeur connue du titulaire, un format). Le refus juge toujours le texte entier.
  */
 export async function filtre(m: Magasin, texte: string, choix?: { reste: string; valeurs: readonly string[] }): Promise<"refus" | "personnel" | "libre"> {
   // Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas.
@@ -1054,7 +1054,10 @@ export async function filtre(m: Magasin, texte: string, choix?: { reste: string;
   if (contientA(t) || contientSecret(t)) return "refus";
   const connus = await m.connus();
   if (pseudonymiser(choix ? sansCrochets(choix.reste) : t, nouvelleTable(), connus).masques > 0) return "personnel";
-  for (const v of choix?.valeurs ?? []) {
+  if (!choix) return "libre";
+  // Le texte entier aussi, ces valeurs seules exemptées : un nom coupé entre deux valeurs (« Doris », « Day ») reste un nom.
+  if (pseudonymiser(t, nouvelleTable(), connus, false, new Set(choix.valeurs.map(sansCrochets))).masques > 0) return "personnel";
+  for (const v of choix.valeurs) {
     const x = sansCrochets(v);
     if (pseudonymiser(x, nouvelleTable(), connus, false, new Set([x])).masques > 0) return "personnel";
   }
@@ -1075,8 +1078,8 @@ const MOTS_DE_LISTE = new Set([
 
 /**
  * Les valeurs des arguments prises dans une liste que le schéma de l'outil déclare à leur place même (G1), faites des seuls
- * MOTS_DE_LISTE : une chaîne qu'un `enum` de son nœud (ou d'une branche anyOf, oneOf) contient, au premier niveau, dans un
- * objet ou une liste déclarés. Rend
+ * MOTS_DE_LISTE : une chaîne qu'un `enum` de son nœud contient, au premier niveau, dans un objet ou une liste déclarés (les
+ * nœuds que lit horsDemande ; anyOf, oneOf et $ref sont ôtés du schéma gardé, schemaPropre). Rend
  * ces valeurs, et les arguments sans elles (chacune remplacée par null) : le reste est jugé sans elles, elles seules.
  */
 export function choixDe(e: Record<string, unknown>, schema: Record<string, unknown>): { reste: Record<string, unknown>; valeurs: string[] } {
@@ -1084,9 +1087,7 @@ export function choixDe(e: Record<string, unknown>, schema: Record<string, unkno
   const voir = (v: unknown, n: Noeud | undefined): unknown => {
     if (!n || v == null) return v;
     if (typeof v === "string") {
-      // L'énumération du nœud, ou d'une de ses branches (« anyOf » d'un champ facultatif) ; un « $ref » n'est pas suivi.
-      const liste = [n, ...(Array.isArray(n.anyOf) ? n.anyOf : []), ...(Array.isArray(n.oneOf) ? n.oneOf : [])].some((x) => Array.isArray(x?.enum) && x.enum.includes(v));
-      if (liste && /^[A-Za-z]+(?: [A-Za-z]+)*$/.test(v) && v.split(" ").every((x) => MOTS_DE_LISTE.has(x))) {
+      if (Array.isArray(n.enum) && n.enum.includes(v) && /^[A-Za-z]+(?: [A-Za-z]+)*$/.test(v) && v.split(" ").every((x) => MOTS_DE_LISTE.has(x))) {
         valeurs.push(v);
         return null;
       }
@@ -1113,7 +1114,7 @@ const mots = (t: string) =>
 /** Au-delà, des choix (oui ou non, une valeur d'une liste) pourraient faire passer une donnée bit par bit. */
 const CHOIX_MAX = 3;
 
-type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud; anyOf?: Noeud[]; oneOf?: Noeud[] };
+type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud };
 
 /**
  * Les arguments portent-ils un mot que le titulaire n'a pas écrit pour cette tâche ? Un outil tiers n'agit seul qu'avec ses
