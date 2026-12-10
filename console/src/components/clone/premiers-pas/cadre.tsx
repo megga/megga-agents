@@ -117,7 +117,7 @@ export function Carte({ scene, large = false, sansScene = false, retour, titre, 
             type="button"
             aria-label={TC.retour}
             onClick={retour}
-            className="absolute top-(--haut) left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-(--haut-t) max-[700px]:left-2"
+            className="absolute top-(--haut) left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink max-[700px]:top-(--haut-t) max-[700px]:left-2"
           >
             <IconeClone nom="chevronGauche" className="size-[18px]" />
           </button>
