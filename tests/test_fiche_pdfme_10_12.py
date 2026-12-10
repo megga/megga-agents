@@ -141,3 +141,104 @@ def test_l_arabe_passe_le_controle():
     """Noto Sans Arabic en repli : une description en arabe se pose et se retrouve (squelette des lettres)."""
     pdf = composer({**FICHE, "description": ["فيلا فاخرة مع إطلالة على البحيرة، ثلاث غرف نوم وحديقة كبيرة"]}, PHOTOS[:1])
     assert fiches.comparable("فيلا فاخرة مع إطلالة على البحيرة") in texte(pdf)
+
+
+# Une fiche où chaque texte court du contrôle se retrouve aussi ailleurs (le titre dit « piscine », la description dit
+# « 5 », « Piscine », « sauna », « Lac » et « 200 mètres ») : seul un contrôle dans l'ordre de pose voit qu'il manque.
+COMPLETE = {**FICHE,
+            "description": ["Le lac est à 200 mètres. Piscine, sauna et 5 chambres. Chambres 5. Lac : 200 mètres."] + PARAGRAPHES[:2],
+            "chiffres": [{"libelle": "Chambres", "valeur": "5"}, {"libelle": "Surface habitable", "valeur": "600 m²"}],
+            "details": [["Bus", "180 mètres"], ["Lac", "200 mètres"]],
+            "equipements": ["Piscine", "Sauna", "Pool house"]}
+
+
+@avec_service
+def test_le_controle_voit_une_case_un_equipement_ou_un_detail_court_qui_manque():
+    """Une fiche sans la case « Chambres 5 », sans les équipements « Piscine » et « Sauna », ou sans le détail « Lac :
+    200 mètres », contrôlée avec ce que la fiche complète doit montrer : refusée, et l'erreur cite ce qui manque."""
+    complet, attendus = service(COMPLETE, PHOTOS[:1])
+    fiches.controler(complet, attendus)
+    amputees = [
+        ({**COMPLETE, "chiffres": COMPLETE["chiffres"][1:]}, ["CHAMBRES 5"]),
+        ({**COMPLETE, "equipements": ["Pool house"]}, ["Piscine", "Sauna"]),
+        ({**COMPLETE, "details": COMPLETE["details"][:1]}, ["Lac 200 mètres"]),
+    ]
+    for fiche, manquants in amputees:
+        pdf, propre = service(fiche, PHOTOS[:1])
+        fiches.controler(pdf, propre)  # avec son propre bilan, elle passe
+        with pytest.raises(fiches.FicheRefusee) as e:
+            fiches.controler(pdf, attendus)
+        assert f"{len(manquants)} texte(s) absent(s)" in str(e.value), str(e.value)
+        for m in manquants:
+            assert f"« {m} »" in str(e.value), str(e.value)
+    # L'ancien contrôle (chaque texte n'importe où) les laissait passer : chacun se lit encore dans le PDF amputé.
+    tout = texte(service(amputees[1][0], PHOTOS[:1])[0])
+    assert all(fiches.comparable(t) in tout for t in ("5", "Piscine", "Sauna", "Lac", "200 mètres"))
+
+
+@avec_service
+def test_la_fiche_complete_d_anieres_passe_le_controle_en_marque_et_anonyme():
+    for version in ("marque", "anonyme"):
+        pdf = composer(version=version)
+        assert pdf.photos == 5
+
+
+@avec_service
+def test_accolades_et_expression_sortent_telles_quelles_en_temps_normal():
+    """pdfme évaluait les expressions entre accolades de tous les textes dès qu'un schéma était en lecture seule (les
+    pieds de page) : cette expression prenait plus de 10 secondes, verrou des fiches tenu. Elle sort telle quelle."""
+    import time
+
+    piege = "{Array(30000000).fill(1).map((x) => x * 2).length}"
+    fiche = {**FICHE, "titre": f"Villa {piege}", "description": [f"Une villa {piege} {{currentPage}}."] + PARAGRAPHES[:2],
+             "details": [["Lac", f"200 mètres {piege}"]]}
+    debut = time.perf_counter()
+    pdf = composer(fiche, PHOTOS[:2])  # contrôle avant envoi compris
+    assert time.perf_counter() - debut < 5
+    t = texte(pdf)
+    for attendu in (f"Villa {piege}", f"Une villa {piege} {{currentPage}}.", f"200 mètres {piege}"):
+        assert fiches.comparable(attendu) in t, attendu
+
+
+@avec_service
+def test_les_caracteres_invisibles_d_un_copier_coller_ne_font_plus_refuser_la_fiche():
+    invisibles = "​‌‍‎‏‪‫‬‭‮⁠⁡⁢⁣⁤﻿"
+    fiche = {**FICHE, "titre": f"﻿Villa{invisibles} avec vue", "description": [f"Une​ villa‪ lumineuse‬."],
+             "details": [["Lac‎", "200⁠ mètres"]], "equipements": ["Piscine‍", "Sauna"]}
+    t = texte(composer(fiche, PHOTOS[:1]))
+    assert fiches.comparable("Villa avec vue") in t and fiches.comparable("Une villa lumineuse.") in t
+
+
+@avec_service
+def test_l_arabe_avec_un_chiffre_et_une_parenthese_dit_qu_il_n_est_pas_pret():
+    with pytest.raises(fiches.FicheRefusee, match="la fiche ne sait pas encore composer l'arabe") as e:
+        composer({**FICHE, "description": ["فيلا فاخرة مع 5 غرف (كبيرة)"]}, PHOTOS[:1])
+    assert "mêle" not in str(e.value)
+
+
+def test_hors_de_l_ordre_garde_le_plus_de_textes_retrouves_dans_l_ordre():
+    paragraphe = "Le lac est à deux pas de la villa, au bout du jardin."
+    texte_pdf = fiches.comparable(f"ANIÈRES Villa CHAMBRES 4 {paragraphe} Chambres 5, piscine. Lac 200 mètres Sauna Pool house")
+    attendus = ["ANIÈRES", "Villa", "CHAMBRES 5", paragraphe, "Lac 200 mètres", "Piscine", "Sauna", "Pool house"]
+    # « CHAMBRES 5 » ne se lit qu'après le paragraphe, et « Piscine » qu'avant les détails : seuls eux manquent.
+    assert fiches.hors_de_l_ordre(attendus, texte_pdf) == ["CHAMBRES 5", "Piscine"]
+    assert fiches.hors_de_l_ordre(["a", "", "b"], "ab") == []
+
+
+@avec_service
+def test_la_jonction_traduction_anonyme_stricte_et_libelles_traduits_passe_le_controle(tmp_path):
+    """La fiche d'un PDF reçu, traduite en anglais (description et libellés), en version anonyme stricte ou de marque,
+    composée par le vrai service : les textes attendus sont ceux posés après ces étapes, et le contrôle passe."""
+    from test_fiche_pdf_10_12 import Traductrice
+
+    s = services(f"sqlite:///{tmp_path}/fsp.db", Traductrice())
+    s.medias.noter(GREG, "document", "DOC1", "application/pdf", "cologny.pdf")
+    s.medias.noter(GREG, "image", "IMG1", "image/jpeg")
+    o = {f.__name__: f for f in fiches_outils(s)}
+    for version, langue in (("anonyme", "en"), ("marque", "en"), ("anonyme", "fr")):
+        r = run(o["fiche_pdf"](version, langue, Tour(GREG, "t1"), medias=[2], pdf=1, titre="Exceptional property in Cologny"))
+        assert "Fiche PDF envoyée" in r, (version, langue, r)
+    assert len(s.exp.deposes) == 3
+    anglais = texte(s.exp.deposes[0][0])
+    for t in ("In English:", "LIVING AREA 650 m²", "Year built 2012", "EN Répartition par étage"):
+        assert fiches.comparable(t) in anglais, t

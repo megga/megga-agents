@@ -7,7 +7,8 @@ Config.gestion.fiche.
 
 Contrôle avant envoi (10.12.2026) : le PDF composé est relu ici, avec pypdf, une autre bibliothèque que celle qui l'a
 écrit, et chaque texte que la fiche doit montrer (le service les tire des données, pas de la mise en page) doit s'y
-retrouver, avec autant d'images que de photos posées. Sinon la fiche ne part pas, et l'agent sait ce qui manque.
+retrouver, dans l'ordre où la fiche les pose, avec autant d'images que de photos posées. Sinon la fiche ne part pas,
+et l'agent sait ce qui manque.
 
 Les photos d'une plaquette PDF reçue sortent par photos_pdf.py (pypdf et Pillow) depuis le 06.12.2026.
 """
@@ -36,6 +37,16 @@ LIBELLES = {
     "fr": {"surface": "Surface habitable", "chambres": "Chambres", "sdb": "Salles de bains", "pieces": "Pièces", "terrain": "Surface du terrain", "sur": "Prix sur demande"},
     "en": {"surface": "Living area", "chambres": "Bedrooms", "sdb": "Bathrooms", "pieces": "Rooms", "terrain": "Land area", "sur": "Price on request"},
 }
+
+
+class FicheRefusee(ValueError):
+    """Une fiche qui ne part pas et ne partirait pas mieux à un nouvel essai : le contrôle du PDF a échoué, elle ne
+    tient pas, sa version anonyme garde des coordonnées, ou elle est trop lourde. `raison` dit ce qui la bloque, sans
+    consigne à l'agent."""
+
+    def __init__(self, message: str, raison: str):
+        super().__init__(message)
+        self.raison = raison
 
 
 class Fiche(bytes):
@@ -115,6 +126,50 @@ def _images_dessinees(page, reader: PdfReader) -> int:
     return compter(contenu, page.get("/Resources"), 0) if contenu is not None else 0
 
 
+def hors_de_l_ordre(attendus: list, tout: str) -> list:
+    """Les textes attendus que `tout` (le texte du PDF, comparable) n'a pas dans l'ordre où la fiche les pose. Un texte
+    court (« Piscine », une case « CHAMBRES 5 ») ne compte donc pas s'il ne se lit qu'ailleurs dans la fiche. Chaque
+    texte se cherche à toutes ses places, et l'on garde les textes retrouvés dans l'ordre qui couvrent le plus de
+    caractères : un texte qui manque n'en fait pas manquer d'autres, même s'il se lit plus loin (dans la description),
+    et entre un long paragraphe et un texte court, c'est le court qui est dit manquer."""
+    n = len(tout) + 1
+    # Un arbre de Fenwick sur les positions de fin : le meilleur (caractères couverts, état) qui finit avant une position.
+    arbre = [(0, -1)] * (n + 1)
+    etats: list[tuple[int, int]] = []  # (indice du texte, état précédent)
+
+    def meilleur(pos: int) -> tuple[int, int]:
+        m, pos = (0, -1), pos + 1
+        while pos > 0:
+            m = max(m, arbre[pos])
+            pos -= pos & -pos
+        return m
+
+    def noter(pos: int, valeur: tuple[int, int]) -> None:
+        pos += 1
+        while pos <= n:
+            arbre[pos] = max(arbre[pos], valeur)
+            pos += pos & -pos
+
+    for k, a in enumerate(attendus):
+        c = comparable(a)
+        if not c:
+            continue
+        nouveaux, i = [], tout.find(c)
+        while i >= 0 and len(nouveaux) < 200:
+            poids, avant = meilleur(i)
+            nouveaux.append((i + len(c), poids + len(c), avant))
+            i = tout.find(c, i + 1)
+        # Notés après coup : un texte ne s'enchaîne pas avec lui-même.
+        for fin, poids, avant in nouveaux:
+            etats.append((k, avant))
+            noter(fin, (poids, len(etats) - 1))
+    retrouves, e = set(), meilleur(n - 1)[1]
+    while e >= 0:
+        retrouves.add(etats[e][0])
+        e = etats[e][1]
+    return [a for k, a in enumerate(attendus) if comparable(a) and k not in retrouves]
+
+
 def controler(pdf: bytes, bilan: dict) -> None:
     """Le contrôle avant envoi : chaque texte attendu se retrouve dans le texte du PDF, et le PDF dessine autant
     d'images que de photos posées. Sinon une ValueError qui dit ce qui manque : la fiche ne part pas."""
@@ -138,8 +193,7 @@ def controler(pdf: bytes, bilan: dict) -> None:
         manquants += [f"pied de la page {i + 1} : {p}" for p in reste]
         textes.append(t)
         dessinees += _images_dessinees(page, lecteur)
-    tout = "".join(textes)
-    manquants += [a for a in attendus if comparable(a) and comparable(a) not in tout]
+    manquants += hors_de_l_ordre(attendus, "".join(textes))
     raisons = []
     if manquants:
         raisons.append(f"{len(manquants)} texte(s) absent(s) du PDF : " + " ; ".join(f"« {court(a, 60)} »" for a in manquants[:5])
@@ -147,8 +201,8 @@ def controler(pdf: bytes, bilan: dict) -> None:
     if dessinees != images:
         raisons.append(f"{dessinees} image(s) dans le PDF pour {images} photo(s) posée(s)")
     if raisons:
-        raise ValueError("la fiche n'est pas envoyée, le contrôle du PDF a échoué : " + " ; ".join(raisons)
-                         + ". Dis-le au courtier, sans renvoyer la fiche.")
+        raison = "le contrôle du PDF a échoué : " + " ; ".join(raisons)
+        raise FicheRefusee(f"la fiche n'est pas envoyée, {raison}. Dis-le au courtier, sans renvoyer la fiche.", raison)
 
 
 async def _ecrire(p, debut: bytes, photos: list[bytes]) -> None:
@@ -189,7 +243,8 @@ async def composer(fiche: dict, photos: list[bytes], modele: str, version: str =
     texte = erreur.decode(errors="replace")
     if p.returncode != 0 and "fiche intenable : " in texte:
         # Ce qui ne peut pas tenir sans rien couper : dit à l'agent, qui corrige ou le dit au courtier.
-        raise ValueError("la fiche n'est pas composée : " + texte.split("fiche intenable : ", 1)[1][:500])
+        raison = texte.split("fiche intenable : ", 1)[1][:500]
+        raise FicheRefusee("la fiche n'est pas composée : " + raison, raison)
     if p.returncode != 0 or not sortie.startswith(b"%PDF"):
         raise RuntimeError(f"fiche non composée : {texte[:200]}")
     pdf = Fiche(sortie)
@@ -201,8 +256,8 @@ async def composer(fiche: dict, photos: list[bytes], modele: str, version: str =
 def envoyable(pdf: bytes) -> bytes:
     """Le PDF, s'il tient dans un document WhatsApp ; sinon une erreur claire pour l'agent, avant tout dépôt chez Meta."""
     if len(pdf) > DOCUMENT_MAX:
-        raise ValueError(f"la fiche fait {len(pdf) // 1_000_000} Mo, plus que les {DOCUMENT_MAX // 1_000_000} Mo d'un document "
-                         "WhatsApp : elle ne part pas. Propose-la avec moins de photos (photos_max)")
+        raison = f"la fiche fait {len(pdf) // 1_000_000} Mo, plus que les {DOCUMENT_MAX // 1_000_000} Mo d'un document WhatsApp"
+        raise FicheRefusee(f"{raison} : elle ne part pas. Propose-la avec moins de photos (photos_max)", raison)
     return pdf
 
 
@@ -516,8 +571,8 @@ def verifier_anonyme(textes: dict, noms: list[str]) -> None:
         if trouve:
             nom, corrige = _CHAMPS_ANONYMES[champ]
             quoi = ", ".join(dict.fromkeys(f"{genre} (« {court(extrait, 60)} »)" for genre, extrait in trouve[:3]))
-            raise ValueError(f"la fiche anonyme ne part pas : {nom} contient {quoi}. Passe {champ} {corrige}, sans ces "
-                             "coordonnées ni ce nom")
+            raise FicheRefusee(f"la fiche anonyme ne part pas : {nom} contient {quoi}. Passe {champ} {corrige}, sans ces "
+                               "coordonnées ni ce nom", f"la fiche anonyme ne part pas : {nom} contient {quoi}")
 
 
 _CHAMPS_ANONYMES = {"description": ("la description", "corrigée"), "titre": ("le titre", "corrigé"),

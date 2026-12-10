@@ -572,7 +572,8 @@ def test_une_fiche_en_anglais_traduit_la_description_et_les_libelles(tmp_path, m
     d = details(f)
     assert d["Property type"] == "villa" and d["Year built"] == "2012" and d["Usable area"] == "800 m²"
     assert d["Distance to the lake"] == "300 m" and d["EN Répartition par étage"].startswith("rez")
-    assert f["chiffres"][0] == {"libelle": "Living area", "valeur": "650 m²"} and d["Land area"] == "3,200 m²"
+    assert f["chiffres"][0] == {"libelle": "Living area", "valeur": "650 m²"}
+    assert {"libelle": "Land area", "valeur": "3,200 m²"} in f["chiffres"] and "Land area" not in d  # une case depuis pdfme
     assert t.appels == []  # la rédactrice ne réécrit rien
 
 

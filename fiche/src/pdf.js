@@ -79,8 +79,16 @@ export function typeImage(o) {
 /** Une erreur de composition, à dire telle quelle à l'agent : rien n'est composé. */
 export class FicheIntenable extends Error {}
 
-// Une espace insécable, fine, une tabulation ou un retour à la ligne : une espace, comme avant.
-const nettoyer = (t) => String(t ?? "").replace(/[   \t\r\n]+/g, " ").trim();
+// Une espace insécable, fine, une tabulation ou un retour à la ligne : une espace, comme avant. Les caractères
+// invisibles d'un copier-coller (WhatsApp en laisse) sont retirés : espace sans chasse, marques et enchâssements de
+// direction, joint de mots, opérateurs invisibles, indicateur d'ordre des octets. Les polices latines de la fiche ne
+// les ont pas : un texte latin qui en portait un était refusé à tort. Les liants (ZWNJ, ZWJ) restent dans un texte
+// arabe, dont ils règlent la forme des lettres (Noto Sans Arabic les a), et sont retirés ailleurs.
+const INVISIBLES = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
+const nettoyer = (t) => {
+  const s = String(t ?? "").replace(INVISIBLES, "");
+  return (EN_ARABE.test(s) ? s : s.replace(/[\u200c\u200d]/g, "")).replace(/[   \t\r\n]+/g, " ").trim();
+};
 
 // Un bloc : des éléments posés ensemble, que la mise en page ne sépare jamais (une ligne des détails et son filet, une
 // rangée d'équipements, les coordonnées). Chaque élément est rendu par le greffon pdfme de son type.
@@ -98,15 +106,18 @@ const bloc = {
 const GREFFONS = { text, image, rectangle, svg, bloc };
 
 /**
- * Les textes que la fiche doit montrer, tirés des données (et non de la mise en page) : le contrôle avant envoi
- * (packs/immobilier/fiche.py) les cherche un par un dans le texte du PDF produit. `fiche` est déjà sans prix si
- * la fiche l'est.
+ * Les textes que la fiche doit montrer, tirés des données (et non de la mise en page), dans l'ordre où la fiche les
+ * pose : le contrôle avant envoi (packs/immobilier/fiche.py) les cherche l'un après l'autre dans le texte du PDF
+ * produit, chacun après le précédent. Une case de la couverture et une ligne des détails s'y cherchent libellé et
+ * valeur ensemble (« CHAMBRES 5 », « Lac 200 mètres ») : un texte court seul se trouverait presque toujours ailleurs.
+ * `fiche` est déjà sans prix si la fiche l'est.
  */
 export function textesAttendus(fiche, { marque, nomMarque = "" }) {
   const capitales = (t) => nettoyer(t).toLocaleUpperCase(fiche.langue === "en" ? "en" : "fr");
   const mots = MOTS[fiche.langue === "en" ? "en" : "fr"];
-  const a = [fiche.titre, capitales(fiche.adresse), capitales(fiche.confidentiel), fiche.prix];
-  for (const c of fiche.chiffres || []) a.push(capitales(c.libelle), c.valeur);
+  const a = [capitales(fiche.adresse), capitales(fiche.confidentiel), fiche.titre];
+  for (const c of fiche.chiffres || []) a.push(`${capitales(c.libelle)} ${nettoyer(c.valeur)}`);
+  a.push(fiche.prix);
   const { accroche, blocs } = texteCourant(fiche);
   if (accroche) a.push(accroche);
   for (const b of blocs) {
@@ -114,8 +125,8 @@ export function textesAttendus(fiche, { marque, nomMarque = "" }) {
     else if (b[0] === "titre") a.push(b[1]);
     else if (b[0] === "liste") a.push(...b[1]);
   }
-  for (const [l, v] of fiche.details || []) a.push(l, v);
-  if ((fiche.equipements || []).length) a.push(capitales(mots.equipements), ...fiche.equipements);
+  for (const [l, v] of fiche.details || []) a.push(`${nettoyer(l)} ${nettoyer(v)}`);
+  if ((fiche.equipements || []).map(nettoyer).some(Boolean)) a.push(capitales(mots.equipements), ...fiche.equipements);
   const c = fiche.contact;
   if (marque && c) a.push(capitales(mots.contact), c.nom, c.fonction, c.email, c.telephone && `${mots.tel} ${c.telephone}`, c.site);
   return a.map(nettoyer).filter(Boolean);
@@ -172,7 +183,9 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     if (trouvee) return trouvee;
     const sans = car.filter((c) => !CHAINES[voulue].some((n) => kit[n].hasGlyphForCodePoint(c.codePointAt(0))));
     if (sans.length) throw new FicheIntenable(`« ${sans.join(" ")} » ne s'imprime avec aucune police de la fiche (dans « ${t.slice(0, 60)} ») : retire-le ou remplace-le`);
-    throw new FicheIntenable(`« ${t.slice(0, 60)} » mêle l'arabe et l'alphabet latin, qu'aucune police de la fiche n'a ensemble : écris-le dans une seule écriture`);
+    // Noto Sans Arabic n'a ni l'alphabet latin, ni les chiffres latins, ni ( ) / % + ² ? ; ' ’ " : l'arabe n'est pas prêt.
+    if (EN_ARABE.test(t)) throw new FicheIntenable(`la fiche ne sait pas encore composer l'arabe avec des chiffres latins, de la ponctuation ou l'alphabet latin (dans « ${t.slice(0, 60)} ») : propose-la en français ou en anglais`);
+    throw new FicheIntenable(`« ${t.slice(0, 60)} » mêle des écritures qu'aucune police de la fiche n'a ensemble : écris-le dans une seule écriture`);
   };
   const ascent = (n) => kit[n].ascent / kit[n].unitsPerEm;
 
@@ -462,48 +475,56 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     })));
   }
 
-  // ── Pieds de page, hors couverture ────────────────────────
-  // Le numéro de la page dans la fiche entière (« 02 ») et, en version de marque, la marque. Dans un document,
-  // `decalage` : ce qui s'ajoute au numéro de sa page ; `couverte` : 1 si sa première page est la couverture.
-  const pieds = [
-    pied("{currentPage > couverte ? String(currentPage + decalage).padStart(2, '0') : ''}", "right"),
-    ...(marque && nomMarque ? [pied("{currentPage > couverte ? marqueNom : ''}", "left", 6, 1.6)] : []),
-  ];
-  function pied(contenu, alignement, taille = 6.5, espace = 0) {
-    const nom = police(nomMarque.toUpperCase() + "0123456789", "moyen");
-    return {
-      name: `pied${numero++}`, type: "text", readOnly: true, content: contenu, fontName: nom,
-      position: { x: mm(M), y: mm(H - 30 - ascent(nom) * taille) }, width: mm(W - 2 * M), height: mm(taille * 1.2),
-      fontSize: taille, lineHeight: 1, characterSpacing: espace, fontColor: GRIS, alignment: alignement, verticalAlignment: "top",
-    };
-  }
-
   // ── La composition ────────────────────────────────────────
-  const composer = async (schemas, padding, decalage, couverte) => {
-    const inputs = { decalage, couverte, marqueNom: nomMarque.toUpperCase() };
+  // Aucun schéma n'a d'expression ni n'est en lecture seule : pdfme ne passe alors aucun texte dans son évaluateur
+  // d'expressions (resolveReadOnlyContent, @pdfme/common), et une description reçue avec des accolades sort telle
+  // quelle (relecture du 10.12.2026 : une expression coûteuse y faisait calculer le service).
+  const composer = async (schemas, padding) => {
+    const inputs = {};
     const sansValeurs = (s) => {
       const { valeur, ...reste } = s;
       if (valeur !== undefined) inputs[s.name] = valeur;
       return reste;
     };
-    const template = {
-      basePdf: { width: mm(W), height: mm(H), padding: padding.map(mm), staticSchema: pieds },
-      schemas: schemas.map((p) => p.map(sansValeurs)),
-    };
+    const template = { basePdf: { width: mm(W), height: mm(H), padding: padding.map(mm) }, schemas: schemas.map((p) => p.map(sansValeurs)) };
     const octets = await generate({ template, inputs: [inputs], plugins: GREFFONS, options });
     return PDFDocument.load(octets);
   };
   for (const p of [couverture, ...pages, ...photosPages]) tracer(p);
-  // Le texte d'abord : le nombre de ses pages numérote les photos.
-  const flux = pages.length ? await composer(pages, [margeHaute, M, BAS, M], 1, 0) : null;
-  const nFlux = flux ? flux.getPageCount() : 0;
-  const fixe = await composer([couverture, ...photosPages], [0, 0, 0, 0], nFlux, 1);
+  const flux = pages.length ? await composer(pages, [margeHaute, M, BAS, M]) : null;
+  const fixe = await composer([couverture, ...photosPages], [0, 0, 0, 0]);
   // Une fiche : la couverture, le texte, les photos.
   const pdf = await PDFDocument.create({ updateMetadata: false });
   const prendre = async (doc, indices) => (await pdf.copyPages(doc, indices)).forEach((p) => pdf.addPage(p));
   await prendre(fixe, [0]);
   if (flux) await prendre(flux, flux.getPageIndices());
   await prendre(fixe, fixe.getPageIndices().slice(1));
+
+  // ── Pieds de page, hors couverture ────────────────────────
+  // Le numéro de la page dans la fiche entière (« 02 ») et, en version de marque, la marque : posés en texte simple,
+  // une page de pieds par page de la fiche, composée par pdfme, puis dessinée au début de la page (le contrôle avant
+  // envoi lit les pieds avant le texte).
+  const pieds = pdf.getPages().map((_, i) => (i ? [String(i + 1).padStart(2, "0"), ...(marque && nomMarque ? [nomMarque.toUpperCase()] : [])] : []));
+  if (pieds.length > 1) {
+    const nomPied = police(nomMarque.toUpperCase() + "0123456789", "moyen");
+    const pied = (valeur, alignement, taille = 6.5, espace = 0) => ({
+      name: `pied${numero++}`, type: "text", valeur, fontName: nomPied,
+      position: { x: mm(M), y: mm(H - 30 - ascent(nomPied) * taille) }, width: mm(W - 2 * M), height: mm(taille * 1.2),
+      fontSize: taille, lineHeight: 1, characterSpacing: espace, fontColor: GRIS, alignment: alignement, verticalAlignment: "top",
+    });
+    const feuilles = pieds.slice(1).map(([n, m]) => [pied(n, "right"), ...(m ? [pied(m, "left", 6, 1.6)] : [])]);
+    const doc = await composer(feuilles, [0, 0, 0, 0]);
+    const formes = await pdf.embedPdf(doc, doc.getPageIndices());
+    for (const [k, forme] of formes.entries()) {
+      const page = pdf.getPage(k + 1);
+      page.drawPage(forme, { x: 0, y: 0 });
+      // Le flux qui dessine les pieds passe en tête de la page.
+      const contenus = page.node.Contents();
+      const dernier = contenus.get(contenus.size() - 1);
+      contenus.remove(contenus.size() - 1);
+      contenus.insert(0, dernier);
+    }
+  }
   // Les métadonnées aussi : une fiche anonyme ne doit rien dire de l'agence.
   pdf.setTitle(nettoyer(fiche.titre));
   pdf.setProducer("");
@@ -514,7 +535,7 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     bilan.photos = images.length;
     bilan.images = images.length;
     bilan.attendus = textesAttendus(fiche, { marque, nomMarque });
-    bilan.pieds = pdf.getPages().map((_, i) => (i ? [String(i + 1).padStart(2, "0"), ...(marque && nomMarque ? [nomMarque.toUpperCase()] : [])] : []));
+    bilan.pieds = pieds;
   }
   return pdf.save();
 }

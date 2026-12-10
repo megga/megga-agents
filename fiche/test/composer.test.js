@@ -64,7 +64,7 @@ test("plus de quatre chiffres : tous sur la couverture, en rangées", async () =
   for (const c of chiffres) {
     assert.ok(trace.includes(c.libelle.toUpperCase()), c.libelle);
     assert.ok(trace.includes(c.valeur), c.valeur);
-    assert.ok(bilan.attendus.includes(c.valeur));
+    assert.ok(bilan.attendus.includes(`${c.libelle.toUpperCase()} ${c.valeur}`));
   }
   // Tout sur la couverture : le texte commence à la page 2, les détails n'ont pas pris les chiffres.
   assert.ok(trace.indexOf("1005") < trace.indexOf("Face au lac, une villa lumineuse."));
@@ -125,5 +125,51 @@ test("le latin étendu reste en Poppins et en Instrument Serif, sans police de r
 test("les textes attendus suivent la version : rien du contact ni du prix dans la fiche partenaire", () => {
   const a = textesAttendus({ ...FICHE, prix: "" }, { marque: false });
   assert.ok(!a.includes("Agent") && !a.includes("CHF 9’500’000"));
-  assert.ok(a.includes("Une villa.") && a.includes("Piscine") && a.includes("Rez"));
+  assert.ok(a.includes("Une villa.") && a.includes("Piscine") && a.includes("Étage Rez") && a.includes("CHAMBRES 5"));
+});
+
+test("les textes attendus suivent l'ordre de pose : adresse, titre, cases, prix, texte, détails, équipements, contact", async () => {
+  const trace = [];
+  const bilan = {};
+  await composerFiche(FICHE, [], { version: "marque", ressources, trace, bilan, marque: "Agence Exemple" });
+  // Chaque texte attendu se retrouve dans ce qui est posé (la trace), dans le même ordre ; une case et une ligne des
+  // détails y sont deux ou trois textes qui se suivent.
+  const pose = trace.join("\u0000");
+  const morceaux = { "CHAMBRES 5": ["CHAMBRES", "5"], "SURFACE HABITABLE 420 m²": ["SURFACE HABITABLE", "420", "m²"], "Étage Rez": ["Étage", "Rez"] };
+  let curseur = 0;
+  for (const a of bilan.attendus) {
+    const i = pose.indexOf((morceaux[a] || [a]).join("\u0000"), curseur);
+    assert.ok(i >= 0, a);
+    curseur = i + 1;
+  }
+});
+
+test("des accolades et une expression dans les textes sortent telles quelles, en temps normal", async () => {
+  // pdfme évalue les expressions entre accolades dès qu'un schéma est en lecture seule (les pieds de page l'étaient
+  // jusqu'au 10.12.2026) : cette expression y prenait plus de 10 secondes. Aucun schéma de la fiche ne l'est plus.
+  const piege = "{Array(30000000).fill(1).map((x) => x * 2).length}";
+  const fiche = { ...FICHE, titre: `Villa ${piege}`, description: [`Une villa ${piege} {currentPage} {totalPages}.`], details: [["Lac", `200 mètres ${piege}`]] };
+  const debut = performance.now();
+  const { trace, bilan } = await pdfDe(fiche, [], { version: "marque", marque: "Agence {1+1}" });
+  const duree = performance.now() - debut;
+  assert.ok(duree < 3000, `${Math.round(duree)} ms`);
+  for (const t of [`Villa ${piege}`, `Une villa ${piege} {currentPage} {totalPages}.`, `200 mètres ${piege}`]) assert.ok(trace.includes(t), t);
+  // Les pieds aussi : la marque y est posée en texte simple.
+  assert.ok(bilan.pieds.length > 1 && bilan.pieds.slice(1).every((p) => p[1] === "AGENCE {1+1}"));
+});
+
+test("les caractères invisibles d'un copier-coller sont retirés, les liants gardés dans l'arabe", async () => {
+  const invisibles = "​‌‍‎‏‪‫‬‭‮⁠⁡⁢⁣⁤﻿";
+  const fiche = { ...FICHE, titre: `﻿Villa${invisibles} avec vue`, description: ["Une​ villa‪ lumineuse‬."], details: [["Lac‎", "200⁠ mètres"]], equipements: ["Piscine‍"] };
+  const { trace, bilan } = await pdfDe(fiche);
+  for (const t of ["Villa avec vue", "Une villa lumineuse.", "Lac", "200 mètres", "Piscine"]) assert.ok(trace.includes(t), t);
+  assert.ok(bilan.attendus.includes("Villa avec vue") && bilan.attendus.includes("Lac 200 mètres"));
+  const arabe = "فيلا‌فاخرة";
+  const { trace: t2 } = await pdfDe({ ...FICHE, description: [arabe + "‏"] });
+  assert.ok(t2.includes(arabe));
+});
+
+test("un texte arabe avec un chiffre et une parenthèse : l'arabe n'est pas prêt, et c'est dit", async () => {
+  await assert.rejects(pdfDe({ ...FICHE, description: ["فيلا فاخرة مع 5 غرف (كبيرة)"] }),
+    (e) => e instanceof FicheIntenable && /ne sait pas encore composer l'arabe/.test(e.message) && !/mêle/.test(e.message));
 });

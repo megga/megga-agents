@@ -531,6 +531,11 @@ class Reseau:
                     f"Pour la référence {x['reference']}, {nom} {part} dès son prochain message (pas de message de sa part depuis 24 heures).")
         except Exception as e:
             await asyncio.to_thread(s.reseau.terminer, ident, rang, "liberer")
+            if isinstance(e, fiches.FicheRefusee):
+                # Refusée à chaque essai (contrôle du PDF, fiche intenable, trop lourde) : pas d'invitation à réessayer.
+                raison = court(e.raison, 300)
+                return ("echec", f"L'envoi à {d['nom']} n'a pas pu partir ({raison}).",
+                        f"L'envoi de la référence {x['reference']} n'a pas pu partir ({raison}).")
             raison = court(str(e), 120)
             return ("echec", f"L'envoi à {d['nom']} n'a pas pu partir ({raison}). Touche de nouveau ton choix pour réessayer.",
                     f"L'envoi de la référence {x['reference']} n'a pas pu partir ({raison}) : dis-moi si je réessaie.")
