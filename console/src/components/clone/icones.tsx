@@ -34,7 +34,6 @@ export type NomIconeClone =
   | "trombone"
   | "retirer"
   | "calendrier"
-  | "angleDroite"
   | "valide"
   | "echec"
   | "image";
@@ -227,12 +226,6 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       fill={C}
     />
   ),
-  angleDroite: (
-    <path
-      d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"
-      fill={C}
-    />
-  ),
   valide: (
     <path
       d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"
@@ -263,7 +256,6 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   trombone: "-96 -64 640 640",
   retirer: "-128 -64 640 640",
   calendrier: "-96 -64 640 640",
-  angleDroite: "-160 -64 640 640",
   valide: "-96 -64 640 640",
   portrait: "-96 -64 640 640",
   echec: "-64 -64 640 640",

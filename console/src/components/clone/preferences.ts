@@ -83,11 +83,17 @@ export function useSombreEffectif(): boolean {
   return theme === "sombre" || (theme === "systeme" && appareil);
 }
 
+/**
+ * Les envois au compte se suivent : le raccourci de la barre rend deux bascules faciles, et deux POST partis ensemble
+ * peuvent être traités en désordre, laissant le compte (donc les e-mails) sur l'autre thème que l'appareil.
+ */
+let file: Promise<unknown> = Promise.resolve();
+
 /** Le thème : clair par défaut (Julien, 29.11.2026), sombre Graphite, ou celui de l'appareil. */
 export function changerTheme(t: Theme) {
   ecrire("clone-theme", t);
   document.documentElement.setAttribute("data-theme-clone", t);
-  void direAuCompte(t);
+  file = file.then(() => direAuCompte(t)).catch(() => undefined);
 }
 
 /**

@@ -153,7 +153,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
       >
         <span className={NOM}>{nom}</span>
         <span className={VALEUR}>{valeur}</span>
-        <IconeClone nom="angleDroite" className="size-3.5 text-c-texte-3" />
+        <IconeClone nom="chevronDroite" className="size-3.5 text-c-texte-3" />
       </button>
     ) : (
       <div className={LIGNE}>

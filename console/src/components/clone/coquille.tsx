@@ -253,7 +253,7 @@ function LienClone({ conversation, liste, nom, fermerListe }: { conversation: bo
       href="/clone"
       aria-current={conversation ? "page" : undefined}
       onClick={fermerListe}
-      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
     >
       <VisageClone className="size-9 group-data-repliee/barre:size-10" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
@@ -269,6 +269,13 @@ function LienClone({ conversation, liste, nom, fermerListe }: { conversation: bo
  * se pose par-dessus la carte du titulaire, comme la toile, pour que la rangée n'ait qu'une ligne ; le survol de l'un
  * éclaire l'autre. Les Réglages gardent les trois choix, « Système » compris, que ce raccourci ne sait pas dire : quand
  * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
+ *
+ * Deux écarts voulus à la planche, qui casse ici une règle de la console. Son `outline:none` n'est pas repris : l'anneau
+ * de focus de l'application (globals.css, l'encre dans le logiciel) reste, et `html.souris` le retire déjà au clic, donc
+ * l'intention de la planche tient sans rendre le clavier aveugle ; son fond au focus reste en appoint. Et le prénom
+ * s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi) : la planche le laisse passer dessous, où un clic sur ce qui
+ * ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont l'exacte largeur du recouvrement,
+ * la même à toute largeur de barre (le disque est à 41 px du bord droit, le prénom s'arrête à 48).
  */
 function BoutonTheme() {
   const sombre = useSombreEffectif();
@@ -277,7 +284,7 @@ function BoutonTheme() {
       type="button"
       onClick={() => changerTheme(sombre ? "clair" : "sombre")}
       aria-label={sombre ? TC.themeVersClair : TC.themeVersSombre}
-      className="theme-clone absolute top-1/2 right-[41px] -mt-[18px] grid size-8 place-items-center rounded-full text-c-texte-3 outline-none transition-colors duration-150 hover:bg-c-trait hover:text-c-texte focus-visible:bg-c-trait focus-visible:text-c-texte motion-reduce:transition-none group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:grid"
+      className="theme-clone absolute top-1/2 right-[41px] -mt-[18px] grid size-8 place-items-center rounded-full text-c-texte-3 transition-colors duration-150 ease-[ease] [-webkit-tap-highlight-color:transparent] hover:bg-c-trait hover:text-c-texte focus-visible:bg-c-trait focus-visible:text-c-texte motion-reduce:transition-none group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:grid"
     >
       <IconeClone nom="theme" className={`size-[18px] ${sombre ? "-scale-x-100" : ""}`} />
     </button>
@@ -376,12 +383,12 @@ export function CarteMoi({ prenom }: { prenom: string }) {
   return (
     <>
       <span className="grid size-[34px] flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-[600] text-c-fond">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
-      <span className="min-w-0 flex-1 truncate text-left group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
+      <span className="min-w-0 flex-1 truncate pr-[25px] text-left group-data-repliee/barre:hidden group-data-repliee/barre:pr-0 @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
       <IconeClone nom="reglages" className="ml-auto size-[18px] text-c-texte-3 group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:block" />
     </>
   );
 }
 
-/** Les classes du titulaire en bas de la barre, en lien ou en bouton. */
+/** Les classes du titulaire en bas de la barre (la toile, .b-moi). */
 export const MOI =
   "flex w-full items-center gap-2.5 rounded-[14px] border-0 bg-transparent px-2.5 py-2 text-[14.5px] font-[600] text-c-texte no-underline hover:bg-c-eleve aria-expanded:bg-c-champ group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";
