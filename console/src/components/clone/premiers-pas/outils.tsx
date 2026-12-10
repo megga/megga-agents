@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icone } from "@/components/admin/icones";
 import { IconeClone } from "@/components/clone/icones";
-import { BOUTON, BOUTON2, CHAMP } from "@/components/clone/entree-styles";
+import { BOUTON, BOUTON2, CHAMP, CONTOUR } from "@/components/clone/entree-styles";
 import { chercher, type Corvee, FAMILLES, LIMITES, milliers, pourVous } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Boutons, Carte } from "./cadre";
@@ -121,7 +121,7 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
     <Carte scene={scene} large retour={retour} titre={P.outilsTitre}>
       <div className="relative">
         <label htmlFor="premiers-pas-outil" className="sr-only">{P.chercherOutil}</label>
-        <Icone nom="chercher" className="pointer-events-none absolute top-3 left-3.5 size-[22px] text-ink" />
+        <Icone nom="chercher" className="pointer-events-none absolute top-3.5 left-4 size-[18px] text-ink" />
         <input
           id="premiers-pas-outil"
           type="search"
@@ -182,7 +182,7 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
               {TC.souci}
               <button
                 type="button"
-                className={BOUTON2}
+                className={`${BOUTON2} ${CONTOUR}`}
                 onClick={() => {
                   setSouci(false);
                   setEssai((n) => n + 1);
@@ -204,9 +204,9 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
             </span>
           )
         }
-        avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}
+        avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={passer}>{TC.passer}</button>}
       >
-        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
       </Boutons>
     </Carte>
   );
@@ -238,7 +238,7 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, viser, basculer }: {
     >
       <Logo e={e} />
       <span className="min-w-0 truncate">{e.n}</span>
-      <IconeClone nom="coche" className="invisible ml-auto size-4 group-aria-pressed:visible" />
+      <IconeClone nom="coche" className="invisible ml-auto size-[14px] group-aria-pressed:visible" />
     </button>
   );
 });
@@ -247,7 +247,7 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, viser, basculer }: {
 export function Logo({ e, taille = 28 }: { e: Integration; taille?: number }) {
   const planche = e.p === undefined ? undefined : PLANCHES[e.p];
   return (
-    <span className="grid size-[30px] flex-none place-items-center overflow-hidden rounded-lg bg-white" aria-hidden>
+    <span className="grid size-[30px] flex-none place-items-center overflow-hidden rounded-[8px] bg-white" aria-hidden>
       {!planche || e.k === undefined ? (
         <b className="text-[13px] font-[600] text-[#141618]">{e.n.charAt(0).toUpperCase()}</b>
       ) : (
