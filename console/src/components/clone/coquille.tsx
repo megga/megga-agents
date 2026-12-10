@@ -194,7 +194,7 @@ export function Coquille({
                   );
                 })}
                 <div className="h-3 flex-none @max-[700px]:hidden" />
-                <LienClone conversation={surConversation} liste={liste} nom={profil.nom} fermerListe={() => setListe(false)} />
+                <LienClone conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
                 <ListeAgents />
               </div>
               <div className="group/bas relative flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
@@ -202,7 +202,11 @@ export function Coquille({
                   href="/clone/reglages"
                   aria-label={`${prenom}, ${TC.reglages}`}
                   aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
-                  className={`${MOI} ${chemin.startsWith("/clone/reglages") ? "bg-c-champ" : "group-has-[.theme-clone:hover]/bas:bg-c-eleve"}`}
+                  className={`${MOI} ${
+                    chemin.startsWith("/clone/reglages")
+                      ? "bg-c-champ"
+                      : "bg-transparent hover:bg-c-eleve group-has-[.theme-clone:hover]/bas:bg-c-eleve"
+                  }`}
                 >
                   <CarteMoi prenom={prenom} />
                 </Link>
@@ -245,9 +249,11 @@ export function Coquille({
  * Le clone dans la barre : il mène à sa conversation. Une seule ligne marquée : quand la fiche d'un autre agent est ouverte,
  * c'est la sienne.
  */
-function LienClone({ conversation, liste, nom, fermerListe }: { conversation: boolean; liste: boolean; nom: string; fermerListe: () => void }) {
+function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; nom: string; fermerListe: () => void }) {
   const { fiche } = useAgents();
-  const marque = conversation && !liste && !(fiche && fiche.id !== PREMIER);
+  // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
+  // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
+  const marque = conversation && !(fiche && fiche.id !== PREMIER);
   return (
     <Link
       href="/clone"
@@ -391,4 +397,4 @@ export function CarteMoi({ prenom }: { prenom: string }) {
 
 /** Les classes du titulaire en bas de la barre (la toile, .b-moi). */
 export const MOI =
-  "flex w-full items-center gap-2.5 rounded-[14px] border-0 bg-transparent px-2.5 py-2 text-[14.5px] font-[600] text-c-texte no-underline hover:bg-c-eleve aria-expanded:bg-c-champ group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";
+  "flex w-full items-center gap-2.5 rounded-[14px] border-0 px-2.5 py-2 text-[14.5px] font-[600] text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";
