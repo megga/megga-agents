@@ -20,6 +20,10 @@ from packs.immobilier import isolement, photos_pdf
 
 RACINE = Path(__file__).resolve().parent.parent
 LINUX = sys.platform.startswith("linux")
+# MEGGA_PDF_LANDLOCK_EXIGE=1, posée à la main sur un poste qui a Landlock (ou dans l'essai de l'image, tests/recopie) : les
+# essais qui le concernent ne se jouent plus « s'il est là », ils l'exigent. La CI pytest du noyau ne la pose pas (rien
+# ne dit que ses machines ont Landlock) : elle joue ces essais sans l'exiger.
+EXIGE = LINUX and os.environ.get("MEGGA_PDF_LANDLOCK_EXIGE") == "1"
 SECRET = "cle-de-l-agent-0123456789"
 
 # Le code d'un attaquant dans le processus à part. Il s'isole (ou non), puis rend ce qu'il a pu faire.
@@ -148,6 +152,8 @@ def test_isole_le_processus_a_part_ne_lit_ni_l_agent_ni_le_reseau(lieux):
     assert r["ralentir_tous"].startswith("refus:") and r["espace"].startswith("refus:")
     # Ce dont il a besoin reste permis : son dossier, et les signaux à lui-même.
     assert r["dossier"] == "ok" and r["soi"] == "signal" and r["ma_limite"] == "lue" and r["fil"] == "fil"
+    if EXIGE:
+        assert any(c.startswith("landlock") for c in r["couches"]), r["couches"]
     if any(c.startswith("landlock") for c in r["couches"]):
         assert r["ailleurs"].startswith("refus:") and r["ecrire_ailleurs"].startswith("refus:")
 
@@ -187,6 +193,8 @@ def test_le_vrai_processus_a_part_dit_ses_couches_et_sort_les_photos():
 
     couches, memoire, inv, sorties = asyncio.run(jouer())
     assert "seccomp" in couches
+    if EXIGE:
+        assert any(c.startswith("landlock") for c in couches), couches
     assert memoire > 0  # /proc/self/status, ouvert avant l'isolement, se lit encore après
     assert len(inv.photos) == len(origines) and all(c is None for c in sorties.values())
 
@@ -206,3 +214,46 @@ def test_sans_landlock_seccomp_et_l_agent_protege_ferment_encore_la_cle_et_le_re
     assert r["socket"].startswith("refus:") and r["unix"].startswith("refus:") and r["lien"].startswith("refus:")
     assert r["tuer_agent"].startswith("refus:") and r["limiter_agent"].startswith("refus:")
     assert r["dossier"] == "ok" and r["ailleurs"] == "les données des titulaires"
+
+
+def test_landlock_exige_suit_le_noyau_du_poste(monkeypatch):
+    """Avec MEGGA_PDF_LANDLOCK_EXIGE=1, le vrai processus à part ne traite rien sans Landlock (NON_ISOLE) et le dit avec
+    Landlock quand le noyau l'a. Ce que ce poste a est lu ici : l'essai ne suppose pas Landlock, il le constate."""
+    monkeypatch.setenv("MEGGA_PDF_LANDLOCK_EXIGE", "1")
+    import plaquettes
+
+    async def jouer():
+        recu = photos_pdf.PdfRecu(plaquettes.plaquette_de_photos(2))
+        return await photos_pdf._travail(recu._demande("inventaire", photos_max=10))
+
+    if isolement.landlock_du_noyau():
+        b = asyncio.run(jouer())
+        assert any(c.startswith("landlock") for c in b.isolement) and "seccomp" in b.isolement
+    else:
+        with pytest.raises(ValueError, match=photos_pdf.NON_ISOLE):
+            asyncio.run(jouer())
+
+
+@pytest.mark.parametrize("algorithme", ["RC4-128", "AES-128", "AES-256"])
+def test_un_pdf_chiffre_a_mot_de_passe_vide_se_lit_dans_le_processus_ferme(algorithme):
+    """Un PDF chiffré (mot de passe utilisateur vide : il s'ouvre comme n'importe quel PDF) se déchiffre dans le processus
+    déjà fermé : cryptography, chargé tard, ne doit pas buter sur l'isolement. Ses photos sortent."""
+    import io
+
+    import plaquettes
+    from pypdf import PdfReader, PdfWriter
+
+    w = PdfWriter(clone_from=PdfReader(io.BytesIO(plaquettes.plaquette_de_photos(3))))
+    w.encrypt(user_password="", owner_password="proprio", algorithm=algorithme)
+    sortie = io.BytesIO()
+    w.write(sortie)
+
+    async def jouer():
+        recu = photos_pdf.PdfRecu(sortie.getvalue())
+        b = await photos_pdf._travail(recu._demande("inventaire", photos_max=60))
+        inv = photos_pdf._inventaire_de(b.fin)
+        return b.isolement, inv, await recu.photos([t.cle for t in inv.photos])
+
+    couches, inv, sorties = asyncio.run(jouer())
+    assert "seccomp" in couches
+    assert len(inv.photos) == 3 and all(c is None for c in sorties.values())

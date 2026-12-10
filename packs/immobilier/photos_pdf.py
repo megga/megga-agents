@@ -76,6 +76,8 @@ class Refus(ValueError):
 ABIME = "ce PDF ne s'ouvre pas : il est peut-être abîmé"
 # Le processus à part n'a pas pu se fermer (isolement.py) : il ne traite rien.
 NON_ISOLE = "ce PDF n'a pas pu être traité en sécurité"
+# Le processus à part n'a pas pu être lancé (mémoire, descripteurs, interpréteur introuvable) : rien n'a été traité.
+LANCEMENT_IMPOSSIBLE = "ce PDF n'a pas pu être traité (le processus à part n'a pas démarré)"
 MOT_DE_PASSE = "ce PDF demande un mot de passe pour s'ouvrir : demande-le au courtier, ou le PDF sans mot de passe"
 # Ce qui n'est pas une photo : une petite image (logo, icône, pictogramme, filet). Un panorama ou une photo en gris
 # reste une photo (relecture du 06.12.2026). Une plaquette exportée « pour le web » descend ses photos vers 600 pixels.
@@ -1246,14 +1248,19 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
     debut = time.monotonic()
     fin = debut + reste
     p = None
-    _proteger_agent()
     try:
-        # -I : ni variables PYTHON*, ni dossier courant dans le chemin des modules.
-        p = await asyncio.create_subprocess_exec(sys.executable, "-I", str(Path(__file__).resolve()), stdin=asyncio.subprocess.PIPE,
-                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                                                 env=_environnement(), limit=1 << 22)
         try:
-            p.stdin.write(json.dumps({**demande, "echeance": max(0.0, fin - time.monotonic())}).encode() + b"\n")
+            _proteger_agent()
+            # -I : ni variables PYTHON*, ni dossier courant dans le chemin des modules.
+            p = await asyncio.create_subprocess_exec(sys.executable, "-I", str(Path(__file__).resolve()), stdin=asyncio.subprocess.PIPE,
+                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                                     env=_environnement(), limit=1 << 22)
+        except Exception as e:  # noqa: BLE001 - OSError du lancement, protection de l'agent refusée : le passage échoue, pas la fiche
+            journal.error("PDF reçu : le processus à part n'a pas pu être lancé (%s)", type(e).__name__)
+            return Passage(bilan, LANCEMENT_IMPOSSIBLE)  # le verrou est rendu plus bas
+        try:
+            p.stdin.write(json.dumps({**demande, "echeance": max(0.0, fin - time.monotonic()),
+                                   "landlock_exige": _landlock_exige()}).encode() + b"\n")
             await p.stdin.drain()
             p.stdin.close()
             while True:
@@ -1299,6 +1306,8 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
         verrou.release()
     if bilan.fin is not None and not _isole(bilan.isolement):
         bilan.fin, erreur = None, NON_ISOLE
+    elif erreur == NON_ISOLE:
+        journal.error("PDF reçu : le processus à part n'a pas pu s'isoler, il n'a rien traité")
     sigxcpu = getattr(signal, "SIGXCPU", None)
     echeance = bilan.fin is None and (time.monotonic() >= fin or (sigxcpu is not None and p.returncode == -sigxcpu))
     return Passage(bilan, erreur, en_cours, p.returncode, echeance, duree=time.monotonic() - debut)
@@ -1471,6 +1480,7 @@ class PdfRecu:
 
 _AGENT_PROTEGE = False
 _SANS_LANDLOCK_DIT = False
+_EXIGE_INCONNUE_DITE: str | None = None  # la dernière valeur refusée de MEGGA_PDF_LANDLOCK_EXIGE, dite au journal
 
 
 def _proteger_agent() -> None:
@@ -1484,16 +1494,36 @@ def _proteger_agent() -> None:
         non_dumpable()
 
 
+def _landlock_exige() -> bool:
+    """MEGGA_PDF_LANDLOCK_EXIGE : « 1 » exige Landlock (sous Linux, un passage sans Landlock appliqué est refusé,
+    NON_ISOLE) ; absente, vide ou « 0 », un noyau sans Landlock se contente de seccomp. Toute autre valeur (« true »,
+    « oui »…) est refusée : un avertissement le dit une fois, et l'exigence s'applique quand même, car une faute de frappe
+    ne doit pas retirer une protection en silence."""
+    global _EXIGE_INCONNUE_DITE
+    valeur = os.environ.get("MEGGA_PDF_LANDLOCK_EXIGE", "").strip()
+    inconnue = valeur not in ("", "0", "1")
+    if inconnue and valeur != _EXIGE_INCONNUE_DITE:
+        _EXIGE_INCONNUE_DITE = valeur
+        journal.warning("MEGGA_PDF_LANDLOCK_EXIGE=%r : valeur refusée (seulement 1 ou 0) ; Landlock est exigé par prudence", valeur[:20])
+    return sys.platform.startswith("linux") and (valeur == "1" or inconnue)
+
+
 def _isole(couches: list) -> bool:
-    """Sous Linux, un passage qui n'a pas dit s'être fermé par seccomp ne compte pas ; sans Landlock (un noyau plus
-    ancien que 5.13), le journal le dit une fois."""
+    """Sous Linux, un passage qui n'a pas dit s'être fermé par seccomp ne compte pas, ni sans Landlock quand
+    MEGGA_PDF_LANDLOCK_EXIGE=1 ; sinon, sans Landlock (un noyau plus ancien que 5.13), le journal l'avertit une fois. Les
+    couches appliquées sont dites à chaque passage."""
     global _SANS_LANDLOCK_DIT
     if not sys.platform.startswith("linux"):
         return True
     if "seccomp" not in couches:
         journal.error("PDF reçu : le processus à part n'a pas dit s'être isolé (%s)", couches)
         return False
-    if not any(c.startswith("landlock") for c in couches) and not _SANS_LANDLOCK_DIT:
+    landlock = any(c.startswith("landlock") for c in couches)
+    if not landlock and _landlock_exige():
+        journal.error("PDF reçu : Landlock exigé, absent du processus à part (%s)", couches)
+        return False
+    journal.info("PDF reçu : processus à part isolé par %s", ", ".join(couches))
+    if not landlock and not _SANS_LANDLOCK_DIT:
         _SANS_LANDLOCK_DIT = True
         journal.warning("PDF reçu : noyau sans Landlock, le processus à part n'est fermé que par seccomp")
     return True
@@ -1576,7 +1606,10 @@ def _principal() -> None:
             _STATUT = None
         try:
             couches = isolement.isoler(dossier)
-        except (isolement.Impossible, OSError, AttributeError):
+        except Exception:  # noqa: BLE001 - toute panne de l'isolement (ctypes, struct, noyau) : rien n'est traité
+            dire(erreur=NON_ISOLE)
+            return
+        if demande.get("landlock_exige") is True and not any(c.startswith("landlock") for c in couches):
             dire(erreur=NON_ISOLE)
             return
         chemin, tache = dossier / "recu.pdf", demande["tache"]

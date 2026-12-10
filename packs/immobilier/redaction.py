@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 from collections import Counter
 
@@ -255,9 +256,17 @@ class Choisisseuse(Redactrice):
 
         vues = lisibles[:CANDIDATES]
         lourdes = [i for i, p in enumerate(vues) if len(p) > VIGNETTE_AU_DELA]
-        vignettes = dict(zip(lourdes, await vignettes_recues([vues[i] for i in lourdes]))) if lourdes else {}
+        vignettes, sans_vignette = {}, set()
+        if lourdes:
+            try:
+                vignettes = dict(zip(lourdes, await vignettes_recues([vues[i] for i in lourdes])))
+            except ValueError as e:  # le processus à part n'a pas pu s'isoler, ou a échoué : ces photos ne sont pas montrées
+                logging.getLogger("megga").warning("choix des photos : vignettes non faites (%s)", str(e)[:200])
+                sans_vignette = set(lourdes)
         candidates, montrees, poids = [], [], 0
         for i, p in enumerate(vues):
+            if i in sans_vignette:
+                continue
             v = vignettes.get(i) or p
             if len(v) > POIDS_PHOTO or poids + len(v) > POIDS_TOTAL:
                 continue

@@ -91,6 +91,8 @@ POIDS_PHOTO_FICHE = 1_000_000
 COTE_FICHE = 2400
 PART_PHOTO_MIN = 150_000
 GROUPE_RECUES = 10  # photos réduites d'un passage du processus à part (lire_photos)
+# Aucune photo ne passe parce que le processus à part n'a pas pu s'isoler ou s'est arrêté : les renvoyer n'y change rien.
+PHOTOS_NON_TRAITEES = f"{photos_pdf.NON_ISOLE} : aucune des photos n'a pu être réduite, les renvoyer n'y change rien"
 PAUSE_RELECTURE = 0.5  # avant de relire une photo que la gestion n'a pas rendue (panne, délai, trop de demandes)
 PHOTOS_REDACTION = 6
 LISTE_MAX = 25
@@ -264,9 +266,12 @@ def prenom_du_courtier(s: Services) -> str:
     return getattr(getattr(s.gestion, "reglage", None), "courtier", None) or ""
 
 
-async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[list[bytes], int, int]:
-    """Les photos d'une fiche, lues une à une dans leur ordre : (photos, illisibles, trop lourdes). Une photo qui ne se lit
-    pas, qui n'est ni JPEG ni PNG, ou qui ne se décode pas même dans le processus à part, compte comme illisible. La
+async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[list[bytes], int, int, int]:
+    """Les photos d'une fiche, lues une à une dans leur ordre : (photos, illisibles, trop lourdes, non traitées). Une photo
+    qui ne se lit pas, qui n'est ni JPEG ni PNG, ou qui ne se décode pas même dans le processus à part, compte comme
+    illisible. Une photo bonne mais qui n'a pas pu être réduite, le processus à part n'ayant pas pu s'isoler ou s'étant
+    arrêté (une panne de traitement, pas la photo), compte à part comme non traitée, et la fiche part sans elle ; si
+    aucune photo ne passe à cause de cette panne, ValueError (PHOTOS_NON_TRAITEES : renvoyer les photos n'y change rien). La
     lecture s'arrête dès que POIDS_FICHE serait dépassé (cette photo et les suivantes comptent comme trop lourdes), ou
     dès qu'il y en a `voulues` (relecture du 27.11.2026). Rien ne se décode dans l'agent (relecture du 06.12.2026) : une photo trop lourde (plus que sa part) ou
     dont le décodage serait trop grand pour l'agent est posée sur le disque dès sa lecture, puis réduite dans le processus à part, par
@@ -274,8 +279,13 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
     à 80 photos tiennent toutes (06.12.2026 : 34 sur 40 avec 1 Mo chacune)."""
     nombre = min(len(sources), voulues or len(sources))
     part = min(POIDS_PHOTO_FICHE, max(PART_PHOTO_MIN, POIDS_FICHE // max(1, nombre)))
-    photos, illisibles, poids = [], 0, 0
+    photos, illisibles, poids, non_traitees = [], 0, 0, 0
     attente: list[tuple[int, bytes | str | None]] = []  # lues, pas encore comptées : derrière une photo à réduire
+
+    def rendre(lourdes: int) -> tuple[list[bytes], int, int, int]:
+        if non_traitees and not photos:
+            raise ValueError(PHOTOS_NON_TRAITEES)
+        return photos, illisibles, lourdes, non_traitees
 
     def compter(rang: int, p: bytes | None) -> bool:
         """Une photo comptée dans l'ordre ; faux si elle dépasse POIDS_FICHE (elle et les suivantes sont trop lourdes)."""
@@ -294,8 +304,14 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
 
         async def vider() -> int | None:
             """Les photos en attente réduites d'un passage, puis comptées ; le rang de la première de trop, s'il y en a."""
+            nonlocal non_traitees
             cles = [x for _, x in attente if isinstance(x, str)]
-            reduites = await photos_pdf.reduire_posees(dossier, cles, part, COTE_FICHE)
+            non_reduites: set[str] = set()
+            try:
+                reduites = await photos_pdf.reduire_posees(dossier, cles, part, COTE_FICHE)
+            except ValueError as e:  # non isolé, ou échec du processus à part : ces photos sont non traitées, la fiche part
+                logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), str(e)[:200])
+                reduites, non_reduites = {}, set(cles)
             for c in cles:
                 for fin in (".img", ".jpg"):
                     (dossier / f"{c}{fin}").unlink(missing_ok=True)
@@ -304,6 +320,9 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
             for rang, x in en_attente:
                 if voulues and len(photos) >= voulues:
                     break
+                if x in non_reduites:
+                    non_traitees += 1
+                    continue
                 if not compter(rang, reduites.get(x) if isinstance(x, str) else x):
                     return rang
             return None
@@ -315,7 +334,7 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
                             or (voulues and len(photos) + len(attente) >= voulues)):
                 rang = await vider()
                 if rang is not None:
-                    return photos, illisibles, len(sources) - rang
+                    return rendre(len(sources) - rang)
             if voulues and len(photos) >= voulues:
                 break
             p = await lire(source)
@@ -324,11 +343,11 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
             if attente or isinstance(x, str):
                 attente.append((i, x))
             elif not compter(i, x):
-                return photos, illisibles, len(sources) - i
+                return rendre(len(sources) - i)
         rang = await vider() if attente else None
         if rang is not None:
-            return photos, illisibles, len(sources) - rang
-    return photos, illisibles, 0
+            return rendre(len(sources) - rang)
+    return rendre(0)
 
 
 async def photo_du_site(s: Services, compte: str, chemin: str) -> bytes | None:
@@ -363,17 +382,18 @@ async def mettre_en_ordre(s: Services, photos: list[bytes], maximum: int | None,
     return photos[:maximum] if maximum else photos
 
 
-def bilan_photos(pdf: bytes, envoyees: list[bytes], total: int, maximum: int | None, illisibles: int, lourdes: int) -> dict:
+def bilan_photos(pdf: bytes, envoyees: list[bytes], total: int, maximum: int | None, illisibles: int, lourdes: int,
+                 non_traitees: int = 0) -> dict:
     """Le bilan des photos d'une fiche composée : celles vraiment posées dans le PDF (fiche.Fiche.photos ; une image que
     le service de fiche ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque."""
     posees = getattr(pdf, "photos", None)
     posees = len(envoyees) if posees is None else min(posees, len(envoyees))
     return {"posees": posees, "total": total, "maximum": maximum, "illisibles": illisibles + len(envoyees) - posees,
-            "lourdes": lourdes, "au_dela": 0 if maximum else max(0, total - PHOTOS_FICHE)}
+            "lourdes": lourdes, "au_dela": 0 if maximum else max(0, total - PHOTOS_FICHE), "non_traitees": non_traitees}
 
 
 def photos_envoyees(posees: int, total: int, maximum: int | None, illisibles: int, lourdes: int, au_dela: int, de: str,
-                    courtier: str = "") -> tuple[str, str]:
+                    courtier: str = "", non_traitees: int = 0) -> tuple[str, str]:
     """Ce que l'outil dit des photos d'une fiche : toutes, ou autant que demandé ; sinon, en plus, une phrase à part qui
     dit combien manquent et pourquoi, pour qu'Alix ne dise jamais qu'elles y sont toutes (vocal de Greg du 26.11.2026)."""
     attendues = min(maximum, total) if maximum else total
@@ -385,6 +405,7 @@ def photos_envoyees(posees: int, total: int, maximum: int | None, illisibles: in
     # autre quand il en reste, et seules comptent celles qui n'ont pas pu l'être.
     raisons, reste = [], attendues - posees
     for nombre, pourquoi in ((illisibles, "illisible(s)"),
+                             (non_traitees, "non traitée(s), une panne de traitement et non la photo"),
                              (lourdes, f"au-delà des {POIDS_FICHE // 1_000_000} Mo de photos qu'une fiche peut porter"),
                              (au_dela, f"au-delà des {PHOTOS_FICHE} photos qu'une fiche peut porter")):
         if min(nombre, reste) > 0:
@@ -472,13 +493,13 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
     if fiche.get("contact"):
         fiche["contact"]["site"] = s.gestion.site_du_bien(slug).removeprefix("https://")
     toutes = fiche.get("photos") or []
-    photos, illisibles, lourdes = await lire_photos(lambda chemin: photo_du_site(s, compte, chemin), toutes[:PHOTOS_FICHE],
-                                                    a_lire(maximum, choisir))
+    photos, illisibles, lourdes, non_traitees = await lire_photos(lambda chemin: photo_du_site(s, compte, chemin),
+                                                                  toutes[:PHOTOS_FICHE], a_lire(maximum, choisir))
     photos = await mettre_en_ordre(s, photos, maximum, choisir)
     if version == "anonyme":
         fiche = fiches.anonymiser(fiche, s.marque)
     pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
-    bilan = bilan_photos(pdf, photos, len(toutes), maximum, illisibles, lourdes)
+    bilan = bilan_photos(pdf, photos, len(toutes), maximum, illisibles, lourdes, non_traitees)
     return pdf, fiches.nom_de_fichier(fiche.get("titre"), langue), {**fiche, "nb_photos": bilan["posees"], "photos_fiche": bilan}
 
 
@@ -2247,7 +2268,7 @@ def outils(s: Services) -> list:
                 except Exception:
                     return None
 
-            photos, illisibles, lourdes = await lire_photos(media_ou_rien, lot, a_lire(maximum, choisir))
+            photos, illisibles, lourdes, non_traitees = await lire_photos(media_ou_rien, lot, a_lire(maximum, choisir))
             if not photos:
                 raise ValueError("aucune des photos reçues ne se lit : demande-les de nouveau au courtier")
             # Un PDF reçu : sa transcription (lue maintenant si lire_pdf ne l'a pas encore fait), découpée sans modèle. Ce que
@@ -2364,7 +2385,7 @@ def outils(s: Services) -> list:
             photos = await mettre_en_ordre(s, photos, maximum, choisir)
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
             nom = fiches.nom_de_fichier(fiche.get("titre"), langue)
-            n_photos, manque = photos_envoyees(**bilan_photos(pdf, photos, len(choisies), maximum, illisibles, lourdes), de="reçues",
+            n_photos, manque = photos_envoyees(**bilan_photos(pdf, photos, len(choisies), maximum, illisibles, lourdes, non_traitees), de="reçues",
                                                courtier=prenom_du_courtier(s))
         media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", nom)
         await s.exp.document(personne, nom, media_id=media, legende=court(fiche.get("titre"), 1024))
