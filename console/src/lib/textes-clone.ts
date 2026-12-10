@@ -264,6 +264,8 @@ export const TC = {
   langueRegion: "Langue et région",
   theme: "Thème",
   themes: { clair: "Clair", sombre: "Sombre", systeme: "Système" } as Record<string, string>,
+  themeVersSombre: "Passer au thème sombre",
+  themeVersClair: "Passer au thème clair",
   vosBulles: "Vos bulles",
   couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
   orthographe: "Vérifier l'orthographe pendant la saisie",

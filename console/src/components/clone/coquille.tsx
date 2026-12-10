@@ -13,7 +13,7 @@ import { FicheAgent } from "./fiche-agent";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
-import { reprendreThemeAuCompte } from "./preferences";
+import { changerTheme, reprendreThemeAuCompte, useSombreEffectif } from "./preferences";
 import { OuReglages } from "./reglages";
 import { HABITS_COMPTE } from "./styles";
 
@@ -21,8 +21,10 @@ import { HABITS_COMPTE } from "./styles";
 // la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre), le clone, puis le titulaire en bas, qui
 // ouvre ses réglages ; elle se rabat. Sous 700 de large (le cadre, @container), la barre du bas : Conversations, À valider,
 // Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone, ses agents et le titulaire. Le
-// « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. Ce qui n'a pas encore de moteur (chercher,
-// la Marketplace, les épinglés et les groupes, la conversation d'un agent) n'y est pas (Q10).
+// « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. En bas, à gauche de l'engrenage, le
+// thème : le clair passe en Graphite et Graphite revient au clair. Ce qui n'a pas encore de moteur (chercher, la Marketplace,
+// les épinglés et les groupes, les menus au clic droit, la conversation d'un agent, la photo du titulaire) n'y est pas (Q10) :
+// un bouton sans suite ou un lien vers une adresse qui n'existe pas vaudrait moins que son absence.
 
 type Raccourci = { href: string; nom: string; icone: NomIconeClone };
 const RACCOURCIS: Raccourci[] = [
@@ -171,7 +173,7 @@ export function Coquille({
                     onClick={replier}
                     aria-label={repliee ? TC.ouvrirBarre : TC.rabattreBarre}
                     aria-expanded={!repliee}
-                    className="ml-auto grid size-10 place-items-center rounded-xl text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:order-first group-data-repliee/barre:ml-0 @max-[700px]:hidden"
+                    className="ml-auto grid size-10 place-items-center rounded-[12px] text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:order-first group-data-repliee/barre:ml-0 @max-[700px]:hidden"
                   >
                     <IconeClone nom={repliee ? "chevronDroite" : "chevronGauche"} className="size-[18px]" />
                   </button>
@@ -192,18 +194,23 @@ export function Coquille({
                   );
                 })}
                 <div className="h-3 flex-none @max-[700px]:hidden" />
-                <LienClone conversation={surConversation} liste={liste} nom={profil.nom} fermerListe={() => setListe(false)} />
+                <LienClone conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
                 <ListeAgents />
               </div>
-              <div className="flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
+              <div className="group/bas relative flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:pb-3">
                 <Link
                   href="/clone/reglages"
                   aria-label={`${prenom}, ${TC.reglages}`}
                   aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
-                  className={`${MOI} ${chemin.startsWith("/clone/reglages") ? "bg-c-champ" : ""}`}
+                  className={`${MOI} ${
+                    chemin.startsWith("/clone/reglages")
+                      ? "bg-c-champ"
+                      : "bg-transparent hover:bg-c-eleve group-has-[.theme-clone:hover]/bas:bg-c-eleve"
+                  }`}
                 >
                   <CarteMoi prenom={prenom} />
                 </Link>
+                <BoutonTheme />
               </div>
             </nav>
             {/* Avant l'écran : ses requêtes du premier rendu sont déjà surveillées (les effets passent dans cet ordre). */}
@@ -242,22 +249,56 @@ export function Coquille({
  * Le clone dans la barre : il mène à sa conversation. Une seule ligne marquée : quand la fiche d'un autre agent est ouverte,
  * c'est la sienne.
  */
-function LienClone({ conversation, liste, nom, fermerListe }: { conversation: boolean; liste: boolean; nom: string; fermerListe: () => void }) {
+function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; nom: string; fermerListe: () => void }) {
   const { fiche } = useAgents();
-  const marque = conversation && !liste && !(fiche && fiche.id !== PREMIER);
+  // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
+  // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
+  const marque = conversation && !(fiche && fiche.id !== PREMIER);
   return (
     <Link
       href="/clone"
       aria-current={conversation ? "page" : undefined}
       onClick={fermerListe}
-      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-xl px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
     >
-      <VisageClone className="size-9 group-data-repliee/barre:size-10" />
+      <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
-        <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{TC.votreClone}</span>
+        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{TC.votreClone}</span>
       </span>
     </Link>
+  );
+}
+
+/**
+ * Le thème, à gauche de l'engrenage (la toile, Rail, .b-theme) : le clair passe en Graphite, Graphite revient au clair. Il
+ * se pose par-dessus la carte du titulaire, comme la toile, pour que la rangée n'ait qu'une ligne ; le survol de l'un
+ * éclaire l'autre. Les Réglages gardent les trois choix, « Système » compris, que ce raccourci ne sait pas dire : quand
+ * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
+ *
+ * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
+ * focus sont donc la planche autant que globals.css ; au clavier les deux rendent la même chose. Au clic de souris elles
+ * diffèrent, et c'est le second écart ci-dessous.
+ *
+ * Deux écarts voulus. Le prénom s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi), là où la planche le laisse
+ * passer dessous : un clic sur ce qui ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont
+ * l'exacte largeur du recouvrement, la même à toute largeur de barre (le disque est à 41 px du bord droit, le prénom
+ * s'arrête à 48). Et le `blur()` que le script de la planche fait au clic de souris, en épargnant le clavier
+ * (`e.detail !== 0`), n'est pas repris : il perdrait la place du focus pour qui clique puis tabule, et `html.souris`
+ * (globals.css) retire déjà l'anneau après un clic.
+ */
+function BoutonTheme() {
+  const sombre = useSombreEffectif();
+  return (
+    <button
+      type="button"
+      onClick={() => changerTheme(sombre ? "clair" : "sombre")}
+      aria-label={sombre ? TC.themeVersClair : TC.themeVersSombre}
+      className="theme-clone absolute top-1/2 right-[41px] -mt-[18px] grid size-8 place-items-center rounded-full text-c-texte-3 transition-colors duration-150 ease-[ease] [-webkit-tap-highlight-color:transparent] hover:bg-c-trait hover:text-c-texte focus-visible:bg-c-trait focus-visible:text-c-texte motion-reduce:transition-none group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:grid"
+    >
+      <IconeClone nom="theme" className={`size-[18px] ${sombre ? "-scale-x-100" : ""}`} />
+    </button>
   );
 }
 
@@ -270,14 +311,9 @@ function BoutonNouvelAgent() {
       onClick={ouvrirCreation}
       aria-label={TC.agents.nouvelAgent}
       title={TC.agents.nouvelAgent}
-      className="grid size-10 flex-none place-items-center rounded-xl bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]"
+      className="grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]"
     >
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-        <g transform="translate(2 2)">
-          <path d="M14.667,0H5.333C1.929,0,0,1.929,0,5.333v9.333C0,18.062,1.92,20,5.333,20h9.333C18.071,20,20,18.062,20,14.667V5.333C20,1.929,18.071,0,14.667,0Z" opacity="0.4" />
-          <path d="M7.32,4.708H4.75V7.257a.75.75,0,0,1-1.5,0V4.708H.68a.75.75,0,0,1,0-1.494H3.242V.674a.758.758,0,0,1,1.507,0V3.214H7.32a.75.75,0,0,1,0,1.494Z" transform="translate(6 6)" />
-        </g>
-      </svg>
+      <IconeClone nom="plus" />
     </button>
   );
 }
@@ -303,7 +339,7 @@ function ListeAgents() {
                 onClick={() => ouvrirFiche(a.id)}
                 aria-label={a.prenom}
                 aria-expanded={on}
-                className={`flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-eleve"}`}
+                className={`flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
                 <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
@@ -337,7 +373,7 @@ function LienBas({ href, nom, icone, actif, nombre }: Raccourci & { actif: boole
     <Link href={href} aria-current={actif ? "page" : undefined} className={`${BAS} ${actif ? "text-c-texte" : "text-c-texte-3"}`}>
       <span className="relative">
         <IconeClone nom={icone} className="size-6" />
-        {nombre && <span className="absolute top-[-4px] left-full ml-0.5 text-[11px] font-semibold text-c-texte">{nombre}</span>}
+        {nombre && <span className="absolute top-[-4px] left-full ml-0.5 text-[11px] font-[600] text-c-texte">{nombre}</span>}
       </span>
       {nom}
     </Link>
@@ -354,16 +390,16 @@ function BoutonBas({ nom, icone, actif, onClick }: { nom: string; icone: NomIcon
 }
 
 /** Le titulaire en bas de la barre (la toile, .b-moi) : son initiale, son prénom et l'engrenage des réglages. */
-export function CarteMoi({ prenom }: { prenom: string }) {
+function CarteMoi({ prenom }: { prenom: string }) {
   return (
     <>
-      <span className="grid size-[34px] flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-semibold text-c-fond">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
-      <span className="min-w-0 flex-1 truncate text-left group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
+      <span className="grid size-[34px] flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-[600] text-c-fond">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
+      <span className="min-w-0 flex-1 truncate pr-[25px] text-left group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
       <IconeClone nom="reglages" className="ml-auto size-[18px] text-c-texte-3 group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:block" />
     </>
   );
 }
 
-/** Les classes du titulaire en bas de la barre, en lien ou en bouton. */
-export const MOI =
-  "flex w-full items-center gap-2.5 rounded-[14px] border-0 bg-transparent px-2.5 py-2 text-[14.5px] font-semibold text-c-texte no-underline hover:bg-c-eleve aria-expanded:bg-c-champ group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";
+/** Les classes du titulaire en bas de la barre (la toile, .b-moi). */
+const MOI =
+  "flex w-full items-center gap-2.5 rounded-[14px] border-0 px-2.5 py-2 text-[14.5px] font-[600] text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";

@@ -144,6 +144,10 @@ describe("le logiciel dit le thème au compte", () => {
   const envois: { methode: string; corps?: unknown }[] = [];
   let compte: unknown = "clair";
   let enPanne = false;
+  /** Une requête qui ne revient jamais : ce que la file doit savoir dépasser. */
+  let bloque = false;
+  /** Le thème dont le POST traîne : le compte prend sa valeur à l'arrivée, donc l'ordre d'arrivée compte. */
+  let lentPour: string | null = null;
   // Les préférences gardent leurs choix en mémoire de la page : un module neuf à chaque essai, comme une page rouverte.
   let changerTheme: (t: "clair" | "sombre" | "systeme") => void;
   let reprendreThemeAuCompte: (utilisateur: string) => Promise<void>;
@@ -155,6 +159,8 @@ describe("le logiciel dit le thème au compte", () => {
     envois.length = 0;
     compte = "clair";
     enPanne = false;
+    bloque = false;
+    lentPour = null;
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => stockage.get(k) ?? null,
       setItem: (k: string, v: string) => void stockage.set(k, v),
@@ -168,7 +174,12 @@ describe("le logiciel dit le thème au compte", () => {
         const methode = init.method ?? "GET";
         envois.push({ methode, corps: init.body ? JSON.parse(String(init.body)) : undefined });
         if (enPanne) throw new Error("hors ligne");
-        if (methode === "POST") compte = (JSON.parse(String(init.body)) as { theme: unknown }).theme;
+        if (bloque) return new Promise<Response>(() => {});
+        if (methode === "POST") {
+          const pose = (JSON.parse(String(init.body)) as { theme: unknown }).theme;
+          if (pose === lentPour) await new Promise((ok) => setTimeout(ok, 50));
+          compte = pose;
+        }
         return Response.json({ theme: compte });
       }),
     );
@@ -182,6 +193,50 @@ describe("le logiciel dit le thème au compte", () => {
     expect(() => changerTheme("systeme")).not.toThrow();
     await vi.waitFor(() => expect(envois).toHaveLength(2));
     expect(stockage.get("clone-theme")).toBe("systeme");
+  });
+
+  it("une requête qui ne revient jamais : la bascule suivante part quand même, le délai écoulé", async () => {
+    vi.useFakeTimers();
+    try {
+      bloque = true;
+      changerTheme("sombre");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(envois).toHaveLength(1);
+      bloque = false;
+      changerTheme("clair");
+      // La file attend la première, mais pas plus que son délai.
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(envois).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(envois).toHaveLength(2);
+      expect(envois[1]).toEqual({ methode: "POST", corps: { theme: "clair" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("une bascule dans cet onglet fait taire la reprise d'ouverture", async () => {
+    stockage.set("clone-theme", "sombre");
+    changerTheme("clair");
+    await vi.waitFor(() => expect(envois).toHaveLength(1));
+    await reprendreThemeAuCompte("u1");
+    // Ni GET ni POST : elle n'a rien à demander ni à dire.
+    expect(envois).toEqual([{ methode: "POST", corps: { theme: "clair" } }]);
+  });
+
+  it("une bascule pendant l'envoi de la reprise : le compte finit sur le thème basculé, jamais sur le périmé", async () => {
+    // Les deux chemins traversent la file : la reprise poste d'abord, lentement, et la bascule arrive pendant cet envoi.
+    // Sans file commune, le POST périmé rendrait la main en dernier et le compte garderait « sombre ».
+    stockage.set("clone-theme", "sombre");
+    lentPour = "sombre";
+    const reprise = reprendreThemeAuCompte("u1");
+    // Le temps que le GET passe et que le POST de la reprise soit parti.
+    await new Promise((ok) => setTimeout(ok, 5));
+    changerTheme("clair");
+    await reprise;
+    await vi.waitFor(() => expect(compte).toBe("clair"), { timeout: 2000 });
+    const poses = envois.filter((e) => e.methode === "POST").map((e) => (e.corps as { theme: string }).theme);
+    expect(poses.at(-1)).toBe("clair");
   });
 
   it("à l'ouverture, le thème de l'appareil passe au compte une fois s'il en diffère", async () => {
