@@ -27,11 +27,12 @@ from pathlib import Path
 from agno.run import RunContext
 
 from . import acces as acces_mod
+from . import faits as faits_mod
 from . import fiche as fiches
 from . import garde
 from . import photos_pdf
 from .gestion import Gestion, GestionErreur
-from .redaction import CANDIDATES, LANGUES, PDF_LU_MAX, controler_traduction, decouper_transcription, langue_de, type_image
+from .redaction import CANDIDATES, FIN_COUPEE, LANGUES, PDF_LU_MAX, controler_traduction, decouper_transcription, langue_de, type_image
 
 CATEGORIES = ("Villa", "Maison", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
               "Appartement terrasse", "Duplex", "Studio", "Attique", "Duplex en attique", "Immeuble", "Terrain", "Bureau")
@@ -93,6 +94,9 @@ PART_PHOTO_MIN = 150_000
 GROUPE_RECUES = 10  # photos réduites d'un passage du processus à part (lire_photos)
 PAUSE_RELECTURE = 0.5  # avant de relire une photo que la gestion n'a pas rendue (panne, délai, trop de demandes)
 PHOTOS_REDACTION = 6
+# La description d'un brouillon se montre au courtier jusqu'à ce nombre de caractères : avant le 10.12.2026, à 600, la fin
+# d'une description (souvent les conditions de vente) partait en ligne sans qu'il l'ait vue.
+DESCRIPTION_MONTREE = 2500
 LISTE_MAX = 25
 RECHERCHE_MAX = 15
 # Une action préparée (modifier, réécrire, photos, vidéos, masquer, supprimer, mot de passe, recherche d'un client) ou un
@@ -108,9 +112,11 @@ CONSIGNES = """Les annonces du site (outils d'annonces) :
 - Les liens que tu envoies mènent toujours au site du bien : les outils les font pour toi, ne les écris jamais toi-même.
 - Retrouver une annonce : lister_annonces (avec un mot de la recherche : commune, titre, référence), puis voir_annonce pour le détail. lister_annonces signale les annonces masquées.
 - Plusieurs biens à montrer (après lister_annonces ou chercher_biens, dès deux biens) : montrer_biens avec leurs slugs, les plus pertinents d'abord, dix au plus, et une phrase d'introduction courte. Il envoie une carte par bien à faire défiler (photo, titre, commune, prix, chambres et surface, bouton vers la page du bien) : c'est la façon de présenter des biens, jamais une liste écrite. Après, une phrase au plus, sans répéter les biens. Pas de cartes dans une réponse vocale, sauf si la personne demande l'écrit ; jamais pour un seul bien : décris-le simplement.
+- Tout texte sur un bien, rédigé par un outil ou par toi, ne dit que ce que disent ses sources : l'annonce, les mots de la personne, la plaquette, et ce qui se voit clairement sur les photos (à confirmer d'un mot). Ni équipement, ni mobilier, ni distance, ni voisinage, ni chiffre de plus ; une condition (financement, servitude, mode de vente, charges) garde toutes ses réserves, jamais adoucie. Ce qui manque se demande.
+- Un texte sur un bien qu'elle publiera ou enverra elle-même (« un post Instagram pour la villa… », un e-mail, un message pour un client) : texte_bien, avec l'annonce (slug) et ses mots ; montre le texte tel qu'il le rend, avec sa relecture des faits. Ne l'écris pas toi-même, ne lui ajoute rien (pas de hashtag qu'elle n'a pas demandé).
 - Modifier une annonce : titre, accroche, description, prix ou loyer, référence. Une nouvelle référence remplace l'ancienne sur les sites ; l'ancienne reste reconnue (un partenaire a pu la noter). Le site est bilingue : chaque texte modifié l'est aussi en anglais, que tu traduis toi-même, fidèlement, sans rien ajouter. La description anglaise garde exactement la même forme que la française (mêmes paragraphes, intertitres et listes, dans le même ordre).
 - Créer une annonce, écrite ou dictée dans un message vocal, avec ses photos : rassemble les faits sans les inventer, la commune (celles du site, ou n'importe quelle commune de Suisse par son nom officiel, créée sur le site avec l'annonce), le type, vente ou location, le prix ou le loyer et sa devise (et sa période pour un loyer), l'adresse affichée, et ce qu'elle donne des surfaces, pièces, chambres, salles de bains, places de parc, équipements et référence. Une transcription peut écorcher un nom : rapproche la commune de celles du site (lister_annonces les rappelle) ou de la liste officielle des communes suisses (la gestion propose les noms proches si elle ne la trouve pas) et, en cas de doute, demande. Hors de Suisse, demande d'abord la confirmation, puis hors_suisse à vrai. Ne demande que ce qui manque parmi la commune, le type, vente ou location, le prix et l'adresse (et le quartier pour un site à part), en une seule question.
-- Puis preparer_annonce avec ces faits, les médias reçus (la couverture d'abord) et, dans notes, ce que la personne a dit du bien, avec ses mots. Les textes (titre, accroche, description, en français et en anglais) sont rédigés par l'outil d'après ses mots et ses photos : ne les écris toi-même que si la personne les dicte. Montre le brouillon tel que l'outil le rend, et n'appelle creer_annonce qu'à son oui, au message suivant. Une correction (« mets plutôt comme titre… », « le prix est 9 millions ») : preparer_annonce avec le seul changement ; « réécris la description » : preparer_annonce avec rediger. Une annonce n'est en ligne qu'avec sa première photo.
+- Puis preparer_annonce avec ces faits, les médias reçus (la couverture d'abord), la plaquette reçue dans pdf (l'outil la lit entière : ne la recopie pas dans notes) et, dans notes, ce que la personne a dit du bien, avec ses mots, sans résumer : une condition (financement, servitude, mode de vente, charges) mot pour mot, avec ses réserves et ses montants. Les textes (titre, accroche, description, en français et en anglais) sont rédigés par l'outil d'après ses sources, puis relus contre elles : ne les écris toi-même que si la personne les dicte. Montre le brouillon tel que l'outil le rend, avec la relecture des faits (ce qui est retiré, repris au plus près de la source ou à vérifier), et n'appelle creer_annonce qu'à son oui, au message suivant. Une correction (« mets plutôt comme titre… », « le prix est 9 millions ») : preparer_annonce avec le seul changement ; « réécris la description » : preparer_annonce avec rediger. Une annonce n'est en ligne qu'avec sa première photo.
 - Une annonce en ligne mal écrite (« refais le texte de l'annonce d'Anières ») : reecrire_annonce, avec ce que la personne en dit dans notes ; montre la nouvelle rédaction, puis confirmer_action au message suivant, après son oui.
 - Modifier une annonce (textes, prix, référence), retirer des photos, ajouter ou retirer une vidéo et supprimer la recherche d'un client se préparent aussi, une seule action à la fois : l'outil dit ce qui va changer, redis-le, et n'appelle confirmer_action qu'au message suivant, après son oui.
 - Ajouter des photos : elles t'arrivent sous la forme « [Photo reçue : média 3] ». Range-les avec ajouter_photos, dans l'ordre reçu, sur l'annonce dont il est question. Si l'annonce n'est pas claire, demande laquelle. Quand plusieurs annonces sont en cours dans la conversation (le Contexte les liste), les photos vont à celle que le message nomme ; s'il n'en nomme aucune, demande à laquelle, même si une seule te semble probable. Les médias reçus et pas encore rangés sont dans le Contexte.
@@ -491,8 +497,39 @@ def normaliser(t) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", str(t or "").lower()) if unicodedata.category(c) != "Mn")
 
 
+def texte_annonce(a: dict) -> str:
+    """Ce que dit une annonce en ligne (titre, commune, type, prix, accroche, description, détails, équipements) : la
+    source d'une réécriture ou d'un texte pour les réseaux."""
+    lignes = [f"Titre : {a.get('titre', '')}", f"Commune : {a.get('localite', '')}, {a.get('adresse', '')}",
+              f"Type : {a.get('categorie', '')}, {'à louer' if a.get('transaction') == 'location' else 'à vendre'}",
+              f"Prix : {a.get('prix', '')}", f"Accroche : {a.get('accroche', '')}"]
+    description = garde.texte(a.get("description")).strip()
+    if description:
+        lignes.append(f"Description :\n{description}")
+    unites = {"surface": "surface habitable {} m²", "terrain": "terrain {} m²", "pieces": "{} pièces", "chambres": "{} chambres",
+              "sdb": "{} salles de bains", "parkings": "{} places de parc"}
+    chiffres = [u.format(a[k]) for k, u in unites.items() if a.get(k) not in (None, "", 0)]
+    if chiffres:
+        lignes.append("Chiffres : " + ", ".join(chiffres))
+    details = [f"{d.get('libelle')} : {d.get('valeur')}" for d in a.get("details") or [] if isinstance(d, dict)]
+    if details:
+        lignes.append("Détails : " + " ; ".join(details))
+    if a.get("equipements"):
+        lignes.append("Équipements : " + ", ".join(str(e) for e in a["equipements"]))
+    return "\n".join(l for l in lignes if l.split(" : ", 1)[-1].strip(" ,"))
+
+
 def court(t, n: int = 200) -> str:
     return " ".join(str(t or "").split())[:n]
+
+
+def description_montree(t) -> str:
+    """La description d'un brouillon, montrée jusqu'à DESCRIPTION_MONTREE caractères ; au-delà, la coupe se dit."""
+    t = str(t or "").strip()
+    if len(t) <= DESCRIPTION_MONTREE:
+        return t
+    return (t[:DESCRIPTION_MONTREE].rstrip() + f"… (la suite, {len(t) - DESCRIPTION_MONTREE} caractères, n'est pas montrée ici : "
+            "elle est dans le brouillon)")
 
 
 def montant(n: int) -> str:
@@ -820,6 +857,9 @@ def outils(s: Services) -> list:
             "description": description, "description_en": description_en, "hors_suisse": hors_suisse or None,
         }.items() if v not in (None, "", [])})
         champs = {**avant, **nouveaux}
+        # La relecture d'avant ne vaut plus pour les textes changés : seuls les constats des autres champs restent.
+        changes = set(garde.CHAMPS) if rediger else {k for k in nouveaux if k in garde.CHAMPS}
+        controle = faits_mod.Controle.relire_garde(champs.pop("controle", None)).sans(changes)
         if rediger:
             for k in garde.CHAMPS:
                 if k not in nouveaux:
@@ -839,40 +879,68 @@ def outils(s: Services) -> list:
         manque = [k for k in exiges if not champs.get(k)]
         if manque:
             # Ce qui est déjà dit est gardé : au prochain appel, seulement ce qui manque.
-            s.etats.ecrire(personne, "brouillon", {"champs": champs, "tour": tour(run_context), "pret": False})
+            s.etats.ecrire(personne, "brouillon", {"champs": {**champs, **({"controle": controle.garder()} if controle.champs else {})}, "tour": tour(run_context), "pret": False})
             raise ValueError(f"il manque : {', '.join(manque)}. Demande-le en une question, sans l'inventer.")
-        if any(not champs.get(k) for k in garde.CHAMPS):
-            if s.redactrice is None:
-                raise ValueError("la rédaction n'est pas réglée : écris toi-même titre, accroche et description, en français et en anglais, d'après les mots du courtier, et rappelle preparer_annonce")
-            vues, lot = [], [m for _, m in photos[:PHOTOS_REDACTION]]
-            for m in lot:
-                try:
-                    vues.append(await octets_media(m, lot=lot))
-                except Exception:
-                    continue
+        # Les textes passés à l'outil qui ne sont pas les mots du courtier (écrits par le modèle de la conversation, après un
+        # échec de la rédaction ou sans elle) se contrôlent comme ceux de la rédaction.
+        passes = {k: champs[k] for k in nouveaux if k in garde.CHAMPS and not faits_mod.dicte(champs[k], champs.get("notes", ""))}
+        dictes = {k: champs[k] for k in nouveaux if k in garde.CHAMPS and k not in passes}
+        a_rediger = any(not champs.get(k) for k in garde.CHAMPS)
+        if a_rediger and s.redactrice is None:
+            raise ValueError("la rédaction n'est pas réglée : écris toi-même titre, accroche et description, en français et en anglais, d'après les mots du courtier, et rappelle preparer_annonce")
+        if a_rediger or passes:
             faits = {k: champs.get(k) for k in ("commune", "quartier", "categorie", "transaction", "adresse", "surface", "terrain",
                                                 "pieces", "chambres", "sdb", "parkings", "equipements") if champs.get(k)}
-            try:
-                redige = garde.nettoyer(await s.redactrice.rediger(faits, champs.get("notes", ""), vues))
-            except Exception as e:
-                raise ValueError(f"la rédaction a échoué ({str(e)[:80]}) : écris toi-même les textes en français et en anglais d'après les mots du courtier, et rappelle preparer_annonce") from e
-            for k in garde.CHAMPS:
-                if not champs.get(k):
-                    champs[k] = redige[k]
-            champs.setdefault("adresse_en", redige.get("adresse_en") or champs["adresse"])
+            # La plaquette jointe est une source entière, lue telle que lire_pdf l'a transcrite : plus recopiée par le modèle
+            # dans notes, où elle se résumait ou se coupait (une annonce réelle de décembre 2026).
+            plaquette, avis = "", []
+            if champs.get("pdf"):
+                try:
+                    plaquette = await transcription(personne, pdf_du_media(personne, champs["pdf"]))
+                except Exception as e:
+                    avis.append(f"La plaquette n'a pas pu être lue ({str(e)[:120]}) : les textes viennent sans elle.")
+                if plaquette.endswith(FIN_COUPEE):
+                    avis.append("La plaquette est longue, sa fin n'a pas été lue : vérifie les conditions avec lui.")
+            autres = {"Texte du PDF reçu": plaquette} if plaquette.strip() else {}
+            if dictes:
+                autres["Les textes qu'il a dictés"] = "\n\n".join(f"{k} : {v}" for k, v in dictes.items())
+            ecrits, vu = {}, None
+            if a_rediger:
+                vues, lot = [], [m for _, m in photos[:PHOTOS_REDACTION]]
+                for m in lot:
+                    try:
+                        vues.append(await octets_media(m, lot=lot))
+                    except Exception:
+                        continue
+                try:
+                    redige = garde.nettoyer(await s.redactrice.rediger(faits, champs.get("notes", ""), vues, texte_pdf=plaquette))
+                except Exception as e:
+                    raise ValueError(f"la rédaction a échoué ({str(e)[:160]}) : écris toi-même les textes en français et en anglais d'après les mots du courtier, et rappelle preparer_annonce") from e
+                ecrits = {k: redige[k] for k in garde.CHAMPS if not champs.get(k)}
+                vu = redige.get("vu_sur_photos")
+                champs.setdefault("adresse_en", redige.get("adresse_en") or champs["adresse"])
+            nouveau = await faits_mod.controler(s.redactrice, {**passes, **ecrits}, faits_mod.sources_en_texte(
+                {**faits, "prix": champs.get("prix")}, champs.get("notes", ""), autres), vu)
+            nouveau.avis = avis + nouveau.avis
+            champs.update(nouveau.textes)
+            controle = controle.avec(nouveau)
+        if controle.champs:
+            champs["controle"] = controle.garder()
         champs.setdefault("adresse_en", champs["adresse"].replace("Genève", "Geneva"))
         garde.verifier(champs, s.noms_interdits)
         s.etats.ecrire(personne, "brouillon", {"champs": champs, "tour": tour(run_context), "pret": True, "quand": time.time()})
         chiffres = ", ".join(x for x in (
             f"{champs['surface']} m²" if champs.get("surface") else "", f"terrain {champs['terrain']} m²" if champs.get("terrain") else "",
             f"{champs['chambres']} chambres" if champs.get("chambres") else "", f"{champs['pieces']} pièces" if champs.get("pieces") else "") if x)
+        controle = controle.rapport()
         return (
             "Brouillon prêt, rien n'est encore créé. Montre-le tel quel :\n"
-            f"Titre : {champs['titre']}\nAccroche : {champs['accroche']}\nDescription : {court(champs['description'], 600)}\n"
+            f"Titre : {champs['titre']}\nAccroche : {champs['accroche']}\nDescription : {description_montree(champs['description'])}\n"
             f"{champs['categorie']}, {'à louer' if champs['transaction'] == 'location' else 'à vendre'}, {champs['adresse']}, "
             f"{texte_prix(champs['prix'])}{', ' + chiffres if chiffres else ''}, {len(photos)} photo(s)"
             f"{', la plaquette PDF en document' if champs.get('pdf') else ''}, avec sa version anglaise.\n"
-            "Demande son accord. creer_annonce seulement à son oui, au message suivant."
+            + (f"La relecture des faits, à lui dire avec le brouillon, sans rien en cacher :\n{controle}\n" if controle else "")
+            + "Demande son accord. creer_annonce seulement à son oui, au message suivant."
         )
 
     async def creer_annonce(run_context: RunContext) -> str:
@@ -953,7 +1021,12 @@ def outils(s: Services) -> list:
         faits = {"commune": a.get("localite"), "categorie": a.get("categorie"), "transaction": a.get("transaction"),
                  "details": [f"{d.get('libelle')} : {d.get('valeur')}" for d in a.get("details") or [] if isinstance(d, dict)],
                  "equipements": a.get("equipements") or []}
-        r = garde.nettoyer(await s.redactrice.rediger(faits, notes, vues))
+        # L'annonce en ligne est la première source d'une réécriture : sans elle, la rédaction repartait des seuls détails.
+        autres = {"L'annonce en ligne": texte_annonce(a)}
+        r = garde.nettoyer(await s.redactrice.rediger(faits, notes, vues, sources=autres))
+        controle = await faits_mod.controler(s.redactrice, {k: r[k] for k in garde.CHAMPS},
+                                             faits_mod.sources_en_texte(faits, notes, autres), r.get("vu_sur_photos"))
+        r = {**r, **controle.textes}
         garde.verifier(r, s.noms_interdits)
         fr, en = garde.blocs(r["description"]), garde.blocs(r["description_en"])
         if garde.forme(fr) != garde.forme(en):
@@ -962,8 +1035,9 @@ def outils(s: Services) -> list:
             "titre": r["titre"], "accroche": r["accroche"], "description": fr,
             "en": {"titre": r["titre_en"], "accroche": r["accroche_en"], "description": en}}})
         return (f"Nouvelle rédaction proposée pour « {a.get('titre', slug)} », {a.get('localite', '')} ; rien n'est changé. Montre-la :\n"
-                f"Titre : {r['titre']}\nAccroche : {r['accroche']}\nDescription : {court(r['description'], 600)}\n"
-                "confirmer_action seulement à son oui, au message suivant.")
+                f"Titre : {r['titre']}\nAccroche : {r['accroche']}\nDescription : {description_montree(r['description'])}\n"
+                + (f"La relecture des faits, à lui dire avec la rédaction, sans rien en cacher :\n{controle.rapport()}\n" if controle.rapport() else "")
+                + "confirmer_action seulement à son oui, au message suivant.")
 
     # Masquer, supprimer, confirmer
 
@@ -2000,6 +2074,40 @@ def outils(s: Services) -> list:
         return ("Message à transférer envoyé dans la conversation" + (", avec le mot de passe du bien" if acces.get("prive") else "")
                 + ". Dis-le en une phrase, sans répéter le message ni aucun mot de passe.")
 
+    async def texte_bien(usage: str, run_context: RunContext, slug: str = "", langue: str = "fr", demande: str = "") -> str:
+        """Écrit un texte sur un bien que le courtier publiera ou enverra lui-même (un post Instagram ou d'un autre réseau, un
+        e-mail, un message à un client), d'après l'annonce et ses mots seuls, puis relu contre eux.
+
+        Args:
+            usage: ce que c'est (« post Instagram », « e-mail à un client »).
+            slug: l'annonce du bien ; vide pour un bien qui n'est pas sur le site (ses mots seuls).
+            langue: fr ou en.
+            demande: ce qu'il demande ou dit du bien, avec ses mots (ce qu'il veut mettre en avant, le ton, des hashtags).
+        """
+        _, compte = qui(run_context)
+        if langue not in ("fr", "en"):
+            raise ValueError("langue : fr ou en")
+        if s.redactrice is None or not hasattr(s.redactrice, "ecrire_libre"):
+            raise ValueError("la rédaction n'est pas réglée : écris le texte d'après voir_annonce seule, sans rien y ajouter")
+        autres = {}
+        if slug:
+            autres["L'annonce du bien"] = texte_annonce((await lire(compte, slug)).get("annonce") or {})
+        elif not demande.strip():
+            raise ValueError("sans annonce, il faut ce que le courtier dit du bien : demande-le, ou le bien du site dont il parle")
+        sources = faits_mod.sources_en_texte(None, demande, autres)
+        texte = garde.nettoyer(await s.redactrice.ecrire_libre(sources, court(usage, 80) or "un texte", langue))
+        controle = await faits_mod.controler(s.redactrice, {"texte": texte}, sources)
+        # Les mêmes contrôles qu'une annonce : ni nom de l'équipe, ni consigne (garde) ; le tiret long est déjà retiré.
+        probleme = garde.problemes({"description": controle.textes["texte"]}, s.noms_interdits)
+        if probleme:
+            raise ValueError(" ".join(p.replace("La description", "Le texte") for p in probleme)
+                             + " Rappelle texte_bien en le précisant dans demande.")
+        rapport = controle.rapport()
+        origine = ("l'annonce et ses mots" if demande.strip() else "l'annonce seule") if slug else "ses mots seuls"
+        return (f"Texte prêt, écrit d'après {origine}. "
+                f"Montre-le tel quel, sans rien y ajouter ni en retirer :\n\n{controle.textes['texte']}"
+                + (f"\n\nLa relecture des faits, à lui dire avec le texte :\n{rapport}" if rapport else ""))
+
     # Les recherches des clients et les informations privées d'un bien (jamais pour un client, un partenaire, un visiteur)
 
     def resume_criteres(c: dict) -> str:
@@ -2218,6 +2326,7 @@ def outils(s: Services) -> list:
         # Toutes les photos du bien dès le premier envoi (vocal de Greg du 26.11.2026) ; moins, seulement sur demande.
         maximum = min(max(int(photos_max), 1), PHOTOS_FICHE) if photos_max else None
         choisir = s.choisisseuse is not None and not garder_ordre
+        controle = None
         if reference and not slug:
             voulue = re.sub(r"[^0-9A-Z]", "", reference.upper())
             r = await g(compte, "GET", "/resume")
@@ -2305,17 +2414,28 @@ def outils(s: Services) -> list:
             textes = garde.nettoyer({"titre": titre, "accroche": accroche, "description": description if description.strip() else texte_pdf})
             # La rédactrice ne remplace jamais une description venue d'un PDF : elle ne fait alors que le titre et l'accroche
             # qui manquent, d'après cette description, qu'elle reçoit sous son propre intitulé.
+            faits_fiche = {"adresse": adresse, "prix": prix, "chiffres": chiffres or {}, "details": details or [], "equipements": equipements or []}
+            # Les textes passés à l'outil qui ne sont pas les mots du courtier se contrôlent comme ceux de la rédactrice ; la
+            # description d'un PDF, reprise mot pour mot, est une source.
+            passes = {k: textes[k] for k in ("titre", "accroche", "description")
+                      if textes[k] and not (k == "description" and description_pdf) and not faits_mod.dicte(textes[k], notes)}
+            suffixe = "_en" if langue == "en" else ""
+            ecrits, vu = {}, None
             if not textes["titre"] or (not description_pdf and len(textes["description"]) < 20):
                 if s.redactrice is None:
                     raise ValueError("donne un titre et une description, ou demande-les au courtier")
-                en_plus = {"texte_pdf": texte_pdf} if texte_pdf.strip() else {}
-                r = garde.nettoyer(await s.redactrice.rediger({"adresse": adresse, "chiffres": chiffres or {}, "details": details or [],
-                                                               "equipements": equipements or []},
-                                                              notes, photos[:PHOTOS_REDACTION], **en_plus))
-                suffixe = "_en" if langue == "en" else ""
-                textes = {"titre": textes["titre"] or r[f"titre{suffixe}"], "accroche": textes["accroche"] or r[f"accroche{suffixe}"],
-                          "description": textes["description"] if description_pdf or len(textes["description"]) >= 20
-                          else r[f"description{suffixe}"]}
+                r = garde.nettoyer(await s.redactrice.rediger(faits_fiche, notes, photos[:PHOTOS_REDACTION], texte_pdf=texte_pdf))
+                ecrits = {k: r[f"{k}{suffixe}"] for k in ("titre", "accroche") if not textes[k]}
+                if not description_pdf and len(textes["description"]) < 20:
+                    ecrits["description"] = r[f"description{suffixe}"]
+                vu = r.get("vu_sur_photos")
+            a_controler = {**passes, **ecrits}
+            if a_controler:
+                # Les champs relus portent le nom de leur langue (titre_en…) : la relecture corrige alors en anglais.
+                autres = {"Texte du PDF reçu": texte_pdf} if texte_pdf.strip() else None
+                controle = await faits_mod.controler(s.redactrice, {f"{k}{suffixe}": v for k, v in a_controler.items()},
+                                                     faits_mod.sources_en_texte(faits_fiche, notes, autres), vu)
+                textes = {**textes, **{k.removesuffix("_en"): v for k, v in controle.textes.items()}}
             garde.verifier(textes, s.noms_interdits)
             # Sans pdf=, une description qui recopie un long passage d'un PDF lu pour cette personne se contrôle comme une
             # fiche de ce PDF (relecture du 10.12.2026).
@@ -2371,9 +2491,11 @@ def outils(s: Services) -> list:
         if s.conversations is not None:
             s.conversations.noter_envoi(personne, "document", nom)
         quoi = "anonyme" if version == "anonyme" else "avec logo et coordonnées"
+        dire = controle.rapport() if controle is not None else ""
         return (f"Fiche PDF envoyée dans la conversation ({nom}, {quoi}{', sans prix' if sans_prix else ''}, "
                 f"{'anglais' if langue == 'en' else 'français'}, {n_photos}). Dis-le en une phrase, sans répéter son contenu."
-                + (f" {manque}" if manque else "") + (f" À savoir : {' ; '.join(pertes)}." if not slug and pertes else ""))
+                + (f" {manque}" if manque else "") + (f" À savoir : {' ; '.join(pertes)}." if not slug and pertes else "")
+                + (f"\nLa relecture des faits de ses textes, à lui dire avant qu'il la transfère :\n{dire}" if dire else ""))
 
     def cle_transcription(source: str) -> str:
         """La clé d'état de la transcription d'un PDF reçu, une par PDF, sous les 40 caractères d'une clé."""
@@ -2597,6 +2719,6 @@ def outils(s: Services) -> list:
             retirer_document, couverture_photo, ordonner_photos, retirer_photos, acces_annonce, mot_de_passe_site, porte_site,
             verrou_site, envoyer_mot_de_passe, lister_acces, creer_acces, prolonger_acces, revoquer_acces,
             redonner_mot_de_passe_acces,
-            ajouter_video, retirer_video, envoyer_video, montrer_biens, chercher_biens, formulaire_annonce, message_client,
+            ajouter_video, retirer_video, envoyer_video, montrer_biens, chercher_biens, formulaire_annonce, message_client, texte_bien,
             recherche_client, lister_recherches_clients, biens_pour_recherche, supprimer_recherche_client, lire_bien_prive,
             proprietaire_bien, partage_bien, fiche_pdf, lire_pdf, photos_du_pdf, *([transmettre_demande] if relais_regle else [])]

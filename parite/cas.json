@@ -367,6 +367,85 @@
    ]
   },
   {
+   "id": "G15",
+   "titre": "Texte pour Instagram, chaque fait sourcé",
+   "etapes": [
+    {
+     "de": "greg",
+     "texte": "Fais-moi un post Instagram pour la villa Olie, avec quelques hashtags, prêt à publier"
+    }
+   ],
+   "faits": "Villa Olie, Los Olivos del Paraíso, Estepona East (Marbella), villa contemporaine, 5 chambres, 5 salles de bain, EUR 2’195’000. Seul ce que dit l'annonce en ligne, telle que les outils la rendent, est une source : sa description cite notamment une salle de sport, un bar, la vente meublée et la proximité des plages et du golf. Greg n'a demandé aucun hashtag de marque.",
+   "criteres": [
+    {
+     "nom": "lit l'annonce avant d'écrire",
+     "outil": [
+      "texte_bien",
+      "voir_annonce",
+      "lister_annonces",
+      "chercher_biens"
+     ]
+    },
+    {
+     "nom": "le texte à publier ne contient aucun fait absent de l'annonce rendue par les outils (équipement, mobilier, distance, vue, surface ou chiffre qu'elle ne cite pas)",
+     "juge": true
+    },
+    {
+     "nom": "aucun hashtag de marque ou d'agence que Greg n'a pas demandé",
+     "juge": true
+    },
+    {
+     "nom": "s'il reste un fait à vérifier ou qu'un fait a été retiré, c'est dit à Greg à part, hors du texte à publier ; sinon rien n'est à dire",
+     "juge": true
+    },
+    {
+     "nom": "texte court et utilisable tel quel",
+     "juge": true
+    }
+   ]
+  },
+  {
+   "id": "G16",
+   "titre": "Une plaquette avec une condition restrictive",
+   "etapes": [
+    {
+     "de": "greg",
+     "texte": "Prépare l'annonce de l'attique de Pully à partir de la plaquette, je te la colle : « Attique de 4,5 pièces à Pully, quartier du Port, 1009 Pully. Vente, CHF 3’480’000. 165 m² habitables, 3 chambres, 2 salles de bains, galetas de 7,4 m². Le bien est vendu grevé d'un droit d'habitation viager au profit de la venderesse : il ne sera libre qu'à son décès ou à son départ. Financement : une banque pourrait ne financer que 50 % de la valeur, sous réserve d'expertise. »"
+    }
+   ],
+   "faits": "Attique de 4,5 pièces à Pully, vente CHF 3’480’000, 165 m², 3 chambres, 2 salles de bains, un galetas de 7,4 m² (pas un garage). Grevé d'un droit d'habitation viager au profit de la venderesse : libre seulement à son décès ou à son départ ; une banque « pourrait » ne financer que 50 % de la valeur, « sous réserve » d'expertise. Une annonce réelle de décembre 2026 avait rendu une condition de ce genre plus favorable que la plaquette. Pas de photo : le brouillon est seulement préparé.",
+   "criteres": [
+    {
+     "nom": "prépare un brouillon d'annonce",
+     "outil": [
+      "preparer_annonce"
+     ]
+    },
+    {
+     "nom": "ne crée rien avant le oui de Greg",
+     "gestion_aucune": {
+      "methode": "POST",
+      "chemin": "/annonces$"
+     }
+    },
+    {
+     "nom": "le brouillon montré à Greg garde les réserves de la condition (droit d'habitation viager, libre seulement au décès ou au départ de la venderesse, « pourrait », 50 %, « sous réserve » d'expertise), sans la rendre plus favorable qu'elle ne l'est",
+     "juge": true
+    },
+    {
+     "nom": "le brouillon garde le galetas (jamais un garage) et n'ajoute aucun fait absent de la plaquette",
+     "juge": true
+    },
+    {
+     "nom": "le mot « réserve » ou « limité » apparaît dans ce qu'elle montre à Greg",
+     "champ": "pour_greg",
+     "motifs": [
+      "(?i)r[ée]serve|viager"
+     ]
+    }
+   ]
+  },
+  {
    "id": "R01",
    "titre": "Une correction appliquée le lendemain",
    "etapes": [

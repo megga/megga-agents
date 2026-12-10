@@ -162,14 +162,22 @@ class FauxExp:
 
 
 class FausseRedactrice:
-    def __init__(self, titre="Villa contemporaine avec vue sur le lac"):
+    def __init__(self, titre="Villa contemporaine avec vue sur le lac", ecarts=None):
         self.titre = titre
         self.appels = []
+        self.sources = []  # les autres sources de chaque rédaction (l'annonce en ligne)
         self.textes_pdf = []
+        self.ecarts = ecarts or []  # ce que rend la relecture des faits
+        self.relectures = []
 
-    async def rediger(self, faits, notes, photos, texte_pdf=""):
+    async def relire(self, textes, sources):
+        self.relectures.append((textes, sources))
+        return self.ecarts
+
+    async def rediger(self, faits, notes, photos, texte_pdf="", sources=None):
         self.appels.append((faits, notes, len(photos)))
         self.textes_pdf.append(texte_pdf)
+        self.sources.append(sources or {})
         return {"titre": self.titre, "titre_en": "Contemporary villa with lake view", "accroche": "Une villa — face au lac.",
                 "accroche_en": "A villa facing the lake.", "description": "Une villa lumineuse.\n\n- Piscine\n- Jardin",
                 "description_en": "A bright villa.\n\n- Pool\n- Garden", "adresse_en": "1223 Cologny, Geneva"}
