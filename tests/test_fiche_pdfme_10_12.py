@@ -135,9 +135,9 @@ def test_une_fiche_qui_ne_tient_pas_est_refusee_avec_sa_raison():
     # L'agent reçoit la consigne ; la raison, que le courtier peut lire (reseau.py), n'est que le constat.
     assert "raccourcis le titre" in str(e.value)
     assert re.fullmatch(r"la couverture ne tient pas sur une page \(titre de \d+ lignes, \d+ chiffres\)", e.value.raison)
-    with pytest.raises(fiches.FicheRefusee, match="ne s'imprime avec aucune police") as e:
-        composer({**FICHE, "description": ["Vue mer 🌊"]}, PHOTOS[:1])
-    assert "retire-le" in str(e.value) and "retire-le" not in e.value.raison and "🌊" in e.value.raison
+    # Un caractère qu'aucune police n'a ne l'arrête plus (10.12.2026) : « ᵉ » devient « e », « 🌊 » est retiré.
+    pdf = composer({**FICHE, "description": ["Vue mer 🌊"], "details": [["Étages", "4ᵉ et 5ᵉ"]]}, PHOTOS[:1])
+    assert "étages4eet5e" in texte(pdf) and "🌊" not in texte(pdf)
     with pytest.raises(fiches.FicheRefusee) as e:
         composer({**FICHE, "description": ["فيلا فاخرة مع 5 غرف (كبيرة)"]}, PHOTOS[:1])
     assert "propose-la" in str(e.value) and "propose-la" not in e.value.raison

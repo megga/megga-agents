@@ -105,8 +105,11 @@ test("une couverture qui ne tient pas est refusée, sans rien couper", async () 
   assert.match(constat, /^la couverture ne tient pas sur une page \(titre de \d+ lignes, \d+ chiffres\)$/);
 });
 
-test("un caractère qu'aucune police n'a est refusé, avec le caractère", async () => {
-  await assert.rejects(pdfDe({ ...FICHE, description: ["Vue mer 🌊 imprenable."] }), (e) => e instanceof FicheIntenable && /🌊/.test(e.message));
+test("un caractère qu'aucune police n'a prend sa forme simple, ou est retiré : la fiche se compose", async () => {
+  // 10.12.2026 : le « 4ᵉ et 5ᵉ » des étages de Greg arrêtait la fiche.
+  const { trace, bilan } = await pdfDe({ ...FICHE, description: ["Vue mer 🌊 imprenable."], details: [["Étages", "4ᵉ et 5ᵉ"]] });
+  assert.ok(trace.includes("4e et 5e") && bilan.attendus.includes("Étages 4e et 5e"), JSON.stringify(bilan.attendus));
+  assert.ok(trace.includes("Vue mer imprenable.") && !trace.some((t) => /🌊|ᵉ/.test(t)));
 });
 
 test("les polices : accents, apostrophe typographique, m², CHF, latin étendu et arabe", async () => {
