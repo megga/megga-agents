@@ -133,7 +133,8 @@ def test_pdf_reprend_une_description_longue_entiere_et_tous_les_faits(alix):
     assert d["Surface utile"] == "800 m²" and d["Année de construction"] == "2012"
     assert d["Distance du lac"] == "300 m" and d["Distance de l'aéroport"] == "15 minutes"
     assert d["Répartition par étage"].startswith("rez, séjour et cuisine") and d["Type de bien"] == "villa"
-    assert d[""] == "Vue panoramique sur le lac"
+    # Anonyme : une ligne sans libellé n'est pas un fait du bien connu ; retirée, et nommée à l'agent.
+    assert "" not in d and "retirés de la fiche anonyme : « Vue panoramique sur le lac » ; remets-les en details" in r
     assert "Commune" not in d and "Prix" not in d  # dans l'adresse et le prix, pas deux fois
     assert lectrice.appels == []  # la rédactrice n'est pas appelée
 
@@ -595,7 +596,7 @@ def test_une_description_anglaise_se_traduit_en_francais(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("defaut,motif", [
     ({"perdre": True}, r"3 paragraphe\(s\) au lieu de 4"),
-    ({"chiffre": "2013"}, r"nombres absents : 2012 ; nombres ajoutés : 2013"),
+    ({"chiffre": "2013"}, r"nombres absents : 2012 \(4 fois\) ; nombres ajoutés : 2013 \(4 fois\)"),
 ])
 def test_une_traduction_qui_perd_quelque_chose_ne_part_pas(tmp_path, monkeypatch, defaut, motif):
     o, s, _, composees, _ = monter(tmp_path, monkeypatch, Traductrice(**defaut))
@@ -623,7 +624,7 @@ def test_langue_et_controle_de_la_traduction():
 
     assert langue_de(DESCRIPTION) == "fr" and langue_de("The villa offers a view of the lake and the Alps, with a pool.") == "en"
     assert langue_de("Villa à vendre.") is None
-    assert nombres("CHF 18'500'000, 9,5 pièces") == nombres("CHF 18,500,000, 9.5 rooms") == {"18500000", "95"}
+    assert nombres("CHF 18'500'000, 9,5 pièces") == nombres("CHF 18,500,000, 9.5 rooms") == {"18500000": 1, "95": 1}
     assert controler_traduction("Un.\n\nDeux 3.", "One.\n\nTwo 3.") == []
     assert controler_traduction("Un texte assez long.", "Short.") == ["longueur 0.30 fois celle du texte"]
 

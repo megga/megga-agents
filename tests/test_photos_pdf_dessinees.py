@@ -187,16 +187,27 @@ def test_le_retour_a_la_ligne_compte_et_un_flux_refuse_decompte_ce_qu_il_a_lu(mo
 
 
 def test_un_flux_qui_n_est_pas_en_flate_simple_ne_se_decode_pas(monkeypatch):
-    """Paramètres de décodage, filtres enchaînés : la page reprend ce qu'elle déclare, sans que pypdf décode le flux."""
+    """Paramètres de décodage, filtres enchaînés, LZW : la page reprend ce qu'elle déclare, sans que rien ne décode le
+    flux. Si le flux se décodait, la page compterait parmi les pages lues ; et aucun décodeur de pypdf n'est appelé."""
+    from pypdf import filters
+
     appels = []
-    monkeypatch.setattr(photos_pdf, "decode_stream_data", lambda ob: appels.append(ob) or b"")
+    for decodeur in (filters.FlateDecode, filters.LZWDecode):
+        vrai = decodeur.decode
+        monkeypatch.setattr(decodeur, "decode", staticmethod(lambda *a, _v=vrai, **k: appels.append(1) or _v(*a, **k)))
     contenu = b"q 200 0 0 150 40 100 cm /X0 Do Q\n"
+    lzw = filters.LZWDecode.Encoder(contenu).encode() if hasattr(filters.LZWDecode, "Encoder") else b"\x80\x0b\x60\x50\x22\x0c\x0c\x85\x01"
     for dico, octets in (("/Filter /FlateDecode /DecodeParms << /Predictor 1 >>", zlib.compress(contenu)),
                          ("/Filter [/FlateDecode /FlateDecode]", zlib.compress(zlib.compress(contenu))),
-                         ("/Filter /LZWDecode", b"\x80\x0b\x60\x50\x22\x0c\x0c\x85\x01")):
+                         ("/Filter /LZWDecode", lzw)):
         pdf, photo = _plaquette_jpeg([(dico, octets)])
-        inv = photos_pdf.Plaquette(pdf).inventaire
-        assert [t.cle for t in inv.photos] == [f"o{photo}"] and not appels, dico
+        p = photos_pdf.Plaquette(pdf)
+        d = p._images_des_pages()
+        assert d.lues == 0 and [(r.idnum) for r in d.images] == [photo], dico
+        assert [t.cle for t in p.inventaire.photos] == [f"o{photo}"] and appels == [], dico
+    # Le même contenu en Flate simple, lui, se lit : la page compte parmi les pages lues.
+    pdf, photo = _plaquette_jpeg([("/Filter /FlateDecode", zlib.compress(contenu))])
+    assert photos_pdf.Plaquette(pdf)._images_des_pages().lues == 1
 
 
 def test_un_flux_partage_par_les_pages_se_decompresse_une_fois(monkeypatch):
