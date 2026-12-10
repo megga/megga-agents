@@ -15,7 +15,11 @@ import { describe, expect, it } from "vitest";
  * variables (`${CHAMP} focus-visible:outline-2`, où le `outline-none` vient de la constante) : il garde la forme écrite à
  * la main, celle par laquelle les sept cas de l'onboarding sont arrivés. Une largeur de zéro
  * (`focus-visible:outline-0`) ne compte pas : elle ne demande aucun contour.
+ *
+ * `outline-hidden` écrit le même `--tw-outline-style: none` que `outline-none` : il compte donc pareil. Le dépôt
+ * l'emploie dans les menus de `components/ui`, sans largeur au focus, mais c'est par là que le prochain cas passerait.
  */
+const SANS_CONTOUR = /outline-(?:none|hidden)/;
 const LARGEUR = /(?:focus-visible|group-focus-visible|peer-focus-visible|focus-within):outline-(?:\[|[1-9])/;
 
 function fichiers(dossier: string): string[] {
@@ -27,10 +31,13 @@ function fichiers(dossier: string): string[] {
 
 describe("le contour au clavier", () => {
   it("porte son style partout où le contour est retiré au repos", () => {
-    for (const f of fichiers(join(__dirname, "../src"))) {
+    const tous = fichiers(join(__dirname, "../src"));
+    // Une arborescence déplacée rendrait une liste vide, et l'essai passerait sans avoir rien lu.
+    expect(tous.length).toBeGreaterThan(100);
+    for (const f of tous) {
       const lignes = readFileSync(f, "utf8").split("\n");
       lignes.forEach((l, i) => {
-        if (!l.includes("outline-none") || !LARGEUR.test(l)) return;
+        if (!SANS_CONTOUR.test(l) || !LARGEUR.test(l)) return;
         expect(l, `${f}:${i + 1}`).toMatch(/outline-solid/);
       });
     }
