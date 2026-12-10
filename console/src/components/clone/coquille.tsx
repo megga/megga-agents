@@ -261,7 +261,7 @@ function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; 
       onClick={fermerListe}
       className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
     >
-      <VisageClone className="size-9 group-data-repliee/barre:size-10" />
+      <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
         <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{TC.votreClone}</span>
@@ -278,7 +278,8 @@ function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; 
  *
  * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
  * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). La planche et globals.css disent
- * donc la même chose, l'anneau d'encre plus le fond au focus. Un seul écart voulu, alors : le prénom
+ * donc la même chose, l'anneau d'encre plus le fond au focus ; la console va un pas plus loin que la toile, `html.souris`
+ * (globals.css) retirant l'anneau après un clic de souris, ce qu'`app.css` ne fait pas. Un seul écart voulu, alors : le prénom
  * s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi) : la planche le laisse passer dessous, où un clic sur ce qui
  * ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont l'exacte largeur du recouvrement,
  * la même à toute largeur de barre (le disque est à 41 px du bord droit, le prénom s'arrête à 48).

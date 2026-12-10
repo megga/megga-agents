@@ -56,8 +56,13 @@ export { THEMES, type Theme };
 /** Le compte auquel cet appareil a déjà dit son thème (son identifiant opaque) : la reprise ne se fait qu'une fois. */
 const CLE_THEME_COMPTE = "clone-theme-compte";
 
-/** Un délai, là où le navigateur sait en faire un (tous les courants) ; ailleurs la requête part sans. */
+/** Un délai qui coupe la requête, là où le navigateur sait en faire un (tous les courants) ; ailleurs elle part sans. */
 const delai = (ms: number) => (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(ms) : undefined);
+
+/** Une attente qui s'arrête d'elle-même, pour borner la file même là où la requête ne se coupe pas. */
+const apres = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+
+const DELAI_MS = 20_000;
 
 /**
  * Le thème, dit au compte (api/clone/theme) pour que les e-mails le suivent. Sans attendre ni rien bloquer : une panne laisse
@@ -69,7 +74,7 @@ async function direAuCompte(t: Theme): Promise<boolean> {
     headers: { "content-type": "application/json", ...enteteCompte() },
     body: JSON.stringify({ theme: t }),
     // Sans délai, une requête qui ne revient jamais retiendrait indéfiniment celles d'après (la file, plus bas).
-    signal: delai(10_000),
+    signal: delai(DELAI_MS),
   }).catch(() => null);
   return !!r?.ok;
 }
@@ -96,12 +101,16 @@ export function useSombreEffectif(): boolean {
  * Un envoi au compte à la fois, et seul le dernier thème voulu part : le raccourci de la barre rend deux bascules faciles,
  * et deux POST partis ensemble peuvent être traités en désordre, laissant le compte (donc les e-mails) sur l'autre thème que
  * l'appareil. Les thèmes traversés en route n'intéressent personne, donc ils ne sont pas envoyés. Comme avant, une panne
- * laisse le choix de l'appareil tel quel et le compte garde le précédent, sans reprise ni trace. Deux limites, les mêmes
- * qu'avant : deux onglets du même compte peuvent se croiser, et la reprise d'ouverture (reprendreThemeAuCompte, une fois par
- * compte et par appareil) envoie à part, car elle a besoin de la réponse.
+ * laisse le choix de l'appareil tel quel et le compte garde le précédent, sans reprise ni trace, comme avant. L'attente est
+ * bornée des deux côtés : la requête se coupe là où le navigateur sait le faire, et la file ne l'attend de toute façon pas
+ * plus longtemps, pour que le thème suivant puisse partir. Là où la requête ne se coupe pas, celle qu'on cesse d'attendre
+ * peut encore atterrir en retard : c'est le seul cas où l'ordre n'est plus garanti, et il vaut mieux que la file bloquée.
+ * Reste une limite, la même qu'avant : deux onglets du même compte peuvent se croiser.
  */
 let envoiEnCours = false;
 let voulu: Theme | null = null;
+/** Le titulaire a posé un thème dans cet onglet : la reprise d'ouverture n'a plus rien à dire, le compte a plus récent. */
+let basculeFaite = false;
 async function direAuCompteSansSeDoubler(t: Theme): Promise<void> {
   voulu = t;
   if (envoiEnCours) return;
@@ -110,7 +119,8 @@ async function direAuCompteSansSeDoubler(t: Theme): Promise<void> {
     while (voulu !== null) {
       const v = voulu;
       voulu = null;
-      await direAuCompte(v);
+      // Ni un rejet ni une requête qui s'éternise n'arrête la file : le thème suivant partira quand même.
+      await Promise.race([direAuCompte(v).catch(() => false), apres(DELAI_MS)]);
     }
   } finally {
     envoiEnCours = false;
@@ -119,6 +129,7 @@ async function direAuCompteSansSeDoubler(t: Theme): Promise<void> {
 
 /** Le thème : clair par défaut (Julien, 29.11.2026), sombre Graphite, ou celui de l'appareil. */
 export function changerTheme(t: Theme) {
+  basculeFaite = true;
   ecrire("clone-theme", t);
   document.documentElement.setAttribute("data-theme-clone", t);
   void direAuCompteSansSeDoubler(t);
@@ -130,7 +141,7 @@ export function changerTheme(t: Theme) {
  * prochaine ouverture.
  */
 export async function reprendreThemeAuCompte(utilisateur: string): Promise<void> {
-  if (lire(CLE_THEME_COMPTE) === utilisateur) return;
+  if (basculeFaite || lire(CLE_THEME_COMPTE) === utilisateur) return;
   const local = lire("clone-theme");
   if (!estTheme(local)) {
     ecrireDiscret(CLE_THEME_COMPTE, utilisateur);
@@ -139,6 +150,8 @@ export async function reprendreThemeAuCompte(utilisateur: string): Promise<void>
   const r = await fetch("/api/clone/theme", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
   if (!r?.ok) return;
   const compte = ((await r.json().catch(() => null)) as { theme?: unknown } | null)?.theme;
+  // Une bascule arrivée pendant la lecture a déjà dit plus récent : la reprise se tait plutôt que d'écraser.
+  if (basculeFaite) return;
   if (compte !== local && !(await direAuCompte(local))) return;
   ecrireDiscret(CLE_THEME_COMPTE, utilisateur);
 }
