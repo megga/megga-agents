@@ -295,7 +295,11 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
         async def vider() -> int | None:
             """Les photos en attente réduites d'un passage, puis comptées ; le rang de la première de trop, s'il y en a."""
             cles = [x for _, x in attente if isinstance(x, str)]
-            reduites = await photos_pdf.reduire_posees(dossier, cles, part, COTE_FICHE)
+            try:
+                reduites = await photos_pdf.reduire_posees(dossier, cles, part, COTE_FICHE)
+            except ValueError as e:  # non isolé, ou échec du processus à part : ces photos comptent comme illisibles, la fiche part
+                logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), str(e)[:200])
+                reduites = {}
             for c in cles:
                 for fin in (".img", ".jpg"):
                     (dossier / f"{c}{fin}").unlink(missing_ok=True)

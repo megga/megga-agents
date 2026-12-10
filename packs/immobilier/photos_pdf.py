@@ -1246,14 +1246,15 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
     debut = time.monotonic()
     fin = debut + reste
     p = None
-    _proteger_agent()
     try:
+        _proteger_agent()
         # -I : ni variables PYTHON*, ni dossier courant dans le chemin des modules.
         p = await asyncio.create_subprocess_exec(sys.executable, "-I", str(Path(__file__).resolve()), stdin=asyncio.subprocess.PIPE,
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                                                  env=_environnement(), limit=1 << 22)
         try:
-            p.stdin.write(json.dumps({**demande, "echeance": max(0.0, fin - time.monotonic())}).encode() + b"\n")
+            p.stdin.write(json.dumps({**demande, "echeance": max(0.0, fin - time.monotonic()),
+                                   "landlock_exige": _landlock_exige()}).encode() + b"\n")
             await p.stdin.drain()
             p.stdin.close()
             while True:
@@ -1299,6 +1300,8 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
         verrou.release()
     if bilan.fin is not None and not _isole(bilan.isolement):
         bilan.fin, erreur = None, NON_ISOLE
+    elif erreur == NON_ISOLE:
+        journal.error("PDF reçu : le processus à part n'a pas pu s'isoler, il n'a rien traité")
     sigxcpu = getattr(signal, "SIGXCPU", None)
     echeance = bilan.fin is None and (time.monotonic() >= fin or (sigxcpu is not None and p.returncode == -sigxcpu))
     return Passage(bilan, erreur, en_cours, p.returncode, echeance, duree=time.monotonic() - debut)
@@ -1484,16 +1487,28 @@ def _proteger_agent() -> None:
         non_dumpable()
 
 
+def _landlock_exige() -> bool:
+    """MEGGA_PDF_LANDLOCK_EXIGE=1 : sous Linux, un passage sans Landlock appliqué est refusé (NON_ISOLE). Sans elle, un
+    noyau sans Landlock se contente de seccomp."""
+    return sys.platform.startswith("linux") and os.environ.get("MEGGA_PDF_LANDLOCK_EXIGE") == "1"
+
+
 def _isole(couches: list) -> bool:
-    """Sous Linux, un passage qui n'a pas dit s'être fermé par seccomp ne compte pas ; sans Landlock (un noyau plus
-    ancien que 5.13), le journal le dit une fois."""
+    """Sous Linux, un passage qui n'a pas dit s'être fermé par seccomp ne compte pas, ni sans Landlock quand
+    MEGGA_PDF_LANDLOCK_EXIGE=1 ; sinon, sans Landlock (un noyau plus ancien que 5.13), le journal l'avertit une fois. Les
+    couches appliquées sont dites à chaque passage."""
     global _SANS_LANDLOCK_DIT
     if not sys.platform.startswith("linux"):
         return True
     if "seccomp" not in couches:
         journal.error("PDF reçu : le processus à part n'a pas dit s'être isolé (%s)", couches)
         return False
-    if not any(c.startswith("landlock") for c in couches) and not _SANS_LANDLOCK_DIT:
+    landlock = any(c.startswith("landlock") for c in couches)
+    if not landlock and _landlock_exige():
+        journal.error("PDF reçu : Landlock exigé, absent du processus à part (%s)", couches)
+        return False
+    journal.info("PDF reçu : processus à part isolé par %s", ", ".join(couches))
+    if not landlock and not _SANS_LANDLOCK_DIT:
         _SANS_LANDLOCK_DIT = True
         journal.warning("PDF reçu : noyau sans Landlock, le processus à part n'est fermé que par seccomp")
     return True
@@ -1576,7 +1591,10 @@ def _principal() -> None:
             _STATUT = None
         try:
             couches = isolement.isoler(dossier)
-        except (isolement.Impossible, OSError, AttributeError):
+        except Exception:  # noqa: BLE001 - toute panne de l'isolement (ctypes, struct, noyau) : rien n'est traité
+            dire(erreur=NON_ISOLE)
+            return
+        if demande.get("landlock_exige") is True and not any(c.startswith("landlock") for c in couches):
             dire(erreur=NON_ISOLE)
             return
         chemin, tache = dossier / "recu.pdf", demande["tache"]

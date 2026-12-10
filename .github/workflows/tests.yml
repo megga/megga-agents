@@ -137,6 +137,21 @@ jobs:
         run: |
           test "$(docker run --rm megga-agents:essai litestream version)" = "0.5.18"
           test "$(docker run --rm megga-agents:essai stat -c %U /data)" = "agent"
+      # Le vrai processus d'analyse des PDF et le vrai Litestream, joués dans l'image construite : profil seccomp par défaut
+      # de Docker, disque en lecture seule, utilisateur agent. Les scripts passent par l'entrée (tests/ n'est pas dans l'image).
+      - name: Le processus d'analyse des PDF s'isole dans l'image ; Litestream démarre sous l'utilisateur agent
+        run: |
+          OPTIONS="--rm -i --user agent --read-only --tmpfs /tmp -e HOME=/tmp"
+          SONDE=$(docker run $OPTIONS megga-agents:essai python - sonde < tests/recopie/essai_isolement_image.py)
+          if test "$SONDE" = 1; then
+            echo "Landlock s'applique dans ce conteneur : l'essai l'exige (MEGGA_PDF_LANDLOCK_EXIGE=1)"
+            docker run $OPTIONS -e MEGGA_PDF_LANDLOCK_EXIGE=1 megga-agents:essai python - < tests/recopie/essai_isolement_image.py
+          else
+            echo "::warning::Landlock ne s'applique pas dans ce conteneur (noyau ou profil seccomp du poste) : l'essai se joue sans l'exiger, seccomp seul"
+            docker run $OPTIONS megga-agents:essai python - < tests/recopie/essai_isolement_image.py
+          fi
+          docker run --rm megga-agents:essai litestream version
+          docker run $OPTIONS megga-agents:essai python - < tests/recopie/essai_litestream_image.py
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24

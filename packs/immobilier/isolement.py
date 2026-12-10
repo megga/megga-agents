@@ -5,9 +5,12 @@ processus à part à celui qui l'a écrit. Ce processus tourne sous l'utilisateu
 sans isolement, il lirait /proc/<agent>/environ (les clés que photos_pdf._environnement lui retire), la base, les PDF
 des autres conversations, et il aurait le réseau (relecture de sécurité du 10.12.2026).
 
-Sous Linux, avant d'ouvrir le PDF, le processus à part se ferme lui-même en deux couches :
+Sous Linux, avant d'ouvrir le PDF, le processus à part se ferme lui-même : par seccomp toujours, et par Landlock quand
+le noyau l'a (5.13 et plus). `isoler` rend les couches réellement appliquées, que l'agent lit à chaque passage
+(photos_pdf._isole) ; sans Landlock, le processus n'est fermé que par seccomp, sauf si MEGGA_PDF_LANDLOCK_EXIGE=1 : le
+passage est alors refusé.
 
-- Landlock (noyau 5.13 et plus) : il ne lit plus que l'interpréteur et ses bibliothèques, en lecture seule, et n'écrit
+- Landlock : il ne lit plus que l'interpréteur et ses bibliothèques, en lecture seule, et n'écrit
   que dans le dossier de sa demande. Ni /proc, ni /data, ni les autres dossiers du dossier temporaire. Avec l'ABI 4,
   aucune connexion TCP ; avec l'ABI 6, aucun signal hors de lui-même. Un noyau sans Landlock laisse cette couche de côté.
 - seccomp, toujours (le processus refuse de travailler sans) : aucun socket, ni ptrace, ni lecture de la mémoire d'un
