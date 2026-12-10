@@ -2018,11 +2018,46 @@ class Etats:
         return _de_json(v)
 
     def ecrire(self, personne: str, cle: str, valeur: Any) -> None:
+        with ecriture(self._e) as c:
+            _ecrire_etat(c, self._t, personne, cle, valeur)
+
+    @contextlib.contextmanager
+    def ensemble(self, personne: str, verrou: str | None = None) -> Iterator[EtatsEnsemble]:
+        """Plusieurs lectures et écritures d'une personne dans une seule transaction d'écriture (ecriture) : rien d'un
+        autre processus ne s'écrit entre les deux. `verrou` : sous Postgres, le nom du verrou consultatif à prendre."""
+        with ecriture(self._e, verrou) as c:
+            yield EtatsEnsemble(c, self._t, personne)
+
+    def purger(self, prefixe: str, avant: float, limite: int = 200) -> int:
+        """Les états dont la clé commence par `prefixe` et écrits avant `avant`, pour toutes les personnes : `limite` au
+        plus, les plus anciens d'abord ; rend leur nombre."""
         t = self._t
         with ecriture(self._e) as c:
-            c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
-            if valeur is not None:
-                c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
+            lignes = list(c.execute(select(t.c.personne, t.c.cle).where(t.c.cle.startswith(prefixe, autoescape=True), t.c.quand < avant)
+                                    .order_by(t.c.quand).limit(limite)))
+            for personne, cle in lignes:
+                c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+        return len(lignes)
+
+
+def _ecrire_etat(c, t: Table, personne: str, cle: str, valeur: Any) -> None:
+    c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+    if valeur is not None:
+        c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
+
+
+class EtatsEnsemble:
+    """Les états d'une personne dans une transaction ouverte (Etats.ensemble)."""
+
+    def __init__(self, c, t: Table, personne: str):
+        self._c, self._t, self._personne = c, t, personne
+
+    def lire(self, cle: str) -> Any:
+        t = self._t
+        return _de_json(self._c.execute(select(t.c.valeur).where(t.c.personne == self._personne, t.c.cle == cle)).scalar())
+
+    def ecrire(self, cle: str, valeur: Any) -> None:
+        _ecrire_etat(self._c, self._t, self._personne, cle, valeur)
 
 
 class Journal:

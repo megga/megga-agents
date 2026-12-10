@@ -18,7 +18,6 @@ import logging
 import re
 import secrets
 import tempfile
-import threading
 import time
 import unicodedata
 from collections import Counter
@@ -68,12 +67,15 @@ PDFS_GARDES = 4
 # une transcription s'efface aussi (relecture du 10.12.2026 : rien ne les bornait dans le temps).
 TRANSCRIPTIONS_GARDEES = 10
 TRANSCRIPTION_DUREE = 30 * 86_400
-# La liste des transcriptions gardées se lit puis se réécrit : une écriture à la fois, sinon deux lectures simultanées
-# perdent une clé qui ne serait plus jamais effacée.
-_RANGER = threading.Lock()
-# Une description d'un PDF dont la langue ne se reconnaît pas (ni français ni anglais) se traduit au-delà de tant de
-# caractères ; plus courte, elle reste telle quelle.
-TRADUIRE_INCONNUE_DES = 200
+# La liste des transcriptions gardées se lit puis se réécrit dans une seule transaction de la base (Etats.ensemble) : deux
+# lectures simultanées, d'un même processus ou de deux, ne perdent plus une clé qui ne serait plus jamais effacée. Et les
+# transcriptions de plus de TRANSCRIPTION_DUREE s'effacent pour tout le monde, même pour qui ne revient pas : au plus une
+# fois l'heure, à la lecture d'un PDF et par l'échéance du pack (purger_transcriptions), PURGE_MAX à la fois.
+PURGE_MAX = 200
+PURGE_PERIODE = 3600
+_PURGE = {"le": 0.0}
+# Une description passée sans pdf= qui recopie au moins tant de caractères d'un PDF lu se contrôle comme celle du PDF.
+PASSAGE_COPIE = 200
 MEDIAS_CONTEXTE = 20 + PHOTOS_PDF + 20  # les médias récents lus pour le contexte, photos d'un PDF comprises
 # Une fiche PDF porte toutes les photos du bien (vocal de Greg du 26.11.2026 : elle n'en prenait que 11 par défaut, et
 # il en manquait) : jusqu'à 80, le plus que le site en garde pour une annonce (MAX_PHOTOS de sa gestion), et au plus
@@ -439,6 +441,20 @@ def bilan_photos_pdf(media: int, nom: str, etat: dict, envoyees: int, voulues: i
              "photos_du_pdf avec ce PDF pour envoyer la suite, sans renvoyer les premières." if faites < total else "")
     return (f"{tete}, la couverture d'abord : média(s) {plages(numeros)}.{suite}{hors} Sers-t'en comme de photos reçues "
             f"(preparer_annonce avec ces médias et le PDF en pdf ; fiche_pdf avec pdf et ces médias pour en refaire un PDF).{dire}")
+
+
+async def purger_transcriptions(s: Services, maintenant: float) -> float:
+    """Les transcriptions de PDF de plus de TRANSCRIPTION_DUREE, effacées pour toutes les personnes (PURGE_MAX à la fois),
+    au plus une fois par PURGE_PERIODE dans ce processus ; rend l'heure de la prochaine (Conversations.echeances). Une
+    base passagèrement muette ne bloque rien : la suivante reprend."""
+    if maintenant < _PURGE["le"]:
+        return _PURGE["le"]
+    _PURGE["le"] = maintenant + PURGE_PERIODE
+    try:
+        await asyncio.to_thread(s.etats.purger, "pdf_lu:", maintenant - TRANSCRIPTION_DUREE, PURGE_MAX)
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("megga").warning("transcriptions des PDF : purge manquée (%s)", type(e).__name__)
+    return _PURGE["le"]
 
 
 async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langue: str, sans_prix: bool, maximum: int | None = None,
@@ -2239,33 +2255,21 @@ def outils(s: Services) -> list:
             texte_lu = await transcription(personne, source) if source else ""
             lu = decouper_transcription(texte_lu) if source else {"description": "", "faits": []}
             du_pdf = fiches.depuis_faits(lu["faits"])
-            # Une valeur vide passée par le modèle n'efface pas le chiffre du PDF (relecture du 10.12.2026).
-            donnes = {k: v for k, v in (chiffres or {}).items() if v is not None and not (isinstance(v, str) and not v.strip())}
-            # Un fait du PDF que le modèle corrige (le même fait, sous son libellé ou un synonyme, dans ses détails ou dans un
-            # chiffre d'une case) laisse la place.
-            corriges: set[str] = set()
-            for d in details or []:
-                corriges |= fiches.cles_du_fait(str(d).partition(":")[0])
-            for k in donnes:
-                if k in fiches.CASES:
-                    corriges |= fiches.cles_du_fait(k)
-            restants = [x for x in du_pdf["details"] if not x[0] or fiches.cle_libelle(x[0]) not in corriges]
-            # Un chiffre sans case qui corrige un fait du PDF prend sa ligne, sous le libellé du PDF (« annee » : 1992
-            # remplace « Année de construction : 1990 »).
-            for k in [k for k in donnes if k not in fiches.CASES]:
-                v, cles = donnes[k], fiches.cles_du_fait(k)
-                i = next((i for i, x in enumerate(restants) if x[0] and fiches.cle_libelle(x[0]) in cles), None)
-                if i is not None and isinstance(v, (str, int, float)) and not isinstance(v, bool):
-                    restants[i] = [restants[i][0], str(donnes.pop(k))]
-            chiffres = {**du_pdf["chiffres"], **donnes}
+            # Ce que le modèle passe corrige le PDF, fait par fait ; une ligne du PDF remplacée se dit (fiches.fusionner).
+            chiffres, restants, remplacees = fiches.fusionner(du_pdf, chiffres, details)
             adresse = adresse or du_pdf["adresse"]
             prix = prix or du_pdf["prix"]
             # Un équipement ajouté s'ajoute à ceux du PDF, sans doublon (relecture du 10.12.2026).
             equipements = fiches.sans_doublons(du_pdf["equipements"], equipements)
+            # La fiche anonyme d'un PDF reçu ne garde de ses lignes que les faits du bien : les autres (contact, référence,
+            # visites…) sont retirées et nommées à l'agent ; ce qu'il passe lui-même en details reste, contrôlé plus bas.
+            retires: list[str] = []
+            if version == "anonyme" and source:
+                restants, retires = fiches.faits_anonymes(restants)
             details = restants + list(details or [])
             # Les libellés des faits du PDF dans la langue de la fiche (décision de Julien du 10.12.2026) : d'après la table
             # des libellés connus ; un libellé inconnu se traduit avec la description, s'il y en a une à traduire, sinon il
-            # reste tel quel (et c'est dit si le PDF est dans l'autre langue).
+            # reste tel quel (et c'est dit si le PDF est dans une autre langue).
             inconnus = []
             for x in restants:
                 if x[0]:
@@ -2277,13 +2281,18 @@ def outils(s: Services) -> list:
             description_pdf = not description.strip() and bool(lu["description"].strip())
             texte_pdf, traduite = lu["description"], False
             langue_pdf = langue_de(texte_pdf)
-            if description_pdf and langue_pdf != langue and (langue_pdf or len(texte_pdf) >= TRADUIRE_INCONNUE_DES):
+            # Une langue incertaine ne se traduit pas : la description reste telle quelle, et l'agent le sait.
+            if description_pdf and langue_pdf not in (None, langue):
                 # Traduite en entier par le modèle, puis contrôlée sans lui ; un écart, et la fiche ne part pas.
                 if s.redactrice is None or not hasattr(s.redactrice, "traduire"):
                     raise ValueError(f"la traduction n'est pas en service : la description du PDF n'est pas en {LANGUES[langue]}. "
                                      "Propose la fiche dans la langue du PDF")
                 lot = inconnus[:fiches.DETAILS_MAX]
-                tr = await s.redactrice.traduire(texte_pdf, langue, [x[0] for x in lot])
+                try:
+                    tr = await s.redactrice.traduire(texte_pdf, langue, [x[0] for x in lot])
+                except ValueError as e:
+                    raise ValueError(f"la description du PDF n'a pas pu être traduite en {LANGUES[langue]} ({e}) : la fiche ne "
+                                     "part pas. Propose-la dans la langue du PDF") from None
                 ecarts = controler_traduction(texte_pdf, tr["description"])
                 if ecarts:
                     raise ValueError(f"la description du PDF n'a pas pu être traduite en {LANGUES[langue]} sans perte "
@@ -2308,9 +2317,9 @@ def outils(s: Services) -> list:
                           "description": textes["description"] if description_pdf or len(textes["description"]) >= 20
                           else r[f"description{suffixe}"]}
             garde.verifier(textes, s.noms_interdits)
-            if version == "anonyme" and source:
-                # Ni téléphone, ni e-mail, ni adresse web, ni nom d'agence (décision de Julien du 10.12.2026).
-                fiches.verifier_anonyme(textes, fiches.noms_d_agence(lu["faits"], s.marque))
+            # Sans pdf=, une description qui recopie un long passage d'un PDF lu pour cette personne se contrôle comme une
+            # fiche de ce PDF (relecture du 10.12.2026).
+            copiees = await transcriptions_copiees(personne, textes["description"]) if version == "anonyme" and not source else []
             contact = None
             if version == "marque":
                 r = await g(compte, "GET", "/resume")
@@ -2321,6 +2330,19 @@ def outils(s: Services) -> list:
                                         "accroche": textes["accroche"], "chiffres": chiffres or {}, "details": details or [],
                                         "equipements": equipements or []}, garde.blocs(textes["description"]), contact,
                                        s.gestion.reglage.url.removeprefix("https://"), pertes)
+            if version == "anonyme":
+                fiche = fiches.anonymiser(fiche, s.marque)
+                if source or copiees:
+                    # Ni téléphone, ni e-mail, ni adresse web, ni nom d'agence, dans aucun champ (décision de Julien du
+                    # 10.12.2026) : la fiche ne part pas, et l'agent sait quel champ corriger. Les champs se contrôlent
+                    # entiers, avant les coupes de fiche_libre (un numéro coupé à moitié partirait sinon).
+                    faits_lus = list(lu["faits"]) + [f for c in copiees for f in c["faits"]]
+                    entiers = {"titre": textes["titre"], "accroche": textes["accroche"], "description": textes["description"],
+                               "adresse": adresse, "prix": prix, "equipements": equipements,
+                               "details": fiches.anonymiser({"details": [list(x) if isinstance(x, (list, tuple)) else
+                                                                         [a.strip() for a in str(x).partition(":")[::2]]
+                                                                         for x in details]}, s.marque)["details"]}
+                    fiches.verifier_anonyme(entiers, fiches.noms_d_agence(faits_lus, s.marque))
             if source:
                 origine = (f"description du PDF {numero_pdf} ({len(textes['description'])} caractères"
                            f"{', traduite en ' + LANGUES[langue] if traduite else ''})" if description_pdf
@@ -2329,11 +2351,17 @@ def outils(s: Services) -> list:
                 pertes.insert(0, origine + (", PDF lu jusqu'à la limite de lecture : la fin peut manquer" if lu.get("coupee") else ""))
                 if not lu["faits"]:
                     pertes.insert(1, "faits non retrouvés dans la lecture du PDF")
+                if description_pdf and langue_pdf is None:
+                    pertes.append("langue de la description du PDF non reconnue : gardée telle quelle, sans traduction")
                 if inconnus and langue_pdf and langue_pdf != langue:
                     pertes.append(f"libellés gardés tels quels : {', '.join(court(x[0], 30) for x in inconnus[:5])}")
+                if remplacees:
+                    pertes.append(f"remplacé dans les faits du PDF : {' ; '.join(remplacees[:5])}"
+                                  + (f" (et {len(remplacees) - 5} de plus)" if len(remplacees) > 5 else ""))
+                if retires:
+                    pertes.append(f"retirés de la fiche anonyme : {', '.join(retires[:8])}{'…' if len(retires) > 8 else ''} ; "
+                                  "remets-les en details si ce sont des faits du bien")
             photos = await mettre_en_ordre(s, photos, maximum, choisir)
-            if version == "anonyme":
-                fiche = fiches.anonymiser(fiche, s.marque, stricte=bool(source))
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
             nom = fiches.nom_de_fichier(fiche.get("titre"), langue)
             n_photos, manque = photos_envoyees(**bilan_photos(pdf, photos, len(choisies), maximum, illisibles, lourdes), de="reçues",
@@ -2356,9 +2384,26 @@ def outils(s: Services) -> list:
         quand = gardee.get("quand") if isinstance(gardee, dict) else None
         return not isinstance(quand, (int, float)) or time.time() - quand > TRANSCRIPTION_DUREE
 
+    async def transcriptions_copiees(personne: str, texte: str) -> list[dict]:
+        """Les transcriptions gardées pour cette personne (découpées) dont `texte` recopie un passage d'au moins
+        PASSAGE_COPIE caractères."""
+        if len(" ".join(str(texte or "").split())) < PASSAGE_COPIE:
+            return []
+
+        def lues() -> list[str]:
+            sortie = []
+            for c in s.etats.lire(personne, "pdfs_lus") or []:
+                gardee = s.etats.lire(personne, c)
+                if isinstance(gardee, dict) and isinstance(gardee.get("texte"), str) and not transcription_perimee(gardee):
+                    sortie.append(gardee["texte"])
+            return sortie
+
+        return [decouper_transcription(t) for t in await asyncio.to_thread(lues) if fiches.passage_commun(texte, t, PASSAGE_COPIE)]
+
     async def transcription(personne: str, m: dict) -> str:
         """La transcription d'un PDF reçu : lue une fois par le modèle, puis gardée dans l'état de la personne (elle
         survit au sommeil du conteneur ; un second appel ne paie pas une seconde lecture)."""
+        await purger_transcriptions(s, time.time())
         cle = cle_transcription(m["media_id"])
         gardee = await asyncio.to_thread(s.etats.lire, personne, cle)
         if isinstance(gardee, dict) and isinstance(gardee.get("texte"), str):
@@ -2375,16 +2420,18 @@ def outils(s: Services) -> list:
         del pdf
 
         def ranger() -> None:
-            with _RANGER:
+            # Une transaction : la liste lue et réécrite sans écriture d'un autre entre les deux (sous Postgres, un verrou
+            # consultatif par personne).
+            with s.etats.ensemble(personne, verrou=f"pdfs_lus:{personne}") as e:
                 liste, perimees = [], []
-                for c in s.etats.lire(personne, "pdfs_lus") or []:
+                for c in e.lire("pdfs_lus") or []:
                     if c != cle:
-                        (perimees if transcription_perimee(s.etats.lire(personne, c)) else liste).append(c)
+                        (perimees if transcription_perimee(e.lire(c)) else liste).append(c)
                 liste.append(cle)
                 for vieille in perimees + liste[:-TRANSCRIPTIONS_GARDEES]:
-                    s.etats.ecrire(personne, vieille, None)
-                s.etats.ecrire(personne, cle, {"texte": texte, "media": m["media_id"], "quand": time.time()})
-                s.etats.ecrire(personne, "pdfs_lus", liste[-TRANSCRIPTIONS_GARDEES:])
+                    e.ecrire(vieille, None)
+                e.ecrire(cle, {"texte": texte, "media": m["media_id"], "quand": time.time()})
+                e.ecrire("pdfs_lus", liste[-TRANSCRIPTIONS_GARDEES:])
 
         await asyncio.shield(asyncio.to_thread(ranger))
         return texte

@@ -534,6 +534,8 @@ def _masque(ob: DictionaryObject, im: Image.Image) -> Image.Image:
         if not l or not h or (fmt is None and l * h > PIXELS_BRUTS_MAX):
             return im
         donnees = _donnees(sm)
+        if fmt == "JPEG" and _balayages(donnees) > BALAYAGES_MAX:
+            raise MemoryError  # un masque qui se relirait des centaines de fois : la photo, trop grande, ne sort pas
         if fmt:
             masque = _charger(_ouvrir_image(donnees, fmt, (l, h)), max(im.size)).convert("L")
         else:
@@ -686,6 +688,9 @@ def _image(ob: StreamObject, cote: int | None, masque: bool = True) -> tuple[Ima
         raise ValueError("trop_grande") from None
     except Exception as e:  # noqa: BLE001 - MemoryError comprise
         raise ValueError("format" if isinstance(e, NotImplementedError | DependencyError) else _cause(e)) from None
+    # Un JPEG se relit en entier à chaque balayage : au-delà de BALAYAGES_MAX, il ne se décode pas, comme une photo reçue.
+    if fmt == "JPEG" and _balayages(donnees) > BALAYAGES_MAX:
+        raise ValueError("trop_grande")
     if fmt:
         im = _ouvrir_image(donnees, fmt, (largeur, hauteur))
         # Tel quel : un JPEG en couleurs, sans masque ni inversion, qui tient dans un envoi. Pas s'il porte une
@@ -734,6 +739,7 @@ class Plaquette:
         self._r = _ouvrir(pdf)
         self._verrou = threading.Lock()
         self._inventaire: Inventaire | None = None
+        self._cartes: dict[bytes, bool] = {}  # une image en couleurs indexées ne se décode qu'une fois, par empreinte
 
     @property
     def inventaire(self) -> Inventaire:
@@ -747,6 +753,16 @@ class Plaquette:
     def _oublier(self, ref: IndirectObject) -> None:
         """pypdf garde chaque objet lu : une image lue ne reste pas en mémoire."""
         self._r.resolved_objects.pop((ref.generation, ref.idnum), None)
+
+    def _endroit(self, ref: IndirectObject) -> tuple:
+        """L'endroit du fichier qu'une référence désigne : deux numéros d'objet que la table envoie au même endroit sont la
+        même image (relecture du 10.12.2026 : quarante numéros vers une image de 24 mégapixels la faisaient décoder
+        quarante fois)."""
+        dans_un_flux = self._r.xref_objStm.get(ref.idnum) if not ref.generation else None
+        if dans_un_flux is not None:
+            return ("flux", *dans_un_flux)
+        endroit = self._r.xref.get(ref.generation, {}).get(ref.idnum)
+        return ("fichier", endroit) if endroit is not None else ("objet", ref.idnum, ref.generation)
 
     def _declarees(self, res, profondeur: int, vues: set) -> list[IndirectObject]:
         """Les images que des ressources déclarent, formes imbriquées et motifs compris, dessinées ou non : ce que
@@ -907,7 +923,7 @@ class Plaquette:
             try:
                 trouvees = self._dessinees(page.get("/Contents"), page.get("/Resources"), 0, frozenset(), budget, formes)
                 d.lues += 1
-                d.presence.update({(ref.idnum, ref.generation) for ref, _ in trouvees})
+                d.presence.update({self._endroit(ref) for ref, _ in trouvees})
             except Exception:  # noqa: BLE001 - pypdf lève de tout sur un flux abîmé ; _Plafond aussi
                 trouvees = [(ref, set()) for ref in self._declarees(page.get("/Resources"), 0, declarees)]
                 for ref, _ in trouvees:
@@ -917,8 +933,8 @@ class Plaquette:
                         self._oublier(ref)
             for ref, masques in trouvees:
                 d.masques.update(masques)
-                if (ref.idnum, ref.generation) not in vues:
-                    vues.add((ref.idnum, ref.generation))
+                if self._endroit(ref) not in vues:
+                    vues.add(self._endroit(ref))
                     d.images.append(ref)
         return d
 
@@ -956,7 +972,7 @@ class Plaquette:
             refs = self._toutes_les_images(d.masques)
         empreintes = set()
         for ref in refs:
-            if (ref.idnum, ref.generation) in partout:
+            if self._endroit(ref) in partout:
                 inv.ecartees["partout"] += 1
                 continue
             try:
@@ -999,9 +1015,13 @@ class Plaquette:
         if espace is not None and espace.mode is None:
             return "format", None, b""
         cle = f"o{ref.idnum}" + (f".{ref.generation}" if ref.generation else "")
-        if espace is not None and espace.mode == "P" and _carte(ob, espace, largeur, hauteur):
-            return "carte", Trouvee(cle, largeur, hauteur), b""
-        return None, Trouvee(cle, largeur, hauteur), hashlib.sha1(ob._data).digest()
+        empreinte = hashlib.sha1(ob._data).digest()
+        if espace is not None and espace.mode == "P":
+            if empreinte not in self._cartes:
+                self._cartes[empreinte] = _carte(ob, espace, largeur, hauteur)
+            if self._cartes[empreinte]:
+                return "carte", Trouvee(cle, largeur, hauteur), b""
+        return None, Trouvee(cle, largeur, hauteur), empreinte
 
     # Une photo
 
@@ -1173,6 +1193,34 @@ def _environnement() -> dict:
     return env
 
 
+def _cle_valide(cle) -> bool:
+    return isinstance(cle, str) and bool(CLE.fullmatch(cle) or CLE_RECUE.fullmatch(cle))
+
+
+def _entier(v, maximum: int = 1 << 50) -> int:
+    """Un entier positif dit par le processus, ou 0."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= maximum else 0
+
+
+def _trouvees(lignes) -> list[Trouvee]:
+    return [Trouvee(x[0], x[1], x[2]) for x in lignes if isinstance(x, list) and len(x) == 3 and _cle_valide(x[0])
+            and CLE.fullmatch(x[0]) and _entier(x[1]) > 0 and _entier(x[2]) > 0] if isinstance(lignes, list) else []
+
+
+def _inventaire_de(f: dict) -> Inventaire:
+    """L'inventaire que le processus a dit, revu : des clés d'objet, des dimensions entières, des causes connues (AUTRES
+    pour ce qui est écarté, PERTES pour ce qui est perdu), CARTES_MAX cartes au plus."""
+
+    def compte(v, causes) -> Counter:
+        return Counter({k: _entier(n) for k, n in v.items() if k in causes and _entier(n)} if isinstance(v, dict) else {})
+
+    inv = Inventaire(_trouvees(f.get("photos")), compte(f.get("ecartees"), AUTRES), compte(f.get("perdues"), PERTES),
+                     _trouvees(f.get("cartes"))[:CARTES_MAX])
+    if _entier(f.get("au_dela")):
+        inv.perdues["au_dela"] += _entier(f.get("au_dela"))
+    return inv
+
+
 async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
     """Un passage du processus : son tour attendu (ATTENTE_MAX au plus, hors du temps de travail), puis `reste` secondes
     de travail, ses lignes chacune en DELAI au plus s'il traite des images (`par_image`). Quand l'échéance tombe, ou
@@ -1199,22 +1247,32 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
                 reste = fin - time.monotonic()
                 if reste <= 0:
                     break
-                ligne = await asyncio.wait_for(p.stdout.readline(), min(DELAI, reste) if par_image else reste)
+                try:
+                    ligne = await asyncio.wait_for(p.stdout.readline(), min(DELAI, reste) if par_image else reste)
+                except ValueError:  # une ligne au-delà de `limit` : le processus ne dit plus rien de sûr, il s'arrête
+                    p.kill()
+                    break
                 if not ligne:
                     break
                 try:
                     message = json.loads(ligne)
                 except ValueError:
                     continue
+                if not isinstance(message, dict):
+                    continue
+                # Rien de ce que dit le processus ne passe sans contrôle : des clés d'image, des causes connues.
                 if "debut" in message:
-                    en_cours = message["debut"]
+                    en_cours = message["debut"] if _cle_valide(message["debut"]) else None
                 elif "cle" in message:
-                    bilan.causes[message["cle"]] = message.get("cause")
+                    if _cle_valide(message["cle"]):
+                        cause = message.get("cause")
+                        bilan.causes[message["cle"]] = cause if cause is None or cause in PERTES else "abimee"
                     en_cours = None
                 elif "fin" in message:
-                    bilan.fin, bilan.memoire = message["fin"], int(message.get("memoire") or 0)
+                    if isinstance(message["fin"], dict):
+                        bilan.fin, bilan.memoire = message["fin"], _entier(message.get("memoire"))
                 elif "erreur" in message:
-                    erreur = str(message["erreur"])[:300]
+                    erreur = " ".join(str(message["erreur"]).split())[:300]
             await asyncio.wait_for(p.wait(), max(0.1, min(DELAI, fin - time.monotonic())))
         except (TimeoutError, BrokenPipeError, ConnectionResetError):
             pass
@@ -1334,12 +1392,7 @@ class PdfRecu:
         """Les `photos_max` premières photos du PDF ; celles d'au-delà comptent dans perdues (« au_dela »)."""
         b = await _travail(self._demande("inventaire", photos_max=photos_max))
         self.memoire = b.memoire
-        f = b.fin
-        inv = Inventaire([Trouvee(*x) for x in f["photos"]], Counter(f["ecartees"]), Counter(f["perdues"]),
-                         [Trouvee(*x) for x in (f.get("cartes") or [])[:CARTES_MAX]])
-        if f.get("au_dela"):
-            inv.perdues["au_dela"] += int(f["au_dela"])
-        return inv
+        return _inventaire_de(b.fin)
 
     async def vignettes(self, cles: list[str]) -> dict[str, bytes | str]:
         """La vignette de chaque photo, ou la cause qui l'empêche (PERTES)."""

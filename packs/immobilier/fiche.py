@@ -292,17 +292,20 @@ def depuis_faits(faits: list) -> dict:
 
 
 # Les synonymes des chiffres sans case (10.12.2026) : un chiffre que le modèle corrige remplace la ligne du PDF qui
-# donne le même fait sous un autre libellé (« annee » et « Année de construction »), au lieu de s'y ajouter.
+# donne le même fait sous un autre libellé (« annee » et « Année de construction »), au lieu de s'y ajouter. Seulement
+# des libellés qui ne désignent que ce fait : « Construction », « Built » ou « Parking » en disent d'autres (« béton
+# armé », « 4 places extérieures »), ils n'y sont plus (relecture du 10.12.2026).
 SYNONYMES = {
-    "annee": ("annee", "annee de construction", "construit en", "construite en", "construction", "date de construction",
-              "year built", "built", "built in", "year of construction", "construction year"),
+    "annee": ("annee", "annee de construction", "construit en", "construite en", "date de construction",
+              "year built", "built in", "year of construction", "construction year", "baujahr", "anno di costruzione"),
     "renovation": ("renovation", "annee de renovation", "renove en", "renovee en", "derniere renovation", "renovated",
-                   "year renovated", "renovated in"),
-    "surface_utile": ("surface utile", "surface utile totale", "usable area", "usable space", "useful area"),
+                   "year renovated", "renovated in", "ristrutturazione", "anno di ristrutturazione"),
+    "surface_utile": ("surface utile", "surface utile totale", "usable area", "usable space", "useful area", "nutzflache",
+                      "superficie utile"),
     "surface_ponderee": ("surface ponderee", "weighted area"),
     "etages": ("etages", "nombre d etages", "niveaux", "nombre de niveaux", "floors", "number of floors", "storeys"),
     "etage": ("etage", "floor"),
-    "garages": ("garages", "garage", "places de parc", "places de stationnement", "parking", "parkings", "parking spaces"),
+    "garages": ("garages", "garage", "places de parc", "places de stationnement", "parking spaces"),
     "terrasse": ("terrasse", "terrasses", "surface terrasse", "surface des terrasses", "terrace", "terraces"),
     "balcon": ("balcon", "balcons", "balcony", "balconies"),
     "volume": ("volume", "volume sia", "cubage"),
@@ -311,9 +314,16 @@ SYNONYMES = {
 }
 
 
+def case_du_fait(nom) -> str | None:
+    """La case de la couverture qu'un nom désigne (« surface_habitable », « Living area » : surface), ou None."""
+    k = cle_libelle(libelle_de(nom))
+    return next((case for case, noms in FAITS_CASES.items() if k == case or k in noms), None)
+
+
 def cles_du_fait(nom) -> set[str]:
     """Les libellés comparables (cle_libelle) d'un même fait : « annee », « Année de construction » et « Year built »
-    donnent le même ensemble. Un nom inconnu ne donne que lui-même."""
+    donnent le même ensemble. Un nom inconnu ne donne que lui-même. Un libellé se compare en entier, jamais un mot qu'il
+    contient."""
     k = cle_libelle(libelle_de(nom))
     sortie = {k}
     for case, noms in FAITS_CASES.items():
@@ -323,6 +333,48 @@ def cles_du_fait(nom) -> set[str]:
         if k == cle_libelle(libelle_de(cle)) or k in noms:
             sortie |= {cle_libelle(libelle_de(cle)), *noms}
     return sortie
+
+
+def fusionner(du_pdf: dict, chiffres: dict | None, details: list | None) -> tuple[dict, list, list[str]]:
+    """Les faits d'un PDF (depuis_faits) et ce que le modèle passe en plus : (les chiffres, les lignes du PDF qui restent
+    dans les détails, celles qui ont été remplacées, une phrase chacune) ; les détails du modèle viennent après. Une valeur vide du modèle n'efface rien ; un chiffre nommé comme une case
+    (« surface_habitable ») corrige la case ; une correction ne prend la place d'une ligne du PDF que si son libellé est
+    celui de cette ligne ou un de ses synonymes complets (SYNONYMES)."""
+    donnes = {}
+    for k, v in (chiffres or {}).items():
+        if v is None or (isinstance(v, str) and not v.strip()):
+            continue
+        case = case_du_fait(k)
+        donnes[case if case and case not in (chiffres or {}) else k] = v
+    remplacees = []
+    for k, v in donnes.items():
+        avant = du_pdf["chiffres"].get(k)
+        if k in CASES and avant is not None and str(avant).strip() != str(v).strip():
+            remplacees.append(f"« {court(avant, 40)} » ({LIBELLES['fr'][k]}) remplacé par « {court(v, 40)} »")
+    # Les détails passés par le modèle : leur libellé, et les synonymes complets de ce libellé.
+    corriges: dict[str, str] = {}
+    for d in details or []:
+        if isinstance(d, (list, tuple)) and len(d) == 2:
+            libelle, valeur = d
+        else:
+            libelle, _, valeur = str(d).partition(":")
+        for c in cles_du_fait(libelle):
+            corriges.setdefault(c, f"« {court(libelle, 30)} : {court(valeur, 40)} »")
+    restants = []
+    for x in du_pdf["details"]:
+        k = cle_libelle(x[0]) if x[0] else ""
+        if k and k in corriges:
+            remplacees.append(f"« {court(x[0], 30)} : {court(x[1], 40)} » remplacé par {corriges[k]}")
+        else:
+            restants.append(list(x))
+    # Un chiffre sans case qui corrige un fait du PDF prend sa ligne, sous le libellé du PDF.
+    for k in [k for k in donnes if k not in CASES]:
+        v, cles = donnes[k], cles_du_fait(k)
+        i = next((i for i, x in enumerate(restants) if x[0] and cle_libelle(x[0]) in cles), None)
+        if i is not None and isinstance(v, (str, int, float)) and not isinstance(v, bool):
+            remplacees.append(f"« {court(restants[i][0], 30)} : {court(restants[i][1], 40)} » remplacé par « {court(v, 40)} »")
+            restants[i] = [restants[i][0], str(donnes.pop(k))]
+    return {**du_pdf["chiffres"], **donnes}, restants, remplacees
 
 
 def sans_doublons(*listes) -> list[str]:
@@ -338,10 +390,12 @@ def sans_doublons(*listes) -> list[str]:
 
 
 # Les libellés des faits d'une plaquette, en français et en anglais (10.12.2026) : une fiche dans l'autre langue les
-# reprend dans la sienne. Les chiffres des cases ont les leurs (LIBELLES).
+# reprend dans la sienne. Les chiffres des cases ont les leurs (LIBELLES). « Location » se dit « Situation » en français
+# (« Location » y est une location), « Lieu » se dit « Location » en anglais.
 LIBELLES_FAITS = (
     ("Type de bien", "Property type"), ("Type", "Type"), ("Transaction", "Transaction"), ("Commune", "Municipality"),
-    ("Localité", "Locality"), ("Ville", "City"), ("Quartier", "Neighbourhood"), ("Lieu", "Location"), ("Région", "Region"),
+    ("Localité", "Locality"), ("Ville", "City"), ("Quartier", "Neighbourhood"), ("Situation", "Location"),
+    ("Lieu", "Location"), ("Région", "Region"),
     ("Canton", "Canton"), ("Pays", "Country"), ("Adresse", "Address"), ("Prix", "Price"), ("Loyer", "Rent"),
     ("Charges", "Charges"), ("Surface habitable", "Living area"), ("Surface utile", "Usable area"),
     ("Surface du terrain", "Land area"), ("Surface pondérée", "Weighted area"), ("Pièces", "Rooms"),
@@ -367,73 +421,251 @@ def libelle_traduit(libelle: str, langue: str) -> str | None:
 
 
 # La version anonyme d'une fiche tirée d'un PDF reçu (décision de Julien du 10.12.2026) : la plaquette d'une autre
-# agence porte ses coordonnées, sa référence et son nom ; rien de cela ne part.
-_LIBELLE_CONTACT = re.compile(
-    r"\b(?:ref|refs|reference|references|dossier|mandat|contacts?|tel|telephone|phone|mobile|portable|natel|fax|e mail|"
-    r"email|mail|courriel|agence|agences|agency|courtier|courtiere|broker|agent|agents|negociateur|negociatrice|"
-    r"mandataire|commercialise par|site web|site internet|website|web|internet|url)\b")
-_LIBELLE_AGENCE = re.compile(r"\b(?:agence|agency|courtier|courtiere|broker|mandataire|commercialise par)\b")
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_WEB = re.compile(r"\b(?:https?://|www\.)\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:ch|com|fr|net|org|immo|io|eu|de|it|"
-                  r"uk|co|li|lu|be|at|es|info|biz|swiss|realestate|estate|homes|properties|agency)\b(?:/\S*)?", re.I)
-_TELEPHONE = re.compile(r"(?:\+|\b00)\s?\d[\d\s.()/-]{7,}\d|\b0\d{1,2}(?:[\s./-]?\d{2,3}){3,4}\b|\b0\d{9}\b")
+# agence porte ses coordonnées, sa référence et son nom ; rien de cela ne part. Une liste fermée de faits du bien plutôt
+# qu'une liste de libellés à retirer (relecture du 10.12.2026 : « Conseiller », « Visites », « Kontakt » passaient,
+# « Internet : fibre » sautait) : une ligne du PDF dont le libellé n'y est pas est retirée, et l'agent le sait.
+FAITS_DU_BIEN = frozenset(cle_libelle(x) for x in (
+    # français
+    "type", "type de bien", "categorie", "genre", "transaction", "statut", "commune", "localite", "ville", "quartier",
+    "lieu", "situation", "region", "canton", "pays", "prix", "prix de vente", "loyer", "loyer mensuel", "loyer net",
+    "loyer brut", "charges", "charges mensuelles", "charges annuelles", "charges de copropriete", "impots", "impot foncier",
+    "taxe fonciere", "taxes", "frais d acquisition", "droits de mutation", "pieces", "nombre de pieces", "chambres",
+    "salles de bains", "salle de bains", "salles d eau", "salle d eau", "wc", "toilettes", "etages", "etage", "niveaux",
+    "annee", "renovation", "etat", "etat general", "chauffage", "type de chauffage", "energie", "classe energetique",
+    "certificat energetique", "cecb", "dpe", "minergie", "eau chaude", "orientation", "vue", "vues", "exposition",
+    "ensoleillement", "garages", "garage", "places de parc", "places de stationnement", "parking", "parkings",
+    "terrasse", "terrasses", "balcon", "balcons", "jardin", "piscine", "cave", "caves", "buanderie", "ascenseur",
+    "volume", "disponibilite", "libre", "entree en jouissance", "equipements", "prestations", "amenagements",
+    "materiaux", "construction", "style", "architecture", "architecte", "cuisine", "sejour", "salon", "salle a manger",
+    "bureau", "dependance", "dependances", "spa", "repartition", "repartition par etage", "distribution", "agencement",
+    "internet", "connexion internet", "fibre", "climatisation", "domotique", "securite", "alarme", "ecoles",
+    "transports", "transports publics", "commerces", "proximite", "environnement", "parcelle", "no de parcelle",
+    "n de parcelle", "zone", "zone d affectation", "affectation", "indice d utilisation", "cos", "servitudes",
+    "propriete par etages", "ppe", "quote part", "fonds de renovation",
+    # anglais
+    "property type", "category", "status", "municipality", "locality", "city", "neighbourhood", "neighborhood",
+    "location", "country", "price", "asking price", "rent", "service charges", "property tax", "taxes", "rooms",
+    "bedrooms", "bathrooms", "shower rooms", "toilets", "floors", "floor", "levels", "year", "year built",
+    "condition", "heating", "energy", "energy rating", "energy class", "view", "views", "exposure", "garages", "garage",
+    "parking", "parking spaces", "terrace", "balcony", "garden", "swimming pool", "pool", "cellar", "laundry", "lift",
+    "elevator", "availability", "amenities", "features", "layout", "kitchen", "living room", "dining room", "office",
+    "air conditioning", "home automation", "security", "schools", "public transport", "transport", "shops",
+    "surroundings", "plot", "plot number", "zoning",
+    # allemand
+    "objektart", "objekttyp", "art", "typ", "gemeinde", "ort", "stadt", "quartier", "kanton", "land", "preis",
+    "kaufpreis", "verkaufspreis", "miete", "mietzins", "nettomiete", "nebenkosten", "steuern", "zimmer", "schlafzimmer",
+    "badezimmer", "nasszellen", "etagen", "stockwerk", "stockwerke", "geschosse", "baujahr", "renovation", "zustand",
+    "heizung", "energie", "energieklasse", "ausrichtung", "aussicht", "sicht", "lage", "garagen", "parkplatze",
+    "parkplatz", "terrasse", "balkon", "garten", "schwimmbad", "keller", "lift", "aufzug", "volumen", "verfugbarkeit",
+    "bezug", "bezugsbereit", "ausstattung", "kuche", "wohnzimmer", "schulen", "offentlicher verkehr", "einkaufen",
+    "parzelle", "zone",
+    # italien
+    "tipo", "tipologia", "tipo di immobile", "comune", "localita", "citta", "quartiere", "regione", "cantone", "paese",
+    "prezzo", "prezzo di vendita", "affitto", "spese", "spese condominiali", "tasse", "imposte", "locali", "vani",
+    "camere", "camere da letto", "bagni", "piani", "piano", "anno", "stato", "condizioni", "riscaldamento", "energia",
+    "classe energetica", "orientamento", "vista", "esposizione", "box", "posti auto", "terrazza", "balcone", "giardino",
+    "piscina", "cantina", "ascensore", "disponibilita", "dotazioni", "cucina", "soggiorno", "scuole", "trasporti",
+    "negozi", "particella", "zona",
+))
+# Les libellés qui commencent par l'un de ces mots désignent aussi un fait du bien (« Surface de la cave », « Distance
+# de la gare », « Nombre de garages »).
+_DEBUTS_DU_BIEN = ("surface", "surfaces", "superficie", "distance", "distances", "distanza", "entfernung", "nombre de",
+                   "number of", "anzahl", "annee de", "year of", "charges", "impot", "taxe", "energie", "vue", "flache",
+                   "wohnflache", "grundstucksflache", "living", "land", "plot")
+
+
+def fait_du_bien(libelle) -> bool:
+    """Le libellé désigne un fait du bien : les cases, leurs synonymes, les libellés connus et la liste fermée."""
+    k = cle_libelle(libelle)
+    if not k:
+        return False
+    if k in FAITS_DU_BIEN or case_du_fait(k) or cles_du_fait(k) != {k} or libelle_traduit(k, "fr"):
+        return True
+    if k in (*FAITS_PRIX, *FAITS_ADRESSE, *FAITS_LIEU, *FAITS_EQUIPEMENTS):
+        return True
+    return any(k == d or k.startswith(d + " ") for d in _DEBUTS_DU_BIEN)
+
+
+def faits_anonymes(details: list) -> tuple[list, list[str]]:
+    """Les lignes d'un PDF qu'une fiche anonyme garde (celles d'un fait du bien) et le nom de celles qu'elle retire (le
+    libellé, ou la valeur d'une ligne sans libellé), dans l'ordre."""
+    gardes, retires = [], []
+    for x in details:
+        if fait_du_bien(x[0]):
+            gardes.append(x)
+        else:
+            retires.append(court(x[0], 30) if str(x[0]).strip() else f"« {court(x[1], 30)} »")
+    return gardes, retires
+
+
+# Les coordonnées, cherchées dans un texte normalisé : formes de compatibilité (chiffres pleine chasse, ＠, ．), espaces
+# sans chasse et traits d'union conditionnels retirés, tirets et points médians en tiret, adresses e-mail déguisées
+# (« [at] », « (at) », « arobase », « [dot] », « point ch ») rendues.
+_INVISIBLES = re.compile(r"[\u00ad\u180e\u200b-\u200d\u2060\ufeff]")
+_TIRETS = re.compile(r"[\u2010-\u2015\u2212\u00b7\u2027\u2219\u22c5\u30fb]")
+_AT = re.compile(r"\s*[\[(<{]\s*(?:at|@|arobase)\s*[\])>}]\s*|\s+arobase\s+", re.I)
+_DOT = re.compile(r"\s*[\[(<{]\s*(?:dot|point)\s*[\])>}]\s*|(?<=\w)\s+(?:dot|point)\s+(?=(?:ch|com|fr|net|org|immo|swiss|eu|"
+                  r"info|lu|li)(?!\w))", re.I)
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]+(?:\.[\w-]+)+")
+# Une adresse web : avec www. ou http(s)://, ou un nom de domaine en minuscules, sans espace, dont l'extension a de 2 à 6
+# lettres (« cuisine.De plus » n'en est pas) ; le nom qui la précède, au moins 2 caractères dont une lettre (« p.ex »
+# n'en est pas, coordonnees le vérifie).
+_WEB = re.compile(r"(?i:\b(?:https?://|www\.)\S+)|(?<![\w.@-])(?:[a-z0-9][a-z0-9-]*+\.)+[a-z]{2,6}(?![\w-])(?:/\S*)?")
+# Une suite de chiffres et de séparateurs (espace, point, barre, tiret, parenthèses), un « + » collé devant compris ; une
+# barre entourée d'espaces sépare deux nombres (« 30 000 / 40 000 »).
+_SUITE = re.compile(r"(?:(?<![\w+])\+(?=[\d(])|(?<![\w+]))\(?\d(?:[\d().-]|[ \t](?!/)|/(?![ \t]))*\d")
+_AVANT_PAS_TEL = re.compile(r"(?:\b(?:chf|eur|usd|aed|gbp|fr|frs|sfr|n°|nº|no\.|r[ée]f\.?|parcelle|lot)|[€$£])\s*[:.]?\s*$", re.I)
+_APRES_PAS_TEL = re.compile(r"^\s*(?:m²|m2|m3|m\b|km|ha|chf|eur|€|\.-)", re.I)
+_DATE = re.compile(r"(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)")
+
+
+def _normaliser(texte) -> str:
+    t = unicodedata.normalize("NFKC", str(texte or ""))
+    t = _TIRETS.sub("-", _INVISIBLES.sub("", t))
+    return _DOT.sub(".", _AT.sub("@", t))
+
+
+def _telephone(t: str, m: re.Match) -> bool:
+    """La suite trouvée est un téléphone : au moins 9 chiffres, sans devise ni « n° » devant, sans unité derrière, sans
+    date jj.mm.aaaa dedans, et ni un montant groupé par milliers (« 1 250 000 000 ») ni une suite d'années."""
+    brut = m.group()
+    groupes = re.findall(r"\d+", brut)
+    if sum(len(g) for g in groupes) < 9:
+        return False
+    if _AVANT_PAS_TEL.search(t[max(0, m.start() - 12):m.start()]) or _APRES_PAS_TEL.match(t[m.end():m.end() + 6]):
+        return False
+    if any(1 <= int(j) <= 31 and 1 <= int(mo) <= 12 for j, mo, _ in _DATE.findall(brut)):
+        return False
+    international = brut.startswith(("+", "00", "(+"))
+    if not international and not groupes[0].startswith("0"):
+        if len(groupes) == 1:
+            return False  # un numéro sans indicatif ni zéro devant, d'un seul tenant : une référence
+        if len(groupes[0]) <= 3 and all(len(g) == 3 for g in groupes[1:]):
+            return False  # des milliers
+        if all(len(g) == 4 and 1800 <= int(g) <= 2099 for g in groupes):
+            return False  # des années
+    return True
+
+
+def _nom_de_domaine(t: str) -> bool:
+    """Le nom qui précède l'extension a au moins 2 caractères, dont une lettre."""
+    nom = t.split("/")[0].rsplit(".", 2)[-2]
+    return len(nom) >= 2 and any(c.isalpha() for c in nom)
 
 
 def coordonnees(texte) -> list[tuple[str, str]]:
     """Les coordonnées que contient un texte : (« un téléphone », « un e-mail » ou « une adresse web », l'extrait)."""
-    t, sortie = str(texte or ""), []
+    t, sortie = _normaliser(texte), []
     for m in _EMAIL.finditer(t):
         sortie.append(("un e-mail", m.group()))
     sans_emails = _EMAIL.sub(" ", t)
-    for m in _WEB.finditer(sans_emails):
-        sortie.append(("une adresse web", m.group()))
-    for m in _TELEPHONE.finditer(sans_emails):
-        if len(re.sub(r"\D", "", m.group())) >= 9:
+    webs = [m for m in _WEB.finditer(sans_emails) if m.group().lower().startswith(("http", "www.")) or _nom_de_domaine(m.group())]
+    sortie += [("une adresse web", m.group()) for m in webs]
+    sans_web = sans_emails
+    for m in reversed(webs):
+        sans_web = sans_web[:m.start()] + " " * len(m.group()) + sans_web[m.end():]
+    for m in _SUITE.finditer(sans_web):
+        if _telephone(sans_web, m):
             sortie.append(("un téléphone", m.group().strip()))
     return sortie
 
 
+# Les libellés qui désignent l'agence, ou la personne à contacter : le libellé entier est le nom du rôle (« Frais
+# d'agence » ou « Honoraires agence » n'en sont pas). Une valeur sous l'un des seconds n'est un nom à chercher que si elle
+# a au moins deux mots : un prénom seul (« Jean ») se lit partout.
+_ROLES_AGENCE = frozenset(cle_libelle(x) for x in (
+    "agence", "agence immobiliere", "agency", "real estate agency", "agenzia", "agenzia immobiliare", "immobilienburo",
+    "commercialisation", "commercialise par", "commercialisee par", "vendu par", "vendue par", "presente par",
+    "presentee par", "mandataire", "marketed by", "presented by", "listed by", "vermarktung", "vermarktet durch",
+    "intermediario", "promoteur", "developer", "bauherr", "promotore",
+))
+_ROLES_PERSONNE = frozenset(cle_libelle(x) for x in (
+    "courtier", "courtiere", "broker", "makler", "maklerin", "agent", "agente", "agent immobilier", "listing agent",
+    "conseiller", "conseillere", "votre conseiller", "votre conseillere", "contact", "contacts", "votre contact",
+    "personne de contact", "contact person", "interlocuteur", "interlocutrice", "negociateur", "negociatrice",
+    "ansprechpartner", "ansprechpartnerin", "kontakt", "kontaktperson", "referente", "consulente", "responsable",
+    "responsable de vente",
+))
+# Des mots trop courants pour qu'une valeur faite d'eux seuls soit un nom (« inclus », « sur demande »).
+_MOTS_COMMUNS = frozenset((
+    "inclus", "incluse", "compris", "comprise", "oui", "non", "aucun", "aucune", "sur", "demande", "exclusif",
+    "exclusive", "vendeur", "acheteur", "charge", "la", "le", "les", "du", "de", "des", "a", "au", "aux", "et", "ou",
+    "yes", "no", "none", "included", "on", "request", "the", "of", "by", "ja", "nein", "inbegriffen", "si", "incluso",
+    "nessuno", "voir", "see", "agence", "agency", "contact", "nous", "consulter", "us", "notre", "our",
+))
+
+
 def noms_d_agence(faits: list, marque: str = "") -> list[str]:
-    """Les noms d'agence qu'on connaît : la marque, et la valeur des faits « Agence », « Courtier »… de la plaquette
-    (jusqu'à la première virgule : « Agence X, Genève » donne « Agence X »)."""
+    """Les noms d'agence et de contact qu'on connaît : la marque, et la valeur des faits dont le libellé est le nom du
+    rôle (« Agence », « Courtier », « Conseiller », « Kontakt »…), jusqu'à la première virgule (« Agence X, Genève » donne
+    « Agence X »), d'au moins 4 caractères, avec une majuscule ou un mot peu courant ; pour une personne, au moins deux mots."""
     noms = [marque] if marque.strip() else []
     for f in faits or []:
-        if isinstance(f, (list, tuple)) and len(f) == 2 and _LIBELLE_AGENCE.search(cle_libelle(f[0])):
-            nom = re.split(r"[,;(|\n]", str(f[1]))[0].strip()
-            if len(cle_libelle(nom)) >= 3 and not coordonnees(nom):
-                noms.append(nom)
+        if not (isinstance(f, (list, tuple)) and len(f) == 2):
+            continue
+        role = cle_libelle(f[0])
+        if role not in _ROLES_AGENCE and role not in _ROLES_PERSONNE:
+            continue
+        nom = re.split(r"[,;(|\n]", str(f[1]))[0].strip()
+        mots = cle_libelle(nom).split()
+        if len(cle_libelle(nom)) < 4 or coordonnees(nom):
+            continue
+        if not (any(c.isupper() for c in nom) or any(m not in _MOTS_COMMUNS for m in mots)):
+            continue
+        if role in _ROLES_PERSONNE and len(mots) < 2:
+            continue
+        noms.append(nom)
     return noms
 
 
-def verifier_anonyme(textes: dict, noms: list[str]) -> None:
-    """Une fiche anonyme ne part pas si son titre, son accroche ou sa description contient un téléphone, un e-mail, une
-    adresse web ou le nom d'une agence connue : une ValueError dit à l'agent ce qui a été trouvé (60 caractères au plus)."""
-    for champ in ("description", "titre", "accroche"):
-        t = str(textes.get(champ) or "")
+def verifier_anonyme(fiche: dict, noms: list[str]) -> None:
+    """Une fiche anonyme d'un PDF reçu ne part pas si l'un de ses champs (titre, accroche, description, adresse, prix,
+    équipements, détails) contient un téléphone, un e-mail, une adresse web ou un nom d'agence connu : une ValueError dit
+    à l'agent quel champ et ce qui a été trouvé (60 caractères au plus)."""
+    description = fiche.get("description")
+    if isinstance(description, list):
+        description = "\n\n".join(b if isinstance(b, str) else " ".join(b[1]) if isinstance(b[1], list) else str(b[1])
+                                  for b in description if b)
+    champs = [("le titre", "Passe titre corrigé", fiche.get("titre")),
+              ("l'accroche", "Passe accroche corrigée", fiche.get("accroche")),
+              ("la description", "Passe description corrigée", description),
+              ("l'adresse", "Passe adresse corrigée", fiche.get("adresse")),
+              ("le prix", "Passe prix corrigé", fiche.get("prix"))]
+    champs += [(f"l'équipement « {court(x, 30)} »", "Passe equipements sans lui", x) for x in fiche.get("equipements") or []]
+    for d in fiche.get("details") or []:
+        a, b = (d[0], d[1]) if isinstance(d, (list, tuple)) and len(d) == 2 else str(d).partition(":")[::2]
+        champs.append((f"le détail « {court(a, 30)} »" if str(a).strip() else "un détail",
+                       f"Passe en details « {court(a, 30)} : » la valeur corrigée" if str(a).strip() else "Passe details sans lui",
+                       f"{a} : {b}"))
+    noms_cles = [(n, f" {cle_libelle(n)} ") for n in noms if cle_libelle(n)]
+    for nom, corrige, t in champs:
+        t = str(t or "")
+        if not t.strip():
+            continue
         trouve = coordonnees(t)
-        cle = f" {cle_libelle(t)} "
-        trouve += [("le nom de l'agence", n) for n in noms if cle_libelle(n) and f" {cle_libelle(n)} " in cle]
+        cle = f" {cle_libelle(_normaliser(t))} "
+        trouve += [("le nom de l'agence", n) for n, k in noms_cles if k in cle]
         if trouve:
-            nom, corrige = _CHAMPS_ANONYMES[champ]
             quoi = ", ".join(dict.fromkeys(f"{genre} (« {court(extrait, 60)} »)" for genre, extrait in trouve[:3]))
-            raise ValueError(f"la fiche anonyme ne part pas : {nom} contient {quoi}. Passe {champ} {corrige}, sans ces "
-                             "coordonnées ni ce nom")
+            raise ValueError(f"la fiche anonyme ne part pas : {nom} contient {quoi}. {corrige}, sans ces coordonnées ni ce nom")
 
 
-_CHAMPS_ANONYMES = {"description": ("la description", "corrigée"), "titre": ("le titre", "corrigé"),
-                    "accroche": ("l'accroche", "corrigée")}
+def passage_commun(a: str, b: str, n: int) -> bool:
+    """`a` et `b` ont un passage de `n` caractères identiques (espaces resserrés), cherché par fenêtres : linéaire."""
+    a, b = " ".join(str(a or "").split()), " ".join(str(b or "").split())
+    if len(a) < n or len(b) < n:
+        return False
+    fenetres = {hash(b[i:i + n]) for i in range(len(b) - n + 1)}
+    return any(hash(a[i:i + n]) in fenetres and a[i:i + n] in b for i in range(len(a) - n + 1))
 
 
-def anonymiser(fiche: dict, marque: str = "", stricte: bool = False) -> dict:
-    """La version anonyme : ni contact, ni référence, ni ligne qui nomme la référence ou la marque. `stricte` (la fiche
-    d'un PDF reçu) : ni ligne dont le libellé désigne une référence, un contact, un téléphone, un e-mail, une agence, un
-    courtier ou un site web, ni ligne dont la valeur contient un téléphone, un e-mail ou une adresse web."""
+def anonymiser(fiche: dict, marque: str = "") -> dict:
+    """La version anonyme : ni contact, ni référence, ni ligne qui nomme la référence ou la marque. Celle d'un PDF reçu
+    garde en plus seulement les faits du bien (faits_anonymes) et se contrôle (verifier_anonyme)."""
     nom = re.compile(re.escape(marque).replace(r"\ ", r"\s*"), re.I) if marque.strip() else None
     details = [d for d in fiche.get("details") or []
                if not (isinstance(d, list) and d and re.fullmatch(r"r[ée]f[ée]rence", str(d[0]).strip(), re.I))
-               and not (nom and nom.search(json.dumps(d, ensure_ascii=False)))
-               and not (stricte and isinstance(d, list) and len(d) == 2
-                        and (_LIBELLE_CONTACT.search(cle_libelle(d[0])) or coordonnees(d[1])))]
+               and not (nom and nom.search(json.dumps(d, ensure_ascii=False)))]
     return {**fiche, "contact": None, "reference": None, "details": details}
 
 
