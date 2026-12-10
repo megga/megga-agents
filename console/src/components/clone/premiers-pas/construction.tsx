@@ -256,11 +256,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
                 {e.etat === "fait" ? (
                   <IconeClone nom="coche" className="size-4" />
                 ) : e.etat === "echec" ? (
-                  <svg viewBox="0 0 24 24" aria-hidden className="size-4 flex-none text-rouge">
-                    <path d="M22,12A10,10,0,1,1,12,2,10,10,0,0,1,22,12" fill="currentColor" opacity="0.4" />
-                    <path d="M12,13.4a.875.875,0,0,1-.875-.875V7.6a.875.875,0,0,1,1.75,0v4.925A.875.875,0,0,1,12,13.4" fill="currentColor" />
-                    <path d="M12,17.1a.875.875,0,1,1,.008-1.75h.01a.875.875,0,0,1,0,1.75" fill="currentColor" />
-                  </svg>
+                  <IconeClone nom="echec" className="size-4 flex-none text-rouge" />
                 ) : (
                   <i
                     aria-hidden

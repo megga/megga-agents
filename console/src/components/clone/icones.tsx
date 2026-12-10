@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 
-// Les icônes du logiciel du clone, prises telles quelles dans la toile « Logiciel du clone » (Rail, Main, Reglages) : Iconly
-// Bulk (pleines, deux tons, choix de Julien du 26.11.2026), à la couleur du texte ; les flèches en trait fin Iconly Light, qui
-// ne tournent pas ; l'engrenage pour les réglages, jamais un soleil. Décoratives : le texte du bouton ou son aria-label dit tout.
+// Les icônes du logiciel du clone, prises telles quelles dans la toile « Logiciel du clone » (Rail, Main, Reglages) : Font
+// Awesome 6 Solid, pleines, à la couleur du texte (choix de Julien du 04.12.2026, qui remplace celui du 26.11 : Iconly Bulk
+// est abandonné). L'engrenage pour les réglages, jamais un soleil. Décoratives : le texte du bouton ou son aria-label dit
+// tout. Les tracés Iconly qui restent partent écran par écran, au fur et à mesure de la migration de la toile. Un tracé Font
+// Awesome garde le cadre de la toile (CADRES) ; les autres sont dessinés sur 24 × 24. Le dépôt étant public, MENTIONS.md, à
+// la racine, porte l'attribution que la licence CC BY 4.0 de Font Awesome demande.
 
 export type NomIconeClone =
   | "conversations"
@@ -30,7 +33,9 @@ export type NomIconeClone =
   | "retirer"
   | "calendrier"
   | "angleDroite"
-  | "valide";
+  | "valide"
+  | "echec"
+  | "image";
 
 const C = "currentColor";
 
@@ -137,13 +142,9 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       </g>
     </>
   ),
+  // La vignette d'un clone sans mascotte ni image (la toile, O7-Analyse et O8-Pret) : Font Awesome 6 Solid.
   portrait: (
-    <>
-      <g transform="translate(4 2)">
-        <path d="M8,0C3.684,0,0,.68,0,3.4S3.661,6.825,8,6.825c4.313,0,8-.679,8-3.4S12.334,0,8,0" transform="translate(0 13.175)" fill={C} />
-        <path d="M5.292,10.584A5.292,5.292,0,1,0,0,5.292a5.273,5.273,0,0,0,5.292,5.292" transform="translate(2.705 0)" fill={C} opacity="0.4" />
-      </g>
-    </>
+    <path d="M224 256a128 128 0 1 0 0-256a128 128 0 1 0 0 256m-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512h388.6c16.4 0 29.7-13.3 29.7-29.7c0-98.5-79.8-178.3-178.3-178.3z" fill={C} />
   ),
   autonomie: (
     <>
@@ -310,6 +311,14 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       fill={C}
     />
   ),
+  // L'étape qui a échoué (la toile, O7b-Echec : .e-err), le disque plein, là où le code avait deux tons à 40 pour cent.
+  echec: (
+    <path d="M256 512a256 256 0 1 0 0-512a256 256 0 1 0 0 512m0-384c13.3 0 24 10.7 24 24v112c0 13.3-10.7 24-24 24s-24-10.7-24-24V152c0-13.3 10.7-24 24-24m-32 224a32 32 0 1 1 64 0a32 32 0 1 1-64 0" fill={C} />
+  ),
+  // La zone de l'avatar encore vide (la toile, O1b-Photo).
+  image: (
+    <path d="M0 96c0-35.3 28.7-64 64-64h384c35.3 0 64 28.7 64 64v320c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64zm323.8 106.5c-4.5-6.6-11.9-10.5-19.8-10.5s-15.4 3.9-19.8 10.5l-87 127.6l-26.5-33.1c-4.6-5.7-11.5-9-18.7-9s-14.2 3.3-18.7 9l-64 80c-5.8 7.2-6.9 17.1-2.9 25.4S78.8 416 88 416h336c8.9 0 17.1-4.9 21.2-12.8s3.6-17.4-1.4-24.7zM112 192a48 48 0 1 0 0-96a48 48 0 1 0 0 96" fill={C} />
+  ),
 };
 
 /** Le cadre d'une icône Font Awesome (la toile garde le sien) ; les autres sont dessinées sur 24 × 24. */
@@ -319,6 +328,9 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   calendrier: "-96 -64 640 640",
   angleDroite: "-160 -64 640 640",
   valide: "-96 -64 640 640",
+  portrait: "-96 -64 640 640",
+  echec: "-64 -64 640 640",
+  image: "-64 -64 640 640",
 };
 
 /** Une icône, carrée, à la taille donnée par sa classe (size-5 par défaut). */
