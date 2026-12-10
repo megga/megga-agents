@@ -1880,6 +1880,10 @@ class AgentClient extends Conteneur {
     for (const k of requis) if (!secrets[k]) throw new Error(`secret du client manquant : ${k}`);
     const env = { ...variablesDeConfiguration(client.config), ...secrets, INTERNE_TOKEN: await this.jeton() };
     for (const k of SECRETS_MEGGA) if (this.env[k]) env[k] = this.env[k];
+    // Un PDF reçu vient de n'importe qui : le noyau ne l'analyse que dans un processus fermé par seccomp et par Landlock
+    // (packs/immobilier/isolement.py). Posée en dernier, aucun secret du client ne la retire. Sans Landlock dans le
+    // conteneur, tout PDF reçu est refusé (« ce PDF n'a pas pu être traité en sécurité »), jamais traité à demi fermé.
+    env.MEGGA_PDF_LANDLOCK_EXIGE = "1";
     // Internet : Meta, les modèles et la base. Le resserrer hôte par hôte viendra avec les outils.
     return env;
   }
