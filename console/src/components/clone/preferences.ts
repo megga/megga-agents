@@ -113,7 +113,8 @@ async function envoyer(t: Theme): Promise<boolean> {
 /**
  * Un seul envoi au compte à la fois, quel qu'en soit le chemin : la bascule de la barre et la reprise d'ouverture ne se
  * croisent pas, donc le compte, et avec lui les e-mails, finit sur le dernier thème posé. Chaque maillon étant borné, la
- * file ne peut pas rester prise. Reste une limite, la même qu'avant : deux onglets du même compte peuvent se croiser.
+ * file ne peut pas rester prise. Restent les deux limites dites plus haut : un envoi qu'on cesse d'attendre peut atterrir
+ * en retard, et deux onglets du même compte peuvent se croiser.
  */
 let file: Promise<unknown> = Promise.resolve();
 function enFile<T>(f: () => Promise<T>): Promise<T> {
@@ -162,7 +163,9 @@ export async function reprendreThemeAuCompte(utilisateur: string): Promise<void>
   const compte = ((await r.json().catch(() => null)) as { theme?: unknown } | null)?.theme;
   // Une bascule arrivée pendant la lecture a déjà dit plus récent : la reprise se tait plutôt que d'écraser.
   if (basculeFaite) return;
-  if (compte !== local && !(await enFile(() => envoyer(local)))) return;
+  // Une bascule arrivée pendant l'attente de la file a déjà dit plus récent : le compte est à jour, rien à poster.
+  const dit = () => enFile(async () => (basculeFaite ? true : envoyer(local)));
+  if (compte !== local && !(await dit())) return;
   ecrireDiscret(CLE_THEME_COMPTE, utilisateur);
 }
 

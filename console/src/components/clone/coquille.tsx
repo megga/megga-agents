@@ -278,7 +278,8 @@ function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; 
  *
  * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
  * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
- * focus sont donc la planche autant que globals.css.
+ * focus sont donc la planche autant que globals.css ; au clavier les deux rendent la même chose. Au clic de souris elles
+ * diffèrent, et c'est le second écart ci-dessous.
  *
  * Deux écarts voulus. Le prénom s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi), là où la planche le laisse
  * passer dessous : un clic sur ce qui ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont
