@@ -123,11 +123,13 @@ def test_pdf_reprend_une_description_longue_entiere_et_tous_les_faits(alix):
     # La description, mot pour mot, paragraphe par paragraphe.
     assert f["description"] == garde.blocs(DESCRIPTION) and garde.texte(f["description"]) == DESCRIPTION
     assert f["prix"] == "CHF 18'500'000" and f["adresse"] == "Cologny"
+    # Les cinq cases sur la couverture (le gabarit pdfme les range par rangées, 10.12.2026).
     assert f["chiffres"] == [{"libelle": "Surface habitable", "valeur": "650 m²"}, {"libelle": "Chambres", "valeur": "5"},
-                             {"libelle": "Salles de bains", "valeur": "5"}, {"libelle": "Pièces", "valeur": "9,5"}]
+                             {"libelle": "Salles de bains", "valeur": "5"}, {"libelle": "Pièces", "valeur": "9,5"},
+                             {"libelle": "Surface du terrain", "valeur": "3’200 m²"}]
     d = details(f)
-    # Le cinquième chiffre et ceux sans case passent dans les détails, tels qu'écrits.
-    assert d["Surface du terrain"] == "3’200 m²"
+    # Les chiffres sans case passent dans les détails, tels qu'écrits.
+    assert "Surface du terrain" not in d
     assert d["Surface utile"] == "800 m²" and d["Année de construction"] == "2012"
     assert d["Distance du lac"] == "300 m" and d["Distance de l'aéroport"] == "15 minutes"
     assert d["Répartition par étage"].startswith("rez, séjour et cuisine") and d["Type de bien"] == "villa"
@@ -260,9 +262,10 @@ def test_cinq_pieces_et_demie():
 
 
 def test_plus_de_quatre_chiffres():
+    """Depuis le gabarit pdfme (10.12.2026), toutes les cases tiennent sur la couverture."""
     f = libre({"surface": 300, "chambres": 4, "sdb": 3, "pieces": 7, "terrain": 1500}, details=["Étage : rez"])
-    assert [c["libelle"] for c in f["chiffres"]] == ["Surface habitable", "Chambres", "Salles de bains", "Pièces"]
-    assert f["details"] == [["Surface du terrain", "1’500 m²"], ["Étage", "rez"]]
+    assert [c["libelle"] for c in f["chiffres"]] == ["Surface habitable", "Chambres", "Salles de bains", "Pièces", "Surface du terrain"]
+    assert f["details"] == [["Étage", "rez"]]
 
 
 def test_annee_surface_utile_et_distance_passent_dans_les_details():
@@ -293,10 +296,13 @@ def test_une_ligne_de_details_sans_libelle_est_refusee():
 
 def test_les_coupes_sont_notees():
     pertes = []
-    f = fiches.fiche_libre({"titre": "T" * 150, "details": [f"L{i} : v" for i in range(65)], "equipements": ["e"] * 25}, [], None,
-                           pertes=pertes)
-    assert len(f["titre"]) == 140 and len(f["details"]) == 60 and len(f["equipements"]) == 24
-    assert any(p.startswith("titre coupé à 140") for p in pertes)
+    long = "Domotique complète avec pilotage à distance du chauffage, de l'éclairage et des stores"
+    f = fiches.fiche_libre({"titre": "T" * 150, "details": [f"L{i} : v" for i in range(65)], "equipements": [long] + ["e"] * 24},
+                           [], None, pertes=pertes)
+    # Le titre et un équipement long ne se coupent plus (10.12.2026) : la fiche les écrit sur plusieurs lignes.
+    assert len(f["titre"]) == 150 and f["equipements"][0] == long
+    assert len(f["details"]) == 60 and len(f["equipements"]) == 24
+    assert not any(p.startswith("titre") or "équipement «" in p for p in pertes)
     assert any("5 ligne(s) au-delà des 60" in p for p in pertes) and any("1 au-delà des 24" in p for p in pertes)
 
 
@@ -567,7 +573,8 @@ def test_une_fiche_en_anglais_traduit_la_description_et_les_libelles(tmp_path, m
     d = details(f)
     assert d["Property type"] == "villa" and d["Year built"] == "2012" and d["Usable area"] == "800 m²"
     assert d["Distance to the lake"] == "300 m" and d["EN Répartition par étage"].startswith("rez")
-    assert f["chiffres"][0] == {"libelle": "Living area", "valeur": "650 m²"} and d["Land area"] == "3,200 m²"
+    assert f["chiffres"][0] == {"libelle": "Living area", "valeur": "650 m²"}
+    assert {"libelle": "Land area", "valeur": "3,200 m²"} in f["chiffres"] and "Land area" not in d  # une case depuis pdfme
     assert t.appels == []  # la rédactrice ne réécrit rien
 
 

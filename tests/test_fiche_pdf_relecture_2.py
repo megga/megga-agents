@@ -85,8 +85,10 @@ def test_les_noms_d_agence_ne_viennent_que_d_un_libelle_de_role():
     fiches.verifier_anonyme(fiche, noms)  # ni « inclus », ni le prénom seul
     for champ, valeur in (("description", ["Vendue par Naef Prestige."]), ("adresse", "c/o Engel Völkers, Genève"),
                           ("details", [["Note", "Marc Weber vous reçoit"]])):
-        with pytest.raises(ValueError, match="le nom de l'agence"):
+        with pytest.raises(fiches.FicheRefusee, match="le nom de l'agence") as e:
             fiches.verifier_anonyme({**fiche, champ: valeur}, noms)
+        # La consigne (« Passe … ») est pour l'agent ; la raison, que le courtier peut lire, n'est que le constat.
+        assert "Passe " in str(e.value) and "Passe " not in e.value.raison and "le nom de l'agence" in e.value.raison
 
 
 # A.4 Les coordonnées : normalisées, sans prendre une date, un prix ou une surface

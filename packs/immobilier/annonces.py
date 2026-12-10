@@ -365,7 +365,7 @@ async def mettre_en_ordre(s: Services, photos: list[bytes], maximum: int | None,
 
 def bilan_photos(pdf: bytes, envoyees: list[bytes], total: int, maximum: int | None, illisibles: int, lourdes: int) -> dict:
     """Le bilan des photos d'une fiche composée : celles vraiment posées dans le PDF (fiche.Fiche.photos ; une image que
-    pdf-lib ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque."""
+    le service de fiche ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque."""
     posees = getattr(pdf, "photos", None)
     posees = len(envoyees) if posees is None else min(posees, len(envoyees))
     return {"posees": posees, "total": total, "maximum": maximum, "illisibles": illisibles + len(envoyees) - posees,
@@ -2325,6 +2325,17 @@ def outils(s: Services) -> list:
                 r = await g(compte, "GET", "/resume")
                 moi = (r.get("moi") or {}).get("courtier")
                 contact = next((c for c in r.get("courtiers") or [] if c.get("slug") == moi), None)
+            if version == "anonyme" and (source or copiees):
+                # Ni téléphone, ni e-mail, ni adresse web, ni nom d'agence, dans aucun champ (décision de Julien du
+                # 10.12.2026) : la fiche ne part pas, et l'agent sait quel champ corriger. Les champs se contrôlent
+                # entiers, avant fiche_libre et ses coupes (un numéro coupé à moitié partirait sinon).
+                faits_lus = list(lu["faits"]) + [f for c in copiees for f in c["faits"]]
+                entiers = {"titre": textes["titre"], "accroche": textes["accroche"], "description": textes["description"],
+                           "adresse": adresse, "prix": prix, "equipements": equipements,
+                           "details": fiches.anonymiser({"details": [list(x) if isinstance(x, (list, tuple)) else
+                                                                     [a.strip() for a in str(x).partition(":")[::2]]
+                                                                     for x in details]}, s.marque)["details"]}
+                fiches.verifier_anonyme(entiers, fiches.noms_d_agence(faits_lus, s.marque))
             pertes: list[str] = []
             fiche = fiches.fiche_libre({"langue": langue, "titre": textes["titre"], "adresse": adresse, "prix": prix,
                                         "accroche": textes["accroche"], "chiffres": chiffres or {}, "details": details or [],
@@ -2332,17 +2343,6 @@ def outils(s: Services) -> list:
                                        s.gestion.reglage.url.removeprefix("https://"), pertes)
             if version == "anonyme":
                 fiche = fiches.anonymiser(fiche, s.marque)
-                if source or copiees:
-                    # Ni téléphone, ni e-mail, ni adresse web, ni nom d'agence, dans aucun champ (décision de Julien du
-                    # 10.12.2026) : la fiche ne part pas, et l'agent sait quel champ corriger. Les champs se contrôlent
-                    # entiers, avant les coupes de fiche_libre (un numéro coupé à moitié partirait sinon).
-                    faits_lus = list(lu["faits"]) + [f for c in copiees for f in c["faits"]]
-                    entiers = {"titre": textes["titre"], "accroche": textes["accroche"], "description": textes["description"],
-                               "adresse": adresse, "prix": prix, "equipements": equipements,
-                               "details": fiches.anonymiser({"details": [list(x) if isinstance(x, (list, tuple)) else
-                                                                         [a.strip() for a in str(x).partition(":")[::2]]
-                                                                         for x in details]}, s.marque)["details"]}
-                    fiches.verifier_anonyme(entiers, fiches.noms_d_agence(faits_lus, s.marque))
             if source:
                 origine = (f"description du PDF {numero_pdf} ({len(textes['description'])} caractères"
                            f"{', traduite en ' + LANGUES[langue] if traduite else ''})" if description_pdf
