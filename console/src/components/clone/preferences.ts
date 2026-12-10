@@ -65,6 +65,24 @@ async function direAuCompte(t: Theme): Promise<boolean> {
   return !!r?.ok;
 }
 
+/** L'appareil réglé en sombre (prefers-color-scheme), que « systeme » suit. */
+const REQUETE = () => (typeof window === "undefined" || !window.matchMedia ? null : window.matchMedia("(prefers-color-scheme: dark)"));
+function suivreAppareil(f: () => void) {
+  const m = REQUETE();
+  m?.addEventListener("change", f);
+  return () => m?.removeEventListener("change", f);
+}
+
+/**
+ * Le logiciel rendu en Graphite en ce moment : « sombre », ou « systeme » quand l'appareil l'est, comme globals.css le
+ * résout. Le bouton du thème de la barre s'en sert pour son icône et pour le thème qu'il pose (la toile, Rail : .b-theme).
+ */
+export function useSombreEffectif(): boolean {
+  const theme = usePreference<Theme>("clone-theme", THEMES, "clair");
+  const appareil = useSyncExternalStore(suivreAppareil, () => REQUETE()?.matches ?? false, () => false);
+  return theme === "sombre" || (theme === "systeme" && appareil);
+}
+
 /** Le thème : clair par défaut (Julien, 29.11.2026), sombre Graphite, ou celui de l'appareil. */
 export function changerTheme(t: Theme) {
   ecrire("clone-theme", t);
