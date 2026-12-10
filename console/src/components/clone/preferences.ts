@@ -56,12 +56,21 @@ export { THEMES, type Theme };
 /** Le compte auquel cet appareil a déjà dit son thème (son identifiant opaque) : la reprise ne se fait qu'une fois. */
 const CLE_THEME_COMPTE = "clone-theme-compte";
 
+/** Un délai, là où le navigateur sait en faire un (tous les courants) ; ailleurs la requête part sans. */
+const delai = (ms: number) => (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(ms) : undefined);
+
 /**
  * Le thème, dit au compte (api/clone/theme) pour que les e-mails le suivent. Sans attendre ni rien bloquer : une panne laisse
  * le choix de l'appareil tel quel, le compte garde le précédent.
  */
 async function direAuCompte(t: Theme): Promise<boolean> {
-  const r = await fetch("/api/clone/theme", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify({ theme: t }) }).catch(() => null);
+  const r = await fetch("/api/clone/theme", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...enteteCompte() },
+    body: JSON.stringify({ theme: t }),
+    // Sans délai, une requête qui ne revient jamais retiendrait indéfiniment celles d'après (la file, plus bas).
+    signal: delai(10_000),
+  }).catch(() => null);
   return !!r?.ok;
 }
 
@@ -84,16 +93,35 @@ export function useSombreEffectif(): boolean {
 }
 
 /**
- * Les envois au compte se suivent : le raccourci de la barre rend deux bascules faciles, et deux POST partis ensemble
- * peuvent être traités en désordre, laissant le compte (donc les e-mails) sur l'autre thème que l'appareil.
+ * Un envoi au compte à la fois, et seul le dernier thème voulu part : le raccourci de la barre rend deux bascules faciles,
+ * et deux POST partis ensemble peuvent être traités en désordre, laissant le compte (donc les e-mails) sur l'autre thème que
+ * l'appareil. Les thèmes traversés en route n'intéressent personne, donc ils ne sont pas envoyés. Comme avant, une panne
+ * laisse le choix de l'appareil tel quel et le compte garde le précédent, sans reprise ni trace. Deux limites, les mêmes
+ * qu'avant : deux onglets du même compte peuvent se croiser, et la reprise d'ouverture (reprendreThemeAuCompte, une fois par
+ * compte et par appareil) envoie à part, car elle a besoin de la réponse.
  */
-let file: Promise<unknown> = Promise.resolve();
+let envoiEnCours = false;
+let voulu: Theme | null = null;
+async function direAuCompteSansSeDoubler(t: Theme): Promise<void> {
+  voulu = t;
+  if (envoiEnCours) return;
+  envoiEnCours = true;
+  try {
+    while (voulu !== null) {
+      const v = voulu;
+      voulu = null;
+      await direAuCompte(v);
+    }
+  } finally {
+    envoiEnCours = false;
+  }
+}
 
 /** Le thème : clair par défaut (Julien, 29.11.2026), sombre Graphite, ou celui de l'appareil. */
 export function changerTheme(t: Theme) {
   ecrire("clone-theme", t);
   document.documentElement.setAttribute("data-theme-clone", t);
-  file = file.then(() => direAuCompte(t)).catch(() => undefined);
+  void direAuCompteSansSeDoubler(t);
 }
 
 /**

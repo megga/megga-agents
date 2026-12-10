@@ -197,7 +197,7 @@ export function Coquille({
                 <LienClone conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
                 <ListeAgents />
               </div>
-              <div className="group/bas relative flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
+              <div className="group/bas relative flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:pb-3">
                 <Link
                   href="/clone/reglages"
                   aria-label={`${prenom}, ${TC.reglages}`}
@@ -259,7 +259,7 @@ function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; 
       href="/clone"
       aria-current={conversation ? "page" : undefined}
       onClick={fermerListe}
-      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
     >
       <VisageClone className="size-9 group-data-repliee/barre:size-10" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
@@ -276,9 +276,9 @@ function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; 
  * éclaire l'autre. Les Réglages gardent les trois choix, « Système » compris, que ce raccourci ne sait pas dire : quand
  * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
  *
- * Deux écarts voulus à la planche, qui casse ici une règle de la console. Son `outline:none` n'est pas repris : l'anneau
- * de focus de l'application (globals.css, l'encre dans le logiciel) reste, et `html.souris` le retire déjà au clic, donc
- * l'intention de la planche tient sans rendre le clavier aveugle ; son fond au focus reste en appoint. Et le prénom
+ * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). La planche et globals.css disent
+ * donc la même chose, l'anneau d'encre plus le fond au focus. Un seul écart voulu, alors : le prénom
  * s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi) : la planche le laisse passer dessous, où un clic sur ce qui
  * ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont l'exacte largeur du recouvrement,
  * la même à toute largeur de barre (le disque est à 41 px du bord droit, le prénom s'arrête à 48).
@@ -334,7 +334,7 @@ function ListeAgents() {
                 onClick={() => ouvrirFiche(a.id)}
                 aria-label={a.prenom}
                 aria-expanded={on}
-                className={`flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-eleve"}`}
+                className={`flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
                 <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
@@ -385,16 +385,16 @@ function BoutonBas({ nom, icone, actif, onClick }: { nom: string; icone: NomIcon
 }
 
 /** Le titulaire en bas de la barre (la toile, .b-moi) : son initiale, son prénom et l'engrenage des réglages. */
-export function CarteMoi({ prenom }: { prenom: string }) {
+function CarteMoi({ prenom }: { prenom: string }) {
   return (
     <>
       <span className="grid size-[34px] flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-[600] text-c-fond">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
-      <span className="min-w-0 flex-1 truncate pr-[25px] text-left group-data-repliee/barre:hidden group-data-repliee/barre:pr-0 @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
+      <span className="min-w-0 flex-1 truncate pr-[25px] text-left group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
       <IconeClone nom="reglages" className="ml-auto size-[18px] text-c-texte-3 group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:block" />
     </>
   );
 }
 
 /** Les classes du titulaire en bas de la barre (la toile, .b-moi). */
-export const MOI =
+const MOI =
   "flex w-full items-center gap-2.5 rounded-[14px] border-0 px-2.5 py-2 text-[14.5px] font-[600] text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";
