@@ -8,7 +8,8 @@ et le choix du modèle en écartait. Ici, pypdf lit la structure du PDF (référ
 chiffrement, filtres et prédicteurs) et Pillow décode et réencode les images.
 
 Une photo sort en JPEG : telle quelle si elle en est déjà un en couleurs et pèse au plus ENVOI_MAX (ce que WhatsApp
-accepte pour une image), sans ses métadonnées (EXIF, lieu de la prise de vue, XMP, commentaires), sinon réencodée. Le PDF se parcourt page après page, formes imbriquées comprises ; chaque image
+accepte pour une image), sans ses métadonnées (EXIF, lieu de la prise de vue, XMP, commentaires), sinon réencodée. Le PDF se parcourt page après page, formes imbriquées comprises, et seules
+les images que les pages dessinent comptent (10.12.2026) ; chaque image
 garde la clé de son objet dans le PDF (« o12 »), qui ne dépend pas de l'ordre ni des autres images.
 
 Un PDF reçu vient de n'importe qui (relecture de sécurité du 06.12.2026) : il se traite dans un processus à part
@@ -43,6 +44,7 @@ import threading
 import time
 import warnings
 import weakref
+import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,8 +53,17 @@ from PIL import Image, ImageCms, ImageOps, Jpeg2KImagePlugin, JpegImagePlugin, P
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import DependencyError, LimitReachedError
 from pypdf.filters import decode_stream_data
-from pypdf.generic import (ArrayObject, DictionaryObject, IndirectObject, NameObject, NullObject, NumberObject,
-                           StreamObject)
+from pypdf.generic import (ArrayObject, ContentStream, DictionaryObject, IndirectObject, NameObject, NullObject,
+                           NumberObject, StreamObject)
+
+if __package__:
+    from . import isolement
+else:  # le processus à part : python -I n'a pas son dossier dans le chemin des modules, isolement.py se charge à côté
+    import importlib.util
+
+    _spec = importlib.util.spec_from_file_location("isolement", Path(__file__).with_name("isolement.py"))
+    isolement = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(isolement)
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)  # un PDF un peu abîmé n'emplit pas le journal
 journal = logging.getLogger("megga")
@@ -63,6 +74,8 @@ class Refus(ValueError):
 
 
 ABIME = "ce PDF ne s'ouvre pas : il est peut-être abîmé"
+# Le processus à part n'a pas pu se fermer (isolement.py) : il ne traite rien.
+NON_ISOLE = "ce PDF n'a pas pu être traité en sécurité"
 MOT_DE_PASSE = "ce PDF demande un mot de passe pour s'ouvrir : demande-le au courtier, ou le PDF sans mot de passe"
 # Ce qui n'est pas une photo : une petite image (logo, icône, pictogramme, filet). Un panorama ou une photo en gris
 # reste une photo (relecture du 06.12.2026). Une plaquette exportée « pour le web » descend ses photos vers 600 pixels.
@@ -78,6 +91,21 @@ ENVOI_MAX = 4_800_000
 COTE_ENVOI = 4096
 VIGNETTE = 512
 PROFONDEUR = 12  # des formes dans des formes
+# Ce que la page dessine : ses flux de contenu se lisent (pypdf les découpe en opérations), au plus FLUX_MAX octets
+# décompressés par flux, FLUX_TOTAL_MAX pour tout le PDF, et OPERATIONS_MAX opérations en tout. Une page qui ne se lit
+# pas, ou qui passe ces plafonds, reprend toutes les images que ses ressources déclarent.
+FLUX_MAX = 8_000_000
+FLUX_TOTAL_MAX = 64_000_000
+OPERATIONS_MAX = 2_000_000
+# Une image dessinée sur au moins 80 % des pages lues, et sur 3 pages au moins, est un logo ou un bandeau.
+PARTOUT_PART = 0.8
+PARTOUT_PAGES = 3
+# Une carte ou un plan : une image en couleurs indexées (une palette) dont 4 couleurs couvrent au moins 70 % des
+# pixels. Mesuré le 10.12.2026 : la carte de situation d'une plaquette, 78 % ; des photos réduites à une palette de
+# 256 couleurs, de 3 % à 63 %.
+CARTE_COULEURS = 4
+CARTE_PART = 0.7
+CARTES_MAX = 50  # les cartes et plans que l'inventaire nomme ; les autres ne comptent que dans ecartees["carte"]
 # Le processus à part : sa mémoire (espace d'adresses, sous Linux) ; le temps de travail d'une tâche entière (l'inventaire,
 # les vignettes, les photos, la copie allégée), compté à part du temps passé à attendre son tour derrière un autre PDF
 # (ATTENTE_MAX au plus) ; le temps sans nouvelle d'une image ; combien de fois il peut tomber sur une même tâche avant que
@@ -105,7 +133,7 @@ BALAYAGES_MAX = 100
 PERTES = {"format": "format d'image illisible", "abimee": "image abîmée dans le PDF", "trop_grande": "image trop grande",
           "temps": "pas traitées à temps", "occupe": "un autre PDF en cours de traitement"}
 AUTRES = {"petite": "petites images, logos ou icônes", "grise": "images en noir et blanc, plans ou masques",
-          "double": "photos en double"}
+          "double": "photos en double", "partout": "logos ou bandeaux répétés sur les pages", "carte": "cartes ou plans"}
 FORMATS = {"/DCTDecode": "JPEG", "/DCT": "JPEG", "/JPXDecode": "JPEG2000"}
 CLE = re.compile(r"o\d{1,9}(\.\d{1,5})?")
 
@@ -126,6 +154,22 @@ class Inventaire:
     photos: list[Trouvee] = field(default_factory=list)
     ecartees: Counter = field(default_factory=Counter)  # ce qui n'est pas une photo, par cause (AUTRES)
     perdues: Counter = field(default_factory=Counter)  # les photos qui ne sortiront pas, par cause (PERTES)
+    cartes: list[Trouvee] = field(default_factory=list)  # les cartes et plans (comptés aussi dans ecartees["carte"])
+
+
+class _Plafond(Exception):
+    """Un flux de contenu au-delà de FLUX_MAX, FLUX_TOTAL_MAX ou OPERATIONS_MAX."""
+
+
+@dataclass
+class _Dessins:
+    """Ce que les pages dessinent : les images dans l'ordre des pages puis du flux, chacune une fois ; les masques
+    qu'elles désignent ; sur combien de pages lues chacune est dessinée ; combien de pages se sont lues."""
+
+    images: list[IndirectObject] = field(default_factory=list)
+    masques: set = field(default_factory=set)
+    presence: Counter = field(default_factory=Counter)
+    lues: int = 0
 
 
 def _r(v):
@@ -501,6 +545,8 @@ def _masque(ob: DictionaryObject, im: Image.Image) -> Image.Image:
         if not l or not h or (fmt is None and l * h > PIXELS_BRUTS_MAX):
             return im
         donnees = _donnees(sm)
+        if fmt == "JPEG" and _balayages(donnees) > BALAYAGES_MAX:
+            raise MemoryError  # un masque qui se relirait des centaines de fois : la photo, trop grande, ne sort pas
         if fmt:
             masque = _charger(_ouvrir_image(donnees, fmt, (l, h)), max(im.size)).convert("L")
         else:
@@ -653,6 +699,9 @@ def _image(ob: StreamObject, cote: int | None, masque: bool = True) -> tuple[Ima
         raise ValueError("trop_grande") from None
     except Exception as e:  # noqa: BLE001 - MemoryError comprise
         raise ValueError("format" if isinstance(e, NotImplementedError | DependencyError) else _cause(e)) from None
+    # Un JPEG se relit en entier à chaque balayage : au-delà de BALAYAGES_MAX, il ne se décode pas, comme une photo reçue.
+    if fmt == "JPEG" and _balayages(donnees) > BALAYAGES_MAX:
+        raise ValueError("trop_grande")
     if fmt:
         im = _ouvrir_image(donnees, fmt, (largeur, hauteur))
         # Tel quel : un JPEG en couleurs, sans masque ni inversion, qui tient dans un envoi. Pas s'il porte une
@@ -678,6 +727,19 @@ def _image(ob: StreamObject, cote: int | None, masque: bool = True) -> tuple[Ima
     return (_masque(ob, im) if masque else im), None
 
 
+def _carte(ob: StreamObject, espace: Espace, largeur: int, hauteur: int) -> bool:
+    """Une image en couleurs indexées est une carte ou un plan si CARTE_COULEURS couleurs couvrent au moins CARTE_PART
+    de ses pixels (des aplats). Une photo réduite à une palette garde ses couleurs étalées : elle reste une photo, comme
+    toute image qui ne se décode pas ici."""
+    try:
+        im = _pixels(ob, _donnees(ob), espace, largeur, hauteur, _nombre(ob.get("/BitsPerComponent"), 8))
+        h = im.histogram()
+    except Exception:  # noqa: BLE001 - abîmée, trop grande, la mémoire refusée : la photo dira sa cause plus tard
+        return False
+    total = sum(h)
+    return bool(total) and sum(sorted(h)[-CARTE_COULEURS:]) >= CARTE_PART * total
+
+
 class Plaquette:
     """Un PDF ouvert une fois : l'inventaire de ses photos (à la première demande), puis chacune à la demande. Un verrou :
     pypdf lit dans un seul flux. Elle travaille dans le processus à part (PdfRecu) ; les essais l'appellent aussi
@@ -688,6 +750,7 @@ class Plaquette:
         self._r = _ouvrir(pdf)
         self._verrou = threading.Lock()
         self._inventaire: Inventaire | None = None
+        self._cartes: dict[bytes, bool] = {}  # une image en couleurs indexées ne se décode qu'une fois, par empreinte
 
     @property
     def inventaire(self) -> Inventaire:
@@ -702,39 +765,189 @@ class Plaquette:
         """pypdf garde chaque objet lu : une image lue ne reste pas en mémoire."""
         self._r.resolved_objects.pop((ref.generation, ref.idnum), None)
 
-    def _images_des_pages(self) -> tuple[list[IndirectObject], set]:
-        """Les images posées sur les pages, dans l'ordre des pages, formes imbriquées et motifs compris ; et les
-        masques (SMask, Mask) qu'elles désignent."""
-        images, masques, vues = [], set(), set()
+    def _endroit(self, ref: IndirectObject) -> tuple:
+        """L'endroit du fichier qu'une référence désigne : deux numéros d'objet que la table envoie au même endroit sont la
+        même image (relecture du 10.12.2026 : quarante numéros vers une image de 24 mégapixels la faisaient décoder
+        quarante fois)."""
+        dans_un_flux = self._r.xref_objStm.get(ref.idnum) if not ref.generation else None
+        if dans_un_flux is not None:
+            return ("flux", *dans_un_flux)
+        endroit = self._r.xref.get(ref.generation, {}).get(ref.idnum)
+        return ("fichier", endroit) if endroit is not None else ("objet", ref.idnum, ref.generation)
 
-        def ressources(res, profondeur: int) -> None:
-            res = _r(res)
-            if not isinstance(res, DictionaryObject) or profondeur > PROFONDEUR:
-                return
-            for famille in ("/XObject", "/Pattern"):
-                table = _r(res.get(famille))
-                if not isinstance(table, DictionaryObject):
+    def _declarees(self, res, profondeur: int, vues: set) -> list[IndirectObject]:
+        """Les images que des ressources déclarent, formes imbriquées et motifs compris, dessinées ou non : ce que
+        reprend une page dont le flux ne se lit pas."""
+        res, images = _r(res), []
+        if not isinstance(res, DictionaryObject) or profondeur > PROFONDEUR:
+            return images
+        for famille in ("/XObject", "/Pattern"):
+            table = _r(res.get(famille))
+            if not isinstance(table, DictionaryObject):
+                continue
+            for ref in table.values():
+                if not isinstance(ref, IndirectObject):
                     continue
-                for ref in table.values():
-                    if not isinstance(ref, IndirectObject):
-                        continue
-                    cle = (ref.idnum, ref.generation)
-                    if cle in vues:
-                        continue
-                    vues.add(cle)
-                    ob = ref.get_object()
-                    if not isinstance(ob, DictionaryObject):
-                        continue
-                    if ob.get("/Subtype") == "/Image" and famille == "/XObject":
-                        images.append(ref)
-                        masques.update(_masques(ob))
-                        self._oublier(ref)
-                    elif "/Resources" in ob:
-                        ressources(ob.get("/Resources"), profondeur + 1)
+                cle = (ref.idnum, ref.generation)
+                if cle in vues:
+                    continue
+                vues.add(cle)
+                ob = ref.get_object()
+                if not isinstance(ob, DictionaryObject):
+                    continue
+                if ob.get("/Subtype") == "/Image" and famille == "/XObject":
+                    images.append(ref)
+                    self._oublier(ref)
+                elif "/Resources" in ob:
+                    images += self._declarees(ob.get("/Resources"), profondeur + 1, vues)
+        return images
 
+    def _flux(self, contenu, budget: dict) -> bytes:
+        """Les octets d'un flux de contenu (ou d'un tableau de flux), décompressés sous les plafonds, une ligne par
+        morceau : FLUX_MAX pour le tout, retours à la ligne compris. _Plafond au-delà."""
+        brut, contenu = contenu, _r(contenu)
+        morceaux = list(contenu) if isinstance(contenu, ArrayObject) else [brut]
+        if len(morceaux) > 10_000:
+            raise _Plafond
+        sortie = bytearray()
+        for m in morceaux:
+            octets = self._morceau(m, budget)
+            if octets is None:
+                continue
+            if len(sortie) + len(octets) + 1 > FLUX_MAX:
+                raise _Plafond
+            sortie += octets + b"\n"
+        return bytes(sortie)
+
+    def _morceau(self, m, budget: dict) -> bytes | None:
+        """Les octets d'un flux de contenu, ou None si ce n'en est pas un. Seuls un flux sans filtre et un flux en Flate
+        simple se lisent : tout autre filtre (paramètres de décodage, plusieurs filtres, LZW…) se décoderait en entier
+        avant d'être mesuré, la page reprend donc ce qu'elle déclare (_Plafond). Chaque flux se décompresse une fois :
+        son résultat, ou son refus, se garde (budget["flux"]) ; chaque lecture, la première comme les suivantes, compte
+        ses octets dans FLUX_TOTAL_MAX, refus compris, car la page les découpe en opérations à chaque fois."""
+        cle = (m.idnum, m.generation) if isinstance(m, IndirectObject) else None
+        gardes = budget.setdefault("flux", {})
+        if cle is not None and cle in gardes:
+            octets = gardes[cle]
+            if octets is not None:
+                budget["octets"] -= len(octets) + 1
+                if budget["octets"] < 0:
+                    raise _Plafond
+        else:
+            m = _r(m)
+            if not isinstance(m, StreamObject):
+                return None
+            octets = self._decompresser(m, budget)
+            if cle is not None:
+                gardes[cle] = octets
+        if octets is None:
+            raise _Plafond
+        return octets
+
+    @staticmethod
+    def _decompresser(m: StreamObject, budget: dict) -> bytes | None:
+        """Le flux décompressé, au plus juste (jamais plus que le reste du budget en mémoire), ou None s'il ne se lit pas
+        ici ou passe un plafond. Ce qui a été décompressé avant le refus compte dans le budget."""
+        reste = min(FLUX_MAX, budget["octets"]) - 1  # le retour à la ligne qui suit le morceau
+        if reste < 0:
+            return None
+        filtres = _filtres(m)
+        if not filtres:
+            octets = bytes(m._data or b"")
+        elif filtres in (["/FlateDecode"], ["/Fl"]) and "/DecodeParms" not in m and "/DP" not in m:
+            # Un flux abîmé ne se répare pas : la page reprend ce qu'elle déclare plutôt que ce qu'une réparation en
+            # devinerait.
+            try:
+                octets = zlib.decompressobj().decompress(bytes(m._data or b""), reste + 1)
+            except zlib.error:
+                return None
+        else:
+            return None
+        budget["octets"] -= min(len(octets), reste + 1) + 1
+        return None if len(octets) > reste else octets
+
+    def _dessinees(self, contenu, res, profondeur: int, pile: frozenset, budget: dict, formes: dict) -> list:
+        """Les images qu'un flux dessine (Do), chacune une fois, dans l'ordre de leur premier dessin, en descendant dans
+        les formes qu'il dessine et dans les motifs qu'il emploie (scn, SCN) ; une forme dessinée plusieurs fois ne se
+        lit qu'une fois, et sa liste ne se reprend qu'une fois par flux (dix formes qui en dessinent dix, sur six
+        niveaux, donneraient sinon un million d'entrées pour un PDF de 4 Ko). Chaque entrée reprise compte parmi les
+        OPERATIONS_MAX. Chaque image : (sa référence, ses masques). Les images en ligne (BI ID EI) ne sont pas des
+        objets : jamais des photos ici."""
+        res = _r(res)
+        if profondeur > PROFONDEUR or not isinstance(res, DictionaryObject):
+            return []
+        flux = ContentStream(None, self._r)
+        flux.set_data(self._flux(contenu, budget))
+        operations = flux.operations
+        budget["operations"] -= len(operations)
+        if budget["operations"] < 0:
+            raise _Plafond
+        trouvees, vus = {}, set()
+        for operandes, operateur in operations:
+            if operateur == b"Do":
+                famille = "/XObject"
+            elif operateur in (b"scn", b"SCN"):
+                famille = "/Pattern"
+            else:
+                continue
+            if not operandes or not isinstance(operandes[-1], NameObject):
+                continue
+            table = _r(res.get(famille))
+            if not isinstance(table, DictionaryObject) or operandes[-1] not in table:
+                continue
+            ref = table.raw_get(operandes[-1])
+            if not isinstance(ref, IndirectObject):
+                continue
+            cle = (ref.idnum, ref.generation)
+            if cle in vus:  # déjà reprise dans ce flux : une image, ou une forme (ici, toujours avec les mêmes ressources)
+                continue
+            vus.add(cle)
+            ob = ref.get_object()
+            if not isinstance(ob, StreamObject):
+                continue
+            if famille == "/XObject" and ob.get("/Subtype") == "/Image":
+                trouvees.setdefault(cle, (ref, _masques(ob)))
+                self._oublier(ref)
+                continue
+            if cle in pile or not (ob.get("/Subtype") == "/Form" or _nombre(ob.get("/PatternType")) == 1):
+                continue
+            # Une forme sans ressources emploie celles de qui la dessine (un motif, jamais).
+            propres = "/Resources" in ob
+            memo = cle if propres else (*cle, id(res))
+            if memo not in formes:
+                formes[memo] = self._dessinees(ob, ob.get("/Resources") if propres else res, profondeur + 1,
+                                               pile | {cle}, budget, formes)
+            budget["operations"] -= len(formes[memo])
+            if budget["operations"] < 0:
+                raise _Plafond
+            for image in formes[memo]:
+                trouvees.setdefault((image[0].idnum, image[0].generation), image)
+        return list(trouvees.values())
+
+    def _images_des_pages(self) -> _Dessins:
+        """Les images dessinées sur les pages, dans l'ordre des pages puis de leur flux, formes imbriquées et motifs
+        compris : une image déclarée mais jamais dessinée n'en est pas. Une page dont le flux ne se lit pas (abîmé, ou
+        au-delà des plafonds) reprend les images que ses ressources déclarent, sans compter parmi les pages lues."""
+        d, budget, formes, declarees = _Dessins(), {"octets": FLUX_TOTAL_MAX, "operations": OPERATIONS_MAX}, {}, set()
+        vues = set()
         for page in self._r.pages:
-            ressources(page.get("/Resources"), 0)
-        return images, masques
+            try:
+                trouvees = self._dessinees(page.get("/Contents"), page.get("/Resources"), 0, frozenset(), budget, formes)
+                d.lues += 1
+                d.presence.update({self._endroit(ref) for ref, _ in trouvees})
+            except Exception:  # noqa: BLE001 - pypdf lève de tout sur un flux abîmé ; _Plafond aussi
+                trouvees = [(ref, set()) for ref in self._declarees(page.get("/Resources"), 0, declarees)]
+                for ref, _ in trouvees:
+                    try:
+                        d.masques.update(_masques(ref.get_object()))
+                    finally:
+                        self._oublier(ref)
+            for ref, masques in trouvees:
+                d.masques.update(masques)
+                if self._endroit(ref) not in vues:
+                    vues.add(self._endroit(ref))
+                    d.images.append(ref)
+        return d
 
     def _toutes_les_images(self, masques: set) -> list[IndirectObject]:
         """Sans arbre des pages lisible : toutes les images du fichier, dans l'ordre de leurs numéros, sauf les masques.
@@ -759,13 +972,20 @@ class Plaquette:
     def _inventorier(self) -> Inventaire:
         inv = Inventaire()
         try:
-            refs, masques = self._images_des_pages()
+            d = self._images_des_pages()
         except Exception:  # noqa: BLE001 - un arbre des pages abîmé
-            refs, masques = [], set()
+            d = _Dessins()
+        refs, partout = d.images, set()
+        if refs and d.lues >= PARTOUT_PAGES:
+            seuil = max(PARTOUT_PAGES, PARTOUT_PART * d.lues)
+            partout = {cle for cle, n in d.presence.items() if n >= seuil}
         if not refs:
-            refs = self._toutes_les_images(masques)
+            refs = self._toutes_les_images(d.masques)
         empreintes = set()
         for ref in refs:
+            if self._endroit(ref) in partout:
+                inv.ecartees["partout"] += 1
+                continue
             try:
                 cause, trouvee, empreinte = self._classer(ref, ref.get_object())
             except Exception:  # noqa: BLE001 - pypdf lève de tout sur un objet abîmé
@@ -774,6 +994,8 @@ class Plaquette:
                 self._oublier(ref)
             if cause in AUTRES:
                 inv.ecartees[cause] += 1
+                if cause == "carte" and len(inv.cartes) < CARTES_MAX:
+                    inv.cartes.append(trouvee)
             elif cause in PERTES:
                 inv.perdues[cause] += 1
             elif empreinte in empreintes:
@@ -800,10 +1022,17 @@ class Plaquette:
         # Un JPEG se décode réduit jusqu'au huitième : 64 fois PIXELS_MAX au plus.
         if largeur * hauteur > {"JPEG": PIXELS_MAX * 64, "JPEG2000": PIXELS_MAX}.get(fmt, PIXELS_BRUTS_MAX):
             return "trop_grande", None, b""
-        if fmt is None and _espace(ob.get("/ColorSpace")).mode is None:
+        espace = _espace(ob.get("/ColorSpace")) if fmt is None else None
+        if espace is not None and espace.mode is None:
             return "format", None, b""
         cle = f"o{ref.idnum}" + (f".{ref.generation}" if ref.generation else "")
-        return None, Trouvee(cle, largeur, hauteur), hashlib.sha1(ob._data).digest()
+        empreinte = hashlib.sha1(ob._data).digest()
+        if espace is not None and espace.mode == "P":
+            if empreinte not in self._cartes:
+                self._cartes[empreinte] = _carte(ob, espace, largeur, hauteur)
+            if self._cartes[empreinte]:
+                return "carte", Trouvee(cle, largeur, hauteur), b""
+        return None, Trouvee(cle, largeur, hauteur), empreinte
 
     # Une photo
 
@@ -951,6 +1180,7 @@ class Bilan:
     fin: dict | None = None
     causes: dict = field(default_factory=dict)
     memoire: int = 0
+    isolement: list = field(default_factory=list)  # les couches qui ont fermé le processus (isolement.isoler)
 
 
 @dataclass
@@ -975,6 +1205,34 @@ def _environnement() -> dict:
     return env
 
 
+def _cle_valide(cle) -> bool:
+    return isinstance(cle, str) and bool(CLE.fullmatch(cle) or CLE_RECUE.fullmatch(cle))
+
+
+def _entier(v, maximum: int = 1 << 50) -> int:
+    """Un entier positif dit par le processus, ou 0."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= maximum else 0
+
+
+def _trouvees(lignes) -> list[Trouvee]:
+    return [Trouvee(x[0], x[1], x[2]) for x in lignes if isinstance(x, list) and len(x) == 3 and _cle_valide(x[0])
+            and CLE.fullmatch(x[0]) and _entier(x[1]) > 0 and _entier(x[2]) > 0] if isinstance(lignes, list) else []
+
+
+def _inventaire_de(f: dict) -> Inventaire:
+    """L'inventaire que le processus a dit, revu : des clés d'objet, des dimensions entières, des causes connues (AUTRES
+    pour ce qui est écarté, PERTES pour ce qui est perdu), CARTES_MAX cartes au plus."""
+
+    def compte(v, causes) -> Counter:
+        return Counter({k: _entier(n) for k, n in v.items() if k in causes and _entier(n)} if isinstance(v, dict) else {})
+
+    inv = Inventaire(_trouvees(f.get("photos")), compte(f.get("ecartees"), AUTRES), compte(f.get("perdues"), PERTES),
+                     _trouvees(f.get("cartes"))[:CARTES_MAX])
+    if _entier(f.get("au_dela")):
+        inv.perdues["au_dela"] += _entier(f.get("au_dela"))
+    return inv
+
+
 async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
     """Un passage du processus : son tour attendu (ATTENTE_MAX au plus, hors du temps de travail), puis `reste` secondes
     de travail, ses lignes chacune en DELAI au plus s'il traite des images (`par_image`). Quand l'échéance tombe, ou
@@ -988,6 +1246,7 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
     debut = time.monotonic()
     fin = debut + reste
     p = None
+    _proteger_agent()
     try:
         # -I : ni variables PYTHON*, ni dossier courant dans le chemin des modules.
         p = await asyncio.create_subprocess_exec(sys.executable, "-I", str(Path(__file__).resolve()), stdin=asyncio.subprocess.PIPE,
@@ -1001,22 +1260,34 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
                 reste = fin - time.monotonic()
                 if reste <= 0:
                     break
-                ligne = await asyncio.wait_for(p.stdout.readline(), min(DELAI, reste) if par_image else reste)
+                try:
+                    ligne = await asyncio.wait_for(p.stdout.readline(), min(DELAI, reste) if par_image else reste)
+                except ValueError:  # une ligne au-delà de `limit` : le processus ne dit plus rien de sûr, il s'arrête
+                    p.kill()
+                    break
                 if not ligne:
                     break
                 try:
                     message = json.loads(ligne)
                 except ValueError:
                     continue
+                if not isinstance(message, dict):
+                    continue
+                # Rien de ce que dit le processus ne passe sans contrôle : des clés d'image, des causes connues.
                 if "debut" in message:
-                    en_cours = message["debut"]
+                    en_cours = message["debut"] if _cle_valide(message["debut"]) else None
                 elif "cle" in message:
-                    bilan.causes[message["cle"]] = message.get("cause")
+                    if _cle_valide(message["cle"]):
+                        cause = message.get("cause")
+                        bilan.causes[message["cle"]] = cause if cause is None or cause in PERTES else "abimee"
                     en_cours = None
                 elif "fin" in message:
-                    bilan.fin, bilan.memoire = message["fin"], int(message.get("memoire") or 0)
+                    if isinstance(message["fin"], dict):
+                        bilan.fin, bilan.memoire = message["fin"], _entier(message.get("memoire"))
+                        couches = message.get("isolement")
+                        bilan.isolement = [c for c in couches if isinstance(c, str)][:4] if isinstance(couches, list) else []
                 elif "erreur" in message:
-                    erreur = str(message["erreur"])[:300]
+                    erreur = " ".join(str(message["erreur"]).split())[:300]
             await asyncio.wait_for(p.wait(), max(0.1, min(DELAI, fin - time.monotonic())))
         except (TimeoutError, BrokenPipeError, ConnectionResetError):
             pass
@@ -1026,6 +1297,8 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
                 await p.wait()
     finally:
         verrou.release()
+    if bilan.fin is not None and not _isole(bilan.isolement):
+        bilan.fin, erreur = None, NON_ISOLE
     sigxcpu = getattr(signal, "SIGXCPU", None)
     echeance = bilan.fin is None and (time.monotonic() >= fin or (sigxcpu is not None and p.returncode == -sigxcpu))
     return Passage(bilan, erreur, en_cours, p.returncode, echeance, duree=time.monotonic() - debut)
@@ -1057,7 +1330,7 @@ async def _travail(demande: dict, cles: list[str] | None = None, echec: str = "c
         if p.erreur:
             raise ValueError(p.erreur)
         if p.bilan.fin is not None:
-            total.fin = p.bilan.fin
+            total.fin, total.isolement = p.bilan.fin, p.bilan.isolement
             return total
         restantes = [c for c in restantes if c not in total.causes]
         if p.echeance or reste <= 0:
@@ -1136,11 +1409,7 @@ class PdfRecu:
         """Les `photos_max` premières photos du PDF ; celles d'au-delà comptent dans perdues (« au_dela »)."""
         b = await _travail(self._demande("inventaire", photos_max=photos_max))
         self.memoire = b.memoire
-        f = b.fin
-        inv = Inventaire([Trouvee(*x) for x in f["photos"]], Counter(f["ecartees"]), Counter(f["perdues"]))
-        if f.get("au_dela"):
-            inv.perdues["au_dela"] += int(f["au_dela"])
-        return inv
+        return _inventaire_de(b.fin)
 
     async def vignettes(self, cles: list[str]) -> dict[str, bytes | str]:
         """La vignette de chaque photo, ou la cause qui l'empêche (PERTES)."""
@@ -1200,14 +1469,49 @@ class PdfRecu:
         return o
 
 
+_AGENT_PROTEGE = False
+_SANS_LANDLOCK_DIT = False
+
+
+def _proteger_agent() -> None:
+    """Une fois par processus de l'agent, avant le premier processus à part : non « dumpable » (noyau/processus.py ;
+    déjà fait au démarrage du noyau, refait ici pour l'atelier et les essais qui lancent le processus sans lui)."""
+    global _AGENT_PROTEGE
+    if not _AGENT_PROTEGE:
+        _AGENT_PROTEGE = True
+        from noyau.processus import non_dumpable
+
+        non_dumpable()
+
+
+def _isole(couches: list) -> bool:
+    """Sous Linux, un passage qui n'a pas dit s'être fermé par seccomp ne compte pas ; sans Landlock (un noyau plus
+    ancien que 5.13), le journal le dit une fois."""
+    global _SANS_LANDLOCK_DIT
+    if not sys.platform.startswith("linux"):
+        return True
+    if "seccomp" not in couches:
+        journal.error("PDF reçu : le processus à part n'a pas dit s'être isolé (%s)", couches)
+        return False
+    if not any(c.startswith("landlock") for c in couches) and not _SANS_LANDLOCK_DIT:
+        _SANS_LANDLOCK_DIT = True
+        journal.warning("PDF reçu : noyau sans Landlock, le processus à part n'est fermé que par seccomp")
+    return True
+
+
+# /proc/self/status, ouvert avant l'isolement : Landlock ferme ensuite /proc au processus à part.
+_STATUT = None
+
+
 def _memoire_de_pointe() -> int:
     import resource
 
     # Sous Linux, ru_maxrss garde le pic du processus qui l'a lancé (exec ne le remet pas à zéro) : VmHWM ne compte que
     # celui-ci.
     try:
-        with open("/proc/self/status") as f:
-            for ligne in f:
+        if _STATUT is not None:
+            _STATUT.seek(0)
+            for ligne in _STATUT.read().splitlines():
                 if ligne.startswith("VmHWM:"):
                     return int(ligne.split()[1]) * 1024
     except (OSError, ValueError, IndexError):
@@ -1252,16 +1556,29 @@ def _ecrire(fichier: Path, octets: bytes) -> None:
 
 def _principal() -> None:
     """Le processus à part : une demande JSON sur l'entrée, des lignes JSON en sortie, les images dans le dossier."""
+    global _STATUT
     _limiter()
     warnings.simplefilter("error", Image.DecompressionBombWarning)
+    couches: list[str] = []
 
     def dire(**k) -> None:
+        if "fin" in k:
+            k["isolement"] = couches
         sys.stdout.write(json.dumps(k) + "\n")
         sys.stdout.flush()
 
     try:
         demande = json.loads(sys.stdin.readline())
         dossier = Path(demande["dossier"])
+        try:
+            _STATUT = open("/proc/self/status")  # noqa: SIM115 - gardé ouvert jusqu'à la fin du processus
+        except OSError:
+            _STATUT = None
+        try:
+            couches = isolement.isoler(dossier)
+        except (isolement.Impossible, OSError, AttributeError):
+            dire(erreur=NON_ISOLE)
+            return
         chemin, tache = dossier / "recu.pdf", demande["tache"]
         # L'échéance que l'agent a donnée, moins de quoi lui répondre : au-delà, plus aucune image ne commence.
         fin = time.monotonic() + float(demande.get("echeance", ECHEANCE)) - 2
@@ -1293,7 +1610,8 @@ def _principal() -> None:
         if tache == "inventaire":
             inv, n = p.inventaire, int(demande["photos_max"])
             dire(fin={"photos": [[t.cle, t.largeur, t.hauteur] for t in inv.photos[:n]], "au_dela": max(0, len(inv.photos) - n),
-                      "ecartees": dict(inv.ecartees), "perdues": dict(inv.perdues)}, memoire=_memoire_de_pointe())
+                      "ecartees": dict(inv.ecartees), "perdues": dict(inv.perdues),
+                      "cartes": [[t.cle, t.largeur, t.hauteur] for t in inv.cartes[:CARTES_MAX]]}, memoire=_memoire_de_pointe())
             return
         for cle in demande["cles"]:
             if not CLE.fullmatch(str(cle)):

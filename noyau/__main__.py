@@ -1,6 +1,10 @@
 import os
 
+from .processus import non_dumpable
 from .reseau import interdire_noms_internes
+
+# Ni l'environnement ni la mémoire du noyau à un autre processus du même utilisateur (noyau/processus.py).
+non_dumpable()
 
 # Les noms de la plateforme en .internal (la réserve de la recopie) : jamais depuis le noyau ni ses outils
 # (plan de la base chez Cloudflare, section 5.4). L'amorce, qui en a besoin, ne passe pas par ici.

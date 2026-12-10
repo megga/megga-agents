@@ -1,48 +1,73 @@
-// La fiche PDF d'une annonce, reprise d'Alix FSP (fiche/pdf.js) sans changer sa mise en page, sur le modèle
-// « Refonte design My Properties » des fiches de Grégory (A4) :
+// La fiche PDF d'une annonce, sur le modèle « Refonte design My Properties » des fiches de Grégory (A4), composée
+// par un gabarit pdfme (10.12.2026) au lieu de coordonnées posées à la main avec pdf-lib :
 //
 //   page 1     la photo de couverture, l'adresse en petites capitales,
-//              puis le titre, quatre chiffres clés et le prix
+//              puis le titre, les chiffres clés (quatre par rangée au plus) et le prix
 //   ensuite    l'accroche et la description, puis le tableau des détails
 //              et les équipements sur trois colonnes
 //   enfin      les photos, deux par page
 //
-// Deux versions : « marque » ajoute le logo sur la couverture, les
-// coordonnées du courtier et la marque en pied de page ; « anonyme » n'a ni
-// logo, ni nom d'agence, ni coordonnées, jusque dans les métadonnées.
+// Deux versions : « marque » ajoute le logo sur la couverture, les coordonnées du courtier et la marque en pied de
+// page ; « anonyme » n'a ni logo, ni nom d'agence, ni coordonnées, jusque dans les métadonnées.
 //
-// `fiche` vient de la gestion du site (gestion/fiche.mjs) ou des éléments
-// donnés sur WhatsApp ; `photos` sont les octets des images, la première
-// faisant la couverture. JPEG et PNG seulement ; une autre image est ignorée.
-import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, setCharacterSpacing } from "pdf-lib";
+// Rien ne se coupe : le texte s'allonge et pdfme le fait passer à la page suivante ; un titre, un équipement ou un
+// détail long s'écrit sur plusieurs lignes. Ce qui ne peut pas tenir (une couverture trop chargée, un bloc plus
+// haut qu'une page, un caractère qu'aucune police n'a) lève une erreur qui le dit, et rien n'est composé.
+//
+// Trois documents pdfme, réunis à la fin : la couverture et les photos (sans marge, à fond perdu), et le texte, qui
+// coule de page en page avec la même marge haute sur chaque page.
+//
+// `fiche` vient de la gestion du site (gestion/fiche.mjs) ou des éléments donnés sur WhatsApp ; `photos` sont les
+// octets des images, la première faisant la couverture. JPEG et PNG seulement ; une autre image est ignorée.
+import { generate } from "@pdfme/generator";
+import { PDFDocument } from "@pdfme/pdf-lib";
+import { image, rectangle, svg, text } from "@pdfme/schemas";
+import { measureTextHeight } from "@pdfme/schemas/utils";
+import * as fontkit from "fontkit";
+import { readFileSync } from "node:fs";
 import { ficheSansPrix } from "./sansprix.js";
 
+// Les mesures en points, comme le modèle (pdf.js d'avant) ; pdfme compte en millimètres.
+const MM = 25.4 / 72;
+const mm = (pt) => pt * MM;
 const W = 595.28;
 const H = 841.89;
 const M = 42;
-const HAUT = H - 56;
-const BAS = 64;
+// La ligne de base de la première ligne de texte d'une page, à 56 points du haut, sur chaque page ; le texte
+// s'arrête à BAS points du bas.
+const PREMIERE_LIGNE = 56;
+const BAS = 76;
+// La photo de couverture garde au moins cette hauteur : au-delà, la couverture est trop chargée.
+const PHOTO_MIN = 240;
 
-// Une couleur CSS en hexadécimal (« #0c1836 »), ou « white », comme dans le logo.
-const couleur = (h) => {
-  const x = String(h).toLowerCase() === "white" ? "#ffffff" : String(h);
-  return rgb(parseInt(x.slice(1, 3), 16) / 255, parseInt(x.slice(3, 5), 16) / 255, parseInt(x.slice(5, 7), 16) / 255);
-};
-const NUIT = couleur("#0c1836");
-const TEXTE = couleur("#3d3d48");
-const FONCE = couleur("#2a2a33");
-const GRIS = couleur("#8a8a96");
-const FILET = couleur("#e6e1da");
-const BLANC = rgb(1, 1, 1);
-const NOIR = rgb(0, 0, 0);
+const NUIT = "#0c1836";
+const TEXTE = "#3d3d48";
+const FONCE = "#2a2a33";
+const GRIS = "#8a8a96";
+const FILET = "#e6e1da";
+const BLANC = "#ffffff";
+const NOIR = "#000000";
 
 const MOTS = {
   fr: { equipements: "Équipements et prestations", contact: "Votre contact", tel: "Tél." },
   en: { equipements: "Amenities", contact: "Your contact", tel: "Tel." },
 };
 
-const octetsDe = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+// L'écriture des titres, des chiffres, du prix et du contact : Instrument Serif, celle de l'application de gestion,
+// choisie par Julien le 12.11.2026 pour son cachet, plus fine, donc composée plus grand, le prix en italique.
+// Gambetta, la serif du site et des fiches d'origine de Grégory, reste disponible (serif: "gambetta"). Le texte
+// courant est en Poppins.
+const TYPO = {
+  gambetta: { titre: 25, interligne: 30, chiffre: 19, prix: 16, intertitre: 13.5, contact: 15 },
+  instrument: { titre: 31, interligne: 33, chiffre: 24, prix: 21, intertitre: 17, contact: 20 },
+};
+
+// Le repli pour l'arabe : Noto Sans Arabic (SIL Open Font License 1.1, polices/OFL-NotoSansArabic.txt), 142 Ko.
+// Les polices du modèle n'ont pas l'arabe ; Noto Sans Arabic n'a pas l'alphabet latin.
+const ARABE = readFileSync(new URL("./polices/NotoSansArabic-Regular.ttf", import.meta.url));
+const EN_ARABE = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
+
+const octetsDe = (b64) => Buffer.from(b64, "base64");
 
 /** Le type d'une image d'après ses premiers octets. */
 export function typeImage(o) {
@@ -51,21 +76,85 @@ export function typeImage(o) {
   return null;
 }
 
-// L'écriture des titres, des chiffres, du prix et du contact : Instrument
-// Serif, celle de l'application de gestion, choisie par Julien le 12.11.2026
-// pour son cachet — plus fine, donc composée plus grand, le prix en
-// italique. Gambetta, la serif du site et des fiches d'origine de Grégory,
-// reste disponible (serif: "gambetta"). Le texte courant est en Poppins.
-const TYPO = {
-  gambetta: { titre: 25, interligne: 30, chiffre: 19, prix: 16, intertitre: 13.5, contact: 15 },
-  instrument: { titre: 31, interligne: 33, chiffre: 24, prix: 21, intertitre: 17, contact: 20 },
+/**
+ * Une erreur de composition : rien n'est composé. `constat` dit ce qui ne tient pas (le courtier peut le lire),
+ * `consigne` ce que l'agent peut y faire ; le message les donne ensemble, pour l'agent.
+ */
+export class FicheIntenable extends Error {
+  constructor(constat, consigne) {
+    super(`${constat} : ${consigne}`);
+    this.constat = constat;
+    this.consigne = consigne;
+  }
+}
+
+// Une espace insécable, fine, une tabulation, un retour à la ligne ou un séparateur de ligne ou de paragraphe
+// (U+2028, U+2029) : une espace, comme avant. Les caractères invisibles d'un copier-coller (WhatsApp en laisse) sont
+// retirés : espace sans chasse, marques, enchâssements et isolats de direction (WhatsApp entoure d'isolats un nom
+// copié), joint de mots, opérateurs invisibles, indicateur d'ordre des octets. Les polices latines de la fiche ne
+// les ont pas : un texte latin qui en portait un était refusé à tort. Les liants (ZWNJ, ZWJ) restent dans un texte
+// arabe, dont ils règlent la forme des lettres (Noto Sans Arabic les a), et sont retirés ailleurs.
+const INVISIBLES = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+const nettoyer = (t) => {
+  const s = String(t ?? "").replace(INVISIBLES, "");
+  return (EN_ARABE.test(s) ? s : s.replace(/[\u200c\u200d]/g, "")).replace(/[   \t\r\n\u2028\u2029]+/g, " ").trim();
 };
 
+// Un bloc : des éléments posés ensemble, que la mise en page ne sépare jamais (une ligne des détails et son filet, une
+// rangée d'équipements, les coordonnées). Chaque élément est rendu par le greffon pdfme de son type.
+const RENDUS = { text: text.pdf, rectangle: rectangle.pdf, svg: svg.pdf, image: image.pdf };
+const bloc = {
+  pdf: async (arg) => {
+    const { x, y } = arg.schema.position;
+    for (const e of arg.schema.elements) {
+      await RENDUS[e.type]({ ...arg, value: e.valeur ?? "", schema: { ...e, position: { x: x + e.position.x, y: y + e.position.y } } });
+    }
+  },
+  ui: () => {},
+  propPanel: { schema: {}, defaultSchema: { name: "", type: "bloc", position: { x: 0, y: 0 }, width: 10, height: 10, elements: [] } },
+};
+const GREFFONS = { text, image, rectangle, svg, bloc };
+
 /**
- * Les octets du PDF. `sansPrix` : aucun prix ni montant nulle part (sansprix.js),
- * pour la fiche partenaire. `trace`, facultatif, reçoit chaque texte posé (pour les tests).
- * `bilan`, facultatif, reçoit le nombre de photos vraiment posées (`bilan.photos`) :
- * une image que pdf-lib ne sait pas lire est sautée, et l'agent doit le savoir.
+ * Les textes que la fiche doit montrer, tirés des données (et non de la mise en page), dans l'ordre où la fiche les
+ * pose : le contrôle avant envoi (packs/immobilier/fiche.py) les cherche l'un après l'autre dans le texte du PDF
+ * produit, chacun après le précédent. Une case de la couverture et une ligne des détails s'y cherchent libellé et
+ * valeur ensemble (« CHAMBRES 5 », « Lac 200 mètres ») : un texte court seul se trouverait presque toujours ailleurs.
+ * `fiche` est déjà sans prix si la fiche l'est.
+ */
+export function textesAttendus(fiche, { marque, nomMarque = "" }) {
+  const capitales = (t) => nettoyer(t).toLocaleUpperCase(fiche.langue === "en" ? "en" : "fr");
+  const mots = MOTS[fiche.langue === "en" ? "en" : "fr"];
+  const a = [capitales(fiche.adresse), capitales(fiche.confidentiel), fiche.titre];
+  for (const c of fiche.chiffres || []) a.push(`${capitales(c.libelle)} ${nettoyer(c.valeur)}`);
+  a.push(fiche.prix);
+  const { accroche, blocs } = texteCourant(fiche);
+  if (accroche) a.push(accroche);
+  for (const b of blocs) {
+    if (typeof b === "string") a.push(b);
+    else if (b[0] === "titre") a.push(b[1]);
+    else if (b[0] === "liste") a.push(...b[1]);
+  }
+  for (const [l, v] of fiche.details || []) a.push(`${nettoyer(l)} ${nettoyer(v)}`);
+  if ((fiche.equipements || []).map(nettoyer).some(Boolean)) a.push(capitales(mots.equipements), ...fiche.equipements);
+  const c = fiche.contact;
+  if (marque && c) a.push(capitales(mots.contact), c.nom, c.fonction, c.email, c.telephone && `${mots.tel} ${c.telephone}`, c.site);
+  return a.map(nettoyer).filter(Boolean);
+}
+
+// L'accroche ouvre le texte, sauf si la description commence déjà par elle.
+function texteCourant(fiche) {
+  const blocs = Array.isArray(fiche.description) ? fiche.description : [];
+  const accroche = nettoyer(fiche.accroche);
+  const premier = typeof blocs[0] === "string" ? blocs[0] : "";
+  return { accroche: accroche && !premier.startsWith(accroche.replace(/[.…]+$/, "")) ? accroche : "", blocs };
+}
+
+/**
+ * Les octets du PDF. `sansPrix` : aucun prix ni montant nulle part (sansprix.js), pour la fiche partenaire. `trace`,
+ * facultatif, reçoit chaque texte posé (pour les tests). `bilan`, facultatif, reçoit le nombre de photos vraiment
+ * posées (`bilan.photos` : une image illisible est sautée, et l'agent doit le savoir) et ce que le contrôle avant
+ * envoi doit retrouver dans le PDF (`bilan.attendus`, `bilan.images`, `bilan.pieds`).
  */
 export async function composerFiche(fiche, photos = [], { version = "marque", serif = "instrument", sansPrix = false, trace = null, bilan = null, ressources, marque: nomMarque = "" } = {}) {
   // Les polices et le logo du modèle de fiche du client (modeles/<modèle>/ressources.js), et le nom de sa marque.
@@ -74,281 +163,403 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
   const instrument = serif !== "gambetta";
   const T = TYPO[instrument ? "instrument" : "gambetta"];
   const marque = version !== "anonyme";
-  const mots = MOTS[fiche.langue === "en" ? "en" : "fr"];
-  // Sans les métadonnées que pdf-lib pose d'office (« Producer: pdf-lib… »).
-  const pdf = await PDFDocument.create({ updateMetadata: false });
-  pdf.registerFontkit(fontkit);
-  const f = {
-    titre: await pdf.embedFont(octetsDe(instrument ? POLICES.instrument : POLICES.titre)),
-    texte: await pdf.embedFont(octetsDe(POLICES.texte)),
-    moyen: await pdf.embedFont(octetsDe(POLICES.texteMoyen)),
-  };
-  f.prix = instrument ? await pdf.embedFont(octetsDe(POLICES.instrumentItalique)) : f.titre;
-  // Les métadonnées aussi : une fiche anonyme ne doit rien dire de l'agence.
-  pdf.setTitle(fiche.titre || "");
-  pdf.setProducer("");
-  pdf.setCreator(marque ? nomMarque : "");
-  if (marque && fiche.contact) pdf.setAuthor(fiche.contact.nom);
+  const langue = fiche.langue === "en" ? "en" : "fr";
+  const mots = MOTS[langue];
+  const capitales = (t) => nettoyer(t).toLocaleUpperCase(langue);
 
+  // ── Les polices ───────────────────────────────────────────
+  // Chaque texte prend la police voulue si elle a tous ses caractères, sinon la suivante de sa chaîne. Poppins et
+  // Instrument Serif ont le latin étendu (« ł », « š », « ő ») ; Instrument Serif n'a pas « ² », que Gambetta a ;
+  // l'arabe passe en Noto Sans Arabic.
+  const donnees = {
+    titre: octetsDe(instrument ? POLICES.instrument : POLICES.titre),
+    prix: octetsDe(instrument ? POLICES.instrumentItalique : POLICES.titre),
+    gambetta: octetsDe(POLICES.titre),
+    texte: octetsDe(POLICES.texte),
+    moyen: octetsDe(POLICES.texteMoyen),
+    arabe: ARABE,
+  };
+  const kit = Object.fromEntries(Object.entries(donnees).map(([n, d]) => [n, fontkit.create(d)]));
+  const font = Object.fromEntries(Object.entries(donnees).map(([n, d]) => [n, { data: d, fallback: n === "texte", subset: true }]));
+  const CHAINES = {
+    titre: ["titre", "gambetta", "texte", "arabe"],
+    prix: ["prix", "titre", "gambetta", "texte", "arabe"],
+    texte: ["texte", "gambetta", "arabe"],
+    moyen: ["moyen", "gambetta", "arabe"],
+  };
+  const police = (t, voulue) => {
+    const car = [...new Set(t)].filter((c) => c !== " ");
+    const trouvee = CHAINES[voulue].find((n) => car.every((c) => kit[n].hasGlyphForCodePoint(c.codePointAt(0))));
+    if (trouvee) return trouvee;
+    const sans = car.filter((c) => !CHAINES[voulue].some((n) => kit[n].hasGlyphForCodePoint(c.codePointAt(0))));
+    if (sans.length) throw new FicheIntenable(`« ${sans.join(" ")} » ne s'imprime avec aucune police de la fiche (dans « ${t.slice(0, 60)} »)`, "retire-le ou remplace-le");
+    // Noto Sans Arabic n'a ni l'alphabet latin, ni les chiffres latins, ni ( ) / % + ² ? ; ' ’ " : l'arabe n'est pas prêt.
+    if (EN_ARABE.test(t)) throw new FicheIntenable(`la fiche ne sait pas encore composer l'arabe avec des chiffres latins, de la ponctuation ou l'alphabet latin (dans « ${t.slice(0, 60)} »)`, "propose-la en français ou en anglais");
+    throw new FicheIntenable(`« ${t.slice(0, 60)} » mêle des écritures qu'aucune police de la fiche n'a ensemble`, "écris-le dans une seule écriture");
+  };
+  const ascent = (n) => kit[n].ascent / kit[n].unitsPerEm;
+
+  // ── Les textes ────────────────────────────────────────────
+  // Un texte se pose par la ligne de base de sa première ligne (`base`, depuis le haut de la page), comme dans le
+  // modèle ; pdfme le pose par le haut de sa boîte.
+  const _cache = new Map();
+  const options = { font };
+  let numero = 0;
+  const texte = (valeur, { x, base, largeur, voulue = "texte", taille, interligne = taille, couleur = TEXTE, espace = 0, alignement = "left", opacite = 1, coule = false }) => {
+    const t = nettoyer(valeur);
+    const nom = police(t, voulue);
+    const lh = interligne / taille;
+    const haut = base - ascent(nom) * taille - ((lh - 1) * taille) / 2;
+    return {
+      name: `t${numero++}`, type: "text", valeur: t, fontName: nom,
+      position: { x: mm(x), y: mm(haut) }, width: mm(largeur), height: mm(interligne),
+      fontSize: taille, lineHeight: lh, characterSpacing: espace, fontColor: couleur,
+      alignment: EN_ARABE.test(t) && alignement === "left" ? "right" : alignement, verticalAlignment: "top",
+      ...(opacite < 1 ? { opacity: opacite } : {}), ...(coule ? { overflow: "expand" } : {}),
+    };
+  };
+  // Le nombre de lignes d'un texte dans sa largeur, mesuré par pdfme comme il le composera.
+  const lignes = async (s) => {
+    const h = (await measureTextHeight({ value: s.valeur, schema: s, font, _cache })) / MM;
+    const premiere = ascent(s.fontName) * s.fontSize * s.lineHeight;
+    return Math.max(1, 1 + Math.round((h - premiere) / (s.fontSize * s.lineHeight)));
+  };
+  const rect = (x, haut, l, h, couleur, opacite = 1) => ({
+    name: `r${numero++}`, type: "rectangle", position: { x: mm(x), y: mm(haut) }, width: mm(l), height: mm(h),
+    color: couleur, borderWidth: 0, borderColor: couleur, ...(opacite < 1 ? { opacity: opacite } : {}),
+  });
+  const filet = (x1, y, x2, epaisseur = 0.6) => rect(x1, y - epaisseur / 2, x2 - x1, epaisseur, FILET);
+  // Le logo, en tracés vectoriels, à une hauteur donnée : sa largeur suit le dessin du wordmark.
+  const largeurLogo = (h) => (h * LOGO.largeur) / LOGO.hauteur;
+  const logo = (formes, x, haut, h) => {
+    const corps = formes.map((f) => (f.d ? `<path d="${f.d}" fill="${f.fill}"/>` : `<rect x="${f.rect[0]}" y="${f.rect[1]}" width="${f.rect[2]}" height="${f.rect[3]}" fill="${f.fill}"/>`)).join("");
+    return {
+      name: `l${numero++}`, type: "svg", valeur: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${LOGO.largeur} ${LOGO.hauteur}">${corps}</svg>`,
+      position: { x: mm(x), y: mm(haut) }, width: mm(largeurLogo(h)), height: mm(h),
+    };
+  };
+  // Un bloc insécable : ses éléments sont posés par rapport à son haut.
+  const enBloc = (haut, hauteur, elements) => ({
+    name: `b${numero++}`, type: "bloc", position: { x: 0, y: mm(haut) }, width: mm(W), height: mm(hauteur),
+    elements: elements.map((e) => ({ ...e, position: { x: e.position.x, y: e.position.y - mm(haut) } })),
+  });
+  // Ce que la trace (les tests) voit : chaque texte posé, dans l'ordre.
+  const tracer = (schemas) => {
+    for (const s of schemas) {
+      if (s.type === "bloc") tracer(s.elements);
+      else if (s.type === "text") trace?.push(s.valeur);
+      else if (s.type === "svg") trace?.push("[logo]");
+    }
+  };
+
+  // ── Les photos ────────────────────────────────────────────
+  // Une image que pdf-lib ne sait pas lire est sautée, et comptée (bilan.photos).
+  const essai = await PDFDocument.create();
   const images = [];
-  for (const o of photos) {
+  for (const photo of photos) {
+    // Une copie à elle : un Buffer de Node peut n'être qu'une vue dans un tampon partagé, que pdf-lib lirait de travers.
+    const o = Uint8Array.from(photo);
     const genre = typeImage(o);
     if (!genre) continue;
     try {
-      images.push(genre === "jpeg" ? await pdf.embedJpg(o) : await pdf.embedPng(o));
+      await (genre === "jpeg" ? essai.embedJpg(o) : essai.embedPng(o));
+      images.push(`data:image/${genre};base64,${Buffer.from(o).toString("base64")}`);
     } catch (e) {
       console.warn("fiche : image illisible", e.message);
     }
   }
-  if (bilan) bilan.photos = images.length;
 
-  // ── Les outils de dessin ──────────────────────────────────────
-  // Chaque page a un fond blanc : sans lui, la page est transparente, et
-  // certains aperçus (dont celui de WhatsApp) la montrent en noir.
-  const ajouterPage = () => {
-    const p = pdf.addPage([W, H]);
-    p.drawRectangle({ x: 0, y: 0, width: W, height: H, color: BLANC });
-    return p;
-  };
-  const jeux = new Map(Object.values(f).map((p) => [p, new Set(p.getCharacterSet())]));
-  const nettoyer = (t) => String(t ?? "").replace(/[\u00a0\u2009\u202f\t\r\n]+/g, " ");
-  // Un texte en morceaux de même police : un caractère qu'une police n'a pas
-  // est pris dans une autre (Instrument Serif n'a pas « ² » : il devient un
-  // « 2 » en exposant), sinon omis plutôt que dessiné en carré vide.
-  const EXPOSANTS = { "²": "2", "³": "3" };
-  const morceaux = (t, police, taille) => {
-    const liste = [];
-    const ajouter = (texte, p, tl, monte = 0) => {
-      const d = liste[liste.length - 1];
-      if (d && d.p === p && d.tl === tl && d.monte === monte) d.texte += texte;
-      else liste.push({ texte, p, tl, monte });
-    };
-    for (const c of nettoyer(t)) {
-      const cp = c.codePointAt(0);
-      if (jeux.get(police).has(cp)) ajouter(c, police, taille);
-      else if (EXPOSANTS[c] && jeux.get(police).has(EXPOSANTS[c].codePointAt(0))) ajouter(EXPOSANTS[c], police, taille * 0.6, taille * 0.36);
-      else {
-        const secours = [f.texte, f.titre].find((p) => jeux.get(p).has(cp));
-        if (secours) ajouter(c, secours, taille);
-      }
-    }
-    return liste;
-  };
-  // Ce qui se lit : le texte tel qu'il paraît, exposants compris.
-  const visible = (t, police) => {
-    const jeu = jeux.get(police);
-    return [...nettoyer(t)].filter((c) => jeu.has(c.codePointAt(0)) || EXPOSANTS[c] || jeux.get(f.texte).has(c.codePointAt(0)) || jeux.get(f.titre).has(c.codePointAt(0))).join("");
-  };
-  const largeur = (t, police, taille, espace = 0) =>
-    morceaux(t, police, taille).reduce((l, m) => l + m.p.widthOfTextAtSize(m.texte, m.tl) + espace * [...m.texte].length, 0) - (espace ? espace : 0);
-  const ecrire = (page, t, { x, y, police = f.texte, taille = 9, teinte = TEXTE, espace = 0, opacite = 1 }) => {
-    const liste = morceaux(t, police, taille);
-    if (!liste.length) return;
-    trace?.push(visible(t, police));
-    if (espace) page.pushOperators(setCharacterSpacing(espace));
-    for (const m of liste) {
-      page.drawText(m.texte, { x, y: y + m.monte, font: m.p, size: m.tl, color: teinte, opacity: opacite });
-      x += m.p.widthOfTextAtSize(m.texte, m.tl) + espace * [...m.texte].length;
-    }
-    if (espace) page.pushOperators(setCharacterSpacing(0));
-  };
-  const couper = (t, police, taille, max) => {
-    const lignes = [];
-    let ligne = "";
-    // Un mot dont aucun caractère ne s'écrit disparaît, sans laisser d'espace double.
-    for (const mot of nettoyer(t).split(" ").filter((m) => visible(m, police))) {
-      const essai = ligne ? `${ligne} ${mot}` : mot;
-      if (ligne && largeur(essai, police, taille) > max) {
-        lignes.push(ligne);
-        ligne = mot;
-      } else ligne = essai;
-    }
-    if (ligne) lignes.push(ligne);
-    return lignes;
-  };
-  const filet = (page, x1, y1, x2, y2, epaisseur = 0.6) => page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: epaisseur, color: FILET });
-  // Une image qui remplit son cadre, recadrée au centre, comme « object-fit: cover ».
-  const couvrir = (page, image, x, y, l, h) => {
-    const echelle = Math.max(l / image.width, h / image.height);
-    const dl = image.width * echelle;
-    const dh = image.height * echelle;
-    page.pushOperators(pushGraphicsState(), rectangle(x, y, l, h), clip(), endPath());
-    page.drawImage(image, { x: x + (l - dl) / 2, y: y + (h - dh) / 2, width: dl, height: dh });
-    page.pushOperators(popGraphicsState());
-  };
-  // Le logo à une hauteur donnée : sa largeur suit le dessin du wordmark.
-  const largeurLogo = (h) => (h * LOGO.largeur) / LOGO.hauteur;
-  const logo = (page, formes, x, haut, h) => {
-    const e = h / LOGO.hauteur;
-    for (const forme of formes) {
-      if (forme.d) page.drawSvgPath(forme.d, { x, y: haut, scale: e, color: couleur(forme.fill), borderWidth: 0 });
-      else {
-        const [rx, ry, rl, rh] = forme.rect;
-        page.drawRectangle({ x: x + rx * e, y: haut - (ry + rh) * e, width: rl * e, height: rh * e, color: couleur(forme.fill) });
-      }
-    }
-    trace?.push("[logo]");
-  };
-  const capitales = (t) => String(t ?? "").toLocaleUpperCase(fiche.langue === "en" ? "en" : "fr");
-
-  // ── La couverture ─────────────────────────────────────────────
-  const couverture = ajouterPage();
-  const lignesTitre = couper(fiche.titre, f.titre, T.titre, W - 2 * M).slice(0, 3);
-  const chiffres = (fiche.chiffres || []).slice(0, 4);
-  const hauteurPanneau = 40 + lignesTitre.length * T.interligne + (chiffres.length ? 62 + (T.chiffre - 19) : 0) + 18 + 22 + (T.prix - 16) + 34;
-  const hPhoto = H - hauteurPanneau;
-  if (images[0]) couvrir(couverture, images[0], 0, H - hPhoto, W, hPhoto);
-  else couverture.drawRectangle({ x: 0, y: H - hPhoto, width: W, height: hPhoto, color: NUIT });
-  // Un voile sombre en bas de la photo, où se lit l'adresse ; en haut aussi, sous le logo.
-  for (let i = 0; i < 16; i++) {
-    couverture.drawRectangle({ x: 0, y: H - hPhoto + i * 10, width: W, height: 10, color: NOIR, opacity: 0.03 * (16 - i) });
-  }
-  if (marque) {
-    for (let i = 0; i < 12; i++) couverture.drawRectangle({ x: 0, y: H - (i + 1) * 10, width: W, height: 10, color: NOIR, opacity: 0.04 * (12 - i) });
-    logo(couverture, LOGO.surPhoto, M, H - 36, 15);
-  }
-  let y = H - hPhoto + 26;
-  ecrire(couverture, capitales(fiche.adresse), { x: M, y, police: f.moyen, taille: 6.6, teinte: BLANC, espace: 1.4 });
-  if (fiche.confidentiel) ecrire(couverture, capitales(fiche.confidentiel), { x: M, y: y + 14, police: f.moyen, taille: 6.6, teinte: BLANC, espace: 1.4, opacite: 0.85 });
-
-  y = H - hPhoto - 40 - 20;
-  for (const l of lignesTitre) {
-    ecrire(couverture, l, { x: M, y, police: f.titre, taille: T.titre, teinte: NUIT });
-    y -= T.interligne;
-  }
+  // ── La couverture ─────────────────────────────────────────
+  // Tout se pose sous la photo, dont la hauteur se déduit de ce que porte le panneau : titre, chiffres, prix.
+  const couverture = [];
+  const panneau = [];
+  const titre = texte(fiche.titre, { x: M, base: 0, largeur: W - 2 * M, voulue: "titre", taille: T.titre, interligne: T.interligne, couleur: NUIT });
+  const nTitre = nettoyer(fiche.titre) ? await lignes(titre) : 0;
+  let y = 60; // la ligne de base de la première ligne du titre, sous la photo
+  if (nTitre) panneau.push([titre, y]);
+  y += nTitre * T.interligne;
+  const chiffres = fiche.chiffres || [];
   if (chiffres.length) {
-    const colonne = (W - 2 * M) / chiffres.length;
-    const haut = y + 6;
-    chiffres.forEach((c, i) => {
-      const x = M + i * colonne + (i ? 14 : 0);
-      if (i) filet(couverture, M + i * colonne, haut, M + i * colonne, haut - 44 - (T.chiffre - 19));
-      ecrire(couverture, capitales(c.libelle), { x, y: haut - 8, police: f.moyen, taille: 5.4, teinte: GRIS, espace: 0.8 });
-      // « 960 m² » : le nombre en grand, l'unité en petit, comme sur le modèle.
-      const [, nombre, unite] = /^(\d(?:[\d’',. ]*\d)?)\s*(.*)$/.exec(String(c.valeur)) || [null, String(c.valeur), ""];
-      const base = haut - 34 - (T.chiffre - 19);
-      ecrire(couverture, nombre.trim(), { x, y: base, police: f.titre, taille: T.chiffre, teinte: NUIT });
-      if (unite) ecrire(couverture, unite, { x: x + largeur(nombre.trim(), f.titre, T.chiffre) + 3, y: base, police: f.texte, taille: 7.5, teinte: NUIT });
-    });
-    y = haut - 62 - (T.chiffre - 19);
+    // Quatre chiffres par rangée au plus, les rangées équilibrées : six font deux rangées de trois, cinq une de trois
+    // et une de deux. Toutes les rangées suivent la même grille, la dernière partant de la gauche : ses chiffres
+    // restent sous ceux du dessus, et les filets verticaux s'alignent.
+    const rangees = Math.ceil(chiffres.length / 4);
+    const parRangee = Math.ceil(chiffres.length / rangees);
+    const colonne = (W - 2 * M) / parRangee;
+    for (let r = 0; r < rangees; r++) {
+      const rangee = chiffres.slice(r * parRangee, (r + 1) * parRangee);
+      const haut = y - 6;
+      const cases = [];
+      for (const [i, c] of rangee.entries()) {
+        const x = M + i * colonne + (i ? 14 : 0);
+        const largeur = colonne - (i ? 14 : 0) - (i < parRangee - 1 ? 8 : 0);
+        const libelle = texte(capitales(c.libelle), { x, base: 0, largeur, voulue: "moyen", taille: 5.4, interligne: 7, couleur: GRIS, espace: 0.8 });
+        // « 960 m² » : le nombre en grand, l'unité en petit, comme sur le modèle ; une valeur qui ne tient pas sur une
+        // ligne s'écrit entière, en grand, sur plusieurs.
+        const valeur = nettoyer(c.valeur);
+        const [, nombre, unite] = /^(\d(?:[\d’',. ]*\d)?)\s*(.*)$/.exec(valeur) || [null, valeur, ""];
+        const n = texte(nombre.trim(), { x, base: 0, largeur: 10_000, voulue: "titre", taille: T.chiffre, couleur: NUIT });
+        const u = unite && texte(unite, { x, base: 0, largeur: 10_000, taille: 7.5, couleur: NUIT });
+        const lN = largeurTexte(kit[n.fontName], n.valeur, T.chiffre);
+        const lU = u ? largeurTexte(kit[u.fontName], u.valeur, 7.5) : 0;
+        let morceaux;
+        if (lN + (u ? 3 + lU : 0) <= largeur) morceaux = [[n, 0], ...(u ? [[{ ...u, position: { ...u.position, x: mm(x + lN + 3) } }, 0]] : [])];
+        else {
+          const tout = texte(valeur, { x, base: 0, largeur, voulue: "titre", taille: T.chiffre, interligne: T.chiffre * 1.05, couleur: NUIT });
+          morceaux = [[tout, (await lignes(tout)) - 1]];
+        }
+        cases.push({ libelle, nLibelle: await lignes(libelle), morceaux });
+      }
+      const plusLibelle = Math.max(...cases.map((k) => k.nLibelle)) - 1;
+      const plusValeur = Math.max(...cases.map((k) => Math.max(...k.morceaux.map(([, p]) => p))));
+      const enPlus = plusLibelle * 7 + plusValeur * T.chiffre * 1.05;
+      for (const [i, k] of cases.entries()) {
+        if (i) panneau.push([rect(M + i * colonne - 0.3, 0, 0.6, 44 + (T.chiffre - 19) + enPlus, FILET), haut]);
+        panneau.push([k.libelle, haut + 8]);
+        for (const [m] of k.morceaux) panneau.push([m, haut + 34 + (T.chiffre - 19) + plusLibelle * 7]);
+      }
+      y = haut + 62 + (T.chiffre - 19) + enPlus;
+    }
   }
-  filet(couverture, M, y + 8, W - M, y + 8);
-  ecrire(couverture, fiche.prix, { x: W - M - largeur(fiche.prix, f.prix, T.prix), y: y - T.prix, police: f.prix, taille: T.prix, teinte: NUIT });
+  panneau.push([filet(M, 0, W - M), y - 8]);
+  const prix = nettoyer(fiche.prix) && texte(fiche.prix, { x: M, base: 0, largeur: W - 2 * M, voulue: "prix", taille: T.prix, interligne: T.prix * 1.1, couleur: NUIT, alignement: "right" });
+  const nPrix = prix ? await lignes(prix) : 1;
+  if (prix) panneau.push([prix, y + T.prix]);
+  // Le bas du panneau : 44 points sous la dernière ligne du prix, comme sur le modèle.
+  const hPhoto = H - (y + T.prix + (nPrix - 1) * T.prix * 1.1 + 44);
+  if (hPhoto < PHOTO_MIN) {
+    throw new FicheIntenable(`la couverture ne tient pas sur une page (titre de ${nTitre} lignes, ${chiffres.length} chiffres)`, "raccourcis le titre ou passe des chiffres dans les détails");
+  }
+  if (images[0]) couverture.push({ name: "couverture", type: "image", valeur: images[0], objectFit: "cover", position: { x: 0, y: 0 }, width: mm(W), height: mm(hPhoto) });
+  else couverture.push(rect(0, 0, W, hPhoto, NUIT));
+  // Un voile sombre en bas de la photo, où se lit l'adresse ; en haut aussi, sous le logo.
+  for (let i = 0; i < 16; i++) couverture.push(rect(0, hPhoto - (i + 1) * 10, W, 10, NOIR, 0.03 * (16 - i)));
+  if (marque) {
+    for (let i = 0; i < 12; i++) couverture.push(rect(0, i * 10, W, 10, NOIR, 0.04 * (12 - i)));
+    couverture.push(logo(LOGO.surPhoto, M, 36, 15));
+  }
+  // L'adresse, et la mention confidentielle au-dessus : leur dernière ligne reste à sa place, sur le voile.
+  let dessus = hPhoto - 26;
+  for (const [t, opacite] of [[capitales(fiche.adresse), 1], [capitales(fiche.confidentiel), 0.85]]) {
+    if (!t) {
+      dessus -= 14;
+      continue;
+    }
+    const s = texte(t, { x: M, base: 0, largeur: W - 2 * M, voulue: "moyen", taille: 6.6, interligne: 9, couleur: BLANC, espace: 1.4, opacite });
+    const n = await lignes(s);
+    couverture.push(placer(s, dessus - (n - 1) * 9));
+    dessus -= 14 + (n - 1) * 9;
+  }
+  for (const [s, base] of panneau) couverture.push(s.type === "text" ? placer(s, hPhoto + base) : { ...s, position: { ...s.position, y: s.position.y + mm(hPhoto + base) } });
 
-  // ── Le texte, qui coule de page en page ───────────────────────
+  // ── Le texte, qui coule de page en page ───────────────────
+  // `b` : la ligne de base de la prochaine ligne, depuis le haut de la page. pdfme garde l'écart entre deux éléments
+  // et pousse vers la page suivante ce qui ne tient pas, ligne par ligne pour un texte.
+  const pages = [];
   let page = null;
+  let b = 0;
   const nouvellePage = () => {
-    page = ajouterPage();
-    y = HAUT;
+    page = [];
+    pages.push(page);
+    b = PREMIERE_LIGNE;
   };
-  const place = (h) => {
-    if (!page || y - h < BAS) nouvellePage();
+  // La marge haute du texte : le haut de la boîte d'une ligne de texte courant dont la ligne de base est à
+  // PREMIERE_LIGNE. Un élément qui ouvre une page (un paragraphe, une ligne des détails) y pose sa première ligne.
+  const margeHaute = PREMIERE_LIGNE - ascent("texte") * 9.4 - (15 - 9.4) / 2;
+  const auDessus = PREMIERE_LIGNE - margeHaute;
+  const hauteurUtile = H - BAS - margeHaute;
+  const insecable = (s) => {
+    if (s.height / MM > hauteurUtile) throw new FicheIntenable(`un bloc de la fiche est plus haut qu'une page (« ${texteDe(s).replace(/\s+/g, " ").trim().slice(0, 60)} »)`, "raccourcis-le");
+    page.push(s);
   };
-  const paragraphe = (t, { retrait = 0, puce = false } = {}) => {
-    const lignes = couper(t, f.texte, 9.4, W - 2 * M - retrait);
-    lignes.forEach((l, i) => {
-      place(15);
-      if (puce && i === 0) page.drawRectangle({ x: M + 2, y: y + 2.4, width: 2.6, height: 2.6, color: NUIT });
-      ecrire(page, l, { x: M + retrait, y, taille: 9.4, teinte: TEXTE });
-      y -= 15;
-    });
+  const paragraphe = async (t, { retrait = 0, puce = false } = {}) => {
+    if (!page) nouvellePage();
+    const s = texte(t, { x: M + retrait, base: b, largeur: W - 2 * M - retrait, taille: 9.4, interligne: 15, coule: true });
+    const n = await lignes(s);
+    s.height = mm(ascent(s.fontName) * 9.4 * s.lineHeight + (n - 1) * 15);
+    // La puce, carrée, dans un bloc de la hauteur d'une ligne posé au même endroit que le texte : elle suit sa première ligne.
+    if (puce) page.push(enBloc(s.position.y / MM, s.height / MM > 15 ? 15 : s.height / MM, [rect(M + 2, b - 2.4 - 2.6, 2.6, 2.6, NUIT)]));
+    page.push(s);
+    b += n * 15;
   };
 
-  const description = Array.isArray(fiche.description) ? fiche.description : [];
-  const accroche = String(fiche.accroche || "").trim();
-  const premier = typeof description[0] === "string" ? description[0] : "";
-  // L'accroche ouvre le texte, sauf si la description commence déjà par elle.
-  if (accroche && !premier.startsWith(accroche.replace(/[.…]+$/, ""))) {
-    paragraphe(accroche);
-    y -= 9;
+  const { accroche, blocs } = texteCourant(fiche);
+  if (accroche) {
+    await paragraphe(accroche);
+    b += 9;
   }
-  for (const b of description) {
-    if (typeof b === "string") {
-      paragraphe(b);
-      y -= 9;
-    } else if (b[0] === "titre") {
-      place(34);
-      y -= 8;
-      ecrire(page, b[1], { x: M, y, police: f.titre, taille: T.intertitre, teinte: NUIT });
-      y -= T.intertitre + 6.5;
-    } else if (b[0] === "liste") {
-      for (const element of b[1]) paragraphe(element, { retrait: 12, puce: true });
-      y -= 9;
+  for (const x of blocs) {
+    if (typeof x === "string") {
+      await paragraphe(x);
+      b += 9;
+    } else if (x[0] === "titre") {
+      if (!page) nouvellePage();
+      b += 8;
+      const s = texte(x[1], { x: M, base: b, largeur: W - 2 * M, voulue: "titre", taille: T.intertitre, interligne: T.intertitre * 1.15, couleur: NUIT });
+      const n = await lignes(s);
+      const fin = b + (n - 1) * T.intertitre * 1.15 + T.intertitre + 6.5;
+      // L'intertitre ne reste jamais seul en bas d'une page : son bloc réserve la place d'une ligne de texte après lui.
+      insecable(enBloc(s.position.y / MM, fin + 15 - s.position.y / MM - 12, [s]));
+      b = fin;
+    } else if (x[0] === "liste") {
+      for (const element of x[1]) await paragraphe(element, { retrait: 12, puce: true });
+      b += 9;
     }
   }
 
-  // ── Les détails, sur une page à eux, comme sur le modèle ──────
+  // ── Les détails, sur une page à eux, comme sur le modèle ──
   const details = fiche.details || [];
   if (details.length) {
     nouvellePage();
+    const largeurValeur = (W - 2 * M) * 0.58;
     for (const [libelle, valeur] of details) {
-      const lignes = couper(valeur, f.texte, 8.8, (W - 2 * M) * 0.58);
-      place(10 + lignes.length * 13);
-      ecrire(page, libelle, { x: M, y, taille: 8.8, teinte: GRIS });
-      lignes.forEach((l, i) => ecrire(page, l, { x: W - M - largeur(l, f.texte, 8.8), y: y - i * 13, taille: 8.8, teinte: FONCE }));
-      y -= (lignes.length - 1) * 13;
-      filet(page, M, y - 9, W - M, y - 9, 0.5);
-      y -= 23;
+      const l = texte(libelle, { x: M, base: b, largeur: W - 2 * M - largeurValeur - 12, taille: 8.8, interligne: 13, couleur: GRIS });
+      const v = texte(valeur, { x: W - M - largeurValeur, base: b, largeur: largeurValeur, taille: 8.8, interligne: 13, couleur: FONCE, alignement: "right" });
+      const n = Math.max(await lignes(l), await lignes(v));
+      insecable(enBloc(b - auDessus, (n - 1) * 13 + 23, [l, v, filet(M, b + (n - 1) * 13 + 9, W - M, 0.5)]));
+      b += (n - 1) * 13 + 23;
     }
   }
 
-  const equipements = fiche.equipements || [];
+  const equipements = (fiche.equipements || []).map(nettoyer).filter(Boolean);
   if (equipements.length) {
-    place(60);
-    y -= 14;
-    ecrire(page, capitales(mots.equipements), { x: M, y, police: f.moyen, taille: 5.6, teinte: GRIS, espace: 1.6 });
-    y -= 12;
+    if (!page) nouvellePage();
+    b += 14;
+    const tete = texte(capitales(mots.equipements), { x: M, base: b, largeur: W - 2 * M, voulue: "moyen", taille: 5.6, couleur: GRIS, espace: 1.6 });
     const ecart = 18;
     const colonne = (W - 2 * M - 2 * ecart) / 3;
+    // `f` : la hauteur du filet de la rangée suivante.
+    let f = b + 12;
+    // Le titre ne reste pas seul : son bloc réserve la place d'une rangée.
+    insecable(enBloc(tete.position.y / MM, f + 22 - tete.position.y / MM, [tete]));
     for (let i = 0; i < equipements.length; i += 3) {
-      place(24);
-      equipements.slice(i, i + 3).forEach((e, j) => {
+      const elements = [];
+      let n = 1;
+      for (const [j, e] of equipements.slice(i, i + 3).entries()) {
         const x = M + j * (colonne + ecart);
-        filet(page, x, y, x + colonne, y, 0.5);
-        page.drawRectangle({ x, y: y - 13.4, width: 2.6, height: 2.6, color: NUIT });
-        ecrire(page, couper(e, f.texte, 8.8, colonne - 10)[0] || "", { x: x + 9, y: y - 15, taille: 8.8, teinte: FONCE });
-      });
-      y -= 22;
+        const s = texte(e, { x: x + 9, base: f + 15, largeur: colonne - 9, taille: 8.8, interligne: 12, couleur: FONCE });
+        n = Math.max(n, await lignes(s));
+        elements.push(filet(x, f, x + colonne, 0.5), rect(x, f + 10.8, 2.6, 2.6, NUIT), s);
+      }
+      insecable(enBloc(f - 0.25, 22 + (n - 1) * 12, elements));
+      f += 22 + (n - 1) * 12;
     }
+    b = f;
   }
 
-  // ── Les coordonnées du courtier (version de marque) ───────────
+  // ── Les coordonnées du courtier (version de marque) ───────
   const c = fiche.contact;
   if (marque && c) {
-    place(130);
-    y -= 26;
-    filet(page, M, y, W - M, y);
-    y -= 24;
-    ecrire(page, capitales(mots.contact), { x: M, y, police: f.moyen, taille: 5.6, teinte: GRIS, espace: 1.6 });
-    logo(page, LOGO.surBlanc, W - M - largeurLogo(13), y + 6, 13);
-    y -= 9 + T.contact;
-    ecrire(page, c.nom, { x: M, y, police: f.titre, taille: T.contact, teinte: NUIT });
-    y -= 1 + T.contact;
-    if (c.fonction) {
-      ecrire(page, c.fonction, { x: M, y, taille: 8.8, teinte: GRIS });
-      y -= 18;
+    if (!page) nouvellePage();
+    const debut = b;
+    b += 26;
+    const elements = [filet(M, b, W - M)];
+    b += 24;
+    elements.push(texte(capitales(mots.contact), { x: M, base: b, largeur: W - 2 * M - largeurLogo(13) - 12, voulue: "moyen", taille: 5.6, couleur: GRIS, espace: 1.6 }));
+    elements.push(logo(LOGO.surBlanc, W - M - largeurLogo(13), b - 6, 13));
+    b += 9 + T.contact;
+    const nom = texte(c.nom, { x: M, base: b, largeur: W - 2 * M, voulue: "titre", taille: T.contact, interligne: T.contact * 1.1, couleur: NUIT });
+    elements.push(nom);
+    b += 1 + T.contact + ((await lignes(nom)) - 1) * T.contact * 1.1;
+    if (nettoyer(c.fonction)) {
+      const s = texte(c.fonction, { x: M, base: b, largeur: W - 2 * M, taille: 8.8, interligne: 12, couleur: GRIS });
+      elements.push(s);
+      b += 18 + ((await lignes(s)) - 1) * 12;
     }
-    for (const l of [c.email, c.telephone && `${mots.tel} ${c.telephone}`, c.site].filter(Boolean)) {
-      ecrire(page, l, { x: M, y, taille: 9, teinte: TEXTE });
-      y -= 14;
+    for (const l of [c.email, c.telephone && `${mots.tel} ${c.telephone}`, c.site].filter((t) => nettoyer(t))) {
+      const s = texte(l, { x: M, base: b, largeur: W - 2 * M, taille: 9, interligne: 14, couleur: TEXTE });
+      elements.push(s);
+      b += 14 * (await lignes(s));
     }
+    insecable(enBloc(debut, b - debut, elements.filter(Boolean)));
   }
 
-  // ── Les photos, deux par page ─────────────────────────────────
+  // ── Les photos, deux par page ─────────────────────────────
   const reste = images.slice(1);
   const hCadre = (H - 2 * M - 12 - 22) / 2;
+  const photosPages = [];
   for (let i = 0; i < reste.length; i += 2) {
-    const p = ajouterPage();
-    couvrir(p, reste[i], M, H - M - hCadre, W - 2 * M, hCadre);
-    if (reste[i + 1]) couvrir(p, reste[i + 1], M, H - M - 2 * hCadre - 12, W - 2 * M, hCadre);
+    photosPages.push(reste.slice(i, i + 2).map((v, k) => ({
+      name: `p${i + k}`, type: "image", valeur: v, objectFit: "cover",
+      position: { x: mm(M), y: mm(M + k * (hCadre + 12)) }, width: mm(W - 2 * M), height: mm(hCadre),
+    })));
   }
 
-  // ── Pieds de page, hors couverture ────────────────────────────
-  pdf.getPages().forEach((p, i) => {
-    if (!i) return;
-    const n = String(i + 1).padStart(2, "0");
-    ecrire(p, n, { x: W - M - largeur(n, f.moyen, 6.5), y: 30, police: f.moyen, taille: 6.5, teinte: GRIS });
-    if (marque && nomMarque) ecrire(p, nomMarque.toUpperCase(), { x: M, y: 30, police: f.moyen, taille: 6, teinte: GRIS, espace: 1.6 });
-  });
+  // ── La composition ────────────────────────────────────────
+  // Aucun schéma n'a d'expression ni n'est en lecture seule : pdfme ne passe alors aucun texte dans son évaluateur
+  // d'expressions (resolveReadOnlyContent, @pdfme/common), et une description reçue avec des accolades sort telle
+  // quelle (relecture du 10.12.2026 : une expression coûteuse y faisait calculer le service).
+  const composer = async (schemas, padding) => {
+    const inputs = {};
+    const sansValeurs = (s) => {
+      const { valeur, ...reste } = s;
+      if (valeur !== undefined) inputs[s.name] = valeur;
+      return reste;
+    };
+    const template = { basePdf: { width: mm(W), height: mm(H), padding: padding.map(mm) }, schemas: schemas.map((p) => p.map(sansValeurs)) };
+    const octets = await generate({ template, inputs: [inputs], plugins: GREFFONS, options });
+    return PDFDocument.load(octets);
+  };
+  for (const p of [couverture, ...pages, ...photosPages]) tracer(p);
+  const flux = pages.length ? await composer(pages, [margeHaute, M, BAS, M]) : null;
+  const fixe = await composer([couverture, ...photosPages], [0, 0, 0, 0]);
+  // Une fiche : la couverture, le texte, les photos.
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  const prendre = async (doc, indices) => (await pdf.copyPages(doc, indices)).forEach((p) => pdf.addPage(p));
+  await prendre(fixe, [0]);
+  if (flux) await prendre(flux, flux.getPageIndices());
+  await prendre(fixe, fixe.getPageIndices().slice(1));
 
+  // ── Pieds de page, hors couverture ────────────────────────
+  // Le numéro de la page dans la fiche entière (« 02 ») et, en version de marque, la marque : posés en texte simple,
+  // une page de pieds par page de la fiche, composée par pdfme, puis dessinée au début de la page (le contrôle avant
+  // envoi lit les pieds avant le texte).
+  const pieds = pdf.getPages().map((_, i) => (i ? [String(i + 1).padStart(2, "0"), ...(marque && nomMarque ? [nomMarque.toUpperCase()] : [])] : []));
+  if (pieds.length > 1) {
+    const nomPied = police(nomMarque.toUpperCase() + "0123456789", "moyen");
+    const pied = (valeur, alignement, taille = 6.5, espace = 0) => ({
+      name: `pied${numero++}`, type: "text", valeur, fontName: nomPied,
+      position: { x: mm(M), y: mm(H - 30 - ascent(nomPied) * taille) }, width: mm(W - 2 * M), height: mm(taille * 1.2),
+      fontSize: taille, lineHeight: 1, characterSpacing: espace, fontColor: GRIS, alignment: alignement, verticalAlignment: "top",
+    });
+    const feuilles = pieds.slice(1).map(([n, m]) => [pied(n, "right"), ...(m ? [pied(m, "left", 6, 1.6)] : [])]);
+    const doc = await composer(feuilles, [0, 0, 0, 0]);
+    const formes = await pdf.embedPdf(doc, doc.getPageIndices());
+    for (const [k, forme] of formes.entries()) {
+      const page = pdf.getPage(k + 1);
+      page.drawPage(forme, { x: 0, y: 0 });
+      // Le flux qui dessine les pieds passe en tête de la page.
+      const contenus = page.node.Contents();
+      const dernier = contenus.get(contenus.size() - 1);
+      contenus.remove(contenus.size() - 1);
+      contenus.insert(0, dernier);
+    }
+  }
+  // Les métadonnées aussi : une fiche anonyme ne doit rien dire de l'agence.
+  pdf.setTitle(nettoyer(fiche.titre));
+  pdf.setProducer("");
+  pdf.setCreator(marque ? nomMarque : "");
+  if (marque && c) pdf.setAuthor(nettoyer(c.nom));
+
+  if (bilan) {
+    bilan.photos = images.length;
+    bilan.images = images.length;
+    bilan.attendus = textesAttendus(fiche, { marque, nomMarque });
+    bilan.pieds = pieds;
+  }
   return pdf.save();
+}
+
+// La largeur d'un texte, comme pdfme la mesure (fontkit), en points.
+function largeurTexte(f, t, taille) {
+  return (f.layout(t).advanceWidth / f.unitsPerEm) * taille;
+}
+
+// Un texte posé à sa ligne de base (`base`, depuis le haut de la page) : sa boîte suit.
+function placer(s, base) {
+  return { ...s, position: { ...s.position, y: s.position.y + mm(base) } };
+}
+
+function texteDe(s) {
+  return s.type === "bloc" ? s.elements.map(texteDe).join(" ") : String(s.valeur ?? "");
 }
