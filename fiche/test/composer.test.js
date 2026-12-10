@@ -109,7 +109,7 @@ test("un caractère qu'aucune police n'a prend sa forme simple, ou est retiré :
   // 10.12.2026 : le « 4ᵉ et 5ᵉ » des étages de Greg arrêtait la fiche.
   const { trace, bilan } = await pdfDe({ ...FICHE, description: ["Vue mer 🌊 imprenable."], details: [["Étages", "4ᵉ et 5ᵉ"]] });
   assert.ok(trace.includes("4e et 5e") && bilan.attendus.includes("Étages 4e et 5e"), JSON.stringify(bilan.attendus));
-  assert.ok(trace.includes("Vue mer  imprenable.") && !trace.some((t) => /🌊|ᵉ/.test(t)));
+  assert.ok(trace.includes("Vue mer imprenable.") && !trace.some((t) => /🌊|ᵉ/.test(t)));
 });
 
 test("les polices : accents, apostrophe typographique, m², CHF, latin étendu et arabe", async () => {

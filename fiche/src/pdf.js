@@ -208,7 +208,12 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     const f = c.normalize("NFKC");
     return [...f].every((x) => /\s/.test(x) || imprimable(x)) ? f : "";
   };
-  const imprimer = (v) => typeof v === "string" ? [...v].map(simple).join("")
+  // Un caractère retiré entre deux mots ne laisse pas deux espaces (« Villa 🌊 vue lac » devient « Villa vue lac »).
+  const ligne = (v) => {
+    const s = [...v].map(simple).join("");
+    return s === v ? v : s.replace(/ {2,}/g, " ");
+  };
+  const imprimer = (v) => typeof v === "string" ? ligne(v)
     : Array.isArray(v) ? v.map(imprimer)
     : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, imprimer(x)])) : v;
   fiche = imprimer(fiche);
