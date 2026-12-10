@@ -332,7 +332,7 @@ def test_une_ligne_trop_longue_du_processus_l_arrete_sans_lever(monkeypatch):
 def test_les_causes_et_les_cles_dites_par_le_processus_sont_revues(monkeypatch):
     vrai = asyncio.create_subprocess_exec
     lignes = [{"debut": "../x"}, {"cle": "o5", "cause": "rien de connu"}, {"cle": "o6", "cause": "trop_grande"},
-              {"cle": ["o7"], "cause": None}, [1, 2], {"fin": {}, "memoire": "beaucoup"}]
+              {"cle": ["o7"], "cause": None}, [1, 2], {"fin": {}, "memoire": "beaucoup", "isolement": ["seccomp"]}]
     script = "".join(f"print({json.dumps(x)!r})\n" for x in lignes)
 
     async def faux(*a, **k):
@@ -342,6 +342,19 @@ def test_les_causes_et_les_cles_dites_par_le_processus_sont_revues(monkeypatch):
     p = run(photos_pdf._passage({"tache": "photos"}, 30, True))
     assert p.bilan.causes == {"o5": "abimee", "o6": "trop_grande"} and p.bilan.fin == {} and p.bilan.memoire == 0
     assert p.en_cours is None
+
+
+def test_une_fin_sans_isolement_ne_compte_pas_sous_linux(monkeypatch):
+    """Sous Linux, un processus qui ne dit pas s'être fermé par seccomp (packs/immobilier/isolement.py) ne rend rien."""
+    vrai = asyncio.create_subprocess_exec
+
+    async def faux(*a, **k):
+        return await vrai(sys.executable, "-c", "print('{\"fin\": {}}')", **k)
+
+    monkeypatch.setattr(photos_pdf.asyncio, "create_subprocess_exec", faux)
+    monkeypatch.setattr(photos_pdf.sys, "platform", "linux")
+    p = run(photos_pdf._passage({"tache": "inventaire"}, 30, False))
+    assert p.bilan.fin is None and p.erreur == photos_pdf.NON_ISOLE
 
 
 # G. La section des photos d'une transcription
