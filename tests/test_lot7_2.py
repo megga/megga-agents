@@ -165,9 +165,11 @@ class FausseRedactrice:
     def __init__(self, titre="Villa contemporaine avec vue sur le lac"):
         self.titre = titre
         self.appels = []
+        self.textes_pdf = []
 
-    async def rediger(self, faits, notes, photos):
+    async def rediger(self, faits, notes, photos, texte_pdf=""):
         self.appels.append((faits, notes, len(photos)))
+        self.textes_pdf.append(texte_pdf)
         return {"titre": self.titre, "titre_en": "Contemporary villa with lake view", "accroche": "Une villa — face au lac.",
                 "accroche_en": "A villa facing the lake.", "description": "Une villa lumineuse.\n\n- Piscine\n- Jardin",
                 "description_en": "A bright villa.\n\n- Pool\n- Garden", "adresse_en": "1223 Cologny, Geneva"}
