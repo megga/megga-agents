@@ -354,7 +354,7 @@ async def mettre_en_ordre(s: Services, photos: list[bytes], maximum: int | None,
 
 def bilan_photos(pdf: bytes, envoyees: list[bytes], total: int, maximum: int | None, illisibles: int, lourdes: int) -> dict:
     """Le bilan des photos d'une fiche composée : celles vraiment posées dans le PDF (fiche.Fiche.photos ; une image que
-    pdf-lib ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque."""
+    le service de fiche ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque."""
     posees = getattr(pdf, "photos", None)
     posees = len(envoyees) if posees is None else min(posees, len(envoyees))
     return {"posees": posees, "total": total, "maximum": maximum, "illisibles": illisibles + len(envoyees) - posees,

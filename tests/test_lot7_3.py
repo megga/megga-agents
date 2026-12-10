@@ -24,7 +24,7 @@ from noyau.roles import Personnes, lire_gestionnaires
 
 # Une photo JPEG de 1 × 1 pixel, que pdf-lib sait poser.
 JPEG = base64.b64decode("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=")
-SERVICE_PRET = shutil.which("node") is not None and (Path(fiches.SERVICE).parents[1] / "node_modules" / "pdf-lib").exists()
+SERVICE_PRET = shutil.which("node") is not None and (Path(fiches.SERVICE).parents[1] / "node_modules" / "@pdfme" / "generator").exists()
 avec_service = pytest.mark.skipif(not SERVICE_PRET, reason="Node ou fiche/node_modules absents (cd fiche && npm ci)")
 
 

@@ -1,8 +1,13 @@
 """La fiche PDF d'une annonce (repris d'Alix FSP : fiche/).
 
-La fiche se compose en JavaScript (pdf-lib), comme chez Alix FSP, sans rien réécrire de sa mise en page : le
-service `fiche/` de l'image, appelé comme un processus (une demande JSON en entrée, le PDF en sortie). Rien ne
-sort du conteneur. Le modèle de fiche du client (ses polices, son logo) se règle dans Config.gestion.fiche.
+La fiche se compose en JavaScript, par un gabarit pdfme depuis le 10.12.2026 (pdf-lib et ses coordonnées posées à la
+main avant) : le service `fiche/` de l'image, appelé comme un processus (une demande JSON en entrée, le PDF en
+sortie). Rien ne sort du conteneur. Le modèle de fiche du client (ses polices, son logo) se règle dans
+Config.gestion.fiche.
+
+Contrôle avant envoi (10.12.2026) : le PDF composé est relu ici, avec pypdf, une autre bibliothèque que celle qui l'a
+écrit, et chaque texte que la fiche doit montrer (le service les tire des données, pas de la mise en page) doit s'y
+retrouver, avec autant d'images que de photos posées. Sinon la fiche ne part pas, et l'agent sait ce qui manque.
 
 Les photos d'une plaquette PDF reçue sortent par photos_pdf.py (pypdf et Pillow) depuis le 06.12.2026.
 """
@@ -11,12 +16,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
+import logging
 import os
 import re
 import unicodedata
 import weakref
 from pathlib import Path
+
+from pypdf import PdfReader
+from pypdf.generic import ContentStream, DictionaryObject, IndirectObject, NameObject
 
 SERVICE = Path(os.environ.get("MEGGA_FICHE") or Path(__file__).resolve().parents[2] / "fiche" / "src" / "composer.mjs")
 DELAI = 90
@@ -47,14 +57,98 @@ def _verrou() -> asyncio.Lock:
     return _VERROUS[boucle]
 
 
-def photos_posees(erreur: bytes) -> int | None:
-    """Le bilan que le service écrit en dernière ligne de sa sortie d'erreur : {"photos": n}."""
+def bilan_du_service(erreur: bytes) -> dict:
+    """Le bilan que le service écrit en dernière ligne de sa sortie d'erreur : {"photos": n, "attendus": […], …}."""
     lignes = [x for x in erreur.decode(errors="replace").splitlines() if x.strip()]
     try:
-        n = json.loads(lignes[-1]).get("photos") if lignes else None
-    except (ValueError, AttributeError):
-        return None
+        b = json.loads(lignes[-1]) if lignes else {}
+    except ValueError:
+        return {}
+    return b if isinstance(b, dict) else {}
+
+
+def photos_posees(erreur: bytes) -> int | None:
+    """Le nombre de photos posées, d'après le bilan du service."""
+    n = bilan_du_service(erreur).get("photos")
     return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+# Le contrôle avant envoi. Le texte extrait d'un PDF n'a ni les espaces ni les coupures de ligne de l'original : on
+# compare sans aucun blanc, en minuscules (les capitales de l'adresse et des libellés), ligatures défaites (NFKC). En
+# arabe, Noto Sans Arabic dessine certaines lettres comme une forme de base et des points à part, et l'extraction ne
+# rend que la forme de base (« غ » devient « ع ») : on compare alors le squelette des lettres, sans points ni voyelles.
+_SQUELETTE = str.maketrans({**{c: "ٮ" for c in "بتثنيئىی"}, **{c: "ح" for c in "جحخ"}, **{c: "د" for c in "دذ"},
+                            **{c: "ر" for c in "رز"}, **{c: "س" for c in "سش"}, **{c: "ص" for c in "صض"},
+                            **{c: "ط" for c in "طظ"}, **{c: "ع" for c in "عغ"}, **{c: "ڡ" for c in "فق"},
+                            **{c: "ه" for c in "هة"}, **{c: "ا" for c in "اأإآٱ"}, **{c: "و" for c in "وؤ"}})
+_ARABE = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
+
+
+def comparable(t: str) -> str:
+    """Un texte tel que le contrôle le compare : sans blancs, en minuscules, ligatures défaites, l'arabe en squelette."""
+    t = unicodedata.normalize("NFKC", str(t or ""))
+    if _ARABE.search(t):
+        t = re.sub(r"[\u064b-\u065f\u0670\u0640]", "", t.translate(_SQUELETTE))
+    return re.sub(r"[\s\u00ad\u200b-\u200f\u2060\ufeff]+", "", t).casefold()
+
+
+def _images_dessinees(page, reader: PdfReader) -> int:
+    """Combien de fois une page dessine une image (Do), formes comprises."""
+    def compter(contenu, res, profondeur: int) -> int:
+        res = res.get_object() if isinstance(res, IndirectObject) else res
+        if profondeur > 5 or not isinstance(res, DictionaryObject):
+            return 0
+        xo = res.get("/XObject")
+        xo = xo.get_object() if xo is not None else {}
+        n = 0
+        for operandes, operateur in ContentStream(contenu, reader).operations:
+            if operateur != b"Do" or not operandes or not isinstance(operandes[0], NameObject) or operandes[0] not in xo:
+                continue
+            ob = xo[operandes[0]].get_object()
+            if ob.get("/Subtype") == "/Image":
+                n += 1
+            elif ob.get("/Subtype") == "/Form":
+                n += compter(ob, ob.get("/Resources", res), profondeur + 1)
+        return n
+
+    contenu = page.get_contents()
+    return compter(contenu, page.get("/Resources"), 0) if contenu is not None else 0
+
+
+def controler(pdf: bytes, bilan: dict) -> None:
+    """Le contrôle avant envoi : chaque texte attendu se retrouve dans le texte du PDF, et le PDF dessine autant
+    d'images que de photos posées. Sinon une ValueError qui dit ce qui manque : la fiche ne part pas."""
+    attendus, images, pieds = bilan.get("attendus"), bilan.get("images"), bilan.get("pieds") or []
+    if not isinstance(attendus, list) or not isinstance(images, int):
+        raise ValueError("la fiche n'est pas envoyée : le service de fiche n'a pas dit ce qu'elle doit contenir (contrôle impossible)")
+    logging.getLogger("pypdf").setLevel(logging.ERROR)
+    lecteur = PdfReader(io.BytesIO(pdf))
+    textes, dessinees = [], 0
+    manquants = []
+    for i, page in enumerate(lecteur.pages):
+        t = comparable(page.extract_text())
+        # Les pieds de page (« 02 », la marque) se lisent avant le texte de la page : vérifiés puis ôtés, un paragraphe
+        # coupé par une fin de page se lit d'un seul tenant.
+        reste = [comparable(p) for p in (pieds[i] if i < len(pieds) else []) if comparable(p)]
+        for _ in range(len(reste)):
+            p = next((p for p in reste if t.startswith(p)), None)
+            if p is None:
+                break
+            t, reste = t[len(p):], [x for x in reste if x is not p]
+        manquants += [f"pied de la page {i + 1} : {p}" for p in reste]
+        textes.append(t)
+        dessinees += _images_dessinees(page, lecteur)
+    tout = "".join(textes)
+    manquants += [a for a in attendus if comparable(a) and comparable(a) not in tout]
+    raisons = []
+    if manquants:
+        raisons.append(f"{len(manquants)} texte(s) absent(s) du PDF : " + " ; ".join(f"« {court(a, 60)} »" for a in manquants[:5])
+                       + (" …" if len(manquants) > 5 else ""))
+    if dessinees != images:
+        raisons.append(f"{dessinees} image(s) dans le PDF pour {images} photo(s) posée(s)")
+    if raisons:
+        raise ValueError("la fiche n'est pas envoyée, le contrôle du PDF a échoué : " + " ; ".join(raisons)
+                         + ". Dis-le au courtier, sans renvoyer la fiche.")
 
 
 async def _ecrire(p, debut: bytes, photos: list[bytes]) -> None:
@@ -92,10 +186,15 @@ async def composer(fiche: dict, photos: list[bytes], modele: str, version: str =
             p.kill()
             await p.wait()
             raise RuntimeError("la fiche a pris trop de temps") from None
+    texte = erreur.decode(errors="replace")
+    if p.returncode != 0 and "fiche intenable : " in texte:
+        # Ce qui ne peut pas tenir sans rien couper : dit à l'agent, qui corrige ou le dit au courtier.
+        raise ValueError("la fiche n'est pas composée : " + texte.split("fiche intenable : ", 1)[1][:500])
     if p.returncode != 0 or not sortie.startswith(b"%PDF"):
-        raise RuntimeError(f"fiche non composée : {erreur.decode(errors='replace')[:200]}")
+        raise RuntimeError(f"fiche non composée : {texte[:200]}")
     pdf = Fiche(sortie)
     pdf.photos = photos_posees(erreur)
+    await asyncio.to_thread(controler, sortie, bilan_du_service(erreur))
     return pdf
 
 
@@ -115,11 +214,11 @@ def milliers(n: int, langue: str) -> str:
     return f"{n:,}".replace(",", "," if langue == "en" else "’")
 
 
-# Les cases de la couverture, dans leur ordre ; au plus CASES_MAX y tiennent (pdf.js), les autres chiffres vont dans les
-# détails (10.12.2026 : l'année, la surface utile et les distances d'une plaquette se perdaient sans bruit).
+# Les cases de la couverture, dans leur ordre ; toutes y tiennent depuis le gabarit pdfme (10.12.2026), par rangées de
+# quatre au plus. Les autres chiffres vont dans les détails (10.12.2026 : l'année, la surface utile et les distances
+# d'une plaquette se perdaient sans bruit).
 CASES = ("surface", "chambres", "sdb", "pieces", "terrain")
 EN_M2 = ("surface", "terrain")
-CASES_MAX = 4
 DETAILS_MAX = 60
 DETAIL_MAX = 500
 _ESPACES = "    "
@@ -181,8 +280,9 @@ def fiche_libre(e: dict, description: list, contact: dict | None, site: str = ""
     même forme que celle que rend la gestion du site.
 
     Rien ne se perd sans bruit (10.12.2026) : un chiffre illisible lève une ValueError qui nomme le champ ; un chiffre
-    sans case (année, surface utile, distance…) et ceux au-delà des quatre de la couverture passent dans les détails ;
-    une coupe (titre trop long, détails en trop…) s'ajoute à `pertes`, une phrase par coupe."""
+    sans case (année, surface utile, distance…) passe dans les détails ; une coupe (adresse trop longue, détails en
+    trop…) s'ajoute à `pertes`, une phrase par coupe. Le titre et les équipements ne se coupent plus : la fiche les
+    écrit sur autant de lignes qu'il faut."""
     langue = "en" if e.get("langue") == "en" else "fr"
     l = LIBELLES[langue]
     c = e.get("chiffres") or {}
@@ -202,7 +302,7 @@ def fiche_libre(e: dict, description: list, contact: dict | None, site: str = ""
             continue
         n = nombre(cle, c[cle])
         valeur = f"{chiffre_affiche(n, langue)} m²" if cle in EN_M2 else chiffre_affiche(n, langue)
-        (chiffres if len(chiffres) < CASES_MAX else en_plus).append([l[cle], valeur])
+        chiffres.append([l[cle], valeur])
     for cle, v in c.items():
         if cle in CASES or v is None or v == "":
             continue
@@ -228,14 +328,14 @@ def fiche_libre(e: dict, description: list, contact: dict | None, site: str = ""
                       f"({', '.join(court(x[0], 30) for x in details[DETAILS_MAX:][:5])}…)")
     details = [[coupe(f"détail « {court(a, 30)} »", a, 60), coupe(f"détail « {court(a, 30)} »", b, DETAIL_MAX)]
                for a, b in details[:DETAILS_MAX]]
-    equipements = [x for x in e.get("equipements") or [] if court(x, 40)]
+    equipements = [" ".join(str(x).split()) for x in e.get("equipements") or [] if str(x or "").strip()]
     if len(equipements) > 24:
         pertes.append(f"équipements : {len(equipements) - 24} au-delà des 24 ne paraissent pas")
     return {
-        "langue": langue, "titre": coupe("titre", e.get("titre"), 140), "adresse": coupe("adresse", e.get("adresse"), 120),
+        "langue": langue, "titre": " ".join(str(e.get("titre") or "").split()), "adresse": coupe("adresse", e.get("adresse"), 120),
         "confidentiel": None, "prix": coupe("prix", e.get("prix"), 60) or l["sur"], "accroche": coupe("accroche", e.get("accroche"), 1000),
         "description": description, "chiffres": [{"libelle": a, "valeur": b} for a, b in chiffres], "details": details,
-        "equipements": [coupe(f"équipement « {court(x, 20)} »", x, 40) for x in equipements[:24]], "reference": None, "photos": [],
+        "equipements": equipements[:24], "reference": None, "photos": [],
         "contact": contact and {"nom": contact.get("nom", ""), "fonction": contact.get("fonction", ""), "email": contact.get("email", ""),
                                 "telephone": contact.get("telephone", ""), "site": site},
     }
