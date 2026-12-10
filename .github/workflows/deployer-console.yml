@@ -72,9 +72,10 @@ jobs:
       # Après un « remplacer », des contrôles, sinon le flux échoue au lieu de se dire réussi : wrangler doit avoir écrit qu'il
       # modifiait (ou créait) l'application de conteneurs ; puis, dans les 5 minutes, la console doit rendre la révision de
       # ce déploiement (/api/sante : l'étiquette remise par l'objet au démarrage du conteneur, donc un conteneur démarré depuis
-      # le déploiement, avec l'environnement neuf) et l'instance en marche doit porter la version de l'application de
-      # conteneurs (wrangler containers instances : la nouvelle image ; au banc, un conteneur démarré trop tôt l'a été sur
-      # l'ancienne, puis remplacé une minute plus tard). FORCE_COLOR=0 : aucun code de couleur dans la ligne cherchée.
+      # le déploiement, avec l'environnement neuf), l'application de conteneurs doit avoir dépassé sa version d'avant le
+      # déploiement, et l'instance en marche doit porter cette version (wrangler containers instances : la nouvelle image ;
+      # au banc, un conteneur démarré trop tôt l'a été sur l'ancienne, puis remplacé une minute plus tard). FORCE_COLOR=0 :
+      # aucun code de couleur dans la ligne cherchée.
       - name: La console, et son image si on la remplace
         env:
           CONTENEUR: ${{ github.event.inputs.conteneur }}
@@ -87,43 +88,74 @@ jobs:
             remplacer) options=(--containers-rollout=immediate --durable-objects-code-update-mode immediate) ;;
             *) echo "Choisir « garder » ou « remplacer » : rien n'est déployé."; exit 1 ;;
           esac
+          nom=megga-console-consoleconteneur
+          erreurs="$RUNNER_TEMP/wrangler.err"
+          # La version d'une application de conteneurs se lit par « info » (sa fiche), jamais par la liste, qui rend une
+          # version périmée (docs/base-cloudflare/phase-6-lot-8.md, section 9). --json : sans lui, hors de la CI, « info »
+          # ouvre un choix interactif. Un nombre ou des chiffres en texte : le type de l'API n'est pas déclaré dans wrangler.
+          version_de() {
+            npx wrangler containers info "$1" --json 2>"$erreurs" | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const v=String(JSON.parse(d.slice(d.indexOf("{"))).version??"");if(/^[0-9]+$/.test(v))process.stdout.write(String(Number(v)))}catch{}})' || true
+          }
+          # « remplacer » : la version d'avant le déploiement, que la nouvelle doit dépasser. Illisible : rien n'est déployé.
+          avant=0
+          id_avant=absente
+          if [ "$CONTENEUR" = remplacer ]; then
+            id_avant=$(npx wrangler containers list --json 2>"$erreurs" | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const l=JSON.parse(d);if(!Array.isArray(l))return;const a=l.find((x)=>x.name===process.argv[1]);process.stdout.write(a?String(a.id):"absente")}catch{}})' "$nom" || true)
+            case "$id_avant" in
+              "") echo "La liste des applications de conteneurs est illisible : rien n'est déployé."; cat "$erreurs"; exit 1 ;;
+              absente) echo "L'application $nom n'est pas dans la liste : si wrangler la crée, toute version sera acceptée." ;;
+              *)
+                avant=$(version_de "$id_avant")
+                if [ -z "$avant" ]; then echo "La version de $nom avant le déploiement est illisible : rien n'est déployé."; cat "$erreurs"; exit 1; fi
+                echo "L'application $nom est en version $avant avant le déploiement." ;;
+            esac
+          fi
+          # Un journal par essai : une relance après le 100146 ne doit pas effacer la ligne d'un essai précédent.
           deploye=0
           for essai in 1 2 3; do
             set +e
-            npx wrangler deploy --tag "${GITHUB_SHA::7}" "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
+            npx wrangler deploy --tag "${GITHUB_SHA::7}" "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/deploiement-$essai.log"
             code=${PIPESTATUS[0]}
             set -e
             if [ "$code" = 0 ]; then deploye=1; break; fi
-            grep -q "code: 100146" "$RUNNER_TEMP/deploiement.log" || exit "$code"
+            grep -q "code: 100146" "$RUNNER_TEMP/deploiement-$essai.log" || exit "$code"
             echo "Cloudflare ne trouve pas encore la version (100146) : essai $essai sur 3, nouvel essai dans 30 s."
             sleep 30
           done
           [ "$deploye" = 1 ] || exit 1
           [ "$CONTENEUR" = remplacer ] || exit 0
-          if ! grep -qE "(Modified|Created) application megga-console-consoleconteneur" "$RUNNER_TEMP/deploiement.log"; then
-            echo "« remplacer » : wrangler n'a pas écrit qu'il modifiait l'application de conteneurs. Le Worker est déployé. Avant de relancer, regarder l'image (npx wrangler containers info) et la révision (/api/sante)."
-            exit 1
-          fi
+          # L'application, telle que wrangler l'écrit en la modifiant ou en la créant : le verbe, puis l'identifiant.
+          ligne=$(cat "$RUNNER_TEMP"/deploiement-*.log | sed -nE "s/.*(Modified|Created) application $nom \(Application ID: ([^)]+)\).*/\1 \2/p" | tail -n 1)
+          verbe="${ligne%% *}"
+          id="${ligne#* }"
+          case "$verbe" in
+            Created) avant=0 ;;
+            Modified)
+              if [ "$id_avant" != "$id" ]; then
+                echo "« remplacer » : wrangler a modifié l'application $id, mais la liste donnait avant « $id_avant » : sa version d'avant n'est pas sûre. Le Worker est déployé ; relancer donnerait le même échec. Comparer à la main l'image (npx wrangler containers info $id --json) et la révision (/api/sante)."
+                exit 1
+              fi ;;
+            *)
+              echo "« remplacer » : wrangler n'a pas écrit qu'il modifiait l'application de conteneurs. Le Worker est déployé. Avant de relancer, regarder l'image (npx wrangler containers info <identifiant> --json) et la révision (/api/sante)."
+              exit 1 ;;
+          esac
           attendu="${GITHUB_SHA::7}"
           revision=""
+          appli="pas lue"
           instance="pas lue"
-          for i in $(seq 1 30); do
+          fin=$((SECONDS + 300))
+          while [ "$SECONDS" -lt "$fin" ]; do
             revision=$(curl -s --max-time 10 https://console.megga.ai/api/sante | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).revision??""))}catch{}})' || true)
             if [ "$revision" = "$attendu" ]; then
-              # L'application de conteneurs : son identifiant par la liste, sa version par « info ». La liste rend une version
-              # périmée (vu le 01.12.2026 à 23 h 37 UTC : 49 dans la liste, 50 dans « info », sept minutes après le
-              # déploiement). Puis ses instances en marche : toutes à cette version.
-              id=$(npx wrangler containers list --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const a=JSON.parse(d).find((x)=>x.name==="megga-console-consoleconteneur");if(a)process.stdout.write(String(a.id))}catch{}})' || true)
-              appli=""
-              if [ -n "$id" ]; then
-                appli=$(npx wrangler containers info "$id" 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const a=JSON.parse(d.slice(d.indexOf("{")));if(a.version!==undefined)process.stdout.write(`${a.id} ${a.version}`)}catch{}})' || true)
-              fi
-              if [ -n "$appli" ]; then
-                instance=$(npx wrangler containers instances "${appli%% *}" --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const v=Number(process.argv[1]);const r=JSON.parse(d).filter((x)=>x.state==="running");process.stdout.write(r.length&&r.every((x)=>Number(x.version)===v)?"à jour":`${r.map((x)=>x.version).join(",")||"aucune"} pour ${v}`)}catch{process.stdout.write("illisible")}})' "${appli##* }" || true)
-                if [ "$instance" = "à jour" ]; then echo "La console sert la révision $attendu, sur la version ${appli##* } de l'application de conteneurs."; exit 0; fi
+              # L'application doit avoir dépassé sa version d'avant, puis ses instances en marche être toutes à cette version.
+              version=$(version_de "$id")
+              appli="en version ${version:-illisible}, avant : $avant"
+              if [ -n "$version" ] && [ "$version" -gt "$avant" ]; then
+                instance=$(npx wrangler containers instances "$id" --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const v=Number(process.argv[1]);const r=JSON.parse(d).filter((x)=>x.state==="running");process.stdout.write(r.length&&r.every((x)=>Number(x.version)===v)?"à jour":`${r.map((x)=>x.version).join(",")||"aucune"} pour ${v}`)}catch{process.stdout.write("illisible")}})' "$version" || true)
+                if [ "$instance" = "à jour" ]; then echo "La console sert la révision $attendu, sur la version $version de l'application de conteneurs (avant : $avant)."; exit 0; fi
               fi
             fi
             sleep 10
           done
-          echo "5 minutes après le déploiement, la console rend la révision ${revision:-aucune} (attendue : $attendu) ; l'instance : $instance. Le conteneur a pu être relancé avec l'ancien environnement, ou sur l'ancienne image : geler puis dégeler la console (docs/console-en-ligne.md), puis relire /api/sante et wrangler containers instances."
+          echo "5 minutes après le déploiement, la console rend la révision ${revision:-aucune} (attendue : $attendu) ; l'application : $appli ; l'instance : $instance. Le conteneur a pu être relancé avec l'ancien environnement, ou sur l'ancienne image : geler puis dégeler la console (docs/console-en-ligne.md), puis relire /api/sante et wrangler containers instances."
           exit 1
