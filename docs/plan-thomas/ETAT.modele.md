@@ -2,9 +2,9 @@
 
 Ce fichier vit hors du dépôt, sur la machine de Thomas. Chaque session de la boucle le lit en arrivant et le met à jour en partant.
 
-## Ordre de migration (rempli par Julien)
+## Ordre de migration (rempli par Thomas ou Julien)
 
-Les écrans de la toile que Julien déclare finis, dans l'ordre à migrer. Vide : l'ordre par défaut de `PLAN.md` s'applique (les écrans à écart de 1 du relevé, sauf ceux qui attendent Julien).
+Les écrans de la toile dans l'ordre à migrer. Vide : l'ordre par défaut de `PLAN.md` s'applique (toutes les planches, les pièces du logiciel d'abord).
 
 ## Mise en ligne vérifiée (rempli par la boucle, Thomas ou Julien)
 

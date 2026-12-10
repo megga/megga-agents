@@ -26,4 +26,4 @@ Dans un terminal qui reste ouvert (`tmux` ou `caffeinate -i` sur Mac, pour que l
 
 ## Ce qui attend un humain
 
-Les lignes « prête, attend Thomas » de l'état : Thomas relit, fusionne et déploie. Les lignes « bloquée » disent ce qu'il faut fournir. La rubrique « Ordre de migration » est remplie par Julien ; vide, la boucle suit l'ordre par défaut du plan. La boucle fusionne et déploie elle-même par les flux du dépôt ; le jeton `gh` de Thomas doit donc pouvoir lancer les flux « déployer ».
+Les lignes « prête, attend Thomas » de l'état : Thomas relit, fusionne et déploie. Les lignes « bloquée » disent ce qu'il faut fournir. La rubrique « Ordre de migration » est remplie par Thomas ou Julien ; vide, la boucle suit l'ordre par défaut du plan, toutes les planches comprises. La boucle fusionne et déploie elle-même par les flux du dépôt ; le jeton `gh` de Thomas doit donc pouvoir lancer les flux « déployer ».
