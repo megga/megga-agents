@@ -6,7 +6,7 @@ Ce fichier vit hors du dépôt, sur la machine de Thomas. Chaque session de la b
 
 Les écrans de la toile que Julien déclare finis, dans l'ordre à migrer. Vide : l'ordre par défaut de `PLAN.md` s'applique (les écrans à écart de 1 du relevé, sauf ceux qui attendent Julien).
 
-## Mise en ligne vérifiée (rempli par Julien ou Thomas)
+## Mise en ligne vérifiée (rempli par la boucle, Thomas ou Julien)
 
 La date à laquelle tous les écrans migrés sont en ligne et essayés. Vide : le nettoyage (N1) attend. Pour rejouer N1 ensuite, effacer son issue et relancer la boucle.
 
