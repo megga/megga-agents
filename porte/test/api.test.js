@@ -30,7 +30,7 @@ function liaison(journal, reponse = () => Response.json({ reponse: "Bonjour !" }
     jurisdiction: (j) => ({
       getByName: (nom) => ({
         fetch: async (r) => {
-          journal.push({ j, nom, chemin: new URL(r.url).pathname + new URL(r.url).search, auth: r.headers.get("authorization"), corps: await r.text() });
+          journal.push({ j, nom, chemin: new URL(r.url).pathname + new URL(r.url).search, auth: r.headers.get("authorization"), corps: await r.text(), ...(r.headers.get("x-gestion-compte") != null ? { compte: r.headers.get("x-gestion-compte") } : {}) });
           return reponse();
         },
         cles: async (methode, chemin, corps) => {
@@ -275,5 +275,46 @@ test("le journal des conversations, pour la gestion du site : lu, jamais gardé"
   assert.equal((await lire("/site/cabinet/journal", "court")).status, 401);
   assert.equal((await lire("/site/cabinet/journal", CLE_SITE, "POST")).status, 405);
   assert.equal((await lire("/site/inconnu/journal")).status, 404);
+  assert.deepEqual(journal, []);
+});
+
+test("la fiche PDF d'une annonce, pour la gestion du site : paramètres vérifiés, PDF rendu tel quel, jamais gardé", async () => {
+  const journal = [];
+  let reponse = () => new Response("%PDF-1.7 fiche", {
+    headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="villa-cologny.pdf"', "x-interne": "non" },
+  });
+  const e = await env(journal, () => reponse());
+  const lire = (requete, cle = CLE_SITE, methode = "GET", id = "cabinet", compte) =>
+    recevoir(new Request(`https://porte/site/${id}/fiche-pdf?${requete}`, { method: methode, headers: { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) } }), e);
+  const r = await lire("slug=villa-cologny&version=marque&langue=fr&compte=ignore@ailleurs.ch&autre=x", CLE_SITE, "GET", "cabinet", "greg@agence.ch");
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "application/pdf");
+  assert.equal(r.headers.get("content-disposition"), 'attachment; filename="villa-cologny.pdf"');
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.headers.get("x-interne"), null);
+  assert.equal(new TextDecoder().decode(await r.arrayBuffer()).slice(0, 5), "%PDF-");
+  // Le compte part dans l'en-tête, jamais dans l'adresse (ni celui de l'URL, ignoré).
+  assert.deepEqual(journal.map((x) => [x.chemin, x.auth, x.compte]), [
+    ["/site/fiche-pdf?slug=villa-cologny&version=marque&langue=fr", `Bearer ${CLE_SITE}`, "greg@agence.ch"],
+  ]);
+  journal.length = 0;
+  assert.equal((await lire("slug=villa-cologny&version=anonyme&langue=en")).status, 200);
+  assert.deepEqual([journal[0].chemin, journal[0].compte], ["/site/fiche-pdf?slug=villa-cologny&version=anonyme&langue=en", ""]);
+  journal.length = 0;
+  // Une erreur du conteneur passe telle quelle, sans pièce jointe.
+  reponse = () => Response.json({ erreur: "annonce inconnue" }, { status: 404 });
+  const absente = await lire("slug=inconnue&version=marque&langue=fr");
+  assert.equal(absente.status, 404);
+  assert.deepEqual(await absente.json(), { erreur: "annonce inconnue" });
+  journal.length = 0;
+  // Ni clé, ni paramètres mal formés, ni client inconnu ne réveillent le conteneur.
+  for (const mauvais of ["version=marque&langue=fr", "slug=Villa&version=marque&langue=fr", "slug=a/b&version=marque&langue=fr",
+    `slug=${"a".repeat(121)}&version=marque&langue=fr`, "slug=v&version=autre&langue=fr", "slug=v&version=marque&langue=de"]) {
+    assert.equal((await lire(mauvais)).status, 400, mauvais);
+  }
+  for (const compte of ["pas-une-adresse", "a b@c.ch"]) assert.equal((await lire("slug=v&version=marque&langue=fr", CLE_SITE, "GET", "cabinet", compte)).status, 400, compte);
+  assert.equal((await lire("slug=v&version=marque&langue=fr", "court")).status, 401);
+  assert.equal((await lire("slug=v&version=marque&langue=fr", CLE_SITE, "POST")).status, 405);
+  assert.equal((await lire("slug=v&version=marque&langue=fr", CLE_SITE, "GET", "inconnu")).status, 404);
   assert.deepEqual(journal, []);
 });
