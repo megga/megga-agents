@@ -99,7 +99,10 @@ test("une couverture qui ne tient pas est refusée, sans rien couper", async () 
   await assert.rejects(pdfDe({ ...FICHE, titre }), (e) => e instanceof FicheIntenable && /couverture ne tient pas/.test(e.message));
   const r = composer({ modele: "four-seasons-properties", fiche: { ...FICHE, titre }, photos: [], version: "anonyme" });
   assert.equal(r.status, 1);
-  assert.match(String(r.stderr), /^fiche intenable : la couverture ne tient pas/);
+  assert.match(String(r.stderr), /^fiche intenable : la couverture ne tient pas.* : raccourcis le titre/);
+  // Le constat seul en dernière ligne, sans la consigne à l'agent : c'est ce que le courtier peut lire.
+  const { constat } = bilanDe(r);
+  assert.match(constat, /^la couverture ne tient pas sur une page \(titre de \d+ lignes, \d+ chiffres\)$/);
 });
 
 test("un caractère qu'aucune police n'a est refusé, avec le caractère", async () => {
@@ -167,6 +170,16 @@ test("les caractères invisibles d'un copier-coller sont retirés, les liants ga
   const arabe = "فيلا‌فاخرة";
   const { trace: t2 } = await pdfDe({ ...FICHE, description: [arabe + "‏"] });
   assert.ok(t2.includes(arabe));
+});
+
+test("les isolats de direction d'un nom copié de WhatsApp sont retirés ; U+2028 et U+2029 sont des espaces", async () => {
+  const fiche = { ...FICHE, titre: "Villa de \u2068Jean Dupont\u2069", accroche: "Face au \u2066lac\u2069, \u2067une villa\u2069.",
+    description: ["Ligne un\u2028ligne deux\u2029fin."] };
+  const { trace, bilan } = await pdfDe(fiche);
+  assert.ok(trace.includes("Villa de Jean Dupont"), JSON.stringify(trace));
+  assert.ok(trace.includes("Ligne un ligne deux fin."), JSON.stringify(trace));
+  assert.ok(bilan.attendus.includes("Villa de Jean Dupont") && bilan.attendus.includes("Ligne un ligne deux fin."));
+  assert.ok(!bilan.attendus.some((t) => /[\u2028\u2029\u2066-\u2069]/.test(t)));
 });
 
 test("un texte arabe avec un chiffre et une parenthèse : l'arabe n'est pas prêt, et c'est dit", async () => {

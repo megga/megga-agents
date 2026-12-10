@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import bisect
 import io
 import json
 import logging
@@ -126,44 +127,75 @@ def _images_dessinees(page, reader: PdfReader) -> int:
     return compter(contenu, page.get("/Resources"), 0) if contenu is not None else 0
 
 
+# Les places utiles d'un texte que le contrôle examine au plus (hors_de_l_ordre).
+PLACES_MAX = 500
+
+
 def hors_de_l_ordre(attendus: list, tout: str) -> list:
     """Les textes attendus que `tout` (le texte du PDF, comparable) n'a pas dans l'ordre où la fiche les pose. Un texte
     court (« Piscine », une case « CHAMBRES 5 ») ne compte donc pas s'il ne se lit qu'ailleurs dans la fiche. Chaque
-    texte se cherche à toutes ses places, et l'on garde les textes retrouvés dans l'ordre qui couvrent le plus de
-    caractères : un texte qui manque n'en fait pas manquer d'autres, même s'il se lit plus loin (dans la description),
-    et entre un long paragraphe et un texte court, c'est le court qui est dit manquer."""
-    n = len(tout) + 1
-    # Un arbre de Fenwick sur les positions de fin : le meilleur (caractères couverts, état) qui finit avant une position.
-    arbre = [(0, -1)] * (n + 1)
+    texte se cherche à toutes ses places utiles, et l'on garde les textes retrouvés dans l'ordre qui couvrent le plus
+    de caractères : un texte qui manque n'en fait pas manquer d'autres, même s'il se lit plus loin (dans la
+    description), et entre un long paragraphe et un texte court, c'est le court qui est dit manquer.
+
+    Le meilleur enchaînement qui finit avant une position est un escalier : il ne monte qu'à certaines positions (les
+    marches). Une place d'un texte ne sert que si une marche la sépare de la place utile précédente : à meilleur égal,
+    la plus tôt finit plus tôt. Un texte se cherche donc à sa première place, puis à partir de chaque marche suivante,
+    jamais plus de fois qu'il n'y a de marches : un texte répété 250 fois ne fait plus manquer celui qui le suit
+    (relecture du 10.12.2026, la limite des 200 premières places). Au plus PLACES_MAX places utiles par texte, pour un
+    coût borné : les premières et les dernières marches ; au-delà, un texte peut être dit manquer à tort (la fiche ne
+    part pas), jamais l'inverse."""
+    marches: list[int] = []  # les positions de fin où le meilleur monte, croissantes
+    valeurs: list[tuple[int, int]] = []  # le meilleur (caractères couverts, état) à partir de chaque marche
     etats: list[tuple[int, int]] = []  # (indice du texte, état précédent)
 
-    def meilleur(pos: int) -> tuple[int, int]:
-        m, pos = (0, -1), pos + 1
-        while pos > 0:
-            m = max(m, arbre[pos])
-            pos -= pos & -pos
-        return m
+    def noter(fin: int, valeur: tuple[int, int]) -> None:
+        j = bisect.bisect_right(marches, fin)
+        if j and valeurs[j - 1] >= valeur:
+            return  # pas mieux que ce qui finit déjà avant
+        if j and marches[j - 1] == fin:
+            j -= 1
+            del marches[j], valeurs[j]
+        fin_des_basses = j
+        while fin_des_basses < len(marches) and valeurs[fin_des_basses] <= valeur:
+            fin_des_basses += 1
+        marches[j:fin_des_basses] = [fin]
+        valeurs[j:fin_des_basses] = [valeur]
 
-    def noter(pos: int, valeur: tuple[int, int]) -> None:
-        pos += 1
-        while pos <= n:
-            arbre[pos] = max(arbre[pos], valeur)
-            pos += pos & -pos
+    def places(c: str) -> list[int]:
+        """Les places utiles de `c` : une par marche, les premières puis les dernières s'il y en a trop."""
+        moitie, vues, i = PLACES_MAX // 2, [], tout.find(c)
+        while i >= 0 and len(vues) < moitie:
+            vues.append(i)
+            j = bisect.bisect_right(marches, i)
+            if j >= len(marches):
+                return vues  # plus aucune marche : une place plus loin ne ferait pas mieux
+            i = tout.find(c, marches[j])
+        if i < 0:
+            return vues
+        # Trop de marches : les dernières, celles des meilleurs enchaînements.
+        for m in range(max(bisect.bisect_right(marches, vues[-1]), len(marches) - moitie), len(marches)):
+            i = tout.find(c, marches[m])
+            if i < 0:
+                break
+            if i != vues[-1] and (m + 1 == len(marches) or i < marches[m + 1]):
+                vues.append(i)
+        return vues
 
     for k, a in enumerate(attendus):
         c = comparable(a)
         if not c:
             continue
-        nouveaux, i = [], tout.find(c)
-        while i >= 0 and len(nouveaux) < 200:
-            poids, avant = meilleur(i)
+        nouveaux = []
+        for i in places(c):
+            j = bisect.bisect_right(marches, i)
+            poids, avant = valeurs[j - 1] if j else (0, -1)
             nouveaux.append((i + len(c), poids + len(c), avant))
-            i = tout.find(c, i + 1)
         # Notés après coup : un texte ne s'enchaîne pas avec lui-même.
         for fin, poids, avant in nouveaux:
             etats.append((k, avant))
             noter(fin, (poids, len(etats) - 1))
-    retrouves, e = set(), meilleur(n - 1)[1]
+    retrouves, e = set(), valeurs[-1][1] if valeurs else -1
     while e >= 0:
         retrouves.add(etats[e][0])
         e = etats[e][1]
@@ -242,9 +274,12 @@ async def composer(fiche: dict, photos: list[bytes], modele: str, version: str =
             raise RuntimeError("la fiche a pris trop de temps") from None
     texte = erreur.decode(errors="replace")
     if p.returncode != 0 and "fiche intenable : " in texte:
-        # Ce qui ne peut pas tenir sans rien couper : dit à l'agent, qui corrige ou le dit au courtier.
-        raison = texte.split("fiche intenable : ", 1)[1][:500]
-        raise FicheRefusee("la fiche n'est pas composée : " + raison, raison)
+        # Ce qui ne peut pas tenir sans rien couper : dit à l'agent (le constat et ce qu'il peut y faire), qui corrige ou
+        # le dit au courtier ; `raison` n'est que le constat, que le courtier peut lire.
+        message = texte.split("fiche intenable : ", 1)[1].split("\n", 1)[0][:500]
+        constat = bilan_du_service(erreur).get("constat")
+        raison = constat[:500] if isinstance(constat, str) and constat.strip() else message
+        raise FicheRefusee("la fiche n'est pas composée : " + message, raison)
     if p.returncode != 0 or not sortie.startswith(b"%PDF"):
         raise RuntimeError(f"fiche non composée : {texte[:200]}")
     pdf = Fiche(sortie)

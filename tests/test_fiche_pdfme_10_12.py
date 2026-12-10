@@ -130,10 +130,26 @@ def fiches_outils(s):
 
 @avec_service
 def test_une_fiche_qui_ne_tient_pas_est_refusee_avec_sa_raison():
-    with pytest.raises(ValueError, match="la fiche n'est pas composée : la couverture ne tient pas"):
+    with pytest.raises(fiches.FicheRefusee, match="la fiche n'est pas composée : la couverture ne tient pas") as e:
         composer({**FICHE, "titre": "Un titre sans fin " * 40}, PHOTOS[:1])
-    with pytest.raises(ValueError, match="ne s'imprime avec aucune police"):
+    # L'agent reçoit la consigne ; la raison, que le courtier peut lire (reseau.py), n'est que le constat.
+    assert "raccourcis le titre" in str(e.value)
+    assert re.fullmatch(r"la couverture ne tient pas sur une page \(titre de \d+ lignes, \d+ chiffres\)", e.value.raison)
+    with pytest.raises(fiches.FicheRefusee, match="ne s'imprime avec aucune police") as e:
         composer({**FICHE, "description": ["Vue mer 🌊"]}, PHOTOS[:1])
+    assert "retire-le" in str(e.value) and "retire-le" not in e.value.raison and "🌊" in e.value.raison
+    with pytest.raises(fiches.FicheRefusee) as e:
+        composer({**FICHE, "description": ["فيلا فاخرة مع 5 غرف (كبيرة)"]}, PHOTOS[:1])
+    assert "propose-la" in str(e.value) and "propose-la" not in e.value.raison
+
+
+@avec_service
+def test_un_nom_copie_de_whatsapp_et_des_separateurs_de_ligne_passent_le_controle():
+    """WhatsApp entoure d'isolats de direction (U+2068, U+2069) un nom copié ; U+2028 et U+2029 séparent des lignes."""
+    pdf = composer({**FICHE, "titre": "Villa de \u2068Jean Dupont\u2069",
+                    "description": ["Ligne un\u2028ligne deux\u2029ligne trois."]}, PHOTOS[:1])
+    t = texte(pdf)
+    assert fiches.comparable("Villa de Jean Dupont") in t and fiches.comparable("Ligne un ligne deux ligne trois.") in t
 
 
 @avec_service
@@ -223,6 +239,28 @@ def test_hors_de_l_ordre_garde_le_plus_de_textes_retrouves_dans_l_ordre():
     # « CHAMBRES 5 » ne se lit qu'après le paragraphe, et « Piscine » qu'avant les détails : seuls eux manquent.
     assert fiches.hors_de_l_ordre(attendus, texte_pdf) == ["CHAMBRES 5", "Piscine"]
     assert fiches.hors_de_l_ordre(["a", "", "b"], "ab") == []
+
+
+def test_hors_de_l_ordre_un_texte_repete_plus_de_200_fois_ne_fait_pas_manquer_le_suivant():
+    """Relecture du 10.12.2026 : seules les 200 premières places d'un texte étaient regardées."""
+    assert fiches.hors_de_l_ordre(["fin", "piscine"], "piscine" * 250 + "fin" + "piscine") == []
+    # Sans « piscine » après « fin », l'un des deux manque : le plus court, « fin ».
+    assert fiches.hors_de_l_ordre(["fin", "piscine"], "piscine" * 250 + "fin") == ["fin"]
+    # En arabe, « تيت » et « بيت » ont le même squelette : 250 fois avant « نهاية », puis « بيت » une fois après.
+    tout = fiches.comparable("تيت " * 250 + "نهاية بيت")
+    assert fiches.comparable("تيت") == fiches.comparable("بيت")
+    assert fiches.hors_de_l_ordre(["نهاية", "بيت"], tout) == []
+    assert fiches.hors_de_l_ordre(["نهاية", "بيت"], fiches.comparable("تيت " * 250 + "نهاية")) == ["بيت"]
+
+
+def test_hors_de_l_ordre_garde_un_cout_borne_dans_le_pire_cas():
+    """3 000 textes attendus et 300 000 caractères, le même texte court partout : tout se retrouve, en peu de temps."""
+    import time
+
+    debut = time.perf_counter()
+    assert fiches.hors_de_l_ordre(["a"] * 3000, "a" * 300_000) == []
+    assert fiches.hors_de_l_ordre(["ab"] * 3000, "ab" * 150_000) == []
+    assert time.perf_counter() - debut < 15
 
 
 @avec_service

@@ -7,7 +7,8 @@
 // Composée, la fiche laisse en dernière ligne de la sortie d'erreur son bilan, { "photos": <photos posées>, … } : une
 // photo illisible est sautée, et l'agent le dit (relecture du 27.11.2026) ; le reste du bilan (les textes attendus,
 // le nombre d'images, les pieds de page) sert au contrôle avant envoi (packs/immobilier/fiche.py, 10.12.2026).
-// Une fiche qui ne peut pas tenir sans rien couper n'est pas composée : « fiche intenable : <pourquoi> ».
+// Une fiche qui ne peut pas tenir sans rien couper n'est pas composée : « fiche intenable : <constat> : <consigne> »,
+// puis, en dernière ligne, { "constat": <constat> }.
 //
 // Rien ne sort du conteneur : ni réseau, ni fichier. Le modèle choisit les polices et le logo
 // (modeles/<modèle>/ressources.js), la mise en page est la même pour tous.
@@ -38,6 +39,11 @@ try {
   process.stdout.write(Buffer.from(octets));
   process.stderr.write(`\n${JSON.stringify(bilan)}\n`);
 } catch (e) {
-  process.stderr.write((e instanceof FicheIntenable ? "fiche intenable : " : "") + String(e?.message ?? e).slice(0, 500));
+  if (e instanceof FicheIntenable) {
+    // Le message entier pour l'agent, puis, en dernière ligne, le constat seul (ce que le courtier peut lire).
+    process.stderr.write(`fiche intenable : ${String(e.message).slice(0, 500)}\n${JSON.stringify({ constat: String(e.constat).slice(0, 500) })}\n`);
+  } else {
+    process.stderr.write(String(e?.message ?? e).slice(0, 500));
+  }
   process.exitCode = 1;
 }

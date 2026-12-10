@@ -76,18 +76,28 @@ export function typeImage(o) {
   return null;
 }
 
-/** Une erreur de composition, à dire telle quelle à l'agent : rien n'est composé. */
-export class FicheIntenable extends Error {}
+/**
+ * Une erreur de composition : rien n'est composé. `constat` dit ce qui ne tient pas (le courtier peut le lire),
+ * `consigne` ce que l'agent peut y faire ; le message les donne ensemble, pour l'agent.
+ */
+export class FicheIntenable extends Error {
+  constructor(constat, consigne) {
+    super(`${constat} : ${consigne}`);
+    this.constat = constat;
+    this.consigne = consigne;
+  }
+}
 
-// Une espace insécable, fine, une tabulation ou un retour à la ligne : une espace, comme avant. Les caractères
-// invisibles d'un copier-coller (WhatsApp en laisse) sont retirés : espace sans chasse, marques et enchâssements de
-// direction, joint de mots, opérateurs invisibles, indicateur d'ordre des octets. Les polices latines de la fiche ne
+// Une espace insécable, fine, une tabulation, un retour à la ligne ou un séparateur de ligne ou de paragraphe
+// (U+2028, U+2029) : une espace, comme avant. Les caractères invisibles d'un copier-coller (WhatsApp en laisse) sont
+// retirés : espace sans chasse, marques, enchâssements et isolats de direction (WhatsApp entoure d'isolats un nom
+// copié), joint de mots, opérateurs invisibles, indicateur d'ordre des octets. Les polices latines de la fiche ne
 // les ont pas : un texte latin qui en portait un était refusé à tort. Les liants (ZWNJ, ZWJ) restent dans un texte
 // arabe, dont ils règlent la forme des lettres (Noto Sans Arabic les a), et sont retirés ailleurs.
-const INVISIBLES = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
+const INVISIBLES = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 const nettoyer = (t) => {
   const s = String(t ?? "").replace(INVISIBLES, "");
-  return (EN_ARABE.test(s) ? s : s.replace(/[\u200c\u200d]/g, "")).replace(/[   \t\r\n]+/g, " ").trim();
+  return (EN_ARABE.test(s) ? s : s.replace(/[\u200c\u200d]/g, "")).replace(/[   \t\r\n\u2028\u2029]+/g, " ").trim();
 };
 
 // Un bloc : des éléments posés ensemble, que la mise en page ne sépare jamais (une ligne des détails et son filet, une
@@ -182,10 +192,10 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     const trouvee = CHAINES[voulue].find((n) => car.every((c) => kit[n].hasGlyphForCodePoint(c.codePointAt(0))));
     if (trouvee) return trouvee;
     const sans = car.filter((c) => !CHAINES[voulue].some((n) => kit[n].hasGlyphForCodePoint(c.codePointAt(0))));
-    if (sans.length) throw new FicheIntenable(`« ${sans.join(" ")} » ne s'imprime avec aucune police de la fiche (dans « ${t.slice(0, 60)} ») : retire-le ou remplace-le`);
+    if (sans.length) throw new FicheIntenable(`« ${sans.join(" ")} » ne s'imprime avec aucune police de la fiche (dans « ${t.slice(0, 60)} »)`, "retire-le ou remplace-le");
     // Noto Sans Arabic n'a ni l'alphabet latin, ni les chiffres latins, ni ( ) / % + ² ? ; ' ’ " : l'arabe n'est pas prêt.
-    if (EN_ARABE.test(t)) throw new FicheIntenable(`la fiche ne sait pas encore composer l'arabe avec des chiffres latins, de la ponctuation ou l'alphabet latin (dans « ${t.slice(0, 60)} ») : propose-la en français ou en anglais`);
-    throw new FicheIntenable(`« ${t.slice(0, 60)} » mêle des écritures qu'aucune police de la fiche n'a ensemble : écris-le dans une seule écriture`);
+    if (EN_ARABE.test(t)) throw new FicheIntenable(`la fiche ne sait pas encore composer l'arabe avec des chiffres latins, de la ponctuation ou l'alphabet latin (dans « ${t.slice(0, 60)} »)`, "propose-la en français ou en anglais");
+    throw new FicheIntenable(`« ${t.slice(0, 60)} » mêle des écritures qu'aucune police de la fiche n'a ensemble`, "écris-le dans une seule écriture");
   };
   const ascent = (n) => kit[n].ascent / kit[n].unitsPerEm;
 
@@ -318,7 +328,7 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
   // Le bas du panneau : 44 points sous la dernière ligne du prix, comme sur le modèle.
   const hPhoto = H - (y + T.prix + (nPrix - 1) * T.prix * 1.1 + 44);
   if (hPhoto < PHOTO_MIN) {
-    throw new FicheIntenable(`la couverture ne tient pas sur une page (titre de ${nTitre} lignes, ${chiffres.length} chiffres) : raccourcis le titre ou passe des chiffres dans les détails`);
+    throw new FicheIntenable(`la couverture ne tient pas sur une page (titre de ${nTitre} lignes, ${chiffres.length} chiffres)`, "raccourcis le titre ou passe des chiffres dans les détails");
   }
   if (images[0]) couverture.push({ name: "couverture", type: "image", valeur: images[0], objectFit: "cover", position: { x: 0, y: 0 }, width: mm(W), height: mm(hPhoto) });
   else couverture.push(rect(0, 0, W, hPhoto, NUIT));
@@ -359,7 +369,7 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
   const auDessus = PREMIERE_LIGNE - margeHaute;
   const hauteurUtile = H - BAS - margeHaute;
   const insecable = (s) => {
-    if (s.height / MM > hauteurUtile) throw new FicheIntenable(`un bloc de la fiche est plus haut qu'une page (« ${texteDe(s).replace(/\s+/g, " ").trim().slice(0, 60)} ») : raccourcis-le`);
+    if (s.height / MM > hauteurUtile) throw new FicheIntenable(`un bloc de la fiche est plus haut qu'une page (« ${texteDe(s).replace(/\s+/g, " ").trim().slice(0, 60)} »)`, "raccourcis-le");
     page.push(s);
   };
   const paragraphe = async (t, { retrait = 0, puce = false } = {}) => {
