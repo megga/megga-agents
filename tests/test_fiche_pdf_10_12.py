@@ -134,7 +134,7 @@ def test_pdf_reprend_une_description_longue_entiere_et_tous_les_faits(alix):
     assert d["Distance du lac"] == "300 m" and d["Distance de l'aéroport"] == "15 minutes"
     assert d["Répartition par étage"].startswith("rez, séjour et cuisine") and d["Type de bien"] == "villa"
     # Anonyme : une ligne sans libellé n'est pas un fait du bien connu ; retirée, et nommée à l'agent.
-    assert "" not in d and "retirés de la fiche anonyme : « Vue panoramique sur le lac » ; remets-les en details" in r
+    assert "" not in d and "retirés de la fiche anonyme : « Vue panoramique sur le lac » ; ceux qui décrivent le bien, remets-les toi-même" in r
     assert "Commune" not in d and "Prix" not in d  # dans l'adresse et le prix, pas deux fois
     assert lectrice.appels == []  # la rédactrice n'est pas appelée
 
@@ -514,7 +514,10 @@ def test_une_description_avec_des_coordonnees_ne_part_pas_en_anonyme(tmp_path, m
     o, s, _, composees, _ = monter(tmp_path, monkeypatch, Lectrice(texte))
     with pytest.raises(ValueError, match=motif) as e:
         fiche_pdf(o)
-    assert "la fiche anonyme ne part pas" in str(e.value) and "Passe description corrigée" in str(e.value)
+    assert "la fiche anonyme ne part pas" in str(e.value) and "Passe description corrigée" not in str(e.value)
+    # L'agent repasse toute la description du PDF, sans le seul bloc du contact, sans demander au courtier (10.12.2026).
+    assert "tout le texte de la description du PDF" in str(e.value) and "sans rien résumer ni couper" in str(e.value)
+    assert "Ne le demande pas au courtier" in str(e.value)
     assert composees == [] and s.exp.deposes == []
     fiche_pdf(o, version="marque")  # avec logo et coordonnées, elle part
     assert len(composees) == 1

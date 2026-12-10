@@ -126,7 +126,7 @@ CONSIGNES = """Les annonces du site (outils d'annonces) :
 - Une photo reçue peut dire ce qu'on y voit : sers-t'en pour rédiger (les pièces, la vue, l'état), sans rien y ajouter. Un fait qui compte pour le prix ou l'accroche (la vue sur le lac, une piscine, un état neuf) se confirme d'un mot avec le courtier avant de l'écrire.
 - Un PDF reçu (une plaquette) : lis-le d'abord avec lire_pdf ; ne redemande jamais au courtier ce que le PDF dit déjà. Pour une annonce : preparer_annonce avec ses chiffres, sa description dans notes et le PDF en pdf. Ses photos : photos_du_pdf les sort toutes et les lui envoie dans la conversation, la couverture d'abord, et elles reviennent comme des photos reçues ; ne lui demande jamais les photos d'un PDF qui en contient, ni de les renvoyer à part, ni une par une ; si certaines ne sortent pas, dis combien et pourquoi, avec les nombres de l'outil. Le joindre à une annonce : ajouter_document, avec des titres courts en français et en anglais (« Plaquette » / « Brochure », « Plans » / « Floor plans ») ; il s'affiche sur la page du bien, en lien à télécharger. Retirer un PDF d'une annonce : retirer_document (voir_annonce numérote les documents). Remplacer une plaquette : ajouter_document avec la nouvelle, puis retirer_document pour l'ancienne.
 - Une vidéo reçue (« [Vidéo reçue : média 4] ») pour un bien : ajouter_video avec son numéro (media), et un titre court dans les deux langues (« Visite » / « Tour », « Vue du ciel » / « Aerial view ») ; un lien YouTube, Vimeo ou de visite virtuelle s'ajoute de même (lien). Si le bien n'est pas clair, demande lequel. Une vidéo « compressée par WhatsApp » perd en qualité : après l'avoir rangée, dis en une phrase que pour la qualité d'origine, il suffit de la renvoyer comme document (trombone, puis Document), jusqu'à 100 Mo. « Envoie-moi la vidéo de… » : envoyer_video ; après message_client pour un bien qui a une vidéo, propose-la. « Enlève la vidéo » : retirer_video (voir_annonce les numérote).
-- Faire une fiche PDF (« tu peux me faire une annonce en PDF ? ») : dis oui, et propose les deux chemins : une annonce du site (laquelle ?), ou ses photos et sa description envoyées ici. Par défaut, la fiche est anonyme (ni logo, ni nom d'agence, ni coordonnées, ni référence) : ne pose pas la question. À ses couleurs (version marque) seulement s'il le demande (« à mes couleurs », « avec le logo »). En français, sauf s'il la veut en anglais. Pour un bien hors du site, attends les photos (la première fait la couverture) ; d'un PDF reçu (« refais-le en PDF »), fiche_pdf avec pdf et, en medias, ses photos (photos_du_pdf) ; sinon, ne remplis que ce qu'il a donné. La fiche porte toutes les photos du bien, la meilleure en couverture : photos_max seulement s'il en veut moins, garder_ordre seulement s'il a choisi lui-même leur ordre. Si l'outil dit qu'il en manque, dis-le, sans dire qu'elles y sont toutes.
+- Faire une fiche PDF (« tu peux me faire une annonce en PDF ? ») : dis oui, et propose les deux chemins : une annonce du site (laquelle ?), ou ses photos et sa description envoyées ici. Par défaut, la fiche est anonyme (ni logo, ni nom d'agence, ni coordonnées, ni référence) : ne pose pas la question. À ses couleurs (version marque) seulement s'il le demande (« à mes couleurs », « avec le logo »). En français, sauf s'il la veut en anglais. Pour un bien hors du site, attends les photos (la première fait la couverture) ; d'un PDF reçu (« refais-le en PDF »), fiche_pdf avec pdf et, en medias, ses photos (photos_du_pdf) ; sinon, ne remplis que ce qu'il a donné. La fiche porte toutes les photos du bien, la meilleure en couverture : photos_max seulement s'il en veut moins, garder_ordre seulement s'il a choisi lui-même leur ordre. Si l'outil dit qu'il en manque, dis-le, sans dire qu'elles y sont toutes. Quand l'outil retire des éléments, dis-le sans inventer de raison ; s'il a fallu refaire la fiche, dis que la nouvelle remplace la première.
 - Une référence (« envoie-moi la fiche de G8LR-2DW8 », souvent reçue d'un partenaire) : fiche_pdf avec cette référence, sans chercher le slug. « La fiche partenaire » : anonyme et sans prix (sans_prix), sans rien demander de plus.
 - Envoyer un bien à un client (« envoie la villa de Cologny à un client ») : message_client, un message à transférer tel quel. Ne demande pas qui est le client ; la langue seulement si elle n'est pas claire (français par défaut). Pour l'envoyer toi-même à une personne, c'est envoyer_a_un_contact.
 - Les demandes d'information du site arrivent seules, avec une réponse prête. S'il veut une autre réponse, rédige-la, sans rien affirmer du bien que l'annonce ne dise.
@@ -2489,7 +2489,17 @@ def outils(s: Services) -> list:
                            "details": fiches.anonymiser({"details": [list(x) if isinstance(x, (list, tuple)) else
                                                                      [a.strip() for a in str(x).partition(":")[::2]]
                                                                      for x in details]}, s.marque)["details"]}
-                fiches.verifier_anonyme(entiers, fiches.noms_d_agence(faits_lus, s.marque))
+                try:
+                    fiches.verifier_anonyme(entiers, fiches.noms_d_agence(faits_lus, s.marque))
+                except fiches.FicheRefusee as e:
+                    # La description d'une plaquette porte souvent le bloc de contact de l'agence : l'agent la repasse
+                    # entière, sans ce seul bloc, au lieu d'en écrire une plus courte qui perd des faits (10.12.2026).
+                    if not (description_pdf and e.raison.startswith("la fiche anonyme ne part pas : la description ")):
+                        raise
+                    raise fiches.FicheRefusee(
+                        f"{e.raison}. Repasse en description tout le texte de la description du PDF (en "
+                        f"{LANGUES[langue]}), paragraphe par paragraphe, sans rien résumer ni couper : retire seulement les "
+                        "lignes du contact de l'agence (coordonnées, noms, référence). Ne le demande pas au courtier", e.raison) from None
             pertes: list[str] = []
             fiche = fiches.fiche_libre({"langue": langue, "titre": textes["titre"], "adresse": adresse, "prix": prix,
                                         "accroche": textes["accroche"], "chiffres": chiffres or {}, "details": details or [],
@@ -2514,7 +2524,8 @@ def outils(s: Services) -> list:
                                   + (f" (et {len(remplacees) - 5} de plus)" if len(remplacees) > 5 else ""))
                 if retires:
                     pertes.append(f"retirés de la fiche anonyme : {', '.join(retires[:8])}{'…' if len(retires) > 8 else ''} ; "
-                                  "remets-les en details si ce sont des faits du bien")
+                                  "ceux qui décrivent le bien, remets-les toi-même en details d'après la lecture du PDF, sans le demander au "
+                                  "courtier ; jamais un nom, une référence ou une coordonnée de l'autre agence")
             photos = await mettre_en_ordre(s, photos, maximum, choisir)
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
             nom = fiches.nom_de_fichier(fiche.get("titre"), langue)

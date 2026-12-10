@@ -38,7 +38,7 @@ def test_la_fiche_anonyme_ne_garde_que_les_faits_du_bien_et_nomme_le_reste(tmp_p
     assert d["Dossier"] == "complet"  # passé par le modèle : il reste
     for retire in ("Conseiller", "Visites", "Commercialisation", "Kontakt", "Makler", "Riferimento", "Type de mandat"):
         assert retire not in d and retire in r.split("retirés de la fiche anonyme : ")[1], retire
-    assert "remets-les en details si ce sont des faits du bien" in r
+    assert "remets-les toi-même en details d'après la lecture du PDF, sans le demander au courtier" in r
     # Avec logo et coordonnées : rien n'est retiré.
     r = fiche_pdf(o, version="marque")
     assert details(composees[-1])["Conseiller"] == "Jean Dupont" and "retirés de la fiche anonyme" not in r
