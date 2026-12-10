@@ -8,7 +8,8 @@ le code perdent le commentaire d'attribution que portent les fichiers d'origine,
 Les icônes du logiciel et de la console, recopiées comme tracés SVG dans `console/src/components/admin/icones.tsx`,
 `console/src/components/clone/icones.tsx` et les planches de la toile.
 
-Icônes sous CC BY 4.0, polices sous SIL OFL 1.1, code sous licence MIT. L'attribution est exigée par ces licences.
+Font Awesome Free place ses icônes sous CC BY 4.0, ses polices sous SIL OFL 1.1 et son code sous licence MIT. Ce dépôt
+ne reprend que des tracés d'icônes : c'est donc CC BY 4.0 qui s'applique ici. L'attribution est exigée par ces licences.
 Font Awesome écrit que les fichiers téléchargés portent déjà leur commentaire d'attribution et demande de ne pas le
 retirer ; un tracé recopié à la main ne l'emporte pas avec lui, et c'est ce fichier qui en tient lieu.
 
@@ -17,8 +18,9 @@ retirer ; un tracé recopié à la main ne l'emporte pas avec lui, et c'est ce f
 
 ## Lucide
 
-Les icônes des composants d'interface partagés et du rail de la console, par le paquet `lucide-react` 1.74.0, sous
-licence ISC. Rien n'est recopié : le paquet garde sa licence.
+Les icônes des composants d'interface partagés, du rail de la console, et de deux écrans du clone (`gestes.tsx`,
+`inscription/formulaire.tsx`), par le paquet `lucide-react` 1.74.0, sous licence ISC. Rien n'est recopié : le paquet garde
+sa licence.
 
 - Jeu : Lucide, <https://lucide.dev>
 
