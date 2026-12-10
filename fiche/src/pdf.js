@@ -12,7 +12,8 @@
 //
 // Rien ne se coupe : le texte s'allonge et pdfme le fait passer à la page suivante ; un titre, un équipement ou un
 // détail long s'écrit sur plusieurs lignes. Ce qui ne peut pas tenir (une couverture trop chargée, un bloc plus
-// haut qu'une page, un caractère qu'aucune police n'a) lève une erreur qui le dit, et rien n'est composé.
+// haut qu'une page) lève une erreur qui le dit, et rien n'est composé. Un caractère qu'aucune police n'a prend sa
+// forme simple (« ᵉ » devient « e ») ou est retiré.
 //
 // Trois documents pdfme, réunis à la fin : la couverture et les photos (sans marge, à fond perdu), et le texte, qui
 // coule de page en page avec la même marge haute sur chaque page.
@@ -197,6 +198,20 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     if (EN_ARABE.test(t)) throw new FicheIntenable(`la fiche ne sait pas encore composer l'arabe avec des chiffres latins, de la ponctuation ou l'alphabet latin (dans « ${t.slice(0, 60)} »)`, "propose-la en français ou en anglais");
     throw new FicheIntenable(`« ${t.slice(0, 60)} » mêle des écritures qu'aucune police de la fiche n'a ensemble`, "écris-le dans une seule écriture");
   };
+  // Un caractère qu'aucune chaîne ne sait imprimer prend sa forme de compatibilité (NFKC : « ᵉ » devient « e »),
+  // sinon il est retiré, et la fiche se compose quand même (10.12.2026 : le « 4ᵉ et 5ᵉ » des étages de Greg arrêtait
+  // la fiche). Les caractères qu'une police a ne changent pas (« ² », « ½ », l'arabe). Fait sur la fiche entière, avant
+  // la pose : les textes attendus (bilan.attendus) sont ceux qui sont posés.
+  const imprimable = (c) => Object.values(CHAINES).every((ch) => ch.some((n) => kit[n].hasGlyphForCodePoint(c.codePointAt(0))));
+  const simple = (c) => {
+    if (/\s/.test(c) || imprimable(c)) return c;
+    const f = c.normalize("NFKC");
+    return [...f].every((x) => /\s/.test(x) || imprimable(x)) ? f : "";
+  };
+  const imprimer = (v) => typeof v === "string" ? [...v].map(simple).join("")
+    : Array.isArray(v) ? v.map(imprimer)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, imprimer(x)])) : v;
+  fiche = imprimer(fiche);
   const ascent = (n) => kit[n].ascent / kit[n].unitsPerEm;
 
   // ── Les textes ────────────────────────────────────────────
