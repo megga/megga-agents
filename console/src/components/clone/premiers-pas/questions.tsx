@@ -385,11 +385,11 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
           maxLength={LIMITES.exemple}
           value={exemple}
           onChange={(e) => changer({ exemple: e.target.value })}
-          className={`block h-[104px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
+          className={`block h-[104px] w-full resize-none rounded-[16px] border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
         />
       </div>
-      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
-        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={passer}>{TC.passer}</button>}>
+        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
       </Boutons>
     </Carte>
   );
