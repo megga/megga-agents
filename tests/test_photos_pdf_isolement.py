@@ -6,7 +6,6 @@ l'agent, d'ouvrir le réseau, de lire un fichier hors de son dossier, de tuer l'
 tournent que sous Linux (l'intégration continue, le conteneur) : hors de Linux, rien ne s'isole."""
 
 import asyncio
-import ctypes
 import json
 import os
 import subprocess
@@ -21,8 +20,9 @@ from packs.immobilier import isolement, photos_pdf
 
 RACINE = Path(__file__).resolve().parent.parent
 LINUX = sys.platform.startswith("linux")
-# MEGGA_PDF_LANDLOCK_EXIGE=1 (la CI, le conteneur) : le poste a Landlock, et les essais qui le concernent ne se jouent plus
-# « s'il est là » : ils l'exigent.
+# MEGGA_PDF_LANDLOCK_EXIGE=1, posée à la main sur un poste qui a Landlock (ou dans l'essai de l'image, tests/recopie) : les
+# essais qui le concernent ne se jouent plus « s'il est là », ils l'exigent. La CI pytest du noyau ne la pose pas (rien
+# ne dit que ses machines ont Landlock) : elle joue ces essais sans l'exiger.
 EXIGE = LINUX and os.environ.get("MEGGA_PDF_LANDLOCK_EXIGE") == "1"
 SECRET = "cle-de-l-agent-0123456789"
 
@@ -216,12 +216,6 @@ def test_sans_landlock_seccomp_et_l_agent_protege_ferment_encore_la_cle_et_le_re
     assert r["dossier"] == "ok" and r["ailleurs"] == "les données des titulaires"
 
 
-def _landlock_du_noyau() -> bool:
-    """Le noyau de ce poste a-t-il Landlock ? (appel de version : il ne ferme rien)"""
-    libc = ctypes.CDLL(None, use_errno=True)
-    return libc.syscall(444, None, ctypes.c_size_t(0), ctypes.c_uint32(1)) >= 1
-
-
 def test_landlock_exige_suit_le_noyau_du_poste(monkeypatch):
     """Avec MEGGA_PDF_LANDLOCK_EXIGE=1, le vrai processus à part ne traite rien sans Landlock (NON_ISOLE) et le dit avec
     Landlock quand le noyau l'a. Ce que ce poste a est lu ici : l'essai ne suppose pas Landlock, il le constate."""
@@ -232,7 +226,7 @@ def test_landlock_exige_suit_le_noyau_du_poste(monkeypatch):
         recu = photos_pdf.PdfRecu(plaquettes.plaquette_de_photos(2))
         return await photos_pdf._travail(recu._demande("inventaire", photos_max=10))
 
-    if _landlock_du_noyau():
+    if isolement.landlock_du_noyau():
         b = asyncio.run(jouer())
         assert any(c.startswith("landlock") for c in b.isolement) and "seccomp" in b.isolement
     else:

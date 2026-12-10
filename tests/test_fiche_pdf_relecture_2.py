@@ -341,6 +341,7 @@ def test_les_causes_et_les_cles_dites_par_le_processus_sont_revues(monkeypatch):
         return await vrai(sys.executable, "-c", script, **k)
 
     monkeypatch.setattr(photos_pdf.asyncio, "create_subprocess_exec", faux)
+    monkeypatch.delenv("MEGGA_PDF_LANDLOCK_EXIGE", raising=False)  # ce faux processus ne dit que seccomp
     p = run(photos_pdf._passage({"tache": "photos"}, 30, True))
     assert p.bilan.causes == {"o5": "abimee", "o6": "trop_grande"} and p.bilan.fin == {} and p.bilan.memoire == 0
     assert p.en_cours is None

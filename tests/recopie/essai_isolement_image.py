@@ -8,17 +8,13 @@ que la commande lui donne. Il échoue si le processus à part ne dit pas s'être
 quand MEGGA_PDF_LANDLOCK_EXIGE=1)."""
 
 import asyncio
-import ctypes
 import io
 import os
 import sys
 
 from PIL import Image
 
-
-def landlock_du_conteneur() -> bool:
-    libc = ctypes.CDLL(None, use_errno=True)
-    return libc.syscall(444, None, ctypes.c_size_t(0), ctypes.c_uint32(1)) >= 1
+from packs.immobilier import isolement
 
 
 def plaquette() -> bytes:
@@ -44,11 +40,11 @@ async def jouer(pdf: bytes):
 
 
 if sys.argv[1:] == ["sonde"]:
-    print(1 if landlock_du_conteneur() else 0)
+    print(1 if isolement.landlock_du_noyau() else 0)
     sys.exit(0)
 
-exige = os.environ.get("MEGGA_PDF_LANDLOCK_EXIGE") == "1"
-print(f"uid {os.getuid()}, Landlock du noyau dans ce conteneur : {'oui' if landlock_du_conteneur() else 'non'}, "
+exige = os.environ.get("MEGGA_PDF_LANDLOCK_EXIGE", "") not in ("", "0")  # comme photos_pdf._landlock_exige
+print(f"uid {os.getuid()}, Landlock du noyau dans ce conteneur : {'oui' if isolement.landlock_du_noyau() else 'non'}, "
       f"exigé : {'oui' if exige else 'non'}", flush=True)
 couches, inv, sorties = asyncio.run(jouer(plaquette()))  # ValueError (« pas traité en sécurité ») si le résultat n'est pas isolé
 print("couches du processus à part :", ", ".join(couches), flush=True)

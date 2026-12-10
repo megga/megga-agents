@@ -236,6 +236,14 @@ def _landlock(libc, dossier: Path) -> int:
     return abi
 
 
+def landlock_du_noyau() -> bool:
+    """Ce noyau a-t-il Landlock, et le profil seccomp qui entoure ce processus le laisse-t-il appeler ? (Appel de version :
+    il ne ferme rien.) Les essais, dont celui de l'image, n'ont que ce seul endroit pour le savoir."""
+    if not sys.platform.startswith("linux"):
+        return False
+    return _libc().syscall(_LANDLOCK_CREER, None, ctypes.c_size_t(0), ctypes.c_uint32(_LANDLOCK_VERSION)) >= 1
+
+
 def isoler(dossier: Path) -> list[str]:
     """Ferme le processus à part sur son dossier (voir le début du module). Rend les couches appliquées (« landlock-4 »,
     « seccomp ») ; Impossible si seccomp ne s'applique pas sous Linux. À appeler avant d'ouvrir le PDF, le processus

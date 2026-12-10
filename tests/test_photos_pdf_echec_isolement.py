@@ -52,18 +52,16 @@ def test_toute_panne_de_l_isolement_donne_non_isole(monkeypatch, capsys, tmp_pat
 def test_landlock_exige_refuse_un_processus_sans_landlock(monkeypatch, capsys, tmp_path):
     demande = {"tache": "inventaire", "dossier": str(tmp_path), "photos_max": 5, "landlock_exige": True}
     assert _principal(monkeypatch, capsys, demande, lambda d: ["seccomp"]) == [{"erreur": photos_pdf.NON_ISOLE}]
-    # Avec Landlock, le processus travaille (ici sans PDF : sa propre erreur, jamais NON_ISOLE).
-    sortie = _principal(monkeypatch, capsys, demande, lambda d: LANDLOCK)
-    assert sortie and sortie[0].get("erreur") != photos_pdf.NON_ISOLE
-    # Sans l'exigence, seccomp seul suffit.
+    # Avec Landlock, le processus travaille : ici sans PDF dans son dossier, c'est le PDF absent qui échoue (ABIME).
+    assert _principal(monkeypatch, capsys, demande, lambda d: LANDLOCK) == [{"erreur": photos_pdf.ABIME}]
+    # Sans l'exigence, seccomp seul suffit : le processus travaille de même.
     sans = {k: v for k, v in demande.items() if k != "landlock_exige"}
-    sortie = _principal(monkeypatch, capsys, sans, lambda d: ["seccomp"])
-    assert sortie and sortie[0].get("erreur") != photos_pdf.NON_ISOLE
+    assert _principal(monkeypatch, capsys, sans, lambda d: ["seccomp"]) == [{"erreur": photos_pdf.ABIME}]
 
 
 def test_le_verrou_est_rendu_si_la_protection_de_l_agent_echoue(monkeypatch):
     """_proteger_agent est dans le try : sans cela, le verrou pris restait pris et tous les PDF suivants attendaient
-    ATTENTE_MAX."""
+    ATTENTE_MAX. Le passage échoue avec une erreur typée, il ne lève plus."""
 
     def casse():
         raise RuntimeError("prctl refusé")
@@ -71,11 +69,41 @@ def test_le_verrou_est_rendu_si_la_protection_de_l_agent_echoue(monkeypatch):
     monkeypatch.setattr(photos_pdf, "_proteger_agent", casse)
 
     async def jouer():
-        with pytest.raises(RuntimeError):
-            await photos_pdf._passage({"tache": "inventaire"}, 5.0, False)
-        return photos_pdf._verrou().locked()
+        p = await photos_pdf._passage({"tache": "inventaire"}, 5.0, False)
+        return p.erreur, photos_pdf._verrou().locked()
 
-    assert asyncio.run(jouer()) is False
+    assert asyncio.run(jouer()) == (photos_pdf.LANCEMENT_IMPOSSIBLE, False)
+
+
+def test_un_lancement_impossible_fait_echouer_le_passage_pas_la_fiche(monkeypatch, caplog):
+    """create_subprocess_exec lève (OSError : plus de mémoire ni de descripteurs, interpréteur introuvable) : le passage
+    échoue avec LANCEMENT_IMPOSSIBLE et le verrou est rendu ; les photos à réduire comptent comme non traitées et la fiche
+    part avec les autres, comme pour NON_ISOLE."""
+
+    async def ne_part_pas(*a, **k):
+        raise OSError(12, "Cannot allocate memory")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", ne_part_pas)
+
+    async def jouer():
+        p = await photos_pdf._passage({"tache": "inventaire"}, 5.0, False)
+        return p.erreur, photos_pdf._verrou().locked()
+
+    with caplog.at_level(logging.ERROR, logger="megga"):
+        assert asyncio.run(jouer()) == (photos_pdf.LANCEMENT_IMPOSSIBLE, False)
+    assert any("n'a pas pu être lancé" in r.getMessage() for r in caplog.records)
+    with pytest.raises(ValueError, match="n'a pas démarré"):
+        asyncio.run(photos_pdf._travail({"tache": "inventaire"}))
+    # Jusqu'à la fiche : la photo légère part, la lourde n'a pas pu être réduite.
+    lourde = plaquettes.jpeg(plaquettes.photo(3, 1600, 1200, 0.5), 95)
+    legere = plaquettes.jpeg(plaquettes.photo(4, 400, 300))
+    monkeypatch.setattr(module_annonces, "POIDS_FICHE", 200_000)
+    monkeypatch.setattr(module_annonces, "PART_PHOTO_MIN", 50_000)
+
+    async def lire(x):
+        return x
+
+    assert run(module_annonces.lire_photos(lire, [lourde, legere])) == ([legere], 0, 0, 1)
 
 
 def _linux(monkeypatch):
@@ -98,6 +126,27 @@ def test_isole_dit_les_couches_a_chaque_passage_et_exige_landlock_sur_demande(mo
         assert not photos_pdf._isole(["seccomp"])
         monkeypatch.setenv("MEGGA_PDF_LANDLOCK_EXIGE", "0")
         assert photos_pdf._isole(["seccomp"])
+
+
+def test_une_valeur_inconnue_de_l_exigence_est_refusee_avec_un_avertissement(monkeypatch, caplog):
+    """Seuls « 1 » (exigé) et « 0 » ou vide (pas exigé) sont admis ; « true » ou « oui » sont refusés, dits au journal une
+    seule fois, et l'exigence s'applique quand même : une faute de frappe ne retire pas une protection en silence."""
+    _linux(monkeypatch)
+    monkeypatch.setattr(photos_pdf, "_EXIGE_INCONNUE_DITE", None)
+    with caplog.at_level(logging.WARNING, logger="megga"):
+        for valeur, attendu in (("1", True), ("0", False), ("", False), (" 1 ", True)):
+            monkeypatch.setenv("MEGGA_PDF_LANDLOCK_EXIGE", valeur)
+            assert photos_pdf._landlock_exige() is attendu
+        monkeypatch.delenv("MEGGA_PDF_LANDLOCK_EXIGE")
+        assert photos_pdf._landlock_exige() is False
+        assert not [r for r in caplog.records if r.levelno == logging.WARNING]  # les valeurs admises ne disent rien
+        for valeur in ("true", "true", "oui"):
+            monkeypatch.setenv("MEGGA_PDF_LANDLOCK_EXIGE", valeur)
+            assert photos_pdf._landlock_exige() is True
+        monkeypatch.setenv("MEGGA_PDF_LANDLOCK_EXIGE", "true")
+        assert not photos_pdf._isole(["seccomp"]) and photos_pdf._isole(LANDLOCK)
+    dites = [r.getMessage() for r in caplog.records if "valeur refusée" in r.getMessage()]
+    assert len(dites) == 3 and "'true'" in dites[0] and "'oui'" in dites[1] and "'true'" in dites[2]
 
 
 def test_hors_de_linux_l_exigence_de_landlock_ne_bloque_rien(monkeypatch):
@@ -136,24 +185,54 @@ def test_sans_vignette_faute_d_isolement_la_photo_n_est_pas_montree_au_modele(mo
     assert any("vignettes non faites" in r.getMessage() for r in caplog.records)
 
 
-def test_une_fiche_part_sans_les_photos_que_le_processus_n_a_pas_pu_reduire(monkeypatch, caplog):
-    """reduire_posees échoue (non isolé) : les photos à réduire comptent comme illisibles, les autres partent, aucune
-    n'est envoyée sans réduction."""
-    lourde = plaquettes.jpeg(plaquettes.photo(3, 1600, 1200, 0.5), 95)
-    legere = plaquettes.jpeg(plaquettes.photo(4, 400, 300))
-    monkeypatch.setattr(module_annonces, "POIDS_FICHE", 200_000)
-    monkeypatch.setattr(module_annonces, "PART_PHOTO_MIN", 50_000)
-    assert len(lourde) > 100_000 > len(legere)
-
+def _non_isole(monkeypatch):
     async def non_isole(*a, **k):
         raise ValueError(photos_pdf.NON_ISOLE)
 
     monkeypatch.setattr(photos_pdf, "reduire_posees", non_isole)
 
-    async def lire(x):
-        return x
 
+def _lourdes(monkeypatch):
+    lourde = plaquettes.jpeg(plaquettes.photo(3, 1600, 1200, 0.5), 95)
+    legere = plaquettes.jpeg(plaquettes.photo(4, 400, 300))
+    monkeypatch.setattr(module_annonces, "POIDS_FICHE", 200_000)
+    monkeypatch.setattr(module_annonces, "PART_PHOTO_MIN", 50_000)
+    assert len(lourde) > 100_000 > len(legere)
+    return lourde, legere
+
+
+async def _lire(x):
+    return x
+
+
+def test_une_fiche_part_sans_les_photos_que_le_processus_n_a_pas_pu_reduire(monkeypatch, caplog):
+    """reduire_posees échoue (non isolé) : les photos à réduire comptent comme non traitées, pas comme illisibles ; les
+    autres partent, aucune n'est envoyée sans réduction."""
+    lourde, legere = _lourdes(monkeypatch)
+    _non_isole(monkeypatch)
     with caplog.at_level(logging.WARNING, logger="megga"):
-        photos, illisibles, lourdes = run(module_annonces.lire_photos(lire, [lourde, legere, lourde]))
-    assert photos == [legere] and illisibles == 2 and lourdes == 0
+        photos, illisibles, lourdes, non_traitees = run(module_annonces.lire_photos(_lire, [lourde, legere, lourde]))
+    assert photos == [legere] and illisibles == 0 and lourdes == 0 and non_traitees == 2
     assert any("non réduites" in r.getMessage() for r in caplog.records)
+    # Une photo vraiment illisible reste illisible, à côté des non traitées.
+    _, illisibles, _, non_traitees = run(module_annonces.lire_photos(_lire, [lourde, legere, b"pas une image", lourde]))
+    assert (illisibles, non_traitees) == (1, 2)
+
+
+def test_la_panne_de_traitement_se_dit_a_part_des_illisibles():
+    """Le courtier lit « non traitée(s) », jamais « illisible(s) » pour une photo bonne que la panne n'a pas laissé réduire."""
+    _, manque = module_annonces.photos_envoyees(**module_annonces.bilan_photos(None, [b"x"], 3, None, 0, 0, 2), de="reçues")
+    assert "2 non traitée(s)" in manque and "illisible" not in manque
+    _, manque = module_annonces.photos_envoyees(**module_annonces.bilan_photos(None, [b"x"], 3, None, 1, 0, 1), de="reçues")
+    assert "1 illisible(s)" in manque and "1 non traitée(s)" in manque
+
+
+def test_aucune_photo_ne_passe_a_cause_de_la_panne_l_erreur_dit_de_ne_pas_les_renvoyer(monkeypatch):
+    """Pas « aucune des photos reçues ne se lit : demande-les de nouveau » : ce PDF n'a pas pu être traité en sécurité,
+    et les renvoyer n'y change rien."""
+    lourde, _ = _lourdes(monkeypatch)
+    _non_isole(monkeypatch)
+    with pytest.raises(ValueError) as e:
+        run(module_annonces.lire_photos(_lire, [lourde, lourde]))
+    assert photos_pdf.NON_ISOLE in str(e.value) and "renvoyer n'y change rien" in str(e.value)
+    assert "demande-les" not in str(e.value)
