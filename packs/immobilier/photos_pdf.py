@@ -94,6 +94,7 @@ PARTOUT_PAGES = 3
 # 256 couleurs, de 3 % à 63 %.
 CARTE_COULEURS = 4
 CARTE_PART = 0.7
+CARTES_MAX = 50  # les cartes et plans que l'inventaire nomme ; les autres ne comptent que dans ecartees["carte"]
 # Le processus à part : sa mémoire (espace d'adresses, sous Linux) ; le temps de travail d'une tâche entière (l'inventaire,
 # les vignettes, les photos, la copie allégée), compté à part du temps passé à attendre son tour derrière un autre PDF
 # (ATTENTE_MAX au plus) ; le temps sans nouvelle d'une image ; combien de fois il peut tomber sur une même tâche avant que
@@ -775,34 +776,76 @@ class Plaquette:
         return images
 
     def _flux(self, contenu, budget: dict) -> bytes:
-        """Les octets d'un flux de contenu (ou d'un tableau de flux), décompressés sous les plafonds. _Plafond au-delà."""
-        contenu = _r(contenu)
-        morceaux = list(contenu) if isinstance(contenu, ArrayObject) else [contenu]
+        """Les octets d'un flux de contenu (ou d'un tableau de flux), décompressés sous les plafonds, une ligne par
+        morceau : FLUX_MAX pour le tout, retours à la ligne compris. _Plafond au-delà."""
+        brut, contenu = contenu, _r(contenu)
+        morceaux = list(contenu) if isinstance(contenu, ArrayObject) else [brut]
         if len(morceaux) > 10_000:
             raise _Plafond
         sortie = bytearray()
         for m in morceaux:
-            m = _r(m)
-            if not isinstance(m, StreamObject):
+            octets = self._morceau(m, budget)
+            if octets is None:
                 continue
-            reste = min(FLUX_MAX - len(sortie), budget["octets"])
-            filtres = _filtres(m)
-            if filtres in (["/FlateDecode"], ["/Fl"]) and "/DecodeParms" not in m and "/DP" not in m:
-                # Décompressé au plus juste : jamais plus de `reste` octets en mémoire. Un flux abîmé lève zlib.error :
-                # la page reprend ce qu'elle déclare plutôt que ce qu'une réparation en devinerait.
-                octets = zlib.decompressobj().decompress(bytes(m._data or b""), reste + 1)
-            else:
-                octets = _donnees(m)
-            if len(octets) > reste:
+            if len(sortie) + len(octets) + 1 > FLUX_MAX:
                 raise _Plafond
-            budget["octets"] -= len(octets)
             sortie += octets + b"\n"
         return bytes(sortie)
 
+    def _morceau(self, m, budget: dict) -> bytes | None:
+        """Les octets d'un flux de contenu, ou None si ce n'en est pas un. Seuls un flux sans filtre et un flux en Flate
+        simple se lisent : tout autre filtre (paramètres de décodage, plusieurs filtres, LZW…) se décoderait en entier
+        avant d'être mesuré, la page reprend donc ce qu'elle déclare (_Plafond). Chaque flux se décompresse une fois :
+        son résultat, ou son refus, se garde (budget["flux"]) ; chaque lecture, la première comme les suivantes, compte
+        ses octets dans FLUX_TOTAL_MAX, refus compris, car la page les découpe en opérations à chaque fois."""
+        cle = (m.idnum, m.generation) if isinstance(m, IndirectObject) else None
+        gardes = budget.setdefault("flux", {})
+        if cle is not None and cle in gardes:
+            octets = gardes[cle]
+            if octets is not None:
+                budget["octets"] -= len(octets) + 1
+                if budget["octets"] < 0:
+                    raise _Plafond
+        else:
+            m = _r(m)
+            if not isinstance(m, StreamObject):
+                return None
+            octets = self._decompresser(m, budget)
+            if cle is not None:
+                gardes[cle] = octets
+        if octets is None:
+            raise _Plafond
+        return octets
+
+    @staticmethod
+    def _decompresser(m: StreamObject, budget: dict) -> bytes | None:
+        """Le flux décompressé, au plus juste (jamais plus que le reste du budget en mémoire), ou None s'il ne se lit pas
+        ici ou passe un plafond. Ce qui a été décompressé avant le refus compte dans le budget."""
+        reste = min(FLUX_MAX, budget["octets"]) - 1  # le retour à la ligne qui suit le morceau
+        if reste < 0:
+            return None
+        filtres = _filtres(m)
+        if not filtres:
+            octets = bytes(m._data or b"")
+        elif filtres in (["/FlateDecode"], ["/Fl"]) and "/DecodeParms" not in m and "/DP" not in m:
+            # Un flux abîmé ne se répare pas : la page reprend ce qu'elle déclare plutôt que ce qu'une réparation en
+            # devinerait.
+            try:
+                octets = zlib.decompressobj().decompress(bytes(m._data or b""), reste + 1)
+            except zlib.error:
+                return None
+        else:
+            return None
+        budget["octets"] -= min(len(octets), reste + 1) + 1
+        return None if len(octets) > reste else octets
+
     def _dessinees(self, contenu, res, profondeur: int, pile: frozenset, budget: dict, formes: dict) -> list:
-        """Les images qu'un flux dessine (Do), dans l'ordre, en descendant dans les formes qu'il dessine et dans les
-        motifs qu'il emploie (scn, SCN) ; une forme dessinée plusieurs fois ne se lit qu'une fois. Chaque image :
-        (sa référence, ses masques). Les images en ligne (BI ID EI) ne sont pas des objets : jamais des photos ici."""
+        """Les images qu'un flux dessine (Do), chacune une fois, dans l'ordre de leur premier dessin, en descendant dans
+        les formes qu'il dessine et dans les motifs qu'il emploie (scn, SCN) ; une forme dessinée plusieurs fois ne se
+        lit qu'une fois, et sa liste ne se reprend qu'une fois par flux (dix formes qui en dessinent dix, sur six
+        niveaux, donneraient sinon un million d'entrées pour un PDF de 4 Ko). Chaque entrée reprise compte parmi les
+        OPERATIONS_MAX. Chaque image : (sa référence, ses masques). Les images en ligne (BI ID EI) ne sont pas des
+        objets : jamais des photos ici."""
         res = _r(res)
         if profondeur > PROFONDEUR or not isinstance(res, DictionaryObject):
             return []
@@ -812,7 +855,7 @@ class Plaquette:
         budget["operations"] -= len(operations)
         if budget["operations"] < 0:
             raise _Plafond
-        trouvees = []
+        trouvees, vus = {}, set()
         for operandes, operateur in operations:
             if operateur == b"Do":
                 famille = "/XObject"
@@ -829,11 +872,14 @@ class Plaquette:
             if not isinstance(ref, IndirectObject):
                 continue
             cle = (ref.idnum, ref.generation)
+            if cle in vus:  # déjà reprise dans ce flux : une image, ou une forme (ici, toujours avec les mêmes ressources)
+                continue
+            vus.add(cle)
             ob = ref.get_object()
             if not isinstance(ob, StreamObject):
                 continue
             if famille == "/XObject" and ob.get("/Subtype") == "/Image":
-                trouvees.append((ref, _masques(ob)))
+                trouvees.setdefault(cle, (ref, _masques(ob)))
                 self._oublier(ref)
                 continue
             if cle in pile or not (ob.get("/Subtype") == "/Form" or _nombre(ob.get("/PatternType")) == 1):
@@ -844,8 +890,12 @@ class Plaquette:
             if memo not in formes:
                 formes[memo] = self._dessinees(ob, ob.get("/Resources") if propres else res, profondeur + 1,
                                                pile | {cle}, budget, formes)
-            trouvees += formes[memo]
-        return trouvees
+            budget["operations"] -= len(formes[memo])
+            if budget["operations"] < 0:
+                raise _Plafond
+            for image in formes[memo]:
+                trouvees.setdefault((image[0].idnum, image[0].generation), image)
+        return list(trouvees.values())
 
     def _images_des_pages(self) -> _Dessins:
         """Les images dessinées sur les pages, dans l'ordre des pages puis de leur flux, formes imbriquées et motifs
@@ -917,7 +967,7 @@ class Plaquette:
                 self._oublier(ref)
             if cause in AUTRES:
                 inv.ecartees[cause] += 1
-                if cause == "carte":
+                if cause == "carte" and len(inv.cartes) < CARTES_MAX:
                     inv.cartes.append(trouvee)
             elif cause in PERTES:
                 inv.perdues[cause] += 1
@@ -1286,7 +1336,7 @@ class PdfRecu:
         self.memoire = b.memoire
         f = b.fin
         inv = Inventaire([Trouvee(*x) for x in f["photos"]], Counter(f["ecartees"]), Counter(f["perdues"]),
-                         [Trouvee(*x) for x in f.get("cartes") or []])
+                         [Trouvee(*x) for x in (f.get("cartes") or [])[:CARTES_MAX]])
         if f.get("au_dela"):
             inv.perdues["au_dela"] += int(f["au_dela"])
         return inv
@@ -1443,7 +1493,7 @@ def _principal() -> None:
             inv, n = p.inventaire, int(demande["photos_max"])
             dire(fin={"photos": [[t.cle, t.largeur, t.hauteur] for t in inv.photos[:n]], "au_dela": max(0, len(inv.photos) - n),
                       "ecartees": dict(inv.ecartees), "perdues": dict(inv.perdues),
-                      "cartes": [[t.cle, t.largeur, t.hauteur] for t in inv.cartes]}, memoire=_memoire_de_pointe())
+                      "cartes": [[t.cle, t.largeur, t.hauteur] for t in inv.cartes[:CARTES_MAX]]}, memoire=_memoire_de_pointe())
             return
         for cle in demande["cles"]:
             if not CLE.fullmatch(str(cle)):

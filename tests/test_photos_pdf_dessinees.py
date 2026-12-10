@@ -12,6 +12,7 @@ import zlib
 import plaquettes
 import pytest
 from PIL import Image, ImageDraw
+from pypdf.generic import ArrayObject, NameObject, StreamObject
 from test_lot7_2 import run
 
 from packs.immobilier import photos_pdf
@@ -142,3 +143,107 @@ def test_les_cartes_traversent_le_processus_a_part():
     inv = run(photos_pdf.PdfRecu(pdf).inventorier(80))
     assert [t.cle for t in inv.photos] == _cles(o, ["p1", "p2", "p3", "p4", "p5", "palette"])
     assert [t.cle for t in inv.cartes] == [f"o{o['carte']}"] and inv.ecartees == {"partout": 1, "carte": 1}
+
+
+# Les plafonds de la lecture des pages (relecture du 10.12.2026) : un PDF reçu de n'importe qui.
+
+
+def _plaquette_jpeg(contenus: list[tuple[str, bytes]], partage: bool = False) -> tuple[bytes, int]:
+    """Une photo JPEG déclarée sur chaque page ; chaque page a pour contenu un flux (dictionnaire sans /Length, octets).
+    `partage` : toutes les pages emploient le premier flux."""
+    pdf = plaquettes.Pdf()
+    photo = pdf.jpeg(plaquettes.jpeg(plaquettes.photo(5, L, H, 0.05)), L, H)
+    flux = [pdf.ajouter(f"<< {d} /Length {len(o)} >>", o) for d, o in contenus]
+    for k in range(len(contenus)):
+        c = flux[0] if partage else flux[k]
+        pdf.pages.append(pdf.ajouter(f"<< /Type /Page /Parent PAGES /MediaBox [0 0 842 595] /Resources << /XObject << "
+                                     f"/X0 {photo} 0 R >> >> /Contents {c} 0 R >>"))
+    return pdf.octets(), photo
+
+
+def test_le_retour_a_la_ligne_compte_et_un_flux_refuse_decompte_ce_qu_il_a_lu(monkeypatch):
+    """Un flux de FLUX_MAX octets ne passe plus (son retour à la ligne compris) ; une bombe ne se décompresse que jusqu'au
+    plafond, et ce qu'elle a coûté sort du budget."""
+    monkeypatch.setattr(photos_pdf, "FLUX_MAX", 1000)
+    p = photos_pdf.Plaquette(_plaquette_jpeg([("", b"q Q\n")])[0])
+
+    def flux(octets: bytes) -> StreamObject:
+        s = StreamObject()
+        s[NameObject("/Filter")] = NameObject("/FlateDecode")
+        s._data = zlib.compress(octets)
+        return s
+
+    budget = {"octets": 10_000, "operations": 100}
+    assert len(p._flux(flux(b" " * 999), budget)) == 1000 and budget["octets"] == 10_000 - 1000
+    with pytest.raises(photos_pdf._Plafond):
+        p._flux(flux(b" " * 1000), budget)
+    budget = {"octets": 10_000_000, "operations": 100}
+    with pytest.raises(photos_pdf._Plafond):
+        p._flux(flux(b"\0" * 50_000_000), budget)
+    assert 10_000_000 - 1002 <= budget["octets"] < 10_000_000 - 999  # décompté, et jamais plus que le plafond
+    # Un tableau : le deuxième morceau ne trouve plus de place, même avec un reste nul.
+    with pytest.raises(photos_pdf._Plafond):
+        p._flux(ArrayObject([flux(b" " * 999), flux(b"\0" * 50_000_000)]), {"octets": 10_000_000, "operations": 100})
+
+
+def test_un_flux_qui_n_est_pas_en_flate_simple_ne_se_decode_pas(monkeypatch):
+    """Paramètres de décodage, filtres enchaînés : la page reprend ce qu'elle déclare, sans que pypdf décode le flux."""
+    appels = []
+    monkeypatch.setattr(photos_pdf, "decode_stream_data", lambda ob: appels.append(ob) or b"")
+    contenu = b"q 200 0 0 150 40 100 cm /X0 Do Q\n"
+    for dico, octets in (("/Filter /FlateDecode /DecodeParms << /Predictor 1 >>", zlib.compress(contenu)),
+                         ("/Filter [/FlateDecode /FlateDecode]", zlib.compress(zlib.compress(contenu))),
+                         ("/Filter /LZWDecode", b"\x80\x0b\x60\x50\x22\x0c\x0c\x85\x01")):
+        pdf, photo = _plaquette_jpeg([(dico, octets)])
+        inv = photos_pdf.Plaquette(pdf).inventaire
+        assert [t.cle for t in inv.photos] == [f"o{photo}"] and not appels, dico
+
+
+def test_un_flux_partage_par_les_pages_se_decompresse_une_fois(monkeypatch):
+    """Cinq pages emploient le même flux, au-delà du plafond : il se décompresse une fois, son refus se garde."""
+    vrai, appels = zlib.decompressobj, []
+
+    class Zlib:
+        error = zlib.error
+
+        @staticmethod
+        def decompressobj():
+            appels.append(1)
+            return vrai()
+
+    monkeypatch.setattr(photos_pdf, "zlib", Zlib)
+    monkeypatch.setattr(photos_pdf, "FLUX_MAX", 1000)
+    pdf, photo = _plaquette_jpeg([("/Filter /FlateDecode", zlib.compress(b"\0" * 5_000_000))] * 5, partage=True)
+    inv = photos_pdf.Plaquette(pdf).inventaire
+    assert [t.cle for t in inv.photos] == [f"o{photo}"] and len(appels) == 1
+
+
+def test_une_pile_de_formes_reste_bornee():
+    """Dix formes par niveau, chacune dessinant les dix du niveau suivant, sur huit niveaux : cent millions d'entrées
+    (800 Mo de liste) avant la relecture du 10.12.2026, pour un PDF de 60 Ko. Une photo au fond : une seule entrée."""
+    import time
+
+    pdf = plaquettes.Pdf()
+    photo = pdf.jpeg(plaquettes.jpeg(plaquettes.photo(6, L, H, 0.05)), L, H)
+    niveau = [photo]
+    for _ in range(8):
+        niveau = [pdf.forme(niveau) for _ in range(10)]
+    pdf.page(niveau)
+    octets = pdf.octets()
+    debut = time.monotonic()
+    p = photos_pdf.Plaquette(octets)
+    page = p._r.pages[0]
+    budget = {"octets": photos_pdf.FLUX_TOTAL_MAX, "operations": photos_pdf.OPERATIONS_MAX}
+    trouvees = p._dessinees(page.get("/Contents"), page.get("/Resources"), 0, frozenset(), budget, {})
+    assert [r.idnum for r, _ in trouvees] == [photo] and time.monotonic() - debut < 5
+    assert photos_pdf.OPERATIONS_MAX - budget["operations"] < 2000  # 81 flux de 10 opérations, 81 listes d'une entrée
+    assert [t.cle for t in p.inventaire.photos] == [f"o{photo}"]
+
+
+def test_les_cartes_nommees_sont_plafonnees(monkeypatch):
+    monkeypatch.setattr(photos_pdf, "CARTES_MAX", 2)
+    pdf = plaquettes.Pdf()
+    cartes = [pdf.image(*_carte()) for _ in range(4)]
+    pdf.page(cartes)
+    inv = photos_pdf.Plaquette(pdf.octets()).inventaire
+    assert inv.ecartees["carte"] == 4 and [t.cle for t in inv.cartes] == [f"o{c}" for c in cartes[:2]]
