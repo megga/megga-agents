@@ -900,6 +900,7 @@ def outils(s: Services) -> list:
                 except Exception as e:
                     avis.append(f"La plaquette n'a pas pu être lue ({str(e)[:120]}) : les textes viennent sans elle.")
                 if plaquette.endswith(FIN_COUPEE):
+                    plaquette = plaquette[: -len(FIN_COUPEE)]  # la marque s'adresse au modèle de la conversation, pas aux sources
                     avis.append("La plaquette est longue, sa fin n'a pas été lue : vérifie les conditions avec lui.")
             autres = {"Texte du PDF reçu": plaquette} if plaquette.strip() else {}
             if dictes:
@@ -919,8 +920,10 @@ def outils(s: Services) -> list:
                 ecrits = {k: redige[k] for k in garde.CHAMPS if not champs.get(k)}
                 vu = redige.get("vu_sur_photos")
                 champs.setdefault("adresse_en", redige.get("adresse_en") or champs["adresse"])
-            nouveau = await faits_mod.controler(s.redactrice, {**passes, **ecrits}, faits_mod.sources_en_texte(
-                {**faits, "prix": champs.get("prix")}, champs.get("notes", ""), autres), vu)
+            relus = {**passes, **ecrits}
+            nouveau = await faits_mod.controler(s.redactrice, relus, faits_mod.sources_en_texte(
+                {**faits, "prix": champs.get("prix")}, champs.get("notes", ""), autres), vu,
+                fixes={k: champs[k] for k in garde.CHAMPS if k not in relus and champs.get(k)})
             nouveau.avis = avis + nouveau.avis
             champs.update(nouveau.textes)
             controle = controle.avec(nouveau)

@@ -219,10 +219,12 @@ def _ranger(t: str) -> str:
     return t.strip()
 
 
-def appliquer(textes: dict, ecarts: list[dict]) -> Controle:
+def appliquer(textes: dict, ecarts: list[dict], fixes: dict | None = None) -> Controle:
     """Les écarts de la relecture, appliqués là où leur extrait se trouve mot pour mot ; signalés sinon. Un écart « sans
     source » ne s'applique que s'il retire des mots, sans en ajouter. Si un retrait change la forme d'une description dans
-    une langue et pas dans l'autre, rien n'est corrigé : tout est signalé."""
+    une langue et pas dans l'autre, rien n'est corrigé : tout est signalé. `fixes` : les textes du même bien qui ne se
+    relisent pas (dictés par le courtier), dont la forme compte aussi (une description française dictée, l'anglaise écrite
+    par le modèle)."""
     sortie = dict(textes)
     c = Controle(textes=sortie, champs=list(dict.fromkeys(_base(k) for k in textes)))
     corriges: dict[str, list[tuple[str, int | None]]] = {}  # champ : (extrait, rang de sa phrase), pour l'autre langue
@@ -245,8 +247,11 @@ def appliquer(textes: dict, ecarts: list[dict]) -> Controle:
         if champ.endswith("_en") and _base(champ) in textes:
             continue  # dit une fois au courtier, en français
         c.noter("reserve" if repris else "reduit" if remplacement else "retire", champ, extrait, remplacement)
-    if "description" in sortie and "description_en" in sortie and (
-            garde.forme(garde.blocs(sortie["description"])) != garde.forme(garde.blocs(sortie["description_en"]))):
+    def meme_forme(t: dict) -> bool:
+        return garde.forme(garde.blocs(t["description"])) == garde.forme(garde.blocs(t["description_en"]))
+
+    avant, apres = {**(fixes or {}), **textes}, {**(fixes or {}), **sortie}
+    if "description" in apres and "description_en" in apres and meme_forme(avant) and not meme_forme(apres):
         tout = Controle(textes=dict(textes), champs=c.champs)
         for x in c.constats:
             tout.noter("verifier", x["champ"], x["avant"])
@@ -264,7 +269,7 @@ def appliquer(textes: dict, ecarts: list[dict]) -> Controle:
     return c
 
 
-async def controler(redactrice, textes: dict, sources: str, photos: list[str] | None = None) -> Controle:
+async def controler(redactrice, textes: dict, sources: str, photos: list[str] | None = None, fixes: dict | None = None) -> Controle:
     """Les deux contrôles (voir le haut du fichier) des `textes` qui n'ont pas été dictés mot pour mot par le courtier :
     écrits par la rédaction, ou par le modèle de la conversation (après un échec de la rédaction, ou sans elle). Le
     contrôle des nombres se fait toujours ; la relecture, si `redactrice` sait relire, sinon elle compte comme non faite."""
@@ -279,7 +284,7 @@ async def controler(redactrice, textes: dict, sources: str, photos: list[str] | 
         except Exception as e:
             logging.getLogger("megga").warning("relecture des faits impossible : %s", str(e)[:200])
             relu = False
-    c = appliquer(textes, ecarts or [])
+    c = appliquer(textes, ecarts or [], fixes)
     c.relu = relu
     for champ, t in c.textes.items():
         for n in nombres_sans_source({champ: t}, sources):

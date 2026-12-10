@@ -364,3 +364,18 @@ def test_texte_bien_passe_par_la_garde(monde):
     redactrice.ecrire_libre = ecrire_libre
     with pytest.raises(ValueError, match="Le texte nomme"):
         run(o["texte_bien"]("post Instagram", Tour(GREG, "t1"), slug="cologny-villa-lac"))
+
+
+def test_un_retrait_dans_la_seule_version_anglaise_ne_casse_pas_sa_forme():
+    """La description française dictée ne se relit pas ; l'anglaise, écrite par le modèle, si. Un retrait qui y ôterait un
+    paragraphe la rendrait d'une autre forme que la française : rien n'est corrigé, tout est signalé."""
+    fr = "Un attique lumineux.\n\nUne terrasse au sud.\n\nUn galetas complète le bien."
+    en = "A bright penthouse.\n\nA gym on the ground floor.\n\nA storage attic completes the property."
+    c = faits.appliquer({"description_en": en}, [{"champ": "description_en", "probleme": "sans source",
+                                                  "extrait": "A gym on the ground floor.", "remplacement": ""}],
+                        fixes={"description": fr})
+    assert c.textes["description_en"] == en
+    assert c.a_verifier == ["A gym on the ground floor."]
+    # Sans la française, le même retrait s'applique (une fiche d'une seule langue).
+    assert "gym" not in faits.appliquer({"description_en": en}, [{"champ": "description_en", "probleme": "sans source",
+                                                                  "extrait": "A gym on the ground floor.", "remplacement": ""}]).textes["description_en"]
