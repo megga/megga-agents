@@ -277,12 +277,15 @@ function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; 
  * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
  *
  * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
- * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). La planche et globals.css disent
- * donc la même chose, l'anneau d'encre plus le fond au focus ; la console va un pas plus loin que la toile, `html.souris`
- * (globals.css) retirant l'anneau après un clic de souris, ce qu'`app.css` ne fait pas. Un seul écart voulu, alors : le prénom
- * s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi) : la planche le laisse passer dessous, où un clic sur ce qui
- * ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont l'exacte largeur du recouvrement,
- * la même à toute largeur de barre (le disque est à 41 px du bord droit, le prénom s'arrête à 48).
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
+ * focus sont donc la planche autant que globals.css.
+ *
+ * Deux écarts voulus. Le prénom s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi), là où la planche le laisse
+ * passer dessous : un clic sur ce qui ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont
+ * l'exacte largeur du recouvrement, la même à toute largeur de barre (le disque est à 41 px du bord droit, le prénom
+ * s'arrête à 48). Et le `blur()` que le script de la planche fait au clic de souris, en épargnant le clavier
+ * (`e.detail !== 0`), n'est pas repris : il perdrait la place du focus pour qui clique puis tabule, et `html.souris`
+ * (globals.css) retire déjà l'anneau après un clic.
  */
 function BoutonTheme() {
   const sombre = useSombreEffectif();

@@ -59,9 +59,6 @@ const CLE_THEME_COMPTE = "clone-theme-compte";
 /** Un délai qui coupe la requête, là où le navigateur sait en faire un (tous les courants) ; ailleurs elle part sans. */
 const delai = (ms: number) => (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(ms) : undefined);
 
-/** Une attente qui s'arrête d'elle-même, pour borner la file même là où la requête ne se coupe pas. */
-const apres = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
-
 const DELAI_MS = 20_000;
 
 /**
@@ -73,7 +70,6 @@ async function direAuCompte(t: Theme): Promise<boolean> {
     method: "POST",
     headers: { "content-type": "application/json", ...enteteCompte() },
     body: JSON.stringify({ theme: t }),
-    // Sans délai, une requête qui ne revient jamais retiendrait indéfiniment celles d'après (la file, plus bas).
     signal: delai(DELAI_MS),
   }).catch(() => null);
   return !!r?.ok;
@@ -98,41 +94,55 @@ export function useSombreEffectif(): boolean {
 }
 
 /**
- * Un envoi au compte à la fois, et seul le dernier thème voulu part : le raccourci de la barre rend deux bascules faciles,
- * et deux POST partis ensemble peuvent être traités en désordre, laissant le compte (donc les e-mails) sur l'autre thème que
- * l'appareil. Les thèmes traversés en route n'intéressent personne, donc ils ne sont pas envoyés. Comme avant, une panne
- * laisse le choix de l'appareil tel quel et le compte garde le précédent, sans reprise ni trace, comme avant. L'attente est
- * bornée des deux côtés : la requête se coupe là où le navigateur sait le faire, et la file ne l'attend de toute façon pas
- * plus longtemps, pour que le thème suivant puisse partir. Là où la requête ne se coupe pas, celle qu'on cesse d'attendre
- * peut encore atterrir en retard : c'est le seul cas où l'ordre n'est plus garanti, et il vaut mieux que la file bloquée.
- * Reste une limite, la même qu'avant : deux onglets du même compte peuvent se croiser.
+ * Un envoi borné : ni un rejet, ni une requête qui s'éternise là où elle ne se coupe pas, n'arrête la file. Celle qu'on
+ * cesse d'attendre peut encore atterrir en retard : c'est le seul cas où l'ordre n'est plus garanti, et il vaut mieux
+ * qu'une file prise pour toujours.
  */
-let envoiEnCours = false;
+async function envoyer(t: Theme): Promise<boolean> {
+  let minuteur: ReturnType<typeof setTimeout> | undefined;
+  const borne = new Promise<boolean>((ok) => {
+    minuteur = setTimeout(() => ok(false), DELAI_MS);
+  });
+  try {
+    return await Promise.race([direAuCompte(t).catch(() => false), borne]);
+  } finally {
+    clearTimeout(minuteur);
+  }
+}
+
+/**
+ * Un seul envoi au compte à la fois, quel qu'en soit le chemin : la bascule de la barre et la reprise d'ouverture ne se
+ * croisent pas, donc le compte, et avec lui les e-mails, finit sur le dernier thème posé. Chaque maillon étant borné, la
+ * file ne peut pas rester prise. Reste une limite, la même qu'avant : deux onglets du même compte peuvent se croiser.
+ */
+let file: Promise<unknown> = Promise.resolve();
+function enFile<T>(f: () => Promise<T>): Promise<T> {
+  const suite = file.then(f);
+  file = suite.then(
+    () => undefined,
+    () => undefined,
+  );
+  return suite;
+}
+
+/** Le dernier thème voulu : le raccourci de la barre rend les bascules faciles, et ceux traversés en route n'intéressent personne. */
 let voulu: Theme | null = null;
 /** Le titulaire a posé un thème dans cet onglet : la reprise d'ouverture n'a plus rien à dire, le compte a plus récent. */
 let basculeFaite = false;
-async function direAuCompteSansSeDoubler(t: Theme): Promise<void> {
-  voulu = t;
-  if (envoiEnCours) return;
-  envoiEnCours = true;
-  try {
-    while (voulu !== null) {
-      const v = voulu;
-      voulu = null;
-      // Ni un rejet ni une requête qui s'éternise n'arrête la file : le thème suivant partira quand même.
-      await Promise.race([direAuCompte(v).catch(() => false), apres(DELAI_MS)]);
-    }
-  } finally {
-    envoiEnCours = false;
-  }
-}
 
 /** Le thème : clair par défaut (Julien, 29.11.2026), sombre Graphite, ou celui de l'appareil. */
 export function changerTheme(t: Theme) {
   basculeFaite = true;
   ecrire("clone-theme", t);
   document.documentElement.setAttribute("data-theme-clone", t);
-  void direAuCompteSansSeDoubler(t);
+  voulu = t;
+  void enFile(async () => {
+    // Une bascule plus récente est déjà en file : celle-ci n'a plus rien à dire.
+    if (voulu === null) return;
+    const v = voulu;
+    voulu = null;
+    await envoyer(v);
+  }).catch(() => undefined);
 }
 
 /**
@@ -152,7 +162,7 @@ export async function reprendreThemeAuCompte(utilisateur: string): Promise<void>
   const compte = ((await r.json().catch(() => null)) as { theme?: unknown } | null)?.theme;
   // Une bascule arrivée pendant la lecture a déjà dit plus récent : la reprise se tait plutôt que d'écraser.
   if (basculeFaite) return;
-  if (compte !== local && !(await direAuCompte(local))) return;
+  if (compte !== local && !(await enFile(() => envoyer(local)))) return;
   ecrireDiscret(CLE_THEME_COMPTE, utilisateur);
 }
 
