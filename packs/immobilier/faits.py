@@ -56,6 +56,10 @@ def nombres_sans_source(textes: dict, sources: str) -> list[str]:
     for t in textes.values():
         for m in _NOMBRE.finditer(str(t or "")):
             brut = m.group(0).strip()
+            # « 3 200 m² » se lit 3200 ou « 3 » puis « 200 » : connu si chaque nombre séparé par une espace l'est.
+            parts = brut.split(" ")
+            if len(parts) > 1 and all(formes(x) & connus for x in parts):
+                continue
             if not (formes(brut) & connus) and brut not in vus:
                 vus.append(brut)
     return vus

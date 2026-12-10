@@ -927,6 +927,16 @@ def outils(s: Services) -> list:
             nouveau.avis = avis + nouveau.avis
             champs.update(nouveau.textes)
             controle = controle.avec(nouveau)
+        # Un chiffre corrigé sans réécrire les textes : ceux qui disent encore l'ancien se signalent (relecture du 10.12.2026).
+        for k, nom in (("surface", "la surface"), ("terrain", "le terrain"), ("pieces", "les pièces"), ("chambres", "les chambres"),
+                       ("sdb", "les salles de bains"), ("parkings", "les places de parc")):
+            ancien = avant.get(k)
+            if k not in nouveaux or ancien in (None, "") or str(ancien) == str(nouveaux[k]):
+                continue
+            for champ in garde.CHAMPS:
+                if faits_mod.formes(str(ancien)) & faits_mod.nombres(champs.get(champ) or ""):
+                    controle.champs = list(dict.fromkeys([*controle.champs, champ.removesuffix("_en")]))
+                    controle.noter("verifier", champ, f"{champ} dit encore {ancien} pour {nom}, corrigé en {nouveaux[k]}")
         if controle.champs:
             champs["controle"] = controle.garder()
         champs.setdefault("adresse_en", champs["adresse"].replace("Genève", "Geneva"))

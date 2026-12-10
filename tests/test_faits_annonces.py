@@ -379,3 +379,23 @@ def test_un_retrait_dans_la_seule_version_anglaise_ne_casse_pas_sa_forme():
     # Sans la française, le même retrait s'applique (une fiche d'une seule langue).
     assert "gym" not in faits.appliquer({"description_en": en}, [{"champ": "description_en", "probleme": "sans source",
                                                                   "extrait": "A gym on the ground floor.", "remplacement": ""}]).textes["description_en"]
+
+
+def test_deux_nombres_separes_par_une_espace_ne_font_pas_une_fausse_alerte():
+    sources = "3 chambres, 200 m² habitables, terrain 2100 m²"
+    assert faits.nombres_sans_source({"d": "Ses 3 200 m² habitables"}, sources) == []
+    assert faits.nombres_sans_source({"d": "Un terrain de 2 100 m²"}, sources) == []
+    assert faits.nombres_sans_source({"d": "Un prix de 3 200 000"}, sources) == ["3 200 000"]
+
+
+def test_un_chiffre_corrige_sans_reecrire_les_textes_se_signale(monde):
+    o, _, medias, _, _ = monde
+    medias.noter(GREG, "image", "IMG1", "image/jpeg")
+    textes = {"titre": "Attique de 165 m² à Pully", "titre_en": "165 m² penthouse in Pully", "accroche": "Un attique lumineux.",
+              "accroche_en": "A bright penthouse.", "description": "Un attique de 165 m².", "description_en": "A 165 m² penthouse."}
+    run(o["preparer_annonce"](Tour(GREG, "t1"), commune="Genève", categorie="Attique", transaction="vente", adresse="1009 Pully",
+                              quartier="Pully", prix={"montant": 3480000, "devise": "CHF"}, surface=165, medias=[1],
+                              notes="Dicté : " + " ".join(textes.values()), **textes))
+    b = run(o["preparer_annonce"](Tour(GREG, "t2"), surface=175))
+    assert "titre dit encore 165 pour la surface, corrigé en 175" in b and "description_en dit encore 165" in b
+    assert "accroche dit encore" not in b
