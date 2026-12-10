@@ -216,7 +216,7 @@ Faite par la session du lot 4, à la demande de Julien : quatre relectures indé
 
 | Constat | Fait |
 |---|---|
-| **Hors de la PR : la console en ligne venait encore de `megga/console-vitesse`** | vérifié : les PR 294, 298, 300 et 304 n'étaient pas dans `main` (55 fichiers de `console/`). Fait par la PR 306 (`7b8c49ac`, le 01.12.2026, sur le go de Julien), avec une correction de l'outil de migration (la colonne `session.courrielLe` de la PR 298 dans sa liste fermée) ; cette branche l'a reprise (`201e07db`), sans conflit. Reste la décision 0 bis ci-dessous |
+| **Hors de la PR : la console en ligne venait encore de `megga/console-vitesse`** | vérifié : les PR 294, 298, 300 et 304 n'étaient pas dans `main` (55 fichiers de `console/`). Fait par la PR 306 (`7b8c49ac`, le 01.12.2026, sur le go de Julien), avec une correction de l'outil de migration (la colonne `session.courrielLe` de la PR 298 dans sa liste fermée) ; cette branche l'a reprise (`201e07db`), sans conflit. La décision 0 bis ci-dessous : faite le 01.12.2026 (PR 309 et 310) |
 | 1. Un SIGTERM avant que Next écoute était avalé (`destroy()` à 60 s, sans dernière recopie) | corrigé : sans autre écouteur de SIGTERM (Next ne pose le sien qu'à l'écoute), la sortie tout de suite, en 0 ; essai qui envoie SIGTERM pendant un démarrage de 30 s : sortie en moins d'une seconde |
 | 2. `max_instances: 1` | 2, comme l'atelier (le changement d'image bloqué et 1101 avec une seule place) ; l'essai de la configuration suit |
 | 3. La veille ne revérifiait jamais une console démarrée | corrigé : un relevé raté, ou l'amorce qui répond à la place de la console, la fait revérifier tout de suite ; un conteneur relancé avec le même bail est arrêté pour un bail neuf (essai) |
@@ -237,7 +237,7 @@ Faite par la session du lot 4, à la demande de Julien : quatre relectures indé
 ## 8. Ce que Julien doit décider
 
 0. **`megga/console-vitesse` dans `main` d'abord** : **fait le 01.12.2026** par la PR 306 (`7b8c49ac`) ; `main` porte toute la production, et cette branche l'a reprise.
-0 bis. **Le flux de déploiement accepte encore `megga/console-vitesse`** (`deployer-console.yml`), où la PR 271 est encore ouverte : un déploiement depuis elle reprendrait un état plus ancien que `main`. La retirer du flux, une fois la PR 271 passée par `main` ?
+0 bis. **Retirer `megga/console-vitesse` du flux de déploiement** (`deployer-console.yml`) : **fait le 01.12.2026**, à la demande de Julien, après le premier déploiement depuis `main` : la PR 309 (le flux de `main`) et la PR 310 (celui de la branche, coupé) ; la PR 271 vise `main`.
 1. **Le changement de `porte/src/recopie.js`** (une liste fermée de tables, sans effet sur la porte, ses essais inchangés et verts, la porte pas redéployée), comme D8 pour le lot 1. **Accordé par Julien le 30.11.2026** (« Oui, accordé ») ; la porte n'a pas à être redéployée.
 1 bis. **Le second changement de `porte/src/recopie.js`** (point 8 de la relecture : les empreintes de Neon de la copie gardées après la bascule et rendues au retour, remplacées par celles d'après l'écriture quand un retour a écrit puis échoué), transmis à ce lot avec ton accord sur la relecture ; sans effet sur la porte aujourd'hui, ses essais inchangés et verts. **Confirmé par Julien le 30.11.2026** (« Oui, confirmé ») ; la porte n'a pas à être redéployée.
 2. **`ADMIN_TOKEN` de la console** : une valeur à part de celle de la porte (recommandé).

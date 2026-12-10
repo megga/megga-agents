@@ -2,8 +2,8 @@ name: déployer la console
 
 # La console de MEGGA (console.megga.ai), construite et déployée ici plutôt que depuis le Mac : sur un Mac Apple,
 # Docker imite le processeur des serveurs (amd64) et la compilation de Next.js y plante par intermittence
-# (erreur de segmentation, 20.11.2026). Seulement à la main, depuis la branche de la console, et seulement si
-# l'on écrit « Fusionne et déploie ».
+# (erreur de segmentation, 20.11.2026). Seulement à la main, depuis main, et seulement si l'on écrit
+# « Fusionne et déploie ».
 # Le conteneur, chaque fois (phase 6, lot 3 ; R65, question 20 du plan de la base ; le même choix que le flux « déployer ») :
 # - « garder » déploie le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché ; wrangler
 #   reprend telle quelle la configuration du conteneur en service, sans la comparer à wrangler.jsonc. Un changement de ce
@@ -33,9 +33,9 @@ permissions:
 
 jobs:
   deployer:
-    # Depuis main (décision D1 du 30.11.2026, docs/base-cloudflare/phase-6.md) ; megga/console-vitesse reste acceptée le temps
-    # que ses dernières PR rejoignent main.
-    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/megga/console-vitesse') }}
+    # Depuis main seulement (décision D1 du 30.11.2026, phase 6 de la base). megga/console-vitesse n'est plus acceptée
+    # depuis le premier déploiement depuis main (01.12.2026) : la déployer ramènerait la production en arrière.
+    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     defaults:
       run:
