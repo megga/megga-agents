@@ -56,6 +56,15 @@ from pypdf.filters import decode_stream_data
 from pypdf.generic import (ArrayObject, ContentStream, DictionaryObject, IndirectObject, NameObject, NullObject,
                            NumberObject, StreamObject)
 
+if __package__:
+    from . import isolement
+else:  # le processus à part : python -I n'a pas son dossier dans le chemin des modules, isolement.py se charge à côté
+    import importlib.util
+
+    _spec = importlib.util.spec_from_file_location("isolement", Path(__file__).with_name("isolement.py"))
+    isolement = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(isolement)
+
 logging.getLogger("pypdf").setLevel(logging.ERROR)  # un PDF un peu abîmé n'emplit pas le journal
 journal = logging.getLogger("megga")
 
@@ -65,6 +74,8 @@ class Refus(ValueError):
 
 
 ABIME = "ce PDF ne s'ouvre pas : il est peut-être abîmé"
+# Le processus à part n'a pas pu se fermer (isolement.py) : il ne traite rien.
+NON_ISOLE = "ce PDF n'a pas pu être traité en sécurité"
 MOT_DE_PASSE = "ce PDF demande un mot de passe pour s'ouvrir : demande-le au courtier, ou le PDF sans mot de passe"
 # Ce qui n'est pas une photo : une petite image (logo, icône, pictogramme, filet). Un panorama ou une photo en gris
 # reste une photo (relecture du 06.12.2026). Une plaquette exportée « pour le web » descend ses photos vers 600 pixels.
@@ -1169,6 +1180,7 @@ class Bilan:
     fin: dict | None = None
     causes: dict = field(default_factory=dict)
     memoire: int = 0
+    isolement: list = field(default_factory=list)  # les couches qui ont fermé le processus (isolement.isoler)
 
 
 @dataclass
@@ -1234,6 +1246,7 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
     debut = time.monotonic()
     fin = debut + reste
     p = None
+    _proteger_agent()
     try:
         # -I : ni variables PYTHON*, ni dossier courant dans le chemin des modules.
         p = await asyncio.create_subprocess_exec(sys.executable, "-I", str(Path(__file__).resolve()), stdin=asyncio.subprocess.PIPE,
@@ -1271,6 +1284,8 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
                 elif "fin" in message:
                     if isinstance(message["fin"], dict):
                         bilan.fin, bilan.memoire = message["fin"], _entier(message.get("memoire"))
+                        couches = message.get("isolement")
+                        bilan.isolement = [c for c in couches if isinstance(c, str)][:4] if isinstance(couches, list) else []
                 elif "erreur" in message:
                     erreur = " ".join(str(message["erreur"]).split())[:300]
             await asyncio.wait_for(p.wait(), max(0.1, min(DELAI, fin - time.monotonic())))
@@ -1282,6 +1297,8 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
                 await p.wait()
     finally:
         verrou.release()
+    if bilan.fin is not None and not _isole(bilan.isolement):
+        bilan.fin, erreur = None, NON_ISOLE
     sigxcpu = getattr(signal, "SIGXCPU", None)
     echeance = bilan.fin is None and (time.monotonic() >= fin or (sigxcpu is not None and p.returncode == -sigxcpu))
     return Passage(bilan, erreur, en_cours, p.returncode, echeance, duree=time.monotonic() - debut)
@@ -1313,7 +1330,7 @@ async def _travail(demande: dict, cles: list[str] | None = None, echec: str = "c
         if p.erreur:
             raise ValueError(p.erreur)
         if p.bilan.fin is not None:
-            total.fin = p.bilan.fin
+            total.fin, total.isolement = p.bilan.fin, p.bilan.isolement
             return total
         restantes = [c for c in restantes if c not in total.causes]
         if p.echeance or reste <= 0:
@@ -1452,14 +1469,49 @@ class PdfRecu:
         return o
 
 
+_AGENT_PROTEGE = False
+_SANS_LANDLOCK_DIT = False
+
+
+def _proteger_agent() -> None:
+    """Une fois par processus de l'agent, avant le premier processus à part : non « dumpable » (noyau/processus.py ;
+    déjà fait au démarrage du noyau, refait ici pour l'atelier et les essais qui lancent le processus sans lui)."""
+    global _AGENT_PROTEGE
+    if not _AGENT_PROTEGE:
+        _AGENT_PROTEGE = True
+        from noyau.processus import non_dumpable
+
+        non_dumpable()
+
+
+def _isole(couches: list) -> bool:
+    """Sous Linux, un passage qui n'a pas dit s'être fermé par seccomp ne compte pas ; sans Landlock (un noyau plus
+    ancien que 5.13), le journal le dit une fois."""
+    global _SANS_LANDLOCK_DIT
+    if not sys.platform.startswith("linux"):
+        return True
+    if "seccomp" not in couches:
+        journal.error("PDF reçu : le processus à part n'a pas dit s'être isolé (%s)", couches)
+        return False
+    if not any(c.startswith("landlock") for c in couches) and not _SANS_LANDLOCK_DIT:
+        _SANS_LANDLOCK_DIT = True
+        journal.warning("PDF reçu : noyau sans Landlock, le processus à part n'est fermé que par seccomp")
+    return True
+
+
+# /proc/self/status, ouvert avant l'isolement : Landlock ferme ensuite /proc au processus à part.
+_STATUT = None
+
+
 def _memoire_de_pointe() -> int:
     import resource
 
     # Sous Linux, ru_maxrss garde le pic du processus qui l'a lancé (exec ne le remet pas à zéro) : VmHWM ne compte que
     # celui-ci.
     try:
-        with open("/proc/self/status") as f:
-            for ligne in f:
+        if _STATUT is not None:
+            _STATUT.seek(0)
+            for ligne in _STATUT.read().splitlines():
                 if ligne.startswith("VmHWM:"):
                     return int(ligne.split()[1]) * 1024
     except (OSError, ValueError, IndexError):
@@ -1504,16 +1556,29 @@ def _ecrire(fichier: Path, octets: bytes) -> None:
 
 def _principal() -> None:
     """Le processus à part : une demande JSON sur l'entrée, des lignes JSON en sortie, les images dans le dossier."""
+    global _STATUT
     _limiter()
     warnings.simplefilter("error", Image.DecompressionBombWarning)
+    couches: list[str] = []
 
     def dire(**k) -> None:
+        if "fin" in k:
+            k["isolement"] = couches
         sys.stdout.write(json.dumps(k) + "\n")
         sys.stdout.flush()
 
     try:
         demande = json.loads(sys.stdin.readline())
         dossier = Path(demande["dossier"])
+        try:
+            _STATUT = open("/proc/self/status")  # noqa: SIM115 - gardé ouvert jusqu'à la fin du processus
+        except OSError:
+            _STATUT = None
+        try:
+            couches = isolement.isoler(dossier)
+        except (isolement.Impossible, OSError, AttributeError):
+            dire(erreur=NON_ISOLE)
+            return
         chemin, tache = dossier / "recu.pdf", demande["tache"]
         # L'échéance que l'agent a donnée, moins de quoi lui répondre : au-delà, plus aucune image ne commence.
         fin = time.monotonic() + float(demande.get("echeance", ECHEANCE)) - 2
