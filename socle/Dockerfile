@@ -19,8 +19,10 @@ LABEL org.opencontainers.image.title="megga-agents" \
       org.opencontainers.image.revision="${MEGGA_REVISION}" \
       org.opencontainers.image.source="https://github.com/megga/megga-agents"
 
+# PYTHONNOUSERSITE : un .pth posé dans ~/.local par un processus compromis ne s'exécute dans aucun Python de l'image.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PYTHONNOUSERSITE=1 \
     AGNO_TELEMETRY=false \
     MEGGA_REVISION=${MEGGA_REVISION} \
     PORT=8080
@@ -31,7 +33,10 @@ WORKDIR /app
 # la capture des opérations et l'aller et retour de l'intégration continue d'abord (tests/test_amorce.py).
 ADD --checksum=sha256:d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea \
     https://github.com/benbjohnson/litestream/releases/download/v0.5.18/litestream-0.5.18-linux-x86_64.tar.gz /tmp/litestream.tar.gz
+# Exécutable sans être lisible par l'utilisateur agent (root, 0711) : le noyau Linux rend alors Litestream non
+# « dumpable » (would_dump, fs/exec.c), et un autre processus de l'agent ne lit plus son environnement (/proc/<pid>/environ).
 RUN tar -xzf /tmp/litestream.tar.gz -C /usr/local/bin litestream && rm /tmp/litestream.tar.gz \
+    && chown root:root /usr/local/bin/litestream && chmod 0711 /usr/local/bin/litestream \
     && test "$(litestream version)" = "0.5.18"
 COPY --from=fiche /usr/local/bin/node /usr/local/bin/node
 COPY --from=fiche /fiche ./fiche
