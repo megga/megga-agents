@@ -7,6 +7,7 @@ import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
 import { vectoriser } from "./sens";
 import { arrete } from "./abonnement";
+import * as veille from "./veille";
 
 const LOT_INGESTION = 20;
 
@@ -15,8 +16,15 @@ export async function pointDuJour(m: Magasin): Promise<void> {
   const depuis = Date.now() - 24 * 3600_000;
   const faits = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('fait','valide','valide_lot','retouche') AND le >= ?", depuis);
   const attente = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now());
-  const nonLus = m.compte("SELECT COUNT(*) AS n FROM mails WHERE sens = 'recu' AND lu = 0 AND archive = 0 AND source IS NULL");
-  let texte = `Bonjour ${await m.prenom()} ! Depuis hier, j'ai mené ${faits} action${faits > 1 ? "s" : ""}. ${attente} attend${attente > 1 ? "ent" : ""} votre accord, et vous avez ${nonLus} mail${nonLus > 1 ? "s" : ""} non lu${nonLus > 1 ? "s" : ""}.`;
+  // Les non-lus de la vraie boîte (lot 7) : chez Google ou Microsoft, par le relais ; sans vraie boîte, la boîte d'exemple.
+  // Illisibles (relais en panne, boîte à rebrancher) : la phrase sur les mails est omise.
+  const nonLus = await veille.nonLus(m);
+  const debut = `Bonjour ${await m.prenom()} ! Depuis hier, j'ai mené ${faits} action${faits > 1 ? "s" : ""}. ${attente} attend${attente > 1 ? "ent" : ""} votre accord`;
+  let texte =
+    nonLus === null
+      ? // TEXTE PROVISOIRE (lot 7), à valider par Julien : le point du jour sans la phrase sur les mails.
+        `${debut}.`
+      : `${debut}, et vous avez ${nonLus} mail${nonLus > 1 ? "s" : ""} non lu${nonLus > 1 ? "s" : ""}.`;
   // Les questions de la consolidation, trois au plus, annoncées une fois (leur texte reste dans les questions, qui
   // s'effacent avec leur source).
   const questions = m.sql<{ id: number }>("SELECT id FROM questions WHERE etat = 'nouvelle' ORDER BY id LIMIT 3");

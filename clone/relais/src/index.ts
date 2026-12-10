@@ -12,11 +12,18 @@ import * as mcp from "./mcp";
 import * as oauth from "./oauth-outils";
 import * as composio from "./composio";
 import * as ms from "./microsoft";
+import * as push from "./push-google";
+import * as veille from "./veille";
 import * as applications from "./applications";
 import type { Cle } from "../../commun/applications";
 import type { ConfigOAuth } from "../../commun/tiers";
 
-export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils, composio.EnvComposio, applications.EnvApplications {
+export interface EnvRelais
+  extends ms.EnvMicrosoft,
+    oauth.EnvOutils,
+    composio.EnvComposio,
+    push.EnvPush,
+    applications.EnvApplications {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** L'adresse où Google ramène le titulaire : la console (app.megga.ai), qui remet le code à la porte. */
@@ -535,6 +542,41 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   }
   appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string }) {
     return composio.appelerComposio(this.env, d);
+  }
+
+  // La veille de la boîte (lot 7) : veille.ts ; le jeton des messages poussés par Pub/Sub : push-google.ts.
+  veillerGmail(d: { acces: string; sujet: string }) {
+    return veille.veillerGmail(this.env, d);
+  }
+  cesserGmail(d: { acces: string }) {
+    return veille.cesserGmail(this.env, d);
+  }
+  curseurGmail(d: { acces: string }) {
+    return veille.curseurGmail(this.env, d);
+  }
+  arrivesGmail(d: { acces: string; curseur: string }) {
+    return veille.arrivesGmail(this.env, d);
+  }
+  nonLusGmail(d: { acces: string }) {
+    return veille.nonLusGmail(this.env, d);
+  }
+  veillerOutlook(d: { acces: string; url: string; etat: string; expire: number }) {
+    return veille.veillerOutlook(this.env, d);
+  }
+  prolongerOutlook(d: { acces: string; abonnement: string; expire: number }) {
+    return veille.prolongerOutlook(this.env, d);
+  }
+  cesserOutlook(d: { acces: string; abonnement: string }) {
+    return veille.cesserOutlook(this.env, d);
+  }
+  arrivesOutlook(d: { acces: string; depuis: number }) {
+    return veille.arrivesOutlook(this.env, d);
+  }
+  nonLusOutlook(d: { acces: string }) {
+    return veille.nonLusOutlook(this.env, d);
+  }
+  verifierPushGoogle(d: { jeton: string; audience: string; compte: string }) {
+    return push.verifierPushGoogle(this.env, d);
   }
 
   // Les applications à clé (sous-lot 26.4) : applications.ts.

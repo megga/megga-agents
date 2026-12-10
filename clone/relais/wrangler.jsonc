@@ -27,6 +27,8 @@
     // La lecture des mails et de l'agenda (lot C3.1).
     "GOOGLE_GMAIL_URL": "https://gmail.googleapis.com",
     "GOOGLE_AGENDA_URL": "https://www.googleapis.com",
+    // Les clés publiques de Google, qui signent le jeton des messages poussés par Pub/Sub (lot 7, la veille de Gmail).
+    "GOOGLE_CLES_URL": "https://www.googleapis.com/oauth2/v3/certs",
     // Microsoft (lot C4.5) : Outlook et son agenda, par Microsoft Graph ; le locataire « common » (comptes d'entreprise et
     // personnels).
     "MICROSOFT_RETOUR": "https://app.megga.ai/api/clone/microsoft",
