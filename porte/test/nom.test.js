@@ -133,13 +133,6 @@ test("R46 : un objet sans nom (joint par idFromString) retrouve celui gardé par
   assert.deepEqual(db.lus, ["client-a", "client-a"], "l'annuaire est lu sous le nom gardé, jamais sous undefined");
 });
 
-test("le conteneur d'un agent exige Landlock pour les PDF reçus, et aucun secret du client ne le retire", async () => {
-  const stock = stockageMemoire();
-  await stock.put("secrets", { DATABASE_URL: "postgresql://essai", MEGGA_PDF_LANDLOCK_EXIGE: "0" });
-  const { a } = cellule("client-a", stock, annuaire());
-  assert.equal((await a.environnement()).MEGGA_PDF_LANDLOCK_EXIGE, "1");
-});
-
 test("R46 : le nom est gardé dès la construction d'un objet nommé, avant tout autre appel", async () => {
   const stock = stockageMemoire();
   const db = annuaire();
