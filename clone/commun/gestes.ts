@@ -195,14 +195,18 @@ export type FiltreReponse = keyof typeof FILTRES_REPONSE;
  * jamais deviné. Ce qui se calcule sur un montant (le dépassement d'un budget, DEPASSEMENTS) se fait ici, en code, sur les
  * vrais montants, avant tout masquage.
  */
-export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[] }>;
+export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[]; vide: readonly string[] }>;
 export const CONVERSIONS_MICROS = Object.freeze({
-  /** Les résultats d'une requête GAQL : la dépense, le budget quotidien. */
+  /**
+   * Les résultats d'une requête GAQL : la dépense, le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
+   * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue).
+   */
   googleads_gaql: Object.freeze({
     application: "googleads",
     outil: "GOOGLEADS_SEARCH_GAQL",
     lignes: "results",
     chemins: Object.freeze([Object.freeze(["metrics", "costMicros"]), Object.freeze(["campaignBudget", "amountMicros"])]),
+    vide: Object.freeze(["fieldMask", "requestId"]),
   }),
 }) satisfies Readonly<Record<string, MicrosDef>>;
 /** La conversion des micros d'une lecture, s'il y en a une pour cette application et cet outil. */
@@ -234,23 +238,43 @@ export function enUnites(v: unknown): string | null {
 export const RAMENES_A_GUILLEMET = /[\uFF02\uFF3C\uFE68]/u;
 
 /**
- * La réponse d'une lecture, ses montants en micros convertis (CONVERSIONS_MICROS), en JSON compact ; null si elle est refusée.
- * Fermée comme le filtre de W8 : une réponse qui n'est pas un objet JSON dont le texte est exactement celui de l'objet relu
- * (`JSON.stringify(x) !== texte` : des clés en double, des blancs, un échappement) ; une
- * liste de lignes qui n'en est pas une, une ligne qui n'est pas un objet ; un montant qui n'a pas la forme d'un nombre de
- * micros ; et toute autre clé en « micros », à n'importe quelle profondeur et hors des chemins écrits ici (une réponse rendue
- * sous d'autres noms ne passe jamais avec ses micros). Une réponse sans liste de lignes (aucune ligne) passe telle quelle.
+ * Une réponse sans liste de lignes, reconnue comme vide (W9, correction de Julien du 11.12.2026) : chacune de ses clés est
+ * l'une de celles que la lecture rend sans ligne (`vide`), chacune une chaîne ; `{}` aussi. Toute autre forme (une enveloppe
+ * « data » autour des résultats, une liste sous un autre nom) n'est jamais lue comme « aucune ligne ».
  */
-export function convertirMicros(texte: string, def: MicrosDef): string | null {
+const reponseVide = (x: Record<string, unknown>, def: MicrosDef): boolean =>
+  Object.entries(x).every(([k, v]) => def.vide.includes(k) && typeof v === "string");
+/** Les lignes d'une réponse relue : sa liste, une liste vide pour une réponse vide reconnue (reponseVide), sinon null. */
+const lignesDe = (x: Record<string, unknown>, def: MicrosDef): unknown[] | null => {
+  if (!Object.hasOwn(x, def.lignes)) return reponseVide(x, def) ? [] : null;
+  const l = x[def.lignes];
+  return Array.isArray(l) ? l : null;
+};
+/** Un objet JSON dont le texte est exactement celui de l'objet relu, ou null. */
+const objetExact = (texte: string): Record<string, unknown> | null => {
   let x: unknown;
   try {
     x = JSON.parse(texte);
   } catch {
     return null;
   }
-  if (!objet(x) || JSON.stringify(x) !== texte) return null;
-  const lignes = Object.hasOwn(x, def.lignes) ? x[def.lignes] : [];
-  if (!Array.isArray(lignes)) return null;
+  return objet(x) && JSON.stringify(x) === texte ? x : null;
+};
+
+/**
+ * La réponse d'une lecture, ses montants en micros convertis (CONVERSIONS_MICROS), en JSON compact ; null si elle est refusée.
+ * Fermée comme le filtre de W8 : une réponse qui n'est pas un objet JSON dont le texte est exactement celui de l'objet relu
+ * (`JSON.stringify(x) !== texte` : des clés en double, des blancs, un échappement) ; une
+ * liste de lignes qui n'en est pas une, une ligne qui n'est pas un objet ; un montant qui n'a pas la forme d'un nombre de
+ * micros ; et toute autre clé en « micros », à n'importe quelle profondeur et hors des chemins écrits ici (une réponse rendue
+ * sous d'autres noms ne passe jamais avec ses micros). Une réponse sans liste de lignes ne passe, telle quelle, que si elle
+ * est vide et reconnue comme telle (reponseVide).
+ */
+export function convertirMicros(texte: string, def: MicrosDef): string | null {
+  const x = objetExact(texte);
+  if (x === null) return null;
+  const lignes = lignesDe(x, def);
+  if (lignes === null) return null;
   for (const ligne of lignes) {
     if (!objet(ligne)) return null;
     for (const ch of def.chemins) {
@@ -287,19 +311,29 @@ export function convertirMicros(texte: string, def: MicrosDef): string | null {
  * Le dépassement du budget d'une campagne (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un
  * seul geste, MEGGA décide en code quelles lignes de la réponse dépassent, et la rédaction ne fait plus que les mettre en
  * forme ; un nom écrit par d'autres ne choisit jamais ce qui part, ni si quelque chose part. Une ligne dépasse quand sa
- * dépense du mois est plus haute que son budget quotidien fois les jours écoulés du mois, aujourd'hui compris (au fuseau du
- * titulaire, à l'horloge de MEGGA). Le calcul se fait sur les montants en micros reçus, avant leur conversion (CONVERSIONS_MICROS)
- * et avant tout masquage : la passerelle ne voit que ce qui part ensuite vers un modèle. `plafond` : la limite de la requête
- * écrite dans la table (« LIMIT 50 »), relue au chargement ; une réponse qui l'atteint a pu laisser des campagnes de côté,
- * et l'interprète le dit après les données (src/titulaire/workflows.ts, convertirReponse).
+ * dépense du mois est plus haute que son budget quotidien fois les jours écoulés du mois, aujourd'hui compris, à l'horloge de
+ * MEGGA. Le mois de la requête (« THIS_MONTH ») est celui du fuseau du compte publicitaire : les jours se comptent à ce
+ * fuseau (`fuseau`), demandé par la requête et lu dans chaque ligne, jamais à celui du titulaire. Le calcul se fait sur les
+ * montants en micros reçus, avant leur conversion (CONVERSIONS_MICROS) et avant tout masquage : la passerelle ne voit que ce
+ * qui part ensuite vers un modèle. `plafond` : la limite de la requête écrite dans la table (« LIMIT 50 »), relue au
+ * chargement ; une réponse qui l'atteint a pu laisser des campagnes de côté, et l'interprète le dit après les données
+ * (src/titulaire/workflows.ts, convertirReponse).
  */
-export type DepassementDef = Readonly<{ conversion: MicrosDef; depense: readonly string[]; budget: readonly string[]; plafond: number }>;
+export type DepassementDef = Readonly<{
+  conversion: MicrosDef;
+  depense: readonly string[];
+  budget: readonly string[];
+  /** Le champ de la requête qui dit le fuseau du compte, et son chemin dans chaque ligne de la réponse. */
+  fuseau: Readonly<{ requete: string; chemin: readonly string[] }>;
+  plafond: number;
+}>;
 export const DEPASSEMENTS = Object.freeze({
-  /** Le budget du mois de la régie : la dépense du mois contre le budget quotidien. */
+  /** Le budget du mois de la régie : la dépense du mois contre le budget quotidien, au fuseau du compte. */
   publicite__budget: Object.freeze({
     conversion: CONVERSIONS_MICROS.googleads_gaql,
     depense: CONVERSIONS_MICROS.googleads_gaql.chemins[0],
     budget: CONVERSIONS_MICROS.googleads_gaql.chemins[1],
+    fuseau: Object.freeze({ requete: "customer.time_zone", chemin: Object.freeze(["customer", "timeZone"]) }),
     plafond: 50,
   }),
 }) satisfies Readonly<Record<string, DepassementDef>>;
@@ -309,28 +343,51 @@ export const depassementDe = (geste: string, application: string, outil: string)
   return d && d.conversion.application === application && d.conversion.outil === outil ? d : undefined;
 };
 /**
- * Les lignes d'une réponse qui dépassent (DEPASSEMENTS), la réponse rendue avec elles seules, en JSON compact, toujours en
- * micros ; `lues`, les lignes reçues ; null si elle est refusée. Fermée comme la conversion : un objet JSON dont le texte est
- * exactement celui de l'objet relu, une liste de lignes qui en est une, et dans chaque ligne une dépense et un budget de la
- * forme d'un nombre de micros (une ligne sans l'un d'eux ne se compare pas : la réponse entière est refusée). `jours` : de 1
- * à 31. Une réponse sans liste de lignes n'a aucune ligne.
+ * Un nom de fuseau horaire de la base IANA (« America/Los_Angeles », « UTC »), de la forme que la configuration demande
+ * (commun/config.ts, fuseauConnu) : jamais un décalage écrit en chiffres (« +05:00 »).
  */
-export function garderDepassements(texte: string, def: DepassementDef, jours: number): { texte: string; gardees: number; lues: number } | null {
-  if (!Number.isInteger(jours) || jours < 1 || jours > 31) return null;
-  let x: unknown;
+const NOM_FUSEAU = /^[A-Z][A-Za-z0-9_+-]{0,40}(?:\/[A-Z][A-Za-z0-9_+-]{0,40}){0,2}$/;
+/**
+ * Le jour du mois (1 à 31) d'un instant dans un fuseau horaire, ou null si le fuseau n'a pas la forme d'un nom IANA ou si
+ * le moteur ne le connaît pas (Intl.DateTimeFormat le refuse).
+ */
+export function jourDuMois(fuseau: unknown, instant: number): number | null {
+  if (typeof fuseau !== "string" || !NOM_FUSEAU.test(fuseau) || !Number.isFinite(instant)) return null;
+  let jour: string | undefined;
   try {
-    x = JSON.parse(texte);
+    jour = new Intl.DateTimeFormat("en-US", { timeZone: fuseau, day: "numeric" }).formatToParts(new Date(instant)).find((p) => p.type === "day")?.value;
   } catch {
     return null;
   }
-  if (!objet(x) || JSON.stringify(x) !== texte) return null;
-  const lignes = Object.hasOwn(x, def.conversion.lignes) ? x[def.conversion.lignes] : [];
-  if (!Array.isArray(lignes)) return null;
+  const n = Number(jour);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+}
+/**
+ * Les lignes d'une réponse qui dépassent (DEPASSEMENTS), la réponse rendue avec elles seules, en JSON compact, toujours en
+ * micros ; `lues`, les lignes reçues ; null si elle est refusée. Fermée comme la conversion : un objet JSON dont le texte est
+ * exactement celui de l'objet relu, une liste de lignes qui en est une (sans elle, une réponse vide reconnue seulement,
+ * reponseVide), et dans chaque ligne une dépense et un budget de la forme d'un nombre de micros (une ligne sans l'un d'eux ne
+ * se compare pas : la réponse entière est refusée). Le fuseau du compte : un nom IANA que le moteur connaît, le même sur
+ * toutes les lignes, sinon la réponse est refusée ; les jours écoulés du mois sont comptés à ce fuseau à l'instant
+ * `maintenant`.
+ */
+export function garderDepassements(texte: string, def: DepassementDef, maintenant: number): { texte: string; gardees: number; lues: number } | null {
+  if (!Number.isFinite(maintenant)) return null;
+  const x = objetExact(texte);
+  if (x === null) return null;
+  const lignes = lignesDe(x, def.conversion);
+  if (lignes === null) return null;
+  const lire = (ligne: unknown, ch: readonly string[]): unknown => ch.reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), ligne);
   const micros = (ligne: unknown, ch: readonly string[]): bigint | null => {
-    const v = ch.reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), ligne);
+    const v = lire(ligne, ch);
     const brut = typeof v === "string" ? v : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? String(v) : null;
     return brut !== null && MICROS.test(brut) ? BigInt(brut) : null;
   };
+  // Un seul fuseau pour toute la réponse : celui du compte, le même sur chaque ligne.
+  const fuseaux = new Set(lignes.map((l) => lire(l, def.fuseau.chemin)));
+  if (fuseaux.size > 1) return null;
+  const jours = lignes.length ? jourDuMois([...fuseaux][0], maintenant) : 1;
+  if (jours === null) return null;
   const gardees: unknown[] = [];
   for (const ligne of lignes) {
     const depense = micros(ligne, def.depense);
@@ -340,6 +397,83 @@ export function garderDepassements(texte: string, def: DepassementDef, jours: nu
   }
   if (Object.hasOwn(x, def.conversion.lignes)) x[def.conversion.lignes] = gardees;
   return { texte: JSON.stringify(x), gardees: gardees.length, lues: lignes.length };
+}
+
+/**
+ * Les lectures dont la limite est dite par MEGGA (W9, correction de Julien du 11.12.2026), écrites ici, jamais dans la table :
+ * pour un seul geste, la limite de sa requête (« LIMIT 50 »), relue au chargement ; une réponse qui compte autant de lignes a
+ * pu en laisser de côté, et l'interprète ajoute sa ligne de coupe après les données (src/titulaire/workflows.ts,
+ * convertirReponse), comme pour l'alerte de budget (DEPASSEMENTS). La consigne ne compte plus les lignes elle-même.
+ */
+export type CoupeDef = Readonly<{ conversion: MicrosDef; plafond: number }>;
+export const COUPES_DITES = Object.freeze({
+  /** Le tableau de la semaine de la régie : les 50 campagnes qui ont le plus dépensé sur sept jours. */
+  publicite__rapport: Object.freeze({ conversion: CONVERSIONS_MICROS.googleads_gaql, plafond: 50 }),
+}) satisfies Readonly<Record<string, CoupeDef>>;
+/** La limite dite d'un geste, pour l'application et l'outil de sa conversion seulement. */
+export const coupeDe = (geste: string, application: string, outil: string): CoupeDef | undefined => {
+  const d = Object.hasOwn(COUPES_DITES, geste) ? (COUPES_DITES as Readonly<Record<string, CoupeDef>>)[geste] : undefined;
+  return d && d.conversion.application === application && d.conversion.outil === outil ? d : undefined;
+};
+/** Le nombre de lignes d'une réponse, relue comme la conversion la relit (lignesDe) ; null si elle est refusée. */
+export function nombreDeLignes(texte: string, def: MicrosDef): number | null {
+  const x = objetExact(texte);
+  const l = x === null ? null : lignesDe(x, def);
+  return l === null ? null : l.length;
+}
+
+/**
+ * Les clés qui font refuser la réponse d'une lecture (W9, correction de Julien du 11.12.2026), écrites ici, jamais dans la
+ * table : pour un seul geste, une clé à la racine de la réponse qui dit qu'elle n'est pas ce que le geste lit. Le ticket
+ * GitHub lu par son numéro est une demande de fusion quand la réponse porte « pull_request » : son commentaire déclencherait
+ * des robots d'intégration ; l'étape de lecture échoue (src/titulaire/workflows.ts, refuserCles).
+ */
+export type ClesRefuseesDef = Readonly<{ application: string; outil: string; cles: readonly string[] }>;
+export const CLES_REFUSEES = Object.freeze({
+  developpement__lire_ticket: Object.freeze({ application: "github", outil: "GITHUB_GET_AN_ISSUE", cles: Object.freeze(["pull_request"]) }),
+}) satisfies Readonly<Record<string, ClesRefuseesDef>>;
+/** Les clés refusées d'un geste, pour son application et son outil seulement. */
+export const clesRefuseesDe = (geste: string, application: string, outil: string): readonly string[] | undefined => {
+  const d = Object.hasOwn(CLES_REFUSEES, geste) ? (CLES_REFUSEES as Readonly<Record<string, ClesRefuseesDef>>)[geste] : undefined;
+  return d && d.application === application && d.outil === outil ? d.cles : undefined;
+};
+
+/**
+ * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
+ * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
+ * caractères invisibles en sont d'abord retirés (sansInvisibles) ; puis il est refusé, et l'étape échoue sans rien proposer,
+ * s'il porte une commande que lisent des robots d'intégration (une ligne qui commence par « / », ou une ligne « bors » suivie
+ * d'une de ses commandes), ou une mention (« @nom », « @org/équipe ») que le texte du titulaire (`mentions`, un champ de
+ * l'entrée du workflow) ne porte pas lui-même.
+ */
+export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string }>;
+export const COMMENTAIRES_CONTROLES = Object.freeze({
+  developpement__commenter_ticket: Object.freeze({ application: "github", outil: "GITHUB_CREATE_AN_ISSUE_COMMENT", champ: "corps", mentions: "message" }),
+}) satisfies Readonly<Record<string, CommentaireDef>>;
+/** Le contrôle du commentaire d'un geste, pour son application et son outil seulement. */
+export const commentaireDe = (geste: string, application: string, outil: string): CommentaireDef | undefined => {
+  const d = Object.hasOwn(COMMENTAIRES_CONTROLES, geste) ? (COMMENTAIRES_CONTROLES as Readonly<Record<string, CommentaireDef>>)[geste] : undefined;
+  return d && d.application === application && d.outil === outil ? d : undefined;
+};
+/**
+ * Les caractères invisibles : les formats (\p{Cf}, dont les marques de sens d'écriture, les joints et les étiquettes), les
+ * sélecteurs de variante (U+FE00 à U+FE0F, U+E0100 à U+E01EF) et ceux du mongol (U+180B à U+180F).
+ */
+const INVISIBLES = /[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u180B-\u180F]/gu;
+export const sansInvisibles = (t: string): string => t.replace(INVISIBLES, "");
+/** Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). */
+const COMMANDE_BARRE = /^\s*\//mu;
+/** Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. */
+const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
+/** Une mention GitHub : « @nom » ou « @org/équipe », jamais au milieu d'un mot (une adresse e-mail n'en porte pas). */
+const MENTION = /(?<![\p{L}\p{N}_.\/@`-])@([A-Za-z0-9][A-Za-z0-9-]*)(?:\/([A-Za-z0-9_-]+))?/gu;
+const mentionsDe = (t: string): Set<string> => new Set([...t.matchAll(MENTION)].map(([x]) => x.toLowerCase()));
+/** Le refus d'un commentaire déjà sans invisibles : « commande », « mention », ou null s'il passe. */
+export function commentaireRefuse(texte: string, titulaire: unknown): "commande" | "mention" | null {
+  if (COMMANDE_BARRE.test(texte) || COMMANDE_BORS.test(texte)) return "commande";
+  const permises = typeof titulaire === "string" ? mentionsDe(sansInvisibles(titulaire)) : new Set<string>();
+  for (const x of mentionsDe(texte)) if (!permises.has(x)) return "mention";
+  return null;
 }
 
 export type GenreGeste = "lire" | "engager";
@@ -735,12 +869,15 @@ lecturesDeclareesValides(GESTES, LECTURES_DECLAREES_CLE);
 
 /**
  * Chaque conversion des micros (W9) vise l'outil d'un geste « lire » de la table, pour la même application, et ses chemins sont
- * des noms : sinon le clone ne démarre pas.
+ * des noms ; les clés d'une réponse vide aussi, jamais la liste des lignes ni un montant en micros : sinon le clone ne démarre
+ * pas.
  */
 export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversions: Readonly<Record<string, MicrosDef>>): void {
   for (const [n, d] of Object.entries(conversions)) {
     const lue = [...gestes.values()].some((g) => g.genre === "lire" && Object.hasOwn(g.applications, d.application) && g.applications[d.application].outil === d.outil);
-    const noms = [d.lignes, ...d.chemins.flat()].every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && d.chemins.length > 0 && d.chemins.every((c) => c.length > 0 && CLE_MICROS.test(c[c.length - 1]));
+    const noms =
+      [d.lignes, ...d.chemins.flat(), ...d.vide].every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && d.chemins.length > 0 && d.chemins.every((c) => c.length > 0 && CLE_MICROS.test(c[c.length - 1])) &&
+      !d.vide.includes(d.lignes) && !d.vide.some((k) => CLE_MICROS.test(k));
     if (!lue || !noms) throw new GestesInvalides(`conversion des micros « ${n} » : invalide`);
   }
 }
@@ -757,11 +894,60 @@ export function depassementsValides(gestes: ReadonlyMap<string, Geste>, depassem
     const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.conversion.application) ? g.applications[d.conversion.application] : undefined;
     const chemin = (ch: readonly string[]) => d.conversion.chemins.some((x) => x.length === ch.length && x.every((k, i) => k === ch[i]));
     const limite = Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && v.endsWith(` LIMIT ${d.plafond}`));
-    if (!c || c.outil !== d.conversion.outil || !chemin(d.depense) || !chemin(d.budget) || d.depense === d.budget || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite)
+    // Le fuseau du compte (correction de Julien du 11.12.2026) : un champ de la liste de la requête, et son chemin dans la
+    // ligne, fait de noms ; sans lui, les jours du mois se compteraient à un autre fuseau que celui de « THIS_MONTH ».
+    const fuseau =
+      !!d.fuseau && typeof d.fuseau.requete === "string" && /^[a-z_]+(?:\.[a-z_]+)+$/.test(d.fuseau.requete) && Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && champsDemandes(v).includes(d.fuseau.requete)) &&
+      d.fuseau.chemin.length > 0 && d.fuseau.chemin.every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && !chemin(d.fuseau.chemin);
+    if (!c || c.outil !== d.conversion.outil || !chemin(d.depense) || !chemin(d.budget) || d.depense === d.budget || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite || !fuseau)
       throw new GestesInvalides(`dépassement « ${n} » : invalide`);
   }
 }
+/** Les champs qu'une requête GAQL demande : la liste entre « SELECT » et « FROM », séparée par des virgules. */
+const champsDemandes = (q: string): string[] => {
+  const l = /^SELECT (.+?) FROM /.exec(q)?.[1];
+  return l === undefined ? [] : l.split(",").map((x) => x.trim());
+};
 depassementsValides(GESTES, DEPASSEMENTS);
+
+/**
+ * Chaque limite dite (W9, COUPES_DITES) vise un geste « lire » de la table qui appelle l'outil de sa conversion, pour la même
+ * application, dont la requête finit par cette limite (« LIMIT <plafond> ») : sinon le clone ne démarre pas.
+ */
+export function coupesValides(gestes: ReadonlyMap<string, Geste>, coupes: Readonly<Record<string, CoupeDef>>): void {
+  for (const [n, d] of Object.entries(coupes)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.conversion.application) ? g.applications[d.conversion.application] : undefined;
+    const limite = Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && v.endsWith(` LIMIT ${d.plafond}`));
+    if (!c || c.outil !== d.conversion.outil || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite) throw new GestesInvalides(`limite dite « ${n} » : invalide`);
+  }
+}
+coupesValides(GESTES, COUPES_DITES);
+
+/** Chaque clé refusée (W9, CLES_REFUSEES) vise l'outil d'un geste « lire » de la table, et c'est un nom : sinon le clone ne démarre pas. */
+export function clesRefuseesValides(gestes: ReadonlyMap<string, Geste>, refus: Readonly<Record<string, ClesRefuseesDef>>): void {
+  for (const [n, d] of Object.entries(refus)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
+    if (!c || c.outil !== d.outil || !d.cles.length || !d.cles.every((k) => SEGMENT.test(k) && !INTERDITS.has(k))) throw new GestesInvalides(`clés refusées « ${n} » : invalides`);
+  }
+}
+clesRefuseesValides(GESTES, CLES_REFUSEES);
+
+/**
+ * Chaque commentaire contrôlé (W9, COMMENTAIRES_CONTROLES) vise un geste « engager » de la table qui appelle son outil, pour la
+ * même application, et un champ de texte libre de ce geste, déclaré « libres » chez l'outil : sinon le clone ne démarre pas.
+ */
+export function commentairesValides(gestes: ReadonlyMap<string, Geste>, controles: Readonly<Record<string, CommentaireDef>>): void {
+  for (const [n, d] of Object.entries(controles)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "engager" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
+    const vers = c && Object.hasOwn(c.champs, d.champ) ? c.champs[d.champ] : undefined;
+    if (!c || c.outil !== d.outil || vers === undefined || !c.libres?.includes(vers) || g?.entree.properties[d.champ]?.type !== "string" || !SEGMENT.test(d.mentions) || INTERDITS.has(d.mentions))
+      throw new GestesInvalides(`commentaire contrôlé « ${n} » : invalide`);
+  }
+}
+commentairesValides(GESTES, COMMENTAIRES_CONTROLES);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

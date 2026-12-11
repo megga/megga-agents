@@ -61,8 +61,8 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  CHAMP_APPLICATION, conversionMicros, convertirMicros, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe, garderDepassements, gesteDe, type Geste, IDENTITES, type MicrosDef, nomTiers,
-  NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, uuidAvecTirets,
+  CHAMP_APPLICATION, clesRefuseesDe, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
+  garderDepassements, gesteDe, type Geste, IDENTITES, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets,
 } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
@@ -276,7 +276,9 @@ export async function lancer(
   // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
   // non après une rédaction ou un mail déjà proposé (relecture de W8).
   const exacts = o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? o.exacts.filter((k) => o.tapes!.includes(k)) : [];
-  const paires = exacts.length && o.paires?.length ? [...o.paires] : [];
+  // Les paires « compte/dépôt » (W9) : recalculées ici depuis l'entrée validée et ses champs écrits exactement (pairesDe),
+  // et gardées seulement si le lanceur les a trouvées telles quelles dans la demande ; jamais une paire reprise sans elle.
+  const paires = exacts.length && o.paires?.length ? pairesDe(e, exacts).filter((p) => o.paires!.includes(p)) : [];
   if (!identifiantsValides(g, e, exacts, paires)) {
     m.compter("workflows_refus_identifiant");
     return { refus: "identifiant" };
@@ -409,13 +411,18 @@ function paireGithub(c: Geste["applications"][string]): { compte?: string; depot
  * (tapeExact). Seules elles font partir un compte et un dépôt GitHub (lancer, pont).
  */
 function pairesTapees(entree: Record<string, unknown>, exacts: readonly string[], demande: string): string[] {
+  return pairesDe(entree, exacts).filter((p) => tapeExact(p, demande));
+}
+
+/** Les paires « a/b » de deux champs différents de l'entrée écrits exactement (`exacts`), chacun une chaîne, sans doublon. */
+function pairesDe(entree: Record<string, unknown>, exacts: readonly string[]): string[] {
   const l: string[] = [];
   for (const a of exacts)
     for (const b of exacts) {
-      const [x, y] = [entree[a], entree[b]];
+      const [x, y] = [Object.hasOwn(entree, a) ? entree[a] : undefined, Object.hasOwn(entree, b) ? entree[b] : undefined];
       if (a === b || typeof x !== "string" || typeof y !== "string") continue;
       const p = `${x}/${y}`;
-      if (!l.includes(p) && tapeExact(p, demande)) l.push(p);
+      if (!l.includes(p)) l.push(p);
     }
   return l;
 }
@@ -1136,7 +1143,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const droits = await droitsActuels(m, id, etat.droits);
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
   const g = gesteDe(e.toolId);
-  const appel = g ? pont(m, g, entree as Record<string, unknown>, precedent, etat.paires ?? [], droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
+  const appel = g ? pont(m, g, entree as Record<string, unknown>, precedent, etat, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
   const { nom, def, trace } = appel;
   // Les identités du compte connecté (W3), lues juste avant l'appel ; posées dans l'objet qui part, jamais dans l'entrée.
   for (const x of appel.identites ?? []) appel.poser!(x.chemin, await lireIdentite(m, id, x, etat));
@@ -1254,6 +1261,10 @@ type Appel = {
   micros?: MicrosDef;
   /** Le dépassement calculé en code avant la conversion (DEPASSEMENTS, W9), pour le seul geste qui en a un. */
   depassement?: DepassementDef;
+  /** La limite de la requête que MEGGA dit après les données quand elle est atteinte (COUPES_DITES, W9). */
+  coupe?: CoupeDef;
+  /** Les clés à la racine de la réponse qui font échouer la lecture (CLES_REFUSEES, W9). */
+  clesRefusees?: readonly string[];
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1274,7 +1285,8 @@ function outilDuClone(toolId: string, entree: Record<string, unknown>, droits?: 
  * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
-function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, paires: readonly string[], droits?: Droits): Appel {
+function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, etat: Etat, droits?: Droits): Appel {
+  const paires = etat.paires ?? [];
   const choisie = entree[CHAMP_APPLICATION];
   // Le choix de l'application ne vient jamais d'un contenu reçu (l'entrée d'un workflow qu'on n'a pas lancé comprise).
   if (choisie !== undefined && precedent.t) throw new Echec("application choisie par un contenu reçu", "pont_choix_recu");
@@ -1319,6 +1331,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   const envoyes: string[] = [];
   const chemins: string[] = [];
   const liensDonnes: string[] = [];
+  const commentaire = commentaireDe(nomGeste, retenue.application, c.outil);
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
     envoyes.push(de);
@@ -1349,6 +1362,14 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
       if (f === "uuids") v = uuidAvecTirets(v);
       if (f === "proprietes_search_console") liensDonnes.push(vers);
     }
+    // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, puis refusé avant toute
+    // proposition s'il porte la commande d'un robot ou une mention que le texte du titulaire ne porte pas.
+    if (commentaire?.champ === de && typeof v === "string") {
+      const propre = sansInvisibles(v);
+      const refus = commentaireRefuse(propre, etat.entreeEffacee ? undefined : etat.entree[commentaire.mentions]);
+      v = propre;
+      if (refus) throw new Echec(refus === "commande" ? "commentaire avec une commande" : "commentaire avec une mention", `commentaire_${refus}`);
+    }
     poser(vers, v);
     chemins.push(vers);
   }
@@ -1378,12 +1399,17 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // seul geste qui en a un, les lignes qui dépassent leur budget, gardées en code avant la conversion.
   const micros = conversionMicros(retenue.application, c.outil);
   const depassement = micros ? depassementDe(nomGeste, retenue.application, c.outil) : undefined;
+  // La limite que MEGGA dit quand elle est atteinte, et les clés qui font échouer la lecture (W9) : pour ce seul geste.
+  const coupe = micros ? coupeDe(nomGeste, retenue.application, c.outil) : undefined;
+  const clesRefusees = clesRefuseesDe(nomGeste, retenue.application, c.outil);
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
     ...(filtres.length ? { filtres } : {}),
     ...(micros ? { micros } : {}),
     ...(depassement ? { depassement } : {}),
+    ...(coupe ? { coupe } : {}),
+    ...(clesRefusees ? { clesRefusees } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -1432,16 +1458,38 @@ const brutSur = (brut: string | undefined): boolean => brut !== undefined && !RA
 
 /**
  * La réponse d'une lecture réécrite par l'interprète, avant le relevé des noms vus et avant toute étape (executerOutil) :
- * filtrée (W8), puis ses lignes qui dépassent gardées et ses micros convertis (W9). Chaque réécriture relit aussi le texte
- * reçu, avant son nettoyage (`brut`). Rien à réécrire : aucune fonction, la réponse passe telle que le sas la rend.
+ * relue pour ses clés refusées (W9), filtrée (W8), puis ses lignes qui dépassent gardées et ses micros convertis (W9).
+ * Chaque relecture relit aussi le texte reçu, avant son nettoyage (`brut`). Rien à relire : aucune fonction, la réponse passe
+ * telle que le sas la rend.
  */
 function reecrireReponse(m: Magasin, appel: Appel): ((contenu: string, brut: string | undefined) => string) | undefined {
-  const { filtres, micros, depassement } = appel;
-  if (!filtres && !micros) return undefined;
+  const { filtres, micros, depassement, coupe, clesRefusees } = appel;
+  if (!filtres && !micros && !clesRefusees) return undefined;
   return (c, brut) => {
+    if (clesRefusees) refuserCles(c, clesRefusees, brut);
     const filtree = filtres ? filtrerReponse(m, c, filtres, brut) : c;
-    return micros ? convertirReponse(m, filtree, micros, brut, depassement) : filtree;
+    return micros ? convertirReponse(m, filtree, micros, brut, depassement, coupe) : filtree;
   };
+}
+
+/**
+ * Une réponse qui porte à sa racine une clé refusée pour son geste (W9, CLES_REFUSEES : un ticket GitHub qui est une demande
+ * de fusion) : l'étape de lecture échoue, aucun modèle ne la lit. Fermée : une réponse coupée par le relais (la clé pourrait
+ * être dans ce qui manque), un texte reçu qui porte un signe ramené à « " » ou « \ » (brutSur : un texte écrit par d'autres
+ * changerait la forme de l'objet relu), une réponse qui n'est pas un objet JSON échouent aussi. La réponse passe telle quelle.
+ */
+function refuserCles(contenu: string, cles: readonly string[], brut: string | undefined): void {
+  if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "reponse_refusee");
+  if (!brutSur(brut)) throw new Echec("réponse illisible", "reponse_refusee");
+  const texte = texteDuResultat(contenu);
+  let x: unknown;
+  try {
+    x = texte === null ? undefined : JSON.parse(texte);
+  } catch {
+    x = undefined;
+  }
+  if (!x || typeof x !== "object" || Array.isArray(x)) throw new Echec("réponse illisible", "reponse_refusee");
+  if (cles.some((k) => Object.hasOwn(x, k))) throw new Echec("réponse refusée pour ce geste", "reponse_refusee");
 }
 
 /** Le texte de MEGGA qui finit l'alerte de budget quand aucune campagne ne dépasse (W9, DEPASSEMENTS) : coupée ou non. */
@@ -1455,27 +1503,34 @@ export const RIEN_NE_DEPASSE = {
  * décimales (convertirMicros), puis la réponse remise dans l'enveloppe d'un résultat tiers et nettoyée comme une réponse reçue
  * (resultatTiers). Fermée comme le filtre : une réponse coupée par le relais (ce qui manque pourrait porter un montant non
  * converti, et le reste ne se relit pas), un texte reçu qui porte un signe ramené à « " » ou « \ » (brutSur), une réponse
- * qui ne se relit pas en JSON compact identique, un montant ou une clé en micros qui n'a pas la forme attendue font échouer
- * l'étape ; aucun modèle ne voit la réponse.
+ * qui ne se relit pas en JSON compact identique, sans liste de lignes hors d'une réponse vide reconnue, un montant ou une clé
+ * en micros qui n'a pas la forme attendue font échouer l'étape ; aucun modèle ne voit la réponse.
  *
- * `depassement` (W9, DEPASSEMENTS) : avant la conversion, sur les vrais montants, seules les lignes qui dépassent sont
- * gardées, au jour du mois du titulaire (jourDe). Aucune : le workflow finit là (Fin), sans modèle, sans rien envoyer, sur
- * un texte écrit ici. Une réponse qui atteint la limite de la requête : la ligne de coupe de MEGGA suit les données.
+ * La conversion et ses contrôles passent d'abord, sur la réponse entière (correction de Julien du 11.12.2026) : rien n'est
+ * décidé sur une réponse qu'elle refuserait. `depassement` (W9, DEPASSEMENTS) : ensuite, sur les vrais montants, seules les
+ * lignes qui dépassent sont gardées, les jours du mois comptés au fuseau du compte que la réponse dit (garderDepassements).
+ * Aucune : le workflow finit là (Fin), sans modèle, sans rien envoyer, sur un texte écrit ici. Une réponse qui atteint la
+ * limite de la requête (celle du dépassement, ou `coupe`, COUPES_DITES) : la ligne de coupe de MEGGA suit les données.
  */
-function convertirReponse(m: Magasin, contenu: string, def: MicrosDef, brut: string | undefined, depassement?: DepassementDef): string {
+function convertirReponse(m: Magasin, contenu: string, def: MicrosDef, brut: string | undefined, depassement?: DepassementDef, coupe?: CoupeDef): string {
   if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "micros");
   if (!brutSur(brut)) throw new Echec("réponse illisible pour sa conversion", "micros");
-  let texte = texteDuResultat(contenu);
+  const recu = texteDuResultat(contenu);
+  let converti = recu === null ? null : convertirMicros(recu, def);
+  if (recu === null || converti === null) throw new Echec("réponse illisible pour sa conversion", "micros");
   let coupee = false;
-  if (depassement && texte !== null) {
-    const d = garderDepassements(texte, depassement, Number(jourDe(m, Date.now()).slice(8, 10)));
+  if (depassement) {
+    const d = garderDepassements(recu, depassement, Date.now());
     if (d === null) throw new Echec("réponse illisible pour sa conversion", "micros");
     coupee = d.lues >= depassement.plafond;
     if (!d.gardees) throw new Fin("ne_pas_envoyer", coupee ? RIEN_NE_DEPASSE.coupe(depassement.plafond) : RIEN_NE_DEPASSE.entier);
-    texte = d.texte;
+    converti = convertirMicros(d.texte, def);
+    if (converti === null) throw new Echec("réponse illisible pour sa conversion", "micros");
+  } else if (coupe) {
+    const n = nombreDeLignes(recu, def);
+    if (n === null) throw new Echec("réponse illisible pour sa conversion", "micros");
+    coupee = n >= coupe.plafond;
   }
-  const converti = texte === null ? null : convertirMicros(texte, def);
-  if (converti === null) throw new Echec("réponse illisible pour sa conversion", "micros");
   return `${resultatTiers(converti, m.config().langue)}${coupee ? COUPE : ""}`;
 }
 

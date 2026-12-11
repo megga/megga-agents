@@ -106,7 +106,7 @@
           "version": "20261125_00",
           "champs": {},
           "constantes": {
-            "query": "SELECT campaign.name, campaign_budget.amount_micros, metrics.cost_micros FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING THIS_MONTH ORDER BY metrics.cost_micros DESC LIMIT 50"
+            "query": "SELECT customer.time_zone, campaign.name, campaign_budget.amount_micros, metrics.cost_micros FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING THIS_MONTH ORDER BY metrics.cost_micros DESC LIMIT 50"
           }
         }
       }

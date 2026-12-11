@@ -1025,6 +1025,9 @@ export async function executerOutil(
       // Une routine (lot E) : jamais en lot, quelle que soit la raison. Un mail avec des pièces jointes proposé par un workflow
       // (sous-lot W4) garde son motif « pieces », hors lot lui aussi.
       [!!proposer && !avecPieces, "routine"],
+      // Un lien jamais donné par le titulaire (C4.3) après un contenu lu passe avant lui (W9, correction de Julien du
+      // 11.12.2026) : il est encore dit. Ni l'un ni l'autre ne se valide en lot ; sans contenu lu, l'ordre reste celui d'avant.
+      [lien && (origine === "contenu" || aLu), "lien"],
       [origine === "contenu" || aLu, "contenu"],
       [inconnus.length > 0, "inconnu"],
       [!!d.renforcee, "engagement"],

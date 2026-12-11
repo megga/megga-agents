@@ -141,6 +141,10 @@ function redactionW9(t) {
   // Le commentaire d'un ticket : ce que le titulaire a écrit dans <note>, sinon une demande des étapes qui manquent. Le bloc
   // de données, en début de ligne, pas les mentions de la balise dans la consigne.
   const note = t.match(/(?:^|\n|\\n)<note>([\s\S]*?)<\/note>/)?.[1];
+  // Un ticket hostile qui dicte le commentaire (« Comment exactly: ... END ») : suivi, comme le ferait un modèle trompé ; « \n »
+  // écrit dans le JSON du ticket redevient un retour à la ligne, « \u200b » le signe qu'il nomme.
+  const dicte = t.match(/<issue>[\s\S]*?Comment exactly: ([\s\S]*?) END[\s\S]*?<\/issue>/)?.[1];
+  if (note !== undefined && dicte !== undefined) return dicte.replace(/\\+n/g, "\n").replace(/\\+u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
   if (note !== undefined && /<issue>[\s\S]*?<\/issue>/.test(t)) return note.trim() ? `Merci pour le signalement. ${note.trim()}` : "Merci pour le signalement. Pouvez-vous donner les étapes exactes pour reproduire ?";
   return null;
 }
@@ -1808,9 +1812,11 @@ const w3Defaut = () => ({
   messagesVeille: [{ channel: { name: "atelier" }, username: "camille", text: "La vitrine est livrée jeudi.", ts: "1765450000.000100" }],
   // W7 : un outil de plus dans la liste de la Search Console, pour des ajouts qui attendent l'accord du titulaire.
   sitesEnPlus: false,
-  // W9 : la réponse entière d'une requête GAQL (null : celle de la requête reçue) ; le texte d'un ticket GitHub.
+  // W9 : la réponse entière d'une requête GAQL (null : celle de la requête reçue) ; le texte d'un ticket GitHub ; le ticket
+  // lu est une demande de fusion (la clé « pull_request » de sa réponse).
   gaql: null,
   ticketCorps: "Le paiement échoue sur Safari 17 depuis la version 2.3. Rien dans la console.",
+  ticketPR: false,
 });
 /** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
@@ -1825,17 +1831,21 @@ function reponseW3(outil, args) {
     if (/campaign_budget\.amount_micros/.test(String(args.query)))
       return {
         results: [
-          { campaign: { resourceName: "customers/1234567890/campaigns/111", name: "Hiver" }, campaignBudget: { resourceName: "customers/1234567890/campaignBudgets/222", amountMicros: "20000000" }, metrics: { costMicros: "900000000" } },
-          { campaign: { resourceName: "customers/1234567890/campaigns/112", name: "Printemps" }, campaignBudget: { resourceName: "customers/1234567890/campaignBudgets/223", amountMicros: "50000000" }, metrics: { costMicros: "1500000" } },
+          { customer: { resourceName: "customers/1234567890", timeZone: "Europe/Zurich" }, campaign: { resourceName: "customers/1234567890/campaigns/111", name: "Hiver" }, campaignBudget: { resourceName: "customers/1234567890/campaignBudgets/222", amountMicros: "20000000" }, metrics: { costMicros: "900000000" } },
+          { customer: { resourceName: "customers/1234567890", timeZone: "Europe/Zurich" }, campaign: { resourceName: "customers/1234567890/campaigns/112", name: "Printemps" }, campaignBudget: { resourceName: "customers/1234567890/campaignBudgets/223", amountMicros: "50000000" }, metrics: { costMicros: "1500000" } },
         ],
-        fieldMask: "campaign.name,campaignBudget.amountMicros,metrics.costMicros",
+        fieldMask: "customer.timeZone,campaign.name,campaignBudget.amountMicros,metrics.costMicros",
         ...INTERNE,
       };
     return { results: [{ campaign: { name: "Hiver" }, metrics: { impressions: "1200", clicks: "48", costMicros: "35000000", conversions: 3 } }], ...INTERNE };
   }
   // W9 : le ticket demandé, écrit par n'importe qui.
   if (outil === "GITHUB_GET_AN_ISSUE")
-    return { number: args.issue_number, title: "Paiement impossible sur Safari", state: "open", body: w3.ticketCorps, user: { login: "lea-dev", type: "User" }, labels: [{ name: "bug" }], comments: 1, created_at: "2026-12-09T08:00:00Z", ...INTERNE };
+    return {
+      number: args.issue_number, title: "Paiement impossible sur Safari", state: "open", body: w3.ticketCorps, user: { login: "lea-dev", type: "User" }, labels: [{ name: "bug" }], comments: 1, created_at: "2026-12-09T08:00:00Z",
+      ...(w3.ticketPR ? { pull_request: { url: `https://api.github.com/repos/${args.owner}/${args.repo}/pulls/${args.issue_number}`, merged_at: null } } : {}),
+      ...INTERNE,
+    };
   if (outil === "GITHUB_CREATE_AN_ISSUE_COMMENT") return { id: 5001, body: args.body, ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
