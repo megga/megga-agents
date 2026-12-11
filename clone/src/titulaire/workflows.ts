@@ -79,7 +79,7 @@ import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { COUPE, estTiers, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -1051,9 +1051,9 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k))
       ? (appel.chemins ?? [])
       : undefined;
-  // Le lien d'une propriété Search Console (W7, pont) : donné par le titulaire pour ce seul appel, dans un workflow qu'il a
-  // lancé lui-même (ni une routine, ni un agent) ; jamais après un contenu reçu.
-  const liensDonnes = appel.liensDonnes && etat.parLeTitulaire && !etat.droits && agentDe(m, id) === 1 && !precedent.t ? appel.liensDonnes : undefined;
+  // Le lien d'une propriété Search Console (W7, pont) : donné par le titulaire pour ce seul appel, une lecture sûre d'un
+  // workflow qu'il a lancé lui-même (ni une routine, ni un agent), avant toute lecture.
+  const liensDonnes = appel.liensDonnes && lectureSure && !etat.lu ? appel.liensDonnes : undefined;
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
@@ -1167,7 +1167,9 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   const c = geste.applications[retenue.application];
   const nom = nomTiers(retenue.serveur, c.outil);
   const [def] = outilTiers(m, nom);
-  if (!def) throw new Echec("outil de l'application absent", "pont_outil_absent");
+  // L'outil gardé sous ce nom doit être celui de la table, au signe près (W7) : un autre outil au même nom pour le modèle
+  // (des signes remplacés, une empreinte partagée) ne passe jamais pour lui.
+  if (!def || gardeDe(m, nom)?.nom !== c.outil) throw new Echec("outil de l'application absent", "pont_outil_absent");
   // Le genre du sas, jamais celui de la table : un agent qui ne fait que lire n'appelle pas un outil qui écrit.
   if (droits?.lecture && def.genre !== "lire") throw new Echec("écriture hors des droits de l'agent", "droits");
   // Un geste qui reçoit des valeurs lues (W3) n'appelle jamais un outil que le sas dit « lire » : une lecture part sans
@@ -1250,7 +1252,8 @@ async function lireIdentite(m: Magasin, id: string, x: { chemin: string; nom: st
   const ident = IDENTITES[x.nom];
   const nom = nomTiers(x.serveur, ident.outil);
   const [def] = outilTiers(m, nom);
-  if (!def || def.genre !== "lire" || !utilisable(m, nom)) throw new Echec("identité du compte illisible", "identite");
+  // De même, l'outil gardé sous ce nom doit être la lecture nommée par la table, au signe près (W7, pont).
+  if (!def || def.genre !== "lire" || !utilisable(m, nom) || gardeDe(m, nom)?.nom !== ident.outil) throw new Echec("identité du compte illisible", "identite");
   const vus = depuisEtat(etat.vus);
   const r = await executerOutil(m, { type: "outil", id: crypto.randomUUID(), nom, entree: {} }, [def], "mission", id, [], etat.lu, !!etat.luTiers, undefined, () => stoppe(m, id, etat), vus);
   if (vus.size) etat.vus = versEtat(vus);

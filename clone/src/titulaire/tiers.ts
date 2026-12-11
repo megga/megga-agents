@@ -301,17 +301,22 @@ const OUTILS_MAX = 1000;
  * ici) est rendu en nombre.
  */
 export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTiers[]; ecart?: number }): { gardes: OutilGarde[]; ecart: number } {
-  const vus = new Set<string>();
   const l: OutilGarde[] = [];
   let ecart = lue.ecart ?? 0;
-  const tries = [...lue.outils].sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
+  // Seulement les outils que MEGGA a retenus pour ce serveur (Stripe en lecture) : les autres n'arrivent jamais au modèle.
+  // Ni un outil dont le nom dit le fournisseur de connexions (sous-lot 26.1) : son nom irait tel quel au modèle.
+  const tries = [...lue.outils].filter((o) => !(c.seulement && !c.seulement.includes(o.nom)) && !nommeFournisseur(o.nom)).sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
+  // Le même nom que celui que l'interprète des workflows appelle (W7, nomTiers) : au-delà de 64 signes, un début et une
+  // empreinte du nom entier, jamais une simple coupe. Deux outils au même nom pour le modèle (deux noms bruts que le
+  // remplacement des signes confond, ou une empreinte partagée) sont écartés tous les deux : aucun ne passe pour l'autre.
+  const fois = new Map<string, number>();
   for (const o of tries) {
-    // Le même nom que celui que l'interprète des workflows appelle (W7, nomTiers) : au-delà de 64 signes, un début et une
-    // empreinte du nom entier, jamais une simple coupe (deux outils au même début ne se confondent plus).
+    const n = nomTiers(id, o.nom);
+    fois.set(n, (fois.get(n) ?? 0) + 1);
+  }
+  for (const o of tries) {
     const base = nomTiers(id, o.nom);
-    // Seulement les outils que MEGGA a retenus pour ce serveur (Stripe en lecture) : les autres n'arrivent jamais au modèle.
-    // Ni un outil dont le nom dit le fournisseur de connexions (sous-lot 26.1) : son nom irait tel quel au modèle.
-    if (vus.has(base) || (c.seulement && !c.seulement.includes(o.nom)) || nommeFournisseur(o.nom)) continue;
+    if (fois.get(base)! > 1) continue;
     const schema = o.schema?.type === "object" || !o.schema?.type ? schemaPropre(o.schema) : null;
     if (!schema || JSON.stringify(schema).length > 4000) continue;
     const genre = genreTiers(o, c);
@@ -321,7 +326,6 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
       ecart++;
       continue;
     }
-    vus.add(base);
     l.push({
       modele: base,
       nom: o.nom,
@@ -351,11 +355,80 @@ export function gardesDe(m: Magasin, serveur: string, liste: Liste = "gardee"): 
 /** Le nombre d'outils gardés d'un serveur. */
 const nombreDe = (m: Magasin, serveur: string) => m.compte("SELECT COUNT(*) AS n FROM serveur_outils WHERE serveur = ? AND liste = 'gardee'", serveur);
 
-/** Un outil gardé, par son nom pour le modèle. */
-function gardeDe(m: Magasin, modele: string): OutilGarde | undefined {
+/** Un outil gardé, par son nom pour le modèle (le pont des workflows y lit son nom chez le serveur, W7). */
+export function gardeDe(m: Magasin, modele: string): OutilGarde | undefined {
   if (!estTiers(modele)) return undefined;
   const x = m.sql<{ outil: string }>("SELECT outil FROM serveur_outils WHERE serveur = ? AND liste = 'gardee' AND modele = ?", modele.slice(PREFIXE.length, modele.indexOf("__")), modele)[0];
   return x ? (JSON.parse(x.outil) as OutilGarde) : undefined;
+}
+
+/**
+ * Les noms d'avant W7, remis au nom de nomTiers (choix de Julien du 11.12.2026) : une seule fois par instance, à son réveil,
+ * avant toute relecture. Un outil gardé sous l'ancienne coupe (« t_<serveur>__<outil> » coupé à 64 signes) prend son nom
+ * d'aujourd'hui dans les deux listes ; les empreintes de ces listes sont refaites, et les propositions en attente et les
+ * leçons suivent le nouveau nom. Rien n'est demandé au titulaire : la liste gardée reste la même, outil par outil. Un outil
+ * que l'ancienne coupe cachait (deux outils au même début) arrive à la relecture suivante comme un ajout, soumis à son accord.
+ */
+export async function renommerCoupes(m: Magasin): Promise<void> {
+  if (m.reglage("tiers_noms") === "1") return;
+  const serveursLus = m.sql<{ id: string; attente: string | null }>("SELECT id, attente FROM serveurs");
+  type Ecrit = { serveur: string; liste: Liste; lignes: { modele: string; outil: string; important: number; vecteur: ArrayBuffer | null }[] };
+  const ecrits: Ecrit[] = [];
+  const empreintes: { id: string; empreinte?: string; attente?: string }[] = [];
+  const noms = new Map<string, string>();
+  for (const s of serveursLus) {
+    const refaites: { id: string; empreinte?: string; attente?: string } = { id: s.id };
+    for (const liste of ["gardee", "attente"] as Liste[]) {
+      const lignes = m.sql<{ modele: string; outil: string; important: number; vecteur: ArrayBuffer | null }>(
+        "SELECT modele, outil, important, vecteur FROM serveur_outils WHERE serveur = ? AND liste = ? ORDER BY modele", s.id, liste,
+      );
+      let change = false;
+      const neuves = lignes.map((x) => {
+        const o = JSON.parse(x.outil) as OutilGarde;
+        let nom: string;
+        try {
+          nom = nomTiers(s.id, o.nom);
+        } catch {
+          // Un serveur au nom trop long (aucun du catalogue) : laissé tel quel ; sa relecture le refusera.
+          return x;
+        }
+        if (nom === x.modele) return x;
+        change = true;
+        if (liste === "gardee") noms.set(x.modele, nom);
+        return { ...x, modele: nom, outil: JSON.stringify({ ...o, modele: nom }) };
+      });
+      if (!change) continue;
+      ecrits.push({ serveur: s.id, liste, lignes: neuves });
+      const e = await empreinte(neuves.map((x) => JSON.parse(x.outil) as OutilGarde));
+      if (liste === "gardee") refaites.empreinte = e;
+      else if (s.attente) refaites.attente = e;
+    }
+    if (refaites.empreinte || refaites.attente) empreintes.push(refaites);
+  }
+  // Tout ou rien : les empreintes sont calculées avant, aucune attente entre les écritures.
+  m.ctx.storage.transactionSync(() => {
+    for (const x of ecrits) {
+      m.sql("DELETE FROM serveur_outils WHERE serveur = ? AND liste = ?", x.serveur, x.liste);
+      for (const l of x.lignes)
+        m.sql("INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important, vecteur) VALUES (?, ?, ?, ?, ?, ?)", x.serveur, x.liste, l.modele, l.outil, l.important, l.vecteur);
+    }
+    for (const x of empreintes) {
+      if (x.empreinte) m.sql("UPDATE serveurs SET empreinte = ? WHERE id = ?", x.empreinte, x.id);
+      if (x.attente) m.sql("UPDATE serveurs SET attente = ? WHERE id = ?", x.attente, x.id);
+    }
+    for (const [avant, apres] of noms) {
+      m.sql("UPDATE a_valider SET outil = ? WHERE outil = ? AND etat = 'en_attente'", apres, avant);
+      m.sql("UPDATE lecons SET outil = ? WHERE outil = ?", apres, avant);
+    }
+    // Une instance pas encore née n'a aucun serveur : elle repassera ici, sans rien à faire.
+    if (m.reglage("schema")) m.poser("tiers_noms", "1");
+  });
+  if (noms.size) m.compter("tiers_renommes", noms.size);
+}
+
+/** Le nom d'un outil chez son serveur (OutilGarde.nom), par son nom pour le modèle ; un outil de MEGGA, tel quel. */
+export function nomBrut(m: Magasin, modele: string): string | undefined {
+  return estTiers(modele) ? gardeDe(m, modele)?.nom : modele;
 }
 
 /** Les outils que le fournisseur marque « important », par leur nom pour le modèle. */

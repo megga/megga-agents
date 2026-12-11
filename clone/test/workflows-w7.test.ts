@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import {
   FICHIER_GOOGLE, FORMES_FERMEES, FORMULAIRE_TYPEFORM, GESTES, gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, NOM_TIERS_MAX, nomTiers, PAGE_FACEBOOK,
-  PROPRIETE_SEARCH_CONSOLE, TEXTE_LIBRE_PAR_APPLICATION, UUID,
+  PREFIXE_TIERS_MAX, PROPRIETE_SEARCH_CONSOLE, TEXTE_LIBRE_PAR_APPLICATION, UUID,
 } from "../commun/gestes";
 import { calculDeMegga, copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { contientSecret } from "../commun/secrets";
@@ -21,7 +21,9 @@ import { contientA } from "../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../passerelle/src/pseudonymes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { garder } from "../src/titulaire/tiers";
+import { executerOutil } from "../src/titulaire/moteur";
+import { sorte, sorteDeLOutil } from "../src/titulaire/noms-vus";
+import { appeler as appelerTiers, empreinte, garder, gardesDe, outilTiers, renommerCoupes } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
@@ -106,6 +108,53 @@ const FORMULAIRE = "aBc123XyZ";
 const PAGE = "61550123456789";
 const OUTIL_POSITIONS = "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY";
 
+const SC = "c-google_search_console";
+/** Le nom d'un outil tiers d'avant W7 : « t_<serveur>__<outil> » coupé à 64 signes, sans empreinte. */
+const ancienNom = (serveur: string, outil: string) => `t_${serveur}__${outil.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, NOM_TIERS_MAX);
+/**
+ * Un serveur remis comme avant W7 : ses deux listes sous l'ancienne coupe, l'empreinte de la gardée refaite avec, les
+ * propositions en attente sous les anciens noms, et le renommage pas encore fait. Rend les paires [nom d'aujourd'hui, ancien].
+ */
+const sousLAncienneCoupe = (titulaire: string, serveur: string) =>
+  dans(titulaire, async (m) => {
+    const vm = m as unknown as VraiMagasin;
+    const noms: [string, string][] = [];
+    for (const x of m.sql("SELECT liste, modele, outil FROM serveur_outils WHERE serveur = ?", serveur) as Json[]) {
+      const o = JSON.parse(x.outil);
+      const avant = ancienNom(serveur, o.nom);
+      if (avant === x.modele) continue;
+      m.sql("UPDATE serveur_outils SET modele = ?, outil = ? WHERE serveur = ? AND liste = ? AND modele = ?", avant, JSON.stringify({ ...o, modele: avant }), serveur, x.liste, x.modele);
+      if (x.liste === "gardee") noms.push([x.modele, avant]);
+    }
+    m.sql("UPDATE serveurs SET empreinte = ? WHERE id = ?", await empreinte(gardesDe(vm, serveur)), serveur);
+    for (const [apres, avant] of noms) m.sql("UPDATE a_valider SET outil = ? WHERE outil = ?", avant, apres);
+    m.sql("DELETE FROM reglages WHERE cle = 'tiers_noms'");
+    return noms;
+  }) as Promise<[string, string][]>;
+
+/**
+ * Le geste des positions avec un filtre de page en plus (un champ tapé par le titulaire, sans forme fermée), et son
+ * workflow, livrés le temps d'un essai.
+ */
+async function avecFiltre<T>(f: (id: string) => Promise<T>): Promise<T> {
+  const nom = "referencement__positions_filtre";
+  const def = structuredClone((table as Json).gestes.referencement__positions);
+  def.entree.properties.filtre = { type: "string" };
+  def.applications.google_search_console.champs.filtre = "dimension_filter_groups.0.filters.0.expression";
+  GESTES.set(nom, lireGeste(nom, def));
+  const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
+  g.id = `${g.metadata.specialiste}.positions-filtre-w7`;
+  g.inputSchema.properties.filtre = { type: "string" };
+  const prepare = (g.graph as Json[]).find((e) => e.id === "positions-prepare")!;
+  prepare.mapConfig = JSON.stringify({ ...JSON.parse(prepare.mapConfig), filtre: { initData: true, path: "filtre" } });
+  (g.graph as Json[]).find((e) => e.id === "positions")!.toolId = `geste_${nom}`;
+  try {
+    return await avec(g, f);
+  } finally {
+    GESTES.delete(nom);
+  }
+}
+
 /** Un workflow vérifié, livré le temps d'un essai. */
 async function avec<T>(g: Json, f: (id: string) => Promise<T>): Promise<T> {
   WORKFLOWS.set(g.id, verifier(g as never));
@@ -179,11 +228,13 @@ describe("la table de W7 : relue au chargement", () => {
       [PAGE_FACEBOOK, [PAGE, "1", "9".repeat(20)], ["", "1".repeat(21), "12a", "-1", "1 2", "me", "١٢٣"]],
       [
         PROPRIETE_SEARCH_CONSOLE,
-        [SITE, "http://boulangerie.example/", "https://boulangerie.example/fr/blog/", "sc-domain:boulangerie.example", "sc-domain:a-b.co.uk", "https://xn--bckerei-5wa.example/"],
+        [SITE, "http://boulangerie.example/", "https://boulangerie.example/fr/blog/", "https://exemple.ch/fr", "https://exemple.ch/a..b/.c/", "sc-domain:boulangerie.example", "sc-domain:a-b.co.uk", "https://xn--bckerei-5wa.example/"],
         [
           "boulangerie.example", "https://boulangerie.example", "https://WWW.boulangerie.example/", "ftp://boulangerie.example/", "https://boulangerie.example:8080/",
           "https://boulangerie.example/?q=1", "https://boulangerie.example/#x", "https://user@boulangerie.example/", "sc-domain:Boulangerie.example", "sc-domain:boulangerie.example/",
           "sc-domain:-a.example", "https://boulangerie.example/ x", " sc-domain:boulangerie.example", "https://localhost/", "sc-domain:boulangerie", `https://a.example/${"x".repeat(300)}`,
+          // Un chemin qui remonterait au-dessus de la propriété : un point encodé, deux barres, « .. » ou « . » seuls.
+          "https://exemple.ch/%2e%2e/", "https://exemple.ch//x/", "https://exemple.ch/../x", "https://exemple.ch/x/..", "https://exemple.ch/./", "https://exemple.ch/a%20b/",
         ],
       ],
     ];
@@ -212,6 +263,15 @@ describe("la table de W7 : relue au chargement", () => {
       // Une forme inconnue : refusée comme toute clé que la correspondance ne connaît pas.
       expect(geste({ [`${f}_x`]: ["ident"] }), f).toThrow(GestesInvalides);
     }
+    // Une propriété Search Console compte comme un lien donné : jamais sur un geste qui engage ; les autres formes, si.
+    const engager = (f: string) => () =>
+      lireGeste("documents_notes__essai", {
+        genre: "engager",
+        entree: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        applications: { essai: { outil: "ECRIRE_ESSAI", champs: { id: "ident" }, [f]: ["ident"] } },
+      });
+    expect(engager("proprietes_search_console")).toThrow(/proprietes_search_console hors d'une lecture/);
+    for (const f of ["fichiers_google", "formulaires_typeform", "pages_facebook"]) expect(engager(f), f).not.toThrow();
   });
 
   it("les textes libres de W6 restent les seuls : un titre ou un corps de document Google, refusé", () => {
@@ -247,8 +307,45 @@ describe("le nom d'un outil tiers : le même pour l'instance et le pont", () => 
     // Le serveur le plus long d'une application (« c- » et 40 signes) garde son « t_<serveur>__ ».
     const serveur = `c-${"a".repeat(40)}`;
     expect(nomTiers(serveur, "B".repeat(80)).startsWith(`t_${serveur}__`)).toBe(true);
+    // Un « t_<serveur>__ » de plus de 50 signes : refusé, il ne tiendrait pas dans le début gardé.
+    expect(PREFIXE_TIERS_MAX).toBe(50);
+    expect(nomTiers(`c-${"a".repeat(44)}`, "B".repeat(80)).startsWith(`t_c-${"a".repeat(44)}__`)).toBe(true);
+    expect(() => nomTiers(`c-${"a".repeat(45)}`, "x")).toThrow(/trop long/);
   });
 
+  it("deux outils au même nom pour le modèle sont écartés tous les deux ; aucun ne passe pour l'autre", () => {
+    const outil = (nom: string) => ({ nom, description: "Read.", schema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
+    expect(nomTiers("essai", "notes.creer")).toBe(nomTiers("essai", "notes_creer"));
+    const { gardes } = garder("essai", { id: "essai", nom: "Essai", url: "https://x.example" }, { outils: [outil("notes.creer"), outil("notes_lire"), outil("notes_creer")] });
+    expect(gardes.map((x) => [x.nom, x.modele])).toEqual([["notes_lire", "t_essai__notes_lire"]]);
+  });
+
+  it("l'outil gardé sous le nom du geste doit être celui de la table, au signe près ; sinon le pont échoue, rien n'est lu", async () => {
+    const { titulaire } = await titulaireAvec("w7-pont-brut@exemple.fr", "google_search_console");
+    await lignes(titulaire, "UPDATE serveur_outils SET outil = json_set(outil, '$.nom', ?) WHERE serveur = ? AND modele = ?", `${OUTIL_POSITIONS}_V2`, SC, nomTiers(SC, OUTIL_POSITIONS));
+    const r = await lancer(titulaire, POSITIONS, { site: SITE, sujet: "Positions" });
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_outil_absent")).toBe(1);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("l'identité du compte : la lecture gardée sous son nom doit être celle de la table, au signe près ; sinon l'étape échoue", async () => {
+    const { titulaire } = await titulaireAvec("w7-identite-brut@exemple.fr", "linkedin");
+    await lignes(titulaire, "UPDATE serveur_outils SET outil = json_set(outil, '$.nom', 'LINKEDIN_GET_MY_INFO_V2') WHERE serveur = 'c-linkedin' AND modele = ?", nomTiers("c-linkedin", "LINKEDIN_GET_MY_INFO"));
+    const r = await lancer(titulaire, "marketing-linkedin-content-creator.rediger-post", { sujet: "Atelier" });
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_identite")).toBe(1);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("la sorte d'un objet se lit dans le nom de l'outil chez le serveur : un nom coupé perd ses derniers mots", () => {
+    const brut = "HUBSPOT_RETRIEVE_ALL_RECORDS_LINKED_TO_THE_SELECTED_SALES_PIPELINE";
+    const modele = nomTiers("c-hubspot", brut);
+    expect(modele).toHaveLength(NOM_TIERS_MAX);
+    expect(sorteDeLOutil(brut)).toBe(sorte("pipeline"));
+    expect(sorteDeLOutil(modele)).not.toBe(sorte("pipeline"));
+  });
   it("l'instance garde le même nom ; deux outils au même début restent deux, quand la coupe d'avant n'en gardait qu'un", () => {
     const outil = (nom: string) => ({ nom, description: "Read.", schema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
     const a = OUTIL_POSITIONS;
@@ -259,6 +356,54 @@ describe("le nom d'un outil tiers : le même pour l'instance et le pont", () => 
       [a, nomTiers("c-google_search_console", a)],
       [b, nomTiers("c-google_search_console", b)],
     ]);
+  });
+});
+
+describe("les noms d'avant W7 : renommés au réveil", () => {
+  it("une liste gardée sous l'ancienne coupe, une action en attente : renommées sans rien demander ; le « oui » la fait partir, aucune pause", async () => {
+    await avecFiltre(async (id) => {
+      const { jeton, titulaire } = await titulaireAvec("w7-renomme@exemple.fr", "google_search_console");
+      const r = await lancer(titulaire, id, { site: SITE, filtre: "https://autre.example/promo", sujet: "Positions" });
+      const neuf = nomTiers(SC, OUTIL_POSITIONS);
+      const ancien = ancienNom(SC, OUTIL_POSITIONS);
+      expect(ancien).not.toBe(neuf);
+      const [p] = await propositions(titulaire, r.id);
+      expect(p).toMatchObject({ outil: neuf, etat: "en_attente" });
+      expect(await sousLAncienneCoupe(titulaire, SC)).toEqual([[neuf, ancien]]);
+      await lignes(titulaire, "INSERT INTO lecons (domaine, genre, outil, resultat, cle_c, situation_c, le) VALUES ('tiers', 'lire', ?, 'valide', '', '', 1)", ancien);
+      expect((await propositions(titulaire, r.id))[0].outil).toBe(ancien);
+      // Le réveil de l'instance (instance.ts, constructeur), puis un second, qui ne refait rien.
+      await dans(titulaire, (m) => renommerCoupes(m as unknown as VraiMagasin));
+      await dans(titulaire, (m) => renommerCoupes(m as unknown as VraiMagasin));
+      expect(await compteur(titulaire, "tiers_renommes")).toBe(1);
+      expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'tiers_noms'")).toEqual([{ valeur: "1" }]);
+      expect(await lignes(titulaire, "SELECT DISTINCT modele FROM serveur_outils WHERE serveur = ?", SC)).toEqual([{ modele: neuf }]);
+      expect((await propositions(titulaire, r.id))[0].outil).toBe(neuf);
+      expect(await lignes(titulaire, "SELECT outil FROM lecons WHERE le = 1")).toEqual([{ outil: neuf }]);
+      expect(await lignes(titulaire, "SELECT etat, attente FROM serveurs WHERE id = ?", SC)).toEqual([{ etat: "actif", attente: null }]);
+      expect(await lignes(titulaire, "SELECT texte_c FROM notifications")).toEqual([]);
+      // Le « oui » : l'appel relit la liste, de même empreinte ; la lecture part.
+      await decider(jeton, titulaire, p.id as number, "oui");
+      expect((await executions()).map((x) => x.outil)).toEqual([OUTIL_POSITIONS]);
+      expect(await compteur(titulaire, "tiers_pauses")).toBe(0);
+      expect(await lignes(titulaire, "SELECT etat FROM serveurs WHERE id = ?", SC)).toEqual([{ etat: "actif" }]);
+      // La leçon de ce « oui » nomme l'outil par son nom chez le serveur, jamais par l'empreinte de son nom coupé.
+      const situation = await dans(titulaire, async (m) => m.d((m.sql("SELECT situation_c FROM lecons WHERE le > 1 ORDER BY id DESC LIMIT 1") as Json[])[0].situation_c, "lecons:situation"));
+      expect(situation).toBe(`L'outil ${OUTIL_POSITIONS}`);
+    });
+  });
+
+  it("sans le renommage, la même liste mettait le serveur en pause au premier appel", async () => {
+    const { titulaire } = await titulaireAvec("w7-sans-renommage@exemple.fr", "google_search_console");
+    const ancien = ancienNom(SC, OUTIL_POSITIONS);
+    await sousLAncienneCoupe(titulaire, SC);
+    const erreur = await dans(titulaire, async (m) => {
+      m.sql("INSERT OR REPLACE INTO reglages (cle, valeur) VALUES ('tiers_noms', '1')");
+      return appelerTiers(m as unknown as VraiMagasin, ancien, { site_url: SITE, start_date: "2026-11-01", end_date: "2026-12-01" }).then(() => "", (e: Error) => e.message);
+    });
+    expect(erreur).toMatch(/pause/);
+    expect(await compteur(titulaire, "tiers_pauses")).toBe(1);
+    expect(await executions()).toEqual([]);
   });
 });
 
@@ -323,6 +468,16 @@ describe("les workflows de W7 : relus au chargement", () => {
     }
   });
 
+  it("les consignes disent les bornes de chaque lecture : les 25 requêtes aux clics les plus nombreux, le total des réponses", () => {
+    const texte = (nom: string) => JSON.stringify(partage(nom).workflow);
+    expect(partage("rapport-positions").workflow.description).toContain("du jour − 30 au jour − 3");
+    expect(texte("rapport-positions")).toContain("The rows are at most the 25 queries with the most clicks over the period, not all of them: write this in the report.");
+    expect(texte("synthese-enquete")).toContain("The data gives total_items, the number of completed answers to the form");
+    expect(texte("synthese-enquete")).not.toContain("holds 25");
+    // Les bornes dites sont celles de la table : 25 lignes, par requête.
+    expect((table as Json).gestes.referencement__positions.applications.google_search_console.constantes).toEqual({ "dimensions.0": "query", row_limit: 25 });
+  });
+
   it("une adresse ou un identifiant tirés de la lecture sont refusés au chargement ; aucune rédaction ne s'arrête", () => {
     const casse = (id: string, etape: string, f: (c: Json) => Json) => {
       const x = structuredClone(WORKFLOWS.get(id)!) as unknown as Json;
@@ -363,32 +518,58 @@ describe("le rapport des positions", () => {
   });
 
   it("un second lien, tapé mais hors d'une forme fermée, dans les mêmes arguments : la lecture reste proposée, rien ne part", async () => {
-    // Le geste des positions, avec un filtre de page en plus : un champ tapé par le titulaire, sans forme fermée.
-    const nom = "referencement__positions_filtre";
-    const def = structuredClone((table as Json).gestes.referencement__positions);
-    def.entree.properties.filtre = { type: "string" };
-    def.applications.google_search_console.champs.filtre = "dimension_filter_groups.0.filters.0.expression";
-    GESTES.set(nom, lireGeste(nom, def));
-    const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
-    g.id = `${g.metadata.specialiste}.positions-filtre-w7`;
-    g.inputSchema.properties.filtre = { type: "string" };
-    const prepare = (g.graph as Json[]).find((e) => e.id === "positions-prepare")!;
-    prepare.mapConfig = JSON.stringify({ ...JSON.parse(prepare.mapConfig), filtre: { initData: true, path: "filtre" } });
-    (g.graph as Json[]).find((e) => e.id === "positions")!.toolId = `geste_${nom}`;
-    try {
+    await avecFiltre(async (id) => {
       const { titulaire } = await titulaireAvec("w7-positions-second@exemple.fr", "google_search_console");
-      const r = await avec(g, (id) => lancer(titulaire, id, { site: SITE, filtre: "https://autre.example/promo", sujet: "Positions" }));
+      const r = await lancer(titulaire, id, { site: SITE, filtre: "https://autre.example/promo", sujet: "Positions" });
       expect(await executions()).toEqual([]);
       const [p] = await propositions(titulaire, r.id);
-      expect(p).toMatchObject({ outil: nomTiers("c-google_search_console", OUTIL_POSITIONS), motif: "lien", etat: "en_attente" });
+      expect(p).toMatchObject({ outil: nomTiers(SC, OUTIL_POSITIONS), motif: "lien", etat: "en_attente" });
       expect(await compteur(titulaire, "liens_inconnus")).toBe(1);
       // Le lien du site lui-même, posé dans le filtre : lu comme toute autre valeur, il reste inconnu.
-      const s2 = await avec(g, (id) => lancer(titulaire, id, { site: SITE, filtre: SITE, sujet: "Positions" }));
+      const s2 = await lancer(titulaire, id, { site: SITE, filtre: SITE, sujet: "Positions" });
       expect((await propositions(titulaire, s2.id)).map((x) => x.motif)).toEqual(["lien"]);
       expect(await executions()).toEqual([]);
-    } finally {
-      GESTES.delete(nom);
-    }
+    });
+  });
+
+  it("lancé par un agent avec ses droits, le titulaire à l'origine et le site écrit exactement : le lien reste inconnu, la lecture est proposée", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w7-positions-agent@exemple.fr", "google_search_console");
+    expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: "marketing-seo-specialist" }, outils: ["envoyer_mail"] })).statut).toBe(201);
+    // Une copie sans la marque : un agent peut la lancer ; la garde de simple (workflows.ts, liensDonnes) seule le retient.
+    const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
+    g.id = `${g.metadata.specialiste}.positions-agent-w7`;
+    delete g.metadata.parLeTitulaire;
+    const droits = { outils: ["envoyer_mail"], applications: ["google_search_console"], lecture: false };
+    const r = (await avec(g, (id) =>
+      dans(titulaire, async (m) =>
+        workflows.lancer(m as unknown as VraiMagasin, id, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, agent: 2, droits, tapes: ["site", "sujet"], exacts: ["site", "sujet"] }),
+      ),
+    )) as Json;
+    expect(await executions()).toEqual([]);
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: nomTiers(SC, OUTIL_POSITIONS), motif: "lien", etat: "en_attente" });
+    expect(await compteur(titulaire, "liens_inconnus")).toBe(1);
+  });
+
+  it("le lien donné ne vaut que pour une lecture : le même chemin, sur un outil qui engage, reste lu", async () => {
+    const { titulaire } = await titulaireAvec("w7-liens-genre@exemple.fr", "google_search_console");
+    const nom = nomTiers(SC, OUTIL_POSITIONS);
+    const inconnus = await dans(titulaire, async (m) => {
+      const vm = m as unknown as VraiMagasin;
+      const [def] = outilTiers(vm, nom);
+      const compte = () => (m.sql("SELECT valeur FROM compteurs WHERE nom = 'liens_inconnus'") as Json[])[0]?.valeur ?? 0;
+      const n: number[] = [];
+      for (const genre of ["lire", "engager"] as const) {
+        const avant = compte();
+        await executerOutil(
+          vm, { type: "outil", id: crypto.randomUUID(), nom, entree: { site_url: SITE, start_date: "2026-11-01", end_date: "2026-12-01" } }, [{ ...def, genre }],
+          "mission", "w7-genre", [], false, false, undefined, undefined, undefined, undefined, ["site_url"],
+        );
+        n.push(compte() - avant);
+      }
+      return n;
+    });
+    expect(inconnus).toEqual([0, 1]);
   });
 
   it("sans le titulaire (une routine) ni par un agent, la propriété ne compte jamais comme donnée : rien ne part", async () => {

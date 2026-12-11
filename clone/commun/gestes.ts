@@ -60,11 +60,13 @@ const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.inc
  * [A-Za-z0-9_-] remplacé dans le nom de l'outil. Une seule fonction pour l'instance qui garde la liste (src/titulaire/tiers.ts,
  * garder) et pour l'interprète qui appelle le geste (src/titulaire/workflows.ts, pont) : les deux tombent sur le même nom. Un
  * nom de NOM_TIERS_MAX signes ou moins reste tel quel, au signe près ; au-delà, son début, puis « _ » et l'empreinte du nom
- * entier (EMPREINTE_TIERS signes, en chiffres et minuscules). Le serveur d'une application (« c-<nom court> », 42 signes au
- * plus) tient toujours dans le début gardé : le nom garde son « t_<serveur>__ ».
+ * entier (EMPREINTE_TIERS signes, en chiffres et minuscules). Le début « t_<serveur>__ » tient toujours dans celui qui est
+ * gardé : un serveur plus long que PREFIXE_TIERS_MAX est refusé (une application, « c-<nom court> », en a 42 au plus).
  */
 export const NOM_TIERS_MAX = 64;
 const EMPREINTE_TIERS = 13;
+/** Le début « t_<serveur>__ » d'un nom tiers, au plus : les signes que nomTiers garde avant l'empreinte. */
+export const PREFIXE_TIERS_MAX = NOM_TIERS_MAX - EMPREINTE_TIERS - 1;
 /** L'empreinte courte et synchrone d'un nom (FNV-1a sur 64 bits, en base 36) : elle sépare deux noms au même début. */
 const empreinteCourte = (t: string): string => {
   let h = 0xcbf29ce484222325n;
@@ -72,9 +74,10 @@ const empreinteCourte = (t: string): string => {
   return h.toString(36).padStart(EMPREINTE_TIERS, "0");
 };
 export function nomTiers(serveur: string, outil: string): string {
+  if (`t_${serveur}__`.length > PREFIXE_TIERS_MAX) throw new Error("serveur d'outils : identifiant trop long");
   const plein = `t_${serveur}__${outil.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   if (plein.length <= NOM_TIERS_MAX) return plein;
-  return `${plein.slice(0, NOM_TIERS_MAX - EMPREINTE_TIERS - 1)}_${empreinteCourte(plein)}`;
+  return `${plein.slice(0, PREFIXE_TIERS_MAX)}_${empreinteCourte(plein)}`;
 }
 
 /** Un préfixe écrit par MEGGA devant un numéro (« properties/ ») : des lettres minuscules, puis une barre oblique. */
@@ -102,14 +105,18 @@ export const LITIGE = /^(?:du|dp)_[A-Za-z0-9]{8,64}$/;
  * - « formulaires_typeform » : un formulaire Typeform, 6 à 16 lettres ou chiffres ;
  * - « pages_facebook » : une page Facebook, des chiffres seuls, au plus 20, envoyés en chaîne ;
  * - « proprietes_search_console » : une propriété Search Console, « https://<domaine>/ » (ou « http:// ») suivi d'un chemin
- *   facultatif, ou « sc-domain:<domaine> » ; le domaine en minuscules, sans espace, ni port, ni « ? », ni « # ».
+ *   facultatif, ou « sc-domain:<domaine> » ; le domaine en minuscules, sans espace, ni port, ni « ? », ni « # » ; le chemin
+ *   fait de segments de lettres, de chiffres, de « . », « _ », « ~ » ou « - », jamais « . » ni « .. » seuls, ni « % » (un
+ *   point encodé), ni deux barres de suite : il ne remonte jamais au-dessus de la propriété tapée.
  */
 export const FICHIER_GOOGLE = /^[A-Za-z0-9_-]{25,64}$/;
 export const FORMULAIRE_TYPEFORM = /^[A-Za-z0-9]{6,16}$/;
 export const PAGE_FACEBOOK = /^\d{1,20}$/;
 /** Un domaine : des étiquettes de lettres minuscules, de chiffres et de « - » (jamais au bord), la dernière commençant par une lettre. */
 const DOMAINE = String.raw`(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,20}[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?`;
-export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${DOMAINE}/[A-Za-z0-9._~%/-]*|sc-domain:${DOMAINE})$`);
+/** Un segment de chemin : jamais vide, jamais « . » ni « .. ». */
+const SEGMENT_CHEMIN = String.raw`(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+`;
+export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${DOMAINE}/(?:${SEGMENT_CHEMIN}/)*(?:${SEGMENT_CHEMIN})?|sc-domain:${DOMAINE})$`);
 /**
  * Les formes fermées d'un identifiant tapé (W6, W7) : le nom de la liste dans la correspondance, et la forme de la valeur
  * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
@@ -392,6 +399,9 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       }
     };
     for (const f of NOMS_FORMES) formeFermee(c[f], f);
+    // Une propriété Search Console compte comme un lien donné par le titulaire (src/titulaire/moteur.ts, liensDonnes) : pour
+    // une lecture seulement, jamais pour un geste qui engage.
+    if (c.proprietes_search_console !== undefined && x.genre !== "lire") refus(`${app} : proprietes_search_console hors d'une lecture`);
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
