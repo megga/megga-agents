@@ -60,7 +60,7 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, uuidAvecTirets } from "../../commun/gestes";
+import { CHAMP_APPLICATION, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -1780,12 +1780,23 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
 export function tapeExact(v: unknown, demande: string): boolean {
   if (typeof v !== "string" || !v) return false;
   const mot = /[\p{L}\p{N}_-]/u;
+  // Une propriété Search Console (W7) : elle compte comme un lien donné par le titulaire (moteur.ts, liensDonnes). Elle doit
+  // être l'adresse entière qu'il a écrite, jamais son début (« https://exemple.ch/fr » dans « https://exemple.ch/fr/blog/ ») ni
+  // un domaine plus court (« sc-domain:shop.exemple » dans « sc-domain:shop.exemple.ch ») : aucun signe d'adresse de chaque
+  // côté. Seul un point ou une virgule de fin de phrase la suit, devant un blanc ou à la fin du texte.
+  const propriete = PROPRIETE_SEARCH_CONSOLE.test(v);
+  const adresse = /[\p{L}\p{N}._~/:%-]/u;
   for (let i = demande.indexOf(v); i !== -1; i = demande.indexOf(v, i + 1)) {
     // Le signe entier de chaque côté (une lettre hors du plan de base en prend deux).
     const avant = [...demande.slice(Math.max(0, i - 2), i)].at(-1) ?? "";
     const c = demande.codePointAt(i + v.length);
     const apres = c === undefined ? "" : String.fromCodePoint(c);
-    if (!mot.test(avant) && !mot.test(apres)) return true;
+    if (mot.test(avant) || mot.test(apres)) continue;
+    if (propriete) {
+      const finDePhrase = (apres === "." || apres === ",") && /^(?:\s|$)/u.test(demande.slice(i + v.length + 1, i + v.length + 2));
+      if (adresse.test(avant) || (adresse.test(apres) && !finDePhrase)) continue;
+    }
+    return true;
   }
   return false;
 }

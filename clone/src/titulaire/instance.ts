@@ -133,8 +133,8 @@ export class Titulaire extends DurableObject<Env> {
       this.migrer();
       ctx.storage.sql.exec(INDEX);
       // Les noms d'outils tiers d'avant W7, remis au nom d'aujourd'hui avant toute relecture (tiers.renommerCoupes). Une panne
-      // n'empêche pas le réveil : les noms restent ceux d'avant, et une relecture met le serveur en pause, comme avant.
-      await tiers.renommerCoupes(this.m).catch(() => undefined);
+      // n'empêche pas le réveil, et se compte : les noms restent ceux d'avant, et une relecture met le serveur en pause.
+      await tiers.renommerCoupes(this.m).catch(() => this.m.compter("tiers_renommage_echecs"));
     });
   }
 

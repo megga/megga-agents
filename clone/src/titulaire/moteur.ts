@@ -16,7 +16,8 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, nomBrut, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, nomBrutVu, nomDAujourdhui, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
@@ -405,9 +406,11 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Une tâche reprise (lot C) : les services qu'elle avait ouverts le restent (son fil appelle leurs outils), et les outils
   // qu'elle y avait trouvés aussi, toujours par le même sas (un outil retiré ou en pause n'y est plus).
   if (ouvreur) for (const s of t.reprise?.ouverts ?? []) for (const o of outilsDe(m, s, tiersPermis)) offrir(o);
+  // Un outil trouvé avant le renommage de W7 (tiers.renommerCoupes) : retrouvé sous son nom d'aujourd'hui. Le fil gardé garde
+  // l'appel sous l'ancien nom ; un nouvel appel sous ce nom est refusé comme inconnu (executerOutil), rien ne part.
   if (ouvreur)
     for (const n of t.reprise?.trouves ?? [])
-      for (const o of outilTiers(m, n).filter(tiersPermis)) {
+      for (const o of outilTiers(m, nomDAujourdhui(m, n)).filter(tiersPermis)) {
         offrir(o);
         trouves.add(o.nom);
       }
@@ -737,6 +740,13 @@ function compterPaliers(m: Magasin, rep: { palier?: string; montee?: string; app
 }
 
 /** Les arguments sans les valeurs à ces chemins (« VendorRef.value », « Line.0.Amount ») : une copie, l'appel reste entier. */
+/** La valeur d'un chemin des arguments (« site_url », « a.0.b »), lue sans rien créer ; undefined s'il n'y en a pas. */
+function valeurA(e: Record<string, unknown>, chemin: string): unknown {
+  let o: unknown = e;
+  for (const k of chemin.split(".")) o = o && typeof o === "object" && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined;
+  return o;
+}
+
 function sansChemins(e: Record<string, unknown>, chemins: readonly string[]): Record<string, unknown> {
   const copie = structuredClone(e);
   for (const ch of chemins) {
@@ -921,8 +931,13 @@ export async function executerOutil(
     // Une propriété Search Console d'une lecture sûre d'un workflow (W7, choix de Julien du 11.12.2026, `liensDonnes`, posé
     // par src/titulaire/workflows.ts, simple) : ces chemins seuls, d'une forme fermée et écrite exactement dans la demande du
     // titulaire, sont ôtés de ce qui est lu, la clé avec sa valeur ; le lien compte comme donné par lui. Les autres chemins
-    // restent lus, leurs clés comprises ; pour un autre genre que « lire », rien n'est ôté.
-    const lus = liensDonnes?.length && origine === "mission" && genre === "lire" ? sansChemins(e, liensDonnes) : e;
+    // restent lus, leurs clés comprises ; pour un autre genre que « lire », rien n'est ôté. Chaque valeur est relue ici contre
+    // la forme fermée : une valeur qui ne la passe pas reste lue.
+    const donnes = (liensDonnes ?? []).filter((ch) => {
+      const v = valeurA(e, ch);
+      return typeof v === "string" && PROPRIETE_SEARCH_CONSOLE.test(v);
+    });
+    const lus = donnes.length && origine === "mission" && genre === "lire" ? sansChemins(e, donnes) : e;
     if ((await liensInconnus(m, texteArguments(lus), mots)).length) {
       lien = true;
       m.compter("liens_inconnus");
@@ -960,7 +975,7 @@ export async function executerOutil(
       // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.
       if (vus && service)
         try {
-          relever(vus, service, nomBrut(m, a.nom) ?? a.nom, contenu);
+          relever(vus, service, nomBrutVu(m, a.nom) ?? a.nom, contenu);
         } catch {
           // Rien : l'aperçu sera sans ces noms.
         }
@@ -1016,7 +1031,7 @@ export async function executerOutil(
     const entree = await m.c(JSON.stringify(fige), "a_valider:entree");
     // Les noms que l'aperçu d'un appel tiers montrera à côté de ses arguments (sous-lot 26.6) : seulement les paires du même
     // service que ses arguments nomment, chiffrées avec la proposition.
-    const paires = tiers && vus && service ? pairesPour(vus, service, aEnvoyer(m, a.nom, fige)?.arguments ?? {}, nomBrut(m, a.nom) ?? a.nom) : [];
+    const paires = tiers && vus && service ? pairesPour(vus, service, aEnvoyer(m, a.nom, fige)?.arguments ?? {}, nomBrutVu(m, a.nom) ?? a.nom) : [];
     const noms = paires.length ? await m.c(JSON.stringify(paires), "a_valider:noms") : null;
     // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
     if (stop?.()) return arreteIci(a.nom);

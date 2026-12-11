@@ -8,7 +8,7 @@
 // L'alerte de budget, les classeurs et documents Google, et les pages Facebook sont laissés de côté : le sas ne les laisse pas
 // passer (« laissés de côté »).
 
-import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import {
@@ -23,9 +23,12 @@ import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerOutil } from "../src/titulaire/moteur";
 import { sorte, sorteDeLOutil } from "../src/titulaire/noms-vus";
-import { appeler as appelerTiers, empreinte, garder, gardesDe, outilTiers, renommerCoupes } from "../src/titulaire/tiers";
+import { sansFournisseur } from "../commun/fournisseur";
+import { noterLecon } from "../src/titulaire/apprendre";
+import * as reprise from "../src/titulaire/reprise";
+import { accepter, ANCIENS_NOMS, appeler as appelerTiers, empreinte, garder, gardesDe, outilTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
-import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
@@ -127,10 +130,35 @@ const sousLAncienneCoupe = (titulaire: string, serveur: string) =>
       if (x.liste === "gardee") noms.push([x.modele, avant]);
     }
     m.sql("UPDATE serveurs SET empreinte = ? WHERE id = ?", await empreinte(gardesDe(vm, serveur)), serveur);
+    m.sql("UPDATE serveurs SET attente = ? WHERE id = ? AND attente IS NOT NULL", await empreinte(gardesDe(vm, serveur, "attente")), serveur);
     for (const [apres, avant] of noms) m.sql("UPDATE a_valider SET outil = ? WHERE outil = ?", avant, apres);
     m.sql("DELETE FROM reglages WHERE cle = 'tiers_noms'");
     return noms;
   }) as Promise<[string, string][]>;
+
+/**
+ * Le réveil d'une instance : son constructeur (instance.ts) rejoué sur le même état, avec son blockConcurrencyWhile. La
+ * requête suivante attend la fin du réveil (le verrou d'entrée du Durable Object).
+ */
+async function reveiller(titulaire: string): Promise<void> {
+  await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, state) => {
+    new (o.constructor as new (s: DurableObjectState, e: unknown) => unknown)(state, env);
+  });
+  await dans(titulaire, async () => undefined);
+}
+/** Un outil de plus dans la liste gardée d'un serveur, copié d'un autre : son nom pour le modèle, son nom chez le serveur. */
+const ajouterGarde = (titulaire: string, serveur: string, modele: string, nom: string) =>
+  dans(titulaire, async (m) => {
+    const o = JSON.parse((m.sql("SELECT outil FROM serveur_outils WHERE serveur = ? AND liste = 'gardee' LIMIT 1", serveur) as Json[])[0].outil);
+    m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil, important) VALUES (?, 'gardee', ?, ?, 0)", serveur, modele, JSON.stringify({ ...o, modele, nom }));
+  });
+/** Une proposition en attente sur un outil, posée à la main. */
+const proposer = (titulaire: string, outil: string) =>
+  dans(titulaire, async (m) => {
+    m.sql("INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) VALUES ('w7-main', 'tiers', 'lire', ?, '', 'essai', ?, ?)", outil, Date.now(), Date.now() + 86_400_000);
+    return m.dernier();
+  });
+const outilDe = async (titulaire: string, item: number) => (await lignes(titulaire, "SELECT outil FROM a_valider WHERE id = ?", item))[0].outil as string;
 
 /**
  * Le geste des positions avec un filtre de page en plus (un champ tapé par le titulaire, sans forme fermée), et son
@@ -370,16 +398,16 @@ describe("les noms d'avant W7 : renommés au réveil", () => {
       const [p] = await propositions(titulaire, r.id);
       expect(p).toMatchObject({ outil: neuf, etat: "en_attente" });
       expect(await sousLAncienneCoupe(titulaire, SC)).toEqual([[neuf, ancien]]);
-      await lignes(titulaire, "INSERT INTO lecons (domaine, genre, outil, resultat, cle_c, situation_c, le) VALUES ('tiers', 'lire', ?, 'valide', '', '', 1)", ancien);
       expect((await propositions(titulaire, r.id))[0].outil).toBe(ancien);
       // Le réveil de l'instance (instance.ts, constructeur), puis un second, qui ne refait rien.
-      await dans(titulaire, (m) => renommerCoupes(m as unknown as VraiMagasin));
-      await dans(titulaire, (m) => renommerCoupes(m as unknown as VraiMagasin));
+      await reveiller(titulaire);
+      await reveiller(titulaire);
       expect(await compteur(titulaire, "tiers_renommes")).toBe(1);
+      expect(await compteur(titulaire, "tiers_renommage_echecs")).toBe(0);
+      expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = ?", ANCIENS_NOMS)).toEqual([{ valeur: JSON.stringify({ [ancien]: neuf }) }]);
       expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'tiers_noms'")).toEqual([{ valeur: "1" }]);
       expect(await lignes(titulaire, "SELECT DISTINCT modele FROM serveur_outils WHERE serveur = ?", SC)).toEqual([{ modele: neuf }]);
       expect((await propositions(titulaire, r.id))[0].outil).toBe(neuf);
-      expect(await lignes(titulaire, "SELECT outil FROM lecons WHERE le = 1")).toEqual([{ outil: neuf }]);
       expect(await lignes(titulaire, "SELECT etat, attente FROM serveurs WHERE id = ?", SC)).toEqual([{ etat: "actif", attente: null }]);
       expect(await lignes(titulaire, "SELECT texte_c FROM notifications")).toEqual([]);
       // Le « oui » : l'appel relit la liste, de même empreinte ; la lecture part.
@@ -388,9 +416,130 @@ describe("les noms d'avant W7 : renommés au réveil", () => {
       expect(await compteur(titulaire, "tiers_pauses")).toBe(0);
       expect(await lignes(titulaire, "SELECT etat FROM serveurs WHERE id = ?", SC)).toEqual([{ etat: "actif" }]);
       // La leçon de ce « oui » nomme l'outil par son nom chez le serveur, jamais par l'empreinte de son nom coupé.
-      const situation = await dans(titulaire, async (m) => m.d((m.sql("SELECT situation_c FROM lecons WHERE le > 1 ORDER BY id DESC LIMIT 1") as Json[])[0].situation_c, "lecons:situation"));
+      const situation = await dans(titulaire, async (m) => m.d((m.sql("SELECT situation_c FROM lecons ORDER BY id DESC LIMIT 1") as Json[])[0].situation_c, "lecons:situation"));
       expect(situation).toBe(`L'outil ${OUTIL_POSITIONS}`);
     });
+  });
+
+  it("deux outils renommés sur le même nom : rien de ce serveur n'est renommé, et sa relecture le met en pause", async () => {
+    const { titulaire } = await titulaireAvec("w7-renomme-doublon@exemple.fr", "google_search_console");
+    const ancien = ancienNom(SC, OUTIL_POSITIONS);
+    await sousLAncienneCoupe(titulaire, SC);
+    // « Z.Z » et « Z_Z » : le même nom une fois les signes remplacés.
+    await ajouterGarde(titulaire, SC, `t_${SC}__a`, "Z.Z");
+    await ajouterGarde(titulaire, SC, `t_${SC}__b`, "Z_Z");
+    const item = await proposer(titulaire, ancien);
+    await reveiller(titulaire);
+    expect(await compteur(titulaire, "tiers_renommage_doublons")).toBe(1);
+    expect(await compteur(titulaire, "tiers_renommes")).toBe(0);
+    expect((await lignes(titulaire, "SELECT modele FROM serveur_outils WHERE serveur = ? ORDER BY modele", SC)).map((x) => x.modele)).toEqual([ancien, `t_${SC}__a`, `t_${SC}__b`].sort());
+    expect(await outilDe(titulaire, item)).toBe(ancien);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = ?", ANCIENS_NOMS)).toEqual([]);
+    const erreur = await dans(titulaire, async (m) =>
+      appelerTiers(m as unknown as VraiMagasin, ancien, { site_url: SITE, start_date: "2026-11-01", end_date: "2026-12-01" }).then(() => "", (e: Error) => e.message),
+    );
+    expect(erreur).toMatch(/pause/);
+    expect(await compteur(titulaire, "tiers_pauses")).toBe(1);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("une proposition ne suit jamais un autre outil : chacune reste sur l'outil qu'elle visait, même quand un nom passe de l'un à l'autre", async () => {
+    const { titulaire } = await titulaireAvec("w7-renomme-croise@exemple.fr", "google_search_console");
+    const neuf = nomTiers(SC, OUTIL_POSITIONS);
+    const ancien = ancienNom(SC, OUTIL_POSITIONS);
+    await sousLAncienneCoupe(titulaire, SC);
+    // Un autre outil gardé sous le nom d'aujourd'hui de la lecture : renommé lui aussi, vers le sien.
+    await ajouterGarde(titulaire, SC, neuf, "AUTRE_OUTIL");
+    const vers = await proposer(titulaire, ancien);
+    const autre = await proposer(titulaire, neuf);
+    await reveiller(titulaire);
+    expect(await compteur(titulaire, "tiers_renommes")).toBe(2);
+    expect(await outilDe(titulaire, vers)).toBe(neuf);
+    expect(await outilDe(titulaire, autre)).toBe(nomTiers(SC, "AUTRE_OUTIL"));
+    const gardes = await dans(titulaire, async (m) => gardesDe(m as unknown as VraiMagasin, SC).map((o) => [o.modele, o.nom]));
+    expect(gardes).toEqual([[nomTiers(SC, "AUTRE_OUTIL"), "AUTRE_OUTIL"], [neuf, OUTIL_POSITIONS]].sort());
+  });
+
+  it("des ajouts en attente sous l'ancienne coupe : renommés avec leur empreinte ; aucune seconde annonce, et l'accord passe", async () => {
+    const { titulaire } = await titulaireAvec("w7-renomme-ajouts@exemple.fr", "google_search_console");
+    await regler({ w3: { sitesEnPlus: true } });
+    // La relecture d'un appel trouve un outil de plus : il attend l'accord, le titulaire est prévenu une fois.
+    await lancer(titulaire, POSITIONS, { site: SITE, sujet: "Positions" });
+    const annonces = async () => (await lignes(titulaire, "SELECT COUNT(*) AS n FROM notifications"))[0].n as number;
+    expect(await lignes(titulaire, "SELECT etat, ajouts FROM serveurs WHERE id = ?", SC)).toEqual([{ etat: "actif", ajouts: 1 }]);
+    expect(await annonces()).toBe(1);
+    expect(await compteur(titulaire, "tiers_ajouts")).toBe(1);
+    await sousLAncienneCoupe(titulaire, SC);
+    await reveiller(titulaire);
+    const attente = (await lignes(titulaire, "SELECT attente FROM serveurs WHERE id = ?", SC))[0].attente as string;
+    expect(attente).toBe(await dans(titulaire, async (m) => empreinte(gardesDe(m as unknown as VraiMagasin, SC, "attente"))));
+    expect((await lignes(titulaire, "SELECT modele FROM serveur_outils WHERE serveur = ? AND liste = 'attente' ORDER BY modele", SC)).map((x) => x.modele)).toEqual(
+      [nomTiers(SC, OUTIL_POSITIONS), nomTiers(SC, "GOOGLE_SEARCH_CONSOLE_LIST_SITES")].sort(),
+    );
+    // Une seconde relecture : la même attente, rien n'est annoncé de nouveau.
+    await lancer(titulaire, POSITIONS, { site: SITE, sujet: "Positions" });
+    expect(await annonces()).toBe(1);
+    expect(await compteur(titulaire, "tiers_ajouts")).toBe(1);
+    expect(await compteur(titulaire, "tiers_pauses")).toBe(0);
+    // L'accord porte sur l'empreinte montrée : la liste relue est la même, elle devient la liste gardée.
+    const r = await dans(titulaire, (m) => accepter(m as unknown as VraiMagasin, SC, attente));
+    expect(r.outils).toBe(2);
+    expect(await lignes(titulaire, "SELECT etat, attente, ajouts FROM serveurs WHERE id = ?", SC)).toEqual([{ etat: "actif", attente: null, ajouts: 0 }]);
+  });
+
+  it("une tâche reprise qui avait trouvé l'outil sous l'ancien nom le retrouve sous le nouveau", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w7-renomme-reprise@exemple.fr", "google_search_console");
+    const neuf = nomTiers(SC, OUTIL_POSITIONS);
+    const ancien = ancienNom(SC, OUTIL_POSITIONS);
+    // Une demande figée avant W7 : la lecture trouvée sous l'ancien nom, aucun service ouvert (qui l'offrirait de lui-même).
+    await appel("/messages", jeton, { texte: "Bonjour." });
+    const tache = (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le DESC LIMIT 1"))[0].id as string;
+    const fige = await dans(titulaire, (m) =>
+      reprise.figer(m as unknown as VraiMagasin, {
+        tache, demande: "Bonjour.", faites: 0, cartes: [{ genre: "connexion", service: "essai-oauth" } as never],
+        r: { reponse: "", actions: [], credits: 0, etat: { tours: 1, depense: 0, ouverts: [], maison: false, trouves: [ancien] } },
+      }),
+    );
+    expect(fige).toBe(true);
+    await sousLAncienneCoupe(titulaire, SC);
+    await reveiller(titulaire);
+    // Le service attendu revient : la reprise est prête, et planifiée (reprise.ts, prete).
+    await dans(titulaire, async (m) => {
+      m.sql("UPDATE reprises SET etat = 'prete', declencheur = 'connexion' WHERE tache = ?", tache);
+      await (m as unknown as VraiMagasin).planifier("reprise", Date.now(), { tache });
+    });
+    await viderJournaux();
+    await jouer(titulaire, "reprise");
+    const offerts = (JSON.parse((await journal()).filter((x) => x.chemin === "/v1/messages").at(-1)!.corps).tools as Json[]).map((t) => t.name as string);
+    expect(offerts).toContain(neuf);
+    expect(offerts).not.toContain(ancien);
+  });
+
+  it("une leçon nomme l'outil par son nom chez le serveur, ses signes remplacés, sans le fournisseur ; plus gardé, par le nom du service", async () => {
+    const { titulaire } = await titulaireAvec("w7-lecon-nom@exemple.fr", "google_search_console");
+    await lancer(titulaire, POSITIONS, { site: SITE, sujet: "Positions" });
+    // Le nom du fournisseur, lu de l'hôte qui a reçu l'appel : jamais écrit ici.
+    const marque = (await journal()).find((x) => x.chemin.includes("/tools/execute/"))!.hote.split(".")[0];
+    const brut = `Lire.les données ${marque} / rapport`;
+    const modele = nomTiers(SC, brut);
+    await ajouterGarde(titulaire, SC, modele, brut);
+    const situation = (outil: string) =>
+      dans(titulaire, async (m) => {
+        await noterLecon(m as unknown as VraiMagasin, { domaine: "tiers", genre: "lire", outil, resultat: "valide", entree: {} });
+        return m.d((m.sql("SELECT situation_c FROM lecons ORDER BY id DESC LIMIT 1") as Json[])[0].situation_c, "lecons:situation");
+      });
+    const vu = await situation(modele);
+    expect(vu).toBe(`L'outil ${sansFournisseur(brut, 100).replace(/[^A-Za-z0-9_-]/g, "_")}`);
+    expect(vu).toBe("L'outil Lire_les_donn_es_app___rapport");
+    expect(vu.toLowerCase()).not.toContain(marque.toLowerCase());
+    // Un nom court, comme avant W7 : la fin de son nom pour le modèle.
+    await ajouterGarde(titulaire, SC, nomTiers(SC, "notes.creer"), "notes.creer");
+    expect(await situation(nomTiers(SC, "notes.creer"))).toBe("L'outil notes_creer");
+    // Plus gardé : le nom du service branché, jamais son identifiant.
+    const service = (await lignes(titulaire, "SELECT nom FROM serveurs WHERE id = ?", SC))[0].nom as string;
+    const repli = await situation(nomTiers(SC, "PLUS_GARDE"));
+    expect(repli).toBe(`Un outil de ${sansFournisseur(service, 60)}`);
+    expect(repli).not.toContain(SC);
   });
 
   it("sans le renommage, la même liste mettait le serveur en pause au premier appel", async () => {
@@ -559,17 +708,18 @@ describe("le rapport des positions", () => {
       const [def] = outilTiers(vm, nom);
       const compte = () => (m.sql("SELECT valeur FROM compteurs WHERE nom = 'liens_inconnus'") as Json[])[0]?.valeur ?? 0;
       const n: number[] = [];
-      for (const genre of ["lire", "engager"] as const) {
+      // Une lecture, un outil qui engage, puis une lecture dont la valeur n'a plus la forme fermée : relue dans le sas, elle reste lue.
+      for (const [genre, site] of [["lire", SITE], ["engager", SITE], ["lire", "https://autre.example/x?y=1"], ["lire", "https://exemple.ch/%2e%2e/"]] as const) {
         const avant = compte();
         await executerOutil(
-          vm, { type: "outil", id: crypto.randomUUID(), nom, entree: { site_url: SITE, start_date: "2026-11-01", end_date: "2026-12-01" } }, [{ ...def, genre }],
+          vm, { type: "outil", id: crypto.randomUUID(), nom, entree: { site_url: site, start_date: "2026-11-01", end_date: "2026-12-01" } }, [{ ...def, genre }],
           "mission", "w7-genre", [], false, false, undefined, undefined, undefined, undefined, ["site_url"],
         );
         n.push(compte() - avant);
       }
       return n;
     });
-    expect(inconnus).toEqual([0, 1]);
+    expect(inconnus).toEqual([0, 1, 1, 1]);
   });
 
   it("sans le titulaire (une routine) ni par un agent, la propriété ne compte jamais comme donnée : rien ne part", async () => {
@@ -592,6 +742,21 @@ describe("le rapport des positions", () => {
     expect(await compteur(titulaire, "workflows_echecs_contenu_recu")).toBe(1);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     expect(await executions()).toEqual([]);
+  });
+
+  it("une propriété tapée : l'adresse entière qu'il a écrite, jamais son début ni un domaine plus court ; un point de fin de phrase la suit", () => {
+    const tape = workflows.tapeExact;
+    const blog = "Le rapport de https://exemple.ch/fr/blog/ pour décembre.";
+    expect(tape("https://exemple.ch/fr", blog)).toBe(false);
+    expect(tape("https://exemple.ch/fr/blog/", blog)).toBe(true);
+    expect(tape("sc-domain:shop.exemple", "Les positions de sc-domain:shop.exemple.ch ce mois.")).toBe(false);
+    expect(tape("sc-domain:shop.exemple.ch", "Les positions de sc-domain:shop.exemple.ch ce mois.")).toBe(true);
+    for (const d of ["Le rapport de sc-domain:exemple.ch.", "Le rapport de sc-domain:exemple.ch. Merci.", "Le rapport de sc-domain:exemple.ch, merci.", "(sc-domain:exemple.ch)"])
+      expect(tape("sc-domain:exemple.ch", d), d).toBe(true);
+    for (const d of ["x.sc-domain:exemple.ch", "sc-domain:exemple.ch.fr", "sc-domain:exemple.ch/x", "sc-domain:exemple.ch%20", "/sc-domain:exemple.ch", "sc-domain:exemple.ch.x"])
+      expect(tape("sc-domain:exemple.ch", d), d).toBe(false);
+    // Les autres formes gardent leur règle : un point qui suit un formulaire ne compte pas comme un signe d'adresse.
+    expect(tape(FORMULAIRE, `Le formulaire ${FORMULAIRE}.suite`)).toBe(true);
   });
 
   it("une propriété de domaine passe aussi ; une propriété mal formée fait échouer le workflow avant toute lecture", async () => {

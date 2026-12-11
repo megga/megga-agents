@@ -21,8 +21,7 @@ import { contientSecret } from "./secrets";
 import type { Magasin } from "./magasin";
 import { QUESTIONS_MAX } from "./consolidation";
 import { arrete } from "./abonnement";
-import { nomBrut } from "./tiers";
-import { NOM_TIERS_MAX } from "../../commun/gestes";
+import { nomBrutVu, nomDuService } from "./tiers";
 
 /** Les « oui » sans retouche à la suite, pour un genre d'action, qui font proposer l'autonomie (docs/clone-agent/08, C5). */
 export const SEUIL_AUTONOMIE = 40;
@@ -53,12 +52,12 @@ async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>
     return { cle: `creer_evenement|${avec.join(",")}`, texte: avec.length ? `Un événement avec ${avec.join(", ")}` : "Un événement sans invité", personne: avec.join(",") };
   }
   if (!outil.startsWith("t_")) return { cle: outil, texte: outil, personne: "" };
-  // Un outil tiers par son nom chez le serveur (OutilGarde.nom), jamais par un découpage de son nom pour le modèle : un nom
-  // coupé (W7, nomTiers) finit par une empreinte, qui ne se montre pas. Plus gardé : la fin de son nom s'il n'a pas été
-  // coupé, sinon le service seul.
-  const brut = nomBrut(m, outil);
-  const service = outil.slice(2, outil.indexOf("__"));
-  const texte = brut ? `L'outil ${brut}` : outil.length < NOM_TIERS_MAX ? `L'outil ${outil.slice(outil.indexOf("__") + 2)}` : `Un outil de ${service}`;
+  // Un outil tiers par son nom chez le serveur (tiers.nomBrutVu : les signes remplacés comme avant W7, sans le fournisseur,
+  // borné), jamais par un découpage de son nom pour le modèle : un nom coupé (W7, nomTiers) finit par une empreinte, qui ne
+  // se montre pas. Plus gardé : le nom du service branché, jamais son identifiant interne.
+  const brut = nomBrutVu(m, outil);
+  const service = nomDuService(m, outil.slice(2, outil.indexOf("__")));
+  const texte = brut ? `L'outil ${brut}` : service ? `Un outil de ${service}` : "Un outil d'une application";
   return { cle: outil, texte, personne: "" };
 }
 

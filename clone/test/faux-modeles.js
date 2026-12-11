@@ -1716,7 +1716,11 @@ const w3Defaut = () => ({
   // que rend la recherche des messages d'hier.
   extraitFactures: "",
   messagesVeille: [{ channel: { name: "atelier" }, username: "camille", text: "La vitrine est livrée jeudi.", ts: "1765450000.000100" }],
+  // W7 : un outil de plus dans la liste de la Search Console, pour des ajouts qui attendent l'accord du titulaire.
+  sitesEnPlus: false,
 });
+/** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
+const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
 function reponseW3(outil, args) {
@@ -1820,7 +1824,10 @@ function faussesApplis(url, methode, corps, entetes) {
     // Deux pages : la liste entière se lit par son curseur.
     const versionner = (x) => ({ ...x, ...(composio.version ? { version: composio.melange && x.slug === "NOTES_EFFACER" ? "20261101_00" : composio.version } : {}) });
     const w3Outils = Object.hasOwn(OUTILS_W3, q.get("toolkit_slug") ?? "") ? OUTILS_W3[q.get("toolkit_slug")] : null;
-    if (w3Outils) return json({ items: w3Outils.outils.map((x) => ({ ...x, version: w3Outils.version })), next_cursor: null });
+    if (w3Outils) {
+      const plus = q.get("toolkit_slug") === "google_search_console" && w3.sitesEnPlus ? [SITES_EN_PLUS] : [];
+      return json({ items: [...w3Outils.outils, ...plus].map((x) => ({ ...x, version: w3Outils.version })), next_cursor: null });
+    }
     const tout = q.get("toolkit_slug") === "notes" ? [...OUTILS_COMPOSIO, ...(composio.fuite ? OUTILS_FUITE : [])].map(versionner) : [];
     return q.get("cursor") === "page2" ? json({ items: tout.slice(2), next_cursor: null }) : json({ items: tout.slice(0, 2), next_cursor: tout.length > 2 ? "page2" : null });
   }
