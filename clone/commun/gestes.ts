@@ -195,11 +195,12 @@ export type FiltreReponse = keyof typeof FILTRES_REPONSE;
  * jamais deviné. Ce qui se calcule sur un montant (le dépassement d'un budget, DEPASSEMENTS) se fait ici, en code, sur les
  * vrais montants, avant tout masquage.
  */
-export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[]; vide: readonly string[] }>;
+export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[]; vide: readonly string[]; videAvec: string }>;
 export const CONVERSIONS_MICROS = Object.freeze({
   /**
    * Les résultats d'une requête GAQL : la dépense, le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
-   * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue).
+   * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue) ;
+   * le masque des champs, toujours (`videAvec`, relecture du 11.12.2026).
    */
   googleads_gaql: Object.freeze({
     application: "googleads",
@@ -207,6 +208,7 @@ export const CONVERSIONS_MICROS = Object.freeze({
     lignes: "results",
     chemins: Object.freeze([Object.freeze(["metrics", "costMicros"]), Object.freeze(["campaignBudget", "amountMicros"])]),
     vide: Object.freeze(["fieldMask", "requestId"]),
+    videAvec: "fieldMask",
   }),
 }) satisfies Readonly<Record<string, MicrosDef>>;
 /** La conversion des micros d'une lecture, s'il y en a une pour cette application et cet outil. */
@@ -239,11 +241,12 @@ export const RAMENES_A_GUILLEMET = /[\uFF02\uFF3C\uFE68]/u;
 
 /**
  * Une réponse sans liste de lignes, reconnue comme vide (W9, correction de Julien du 11.12.2026) : chacune de ses clés est
- * l'une de celles que la lecture rend sans ligne (`vide`), chacune une chaîne ; `{}` aussi. Toute autre forme (une enveloppe
- * « data » autour des résultats, une liste sous un autre nom) n'est jamais lue comme « aucune ligne ».
+ * l'une de celles que la lecture rend sans ligne (`vide`), chacune une chaîne, et celle que la lecture rend toujours
+ * (`videAvec`) est présente : `{}` n'en est pas une (relecture du 11.12.2026). Toute autre forme (une enveloppe « data »
+ * autour des résultats, une liste sous un autre nom) n'est jamais lue comme « aucune ligne ».
  */
 const reponseVide = (x: Record<string, unknown>, def: MicrosDef): boolean =>
-  Object.entries(x).every(([k, v]) => def.vide.includes(k) && typeof v === "string");
+  Object.hasOwn(x, def.videAvec) && Object.entries(x).every(([k, v]) => def.vide.includes(k) && typeof v === "string");
 /** Les lignes d'une réponse relue : sa liste, une liste vide pour une réponse vide reconnue (reponseVide), sinon null. */
 const lignesDe = (x: Record<string, unknown>, def: MicrosDef): unknown[] | null => {
   if (!Object.hasOwn(x, def.lignes)) return reponseVide(x, def) ? [] : null;
@@ -439,12 +442,73 @@ export const clesRefuseesDe = (geste: string, application: string, outil: string
 };
 
 /**
+ * Le lien qu'une réponse de lecture doit porter à sa racine (W9, relecture du 11.12.2026), écrit ici, jamais dans la table :
+ * pour un seul geste, la clé `cle`, dont la valeur est exactement le gabarit, chaque « {chemin} » remplacé par la valeur partie
+ * à ce chemin de l'outil (tapée par le titulaire et contrôlée au pont), sans casse pour les chemins `sansCasse`, exacte pour les
+ * autres. Le ticket GitHub lu est celui du compte, du dépôt et du numéro demandés, et c'est un ticket : une demande de fusion a
+ * son lien en « /pull/ ». Une réponse sans ce lien à sa racine fait échouer l'étape de lecture (src/titulaire/workflows.ts,
+ * refuserCles), comme une clé refusée (CLES_REFUSEES).
+ */
+export type LienExigeDef = Readonly<{ application: string; outil: string; cle: string; gabarit: string; sansCasse: readonly string[] }>;
+export const LIENS_EXIGES = Object.freeze({
+  developpement__lire_ticket: Object.freeze({
+    application: "github",
+    outil: "GITHUB_GET_AN_ISSUE",
+    cle: "html_url",
+    gabarit: "https://github.com/{owner}/{repo}/issues/{issue_number}",
+    sansCasse: Object.freeze(["owner", "repo"]),
+  }),
+}) satisfies Readonly<Record<string, LienExigeDef>>;
+/** Le lien exigé d'un geste, pour son application et son outil seulement. */
+export const lienExigeDe = (geste: string, application: string, outil: string): LienExigeDef | undefined => {
+  const d = Object.hasOwn(LIENS_EXIGES, geste) ? (LIENS_EXIGES as Readonly<Record<string, LienExigeDef>>)[geste] : undefined;
+  return d && d.application === application && d.outil === outil ? d : undefined;
+};
+/** Un morceau du lien attendu : du texte, comparé exactement ou sans casse ASCII. */
+export type MorceauLien = Readonly<{ texte: string; exact: boolean }>;
+/** Les morceaux d'un gabarit : le texte écrit entre les « {chemin} », et les chemins. */
+const morceauxDuGabarit = (g: string): { texte?: string; chemin?: string }[] =>
+  g.split(/(\{[^{}]*\})/).filter((x) => x !== "").map((x) => (x.startsWith("{") && x.endsWith("}") ? { chemin: x.slice(1, -1) } : { texte: x }));
+/**
+ * Le lien attendu d'un appel : le gabarit, chaque chemin remplacé par la valeur qui part à ce chemin (une chaîne, ou un entier
+ * sûr écrit en chiffres) ; null si l'une manque ou n'a pas cette forme.
+ */
+export function lienAttendu(def: LienExigeDef, args: Record<string, unknown>): MorceauLien[] | null {
+  const l: MorceauLien[] = [];
+  for (const m of morceauxDuGabarit(def.gabarit)) {
+    if (m.texte !== undefined) {
+      l.push({ texte: m.texte, exact: true });
+      continue;
+    }
+    const v = m.chemin!.split(".").reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), args);
+    const t = typeof v === "string" && v ? v : Number.isSafeInteger(v) && (v as number) >= 0 ? String(v) : null;
+    if (t === null) return null;
+    l.push({ texte: t, exact: !def.sansCasse.includes(m.chemin!) });
+  }
+  return l;
+}
+/** Seules les majuscules ASCII deviennent minuscules : « K » (U+212A) n'est jamais « k ». */
+const minusculesAscii = (t: string): string => t.replace(/[A-Z]/g, (c) => c.toLowerCase());
+/** Une valeur reçue qui est exactement le lien attendu, morceau par morceau, et rien de plus. */
+export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): boolean {
+  if (typeof v !== "string") return false;
+  let i = 0;
+  for (const m of morceaux) {
+    const bout = v.slice(i, i + m.texte.length);
+    if (m.exact ? bout !== m.texte : minusculesAscii(bout) !== minusculesAscii(m.texte)) return false;
+    i += m.texte.length;
+  }
+  return i === v.length;
+}
+
+/**
  * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
  * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
  * caractères invisibles en sont d'abord retirés (sansInvisibles) ; puis il est refusé, et l'étape échoue sans rien proposer,
  * s'il porte une commande que lisent des robots d'intégration (une ligne qui commence par « / », ou une ligne « bors » suivie
- * d'une de ses commandes), ou une mention (« @nom », « @org/équipe ») que le texte du titulaire (`mentions`, un champ de
- * l'entrée du workflow) ne porte pas lui-même.
+ * d'une de ses commandes), une référence GitHub (« compte/dépôt#12 », « compte/dépôt@sha », « GH-12 », « #12 ») ou une
+ * mention (« @nom », « @org/équipe ») que le texte du titulaire (`mentions`, un champ de l'entrée du workflow) ne porte pas
+ * lui-même. Le contrôle lit le commentaire en NFKC, ses entités HTML décodées (texteControle).
  */
 export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string }>;
 export const COMMENTAIRES_CONTROLES = Object.freeze({
@@ -465,14 +529,56 @@ export const sansInvisibles = (t: string): string => t.replace(INVISIBLES, "");
 const COMMANDE_BARRE = /^\s*\//mu;
 /** Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. */
 const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
-/** Une mention GitHub : « @nom » ou « @org/équipe », jamais au milieu d'un mot (une adresse e-mail n'en porte pas). */
-const MENTION = /(?<![\p{L}\p{N}_.\/@`-])@([A-Za-z0-9][A-Za-z0-9-]*)(?:\/([A-Za-z0-9_-]+))?/gu;
+/**
+ * Les entités HTML qui écriraient un signe dans le commentaire rendu (W9, relecture du 11.12.2026) : numériques, décimales ou
+ * hexadécimales, et nommées, « &commat; » (@), « &num; » (#) et « &sol; » (/), chacune avec son point-virgule, comme le
+ * rendu les lit ; sans casse. Sans point-virgule, l'entité reste écrite telle quelle, et son « #12 » se lit comme une
+ * référence. Un point de code hors d'Unicode reste écrit tel quel.
+ */
+const ENTITES = /&#(?:x([0-9a-f]{1,6})|(\d{1,7}));|&(commat|num|sol);/giu;
+const NOMMEES: Readonly<Record<string, string>> = Object.freeze({ commat: "@", num: "#", sol: "/" });
+const sansEntites = (t: string): string =>
+  t.replace(ENTITES, (x, hex: string | undefined, dec: string | undefined, nom: string | undefined) => {
+    if (nom !== undefined) return NOMMEES[nom.toLowerCase()];
+    const n = hex !== undefined ? parseInt(hex, 16) : Number(dec);
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : x;
+  });
+/**
+ * Le texte que lit le contrôle d'un commentaire (W9) : en NFKC (« ＠ » devient « @ »), ses entités décodées une fois, comme
+ * au rendu, puis de nouveau en NFKC (« &#xFF20; »), sans invisibles. Le commentaire proposé, lui, n'est pas réécrit.
+ */
+export const texteControle = (t: string): string => sansInvisibles(sansEntites(t.normalize("NFKC")).normalize("NFKC"));
+/**
+ * Une mention GitHub : « @nom » ou « @org/équipe ». Comptée dès que « @ » n'est pas collé à une lettre ou un chiffre ASCII
+ * (« é@nom », « _@nom », « `x`@nom ») ; collé à l'un d'eux, comptée aussi, sauf quand le nom continue en domaine
+ * (« lea.dev@exemple.fr », une adresse e-mail) : « a.b@nom » est une mention.
+ */
+const MENTION = /(?<![A-Za-z0-9])@[A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9_-]+)?|(?<=[A-Za-z0-9])@[A-Za-z0-9][A-Za-z0-9-]*(?![A-Za-z0-9-]*\.[A-Za-z0-9])(?:\/[A-Za-z0-9_-]+)?/g;
 const mentionsDe = (t: string): Set<string> => new Set([...t.matchAll(MENTION)].map(([x]) => x.toLowerCase()));
-/** Le refus d'un commentaire déjà sans invisibles : « commande », « mention », ou null s'il passe. */
-export function commentaireRefuse(texte: string, titulaire: unknown): "commande" | "mention" | null {
-  if (COMMANDE_BARRE.test(texte) || COMMANDE_BORS.test(texte)) return "commande";
-  const permises = typeof titulaire === "string" ? mentionsDe(sansInvisibles(titulaire)) : new Set<string>();
-  for (const x of mentionsDe(texte)) if (!permises.has(x)) return "mention";
+/**
+ * Les références GitHub qu'un commentaire relierait (W9, relecture du 11.12.2026) : « compte/dépôt#12 », « compte/dépôt@sha »
+ * (7 à 40 signes hexadécimaux), « GH-12 », « #12 » isolé. Chacune rendue sous une forme comparable, sans casse sauf le numéro.
+ */
+const REFERENCES = [
+  /(?<![A-Za-z0-9_.-])[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+#\d+/g,
+  /(?<![A-Za-z0-9_.-])[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+@[0-9A-Fa-f]{7,40}(?![0-9A-Za-z])/g,
+  /(?<![A-Za-z0-9_])GH-\d+/gi,
+  /(?<![A-Za-z0-9_])#\d+/g,
+] as const;
+const referencesDe = (t: string): Set<string> => new Set(REFERENCES.flatMap((r) => [...t.matchAll(r)].map(([x]) => x.toLowerCase())));
+/**
+ * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Le
+ * commentaire et le texte du titulaire sont lus de la même façon (texteControle) ; une référence ou une mention passe si le
+ * texte du titulaire porte la même.
+ */
+export function commentaireRefuse(texte: string, titulaire: unknown): "commande" | "reference" | "mention" | null {
+  const t = texteControle(texte);
+  if (COMMANDE_BARRE.test(t) || COMMANDE_BORS.test(t)) return "commande";
+  const lui = typeof titulaire === "string" ? texteControle(titulaire) : "";
+  const references = referencesDe(lui);
+  for (const x of referencesDe(t)) if (!references.has(x)) return "reference";
+  const permises = mentionsDe(lui);
+  for (const x of mentionsDe(t)) if (!permises.has(x)) return "mention";
   return null;
 }
 
@@ -877,7 +983,7 @@ export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversio
     const lue = [...gestes.values()].some((g) => g.genre === "lire" && Object.hasOwn(g.applications, d.application) && g.applications[d.application].outil === d.outil);
     const noms =
       [d.lignes, ...d.chemins.flat(), ...d.vide].every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && d.chemins.length > 0 && d.chemins.every((c) => c.length > 0 && CLE_MICROS.test(c[c.length - 1])) &&
-      !d.vide.includes(d.lignes) && !d.vide.some((k) => CLE_MICROS.test(k));
+      !d.vide.includes(d.lignes) && !d.vide.some((k) => CLE_MICROS.test(k)) && d.vide.includes(d.videAvec);
     if (!lue || !noms) throw new GestesInvalides(`conversion des micros « ${n} » : invalide`);
   }
 }
@@ -933,6 +1039,27 @@ export function clesRefuseesValides(gestes: ReadonlyMap<string, Geste>, refus: R
   }
 }
 clesRefuseesValides(GESTES, CLES_REFUSEES);
+
+/**
+ * Chaque lien exigé (W9, LIENS_EXIGES) vise l'outil d'un geste « lire » de la table ; sa clé est un nom ; son gabarit commence
+ * par « https:// » et chacun de ses chemins, un au moins, est celui d'un champ du geste à forme fermée chez l'outil (un entier,
+ * un compte ou un dépôt GitHub) ; ses chemins sans casse en sont : sinon le clone ne démarre pas.
+ */
+export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Readonly<Record<string, LienExigeDef>>): void {
+  for (const [n, d] of Object.entries(liens)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
+    const morceaux = morceauxDuGabarit(typeof d.gabarit === "string" ? d.gabarit : "");
+    const chemins = morceaux.flatMap((m) => (m.chemin !== undefined ? [m.chemin] : []));
+    const fermes = c ? [...(c.entiers ?? []), ...(c.proprietaires_github ?? []), ...(c.depots_github ?? [])] : [];
+    const ok =
+      !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && d.gabarit.startsWith("https://") && chemins.length > 0 &&
+      morceaux.every((m) => m.chemin !== undefined || !/[{}]/.test(m.texte!)) &&
+      chemins.every((ch) => fermes.includes(ch) && Object.values(c.champs).includes(ch)) && d.sansCasse.every((ch) => chemins.includes(ch));
+    if (!ok) throw new GestesInvalides(`lien exigé « ${n} » : invalide`);
+  }
+}
+liensExigesValides(GESTES, LIENS_EXIGES);
 
 /**
  * Chaque commentaire contrôlé (W9, COMMENTAIRES_CONTROLES) vise un geste « engager » de la table qui appelle son outil, pour la

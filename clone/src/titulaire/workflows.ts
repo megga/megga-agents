@@ -62,7 +62,7 @@
 
 import {
   CHAMP_APPLICATION, clesRefuseesDe, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
-  garderDepassements, gesteDe, type Geste, IDENTITES, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets,
+  garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets,
 } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
@@ -1181,7 +1181,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel),
+    reecrireReponse(m, appel, debut),
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1265,6 +1265,8 @@ type Appel = {
   coupe?: CoupeDef;
   /** Les clés à la racine de la réponse qui font échouer la lecture (CLES_REFUSEES, W9). */
   clesRefusees?: readonly string[];
+  /** Le lien que la réponse doit porter à sa racine (LIENS_EXIGES, W9), ses valeurs celles qui partent. */
+  lienExige?: { cle: string; morceaux: readonly MorceauLien[] };
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1363,12 +1365,12 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
       if (f === "proprietes_search_console") liensDonnes.push(vers);
     }
     // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, puis refusé avant toute
-    // proposition s'il porte la commande d'un robot ou une mention que le texte du titulaire ne porte pas.
+    // proposition s'il porte la commande d'un robot, ou une référence GitHub ou une mention que le texte du titulaire ne porte pas.
     if (commentaire?.champ === de && typeof v === "string") {
       const propre = sansInvisibles(v);
       const refus = commentaireRefuse(propre, etat.entreeEffacee ? undefined : etat.entree[commentaire.mentions]);
       v = propre;
-      if (refus) throw new Echec(refus === "commande" ? "commentaire avec une commande" : "commentaire avec une mention", `commentaire_${refus}`);
+      if (refus) throw new Echec({ commande: "commentaire avec une commande", reference: "commentaire avec une référence", mention: "commentaire avec une mention" }[refus], `commentaire_${refus}`);
     }
     poser(vers, v);
     chemins.push(vers);
@@ -1402,6 +1404,10 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // La limite que MEGGA dit quand elle est atteinte, et les clés qui font échouer la lecture (W9) : pour ce seul geste.
   const coupe = micros ? coupeDe(nomGeste, retenue.application, c.outil) : undefined;
   const clesRefusees = clesRefuseesDe(nomGeste, retenue.application, c.outil);
+  // Le lien que la réponse doit porter (W9) : le gabarit rempli des valeurs qui partent, contrôlées plus haut.
+  const lien = lienExigeDe(nomGeste, retenue.application, c.outil);
+  const morceaux = lien ? lienAttendu(lien, args) : null;
+  if (lien && !morceaux) throw new Echec("entrée du geste invalide", "pont_entree");
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
@@ -1410,6 +1416,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     ...(depassement ? { depassement } : {}),
     ...(coupe ? { coupe } : {}),
     ...(clesRefusees ? { clesRefusees } : {}),
+    ...(lien && morceaux ? { lienExige: { cle: lien.cle, morceaux } } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -1462,23 +1469,24 @@ const brutSur = (brut: string | undefined): boolean => brut !== undefined && !RA
  * Chaque relecture relit aussi le texte reçu, avant son nettoyage (`brut`). Rien à relire : aucune fonction, la réponse passe
  * telle que le sas la rend.
  */
-function reecrireReponse(m: Magasin, appel: Appel): ((contenu: string, brut: string | undefined) => string) | undefined {
-  const { filtres, micros, depassement, coupe, clesRefusees } = appel;
-  if (!filtres && !micros && !clesRefusees) return undefined;
+function reecrireReponse(m: Magasin, appel: Appel, avant: number): ((contenu: string, brut: string | undefined) => string) | undefined {
+  const { filtres, micros, depassement, coupe, clesRefusees, lienExige } = appel;
+  if (!filtres && !micros && !clesRefusees && !lienExige) return undefined;
   return (c, brut) => {
-    if (clesRefusees) refuserCles(c, clesRefusees, brut);
+    if (clesRefusees || lienExige) refuserCles(c, clesRefusees ?? [], brut, lienExige);
     const filtree = filtres ? filtrerReponse(m, c, filtres, brut) : c;
-    return micros ? convertirReponse(m, filtree, micros, brut, depassement, coupe) : filtree;
+    return micros ? convertirReponse(m, filtree, micros, brut, avant, depassement, coupe) : filtree;
   };
 }
 
 /**
  * Une réponse qui porte à sa racine une clé refusée pour son geste (W9, CLES_REFUSEES : un ticket GitHub qui est une demande
- * de fusion) : l'étape de lecture échoue, aucun modèle ne la lit. Fermée : une réponse coupée par le relais (la clé pourrait
+ * de fusion), ou qui n'y porte pas exactement le lien exigé (W9, LIENS_EXIGES : le lien du ticket demandé, jamais celui d'une
+ * demande de fusion, d'un autre dépôt ou d'un autre numéro) : l'étape de lecture échoue, aucun modèle ne la lit. Fermée : une réponse coupée par le relais (la clé pourrait
  * être dans ce qui manque), un texte reçu qui porte un signe ramené à « " » ou « \ » (brutSur : un texte écrit par d'autres
  * changerait la forme de l'objet relu), une réponse qui n'est pas un objet JSON échouent aussi. La réponse passe telle quelle.
  */
-function refuserCles(contenu: string, cles: readonly string[], brut: string | undefined): void {
+function refuserCles(contenu: string, cles: readonly string[], brut: string | undefined, lien?: Appel["lienExige"]): void {
   if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "reponse_refusee");
   if (!brutSur(brut)) throw new Echec("réponse illisible", "reponse_refusee");
   const texte = texteDuResultat(contenu);
@@ -1490,6 +1498,8 @@ function refuserCles(contenu: string, cles: readonly string[], brut: string | un
   }
   if (!x || typeof x !== "object" || Array.isArray(x)) throw new Echec("réponse illisible", "reponse_refusee");
   if (cles.some((k) => Object.hasOwn(x, k))) throw new Echec("réponse refusée pour ce geste", "reponse_refusee");
+  if (lien && !(Object.hasOwn(x, lien.cle) && lienConforme((x as Record<string, unknown>)[lien.cle], lien.morceaux)))
+    throw new Echec("réponse refusée pour ce geste", "reponse_refusee");
 }
 
 /** Le texte de MEGGA qui finit l'alerte de budget quand aucune campagne ne dépasse (W9, DEPASSEMENTS) : coupée ou non. */
@@ -1508,11 +1518,13 @@ export const RIEN_NE_DEPASSE = {
  *
  * La conversion et ses contrôles passent d'abord, sur la réponse entière (correction de Julien du 11.12.2026) : rien n'est
  * décidé sur une réponse qu'elle refuserait. `depassement` (W9, DEPASSEMENTS) : ensuite, sur les vrais montants, seules les
- * lignes qui dépassent sont gardées, les jours du mois comptés au fuseau du compte que la réponse dit (garderDepassements).
+ * lignes qui dépassent sont gardées, les jours du mois comptés au fuseau du compte que la réponse dit (garderDepassements),
+ * à l'instant `avant`, pris avant l'appel à la régie (relecture du 11.12.2026) : une lecture qui passe minuit ne change pas
+ * le jour compté.
  * Aucune : le workflow finit là (Fin), sans modèle, sans rien envoyer, sur un texte écrit ici. Une réponse qui atteint la
  * limite de la requête (celle du dépassement, ou `coupe`, COUPES_DITES) : la ligne de coupe de MEGGA suit les données.
  */
-function convertirReponse(m: Magasin, contenu: string, def: MicrosDef, brut: string | undefined, depassement?: DepassementDef, coupe?: CoupeDef): string {
+function convertirReponse(m: Magasin, contenu: string, def: MicrosDef, brut: string | undefined, avant: number, depassement?: DepassementDef, coupe?: CoupeDef): string {
   if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "micros");
   if (!brutSur(brut)) throw new Echec("réponse illisible pour sa conversion", "micros");
   const recu = texteDuResultat(contenu);
@@ -1520,7 +1532,7 @@ function convertirReponse(m: Magasin, contenu: string, def: MicrosDef, brut: str
   if (recu === null || converti === null) throw new Echec("réponse illisible pour sa conversion", "micros");
   let coupee = false;
   if (depassement) {
-    const d = garderDepassements(recu, depassement, Date.now());
+    const d = garderDepassements(recu, depassement, avant);
     if (d === null) throw new Echec("réponse illisible pour sa conversion", "micros");
     coupee = d.lues >= depassement.plafond;
     if (!d.gardees) throw new Fin("ne_pas_envoyer", coupee ? RIEN_NE_DEPASSE.coupe(depassement.plafond) : RIEN_NE_DEPASSE.entier);

@@ -1817,6 +1817,10 @@ const w3Defaut = () => ({
   gaql: null,
   ticketCorps: "Le paiement échoue sur Safari 17 depuis la version 2.3. Rien dans la console.",
   ticketPR: false,
+  // Le lien du ticket à la racine de sa réponse : null, celui du ticket demandé (en « /pull/ » pour une demande de fusion) ;
+  // false, aucun ; une chaîne, celle-là. ticketEmboite : la réponse entière sous « issue ».
+  ticketUrl: null,
+  ticketEmboite: false,
 });
 /** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
@@ -1840,12 +1844,15 @@ function reponseW3(outil, args) {
     return { results: [{ campaign: { name: "Hiver" }, metrics: { impressions: "1200", clicks: "48", costMicros: "35000000", conversions: 3 } }], ...INTERNE };
   }
   // W9 : le ticket demandé, écrit par n'importe qui.
-  if (outil === "GITHUB_GET_AN_ISSUE")
-    return {
+  if (outil === "GITHUB_GET_AN_ISSUE") {
+    const url = w3.ticketUrl === null ? `https://github.com/${args.owner}/${args.repo}/${w3.ticketPR ? "pull" : "issues"}/${args.issue_number}` : w3.ticketUrl;
+    const ticket = {
+      ...(url === false ? {} : { html_url: url }),
       number: args.issue_number, title: "Paiement impossible sur Safari", state: "open", body: w3.ticketCorps, user: { login: "lea-dev", type: "User" }, labels: [{ name: "bug" }], comments: 1, created_at: "2026-12-09T08:00:00Z",
       ...(w3.ticketPR ? { pull_request: { url: `https://api.github.com/repos/${args.owner}/${args.repo}/pulls/${args.issue_number}`, merged_at: null } } : {}),
-      ...INTERNE,
     };
+    return w3.ticketEmboite ? { issue: ticket, ...INTERNE } : { ...ticket, ...INTERNE };
+  }
   if (outil === "GITHUB_CREATE_AN_ISSUE_COMMENT") return { id: 5001, body: args.body, ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
