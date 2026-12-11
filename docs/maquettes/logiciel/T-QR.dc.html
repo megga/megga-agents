@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Téléphone : E quater. Application : le code QR</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+
+
+
+:root{
+  --fond:#121416; --carte:#1E2023; --champ:#27292D; --fenetre:#232528; --champ-fen:#2F3135;
+  --texte:#ECEDEF; --second:#A0A3AA; --discret:#7C7F87;
+  --bleu:#0866FF; --erreur:#FF8E85; --rouge:#E5484D; --voile:rgba(8,9,11,.66);
+  --police:Poppins,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--second);font:400 15px/26px var(--police);-webkit-font-smoothing:antialiased}
+button,input{font-family:inherit}
+a{color:inherit}
+#app{min-height:100%;max-width:430px;margin:0 auto;display:flex;flex-direction:column;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 32px}
+.tete{height:78px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;flex:none}
+.logo{height:22px;width:auto;display:block}
+.rond{width:36px;height:36px;border-radius:50%;background:var(--carte)}
+.zone{margin:auto 0;width:100%;padding-top:24px}
+.socle{position:relative}
+.socle.haut{margin-top:190px}
+.carte{position:relative;background:var(--carte);border-radius:16px;padding:40px 32px 32px;display:flex;flex-direction:column;gap:20px}
+.carte.serre{padding:28px;gap:14px}
+.centre-txt{text-align:center}
+.t{margin:0;font:500 28px/35px var(--police);letter-spacing:-.84px;color:var(--texte);text-wrap:balance}
+.lbl{display:flex;flex-direction:column;gap:8px;font:500 15px var(--police);color:var(--texte)}
+.champ{height:46px;border:0;border-radius:40px;background:var(--champ);padding:0 16px;color:var(--texte);font:400 15px var(--police);outline:none;width:100%}
+.champ::placeholder{color:var(--discret)}
+.champ:focus-visible,.code input:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
+.mdp{position:relative;display:block}
+.mdp .champ{padding-right:48px}
+.oeil{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:40px;background:none;color:var(--second);display:grid;place-items:center;cursor:pointer}
+.oeil:hover{color:var(--texte)}
+.oeil:focus-visible{outline:2px solid var(--texte);outline-offset:0}
+.oeil svg{width:20px;height:20px}
+.code{display:flex;gap:8px}
+.code input{width:100%;min-width:0;height:52px;border:0;border-radius:12px;background:var(--champ);color:var(--texte);font:500 22px var(--police);text-align:center;outline:none}
+.pile{display:flex;flex-direction:column;align-items:center;gap:16px}
+.rang{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.btn,.btn2{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:8px 12px;border:0;border-radius:40px;font:500 14px/17.5px var(--police);white-space:nowrap;text-decoration:none;cursor:pointer}
+.btn{background:var(--bleu);color:#fff}
+.btn2{background:var(--champ);color:var(--texte)}
+.fen .btn2{background:var(--champ-fen)}
+.btn.off{background:var(--champ);color:var(--discret);cursor:default}
+.btn.rouge{background:var(--rouge)}
+.btn2 svg{width:18px;height:18px}
+.btn:focus-visible,.btn2:focus-visible,.lien:focus-visible,.choix:focus-visible{outline:2px solid var(--texte);outline-offset:2px}
+.lien{font:500 14px var(--police);color:var(--texte);text-decoration:none;background:none;border:0;padding:0;cursor:pointer}
+.lien.off{color:var(--discret);cursor:default}
+.err{font:500 14px/20px var(--police);color:var(--erreur);margin:0}
+.info{font:500 14px/20px var(--police);color:var(--texte);margin:0;background:var(--champ);border-radius:12px;padding:12px 16px}
+.envoi{margin:0;font:400 15px/24px var(--police);color:var(--second)}
+.envoi b{color:var(--texte);font-weight:500;word-break:break-all}
+.bas{margin:20px 0 0;text-align:center;font-size:14px}
+.case{display:flex;gap:10px;align-items:flex-start;font:400 14px/20px var(--police);color:var(--texte);cursor:pointer;text-align:left;background:none;border:0;padding:0}
+.case u{text-underline-offset:3px}
+.boite{width:18px;height:18px;border-radius:6px;background:var(--champ);flex:none;margin-top:1px;display:grid;place-items:center}
+.case.on .boite{background:var(--bleu)}
+.boite svg{width:11px;height:11px;color:#fff;display:none}
+.case.on .boite svg{display:block}
+.liste{position:relative}
+.liste-btn{height:46px;border:0;border-radius:40px;background:var(--champ);padding:0 14px 0 16px;color:var(--discret);font:400 15px var(--police);display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;cursor:pointer}
+.liste-btn.rempli{color:var(--texte)}
+.liste-btn svg{width:16px;height:16px;color:var(--second)}
+.liste-menu{position:absolute;z-index:6;left:0;right:0;top:52px;background:var(--fenetre);border-radius:16px;padding:6px;max-height:220px;overflow:auto}
+.liste-menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:10px 12px;color:var(--texte);font:400 15px var(--police);cursor:pointer}
+.liste-menu button:hover{background:var(--champ-fen)}
+.liste-menu{padding:0;max-height:none;overflow:hidden}
+.liste-options{max-height:232px;overflow:auto;padding:6px}
+.liste-options button{display:flex;align-items:center;gap:10px}
+.liste-options button[aria-selected=true]{background:var(--champ-fen)}
+.liste-cherche{display:block;width:100%;height:44px;border:0;border-radius:16px 16px 0 0;background:var(--champ-fen);padding:0 16px;color:var(--texte);font:400 15px var(--police);outline:none}
+.liste-cherche::placeholder{color:var(--discret)}
+.liste-menu.vers-haut{top:auto;bottom:52px;display:flex;flex-direction:column-reverse}
+.vers-haut .liste-cherche{border-radius:0 0 16px 16px}
+.choisi{display:flex;align-items:center;gap:10px;min-width:0}
+.drap{width:20px;height:20px;border-radius:50%;flex:none;background-color:var(--champ-fen);background-size:cover;background-position:center}
+.choix{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;border-radius:16px;background:var(--champ);padding:16px;color:var(--texte);font:500 15px/20px var(--police);text-align:left;cursor:pointer}
+.tag{flex:none;border-radius:40px;background:var(--bleu);padding:4px 10px;font:500 12px/16px var(--police);color:#fff}
+.qr{width:160px;height:160px;border-radius:12px;background:var(--texte);padding:12px;align-self:center}
+.qr svg{width:100%;height:100%;display:block}
+.cle{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--champ);border-radius:40px;padding:5px 5px 5px 16px;font:500 14px var(--police);color:var(--texte);letter-spacing:.5px}
+.cle .btn2{height:32px;background:var(--carte)}
+.codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.codes span{background:var(--champ);border-radius:12px;padding:8px 0;text-align:center;font:500 14px var(--police);color:var(--texte);letter-spacing:.5px}
+.texte{margin:0;font:400 15px/26px var(--police);color:var(--second)}
+.ligne-compte{display:flex;flex-direction:column;gap:8px}
+.ligne-compte button{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;border-radius:14px;background:var(--champ);padding:14px 16px;color:var(--texte);font:500 15px var(--police);cursor:pointer;text-align:left}
+.ligne-compte button.danger{color:var(--erreur)}
+.ligne-compte svg{width:16px;height:16px;color:var(--second)}
+
+.m{position:absolute;z-index:2;height:auto;display:block;pointer-events:none}
+.m-nilo{right:28px;top:-171px;width:170px}
+.m-mimo{left:50%;transform:translateX(-50%);top:-134px;width:220px}
+.m-kumo{right:14px;top:-160px;width:230px}
+.m-zephi{right:12px;top:-154px;width:280px}
+.m-lumo{right:28px;top:-185px;width:170px}
+.m-ouma{position:relative;margin:0 auto;width:170px}
+.m-tilo{position:relative;margin:0 auto -14px;width:200px}
+.m-creation{right:26px;top:-140px;width:112px}
+.socle.haut:has(.m-creation){margin-top:156px}
+.voile{position:fixed;inset:0;z-index:5;background:var(--voile);display:flex;align-items:center;justify-content:center;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.fen{width:100%;max-width:398px;background:var(--fenetre);border-radius:16px;padding:32px;display:flex;flex-direction:column;gap:24px}
+.fen .t{font-size:22px;line-height:27.5px;letter-spacing:-.66px}
+.fen .champ{background:var(--champ-fen)}
+.ecrans{position:fixed;z-index:7;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));height:32px;padding:0 12px;border:0;border-radius:40px;background:var(--fenetre);color:var(--second);font:500 13px var(--police);cursor:pointer}
+.menu-ecrans{position:fixed;z-index:8;inset:0;background:var(--voile);display:flex;justify-content:flex-end}
+.menu-ecrans .feuille{width:min(320px,100%);height:100%;overflow:auto;background:var(--fenetre);padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px))}
+.feuille h3{margin:18px 8px 6px;font:500 12px var(--police);letter-spacing:.06em;text-transform:uppercase;color:var(--discret)}
+.feuille button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px;color:var(--texte);font:400 14px var(--police);cursor:pointer}
+.feuille button:hover,.feuille button.actif{background:var(--champ-fen)}
+
+
+
+/* Google, Microsoft, Apple : fond blanc (le style clair des trois marques, celui qu'Apple demande sur fond sombre), logos officiels, 36 px */
+.fz{display:flex;flex-direction:column;gap:8px}
+.fz-btn{display:flex;align-items:center;justify-content:center;gap:10px;height:36px;padding:0 12px;border:0;border-radius:40px;background:#FFFFFF;color:#1F1F1F;font:500 14px/17.5px var(--police);white-space:nowrap;text-decoration:none;cursor:pointer}
+.fz-btn:hover{background:#F2F2F2}
+.fz-btn:focus-visible{outline:2px solid var(--texte);outline-offset:2px}
+.fz-btn svg{width:18px;height:18px;flex:none;display:block}
+.ou{margin:0;text-align:center;font:400 13px/18px var(--police);color:var(--discret)}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap-reverse}
+.actions .lien{margin-right:auto}
+.actions .btn{margin-left:auto}
+.compte-fz{display:flex;align-items:center;gap:10px;min-width:0;height:36px;padding:0 14px 0 7px;border-radius:40px;background:var(--champ);color:var(--texte);font:500 14px var(--police);align-self:flex-start;max-width:100%}
+.compte-fz .pastille{width:24px;height:24px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;flex:none}
+.compte-fz .pastille svg{width:14px;height:14px;display:block}
+.compte-fz.sans{padding-left:14px}
+.compte-fz span.adr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-nilo2.m-nilo2{width:200px;top:-165px;right:12px}
+.socle.haut:has(.m-nilo2){margin-top:150px}
+.m-creation2.m-creation2{width:170px;top:-213px;right:22px}
+.socle.haut.socle.haut:has(.m-creation2){margin-top:160px}
+
+/* les accords de l'inscription (29.11.2026, Julien) : deux cases, conditions puis politique, sans âge ; la case est un bouton centré sur sa ligne, le texte et son lien restent à côté */
+.accords{display:flex;flex-direction:column;gap:12px}
+.case-l{display:flex;gap:10px;align-items:center}
+.case-l .case{flex:none;align-items:center}
+.case-l .boite{margin-top:0}
+.case-t{font:400 14px/20px var(--police);color:var(--texte)}
+.case-t a{color:var(--texte);text-decoration:underline;text-underline-offset:3px}
+.case-t a:hover{color:#FFFFFF}
+.t.centre-txt+.compte-fz{align-self:center}
+
+/* Lot 2, l'entrée (29.11.2026) : bouton à droite, lien à gauche ; « Appareil perdu ? », oubli, liste d'attente, mise en place de la double authentification */
+.actions{justify-content:flex-end}
+.actions .btn2{margin-left:auto}
+a.choix{text-decoration:none}
+.choix:hover{background:var(--champ-fen)}
+.btn.envoi{opacity:.72;cursor:default}
+.err a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.paire{display:flex;gap:10px;flex-wrap:wrap}
+.texte.centre-txt{margin-top:-8px}
+.liste-options button{justify-content:space-between}
+.liste-options button[aria-selected=true]{font-weight:500}
+.liste-options .coche-l{width:16px;height:16px;flex:none;color:var(--texte)}
+.liste-vide{margin:0;padding:10px 12px;font:400 15px var(--police);color:var(--second)}
+.carte.centre-txt>.compte-fz{align-self:center}
+
+.compagnon,.m2{display:none}
+#app{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+body{margin:0}
+.ecran{position:relative;overflow:hidden;background:#121416}
+.ecran #app{min-height:844px;box-sizing:border-box}
+a.btn,a.btn2,a.lien{text-decoration:none;cursor:pointer}
+
+</style>
+</helmet>
+<div class="ecran" style="width: 390px; height: 844px;">
+<div id="app"><div class="tete"><img class="logo" src="/_blob/65557a2814416767a8f936860702f186" alt="MEGGA"></div><div class="zone"><div class="socle"><form class="carte">
+   <h2 class="t centre-txt">Application d'authentification</h2>
+   <div class="qr"><svg viewBox="0 0 21 21" role="img" aria-label="Code QR"><g fill="#121416"><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0z"></path></g><g fill="#ECEDEF"><path d="M1 1h5v5H1zM15 1h5v5h-5zM1 15h5v5H1z"></path></g><g fill="#121416"><path d="M2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM8 0h1v2H8zM10 1h2v1h-2zM9 3h2v2H9zM12 4h1v3h-1zM8 6h2v1H8zM0 8h2v1H0zM3 8h3v2H3zM7 8h1v3H7zM9 8h3v1H9zM13 8h2v2h-2zM16 8h1v1h-1zM18 8h3v2h-3zM1 10h1v2H1zM9 10h2v2H9zM12 11h3v1h-3zM16 10h2v3h-2zM19 11h2v1h-2zM0 12h1v1H0zM3 11h3v1H3zM8 12h1v2H8zM10 13h3v1h-3zM14 13h1v2h-1zM17 14h2v1h-2zM8 15h2v2H8zM11 15h2v1h-2zM15 16h3v1h-3zM19 15h2v3h-2zM9 18h3v1H9zM13 17h1v4h-1zM15 18h1v3h-1zM17 19h2v2h-2zM8 20h4v1H8z"></path></g></svg></div>
+   <div class="cle"><span>JBSW Y3DP EHPK 3PXP</span><button class="btn2" type="button">Copier</button></div><div class="code"><input maxlength="1" aria-label="Chiffre 1" id="c0" value=""><input maxlength="1" aria-label="Chiffre 2" id="c1" value=""><input maxlength="1" aria-label="Chiffre 3" id="c2" value=""><input maxlength="1" aria-label="Chiffre 4" id="c3" value=""><input maxlength="1" aria-label="Chiffre 5" id="c4" value=""><input maxlength="1" aria-label="Chiffre 6" id="c5" value=""></div>
+   <div class="actions"><a class="lien" href="T-Essai.dc.html">Passer</a><a class="btn" href="T-Codes.dc.html">Vérifier</a></div></form></div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

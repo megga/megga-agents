@@ -1,0 +1,1214 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "A-valider.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "À valider",
+      "w": 1280,
+      "x": 1360,
+      "y": 0
+    },
+    "Applications.dc.html": {
+      "h": 692,
+      "page": "pieces",
+      "w": 704,
+      "x": 8512,
+      "y": 0
+    },
+    "Apprendre.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Apprendre",
+      "w": 1280,
+      "x": 6800,
+      "y": 0
+    },
+    "Deconnexion.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "À bientôt",
+      "w": 1280,
+      "x": 9296,
+      "y": 0
+    },
+    "Journal.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Journal",
+      "w": 1280,
+      "x": 2720,
+      "y": 0
+    },
+    "Logiciel.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "maquette",
+      "title": "Logiciel",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "Mail-Attente.dc.html": {
+      "h": 429,
+      "page": "emails",
+      "title": "E-mail : Sortie de la liste d'attente",
+      "w": 680,
+      "x": 1520,
+      "y": 1874
+    },
+    "Mail-Credits-20.dc.html": {
+      "h": 460,
+      "page": "emails",
+      "title": "E-mail : Crédits à 20 %",
+      "w": 680,
+      "x": 0,
+      "y": 1014
+    },
+    "Mail-Credits-epuises.dc.html": {
+      "h": 460,
+      "page": "emails",
+      "title": "E-mail : Crédits épuisés",
+      "w": 680,
+      "x": 760,
+      "y": 1014
+    },
+    "Mail-Effacement.dc.html": {
+      "h": 460,
+      "page": "emails",
+      "title": "E-mail : Effacement dans un mois, 11 mois sans abonnement",
+      "w": 680,
+      "x": 760,
+      "y": 1874
+    },
+    "Mail-Essai.dc.html": {
+      "h": 541,
+      "page": "emails",
+      "title": "E-mail : Fin de l'essai, 3 jours avant",
+      "w": 680,
+      "x": 0,
+      "y": 0
+    },
+    "Mail-Paiement-refuse.dc.html": {
+      "h": 502,
+      "page": "emails",
+      "title": "E-mail : Paiement refusé",
+      "w": 680,
+      "x": 1520,
+      "y": 0
+    },
+    "Mail-Pause.dc.html": {
+      "h": 471,
+      "page": "emails",
+      "title": "E-mail : Clone en pause",
+      "w": 680,
+      "x": 2280,
+      "y": 0
+    },
+    "Mail-Plafond.dc.html": {
+      "h": 429,
+      "page": "emails",
+      "title": "E-mail : Plafond atteint",
+      "w": 680,
+      "x": 1520,
+      "y": 1014
+    },
+    "Mail-Renouvellement.dc.html": {
+      "h": 614,
+      "page": "emails",
+      "title": "E-mail : Renouvellement annuel, 30 jours avant",
+      "w": 680,
+      "x": 760,
+      "y": 0
+    },
+    "Mail-Veille.dc.html": {
+      "h": 471,
+      "page": "emails",
+      "title": "E-mail : Compte en veille, 30 jours sans visite",
+      "w": 680,
+      "x": 0,
+      "y": 1874
+    },
+    "Main.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Conversations",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "Marketplace.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Marketplace",
+      "w": 1280,
+      "x": 5440,
+      "y": 0
+    },
+    "Nouveau.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Nouvel agent",
+      "w": 1280,
+      "x": 13376,
+      "y": 0
+    },
+    "O1-Clone.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "1. Choisir son clone",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "O1-Connexion.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "A. Connexion : Nilo et Brio",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "O1-Etats.dc.html": {
+      "h": 1388,
+      "page": "connexion",
+      "title": "A. Connexion : les états",
+      "w": 2072,
+      "x": 3040,
+      "y": 0
+    },
+    "O1b-Deja.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "A bis. Adresse déjà inscrite",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "O1b-Photo.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "1 bis. Votre avatar",
+      "w": 1280,
+      "x": 5440,
+      "y": 0
+    },
+    "O2-Code.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "B. Code : Mimo et Lumo",
+      "w": 1440,
+      "x": 0,
+      "y": 1788
+    },
+    "O2-Etats.dc.html": {
+      "h": 464,
+      "page": "connexion",
+      "title": "B. Code de connexion : les états",
+      "w": 1080,
+      "x": 4560,
+      "y": 1788
+    },
+    "O2-Travail.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "2. Votre travail",
+      "w": 1280,
+      "x": 1360,
+      "y": 0
+    },
+    "O2b-Perdu.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "B bis. Appareil perdu ? : Mimo et Lumo",
+      "w": 1440,
+      "x": 1520,
+      "y": 1788
+    },
+    "O2c-Secours.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "B ter. Code de secours : Mimo et Lumo",
+      "w": 1440,
+      "x": 3040,
+      "y": 1788
+    },
+    "O3-Corvees.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "3. Ce que vous ne voulez plus faire",
+      "w": 1280,
+      "x": 2720,
+      "y": 0
+    },
+    "O3-Etats.dc.html": {
+      "h": 604,
+      "page": "connexion",
+      "title": "C. Mot de passe oublié : les états",
+      "w": 1576,
+      "x": 4560,
+      "y": 3088
+    },
+    "O3-Oubli.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "C. Mot de passe oublié : Kumo et Brio",
+      "w": 1440,
+      "x": 0,
+      "y": 3088
+    },
+    "O3b-Oubli-code.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "C bis. Le code et le nouveau mot de passe : Kumo et Brio",
+      "w": 1440,
+      "x": 1520,
+      "y": 3088
+    },
+    "O3c-Oubli-fait.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "C ter. Mot de passe changé : Ouma et Mimo",
+      "w": 1440,
+      "x": 3040,
+      "y": 3088
+    },
+    "O4-Creation.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Création du compte : Lumo",
+      "w": 1440,
+      "x": 0,
+      "y": 4388
+    },
+    "O4-Etats.dc.html": {
+      "h": 1148,
+      "page": "connexion",
+      "title": "D. Inscription : les états",
+      "w": 2072,
+      "x": 6080,
+      "y": 4388
+    },
+    "O4-Outils.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "4. Vos outils",
+      "w": 1280,
+      "x": 4080,
+      "y": 0
+    },
+    "O4b-Presque.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Création du compte : la suite",
+      "w": 1440,
+      "x": 1520,
+      "y": 4388
+    },
+    "O4c-Attente.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "D bis. Liste d'attente",
+      "w": 1440,
+      "x": 3040,
+      "y": 4388
+    },
+    "O5-Ecriture.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "5. Votre façon d'écrire",
+      "w": 1280,
+      "x": 0,
+      "y": 1300
+    },
+    "O5-Inscription-code.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "D. Code d'inscription : Zephi et Ouma",
+      "w": 1440,
+      "x": 4560,
+      "y": 4388
+    },
+    "O5-Writing-EN.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "5 bis. En anglais",
+      "w": 1280,
+      "x": 5440,
+      "y": 1300
+    },
+    "O6-Etats.dc.html": {
+      "h": 740,
+      "page": "connexion",
+      "title": "E. Double authentification : les états",
+      "w": 2072,
+      "x": 9120,
+      "y": 5936
+    },
+    "O6-Regles.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "6. Vos règles",
+      "w": 1280,
+      "x": 1360,
+      "y": 1300
+    },
+    "O6-Securite.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "E. Double authentification : Lumo et Nilo",
+      "w": 1440,
+      "x": 0,
+      "y": 5936
+    },
+    "O6a-Cle.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "E bis. Clé d'accès ajoutée : Ouma et Mimo",
+      "w": 1440,
+      "x": 1520,
+      "y": 5936
+    },
+    "O6b-Mdp.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "E ter. Application : le mot de passe : Lumo et Nilo",
+      "w": 1440,
+      "x": 3040,
+      "y": 5936
+    },
+    "O6c-QR.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "E quater. Application : le code QR",
+      "w": 1440,
+      "x": 4560,
+      "y": 5936
+    },
+    "O6d-Codes.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "E quinquies. Codes de secours",
+      "w": 1440,
+      "x": 6080,
+      "y": 5936
+    },
+    "O7-Analyse.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "page": "onboarding",
+      "title": "7. Le clone se construit",
+      "w": 1280,
+      "x": 2720,
+      "y": 1300
+    },
+    "O7-Succes.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Succès : Ouma et Mimo",
+      "w": 1440,
+      "x": 7600,
+      "y": 5936
+    },
+    "O7c-Essai-Offres.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Votre essai : l'offre et le paiement",
+      "w": 1440,
+      "x": 0,
+      "y": 7236
+    },
+    "O8-Pret.dc.html": {
+      "expand": "fill",
+      "h": 820,
+      "page": "onboarding",
+      "title": "8. Votre clone est prêt",
+      "w": 1280,
+      "x": 4080,
+      "y": 1300
+    },
+    "O9-Telephone.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "3. Ce que vous ne voulez plus faire",
+      "w": 390,
+      "x": 940,
+      "y": 2600
+    },
+    "Outils.dc.html": {
+      "h": 56,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "En-tête : langue",
+      "w": 56,
+      "x": 0,
+      "y": 3600
+    },
+    "Pastille.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Pastille d'appel",
+      "w": 1280,
+      "x": 10656,
+      "y": 0
+    },
+    "Rail.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "w": 272,
+      "x": 8160,
+      "y": 0
+    },
+    "Recherche.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Recherche",
+      "w": 1280,
+      "x": 12016,
+      "y": 0
+    },
+    "Reglages.dc.html": {
+      "h": 820,
+      "page": "pieces",
+      "title": "Réglages",
+      "w": 1280,
+      "x": 4080,
+      "y": 0
+    },
+    "T-Attente.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : D bis. Liste d'attente",
+      "w": 390,
+      "x": 4230,
+      "y": 8536
+    },
+    "T-Cle.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : E bis. Clé d'accès ajoutée",
+      "w": 390,
+      "x": 5640,
+      "y": 8536
+    },
+    "T-Code.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : B. Code",
+      "w": 390,
+      "x": 470,
+      "y": 8536
+    },
+    "T-Codes.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : E quinquies. Codes de secours",
+      "w": 390,
+      "x": 7050,
+      "y": 8536
+    },
+    "T-Connexion.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : A. Connexion",
+      "w": 390,
+      "x": 0,
+      "y": 8536
+    },
+    "T-Creation.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : Création du compte",
+      "w": 390,
+      "x": 3290,
+      "y": 8536
+    },
+    "T-Essai.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : votre essai",
+      "w": 390,
+      "x": 7990,
+      "y": 8536
+    },
+    "T-Inscription-code.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : D. Code d'inscription",
+      "w": 390,
+      "x": 4700,
+      "y": 8536
+    },
+    "T-Logiciel.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "maquette",
+      "title": "Logiciel",
+      "w": 390,
+      "x": 0,
+      "y": 1300
+    },
+    "T-Mail-Attente.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Sortie de la liste d'attente",
+      "w": 390,
+      "x": 4230,
+      "y": 2745
+    },
+    "T-Mail-Credits-20.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Crédits à 20 %",
+      "w": 390,
+      "x": 1880,
+      "y": 2745
+    },
+    "T-Mail-Credits-epuises.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Crédits épuisés",
+      "w": 390,
+      "x": 2350,
+      "y": 2745
+    },
+    "T-Mail-Effacement.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Effacement dans un mois, 11 mois sans abonnement",
+      "w": 390,
+      "x": 3760,
+      "y": 2745
+    },
+    "T-Mail-Essai.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Fin de l'essai, 3 jours avant",
+      "w": 390,
+      "x": 0,
+      "y": 2745
+    },
+    "T-Mail-Paiement-refuse.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Paiement refusé",
+      "w": 390,
+      "x": 940,
+      "y": 2745
+    },
+    "T-Mail-Pause.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Clone en pause",
+      "w": 390,
+      "x": 1410,
+      "y": 2745
+    },
+    "T-Mail-Plafond.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Plafond atteint",
+      "w": 390,
+      "x": 2820,
+      "y": 2745
+    },
+    "T-Mail-Renouvellement.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Renouvellement annuel, 30 jours avant",
+      "w": 390,
+      "x": 470,
+      "y": 2745
+    },
+    "T-Mail-Veille.dc.html": {
+      "h": 844,
+      "page": "emails",
+      "title": "Téléphone : Compte en veille, 30 jours sans visite",
+      "w": 390,
+      "x": 3290,
+      "y": 2745
+    },
+    "T-Mdp.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : E ter. Application : le mot de passe",
+      "w": 390,
+      "x": 6110,
+      "y": 8536
+    },
+    "T-Oubli-code.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : C bis. Le code et le nouveau mot de passe",
+      "w": 390,
+      "x": 2350,
+      "y": 8536
+    },
+    "T-Oubli-fait.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : C ter. Mot de passe changé",
+      "w": 390,
+      "x": 2820,
+      "y": 8536
+    },
+    "T-Oubli.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : C. Mot de passe oublié",
+      "w": 390,
+      "x": 1880,
+      "y": 8536
+    },
+    "T-Perdu.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : B bis. Appareil perdu ?",
+      "w": 390,
+      "x": 940,
+      "y": 8536
+    },
+    "T-Presque.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : Création du compte : la suite",
+      "w": 390,
+      "x": 3760,
+      "y": 8536
+    },
+    "T-QR.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : E quater. Application : le code QR",
+      "w": 390,
+      "x": 6580,
+      "y": 8536
+    },
+    "T-Secours.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : B ter. Code de secours",
+      "w": 390,
+      "x": 1410,
+      "y": 8536
+    },
+    "T-Securite.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : E. Double authentification",
+      "w": 390,
+      "x": 5170,
+      "y": 8536
+    },
+    "T-Succes.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "connexion",
+      "title": "Téléphone : Succès",
+      "w": 390,
+      "x": 7520,
+      "y": 8536
+    },
+    "T1-Clone.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "1. Choisir son clone",
+      "w": 390,
+      "x": 0,
+      "y": 2600
+    },
+    "T1b-Photo.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "1 bis. Votre avatar",
+      "w": 390,
+      "x": 3760,
+      "y": 2600
+    },
+    "T2-Travail.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "2. Votre travail",
+      "w": 390,
+      "x": 470,
+      "y": 2600
+    },
+    "T4-Outils.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "4. Vos outils",
+      "w": 390,
+      "x": 1410,
+      "y": 2600
+    },
+    "T5-Ecriture.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "5. Votre façon d'écrire",
+      "w": 390,
+      "x": 1880,
+      "y": 2600
+    },
+    "T6-Regles.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "6. Vos règles",
+      "w": 390,
+      "x": 2350,
+      "y": 2600
+    },
+    "T7-Analyse.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "7. Le clone se construit",
+      "w": 390,
+      "x": 2820,
+      "y": 2600
+    },
+    "T8-Pret.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "8. Votre clone est prêt",
+      "w": 390,
+      "x": 3290,
+      "y": 2600
+    },
+    "O7b-Echec.dc.html": {
+      "h": 820,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "7 bis. La construction échoue",
+      "w": 1280,
+      "x": 6800,
+      "y": 1300
+    },
+    "T7b-Echec.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "onboarding",
+      "title": "7 bis. La construction échoue",
+      "w": 390,
+      "x": 4230,
+      "y": 2600
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-26T07:30:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "page": "connexion",
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "ordi",
+    "tel",
+    "onb-o1",
+    "onb-o2",
+    "onb-o3",
+    "cnx-titre",
+    "argent-essai",
+    "argent-logiciel",
+    "cnx-1",
+    "cnx-2",
+    "cnx-3",
+    "cnx-4",
+    "cnx-5",
+    "cnx-6",
+    "entree-lot2",
+    "mails-0",
+    "mails-1",
+    "mails-2",
+    "mails-3",
+    "mails-lot2",
+    "logiciel-lot2",
+    "onb-lot2"
+  ],
+  "notes": {
+    "argent-essai": {
+      "fill": "blue",
+      "page": "connexion",
+      "size": 24,
+      "text": "Votre essai (lot 2, l'argent ; concept B validé par Julien le 29.11.2026) : après la sécurité du compte. L'offre choisie sur le site a le bouton plein. Essayer ouvre la page de paiement de Stripe (la carte, rien n'est prélevé pendant l'essai), puis l'onboarding. Réglages « Essai » (premier essai, ou sans essai en Suisse, ou dans l'UE avec la case « tout de suite », conditions § 10) et « Rythme » (un choix en haut, ou un interrupteur par offre). Les mascottes de l'écran restent à fournir.",
+      "w": 420,
+      "x": 1520,
+      "y": 7236
+    },
+    "argent-logiciel": {
+      "fill": "blue",
+      "page": "maquette",
+      "size": 24,
+      "text": "L'argent (lot 2) : réglages « Abonnement » (onze états : essai, alerte à 20 %, crédits épuisés, à l'usage, plafond, paiement refusé, pause, résilié, sans abonnement…) et « Pays » (Suisse en CHF, France en € avec la case de l'UE). Gérer, Passer à … et Payer ouvrent une page de Stripe simulée (fond blanc) : portail, facture, paiement ; le retour revient au logiciel. Crédits épuisés, plafond et alerte à 20 % (Q3, Thomas) : acheter des crédits (Réglages, Forfait : 100, 500 ou 1 000, au prix du crédit au-delà, à confirmer), continuer à l'usage, ou attendre.",
+      "w": 420,
+      "x": 1360,
+      "y": 0
+    },
+    "cnx-1": {
+      "kind": "title1",
+      "maxW": 5640,
+      "page": "connexion",
+      "text": "B. Le code de connexion",
+      "w": 240,
+      "x": 0,
+      "y": 1488
+    },
+    "cnx-2": {
+      "kind": "title1",
+      "maxW": 6136,
+      "page": "connexion",
+      "text": "C. Mot de passe oublié",
+      "w": 240,
+      "x": 0,
+      "y": 2788
+    },
+    "cnx-3": {
+      "kind": "title1",
+      "maxW": 8000,
+      "page": "connexion",
+      "text": "D. L'inscription et la liste d'attente",
+      "w": 240,
+      "x": 0,
+      "y": 4088
+    },
+    "cnx-4": {
+      "kind": "title1",
+      "maxW": 8000,
+      "page": "connexion",
+      "text": "E. La double authentification",
+      "w": 240,
+      "x": 0,
+      "y": 5636
+    },
+    "cnx-5": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "connexion",
+      "text": "Votre essai",
+      "w": 240,
+      "x": 0,
+      "y": 6936
+    },
+    "cnx-6": {
+      "kind": "title1",
+      "maxW": 8000,
+      "page": "connexion",
+      "text": "Sur téléphone",
+      "w": 240,
+      "x": 0,
+      "y": 8236
+    },
+    "cnx-titre": {
+      "kind": "title1",
+      "maxW": 5112,
+      "page": "connexion",
+      "text": "Connexion et inscription, puis l'onboarding",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "entree-lot2": {
+      "fill": "blue",
+      "page": "connexion",
+      "size": 24,
+      "text": "L'entrée (lot 2, partie 2, 29.11.2026) : chaque chemin mène quelque part, et chaque étape a ses états à droite. Connexion : Google, Microsoft, Apple et « Se connecter » passent par le code quand la double authentification est posée ; la clé d'accès ouvre le logiciel. Code : « Appareil perdu ? » mène au code de secours ou au support (support@megga.ai). Oubli : l'e-mail, puis le code et le nouveau mot de passe, puis « Mot de passe changé ». Inscription : tous les pays dans la liste ; hors de l'UE, de l'Islande, du Liechtenstein, de la Norvège et de la Suisse, « Rejoindre la liste d'attente ». Le code de l'inscription mène à « Sécurisez votre compte » et offre « Changer d'adresse ». Double authentification : la clé d'accès, ou le mot de passe, le code QR et les codes de secours. Un seul « À bientôt » : celui du logiciel (page Pièces), avec « Se reconnecter ». Les textes nouveaux attendent la relecture de Julien.",
+      "w": 520,
+      "x": 5192,
+      "y": 0
+    },
+    "logiciel-lot2": {
+      "fill": "blue",
+      "page": "maquette",
+      "size": 24,
+      "text": "Le logiciel (lot 2, partie 4, 29.11.2026) : trois réglages d'aperçu. « Moment » : le premier jour, la barre n'a que le clone, qui se présente et propose Gmail ; À valider et Journal sont vides. « Réseau » : chargement, erreur avec Réessayer, hors ligne (un message non envoyé), session expirée (retour à la connexion). « Sécurité du compte » : sans clé ni application, la preuve au plancher passe par un code envoyé par e-mail (À valider, suppression du compte) ; avec l'application seule, le code de l'application directement. Délai d'À valider (choix de Julien) : « Plus que 3 h » sur une carte dans ses 12 dernières heures, rien sur les autres. Pause, sans confirmation (Julien) : un agent en pause a le visage atténué et la barre du bas propose Reprendre. Archivés : un dossier en bas de la barre (Désarchiver, Supprimer). Aide : Réglages, Aide ; « Écrire à MEGGA » ouvre la messagerie d'Intercom (simulée), aussi depuis l'avis d'arrêt. Alertes : Réglages, Point du jour.",
+      "w": 420,
+      "x": 1360,
+      "y": 760
+    },
+    "mails-0": {
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "emails",
+      "text": "L'abonnement",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "mails-1": {
+      "kind": "title1",
+      "maxW": 2200,
+      "page": "emails",
+      "text": "Les crédits",
+      "w": 240,
+      "x": 0,
+      "y": 714
+    },
+    "mails-2": {
+      "kind": "title1",
+      "maxW": 2200,
+      "page": "emails",
+      "text": "Le compte et la liste d'attente",
+      "w": 240,
+      "x": 0,
+      "y": 1574
+    },
+    "mails-3": {
+      "kind": "title1",
+      "maxW": 4620,
+      "page": "emails",
+      "text": "Sur téléphone",
+      "w": 240,
+      "x": 0,
+      "y": 2445
+    },
+    "mails-lot2": {
+      "fill": "blue",
+      "page": "emails",
+      "size": 24,
+      "text": "Les e-mails du service (lot 2, partie 3, 29.11.2026) : une seule mise en page, le logo, une carte blanche, le bouton à droite et le lien à gauche comme dans les écrans, le pied de page de MEGGA Inc. Au-dessus de chaque e-mail, son objet. Quand : 3 jours avant la fin de l'essai et 30 jours avant le renouvellement annuel (conditions, § 9 ; la ligne « Vous pouvez résilier avant cette date » tient la loi Chatel), crédits à 20 %, épuisés et plafond (§ 9 et Q3), paiement refusé puis pause au bout de 14 jours (§ 9), veille après 30 jours sans visite et effacement annoncé à 11 mois (§ 12), sortie de la liste d'attente. Les textes, courts et repris des écrans, attendent la relecture de Julien. Les codes et les alertes de sécurité, envoyés aujourd'hui en texte brut par le code, peuvent prendre la même mise en page.",
+      "w": 520,
+      "x": 3040,
+      "y": 0
+    },
+    "onb-o1": {
+      "kind": "title1",
+      "maxW": 6720,
+      "page": "onboarding",
+      "text": "Après l'inscription : six questions, une par écran",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "onb-o2": {
+      "kind": "title1",
+      "maxW": 6720,
+      "page": "onboarding",
+      "text": "Puis le clone se construit, avec les compétences et les outils de MEGGA",
+      "w": 240,
+      "x": 0,
+      "y": 1000
+    },
+    "onb-o3": {
+      "kind": "title1",
+      "maxW": 4150,
+      "page": "onboarding",
+      "text": "Sur téléphone",
+      "w": 240,
+      "x": 0,
+      "y": 2300
+    },
+    "ordi": {
+      "kind": "title1",
+      "maxW": 1280,
+      "page": "maquette",
+      "text": "Sur ordinateur",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "tel": {
+      "kind": "title1",
+      "maxW": 1200,
+      "page": "maquette",
+      "text": "Sur téléphone",
+      "w": 240,
+      "x": 0,
+      "y": 1000
+    },
+    "onb-lot2": {
+      "fill": "blue",
+      "page": "onboarding",
+      "size": 24,
+      "w": 520,
+      "x": 6800,
+      "y": 0,
+      "text": "L'onboarding (lot 2, partie 5, 29.11.2026) : une barre fine dans l'en-tête suit les six questions. Chaque réponse est gardée : en revenant en arrière, ou à la connexion suivante, qui reprend à la dernière question. « Passer » compte la question comme passée (écran 7 : « Vos réponses 4 sur 6 ») ; à la question 6, il garde les limites sûres (envoyer, payer, supprimer attendent votre accord), sans fenêtre de confirmation. L'écran 7 avance seul et ouvre l'écran 8 quand tout est prêt ; en cas d'échec, l'étape le dit et « Réessayer » reprend (réglage « Construction », et l'écran 7 bis). Écran 8 : les missions viennent des corvées choisies, « Avec votre accord » quand une limite les touche, et chacune se retire ; les outils se connectent ensuite dans la conversation (premier jour du logiciel). L'avatar importé reçoit un prénom, et son image paraît aux écrans 7 et 8."
+    }
+  },
+  "order": [
+    "Logiciel.dc.html",
+    "T-Logiciel.dc.html",
+    "Main.dc.html",
+    "A-valider.dc.html",
+    "Journal.dc.html",
+    "Reglages.dc.html",
+    "Marketplace.dc.html",
+    "Apprendre.dc.html",
+    "Rail.dc.html",
+    "Applications.dc.html",
+    "Deconnexion.dc.html",
+    "Pastille.dc.html",
+    "Recherche.dc.html",
+    "Nouveau.dc.html",
+    "O1-Clone.dc.html",
+    "O2-Travail.dc.html",
+    "O3-Corvees.dc.html",
+    "O4-Outils.dc.html",
+    "O1b-Photo.dc.html",
+    "O5-Ecriture.dc.html",
+    "O6-Regles.dc.html",
+    "O7-Analyse.dc.html",
+    "O8-Pret.dc.html",
+    "O5-Writing-EN.dc.html",
+    "O9-Telephone.dc.html",
+    "T1-Clone.dc.html",
+    "T2-Travail.dc.html",
+    "T4-Outils.dc.html",
+    "T5-Ecriture.dc.html",
+    "T6-Regles.dc.html",
+    "T7-Analyse.dc.html",
+    "T8-Pret.dc.html",
+    "T1b-Photo.dc.html",
+    "Outils.dc.html",
+    "O1-Connexion.dc.html",
+    "O2-Code.dc.html",
+    "O3-Oubli.dc.html",
+    "O4-Creation.dc.html",
+    "O5-Inscription-code.dc.html",
+    "O6-Securite.dc.html",
+    "O7-Succes.dc.html",
+    "O7c-Essai-Offres.dc.html",
+    "O4b-Presque.dc.html",
+    "O1b-Deja.dc.html",
+    "O1-Etats.dc.html",
+    "O2b-Perdu.dc.html",
+    "O2c-Secours.dc.html",
+    "O2-Etats.dc.html",
+    "O3b-Oubli-code.dc.html",
+    "O3c-Oubli-fait.dc.html",
+    "O3-Etats.dc.html",
+    "O4c-Attente.dc.html",
+    "O4-Etats.dc.html",
+    "O6a-Cle.dc.html",
+    "O6b-Mdp.dc.html",
+    "O6c-QR.dc.html",
+    "O6d-Codes.dc.html",
+    "O6-Etats.dc.html",
+    "T-Connexion.dc.html",
+    "T-Code.dc.html",
+    "T-Perdu.dc.html",
+    "T-Secours.dc.html",
+    "T-Oubli.dc.html",
+    "T-Oubli-code.dc.html",
+    "T-Oubli-fait.dc.html",
+    "T-Creation.dc.html",
+    "T-Presque.dc.html",
+    "T-Attente.dc.html",
+    "T-Inscription-code.dc.html",
+    "T-Securite.dc.html",
+    "T-Cle.dc.html",
+    "T-Mdp.dc.html",
+    "T-QR.dc.html",
+    "T-Codes.dc.html",
+    "T-Succes.dc.html",
+    "T-Essai.dc.html",
+    "Mail-Essai.dc.html",
+    "Mail-Renouvellement.dc.html",
+    "Mail-Paiement-refuse.dc.html",
+    "Mail-Pause.dc.html",
+    "Mail-Credits-20.dc.html",
+    "Mail-Credits-epuises.dc.html",
+    "Mail-Plafond.dc.html",
+    "Mail-Veille.dc.html",
+    "Mail-Effacement.dc.html",
+    "Mail-Attente.dc.html",
+    "T-Mail-Essai.dc.html",
+    "T-Mail-Renouvellement.dc.html",
+    "T-Mail-Paiement-refuse.dc.html",
+    "T-Mail-Pause.dc.html",
+    "T-Mail-Credits-20.dc.html",
+    "T-Mail-Credits-epuises.dc.html",
+    "T-Mail-Plafond.dc.html",
+    "T-Mail-Veille.dc.html",
+    "T-Mail-Effacement.dc.html",
+    "T-Mail-Attente.dc.html",
+    "O7b-Echec.dc.html",
+    "T7b-Echec.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "connexion",
+      "name": "Connexion"
+    },
+    {
+      "id": "onboarding",
+      "name": "Onboarding"
+    },
+    {
+      "id": "maquette",
+      "name": "Maquette"
+    },
+    {
+      "id": "emails",
+      "name": "E-mails"
+    },
+    {
+      "id": "pieces",
+      "name": "Pièces"
+    }
+  ],
+  "title": "Logiciel du clone"
+}

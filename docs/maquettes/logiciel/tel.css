@@ -1,0 +1,48 @@
+/* L'onboarding sur téléphone (390 × 844) : mêmes écrans, mêmes scènes, réduites à 64 % pour une carte de 358 de large. */
+.app.tel{width:390px;height:844px;min-height:0;overflow:hidden}
+.tel .tete{height:64px;padding:0 20px}
+.tel .logo{height:20px}
+.tel .zone{padding:0 16px 24px;align-items:center}
+.tel .socle,.tel .socle.large{max-width:none;margin-top:85px}
+.tel .socle.sans{margin-top:0}
+.tel .m-scene{width:228px;right:-4px;top:-182px}
+.tel .carte{padding:22px 20px 24px;gap:18px}
+.tel .t{font-size:24px;line-height:30px;letter-spacing:-.6px}
+.tel .haut{left:8px;top:19px}
+.tel .haut + .t{padding-left:32px}
+.tel .puces{max-height:224px;gap:6px}
+.tel .puce{height:36px;padding:0 14px}
+.tel .carte .rang.actions{flex-wrap:nowrap}
+.tel .zone-texte textarea{height:120px;min-height:120px}
+.tel .zone-texte.court textarea{height:96px;min-height:96px}
+.tel .voix{height:120px;min-height:120px}
+.tel .voix.court{height:46px;min-height:46px}
+.tel .voix.court .ondes{width:48px}
+.tel .voix.court .duree{display:none}
+/* Écran 1 : les huit visages tiennent sur deux rangs. */
+.tel .visages{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tel .visage{padding:10px 4px 8px;gap:6px;font-size:13px}
+.tel .visage img{height:60px}
+.tel .actions .btn2{flex:1}
+/* Écran 4 : les familles défilent sur une ligne, les outils sur deux colonnes. */
+.tel .familles{flex-wrap:nowrap;overflow-x:auto;margin:0 -20px;padding:0 20px;scrollbar-width:none}
+.tel .familles::-webkit-scrollbar{display:none}
+.tel .defile{height:232px}
+.tel .defile .tuiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tel .tuile{height:48px;padding:0 10px;gap:8px;font-size:13px}
+/* Écran 7 : la scène au-dessus de la carte. */
+.tel .scene-lien{width:205px;top:-180px}
+/* Écran 8 : la scène, le titre, puis une seule carte. */
+.tel .pret{padding:0 16px 24px;gap:14px}
+.tel .qui img{height:150px}
+.tel .qui .t{font-size:24px;line-height:30px}
+.tel .missions li{font-size:14px;line-height:22px;padding:5px 0}
+.tel .logos{gap:6px}
+.tel .logo-outil{width:38px;height:38px;border-radius:10px}
+.tel .logo-outil i{transform:scale(.85)}
+/* Votre propre image : la caméra en portrait, puis les quatre portraits à la même hauteur. */
+.tel .ph-scene{height:420px}
+.tel .ph-ovale{width:206px;height:270px}
+/* Avec sa propre photo, aux écrans 7 et 8. */
+.tel .socle > .photo-clone{top:-76px;width:96px;height:120px}
+.tel .qui .photo-clone{width:120px;height:150px}

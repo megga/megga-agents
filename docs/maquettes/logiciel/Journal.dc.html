@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Journal</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.journal{flex:1;min-height:0;overflow-y:auto;padding:32px 24px 32px;scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.journal .colonne{max-width:760px;gap:28px}
+.haut-journal{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.haut-journal .titre{margin:0}
+.vues{background:var(--c-carte)}
+.souci{display:flex;align-items:center;gap:14px;padding:16px 16px 16px 18px;border-radius:16px;background:var(--c-souci);color:var(--c-texte)}
+.souci svg{color:var(--c-avis)}
+.souci p{margin:0;flex:1;min-width:0}
+.groupe-jour{display:flex;flex-direction:column;gap:2px}
+.groupe-jour h2{margin:0 0 6px 12px;font:500 13px Poppins,sans-serif;color:var(--c-texte-3)}
+.fait{border-radius:14px}
+.fait.ouvert{background:var(--c-carte)}
+.fait-ligne{display:flex;align-items:center;gap:14px;width:100%;padding:12px;border:0;border-radius:14px;background:none;cursor:pointer;text-align:left;color:var(--c-texte);font:400 15px/22px Poppins,sans-serif}
+.fait-ligne:hover{background:var(--c-carte)}
+.fait-ligne .logo-outil{width:36px;height:36px;border-radius:9px}
+.fait-ligne .logo-outil img{width:22px;height:22px}
+.fait-ligne .quoi{flex:1;min-width:0}
+.fait-ligne .heure{color:var(--c-texte-3);font-size:13px;font-variant-numeric:tabular-nums}
+.etapes{list-style:none;margin:0;padding:0 16px 16px 62px;display:flex;flex-direction:column;gap:8px;color:var(--c-texte-2);font-size:14px;line-height:20px}
+.etapes li{display:flex;gap:10px}
+.etapes li .h{color:var(--c-texte-3);font-variant-numeric:tabular-nums;flex:none;width:56px;white-space:nowrap}
+.etapes li .t{flex:1;min-width:0}
+.annuler{align-self:flex-start;margin:0 16px 16px 62px;height:36px;padding:0 14px;font-size:13px}
+.quand{flex:none;width:150px;color:var(--c-texte-2);font-size:14px}
+.btn.petit,.btn2.petit{height:36px;padding:0 12px;font-size:14px}
+.etapes li.conf{color:var(--c-texte-3)}
+.etapes li.conf .h{display:flex;align-items:center;height:20px}
+@container (max-width:700px){
+  .journal{padding:4px 16px 16px}
+  .haut-journal .titre{font-size:24px;line-height:30px}
+  .quand{width:auto}
+  .prevu-ligne{flex-wrap:wrap;row-gap:2px}
+  .prevu-ligne .quand{order:2;width:100%;padding-left:50px;font-size:13px}
+  .etapes{padding-left:16px}
+  .annuler{margin-left:16px}
+}
+/* le titre à la même hauteur que sur les autres écrans : Fait / Prévu se centre sur lui sans pousser la rangée */
+@container (min-width:701px){.haut-journal .vues{margin-top:-4.5px;margin-bottom:-4.5px}.haut-journal{margin-bottom:-8px}}
+
+/* lot 2 : le Journal du premier jour, comme « Rien à valider » */
+.journal .colonne:has(.vide-j){min-height:100%}
+.vide-j{flex:1;padding-bottom:64px}
+.vide-j p{margin:0;font:500 24px/30px Poppins,sans-serif;color:var(--c-texte)}
+
+/* Planifié (03.12.2026) : les routines vivent dans « Prévu » ; préfixe rt- */
+.rt-haut{display:flex;align-items:center;gap:8px;margin-bottom:-12px}
+.rt-filtres{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+.rt-filtres::-webkit-scrollbar{display:none}
+.rt-puce{flex:none;display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:0;border-radius:40px;background:var(--c-carte);color:var(--c-texte-2);font:500 14px Poppins,sans-serif;cursor:pointer;white-space:nowrap;transition:background .2s ease,color .2s ease}
+.rt-puce:hover{color:var(--c-texte);background:var(--c-champ)}
+.rt-puce.av{padding-left:6px}
+.rt-puce img{width:24px;height:24px;object-fit:contain;flex:none}
+.rt-puce.on,.rt-puce.on:hover{background:var(--c-accent);color:var(--c-blanc)}
+.rt-plus{flex:none;width:36px;height:36px;background:var(--c-carte);color:var(--c-texte)}
+.rt-plus:hover{background:var(--c-champ)}
+.rt-plus[aria-disabled="true"]{opacity:.4;cursor:default}
+.rt-plus[aria-disabled="true"]:hover{background:var(--c-carte)}
+.rt-av{flex:none;display:grid;place-items:center;width:36px;height:36px}
+.rt-av img{width:34px;height:34px;object-fit:contain}
+.rt-av.parti img{opacity:.45;filter:grayscale(1)}
+.rt-ligne .quoi{display:flex;flex-direction:column}
+.rt-etat{font-size:13px;line-height:18px;color:var(--c-texte-3)}
+.rt-etat.err{color:var(--c-rouge-texte)}
+.fait.ouvert .rt-etat{display:none}
+.rt-ligne .quand{width:190px;text-align:right}
+.rt-ligne.eteinte .quoi>span:first-child,.rt-ligne.eteinte .quand{color:var(--c-texte-3)}
+.rt-detail{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px 12px;margin:0;padding:0 16px 16px 62px;font-size:14px;line-height:20px}
+.rt-detail dt{color:var(--c-texte-3)}
+.rt-detail dd{margin:0;color:var(--c-texte)}
+.rt-detail dd.err{color:var(--c-rouge-texte)}
+.rt-voir{margin-left:10px;padding:0;border:0;background:none;color:var(--c-texte-2);font:500 14px Poppins,sans-serif;cursor:pointer;text-decoration:none}
+.rt-voir:hover{color:var(--c-texte);text-decoration:underline}
+.rt-act{display:flex;flex-wrap:wrap-reverse;align-items:center;justify-content:flex-end;gap:8px;padding:0 16px 16px 62px}
+.rt-suppr{margin-right:auto;height:36px;padding:0;border:0;background:none;color:var(--c-rouge-texte);font:500 14px Poppins,sans-serif;cursor:pointer}
+.rt-suppr:hover{text-decoration:underline}
+.rt-act .btn[aria-disabled="true"]{opacity:.5;cursor:default}
+.journal .colonne:has(.rt-vide){min-height:100%}
+.rt-vide{flex:1;padding-bottom:64px}
+.rt-vide p{margin:0;font:500 24px/30px Poppins,sans-serif;color:var(--c-texte)}
+.rt-aucune{margin:0;padding:24px 12px;color:var(--c-texte-3);font-size:14px}
+.rt-liste{display:flex;flex-direction:column;gap:2px}
+.rt-sq{display:flex;flex-direction:column;gap:10px}
+.rt-sq span{display:block;height:60px;border-radius:14px;background:var(--c-carte);animation:rt-sq 1.4s ease-in-out infinite}
+@keyframes rt-sq{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.rt-sq span{animation:none}}
+.journal .colonne:has(.rt-erreur){min-height:100%}
+.rt-erreur{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:0 0 64px;text-align:center}
+.rt-erreur p{margin:0;font:500 16px/24px Poppins,sans-serif;color:var(--c-texte)}
+.souci a.btn{flex:none}
+.souci .btn.petit .ext{margin:0 -2px 0 6px;color:currentColor}
+.souci .souci-lien{flex:none;color:var(--c-texte);font:500 14px Poppins,sans-serif;text-decoration:none}
+.souci .souci-lien:hover{text-decoration:underline}
+/* la tâche en cours dans « Fait » : on l'arrête sans confirmation (rien n'est supprimé ni payé) */
+.fait-ligne .heure.cours{display:inline-flex;align-items:center;gap:8px;color:var(--c-texte-2)}
+.fait-ligne .heure .ondes{height:14px}
+.encours-act{display:flex;justify-content:flex-start;padding:0 16px 16px 62px}
+/* la fenêtre d'une routine : créer ou modifier */
+.voile .fen.rt-fen{max-width:440px;max-height:calc(100% - 32px);overflow-y:auto;gap:20px;scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.rt-champ{display:flex;flex-direction:column;gap:8px}
+.rt-champ>.lib{font:500 13px/18px Poppins,sans-serif;color:var(--c-texte-2)}
+.rt-puces{display:flex;flex-wrap:wrap;gap:6px}
+.fen .rt-puce{background:var(--c-champ-5)}
+.fen .rt-puce:hover{background:var(--c-trait);color:var(--c-texte)}
+.fen .rt-puce.on,.fen .rt-puce.on:hover{background:var(--c-accent);color:var(--c-blanc)}
+.rt-jours{display:flex;gap:6px}
+.rt-jours .rt-puce{width:36px;padding:0;justify-content:center}
+.rt-consigne{width:100%;box-sizing:border-box;min-height:88px;max-height:180px;padding:10px 14px;border:0;border-radius:14px;background:var(--c-champ-5);color:var(--c-texte);font:400 15px/22px Poppins,sans-serif;resize:none;outline:none}
+.rt-consigne:focus-visible{box-shadow:0 0 0 2px var(--c-texte)}
+.rt-choix{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;align-self:flex-start;height:36px;padding:0 10px 0 14px;border:0;border-radius:40px;background:var(--c-champ-5);color:var(--c-texte);font:500 14px Poppins,sans-serif;cursor:pointer;white-space:nowrap}
+.rt-choix:hover,.rt-choix[aria-expanded="true"]{background:var(--c-trait)}
+.rt-choix svg{color:var(--c-texte-3)}
+.rt-menu{max-height:196px;overflow-y:auto;padding:6px;border-radius:16px;background:var(--c-champ-5);scrollbar-width:thin;scrollbar-color:var(--c-trait) transparent}
+.rt-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:40px;padding:6px 12px;border:0;border-radius:10px;background:none;color:var(--c-texte);font:400 14px/20px Poppins,sans-serif;cursor:pointer;text-align:left}
+.rt-menu button:hover{background:var(--c-trait)}
+.rt-menu button svg{visibility:hidden;flex:none}
+.rt-menu button.on{font-weight:500}
+.rt-menu button.on svg{visibility:visible}
+.fen .actions .btn[aria-disabled="true"]{opacity:.5;cursor:default}
+@container (max-width:700px){
+  .rt-haut{margin-bottom:-8px}
+  .rt-ligne .quand{width:100%;padding-left:50px;text-align:left}
+  .rt-detail{grid-template-columns:84px minmax(0,1fr);padding-left:16px}
+  .rt-act{padding-left:16px}
+  .rt-act .btn,.rt-act .btn2{flex:1 1 auto}
+  .encours-act{padding-left:16px}
+  .voile .fen.rt-fen{padding:22px}
+}
+</style>
+</helmet>
+<div class="ecran">
+<div class="app">
+  <div class="col-barre"><dc-import name="Rail" moment="{{ moment }}" assemble="{{ assemble }}" actif="journal" nombre="{{ nombreV }}" tel="{{ tel }}" mascotte="{{ nom }}" hint-size="272px,100%"></dc-import></div>
+
+  <main class="principal">
+    <div class="journal">
+      <div class="colonne">
+        <div class="haut-journal">
+          <h1 class="titre">Journal</h1>
+          <div class="vues glisse" role="tablist" aria-label="Vue" style="{{ posVues }}">
+            <button class="{{ classeFait }}" type="button" role="tab" aria-selected="{{ selFait }}" onClick="{{ voirFait }}">Fait</button>
+            <button class="{{ classePrevu }}" type="button" role="tab" aria-selected="{{ selPrevu }}" onClick="{{ voirPrevu }}">Prévu</button>
+          </div>
+        </div>
+
+        <sc-if value="{{ videJ }}" hint-placeholder-val="{{ false }}"><div class="vide vide-j"><img src="{{ tete }}" alt=""><p>Rien pour l’instant</p></div></sc-if>
+        <sc-if value="{{ vueFait }}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{ aSouci }}" hint-placeholder-val="{{ true }}">
+            <div class="souci" role="status">
+              <svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 32c14.2 0 27.3 7.5 34.5 19.8l216 368c7.3 12.4 7.3 27.7.2 40.1S486.3 480 472 480H40c-14.3 0-27.6-7.7-34.7-20.1s-7-27.8.2-40.1l216-368C228.7 39.5 241.8 32 256 32m0 128c-13.3 0-24 10.7-24 24v112c0 13.3 10.7 24 24 24s24-10.7 24-24V184c0-13.3-10.7-24-24-24m32 224a32 32 0 1 0-64 0a32 32 0 1 0 64 0"/></svg>
+              <p>Google Agenda s'est déconnecté cette nuit.</p>
+              <button class="btn petit" type="button" onClick="{{ demanderReconnexion }}">Reconnecter</button>
+            </div>
+          </sc-if>
+          <sc-for list="{{ jours }}" as="j" hint-placeholder-count="2">
+            <section class="groupe-jour">
+              <h2>{{ j.jour }}</h2>
+              <sc-for list="{{ j.lignes }}" as="l" hint-placeholder-count="3">
+                <div class="{{ l.classe }}">
+                  <button class="fait-ligne" type="button" data-cible="{{ l.cible }}" aria-expanded="{{ l.ouvertTxt }}" onClick="{{ l.basculer }}" onContextMenu="{{ l.menu }}" onPointerDown="{{ l.appui }}"><span class="logo-outil"><img src="{{ l.logo }}" alt=""></span><span class="quoi">{{ l.texte }}</span><span class="{{ l.classeHeure }}"><sc-if value="{{ l.enCours }}" hint-placeholder-val="{{ false }}"><span class="ondes" aria-hidden="true"><i style="height: 6px"></i><i style="height: 12px"></i><i style="height: 8px"></i></span></sc-if>{{ l.heure }}</span></button>
+                  <sc-if value="{{ l.ouvert }}" hint-placeholder-val="{{ false }}">
+                    <ul class="etapes">
+                      <sc-for list="{{ l.etapes }}" as="e" hint-placeholder-count="3"><li><span class="h">{{ e.h }}</span><span class="t">{{ e.t }}</span></li></sc-for>
+                      <li class="conf"><span class="h"><svg width="16" height="16" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 0c4.6 0 9.2 1 13.4 2.9l188.3 79.9c22 9.3 38.4 31 38.3 57.2c-.5 99.2-41.3 280.7-213.6 363.2c-16.7 8-36.1 8-52.8 0C57.3 420.7 16.5 239.2 16 140c-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.8 1 251.4 0 256 0m0 66.8v378.1C394 378 431.1 230.1 432 141.4z"/></svg></span><span class="t">{{ l.conf }}</span></li>
+                    </ul>
+                    <sc-if value="{{ l.annulable }}" hint-placeholder-val="{{ false }}"><button class="btn2 annuler" type="button" onClick="{{ l.demanderAnnulation }}">Annuler</button></sc-if>
+                    <sc-if value="{{ l.enCours }}" hint-placeholder-val="{{ false }}"><button class="btn2 annuler" type="button" onClick="{{ l.arreter }}">Arrêter</button></sc-if>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </section>
+          </sc-for>
+        </sc-if>
+
+        <sc-if value="{{ vuePrevu }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ rt.aSouci }}" hint-placeholder-val="{{ false }}">
+            <div class="souci" role="status">
+              <svg width="22" height="22" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 32c14.2 0 27.3 7.5 34.5 19.8l216 368c7.3 12.4 7.3 27.7.2 40.1S486.3 480 472 480H40c-14.3 0-27.6-7.7-34.7-20.1s-7-27.8.2-40.1l216-368C228.7 39.5 241.8 32 256 32m0 128c-13.3 0-24 10.7-24 24v112c0 13.3 10.7 24 24 24s24-10.7 24-24V184c0-13.3-10.7-24-24-24m32 224a32 32 0 1 0-64 0a32 32 0 1 0 64 0"/></svg>
+              <p>{{ rt.souci }}</p>
+              <sc-if value="{{ rt.aSouciLien }}" hint-placeholder-val="{{ false }}"><a class="souci-lien" href="{{ rt.souciLien }}">{{ rt.souciLienTxt }}</a></sc-if>
+              <sc-if value="{{ rt.aSouciBouton }}" hint-placeholder-val="{{ false }}"><button class="btn petit" type="button" onClick="{{ rt.souciAgir }}">{{ rt.souciBouton }}<sc-if value="{{ rt.souciExterne }}" hint-placeholder-val="{{ false }}"><svg class="ext" width="14" height="14" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 0c-17.7 0-32 14.3-32 32s14.3 32 32 32h82.7L201.4 265.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L448 109.3V192c0 17.7 14.3 32 32 32s32-14.3 32-32V32c0-17.7-14.3-32-32-32zM80 32C35.8 32 0 67.8 0 112v320c0 44.2 35.8 80 80 80h320c44.2 0 80-35.8 80-80V320c0-17.7-14.3-32-32-32s-32 14.3-32 32v112c0 8.8-7.2 16-16 16H80c-8.8 0-16-7.2-16-16V112c0-8.8 7.2-16 16-16h112c17.7 0 32-14.3 32-32s-14.3-32-32-32z"/></svg></sc-if></button></sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ rt.aHaut }}" hint-placeholder-val="{{ true }}">
+            <div class="rt-haut">
+              <div class="rt-filtres" role="radiogroup" aria-label="Agent">
+                <sc-for list="{{ rt.filtres }}" as="f" hint-placeholder-count="4"><button class="{{ f.classe }}" type="button" role="radio" aria-checked="{{ f.sel }}" onClick="{{ f.choisir }}"><sc-if value="{{ f.aTete }}" hint-placeholder-val="{{ true }}"><img src="{{ f.tete }}" alt=""></sc-if>{{ f.nom }}</button></sc-for>
+              </div>
+              <button class="rond rt-plus" type="button" aria-label="Nouvelle routine" title="{{ rt.plusTitre }}" aria-disabled="{{ rt.pleinTxt }}" onClick="{{ rt.creer }}"><svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32v144H48c-17.7 0-32 14.3-32 32s14.3 32 32 32h144v144c0 17.7 14.3 32 32 32s32-14.3 32-32V288h144c17.7 0 32-14.3 32-32s-14.3-32-32-32H256z"/></svg></button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ rt.chargement }}" hint-placeholder-val="{{ false }}"><div class="rt-sq" aria-busy="true" aria-label="Chargement"><span></span><span></span><span></span><span></span></div></sc-if>
+          <sc-if value="{{ rt.erreur }}" hint-placeholder-val="{{ false }}"><div class="rt-erreur" role="alert"><p>Le Journal ne s’affiche pas.</p><button class="btn petit" type="button" onClick="{{ rt.reessayer }}">Réessayer</button></div></sc-if>
+          <sc-if value="{{ rt.vide }}" hint-placeholder-val="{{ false }}"><div class="vide rt-vide"><img src="{{ tete }}" alt=""><p>Aucune routine</p></div></sc-if>
+          <sc-if value="{{ rt.aucune }}" hint-placeholder-val="{{ false }}"><p class="rt-aucune">Aucune routine</p></sc-if>
+          <section class="rt-liste" aria-label="Routines">
+            <sc-for list="{{ rt.lignes }}" as="p" hint-placeholder-count="5">
+              <div class="{{ p.classe }}">
+                <button class="{{ p.classeLigne }}" type="button" data-cible="{{ p.cible }}" aria-expanded="{{ p.ouvertTxt }}" onClick="{{ p.basculer }}" onContextMenu="{{ p.menu }}" onPointerDown="{{ p.appui }}"><span class="{{ p.classeAv }}"><img src="{{ p.tete }}" alt="{{ p.nom }}"></span><span class="quoi"><span>{{ p.texte }}</span><sc-if value="{{ p.aEtat }}" hint-placeholder-val="{{ false }}"><span class="{{ p.classeEtat }}">{{ p.etat }}</span></sc-if></span><span class="quand">{{ p.quand }}</span></button>
+                <sc-if value="{{ p.ouvert }}" hint-placeholder-val="{{ false }}">
+                  <dl class="rt-detail">
+                    <dt>Qui</dt><dd>{{ p.qui }}</dd>
+                    <dt>Consigne</dt><dd>{{ p.consigne }}</dd>
+                    <sc-if value="{{ p.aProchaine }}" hint-placeholder-val="{{ true }}"><dt>Prochaine</dt><dd>{{ p.prochaine }}</dd></sc-if>
+                    <sc-if value="{{ p.aDerniere }}" hint-placeholder-val="{{ true }}"><dt>Dernière</dt><dd class="{{ p.classeDerniere }}">{{ p.derniere }}<sc-if value="{{ p.aVoir }}" hint-placeholder-val="{{ true }}"><a class="rt-voir" href="{{ p.voirHref }}" onClick="{{ p.voir }}">Voir</a></sc-if></dd></sc-if>
+                    <sc-if value="{{ p.aReponse }}" hint-placeholder-val="{{ false }}"><dt>Réponse</dt><dd>{{ p.reponse }}</dd></sc-if>
+                  </dl>
+                  <div class="rt-act">
+                    <button class="rt-suppr" type="button" onClick="{{ p.supprimer }}">Supprimer</button>
+                    <sc-if value="{{ p.aPause }}" hint-placeholder-val="{{ true }}"><button class="btn2" type="button" onClick="{{ p.basculerPause }}">{{ p.pauseTxt }}</button></sc-if>
+                    <button class="btn2" type="button" onClick="{{ p.modifier }}">Modifier</button>
+                    <sc-if value="{{ p.aLancer }}" hint-placeholder-val="{{ true }}"><button class="btn" type="button" aria-disabled="{{ p.lanceeTxt }}" onClick="{{ p.lancer }}">{{ p.lancerTxt }}</button></sc-if>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </section>
+        </sc-if>
+      </div>
+    </div>
+
+  </main>
+
+  <nav class="barre-bas" aria-label="Navigation">
+    <a href="{{ lienConversation }}"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208"/></svg></span>Conversations</a>
+    <a href="{{ lienValider }}"><span class="ico"><svg width="24" height="24" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96v320c0 35.3 28.7 64 64 64h320c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64zm273 177L209 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L303 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z"/></svg><sc-if value="{{ aNombreV }}" hint-placeholder-val="{{ true }}"><span class="nombre">4</span></sc-if></span>À valider</a>
+    <a class="on" href="{{ lienJournal }}" aria-current="page"><span class="ico"><svg width="24" height="24" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24h110.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75m181 53c-13.3 0-24 10.7-24 24v104c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span>Journal</a>
+    <a href="{{ lienApprendre }}"><span class="ico"><svg width="24" height="24" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 32c-8.1 0-16.1 1.4-23.7 4.1L15.8 137.4C6.3 140.9 0 149.9 0 160s6.3 19.1 15.8 22.6l57.9 20.9C57.3 229.3 48 259.8 48 291.9V320c0 28.4-10.8 57.7-22.3 80.8c-6.5 13-13.9 25.8-22.5 37.6c-3.2 4.3-4.1 9.9-2.3 15s6 8.9 11.2 10.2l64 16c4.2 1.1 8.7.3 12.4-2s6.3-6.1 7.1-10.4c8.6-42.8 4.3-81.2-2.1-108.7c-3.2-14.2-7.5-28.7-13.5-42v-24.6c0-30.2 10.2-58.7 27.9-81.5c12.9-15.5 29.6-28 49.2-35.7l157-61.7c8.2-3.2 17.5.8 20.7 9s-.8 17.5-9 20.7l-157 61.7c-12.4 4.9-23.3 12.4-32.2 21.6l159.6 57.6c7.6 2.7 15.6 4.1 23.7 4.1s16.1-1.4 23.7-4.1l280.6-101c9.5-3.4 15.8-12.5 15.8-22.6s-6.3-19.1-15.8-22.6L343.7 36.1c-7.6-2.7-15.6-4.1-23.7-4.1M128 408c0 35.3 86 72 192 72s192-36.7 192-72l-15.3-145.4L354.5 314c-11.1 4-22.8 6-34.5 6s-23.5-2-34.5-6l-142.2-51.4z"/></svg></span>Apprendre</a>
+  </nav>
+
+  <sc-if value="{{ aCtx }}" hint-placeholder-val="{{ false }}">
+    <div class="{{ ctx.classe }}" role="menu" aria-label="{{ ctx.titre }}" tabindex="-1" ref="{{ refCtx }}" onKeyDown="{{ ctx.touche }}" onContextMenu="{{ ctx.bloquer }}">
+      <sc-for list="{{ ctx.items }}" as="it" hint-placeholder-count="4">
+        <sc-if value="{{ it.estSep }}" hint-placeholder-val="{{ false }}"><hr role="separator"></sc-if>
+        <sc-if value="{{ it.estSimple }}" hint-placeholder-val="{{ true }}"><button class="{{ it.classe }}" type="button" role="menuitem" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><sc-if value="{{ it.aIco }}" hint-placeholder-val="{{ true }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i></sc-if><sc-if value="{{ it.aImg }}" hint-placeholder-val="{{ false }}"><img class="av-m" src="{{ it.img }}" alt=""></sc-if><span class="lib">{{ it.lib }}</span><sc-if value="{{ it.aOk }}" hint-placeholder-val="{{ false }}"><svg class="ok" width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if></button></sc-if>
+        <sc-if value="{{ it.estParent }}" hint-placeholder-val="{{ false }}"><button class="{{ it.classe }}" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="{{ it.ouvertTxt }}" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i><span class="lib">{{ it.lib }}</span><svg class="chev-m" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-if>
+      </sc-for>
+    </div>
+    <sc-if value="{{ aCtxSous }}" hint-placeholder-val="{{ false }}">
+      <div class="{{ ctxSous.classe }}" role="menu" aria-label="{{ ctxSous.titre }}" tabindex="-1" ref="{{ refCtxSous }}" onKeyDown="{{ ctxSous.touche }}" onContextMenu="{{ ctx.bloquer }}">
+        <sc-for list="{{ ctxSous.items }}" as="it" hint-placeholder-count="3">
+          <sc-if value="{{ it.estSep }}" hint-placeholder-val="{{ false }}"><hr role="separator"></sc-if>
+          <sc-if value="{{ it.estSimple }}" hint-placeholder-val="{{ true }}"><button class="{{ it.classe }}" type="button" role="menuitem" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><sc-if value="{{ it.aIco }}" hint-placeholder-val="{{ true }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i></sc-if><sc-if value="{{ it.aImg }}" hint-placeholder-val="{{ false }}"><img class="av-m" src="{{ it.img }}" alt=""></sc-if><span class="lib">{{ it.lib }}</span><sc-if value="{{ it.aOk }}" hint-placeholder-val="{{ false }}"><svg class="ok" width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if></button></sc-if>
+        </sc-for>
+      </div>
+    </sc-if>
+  </sc-if>
+
+  <sc-if value="{{ ed.ouvert }}" hint-placeholder-val="{{ false }}">
+    <div class="voile">
+      <div class="fen rt-fen" role="dialog" aria-modal="true" aria-label="{{ ed.titre }}">
+        <h2>{{ ed.titre }}</h2>
+        <div class="rt-champ" role="radiogroup" aria-label="Qui"><span class="lib">Qui</span><div class="rt-puces"><sc-for list="{{ ed.agents }}" as="a" hint-placeholder-count="4"><button class="{{ a.classe }}" type="button" role="radio" aria-checked="{{ a.sel }}" onClick="{{ a.choisir }}"><img src="{{ a.tete }}" alt="">{{ a.nom }}</button></sc-for></div></div>
+        <label class="rt-champ"><span class="lib">Consigne</span><textarea class="rt-consigne" maxlength="2000" value="{{ ed.consigne }}" onChange="{{ ed.ecrire }}"></textarea></label>
+        <div class="rt-champ" role="radiogroup" aria-label="Quand"><span class="lib">Quand</span><div class="rt-puces"><sc-for list="{{ ed.types }}" as="t" hint-placeholder-count="4"><button class="{{ t.classe }}" type="button" role="radio" aria-checked="{{ t.sel }}" onClick="{{ t.choisir }}">{{ t.nom }}</button></sc-for></div></div>
+        <sc-if value="{{ ed.aJours }}" hint-placeholder-val="{{ false }}"><div class="rt-champ" role="group" aria-label="Jours"><span class="lib">Jours</span><div class="rt-jours"><sc-for list="{{ ed.jours }}" as="j" hint-placeholder-count="7"><button class="{{ j.classe }}" type="button" aria-pressed="{{ j.sel }}" aria-label="{{ j.nom }}" onClick="{{ j.choisir }}">{{ j.court }}</button></sc-for></div></div></sc-if>
+        <sc-for list="{{ ed.listes }}" as="l" hint-placeholder-count="1">
+          <div class="rt-champ"><span class="lib">{{ l.lib }}</span><button class="rt-choix" type="button" aria-haspopup="listbox" aria-expanded="{{ l.ouvertTxt }}" onClick="{{ l.ouvrir }}">{{ l.valeur }}<svg width="14" height="14" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button>
+            <sc-if value="{{ l.ouvert }}" hint-placeholder-val="{{ false }}"><div class="rt-menu" role="listbox" aria-label="{{ l.lib }}"><sc-for list="{{ l.options }}" as="o" hint-placeholder-count="6"><button class="{{ o.classe }}" type="button" role="option" aria-selected="{{ o.sel }}" onClick="{{ o.choisir }}">{{ o.nom }}<svg width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></button></sc-for></div></sc-if>
+          </div>
+        </sc-for>
+        <div class="actions"><button class="btn2" type="button" onClick="{{ ed.annuler }}">Annuler</button><button class="btn" type="button" aria-disabled="{{ ed.eteintTxt }}" onClick="{{ ed.valider }}">{{ ed.bouton }}</button></div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ confirmer }}" hint-placeholder-val="{{ false }}">
+    <div class="voile">
+      <div class="fen" role="dialog" aria-modal="true" aria-label="{{ question }}">
+        <h2>{{ question }}</h2>
+        <div class="actions"><button class="btn2" type="button" onClick="{{ annuler }}">Annuler</button><button class="btn" type="button" onClick="{{ confirmerAction }}">{{ boutonConfirmer }}</button></div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820},"mascotte":{"editor":"enum","options":["Nilo","Mimo","Lumo","Brio","Kumo","Tilo","Ouma","Zephi"],"default":"Zephi","section":"Mascotte"},"routines":{"editor":"enum","options":["Exemple","Aucune","Limite atteinte"],"default":"Exemple","section":"Routines"},"reseau":{"editor":"enum","options":["En ligne","Chargement","Erreur"],"default":"En ligne","section":"Routines"},"abonnement":{"editor":"enum","options":["Abonné","Crédits épuisés","Plafond atteint","En pause","Sans abonnement"],"default":"Abonné","section":"Routines"},"tel":{"editor":null},"assemble":{"editor":null},"pays":{"editor":null},"offre":{"editor":null},"rythme":{"editor":null},"nombreValider":{"editor":null}}'>
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+const GMAIL = '/_blob/c52e6266f838ea13508d50cb045d56e9', AGENDA = '/_blob/4c364768e3aa1d89aeda2dce8d15213a', WHATSAPP = '/_blob/3da52035387b43e672cae0d0437d3a3c', DRIVE = '/_blob/4b9f72cf88b824e34cd0e352717f8ab5';
+this.state = {
+vue: 'fait', ouvert: '', souci: true, menu: false, pause: false, demande: null,
+jours: [
+{ jour: "Aujourd'hui", lignes: [
+// une tâche en cours (03.12.2026) : elle s'arrête d'un clic, sans confirmation ; ce qui est déjà fait reste annulable
+{ id: 'encours', logo: 'agent:admin', texte: 'Trier les devis de novembre', heure: 'En cours', enCours: true, annulable: false, etapes: [{ h: '10 h 02', t: '14 devis trouvés dans vos mails' }, { h: '10 h 04', t: '6 devis rangés dans Drive, dossier « Devis »' }] },
+{ id: 'mails', logo: GMAIL, texte: 'Répondu à 8 mails', heure: '6 h 40', annulable: false, etapes: [{ h: '6 h 31', t: 'Lu 14 mails arrivés cette nuit' }, { h: '6 h 38', t: '8 réponses écrites avec vos formules' }, { h: '6 h 40', t: '8 réponses envoyées, toutes dans le domaine « Clients »' }] },
+{ id: 'facture', logo: DRIVE, texte: "Rangé la facture d'électricité de novembre", heure: '6 h 52', annulable: true, etapes: [{ h: '6 h 50', t: 'Trouvé la facture dans un mail de votre fournisseur' }, { h: '6 h 52', t: 'Rangée dans Drive, dossier « Factures 2026 »' }] },
+{ id: 'demarchage', logo: GMAIL, texte: 'Refusé le démarchage de Solaire Plus', heure: '8 h 20', annulable: false, etapes: [{ h: '8 h 15', t: 'Nouvelle règle : refuser poliment les démarchages' }, { h: '8 h 20', t: 'Réponse polie envoyée à Solaire Plus' }] }
+] },
+{ jour: 'Hier', lignes: [
+{ id: 'resiliation', logo: GMAIL, texte: 'Résilié votre abonnement à la salle de sport', heure: '18 h 05', annulable: false, etapes: [{ h: '17 h 58', t: 'Lettre de résiliation écrite et validée par vous' }, { h: '18 h 05', t: 'Envoyée, accusé de réception reçu' }] },
+{ id: 'lea', logo: WHATSAPP, texte: 'Rappelé à Léa le dîner de samedi', heure: '12 h 30', annulable: false, etapes: [{ h: '12 h 30', t: 'Message envoyé à Léa sur WhatsApp' }] },
+{ id: 'creneau', logo: AGENDA, texte: 'Bloqué mercredi matin dans votre agenda', heure: '9 h 10', annulable: true, etapes: [{ h: '9 h 10', t: 'Créneau « Concentration » ajouté, de 8 h à 12 h' }] }
+] }
+],
+routines: [
+{ id: 'point', agent: 'clone', texte: 'Faire le point de la semaine', consigne: 'Chaque lundi à 8 h, fais-moi le point : ce qui est fait, ce qui attend, ce qui vient.', f: { type: 'semaine', jours: [1], heure: '08:00' }, active: true },
+{ id: 'tri', agent: 'clone', texte: 'Trier les mails de la nuit', consigne: 'Lis les mails arrivés pendant la nuit et réponds à ceux que tu sais traiter.', f: { type: 'jour', heure: '06:30' }, active: true, der: { quand: 'Aujourd’hui, 6 h 30', etat: 'faite', vers: 'fait', id: 'mails' }, reponse: '8 réponses envoyées.' },
+{ id: 'garage', agent: 'clone', texte: "Vous rappeler d'appeler le garage", consigne: "Rappelle-moi d'appeler le garage.", f: { type: 'une', dans: 1, heure: '09:00' }, active: true },
+{ id: 'impayes', agent: 'compta', texte: 'Relancer les factures impayées', consigne: 'Relance les clients dont la facture a plus de 30 jours.', f: { type: 'semaine', jours: [1], heure: '09:00' }, active: true, der: { quand: 'Lundi 30 nov., 9 h', etat: 'a_valider', vers: 'valider', id: 'relances' }, reponse: '3 relances prêtes.' },
+{ id: 'electricite', agent: 'admin', texte: "Ranger la facture d'électricité", consigne: "Range la facture d'électricité du mois dans Drive, dossier « Factures 2026 ».", f: { type: 'mois', jour: 3, heure: '06:50' }, active: true, der: { quand: 'Aujourd’hui, 6 h 50', etat: 'faite', vers: 'fait', id: 'facture' }, reponse: 'Rangée dans Drive.' },
+{ id: 'agenda', agent: 'admin', texte: "Préparer l'agenda du lendemain", consigne: "Chaque soir, prépare l'agenda du lendemain et signale les conflits.", f: { type: 'jour', heure: '18:00' }, active: true, der: { quand: 'Hier, 18 h', etat: 'panne' }, reponse: 'Google Agenda ne répond pas.' },
+{ id: 'linkedin', agent: 'reseaux', texte: 'Vous proposer un post LinkedIn', consigne: 'Propose-moi un post LinkedIn sur le travail de la semaine.', f: { type: 'semaine', jours: [5], heure: '10:00' }, active: false, der: { quand: 'Vendredi 27 nov., 10 h', etat: 'faite' }, reponse: 'Un post proposé.' },
+{ id: 'avis', agent: 'reseaux', texte: 'Relever les avis Google', consigne: 'Relève les nouveaux avis Google et prépare une réponse pour chacun.', f: { type: 'jour', heure: '08:00' }, active: true, der: { quand: 'Aujourd’hui, 8 h', etat: 'attente' } },
+{ id: 'notes', agent: 'compta', texte: 'Classer les notes de frais', consigne: 'Classe les notes de frais du mois dans le tableau de suivi.', f: { type: 'mois', jour: 28, heure: '18:00' }, active: true, der: { quand: 'Samedi 28 nov., 18 h', etat: 'plafond' } },
+{ id: 'resume', agent: 'clone', texte: 'Envoyer le résumé du mois', consigne: "Envoie-moi le résumé du mois : ce que tu as fait, ce que ça m'a coûté.", f: { type: 'mois', jour: 1, heure: '08:00' }, active: true, der: { quand: 'Mardi 1 déc., 8 h', etat: 'en_retard' } },
+{ id: 'lettre', agent: 'reseaux', texte: 'Préparer la lettre du mois', consigne: 'Prépare la lettre du mois pour les clients.', f: { type: 'semaine', jours: [4], heure: '09:00' }, active: true, der: { quand: 'Jeudi 26 nov., 9 h', etat: 'pause' } },
+{ id: 'devis', agent: 'admin', texte: 'Sauvegarder les devis', consigne: 'Copie les devis de la semaine dans Drive, dossier « Devis ».', f: { type: 'semaine', jours: [5], heure: '17:00' }, active: true, der: { quand: 'Vendredi 27 nov., 17 h', etat: 'coupee' } },
+{ id: 'stock', agent: 'ancien', texte: 'Vérifier le stock de papier', consigne: 'Vérifie le stock de papier et commande si besoin.', f: { type: 'semaine', jours: [3], heure: '09:00' }, active: false, der: { quand: 'Mercredi 25 nov., 9 h', etat: 'indisponible' } },
+{ id: 'visite', agent: 'clone', texte: "Vous rappeler la visite de l'atelier", consigne: "Rappelle-moi la visite de l'atelier.", f: { type: 'une', dans: -1, heure: '14:00' }, active: false, der: { quand: 'Hier, 14 h', etat: 'faite' }, reponse: 'Rappel envoyé.' }
+],
+filtre: 'tous', ed: null, lancees: [], arretees: [], resLocal: '', resDe: '', maj: 0
+};
+}
+// les routines (moteur : routines.ts) : une fois, chaque jour, certains jours de la semaine, un jour du mois (1 à 28), à l'heure du titulaire
+horaire(f) {
+const MAINT = new Date(2026, 11, 3, 10, 0), JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'], MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const h = (hm) => { const [a, b] = String(hm || '09:00').split(':').map(Number); return a + '\u00A0h' + (b ? '\u00A0' + String(b).padStart(2, '0') : ''); };
+const jourDe = (d) => { const o = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(2026, 11, 3)) / 864e5); return o === 0 ? 'Aujourd’hui' : o === 1 ? 'Demain' : o === -1 ? 'Hier' : JOURS[d.getDay()].replace(/^./, (c) => c.toUpperCase()) + ' ' + d.getDate() + ' ' + MOIS[d.getMonth()]; };
+const a = (d, hm) => { const [x, y] = String(hm || '09:00').split(':').map(Number); const r = new Date(d); r.setHours(x, y, 0, 0); return r; };
+let proch = null;
+if (f.type === 'une') proch = a(new Date(2026, 11, 3 + (f.dans || 0)), f.heure);
+else if (f.type === 'mois') { proch = a(new Date(2026, 11, f.jour || 1), f.heure); if (proch <= MAINT) proch = a(new Date(2027, 0, f.jour || 1), f.heure); }
+else for (let o = 0; o <= 7 && !proch; o++) { const d = a(new Date(2026, 11, 3 + o), f.heure), iso = d.getDay() || 7; if (d > MAINT && (f.type === 'jour' || (f.jours || []).includes(iso))) proch = d; }
+const nomsJ = (l) => { const n = [...l].sort().map((i) => JOURS[i % 7]); return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' et ' + n[n.length - 1]; };
+const js = f.jours || [];
+const quand = f.type === 'une' ? (proch ? jourDe(proch) + ', ' + h(f.heure) : '') : f.type === 'jour' ? 'Chaque jour, ' + h(f.heure) : f.type === 'mois' ? 'Chaque mois, le ' + (f.jour === 1 ? '1er' : f.jour) + ', ' + h(f.heure) : (js.length === 5 && [1, 2, 3, 4, 5].every((i) => js.includes(i)) ? 'En semaine, ' : js.length === 7 ? 'Chaque jour, ' : 'Chaque ' + nomsJ(js) + ', ') + h(f.heure);
+return { quand, prochaine: proch ? jourDe(proch) + ', ' + h(f.heure) : '', heure: h };
+}
+// la recherche ouvre le Journal sur une tâche : la bonne vue, la tâche dépliée
+suivreCible() { const E = 'Journal', poser = (c) => this.setState({ vue: c.vue === 'prevu' ? 'prevu' : 'fait', ouvert: c.id || '' }); let c = null; try { c = JSON.parse(sessionStorage.getItem('clone-cible') || 'null'); } catch (e) {} if (c && c.ecran === E && Date.now() - (c.t || 0) < 10000) { try { sessionStorage.removeItem('clone-cible'); } catch (e) {} poser(c); } this._cible = (ev) => { const d = (ev && ev.detail) || {}; if (d.ecran !== E) return; try { sessionStorage.removeItem('clone-cible'); } catch (e) {} poser(d); }; try { window.addEventListener('clone-cible', this._cible); } catch (e) {} }
+componentDidMount() { this.suivreCible(); this._routines = () => this.setState({ maj: Date.now() }); try { window.addEventListener('clone-routines', this._routines); } catch (e) {} this._suivre = () => { this._dernierPointeur = Date.now(); }; try { window.addEventListener('pointerdown', this._suivre, true); } catch (e) {} }
+componentDidUpdate() { this.placerMenu(); this.placerSous(); const l = this.state.ed && this.state.ed.liste; if (l && this._liste !== l) setTimeout(() => { try { const m = document.querySelector('.rt-fen .rt-menu'), b = m && m.querySelector('button.on'); if (b) m.scrollTop += b.getBoundingClientRect().top - m.getBoundingClientRect().top - m.clientHeight / 2 + b.offsetHeight / 2; } catch (e) {} }, 0); this._liste = l || ''; }
+componentWillUnmount() { try { window.removeEventListener('clone-cible', this._cible); window.removeEventListener('clone-routines', this._routines); } catch (e) {} this.desarmerMenu(); this.finAppui(); try { window.removeEventListener('pointerdown', this._suivre, true); } catch (e) {} }
+// --- Le menu du clic droit (Julien, 27.11.2026) : le même dans tout le logiciel (barre, conversation, Journal, À valider). Clic droit, touche Menu ou Maj + F10, appui long sur téléphone.
+// Il s'ouvre au point du clic et se retourne près des bords ; un clic dehors, la molette, Échap ou Tab le ferment ; flèches, Origine, Fin et première lettre au clavier.
+ouvrirMenu(e, titre, items) {
+const ev = e || {};
+if (ev.preventDefault) ev.preventDefault();
+if (ev.stopPropagation) ev.stopPropagation();
+if (ev.type === 'contextmenu' && this._apresAppui && Date.now() - this._apresAppui < 900) return;
+if (ev.type !== 'appui') this.finAppui();
+// pas de séparateur en tête, en fin ni en double
+const liste = (items || []).filter((it, i, l) => !it.sep || (i > 0 && i < l.length - 1 && !l[i - 1].sep));
+if (!liste.length) return;
+const el = ev.currentTarget || null;
+const clavier = ev.type !== 'appui' && !(this._dernierPointeur && Date.now() - this._dernierPointeur < 1500);
+let x = ev.clientX || 0, y = ev.clientY || 0;
+if ((clavier || (!x && !y)) && el && el.getBoundingClientRect) { const r = el.getBoundingClientRect(); x = r.left + Math.min(24, r.width / 2); y = r.bottom - 6; }
+this._menuDe = el; this._n = (this._n || 0) + 1;
+this.setState({ menu: { n: this._n, x, y, titre, items: liste, clavier, sous: -1, sousClavier: false }, menuPret: 0, sousPret: '' });
+this.armerMenu();
+}
+// placé une fois mesuré : au point du clic, retourné vers la gauche ou le haut s'il déborde, toujours dans l'écran
+placerMenu() {
+const mn = this.state.menu, el = this.menuEl;
+if (!mn) { this._place = 0; return; }
+if (!el || this._place === mn.n) return;
+this._place = mn.n;
+try {
+el.style.left = '0px'; el.style.top = '0px';
+const o = el.getBoundingClientRect(), k = el.offsetWidth ? o.width / el.offsetWidth : 1, w = el.offsetWidth, h = el.offsetHeight;
+const c = (el.closest('.ecran') || document.documentElement).getBoundingClientRect();
+const x0 = (c.left - o.left) / k + 8, y0 = (c.top - o.top) / k + 8, x1 = (c.right - o.left) / k - 8, y1 = (c.bottom - o.top) / k - 8;
+const px = (mn.x - o.left) / k, py = (mn.y - o.top) / k;
+let l = px, t = py, ox = 'left', oy = 'top';
+if (l + w > x1) { l = px - w; ox = 'right'; }
+if (t + h > y1) { t = py - h; oy = 'bottom'; }
+l = Math.max(x0, Math.min(l, x1 - w)); t = Math.max(y0, Math.min(t, y1 - h));
+el.style.left = Math.round(l) + 'px'; el.style.top = Math.round(t) + 'px'; el.style.transformOrigin = ox + ' ' + oy;
+} catch (x) {}
+this.setState({ menuPret: mn.n });
+// le focus passe au menu une fois qu'il est visible (un élément encore caché ne le prend pas)
+setTimeout(() => { try { const m = this.state.menu; if (!m || m.n !== mn.n) return; if (mn.clavier) { const b = el.querySelector('button'); if (b) b.focus(); } else el.focus({ preventScroll: true }); } catch (x) {} }, 0);
+}
+// le sous-menu se pose contre le menu, à la hauteur de sa ligne ; à gauche s'il n'a pas la place à droite
+placerSous() {
+const mn = this.state.menu, el = this.sousEl, pe = this.menuEl;
+if (!mn || mn.sous < 0) { this._placeSous = ''; return; }
+if (!el || !pe) return;
+const cle = mn.n + ':' + mn.sous; if (this._placeSous === cle) return; this._placeSous = cle;
+try {
+el.style.left = '0px'; el.style.top = '0px';
+const o = el.getBoundingClientRect(), k = el.offsetWidth ? o.width / el.offsetWidth : 1, w = el.offsetWidth, h = el.offsetHeight;
+const c = (el.closest('.ecran') || document.documentElement).getBoundingClientRect();
+const x0 = (c.left - o.left) / k + 8, y0 = (c.top - o.top) / k + 8, x1 = (c.right - o.left) / k - 8, y1 = (c.bottom - o.top) / k - 8;
+const pr = pe.getBoundingClientRect(), b = pe.querySelector('[data-i="' + mn.sous + '"]'), br = b ? b.getBoundingClientRect() : pr;
+let l = (pr.right - o.left) / k - 4, t = (br.top - o.top) / k - 6, ox = 'left';
+// sur téléphone, il n'y a pas la place à côté : le sous-menu prend la place du menu
+if (this.props.tel) { l = (pr.left - o.left) / k; t = (pr.top - o.top) / k; }
+else if (l + w > x1) { l = (pr.left - o.left) / k - w + 4; ox = 'right'; }
+l = Math.max(x0, Math.min(l, x1 - w)); t = Math.max(y0, Math.min(t, y1 - h));
+el.style.left = Math.round(l) + 'px'; el.style.top = Math.round(t) + 'px'; el.style.transformOrigin = ox + ' top';
+} catch (x) {}
+this.setState({ sousPret: cle });
+setTimeout(() => { try { const m = this.state.menu; if (!m || m.n !== mn.n || m.sous !== mn.sous) return; if (mn.sousClavier) { const b = el.querySelector('button'); if (b) b.focus(); } else if (this.props.tel) el.focus({ preventScroll: true }); } catch (x) {} }, 0);
+}
+armerMenu() {
+if (this._fermeMenu) return;
+const f = (ev) => { const t = ev && ev.target; if (t && t.closest && t.closest('.menu-ctx')) return; this.fermerMenu(false); };
+this._fermeMenu = f;
+try { window.addEventListener('pointerdown', f, true); window.addEventListener('wheel', f, { capture: true, passive: true }); window.addEventListener('resize', f); window.addEventListener('blur', f); } catch (x) {}
+}
+desarmerMenu() {
+const f = this._fermeMenu; if (!f) return; this._fermeMenu = null;
+try { window.removeEventListener('pointerdown', f, true); window.removeEventListener('wheel', f, true); window.removeEventListener('resize', f); window.removeEventListener('blur', f); } catch (x) {}
+}
+fermerMenu(rendre) {
+this.desarmerMenu();
+if (!this.state.menu) return;
+const de = this._menuDe; this._menuDe = null;
+this.setState({ menu: null, menuPret: 0, sousPret: '' });
+if (rendre && de && de.focus) { try { de.focus({ preventScroll: true }); } catch (x) {} }
+}
+ouvrirSous(i, clavier) {
+const mn = this.state.menu; if (!mn) return;
+if (mn.sous === i) { if (clavier) { this._placeSous = ''; this.setState({ menu: { ...mn, sousClavier: true } }); } return; }
+this.setState({ menu: { ...mn, sous: i, sousClavier: !!clavier }, sousPret: '' });
+}
+fermerSous(rendre) {
+const mn = this.state.menu; if (!mn || mn.sous < 0) return;
+const i = mn.sous;
+this.setState({ menu: { ...mn, sous: -1 }, sousPret: '' });
+if (rendre) setTimeout(() => { try { const b = this.menuEl && this.menuEl.querySelector('[data-i="' + i + '"]'); if (b) b.focus(); } catch (x) {} }, 0);
+}
+toucheMenu(e, sous) {
+const pan = e.currentTarget; if (!pan || !pan.querySelectorAll) return;
+const btns = Array.from(pan.querySelectorAll('button')), act = pan.ownerDocument ? pan.ownerDocument.activeElement : null, i = btns.indexOf(act), k = e.key;
+const aller = (j) => { const b = btns[(j + btns.length) % btns.length]; if (b) b.focus(); };
+const stop = () => { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); };
+if (k === 'ArrowDown') { stop(); aller(i < 0 ? 0 : i + 1); }
+else if (k === 'ArrowUp') { stop(); aller(i < 0 ? -1 : i - 1); }
+else if (k === 'Home' || k === 'PageUp') { stop(); aller(0); }
+else if (k === 'End' || k === 'PageDown') { stop(); aller(-1); }
+else if (k === 'ArrowRight' && !sous) { if (act && act.getAttribute && act.getAttribute('aria-haspopup') === 'menu') { stop(); this.ouvrirSous(+act.getAttribute('data-i'), true); } }
+else if (sous && (k === 'ArrowLeft' || k === 'Escape')) { stop(); this.fermerSous(true); }
+else if (k === 'Escape' || k === 'Tab') { stop(); this.fermerMenu(true); }
+else if (k && k.length === 1 && k !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+const c = k.toLowerCase();
+for (let d = 1; d <= btns.length; d++) { const b = btns[(Math.max(i, -1) + d + btns.length) % btns.length]; if (b && (b.textContent || '').trim().toLowerCase().indexOf(c) === 0) { b.focus(); break; } }
+}
+}
+// l'appui long (téléphone, doigt ou stylet) : 480 ms sans bouger ; le clic qui suit le lâcher ne compte pas
+appui(e, ouvrir) {
+if (!e || e.button !== 0) return;
+const tactile = e.pointerType === 'touch' || e.pointerType === 'pen';
+if (!tactile && !this.props.tel) return;
+this.finAppui();
+const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY, a = { fait: false };
+const bloque = (ev) => { if (ev.preventDefault) ev.preventDefault(); if (ev.stopPropagation) ev.stopPropagation(); window.removeEventListener('click', bloque, true); };
+a.fin = () => { const f = a.fait; this.finAppui(); if (f) setTimeout(() => window.removeEventListener('click', bloque, true), 80); };
+a.bouge = (ev) => { if (!a.fait && (Math.abs(ev.clientX - x0) > 8 || Math.abs(ev.clientY - y0) > 8)) this.finAppui(); };
+a.t = setTimeout(() => { a.fait = true; this._apresAppui = Date.now(); try { window.addEventListener('click', bloque, true); if (navigator.vibrate) navigator.vibrate(10); } catch (x) {} ouvrir({ type: 'appui', clientX: x0, clientY: y0, currentTarget: el, button: 2 }); }, 480);
+this._appui = a;
+try { window.addEventListener('pointermove', a.bouge, true); window.addEventListener('pointerup', a.fin, true); window.addEventListener('pointercancel', a.fin, true); } catch (x) {}
+}
+finAppui() {
+const a = this._appui; if (!a) return; this._appui = null; clearTimeout(a.t);
+try { window.removeEventListener('pointermove', a.bouge, true); window.removeEventListener('pointerup', a.fin, true); window.removeEventListener('pointercancel', a.fin, true); } catch (x) {}
+}
+// ce que le gabarit affiche du menu ouvert et de son sous-menu
+valsMenu() {
+const s = this.state, mn = s.menu;
+const rendre = (liste, sous) => liste.map((it, i) => {
+const parent = !sous && !!it.sous, ouvert = parent && !!mn && mn.sous === i;
+return { estSep: !!it.sep, estSimple: !it.sep && !parent, estParent: !it.sep && parent, idx: String(i), lib: it.lib || '',
+classe: [it.rouge ? 'rouge' : '', it.on ? 'on' : '', ouvert ? 'ouvert' : '', it.retour ? 'retour' : ''].filter(Boolean).join(' '),
+aIco: !!it.ico, classeIco: 'ico-m i-' + (it.ico || 'vide'), aImg: !!it.img, img: it.img || '', aOk: !!it.on, ouvertTxt: ouvert ? 'true' : 'false',
+agir: (ev) => { if (it.retour) { this.fermerSous(!!ev && ev.detail === 0); return; } if (parent) { this.ouvrirSous(i, !!ev && ev.detail === 0); return; } this.fermerMenu(!!(mn && mn.clavier)); if (it.faire) it.faire(); },
+survol: (ev) => { const m = this.state.menu; if (sous || !m || this.props.tel || (ev && ev.pointerType === 'touch')) return; if (parent) this.ouvrirSous(i, false); else if (m.sous >= 0) this.fermerSous(false); } };
+});
+const p = mn && mn.sous >= 0 ? mn.items[mn.sous] : null, aSous = !!(p && p.sous), tel = !!this.props.tel;
+return {
+aCtx: !!mn,
+ctx: mn ? { classe: 'menu-ctx' + (s.menuPret === mn.n ? ' pret' : '') + (tel && aSous && s.sousPret === mn.n + ':' + mn.sous ? ' cache' : ''), titre: mn.titre || '', items: rendre(mn.items, false), touche: (e) => this.toucheMenu(e, false), bloquer: (e) => { if (e && e.preventDefault) e.preventDefault(); } } : { classe: 'menu-ctx', titre: '', items: [], touche: () => {}, bloquer: () => {} },
+aCtxSous: aSous,
+ctxSous: aSous ? { classe: 'menu-ctx menu-sous' + (s.sousPret === mn.n + ':' + mn.sous ? ' pret' : ''), titre: p.lib, items: rendre(tel ? [{ lib: p.lib, ico: 'retour', retour: true }, { sep: true }, ...p.sous] : p.sous, true), touche: (e) => this.toucheMenu(e, true) } : { classe: 'menu-ctx menu-sous', titre: '', items: [], touche: () => {} },
+refCtx: (el) => { this.menuEl = el; },
+refCtxSous: (el) => { this.sousEl = el; }
+};
+}
+renderVals() {
+const T = { Nilo: '/_blob/31ff97f81f341d6d99edbc88b7e7df53', Mimo: '/_blob/53410c60e737868dd5bf110f37c09737', Lumo: '/_blob/63efee4b62a33c845b12043a39f684b2', Brio: '/_blob/4c52dc5b275dd7f16410ad4c477c2313', Kumo: '/_blob/5dcb78c68190b11b8bb63c91aa0b63ff', Tilo: '/_blob/4646f913e7b7c110ed3eb0ee40d1f4ae', Ouma: '/_blob/5fe141e3db66a45f2a4b775fc78a1c1e', 'Zephi': '/_blob/389f21712b6a87fe5b5ef2d1e635e8fe' };
+const nom = T[this.props.mascotte] ? this.props.mascotte : 'Zephi';
+const s = this.state;
+const tel = !!this.props.tel;
+// le journal de confidentialité (C4, Thomas, 26.11.2026) : chaque tâche, restée chez MEGGA ou vue masquée par un partenaire IA externe
+const CONF = { mails: 'Vue par un partenaire IA externe · 23 éléments masqués', facture: 'Restée chez MEGGA', demarchage: 'Vue par un partenaire IA externe · 2 éléments masqués', resiliation: 'Vue par un partenaire IA externe · 5 éléments masqués', lea: 'Vue par un partenaire IA externe · 2 éléments masqués', creneau: 'Restée chez MEGGA' };
+const basculer = (id) => () => this.setState({ ouvert: s.ouvert === id ? '' : id });
+const d = s.demande;
+// le menu du clic droit d'une tâche (27.11.2026) : ses étapes, puis Annuler ce qui est fait ou Arrêter ce qui est prévu, confirmés comme par les boutons
+const arreter = (id) => () => this.setState((x) => ({ arretees: [...x.arretees, id] }));
+const menuFait = (l) => (e) => this.ouvrirMenu(e, l.texte, [{ lib: s.ouvert === l.id ? 'Masquer les étapes' : 'Afficher les étapes', ico: 'fiche', faire: basculer(l.id) }, ...(l.enCours ? [{ sep: true }, { lib: 'Arrêter', ico: 'pause', faire: arreter(l.id) }] : []), ...(l.annulable ? [{ sep: true }, { lib: 'Annuler', ico: 'refuser', rouge: true, faire: () => this.setState({ demande: { genre: 'annuler', id: l.id, texte: l.texte } }) }] : [])]);
+let IMGC = '', MJ = {}; try { MJ = (JSON.parse([['24d0a2bf0e1d497c' + 'c38e82bdaf651f7e', '31ff97f81f341d6d99edbc88b7e7df53'], ['957c3b0d0cd6b923' + '7361762af3a4c548', '53410c60e737868dd5bf110f37c09737'], ['5a58c4ce2bbeceb4' + '68234aec31641065', '63efee4b62a33c845b12043a39f684b2'], ['14f7338191d62d80' + 'b74510a263839627', '4c52dc5b275dd7f16410ad4c477c2313'], ['77e97307f28c49b4' + '4b3742c48d36beea', '5dcb78c68190b11b8bb63c91aa0b63ff'], ['bed8455e72ff3224' + '2d37dd7c38c6e45c', '4646f913e7b7c110ed3eb0ee40d1f4ae'], ['5c7bae1a6625a9a9' + 'ed92556997b384a8', '5fe141e3db66a45f2a4b775fc78a1c1e'], ['90dc9ccc4af6933e' + '8dfb6aabd2ba38e4', '389f21712b6a87fe5b5ef2d1e635e8fe']].reduce((t, [a, b]) => t.split(a).join(b), sessionStorage.getItem('clone-monde') || '{}')) || {}); IMGC = (MJ.images || {}).clone || ''; } catch (e) {}
+const PREMIERJ = this.props.moment === 'Premier jour';
+// --- Planifié (03.12.2026) : les routines du titulaire, dans « Prévu ». Le moteur (routines.ts) : 20 au plus, consigne de 2 000 caractères au plus,
+// une fois, chaque jour, certains jours, un jour du mois de 1 à 28 ; chaque action autre qu'une lecture passe par « À valider ».
+const autres = Object.keys(T).filter((n) => n !== nom);
+const AG = { clone: { nom: (MJ.noms || {}).clone || nom, tete: IMGC || T[nom] }, compta: { nom: autres[5], tete: T[autres[5]] }, admin: { nom: autres[1], tete: T[autres[1]] }, reseaux: { nom: autres[2], tete: T[autres[2]] }, ancien: { nom: autres[3], tete: T[autres[3]], parti: 'supprime' } };
+(MJ.crees || []).forEach((c) => { AG[c.id] = { nom: c.nom, tete: c.tete }; });
+Object.keys(MJ.noms || {}).forEach((x) => { if (AG[x]) AG[x].nom = MJ.noms[x]; });
+Object.keys(MJ.images || {}).forEach((x) => { if (AG[x]) AG[x].tete = MJ.images[x]; });
+(MJ.archives || []).forEach((x) => { if (AG[x] && x !== 'clone') AG[x].parti = 'archive'; });
+(MJ.supprimes || []).forEach((x) => { if (AG[x] && x !== 'clone') AG[x].parti = 'supprime'; });
+const ROUT = this.props.routines || 'Exemple', MAX = 20;
+const RES0 = this.props.reseau || 'En ligne', RES = s.resLocal && s.resDe === RES0 ? s.resLocal : RES0;
+// celles acceptées dans une conversation passent par le monde de la séance
+const venues = (MJ.routines || []).filter((r) => !s.routines.some((x) => x.id === r.id) && !(s.retirees || []).includes(r.id));
+let toutes = ROUT === 'Aucune' || PREMIERJ ? venues : [...venues, ...s.routines];
+// la limite du moteur (ROUTINES_MAX) : le « + » s'éteint
+if (ROUT === 'Limite atteinte') { const base = s.routines.filter((r) => r.active && r.agent !== 'ancien'); for (let k = 0; toutes.length < MAX; k++) { const b = base[k % base.length]; toutes = [...toutes, { ...b, id: b.id + '-' + k, der: null, reponse: '' }]; } }
+const ETATS = { faite: 'Faite', a_valider: 'À valider', pause: AG.clone.nom + ' en pause', coupee: 'Arrêtée par MEGGA', attente: 'Crédits épuisés', plafond: 'Plafond atteint', en_retard: 'Manquée', panne: 'Échec', indisponible: 'Agent supprimé' };
+const ABO = this.props.abonnement || 'Abonné', CLONE_PAUSE = !!((MJ.pauses || {}).clone);
+// les montants comme dans Main (lot 2)
+const DEV = this.props.pays === 'France' ? '€' : 'CHF', AN = this.props.rythme === 'an';
+const PX = ({ Plus: [20, 199, '6', 20], Pro: [100, 990, '5,5', 100], Ultra: [200, 1990, '5', 200] })[this.props.offre || 'Plus'] || [20, 199, '6', 20];
+const du = String(PX[AN ? 1 : 0]).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ' + DEV;
+const ACHAT = this.props.assemble ? '#ecran-Reglages-forfait-acheter' : '#', FORFAIT = this.props.assemble ? '#ecran-Reglages-forfait' : '#';
+const souciR = CLONE_PAUSE ? { texte: AG.clone.nom + ' est en pause', bouton: 'Reprendre', agir: () => { let W = {}; try { W = JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}; } catch (e) {} W.pauses = { ...(W.pauses || {}), clone: false }; try { sessionStorage.setItem('clone-monde', JSON.stringify(W)); window.dispatchEvent(new CustomEvent('clone-routines')); } catch (e) {} this.setState({ maj: Date.now() }); } }
+: ABO === 'Crédits épuisés' ? { texte: 'Crédits du mois épuisés jusqu’au 16 décembre.', lien: ACHAT, lienTxt: 'Acheter des crédits' }
+: ABO === 'Plafond atteint' ? { texte: 'Plafond du mois atteint : ' + PX[3] + ' ' + DEV + '.', lien: FORFAIT, lienTxt: 'Changer le plafond' }
+: ABO === 'Essai épuisé' ? { texte: 'Les 50 crédits de l’essai sont épuisés.', lien: FORFAIT, lienTxt: 'Commencer maintenant' }
+: ABO === 'En pause' ? { texte: AG.clone.nom + ' est en pause : le paiement de ' + du + ' du 16 novembre n’a pas abouti.', bouton: 'Payer', externe: true, agir: () => { if (this.props.onStripe) this.props.onStripe({ page: 'facture' }); } }
+: ABO === 'Sans abonnement' ? { texte: 'Votre abonnement est terminé.', lien: FORFAIT, lienTxt: 'Choisir une offre' } : null;
+const vers = (ecran, detail) => () => { try { sessionStorage.setItem('clone-cible', JSON.stringify({ ecran, ...detail, t: Date.now() })); window.dispatchEvent(new CustomEvent('clone-cible', { detail: { ecran, ...detail } })); } catch (e) {} };
+const lienV = (this.props.assemble ? '#ecran-A-valider' : (tel ? 'T-A-valider.dc.html' : 'A-valider.dc.html'));
+const majR = (id, o) => this.setState((x) => { const ici = x.routines.some((r) => r.id === id); if (ici) return { routines: x.routines.map((r) => r.id === id ? { ...r, ...o } : r) }; const r = toutes.find((y) => y.id === id); return r ? { routines: [{ ...r, ...o }, ...x.routines] } : {}; });
+const retirer = (id) => this.setState((x) => ({ ouvert: '', routines: x.routines.filter((r) => r.id !== id), retirees: [...(x.retirees || []), id] }));
+const nAct = toutes.length, plein = nAct >= MAX;
+const ouvrirEd = (r) => this.setState({ ed: r ? { id: r.id, agent: AG[r.agent] && !AG[r.agent].parti ? r.agent : 'clone', consigne: r.consigne, f: { ...r.f, jours: [...(r.f.jours || [])] }, liste: '' } : { id: null, agent: s.filtre !== 'tous' && AG[s.filtre] && !AG[s.filtre].parti ? s.filtre : 'clone', consigne: '', f: { type: 'semaine', jours: [1], heure: '09:00' }, liste: '' } });
+const menuRoutine = (r) => (e) => { const parti = AG[r.agent] && AG[r.agent].parti; this.ouvrirMenu(e, r.texte, [
+{ lib: 'Modifier', ico: 'renommer', faire: () => ouvrirEd(r) },
+...(parti || (r.f.type === 'une' && r.der && !r.active) ? [] : [{ lib: r.active ? 'Mettre en pause' : 'Reprendre', ico: r.active ? 'pause' : 'reprendre', faire: () => majR(r.id, { active: !r.active }) }]),
+...(parti || !r.active ? [] : [{ lib: 'Lancer maintenant', ico: 'reprendre', faire: () => this.setState((x) => ({ lancees: [...x.lancees, r.id] })) }]),
+{ sep: true }, { lib: 'Supprimer', ico: 'supprimer', rouge: true, faire: () => this.setState({ demande: { genre: 'supprimer', id: r.id, texte: r.texte } }) }]); };
+const filtres = [{ id: 'tous', nom: 'Tous' }, ...[...new Set(toutes.map((r) => r.agent))].filter((a) => AG[a]).map((a) => ({ id: a, nom: AG[a].nom, tete: AG[a].tete }))];
+const vues = toutes.filter((r) => s.filtre === 'tous' || r.agent === s.filtre);
+const CHARGE = RES === 'Chargement', ERR = RES === 'Erreur';
+const rt = {
+aSouci: !!souciR && !PREMIERJ, souci: souciR ? souciR.texte : '', aSouciLien: !!(souciR && souciR.lien), souciLien: souciR ? souciR.lien || '' : '', souciLienTxt: souciR ? souciR.lienTxt || '' : '', aSouciBouton: !!(souciR && souciR.bouton), souciBouton: souciR ? souciR.bouton || '' : '', souciAgir: souciR && souciR.agir ? souciR.agir : () => {}, souciExterne: !!(souciR && souciR.externe),
+aHaut: !CHARGE && !ERR, chargement: CHARGE, erreur: ERR, reessayer: () => this.setState({ resLocal: 'En ligne', resDe: RES0 }),
+vide: !CHARGE && !ERR && !toutes.length, aucune: !CHARGE && !ERR && toutes.length > 0 && !vues.length,
+filtres: (toutes.length ? filtres : []).map((f) => ({ ...f, aTete: !!f.tete, tete: f.tete || '', classe: 'rt-puce' + (f.tete ? ' av' : '') + (s.filtre === f.id ? ' on' : ''), sel: s.filtre === f.id ? 'true' : 'false', choisir: () => this.setState({ filtre: f.id, ouvert: '' }) })),
+plusTitre: plein ? MAX + ' routines au plus' : 'Nouvelle routine', pleinTxt: plein ? 'true' : 'false', creer: () => { if (!plein) ouvrirEd(null); },
+lignes: CHARGE || ERR ? [] : vues.map((r) => {
+const ag = AG[r.agent] || AG.clone, parti = ag.parti, h = this.horaire(r.f), fini = r.f.type === 'une' && !!r.der && !r.active, lancee = s.lancees.includes(r.id);
+const etat = parti ? (parti === 'archive' ? 'Agent archivé' : 'Agent supprimé') : fini ? 'Terminée' : !r.active ? 'En pause' : lancee ? 'En cours' : r.der && r.der.etat !== 'faite' ? ETATS[r.der.etat] : '';
+const der = lancee ? { quand: 'Maintenant', etat: '' } : r.der;
+const ouvert = s.ouvert === r.id;
+return { cible: 'j-' + r.id, texte: r.texte, consigne: r.consigne, quand: h.quand, nom: ag.nom, tete: ag.tete, qui: ag.nom + (parti ? (parti === 'archive' ? ' · archivé' : ' · supprimé') : ''),
+classe: 'fait' + (ouvert ? ' ouvert' : ''), classeLigne: 'fait-ligne prevu-ligne rt-ligne' + (parti || !r.active ? ' eteinte' : ''), classeAv: 'rt-av' + (parti ? ' parti' : ''),
+aEtat: !!etat, etat, classeEtat: 'rt-etat' + (!parti && r.active && !lancee && r.der && r.der.etat === 'panne' ? ' err' : ''),
+ouvert, ouvertTxt: ouvert ? 'true' : 'false', basculer: () => this.setState({ ouvert: ouvert ? '' : r.id }), menu: menuRoutine(r), appui: (e) => this.appui(e, menuRoutine(r)),
+aProchaine: r.active && !parti && !!h.prochaine, prochaine: h.prochaine,
+aDerniere: !!der, derniere: der ? der.quand + (der.etat ? ' · ' + ETATS[der.etat] : ' · En cours') : '', classeDerniere: der && der.etat === 'panne' ? 'err' : '',
+aVoir: !!(der && der.vers), voirHref: der && der.vers === 'valider' ? lienV : '#', voir: (e) => { if (!der || !der.vers) return; if (der.vers === 'valider') { vers('A-valider', { id: der.id })(); return; } if (e && e.preventDefault) e.preventDefault(); this.setState({ vue: 'fait', ouvert: der.id }); },
+aReponse: !lancee && !!r.reponse, reponse: r.reponse || '',
+aPause: !parti && !fini, pauseTxt: r.active ? 'Mettre en pause' : 'Reprendre', basculerPause: () => majR(r.id, { active: !r.active }),
+modifier: () => ouvrirEd(r),
+aLancer: !parti && r.active, lanceeTxt: lancee ? 'true' : 'false', lancerTxt: lancee ? 'Lancée' : 'Lancer maintenant', lancer: () => { if (!lancee) this.setState({ lancees: [...s.lancees, r.id] }); },
+supprimer: () => this.setState({ demande: { genre: 'supprimer', id: r.id, texte: r.texte } }) };
+})
+};
+// la fenêtre d'une routine : qui, la consigne, quand ; l'heure est celle du titulaire
+const E = s.ed, VILLE = this.props.pays === 'France' ? 'Paris' : 'Zurich';
+const majE = (o) => this.setState((x) => ({ ed: { ...x.ed, ...o } }));
+const majF = (o) => this.setState((x) => ({ ed: { ...x.ed, f: { ...x.ed.f, ...o }, liste: '' } }));
+const JRS = [['L', 'Lundi', 1], ['M', 'Mardi', 2], ['M', 'Mercredi', 3], ['J', 'Jeudi', 4], ['V', 'Vendredi', 5], ['S', 'Samedi', 6], ['D', 'Dimanche', 7]];
+const HEURES = []; for (let i = 0; i < 48; i++) HEURES.push(String(Math.floor(i / 2)).padStart(2, '0') + ':' + (i % 2 ? '30' : '00'));
+const liste = (cle, lib, valeur, options, actuel, choisir) => { const ouvert = !!E && E.liste === cle; return { lib, valeur, ouvert, ouvertTxt: ouvert ? 'true' : 'false', ouvrir: () => majE({ liste: ouvert ? '' : cle }), options: options.map(([k, n]) => ({ nom: n, classe: k === actuel ? 'on' : '', sel: k === actuel ? 'true' : 'false', choisir: () => choisir(k) })) }; };
+const ed = !E ? { ouvert: false, agents: [], types: [], jours: [], listes: [] } : (() => {
+const f = E.f, h = this.horaire(f).heure;
+const dates = []; for (let o = 0; o < 14; o++) dates.push([o, this.horaire({ type: 'une', dans: o, heure: f.heure }).prochaine.replace(/, .*$/, '')]);
+const ok = !!E.consigne.trim() && (f.type !== 'semaine' || (f.jours || []).length > 0);
+return { ouvert: true, titre: E.id ? 'Modifier la routine' : 'Nouvelle routine', bouton: E.id ? 'Enregistrer' : 'Créer', eteintTxt: ok ? 'false' : 'true',
+agents: Object.keys(AG).filter((a) => !AG[a].parti && (a !== 'ancien')).map((a) => ({ nom: AG[a].nom, tete: AG[a].tete, classe: 'rt-puce av' + (E.agent === a ? ' on' : ''), sel: E.agent === a ? 'true' : 'false', choisir: () => majE({ agent: a }) })),
+consigne: E.consigne, ecrire: (e) => majE({ consigne: e.target.value.slice(0, 2000) }),
+types: [['une', 'Une fois'], ['jour', 'Chaque jour'], ['semaine', 'Chaque semaine'], ['mois', 'Chaque mois']].map(([k, n]) => ({ nom: n, classe: 'rt-puce' + (f.type === k ? ' on' : ''), sel: f.type === k ? 'true' : 'false', choisir: () => majF({ type: k, jours: f.jours && f.jours.length ? f.jours : [1], jour: f.jour || 1, dans: f.dans > 0 ? f.dans : 1 }) })),
+aJours: f.type === 'semaine', jours: JRS.map(([c, n, i]) => { const on = (f.jours || []).includes(i); return { court: c, nom: n, classe: 'rt-puce' + (on ? ' on' : ''), sel: on ? 'true' : 'false', choisir: () => majF({ jours: on ? f.jours.filter((x) => x !== i) : [...(f.jours || []), i] }) }; }),
+listes: [
+...(f.type === 'une' ? [liste('date', 'Jour', (dates.find((d) => d[0] === f.dans) || dates[1])[1], dates, f.dans, (k) => majF({ dans: k }))] : []),
+...(f.type === 'mois' ? [liste('jourm', 'Jour du mois', 'Le ' + (f.jour === 1 ? '1er' : f.jour), Array.from({ length: 28 }, (_, i) => [i + 1, 'Le ' + (i ? i + 1 : '1er')]), f.jour, (k) => majF({ jour: k }))] : []),
+liste('heure', 'Heure · ' + VILLE, h(f.heure), HEURES.map((x) => [x, h(x)]), f.heure, (k) => majF({ heure: k }))
+],
+annuler: () => this.setState({ ed: null }),
+valider: () => { if (!ok) return; const base = { agent: E.agent, consigne: E.consigne.trim(), f: { ...f }, active: true }; const court = (t) => t.length > 48 ? t.slice(0, 46).replace(/\s+\S*$/, '') + '…' : t;
+if (E.id) { const avant = toutes.find((y) => y.id === E.id) || {}; majR(E.id, { ...base, texte: avant.consigne === base.consigne ? avant.texte : court(base.consigne.replace(/^./, (c) => c.toUpperCase())) }); this.setState({ ed: null }); }
+else { const id = 'r' + Date.now(); this.setState((x) => ({ ed: null, filtre: 'tous', ouvert: id, routines: [{ ...base, id, texte: court(base.consigne.replace(/^./, (c) => c.toUpperCase())) }, ...x.routines] })); } } };
+})();
+return {
+...this.valsMenu(),
+nom, tete: IMGC || T[nom], tel,
+moment: this.props.moment || 'Régulier', aNombreV: !PREMIERJ, nombreV: this.props.nombreValider ?? 4, videJ: PREMIERJ,
+assemble: !!this.props.assemble,
+lienConversation: (this.props.assemble ? '#ecran-Main' : (tel ? 'T-Conversation.dc.html' : 'Main.dc.html')),
+lienValider: (this.props.assemble ? '#ecran-A-valider' : (tel ? 'T-A-valider.dc.html' : 'A-valider.dc.html')),
+lienJournal: (this.props.assemble ? '#ecran-Journal' : (tel ? 'T-Journal.dc.html' : 'Journal.dc.html')),
+lienApprendre: (this.props.assemble ? '#ecran-Apprendre' : (tel ? 'T-Apprendre.dc.html' : 'Apprendre.dc.html')),
+posVues: '--n: 2; --i: ' + (s.vue === 'prevu' ? 1 : 0),
+vueFait: s.vue === 'fait', vuePrevu: s.vue === 'prevu',
+classeFait: 'vue' + (s.vue === 'fait' ? ' on' : ''), classePrevu: 'vue' + (s.vue === 'prevu' ? ' on' : ''),
+selFait: s.vue === 'fait' ? 'true' : 'false', selPrevu: s.vue === 'prevu' ? 'true' : 'false',
+voirFait: () => this.setState({ vue: 'fait', ouvert: '' }),
+voirPrevu: () => this.setState({ vue: 'prevu', ouvert: '' }),
+aSouci: s.souci && !PREMIERJ,
+demanderReconnexion: () => this.setState({ demande: { genre: 'reconnecter' } }),
+jours: (PREMIERJ ? [] : s.jours).map((j) => ({ jour: j.jour, lignes: j.lignes.map((l0) => s.arretees.includes(l0.id) ? { ...l0, enCours: false, heure: 'Arrêtée', etapes: [...l0.etapes, { h: '10 h 05', t: 'Arrêtée par vous' }] } : l0).map((l) => ({ ...l, logo: /^agent:/.test(l.logo) ? (AG[l.logo.slice(6)] || AG.clone).tete : l.logo, classeHeure: 'heure' + (l.enCours ? ' cours' : ''), arreter: arreter(l.id), cible: 'j-' + l.id, conf: CONF[l.id] || 'Restée chez MEGGA', ouvert: s.ouvert === l.id, ouvertTxt: s.ouvert === l.id ? 'true' : 'false', classe: 'fait' + (s.ouvert === l.id ? ' ouvert' : ''), basculer: basculer(l.id), menu: menuFait(l), appui: (e) => this.appui(e, menuFait(l)), demanderAnnulation: () => this.setState({ demande: { genre: 'annuler', id: l.id, texte: l.texte } }) })) })),
+rt, ed,
+menuOuvert: s.menu ? 'true' : 'false',
+menuVisible: s.menu,
+basculerMenu: () => this.setState({ menu: !s.menu }),
+enPause: s.pause,
+pauseTexte: s.pause ? 'Reprendre' : 'Mettre en pause',
+demanderPause: () => this.setState({ menu: false, pause: !s.pause }),
+confirmer: !!d,
+question: !d ? '' : d.genre === 'pause' ? (s.pause ? 'Reprendre avec ' + nom + ' ?' : 'Mettre ' + nom + ' en pause ?') : d.genre === 'reconnecter' ? 'Reconnecter Google Agenda ?' : d.genre === 'annuler' ? 'Annuler « ' + d.texte + ' » ?' : 'Supprimer « ' + d.texte + ' » ?',
+boutonConfirmer: !d ? '' : d.genre === 'pause' ? (s.pause ? 'Reprendre' : 'Mettre en pause') : d.genre === 'reconnecter' ? 'Reconnecter' : d.genre === 'annuler' ? 'Oui, annuler' : 'Supprimer',
+annuler: () => this.setState({ demande: null }),
+confirmerAction: () => {
+if (d.genre === 'pause') return this.setState({ demande: null, pause: !s.pause });
+if (d.genre === 'reconnecter') return this.setState({ demande: null, souci: false });
+if (d.genre === 'annuler') return this.setState({ demande: null, ouvert: '', jours: s.jours.map((j) => ({ ...j, lignes: j.lignes.filter((l) => l.id !== d.id) })) });
+this.setState({ demande: null }); return retirer(d.id);
+}
+};
+}
+}
+</script>
+</body>
+</html>

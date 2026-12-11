@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Choisir son clone</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="onb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#ECEDEF}a:hover{color:#fff}
+</style>
+</helmet>
+<div class="app">
+  <header class="tete"><img class="logo" src="/_blob/c257e17f7f0dc7f8313bb161fdf3a5fd" alt="MEGGA"><div class="avance" role="progressbar" aria-label="Question 1 sur 6" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1"><i style="--de: 0.0%; width: 16.67%"></i></div><div class="o-place"><dc-import name="Outils" hint-size="36px,36px"></dc-import></div></header>
+  <main class="zone">
+    <div class="socle large sans">
+      <form class="carte">
+        <h1 class="t">Camille, choisissez votre clone</h1>
+        <div class="visages" role="radiogroup" aria-label="Votre clone">
+          <sc-for list="{{ visages }}" as="v" hint-placeholder-count="8">
+            <button class="{{ v.classe }}" type="button" role="radio" aria-checked="{{ v.coche }}" onClick="{{ v.choisir }}"><img src="{{ v.image }}" alt="">{{ v.nom }}</button>
+          </sc-for>
+        </div>
+        <div class="rang actions"><a class="btn2" href="O1b-Photo.dc.html" onClick="{{ versAvatar }}">Importer un avatar</a><a class="btn" href="O2-Travail.dc.html" onClick="{{ memoriser }}">Continuer</a></div>
+      </form>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+// les réponses de l'onboarding (lot 2, 29.11.2026) : gardées à chaque geste, retrouvées en revenant ; « etape » dit où reprendre
+onb() { try { return JSON.parse(localStorage.getItem('megga-onb') || '{}') || {}; } catch (e) { return {}; } }
+majOnb(f) { try { const o = this.onb(); f(o); localStorage.setItem('megga-onb', JSON.stringify(o)); } catch (e) {} }
+suite(n, passee, apres) { this.majOnb((o) => { const p = (o.passees || []).filter((x) => x !== n); o.passees = passee ? [...p, n] : p; o.etape = apres; }); }
+
+constructor(p) { super(p); let lu = null; try { lu = localStorage.getItem('megga-mascotte'); } catch (e) {} this.state = { choisi: lu || 'Nilo' }; }
+renderVals() {
+const tous = [
+['Nilo', '/_blob/762f83da3b006fb003a14848718e9fd4'],
+['Mimo', '/_blob/48e7faade2e16d5cc245c6f0edb0210c'],
+['Lumo', '/_blob/f7668df55705d11ce2721d1f04a59e73'],
+['Brio', '/_blob/3255650d940b70a2b0c6b14be8a83b83'],
+['Kumo', '/_blob/c6b6daff3830a87bac63a8d541e0e8f7'],
+['Tilo', '/_blob/a4ed5c6c13b517a4a87e681bb495d0bc'],
+['Ouma', '/_blob/c166dcdbac123bce54592502c2752677'],
+['Zephi', '/_blob/61ebcac489521fe8a443ccdfaa6011a2']
+];
+return {
+memoriser: () => { try { localStorage.setItem('megga-mascotte', this.state.choisi); } catch (e) {} this.suite(1, false, '2'); },
+versAvatar: () => this.majOnb((o) => { o.etape = '1b'; }),
+visages: tous.map(([nom, image]) => ({
+nom, image,
+coche: nom === this.state.choisi ? 'true' : 'false',
+classe: 'visage' + (nom === this.state.choisi ? ' on' : ''),
+choisir: () => { this.setState({ choisi: nom }); try { localStorage.setItem('megga-mascotte', nom); } catch (e) {} }
+}))
+};
+}
+}
+</script>
+</body>
+</html>

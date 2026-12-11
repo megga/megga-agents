@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Téléphone : Clone en pause</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+/* Les e-mails du service (lot 2, 29.11.2026) : une colonne de 520 px, le logo, une carte blanche, le bouton à droite et le lien à
+   gauche (comme les écrans), puis le pied de page. Au-dessus, l'objet et l'expéditeur, tels qu'ils arrivent dans la boîte. */
+:root{--fin:1px}
+@media (min-resolution:2dppx){:root{--fin:.5px}}
+.ml{position:relative;overflow:hidden;background:#F3F6FB;color:#010714;font-family:Poppins,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.ml *{box-sizing:border-box}
+.ml-tete{background:#FFFFFF;padding:18px 28px;box-shadow:inset 0 calc(-1 * var(--fin)) 0 #D9E3F0}
+.ml-objet{margin:0;font:500 16px/22px Poppins,sans-serif;color:#010714}
+.ml-de{margin:2px 0 0;font:400 13px/18px Poppins,sans-serif;color:#5E636C}
+.ml-corps{padding:40px 24px 44px}
+.ml-col{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+.ml-logo{display:block;align-self:center;height:18px;width:auto;color:#010714}
+.ml-carte{background:#FFFFFF;border-radius:20px;padding:36px;display:flex;flex-direction:column;gap:18px}
+.ml-carte h1{margin:0;font:500 24px/31px Poppins,sans-serif;letter-spacing:-.5px;color:#010714;text-wrap:balance}
+.ml-carte p{margin:0;font:400 15px/24px Poppins,sans-serif;color:#3A3F48}
+.ml-recap{display:flex;flex-direction:column;padding:4px 16px;border-radius:14px;background:#F3F6FB}
+.ml-l{display:flex;justify-content:space-between;gap:16px;padding:11px 0;font:400 14.5px/21px Poppins,sans-serif;color:#5E636C}
+.ml-l+.ml-l{box-shadow:inset 0 var(--fin) 0 #D9E3F0}
+.ml-l b{font-weight:500;color:#010714;text-align:right;font-variant-numeric:tabular-nums}
+.ml-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px 20px;flex-wrap:wrap-reverse;margin-top:6px}
+.ml-lien{margin-right:auto;font:500 14px/17.5px Poppins,sans-serif;color:#05379A;text-decoration:none}
+.ml-btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 12px;border-radius:40px;background:#05379A;color:#FFFFFF;font:500 14px/17.5px Poppins,sans-serif;text-decoration:none;white-space:nowrap}
+.ml-pied{display:flex;flex-direction:column;gap:6px;padding:0 4px;font:400 12.5px/18px Poppins,sans-serif;color:#6B717C}
+.ml-pied p{margin:0}
+.ml-liens{display:flex;flex-wrap:wrap;gap:4px 16px}
+.ml-pied a{color:#5E636C;text-decoration:underline;text-underline-offset:2px}
+.ml.tel .ml-tete{padding:16px 18px}
+.ml.tel .ml-corps{padding:28px 16px 32px}
+.ml.tel .ml-carte{padding:26px 22px;border-radius:18px}
+.ml.tel .ml-carte h1{font-size:22px;line-height:28px}
+</style>
+</helmet>
+<div class="ml tel" style="width: 390px; height: 844px;">
+<header class="ml-tete"><p class="ml-objet">Zephi est en pause</p><p class="ml-de">MEGGA</p></header>
+<div class="ml-corps"><div class="ml-col"><svg class="ml-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 419" fill="currentColor" role="img" aria-label="MEGGA"><polygon points="92 0 237.62 219.08 384 0 475 0 475.31 63.04 363.87 229.77 237.7 418.79 104.93 220.12 104.62 419 0 419 0 0 92 0"></polygon><polygon points="826 0 826.06 94.73 622.1 94.74 621.94 167.65 791.33 167.66 791.33 251.37 622.01 251.37 621.99 324.3 826.05 324.29 825.97 419 517.35 419 517 0 826 0"></polygon><path d="M1052,0c46.64,5.38,88.55,22.94,122.21,59.67-22.79,28.12-37.71,60.3-47.08,96.28-7.89-14.68-16.56-27.02-28.35-37.25-40.39-35.04-99.55-30.53-134.81,9.66-40.25,45.89-40.1,117.16.48,162.82,35.48,39.93,94.73,44.05,134.83,8.67,14.5-12.89,25.12-28.95,32.24-48.42l-95.26-.1-.03-83.65,192.78-.02c8.8,28.23,5.09,73.7-2.86,101.4-22.71,79.15-85.98,140.1-169.06,149-2.17.23-4.11.34-5.1.93h-31c-42.03-4.33-81.34-20.79-113.04-49.92-96.69-88.85-90.73-249.43,12.42-329.58,29.62-23.01,64.08-35.58,100.62-39.5h31Z"></path><path d="M1732,0l188,418.23v.77h-104.98l-42.28-94.7h-124.31s-42.38,94.7-42.38,94.7h-104.22c.24-1.34.57-2.95,1.41-4.82L1690,0h42ZM1739.67,250.92l-29.06-64.46-29.15,64.86,58.21-.39Z"></path><path d="M1351,419h-29c-47.56,0-91.35-24.53-123.87-60,24.65-30.5,36.53-57.89,47.2-96.18,7.43,14.3,16.5,27.51,28.71,37.93,36.96,31.55,90.34,30.86,126.22-1.89,13.97-12.75,24.27-28.48,31.18-47.43l-94.84-.08-.05-83.65,192.4-.03c2.59,9.14,3.94,17.82,4.5,27.2,4.34,72.2-25.1,142.48-83.13,186.34-29.43,22.24-63.45,34.03-99.32,37.8Z"></path><path d="M1351,0c43.2,4.34,82.78,21.02,114.61,50.52,6.43,5.96,12.05,11.43,17.39,19.2l-56.72,84.95c-7.57-14.34-16.16-25.96-27.71-36.03-33.9-29.56-83.44-31.58-119.35-4.39-12.97,9.71-22.64,21.92-30.74,35.77l-101.14-.14c10.87-40.77,32.85-75.32,63.12-102.25,31.59-28.19,70.35-43.46,111.55-47.62h29Z"></path><polygon points="475.11 419 370.91 419 370.69 251.26 475.21 95.29 475.11 419"></polygon></svg>
+<main class="ml-carte"><h1>Zephi est en pause</h1><p>Le paiement de 20 CHF du 16 novembre n'a pas abouti.</p><div class="ml-actions"><a class="ml-btn" href="T-Logiciel.dc.html">Payer</a></div></main>
+<footer class="ml-pied"><p>MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114</p><p class="ml-liens"><a href="mailto:support@megga.ai">Aide</a><a href="https://megga.ai/confidentialite/">Confidentialité</a><a href="https://megga.ai/conditions/">Conditions</a></p></footer>
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

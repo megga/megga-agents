@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Barre de gauche</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:var(--c-fond)}
+.b-voile{position:fixed;inset:0;z-index:20;background:var(--c-voile-fort);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}
+.b-fen{width:100%;max-width:520px;background:var(--c-eleve);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:16px;color:var(--c-texte-2);font:400 14px/20px Poppins,sans-serif}
+.b-fen h2{margin:0;font:500 22px/28px Poppins,sans-serif;letter-spacing:-.6px;color:var(--c-texte)}
+.b-fen input{width:100%;height:46px;border:0;border-radius:40px;background:var(--c-champ-5);padding:0 16px;color:var(--c-texte);font:400 15px Poppins,sans-serif;outline:none}
+.b-roles{display:flex;flex-wrap:wrap;gap:8px}
+.b-role{height:36px;padding:0 14px;border:0;border-radius:40px;background:var(--c-champ-5);color:var(--c-texte);font:500 14px Poppins,sans-serif;cursor:pointer}
+.b-role:hover{background:var(--c-trait)}
+.b-role.on{background:var(--c-accent);color:#FFFFFF}
+.b-res{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow-y:auto}
+.b-res .b-ligne:hover{background:var(--c-champ-5)}
+.b-fin{display:flex;justify-content:flex-end;gap:10px}
+.b-fin button{height:36px;padding:0 12px;border:0;border-radius:40px;font:500 14px Poppins,sans-serif;cursor:pointer}
+.b-fin .non{background:var(--c-champ-5);color:var(--c-texte)}
+.b-fin .non:hover{background:var(--c-trait)}
+.b-fin .oui{background:var(--c-accent);color:#fff}
+.b-fin .oui.off{background:var(--c-champ-5);color:var(--c-texte-3);cursor:default}
+.b-seg{align-self:flex-start;background:var(--c-fond)}
+.b-qui{display:inline-flex;align-items:center;gap:6px;padding:0 14px 0 6px}
+.b-qui img{width:26px;height:26px;border-radius:50%;object-fit:cover}
+.b-fen input::placeholder{color:var(--c-texte-3)}
+.b-epingles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:8px 0 0}
+.b-ep-el{position:relative;min-width:0}
+.b-ep{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 2px 7px;border-radius:14px;text-decoration:none;color:var(--c-texte-2);font:500 12px/16px Poppins,sans-serif;transition:background .15s ease}
+.b-ep:hover{background:var(--c-eleve);color:var(--c-texte)}
+.b-ep.on{background:var(--c-champ);color:var(--c-texte)}
+.b-ep img{width:44px;height:44px;border-radius:50%;object-fit:cover;pointer-events:none}
+.b-ep .nom{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-epx,.b-epp{position:absolute;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;cursor:pointer;opacity:0;transition:opacity .15s ease,background .15s ease,color .15s ease}
+.b-epx{top:-4px;right:0;width:24px;height:24px;background:var(--c-trait);color:var(--c-texte)}
+.b-epx:hover{background:color-mix(in srgb,var(--c-trait),var(--c-gris-4))}
+.b-ep-el:hover .b-epx,.b-ep-el:has(:focus-visible) .b-epx{opacity:1}
+.b-el{position:relative}
+.b-epp{top:50%;right:8px;margin-top:-14px;background:none;color:var(--c-texte-2)}
+.b-epp:hover{background:var(--c-trait);color:var(--c-texte)}
+.b-el:hover .b-epp,.b-el:has(:focus-visible) .b-epp{opacity:1}
+.barre:not(.b-tel) .b-el:has(.b-epp):hover .b-ligne .txt,.barre:not(.b-tel) .b-el:has(.b-epp):has(:focus-visible) .b-ligne .txt{padding-right:32px}
+.b-el:hover .b-ligne{background:var(--c-eleve)}
+/* lot 2 : un agent en pause a le visage atténué ; les archivés aussi */
+.barre .pause img,.barre .b-archive img{opacity:.45}
+/* la carte du clone devient une ligne comme les autres : le visage à gauche, le nom et l'aperçu à droite, un fond doux seulement quand elle est choisie ou survolée */
+.barre .b-tuile{height:auto;min-height:52px;padding:8px 10px;gap:10px;border-radius:12px;background:none}
+.barre .b-tuile:hover{background:var(--c-eleve)}
+.barre .b-tuile.on,.barre .b-tuile.on:hover,.app.liste-tel .barre .b-tuile.on{background:var(--c-champ)}
+.barre .b-tuile img{order:-1;width:36px;height:36px;margin:0}
+.barre .b-tuile b{font:500 14px/20px Poppins,sans-serif}
+.b-ren{padding:0 4px}
+.b-ren input{width:100%;height:36px;box-sizing:border-box;padding:0 12px;border:0;border-radius:12px;background:var(--c-champ);color:var(--c-texte);font:500 14px Poppins,sans-serif;outline:none;box-shadow:inset 0 0 0 var(--fin,1px) var(--c-texte-3)}
+.b-el .b-ligne.on{background:var(--c-champ)}
+.b-ep-el:hover .b-ep{background:var(--c-eleve);color:var(--c-texte)}
+.b-ep-el .b-ep.on{background:var(--c-champ);color:var(--c-texte)}
+.b-ep-el.b-cible .b-ep{background:var(--c-trait);color:var(--c-texte)}
+.app.liste-tel .b-ep.on{background:none;color:var(--c-texte-2)}
+.barre.repliee .b-epingles{grid-template-columns:1fr;padding:6px 0 0}
+.barre.repliee .b-ep{width:56px;padding:8px}
+.barre.repliee .b-ep img{width:40px;height:40px}
+.barre.repliee .b-ep .nom,.barre.repliee .b-epx,.barre.repliee .b-epp,.barre.b-tel .b-epx,.barre.b-tel .b-epp{display:none}
+@media (prefers-reduced-motion:reduce){.b-ep,.b-epx,.b-epp{transition:none}}
+/* la confirmation d'une pause ou d'une archive demandée au clic droit couvre tout l'écran, comme celle de la fiche */
+.voile.b-conf{position:fixed;z-index:40}
+/* sur téléphone, l'appui long ne sélectionne pas le texte et n'ouvre pas l'aperçu du lien */
+.barre.b-tel .b-ligne,.barre.b-tel .b-ep,.barre.b-tel .b-tuile{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* le thème, à gauche de l'engrenage : la lune passe en Graphite, le soleil revient au clair */
+.b-bas{position:relative}
+.b-theme{position:absolute;top:50%;right:41px;margin-top:-18px;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--c-texte-3);display:grid;place-items:center;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;transition:background .15s ease,color .15s ease}
+.b-theme:hover{background:var(--c-trait);color:var(--c-texte)}
+.b-theme:focus-visible{background:var(--c-trait);color:var(--c-texte)}
+.b-bas:has(.b-theme:hover) .b-moi{background:var(--c-eleve)}
+.b-bas:has(.b-theme:hover) .b-moi.on{background:var(--c-champ)}
+.barre.repliee .b-theme{display:none}
+@media (prefers-reduced-motion:reduce){.b-theme{transition:none}}
+</style>
+</helmet>
+<nav class="{{ classeBarre }}" aria-label="Vos agents">
+  <div class="b-defile">
+    <div class="b-outils">
+      <button class="b-outil" type="button" aria-label="Chercher" aria-keyshortcuts="Meta+K Control+K" onClick="{{ ouvrirRecherche }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M416 208c0 45.9-14.9 88.3-40 122.7l126.6 126.7c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0s208 93.1 208 208M208 352a144 144 0 1 0 0-288a144 144 0 1 0 0 288"/></svg></button>
+      <button class="b-outil" type="button" aria-label="Nouvel agent" onClick="{{ ouvrirCreation }}"><svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32v144H48c-17.7 0-32 14.3-32 32s14.3 32 32 32h144v144c0 17.7 14.3 32 32 32s32-14.3 32-32V288h144c17.7 0 32-14.3 32-32s-14.3-32-32-32H256z"/></svg></button>
+      <button class="b-outil b-replier" type="button" aria-label="{{ libReplier }}" aria-expanded="{{ ouverteTxt }}" onClick="{{ replier }}"><sc-if value="{{ ouverte }}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256L246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z"/></svg></sc-if><sc-if value="{{ repliee }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></sc-if></button>
+    </div>
+
+    <a class="{{ classeValider }}" href="{{ lienValider }}"><svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96v320c0 35.3 28.7 64 64 64h320c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64zm273 177L209 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L303 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z"/></svg>À valider<sc-if value="{{ aNombre }}" hint-placeholder-val="{{ true }}"><span class="nombre">{{ nombre }}</span></sc-if></a>
+    <a class="{{ classeJournal }}" href="{{ lienJournal }}"><svg width="20" height="20" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24h110.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75m181 53c-13.3 0-24 10.7-24 24v104c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg>Journal</a>
+    <a class="{{ classeApprendre }}" href="{{ lienApprendre }}"><svg width="20" height="20" viewBox="0 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M320 32c-8.1 0-16.1 1.4-23.7 4.1L15.8 137.4C6.3 140.9 0 149.9 0 160s6.3 19.1 15.8 22.6l57.9 20.9C57.3 229.3 48 259.8 48 291.9V320c0 28.4-10.8 57.7-22.3 80.8c-6.5 13-13.9 25.8-22.5 37.6c-3.2 4.3-4.1 9.9-2.3 15s6 8.9 11.2 10.2l64 16c4.2 1.1 8.7.3 12.4-2s6.3-6.1 7.1-10.4c8.6-42.8 4.3-81.2-2.1-108.7c-3.2-14.2-7.5-28.7-13.5-42v-24.6c0-30.2 10.2-58.7 27.9-81.5c12.9-15.5 29.6-28 49.2-35.7l157-61.7c8.2-3.2 17.5.8 20.7 9s-.8 17.5-9 20.7l-157 61.7c-12.4 4.9-23.3 12.4-32.2 21.6l159.6 57.6c7.6 2.7 15.6 4.1 23.7 4.1s16.1-1.4 23.7-4.1l280.6-101c9.5-3.4 15.8-12.5 15.8-22.6s-6.3-19.1-15.8-22.6L343.7 36.1c-7.6-2.7-15.6-4.1-23.7-4.1M128 408c0 35.3 86 72 192 72s192-36.7 192-72l-15.3-145.4L354.5 314c-11.1 4-22.8 6-34.5 6s-23.5-2-34.5-6l-142.2-51.4z"/></svg>Apprendre</a>
+    <a class="{{ classeMarche }}" href="{{ lienMarche }}"><svg width="20" height="20" viewBox="-32 -64 640 640" aria-hidden="true"><path fill="currentColor" d="m547.6 103.8l-57.3-90.7C485.2 5 476.1 0 466.4 0H109.6c-9.7 0-18.8 5-23.9 13.1l-57.4 90.7c-29.6 46.8-3.4 111.9 51.9 119.4c4 .5 8.1.8 12.1.8c26.1 0 49.3-11.4 65.2-29c15.9 17.6 39.1 29 65.2 29s49.3-11.4 65.2-29c15.9 17.6 39.1 29 65.2 29c26.2 0 49.3-11.4 65.2-29c16 17.6 39.1 29 65.2 29c4.1 0 8.1-.3 12.1-.8c55.5-7.4 81.8-72.5 52.1-119.4zm-47.9 151.1h-.1c-5.3.7-10.7 1.1-16.2 1.1c-12.4 0-24.3-1.9-35.4-5.3V384H128V250.6c-11.2 3.5-23.2 5.4-35.6 5.4c-5.5 0-11-.4-16.3-1.1H76c-4.1-.6-8.1-1.3-12-2.3V448c0 35.3 28.7 64 64 64h320c35.3 0 64-28.7 64-64V252.6c-4 1-8 1.8-12.3 2.3"/></svg>Marketplace</a>
+
+    <div class="b-esp"></div>
+    <a class="{{ tuile.classe }}" href="{{ lienMain }}" aria-label="{{ tuile.nom }}" onClick="{{ tuile.choisir }}" onContextMenu="{{ tuile.menu }}" onPointerDown="{{ tuile.appui }}" style="{{ styleTuile }}"><span class="txt"><b>{{ tuile.nom }}</b><span class="t">{{ tuile.apercu }}</span></span><img src="{{ tuile.tete }}" alt=""></a>
+    <sc-if value="{{ aEpingles }}" hint-placeholder-val="{{ true }}"><div class="b-epingles" role="list" aria-label="Épinglés"><sc-for list="{{ epingles }}" as="e" hint-placeholder-count="2"><div class="{{ e.classeEl }}" role="listitem" onDragOver="{{ e.survoler }}" onDragLeave="{{ e.quitter }}" onDrop="{{ e.poser }}"><a class="{{ e.classe }}" href="{{ lienMain }}" aria-label="{{ e.nom }}" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" onClick="{{ e.choisir }}" onContextMenu="{{ e.menu }}" onPointerDown="{{ e.appui }}" onKeyDown="{{ e.toucher }}" draggable="true" onDragStart="{{ e.prendre }}" onDragEnd="{{ e.lacher }}"><img src="{{ e.tete }}" alt=""><span class="nom">{{ e.nom }}</span></a><button class="b-epx" type="button" aria-label="{{ e.aria }}" onClick="{{ e.retirer }}"><svg width="16" height="16" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M32 32C32 14.3 46.3 0 64 0h256c17.7 0 32 14.3 32 32s-14.3 32-32 32h-29.5l11.4 148.2c36.7 19.9 65.7 53.2 79.5 94.7l1 3c3.3 9.8 1.6 20.5-4.4 28.8S362.3 352 352 352H32c-10.3 0-19.9-4.9-26-13.3s-7.7-19.1-4.4-28.8l1-3c13.8-41.5 42.8-74.8 79.5-94.7L93.5 64H64c-17.7 0-32-14.3-32-32m128 352h64v96c0 17.7-14.3 32-32 32s-32-14.3-32-32z"/></svg></button></div></sc-for></div></sc-if>
+    <div class="b-esp"></div>
+
+    <sc-for list="{{ lignes }}" as="l" hint-placeholder-count="4">
+      <sc-if value="{{ l.estLigne }}" hint-placeholder-val="{{ true }}">
+        <div class="b-el"><a class="{{ l.classe }}" href="{{ lienMain }}" aria-label="{{ l.nom }}" onClick="{{ l.choisir }}" onContextMenu="{{ l.menu }}" onPointerDown="{{ l.appui }}"><span class="av"><img src="{{ l.tete }}" alt=""><sc-if value="{{ l.aSeconde }}" hint-placeholder-val="{{ false }}"><img src="{{ l.seconde }}" alt=""></sc-if></span><span class="txt"><b>{{ l.nom }}</b><span class="t">{{ l.apercu }}</span></span></a><sc-if value="{{ l.epinglable }}" hint-placeholder-val="{{ true }}"><button class="b-epp" type="button" aria-label="{{ l.ariaEp }}" onClick="{{ l.epingler }}"><svg width="16" height="16" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M32 32C32 14.3 46.3 0 64 0h256c17.7 0 32 14.3 32 32s-14.3 32-32 32h-29.5l11.4 148.2c36.7 19.9 65.7 53.2 79.5 94.7l1 3c3.3 9.8 1.6 20.5-4.4 28.8S362.3 352 352 352H32c-10.3 0-19.9-4.9-26-13.3s-7.7-19.1-4.4-28.8l1-3c13.8-41.5 42.8-74.8 79.5-94.7L93.5 64H64c-17.7 0-32-14.3-32-32m128 352h64v96c0 17.7-14.3 32-32 32s-32-14.3-32-32z"/></svg></button></sc-if></div>
+      </sc-if>
+      <sc-if value="{{ l.estDossier }}" hint-placeholder-val="{{ false }}">
+        <sc-if value="{{ l.enRenommage }}" hint-placeholder-val="{{ false }}"><div class="b-ren"><label class="sr" for="b-ren-g">Nom du groupe</label><input id="b-ren-g" type="text" autocomplete="off" value="{{ l.nomEdit }}" onKeyDown="{{ l.toucheNom }}" onBlur="{{ l.quitteNom }}"></div></sc-if><sc-if value="{{ l.horsRenommage }}" hint-placeholder-val="{{ true }}"><button class="{{ l.classeDossier }}" type="button" aria-expanded="{{ l.ouvertTxt }}" onClick="{{ l.basculer }}" onContextMenu="{{ l.menu }}" onPointerDown="{{ l.appui }}"><span class="nom-dossier">{{ l.nom }}</span><svg class="chev" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-if>
+        <sc-if value="{{ l.ouvert }}" hint-placeholder-val="{{ false }}">
+          <div class="b-membres">
+            <sc-for list="{{ l.membres }}" as="m" hint-placeholder-count="2">
+              <div class="b-el"><a class="{{ m.classe }}" href="{{ lienMain }}" aria-label="{{ m.nom }}" onClick="{{ m.choisir }}" onContextMenu="{{ m.menu }}" onPointerDown="{{ m.appui }}"><span class="av"><img src="{{ m.tete }}" alt=""></span><span class="txt"><b>{{ m.nom }}</b><span class="t">{{ m.apercu }}</span></span></a><sc-if value="{{ m.epinglable }}" hint-placeholder-val="{{ true }}"><button class="b-epp" type="button" aria-label="{{ m.ariaEp }}" onClick="{{ m.epingler }}"><svg width="16" height="16" viewBox="-128 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M32 32C32 14.3 46.3 0 64 0h256c17.7 0 32 14.3 32 32s-14.3 32-32 32h-29.5l11.4 148.2c36.7 19.9 65.7 53.2 79.5 94.7l1 3c3.3 9.8 1.6 20.5-4.4 28.8S362.3 352 352 352H32c-10.3 0-19.9-4.9-26-13.3s-7.7-19.1-4.4-28.8l1-3c13.8-41.5 42.8-74.8 79.5-94.7L93.5 64H64c-17.7 0-32-14.3-32-32m128 352h64v96c0 17.7-14.3 32-32 32s-32-14.3-32-32z"/></svg></button></sc-if></div>
+            </sc-for>
+          </div>
+        </sc-if>
+      </sc-if>
+    </sc-for>
+  </div>
+
+  <div class="b-bas">
+    <a class="{{ classeMoi }}" href="{{ lienReglages }}"><span class="ini"><sc-if value="{{ aPhotoMoi }}" hint-placeholder-val="{{ false }}"><img src="{{ photoMoi }}" alt="" style="display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit"></sc-if><sc-if value="{{ sansPhotoMoi }}" hint-placeholder-val="{{ true }}">C</sc-if></span>Camille<svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M495.9 166.6c3.2 8.7.5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4l-55.6 17.8c-8.8 2.8-18.6.3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4c-1.1-8.4-1.7-16.9-1.7-25.5s.6-17.1 1.7-25.4l-43.3-39.4c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160a80 80 0 1 0 0 160"/></svg></a><button class="b-theme" type="button" aria-label="{{ libTheme }}" onClick="{{ basculerTheme }}"><sc-if value="{{ themeClair }}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M448 256c0-106-86-192-192-192v384c106 0 192-86 192-192M0 256a256 256 0 1 1 512 0a256 256 0 1 1-512 0"/></svg></sc-if><sc-if value="{{ themeSombre }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true" style="transform:scaleX(-1)"><path fill="currentColor" d="M448 256c0-106-86-192-192-192v384c106 0 192-86 192-192M0 256a256 256 0 1 1 512 0a256 256 0 1 1-512 0"/></svg></sc-if></button>
+  </div>
+
+  <sc-if value="{{ recherche }}" hint-placeholder-val="{{ false }}"><dc-import name="Recherche" seule="{{ true }}" tel="{{ tel }}" mascotte="{{ mascotte }}" on-fermer="{{ fermerRecherche }}" hint-size="100%,100%"></dc-import></sc-if>
+
+  <sc-if value="{{ creation }}" hint-placeholder-val="{{ false }}"><dc-import name="Nouveau" seule="{{ true }}" tel="{{ tel }}" mascotte="{{ mascotte }}" on-fermer="{{ fermerCreation }}" on-cree="{{ creeLocal }}" hint-size="100%,100%"></dc-import></sc-if>
+
+  <a class="sr" href="{{ lienMain }}" tabindex="-1" aria-hidden="true" ref="{{ refVersMain }}"></a>
+  <sc-if value="{{ aCtx }}" hint-placeholder-val="{{ false }}">
+    <div class="{{ ctx.classe }}" role="menu" aria-label="{{ ctx.titre }}" tabindex="-1" ref="{{ refCtx }}" onKeyDown="{{ ctx.touche }}" onContextMenu="{{ ctx.bloquer }}">
+      <sc-for list="{{ ctx.items }}" as="it" hint-placeholder-count="4">
+        <sc-if value="{{ it.estSep }}" hint-placeholder-val="{{ false }}"><hr role="separator"></sc-if>
+        <sc-if value="{{ it.estSimple }}" hint-placeholder-val="{{ true }}"><button class="{{ it.classe }}" type="button" role="menuitem" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><sc-if value="{{ it.aIco }}" hint-placeholder-val="{{ true }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i></sc-if><sc-if value="{{ it.aImg }}" hint-placeholder-val="{{ false }}"><img class="av-m" src="{{ it.img }}" alt=""></sc-if><span class="lib">{{ it.lib }}</span><sc-if value="{{ it.aOk }}" hint-placeholder-val="{{ false }}"><svg class="ok" width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if></button></sc-if>
+        <sc-if value="{{ it.estParent }}" hint-placeholder-val="{{ false }}"><button class="{{ it.classe }}" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="{{ it.ouvertTxt }}" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i><span class="lib">{{ it.lib }}</span><svg class="chev-m" width="16" height="16" viewBox="-160 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256L73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></svg></button></sc-if>
+      </sc-for>
+    </div>
+    <sc-if value="{{ aCtxSous }}" hint-placeholder-val="{{ false }}">
+      <div class="{{ ctxSous.classe }}" role="menu" aria-label="{{ ctxSous.titre }}" tabindex="-1" ref="{{ refCtxSous }}" onKeyDown="{{ ctxSous.touche }}" onContextMenu="{{ ctx.bloquer }}">
+        <sc-for list="{{ ctxSous.items }}" as="it" hint-placeholder-count="3">
+          <sc-if value="{{ it.estSep }}" hint-placeholder-val="{{ false }}"><hr role="separator"></sc-if>
+          <sc-if value="{{ it.estSimple }}" hint-placeholder-val="{{ true }}"><button class="{{ it.classe }}" type="button" role="menuitem" data-i="{{ it.idx }}" onClick="{{ it.agir }}" onPointerEnter="{{ it.survol }}"><sc-if value="{{ it.aIco }}" hint-placeholder-val="{{ true }}"><i class="{{ it.classeIco }}" aria-hidden="true"></i></sc-if><sc-if value="{{ it.aImg }}" hint-placeholder-val="{{ false }}"><img class="av-m" src="{{ it.img }}" alt=""></sc-if><span class="lib">{{ it.lib }}</span><sc-if value="{{ it.aOk }}" hint-placeholder-val="{{ false }}"><svg class="ok" width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true"><path fill="currentColor" d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7l233.4-233.3c12.5-12.5 32.8-12.5 45.3 0z"/></svg></sc-if></button></sc-if>
+        </sc-for>
+      </div>
+    </sc-if>
+  </sc-if>
+  <sc-if value="{{ aConf }}" hint-placeholder-val="{{ false }}">
+    <div class="voile b-conf">
+      <div class="fen" role="dialog" aria-modal="true" aria-label="{{ conf.question }}">
+        <h2>{{ conf.question }}</h2>
+        <div class="actions"><button class="btn2" type="button" onClick="{{ conf.annuler }}">Annuler</button><button class="btn" type="button" onClick="{{ conf.agir }}">{{ conf.bouton }}</button></div>
+      </div>
+    </div>
+  </sc-if>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":272,"height":820},"actif":{"editor":"enum","options":["conversation","valider","journal","apprendre","reglages","marketplace"],"default":"conversation"},"agent":{"editor":null},"tel":{"editor":null},"assemble":{"editor":null},"mascotte":{"editor":"enum","options":["Nilo","Mimo","Lumo","Brio","Kumo","Tilo","Ouma","Zephi"],"default":"Zephi"},"onChoisir":{"editor":null},"nombre":{"editor":null},"maj":{"editor":null},"appel":{"editor":null},"onMonde":{"editor":null},"onAgir":{"editor":null}}'>
+class Component extends DCLogic {
+static ressort(k, c, m) { let x = 0, v = 0; const dt = 1 / 240, xs = [0]; for (let i = 0; i < 2400; i++) { const a = (-k * (x - 1) - c * v) / m; v += a * dt; x += v * dt; if (i % 4 === 3) xs.push(x); if (i > 60 && Math.abs(x - 1) < 0.003 && Math.abs(v) < 0.02) break; } xs[xs.length - 1] = 1; const pas = Math.max(1, Math.floor(xs.length / 64)), e = xs.filter((_, i) => i % pas === 0 || i === xs.length - 1).map((y) => +y.toFixed(4)); return { duree: Math.round(xs.length * 1000 / 60), courbe: 'linear(' + e.join(', ') + ')' }; }
+// la vague du thème est un ressort qu'on peut reprendre : un clic pendant qu'elle avance la renvoie en arrière, avec sa vitesse ; un autre la relance
+static installe() {
+if (window.cTheme) return;
+const K = 14, C = 7.5, ICONE = Component.ressort(170, 15, 1);
+const sombreDe = (v) => v === 'sombre' || (v === 'systeme' && matchMedia('(prefers-color-scheme: dark)').matches);
+let jeu = null;
+window.cIcone = (b) => { try { const s = b && b.querySelector('svg'); if (s && s.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) s.animate([{ transform: s.style.transform + ' rotate(-120deg) scale(.55)', opacity: 0 }, { transform: s.style.transform + ' rotate(0deg) scale(1)', opacity: 1 }], { duration: ICONE.duree, easing: ICONE.courbe }); } catch (e) {} };
+const retourner = () => { if (!jeu || !jeu.pret) return; jeu.cible = jeu.cible ? 0 : 1; document.documentElement.setAttribute('data-theme-vise', jeu.cible ? jeu.v : jeu.avant); };
+window.cTheme = (v, el, apres) => {
+  const r = document.documentElement;
+  if (jeu) { retourner(); return; }
+  const avant = r.getAttribute('data-theme-clone') || 'clair';
+  const pose = (x, fin) => { r.setAttribute('data-theme-clone', x); r.removeAttribute('data-theme-vise'); if (apres) apres(x, fin); };
+  if (sombreDe(avant) === sombreDe(v) || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { pose(v, true); return; }
+  const b = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+  const x = b ? b.left + b.width / 2 : innerWidth / 2, y = b ? b.top + b.height / 2 : innerHeight / 2;
+  const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 2;
+  r.style.setProperty('--c-vx', x + 'px'); r.style.setProperty('--c-vy', y + 'px'); r.style.setProperty('--c-vr', '0px');
+  r.classList.add('c-bascule');
+  const j = jeu = { v, avant, cible: 1, p: 0, vit: 0, pret: false, garde: null };
+  const zone = b ? { g: b.left - 10, d: b.right + 10, h: b.top - 10, bas: b.bottom + 10 } : null;
+  const clic = (e) => { if (zone && e.clientX >= zone.g && e.clientX <= zone.d && e.clientY >= zone.h && e.clientY <= zone.bas) { e.preventDefault(); retourner(); } };
+  const vt = document.startViewTransition(() => { pose(v, false); return new Promise((ok) => setTimeout(ok, 0)); });
+  const fin = () => { document.removeEventListener('pointerdown', clic, true); if (jeu === j) jeu = null; requestAnimationFrame(() => { r.classList.remove('c-bascule'); r.style.removeProperty('--c-vr'); }); };
+  vt.finished.then(fin, fin);
+  vt.ready.then(() => {
+    j.garde = r.animate({ opacity: [1, 1] }, { duration: 60000, pseudoElement: '::view-transition-new(root)' });
+    j.pret = true; document.addEventListener('pointerdown', clic, true); requestAnimationFrame(() => requestAnimationFrame(() => window.cIcone && window.cIcone(document.querySelector('.b-theme'))));
+    let t0 = performance.now();
+    const pas = (now) => {
+      const dt = Math.min(1 / 30, (now - t0) / 1000); t0 = now;
+      for (let k = 0; k < 4; k++) { const h = dt / 4, a = -K * (j.p - j.cible) - C * j.vit; j.vit += a * h; j.p += j.vit * h; }
+      r.style.setProperty('--c-vr', Math.max(0, j.p * R).toFixed(1) + 'px');
+      if (Math.abs(j.p - j.cible) < 0.003 && Math.abs(j.vit) < 0.02) {
+        if (j.cible === 0) pose(j.avant, true); else if (apres) apres(v, true);
+        r.removeAttribute('data-theme-vise'); j.garde.finish(); return;
+      }
+      requestAnimationFrame(pas);
+    };
+    requestAnimationFrame(pas);
+  }).catch(() => { fin(); });
+};
+}
+constructor(p) {
+super(p);
+Component.installe();
+let lu = null; try { lu = localStorage.getItem('clone-conv'); } catch (e) {}
+let rep = false; try { rep = localStorage.getItem('clone-barre') === 'repliee'; } catch (e) {}
+this.state = { repliee: rep, ouverts: {}, recherche: false, q: '', creation: false, mode: 'agent', prenom: '', role: '', sujet: '', pris: [], confirmer: false, choisi: lu || 'clone', glisse: null, cible: null, maj: 0 };
+}
+// votre photo de profil, changée dans les Réglages, arrive ici aussitôt
+componentDidMount() { try { this._obsTheme = new MutationObserver((ms) => { this.setState({ themeMaj: Date.now() }); if (ms.some((m) => m.attributeName === 'data-theme-vise' && document.documentElement.hasAttribute('data-theme-vise'))) requestAnimationFrame(() => requestAnimationFrame(() => window.cIcone && window.cIcone(document.querySelector('.b-theme')))); }); this._obsTheme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-clone', 'data-theme-vise'] }); } catch (e) {} this._photo = () => this.setState({ photoMaj: Date.now() }); this._suivre = () => { this._dernierPointeur = Date.now(); }; try { window.addEventListener('clone-photo', this._photo); window.addEventListener('pointerdown', this._suivre, true); } catch (e) {} this._appel = () => this.setState({ appelMaj: Date.now() }); try { window.addEventListener('clone-appel', this._appel); } catch (e) {} }
+componentDidUpdate() { this.placerMenu(); this.placerSous(); }
+componentWillUnmount() { try { if (this._obsTheme) this._obsTheme.disconnect(); } catch (e) {} this.desarmerMenu(); this.finAppui(); try { window.removeEventListener('clone-photo', this._photo); window.removeEventListener('pointerdown', this._suivre, true); window.removeEventListener('clone-appel', this._appel); } catch (e) {} }
+// --- Le menu du clic droit (Julien, 27.11.2026) : le même dans tout le logiciel (barre, conversation, Journal, À valider). Clic droit, touche Menu ou Maj + F10, appui long sur téléphone.
+// Il s'ouvre au point du clic et se retourne près des bords ; un clic dehors, la molette, Échap ou Tab le ferment ; flèches, Origine, Fin et première lettre au clavier.
+ouvrirMenu(e, titre, items) {
+const ev = e || {};
+if (ev.preventDefault) ev.preventDefault();
+if (ev.stopPropagation) ev.stopPropagation();
+if (ev.type === 'contextmenu' && this._apresAppui && Date.now() - this._apresAppui < 900) return;
+if (ev.type !== 'appui') this.finAppui();
+// pas de séparateur en tête, en fin ni en double
+const liste = (items || []).filter((it, i, l) => !it.sep || (i > 0 && i < l.length - 1 && !l[i - 1].sep));
+if (!liste.length) return;
+const el = ev.currentTarget || null;
+const clavier = ev.type !== 'appui' && !(this._dernierPointeur && Date.now() - this._dernierPointeur < 1500);
+let x = ev.clientX || 0, y = ev.clientY || 0;
+if ((clavier || (!x && !y)) && el && el.getBoundingClientRect) { const r = el.getBoundingClientRect(); x = r.left + Math.min(24, r.width / 2); y = r.bottom - 6; }
+this._menuDe = el; this._n = (this._n || 0) + 1;
+this.setState({ menu: { n: this._n, x, y, titre, items: liste, clavier, sous: -1, sousClavier: false }, menuPret: 0, sousPret: '' });
+this.armerMenu();
+}
+// placé une fois mesuré : au point du clic, retourné vers la gauche ou le haut s'il déborde, toujours dans l'écran
+placerMenu() {
+const mn = this.state.menu, el = this.menuEl;
+if (!mn) { this._place = 0; return; }
+if (!el || this._place === mn.n) return;
+this._place = mn.n;
+try {
+el.style.left = '0px'; el.style.top = '0px';
+const o = el.getBoundingClientRect(), k = el.offsetWidth ? o.width / el.offsetWidth : 1, w = el.offsetWidth, h = el.offsetHeight;
+const c = (el.closest('.ecran') || document.documentElement).getBoundingClientRect();
+const x0 = (c.left - o.left) / k + 8, y0 = (c.top - o.top) / k + 8, x1 = (c.right - o.left) / k - 8, y1 = (c.bottom - o.top) / k - 8;
+const px = (mn.x - o.left) / k, py = (mn.y - o.top) / k;
+let l = px, t = py, ox = 'left', oy = 'top';
+if (l + w > x1) { l = px - w; ox = 'right'; }
+if (t + h > y1) { t = py - h; oy = 'bottom'; }
+l = Math.max(x0, Math.min(l, x1 - w)); t = Math.max(y0, Math.min(t, y1 - h));
+el.style.left = Math.round(l) + 'px'; el.style.top = Math.round(t) + 'px'; el.style.transformOrigin = ox + ' ' + oy;
+} catch (x) {}
+this.setState({ menuPret: mn.n });
+// le focus passe au menu une fois qu'il est visible (un élément encore caché ne le prend pas)
+setTimeout(() => { try { const m = this.state.menu; if (!m || m.n !== mn.n) return; if (mn.clavier) { const b = el.querySelector('button'); if (b) b.focus(); } else el.focus({ preventScroll: true }); } catch (x) {} }, 0);
+}
+// le sous-menu se pose contre le menu, à la hauteur de sa ligne ; à gauche s'il n'a pas la place à droite
+placerSous() {
+const mn = this.state.menu, el = this.sousEl, pe = this.menuEl;
+if (!mn || mn.sous < 0) { this._placeSous = ''; return; }
+if (!el || !pe) return;
+const cle = mn.n + ':' + mn.sous; if (this._placeSous === cle) return; this._placeSous = cle;
+try {
+el.style.left = '0px'; el.style.top = '0px';
+const o = el.getBoundingClientRect(), k = el.offsetWidth ? o.width / el.offsetWidth : 1, w = el.offsetWidth, h = el.offsetHeight;
+const c = (el.closest('.ecran') || document.documentElement).getBoundingClientRect();
+const x0 = (c.left - o.left) / k + 8, y0 = (c.top - o.top) / k + 8, x1 = (c.right - o.left) / k - 8, y1 = (c.bottom - o.top) / k - 8;
+const pr = pe.getBoundingClientRect(), b = pe.querySelector('[data-i="' + mn.sous + '"]'), br = b ? b.getBoundingClientRect() : pr;
+let l = (pr.right - o.left) / k - 4, t = (br.top - o.top) / k - 6, ox = 'left';
+// sur téléphone, il n'y a pas la place à côté : le sous-menu prend la place du menu
+if (this.props.tel) { l = (pr.left - o.left) / k; t = (pr.top - o.top) / k; }
+else if (l + w > x1) { l = (pr.left - o.left) / k - w + 4; ox = 'right'; }
+l = Math.max(x0, Math.min(l, x1 - w)); t = Math.max(y0, Math.min(t, y1 - h));
+el.style.left = Math.round(l) + 'px'; el.style.top = Math.round(t) + 'px'; el.style.transformOrigin = ox + ' top';
+} catch (x) {}
+this.setState({ sousPret: cle });
+setTimeout(() => { try { const m = this.state.menu; if (!m || m.n !== mn.n || m.sous !== mn.sous) return; if (mn.sousClavier) { const b = el.querySelector('button'); if (b) b.focus(); } else if (this.props.tel) el.focus({ preventScroll: true }); } catch (x) {} }, 0);
+}
+armerMenu() {
+if (this._fermeMenu) return;
+const f = (ev) => { const t = ev && ev.target; if (t && t.closest && t.closest('.menu-ctx')) return; this.fermerMenu(false); };
+this._fermeMenu = f;
+try { window.addEventListener('pointerdown', f, true); window.addEventListener('wheel', f, { capture: true, passive: true }); window.addEventListener('resize', f); window.addEventListener('blur', f); } catch (x) {}
+}
+desarmerMenu() {
+const f = this._fermeMenu; if (!f) return; this._fermeMenu = null;
+try { window.removeEventListener('pointerdown', f, true); window.removeEventListener('wheel', f, true); window.removeEventListener('resize', f); window.removeEventListener('blur', f); } catch (x) {}
+}
+fermerMenu(rendre) {
+this.desarmerMenu();
+if (!this.state.menu) return;
+const de = this._menuDe; this._menuDe = null;
+this.setState({ menu: null, menuPret: 0, sousPret: '' });
+if (rendre && de && de.focus) { try { de.focus({ preventScroll: true }); } catch (x) {} }
+}
+ouvrirSous(i, clavier) {
+const mn = this.state.menu; if (!mn) return;
+if (mn.sous === i) { if (clavier) { this._placeSous = ''; this.setState({ menu: { ...mn, sousClavier: true } }); } return; }
+this.setState({ menu: { ...mn, sous: i, sousClavier: !!clavier }, sousPret: '' });
+}
+fermerSous(rendre) {
+const mn = this.state.menu; if (!mn || mn.sous < 0) return;
+const i = mn.sous;
+this.setState({ menu: { ...mn, sous: -1 }, sousPret: '' });
+if (rendre) setTimeout(() => { try { const b = this.menuEl && this.menuEl.querySelector('[data-i="' + i + '"]'); if (b) b.focus(); } catch (x) {} }, 0);
+}
+toucheMenu(e, sous) {
+const pan = e.currentTarget; if (!pan || !pan.querySelectorAll) return;
+const btns = Array.from(pan.querySelectorAll('button')), act = pan.ownerDocument ? pan.ownerDocument.activeElement : null, i = btns.indexOf(act), k = e.key;
+const aller = (j) => { const b = btns[(j + btns.length) % btns.length]; if (b) b.focus(); };
+const stop = () => { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); };
+if (k === 'ArrowDown') { stop(); aller(i < 0 ? 0 : i + 1); }
+else if (k === 'ArrowUp') { stop(); aller(i < 0 ? -1 : i - 1); }
+else if (k === 'Home' || k === 'PageUp') { stop(); aller(0); }
+else if (k === 'End' || k === 'PageDown') { stop(); aller(-1); }
+else if (k === 'ArrowRight' && !sous) { if (act && act.getAttribute && act.getAttribute('aria-haspopup') === 'menu') { stop(); this.ouvrirSous(+act.getAttribute('data-i'), true); } }
+else if (sous && (k === 'ArrowLeft' || k === 'Escape')) { stop(); this.fermerSous(true); }
+else if (k === 'Escape' || k === 'Tab') { stop(); this.fermerMenu(true); }
+else if (k && k.length === 1 && k !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+const c = k.toLowerCase();
+for (let d = 1; d <= btns.length; d++) { const b = btns[(Math.max(i, -1) + d + btns.length) % btns.length]; if (b && (b.textContent || '').trim().toLowerCase().indexOf(c) === 0) { b.focus(); break; } }
+}
+}
+// l'appui long (téléphone, doigt ou stylet) : 480 ms sans bouger ; le clic qui suit le lâcher ne compte pas
+appui(e, ouvrir) {
+if (!e || e.button !== 0) return;
+const tactile = e.pointerType === 'touch' || e.pointerType === 'pen';
+if (!tactile && !this.props.tel) return;
+this.finAppui();
+const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY, a = { fait: false };
+const bloque = (ev) => { if (ev.preventDefault) ev.preventDefault(); if (ev.stopPropagation) ev.stopPropagation(); window.removeEventListener('click', bloque, true); };
+a.fin = () => { const f = a.fait; this.finAppui(); if (f) setTimeout(() => window.removeEventListener('click', bloque, true), 80); };
+a.bouge = (ev) => { if (!a.fait && (Math.abs(ev.clientX - x0) > 8 || Math.abs(ev.clientY - y0) > 8)) this.finAppui(); };
+a.t = setTimeout(() => { a.fait = true; this._apresAppui = Date.now(); try { window.addEventListener('click', bloque, true); if (navigator.vibrate) navigator.vibrate(10); } catch (x) {} ouvrir({ type: 'appui', clientX: x0, clientY: y0, currentTarget: el, button: 2 }); }, 480);
+this._appui = a;
+try { window.addEventListener('pointermove', a.bouge, true); window.addEventListener('pointerup', a.fin, true); window.addEventListener('pointercancel', a.fin, true); } catch (x) {}
+}
+finAppui() {
+const a = this._appui; if (!a) return; this._appui = null; clearTimeout(a.t);
+try { window.removeEventListener('pointermove', a.bouge, true); window.removeEventListener('pointerup', a.fin, true); window.removeEventListener('pointercancel', a.fin, true); } catch (x) {}
+}
+// ce que le gabarit affiche du menu ouvert et de son sous-menu
+valsMenu() {
+const s = this.state, mn = s.menu;
+const rendre = (liste, sous) => liste.map((it, i) => {
+const parent = !sous && !!it.sous, ouvert = parent && !!mn && mn.sous === i;
+return { estSep: !!it.sep, estSimple: !it.sep && !parent, estParent: !it.sep && parent, idx: String(i), lib: it.lib || '',
+classe: [it.rouge ? 'rouge' : '', it.on ? 'on' : '', ouvert ? 'ouvert' : '', it.retour ? 'retour' : ''].filter(Boolean).join(' '),
+aIco: !!it.ico, classeIco: 'ico-m i-' + (it.ico || 'vide'), aImg: !!it.img, img: it.img || '', aOk: !!it.on, ouvertTxt: ouvert ? 'true' : 'false',
+agir: (ev) => { if (it.retour) { this.fermerSous(!!ev && ev.detail === 0); return; } if (parent) { this.ouvrirSous(i, !!ev && ev.detail === 0); return; } this.fermerMenu(!!(mn && mn.clavier)); if (it.faire) it.faire(); },
+survol: (ev) => { const m = this.state.menu; if (sous || !m || this.props.tel || (ev && ev.pointerType === 'touch')) return; if (parent) this.ouvrirSous(i, false); else if (m.sous >= 0) this.fermerSous(false); } };
+});
+const p = mn && mn.sous >= 0 ? mn.items[mn.sous] : null, aSous = !!(p && p.sous), tel = !!this.props.tel;
+return {
+aCtx: !!mn,
+ctx: mn ? { classe: 'menu-ctx' + (s.menuPret === mn.n ? ' pret' : '') + (tel && aSous && s.sousPret === mn.n + ':' + mn.sous ? ' cache' : ''), titre: mn.titre || '', items: rendre(mn.items, false), touche: (e) => this.toucheMenu(e, false), bloquer: (e) => { if (e && e.preventDefault) e.preventDefault(); } } : { classe: 'menu-ctx', titre: '', items: [], touche: () => {}, bloquer: () => {} },
+aCtxSous: aSous,
+ctxSous: aSous ? { classe: 'menu-ctx menu-sous' + (s.sousPret === mn.n + ':' + mn.sous ? ' pret' : ''), titre: p.lib, items: rendre(tel ? [{ lib: p.lib, ico: 'retour', retour: true }, { sep: true }, ...p.sous] : p.sous, true), touche: (e) => this.toucheMenu(e, true) } : { classe: 'menu-ctx menu-sous', titre: '', items: [], touche: () => {} },
+refCtx: (el) => { this.menuEl = el; },
+refCtxSous: (el) => { this.sousEl = el; }
+};
+}
+// une action qui se joue dans la conversation (fiche, renommer, nouveau groupe, appeler, ajouter un agent) : directement si elle est ouverte,
+// sinon la conversation s'ouvre et la reprend (sessionStorage « clone-action »)
+agirAilleurs(id, action, x) {
+try { localStorage.setItem('clone-conv', id); } catch (e) {}
+this.setState({ choisi: id, recherche: false });
+if (this.props.onAgir) { this.props.onAgir(id, action, x || ''); return; }
+try { sessionStorage.setItem('clone-action', JSON.stringify({ id, action, x: x || '', t: Date.now() })); } catch (e) {}
+try { if (this.versMain) this.versMain.click(); } catch (e) {}
+}
+renderVals() {
+const T = { Nilo: '/_blob/24d0a2bf0e1d497cc38e82bdaf651f7e', Mimo: '/_blob/957c3b0d0cd6b9237361762af3a4c548', Lumo: '/_blob/5a58c4ce2bbeceb468234aec31641065', Brio: '/_blob/14f7338191d62d80b74510a263839627', Kumo: '/_blob/77e97307f28c49b44b3742c48d36beea', Tilo: '/_blob/bed8455e72ff32242d37dd7c38c6e45c', Ouma: '/_blob/5c7bae1a6625a9a9ed92556997b384a8', 'Zephi': '/_blob/90dc9ccc4af6933e8dfb6aabd2ba38e4' };
+const clone = T[this.props.mascotte] ? this.props.mascotte : 'Zephi';
+const autres = Object.keys(T).filter((n) => n !== clone);
+const s = this.state;
+const tel = !!this.props.tel;
+const actif = this.props.actif || 'conversation';
+const choisi = this.props.agent || s.choisi;
+let M = {}; try { M = JSON.parse([['24d0a2bf0e1d497c' + 'c38e82bdaf651f7e', '31ff97f81f341d6d99edbc88b7e7df53'], ['957c3b0d0cd6b923' + '7361762af3a4c548', '53410c60e737868dd5bf110f37c09737'], ['5a58c4ce2bbeceb4' + '68234aec31641065', '63efee4b62a33c845b12043a39f684b2'], ['14f7338191d62d80' + 'b74510a263839627', '4c52dc5b275dd7f16410ad4c477c2313'], ['77e97307f28c49b4' + '4b3742c48d36beea', '5dcb78c68190b11b8bb63c91aa0b63ff'], ['bed8455e72ff3224' + '2d37dd7c38c6e45c', '4646f913e7b7c110ed3eb0ee40d1f4ae'], ['5c7bae1a6625a9a9' + 'ed92556997b384a8', '5fe141e3db66a45f2a4b775fc78a1c1e'], ['90dc9ccc4af6933e' + '8dfb6aabd2ba38e4', '389f21712b6a87fe5b5ef2d1e635e8fe']].reduce((t, [a, b]) => t.split(a).join(b), sessionStorage.getItem('clone-monde') || '{}')) || {}; } catch (e) {}
+const sauver = (m) => { try { sessionStorage.setItem('clone-monde', JSON.stringify(m)); } catch (e) {} };
+const A = {
+clone: { nom: clone, role: 'Votre clone', tete: T[clone], apercu: "Votre nom de domaine est chez Cloudflare." },
+compta: { nom: autres[5], role: 'Comptable', tete: T[autres[5]], apercu: 'Vos notes de frais de novembre sont classées' },
+admin: { nom: autres[1], role: 'Assistante administrative', tete: T[autres[1]], apercu: "J'ai rangé les devis de novembre dans Drive" },
+reseaux: { nom: autres[2], role: 'Community manager', tete: T[autres[2]], apercu: 'Je peux les publier moi-même.' }
+};
+(M.crees || []).forEach((c) => { A[c.id] = { nom: c.nom, role: c.role, tete: c.tete, apercu: c.role }; });
+// l'appel en cours (la pastille) : la ligne de l'agent le dit, dans tous les écrans
+{ const ap = window.cloneAppel; if (ap && ap.actif && A[ap.id]) A[ap.id] = { ...A[ap.id], apercu: 'Appel en cours, ' + Math.floor(ap.t / 60) + ':' + String(ap.t % 60).padStart(2, '0') }; }
+Object.keys(M.noms || {}).forEach((x) => { if (A[x]) A[x].nom = M.noms[x]; });
+const IMG = M.images || {};
+Object.keys(IMG).forEach((x) => { if (A[x]) A[x].tete = IMG[x]; });
+const V = { [T.Nilo]: '/_blob/31ff97f81f341d6d99edbc88b7e7df53', [T.Mimo]: '/_blob/53410c60e737868dd5bf110f37c09737', [T.Lumo]: '/_blob/63efee4b62a33c845b12043a39f684b2', [T.Brio]: '/_blob/4c52dc5b275dd7f16410ad4c477c2313', [T.Kumo]: '/_blob/5dcb78c68190b11b8bb63c91aa0b63ff', [T.Tilo]: '/_blob/4646f913e7b7c110ed3eb0ee40d1f4ae', [T.Ouma]: '/_blob/5fe141e3db66a45f2a4b775fc78a1c1e', [T['Zephi']]: '/_blob/389f21712b6a87fe5b5ef2d1e635e8fe' };
+Object.keys(A).forEach((x) => { if (V[A[x].tete]) A[x].tete = V[A[x].tete]; });
+const arch = M.archives || [];
+const PREMIER = this.props.moment === 'Premier jour';
+const SUPP = M.supprimes || [];
+const vivant = (id) => !!A[id] && !arch.includes(id) && !SUPP.includes(id) && (!PREMIER || id === 'clone');
+const PZ = (id) => !!((M.pauses || {})[id]);
+if (PREMIER) A.clone = { ...A.clone, apercu: 'Pour commencer, connectons Gmail.' };
+const groupes = M.groupes || { compta: 'Mon activité', reseaux: 'Mon activité' };
+const membresDe = (c) => ((M.membres && M.membres[c.id]) || c.membres).filter(vivant);
+const et = (l) => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1];
+const CONVS = [...(M.convs || [])].filter((c) => !PREMIER && !arch.includes(c.id) && !SUPP.includes(c.id));
+// les épinglés (Julien, 26.11.2026) : sous la tuile du clone, en visages, 8 au plus ; un épinglé quitte la liste et son dossier
+const MAXEP = 8;
+const estConv = (id) => CONVS.some((c) => c.id === id);
+const EP = (Array.isArray(M.epingles) ? M.epingles : ['admin', 'reseaux']).filter((id, i, l) => id !== 'clone' && l.indexOf(id) === i && (vivant(id) || estConv(id))).slice(0, MAXEP);
+const estEp = (id) => EP.includes(id);
+const stop = (e) => { if (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); } };
+const majEp = (liste) => { let W = {}; try { W = JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}; } catch (x) {} W.epingles = liste; sauver(W); this.setState({ maj: Date.now(), glisse: null, cible: null }); if (this.props.onMonde) this.props.onMonde(); };
+const epingler = (id) => (e) => { stop(e); if (estEp(id) || EP.length >= MAXEP) return; majEp([...EP, id]); };
+const desepingler = (id) => (e) => { stop(e); majEp(EP.filter((x) => x !== id)); };
+const choisir = (id) => (e) => {
+try { localStorage.setItem('clone-conv', id); } catch (x) {}
+this.setState({ choisi: id, recherche: false });
+if (this.props.onChoisir) { if (e && e.preventDefault) e.preventDefault(); this.props.onChoisir(id); }
+};
+const sur = (id) => actif === 'conversation' && choisi === id;
+// le menu du clic droit d'un agent, d'une conversation à plusieurs, d'un épinglé ou du clone : les gestes de sa fiche, dans le même ordre
+const monde = (f) => { let W = {}; try { W = JSON.parse(sessionStorage.getItem('clone-monde') || '{}') || {}; } catch (x) {} f(W); sauver(W); this.setState({ maj: Date.now() }); if (this.props.onMonde) this.props.onMonde(); };
+const vers = (id, action, x) => () => this.agirAilleurs(id, action, x);
+const nomsGroupes = [...new Set(Object.keys(groupes).filter(vivant).map((x) => groupes[x]))];
+const enAppel = (id) => !!(window.cloneAppel && window.cloneAppel.actif && window.cloneAppel.id === id);
+const menuDe = (id) => {
+const c = CONVS.find((x) => x.id === id), clone = id === 'clone';
+if (!c && !A[id]) return { titre: '', items: [] };
+const nom = c ? c.titre : A[id].nom, items = [];
+if (!c && !enAppel(id)) items.push({ lib: 'Appeler', ico: 'appeler', faire: () => { try { window.dispatchEvent(new CustomEvent('clone-appeler', { detail: { id } })); } catch (x) {} } });
+items.push({ lib: 'Ouvrir la fiche', ico: 'fiche', faire: vers(id, 'fiche') }, { sep: true });
+if (c) {
+const mb = membresDe(c), libres = Object.keys(A).filter((x) => vivant(x) && !mb.includes(x));
+if (libres.length) items.push(tel ? { lib: 'Ajouter un agent', ico: 'ajouter', faire: vers(id, 'ajoutListe') } : { lib: 'Ajouter un agent', ico: 'ajouter', sous: libres.map((x) => ({ lib: A[x].nom, img: A[x].tete, faire: vers(id, 'ajouter', x) })) });
+} else if (!clone) {
+const g = groupes[id] || '';
+const mettre = (n) => monde((m) => { const gr = { ...groupes }; if (n) gr[id] = n; else delete gr[id]; m.groupes = gr; });
+const choix = [...nomsGroupes.map((n) => ({ lib: n, on: n === g, faire: () => { if (n !== g) mettre(n); } })), ...(g ? [{ lib: 'Aucun', faire: () => mettre('') }] : [])];
+items.push({ lib: 'Renommer', ico: 'renommer', faire: vers(id, 'renommer') });
+items.push(tel ? { lib: 'Groupe', ico: 'groupe', faire: vers(id, 'groupe') } : { lib: 'Groupe', ico: 'groupe', sous: [...choix, { sep: true }, { lib: 'Nouveau groupe', faire: vers(id, 'groupe') }] });
+}
+if (!clone && (estEp(id) || EP.length < MAXEP)) items.push({ lib: estEp(id) ? 'Désépingler' : 'Épingler', ico: 'epingle', faire: estEp(id) ? () => majEp(EP.filter((x) => x !== id)) : () => majEp([...EP, id]) });
+if (!c) { const p = !!((M.pauses || {})[id]); items.push({ lib: p ? 'Reprendre' : 'Mettre en pause', ico: p ? 'reprendre' : 'pause', faire: () => monde((m) => { m.pauses = { ...(m.pauses || {}), [id]: !p }; }) }); }
+// le support (lot 2, doc 10 : le contenu seulement sur demande du titulaire) : une conversation montrée à MEGGA pour 24 heures, fermée dans l'Aide
+if (!(M.supports || []).some((x) => x.id === id)) items.push({ lib: 'Montrer au support', ico: 'transmettre', faire: () => this.setState({ conf: { question: 'Montrer ' + (c ? '« ' + nom + ' »' : 'la conversation avec ' + nom) + ' au support ?', bouton: 'Montrer', faire: () => monde((m) => { m.supports = [...(m.supports || []), { id, titre: c ? nom : 'Conversation avec ' + nom, jusqua: '30.11 à 14 h' }]; }) } }) });
+if (!clone) items.push({ sep: true }, { lib: 'Archiver', ico: 'archiver', rouge: true, faire: () => this.setState({ conf: { question: 'Archiver ' + nom + ' ?', bouton: 'Archiver', faire: () => {
+monde((m) => { m.archives = [...(m.archives || []), id]; m.epingles = (Array.isArray(m.epingles) ? m.epingles : ['admin', 'reseaux']).filter((x) => x !== id); });
+if (choisi === id) { try { localStorage.setItem('clone-conv', 'clone'); } catch (x) {} this.setState({ choisi: 'clone' }); if (this.props.onChoisir) this.props.onChoisir('clone'); }
+} } }) });
+return { titre: nom, items };
+};
+const menuPour = (id) => (e) => { const m = menuDe(id); this.ouvrirMenu(e, m.titre, m.items); };
+const appuiPour = (id) => (e) => this.appui(e, menuPour(id));
+const ligne = (id, nom, apercu, tete, seconde) => ({ estLigne: true, estDossier: false, id, nom, apercu: PZ(id) ? 'En pause' : apercu, tete, seconde: seconde || '', aSeconde: !!seconde, classe: 'b-ligne' + (sur(id) ? ' on' : '') + (PZ(id) ? ' pause' : ''), choisir: choisir(id), menu: menuPour(id), appui: appuiPour(id), epinglable: EP.length < MAXEP, ariaEp: 'Épingler ' + nom, epingler: epingler(id) });
+const ligneConv = (c) => { const mb = membresDe(c); return ligne(c.id, c.titre, c.apercu || et(mb.map((m) => A[m].nom)), (A[mb[0]] || A.clone).tete, mb[1] ? A[mb[1]].tete : ''); };
+const solos = Object.keys(A).filter((id) => id !== 'clone' && vivant(id) && !groupes[id] && !estEp(id));
+const ordreG = Array.isArray(M.ordreGroupes) ? M.ordreGroupes : [];
+const nomsBruts = [...new Set(Object.keys(groupes).filter((id) => vivant(id) && !estEp(id)).map((id) => groupes[id]))];
+// l'ordre choisi par la personne (clic droit sur un groupe : en haut, en bas) ; les groupes qu'elle n'a pas placés suivent dans leur ordre d'arrivée
+const noms = nomsBruts.map((g, i) => [g, i]).sort((a, b) => { const ia = ordreG.indexOf(a[0]), ib = ordreG.indexOf(b[0]); return (ia < 0 ? 1000 + a[1] : ia) - (ib < 0 ? 1000 + b[1] : ib); }).map((x) => x[0]);
+const validerNomG = (g, v) => { const nv = String(v || '').trim(); this.setState({ renommeG: null }); if (!nv || nv === g) return; const ov = { ...s.ouverts }; if (g in ov) { ov[nv] = ov[g]; delete ov[g]; } monde((m) => { const gr = {}; Object.keys(groupes).forEach((id) => { gr[id] = groupes[id] === g ? nv : groupes[id]; }); m.groupes = gr; m.ordreGroupes = noms.map((x) => (x === g ? nv : x)); }); this.setState({ ouverts: ov }); };
+const menuG = (g, i) => (e) => { const it = [{ lib: 'Renommer', ico: 'renommer', faire: () => { this.setState({ renommeG: g, nomG: g }); setTimeout(() => { try { const el = document.getElementById('b-ren-g'); if (el) { el.focus(); el.select(); } } catch (x) {} }, 40); } }]; if (noms.length > 1) { it.push({ sep: true }); if (i > 0) it.push({ lib: 'Placer en haut', faire: () => monde((m) => { m.ordreGroupes = [g, ...noms.filter((x) => x !== g)]; }) }); if (i < noms.length - 1) it.push({ lib: 'Placer en bas', faire: () => monde((m) => { m.ordreGroupes = [...noms.filter((x) => x !== g), g]; }) }); } this.ouvrirMenu(e, g, it); };
+const dossiers = noms.map((g, ig) => {
+const mb = Object.keys(groupes).filter((id) => groupes[id] === g && vivant(id) && !estEp(id));
+const ouvert = (s.repliee && !tel) || s.ouverts[g] !== false;
+return { estLigne: false, estDossier: true, nom: g, menu: menuG(g, ig), appui: (e) => this.appui(e, menuG(g, ig)), enRenommage: s.renommeG === g, horsRenommage: s.renommeG !== g, nomEdit: s.renommeG === g && s.nomG !== undefined ? s.nomG : g, toucheNom: (e) => { if (e.key === 'Enter') { if (e.preventDefault) e.preventDefault(); validerNomG(g, e.target.value); } else if (e.key === 'Escape') this.setState({ renommeG: null }); }, quitteNom: (e) => { if (this.state.renommeG === g) validerNomG(g, e.target.value); }, apercu: mb.length + (mb.length > 1 ? ' agents' : ' agent'), tete: A[mb[0]].tete, seconde: mb[1] ? A[mb[1]].tete : '', aSeconde: !!mb[1], ouvert, ouvertTxt: ouvert ? 'true' : 'false', classeDossier: 'b-ligne b-dossier' + (ouvert ? ' ouvert' : ''), basculer: () => this.setState({ ouverts: { ...s.ouverts, [g]: !ouvert } }),
+membres: mb.map((id) => ({ nom: A[id].nom, apercu: PZ(id) ? 'En pause' : A[id].apercu, tete: A[id].tete, classe: 'b-ligne' + (sur(id) ? ' on' : '') + (PZ(id) ? ' pause' : ''), choisir: choisir(id), menu: menuPour(id), appui: appuiPour(id), epinglable: EP.length < MAXEP, ariaEp: 'Épingler ' + A[id].nom, epingler: epingler(id) })) };
+});
+const lignes = [...CONVS.filter((c) => !estEp(c.id)).map(ligneConv), ...solos.map((id) => ligne(id, A[id].nom, A[id].apercu, A[id].tete)), ...dossiers];
+
+// les archivés (lot 2) : un dossier en bas de la liste ; chaque agent ou conversation s'y désarchive, ou se supprime pour de bon (confirmé)
+const ARCH = PREMIER ? [] : arch.filter((x) => (A[x] || (M.convs || []).some((c) => c.id === x)) && !SUPP.includes(x));
+if (ARCH.length) {
+const ouvertA = s.ouverts.__archives === true;
+const nomDe = (x) => A[x] ? A[x].nom : (((M.convs || []).find((c) => c.id === x) || {}).titre || x);
+const teteDe = (x) => A[x] ? A[x].tete : A.clone.tete;
+const menuA = (x) => (e) => this.ouvrirMenu(e, nomDe(x), [
+{ lib: 'Désarchiver', ico: 'archiver', faire: () => monde((w) => { w.archives = (w.archives || []).filter((y) => y !== x); }) },
+{ sep: true },
+{ lib: 'Supprimer', ico: 'supprimer', rouge: true, faire: () => this.setState({ conf: { question: 'Supprimer ' + nomDe(x) + ' et tout ce qu’il garde ?', bouton: 'Supprimer', faire: () => monde((w) => { w.archives = (w.archives || []).filter((y) => y !== x); w.supprimes = [...(w.supprimes || []), x]; }) } }) }
+]);
+lignes.push({ estLigne: false, estDossier: true, nom: 'Archivés', menu: stop, appui: () => {}, enRenommage: false, horsRenommage: true, nomEdit: 'Archivés', toucheNom: () => {}, quitteNom: () => {},
+apercu: '', tete: '', seconde: '', aSeconde: false, ouvert: ouvertA, ouvertTxt: ouvertA ? 'true' : 'false', classeDossier: 'b-ligne b-dossier b-archives' + (ouvertA ? ' ouvert' : ''),
+basculer: () => this.setState({ ouverts: { ...s.ouverts, __archives: !ouvertA } }),
+membres: ARCH.map((x) => ({ nom: nomDe(x), apercu: A[x] ? A[x].role : '', tete: teteDe(x), classe: 'b-ligne b-archive', choisir: menuA(x), menu: menuA(x), appui: (e) => this.appui(e, menuA(x)), epinglable: false, ariaEp: '', epingler: () => {} })) });
+}
+// glisser un visage sur un autre change l'ordre : vers la droite, il se pose après ; vers la gauche, avant
+const epingles = EP.map((id) => {
+const c = CONVS.find((x) => x.id === id), mb = c ? membresDe(c) : [];
+const nom = c ? c.titre : A[id].nom, tete = c ? (A[mb[0]] || A.clone).tete : A[id].tete;
+return { id, nom, tete, classe: 'b-ep' + (sur(id) ? ' on' : '') + (!c && PZ(id) ? ' pause' : ''), classeEl: 'b-ep-el' + (s.glisse && s.glisse !== id && s.cible === id ? ' b-cible' : ''), choisir: choisir(id), menu: menuPour(id), appui: appuiPour(id), aria: 'Désépingler ' + nom, retirer: desepingler(id),
+prendre: (e) => { try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); } catch (x) {} this.setState({ glisse: id }); },
+survoler: (e) => { if (!this.state.glisse) return; if (e && e.preventDefault) e.preventDefault(); if (this.state.cible !== id) this.setState({ cible: id }); },
+quitter: (e) => { if (e && e.currentTarget && e.relatedTarget && e.currentTarget.contains && e.currentTarget.contains(e.relatedTarget)) return; if (this.state.cible === id) this.setState({ cible: null }); },
+toucher: (e) => { const pas = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : 0; if (!e.altKey || !pas) return; if (e.preventDefault) e.preventDefault(); const i = EP.indexOf(id), j = i + pas; if (i < 0 || j < 0 || j >= EP.length) return; const l = EP.slice(); l.splice(i, 1); l.splice(j, 0, id); majEp(l); const el = e.currentTarget; setTimeout(() => { try { const cases = el.closest('.b-epingles').querySelectorAll('.b-ep'); if (cases[j]) cases[j].focus(); } catch (x) {} }, 0); },
+poser: (e) => { if (e && e.preventDefault) e.preventDefault(); const g = this.state.glisse; if (!g || g === id || !EP.includes(g)) return this.setState({ glisse: null, cible: null }); const avant = EP.indexOf(g) > EP.indexOf(id); const l = EP.filter((x) => x !== g); l.splice(l.indexOf(id) + (avant ? 0 : 1), 0, g); majEp(l); },
+lacher: () => this.setState({ glisse: null, cible: null }) };
+});
+return {
+classeBarre: 'barre' + (tel ? ' b-tel' : '') + (s.repliee && !tel ? ' repliee' : ''),
+...this.valsMenu(),
+aConf: !!s.conf,
+conf: s.conf ? { question: s.conf.question, bouton: s.conf.bouton, annuler: () => this.setState({ conf: null }), agir: () => { const f = s.conf.faire; this.setState({ conf: null }); if (f) f(); } } : { question: '', bouton: '', annuler: () => {}, agir: () => {} },
+refVersMain: (el) => { this.versMain = el; },
+aEpingles: epingles.length > 0, epingles,
+repliee: !!s.repliee, ouverte: !s.repliee, ouverteTxt: s.repliee ? 'false' : 'true',
+libReplier: s.repliee ? 'Ouvrir la barre' : 'Rabattre la barre',
+replier: () => { const r = !s.repliee; try { localStorage.setItem('clone-barre', r ? 'repliee' : 'ouverte'); } catch (e) {} this.setState({ repliee: r }); },
+lienMain: (this.props.assemble ? '#ecran-Main' : (tel ? 'T-Conversation.dc.html' : 'Main.dc.html')),
+lienValider: (this.props.assemble ? '#ecran-A-valider' : (tel ? 'T-A-valider.dc.html' : 'A-valider.dc.html')),
+lienJournal: (this.props.assemble ? '#ecran-Journal' : (tel ? 'T-Journal.dc.html' : 'Journal.dc.html')),
+lienApprendre: (this.props.assemble ? '#ecran-Apprendre' : (tel ? 'T-Apprendre.dc.html' : 'Apprendre.dc.html')),
+lienReglages: (this.props.assemble ? '#ecran-Reglages' : (tel ? 'T-Reglages.dc.html' : 'Reglages.dc.html')),
+classeValider: 'b-rac' + (actif === 'valider' ? ' on' : ''),
+classeJournal: 'b-rac' + (actif === 'journal' ? ' on' : ''),
+classeApprendre: 'b-rac' + (actif === 'apprendre' ? ' on' : ''),
+classeMarche: 'b-rac b-marche' + (actif === 'marketplace' ? ' on' : ''),
+lienMarche: (this.props.assemble ? '#ecran-Marketplace' : (tel ? 'T-Marketplace.dc.html' : 'Marketplace.dc.html')),
+classeMoi: 'b-moi' + (actif === 'reglages' ? ' on' : ''),
+...(() => { let t = ''; try { t = document.documentElement.getAttribute('data-theme-vise') || document.documentElement.getAttribute('data-theme-clone') || ''; } catch (e) {} let sombre = t === 'sombre'; if (t === 'systeme') { try { sombre = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) {} } return { themeSombre: sombre, themeClair: !sombre, libTheme: sombre ? 'Thème clair' : 'Thème sombre', basculerTheme: (e) => { const b = e && e.currentTarget; if (b && b.blur && !(e.detail === 0)) b.blur(); const v = sombre ? 'clair' : 'sombre'; if (window.cTheme) window.cTheme(v, b, () => this.setState({ themeMaj: Date.now() })); else { try { document.documentElement.setAttribute('data-theme-clone', v); } catch (x) {} this.setState({ themeMaj: Date.now() }); } } }; })(),
+...(() => { let p = null; try { p = JSON.parse(localStorage.getItem('clone-photo-moi') || 'null'); } catch (e) {} const src = (p && p.src) || ''; return { photoMoi: src, aPhotoMoi: !!src, sansPhotoMoi: !src }; })(),
+nombre: PREMIER ? 0 : (this.props.nombre ?? 4),
+aNombre: !PREMIER && (this.props.nombre ?? 4) > 0,
+styleTuile: '--teinte: ' + (M.couleur || '#3B82F6'),
+tuile: { nom: A.clone.nom, apercu: PZ('clone') ? 'En pause' : A.clone.apercu, tete: A.clone.tete, classe: 'b-tuile' + (sur('clone') ? ' on' : '') + (PZ('clone') ? ' pause' : ''), choisir: choisir('clone'), menu: menuPour('clone'), appui: appuiPour('clone') },
+lignes,
+recherche: s.recherche,
+// la recherche vit au-dessus des écrans ; seule sur la toile, la barre monte la sienne
+ouvrirRecherche: () => { if (this.props.assemble) { try { window.dispatchEvent(new CustomEvent('clone-chercher')); } catch (e) {} return; } this.setState({ recherche: true }); },
+fermerRecherche: () => this.setState({ recherche: false }),
+fermerFond: (e) => { if (e.target === e.currentTarget) this.setState({ recherche: false, creation: false, confirmer: false }); },
+creation: s.creation,
+// le « + » : la fenêtre « Nouvel agent » vit au-dessus des écrans ; seule sur la toile, la barre monte la sienne
+ouvrirCreation: () => { if (this.props.assemble) { try { window.dispatchEvent(new CustomEvent('clone-creer')); } catch (e) {} return; } this.setState({ creation: true }); },
+fermerCreation: () => this.setState({ creation: false }),
+creeLocal: (id) => { try { localStorage.setItem('clone-conv', id); } catch (e) {} this.setState({ creation: false, choisi: id, maj: Date.now() }); if (this.props.onChoisir) this.props.onChoisir(id); }
+};
+}
+}
+</script>
+</body>
+</html>
