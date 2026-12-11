@@ -163,11 +163,12 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
     expect(JSON.stringify(table)).not.toMatch(/horloge|\d{4}-\d{2}-\d{2}/);
   });
 
-  it("toute entrée Stripe ou Linear de la table est un geste « lire » : aucun paiement ni aucune écriture de projet", () => {
+  it("Stripe et Linear : des lectures, et deux seules écritures toujours proposées (W6), la réponse à un litige et une tâche", () => {
     const g = lireGestes(table);
     const vus = [...g.entries()].filter(([, x]) => Object.keys(x.applications).some((a) => /^(stripe|linear)(?:$|[^a-z0-9])/.test(a)));
-    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", "gestion_projet__tickets"]);
-    for (const [n, x] of vus) expect(x.genre, n).toBe("lire");
+    const ecritures = ["facturation_paiement__repondre_litige", "gestion_projet__creer_tache"];
+    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", ...ecritures, "gestion_projet__tickets"].sort());
+    for (const [n, x] of vus) expect(x.genre, n).toBe(ecritures.includes(n) ? "engager" : "lire");
   });
 
   it("un préfixe de MEGGA : sur le chemin d'un champ du geste seulement, des lettres puis « / »", () => {

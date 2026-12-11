@@ -15,6 +15,8 @@
 // imbriqué (« VendorRef.value », « Line.0.Amount »), poser une constante écrite par MEGGA, convertir une chaîne de chiffres en
 // entier, déclarer des champs de texte libre de l'outil, et lire un identifiant du compte connecté (IDENTITES). Un geste
 // « engager » peut enfin nommer les champs qu'une valeur lue peut remplir (« lus ») : jamais un identifiant ni une adresse.
+// W5 pose un préfixe de MEGGA devant un numéro tapé (« prefixes ») ; W6 contrôle un identifiant tapé de forme UUID (« uuids »)
+// ou de litige Stripe (« litiges »).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { definition } from "./specialistes";
@@ -38,6 +40,8 @@ export const TEXTE_LIBRE: readonly string[] = ["sujet", "corps", "prompt", "titr
 export const TEXTE_LIBRE_OUTIL: readonly string[] = [
   "body", "body_text", "message_body", "commentary", "content", "note", "hs_note_body", "hs_task_body", "hs_task_subject",
   "subject", "caption", "Description", "PrivateNote",
+  // W6 : le titre et le corps d'une tâche ou d'une page (Linear, Notion), le texte des preuves d'un litige (Stripe).
+  "title", "description", "markdown", "uncategorized_text",
 ];
 /**
  * Le nom d'un outil tiers tel que l'instance le garde (src/titulaire/tiers.ts, garder) : « t_<serveur>__<outil> », coupé à 64
@@ -51,6 +55,20 @@ const nomTiersMax = (application: string, outil: string) => `t_c-${application}_
 const PREFIXE = /^[a-z]{1,32}\/$/;
 /** Le numéro reçu pour un champ préfixé : des chiffres seuls, au plus 20. */
 export const NUMERO_PREFIXE = /^\d{1,20}$/;
+/**
+ * L'identifiant reçu pour un champ « uuids » (W6, choix de Julien du 11.12.2026) : un UUID écrit avec ses tirets (8-4-4-4-12)
+ * ou ses 32 chiffres hexadécimaux sans tiret ; rien d'autre.
+ */
+export const UUID = /^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$/;
+/** Un UUID reçu (UUID), écrit avec ses tirets : celui qui les porte reste tel quel. */
+export const uuidAvecTirets = (v: string): string =>
+  v.length === 32 ? `${v.slice(0, 8)}-${v.slice(8, 12)}-${v.slice(12, 16)}-${v.slice(16, 20)}-${v.slice(20)}` : v;
+
+/**
+ * L'identifiant reçu pour un champ « litiges » (W6, choix de Julien du 11.12.2026) : celui d'un litige Stripe, « du_ » ou
+ * « dp_ » suivi de 8 à 64 lettres ou chiffres ; rien d'autre. Écrit ici, jamais dans la table.
+ */
+export const LITIGE = /^(?:du|dp)_[A-Za-z0-9]{8,64}$/;
 
 export type GenreGeste = "lire" | "engager";
 export type Scalaire = string | number | boolean;
@@ -72,6 +90,16 @@ export interface Correspondance {
    * derrière le préfixe ; le numéro déjà préfixé passe tel quel ; toute autre chaîne fait échouer l'étape.
    */
   prefixes?: Record<string, string>;
+  /**
+   * Les chemins qui reçoivent un identifiant de forme UUID (W6, « team_id », « parent_id ») : tapé par le titulaire, avec ou
+   * sans ses tirets (UUID), posé avec ; toute autre chaîne fait échouer l'étape.
+   */
+  uuids?: string[];
+  /**
+   * Les chemins qui reçoivent l'identifiant d'un litige (W6, « dispute ») : tapé par le titulaire, de la forme LITIGE ; toute
+   * autre chaîne fait échouer l'étape.
+   */
+  litiges?: string[];
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
 }
@@ -231,7 +259,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", "uuids", "litiges", "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
     // Un nom que l'instance couperait : l'outil serait introuvable, refusé ici plutôt qu'à la première étape.
     if (!nomTiersMax(app, c.outil as string)) refus(`${app} : nom d'outil trop long`);
@@ -284,6 +312,26 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         prefixes[ch] = pre as string;
       }
     }
+    // Les identifiants de forme fermée (W6) : « uuids » (UUID), « litiges » (LITIGE).
+    const formes: string[] = [];
+    const formeFermee = (liste: unknown, nom: string) => {
+      if (liste !== undefined && (!Array.isArray(liste) || !liste.length || new Set(liste).size !== liste.length)) refus(`${app} : ${nom} invalides`);
+      for (const ch of (liste as unknown[] | undefined) ?? []) {
+        const de = Object.keys(vers).find((k) => vers[k] === ch);
+        // Un identifiant du geste, ni texte libre, ni valeur lue, ni entier, ni préfixé, ni d'une autre forme : une chaîne que
+        // le titulaire a tapée.
+        if (
+          !de || properties[de].type !== "string" || TEXTE_LIBRE.includes(de) || lusGeste.includes(de) || ((entiers as unknown[] | undefined) ?? []).includes(ch) ||
+          Object.hasOwn(prefixes, ch as string) || formes.includes(ch as string)
+        )
+          refus(`${app} : ${nom} « ${String(ch)} » invalide`);
+        formes.push(ch as string);
+      }
+    };
+    const uuids = c.uuids;
+    formeFermee(uuids, "uuids");
+    const litiges = c.litiges;
+    formeFermee(litiges, "litiges");
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
@@ -315,6 +363,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(Object.keys(constantes).length ? { constantes } : {}),
       ...(entiers !== undefined ? { entiers: [...(entiers as string[])] } : {}),
       ...(Object.keys(prefixes).length ? { prefixes } : {}),
+      ...(uuids !== undefined ? { uuids: [...(uuids as string[])] } : {}),
+      ...(litiges !== undefined ? { litiges: [...(litiges as string[])] } : {}),
       ...(Object.keys(identite).length ? { identite } : {}),
     };
   }

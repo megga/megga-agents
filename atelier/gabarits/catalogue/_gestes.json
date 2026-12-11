@@ -199,6 +199,82 @@
         }
       }
     },
+    "comptabilite__factures_en_retard": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_QUERY_INVOICES",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "status": "Overdue", "max_results": 25 }
+        }
+      }
+    },
+    "messagerie_equipe__messages_veille": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "slack": {
+          "outil": "SLACK_SEARCH_MESSAGES",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "query": "during:yesterday", "count": 25, "sort": "timestamp", "sort_dir": "desc" }
+        }
+      }
+    },
+    "facturation_paiement__repondre_litige": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "litige": { "type": "string" }, "texte": { "type": "string" } },
+        "required": ["litige", "texte"]
+      },
+      "applications": {
+        "stripe": {
+          "outil": "STRIPE_UPDATE_DISPUTE",
+          "version": "20261210_00",
+          "champs": { "litige": "dispute", "texte": "evidence.uncategorized_text" },
+          "libres": ["evidence.uncategorized_text"],
+          "constantes": { "submit": false },
+          "litiges": ["dispute"]
+        }
+      }
+    },
+    "gestion_projet__creer_tache": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "titre": { "type": "string" }, "description": { "type": "string" }, "equipe": { "type": "string" } },
+        "required": ["titre", "equipe"]
+      },
+      "applications": {
+        "linear": {
+          "outil": "LINEAR_CREATE_LINEAR_ISSUE",
+          "version": "20261208_00",
+          "champs": { "titre": "title", "description": "description", "equipe": "team_id" },
+          "libres": ["title", "description"],
+          "uuids": ["team_id"]
+        }
+      }
+    },
+    "documents_notes__creer_page": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
+        "required": ["page", "titre"]
+      },
+      "applications": {
+        "notion": {
+          "outil": "NOTION_CREATE_NOTION_PAGE",
+          "version": "20261208_00",
+          "champs": { "page": "parent_id", "titre": "title", "corps": "markdown" },
+          "libres": ["title", "markdown"],
+          "uuids": ["parent_id"]
+        }
+      }
+    },
     "gestion_projet__tickets": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },

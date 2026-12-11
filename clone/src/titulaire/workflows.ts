@@ -60,7 +60,7 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES, NUMERO_PREFIXE } from "../../commun/gestes";
+import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES, LITIGE, NUMERO_PREFIXE, UUID, uuidAvecTirets } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -1170,6 +1170,14 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = pre + n;
     }
+    // Un identifiant de forme UUID (« uuids », W6) : avec ses tirets ou ses 32 chiffres hexadécimaux, posé avec ses tirets ;
+    // sinon l'étape échoue.
+    if (c.uuids?.includes(vers)) {
+      if (typeof v !== "string" || !UUID.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
+      v = uuidAvecTirets(v);
+    }
+    // L'identifiant d'un litige (« litiges », W6) : de la forme LITIGE, sinon l'étape échoue.
+    if (c.litiges?.includes(vers) && (typeof v !== "string" || !LITIGE.test(v))) throw new Echec("entrée du geste invalide", "pont_entree");
     poser(vers, v);
     chemins.push(vers);
   }
