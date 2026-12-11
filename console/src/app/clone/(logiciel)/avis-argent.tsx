@@ -154,7 +154,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
 
   return (
     <div className="flex-none px-6 pt-3 @max-[700px]:px-3 @max-[700px]:pt-2" data-testid="avis-argent">
-      <div role="status" className="mx-auto flex max-w-[720px] flex-wrap items-center gap-x-3.5 gap-y-2 rounded-[16px] bg-c-souci py-3 pr-3 pl-[18px] text-c-texte">
+      <div role="status" className="mx-auto flex max-w-[720px] flex-wrap items-center gap-x-3.5 gap-y-2 rounded-[16px] bg-c-souci py-3 pr-3 pl-[18px] text-c-texte @max-[700px]:gap-y-1.5 @max-[700px]:pr-2.5 @max-[700px]:pb-2.5 @max-[700px]:pl-3.5">
         {/* Le texte prend sa ligne quand la place manque ; le lien et le bouton se rangent alors à droite, dessous (la toile). */}
         <div className="flex min-w-0 flex-[1_1_260px] items-center gap-3.5">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className="size-[22px] flex-none text-c-avis">
@@ -166,7 +166,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
         {(second || bouton || avis.genre === "vingt") && (
           <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3.5 gap-y-2">
             {second && (
-              <Link href={second} className="inline-flex h-9 items-center px-1.5 text-[14px] font-medium whitespace-nowrap text-c-texte-2 no-underline hover:text-c-texte">
+              <Link href={second} className="inline-flex h-9 flex-none items-center px-1.5 text-[14px] font-medium whitespace-nowrap text-c-texte-2 no-underline hover:text-c-texte">
                 {F.acheterDesCredits}
               </Link>
             )}
@@ -192,7 +192,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
                     // le stockage refusé : fermé pour cette page
                   }
                 }}
-                className="-ml-1.5 grid size-8 place-items-center rounded-[10px] text-c-texte-2 hover:bg-c-champ hover:text-c-texte"
+                className="-ml-1.5 grid size-8 flex-none place-items-center rounded-[10px] text-c-texte-2 hover:bg-[color-mix(in_srgb,var(--c-texte)_7%,transparent)] hover:text-c-texte"
               >
                 <svg viewBox="0 0 24 24" aria-hidden className="size-4">
                   <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
