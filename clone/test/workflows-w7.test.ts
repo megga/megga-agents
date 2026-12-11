@@ -252,11 +252,11 @@ describe("la table de W7 : relue au chargement", () => {
     }
   });
 
-  it("aucun classeur, document ni dossier Google, aucune alerte de budget, aucune page Facebook : laissés de côté", () => {
-    expect(JSON.stringify(table)).not.toMatch(/GOOGLESHEETS_|GOOGLEDOCS_|GOOGLEDRIVE_|FACEBOOK_|amount_micros/);
-    for (const n of ["publicite__budget", "reseaux_sociaux__resultats_page", "reseaux_sociaux__messages_page"]) expect(gesteDe(`geste_${n}`), n).toBeNull();
+  it("aucun classeur, document ni dossier Google, aucune page Facebook : laissés de côté (l'alerte de budget revient en W9)", () => {
+    expect(JSON.stringify(table)).not.toMatch(/GOOGLESHEETS_|GOOGLEDOCS_|GOOGLEDRIVE_|FACEBOOK_/);
+    for (const n of ["reseaux_sociaux__resultats_page", "reseaux_sociaux__messages_page"]) expect(gesteDe(`geste_${n}`), n).toBeNull();
     const noms = (PARTAGES as Json[]).map((x) => x.nom);
-    for (const n of ["ajouter-ligne-tableur", "rapport-tableur", "document-modele", "alerte-budget-publicite", "resultats-page", "brouillons-messages-page"])
+    for (const n of ["ajouter-ligne-tableur", "rapport-tableur", "document-modele", "resultats-page", "brouillons-messages-page"])
       expect(noms, n).not.toContain(n);
     // Pourquoi. L'identifiant d'un classeur ou d'un document Google (44 lettres et chiffres) a la forme d'un secret : le sas
     // refuserait l'appel, le relais retirerait la réponse qui le porte.
@@ -264,7 +264,7 @@ describe("la table de W7 : relue au chargement", () => {
     expect(FICHIER_GOOGLE.test(fichier)).toBe(true);
     expect(contientSecret(JSON.stringify({ spreadsheet_id: fichier, range: "A1:Z26" }))).toBe(true);
     // Un montant en micros (dès 1 franc, sept chiffres) est masqué avant le modèle : l'alerte ne pourrait comparer aucun
-    // budget à aucune dépense.
+    // budget à aucune dépense. W9 les convertit en unités avant toute étape (CONVERSIONS_MICROS).
     const { texte } = pseudonymiser('{"amountMicros":"10000000","costMicros":"400000000"}', nouvelleTable(), []);
     expect(texte).not.toMatch(/\d{7}/);
     // Un numéro de page de quinze chiffres commençant par 1 a la forme d'un numéro de sécurité sociale : le sas refuserait
@@ -296,7 +296,7 @@ describe("la table de W7 : relue au chargement", () => {
       for (const v of mauvaises) expect(forme.test(v), v).toBe(false);
     }
     // W8 ajoute l'audience Mailchimp, en dernier (test/workflows-w8.test.ts).
-    expect(Object.keys(FORMES_FERMEES)).toEqual(["uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console", "audiences_mailchimp"]);
+    expect(Object.keys(FORMES_FERMEES)).toEqual(["uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console", "audiences_mailchimp", "proprietaires_github", "depots_github"]);
     expect(FORMES_FERMEES.uuids).toBe(UUID);
     expect(FORMES_FERMEES.litiges).toBe(LITIGE);
   });
@@ -843,8 +843,12 @@ describe("le rapport des positions", () => {
       expect(tape("sc-domain:exemple.ch", d), d).toBe(true);
     for (const d of ["x.sc-domain:exemple.ch", "sc-domain:exemple.ch.fr", "sc-domain:exemple.ch/x", "sc-domain:exemple.ch%20", "/sc-domain:exemple.ch", "sc-domain:exemple.ch.x"])
       expect(tape("sc-domain:exemple.ch", d), d).toBe(false);
-    // Les autres formes gardent leur règle : un point qui suit un formulaire ne compte pas comme un signe d'adresse.
-    expect(tape(FORMULAIRE, `Le formulaire ${FORMULAIRE}.suite`)).toBe(true);
+    // Les autres formes gardent leur règle : un point qui suit un formulaire ne compte pas comme un signe d'adresse. Depuis W9,
+    // un point collé à un autre mot n'est plus un bord, pour aucune forme (« web » n'est pas écrit dans « site.web ») ; un
+    // point de fin de phrase le reste.
+    expect(tape(FORMULAIRE, `Le formulaire ${FORMULAIRE}.suite`)).toBe(false);
+    expect(tape(FORMULAIRE, `Le formulaire ${FORMULAIRE}. Merci`)).toBe(true);
+    expect(tape(FORMULAIRE, `Le formulaire ${FORMULAIRE}.`)).toBe(true);
   });
 
   it("une propriété de domaine passe aussi ; une propriété mal formée est refusée au lancement, avant toute lecture", async () => {

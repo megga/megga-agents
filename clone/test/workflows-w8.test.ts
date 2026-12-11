@@ -328,10 +328,11 @@ describe("le rapport des ventes : une lecture déclarée pour la seule applicati
 describe("les workflows de W8 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes et réservé au titulaire ; les quatre qui lisent sont marqués et lisent en premier", () => {
     const specialistes: Record<string, string[]> = {
-      "brouillon-campagne": ["marketing-email-strategist", "marketing-growth-hacker"],
+      // W9 : deux spécialistes rattachés en fin de liste.
+      "brouillon-campagne": ["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"],
       "candidatures-poste": ["recruitment-specialist", "hr-onboarding"],
       "relancer-candidat": ["recruitment-specialist", "hr-onboarding"],
-      "accueil-salarie": ["hr-onboarding"],
+      "accueil-salarie": ["hr-onboarding", "corporate-training-designer"],
       "retour-commande": ["retail-customer-returns"],
       "point-ventes": ["marketing-cross-border-ecommerce", "marketing-china-ecommerce-operator", "supply-chain-strategist"],
       "ruptures-stock": ["marketing-cross-border-ecommerce", "marketing-china-ecommerce-operator", "supply-chain-strategist"],

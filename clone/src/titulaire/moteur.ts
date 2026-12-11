@@ -982,9 +982,9 @@ export async function executerOutil(
       await incertaine(x, genre, resume);
       return echec(x);
     }
-    // La réponse filtrée par l'interprète d'un workflow (W8, FILTRES_REPONSE), avant tout le reste : les noms vus comme ce que
-    // lit le modèle ne viennent que des éléments gardés. Un filtre qui refuse la réponse lève son échec au workflow ; la lecture
-    // est faite, écrite au journal.
+    // La réponse filtrée par l'interprète d'un workflow (W8, FILTRES_REPONSE), ou ses micros convertis (W9, CONVERSIONS_MICROS),
+    // avant tout le reste : les noms vus comme ce que lit le modèle ne viennent que de la réponse réécrite. Une réécriture qui
+    // refuse la réponse lève son échec au workflow ; la lecture est faite, écrite au journal.
     if (filtrer) contenu = filtrer(contenu);
     // Les noms lus avec leurs identifiants (sous-lot 26.6) : relevés par programme, gardés dans la tâche ; le modèle ne
     // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.

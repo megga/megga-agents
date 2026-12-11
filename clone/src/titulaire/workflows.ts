@@ -60,7 +60,7 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, FILTRES_REPONSE, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
+import { CHAMP_APPLICATION, conversionMicros, convertirMicros, FILTRES_REPONSE, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, type MicrosDef, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -1117,7 +1117,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    appel.filtres ? (c) => filtrerReponse(m, c, appel.filtres!) : undefined,
+    reecrireReponse(m, appel),
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1193,6 +1193,8 @@ type Appel = {
   poser?: (chemin: string, v: unknown) => void;
   /** Les filtres de la réponse (FILTRES_REPONSE, W8) : pour chacun, le chemin dans chaque élément, sa comparaison et la valeur. */
   filtres?: Filtre[];
+  /** La conversion des montants en micros de la réponse (CONVERSIONS_MICROS, W9), si la lecture en a une. */
+  micros?: MicrosDef;
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1306,10 +1308,13 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
     if (typeof v !== "string" || !v || (d.comparaison === "entier" && !/^\d{1,15}$/.test(v))) throw new Echec("entrée du geste invalide", "pont_entree");
     filtres.push({ chemin: d.chemin, comparaison: d.comparaison, valeur: v });
   }
+  // Les montants en micros de sa réponse (W9) : convertis pour cette application et cet outil, écrits dans le code.
+  const micros = conversionMicros(retenue.application, c.outil);
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
     ...(filtres.length ? { filtres } : {}),
+    ...(micros ? { micros } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -1345,6 +1350,34 @@ function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[])
     return (typeof a === "number" && Number.isSafeInteger(a) && String(a) === f.valeur) || (typeof a === "string" && a === f.valeur);
   };
   return resultatTiers(JSON.stringify(liste.filter((x) => filtres.every((f) => passe(x, f)))), m.config().langue);
+}
+
+/**
+ * La réponse d'une lecture réécrite par l'interprète, avant le relevé des noms vus et avant toute étape (executerOutil) :
+ * filtrée (W8), puis ses micros convertis (W9). Rien à réécrire : aucune fonction, la réponse passe telle que le sas la rend.
+ */
+function reecrireReponse(m: Magasin, appel: Appel): ((contenu: string) => string) | undefined {
+  const { filtres, micros } = appel;
+  if (!filtres && !micros) return undefined;
+  return (c) => {
+    const filtree = filtres ? filtrerReponse(m, c, filtres) : c;
+    return micros ? convertirReponse(m, filtree, micros) : filtree;
+  };
+}
+
+/**
+ * La réponse d'une lecture dont les montants sont en micros (W9, CONVERSIONS_MICROS) : chacun écrit en unités, à deux
+ * décimales (convertirMicros), puis la réponse remise dans l'enveloppe d'un résultat tiers et nettoyée comme une réponse reçue
+ * (resultatTiers). Fermée comme le filtre : une réponse coupée par le relais (ce qui manque pourrait porter un montant non
+ * converti, et le reste ne se relit pas), une réponse qui ne se relit pas en JSON compact identique, un montant ou une clé
+ * en micros qui n'a pas la forme attendue font échouer l'étape ; aucun modèle ne voit la réponse.
+ */
+function convertirReponse(m: Magasin, contenu: string, def: MicrosDef): string {
+  if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "micros");
+  const texte = texteDuResultat(contenu);
+  const converti = texte === null ? null : convertirMicros(texte, def);
+  if (converti === null) throw new Echec("réponse illisible pour sa conversion", "micros");
+  return resultatTiers(converti, m.config().langue);
 }
 
 /**
@@ -1881,7 +1914,8 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
 /**
  * Une valeur de l'entrée écrite exactement dans la demande (W6, pour un identifiant à forme fermée) : une chaîne non vide,
  * présente telle quelle, casse comprise, sans aucune normalisation, entre deux bords qui ne sont ni une lettre, ni un chiffre,
- * ni « _ », ni « - » (jamais un morceau d'un mot plus long). Un UUID tapé sans tirets et rendu avec par le modèle n'y est pas.
+ * ni « _ », ni « - » (jamais un morceau d'un mot plus long), ni un point collé à un autre mot (W9). Un UUID tapé sans tirets et
+ * rendu avec par le modèle n'y est pas.
  */
 export function tapeExact(v: unknown, demande: string): boolean {
   if (typeof v !== "string" || !v) return false;
@@ -1898,6 +1932,11 @@ export function tapeExact(v: unknown, demande: string): boolean {
     const c = demande.codePointAt(i + v.length);
     const apres = c === undefined ? "" : String.fromCodePoint(c);
     if (mot.test(avant) || mot.test(apres)) continue;
+    // Un point entre la valeur et un mot (W9) : « web » n'est pas écrit exactement dans « site.web », ni « site » dans
+    // « site.web » (un dépôt GitHub peut porter des points). Un point de fin de phrase, suivi d'un blanc, reste un bord.
+    const avantPoint = [...demande.slice(Math.max(0, i - 3), Math.max(0, i - 1))].at(-1) ?? "";
+    const c2 = apres === "." ? demande.codePointAt(i + v.length + 1) : undefined;
+    if ((avant === "." && mot.test(avantPoint)) || (c2 !== undefined && mot.test(String.fromCodePoint(c2)))) continue;
     if (propriete) {
       const finDePhrase = (apres === "." || apres === ",") && /^(?:\s|$)/u.test(demande.slice(i + v.length + 1, i + v.length + 2));
       if (adresse.test(avant) || (adresse.test(apres) && !finDePhrase)) continue;

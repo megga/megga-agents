@@ -21,6 +21,8 @@
 // propriété Search Console), et le nom d'un outil tiers coupé avec une empreinte au-delà de 64 signes (nomTiers).
 // W8 ajoute trois champs de texte libre propres à Mailchimp, la forme fermée d'une audience Mailchimp, et une lecture déclarée
 // pour une application à clé (LECTURES_DECLAREES_CLE).
+// W9 ajoute les formes fermées d'un compte et d'un dépôt GitHub, et la conversion des montants en micros d'une réponse lue
+// (CONVERSIONS_MICROS).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { definition } from "./specialistes";
@@ -132,7 +134,16 @@ export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${
  */
 export const AUDIENCE_MAILCHIMP = /^[0-9a-f]{10}$/;
 /**
- * Les formes fermées d'un identifiant tapé (W6, W7, W8) : le nom de la liste dans la correspondance, et la forme de la valeur
+ * Les identifiants reçus pour un dépôt GitHub (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table :
+ * - « proprietaires_github » : le compte ou l'organisation qui le possède, une lettre ou un chiffre puis 38 lettres, chiffres
+ *   ou « - » au plus ;
+ * - « depots_github » : le nom du dépôt, 1 à 100 lettres, chiffres, « . », « _ » ou « - », jamais « . » ni « .. » seuls.
+ * Deux formes, une par champ : le compte n'a jamais de point, le dépôt peut en avoir.
+ */
+export const PROPRIETAIRE_GITHUB = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+export const DEPOT_GITHUB = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+/**
+ * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9) : le nom de la liste dans la correspondance, et la forme de la valeur
  * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
  */
 export const FORMES_FERMEES = Object.freeze({
@@ -143,6 +154,8 @@ export const FORMES_FERMEES = Object.freeze({
   pages_facebook: PAGE_FACEBOOK,
   proprietes_search_console: PROPRIETE_SEARCH_CONSOLE,
   audiences_mailchimp: AUDIENCE_MAILCHIMP,
+  proprietaires_github: PROPRIETAIRE_GITHUB,
+  depots_github: DEPOT_GITHUB,
 } as const);
 export type FormeFermee = keyof typeof FORMES_FERMEES;
 const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
@@ -166,6 +179,93 @@ export const FILTRES_REPONSE = Object.freeze({
   id_commande: Object.freeze({ application: "woocommerce", outil: "list_orders", chemin: Object.freeze(["id"]), comparaison: "entier" as const }),
 }) satisfies Readonly<Record<string, FiltreDef>>;
 export type FiltreReponse = keyof typeof FILTRES_REPONSE;
+
+/**
+ * Les montants en micros d'une réponse lue (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : pour une
+ * seule lecture (son application et son outil), la liste des lignes de sa réponse (`lignes`, une clé de l'objet rendu) et,
+ * dans chaque ligne, les chemins d'un montant en millionièmes de la devise du compte. La passerelle masque toute suite de sept
+ * chiffres (passerelle/src/pseudonymes.ts) : écrit en micros, un franc en a déjà sept, et la rédaction ne verrait aucun
+ * montant. L'interprète remplace chacun par sa valeur en unités, à deux décimales, avant que la réponse n'aille à une étape ou
+ * au relevé des noms vus (src/titulaire/workflows.ts, pont) ; la clé reste celle de la réponse. Les chemins sont ceux que la
+ * régie rend pour les champs de la requête (« metrics.cost_micros » devient « metrics.costMicros »).
+ */
+export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[] }>;
+export const CONVERSIONS_MICROS = Object.freeze({
+  /** Les résultats d'une requête GAQL : la dépense, le budget quotidien. */
+  googleads_gaql: Object.freeze({
+    application: "googleads",
+    outil: "GOOGLEADS_SEARCH_GAQL",
+    lignes: "results",
+    chemins: Object.freeze([Object.freeze(["metrics", "costMicros"]), Object.freeze(["campaignBudget", "amountMicros"])]),
+  }),
+}) satisfies Readonly<Record<string, MicrosDef>>;
+/** La conversion des micros d'une lecture, s'il y en a une pour cette application et cet outil. */
+export const conversionMicros = (application: string, outil: string): MicrosDef | undefined =>
+  Object.values(CONVERSIONS_MICROS).find((d) => d.application === application && d.outil === outil);
+/** Un montant en micros : des chiffres, au plus 18, ou un entier sûr positif ou nul. */
+const MICROS = /^\d{1,18}$/;
+/** Une clé qui dit un montant en micros, sous n'importe quelle casse (« costMicros », « cost_micros »). */
+const CLE_MICROS = /micros$/i;
+const PROFONDEUR_MICROS = 32;
+/**
+ * Un montant en micros écrit en unités, à deux décimales, arrondi au centime le plus proche (la moitié vers le haut) ; null
+ * pour toute autre valeur.
+ */
+export function enUnites(v: unknown): string | null {
+  const brut = typeof v === "string" ? v : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? String(v) : null;
+  if (brut === null || !MICROS.test(brut)) return null;
+  const centimes = (BigInt(brut) + 5000n) / 10000n;
+  return `${centimes / 100n}.${String(centimes % 100n).padStart(2, "0")}`;
+}
+/**
+ * La réponse d'une lecture, ses montants en micros convertis (CONVERSIONS_MICROS), en JSON compact ; null si elle est refusée.
+ * Fermée comme le filtre de W8 : une réponse qui n'est pas un objet JSON dont le texte est exactement celui de l'objet relu
+ * (`JSON.stringify(x) !== texte` : des clés en double, ou des signes pleine chasse ramenés à « " » ou « \ » par NFKC) ; une
+ * liste de lignes qui n'en est pas une, une ligne qui n'est pas un objet ; un montant qui n'a pas la forme d'un nombre de
+ * micros ; et toute autre clé en « micros », à n'importe quelle profondeur et hors des chemins écrits ici (une réponse rendue
+ * sous d'autres noms ne passe jamais avec ses micros). Une réponse sans liste de lignes (aucune ligne) passe telle quelle.
+ */
+export function convertirMicros(texte: string, def: MicrosDef): string | null {
+  let x: unknown;
+  try {
+    x = JSON.parse(texte);
+  } catch {
+    return null;
+  }
+  if (!objet(x) || JSON.stringify(x) !== texte) return null;
+  const lignes = Object.hasOwn(x, def.lignes) ? x[def.lignes] : [];
+  if (!Array.isArray(lignes)) return null;
+  for (const ligne of lignes) {
+    if (!objet(ligne)) return null;
+    for (const ch of def.chemins) {
+      const parent = ch.slice(0, -1).reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), ligne);
+      const cle = ch[ch.length - 1];
+      if (parent === undefined || (objet(parent) && !Object.hasOwn(parent, cle))) continue;
+      if (!objet(parent)) return null;
+      const u = enUnites(parent[cle]);
+      if (u === null) return null;
+      parent[cle] = u;
+    }
+  }
+  // Toute clé en « micros » restante : une valeur de micros qui n'a pas été convertie. Les chemins convertis portent désormais
+  // une valeur en unités, que l'on reconnaît à son point.
+  const reste = (v: unknown, p: string[]): boolean => {
+    if (p.length > PROFONDEUR_MICROS) return true;
+    if (Array.isArray(v)) return v.some((y, i) => reste(y, [...p, String(i)]));
+    if (!objet(v)) return false;
+    return Object.entries(v).some(([k, y]) => {
+      const ici = [...p, k];
+      if (CLE_MICROS.test(k)) {
+        const converti = ici[0] === def.lignes && /^\d+$/.test(ici[1]) && def.chemins.some((c) => ici.length === c.length + 2 && c.every((s, i) => ici[i + 2] === s));
+        if (!converti || typeof y !== "string" || !/^\d{1,13}\.\d{2}$/.test(y)) return true;
+        return false;
+      }
+      return reste(y, ici);
+    });
+  };
+  if (reste(x, [])) return null;
+  return JSON.stringify(x);
+}
 
 export type GenreGeste = "lire" | "engager";
 export type Scalaire = string | number | boolean;
@@ -207,6 +307,9 @@ export interface Correspondance {
   proprietes_search_console?: string[];
   /** Les chemins qui reçoivent une audience Mailchimp (W8, AUDIENCE_MAILCHIMP) : tapée par le titulaire, posée telle quelle. */
   audiences_mailchimp?: string[];
+  /** Les chemins qui reçoivent le compte et le nom d'un dépôt GitHub (W9) : tapés par le titulaire, posés tels quels. */
+  proprietaires_github?: string[];
+  depots_github?: string[];
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
   /**
@@ -554,6 +657,19 @@ export function lecturesDeclareesValides(gestes: ReadonlyMap<string, Geste>, dec
 }
 lecturesDeclareesValides(GESTES, LECTURES_DECLAREES);
 lecturesDeclareesValides(GESTES, LECTURES_DECLAREES_CLE);
+
+/**
+ * Chaque conversion des micros (W9) vise l'outil d'un geste « lire » de la table, pour la même application, et ses chemins sont
+ * des noms : sinon le clone ne démarre pas.
+ */
+export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversions: Readonly<Record<string, MicrosDef>>): void {
+  for (const [n, d] of Object.entries(conversions)) {
+    const lue = [...gestes.values()].some((g) => g.genre === "lire" && Object.hasOwn(g.applications, d.application) && g.applications[d.application].outil === d.outil);
+    const noms = [d.lignes, ...d.chemins.flat()].every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && d.chemins.length > 0 && d.chemins.every((c) => c.length > 0 && CLE_MICROS.test(c[c.length - 1]));
+    if (!lue || !noms) throw new GestesInvalides(`conversion des micros « ${n} » : invalide`);
+  }
+}
+conversionsValides(GESTES, CONVERSIONS_MICROS);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {
