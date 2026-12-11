@@ -132,7 +132,7 @@
       "applications": {
         "stripe": {
           "outil": "STRIPE_LIST_INVOICES",
-          "version": "20261208_00",
+          "version": "20261210_00",
           "champs": {},
           "constantes": { "status": "open", "limit": 25 }
         }

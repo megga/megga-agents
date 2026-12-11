@@ -197,7 +197,11 @@ export type ChampEntree =
 export interface Graphe {
   id: string;
   description?: string;
-  metadata: { specialiste: string; version: number; source: "MEGGA" };
+  /**
+   * `parLeTitulaire` (W6) : offert au titulaire seul, jamais à un agent spécialisé ni à une routine, et lancé seulement par sa
+   * propre demande (reserveAuTitulaire, lanceur et lancer).
+   */
+  metadata: { specialiste: string; version: number; source: "MEGGA"; parLeTitulaire?: true };
   inputSchema: { type: "object"; properties: Record<string, ChampEntree>; required?: string[] };
   outputSchema: { type: "object" };
   graph: Entree[];
@@ -337,7 +341,10 @@ export function verifier(g: unknown): Graphe {
   const id = typeof g.id === "string" ? g.id : "?";
   if (!clesExactes(g, ["id", "metadata", "inputSchema", "outputSchema", "graph"], ["description"])) refus(`${id} : champs invalides`);
   const meta = g.metadata;
-  if (!objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" || !Number.isInteger(meta.version) || (meta.version as number) < 1)
+  if (
+    !objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"], ["parLeTitulaire"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" ||
+    !Number.isInteger(meta.version) || (meta.version as number) < 1 || (meta.parLeTitulaire !== undefined && meta.parLeTitulaire !== true)
+  )
     refus(`${id} : métadonnées invalides`);
   const spec = (meta as { specialiste: string }).specialiste;
   // L'identifiant porte son spécialiste : « <spécialiste>.<nom> ».
@@ -688,12 +695,20 @@ export function adressesControlees(g: Graphe): string[] {
 }
 
 /**
- * Le workflow ne part que lancé par le titulaire lui-même : il en a besoin pour aller au bout (besoinDuTitulaire), ou il appelle
- * un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
+ * Le workflow ne part que lancé par le titulaire lui-même : il le déclare (metadata.parLeTitulaire, W6), il en a besoin pour
+ * aller au bout (besoinDuTitulaire), ou il appelle un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
  * lancement sans le titulaire est refusé avant tout tour.
  */
 export function reserveAuTitulaire(g: Graphe): boolean {
-  return besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+}
+
+/**
+ * Le workflow lit-il une application tierce (un geste qui lit, W6) ? Ce qu'il propose ensuite a pu en être tiré : « Tout
+ * valider pour ce workflow » ne le laisse jamais partir en groupe (instance.ts, workflowEnGroupe).
+ */
+export function litUneApplication(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => e.type === "tool" && gesteDe(e.toolId)?.geste.genre === "lire");
 }
 
 /** Le workflow appelle-t-il un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier) ? */
@@ -868,7 +883,7 @@ export function deplier(contenu: unknown): Record<string, Graphe[]> {
     if (!Array.isArray(specs) || !specs.length || specs.some((s, i) => !nomSur(s) || specs.indexOf(s) !== i)) throw new WorkflowInvalide(`${x.nom} : spécialistes invalides`);
     const w = x.workflow;
     if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) throw new WorkflowInvalide(`${x.nom} : workflow invalide`);
-    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
+    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"], ["parLeTitulaire"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
     for (const s of specs as string[]) {
       // Une copie par spécialiste : aucune ne partage d'objet avec une autre.
       const copie = structuredClone({ ...w, id: `${s}.${x.nom}`, metadata: { specialiste: s, ...w.metadata } });

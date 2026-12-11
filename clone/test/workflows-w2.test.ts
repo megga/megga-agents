@@ -926,13 +926,10 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     const cree = await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails", "voir_agenda", "envoyer_mail", "creer_evenement"] });
     expect(cree.statut).toBe(201);
     const agent = cree.corps.id as number;
-    // Hors routine, le même agent a l'outil, avec F9, F5 et les workflows de W6 de son spécialiste.
+    // Hors routine, le même agent a l'outil, avec F9, F5 et les workflows de W6 de son spécialiste, sauf le résumé des canaux, que
+    // le titulaire seul lance (metadata.parLeTitulaire).
     const direct = await dans(titulaire, async (m) => (await agents.tacheDe(vrai(m), agent, "Bonjour")).workflow?.outil.schema as Json | undefined);
-    expect(direct?.properties.workflow.enum).toEqual([
-      F9,
-      F5,
-      ...["resume-canaux", "taches-compte-rendu", "compte-rendu", "compte-rendu-document"].map((n) => `specialized-chief-of-staff.${n}`),
-    ]);
+    expect(direct?.properties.workflow.enum).toEqual([F9, F5, ...["taches-compte-rendu", "compte-rendu", "compte-rendu-document"].map((n) => `specialized-chief-of-staff.${n}`)]);
     for (const qui of [1, agent]) {
       viderJournaux();
       const r = await appel("/routines", jeton, { agent: qui, consigne: "Fais le point du jour.", frequence: { jour: "07:30" } });

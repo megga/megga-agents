@@ -16,7 +16,7 @@
 // entier, déclarer des champs de texte libre de l'outil, et lire un identifiant du compte connecté (IDENTITES). Un geste
 // « engager » peut enfin nommer les champs qu'une valeur lue peut remplir (« lus ») : jamais un identifiant ni une adresse.
 // W5 pose un préfixe de MEGGA devant un numéro tapé (« prefixes ») ; W6 contrôle un identifiant tapé de forme UUID (« uuids »)
-// ou de litige Stripe (« litiges »).
+// ou de litige Stripe (« litiges »), et ajoute des champs de texte libre propres à une application (TEXTE_LIBRE_PAR_APPLICATION).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { definition } from "./specialistes";
@@ -40,9 +40,19 @@ export const TEXTE_LIBRE: readonly string[] = ["sujet", "corps", "prompt", "titr
 export const TEXTE_LIBRE_OUTIL: readonly string[] = [
   "body", "body_text", "message_body", "commentary", "content", "note", "hs_note_body", "hs_task_body", "hs_task_subject",
   "subject", "caption", "Description", "PrivateNote",
-  // W6 : le titre et le corps d'une tâche ou d'une page (Linear, Notion), le texte des preuves d'un litige (Stripe).
-  "title", "description", "markdown", "uncategorized_text",
 ];
+/**
+ * Les champs de texte libre qui ne valent que pour une application (W6) : le titre et le corps d'une tâche Linear, le titre et
+ * le corps d'une page Notion, le texte des preuves d'un litige Stripe. Déclarés « libres » pour une autre application : refusés.
+ */
+export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly string[]>> = {
+  title: ["linear", "notion"],
+  description: ["linear"],
+  markdown: ["notion"],
+  uncategorized_text: ["stripe"],
+};
+/** Un champ de texte libre pour cette application : de la liste commune, ou de sa liste propre. */
+const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.includes(champ) || (Object.hasOwn(TEXTE_LIBRE_PAR_APPLICATION, champ) && TEXTE_LIBRE_PAR_APPLICATION[champ].includes(app));
 /**
  * Le nom d'un outil tiers tel que l'instance le garde (src/titulaire/tiers.ts, garder) : « t_<serveur>__<outil> », coupé à 64
  * signes, hors de [A-Za-z0-9_-] remplacé. Le serveur d'une application passée par le fournisseur de connexions ou par une clé
@@ -279,7 +289,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     const libres = c.libres;
     if (libres !== undefined && (!Array.isArray(libres) || !libres.length || new Set(libres).size !== libres.length)) refus(`${app} : libres invalides`);
     for (const l of (libres as unknown[] | undefined) ?? [])
-      if (typeof l !== "string" || !Object.values(vers).includes(l) || !TEXTE_LIBRE_OUTIL.includes(dernier(l)) || l.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg)))
+      if (typeof l !== "string" || !Object.values(vers).includes(l) || !librePour(app, dernier(l)) || l.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg)))
         refus(`${app} : libre « ${String(l)} » invalide`);
     const libresOutil = (libres as string[] | undefined) ?? [];
     for (const [de, a] of Object.entries(vers)) {

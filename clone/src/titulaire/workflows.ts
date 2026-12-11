@@ -116,7 +116,11 @@ const SORTIES_CLOSES = new Set(["annule", "echec", "incertain"]);
  * `entree` (W3) : les clés d'une correspondance remplies par un champ de l'entrée du titulaire lui-même, repris tel quel
  * (« initData », jamais un gabarit) ; ce qui permet à une lecture d'application de partir sans demande (simple).
  */
-type Resultat = { v: unknown; t?: true; boite?: true; efface?: true; entree?: string[] };
+/**
+ * `tapes` (W6) : les mêmes clés, que la correspondance porte un contenu reçu ou non ; ce qui permet à un identifiant à forme
+ * fermée (« uuids », « litiges ») de partir (pont).
+ */
+type Resultat = { v: unknown; t?: true; boite?: true; efface?: true; entree?: string[]; tapes?: string[] };
 
 interface Etat {
   version: number;
@@ -247,6 +251,8 @@ export async function lancer(
   // sans lui malgré tout, son entrée est un contenu reçu, chaque action est proposée, et une valeur de l'entrée qui remplirait un
   // identifiant ou une adresse inconnue fait échouer l'étape (correspondre). Ses essais vérifient cette défense par un appel direct.
   if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
+  // Un workflow que le titulaire seul lance (W6) : jamais sans lui, jamais par un agent spécialisé, même hors du lanceur.
+  if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
   // Un graphe qui écrit au titulaire lui-même (« titulaire: courriel ») : sans adresse à son compte, il échouerait en route,
@@ -956,7 +962,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       v[cle] = r?.t ? await adresse(x, formatExtrait(g, s.step, s.path) === "email", r) : x;
     }
   }
-  return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}), ...(!t && duTitulaire.length ? { entree: duTitulaire } : {}) };
+  return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}), ...(!t && duTitulaire.length ? { entree: duTitulaire } : {}), ...(duTitulaire.length ? { tapes: duTitulaire } : {}) };
 }
 
 /** L'élément courant d'une boucle (W4) : sa valeur, souillée si sa liste l'est, et le schéma de ses champs. */
@@ -1170,6 +1176,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = pre + n;
     }
+    // Un identifiant à forme fermée (« uuids », « litiges », W6) : seulement une valeur que le titulaire a tapée telle quelle
+    // dans sa demande (tapeTelQuel, au lanceur), reprise de son entrée par la correspondance (correspondre, duTitulaire) ;
+    // une valeur que le modèle a prise ailleurs fait échouer l'étape.
+    if ((c.uuids?.includes(vers) || c.litiges?.includes(vers)) && !precedent.tapes?.includes(de)) throw new Echec("entrée du geste invalide", "pont_entree");
     // Un identifiant de forme UUID (« uuids », W6) : avec ses tirets ou ses 32 chiffres hexadécimaux, posé avec ses tirets ;
     // sinon l'étape échoue.
     if (c.uuids?.includes(vers)) {
@@ -1726,10 +1736,13 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
  */
 export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { sansLeTitulaire?: boolean } = {}): Delegation | undefined {
   // Le clone voit un workflow partagé une seule fois (la copie de son premier spécialiste), jamais une fois par spécialiste (W2).
-  // Une tâche qui ne vient jamais du titulaire (une routine) ne voit pas ceux qui ont besoin de lui.
+  // Une tâche qui ne vient jamais du titulaire (une routine) ne voit pas ceux qui ont besoin de lui. Un agent spécialisé ne voit
+  // jamais ceux que le titulaire seul lance (metadata.parLeTitulaire, W6).
   const graphes = [...WORKFLOWS.values()].filter(
     (g) =>
-      (specialiste === undefined ? copieDuClone(g) : g.metadata.specialiste === specialiste) && dansLesDroits(g, droits) && !(o.sansLeTitulaire && reserveAuTitulaire(g)),
+      (specialiste === undefined ? copieDuClone(g) : g.metadata.specialiste === specialiste && !g.metadata.parLeTitulaire) &&
+      dansLesDroits(g, droits) &&
+      !(o.sansLeTitulaire && reserveAuTitulaire(g)),
   );
   if (!graphes.length) return undefined;
   const ids = graphes.map((g) => g.id);

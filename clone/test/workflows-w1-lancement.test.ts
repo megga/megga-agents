@@ -259,14 +259,9 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
     );
     expect(enums.margaux).toBeNull();
     // Paul envoie des mails : les deux points de W5 du comptable (une lecture d'application, un mail au titulaire) tiennent aussi,
-    // comme sa relance d'un impayé et sa réponse à un litige (W6 : des mails ou une lecture, puis une action proposée).
-    expect(enums.paul).toEqual([
-      ID,
-      "finance-bookkeeper-controller.point-paiements",
-      "finance-bookkeeper-controller.point-mensuel",
-      "finance-bookkeeper-controller.relancer-impaye",
-      "finance-bookkeeper-controller.repondre-litige",
-    ]);
+    // comme sa réponse à un litige (W6 : des mails, puis une action proposée). Sa relance d'un impayé, que le titulaire seul
+    // lance (metadata.parLeTitulaire, W6), n'est offerte qu'au clone.
+    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.repondre-litige"]);
     expect(enums.lea).toBeNull();
     expect(enums.analyste).toEqual(["finance-financial-analyst.point-mensuel", AUTRE]);
     expect(enums.autre).toBeNull();

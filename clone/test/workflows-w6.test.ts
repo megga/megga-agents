@@ -9,7 +9,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, UUID, uuidAvecTirets } from "../commun/gestes";
+import { gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, UUID, uuidAvecTirets } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -78,6 +78,8 @@ async function evenement(titulaire: string, titre: string, debut: string, fin: s
  * ressemble à un jeton (une réponse d'application traverse la recherche de secrets du relais).
  */
 const extraitUri = (o: unknown) => `EXTRAITURI:${encodeURIComponent(JSON.stringify(o))}`;
+/** Hier, aujourd'hui et demain (UTC) : la date du jour de l'instance, quel que soit son fuseau. */
+const autourDAujourdhui = () => [-1, 0, 1].map((j) => new Date(Date.now() + j * 86_400_000).toISOString().slice(0, 10));
 
 const UUID_EQUIPE = "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f";
 const UUID_PAGE = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
@@ -141,8 +143,28 @@ describe("la table de W6 : relue au chargement", () => {
     expect(JSON.stringify(table).match(/STRIPE_[A-Z_]*DISPUTE[A-Z_]*/g)).toEqual(["STRIPE_UPDATE_DISPUTE"]);
   });
 
-  it("les textes libres de W6 : un titre, une description, un corps en Markdown, le texte des preuves d'un litige", () => {
-    for (const c of ["title", "description", "markdown", "uncategorized_text"]) expect(TEXTE_LIBRE_OUTIL, c).toContain(c);
+  it("les textes libres de W6 ne valent que pour leur application : déclarés pour une autre, la table est refusée", () => {
+    // Le titre sert à Linear (une tâche) et à Notion (une page).
+    expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({ title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"] });
+    for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
+    // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre.
+    const geste = (app: string, libre: string) => () =>
+      lireGeste("documents_notes__essai", {
+        genre: "engager",
+        entree: { type: "object", properties: { corps: { type: "string" } }, required: ["corps"] },
+        applications: { [app]: { outil: "OUTIL_ESSAI", champs: { corps: libre }, libres: [libre] } },
+      });
+    for (const [libre, siennes] of Object.entries(TEXTE_LIBRE_PAR_APPLICATION)) {
+      for (const app of siennes) {
+        expect(geste(app, libre), `${libre} pour ${app}`).not.toThrow();
+        // Aussi au bout d'un chemin.
+        expect(geste(app, `page.${libre}`), `page.${libre} pour ${app}`).not.toThrow();
+      }
+      for (const autre of ["linear", "notion", "stripe", "hubspot", "clickup"].filter((a) => !siennes.includes(a))) {
+        expect(geste(autre, libre), `${libre} pour ${autre}`).toThrow(/libre « .+ » invalide/);
+        expect(geste(autre, `page.${libre}`), `page.${libre} pour ${autre}`).toThrow(/libre « .+ » invalide/);
+      }
+    }
   });
 
   it("la forme d'un litige : « du_ » ou « dp_ » puis 8 à 64 lettres ou chiffres, rien d'autre", () => {
@@ -230,13 +252,16 @@ describe("les workflows de W6 : relus au chargement", () => {
     expect(gestesDe("finance-bookkeeper-controller.repondre-litige").map((x) => x.geste.genre)).toEqual(["engager"]);
   });
 
-  it("la relance d'un impayé : la rédaction ne voit que l'extraction et l'entrée, jamais la liste lue", () => {
+  it("la relance d'un impayé : la rédaction ne voit que l'extraction, la date du jour et l'entrée, jamais la liste lue", () => {
     const g = WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")! as unknown as Json;
     const consigne = JSON.parse((g.graph as Json[]).find((e) => e.id === "consigne")!.mapConfig).prompt.template as string;
     expect(consigne).not.toContain("stepResults.retard");
-    expect([...consigne.matchAll(/\$\{(\w+)\.([\w-]+)/g)].map((x) => `${x[1]}.${x[2]}`).sort()).toEqual(
-      ["initData.client", "initData.facture", ...["devise", "echeance", "solde", "total", "trouvee"].map((c) => `stepResults.extrait`)].sort(),
+    // Chaque référence avec son champ : les cinq champs de l'extraction, la date calculée, deux champs tapés.
+    expect([...consigne.matchAll(/\$\{([\w.-]+)\}/g)].map((x) => x[1]).sort()).toEqual(
+      ["initData.client", "initData.facture", "stepResults.jour.valeur", ...["devise", "echeance", "solde", "total", "trouvee"].map((c) => `stepResults.extrait.${c}`)].sort(),
     );
+    expect((g.graph as Json[]).find((e) => e.id === "jour")).toEqual({ type: "calcul", id: "jour", op: "date_plus_jours", args: { date: { horloge: "aujourdhui" }, jours: { const: 0 } } });
+    expect(consigne).toContain('starts exactly with "Ne pas envoyer : "');
   });
 
   it("un identifiant ou une adresse tirés d'un contenu lu sont refusés au chargement", () => {
@@ -261,6 +286,48 @@ describe("les workflows de W6 : relus au chargement", () => {
   });
 });
 
+describe("les quatre workflows qui lisent une application en premier : lancés par le titulaire seul", () => {
+  const SEULS = ["relancer-impaye", "relancer-ticket", "resume-canaux", "fiche-avant-rendez-vous"];
+
+  it("offerts au clone, jamais à un agent spécialisé, même avec toutes les applications et tous les outils, ni à une routine", async () => {
+    expect(W6.filter((n) => partage(n).workflow.metadata.parLeTitulaire === true)).toEqual(SEULS);
+    const { titulaire } = await inscrire("w6-seuls@exemple.fr");
+    const offres = await dans(titulaire, async (m) => {
+      const v = m as unknown as VraiMagasin;
+      const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
+      const parAgent: Record<string, string[]> = {};
+      for (const n of SEULS)
+        for (const s of partage(n).specialistes as string[]) {
+          const g = WORKFLOWS.get(`${s}.${n}`)!;
+          const outils = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && !gesteDe(e.toolId) ? [e.toolId.slice("clone_".length)] : []));
+          const applications = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && gesteDe(e.toolId) ? Object.keys(gesteDe(e.toolId)!.geste.applications) : []));
+          parAgent[`${s}.${n}`] = enumDe(workflows.lanceur(v, s, { outils, applications, lecture: false }));
+        }
+      return { parAgent, clone: enumDe(workflows.lanceur(v)), routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })) };
+    });
+    for (const [id, offerts] of Object.entries(offres.parAgent)) expect(offerts, id).not.toContain(id);
+    for (const n of SEULS) {
+      const copie = [...WORKFLOWS.values()].find((g) => g.id.endsWith(`.${n}`) && copieDuClone(g))!;
+      expect(reserveAuTitulaire(copie), n).toBe(true);
+      expect(offres.clone, n).toContain(copie.id);
+      expect(offres.routine, n).not.toContain(copie.id);
+    }
+    // Chaque copie des quatre a été essayée, une par spécialiste.
+    expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
+  });
+
+  it("la marque se relit au chargement : vraie ou absente, rien d'autre", () => {
+    for (const v of [false, "oui", 1, null]) {
+      const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!) as unknown as Json;
+      g.metadata.parLeTitulaire = v;
+      expect(() => verifier(g as never), String(v)).toThrow(/métadonnées invalides/);
+    }
+    const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!) as unknown as Json;
+    g.metadata.parUnAgent = true;
+    expect(() => verifier(g as never)).toThrow(/métadonnées invalides/);
+  });
+});
+
 describe("la relance d'un impayé", () => {
   const ID = "finance-bookkeeper-controller.relancer-impaye";
   const ENTREE = { facture: "1042", client: "Boulangerie Rive", courriel: "compta@boulangerie.example", sujet: "Facture 1042" };
@@ -279,28 +346,69 @@ describe("la relance d'un impayé", () => {
     expect(redaction).toContain("solde: 450");
     expect(redaction).toContain("devise: CHF");
     expect(redaction).toContain("trouvee: true");
+    // La date du jour, calculée par l'horloge de l'instance.
+    expect(autourDAujourdhui()).toContain(redaction.match(/<today>(\d{4}-\d{2}-\d{2})<\/today>/)?.[1]);
     for (const autre of ["7311", "2077", "Nordique", "2026-10-15"]) expect(redaction, autre).not.toContain(autre);
     expect(redaction).not.toMatch(/_execution_message|Executed through the provider/);
     const props = await propositions(titulaire, r.id);
     expect(props.map((x) => x.outil)).toEqual(["envoyer_mail"]);
     expect(props[0]).toMatchObject({ motif: "contenu", etat: "en_attente" });
-    expect(await entreeProposee(titulaire, props[0].id as number)).toMatchObject({ a: "compta@boulangerie.example", sujet: "Facture 1042" });
+    const mail = await entreeProposee(titulaire, props[0].id as number);
+    expect(mail).toMatchObject({ a: "compta@boulangerie.example", sujet: "Facture 1042" });
+    expect(mail.corps).toContain("450 CHF");
+    expect(mail.corps).not.toMatch(/^Ne pas envoyer/);
     await decider(jeton, titulaire, props[0].id as number, "oui");
     expect((await executions()).length).toBe(1);
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("une facture absente de la liste : l'extraction le dit, la rédaction le sait, rien ne part sans le titulaire", async () => {
+  it("une facture absente de la liste : la rédaction écrit « Ne pas envoyer : », sans montant ni date, et rien ne part sans le titulaire", async () => {
     await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: false, solde: 0, total: 0, echeance: "1970-01-01", devise: "XXX" })) } });
     const { titulaire } = await titulaireAvec("w6-impaye-absente@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, { ...ENTREE, facture: "9999" });
     expect(r).toMatchObject({ etat: "en_pause" });
     const [redaction] = await redactions();
     expect(redaction).toContain("trouvee: false");
-    expect(redaction).toContain("write no reminder");
     for (const autre of ["7311", "450", "900"]) expect(redaction, autre).not.toContain(`: ${autre}`);
-    expect((await propositions(titulaire, r.id)).map((x) => x.etat)).toEqual(["en_attente"]);
+    const props = await propositions(titulaire, r.id);
+    expect(props.map((x) => x.etat)).toEqual(["en_attente"]);
+    const { corps } = await entreeProposee(titulaire, props[0].id as number);
+    expect(corps).toMatch(/^Ne pas envoyer\s:\s.*parmi les factures en retard/u);
+    expect(corps).not.toMatch(/\d/);
     expect((await executions()).length).toBe(1);
+  });
+
+  it("une facture pas encore échue : la rédaction écrit « Ne pas envoyer : », sans montant ni date", async () => {
+    const dans30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450, total: 900, echeance: dans30, devise: "CHF" })) } });
+    const { titulaire } = await titulaireAvec("w6-impaye-pas-echue@exemple.fr", "quickbooks");
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect((await redactions())[0]).toContain(`echeance: ${dans30}`);
+    const [p] = await propositions(titulaire, r.id);
+    const { corps } = await entreeProposee(titulaire, p.id as number);
+    expect(corps).toMatch(/^Ne pas envoyer\s:\s.*pas encore échue/u);
+    expect(corps).not.toMatch(/\d/);
+  });
+
+  it("« Tout valider pour ce workflow » n'envoie jamais la relance, même à un client connu ; son « oui » seul l'envoie", async () => {
+    await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450, total: 900, echeance: "2026-11-30", devise: "CHF" })) } });
+    const { jeton, titulaire } = await titulaireAvec("w6-impaye-lot@exemple.fr", "quickbooks");
+    // Le client confirmé dans le portrait : un destinataire connu, la proposition garde le motif « contenu ».
+    await dans(titulaire, async (m) => {
+      m.sql(
+        "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'titulaire', 1, ?)",
+        await m.c("Boulangerie Rive", "personnes:nom"), await m.c(ENTREE.courriel, "personnes:courriel"), Date.now(),
+      );
+    });
+    const r = await lancer(titulaire, ID, ENTREE);
+    const [p] = await propositions(titulaire, r.id);
+    expect(p).toMatchObject({ outil: "envoyer_mail", motif: "contenu", etat: "en_attente" });
+    expect((await appel("/a-valider/workflow", jeton, { workflow: r.id, ids: [p.id] })).corps).toEqual({ valides: [], ecartes: [p.id] });
+    expect((await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", p.id))[0]).toEqual({ etat: "en_attente" });
+    expect(await compteur(titulaire, "validations_workflow")).toBe(0);
+    await decider(jeton, titulaire, p.id as number, "oui");
+    expect((await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", p.id))[0].etat).not.toBe("en_attente");
   });
 
   it("une extraction qui ne rend pas les cinq champs fait échouer le workflow : rien n'est rédigé ni proposé", async () => {
@@ -356,12 +464,15 @@ describe("le résumé des canaux", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("par un appel direct sans le titulaire, l'application branchée : la lecture est proposée, rien ne part", async () => {
+  it("par un appel direct sans le titulaire, ou par un agent spécialisé, l'application branchée : refusé, rien n'est lu", async () => {
     const { titulaire } = await titulaireAvec("w6-canaux-direct@exemple.fr", "slack");
-    const r = await lancer(titulaire, ID, { sujet: "Le résumé" }, false);
+    expect(await lancer(titulaire, ID, { sujet: "Le résumé" }, false)).toEqual({ refus: "titulaire" });
+    const parUnAgent = await dans(titulaire, async (m) =>
+      workflows.lancer(m as unknown as VraiMagasin, ID, { sujet: "Le résumé" }, { parLeTitulaire: true, agent: 1, droits: { outils: ["envoyer_mail"], applications: ["slack"], lecture: false } }),
+    );
+    expect(parUnAgent).toEqual({ refus: "titulaire" });
     expect(await executions()).toEqual([]);
-    expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 1, attend: 1 });
-    expect(await propositions(titulaire, r.id)).toEqual([{ id: 1, outil: "t_c-slack__SLACK_SEARCH_MESSAGES", motif: "routine", etat: "en_attente" }]);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
   });
 });
 
@@ -426,6 +537,28 @@ describe("les tâches d'un compte rendu", () => {
       expect(await propositions(titulaire, r.id), equipe).toEqual([]);
     }
     expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(4);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("une équipe que le titulaire n'a pas tapée telle quelle dans sa demande : le workflow échoue, rien n'est proposé", async () => {
+    const { titulaire } = await titulaireAvec("w6-taches-non-tapee@exemple.fr", "linear");
+    // Lancée par le clone : la demande ne cite pas l'équipe, le modèle l'a prise ailleurs (tapeTelQuel la laisse hors des champs tapés).
+    const demande = `Crée les tâches de ce compte rendu :\n\n${compteRendu(1)}`;
+    const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }], id: crypto.randomUUID() };
+    await dans(titulaire, async (m) =>
+      workflows.lanceur(m as unknown as VraiMagasin)!.executer(
+        { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ID, entree: { compte_rendu: compteRendu(1), equipe: UUID_EQUIPE } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+      ),
+    );
+    const [w] = (await lignes(titulaire, "SELECT id, etat FROM workflows")) as Json[];
+    expect(w.etat).toBe("echec");
+    // Un appel direct, l'équipe hors des champs tapés : de même.
+    const direct = await dans(titulaire, async (m) =>
+      workflows.lancer(m as unknown as VraiMagasin, ID, { compte_rendu: compteRendu(1), equipe: UUID_EQUIPE }, { parLeTitulaire: true, tapes: ["compte_rendu"] }),
+    );
+    expect((await etat(titulaire, (direct as Json).id)).etat).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(2);
+    expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
 
@@ -496,10 +629,19 @@ describe("la fiche avant un rendez-vous", () => {
 
   it("lancée par le titulaire, la lecture du CRM part seule, la première, par l'adresse tapée ; la fiche va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireAvec("w6-fiche@exemple.fr", "hubspot");
+    // Le rendez-vous dans l'agenda d'exemple, un mail de Julie et un mail d'un autre dans la boîte d'exemple.
+    await evenement(titulaire, "Rendez-vous avec Julie", "2026-12-15T14:00:00Z", "2026-12-15T15:00:00Z");
+    await recu(titulaire, "Julie <julie@exemple.fr>", "Devis de la vitrine", "Je reviens vers vous pour le devis.");
+    await recu(titulaire, "Autre <autre@ailleurs.example>", "Sujet témoin", "Message témoin.");
     const r = await lancer(titulaire, FICHE, entree);
     expect(r).toMatchObject({ etat: "en_pause" });
     expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "julie@exemple.fr" } }]);
-    expect((await redactions())[0]).toMatch(/<contact>.+<\/contact>/);
+    const [redaction] = await redactions();
+    expect(redaction).toMatch(/<contact>.+<\/contact>/);
+    // Le rendez-vous lu dans l'agenda et le mail de Julie arrivent à la rédaction, dans leurs balises ; le mail d'un autre non.
+    expect(redaction).toMatch(/<calendar>[^]*Rendez-vous avec Julie[^]*<\/calendar>/);
+    expect(redaction).toMatch(/<emails>[^]*Devis de la vitrine[^]*<\/emails>/);
+    expect(redaction).not.toContain("Sujet témoin");
     const props = await propositions(titulaire, r.id);
     expect(props.map((x) => x.outil)).toEqual(["envoyer_mail"]);
     expect((await entreeProposee(titulaire, props[0].id as number)).a).toBe("w6-fiche@exemple.fr");
@@ -518,7 +660,7 @@ describe("la fiche avant un rendez-vous", () => {
     expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
   });
 
-  it("sans CRM branché, la fiche échoue avant de lire ; préparer un rendez-vous reste offert aux agents sans CRM", async () => {
+  it("sans CRM branché, la fiche échoue avant de lire ; préparer un rendez-vous reste offert aux agents, la fiche au clone seul", async () => {
     const { titulaire } = await inscrire("w6-fiche-sans@exemple.fr");
     const s = await lancer(titulaire, FICHE, entree);
     expect(s.etat).toBe("echec");
@@ -531,11 +673,15 @@ describe("la fiche avant un rendez-vous", () => {
       return {
         sansCrm: enumDe(workflows.lanceur(v, "sales-account-strategist", { outils, applications: [], lecture: false })),
         avecCrm: enumDe(workflows.lanceur(v, "sales-account-strategist", { outils, applications: ["hubspot"], lecture: false })),
+        clone: enumDe(workflows.lanceur(v)),
       };
     });
     expect(offre.sansCrm).toContain("sales-account-strategist.preparer-rendez-vous");
     expect(offre.sansCrm).not.toContain(FICHE);
-    expect(offre.avecCrm).toEqual(expect.arrayContaining(["sales-account-strategist.preparer-rendez-vous", FICHE]));
+    // La fiche lit le CRM en premier : le titulaire seul la lance (metadata.parLeTitulaire), même pour un agent qui a le CRM.
+    expect(offre.avecCrm).toContain("sales-account-strategist.preparer-rendez-vous");
+    expect(offre.avecCrm).not.toContain(FICHE);
+    expect(offre.clone).toContain(FICHE);
   });
 });
 
@@ -597,6 +743,30 @@ describe("la réponse à un litige", () => {
       expect(await propositions(titulaire, r.id), litige).toEqual([]);
     }
     expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(formes.length);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("un litige que le titulaire n'a pas tapé tel quel dans sa demande : le workflow échoue ; tapé, la réponse est proposée", async () => {
+    const { titulaire } = await titulaireAvec("w6-litige-tape@exemple.fr", "stripe");
+    const parLeClone = (demande: string) => {
+      const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }], id: crypto.randomUUID() };
+      return dans(titulaire, async (m) =>
+        workflows.lanceur(m as unknown as VraiMagasin)!.executer(
+          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ID, entree: entree() } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+        ),
+      );
+    };
+    // Le modèle a pris le litige ailleurs (un mail lu plus tôt, son dossier) : la demande ne le cite pas.
+    await parLeClone(`Réponds au litige de client@boutique.example : ${MOTIF}`);
+    const [sans] = (await lignes(titulaire, "SELECT id, etat FROM workflows")) as Json[];
+    expect(sans.etat).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(1);
+    expect(await propositions(titulaire, sans.id)).toEqual([]);
+    // Tapé dans la demande : la réponse est proposée.
+    await parLeClone(`Réponds au litige ${LITIGE_TAPE} de client@boutique.example : ${MOTIF}`);
+    const avec = ((await lignes(titulaire, "SELECT id, etat FROM workflows")) as Json[]).find((w) => w.id !== sans.id)!;
+    expect(avec.etat).toBe("en_pause");
+    expect((await propositions(titulaire, avec.id)).map((p) => p.outil)).toEqual(["t_c-stripe__STRIPE_UPDATE_DISPUTE"]);
     expect(await executions()).toEqual([]);
   });
 });

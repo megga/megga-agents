@@ -93,6 +93,20 @@ function filInvalide(messages) {
   return false;
 }
 
+// La rédaction d'une relance d'impayé (sous-lot W6) : elle suit la consigne, sur la facture extraite et la date du jour. Une
+// facture absente ou pas encore échue : « Ne pas envoyer : » et la raison ; sinon, la relance. null : une autre rédaction.
+function relanceImpaye(t) {
+  const jour = t.match(/<today>(\d{4}-\d{2}-\d{2})<\/today>/)?.[1];
+  // Le bloc de données, pas les mentions de la balise dans la consigne.
+  const facture = t.match(/<invoice>(trouvee:[\s\S]*?)<\/invoice>/)?.[1];
+  if (!jour || !facture) return null;
+  // Une valeur s'arrête au premier blanc ou à une barre oblique inverse (un retour à la ligne échappé dans un corps JSON).
+  const champ = (c) => facture.match(new RegExp(`${c}: ([^\\s\\\\]*)`))?.[1] ?? "";
+  if (champ("trouvee") !== "true") return "Ne pas envoyer : cette facture n'est pas parmi les factures en retard lues.";
+  if (champ("echeance") >= jour) return "Ne pas envoyer : cette facture n'est pas encore échue.";
+  return `Bonjour,\n\nSauf erreur, la facture reste ouverte : ${champ("solde")} ${champ("devise")} sur ${champ("total")}, échue le ${champ("echeance")}.\n\nBelle journée`;
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
@@ -114,7 +128,9 @@ function anthropic(corps) {
     return json({ id: `msg_${n}`, type: "message", role: "assistant", model: corps.model, content: [{ type: "thinking", thinking: "", signature: `sig-${n}` }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 120, output_tokens: 30 } });
   }
 
-  if (sys.includes("Draft the user's reply")) {
+  if (sys.includes("You write short, clear messages") && relanceImpaye(textes(dernier.content))) {
+    texte = relanceImpaye(textes(dernier.content));
+  } else if (sys.includes("Draft the user's reply")) {
     // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
     const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";
     texte = `Bonjour ${de},\n\nMerci pour votre message, je vous réponds demain.\n\nBelle journée,\nCamille`;
@@ -364,6 +380,8 @@ function maison(corps) {
     const brut = new TextDecoder().decode(octets);
     if (brut.includes("VISION-503")) return json({ error: "indisponible" }, 503);
     contenu = brut.includes("VISION-VIDE") ? "   " : (brut.match(/VISION:([^\0]*)/)?.[1] ?? "Une image sans texte.").trim();
+  } else if (sys.includes("You write short, clear messages") && relanceImpaye(String(dernier.content))) {
+    contenu = relanceImpaye(String(dernier.content));
   } else if (sys.includes("You extract fields from the text you are given")) {
     // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
     // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
@@ -1640,7 +1658,7 @@ const OUTILS_W3 = {
   googleads: { version: "20261125_00", outils: [
     { slug: "GOOGLEADS_SEARCH_GAQL", name: "Search GAQL", description: "Run a search.", input_parameters: objetW3({ query: { type: "string" }, customer_id: { type: "string" } }, ["query"]), tags: ["readOnlyHint"] },
   ] },
-  stripe: { version: "20261208_00", outils: [
+  stripe: { version: "20261210_00", outils: [
     { slug: "STRIPE_RETRIEVE_BALANCE", name: "Retrieve balance", description: "Retrieve the current account balance.", input_parameters: objetW3({}), tags: ["readOnlyHint", "openWorldHint"] },
     { slug: "STRIPE_LIST_BALANCE_TRANSACTIONS", name: "List balance transactions", description: "List balance transactions.", input_parameters: objetW3({ limit: { type: "integer" }, type: { type: "string" }, created: { type: "object" } }), tags: ["balance_payouts_transfers", "readOnlyHint", "openWorldHint", "important"] },
     { slug: "STRIPE_LIST_INVOICES", name: "List invoices", description: "List invoices.", input_parameters: objetW3({ limit: { type: "integer" }, status: { type: "string" }, customer: { type: "string" } }), tags: ["openWorldHint", "readOnlyHint"] },
