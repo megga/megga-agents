@@ -6,6 +6,7 @@ import { type AgentVu, COULEURS, couleurDe, specialiteDe } from "@/lib/clone-age
 import { MASCOTTES } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
+import { usePastilleConv } from "./pastille-conv";
 import { visageMascotte } from "./mascotte";
 
 // La fiche d'un agent (toile « Logiciel du clone », Main, .fiche ; décisions de Julien du 03.12.2026) : elle naît de la
@@ -71,8 +72,9 @@ async function rondDe(f: File): Promise<string | null> {
   }
 }
 
-export function FicheAgent({ pastilleEnTete = false }: { pastilleEnTete?: boolean }) {
+export function FicheAgent() {
   const { agents, fiche, fermerFiche } = useAgents();
+  const pastilleEnTete = usePastilleConv();
   const agent = fiche ? agents?.find((a) => a.id === fiche.id) : undefined;
   if (!fiche || !agent) return null;
   // Une autre ouverture : tout repart de zéro (panneau, saisie, animation) ; le minuteur d'une fermeture en cours meurt avec
@@ -124,8 +126,9 @@ function Fiche({ agent, depart, fermer, pastilleEnTete }: { agent: AgentVu; depa
   const nomCouleur = COULEURS.find(([, c]) => c === couleur)?.[0] ?? COULEURS[0][0];
   const mascotte = agent.image && "mascotte" in agent.image ? agent.image.mascotte : null;
   const importee = !!agent.image && "importee" in agent.image;
-  // Lu seulement quand la fiche écrit son propre nom, donc jamais pour le clone (sa pastille le dit déjà).
-  const sous = specialiteDe(agent);
+  // La ligne sous le nom, quand la fiche le porte elle-même : la spécialité d'un agent, « Votre clone » pour le clone,
+  // qui n'a pas de spécialité (`specialiteDe` rend "" pour lui) et que la pastille nomme ainsi.
+  const sous = agent.premier ? TC.votreClone : specialiteDe(agent);
 
   return (
     <div className="ag-zone" style={{ "--bw": `${depart.bw}px`, "--bh": `${depart.bh}px`, "--by": `${depart.by}px` } as React.CSSProperties}>

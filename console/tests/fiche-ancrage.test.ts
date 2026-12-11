@@ -2,35 +2,52 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Le repère de la fiche : mesuré et posé dans le même cadre.
+ * Deux liens entre fichiers que la fiche du clone suppose, et que rien d'autre ne garde.
  *
- * La fiche d'un agent est placée en absolu (`.ag-zone`, `position:absolute; top: var(--by)`) et son origine verticale est
- * mesurée une seule fois, au clic sur la pastille de la conversation. Au-dessus d'elle, le bandeau « Hors ligne » paraît
- * et s'efface au gré du réseau, et pousse de sa hauteur tout ce qui suit. Si la mesure et le placement ne partent pas du
- * même élément, la pastille descend seule et se pose au milieu de la fiche.
+ * 1. Le repère. La fiche est placée en absolu (`.ag-zone`, `top: var(--by)`) et son origine verticale est mesurée une
+ *    seule fois, au clic sur la pastille. Le bandeau « Hors ligne » paraît au gré du réseau et pousse ce qui suit : si
+ *    la mesure et le placement ne partent pas du même élément, la pastille descend seule et se pose au milieu de la
+ *    fiche. Le cadre `data-zone-ecran` porte les deux rôles, et la fiche doit vivre dedans.
  *
- * Le cadre `data-zone-ecran` de la coquille porte les deux rôles à la fois : il est `relative`, donc bloc conteneur de la
- * fiche, et c'est lui que l'en-tête interroge pour mesurer. Les deux fichiers sont donc liés, et cet essai garde ce lien.
+ * 2. Le nom. La fiche du clone n'écrit pas son nom là où la pastille de l'en-tête le porte déjà. Elle ne le sait pas par
+ *    l'adresse (voir `pastille-conv.ts`) mais parce que l'en-tête se signale : si l'un des deux bouts manque, la fiche
+ *    écrit un nom en double, ou aucun.
  *
- * Ce qu'il ne prouve pas : les pixels. Il lit du texte, pas une mise en page. Le parcours `e2e/clone-fiche-ancrage.spec.ts`
- * fait la mesure, mais il ne tourne qu'avec `CLONE_DIR`, donc à la main. Celui-ci tourne à chaque fois.
+ * Ce que cet essai ne prouve pas : les pixels, ni le rendu. Il lit du texte. C'est `e2e/clone-fiche-ancrage.spec.ts` qui
+ * mesure et qui ouvre vraiment la fiche, mais il ne tourne qu'avec `CLONE_DIR`, donc à la main.
  */
 const CADRE = "data-zone-ecran";
+const lire = (c: string) => readFileSync(`src/components/clone/${c}`, "utf8");
+const retrait = (l: string) => l.length - l.trimStart().length;
 
-describe("l'ancrage de la fiche", () => {
-  it("pose la fiche et mesure l'en-tête dans le même cadre", () => {
-    const coquille = readFileSync("src/components/clone/coquille.tsx", "utf8");
-    const entete = readFileSync("src/components/clone/fil.tsx", "utf8");
+describe("la fiche du clone", () => {
+  it("est posée dans le cadre où l'en-tête prend sa mesure", () => {
+    const coquille = lire("coquille.tsx").split("\n");
+    const entete = lire("fil.tsx");
 
-    // Le cadre existe, une seule fois, et il est `relative` : sans cela la fiche s'ancrerait ailleurs.
-    const lignes = coquille.split("\n").filter((l) => l.includes(CADRE));
-    expect(lignes).toHaveLength(1);
-    expect(lignes[0]).toContain("relative");
-    // La fiche est dedans.
-    expect(coquille.indexOf("<FicheAgent")).toBeGreaterThan(coquille.indexOf(CADRE));
+    // Le cadre existe une seule fois et il est `relative` : sans cela la fiche s'ancrerait ailleurs.
+    const iCadre = coquille.findIndex((l) => l.includes(CADRE));
+    expect(coquille.filter((l) => l.includes(CADRE))).toHaveLength(1);
+    expect(coquille[iCadre]).toContain("relative");
+
+    // La fiche est dedans, pas seulement écrite plus bas : elle est plus en retrait que le cadre, et avant sa fermeture.
+    const iFiche = coquille.findIndex((l) => l.includes("<FicheAgent"));
+    expect(iFiche).toBeGreaterThan(iCadre);
+    expect(retrait(coquille[iFiche])).toBeGreaterThan(retrait(coquille[iCadre]));
+    const iFin = coquille.findIndex((l, n) => n > iCadre && retrait(l) === retrait(coquille[iCadre]) && l.trim() === "</div>");
+    expect(iFin).toBeGreaterThan(iFiche);
 
     // Et l'en-tête mesure dans ce cadre, sans repli sur un autre élément.
     expect(entete).toContain(`closest("[${CADRE}]")`);
     expect(entete).not.toContain('closest("main")');
+  });
+
+  it("sait par l'en-tête, et non par l'adresse, si une pastille porte déjà son nom", () => {
+    // Les deux bouts du signal, et le fournisseur qui les relie.
+    expect(lire("fil.tsx")).toContain("useDirePastille()");
+    expect(lire("fiche-agent.tsx")).toContain("usePastilleConv()");
+    expect(lire("coquille.tsx")).toContain("PastilleFournisseur");
+    // Et la fiche ne décide pas sur une adresse.
+    expect(lire("fiche-agent.tsx")).not.toContain("usePathname");
   });
 });

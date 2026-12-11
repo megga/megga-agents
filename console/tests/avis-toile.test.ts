@@ -22,8 +22,10 @@ import { describe, expect, it } from "vitest";
  * toile.
  *
  * Le `flex-wrap` n'est pas exigé : le dépôt fait déborder le texte sur sa ligne quand la place manque, à toute largeur,
- * plutôt qu'en dessous de 700 px. Le `row-gap`, lui, n'a de sens que là où ça se replie : il est donc exigé des seules
- * lignes qui portent `flex-wrap`, et pas d'un bandeau d'une icône et d'un texte, qui ne se replie jamais.
+ * plutôt qu'en dessous de 700 px. Le `row-gap`, lui, n'a de sens que là où ça se replie, et le bandeau se replie à deux
+ * endroits : lui-même, et le groupe du lien et du bouton qui vit dedans. Ce second n'a pas le fond `--c-souci`, donc
+ * l'exiger de la seule ligne du fond ne garderait rien. La règle porte donc sur le FICHIER : dans un fichier qui dessine
+ * un bandeau, toute ligne qui se replie porte le `row-gap` de la toile.
  */
 const SOUCI = "bg-c-souci";
 const EXIGE = ["rounded-[16px]", "@max-[700px]:pr-2.5", "@max-[700px]:pb-2.5", "@max-[700px]:pl-3.5"];
@@ -41,20 +43,27 @@ function fichiers(dossier: string): string[] {
 describe("le bandeau d'avis", () => {
   it("porte les mesures de la toile, le rayon de 16 px et le rembourrage de téléphone", () => {
     const fautifs: string[] = [];
-    let vus = 0;
+    let bandeaux = 0;
+    let replis = 0;
     for (const f of fichiers("src")) {
-      readFileSync(f, "utf8")
-        .split("\n")
-        .forEach((ligne, i) => {
-          if (!ligne.includes(SOUCI)) return;
-          vus += 1;
-          const attendu = ligne.includes(REPLI) ? [...EXIGE, ECART_REPLI] : EXIGE;
-          const manque = attendu.filter((c) => !ligne.includes(c));
+      const texte = readFileSync(f, "utf8");
+      if (!texte.includes(SOUCI)) continue;
+      texte.split("\n").forEach((ligne, i) => {
+        if (ligne.includes(SOUCI)) {
+          bandeaux += 1;
+          const manque = EXIGE.filter((c) => !ligne.includes(c));
           if (manque.length) fautifs.push(`${f}:${i + 1} — manque ${manque.join(", ")}`);
-        });
+        }
+        // Dans un fichier de bandeau, tout ce qui se replie porte le `row-gap` de la toile.
+        if (ligne.includes(REPLI)) {
+          replis += 1;
+          if (!ligne.includes(ECART_REPLI)) fautifs.push(`${f}:${i + 1} — manque ${ECART_REPLI}`);
+        }
+      });
     }
-    // Les deux bandeaux existent : sans cela l'essai passerait en ne regardant rien.
-    expect(vus).toBeGreaterThanOrEqual(2);
+    // Les deux bandeaux et leurs deux replis existent : sans cela l'essai passerait en ne regardant rien.
+    expect(bandeaux).toBeGreaterThanOrEqual(2);
+    expect(replis).toBeGreaterThanOrEqual(2);
     expect(fautifs).toEqual([]);
   });
 });

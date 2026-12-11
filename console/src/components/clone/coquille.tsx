@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
@@ -10,6 +10,7 @@ import { TC } from "@/lib/textes-clone";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
+import { PastilleFournisseur } from "./pastille-conv";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
@@ -150,6 +151,9 @@ export function Coquille({
   const repliee = useSyncExternalStore(suivreBarre, barreRabattue, () => false);
   const replier = () => rabattreBarre(!repliee);
   const surConversation = chemin === "/clone";
+  // Combien de pastilles de conversation sont montées : la fiche s'en sert pour savoir si elle doit écrire son nom.
+  const [pastilles, compterPastilles] = useState(0);
+  const pastille = useMemo(() => ({ nombre: pastilles, compter: compterPastilles }), [pastilles]);
   const nb = nombre ? String(nombre) : null;
 
   return (
@@ -217,6 +221,7 @@ export function Coquille({
             <SessionExpiree />
             <main className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>
               <AvisHorsLigne />
+              <PastilleFournisseur value={pastille}>
               {/*
                 L'écran et la fiche dans le même cadre, posé SOUS le bandeau. La fiche est placée en absolu et son
                 origine verticale est mesurée une fois, à l'ouverture : si le bandeau paraît ou s'efface pendant ce
@@ -225,10 +230,11 @@ export function Coquille({
                 milieu de la fiche, la bande que celle-ci réserve en haut restant vide.)
               */}
               <div data-zone-ecran className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                {/* L'en-tête de la conversation se signale ici, et la fiche le lit : voir pastille-conv.ts. */}
                 <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
-                {/* La fiche ne se referme pas quand on change d'écran : elle doit savoir si la pastille de la conversation est là pour écrire son nom à sa place. */}
-                <FicheAgent pastilleEnTete={surConversation} />
+                <FicheAgent />
               </div>
+              </PastilleFournisseur>
             </main>
             <OuReglages.Provider value="case">{reglages}</OuReglages.Provider>
             <nav aria-label={TC.navigation} className="hidden h-[68px] flex-none bg-c-barre px-1 pb-[env(safe-area-inset-bottom)] @max-[700px]:flex">

@@ -78,6 +78,9 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
       };
     });
 
+  // Sur la conversation, la pastille porte le nom : la fiche ne doit pas en dessiner une seconde dans sa bande.
+  expect(await page.locator(".ag-qui").count()).toBe(0);
+
   const avant = await mesurer();
   // Le bandeau « Hors ligne » paraît au-dessus de l'écran et pousse tout ce qui suit.
   await context.setOffline(true);
@@ -114,4 +117,6 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   });
   expect(ailleurs.ficheOuverte).toBe(true);
   expect(ailleurs.nomDansLaFiche).toContain(nomDuClone);
+  // La ligne sous le nom aussi : « Votre clone », comme la pastille l'écrit.
+  expect(ailleurs.nomDansLaFiche).toContain("Votre clone");
 });

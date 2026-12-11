@@ -3,6 +3,7 @@
 import { forwardRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
+import { useDirePastille } from "./pastille-conv";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { BoutonJoindre } from "./pieces";
@@ -134,6 +135,8 @@ export const Saisie = forwardRef<
  * le seul cas que la toile décrit ; dans l'autre, la fiche garde son propre nom en tête (`.ag-qui`) et couvre la pastille.
  */
 export function EnTeteConversation() {
+  // Tant que cet en-tête est là, la fiche du clone n'écrit pas son nom : c'est la pastille qui le porte.
+  useDirePastille();
   const ouvrirListe = useOuvrirListe();
   const { nom } = useProfilClone();
   const { agents, fiche, ouvrirFiche, fermerFiche } = useAgents();
