@@ -92,6 +92,13 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   // paie, signe, supprime... reste « engager »).
   if (c?.composio && estComposio(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o) && lectureDeclaree(c.id.slice(COMPOSIO.length), o.nom))
     return "lire";
+  // Une lecture déclarée pour une application à clé (W8, LECTURES_DECLAREES_CLE de commun/gestes.ts, choix de Julien du
+  // 11.12.2026) : l'outil nommé, du seul serveur « k-<application> », « lecture seule » selon le classement de son intégration.
+  // Le plancher passe avant, sur son nom entier et sur sa description, dont seuls les remboursements énumérés parmi les totaux
+  // comptés sont retirés (REMBOURSEMENTS_COMPTES) : un verbe, une autre somme d'argent, supprimer, un moyen de paiement, un mot
+  // de passe, un compte en banque ou un document d'identité la retiennent toujours.
+  if (c?.cle && estCle(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o, "declaree") && lectureDeclaree(c.id.slice(CLE.length), o.nom, true))
+    return "lire";
   if (connu === "lire") return "lire";
   // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
   // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.
@@ -159,6 +166,13 @@ const motsDuNom = (nom: string) =>
 const MOYEN_DE_PAYER = "(?! (methods?|cards?|sources?|details?|info|information|profiles?|instruments?|accounts?|settings?|credentials?|tokens?))";
 const OBJETS_LUS_NOM = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|refunds?|charges?|subscriptions?|billing|transfers?|purchases?|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
 const OBJETS_LUS_DESCRIPTION = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|subscriptions?|billing|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
+/**
+ * Les remboursements comptés par une lecture déclarée pour une application à clé (W8, relecture) : « refunds » seul, élément
+ * d'une énumération (entre une parenthèse ou une virgule et une virgule ou une parenthèse), comme dans « (gross and net
+ * sales, …, shipping, refunds, discounts) » du rapport des ventes. Un verbe (« Refunds the order ») ou un objet suivi d'autre
+ * chose (« refunds the customer ») n'en est pas un, et le plancher le retient.
+ */
+const REMBOURSEMENTS_COMPTES = /([(,]\s*)refunds?(?=\s*[,)])/g;
 
 /**
  * Une lecture d'une application du fournisseur, par trois conditions ensemble (relecture du plan 26, F1) : la marque « lecture
@@ -198,7 +212,12 @@ const PLANCHER = new RegExp(
 /** Des tournures qui contiennent un de ces mots sans en être : se connecter, s'inscrire, « en charge de ». */
 const FAUX_AMIS = /\b(sign in|sign up|sign out|signin|signup|in charge|charge of)\b/g;
 
-export function auPlancher(o: { nom: string; description?: string }, lecture = false): boolean {
+/**
+ * `lecture` : une lecture marquée par le fournisseur, dont les relevés lus ne retiennent ni le nom ni la description (OBJETS_LUS_NOM,
+ * OBJETS_LUS_DESCRIPTION) ; « declaree », une lecture déclarée pour une application à clé (genreTiers, W8) : son nom passe
+ * tel quel, et sa description perd seulement les remboursements qu'elle compte (REMBOURSEMENTS_COMPTES).
+ */
+export function auPlancher(o: { nom: string; description?: string }, lecture: boolean | "declaree" = false): boolean {
   const mots = (t: string) =>
     t
       // « payInvoice » : pay invoice ; « HTTPDelete » : http delete ; « IBANUpdate » : iban update.
@@ -210,8 +229,11 @@ export function auPlancher(o: { nom: string; description?: string }, lecture = f
       .replace(/[_\-./]+/g, " ")
       .replace(FAUX_AMIS, " ");
   // Une lecture (lectureComposio) : les relevés qu'elle lit ne la retiennent pas ; un moyen de payer, si.
-  const nom = lecture ? mots(o.nom).replace(OBJETS_LUS_NOM, " ") : mots(o.nom);
-  const description = lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ") : mots(o.description ?? "");
+  const nom = lecture === true ? mots(o.nom).replace(OBJETS_LUS_NOM, " ") : mots(o.nom);
+  const description =
+    lecture === "declaree" ? mots(o.description ?? "").replace(REMBOURSEMENTS_COMPTES, "$1 ")
+    : lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ")
+    : mots(o.description ?? "");
   return PLANCHER.test(nom) || PLANCHER.test(description);
 }
 
@@ -1440,9 +1462,8 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   // simples (un « ＞＞＞ » pleine chasse devient « >>> », que le bloc neutralise). Une erreur du fournisseur de connexions ou
   // d'une intégration ne le nomme pas (sous-lot 26.1) ; un résultat, qui porte les données du titulaire, n'est jamais réécrit.
   const brut = r.erreur && duFournisseur(c) ? sansFournisseur(r.texte) : r.texte;
-  const propre = brut.normalize("NFKC").replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, (x) => (x === "\n" ? x : " "));
   // Un secret trouvé par le relais sur la réponse entière, avant sa coupe (W5) : remplacée comme un secret trouvé ici.
-  const texte = r.secret === true ? (RETIRE[m.config().langue] ?? RETIRE.fr) : sansSecret(propre, m.config().langue).texte;
+  const texte = r.secret === true ? (RETIRE[m.config().langue] ?? RETIRE.fr) : texteNettoye(brut, m.config().langue);
   // La coupe du relais, dite par MEGGA hors du bloc (W5) : jamais lue dans les données, qui pourraient la contrefaire.
   const coupe = r.tronque === true && r.secret !== true ? COUPE : "";
   // Le serveur dit que l'outil a échoué : rien n'est dit fait (ni au journal, ni au titulaire, ni pour le lot).
@@ -1459,6 +1480,19 @@ const FIN = "\n>>>";
  * bloc (`bloc`). Sans « MEGGA: », que neutraliserMegga réécrirait. Les consignes des workflows ne regardent qu'elle.
  */
 export const COUPE = "\nNote from MEGGA, outside the data: the result above was cut, it is incomplete.";
+
+/**
+ * Le texte d'une réponse tiers tel que le modèle peut le lire : ramené à ses formes simples (NFKC), sans caractère de contrôle
+ * ni invisible (les retours à la ligne gardés), sans secret. Le même pour une réponse reçue et pour une réponse que
+ * l'interprète a relue et réécrite (filtrée, W8).
+ */
+export function texteNettoye(t: string, langue: string): string {
+  const propre = t.normalize("NFKC").replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, (x) => (x === "\n" ? x : " "));
+  return sansSecret(propre, langue).texte;
+}
+
+/** Un résultat tiers réécrit par l'interprète (filtré, W8) : nettoyé comme une réponse reçue, remis dans son enveloppe. */
+export const resultatTiers = (texte: string, langue: string): string => `${RESULTAT}${bloc(texteNettoye(texte, langue))}${FIN}`;
 
 /** Le texte d'un résultat tiers, sans son enveloppe ni la ligne de coupe (pour les noms vus, noms-vus.ts) ; null pour tout autre contenu. */
 export function texteDuResultat(contenu: string): string | null {

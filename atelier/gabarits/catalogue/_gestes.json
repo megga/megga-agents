@@ -316,6 +316,101 @@
           "formulaires_typeform": ["form_id"]
         }
       }
+    },
+    "emailing__brouillon_campagne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "audience": { "type": "string" }, "sujet": { "type": "string" }, "description": { "type": "string" }, "titre": { "type": "string" } },
+        "required": ["audience", "sujet", "titre"]
+      },
+      "applications": {
+        "mailchimp": {
+          "outil": "MAILCHIMP_ADD_CAMPAIGN",
+          "version": "20261129_00",
+          "champs": { "audience": "recipients__list__id", "sujet": "settings__subject__line", "description": "settings__preview__text", "titre": "settings__title" },
+          "libres": ["settings__subject__line", "settings__preview__text", "settings__title"],
+          "constantes": { "type": "regular" },
+          "audiences_mailchimp": ["recipients__list__id"]
+        }
+      }
+    },
+    "rh_recrutement__candidatures": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "poste": { "type": "string" } }, "required": ["poste"] },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_LIST_APPLICATIONS",
+          "version": "20261101_00",
+          "champs": { "poste": "job_ids.0" },
+          "entiers": ["job_ids.0"],
+          "constantes": { "status": "active", "per_page": 25 }
+        }
+      }
+    },
+    "rh_recrutement__noter_candidat": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "candidat": { "type": "string" }, "corps": { "type": "string" } }, "required": ["candidat", "corps"] },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_CREATE_NOTE",
+          "version": "20261101_00",
+          "champs": { "candidat": "candidate_id", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["candidate_id"],
+          "constantes": { "note_type": "NOTE", "visibility": "private" }
+        }
+      }
+    },
+    "ecommerce__commandes_client": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" }, "commande": { "type": "string" } }, "required": ["courriel"] },
+      "applications": {
+        "woocommerce": {
+          "outil": "list_orders",
+          "champs": { "courriel": "search" },
+          "filtres": [
+            { "nom": "email_facturation", "champ": "courriel" },
+            { "nom": "id_commande", "champ": "commande" }
+          ],
+          "constantes": { "per_page": 3 }
+        }
+      }
+    },
+    "ecommerce__noter_commande": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "commande": { "type": "string" }, "corps": { "type": "string" } }, "required": ["commande", "corps"] },
+      "applications": {
+        "woocommerce": {
+          "outil": "add_order_note",
+          "champs": { "commande": "id", "corps": "note" },
+          "libres": ["note"],
+          "entiers": ["id"],
+          "constantes": { "customer_note": false }
+        }
+      }
+    },
+    "ecommerce__ventes_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "woocommerce": {
+          "outil": "get_sales_report",
+          "champs": {},
+          "constantes": { "period": "week" }
+        }
+      }
+    },
+    "ecommerce__ruptures": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "woocommerce": {
+          "outil": "list_products",
+          "champs": {},
+          "constantes": { "stock_status": "outofstock", "per_page": 25 }
+        }
+      }
     }
   }
 }

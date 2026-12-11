@@ -777,6 +777,7 @@ export async function executerOutil(
   vus?: NomsVus,
   lectureSure?: readonly string[],
   liensDonnes?: readonly string[],
+  filtrer?: (contenu: string) => string,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -972,23 +973,28 @@ export async function executerOutil(
   if (tiers && genre === "lire" && d.decision === "agir") {
     // Arrêtée pendant le filtre ou les règles : la lecture ne part pas (ses arguments sortiraient).
     if (stop?.()) return arreteIci(a.nom);
+    let contenu: string;
     try {
-      const contenu = await faire(m, a.nom, e);
+      contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
-      // Les noms lus avec leurs identifiants (sous-lot 26.6) : relevés par programme, gardés dans la tâche ; le modèle ne
-      // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.
-      if (vus && service)
-        try {
-          relever(vus, service, nomBrutVu(m, a.nom) ?? a.nom, contenu);
-        } catch {
-          // Rien : l'aperçu sera sans ces noms.
-        }
-      return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
       await incertaine(x, genre, resume);
       return echec(x);
     }
+    // La réponse filtrée par l'interprète d'un workflow (W8, FILTRES_REPONSE), avant tout le reste : les noms vus comme ce que
+    // lit le modèle ne viennent que des éléments gardés. Un filtre qui refuse la réponse lève son échec au workflow ; la lecture
+    // est faite, écrite au journal.
+    if (filtrer) contenu = filtrer(contenu);
+    // Les noms lus avec leurs identifiants (sous-lot 26.6) : relevés par programme, gardés dans la tâche ; le modèle ne
+    // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.
+    if (vus && service)
+      try {
+        relever(vus, service, nomBrutVu(m, a.nom) ?? a.nom, contenu);
+      } catch {
+        // Rien : l'aperçu sera sans ces noms.
+      }
+    return { contenu, action: { outil: a.nom, decision: "lu" } };
   }
 
   if (d.decision === "agir") {

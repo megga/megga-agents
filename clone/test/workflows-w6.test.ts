@@ -25,6 +25,8 @@ const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELEC
 const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
+/** Le refus d'un identifiant au lancement (relecture de W8), tel que le modèle le lit. */
+const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input has the wrong form or is not exactly what the user wrote: ask the user for the exact identifier" };
 /** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: unknown, parLeTitulaire = true) =>
   dans(titulaire, async (m) => {
@@ -147,8 +149,11 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("les textes libres de W6 ne valent que pour leur application : déclarés pour une autre, la table est refusée", () => {
-    // Le titre sert à Linear (une tâche) et à Notion (une page).
-    expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({ title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"] });
+    // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp.
+    expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
+      title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"],
+    });
     for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
     // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre.
     const geste = (app: string, libre: string) => () =>
@@ -163,7 +168,7 @@ describe("la table de W6 : relue au chargement", () => {
         // Aussi au bout d'un chemin.
         expect(geste(app, `page.${libre}`), `page.${libre} pour ${app}`).not.toThrow();
       }
-      for (const autre of ["linear", "notion", "stripe", "hubspot", "clickup"].filter((a) => !siennes.includes(a))) {
+      for (const autre of ["linear", "notion", "stripe", "hubspot", "clickup", "mailchimp"].filter((a) => !siennes.includes(a))) {
         expect(geste(autre, libre), `${libre} pour ${autre}`).toThrow(/libre « .+ » invalide/);
         expect(geste(autre, `page.${libre}`), `page.${libre} pour ${autre}`).toThrow(/libre « .+ » invalide/);
       }
@@ -319,7 +324,7 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
-  it("tout workflow livré qui lit une application porte la marque, et aucun autre : seize depuis W7, chacun lit en premier", () => {
+  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt depuis W8, chacun lit en premier", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
     for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
     for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
@@ -334,6 +339,8 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
         // W7.
         "rapport-positions", "synthese-enquete",
+        // W8.
+        "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
       ].sort(),
     );
   });
@@ -578,35 +585,32 @@ describe("les tâches d'un compte rendu", () => {
     expect((await propositions(titulaire, w.id)).map((p) => p.outil)).toEqual(["t_c-linear__LINEAR_CREATE_LINEAR_ISSUE"]);
   });
 
-  it("une équipe qui n'est pas un UUID : le workflow échoue avant toute proposition, rien ne part", async () => {
+  it("une équipe qui n'est pas un UUID : refusée au lancement, avant toute proposition ; rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w6-taches-equipe@exemple.fr", "linear");
-    for (const equipe of ["pas-un-uuid", "../teams", `${UUID_EQUIPE} `, "1234"]) {
-      const r = await lancer(titulaire, ID, { compte_rendu: compteRendu(1), equipe });
-      expect((await etat(titulaire, r.id)).etat, equipe).toBe("echec");
-      expect(await propositions(titulaire, r.id), equipe).toEqual([]);
-    }
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(4);
+    for (const equipe of ["pas-un-uuid", "../teams", `${UUID_EQUIPE} `, "1234"])
+      expect(await lancer(titulaire, ID, { compte_rendu: compteRendu(1), equipe }), equipe).toEqual({ refus: "identifiant" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
 
-  it("une équipe que le titulaire n'a pas tapée telle quelle dans sa demande : le workflow échoue, rien n'est proposé", async () => {
+  it("une équipe que le titulaire n'a pas tapée telle quelle dans sa demande : refusée au lancement, rien n'est proposé", async () => {
     const { titulaire } = await titulaireAvec("w6-taches-non-tapee@exemple.fr", "linear");
     // Lancée par le clone : la demande ne cite pas l'équipe, le modèle l'a prise ailleurs (tapeTelQuel la laisse hors des champs tapés).
     const demande = `Crée les tâches de ce compte rendu :\n\n${compteRendu(1)}`;
     const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }], id: crypto.randomUUID() };
-    await dans(titulaire, async (m) =>
+    const refuse = (await dans(titulaire, async (m) =>
       workflows.lanceur(m as unknown as VraiMagasin)!.executer(
         { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ID, entree: { compte_rendu: compteRendu(1), equipe: UUID_EQUIPE } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
       ),
-    );
-    const [w] = (await lignes(titulaire, "SELECT id, etat FROM workflows")) as Json[];
-    expect(w.etat).toBe("echec");
+    )) as Json;
+    expect(JSON.parse(refuse.contenu)).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     // Un appel direct, l'équipe hors des champs tapés : de même.
     const direct = await dans(titulaire, async (m) =>
       workflows.lancer(m as unknown as VraiMagasin, ID, { compte_rendu: compteRendu(1), equipe: UUID_EQUIPE }, { parLeTitulaire: true, tapes: ["compte_rendu"] }),
     );
-    expect((await etat(titulaire, (direct as Json).id)).etat).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(2);
+    expect(direct).toEqual({ refus: "identifiant" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
@@ -630,7 +634,7 @@ describe("les tâches d'un compte rendu", () => {
     ] as const)
       expect(workflows.tapeExact(v, demande), `${v} dans ${demande}`).toBe(false);
 
-    // Par le lanceur du clone : chaque forme fausse fait échouer le workflow ; la valeur exacte le mène aux propositions.
+    // Par le lanceur du clone : chaque forme fausse est refusée au lancement ; la valeur exacte le mène aux propositions.
     const { titulaire } = await titulaireAvec("w6-taches-exacte@exemple.fr", "linear");
     const parLeClone = (equipe: string, demande: string) => {
       const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: `${demande}\n\n${compteRendu(1)}` }] }], id: crypto.randomUUID() };
@@ -647,11 +651,9 @@ describe("les tâches d'un compte rendu", () => {
       // Tapée sans tirets, rendue avec par le modèle : le plus étroit, refusée.
       [UUID_EQUIPE, `Crée les tâches dans l'équipe ${sansTirets} :`],
     ];
-    for (const [equipe, demande] of fausses) {
-      await parLeClone(equipe, demande);
-      expect((await derniere()).etat, demande).toBe("echec");
-    }
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(fausses.length);
+    for (const [equipe, demande] of fausses) expect(JSON.parse(((await parLeClone(equipe, demande)) as Json).contenu), demande).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(fausses.length);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     // Tapée sans tirets et rendue telle quelle : la valeur exacte passe, posée avec ses tirets.
     await parLeClone(sansTirets, `Crée les tâches dans l'équipe ${sansTirets} :`);
@@ -713,12 +715,10 @@ describe("le compte rendu d'une réunion", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("une page parente qui n'est pas un UUID : le workflow échoue, rien n'est proposé ni ne part", async () => {
+  it("une page parente qui n'est pas un UUID : refusée au lancement, rien n'est proposé ni ne part", async () => {
     const { titulaire } = await titulaireAvec("w6-cr-doc-page@exemple.fr", "notion");
-    const r = await lancer(titulaire, DOC, { du: DU, au: AU, notes: NOTES, page: "https://www.notion.so/page", titre: "Compte rendu" });
-    expect(r.etat).toBe("echec");
-    expect(await propositions(titulaire, r.id)).toEqual([]);
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(1);
+    expect(await lancer(titulaire, DOC, { du: DU, au: AU, notes: NOTES, page: "https://www.notion.so/page", titre: "Compte rendu" })).toEqual({ refus: "identifiant" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
 });
@@ -834,19 +834,15 @@ describe("la réponse à un litige", () => {
     }
   });
 
-  it("un identifiant de litige mal formé : le workflow échoue avant toute proposition, rien ne part", async () => {
+  it("un identifiant de litige mal formé : refusé au lancement, avant toute proposition ; rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w6-litige-forme@exemple.fr", "stripe");
-    const formes = ["ch_1QaZ2wSx3EdC", "dp_123", "dp_1QaZ2wSx3EdC/close", "du_../../x", "pas un litige"];
-    for (const litige of formes) {
-      const r = await lancer(titulaire, ID, entree({ litige }));
-      expect((await etat(titulaire, r.id)).etat, litige).toBe("echec");
-      expect(await propositions(titulaire, r.id), litige).toEqual([]);
-    }
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(formes.length);
+    for (const litige of ["ch_1QaZ2wSx3EdC", "dp_123", "dp_1QaZ2wSx3EdC/close", "du_../../x", "pas un litige"])
+      expect(await lancer(titulaire, ID, entree({ litige })), litige).toEqual({ refus: "identifiant" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
 
-  it("un litige que le titulaire n'a pas tapé tel quel dans sa demande : le workflow échoue ; tapé, la réponse est proposée", async () => {
+  it("un litige que le titulaire n'a pas tapé tel quel dans sa demande : refusé au lancement ; tapé, la réponse est proposée", async () => {
     const { titulaire } = await titulaireAvec("w6-litige-tape@exemple.fr", "stripe");
     const parLeClone = (demande: string) => {
       const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }], id: crypto.randomUUID() };
@@ -857,14 +853,13 @@ describe("la réponse à un litige", () => {
       );
     };
     // Le modèle a pris le litige ailleurs (un mail lu plus tôt, son dossier) : la demande ne le cite pas.
-    await parLeClone(`Réponds au litige de client@boutique.example : ${MOTIF}`);
-    const [sans] = (await lignes(titulaire, "SELECT id, etat FROM workflows")) as Json[];
-    expect(sans.etat).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(1);
-    expect(await propositions(titulaire, sans.id)).toEqual([]);
+    expect(JSON.parse(((await parLeClone(`Réponds au litige de client@boutique.example : ${MOTIF}`)) as Json).contenu)).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(1);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     // Tapé dans la demande : la réponse est proposée.
     await parLeClone(`Réponds au litige ${LITIGE_TAPE} de client@boutique.example : ${MOTIF}`);
-    const avec = ((await lignes(titulaire, "SELECT id, etat FROM workflows")) as Json[]).find((w) => w.id !== sans.id)!;
+    const [avec] = (await lignes(titulaire, "SELECT id, etat FROM workflows")) as Json[];
     expect(avec.etat).toBe("en_pause");
     expect((await propositions(titulaire, avec.id)).map((p) => p.outil)).toEqual(["t_c-stripe__STRIPE_UPDATE_DISPUTE"]);
     expect(await executions()).toEqual([]);

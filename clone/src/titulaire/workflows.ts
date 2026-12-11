@@ -60,10 +60,10 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
+import { CHAMP_APPLICATION, FILTRES_REPONSE, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
-  type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
@@ -79,7 +79,7 @@ import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -185,7 +185,7 @@ export interface Droits {
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
 /** `raison` (W6) : le texte de la rédaction qui a fini le workflow par un arrêt déclaré (ARRETS_REDACTION). */
-export type Lancement = { id: string; etat: Issue; raison?: string } | { refus: "inconnu" | "entree" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
+export type Lancement = { id: string; etat: Issue; raison?: string } | { refus: "inconnu" | "entree" | "identifiant" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
 
 /** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
@@ -262,6 +262,13 @@ export async function lancer(
   if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
   // Un workflow que le titulaire seul lance (W6) : jamais sans lui, jamais par un agent spécialisé, même hors du lanceur.
   if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
+  // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
+  // non après une rédaction ou un mail déjà proposé (relecture de W8).
+  const exacts = o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? o.exacts.filter((k) => o.tapes!.includes(k)) : [];
+  if (!identifiantsValides(g, e, exacts)) {
+    m.compter("workflows_refus_identifiant");
+    return { refus: "identifiant" };
+  }
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
   // Un graphe qui écrit au titulaire lui-même (« titulaire: courriel ») : sans adresse à son compte, il échouerait en route,
@@ -275,7 +282,7 @@ export async function lancer(
   const etat: Etat = {
     version: g.metadata.version, workflow: id, rang: 0, entree: e, resultats: vide(), choix: vide(), lu: !o.parLeTitulaire, parLeTitulaire: o.parLeTitulaire,
     ...(o.parLeTitulaire && o.tapes?.length ? { tapes: o.tapes } : {}),
-    ...(o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? { exacts: o.exacts.filter((k) => o.tapes!.includes(k)) } : {}),
+    ...(exacts.length ? { exacts } : {}),
     ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
   };
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
@@ -301,6 +308,59 @@ export async function lancer(
   let raison: string | undefined;
   const issue = await mener(m, run, () => avancer(m, run, g, etat), (t) => (raison = t));
   return { id: run, etat: issue, ...(raison !== undefined ? { raison } : {}) };
+}
+
+/**
+ * Les identifiants de l'entrée, contrôlés au lancement par la règle du pont (relecture de W8, choix de Julien du 11.12.2026) :
+ * chaque champ de l'entrée repris tel quel (« initData ») par la correspondance qui précède un geste, seul ou dans une branche
+ * ou une boucle, vers un chemin « entiers », « prefixes » ou une forme fermée de l'application de ce geste, ou vers un filtre
+ * « entier » de sa réponse (FILTRES_REPONSE, W8). Des chiffres pour
+ * un entier ; des chiffres, ou déjà préfixés, derrière un préfixe ; la forme, et une valeur que la demande porte exactement
+ * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe ; sinon toutes celles du geste, et le
+ * champ n'est refusé que si aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
+ * identifiant tiré d'une constante ou d'une étape n'est pas contrôlé ici : le pont le refuse en route.
+ *
+ * Une limite pour les workflows à venir : toutes les branches et toutes les boucles sont contrôlées, sans évaluer les
+ * prédicats. Deux branches qui posent le même champ de l'entrée vers deux applications aux formes différentes, choisies par
+ * un prédicat, seraient refusées, puisque la valeur ne tient que l'une des deux formes. Aucun workflow livré n'a cette forme.
+ */
+function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: readonly string[]): boolean {
+  const accepte = (c: Geste["applications"][string], vers: string, cle: string, v: unknown): boolean => {
+    if (c.entiers?.includes(vers) && !(typeof v === "string" && /^\d{1,15}$/.test(v))) return false;
+    const pre = c.prefixes && Object.hasOwn(c.prefixes, vers) ? c.prefixes[vers] : undefined;
+    if (pre !== undefined) {
+      const n = typeof v === "string" && v.startsWith(pre) ? v.slice(pre.length) : v;
+      if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) return false;
+    }
+    const f = formeDe(c, vers);
+    if (f && !(exacts.includes(cle) && typeof v === "string" && FORMES_FERMEES[f].test(v))) return false;
+    return true;
+  };
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const p = suite[i - 1];
+      if (!p || p.type !== "mapping") continue;
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
+        if (!geste) continue;
+        const cfg = correspondance(p);
+        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        const applications = Object.entries(geste.applications).filter(([a]) => choisie === undefined || a === choisie);
+        for (const [de, src] of Object.entries(cfg)) {
+          if (!("initData" in src) || !Object.hasOwn(e, src.path) || e[src.path] === undefined) continue;
+          const v = e[src.path];
+          // Un champ vers un chemin de l'outil, ou vers un filtre « entier » de la réponse (W8), que le pont exige en chiffres.
+          const entierFiltre = (c: Geste["applications"][string]) => (c.filtres ?? []).some((f) => f.champ === de && FILTRES_REPONSE[f.nom].comparaison === "entier");
+          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de) || entierFiltre(c));
+          const tient = (c: Geste["applications"][string]) =>
+            (!Object.hasOwn(c.champs, de) || accepte(c, c.champs[de], src.path, v)) && (!entierFiltre(c) || (typeof v === "string" && /^\d{1,15}$/.test(v)));
+          if (visees.length && !visees.some(([, c]) => tient(c))) return false;
+        }
+      }
+    }
+  return true;
 }
 
 /** Un workflow en cours sans nouvelles depuis PERDU_MS (une instance redémarrée en pleine étape) : clos en échec, jamais repris. */
@@ -1057,6 +1117,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
+    appel.filtres ? (c) => filtrerReponse(m, c, appel.filtres!) : undefined,
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1130,6 +1191,8 @@ type Appel = {
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
+  /** Les filtres de la réponse (FILTRES_REPONSE, W8) : pour chacun, le chemin dans chaque élément, sa comparaison et la valeur. */
+  filtres?: Filtre[];
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1215,10 +1278,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       v = pre + n;
     }
     // Un identifiant à forme fermée (FORMES_FERMEES : « uuids », « litiges » en W6 ; un fichier Google, un formulaire Typeform,
-    // une page Facebook, une propriété Search Console en W7) : seulement une valeur que le titulaire a écrite exactement dans
-    // sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance (correspondre), et de sa forme ; une
-    // valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape. Un UUID est posé avec ses tirets ;
-    // les autres, tels quels (une page Facebook reste une chaîne de chiffres).
+    // une page Facebook, une propriété Search Console en W7 ; une audience Mailchimp en W8) : seulement une valeur que le
+    // titulaire a écrite exactement dans sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance
+    // (correspondre), et de sa forme ; une valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape.
+    // Un UUID est posé avec ses tirets ; les autres, tels quels (une page Facebook reste une chaîne de chiffres).
     const f = formeDe(c, vers);
     if (f) {
       if (!precedent.exacts?.includes(de) || typeof v !== "string" || !FORMES_FERMEES[f].test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
@@ -1234,12 +1297,54 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   // ne passe pas l'appel au relais, et une lecture sûre partirait en échec. Les valeurs viennent de l'entrée et de la table,
   // toutes écrites en JSON. Les identités lues ensuite (simple) y sont posées par `poser`.
   args = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
+  // Les filtres de la réponse (W8) : la valeur de l'entrée du geste pour chacun, présente ; un entier écrit en chiffres, comme
+  // un champ « entiers ». Sinon l'étape échoue avant l'appel.
+  const filtres: Filtre[] = [];
+  for (const f of c.filtres ?? []) {
+    const d = FILTRES_REPONSE[f.nom];
+    const v = entree[f.champ];
+    if (typeof v !== "string" || !v || (d.comparaison === "entier" && !/^\d{1,15}$/.test(v))) throw new Echec("entrée du geste invalide", "pont_entree");
+    filtres.push({ chemin: d.chemin, comparaison: d.comparaison, valeur: v });
+  }
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
+    ...(filtres.length ? { filtres } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
+}
+
+type Filtre = { chemin: readonly string[]; comparaison: "adresse" | "entier"; valeur: string };
+
+/**
+ * La réponse d'une lecture filtrée (W8, FILTRES_REPONSE) : seuls les éléments de la liste qui passent tous les filtres (une
+ * adresse égale à la valeur partie sans tenir compte des majuscules ; le même entier), remis dans l'enveloppe d'un résultat
+ * tiers et nettoyés comme une réponse reçue (resultatTiers). Appelée par le sas juste après la lecture, avant le relevé des
+ * noms vus (executerOutil). Elle échoue, fermée, sur une réponse coupée par le relais, sur une réponse qui n'est pas une liste,
+ * et sur une réponse dont le texte n'est pas exactement celui de la liste relue (`JSON.stringify(liste) !== texte`) : des clés
+ * en double (JSON.parse garde la dernière) ou une séquence d'échappement apparue au nettoyage (des signes pleine chasse ramenés
+ * à « " » ou « \ » par NFKC) ne choisissent jamais ce qui passe.
+ */
+function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[]): string {
+  if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "filtre");
+  const texte = texteDuResultat(contenu);
+  let liste: unknown;
+  try {
+    liste = texte === null ? undefined : JSON.parse(texte);
+  } catch {
+    liste = undefined;
+  }
+  if (!Array.isArray(liste) || JSON.stringify(liste) !== texte) throw new Echec("réponse illisible pour son filtre", "filtre");
+  const pareil = (a: string) => a.normalize("NFKC").toLowerCase();
+  const lue = (x: unknown, chemin: readonly string[]) =>
+    chemin.reduce<unknown>((o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), x);
+  const passe = (x: unknown, f: Filtre): boolean => {
+    const a = lue(x, f.chemin);
+    if (f.comparaison === "adresse") return typeof a === "string" && pareil(a) === pareil(f.valeur);
+    return (typeof a === "number" && Number.isSafeInteger(a) && String(a) === f.valeur) || (typeof a === "string" && a === f.valeur);
+  };
+  return resultatTiers(JSON.stringify(liste.filter((x) => filtres.every((f) => passe(x, f)))), m.config().langue);
 }
 
 /**
@@ -1703,6 +1808,7 @@ const ISSUES: Record<Issue, string> = { finie: "finished", en_pause: "paused, wa
 const REFUS: Record<string, string> = {
   inconnu: "unknown workflow",
   entree: "the input does not match the workflow's fields",
+  identifiant: "an identifier in the input has the wrong form or is not exactly what the user wrote: ask the user for the exact identifier",
   adresse_titulaire: "the user's account has no email address",
   credits: "not enough credits",
   borne: "too many workflows running",

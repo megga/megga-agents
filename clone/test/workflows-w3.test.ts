@@ -262,12 +262,12 @@ describe("les workflows W3 dans l'interprète", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("Zendesk : un numéro de ticket qui n'est pas fait de chiffres fait échouer l'étape, rien n'est proposé ni ne part", async () => {
+  it("Zendesk : un numéro de ticket qui n'est pas fait de chiffres est refusé au lancement, rien n'est proposé ni ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-zendesk-mauvais@exemple.fr", "zendesk");
-    const r = await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "12; DROP" });
-    expect(r.etat).toBe("echec");
-    expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom LIKE 'workflows_echecs_%'")).toEqual([{ nom: "workflows_echecs_pont_entree", valeur: 1 }]);
-    expect(await propositions(titulaire, r.id)).toEqual([]);
+    // Refusé avant toute étape (relecture de W8), par la règle du pont.
+    expect(await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "12; DROP" })).toEqual({ refus: "identifiant" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom LIKE 'workflows_echecs_%'")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
 

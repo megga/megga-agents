@@ -301,16 +301,12 @@ describe("les bornes des sept points", () => {
     expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-google_analytics__GOOGLE_ANALYTICS_RUN_REPORT"]);
   });
 
-  it("une propriété qui n'est pas un numéro : le workflow échoue avant la lecture, rien ne part ni n'est proposé", async () => {
+  it("une propriété qui n'est pas un numéro : refusée au lancement, avant la lecture ; rien ne part ni n'est proposé", async () => {
     const { titulaire } = await titulaireAvec("w5-ga-forme@exemple.fr", "google_analytics");
     const formes = ["12a", "../x", "properties/../1", "properties/", "accounts/1", "1".repeat(21), " 123", "１２３"];
-    for (const propriete of formes) {
-      const r = await lancer(titulaire, VISITES, { sujet: "Le point", propriete });
-      expect((await etat(titulaire, r.id)).etat, propriete).toBe("echec");
-      expect(await propositions(titulaire, r.id), propriete).toEqual([]);
-    }
+    for (const propriete of formes) expect(await lancer(titulaire, VISITES, { sujet: "Le point", propriete }), propriete).toEqual({ refus: "identifiant" });
     expect(await executions()).toEqual([]);
-    expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_pont_entree'")).toEqual([{ valeur: formes.length }]);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
   });
 
   it("sans propriété, le tableau des visites n'est pas lancé", async () => {

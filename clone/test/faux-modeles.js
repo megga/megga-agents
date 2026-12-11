@@ -107,6 +107,44 @@ function relanceImpaye(t) {
   return `Bonjour,\n\nSauf erreur, la facture reste ouverte : ${champ("solde")} ${champ("devise")} sur ${champ("total")}, échue le ${champ("echeance")}.\n\nBelle journée`;
 }
 
+// Les rédactions de W8 qui s'arrêtent ou reprennent leur entrée : une commande absente des dernières commandes du client ;
+// aucun produit en rupture ; le brouillon d'une campagne, qui reprend le thème donné (l'extraction de ses en-têtes y lit son
+// marqueur). null : une autre rédaction.
+function redactionW8(t) {
+  const commande = t.match(/<order>(trouvee:[\s\S]*?)<\/order>/)?.[1];
+  if (commande) {
+    const champ = (c) => commande.match(new RegExp(`${c}: ([^\\s\\\\]*)`))?.[1] ?? "";
+    if (champ("trouvee") !== "true") return "Ne pas envoyer : aucune commande à ce numéro parmi les dernières commandes lues du client.";
+    return `Bonjour,\n\nNous avons bien reçu votre demande de retour pour la commande du ${champ("date")} (${champ("total")} ${champ("devise")}). Nous revenons vers vous avec la suite.\n\nBelle journée`;
+  }
+  const produits = t.match(/<products>([\s\S]*?)<\/products>/)?.[1];
+  // La consigne suivie : la ligne de MEGGA après les données, seule, dit la coupe.
+  if (produits !== undefined && /\n(?:>>>|&gt;&gt;&gt;)\nNote from MEGGA, outside the data: the result above was cut/.test(produits)) return "En rupture (liste incomplète) : Article 0, Article 1.";
+  if (produits !== undefined) return /sku/.test(produits) ? "En rupture : Farine de seigle 5 kg (FAR-SEI-5), 18.50." : "Ne pas envoyer : aucun produit en rupture de stock.";
+  const theme = t.match(/<brief>([\s\S]*?)<\/brief>/)?.[1];
+  if (theme) return `Bonjour,\n\n${theme.trim()}\n\nÀ bientôt`;
+  return null;
+}
+
+// L'extraction de la commande d'une demande de retour (W8) : elle suit la consigne, la seule commande que l'interprète a
+// laissée ; aucune, « trouvee: false ». null : une autre extraction.
+function commandeRetour(t) {
+  const brut = t.match(/<orders>([\s\S]*?)<\/orders>/)?.[1];
+  if (!t.includes("hold at most one order") || brut === undefined) return null;
+  let commandes;
+  try {
+    commandes = JSON.parse(brut.slice(brut.indexOf("["), brut.lastIndexOf("]") + 1));
+  } catch {
+    return null;
+  }
+  const [c] = commandes;
+  return JSON.stringify(
+    c
+      ? { trouvee: true, statut: c.status, date: c.date_created.slice(0, 10), total: Number(c.total), devise: c.currency, articles: c.line_items.map((l) => `${l.name} x${l.quantity}`).join(", ") }
+      : { trouvee: false, statut: "none", date: "1970-01-01", total: 0, devise: "XXX", articles: "none" },
+  );
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
@@ -130,6 +168,8 @@ function anthropic(corps) {
 
   if (sys.includes("You write short, clear messages") && relanceImpaye(textes(dernier.content))) {
     texte = relanceImpaye(textes(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW8(textes(dernier.content))) {
+    texte = redactionW8(textes(dernier.content));
   } else if (sys.includes("Draft the user's reply")) {
     // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
     const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";
@@ -382,16 +422,19 @@ function maison(corps) {
     contenu = brut.includes("VISION-VIDE") ? "   " : (brut.match(/VISION:([^\0]*)/)?.[1] ?? "Une image sans texte.").trim();
   } else if (sys.includes("You write short, clear messages") && relanceImpaye(String(dernier.content))) {
     contenu = relanceImpaye(String(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW8(String(dernier.content))) {
+    contenu = redactionW8(String(dernier.content));
   } else if (sys.includes("You extract fields from the text you are given")) {
     // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
     // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
     // « EXTRAIT64: » (sous-lot W3) : la même réponse écrite en base64, qui traverse telle quelle un mail rendu en JSON.
     // « EXTRAITURI: » (sous-lot W6) : la même réponse encodée pour une adresse, sans aucune longue suite de lettres et de
     // chiffres que le relais prendrait pour un jeton (une réponse d'application traverse sa recherche de secrets).
+    const retour = commandeRetour(String(dernier.content));
     const b = String(dernier.content).match(/EXTRAIT64:([A-Za-z0-9+/=]+)/);
     const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
-    contenu = b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.";
+    contenu = retour ?? (b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.");
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
@@ -1671,6 +1714,14 @@ const OUTILS_W3 = {
     { slug: "GOOGLE_ANALYTICS_RUN_REALTIME_REPORT", name: "Run realtime report", description: "Run a realtime report on a property.", input_parameters: objetW3({ property: { type: "string" } }, ["property"]), tags: ["important", "readOnlyHint", "idempotentHint", "reporting"] },
   ] },
   mailchimp: { version: "20261129_00", outils: [
+    // W8 : le brouillon d'une campagne, relevé le 11.12.2026 (w8-genres.tsv), réduit aux champs du geste.
+    {
+      slug: "MAILCHIMP_ADD_CAMPAIGN",
+      name: "Add campaign",
+      description: "Create a new Mailchimp campaign.",
+      input_parameters: objetW3({ type: { type: "string", enum: ["regular", "plaintext", "absplit", "rss", "variate"] }, recipients__list__id: { type: "string" }, settings__subject__line: { type: "string" }, settings__preview__text: { type: "string" }, settings__title: { type: "string" } }, ["type"]),
+      tags: ["campaigns", "openWorldHint", "createHint"],
+    },
     { slug: "MAILCHIMP_LIST_CAMPAIGN_REPORTS", name: "List campaign reports", description: "List the reports of sent campaigns.", input_parameters: objetW3({ count: { type: "integer" }, exclude_fields: { type: "array", items: { type: "string" } }, since_send_time: { type: "string" } }), tags: ["openWorldHint", "readOnlyHint", "reports"] },
   ] },
   linear: { version: "20261208_00", outils: [
@@ -1695,6 +1746,17 @@ const OUTILS_W3 = {
   // référencement dépasse 64 signes une fois préfixé : l'instance et le pont le coupent de la même façon (nomTiers).
   google_search_console: { version: "20261116_00", outils: [
     { slug: "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY", name: "Search Analytics Query", description: "Queries Google Search Console for search analytics data including clicks, impressions, CTR, and average position, grouped and filtered by requested dimensions.", input_parameters: objetW3({ site_url: { type: "string" }, start_date: { type: "string" }, end_date: { type: "string" }, dimensions: { type: "array", items: { type: "string", enum: ["date", "query", "page", "country", "device", "searchAppearance"] } }, row_limit: { type: "integer" }, start_row: { type: "integer" }, dimension_filter_groups: { type: "array", items: { type: "object" } } }, ["site_url", "start_date", "end_date"]), tags: ["readOnlyHint", "openWorldHint"] },
+  ] },
+  // W8 : l'outil de recrutement, relevé le 11.12.2026 (w8-genres.tsv), réduit aux champs des deux gestes.
+  greenhouse: { version: "20261101_00", outils: [
+    { slug: "GREENHOUSE_LIST_APPLICATIONS", name: "List applications", description: "List applications, filtered by job and status.", input_parameters: objetW3({ job_ids: { type: "array", items: { type: "integer" } }, status: { type: "string", enum: ["active", "rejected", "hired"] }, per_page: { type: "integer" } }), tags: ["readOnlyHint", "Applications"] },
+    {
+      slug: "GREENHOUSE_CREATE_NOTE",
+      name: "Create note",
+      description: "Create a note on a candidate's activity feed.",
+      input_parameters: objetW3({ candidate_id: { type: "integer" }, body: { type: "string" }, note_type: { type: "string" }, visibility: { type: "string", enum: ["admin_only", "private", "public"] } }, ["candidate_id", "body", "note_type", "visibility"]),
+      tags: ["createHint", "Notes"],
+    },
   ] },
   typeform: { version: "20261201_00", outils: [
     { slug: "TYPEFORM_GET_FORM_RESPONSES", name: "Get Form Responses", description: "Tool to retrieve form responses from Typeform with filtering by date, pagination, search, and response type.", input_parameters: objetW3({ form_id: { type: "string" }, page_size: { type: "integer" }, response_type: { type: "array", items: { type: "string" } }, since: { type: "string" }, query: { type: "string" } }, ["form_id"]), tags: ["important", "readOnlyHint", "openWorldHint", "responses"] },
@@ -1758,6 +1820,17 @@ function reponseW3(outil, args) {
     const nomme = w3.canalNomme ? [{ dimensionValues: [{ value: "Julie Martin" }], metricValues: [{ value: "12" }, { value: "14" }, { value: "20" }, { value: "1" }] }] : [];
     return { rows: [{ dimensionValues: [{ value: "Organic Search" }], metricValues: [{ value: "1520" }, { value: "1830" }, { value: "4210" }, { value: "37" }] }, ...nomme], rowCount: 1 + nomme.length, ...INTERNE };
   }
+  // W8 : les candidatures d'un poste, à deux étapes ; le brouillon créé ; la note posée.
+  if (outil === "GREENHOUSE_LIST_APPLICATIONS")
+    return {
+      applications: [
+        { id: 7001, candidate_id: 4401, applied_at: "2026-12-02T09:00:00Z", status: "active", source: { public_name: "LinkedIn" }, current_stage: { id: 11, name: "Application Review" }, answers: [{ question: "Pourquoi ce poste ?", answer: "J'aime le travail du levain." }] },
+        { id: 7002, candidate_id: 4402, applied_at: "2026-12-04T15:30:00Z", status: "active", source: { public_name: "Site carrières" }, current_stage: { id: 12, name: "Phone Screen" }, answers: [{ question: "Pourquoi ce poste ?", answer: "Trois ans en boulangerie artisanale." }] },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "MAILCHIMP_ADD_CAMPAIGN") return { id: "c0ffee1234", type: args.type, status: "save", settings: { subject_line: args.settings__subject__line, title: args.settings__title }, ...INTERNE };
+  if (outil === "GREENHOUSE_CREATE_NOTE") return { id: 9901, body: args.body, visibility: args.visibility, ...INTERNE };
   if (outil === "MAILCHIMP_LIST_CAMPAIGN_REPORTS") return { reports: [{ campaign_title: "Lettre de décembre", emails_sent: 840, opens: { open_rate: 0.41 }, clicks: { click_rate: 0.06 }, unsubscribed: 3 }], total_items: 1, ...INTERNE };
   if (outil === "LINEAR_LIST_LINEAR_ISSUES") return { issues: [{ identifier: "OPS-12", title: "Refaire la vitrine", state: { name: "In Progress" }, dueDate: "2026-12-15" }], ...INTERNE };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
@@ -1862,7 +1935,16 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // deux appels qui se chevauchent) et `redirection` (un hôte qui renvoie ailleurs, en 302). WooCommerce lit `ecritureRefusee`
 // (une clé en lecture seule : 401 à toute écriture, la lecture passe). Close et WooCommerce lisent `echo` (un éditeur qui
 // recopie l'en-tête Authorization reçu dans son message d'erreur).
-const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false };
+// W8 : `numeroCommande`, le numéro montré au client de la commande 1042 (une autre valeur que son id) ; `facturation`, l'adresse
+// de facturation de la commande 1042 (sinon l'adresse cherchée ; la 1077 garde toujours celle-ci) ; `rupturesVides`, aucun
+// produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
+// par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes.
+const APPLIS_DEFAUT = {
+  retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
+  numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
+};
+/** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
+const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
 let applis = { ...APPLIS_DEFAUT };
 function faussesApplicationsCle(url, methode, entetes) {
   const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
@@ -2021,8 +2103,32 @@ async function editeursB(url, methode, entetes, corps) {
   if (applis.retiree || !b || atob(b[1]) !== e.cle) return json({ code: "woocommerce_rest_cannot_view", message: "Sorry, you cannot list resources.", data: { status: 401 } }, 401);
   // Une clé en lecture seule : WooCommerce répond 401 à une écriture, la clé reste bonne pour lire.
   if (applis.ecritureRefusee && !lu) return json({ code: "woocommerce_rest_cannot_create", message: "Sorry, you are not allowed to create resources.", data: { status: 401 } }, 401);
+  // W8 : les produits en rupture, les commandes d'un client (par son adresse), le rapport des ventes, la note d'une commande.
+  if (lu && p === "/wp-json/wc/v3/products" && url.searchParams.get("stock_status") === "outofstock")
+    return json(
+      applis.rupturesVides ? []
+      : applis.rupturesLongues ? Array.from({ length: 45 }, (_, i) => ({ id: 100 + i, name: ARTICLE_LONG(i), sku: `L-${i}`, price: "1.00", stock_status: "outofstock", stock_quantity: 0 }))
+      : [{ id: 12, name: "Farine de seigle 5 kg", sku: "FAR-SEI-5", price: "18.50", stock_status: "outofstock", stock_quantity: 0 }],
+    );
   if (lu && p === "/wp-json/wc/v3/products") return json([{ id: 1 }]);
+  if (lu && p === "/wp-json/wc/v3/orders" && url.searchParams.get("search") && applis.commandesObjet) return json({ orders: [{ id: 1042 }] });
+  if (lu && p === "/wp-json/wc/v3/orders" && url.searchParams.get("search"))
+    return json([
+      {
+        id: 1042, number: applis.numeroCommande, status: "completed", date_created: "2026-12-01T10:00:00", total: "89.00", currency: "CHF",
+        billing: { email: applis.facturation ?? url.searchParams.get("search") }, line_items: [{ id: 5, name: "Panier de Noël", quantity: 1 }], customer_note: "",
+      },
+      {
+        id: 1077, number: "1077", status: "processing", date_created: "2026-12-08T16:00:00", total: "7311.00", currency: "CHF",
+        billing: { email: url.searchParams.get("search") },
+        line_items: applis.commandesLongues ? Array.from({ length: 25 }, (_, i) => ({ name: ARTICLE_LONG(i), quantity: 1 })) : [{ id: 6, name: "Four à sole", quantity: 1 }], customer_note: applis.noteClient,
+      },
+    ]);
   if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);
+  if (lu && p === "/wp-json/wc/v3/reports/sales")
+    return json([{ total_sales: "1520.00", net_sales: "1402.00", average_sales: "217.14", total_orders: 31, total_items: 58, total_tax: "108.00", total_shipping: "54.00", total_refunds: 45, total_discount: "20.00", totals_grouped_by: "day", totals: { "2026-12-07": { sales: "230.00", orders: 5, items: 9, tax: "16.00", shipping: "8.00", discount: "0.00" } } }]);
+  const note = p.match(/^\/wp-json\/wc\/v3\/orders\/(\d+)\/notes$/);
+  if (methode === "POST" && note) return json({ id: 9, note: JSON.parse(corps || "{}").note ?? "", customer_note: JSON.parse(corps || "{}").customer_note ?? null, date_created: "2026-12-11T09:00:00" }, 201);
   return json({ code: "rest_no_route", message: "No route was found." }, 404);
 }
 

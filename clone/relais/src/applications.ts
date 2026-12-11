@@ -60,8 +60,10 @@ export async function appelerApplication(env: EnvApplications, d: { application:
   try {
     const r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
     noter(d.application, "executer", r.erreur ? "erreur" : "ok");
-    // Les secrets cherchés sur le texte entier, puis la borne, dite par un drapeau (borne.ts).
-    return reponseBornee(String(r.texte), r.erreur === true);
+    // Les secrets cherchés sur le texte rendu entier (le Worker le rend jusqu'à deux fois la borne), puis la borne, dite par un
+    // drapeau (borne.ts). Une coupe déjà faite par le Worker est dite de même : jamais tue.
+    const b = reponseBornee(String(r.texte), r.erreur === true);
+    return r.tronque === true && b.secret !== true ? { ...b, tronque: true } : b;
   } catch (x) {
     const m = (x as Error).message;
     noter(d.application, "executer", m.startsWith("incertain") ? "incertain" : m.startsWith("application : ") ? m.slice(14) : "echec");
