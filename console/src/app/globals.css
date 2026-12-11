@@ -703,6 +703,8 @@
   --c-accent-doux: rgba(5, 55, 154, 0.12);
   --c-mix-bulle: 16%;
   --c-pastille: #ffffff;
+  /* La part de blanc d'une carte posée dans une bulle (la routine) : #ffffff en clair, comme --c-pastille. */
+  --c-mix-pastille: 100%;
   --c-pastille-survol: #eef1f5;
   --c-jauge: #05379a;
   --c-flottant: #ffffff;
@@ -798,6 +800,8 @@
   --c-accent-doux: rgba(8, 102, 255, 0.14);
   --c-mix-bulle: 24%;
   --c-pastille: rgba(255, 255, 255, 0.09);
+  /* La même pastille, pleine : 9 % de blanc mêlés à la bulle, sans transparence. */
+  --c-mix-pastille: 9%;
   --c-pastille-survol: rgba(255, 255, 255, 0.15);
   --c-jauge: #ecedef;
   --c-flottant: #27292d;
@@ -841,6 +845,7 @@
     --c-accent-doux: rgba(8, 102, 255, 0.14);
     --c-mix-bulle: 24%;
     --c-pastille: rgba(255, 255, 255, 0.09);
+    --c-mix-pastille: 9%;
     --c-pastille-survol: rgba(255, 255, 255, 0.15);
     --c-jauge: #ecedef;
     --c-flottant: #27292d;

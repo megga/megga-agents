@@ -1047,7 +1047,9 @@ export class Titulaire extends DurableObject<Env> {
           });
         } catch (e) {
           // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
-          // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes.
+          // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes. Une routine proposée
+          // sans carte est close.
+          routinesProposees.abandonner(m, m.cartes);
           m.cartes = [];
           await garder(null, 0);
           // Jamais un refus lisible (400) : la demande est gardée et des actions ont pu partir, l'app ne doit pas la faire
@@ -1119,6 +1121,7 @@ export class Titulaire extends DurableObject<Env> {
         r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), routine: { conversation: agent, agents: [agent] }, ...commun });
       }
     } catch (e) {
+      routinesProposees.abandonner(m, m.cartes);
       m.cartes = [];
       reprise.abandonner(m, tache, "panne");
       console.log(JSON.stringify({ instance: "reprise-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
@@ -2449,6 +2452,8 @@ export class Titulaire extends DurableObject<Env> {
           // Les traces de plus de 30 jours, et les reprises closes (lot C).
           trace.purger(m);
           reprise.purger(m);
+          // Les routines proposées restées sans réponse 48 h : closes, leur consigne vidée.
+          routinesProposees.echoir(m);
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));

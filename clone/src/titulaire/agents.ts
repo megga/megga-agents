@@ -37,7 +37,7 @@ import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
-import { oublierAgent as oublierPropositions } from "./routines-proposees";
+import { abandonner as abandonnerPropositions, oublierAgent as oublierPropositions } from "./routines-proposees";
 import { type Droits, lanceur } from "./workflows";
 
 /** Le premier agent : le clone. */
@@ -497,7 +497,8 @@ export async function tacheDe(
       ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture: outils.every((x) => x.genre === "lire") }, options)
       : undefined;
   const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
-  return lien ? { ...tache, tiers: true, cartes, lien } : tache;
+  // Sans application : aucun outil tiers, mais une carte reste possible dans l'app (la routine dite, moteur.ts).
+  return lien ? { ...tache, tiers: true, cartes, lien } : cartes ? { ...tache, cartes } : tache;
 }
 
 /**
@@ -593,6 +594,8 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
         ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
       });
     } catch (e) {
+      // Une routine proposée dont la carte n'est pas gardée est close (routines-proposees.ts).
+      abandonnerPropositions(m, m.cartes);
       m.cartes = [];
       // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
       if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };

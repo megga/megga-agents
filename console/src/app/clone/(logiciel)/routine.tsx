@@ -31,18 +31,22 @@ import { OCCUPE, poster } from "./gestes";
 // « Prochaine ». En attente, Qui et Quand s'ouvrent : la liste des agents, les jours (seulement pour une fréquence par
 // semaine, au moins un jour gardé) et les heures à la demi-heure, qui défilent dedans et s'ouvrent sur l'heure choisie. La
 // forme de la fréquence ne change jamais. « Refuser » à gauche, « Accepter » à droite ; la carte relue par la porte remplace
-// l'ancienne. Refusée, la carte pâlit (la toile, .ro-carte.refusee). Comme la carte d'une application (connexion.tsx), elle
-// se pose sous la bulle, sur l'aplat des cartes.
+// l'ancienne. Refusée, la carte pâlit (la toile, .ro-carte.refusee). Elle se pose dans la bulle de l'agent, sous son texte,
+// et en prend toute la largeur (la toile : margin 8px -10px -4px). Son fond est la pastille de la toile, pleine : blanc en
+// clair ; en Graphite, 9 % de blanc mêlés à la couleur de la bulle (--c-bulle, fil.tsx), au lieu d'un blanc transparent.
 
 const rien = () => () => {};
 const fuseauDuNavigateur = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /**
  * Maintenant, pour « Aujourd’hui », « Demain » et la prochaine fois : lu dans le navigateur seulement (le serveur ne lit pas
- * l'heure), relu chaque minute.
+ * l'heure), relu à l'arrivée d'une carte puis chaque minute.
  */
 let instant = 0;
 const lireInstant = () => (instant ||= Date.now());
 function suivreInstant(changer: () => void) {
+  // Une conversation rouverte plus tard dans le même onglet ne garde pas l'heure de la veille.
+  instant = Date.now();
+  changer();
   const t = setInterval(() => {
     instant = Date.now();
     changer();
@@ -50,9 +54,11 @@ function suivreInstant(changer: () => void) {
   return () => clearInterval(t);
 }
 
+/** Le fond de la carte (la toile, --c-pastille, ici plein) : la tuile et les survols en partent. */
+const FOND = "[--ro-fond:color-mix(in_srgb,var(--c-blanc)_var(--c-mix-pastille),var(--c-bulle))]";
 /** Une ligne de la carte (la toile, .ro-l) : son nom à gauche, sa valeur ; un bouton quand elle s'ouvre. */
 const LIGNE = "flex min-h-10 w-full items-center gap-3 rounded-[10px] border-0 bg-transparent py-0 pr-2 pl-0 text-left text-[14px] leading-5 font-normal text-c-texte";
-const SURVOL = "cursor-pointer hover:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-carte))] aria-expanded:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-carte))]";
+const SURVOL = "cursor-pointer hover:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--ro-fond))] aria-expanded:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--ro-fond))]";
 const NOM = "w-[92px] flex-none pl-1 text-c-texte-3 @max-[700px]:w-20";
 const VALEUR = "flex min-w-0 flex-1 items-center gap-2";
 /** La liste d'une ligne ouverte (la toile, .ro-menu) : sa hauteur, et elle défile dedans. */
@@ -111,7 +117,8 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
   const vivants: (AgentVu | "clone")[] = agents?.length ? agents : ["clone"];
   const nomDe = (a: AgentVu | "clone") => (a === "clone" || a.premier ? profil.nom : a.prenom);
   const idDe = (a: AgentVu | "clone") => (a === "clone" ? PREMIER : a.id);
-  const qui = vivants.find((a) => idDe(a) === agent);
+  // Un agent absent de la liste (pas encore lue, ou archivé depuis) : la ligne reste, au nom du clone (la toile, A.clone).
+  const qui = vivants.find((a) => idDe(a) === agent) ?? "clone";
   const heure = heureDe(f, zone);
   const liste = [...new Set([...HEURES, heureDe(carte.frequence, zone), heure])].sort();
   // La prochaine fois : celle de la porte, ou recalculée dès que l'horaire change ; aucune pour une carte refusée.
@@ -165,11 +172,11 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
 
   return (
     <div
-      className={`flex w-full max-w-[420px] min-w-[340px] flex-col @max-[700px]:min-w-0 rounded-2xl bg-c-carte py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
+      className={`${FOND} mx-[-10px] mt-2 mb-[-4px] flex max-w-[calc(100%+20px)] min-w-[340px] flex-col rounded-2xl bg-(--ro-fond) py-2.5 pr-2.5 pl-3 whitespace-normal text-c-texte transition-opacity duration-[250ms] @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0 ${carte.etat === "refusee" ? "opacity-50" : ""}`}
       data-testid={`routine-${carte.id}`}
     >
       <div className="flex items-center gap-3 pb-1.5">
-        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--c-carte))] text-c-accent">
+        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--ro-fond))] text-c-accent">
           <IconeClone nom="calendrier" className="size-[22px]" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
@@ -179,7 +186,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
           </span>
         </span>
       </div>
-      {!muette && qui && ligne("qui", TC.routine.qui, <Valeur agent={qui} nom={nomDe(qui)} />)}
+      {!muette && ligne("qui", TC.routine.qui, <Valeur agent={qui} nom={nomDe(qui)} />)}
       {attente && ouvert === "qui" && (
         <div className="flex flex-col gap-2 pt-1.5 pb-2 pl-24 @max-[700px]:mr-[-4px] @max-[700px]:ml-[-6px] @max-[700px]:pl-0">
           <div className={MENU} role="listbox" aria-label={TC.routine.listeAgents}>

@@ -43,7 +43,8 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
   const d = decisionDe(await requete.json().catch(() => null));
   if (!d) return refus(400, TC.erreurChamps);
   try {
-    const r = await auClone<{ etat?: unknown; carte?: unknown }>(t.lien.titulaire, `/routines/proposees/${id}`, d);
+    // La décision attend son tour derrière la tâche en cours du clone : le même délai que l'envoi d'un message.
+    const r = await auClone<{ etat?: unknown; carte?: unknown }>(t.lien.titulaire, `/routines/proposees/${id}`, d, process.env, 120_000);
     const etat = ETATS_ROUTINE.find((x) => x === r?.etat);
     const carte = carteRoutineDe(r?.carte);
     // La carte relue doit être celle de la proposition : une autre ne remplacerait rien à l'écran.
