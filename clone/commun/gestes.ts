@@ -531,18 +531,18 @@ const INVISIBLES = /[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u180B-\u180F]/gu;
 export const sansInvisibles = (t: string): string => t.replace(INVISIBLES, "");
 /**
  * Les fins de ligne d'une commande (W9, correction de Julien du 11.12.2026) : en plus de \n, \r, U+2028 et U+2029, que lit
- * le « ^ » de JavaScript, U+000B, U+000C, U+001C à U+001E et U+0085, ramenés à \n avant les deux motifs ci-dessous.
+ * le « ^ » de JavaScript, U+000B, U+000C, U+001C à U+001E et U+0085, ramenés à \n avant les trois motifs ci-dessous.
  */
 const FINS_DE_LIGNE = /[\u000B\u000C\u001C-\u001E\u0085]/gu;
 const enLignes = (t: string): string => t.replace(FINS_DE_LIGNE, "\n");
 /** Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). */
 const COMMANDE_BARRE = /^\s*\//mu;
 /**
- * Un jeton qui commence par « / » suivi d'une lettre ASCII, où qu'il soit dans la ligne (W9, correction de Julien du
- * 11.12.2026) : après un blanc ou en début de texte, derrière des signes qui ne sont ni une lettre, ni un chiffre, ni « / »
+ * Un jeton qui commence par « / » suivi d'une lettre de toute écriture (\p{L} : « /éditer »), où qu'il soit dans la ligne
+ * (W9, corrections de Julien du 11.12.2026) : après un blanc ou en début de texte, derrière des signes qui ne sont ni une lettre, ni un chiffre, ni « / »
  * (« (/close) », « "/close" », « « /close » », « –/close », « - /close »). « et/ou », « 1/2 » et « km/h » n'en sont pas.
  */
-const COMMANDE_JETON = /(?:^|\s)[^\p{L}\p{N}\s/]*\/[A-Za-z]/u;
+const COMMANDE_JETON = /(?:^|\s)[^\p{L}\p{N}\s/]*\/\p{L}/u;
 /** Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. */
 const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
 const commande = (t: string): boolean => [COMMANDE_BARRE, COMMANDE_JETON, COMMANDE_BORS].some((m) => m.test(enLignes(t)));
@@ -577,8 +577,8 @@ export const lecturesControle = (t: string): readonly [string, string, string] =
  * de signes permis et non plus de formes interdites. Les lettres (\p{L}) et les chiffres (\p{N}) de toute écriture ; la
  * ponctuation du texte courant, « . , ; : ! ? » et les points de suspension, l'apostrophe droite et typographique (U+2019),
  * les guillemets droits, français et anglais (U+201C, U+201D, U+2018), les parenthèses, le trait d'union, le demi-cadratin
- * et le cadratin (U+2014), « / », « + », « € », « % », « ° », le point médian (U+00B7), « ¿ » et « ¡ » ; aucun n'est
- * réécrit par la NFKC. Rien d'autre : ni « < > [ ] \ ` @ # & * _ ~ | { } $ = ^ », qui écrivent du Markdown, du HTML, une mention ou une
+ * et le cadratin (U+2014), « / », « + », « € », « % », « ° », le point médian (U+00B7), « ¿ » et « ¡ » ; la NFKC n'en
+ * réécrit qu'un, « … », en « ... », permis. Rien d'autre : ni « < > [ ] \ ` @ # & * _ ~ | { } $ = ^ », qui écrivent du Markdown, du HTML, une mention ou une
  * référence, ni les marques combinantes (\p{M}), ni aucun autre symbole ou ponctuation, pleine chasse comprise. Les blancs
  * permis séparent les jetons (BLANCS).
  */
@@ -597,9 +597,14 @@ const BLANCS = /(?: |\u00a0|\u202f|\r\n|\n)+/u;
  */
 const ECRITURE_REFUSEE = /:\/\/|www\.|%[0-9a-f]{2}|(?<![A-Za-z0-9])GH-[0-9]|(?<![A-Za-z0-9-])github\.com(?![A-Za-z0-9])/iu;
 const SHA = /(?<![A-Za-z0-9])[0-9a-f]{7,40}(?![A-Za-z0-9])/iu;
-/** Un jeton : `brut`, la suite de signes entre deux blancs permis ; `j`, la même sans sa ponctuation de fin de phrase (. , ! ?). */
-type Jeton = Readonly<{ brut: string; j: string }>;
-const jetons = (t: string): Jeton[] => t.split(BLANCS).flatMap((brut) => (brut ? [{ brut, j: brut.replace(/[.,!?]+$/u, "") }] : []));
+/**
+ * Un jeton : `brut`, la suite de signes entre deux blancs permis ; `j`, la même sans sa ponctuation de fin de phrase (. , ! ?) ;
+ * `debut` et `fin`, sa place dans le texte lu. Les mêmes jetons que le texte coupé par BLANCS.
+ */
+type Jeton = Readonly<{ brut: string; j: string; debut: number; fin: number }>;
+const JETON = /(?:(?! |\u00a0|\u202f|\r\n|\n)[\s\S])+/gu;
+const jetons = (t: string): Jeton[] =>
+  [...t.matchAll(JETON)].map((m) => ({ brut: m[0], j: m[0].replace(/[.,!?]+$/u, ""), debut: m.index, fin: m.index + m[0].length }));
 /** Le motif du refus d'un jeton, ou null s'il passe : « mention » s'il porte un « @ », en NFKC aussi (« ＠ »), sinon « reference ». */
 const motifJeton = (brut: string): "reference" | "mention" | null =>
   SIGNES_PERMIS.test(brut) && !ECRITURE_REFUSEE.test(brut) && !SHA.test(brut) ? null : brut.normalize("NFKC").includes("@") ? "mention" : "reference";
@@ -623,22 +628,56 @@ const sansTicket = (brut: string, { compte, depot, numero }: TicketCommente): st
  */
 const permisPar = (x: Jeton, siens: readonly Jeton[]): boolean => siens.some((y) => y.j === x.j);
 /**
+ * Un lien permis par le message (W9, correction de Julien du 11.12.2026) : un jeton qui porte « :// » ou « www. », sans casse,
+ * tel qu'il est lu, ses entités décodées ou en NFKC. L'autolien du rendu ne s'arrête qu'aux blancs ASCII et à « < » : coupé
+ * ici par une espace insécable ou fine, il s'allongerait de ce qui suit (« …/issues/7\u00a0/../../evil »). Il doit donc être
+ * suivi d'une espace, d'une fin de ligne (\n ou \r\n) ou de la fin du texte (lienBienFini).
+ */
+const LIEN = /:\/\/|www\./iu;
+const estLien = (x: Jeton): boolean => [x.brut, sansEntites(x.brut), x.brut.normalize("NFKC"), texteControle(x.brut)].some((v) => LIEN.test(v));
+const lienBienFini = (t: string, x: Jeton): boolean => x.fin === t.length || t[x.fin] === " " || t[x.fin] === "\n" || t.startsWith("\r\n", x.fin);
+/**
+ * La mention d'un robot (W9, correction de Julien du 11.12.2026) : un jeton qui commence par « @ », en tête de ligne (devant
+ * lui, sur sa ligne, seulement des blancs et des marques de liste « - », « + », « * »), suivi d'un autre jeton sur la même
+ * ligne (« @rustbot claim », « - @rustbot label ») : une commande, jamais permise. Seul sur sa ligne, ou dans la phrase
+ * (« Merci @rustbot »), il reste une mention.
+ */
+const FIN_DE_LIGNE = /[\n\r\u2028\u2029\u000B\u000C\u001C-\u001E\u0085]/u;
+const mentionDeRobot = (t: string, x: Jeton): boolean => {
+  if (!x.brut.startsWith("@")) return false;
+  const avant = t.slice(0, x.debut).split(FIN_DE_LIGNE).at(-1) ?? "";
+  const apres = t.slice(x.fin).split(FIN_DE_LIGNE)[0] ?? "";
+  return /^[\s\-+*]*$/u.test(avant) && apres.replace(/[ \u00a0\u202f]/gu, "") !== "";
+};
+/**
  * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Chacune de
  * ses trois lectures (lecturesControle) est contrôlée : une commande, où qu'elle soit, le fait refuser ; puis chaque jeton
  * doit être fait de signes permis seulement (motifJeton). Un jeton refusé ne passe que s'il figure tel quel, comme jeton
  * entier, dans la même lecture du texte du titulaire (permisPar ; jamais une partie : « lea@exemple.fr » ne permet pas
  * « @exemple »), ou si, ses références au ticket commenté retirées (sansTicket), il est fait de signes permis seulement.
- * Sans texte du titulaire, seule la seconde exception reste.
+ * Sans texte du titulaire, seule la seconde exception reste. Permis par le texte du titulaire seulement, un jeton reste
+ * refusé s'il est la mention d'un robot (mentionDeRobot, « commande ») ou un lien mal fini (lienBienFini, « reference »).
  */
-export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: TicketCommente): "commande" | "reference" | "mention" | null {
-  const lectures = lecturesControle(texte);
+export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: TicketCommente): MotifCommentaire | null {
+  const [d, n, b] = lecturesControle(texte);
+  const [ld, ln, lb] = typeof titulaire === "string" ? lecturesControle(titulaire) : ["", "", ""];
+  return refusDesLectures([n, d, b], [ln, ld, lb], ticket);
+}
+export type MotifCommentaire = "commande" | "reference" | "mention";
+/**
+ * Le contrôle de commentaireRefuse sur des lectures données, dans l'ordre, chacune avec la lecture du texte du titulaire au
+ * même rang : exporté pour les essais, qui le font tourner sans l'une des lectures.
+ */
+export function refusDesLectures(lectures: readonly string[], siennes: readonly string[], ticket?: TicketCommente): MotifCommentaire | null {
   if (lectures.some(commande)) return "commande";
-  const siennes = typeof titulaire === "string" ? lecturesControle(titulaire) : (["", "", ""] as const);
-  for (const k of [1, 0, 2] as const) {
-    const siens = jetons(siennes[k]);
-    for (const x of jetons(lectures[k])) {
+  for (const [k, lu] of lectures.entries()) {
+    const siens = jetons(siennes[k] ?? "");
+    for (const x of jetons(lu)) {
       const motif = motifJeton(x.brut);
-      if (motif && !permisPar(x, siens) && (!ticket || motifJeton(sansTicket(x.brut, ticket)))) return motif;
+      if (!motif || (ticket && !motifJeton(sansTicket(x.brut, ticket)))) continue;
+      if (!permisPar(x, siens)) return motif;
+      if (mentionDeRobot(lu, x)) return "commande";
+      if (estLien(x) && !lienBienFini(lu, x)) return "reference";
     }
   }
   return null;

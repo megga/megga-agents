@@ -11,7 +11,7 @@ import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import {
   CLES_REFUSEES, clesRefuseesDe, clesRefuseesValides, COMMENTAIRES_CONTROLES, commentaireDe, commentaireRefuse, commentairesValides, conversionMicros, conversionsValides, CONVERSIONS_MICROS, convertirMicros,
   COUPES_DITES, coupeDe, coupesValides, DEPASSEMENTS, depassementDe, depassementsValides, DEPOT_GITHUB, enUnites, FORMES_FERMEES, garderDepassements, GESTES, GestesInvalides, jourDuMois, lienAttendu, lienConforme,
-  lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGeste, lireGestes, nombreDeLignes, PROPRIETAIRE_GITHUB, RAMENES_A_GUILLEMET, lecturesControle, sansInvisibles, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, texteControle,
+  lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGeste, lireGestes, nombreDeLignes, PROPRIETAIRE_GITHUB, RAMENES_A_GUILLEMET, lecturesControle, refusDesLectures, sansInvisibles, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, texteControle,
 } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -1447,9 +1447,11 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
     ] as const) {
       expect(lecturesControle(t)[2], t).toBe(t);
       expect(commentaireRefuse(t, lui, TICKET), `${t} / ${lui}`).toBe(motif);
-      // Les deux lectures décodées, seules, le laissent passer : seule la troisième le refuse.
+      // Le même contrôle sur les deux lectures décodées seulement, sans la lecture brute, le laisse passer : seule elle le refuse.
       const [d, n] = lecturesControle(t);
-      expect(commentaireRefuse(d, lui, TICKET) ?? commentaireRefuse(n, lui, TICKET), `${t} décodé`).toBeNull();
+      const [ld, ln] = lecturesControle(lui);
+      expect(refusDesLectures([n, d], [ln, ld], TICKET), `${t} sans la lecture brute`).toBeNull();
+      expect(refusDesLectures([n, d, t], [ln, ld, lui], TICKET), `${t} avec`).toBe(motif);
       // Le message qui porte le même jeton, écrit de la même façon, le permet.
       expect(commentaireRefuse(t, t, TICKET), t).toBeNull();
     }
@@ -1458,7 +1460,7 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
   it("une commande en tête de jeton, où qu'elle soit dans la ligne (correction de Julien du 11.12.2026)", () => {
     for (const t of [
       "Merci, lance /deploy maintenant", "- /close", "(/close)", '"/close"', "« /close »", "–/close", "-/y", "./x", "Merci\u00a0/close", "Voir —/close",
-      "&#40;/close)", "Merci, voir [r]: /autre/depot/issues/1",
+      "&#40;/close)", "Merci, voir [r]: /autre/depot/issues/1", "[voir][r]\n\n[r]: /autre/depot/issues/1", "Merci /éditer", "Voir /Ωmega",
     ]) {
       expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe("commande");
       // Jamais permise par le message tapé.
@@ -1466,6 +1468,42 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
     }
     for (const t of ["Choisir A et/ou B, page 1/2, à 50 km/h.", "Le ratio 3/4 ; a/b.", "Voir / ici", "Voir /1", "Voir (/2)"])
       expect(commentaireRefuse(t, undefined, TICKET), t).toBeNull();
+  });
+
+  it("un lien permis par le message, suivi d'un blanc insécable, refusé : l'autolien du rendu s'allongerait (correction de Julien du 11.12.2026)", () => {
+    const lien = "https://github.com/acme/outil/issues/7";
+    const lui = `Voir ${lien} pour le contexte`;
+    for (const blanc of ["\u00a0", "\u202f"]) {
+      for (const t of [`voir ${lien}${blanc}/../../../../evil/repo/releases`, `voir ${lien}.${blanc}merci`, `voir ${lien}${blanc}`])
+        expect(commentaireRefuse(t, lui, TICKET), JSON.stringify(t)).toBe("reference");
+      const autre = `https://exemple.fr/${blanc}/../../evil`;
+      expect(commentaireRefuse(autre, autre, TICKET), JSON.stringify(autre)).toBe("reference");
+      // Écrit en entité, le blanc insécable ne passe pas davantage (lecture décodée).
+      const ent = `voir ${lien}&#160;/../evil`;
+      expect(commentaireRefuse(ent, ent, TICKET), ent).toBe("reference");
+      // « www. », sans casse, est un lien.
+      for (const w of [`www.exemple.fr${blanc}evil`, `WWW.exemple.fr${blanc}evil`]) expect(commentaireRefuse(w, w, TICKET), JSON.stringify(w)).toBe("reference");
+    }
+    // Suivi d'une espace, d'une fin de ligne, de la fin du texte, ou d'un point final puis d'une espace : accepté.
+    for (const t of [`voir ${lien} merci`, `voir ${lien}\nmerci`, `voir ${lien}\r\nmerci`, `voir ${lien}`, `voir ${lien}. Merci`, `voir ${lien}.`])
+      expect(commentaireRefuse(t, lui, TICKET), JSON.stringify(t)).toBeNull();
+    // Un jeton sans lien, permis par le message, garde ses blancs insécables.
+    expect(commentaireRefuse("Écrire à lea@exemple.fr\u00a0!", "lea@exemple.fr", TICKET)).toBeNull();
+  });
+
+  it("la mention d'un robot en tête de ligne, suivie d'un autre jeton : une commande, même tapée (correction de Julien du 11.12.2026)", () => {
+    const lui = "demande à @rustbot";
+    for (const t of ["@rustbot claim", "- @rustbot label", "+ @rustbot label", "Merci.\n  @rustbot claim", "Merci.\r\n@rustbot\u00a0claim", "\u00a0@rustbot claim"]) {
+      expect(commentaireRefuse(t, lui, TICKET), JSON.stringify(t)).toBe("commande");
+      expect(commentaireRefuse(t, `Note : ${t}`, TICKET), JSON.stringify(t)).toBe("commande");
+    }
+    // Écrite en entité ou en pleine chasse, la même lue décodée.
+    expect(commentaireRefuse("&#64;rustbot claim", "demande à &#64;rustbot", TICKET)).toBe("commande");
+    expect(commentaireRefuse("＠rustbot claim", "demande à ＠rustbot", TICKET)).toBe("commande");
+    // Dans la phrase, ou seule sur sa ligne : une mention, permise si tapée.
+    expect(commentaireRefuse("Merci @rustbot pour l'aide", lui, TICKET)).toBeNull();
+    for (const t of ["@lea", "Merci.\n@lea\nÀ bientôt.", "- @lea"]) expect(commentaireRefuse(t, "Prévenir @lea", TICKET), JSON.stringify(t)).toBeNull();
+    expect(commentaireRefuse("@lea", MESSAGE, TICKET)).toBe("mention");
   });
 
   it("un SHA nu, même tout en chiffres ou tout en lettres ; « GH- » seulement en début de mot (corrections de Julien du 11.12.2026)", () => {
