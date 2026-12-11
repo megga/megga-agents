@@ -163,11 +163,12 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
     expect(JSON.stringify(table)).not.toMatch(/horloge|\d{4}-\d{2}-\d{2}/);
   });
 
-  it("toute entrée Stripe ou Linear de la table est un geste « lire » : aucun paiement ni aucune écriture de projet", () => {
+  it("Stripe et Linear : des lectures, et deux seules écritures toujours proposées (W6), la réponse à un litige et une tâche", () => {
     const g = lireGestes(table);
     const vus = [...g.entries()].filter(([, x]) => Object.keys(x.applications).some((a) => /^(stripe|linear)(?:$|[^a-z0-9])/.test(a)));
-    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", "gestion_projet__tickets"]);
-    for (const [n, x] of vus) expect(x.genre, n).toBe("lire");
+    const ecritures = ["facturation_paiement__repondre_litige", "gestion_projet__creer_tache"];
+    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", ...ecritures, "gestion_projet__tickets"].sort());
+    for (const [n, x] of vus) expect(x.genre, n).toBe(ecritures.includes(n) ? "engager" : "lire");
   });
 
   it("un préfixe de MEGGA : sur le chemin d'un champ du geste seulement, des lettres puis « / »", () => {
@@ -342,12 +343,11 @@ describe("les bornes des sept points", () => {
     expect(await executions()).toEqual([]);
   });
 
-  it("la défense de l'interprète, par un appel direct sans le titulaire, l'application branchée : aucune lecture ne part seule", async () => {
+  it("par un appel direct sans le titulaire, l'application branchée : refusé, aucune lecture ne part (le titulaire seul le lance, W6)", async () => {
     const { titulaire } = await titulaireAvec("w5-direct@exemple.fr", "stripe");
-    const r = await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" }, false);
+    expect(await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" }, false)).toEqual({ refus: "titulaire" });
     expect(await executions()).toEqual([]);
-    expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 1, attend: 1 });
-    expect(await propositions(titulaire, r.id)).toEqual([{ id: 1, outil: "t_c-stripe__STRIPE_LIST_INVOICES", motif: "routine", etat: "en_attente" }]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM workflows"))).toEqual([]);
   });
 });
 

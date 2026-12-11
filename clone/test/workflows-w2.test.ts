@@ -113,7 +113,7 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     }
   });
 
-  it("la table des gestes ne porte aucune application de notes, de rendez-vous ou de projets hors Linear, en mot entier ou en préfixe", () => {
+  it("la table des gestes ne porte aucune application de rendez-vous, ni de notes ou de projets hors Notion et Linear, en mot entier ou en préfixe", () => {
     const gestes = (table as Json).gestes as Record<string, Json>;
     // Les clés des gestes, les noms des applications et leurs outils : chacun cherché en sous-chaîne, en minuscules.
     const noms = [
@@ -121,13 +121,14 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       ...Object.values(gestes).flatMap((g) => Object.entries(g.applications as Record<string, Json>).flatMap(([a, x]) => [a, String(x.outil ?? "")])),
     ].map((x) => x.toLowerCase());
     expect(noms.length).toBeGreaterThan(0);
-    // Un nom interdit en mot entier, ou en tête d'un nom d'application ou d'outil (« notion_pages », « stripe-connect »).
+    // Un nom interdit en mot entier, ou en tête d'un nom d'application ou d'outil (« clickup_tasks », « stripe-connect »).
     // Stripe et Linear sont entrés en W5 (choix de Julien du 08.12.2026, w5-releve.md) : leurs lectures sont dans
-    // workflows-w5.test.ts, sans aucune intention de paiement.
-    const interdits = ["notion", "calcom", "cal_com", "cal.com", "clickup"];
+    // workflows-w5.test.ts, sans aucune intention de paiement. Notion est entré en W6 (choix de Julien du 11.12.2026) pour
+    // une seule écriture, toujours proposée : workflows-w6.test.ts.
+    const interdits = ["calcom", "cal_com", "cal.com", "clickup"];
     const vise = (interdit: string) => new RegExp(`(?:^|[^a-z0-9])${interdit.replaceAll(".", "\\.")}(?:$|[^a-z0-9])`);
     // Le motif attrape les vrais noms, et laisse les noms voisins.
-    for (const x of ["notion_pages", "cal.com", "cal_com_events", "t_x__clickup_task", "calcom"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(true);
+    for (const x of ["clickup_tasks", "cal.com", "cal_com_events", "t_x__clickup_task", "calcom"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(true);
     for (const x of ["google_calendar", "nonlinear", "calendrier", "notionnel"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(false);
     for (const interdit of interdits) expect(noms.filter((x) => vise(interdit).test(x)), interdit).toEqual([]);
   });
@@ -153,6 +154,15 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       "tableau-visites-semaine": "support-analytics-reporter",
       "resultats-campagnes": "marketing-email-strategist",
       "point-avancement": "project-manager-senior",
+      // W6.
+      "relancer-impaye": "finance-bookkeeper-controller",
+      "relancer-ticket": "customer-service",
+      "resume-canaux": "specialized-chief-of-staff",
+      "taches-compte-rendu": "project-management-meeting-notes-specialist",
+      "compte-rendu": "project-management-meeting-notes-specialist",
+      "compte-rendu-document": "project-management-meeting-notes-specialist",
+      "fiche-avant-rendez-vous": "sales-account-strategist",
+      "repondre-litige": "finance-bookkeeper-controller",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);
@@ -232,8 +242,8 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     for (const nom of [FIXER, PREPARER]) expect(r.clone!.filter((x) => x.endsWith(`.${nom}`)).length).toBe(1);
     expect(r.recruteur).toEqual([`recruitment-specialist.${FIXER}`]);
     expect(r.commercial).toEqual([`sales-account-strategist.${PREPARER}`]);
-    // Sans créer d'événement, seulement la préparation ; sans rien envoyer, rien.
-    expect(r.sansCreer).toEqual([F5]);
+    // Sans créer d'événement, la préparation, et le compte rendu par e-mail (W6) ; sans rien envoyer, rien.
+    expect(r.sansCreer).toEqual([F5, "specialized-chief-of-staff.compte-rendu"]);
     expect(r.lecteur).toBeNull();
     expect(r.comptable).toEqual(["finance-bookkeeper-controller.relance-facture"]);
   });
@@ -916,9 +926,10 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     const cree = await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails", "voir_agenda", "envoyer_mail", "creer_evenement"] });
     expect(cree.statut).toBe(201);
     const agent = cree.corps.id as number;
-    // Hors routine, le même agent a l'outil, avec F9 et F5.
+    // Hors routine, le même agent a l'outil, avec F9, F5 et les workflows de W6 de son spécialiste, sauf le résumé des canaux, que
+    // le titulaire seul lance (metadata.parLeTitulaire).
     const direct = await dans(titulaire, async (m) => (await agents.tacheDe(vrai(m), agent, "Bonjour")).workflow?.outil.schema as Json | undefined);
-    expect(direct?.properties.workflow.enum).toEqual([F9, F5]);
+    expect(direct?.properties.workflow.enum).toEqual([F9, F5, ...["taches-compte-rendu", "compte-rendu", "compte-rendu-document"].map((n) => `specialized-chief-of-staff.${n}`)]);
     for (const qui of [1, agent]) {
       viderJournaux();
       const r = await appel("/routines", jeton, { agent: qui, consigne: "Fais le point du jour.", frequence: { jour: "07:30" } });

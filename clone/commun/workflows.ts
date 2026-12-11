@@ -178,8 +178,15 @@ export interface SchemaExtraction {
   properties: Record<string, ChampExtrait>;
   required?: string[];
 }
-/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. */
-export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction };
+/**
+ * Les arrêts qu'une rédaction peut déclarer (W6) : une réponse qui commence par ce texte, après ses blancs, finit le workflow
+ * là, sans rien proposer ni envoyer (src/titulaire/workflows.ts, rediger). Une liste fermée, écrite dans le code : un arrêt ne
+ * fait que retirer des étapes, il n'ouvre jamais un droit.
+ */
+export const ARRETS_REDACTION = { ne_pas_envoyer: "Ne pas envoyer :" } as const;
+export type ArretRedaction = keyof typeof ARRETS_REDACTION;
+/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. `arret` : seulement pour la rédaction (W6). */
+export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction; arret?: ArretRedaction };
 /** Un calcul (W4) : une opération de la liste fermée, ses arguments nommés ; il rend « valeur ». */
 export type EtapeCalcul = { type: "calcul"; id: string; op: Operation; args: Record<string, OperandeMontant> };
 export type Condition = { type: "conditional"; id: string; steps: (EtapeOutil | EtapeAgent)[]; predicates: Predicat[] };
@@ -197,7 +204,11 @@ export type ChampEntree =
 export interface Graphe {
   id: string;
   description?: string;
-  metadata: { specialiste: string; version: number; source: "MEGGA" };
+  /**
+   * `parLeTitulaire` (W6) : offert au titulaire seul, jamais à un agent spécialisé ni à une routine, et lancé seulement par sa
+   * propre demande (reserveAuTitulaire, lanceur et lancer).
+   */
+  metadata: { specialiste: string; version: number; source: "MEGGA"; parLeTitulaire?: true };
   inputSchema: { type: "object"; properties: Record<string, ChampEntree>; required?: string[] };
   outputSchema: { type: "object" };
   graph: Entree[];
@@ -337,7 +348,10 @@ export function verifier(g: unknown): Graphe {
   const id = typeof g.id === "string" ? g.id : "?";
   if (!clesExactes(g, ["id", "metadata", "inputSchema", "outputSchema", "graph"], ["description"])) refus(`${id} : champs invalides`);
   const meta = g.metadata;
-  if (!objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" || !Number.isInteger(meta.version) || (meta.version as number) < 1)
+  if (
+    !objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"], ["parLeTitulaire"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" ||
+    !Number.isInteger(meta.version) || (meta.version as number) < 1 || (meta.parLeTitulaire !== undefined && meta.parLeTitulaire !== true)
+  )
     refus(`${id} : métadonnées invalides`);
   const spec = (meta as { specialiste: string }).specialiste;
   // L'identifiant porte son spécialiste : « <spécialiste>.<nom> ».
@@ -413,8 +427,11 @@ export function verifier(g: unknown): Graphe {
       // ni le résultat d'un agent. Dans une branche, l'outil reçoit ce que la condition a reçu (l'étape d'avant la condition).
       if (typePrecedent !== "mapping") refus(`${id} : l'outil « ${String(e.id)} » ne suit pas une correspondance`);
     } else if (e.type === "agent") {
-      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire.
-      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
+      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire. Un arrêt, seulement pour la rédaction (W6), de la
+      // liste fermée.
+      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"], e.agentId === "redaction" ? ["arret"] : []))
+        refus(`${id} : étape agent invalide`);
+      if (e.arret !== undefined && (typeof e.arret !== "string" || !Object.hasOwn(ARRETS_REDACTION, e.arret))) refus(`${id} : arrêt « ${String(e.arret)} » non permis`);
       if (!(AGENTS_WORKFLOW as readonly string[]).includes(String(e.agentId))) refus(`${id} : agent « ${String(e.agentId)} » non permis`);
       if (e.agentId === "extraction") {
         if (!schemaSur(e.schema)) refus(`${id} : schéma d'extraction invalide`);
@@ -688,12 +705,20 @@ export function adressesControlees(g: Graphe): string[] {
 }
 
 /**
- * Le workflow ne part que lancé par le titulaire lui-même : il en a besoin pour aller au bout (besoinDuTitulaire), ou il appelle
- * un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
+ * Le workflow ne part que lancé par le titulaire lui-même : il le déclare (metadata.parLeTitulaire, W6), il en a besoin pour
+ * aller au bout (besoinDuTitulaire), ou il appelle un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
  * lancement sans le titulaire est refusé avant tout tour.
  */
 export function reserveAuTitulaire(g: Graphe): boolean {
-  return besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+}
+
+/**
+ * Le workflow lit-il une application tierce (un geste qui lit, W6) ? Ce qu'il propose ensuite a pu en être tiré : « Tout
+ * valider pour ce workflow » ne le laisse jamais partir en groupe (instance.ts, workflowEnGroupe).
+ */
+export function litUneApplication(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => e.type === "tool" && gesteDe(e.toolId)?.geste.genre === "lire");
 }
 
 /** Le workflow appelle-t-il un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier) ? */
@@ -868,7 +893,7 @@ export function deplier(contenu: unknown): Record<string, Graphe[]> {
     if (!Array.isArray(specs) || !specs.length || specs.some((s, i) => !nomSur(s) || specs.indexOf(s) !== i)) throw new WorkflowInvalide(`${x.nom} : spécialistes invalides`);
     const w = x.workflow;
     if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) throw new WorkflowInvalide(`${x.nom} : workflow invalide`);
-    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
+    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"], ["parLeTitulaire"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
     for (const s of specs as string[]) {
       // Une copie par spécialiste : aucune ne partage d'objet avec une autre.
       const copie = structuredClone({ ...w, id: `${s}.${x.nom}`, metadata: { specialiste: s, ...w.metadata } });

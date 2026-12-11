@@ -75,9 +75,10 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
     const noms = fichiers.map(([c]) => c.split("/").at(-1)!.replace(/\.json$/, ""));
     expect(noms.sort()).toEqual(Object.keys(FICHIERS).sort());
     for (const [chemin, contenu] of fichiers) expect(lireFichier(chemin.split("/").at(-1)!.replace(/\.json$/, ""), contenu).length).toBeGreaterThan(0);
-    // Ses copies des workflows partagés (W5 : les points des paiements et du mois) viennent de _partages.json.
+    // Ses copies des workflows partagés (W5 : les points des paiements et du mois ; W6 : la relance d'un impayé, la réponse à
+    // un litige) viennent de _partages.json.
     expect([...WORKFLOWS.keys()].filter((k) => k.startsWith("finance-bookkeeper-controller.")).sort()).toEqual(
-      [ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel"].sort(),
+      [ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.relancer-impaye", "finance-bookkeeper-controller.repondre-litige"].sort(),
     );
   });
 

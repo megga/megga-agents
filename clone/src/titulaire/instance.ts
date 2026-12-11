@@ -13,6 +13,7 @@ import { type Offre, OFFRES, type Payante, POIDS, RECHARGE } from "../../commun/
 import type { Abonnement } from "../porte/stripe";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
+import { litUneApplication, workflowDe } from "../../commun/workflows";
 import {
   type Autonomie,
   type Domaine,
@@ -2057,7 +2058,12 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     return this.enSerie(async () => {
-      if (!m.sql("SELECT 1 FROM workflows WHERE id = ?", workflow).length) return null;
+      const ligne = m.sql<{ workflow: string }>("SELECT workflow FROM workflows WHERE id = ?", workflow)[0];
+      if (!ligne) return null;
+      // Un workflow qui lit une application tierce (W6) : ce qu'il propose a pu en être tiré ; rien ne part en groupe. Un
+      // workflow absent du catalogue livré : rien non plus, rien n'est deviné.
+      const g = workflowDe(ligne.workflow);
+      const seul = !g || litUneApplication(g);
       if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       if (abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
       const valides: number[] = [];
@@ -2067,7 +2073,7 @@ export class Titulaire extends DurableObject<Env> {
           "SELECT tache, genre, motif, outil, entree_c, etat, expire_le, raison FROM a_valider WHERE id = ?",
           id,
         )[0];
-        if (!v || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now() || !(await this.workflowEnGroupe(v))) {
+        if (!v || seul || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now() || !(await this.workflowEnGroupe(v))) {
           ecartes.push(id);
           continue;
         }
@@ -2094,7 +2100,8 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Ce que « Tout valider pour ce workflow » laisse partir en groupe (choix de Julien du 07.12.2026) : jamais un engagement
    * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes, un lien que le titulaire n'a jamais donné ni
-   * une action dont le contrôle de cohérence a douté. Ceux-là se valident un par un. Le motif d'une routine (« routine »)
+   * une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une application tierce (validerWorkflow,
+   * W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
    * masque les autres : le contenu est revu ici, au clic. Une entrée illisible : écartée, seule.
    */
   private async workflowEnGroupe(v: { genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }): Promise<boolean> {

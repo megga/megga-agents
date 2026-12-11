@@ -5,17 +5,27 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { instanceDe } from "../src/porte/instances";
+import { litUneApplication, WORKFLOWS } from "../commun/workflows";
 import { RAISONS } from "../src/titulaire/coherence";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p) as Json[]);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
 
-/** Une tâche, et sa ligne de workflow quand c'en est un (en pause sur sa première proposition, comme workflows.ts la laisse). */
-async function tache(titulaire: string, workflow: boolean): Promise<string> {
+/**
+ * Un workflow livré qui ne lit aucune application (W6 : ceux qui en lisent une ne valident jamais en groupe), sous lequel
+ * les propositions d'essai sont rangées.
+ */
+const LIVRE = [...WORKFLOWS.values()].find((g) => !litUneApplication(g))!.id;
+
+/**
+ * Une tâche, et sa ligne de workflow quand c'en est un (en pause sur sa première proposition, comme workflows.ts la laisse) :
+ * celle du workflow livré `nom`.
+ */
+async function tache(titulaire: string, workflow: boolean, nom = LIVRE): Promise<string> {
   const id = crypto.randomUUID();
   await lignes(titulaire, "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, trace) VALUES (?, 'mission', 'standard', 'en_cours', 0, ?, ?)", id, Date.now(), id);
-  if (workflow) await lignes(titulaire, "INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'essai.workflow', 0, 'en_cours', '', ?, ?)", id, Date.now(), Date.now());
+  if (workflow) await lignes(titulaire, "INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, ?, 0, 'en_cours', '', ?, ?)", id, nom, Date.now(), Date.now());
   return id;
 }
 
@@ -220,6 +230,18 @@ describe("tout valider pour ce workflow", () => {
     const apres = await proposer(titulaire, w, "Après");
     expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids: [avant, lien, apres] })).corps).toEqual({ valides: [avant, apres], ecartes: [lien] });
     expect(await envoyes(titulaire)).toEqual(["Avant", "Après"]);
+  });
+
+  it("un workflow absent du catalogue livré, ou qui lit une application : rien ne part en groupe, chaque proposition attend son « oui »", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-hors-catalogue@exemple.fr");
+    const lisant = [...WORKFLOWS.values()].find((g) => litUneApplication(g))!.id;
+    for (const nom of ["essai.hors-catalogue", lisant]) {
+      const w = await tache(titulaire, true, nom);
+      const a = await proposer(titulaire, w, "Un");
+      expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids: [a] })).corps, nom).toEqual({ valides: [], ecartes: [a] });
+      expect((await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", a))[0], nom).toEqual({ etat: "en_attente" });
+    }
+    expect(await envoyes(titulaire)).toEqual([]);
   });
 
   it("un workflow inconnu, des ids absents ou mal formés : refusés", async () => {

@@ -93,6 +93,20 @@ function filInvalide(messages) {
   return false;
 }
 
+// La rédaction d'une relance d'impayé (sous-lot W6) : elle suit la consigne, sur la facture extraite et la date du jour. Une
+// facture absente ou pas encore échue : « Ne pas envoyer : » et la raison ; sinon, la relance. null : une autre rédaction.
+function relanceImpaye(t) {
+  const jour = t.match(/<today>(\d{4}-\d{2}-\d{2})<\/today>/)?.[1];
+  // Le bloc de données, pas les mentions de la balise dans la consigne.
+  const facture = t.match(/<invoice>(trouvee:[\s\S]*?)<\/invoice>/)?.[1];
+  if (!jour || !facture) return null;
+  // Une valeur s'arrête au premier blanc ou à une barre oblique inverse (un retour à la ligne échappé dans un corps JSON).
+  const champ = (c) => facture.match(new RegExp(`${c}: ([^\\s\\\\]*)`))?.[1] ?? "";
+  if (champ("trouvee") !== "true") return "Ne pas envoyer : cette facture n'est pas parmi les factures en retard lues.";
+  if (champ("echeance") >= jour) return "Ne pas envoyer : cette facture n'est pas encore échue.";
+  return `Bonjour,\n\nSauf erreur, la facture reste ouverte : ${champ("solde")} ${champ("devise")} sur ${champ("total")}, échue le ${champ("echeance")}.\n\nBelle journée`;
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
@@ -114,7 +128,9 @@ function anthropic(corps) {
     return json({ id: `msg_${n}`, type: "message", role: "assistant", model: corps.model, content: [{ type: "thinking", thinking: "", signature: `sig-${n}` }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 120, output_tokens: 30 } });
   }
 
-  if (sys.includes("Draft the user's reply")) {
+  if (sys.includes("You write short, clear messages") && relanceImpaye(textes(dernier.content))) {
+    texte = relanceImpaye(textes(dernier.content));
+  } else if (sys.includes("Draft the user's reply")) {
     // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
     const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";
     texte = `Bonjour ${de},\n\nMerci pour votre message, je vous réponds demain.\n\nBelle journée,\nCamille`;
@@ -364,13 +380,18 @@ function maison(corps) {
     const brut = new TextDecoder().decode(octets);
     if (brut.includes("VISION-503")) return json({ error: "indisponible" }, 503);
     contenu = brut.includes("VISION-VIDE") ? "   " : (brut.match(/VISION:([^\0]*)/)?.[1] ?? "Une image sans texte.").trim();
+  } else if (sys.includes("You write short, clear messages") && relanceImpaye(String(dernier.content))) {
+    contenu = relanceImpaye(String(dernier.content));
   } else if (sys.includes("You extract fields from the text you are given")) {
     // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
     // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
     // « EXTRAIT64: » (sous-lot W3) : la même réponse écrite en base64, qui traverse telle quelle un mail rendu en JSON.
+    // « EXTRAITURI: » (sous-lot W6) : la même réponse encodée pour une adresse, sans aucune longue suite de lettres et de
+    // chiffres que le relais prendrait pour un jeton (une réponse d'application traverse sa recherche de secrets).
     const b = String(dernier.content).match(/EXTRAIT64:([A-Za-z0-9+/=]+)/);
+    const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
-    contenu = b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : x ? x[1].trim() : "Je ne sais pas.";
+    contenu = b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.";
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
@@ -1637,11 +1658,13 @@ const OUTILS_W3 = {
   googleads: { version: "20261125_00", outils: [
     { slug: "GOOGLEADS_SEARCH_GAQL", name: "Search GAQL", description: "Run a search.", input_parameters: objetW3({ query: { type: "string" }, customer_id: { type: "string" } }, ["query"]), tags: ["readOnlyHint"] },
   ] },
-  stripe: { version: "20261208_00", outils: [
+  stripe: { version: "20261210_00", outils: [
     { slug: "STRIPE_RETRIEVE_BALANCE", name: "Retrieve balance", description: "Retrieve the current account balance.", input_parameters: objetW3({}), tags: ["readOnlyHint", "openWorldHint"] },
     { slug: "STRIPE_LIST_BALANCE_TRANSACTIONS", name: "List balance transactions", description: "List balance transactions.", input_parameters: objetW3({ limit: { type: "integer" }, type: { type: "string" }, created: { type: "object" } }), tags: ["balance_payouts_transfers", "readOnlyHint", "openWorldHint", "important"] },
     { slug: "STRIPE_LIST_INVOICES", name: "List invoices", description: "List invoices.", input_parameters: objetW3({ limit: { type: "integer" }, status: { type: "string" }, customer: { type: "string" } }), tags: ["openWorldHint", "readOnlyHint"] },
     { slug: "STRIPE_LIST_PAYMENT_INTENTS", name: "List payment intents", description: "List payment intents.", input_parameters: objetW3({ limit: { type: "integer" } }), tags: ["openWorldHint", "payments", "readOnlyHint"] },
+    // W6 : la réponse à un litige, relevée le 11.12.2026 (champs réduits aux utiles).
+    { slug: "STRIPE_UPDATE_DISPUTE", name: "Update dispute", description: "Tool to update a Stripe dispute by submitting evidence or updating metadata. Use when responding to payment disputes to provide documentation countering the dispute claim.", input_parameters: objetW3({ dispute: { type: "string" }, evidence: { type: "object", properties: { uncategorized_text: { type: "string" }, customer_name: { type: "string" } } }, submit: { type: "boolean" }, metadata: { type: "object" } }, ["dispute"]), tags: ["payments_and_payment_methods", "updateHint", "openWorldHint"] },
   ] },
   google_analytics: { version: "20261201_00", outils: [
     { slug: "GOOGLE_ANALYTICS_RUN_REPORT", name: "Run report", description: "Run a report on a property.", input_parameters: objetW3({ property: { type: "string" }, dateRanges: { type: "array" }, metrics: { type: "array" }, dimensions: { type: "array" } }, ["property"]), tags: ["important", "readOnlyHint", "idempotentHint", "openWorldHint", "Reporting"] },
@@ -1652,10 +1675,20 @@ const OUTILS_W3 = {
   ] },
   linear: { version: "20261208_00", outils: [
     { slug: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", description: "List issues.", input_parameters: objetW3({ first: { type: "integer" }, include_transitions: { type: "boolean" }, project_id: { type: "string" } }), tags: ["readOnlyHint", "openWorldHint"] },
+    // W6 : la description et les champs relevés le 11.12.2026 (w6-releve.md), réduits aux champs utiles.
+    { slug: "LINEAR_CREATE_LINEAR_ISSUE", name: "Create linear issue", description: "Creates an issue in a specified Linear team with a title and optional project, description, assignee, state, priority, cycle, due date, and other properties. Returns the created issue's ID and URL.", input_parameters: objetW3({ title: { type: "string" }, team_id: { type: "string" }, description: { type: "string" }, parent_id: { type: "string" }, project_id: { type: "string" }, assignee_id: { type: "string" } }, ["team_id", "title"]), tags: ["openWorldHint", "createHint"] },
+  ] },
+  // W6 : deux applications de plus, relevées le 11.12.2026.
+  slack: { version: "20261208_00", outils: [
+    { slug: "SLACK_SEARCH_MESSAGES", name: "Search messages", description: "Workspace-wide Slack message search with date ranges and filters. Use `query` modifiers (e.g., in:#channel, from:@user, before/after:YYYY-MM-DD), sorting (score/timestamp), and pagination.", input_parameters: objetW3({ query: { type: "string" }, count: { type: "integer" }, sort: { type: "string" }, sort_dir: { type: "string" }, page: { type: "integer" }, team_id: { type: "string" } }, ["query"]), tags: ["important", "openWorldHint", "readOnlyHint", "idempotentHint", "search"] },
+  ] },
+  notion: { version: "20261208_00", outils: [
+    { slug: "NOTION_CREATE_NOTION_PAGE", name: "Create Notion page", description: "Creates a new page in a Notion workspace under a specified parent page or database. Supports creating pages with markdown content using the native markdown parameter, or as an empty page that can be populated later.", input_parameters: objetW3({ parent_id: { type: "string" }, title: { type: "string" }, markdown: { type: "string" }, icon: { type: "string" }, cover: { type: "string" } }, ["parent_id", "title"]), tags: ["important", "openWorldHint", "createHint"] },
   ] },
   quickbooks: { version: "20261207_00", outils: [
     { slug: "QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT", name: "Profit and loss", description: "Get the profit and loss report.", input_parameters: objetW3({ date_macro: { type: "string", enum: ["Today", "This Month", "Last Month"] }, start_date: { type: "string" }, end_date: { type: "string" }, summarize_column_by: { type: "string", enum: ["Total", "Month", "Week"] } }), tags: ["important", "openWorldHint", "readOnlyHint", "Reports"] },
     { slug: "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT", name: "Aged receivables", description: "Get the aged receivables report.", input_parameters: objetW3({ date_macro: { type: "string" }, report_date: { type: "string" } }), tags: ["important", "openWorldHint", "readOnlyHint", "Reports"] },
+    { slug: "QUICKBOOKS_QUERY_INVOICES", name: "Query Invoices", description: "Query QuickBooks invoices with custom SQL-like filters or customer, transaction-date and payment-status filters, with pagination. A custom query replaces the convenience filters; the overdue status filter checks only for a positive balance, so add a due-date condition to identify overdue invoices.", input_parameters: objetW3({ query: { type: "string" }, status: { type: "string" }, start_date: { type: "string" }, end_date: { type: "string" }, customer_id: { type: "string" }, max_results: { type: "integer" }, start_position: { type: "integer" } }), tags: ["important", "readOnlyHint", "openWorldHint", "Sales"] },
     { slug: "QUICKBOOKS_CREATE_BILL", name: "Create bill", description: "Create a bill.", input_parameters: objetW3({ VendorRef: { type: "object" }, Line: { type: "array" }, TxnDate: { type: "string" }, DueDate: { type: "string" }, DocNumber: { type: "string" }, PrivateNote: { type: "string" } }, ["VendorRef", "Line"]), tags: ["createHint"] },
   ] },
 };
@@ -1671,6 +1704,10 @@ const w3Defaut = () => ({
   ticketPiege: false,
   // G1 : un nom de personne glissé parmi les canaux d'Analytics, à la place d'une valeur fixe.
   canalNomme: false,
+  // W6 : ce que l'extraction rend de la liste des factures en retard (après « EXTRAITURI: », encodé pour une adresse) ; ce
+  // que rend la recherche des messages d'hier.
+  extraitFactures: "",
+  messagesVeille: [{ channel: { name: "atelier" }, username: "camille", text: "La vitrine est livrée jeudi.", ts: "1765450000.000100" }],
 });
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
@@ -1708,6 +1745,17 @@ function reponseW3(outil, args) {
   }
   if (outil === "MAILCHIMP_LIST_CAMPAIGN_REPORTS") return { reports: [{ campaign_title: "Lettre de décembre", emails_sent: 840, opens: { open_rate: 0.41 }, clicks: { click_rate: 0.06 }, unsubscribed: 3 }], total_items: 1, ...INTERNE };
   if (outil === "LINEAR_LIST_LINEAR_ISSUES") return { issues: [{ identifier: "OPS-12", title: "Refaire la vitrine", state: { name: "In Progress" }, dueDate: "2026-12-15" }], ...INTERNE };
+  // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
+  if (outil === "QUICKBOOKS_QUERY_INVOICES")
+    return {
+      invoices: [
+        { Id: "130", DocNumber: "1042", CustomerRef: { value: "58", name: "Boulangerie Rive" }, TotalAmt: 900, Balance: 450, DueDate: "2026-11-30", CurrencyRef: { value: "CHF" }, PrivateNote: w3.extraitFactures ? `EXTRAITURI:${w3.extraitFactures}` : "" },
+        { Id: "131", DocNumber: "2077", CustomerRef: { value: "61", name: "Garage Nordique" }, TotalAmt: 7311, Balance: 7311, DueDate: "2026-10-15", CurrencyRef: { value: "CHF" }, CustomerMemo: { value: "Secret Garage Nordique" } },
+      ],
+      count: 2,
+      ...INTERNE,
+    };
+  if (outil === "SLACK_SEARCH_MESSAGES") return { ok: true, messages: { total: w3.messagesVeille.length, matches: w3.messagesVeille }, ...INTERNE };
   if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
