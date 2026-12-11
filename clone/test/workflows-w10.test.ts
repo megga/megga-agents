@@ -1,14 +1,15 @@
 // Les workflows des spécialistes, sous-lot W10 (choix de Julien du 11.12.2026) : le résumé d'une demande de fusion GitHub, le
 // résumé d'une page Notion, la rédaction d'un document. Le relais gagne la coupe fermée des réponses lues (COUPES_REPONSE,
 // commun/coupes.ts) : pour un seul outil, une valeur neuve faite des seuls chemins gardés, avant la recherche des secrets et la
-// borne, qui courent ensuite sans changement. Les applications sont celles du faux fournisseur (test/faux-modeles.js), sous les
+// borne, qui courent ensuite sans changement, la recherche des secrets aussi sur le texte lu (relecture du 11.12.2026). Une
+// réponse coupée vidée pour un secret fait échouer la lecture. Les applications sont celles du faux fournisseur (test/faux-modeles.js), sous les
 // noms et versions relevés le 08.12.2026 : aucun compte réel.
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse, lireCoupe, TEXTES_NOTION, type CoupeReponseDef } from "../commun/coupes";
-import { GESTES, GestesInvalides, lienAttendu, lienExigeDe, LIENS_EXIGES, lireGestes, nomTiers } from "../commun/gestes";
+import { COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse, lireCoupe, TEXTES_NOTION, texteLu, type CoupeReponseDef } from "../commun/coupes";
+import { clesRefuseesValides, GESTES, GestesInvalides, lienAttendu, lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGestes, nomTiers } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
@@ -26,6 +27,8 @@ const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELEC
 const enAttente = async (titulaire: string, id: string) => (await propositions(titulaire, id)).filter((x) => x.etat === "en_attente");
 const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
+/** Les lectures et actions d'un workflow écrites au journal : leur genre et leur résultat. */
+const episodes = (titulaire: string, id: string) => lignes(titulaire, "SELECT genre, resultat FROM episodes WHERE tache = ? ORDER BY id", id);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
 const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input has the wrong form or is not exactly what the user wrote: ask the user for the exact identifier" };
 /** Un lancement direct par le titulaire : chaque champ de l'entrée tapé exactement, le compte et le dépôt GitHub ensemble. */
@@ -107,8 +110,6 @@ const SHA = "6dcb09b5b57875f334f61aebed695e2e4193db5e";
 const UUID_PAGE = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
 /** La ligne de coupe de MEGGA, après les données (tiers.COUPE). */
 const COUPE = "the result above was cut, it is incomplete";
-/** Le texte remis à la place d'une réponse qui portait un secret (commun/secrets.ts, RETIRE). */
-const RETIRE = "[Message retiré : il contenait un secret.]";
 
 /** Une demande de fusion telle que GitHub la rend : ses empreintes, ses dépôts, ses adresses. */
 const demandeDeFusion = (x: Json = {}): Json => ({
@@ -132,6 +133,10 @@ const bloc = (type: string, contenu: Json, enfants = false): Json => ({
   has_children: enfants, archived: false, type, [type]: contenu,
 });
 const SIGNEE = "https://prod-files-secure.s3.us-west-2.amazonaws.com/4f1c/plan.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=3b7e9d2a5c8f1e4b6a0d9c3f7e2b5a8d1c4f7e0a3b6d9c2f5e8a1b4d7c0e3f6a9";
+/** Un morceau de texte riche mis en forme : Notion le rend à part, son texte sans marque. */
+const forme = (texte: string, annotations: Json) => ({ ...riche(texte), annotations });
+/** Un mot de passe écrit dans une page ou une description : chaque forme vide la réponse coupée. */
+const MOT_DE_PASSE = "Sonnenblume-8841";
 /** Les blocs d'une page telle que Notion la rend. */
 const page = (results: Json[], x: Json = {}): Json => ({ object: "list", results, next_cursor: null, has_more: false, type: "block", block: {}, request_id: "8c3a1f20-55e4-4d0b-a7c2-6b9e0f1d2a33", ...x });
 const coupee = (data: unknown, nom: string) => {
@@ -212,7 +217,8 @@ describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
     // Chacun des dix types garde son texte, et seulement le sien.
     for (const t of TEXTES_NOTION) {
       const autre = t === "paragraph" ? "quote" : "paragraph";
-      expect(coupee(page([bloc(t, { rich_text: [riche(t)], [autre]: { rich_text: [riche("caché")] } })]), "notion_blocs"), t).toEqual({ has_more: false, results: [{ type: t, has_children: false, [t]: { rich_text: [{ plain_text: t }] } }] });
+      // L'autre type à côté de celui du bloc, à la racine du bloc : seul « [type=…] » le laisse de côté.
+      expect(coupee(page([{ ...bloc(t, { rich_text: [riche(t)] }), [autre]: { rich_text: [riche("caché")] } }]), "notion_blocs"), t).toEqual({ has_more: false, results: [{ type: t, has_children: false, [t]: { rich_text: [{ plain_text: t }] } }] });
     }
     // La case cochée n'est gardée que pour une tâche.
     expect(coupee(page([bloc("paragraph", { rich_text: [], checked: true })]), "notion_blocs")).toEqual({ has_more: false, results: [{ type: "paragraph", has_children: false, paragraph: { rich_text: [] } }] });
@@ -284,8 +290,8 @@ describe("la coupe par le relais", () => {
   it("sans coupe, l'appel ne change pas : la demande de fusion entière, vidée pour ses empreintes ; coupée, elle passe la recherche des secrets et la borne", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais@exemple.fr", "github");
     expect(await relais(titulaire, PR(comptes.github))).toEqual({ texte: "", erreur: false, secret: true });
-    const r = await relais(titulaire, PR(comptes.github, { coupe: "github_pr" }));
-    expect(r.coupe).toBe("github_pr");
+    const r = await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" }));
+    expect(r.coupeReponse).toBe("github_pr");
     expect(r.secret).toBeUndefined();
     expect(r.tronque).toBeUndefined();
     expect(Object.keys(JSON.parse(r.texte)).sort()).toEqual([...COUPES_REPONSE.github_pr.chemins.map((c) => c.split(".")[0])].filter((c, i, l) => l.indexOf(c) === i).sort());
@@ -298,25 +304,56 @@ describe("la coupe par le relais", () => {
   it("une empreinte dans la description, un champ gardé : la réponse coupée est encore vidée, fermée", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-sha@exemple.fr", "github");
     await regler({ w3: { prCorps: `Reprend le commit ${SHA}.` } });
-    expect(await relais(titulaire, PR(comptes.github, { coupe: "github_pr" }))).toEqual({ texte: "", erreur: false, secret: true, coupe: "github_pr" });
+    expect(await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" }))).toEqual({ texte: "", erreur: false, secret: true, coupeReponse: "github_pr" });
+  });
+
+  it("un mot de passe que le texte lu fait voir : en morceaux d'une page, en deux blocs, en Markdown d'une description ; la réponse coupée est vidée", async () => {
+    const { titulaire, comptes } = await titulaireAvec("w10-relais-lu@exemple.fr", "github", "notion");
+    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION, coupeReponse: "notion_blocs" };
+    for (const pageBlocs of [
+      [bloc("paragraph", { rich_text: [forme("Passwort", { bold: true }), riche(` : ${MOT_DE_PASSE}`)] })],
+      [bloc("bulleted_list_item", { rich_text: [riche("Le "), forme("mot de passe", { code: true }), riche(` est ${MOT_DE_PASSE}`)] })],
+      [bloc("heading_3", { rich_text: [riche("Mot de passe")] }), bloc("paragraph", { rich_text: [riche(MOT_DE_PASSE)] })],
+    ]) {
+      await regler({ w3: { pageBlocs } });
+      expect(await relais(titulaire, d), JSON.stringify(pageBlocs).slice(0, 120)).toEqual({ texte: "", erreur: false, secret: true, coupeReponse: "notion_blocs" });
+    }
+    for (const prCorps of [`**Passwort**: ${MOT_DE_PASSE}`, `## Accès\n\n\`Mot de passe\` : ${MOT_DE_PASSE}`]) {
+      await regler({ w3: { prCorps } });
+      expect(await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" })), prCorps).toEqual({ texte: "", erreur: false, secret: true, coupeReponse: "github_pr" });
+    }
+    // Une page et une description ordinaires passent toujours : des morceaux mis en forme, un code postal en deux morceaux.
+    await regler({
+      w3: {
+        pageBlocs: [bloc("paragraph", { rich_text: [riche("La boutique "), forme("ouvre", { bold: true }), riche(" le 3 mars.")] }), bloc("paragraph", { rich_text: [riche("Code postal : "), riche("1204")] })],
+        prCorps: "## Ce qui change\n- **Paiement** : corrige la session sur `Safari 17`.\n- Ajoute `user_id` au journal.",
+      },
+    });
+    const page = await relais(titulaire, d);
+    expect(page).toMatchObject({ erreur: false, coupeReponse: "notion_blocs" });
+    expect(page.secret).toBeUndefined();
+    expect(page.texte).toContain('[{"plain_text":"Code postal : "},{"plain_text":"1204"}]');
+    const pr = await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" }));
+    expect(pr.secret).toBeUndefined();
+    expect(JSON.parse(pr.texte).body).toContain("**Paiement**");
   });
 
   it("la page : sans coupe, l'adresse signée d'une image vide la réponse entière ; coupée, le texte passe", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-page@exemple.fr", "notion");
     const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION };
     expect(await relais(titulaire, d)).toEqual({ texte: "", erreur: false, secret: true });
-    const r = await relais(titulaire, { ...d, coupe: "notion_blocs" });
-    expect(r).toMatchObject({ erreur: false, coupe: "notion_blocs" });
+    const r = await relais(titulaire, { ...d, coupeReponse: "notion_blocs" });
+    expect(r).toMatchObject({ erreur: false, coupeReponse: "notion_blocs" });
     expect(r.texte).toContain("La boutique ouvre le 3 mars, rue du Marché.");
     for (const x of ["X-Amz", "0b5e7c1a", "https://", "next_cursor"]) expect(r.texte, x).not.toContain(x);
   });
 
   it("une coupe inconnue, d'un autre outil ou qui n'est pas un nom : « demande invalide », rien ne part", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-refus@exemple.fr", "github");
-    for (const coupe of ["notion_blocs", "constructor", "__proto__", "inconnue", 12, null, { nom: "github_pr" }])
-      expect(await relais(titulaire, PR(comptes.github, { coupe })), JSON.stringify(coupe)).toEqual({ erreur: "demande invalide" });
+    for (const coupeReponse of ["notion_blocs", "constructor", "__proto__", "inconnue", 12, null, { nom: "github_pr" }])
+      expect(await relais(titulaire, PR(comptes.github, { coupeReponse })), JSON.stringify(coupeReponse)).toEqual({ erreur: "demande invalide" });
     // La coupe d'une demande de fusion, demandée pour un ticket : refusée aussi.
-    expect(await relais(titulaire, { ...PR(comptes.github, { coupe: "github_pr" }), outil: "GITHUB_GET_AN_ISSUE", arguments: { owner: "megga", repo: "site.web", issue_number: 12 } })).toEqual({
+    expect(await relais(titulaire, { ...PR(comptes.github, { coupeReponse: "github_pr" }), outil: "GITHUB_GET_AN_ISSUE", arguments: { owner: "megga", repo: "site.web", issue_number: 12 } })).toEqual({
       erreur: "demande invalide",
     });
     expect(await executions()).toEqual([]);
@@ -326,10 +363,35 @@ describe("la coupe par le relais", () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-forme@exemple.fr", "github");
     for (const prReponse of [[demandeDeFusion()], demandeDeFusion({ user: "lea-dev" }), {}, "ok"]) {
       await regler({ w3: { prReponse } });
-      expect(await relais(titulaire, PR(comptes.github, { coupe: "github_pr" })), JSON.stringify(prReponse).slice(0, 40)).toEqual({ erreur: "application : réponse hors de sa forme" });
+      expect(await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" })), JSON.stringify(prReponse).slice(0, 40)).toEqual({ erreur: "application : réponse hors de sa forme" });
     }
     await regler({ w3: { prReponse: null, echec: "Not Found" } });
-    expect(await relais(titulaire, PR(comptes.github, { coupe: "github_pr" }))).toEqual({ texte: "Not Found", erreur: true });
+    expect(await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" }))).toEqual({ texte: "Not Found", erreur: true });
+  });
+});
+
+describe("le texte lu d'une réponse coupée, et les marques d'emphase", () => {
+  it("le texte lu : les morceaux d'un texte riche collés, chacun sur sa ligne, à la suite ; puis chaque autre chaîne", () => {
+    expect(texteLu({ a: [{ plain_text: "Pass" }, { plain_text: "wort" }], b: "x", c: { d: [{ plain_text: "y" }], e: 3, f: true, g: null } })).toBe("Passwort\ny\nx");
+    // Une liste mêlée : chaque objet sans « plain_text » texte est lu comme le reste.
+    expect(texteLu({ l: [{ plain_text: "a" }, { plain_text: 1 }, "b", { plain_text: "c", lien: "z" }] })).toBe("ac\nb\nz");
+    const v = couperReponse(page([bloc("paragraph", { rich_text: [riche("Mot de "), forme("passe", { bold: true })] }), bloc("quote", { rich_text: [riche("Bonne"), riche(" journée")] })]), "notion_blocs");
+    expect(texteLu(v)).toBe("Mot de passe\nBonne journée\nparagraph\nquote");
+    expect(texteLu(couperReponse(demandeDeFusion({ body: "**Corrige** la session." }), "github_pr"))).toBe(
+      ["Corriger le paiement sur Safari", "**Corrige** la session.", "open", "lea-dev", "main", "correction-safari", "https://github.com/megga/site.web/pull/42"].join("\n"),
+    );
+  });
+
+  it("la recherche des secrets lit aussi le texte sans ses marques d'emphase ; un texte ordinaire en Markdown passe toujours", () => {
+    for (const t of [`**Passwort**: ${MOT_DE_PASSE}`, `**Mot de passe** : ${MOT_DE_PASSE}`, `\`Passwort\`: ${MOT_DE_PASSE}`, `_Mot de passe_ : ${MOT_DE_PASSE}`, "~~ancien~~ **code PIN** 4821"])
+      expect(contientSecret(t), t).toBe(true);
+    for (const t of [
+      "## Ce qui change\n- **Paiement** : corrige la session sur `Safari 17`.\n- Ajoute `user_id` et `created_at` au journal (_sans_ ~~cookie~~).",
+      "Le **mot de passe** est-il obligatoire ?",
+      "Lancer `npm test`, puis `npm run typecheck` sur `src/**/*.ts`.",
+      "Le champ `identifiant_de_la_facture` vaut `facture_2026_12`.",
+    ])
+      expect(contientSecret(t), t).toBe(false);
   });
 });
 
@@ -394,6 +456,22 @@ describe("la table de W10 : relue au chargement", () => {
     expect(lienExigeDe("developpement__lire_pr", "github", "GITHUB_GET_A_PULL_REQUEST")).toBe(L);
     expect(lienExigeDe("developpement__lire_pr", "github", "GITHUB_GET_AN_ISSUE")).toBeUndefined();
     expect(lienAttendu(L, { owner: "megga", repo: "site.web", pull_number: 42 })!.map((m) => m.texte).join("")).toBe("https://github.com/megga/site.web/pull/42");
+  });
+
+  it("une clé refusée hors des chemins de la racine que garde la coupe du geste, ou un lien exigé hors de ses clés exigées : le chargement échoue", () => {
+    const refus = (geste: string, application: string, outil: string, cles: string[]) => () => clesRefuseesValides(GESTES, { [geste]: { application, outil, cles } });
+    expect(refus("developpement__lire_pr", "github", "GITHUB_GET_A_PULL_REQUEST", ["body", "draft"])).not.toThrow();
+    expect(refus("documents_notes__lire_page", "notion", "NOTION_FETCH_BLOCK_CONTENTS", ["has_more"])).not.toThrow();
+    // Ôtée par la coupe, ou gardée seulement en partie (« user.login », « results[].type ») : l'interprète ne la verrait jamais.
+    for (const cles of [["merge_commit_sha"], ["user"], ["body", "head"], ["pull_request"]])
+      expect(refus("developpement__lire_pr", "github", "GITHUB_GET_A_PULL_REQUEST", cles), cles.join()).toThrow(GestesInvalides);
+    for (const cles of [["results"], ["object"], ["next_cursor"]]) expect(refus("documents_notes__lire_page", "notion", "NOTION_FETCH_BLOCK_CONTENTS", cles), cles.join()).toThrow(GestesInvalides);
+    // Le lien exigé : sa clé est une des clés que la coupe exige, sinon une réponse sans elle passerait la coupe.
+    const L = LIENS_EXIGES.developpement__lire_pr;
+    expect(() => liensExigesValides(GESTES, { developpement__lire_pr: L })).not.toThrow();
+    for (const cle of ["title", "body", "url", "merge_commit_sha"]) expect(() => liensExigesValides(GESTES, { developpement__lire_pr: { ...L, cle } }), cle).toThrow(GestesInvalides);
+    // Un geste sans coupe garde la règle de W9 : sa clé refusée n'a pas à être gardée par une coupe.
+    expect(() => clesRefuseesValides(GESTES, { developpement__lire_ticket: { application: "github", outil: "GITHUB_GET_AN_ISSUE", cles: ["pull_request"] } })).not.toThrow();
   });
 });
 
@@ -462,9 +540,23 @@ describe("le résumé d'une demande de fusion", () => {
     }
   });
 
-  it("une empreinte écrite dans la description : la réponse coupée est vidée, la lecture échoue, rien n'est rédigé", async () => {
-    await regler({ w3: { prCorps: `Annule le commit ${SHA}.` } });
+  it("une empreinte ou un mot de passe en Markdown dans la description : la réponse coupée est vidée, la lecture échoue, écrite « echec » ; rien n'est rédigé", async () => {
     const { titulaire } = await titulaireAvec("w10-pr-sha@exemple.fr", "github");
+    for (const prCorps of [`Annule le commit ${SHA}.`, `**Mot de passe** : ${MOT_DE_PASSE}`]) {
+      await viderJournaux();
+      await regler({ w3: { prCorps } });
+      const r = await lancer(titulaire, ID, ENTREE);
+      expect(r, prCorps).toMatchObject({ etat: "echec" });
+      expect(await episodes(titulaire, r.id)).toEqual([{ genre: "lire", resultat: "echec" }]);
+      expect(await appelsModeles()).toEqual([]);
+    }
+    expect(await compteur(titulaire, "tiers_coupes_secrets")).toBe(2);
+    expect(await compteur(titulaire, "workflows_echecs_reponse_refusee")).toBe(0);
+  });
+
+  it("une description longue, coupée par la borne : la lecture échoue, fermée ; rien n'est rédigé", async () => {
+    await regler({ w3: { prCorps: "Corrige la session de paiement sur Safari, étape par étape. ".repeat(400) } });
+    const { titulaire } = await titulaireAvec("w10-pr-longue@exemple.fr", "github");
     const r = await lancer(titulaire, ID, ENTREE);
     expect(r).toMatchObject({ etat: "echec" });
     expect(await compteur(titulaire, "workflows_echecs_reponse_refusee")).toBe(1);
@@ -477,6 +569,9 @@ describe("le résumé d'une demande de fusion", () => {
     const r = await lancer(titulaire, ID, ENTREE);
     expect(r).toMatchObject({ etat: "echec" });
     expect(await compteur(titulaire, "tiers_coupes_refusees")).toBe(1);
+    // Ses arguments sont partis : écrite « echec » au journal, comme un refus de son serveur.
+    expect(await episodes(titulaire, r.id)).toEqual([{ genre: "lire", resultat: "echec" }]);
+    expect(await compteur(titulaire, "tiers_echecs")).toBe(1);
     expect(await appelsModeles()).toEqual([]);
   });
 });
@@ -496,13 +591,30 @@ describe("la coupe gardée par l'instance", () => {
     const e = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       // Le relais d'avant W10 : il ignore la coupe demandée.
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupe: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       return appeler(vm, nom, { owner: "megga", repo: "site.web", pull_number: 42 }, undefined, "github_pr").then(() => "", (x: Error) => x.message);
     });
     expect(e).toBe("application : réponse non coupée");
     expect(await compteur(titulaire, "tiers_coupes_absentes")).toBe(1);
     expect((await executions()).map((x) => x.outil)).toEqual(["GITHUB_GET_A_PULL_REQUEST"]);
+  });
+
+  it("dans un workflow, une réponse non coupée : la lecture échoue, écrite « echec » au journal, ses arguments partis ; rien n'est rédigé", async () => {
+    const { titulaire } = await titulaireAvec("w10-instance-journal@exemple.fr", "github");
+    const entree = { proprietaire: "megga", depot: "site.web", numero: "42", sujet: "Résumé de la demande 42" };
+    const r = (await dans(titulaire, async (m) => {
+      const v = m as unknown as VraiMagasin;
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
+      const cles = Object.keys(entree);
+      return workflows.lancer(vm, copie("resume-pr"), entree, { parLeTitulaire: true, tapes: cles, exacts: cles, paires: ["megga/site.web"] });
+    })) as Json;
+    expect(r).toMatchObject({ etat: "echec" });
+    expect(await compteur(titulaire, "tiers_coupes_absentes")).toBe(1);
+    expect(await episodes(titulaire, r.id)).toEqual([{ genre: "lire", resultat: "echec" }]);
+    expect((await executions()).map((x) => x.outil)).toEqual(["GITHUB_GET_A_PULL_REQUEST"]);
+    expect(await appelsModeles()).toEqual([]);
   });
 });
 
@@ -565,13 +677,22 @@ describe("le résumé d'une page", () => {
     expect(await executions()).toEqual([]);
   });
 
-  it("un texte de page qui porte un jeton : la réponse coupée est vidée ; le résumé ne lit que le texte de retrait", async () => {
+  it("un texte de page qui porte un jeton ou un mot de passe en morceaux : la réponse coupée est vidée, la lecture échoue, écrite « echec » ; rien n'est rédigé", async () => {
     const { titulaire } = await titulaireAvec("w10-page-secret@exemple.fr", "notion");
-    await regler({ w3: { pageBlocs: [bloc("paragraph", { rich_text: [riche(`Clé : ${SHA}`)] })] } });
-    expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "en_pause" });
-    const redaction = await redigee();
-    expect(redaction).toContain(RETIRE);
-    expect(redaction).not.toContain(SHA);
+    const pages = [
+      [bloc("paragraph", { rich_text: [riche(`Clé : ${SHA}`)] })],
+      [bloc("callout", { rich_text: [forme("Passwort", { bold: true }), riche(` : ${MOT_DE_PASSE}`)] })],
+      [bloc("paragraph", { rich_text: [riche("Mot de passe")] }), bloc("paragraph", { rich_text: [riche(MOT_DE_PASSE)] })],
+    ];
+    for (const pageBlocs of pages) {
+      await viderJournaux();
+      await regler({ w3: { pageBlocs } });
+      const r = await lancer(titulaire, ID, ENTREE);
+      expect(r, JSON.stringify(pageBlocs).slice(0, 120)).toMatchObject({ etat: "echec" });
+      expect(await episodes(titulaire, r.id)).toEqual([{ genre: "lire", resultat: "echec" }]);
+      expect(await appelsModeles()).toEqual([]);
+    }
+    expect(await compteur(titulaire, "tiers_coupes_secrets")).toBe(pages.length);
   });
 });
 
@@ -659,10 +780,11 @@ describe("les workflows de W10 : relus au chargement", () => {
     expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet"]);
     expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["page", "sujet"]);
     expect(Object.keys(partage("rediger-document").workflow.inputSchema.properties)).toEqual(["sujet", "elements", "page", "titre"]);
-    // Les consignes disent ce que la rédaction ne voit pas, et la coupe de MEGGA.
+    // Les consignes disent ce que la rédaction ne voit pas ; seule celle de la page parle de la coupe de MEGGA : une demande de
+    // fusion coupée par la borne échoue toujours avant (refuserCles).
     const pr = JSON.stringify(partage("resume-pr").workflow);
     expect(pr).toContain("Say that you see neither its code nor its files.");
-    expect(pr).toContain("If a note from MEGGA after the data says it was cut, say that only part of the pull request was read.");
+    expect(pr).not.toContain("note from MEGGA");
     const pg = JSON.stringify(partage("resume-page").workflow);
     expect(pg).toContain("no images or files, and not what is inside a block that has blocks of its own (has_children is true)");
     expect(pg).toContain("If has_more is true, say that the rest of the page was not read.");

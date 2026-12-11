@@ -152,5 +152,5 @@ export interface ReponseTiers {
   tronque?: boolean;
   secret?: boolean;
   /** La coupe fermée que le relais a faite sur la réponse (W10, commun/coupes.ts) : l'instance la compare à celle demandée. */
-  coupe?: string;
+  coupeReponse?: string;
 }

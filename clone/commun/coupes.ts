@@ -8,10 +8,11 @@
 // des adresses signées dont la signature dépasse 40 signes. Sans coupe, la réponse entière est vidée (relais/src/borne.ts).
 //
 // Le relais applique la coupe à la réponse réussie de l'outil, avant la recherche des secrets et la borne (appelerComposio) :
-// il construit une valeur neuve avec les seuls chemins listés, rien d'autre n'est copié. La recherche des secrets et la borne
-// courent ensuite sur ce qui reste, sans changement : un champ gardé qui porte un jeton vide toujours la réponse entière (échec
-// fermé, assumé). Une réponse qui n'a pas la forme attendue fait échouer l'appel, jamais passer la réponse entière. Une
-// réponse en erreur (« successful » faux) n'est pas coupée : elle reste traitée comme avant W10.
+// il construit une valeur neuve avec les seuls chemins listés, rien d'autre n'est copié. La recherche des secrets court
+// ensuite sur ce qui reste, deux fois : sur le texte lu (texteLu, relecture du 11.12.2026), puis, avec la borne, sur la
+// réponse coupée en JSON, sans changement. Un champ gardé qui porte un jeton vide toujours la réponse entière (échec fermé,
+// assumé). Une réponse qui n'a pas la forme attendue fait échouer l'appel, jamais passer la réponse entière. Une réponse en
+// erreur (« successful » faux) n'est pas coupée : elle reste traitée comme avant W10.
 //
 // La coupe ne joue que quand l'instance la demande, pour la lecture d'un workflow dont la correspondance la nomme
 // (src/titulaire/workflows.ts, pont), et seulement pour l'outil qu'elle vise : le relais refuse toute autre demande. Aucun
@@ -238,4 +239,33 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
   }
   const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
   return d.exiges.every((k) => Object.hasOwn(v, k) && v[k] !== null) ? v : null;
+}
+
+/**
+ * Le texte d'une réponse coupée tel que le modèle le lit (W10, relecture du 11.12.2026), pour la recherche des secrets. D'abord
+ * les textes riches, à la suite comme sur la page, chacun sur sa ligne : les « plain_text » des objets d'une même liste joints
+ * sans séparateur (un texte riche est découpé en morceaux dès qu'une mise en forme change : « Passwort » en gras, puis
+ * « : Sonnenblume-8841 », se lisent collés ; un libellé dans un bloc et sa valeur dans le suivant, l'un sous l'autre). Puis
+ * chaque autre chaîne sur sa ligne. Les clés, les nombres et les booléens n'y sont pas : la réponse en JSON est cherchée aussi,
+ * par la borne.
+ */
+export function texteLu(v: unknown): string {
+  const riches: string[] = [];
+  const autres: string[] = [];
+  const lire = (x: unknown): void => {
+    if (typeof x === "string") autres.push(x);
+    else if (Array.isArray(x)) {
+      const morceaux: string[] = [];
+      for (const e of x) {
+        if (!objet(e) || typeof e.plain_text !== "string") lire(e);
+        else {
+          morceaux.push(e.plain_text);
+          for (const [k, w] of Object.entries(e)) if (k !== "plain_text") lire(w);
+        }
+      }
+      if (morceaux.length) riches.push(morceaux.join(""));
+    } else if (objet(x)) for (const w of Object.values(x)) lire(w);
+  };
+  lire(v);
+  return [...riches, ...autres].join("\n");
 }

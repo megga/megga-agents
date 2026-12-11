@@ -1,7 +1,9 @@
 // La borne des réponses d'outils tiers (W5, seconde relecture, choix de Julien du 08.12.2026) : commune aux trois voies du relais
-// (serveur MCP, fournisseur de connexions, application à clé). Les secrets sont cherchés sur la réponse entière, avant toute
-// coupe : un secret à cheval sur la borne ne passe pas à moitié. La coupe se dit par un drapeau à part (`tronque`), jamais dans
-// le texte, que les données pourraient contrefaire.
+// (serveur MCP, fournisseur de connexions, application à clé). Les secrets sont cherchés sur tout le texte reçu, avant toute
+// coupe à la borne : un secret à cheval sur elle ne passe pas à moitié. Ce texte est la réponse entière ; ou, quand une lecture
+// de workflow demande une coupe fermée (W10, commun/coupes.ts), la réponse coupée, dont le texte lu a déjà été cherché
+// (relais/src/composio.ts). La coupe à la borne se dit par un drapeau à part (`tronque`), jamais dans le texte, que les
+// données pourraient contrefaire.
 
 import type { ReponseTiers } from "../../commun/tiers";
 import { contientSecret } from "../../commun/secrets";

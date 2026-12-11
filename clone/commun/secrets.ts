@@ -141,10 +141,24 @@ export const REPONSE_RETIRE: Record<string, string> = {
   en: "I never keep a secret: your message was removed.",
 };
 
-/** Un message contient-il un secret ? */
+/**
+ * Les marques d'emphase du Markdown (gras, italique, barré, code en ligne) : « **Mot de passe** : … » ou « `Passwort`: … »
+ * séparent le libellé de sa valeur sans rien changer au sens (W10, relecture du 11.12.2026).
+ */
+const EMPHASE = /[*_~`]/g;
+
+/**
+ * Un message contient-il un secret ? Lu tel quel, puis sans ses marques d'emphase (EMPHASE) : la seconde lecture ne fait
+ * qu'ajouter des secrets trouvés, jamais en retirer.
+ */
 export function contientSecret(brut: string): boolean {
+  const t = brut.normalize("NFC");
+  return secretDans(t) || secretDans(t.replace(EMPHASE, ""));
+}
+
+function secretDans(nfc: string): boolean {
   // L'apostrophe des claviers Apple (’) vaut l'autre.
-  const t = brut.normalize("NFC").replace(/[’‘`]/g, "'");
+  const t = nfc.replace(/[’‘`]/g, "'");
   return motSuiviDeValeur(t) || trouveCle(t) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
 }
 

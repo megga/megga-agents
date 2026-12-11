@@ -1157,20 +1157,31 @@ export function coupesValides(gestes: ReadonlyMap<string, Geste>, coupes: Readon
 }
 coupesValides(GESTES, COUPES_DITES);
 
-/** Chaque clé refusée (W9, CLES_REFUSEES) vise l'outil d'un geste « lire » de la table, et c'est un nom : sinon le clone ne démarre pas. */
+/** La coupe fermée (W10) que nomme une correspondance, ou rien. */
+const coupeDeLaCorrespondance = (c: Correspondance): CoupeReponseDef | undefined =>
+  c.coupe !== undefined && Object.hasOwn(COUPES_REPONSE, c.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe] : undefined;
+
+/**
+ * Chaque clé refusée (W9, CLES_REFUSEES) vise l'outil d'un geste « lire » de la table, et c'est un nom ; quand la
+ * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), un chemin de la racine que la coupe garde, sinon
+ * elle l'ôterait avant que l'interprète ne la cherche : sinon le clone ne démarre pas.
+ */
 export function clesRefuseesValides(gestes: ReadonlyMap<string, Geste>, refus: Readonly<Record<string, ClesRefuseesDef>>): void {
   for (const [n, d] of Object.entries(refus)) {
     const g = gestes.get(n);
     const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
-    if (!c || c.outil !== d.outil || !d.cles.length || !d.cles.every((k) => SEGMENT.test(k) && !INTERDITS.has(k))) throw new GestesInvalides(`clés refusées « ${n} » : invalides`);
+    const coupe = c && coupeDeLaCorrespondance(c);
+    if (!c || c.outil !== d.outil || !d.cles.length || !d.cles.every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) || (c.coupe !== undefined && !(coupe && d.cles.every((k) => coupe.chemins.includes(k)))))
+      throw new GestesInvalides(`clés refusées « ${n} » : invalides`);
   }
 }
 clesRefuseesValides(GESTES, CLES_REFUSEES);
 
 /**
- * Chaque lien exigé (W9, LIENS_EXIGES) vise l'outil d'un geste « lire » de la table ; sa clé est un nom ; son gabarit commence
- * par « https:// » et chacun de ses chemins, un au moins, est celui d'un champ du geste à forme fermée chez l'outil (un entier,
- * un compte ou un dépôt GitHub) ; ses chemins sans casse en sont : sinon le clone ne démarre pas.
+ * Chaque lien exigé (W9, LIENS_EXIGES) vise l'outil d'un geste « lire » de la table ; sa clé est un nom, et, quand la
+ * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), une des clés que la coupe exige ; son gabarit
+ * commence par « https:// » et chacun de ses chemins, un au moins, est celui d'un champ du geste à forme fermée chez l'outil
+ * (un entier, un compte ou un dépôt GitHub) ; ses chemins sans casse en sont : sinon le clone ne démarre pas.
  */
 export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Readonly<Record<string, LienExigeDef>>): void {
   for (const [n, d] of Object.entries(liens)) {
@@ -1179,8 +1190,10 @@ export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Re
     const morceaux = morceauxDuGabarit(typeof d.gabarit === "string" ? d.gabarit : "");
     const chemins = morceaux.flatMap((m) => (m.chemin !== undefined ? [m.chemin] : []));
     const fermes = c ? [...(c.entiers ?? []), ...(c.proprietaires_github ?? []), ...(c.depots_github ?? [])] : [];
+    const coupe = c && coupeDeLaCorrespondance(c);
     const ok =
-      !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && d.gabarit.startsWith("https://") && chemins.length > 0 &&
+      !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && (c.coupe === undefined || (!!coupe && coupe.exiges.includes(d.cle))) &&
+      d.gabarit.startsWith("https://") && chemins.length > 0 &&
       morceaux.every((m) => m.chemin !== undefined || !/[{}]/.test(m.texte!)) &&
       chemins.every((ch) => fermes.includes(ch) && Object.values(c.champs).includes(ch)) && d.sansCasse.every((ch) => chemins.includes(ch));
     if (!ok) throw new GestesInvalides(`lien exigé « ${n} » : invalide`);

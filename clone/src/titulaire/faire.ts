@@ -19,12 +19,12 @@ import { oublierPersonne, oublierPreference } from "./apprendre";
 /**
  * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
  * jointes (sous-lot W4) ne part qu'ainsi, ses pièces relues pour cet agent ; jamais d'office. `voirBrut` (W9) : pour un outil
- * tiers, le texte reçu avant son nettoyage (tiers.appeler). `coupe` (W10) : pour la lecture d'un workflow, la coupe fermée de
- * sa réponse, faite par le relais (tiers.appeler).
+ * tiers, le texte reçu avant son nettoyage (tiers.appeler). `coupeReponse` (W10) : pour la lecture d'un workflow, la coupe
+ * fermée de sa réponse, faite par le relais (tiers.appeler).
  */
-export async function faire(m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }, voirBrut?: (brut: string) => void, coupe?: string): Promise<string> {
+export async function faire(m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }, voirBrut?: (brut: string) => void, coupeReponse?: string): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
-  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupe);
+  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupeReponse);
   // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
   if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60));
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement

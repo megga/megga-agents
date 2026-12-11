@@ -16,7 +16,7 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
@@ -778,7 +778,7 @@ export async function executerOutil(
   lectureSure?: readonly string[],
   liensDonnes?: readonly string[],
   filtrer?: (contenu: string, brut: string | undefined) => string,
-  coupe?: string,
+  coupeReponse?: string,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -816,9 +816,10 @@ export async function executerOutil(
           action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
         };
   // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence. Un
-  // appel tiers refusé par son serveur aussi (« echec ») : ses arguments sont partis au dehors.
+  // appel tiers refusé par son serveur aussi (« echec ») : ses arguments sont partis au dehors ; comme une lecture dont le
+  // clone refuse la réponse coupée (W10, ReponseRefusee).
   const incertaine = async (x: unknown, genre: string, resume: string) => {
-    const resultat = x instanceof RefusTiers ? "echec" : (x as Error).message?.startsWith("incertain") ? "incertain" : null;
+    const resultat = x instanceof RefusTiers || x instanceof ReponseRefusee ? "echec" : (x as Error).message?.startsWith("incertain") ? "incertain" : null;
     if (!resultat) return;
     m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, resultat, Date.now());
     m.compter(resultat === "echec" ? "tiers_echecs" : "actions_incertaines");
@@ -976,11 +977,11 @@ export async function executerOutil(
     if (stop?.()) return arreteIci(a.nom);
     let contenu: string;
     // Le texte reçu, avant son nettoyage (W9) : seulement pour la réécriture de l'interprète. La coupe fermée de la réponse
-    // (W10, `coupe`), posée par l'interprète d'un workflow d'après la table des gestes : seulement pour cette lecture faite
-    // seule ; une lecture proposée part après le « oui » sans elle.
+    // (W10, `coupeReponse`), posée par l'interprète d'un workflow d'après la table des gestes : seulement pour cette lecture
+    // faite seule ; une lecture proposée part après le « oui » sans elle.
     let brut: string | undefined;
     try {
-      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupe);
+      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
     } catch (x) {
