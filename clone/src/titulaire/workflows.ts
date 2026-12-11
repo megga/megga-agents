@@ -1334,6 +1334,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   const chemins: string[] = [];
   const liensDonnes: string[] = [];
   const commentaire = commentaireDe(nomGeste, retenue.application, c.outil);
+  let corps: string | undefined;
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
     envoyes.push(de);
@@ -1364,16 +1365,20 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
       if (f === "uuids") v = uuidAvecTirets(v);
       if (f === "proprietes_search_console") liensDonnes.push(vers);
     }
-    // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, puis refusé avant toute
-    // proposition s'il porte la commande d'un robot, ou une référence GitHub ou une mention que le texte du titulaire ne porte pas.
-    if (commentaire?.champ === de && typeof v === "string") {
-      const propre = sansInvisibles(v);
-      const refus = commentaireRefuse(propre, etat.entreeEffacee ? undefined : etat.entree[commentaire.mentions]);
-      v = propre;
-      if (refus) throw new Echec({ commande: "commentaire avec une commande", reference: "commentaire avec une référence", mention: "commentaire avec une mention" }[refus], `commentaire_${refus}`);
-    }
+    // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, contrôlé après la boucle.
+    if (commentaire?.champ === de && typeof v === "string") v = corps = sansInvisibles(v);
     poser(vers, v);
     chemins.push(vers);
+  }
+  // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :
+  // refusé avant toute proposition s'il porte la commande d'un robot, une mention, une référence ou un lien GitHub, sauf un
+  // jeton que le titulaire a tapé tel quel dans son texte (seulement si ce champ est de Etat.tapes) ou le ticket commenté.
+  if (commentaire && corps !== undefined) {
+    const [compte, depot, numero] = [args[commentaire.compte], args[commentaire.depot], args[commentaire.numero]];
+    const ticket = typeof compte === "string" && typeof depot === "string" && typeof numero === "number" ? { compte, depot, numero } : undefined;
+    const tape = !etat.entreeEffacee && !!etat.tapes?.includes(commentaire.mentions);
+    const refus = commentaireRefuse(corps, tape ? etat.entree[commentaire.mentions] : undefined, ticket);
+    if (refus) throw new Echec({ commande: "commentaire avec une commande", reference: "commentaire avec une référence", mention: "commentaire avec une mention" }[refus], `commentaire_${refus}`);
   }
   // Le compte et le dépôt GitHub (W9) : chacun tapé exactement, et leur paire « compte/dépôt » écrite telle quelle dans la
   // demande (Etat.paires, lanceur) ; un seul des deux, ou une paire que la demande ne porte pas, fait échouer l'étape.

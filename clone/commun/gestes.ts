@@ -504,15 +504,17 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
 /**
  * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
  * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
- * caractères invisibles en sont d'abord retirés (sansInvisibles) ; puis il est refusé, et l'étape échoue sans rien proposer,
- * s'il porte une commande que lisent des robots d'intégration (une ligne qui commence par « / », ou une ligne « bors » suivie
- * d'une de ses commandes), une référence GitHub (« compte/dépôt#12 », « compte/dépôt@sha », « GH-12 », « #12 ») ou une
- * mention (« @nom », « @org/équipe ») que le texte du titulaire (`mentions`, un champ de l'entrée du workflow) ne porte pas
- * lui-même. Le contrôle lit le commentaire en NFKC, ses entités HTML décodées (texteControle).
+ * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de deux façons (lecturesControle) et refusé,
+ * l'étape en échec sans rien proposer, dès qu'une des deux lectures l'est (commentaireRefuse). Un contrôle fermé : tout signe
+ * que GitHub pourrait lire comme une commande, une mention ou une référence est refusé, sauf ce que le titulaire a tapé à
+ * l'identique (`mentions`, un champ de l'entrée du workflow, seulement s'il est de Etat.tapes) et le ticket commenté lui-même
+ * (`numero`, `compte`, `depot` : les chemins de l'outil qui le désignent). Un refus à tort vaut mieux qu'un contournement.
  */
-export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string }>;
+export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string; numero: string; compte: string; depot: string }>;
 export const COMMENTAIRES_CONTROLES = Object.freeze({
-  developpement__commenter_ticket: Object.freeze({ application: "github", outil: "GITHUB_CREATE_AN_ISSUE_COMMENT", champ: "corps", mentions: "message" }),
+  developpement__commenter_ticket: Object.freeze({
+    application: "github", outil: "GITHUB_CREATE_AN_ISSUE_COMMENT", champ: "corps", mentions: "message", numero: "issue_number", compte: "owner", depot: "repo",
+  }),
 }) satisfies Readonly<Record<string, CommentaireDef>>;
 /** Le contrôle du commentaire d'un geste, pour son application et son outil seulement. */
 export const commentaireDe = (geste: string, application: string, outil: string): CommentaireDef | undefined => {
@@ -523,7 +525,7 @@ export const commentaireDe = (geste: string, application: string, outil: string)
  * Les caractères invisibles : les formats (\p{Cf}, dont les marques de sens d'écriture, les joints et les étiquettes), les
  * sélecteurs de variante (U+FE00 à U+FE0F, U+E0100 à U+E01EF) et ceux du mongol (U+180B à U+180F).
  */
-const INVISIBLES = /[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u180B-\u180F]/gu;
+const INVISIBLES = /[\p{Cf}︀-️\u{E0100}-\u{E01EF}᠋-᠏]/gu;
 export const sansInvisibles = (t: string): string => t.replace(INVISIBLES, "");
 /** Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). */
 const COMMANDE_BARRE = /^\s*\//mu;
@@ -531,12 +533,12 @@ const COMMANDE_BARRE = /^\s*\//mu;
 const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
 /**
  * Les entités HTML qui écriraient un signe dans le commentaire rendu (W9, relecture du 11.12.2026) : numériques, décimales ou
- * hexadécimales, et nommées, « &commat; » (@), « &num; » (#) et « &sol; » (/), chacune avec son point-virgule, comme le
- * rendu les lit ; sans casse. Sans point-virgule, l'entité reste écrite telle quelle, et son « #12 » se lit comme une
- * référence. Un point de code hors d'Unicode reste écrit tel quel.
+ * hexadécimales, et nommées, « &commat; » (@), « &num; » (#), « &sol; » (/) et « &period; » (le point de « github.com »),
+ * chacune avec son point-virgule, comme le rendu les lit ; sans casse. Sans point-virgule, l'entité reste écrite telle quelle,
+ * et son « #12 » se lit comme une référence. Un point de code hors d'Unicode reste écrit tel quel.
  */
-const ENTITES = /&#(?:x([0-9a-f]{1,6})|(\d{1,7}));|&(commat|num|sol);/giu;
-const NOMMEES: Readonly<Record<string, string>> = Object.freeze({ commat: "@", num: "#", sol: "/" });
+const ENTITES = /&#(?:x([0-9a-f]{1,6})|(\d{1,7}));|&(commat|num|sol|period);/giu;
+const NOMMEES: Readonly<Record<string, string>> = Object.freeze({ commat: "@", num: "#", sol: "/", period: "." });
 const sansEntites = (t: string): string =>
   t.replace(ENTITES, (x, hex: string | undefined, dec: string | undefined, nom: string | undefined) => {
     if (nom !== undefined) return NOMMEES[nom.toLowerCase()];
@@ -544,41 +546,74 @@ const sansEntites = (t: string): string =>
     return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : x;
   });
 /**
- * Le texte que lit le contrôle d'un commentaire (W9) : en NFKC (« ＠ » devient « @ »), ses entités décodées une fois, comme
- * au rendu, puis de nouveau en NFKC (« &#xFF20; »), sans invisibles. Le commentaire proposé, lui, n'est pas réécrit.
+ * La seconde lecture d'un commentaire (W9) : en NFKC (« ＠ » devient « @ »), ses entités décodées une fois, comme au rendu,
+ * puis de nouveau en NFKC (« &#xFF20; »), sans invisibles. Le commentaire proposé, lui, n'est pas réécrit.
  */
 export const texteControle = (t: string): string => sansInvisibles(sansEntites(t.normalize("NFKC")).normalize("NFKC"));
 /**
- * Une mention GitHub : « @nom » ou « @org/équipe ». Comptée dès que « @ » n'est pas collé à une lettre ou un chiffre ASCII
- * (« é@nom », « _@nom », « `x`@nom ») ; collé à l'un d'eux, comptée aussi, sauf quand le nom continue en domaine
- * (« lea.dev@exemple.fr », une adresse e-mail) : « a.b@nom » est une mention.
+ * Les deux lectures d'un texte (W9, correction de Julien du 11.12.2026) : ses entités décodées sans NFKC (« ™@x » reste
+ * « ™@x », là où NFKC écrit « TM@x »), puis texteControle ; sans invisibles l'une et l'autre.
  */
-const MENTION = /(?<![A-Za-z0-9])@[A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9_-]+)?|(?<=[A-Za-z0-9])@[A-Za-z0-9][A-Za-z0-9-]*(?![A-Za-z0-9-]*\.[A-Za-z0-9])(?:\/[A-Za-z0-9_-]+)?/g;
-const mentionsDe = (t: string): Set<string> => new Set([...t.matchAll(MENTION)].map(([x]) => x.toLowerCase()));
+export const lecturesControle = (t: string): readonly [string, string] => [sansInvisibles(sansEntites(t)), texteControle(t)];
 /**
- * Les références GitHub qu'un commentaire relierait (W9, relecture du 11.12.2026) : « compte/dépôt#12 », « compte/dépôt@sha »
- * (7 à 40 signes hexadécimaux), « GH-12 », « #12 » isolé. Chacune rendue sous une forme comparable, sans casse sauf le numéro.
+ * Les signes que le contrôle refuse dans un jeton : « @ » ou « # » suivi d'une lettre ou d'un chiffre ASCII, quel que soit le
+ * signe d'avant (une adresse e-mail comprise) ; « GH- » suivi d'un chiffre, sans casse ; un nom github.com ou d'un de ses
+ * sous-domaines, son point écrit aussi « %2e », « 。 », « ． » ou « ｡ », lu aussi les « %xx » décodés.
  */
-const REFERENCES = [
-  /(?<![A-Za-z0-9_.-])[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+#\d+/g,
-  /(?<![A-Za-z0-9_.-])[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+@[0-9A-Fa-f]{7,40}(?![0-9A-Za-z])/g,
-  /(?<![A-Za-z0-9_])GH-\d+/gi,
-  /(?<![A-Za-z0-9_])#\d+/g,
-] as const;
-const referencesDe = (t: string): Set<string> => new Set(REFERENCES.flatMap((r) => [...t.matchAll(r)].map(([x]) => x.toLowerCase())));
+const AROBASE = /@[A-Za-z0-9]/u;
+const DIESE = /#[A-Za-z0-9]/gu;
+const GH = /GH-[0-9]/iu;
+const GITHUB = /(?<![A-Za-z0-9-])github(?:\.|%2e|\u3002|\uFF0E|\uFF61)com(?![A-Za-z0-9])/iu;
+const sansPourcents = (t: string): string => t.replace(/%([0-9a-f]{2})/giu, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+const lienGithub = (j: string): boolean => GITHUB.test(j) || GITHUB.test(sansPourcents(j));
+/** « compte/dépôt » collé devant un signe, aux formes de PROPRIETAIRE_GITHUB et DEPOT_GITHUB, en fin du texte d'avant. */
+const PAIRE_AVANT = /[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/u;
+/** Une version d'un dépôt : « compte/dépôt@sha », 7 à 40 signes hexadécimaux. */
+const VERSION = /[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+@[0-9A-Fa-f]{7,40}(?![0-9A-Za-z])/u;
 /**
- * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Le
- * commentaire et le texte du titulaire sont lus de la même façon (texteControle) ; une référence ou une mention passe si le
- * texte du titulaire porte la même.
+ * Les jetons d'un texte lu : chaque suite de signes entre deux blancs, entière (ce qui est collé devant un signe refusé, comme
+ * « compte/dépôt#12 », « a.b@x » ou le lien entier, en fait partie), sa ponctuation finale retirée (. , ; : ! ? ) ] >).
  */
-export function commentaireRefuse(texte: string, titulaire: unknown): "commande" | "reference" | "mention" | null {
-  const t = texteControle(texte);
-  if (COMMANDE_BARRE.test(t) || COMMANDE_BORS.test(t)) return "commande";
-  const lui = typeof titulaire === "string" ? texteControle(titulaire) : "";
-  const references = referencesDe(lui);
-  for (const x of referencesDe(t)) if (!references.has(x)) return "reference";
-  const permises = mentionsDe(lui);
-  for (const x of mentionsDe(t)) if (!permises.has(x)) return "mention";
+const jetons = (t: string): string[] => t.split(/\s+/u).map((x) => x.replace(/[.,;:!?)\]>]+$/u, "")).filter(Boolean);
+/** Le motif du refus d'un jeton, ou null s'il ne porte aucun signe refusé. */
+function motifJeton(j: string): "reference" | "mention" | null {
+  if (VERSION.test(j) || GH.test(j) || lienGithub(j) || /#[A-Za-z0-9]/u.test(j)) return "reference";
+  return AROBASE.test(j) ? "mention" : null;
+}
+/** Le ticket commenté : le compte, le dépôt et le numéro qui partent dans l'appel. */
+export type TicketCommente = Readonly<{ compte: string; depot: string; numero: number }>;
+/**
+ * Un jeton dont chaque signe refusé désigne le ticket commenté : seulement des « #<n> » au numéro de ce ticket, chacun nu (ni
+ * une lettre ni un chiffre ASCII devant) ou collé à son « compte/dépôt » (sans casse ASCII) ; aucun autre signe refusé.
+ */
+function duTicket(j: string, ticket: TicketCommente | undefined): boolean {
+  if (!ticket || AROBASE.test(j) || GH.test(j) || lienGithub(j)) return false;
+  for (const { index: i } of j.matchAll(DIESE)) {
+    const n = /^#(\d+)(?![A-Za-z0-9])/u.exec(j.slice(i));
+    if (!n || n[1] !== String(ticket.numero)) return false;
+    const avant = j.slice(0, i);
+    const paire = PAIRE_AVANT.exec(avant);
+    if (paire ? minusculesAscii(paire[0]) !== minusculesAscii(`${ticket.compte}/${ticket.depot}`) : /[A-Za-z0-9]$/u.test(avant)) return false;
+  }
+  return true;
+}
+/**
+ * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Chacune de
+ * ses deux lectures (lecturesControle) est contrôlée ; un jeton refusé ne passe que s'il figure tel quel, comme jeton entier,
+ * dans la même lecture du texte du titulaire (jamais une partie : « lea@exemple.fr » ne permet pas « @exemple »), ou s'il
+ * désigne le ticket commenté (duTicket). Sans texte du titulaire, seule la seconde exception reste.
+ */
+export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: TicketCommente): "commande" | "reference" | "mention" | null {
+  const lectures = lecturesControle(texte);
+  if (lectures.some((t) => COMMANDE_BARRE.test(t) || COMMANDE_BORS.test(t))) return "commande";
+  const siennes = typeof titulaire === "string" ? lecturesControle(titulaire) : (["", ""] as const);
+  for (const k of [1, 0] as const) {
+    const permis = new Set(jetons(siennes[k]));
+    for (const j of jetons(lectures[k])) {
+      const motif = motifJeton(j);
+      if (motif && !permis.has(j) && !duTicket(j, ticket)) return motif;
+    }
+  }
   return null;
 }
 
@@ -1063,14 +1098,19 @@ liensExigesValides(GESTES, LIENS_EXIGES);
 
 /**
  * Chaque commentaire contrôlé (W9, COMMENTAIRES_CONTROLES) vise un geste « engager » de la table qui appelle son outil, pour la
- * même application, et un champ de texte libre de ce geste, déclaré « libres » chez l'outil : sinon le clone ne démarre pas.
+ * même application, et un champ de texte libre de ce geste, déclaré « libres » chez l'outil ; son ticket, un numéro « entiers »,
+ * un compte « proprietaires_github » et un dépôt « depots_github » de la correspondance : sinon le clone ne démarre pas.
  */
 export function commentairesValides(gestes: ReadonlyMap<string, Geste>, controles: Readonly<Record<string, CommentaireDef>>): void {
   for (const [n, d] of Object.entries(controles)) {
     const g = gestes.get(n);
     const c = g && g.genre === "engager" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
     const vers = c && Object.hasOwn(c.champs, d.champ) ? c.champs[d.champ] : undefined;
-    if (!c || c.outil !== d.outil || vers === undefined || !c.libres?.includes(vers) || g?.entree.properties[d.champ]?.type !== "string" || !SEGMENT.test(d.mentions) || INTERDITS.has(d.mentions))
+    // Le ticket commenté : trois chemins que la correspondance remplit, le numéro en entier, le compte et le dépôt GitHub.
+    const chemins = c ? Object.values(c.champs) : [];
+    const ticket = !!c && chemins.includes(d.numero) && !!c.entiers?.includes(d.numero) && chemins.includes(d.compte) && !!c.proprietaires_github?.includes(d.compte) &&
+      chemins.includes(d.depot) && !!c.depots_github?.includes(d.depot);
+    if (!c || c.outil !== d.outil || vers === undefined || !c.libres?.includes(vers) || g?.entree.properties[d.champ]?.type !== "string" || !SEGMENT.test(d.mentions) || INTERDITS.has(d.mentions) || !ticket)
       throw new GestesInvalides(`commentaire contrôlé « ${n} » : invalide`);
   }
 }
