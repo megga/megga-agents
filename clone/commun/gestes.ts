@@ -19,6 +19,8 @@
 // ou de litige Stripe (« litiges »), et ajoute des champs de texte libre propres à une application (TEXTE_LIBRE_PAR_APPLICATION).
 // W7 ajoute quatre formes fermées d'identifiants tapés (un fichier Google, un formulaire Typeform, une page Facebook, une
 // propriété Search Console), et le nom d'un outil tiers coupé avec une empreinte au-delà de 64 signes (nomTiers).
+// W8 ajoute trois champs de texte libre propres à Mailchimp, la forme fermée d'une audience Mailchimp, et une lecture déclarée
+// pour une application à clé (LECTURES_DECLAREES_CLE).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { definition } from "./specialistes";
@@ -45,13 +47,18 @@ export const TEXTE_LIBRE_OUTIL: readonly string[] = [
 ];
 /**
  * Les champs de texte libre qui ne valent que pour une application (W6) : le titre et le corps d'une tâche Linear, le titre et
- * le corps d'une page Notion, le texte des preuves d'un litige Stripe. Déclarés « libres » pour une autre application : refusés.
+ * le corps d'une page Notion, le texte des preuves d'un litige Stripe. W8 (choix de Julien du 11.12.2026) : l'objet, le texte
+ * d'aperçu et le titre interne d'un brouillon de campagne Mailchimp, écrits par la rédaction. Déclarés « libres » pour une
+ * autre application : refusés.
  */
 export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly string[]>> = {
   title: ["linear", "notion"],
   description: ["linear"],
   markdown: ["notion"],
   uncategorized_text: ["stripe"],
+  settings__subject__line: ["mailchimp"],
+  settings__preview__text: ["mailchimp"],
+  settings__title: ["mailchimp"],
 };
 /** Un champ de texte libre pour cette application : de la liste commune, ou de sa liste propre. */
 const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.includes(champ) || (Object.hasOwn(TEXTE_LIBRE_PAR_APPLICATION, champ) && TEXTE_LIBRE_PAR_APPLICATION[champ].includes(app));
@@ -120,7 +127,12 @@ const DOMAINE = String.raw`(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,20}[a-z]
 const SEGMENT_CHEMIN = String.raw`(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+`;
 export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${DOMAINE}/(?:${SEGMENT_CHEMIN}/)*(?:${SEGMENT_CHEMIN})?|sc-domain:${DOMAINE})$`);
 /**
- * Les formes fermées d'un identifiant tapé (W6, W7) : le nom de la liste dans la correspondance, et la forme de la valeur
+ * L'identifiant reçu pour un champ « audiences_mailchimp » (W8, choix de Julien du 11.12.2026) : une audience Mailchimp, dix
+ * chiffres hexadécimaux en minuscules ; rien d'autre. Écrit ici, jamais dans la table.
+ */
+export const AUDIENCE_MAILCHIMP = /^[0-9a-f]{10}$/;
+/**
+ * Les formes fermées d'un identifiant tapé (W6, W7, W8) : le nom de la liste dans la correspondance, et la forme de la valeur
  * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
  */
 export const FORMES_FERMEES = Object.freeze({
@@ -130,6 +142,7 @@ export const FORMES_FERMEES = Object.freeze({
   formulaires_typeform: FORMULAIRE_TYPEFORM,
   pages_facebook: PAGE_FACEBOOK,
   proprietes_search_console: PROPRIETE_SEARCH_CONSOLE,
+  audiences_mailchimp: AUDIENCE_MAILCHIMP,
 } as const);
 export type FormeFermee = keyof typeof FORMES_FERMEES;
 const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
@@ -174,6 +187,8 @@ export interface Correspondance {
   formulaires_typeform?: string[];
   pages_facebook?: string[];
   proprietes_search_console?: string[];
+  /** Les chemins qui reçoivent une audience Mailchimp (W8, AUDIENCE_MAILCHIMP) : tapée par le titulaire, posée telle quelle. */
+  audiences_mailchimp?: string[];
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
 }
@@ -221,9 +236,24 @@ export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
 export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   google_analytics: Object.freeze(["GOOGLE_ANALYTICS_RUN_REPORT"]),
 });
-/** Un outil déclaré pour cette application : une clé propre de la table, jamais une du prototype (« constructor »). */
-export const lectureDeclaree = (application: string, outil: string): boolean =>
-  Object.hasOwn(LECTURES_DECLAREES, application) && LECTURES_DECLAREES[application].includes(outil);
+/**
+ * Les lectures déclarées par MEGGA pour une application à clé (W8, choix de Julien du 11.12.2026) : le rapport des ventes de
+ * WooCommerce, que le plancher retient parce que sa description nomme les remboursements qu'il compte. Une table à part :
+ * une déclaration pour une application du fournisseur de connexions ne vaut jamais pour l'application à clé du même nom, ni
+ * l'inverse. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour le serveur « k-<application> », pour un outil
+ * « lecture seule » sans marque destructive ; le plancher passe encore avant, sauf pour les relevés d'argent qu'elle lit.
+ */
+export const LECTURES_DECLAREES_CLE: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  woocommerce: Object.freeze(["get_sales_report"]),
+});
+/**
+ * Un outil déclaré pour cette application, dans la table du fournisseur ou, `cle`, dans celle des applications à clé : une
+ * clé propre de la table, jamais une du prototype (« constructor »).
+ */
+export const lectureDeclaree = (application: string, outil: string, cle = false): boolean => {
+  const t = cle ? LECTURES_DECLAREES_CLE : LECTURES_DECLAREES;
+  return Object.hasOwn(t, application) && t[application].includes(outil);
+};
 
 /**
  * Les gestes qu'un workflow ne fait jamais sans le titulaire (choix de Julien du 08.12.2026) : une routine ne se voit jamais
@@ -479,6 +509,7 @@ export function lecturesDeclareesValides(gestes: ReadonlyMap<string, Geste>, dec
         throw new GestesInvalides(`lecture déclarée « ${app} : ${outil} » : aucun geste « lire » de la table ne l'appelle`);
 }
 lecturesDeclareesValides(GESTES, LECTURES_DECLAREES);
+lecturesDeclareesValides(GESTES, LECTURES_DECLAREES_CLE);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

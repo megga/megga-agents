@@ -92,6 +92,13 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   // paie, signe, supprime... reste « engager »).
   if (c?.composio && estComposio(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o) && lectureDeclaree(c.id.slice(COMPOSIO.length), o.nom))
     return "lire";
+  // Une lecture déclarée pour une application à clé (W8, LECTURES_DECLAREES_CLE de commun/gestes.ts, choix de Julien du
+  // 11.12.2026) : l'outil nommé, du seul serveur « k-<application> », « lecture seule » selon le classement de son intégration.
+  // Le plancher passe avant, sauf pour les relevés d'argent qu'elle lit, dans son nom comme dans sa description (les
+  // remboursements comptés par un rapport des ventes) : supprimer, un moyen de paiement, un mot de passe, un compte en banque
+  // ou un document d'identité la retiennent toujours.
+  if (c?.cle && estCle(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o, "declaree") && lectureDeclaree(c.id.slice(CLE.length), o.nom, true))
+    return "lire";
   if (connu === "lire") return "lire";
   // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
   // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.
@@ -198,7 +205,12 @@ const PLANCHER = new RegExp(
 /** Des tournures qui contiennent un de ces mots sans en être : se connecter, s'inscrire, « en charge de ». */
 const FAUX_AMIS = /\b(sign in|sign up|sign out|signin|signup|in charge|charge of)\b/g;
 
-export function auPlancher(o: { nom: string; description?: string }, lecture = false): boolean {
+/**
+ * `lecture` : une lecture marquée par le fournisseur, dont les relevés lus ne retiennent ni le nom ni la description (OBJETS_LUS_NOM,
+ * OBJETS_LUS_DESCRIPTION) ; « declaree », une lecture déclarée pour une application à clé (genreTiers, W8), dont la
+ * description passe par la liste du nom : « refunds » y dit ce que le rapport compte, jamais ce que l'outil fait.
+ */
+export function auPlancher(o: { nom: string; description?: string }, lecture: boolean | "declaree" = false): boolean {
   const mots = (t: string) =>
     t
       // « payInvoice » : pay invoice ; « HTTPDelete » : http delete ; « IBANUpdate » : iban update.
@@ -211,7 +223,8 @@ export function auPlancher(o: { nom: string; description?: string }, lecture = f
       .replace(FAUX_AMIS, " ");
   // Une lecture (lectureComposio) : les relevés qu'elle lit ne la retiennent pas ; un moyen de payer, si.
   const nom = lecture ? mots(o.nom).replace(OBJETS_LUS_NOM, " ") : mots(o.nom);
-  const description = lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ") : mots(o.description ?? "");
+  const description =
+    lecture === "declaree" ? mots(o.description ?? "").replace(OBJETS_LUS_NOM, " ") : lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ") : mots(o.description ?? "");
   return PLANCHER.test(nom) || PLANCHER.test(description);
 }
 

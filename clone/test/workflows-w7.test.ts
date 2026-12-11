@@ -293,7 +293,8 @@ describe("la table de W7 : relue au chargement", () => {
       for (const v of bonnes) expect(forme.test(v), v).toBe(true);
       for (const v of mauvaises) expect(forme.test(v), v).toBe(false);
     }
-    expect(Object.keys(FORMES_FERMEES)).toEqual(["uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console"]);
+    // W8 ajoute l'audience Mailchimp, en dernier (test/workflows-w8.test.ts).
+    expect(Object.keys(FORMES_FERMEES)).toEqual(["uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console", "audiences_mailchimp"]);
     expect(FORMES_FERMEES.uuids).toBe(UUID);
     expect(FORMES_FERMEES.litiges).toBe(LITIGE);
   });
@@ -325,8 +326,11 @@ describe("la table de W7 : relue au chargement", () => {
     for (const f of ["fichiers_google", "formulaires_typeform", "pages_facebook"]) expect(engager(f), f).not.toThrow();
   });
 
-  it("les textes libres de W6 restent les seuls : un titre ou un corps de document Google, refusé", () => {
-    expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({ title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"] });
+  it("les textes libres de W6 (et de W8, pour Mailchimp) restent les seuls : un titre ou un corps de document Google, refusé", () => {
+    expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
+      title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"],
+    });
     const geste = (libre: string) => () =>
       lireGeste("documents_notes__essai", {
         genre: "engager",

@@ -147,8 +147,11 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("les textes libres de W6 ne valent que pour leur application : déclarés pour une autre, la table est refusée", () => {
-    // Le titre sert à Linear (une tâche) et à Notion (une page).
-    expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({ title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"] });
+    // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp.
+    expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
+      title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"],
+    });
     for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
     // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre.
     const geste = (app: string, libre: string) => () =>
@@ -163,7 +166,7 @@ describe("la table de W6 : relue au chargement", () => {
         // Aussi au bout d'un chemin.
         expect(geste(app, `page.${libre}`), `page.${libre} pour ${app}`).not.toThrow();
       }
-      for (const autre of ["linear", "notion", "stripe", "hubspot", "clickup"].filter((a) => !siennes.includes(a))) {
+      for (const autre of ["linear", "notion", "stripe", "hubspot", "clickup", "mailchimp"].filter((a) => !siennes.includes(a))) {
         expect(geste(autre, libre), `${libre} pour ${autre}`).toThrow(/libre « .+ » invalide/);
         expect(geste(autre, `page.${libre}`), `page.${libre} pour ${autre}`).toThrow(/libre « .+ » invalide/);
       }
@@ -319,7 +322,7 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
-  it("tout workflow livré qui lit une application porte la marque, et aucun autre : seize depuis W7, chacun lit en premier", () => {
+  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt depuis W8, chacun lit en premier", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
     for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
     for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
@@ -334,6 +337,8 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
         // W7.
         "rapport-positions", "synthese-enquete",
+        // W8.
+        "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
       ].sort(),
     );
   });

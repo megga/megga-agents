@@ -666,7 +666,9 @@ const LOT_B: CasB[] = [
     hote: "boutique.exemple-client.ch",
     verification: "/wp-json/wc/v3/products",
     offertes: 39,
-    lectures: 12,
+    // Douze lectures marquées par l'intégration, et le rapport des ventes, une lecture déclarée par MEGGA (W8,
+    // LECTURES_DECLAREES_CLE) : sa description nomme les remboursements qu'il compte.
+    lectures: 13,
     lecture: { action: "list_orders", arguments: { per_page: 5 }, chemin: "/wp-json/wc/v3/orders", marque: "COMMANDE_ESSAI_WOO_A" },
     argent: ["create_order_refund", "create_order", "update_order", "create_coupon", "update_coupon", "update_product", "batch_update_products"],
     champAdresse: "baseUrl",

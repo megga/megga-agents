@@ -1215,10 +1215,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       v = pre + n;
     }
     // Un identifiant à forme fermée (FORMES_FERMEES : « uuids », « litiges » en W6 ; un fichier Google, un formulaire Typeform,
-    // une page Facebook, une propriété Search Console en W7) : seulement une valeur que le titulaire a écrite exactement dans
-    // sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance (correspondre), et de sa forme ; une
-    // valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape. Un UUID est posé avec ses tirets ;
-    // les autres, tels quels (une page Facebook reste une chaîne de chiffres).
+    // une page Facebook, une propriété Search Console en W7 ; une audience Mailchimp en W8) : seulement une valeur que le
+    // titulaire a écrite exactement dans sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance
+    // (correspondre), et de sa forme ; une valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape.
+    // Un UUID est posé avec ses tirets ; les autres, tels quels (une page Facebook reste une chaîne de chiffres).
     const f = formeDe(c, vers);
     if (f) {
       if (!precedent.exacts?.includes(de) || typeof v !== "string" || !FORMES_FERMEES[f].test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
