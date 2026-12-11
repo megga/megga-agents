@@ -140,15 +140,23 @@ function Fiche({ agent, depart, fermer }: { agent: AgentVu; depart: { bw: number
           }
         }}
       >
-        <div className="ag-qui">
-          <span>
-            <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
-            <span className="min-w-0">
-              <b>{agent.prenom}</b>
-              {sous && <span className="r">{sous}</span>}
+        {/*
+          Le nom en tête de la fiche, dans la bande que son fond réserve. Pas pour le clone : là, c'est la pastille de
+          l'en-tête qui s'y pose, comme dans la toile (.tete-conv au-dessus de .fiche), et on la laisse seule plutôt que
+          d'en dessiner une copie par-dessus. Pour un agent ouvert depuis la barre, la conversation reste celle du clone,
+          donc la fiche écrit son nom elle-même.
+        */}
+        {!agent.premier && (
+          <div className="ag-qui">
+            <span>
+              <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
+              <span className="min-w-0">
+                <b>{agent.prenom}</b>
+                {sous && <span className="r">{sous}</span>}
+              </span>
             </span>
-          </span>
-        </div>
+          </div>
+        )}
         <button className="ag-fermer" type="button" aria-label={A.fermer} onClick={fermerDoux}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
             <path d="M14.34,0H5.67C2.28,0,0,2.38,0,5.92v8.17C0,17.62,2.28,20,5.67,20h8.67C17.73,20,20,17.62,20,14.09V5.92C20,2.38,17.73,0,14.34,0" transform="translate(2 2)" opacity="0.4" />

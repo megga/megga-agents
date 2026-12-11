@@ -154,7 +154,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
 
   return (
     <div className="flex-none px-6 pt-3 @max-[700px]:px-3 @max-[700px]:pt-2" data-testid="avis-argent">
-      <div role="status" className="mx-auto flex max-w-[720px] flex-wrap items-center gap-x-3.5 gap-y-2 rounded-2xl bg-c-souci py-3 pr-3 pl-[18px] text-c-texte">
+      <div role="status" className="mx-auto flex max-w-[720px] flex-wrap items-center gap-x-3.5 gap-y-2 rounded-[16px] bg-c-souci py-3 pr-3 pl-[18px] text-c-texte">
         {/* Le texte prend sa ligne quand la place manque ; le lien et le bouton se rangent alors à droite, dessous (la toile). */}
         <div className="flex min-w-0 flex-[1_1_260px] items-center gap-3.5">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className="size-[22px] flex-none text-c-avis">

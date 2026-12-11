@@ -84,7 +84,7 @@ export function AvisHorsLigne() {
   if (!horsLigne) return null;
   return (
     <div className="flex-none px-6 pt-3 @max-[700px]:px-3 @max-[700px]:pt-2">
-      <p role="status" className="m-0 mx-auto flex max-w-[720px] items-center gap-3.5 rounded-2xl bg-c-souci py-3 pr-3 pl-[18px] text-[14.5px] leading-[21px] text-c-texte">
+      <p role="status" className="m-0 mx-auto flex max-w-[720px] items-center gap-3.5 rounded-[16px] bg-c-souci py-3 pr-3 pl-[18px] text-[14.5px] leading-[21px] text-c-texte">
         <IconeClone nom="avis" className="size-[22px] text-c-avis" />
         {TC.horsLigne}
       </p>

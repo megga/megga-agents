@@ -121,13 +121,23 @@ export const Saisie = forwardRef<
 /**
  * Le haut de la conversation (la toile, .tete-conv) : le clone dans sa pastille, au milieu, sur l'axe de la saisie ; sur un
  * téléphone, le retour vers la liste à gauche.
+ *
+ * La toile pose `z-index:7; pointer-events:none` sur l'en-tête et `pointer-events:auto` sur ses enfants, pour que la
+ * pastille flotte au-dessus de la fiche (z-index 6) dans la bande que celle-ci réserve en haut (`calc(--bh + 12px)`), et
+ * que le reste de l'en-tête laisse passer les clics. Là, la fiche est toujours celle de la conversation, donc la règle est
+ * sans condition. Ici elle peut être celle d'un agent ouverte depuis la barre, sans changer de conversation : la pastille
+ * du clone se poserait alors sur le nom de l'agent. La règle ne vaut donc que quand la fiche est celle de la conversation,
+ * le seul cas que la toile décrit ; dans l'autre, la fiche garde son propre nom en tête (`.ag-qui`) et couvre la pastille.
  */
 export function EnTeteConversation() {
   const ouvrirListe = useOuvrirListe();
   const { nom } = useProfilClone();
   const { agents, fiche, ouvrirFiche, fermerFiche } = useAgents();
+  const sienne = fiche?.id === PREMIER;
   return (
-    <header className="relative flex h-[72px] flex-none items-center justify-center px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2">
+    <header
+      className={`relative flex h-[72px] flex-none items-center justify-center gap-2 px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2 ${sienne ? "z-[7] pointer-events-none *:pointer-events-auto" : ""}`}
+    >
       <button
         type="button"
         aria-label={TC.toutesConversations}
@@ -151,7 +161,7 @@ export function EnTeteConversation() {
       >
         <VisageClone className="size-9" />
         <span className="min-w-0">
-          <span className="block truncate text-[15px] leading-5 font-semibold">{nom}</span>
+          <span className="block truncate text-[15px] leading-5 font-[600]">{nom}</span>
           <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
         </span>
       </button>
