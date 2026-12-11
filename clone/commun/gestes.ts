@@ -61,8 +61,9 @@ const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.inc
  * garder) et pour l'interprète qui appelle le geste (src/titulaire/workflows.ts, pont) : les deux tombent sur le même nom. Un
  * nom de NOM_TIERS_MAX signes ou moins reste tel quel, au signe près ; au-delà, son début, puis « _ » et l'empreinte du nom
  * entier déjà nettoyé, les signes remplacés (EMPREINTE_TIERS signes, en chiffres et minuscules) : deux noms bruts que le
- * remplacement confond (« a.b », « a_b ») ont la même empreinte, et garder les écarte tous les deux. Le début « t_<serveur>__ » tient toujours dans celui qui est
- * gardé : un serveur plus long que PREFIXE_TIERS_MAX est refusé (une application, « c-<nom court> », en a 42 au plus).
+ * remplacement confond (« a.b », « a_b ») ont la même empreinte, et garder n'en garde que le premier dans l'ordre des
+ * noms. Le début « t_<serveur>__ » tient toujours dans celui qui est gardé : un serveur plus long que PREFIXE_TIERS_MAX
+ * est refusé (une application, « c-<nom court> », en a 42 au plus).
  */
 export const NOM_TIERS_MAX = 64;
 const EMPREINTE_TIERS = 13;

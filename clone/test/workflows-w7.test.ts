@@ -26,7 +26,7 @@ import { sorte, sorteDeLOutil } from "../src/titulaire/noms-vus";
 import { sansFournisseur } from "../commun/fournisseur";
 import { noterLecon } from "../src/titulaire/apprendre";
 import * as reprise from "../src/titulaire/reprise";
-import { accepter, ANCIENS_NOMS, appeler as appelerTiers, empreinte, garder, gardesDe, outilTiers } from "../src/titulaire/tiers";
+import { accepter, ANCIENS_NOMS, ANCIENS_NOMS_MS, anciensNoms, appeler as appelerTiers, couvre, empreinte, garder, gardesDe, nomBrutVu, outilTiers, VERSION_NOMS_TIERS } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 
@@ -152,6 +152,29 @@ const ajouterGarde = (titulaire: string, serveur: string, modele: string, nom: s
     const o = JSON.parse((m.sql("SELECT outil FROM serveur_outils WHERE serveur = ? AND liste = 'gardee' LIMIT 1", serveur) as Json[])[0].outil);
     m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil, important) VALUES (?, 'gardee', ?, ?, 0)", serveur, modele, JSON.stringify({ ...o, modele, nom }));
   });
+/**
+ * Une demande figée à la main avec ces outils trouvés (et peut-être la version des noms), aucun service ouvert (qui offrirait
+ * ses outils de lui-même), puis reprise : les outils offerts au modèle à la reprise.
+ */
+async function reprendreAvec(jeton: string, titulaire: string, etat: { trouves: string[]; noms?: number }): Promise<string[]> {
+  await appel("/messages", jeton, { texte: "Bonjour." });
+  const tache = (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le DESC LIMIT 1"))[0].id as string;
+  const fige = await dans(titulaire, (m) =>
+    reprise.figer(m as unknown as VraiMagasin, {
+      tache, demande: "Bonjour.", faites: 0, cartes: [{ genre: "connexion", service: "essai-oauth" } as never],
+      r: { reponse: "", actions: [], credits: 0, etat: { tours: 1, depense: 0, ouverts: [], maison: false, ...etat } },
+    }),
+  );
+  expect(fige).toBe(true);
+  // Le service attendu revient : la reprise est prête, et planifiée (reprise.ts, prete).
+  await dans(titulaire, async (m) => {
+    m.sql("UPDATE reprises SET etat = 'prete', declencheur = 'connexion' WHERE tache = ?", tache);
+    await (m as unknown as VraiMagasin).planifier("reprise", Date.now(), { tache });
+  });
+  await viderJournaux();
+  await jouer(titulaire, "reprise");
+  return (JSON.parse((await journal()).filter((x) => x.chemin === "/v1/messages").at(-1)!.corps).tools as Json[]).map((t) => t.name as string);
+}
 /** Une proposition en attente sur un outil, posée à la main. */
 const proposer = (titulaire: string, outil: string) =>
   dans(titulaire, async (m) => {
@@ -341,11 +364,26 @@ describe("le nom d'un outil tiers : le même pour l'instance et le pont", () => 
     expect(() => nomTiers(`c-${"a".repeat(45)}`, "x")).toThrow(/trop long/);
   });
 
-  it("deux outils au même nom pour le modèle sont écartés tous les deux ; aucun ne passe pour l'autre", () => {
+  it("deux outils au même nom pour le modèle : le premier dans l'ordre des noms est gardé, l'autre écarté et compté", () => {
     const outil = (nom: string) => ({ nom, description: "Read.", schema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
     expect(nomTiers("essai", "notes.creer")).toBe(nomTiers("essai", "notes_creer"));
-    const { gardes } = garder("essai", { id: "essai", nom: "Essai", url: "https://x.example" }, { outils: [outil("notes.creer"), outil("notes_lire"), outil("notes_creer")] });
-    expect(gardes.map((x) => [x.nom, x.modele])).toEqual([["notes_lire", "t_essai__notes_lire"]]);
+    const { gardes, ecart } = garder("essai", { id: "essai", nom: "Essai", url: "https://x.example" }, { outils: [outil("notes_lire"), outil("notes_creer"), outil("notes.creer")] });
+    expect(gardes.map((x) => [x.nom, x.modele])).toEqual([["notes.creer", "t_essai__notes_creer"], ["notes_lire", "t_essai__notes_lire"]]);
+    expect(ecart).toBe(1);
+  });
+
+  it("une liste gardée avec « a.b » : une relecture qui rend « a.b » et « a_b » ne met pas le serveur en pause", async () => {
+    // Le relais du fournisseur refuse un point dans un nom d'outil : le cas vient d'un autre serveur. La relecture d'un appel
+    // (comparerRelue) met en pause quand la liste relue ne couvre plus la liste gardée, et annonce des ajouts quand son
+    // empreinte change.
+    const outil = (nom: string) => ({ nom, description: "Read.", schema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
+    const c = { id: "essai", nom: "Essai", url: "https://x.example" };
+    const gardee = garder("essai", c, { outils: [outil("a.b")] }).gardes;
+    const relue = garder("essai", c, { outils: [outil("a_b"), outil("a.b")] });
+    expect(relue.gardes.map((o) => [o.nom, o.modele])).toEqual([["a.b", "t_essai__a_b"]]);
+    expect(relue.ecart).toBe(1);
+    expect(couvre(gardee, relue.gardes)).toBe(true);
+    expect(await empreinte(relue.gardes)).toBe(await empreinte(gardee));
   });
 
   it("l'outil gardé sous le nom du geste doit être celui de la table, au signe près ; sinon le pont échoue, rien n'est lu", async () => {
@@ -401,15 +439,20 @@ describe("les noms d'avant W7 : renommés au réveil", () => {
       expect((await propositions(titulaire, r.id))[0].outil).toBe(ancien);
       // Le réveil de l'instance (instance.ts, constructeur), puis un second, qui ne refait rien.
       await reveiller(titulaire);
-      await reveiller(titulaire);
       expect(await compteur(titulaire, "tiers_renommes")).toBe(1);
       expect(await compteur(titulaire, "tiers_renommage_echecs")).toBe(0);
-      expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = ?", ANCIENS_NOMS)).toEqual([{ valeur: JSON.stringify({ [ancien]: neuf }) }]);
+      expect(await dans(titulaire, async (m) => anciensNoms(m as unknown as VraiMagasin))).toEqual({ [ancien]: neuf });
       expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'tiers_noms'")).toEqual([{ valeur: "1" }]);
       expect(await lignes(titulaire, "SELECT DISTINCT modele FROM serveur_outils WHERE serveur = ?", SC)).toEqual([{ modele: neuf }]);
       expect((await propositions(titulaire, r.id))[0].outil).toBe(neuf);
       expect(await lignes(titulaire, "SELECT etat, attente FROM serveurs WHERE id = ?", SC)).toEqual([{ etat: "actif", attente: null }]);
       expect(await lignes(titulaire, "SELECT texte_c FROM notifications")).toEqual([]);
+      // Un second réveil ne refait rien : une ligne remise sous l'ancienne coupe reste telle quelle.
+      await lignes(titulaire, "INSERT INTO serveur_outils (serveur, liste, modele, outil, important) SELECT serveur, 'attente', ?, outil, important FROM serveur_outils WHERE serveur = ? AND liste = 'gardee'", ancien, SC);
+      await reveiller(titulaire);
+      expect(await compteur(titulaire, "tiers_renommes")).toBe(1);
+      expect(await lignes(titulaire, "SELECT modele FROM serveur_outils WHERE serveur = ? AND liste = 'attente'", SC)).toEqual([{ modele: ancien }]);
+      await lignes(titulaire, "DELETE FROM serveur_outils WHERE serveur = ? AND liste = 'attente'", SC);
       // Le « oui » : l'appel relit la liste, de même empreinte ; la lecture part.
       await decider(jeton, titulaire, p.id as number, "oui");
       expect((await executions()).map((x) => x.outil)).toEqual([OUTIL_POSITIONS]);
@@ -491,28 +534,57 @@ describe("les noms d'avant W7 : renommés au réveil", () => {
     const { jeton, titulaire } = await titulaireAvec("w7-renomme-reprise@exemple.fr", "google_search_console");
     const neuf = nomTiers(SC, OUTIL_POSITIONS);
     const ancien = ancienNom(SC, OUTIL_POSITIONS);
-    // Une demande figée avant W7 : la lecture trouvée sous l'ancien nom, aucun service ouvert (qui l'offrirait de lui-même).
-    await appel("/messages", jeton, { texte: "Bonjour." });
-    const tache = (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le DESC LIMIT 1"))[0].id as string;
-    const fige = await dans(titulaire, (m) =>
-      reprise.figer(m as unknown as VraiMagasin, {
-        tache, demande: "Bonjour.", faites: 0, cartes: [{ genre: "connexion", service: "essai-oauth" } as never],
-        r: { reponse: "", actions: [], credits: 0, etat: { tours: 1, depense: 0, ouverts: [], maison: false, trouves: [ancien] } },
-      }),
-    );
-    expect(fige).toBe(true);
     await sousLAncienneCoupe(titulaire, SC);
     await reveiller(titulaire);
-    // Le service attendu revient : la reprise est prête, et planifiée (reprise.ts, prete).
-    await dans(titulaire, async (m) => {
-      m.sql("UPDATE reprises SET etat = 'prete', declencheur = 'connexion' WHERE tache = ?", tache);
-      await (m as unknown as VraiMagasin).planifier("reprise", Date.now(), { tache });
-    });
-    await viderJournaux();
-    await jouer(titulaire, "reprise");
-    const offerts = (JSON.parse((await journal()).filter((x) => x.chemin === "/v1/messages").at(-1)!.corps).tools as Json[]).map((t) => t.name as string);
+    // Une demande figée avant W7 : son état sans la version des noms, la lecture trouvée sous l'ancien nom.
+    const offerts = await reprendreAvec(jeton, titulaire, { trouves: [ancien] });
     expect(offerts).toContain(neuf);
     expect(offerts).not.toContain(ancien);
+  });
+
+  it("une tâche figée après le renommage garde l'outil qu'elle avait trouvé, même quand son nom était l'ancien nom d'un autre", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w7-renomme-apres@exemple.fr", "google_search_console");
+    const neuf = nomTiers(SC, OUTIL_POSITIONS);
+    const autre = nomTiers(SC, "AUTRE_OUTIL");
+    // Un autre outil gardé sous le nom d'aujourd'hui de la lecture : renommé vers le sien ; les anciens noms le disent.
+    await sousLAncienneCoupe(titulaire, SC);
+    await ajouterGarde(titulaire, SC, neuf, "AUTRE_OUTIL");
+    await reveiller(titulaire);
+    expect(await dans(titulaire, async (m) => anciensNoms(m as unknown as VraiMagasin)[neuf])).toBe(autre);
+    // Figée après, à la version des noms : la lecture, jamais l'autre outil.
+    const apres = await reprendreAvec(jeton, titulaire, { trouves: [neuf], noms: VERSION_NOMS_TIERS });
+    expect(apres).toContain(neuf);
+    expect(apres).not.toContain(autre);
+    // Figée avant, sans la version : son nom d'alors désignait l'autre outil, qu'elle retrouve.
+    const avant = await reprendreAvec(jeton, titulaire, { trouves: [neuf] });
+    expect(avant).toContain(autre);
+    expect(avant).not.toContain(neuf);
+  });
+
+  it("les anciens noms sont oubliés passé leur durée, ou illisibles ; une ligne abîmée écarte son serveur, sans arrêter les autres", async () => {
+    const { titulaire } = await titulaireAvec("w7-renomme-abime@exemple.fr", "google_search_console", "typeform");
+    const ancien = ancienNom(SC, OUTIL_POSITIONS);
+    await sousLAncienneCoupe(titulaire, SC);
+    const typeform = (await lignes(titulaire, "SELECT id FROM serveurs WHERE id != ?", SC))[0].id as string;
+    await lignes(titulaire, "UPDATE serveur_outils SET outil = '{abîmé' WHERE serveur = ?", typeform);
+    await lignes(titulaire, "INSERT INTO reglages (cle, valeur) VALUES (?, '{abîmé') ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", ANCIENS_NOMS);
+    await reveiller(titulaire);
+    expect(await compteur(titulaire, "tiers_renommage_illisibles")).toBe(1);
+    expect(await compteur(titulaire, "tiers_renommage_echecs")).toBe(0);
+    expect(await compteur(titulaire, "tiers_renommes")).toBe(1);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'tiers_noms'")).toEqual([{ valeur: "1" }]);
+    expect(await lignes(titulaire, "SELECT outil FROM serveur_outils WHERE serveur = ?", typeform)).toEqual([{ outil: "{abîmé" }]);
+    // L'ancien réglage, illisible, est remplacé par les seuls noms de ce réveil.
+    expect(await dans(titulaire, async (m) => anciensNoms(m as unknown as VraiMagasin))).toEqual({ [ancien]: nomTiers(SC, OUTIL_POSITIONS) });
+    // Illisible à la lecture : aucun, et le réglage est ôté.
+    await lignes(titulaire, "UPDATE reglages SET valeur = '[1' WHERE cle = ?", ANCIENS_NOMS);
+    expect(await dans(titulaire, async (m) => anciensNoms(m as unknown as VraiMagasin))).toEqual({});
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = ?", ANCIENS_NOMS)).toEqual([]);
+    // Passé leur durée : aucun.
+    const vieux = { le: Date.now() - ANCIENS_NOMS_MS - 1, noms: { [ancien]: nomTiers(SC, OUTIL_POSITIONS) } };
+    await lignes(titulaire, "INSERT INTO reglages (cle, valeur) VALUES (?, ?)", ANCIENS_NOMS, JSON.stringify(vieux));
+    expect(await dans(titulaire, async (m) => anciensNoms(m as unknown as VraiMagasin))).toEqual({});
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = ?", ANCIENS_NOMS)).toEqual([]);
   });
 
   it("une leçon nomme l'outil par son nom chez le serveur, ses signes remplacés, sans le fournisseur ; plus gardé, par le nom du service", async () => {
@@ -535,9 +607,19 @@ describe("les noms d'avant W7 : renommés au réveil", () => {
     // Un nom court, comme avant W7 : la fin de son nom pour le modèle.
     await ajouterGarde(titulaire, SC, nomTiers(SC, "notes.creer"), "notes.creer");
     expect(await situation(nomTiers(SC, "notes.creer"))).toBe("L'outil notes_creer");
-    // Plus gardé : le nom du service branché, jamais son identifiant.
+    // Un nom sans le fournisseur : le texte d'avant W7, au signe près (ni accent ni ligature rendus en lettres simples).
+    for (const [nom, attendu] of [["créer_facture", "cr_er_facture"], ["ﬁchier_lire", "_chier_lire"]]) {
+      await ajouterGarde(titulaire, SC, nomTiers(SC, nom), nom);
+      expect(await situation(nomTiers(SC, nom))).toBe(`L'outil ${attendu}`);
+      expect(await dans(titulaire, async (m) => nomBrutVu(m as unknown as VraiMagasin, nomTiers(SC, nom)))).toBe(attendu);
+    }
+    // Plus gardé, un nom non coupé : la fin de son nom pour le modèle, comme avant W7.
+    expect(await situation(nomTiers(SC, "PLUS_GARDE"))).toBe("L'outil PLUS_GARDE");
+    // Plus gardé, un nom coupé : le nom du service branché, jamais son identifiant.
     const service = (await lignes(titulaire, "SELECT nom FROM serveurs WHERE id = ?", SC))[0].nom as string;
-    const repli = await situation(nomTiers(SC, "PLUS_GARDE"));
+    const coupe = nomTiers(SC, `PLUS_GARDE_${"X".repeat(80)}`);
+    expect(coupe.length).toBe(NOM_TIERS_MAX);
+    const repli = await situation(coupe);
     expect(repli).toBe(`Un outil de ${sansFournisseur(service, 60)}`);
     expect(repli).not.toContain(SC);
   });

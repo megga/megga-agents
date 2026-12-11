@@ -16,7 +16,7 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, nomBrutVu, nomDAujourdhui, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
@@ -127,6 +127,8 @@ export interface EtatBoucle {
   trouves?: string[];
   /** Les noms lus avec leurs identifiants dans les lectures tierces de la tâche (sous-lot 26.6, noms-vus.ts). */
   vus?: NomsFiges;
+  /** La version des noms d'outils tiers de `trouves` (tiers.VERSION_NOMS_TIERS) ; absente, les noms d'avant W7. */
+  noms?: number;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -406,11 +408,14 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Une tâche reprise (lot C) : les services qu'elle avait ouverts le restent (son fil appelle leurs outils), et les outils
   // qu'elle y avait trouvés aussi, toujours par le même sas (un outil retiré ou en pause n'y est plus).
   if (ouvreur) for (const s of t.reprise?.ouverts ?? []) for (const o of outilsDe(m, s, tiersPermis)) offrir(o);
-  // Un outil trouvé avant le renommage de W7 (tiers.renommerCoupes) : retrouvé sous son nom d'aujourd'hui. Le fil gardé garde
-  // l'appel sous l'ancien nom ; un nouvel appel sous ce nom est refusé comme inconnu (executerOutil), rien ne part.
+  // Un outil trouvé par une tâche figée avant le renommage de W7 (tiers.renommerCoupes, son état sans la version des noms) :
+  // retrouvé sous son nom d'aujourd'hui. Une tâche figée après garde ses noms tels quels. Les anciens noms sont lus une fois
+  // par tour. Le fil gardé garde l'appel sous l'ancien nom ; un nouvel appel sous ce nom est refusé comme inconnu
+  // (executerOutil), rien ne part.
+  const anciens = ouvreur && t.reprise?.trouves?.length && t.reprise.noms !== VERSION_NOMS_TIERS ? anciensNoms(m) : {};
   if (ouvreur)
     for (const n of t.reprise?.trouves ?? [])
-      for (const o of outilTiers(m, nomDAujourdhui(m, n)).filter(tiersPermis)) {
+      for (const o of outilTiers(m, Object.hasOwn(anciens, n) ? anciens[n] : n).filter(tiersPermis)) {
         offrir(o);
         trouves.add(o.nom);
       }
@@ -719,7 +724,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}), ...(vus.size ? { vus: versEtat(vus) } : {}) };
+  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", noms: VERSION_NOMS_TIERS, ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}), ...(vus.size ? { vus: versEtat(vus) } : {}) };
   return {
     reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),

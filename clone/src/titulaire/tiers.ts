@@ -308,15 +308,17 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
   const tries = [...lue.outils].filter((o) => !(c.seulement && !c.seulement.includes(o.nom)) && !nommeFournisseur(o.nom)).sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
   // Le même nom que celui que l'interprète des workflows appelle (W7, nomTiers) : au-delà de 64 signes, un début et une
   // empreinte du nom entier, jamais une simple coupe. Deux outils au même nom pour le modèle (deux noms bruts que le
-  // remplacement des signes confond, ou une empreinte partagée) sont écartés tous les deux : aucun ne passe pour l'autre.
-  const fois = new Map<string, number>();
-  for (const o of tries) {
-    const n = nomTiers(id, o.nom);
-    fois.set(n, (fois.get(n) ?? 0) + 1);
-  }
+  // remplacement des signes confond, « a.b » et « a_b ») : le premier dans l'ordre des noms est gardé, l'autre écarté et
+  // compté, comme avant W7. Aucun ne passe pour l'autre auprès d'un workflow : le pont et l'identité comparent le nom brut
+  // au signe près (workflows.ts, gardeDe).
+  const vus = new Set<string>();
   for (const o of tries) {
     const base = nomTiers(id, o.nom);
-    if (fois.get(base)! > 1) continue;
+    if (vus.has(base)) {
+      ecart++;
+      continue;
+    }
+    vus.add(base);
     const schema = o.schema?.type === "object" || !o.schema?.type ? schemaPropre(o.schema) : null;
     if (!schema || JSON.stringify(schema).length > 4000) continue;
     const genre = genreTiers(o, c);
@@ -362,8 +364,35 @@ export function gardeDe(m: Magasin, modele: string): OutilGarde | undefined {
   return x ? (JSON.parse(x.outil) as OutilGarde) : undefined;
 }
 
-/** Les anciens noms d'outils tiers et leur nom d'aujourd'hui (renommerCoupes), pour les tâches en reprise (moteur.ts). */
+/**
+ * Les anciens noms d'outils tiers et leur nom d'aujourd'hui (renommerCoupes), pour les tâches figées avant le renommage
+ * (moteur.ts) : { le, noms }. Gardés ANCIENS_NOMS_MS. Une reprise vit au plus 72 heures après avoir été figée : son
+ * échéance est la plus tardive de ses propositions (48 heures, moteur.ts, VALIDITE_PROPOSITION_MS), d'une connexion
+ * attendue (24 heures, reprise.ts, CONNEXION_MS) ou d'une question (48 heures, question.ts, QUESTION_MS), et une reprise
+ * prête gagne encore CONNEXION_MS (reprise.ts, prete). Une semaine couvre largement toute tâche figée avant le renommage.
+ */
 export const ANCIENS_NOMS = "tiers_anciens_noms";
+export const ANCIENS_NOMS_MS = 7 * 86_400_000;
+/** La version des noms d'outils tiers d'un état figé (EtatBoucle.noms) : 2 depuis W7 ; sans elle, les noms d'avant. */
+export const VERSION_NOMS_TIERS = 2;
+
+/** Les anciens noms, lus sans jamais échouer : illisibles ou plus vieux que ANCIENS_NOMS_MS, aucun (et le réglage est ôté). */
+export function anciensNoms(m: Magasin): Record<string, string> {
+  const brut = m.reglage(ANCIENS_NOMS);
+  if (!brut) return {};
+  try {
+    const x = JSON.parse(brut) as { le?: unknown; noms?: unknown };
+    if (typeof x.le === "number" && Date.now() - x.le <= ANCIENS_NOMS_MS && x.noms && typeof x.noms === "object" && !Array.isArray(x.noms)) {
+      const noms: Record<string, string> = {};
+      for (const [k, v] of Object.entries(x.noms)) if (estTiers(k) && typeof v === "string" && estTiers(v)) noms[k] = v;
+      return noms;
+    }
+  } catch {
+    // Illisible : comme échu.
+  }
+  m.sql("DELETE FROM reglages WHERE cle = ?", ANCIENS_NOMS);
+  return {};
+}
 
 /**
  * Les noms d'avant W7, remis au nom de nomTiers (choix de Julien du 11.12.2026) : une seule fois par instance, à son réveil,
@@ -372,58 +401,69 @@ export const ANCIENS_NOMS = "tiers_anciens_noms";
  * attente suivent leur outil. Rien n'est demandé au titulaire : la liste gardée reste la même, outil par outil. Un outil que
  * l'ancienne coupe cachait (deux outils au même début) arrive à la relecture suivante comme un ajout, soumis à son accord.
  *
- * Tous les nouveaux noms d'un serveur sont calculés avant d'écrire. Au moindre doublon dans une liste (deux outils renommés
- * sur le même nom, ou un outil renommé sur le nom d'un outil inchangé), rien de ce serveur n'est renommé : sa relecture
- * suivante le met en pause et le titulaire revoit sa liste, ce qui échoue fermé. Une proposition en attente ne passe au
- * nouveau nom que si l'outil gardé sous ce nom est bien celui qu'elle visait (son nom chez le serveur) ; chaque proposition
- * est lue une fois, sous son nom d'avant, jamais renommée deux fois. Les anciens noms et leurs nouveaux restent dans
- * ANCIENS_NOMS, pour une tâche reprise qui avait trouvé un outil sous l'ancien.
+ * Tous les nouveaux noms d'un serveur sont calculés avant d'écrire. Un doublon dans une liste (deux outils renommés sur le
+ * même nom, ou un outil renommé sur le nom d'un outil inchangé) ne vient pas d'une liste gardée par garder : deux noms bruts
+ * que le remplacement confond avaient déjà le même ancien nom, et garder n'en gardait qu'un ; un nom coupé d'aujourd'hui finit
+ * par une empreinte qu'aucun nom d'avant ne portait, sauf écrit exprès par le serveur. Ce serveur n'est donc pas aligné sur
+ * garder (le premier dans l'ordre des noms) : rien n'en est renommé, et sa relecture suivante le met en pause, ce qui échoue
+ * fermé. Garder l'un des deux renommerait sous son nom une proposition qui visait l'autre. Une ligne illisible écarte de
+ * même son serveur, compté, sans arrêter les autres.
+ *
+ * Chaque proposition en attente est lue une fois, sous son nom d'avant, et prend le nouveau nom de l'outil qu'elle visait :
+ * elle ne peut pas suivre un autre outil renommé sur cet ancien nom, puisqu'elle n'est jamais relue sous le nouveau. Les
+ * anciens noms et leurs nouveaux restent dans ANCIENS_NOMS, pour une tâche figée avant le renommage.
  */
 export async function renommerCoupes(m: Magasin): Promise<void> {
   if (m.reglage("tiers_noms") === "1") return;
   type LigneOutil = { modele: string; outil: string; important: number; vecteur: ArrayBuffer | null };
   type Ecrit = { serveur: string; listes: { liste: Liste; lignes: LigneOutil[] }[]; empreinte?: string; attente?: string };
   const ecrits: Ecrit[] = [];
-  // Ancien nom → [nouveau nom, nom chez le serveur], pour les outils renommés de la liste gardée.
-  const noms = new Map<string, [string, string]>();
+  // Ancien nom → nouveau nom, pour les outils renommés de la liste gardée.
+  const noms = new Map<string, string>();
   let doublons = 0;
+  let illisibles = 0;
   for (const s of m.sql<{ id: string; attente: string | null }>("SELECT id, attente FROM serveurs")) {
-    const listes: { liste: Liste; lignes: LigneOutil[] }[] = [];
-    const leurs = new Map<string, [string, string]>();
-    let doublon = false;
-    for (const liste of ["gardee", "attente"] as Liste[]) {
-      const lignes = m.sql<LigneOutil>("SELECT modele, outil, important, vecteur FROM serveur_outils WHERE serveur = ? AND liste = ? ORDER BY modele", s.id, liste);
-      let change = false;
-      const neuves = lignes.map((x) => {
-        const o = JSON.parse(x.outil) as OutilGarde;
-        let nom: string;
-        try {
-          nom = nomTiers(s.id, o.nom);
-        } catch {
-          // Un serveur au nom trop long (aucun du catalogue) : laissé tel quel ; sa relecture le refusera.
-          return x;
-        }
-        if (nom === x.modele) return x;
-        change = true;
-        if (liste === "gardee") leurs.set(x.modele, [nom, o.nom]);
-        return { ...x, modele: nom, outil: JSON.stringify({ ...o, modele: nom }) };
-      });
-      if (new Set(neuves.map((x) => x.modele)).size !== neuves.length) doublon = true;
-      if (change) listes.push({ liste, lignes: neuves });
+    try {
+      const listes: { liste: Liste; lignes: LigneOutil[] }[] = [];
+      const leurs = new Map<string, string>();
+      let doublon = false;
+      for (const liste of ["gardee", "attente"] as Liste[]) {
+        const lignes = m.sql<LigneOutil>("SELECT modele, outil, important, vecteur FROM serveur_outils WHERE serveur = ? AND liste = ? ORDER BY modele", s.id, liste);
+        let change = false;
+        const neuves = lignes.map((x) => {
+          const o = JSON.parse(x.outil) as OutilGarde;
+          if (typeof o?.nom !== "string") throw new Error("outil illisible");
+          let nom: string;
+          try {
+            nom = nomTiers(s.id, o.nom);
+          } catch {
+            // Un serveur au nom trop long (aucun du catalogue) : laissé tel quel ; sa relecture le refusera.
+            return x;
+          }
+          if (nom === x.modele) return x;
+          change = true;
+          if (liste === "gardee") leurs.set(x.modele, nom);
+          return { ...x, modele: nom, outil: JSON.stringify({ ...o, modele: nom }) };
+        });
+        if (new Set(neuves.map((x) => x.modele)).size !== neuves.length) doublon = true;
+        if (change) listes.push({ liste, lignes: neuves });
+      }
+      if (!listes.length) continue;
+      if (doublon) {
+        doublons++;
+        continue;
+      }
+      const e: Ecrit = { serveur: s.id, listes };
+      for (const l of listes) {
+        const x = await empreinte(l.lignes.map((y) => JSON.parse(y.outil) as OutilGarde));
+        if (l.liste === "gardee") e.empreinte = x;
+        else if (s.attente) e.attente = x;
+      }
+      ecrits.push(e);
+      for (const [k, v] of leurs) noms.set(k, v);
+    } catch {
+      illisibles++;
     }
-    if (!listes.length) continue;
-    if (doublon) {
-      doublons++;
-      continue;
-    }
-    const e: Ecrit = { serveur: s.id, listes };
-    for (const l of listes) {
-      const x = await empreinte(l.lignes.map((y) => JSON.parse(y.outil) as OutilGarde));
-      if (l.liste === "gardee") e.empreinte = x;
-      else if (s.attente) e.attente = x;
-    }
-    ecrits.push(e);
-    for (const [k, v] of leurs) noms.set(k, v);
   }
   // Tout ou rien : les empreintes sont calculées avant, aucune attente entre les écritures. Un conflit de clé est impossible
   // (les doublons sont écartés plus haut) : s'il arrivait, l'écriture échouerait entière.
@@ -437,39 +477,32 @@ export async function renommerCoupes(m: Magasin): Promise<void> {
       if (x.empreinte) m.sql("UPDATE serveurs SET empreinte = ? WHERE id = ?", x.empreinte, x.serveur);
       if (x.attente) m.sql("UPDATE serveurs SET attente = ? WHERE id = ?", x.attente, x.serveur);
     }
-    // Chaque proposition lue une fois, sous son nom d'avant : un outil renommé sur l'ancien nom d'un autre ne l'emporte pas.
-    if (noms.size)
+    if (noms.size) {
+      // Chaque proposition lue une fois, sous son nom d'avant : jamais relue sous le nouveau, elle ne suit pas un autre outil.
       for (const v of m.sql<{ id: number; outil: string }>("SELECT id, outil FROM a_valider WHERE etat = 'en_attente'")) {
         const n = noms.get(v.outil);
-        if (n && gardeDe(m, n[0])?.nom === n[1]) m.sql("UPDATE a_valider SET outil = ? WHERE id = ?", n[0], v.id);
+        if (n) m.sql("UPDATE a_valider SET outil = ? WHERE id = ?", n, v.id);
       }
-    if (noms.size) {
-      const avant = JSON.parse(m.reglage(ANCIENS_NOMS) ?? "{}") as Record<string, string>;
-      for (const [k, [n]] of noms) avant[k] = n;
-      m.poser(ANCIENS_NOMS, JSON.stringify(avant));
+      m.poser(ANCIENS_NOMS, JSON.stringify({ le: Date.now(), noms: { ...anciensNoms(m), ...Object.fromEntries(noms) } }));
     }
     // Une instance pas encore née n'a aucun serveur : elle repassera ici, sans rien à faire.
     if (m.reglage("schema")) m.poser("tiers_noms", "1");
   });
   if (noms.size) m.compter("tiers_renommes", noms.size);
   if (doublons) m.compter("tiers_renommage_doublons", doublons);
-}
-
-/** Le nom d'aujourd'hui d'un outil tiers nommé avant W7 (renommerCoupes) ; un autre nom, tel quel. */
-export function nomDAujourdhui(m: Magasin, nom: string): string {
-  if (!estTiers(nom)) return nom;
-  const anciens = JSON.parse(m.reglage(ANCIENS_NOMS) ?? "{}") as Record<string, string>;
-  return Object.hasOwn(anciens, nom) ? anciens[nom] : nom;
+  if (illisibles) m.compter("tiers_renommage_illisibles", illisibles);
 }
 
 /**
- * Le nom d'un outil gardé tel qu'il se montre (une leçon, apprendre.ts) ou se lit (la sorte d'un objet, noms-vus.ts) : son
- * nom chez le serveur, sans le fournisseur, les signes remplacés comme dans nomTiers, borné ; jamais l'empreinte d'un nom
- * coupé. Un outil qui n'est plus gardé : undefined.
+ * Le nom d'un outil gardé tel qu'il se montre (une leçon, apprendre.ts) ou se lit (la sorte d'un objet, noms-vus.ts, à la
+ * création comme à l'aperçu) : son nom chez le serveur, les signes remplacés comme dans nomTiers, borné à 100 signes ; s'il
+ * dit le fournisseur, masqué d'abord ; jamais l'empreinte d'un nom coupé. Un outil qui n'est plus gardé : undefined.
  */
 export function nomBrutVu(m: Magasin, modele: string): string | undefined {
   const brut = nomBrut(m, modele);
-  return brut === undefined ? undefined : sansFournisseur(brut, 100).replace(/[^A-Za-z0-9_-]/g, "_");
+  if (brut === undefined) return undefined;
+  // Le texte d'avant W7, au signe près, pour un nom qui ne dit pas le fournisseur ; sinon, masqué d'abord.
+  return (nommeFournisseur(brut) ? sansFournisseur(brut, 100) : brut).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100);
 }
 
 /** Le nom d'un service branché, tel qu'il se montre : sans le fournisseur, borné. */
