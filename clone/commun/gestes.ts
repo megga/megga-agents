@@ -506,9 +506,10 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
  * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
  * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de deux façons (lecturesControle) et refusé,
  * l'étape en échec sans rien proposer, dès qu'une des deux lectures l'est (commentaireRefuse). Un contrôle fermé : tout signe
- * que GitHub pourrait lire comme une commande, une mention ou une référence est refusé, sauf ce que le titulaire a tapé à
- * l'identique (`mentions`, un champ de l'entrée du workflow, seulement s'il est de Etat.tapes) et le ticket commenté lui-même
- * (`numero`, `compte`, `depot` : les chemins de l'outil qui le désignent). Un refus à tort vaut mieux qu'un contournement.
+ * que GitHub pourrait lire comme une commande, une mention, une référence ou un lien (lienEcrit) est refusé, sauf ce que le
+ * titulaire a tapé à l'identique (`mentions`, un champ de l'entrée du workflow, seulement s'il est de Etat.exacts : écrit
+ * exactement dans sa demande) et le ticket commenté lui-même (`numero`, `compte`, `depot` : les chemins de l'outil qui le
+ * désignent). Un refus à tort vaut mieux qu'un contournement.
  */
 export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string; numero: string; compte: string; depot: string }>;
 export const COMMENTAIRES_CONTROLES = Object.freeze({
@@ -525,12 +526,19 @@ export const commentaireDe = (geste: string, application: string, outil: string)
  * Les caractères invisibles : les formats (\p{Cf}, dont les marques de sens d'écriture, les joints et les étiquettes), les
  * sélecteurs de variante (U+FE00 à U+FE0F, U+E0100 à U+E01EF) et ceux du mongol (U+180B à U+180F).
  */
-const INVISIBLES = /[\p{Cf}︀-️\u{E0100}-\u{E01EF}᠋-᠏]/gu;
+const INVISIBLES = /[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u180B-\u180F]/gu;
 export const sansInvisibles = (t: string): string => t.replace(INVISIBLES, "");
+/**
+ * Les fins de ligne d'une commande (W9, correction de Julien du 11.12.2026) : en plus de \n, \r, U+2028 et U+2029, que lit
+ * le « ^ » de JavaScript, U+000B, U+000C, U+001C à U+001E et U+0085, ramenés à \n avant les deux motifs ci-dessous.
+ */
+const FINS_DE_LIGNE = /[\u000B\u000C\u001C-\u001E\u0085]/gu;
+const enLignes = (t: string): string => t.replace(FINS_DE_LIGNE, "\n");
 /** Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). */
 const COMMANDE_BARRE = /^\s*\//mu;
 /** Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. */
 const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
+const commande = (t: string): boolean => COMMANDE_BARRE.test(enLignes(t)) || COMMANDE_BORS.test(enLignes(t));
 /**
  * Les entités HTML qui écriraient un signe dans le commentaire rendu (W9, relecture du 11.12.2026) : numériques, décimales ou
  * hexadécimales, et nommées, « &commat; » (@), « &num; » (#), « &sol; » (/) et « &period; » (le point de « github.com »),
@@ -571,13 +579,28 @@ const PAIRE_AVANT = /[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/u;
 /** Une version d'un dépôt : « compte/dépôt@sha », 7 à 40 signes hexadécimaux. */
 const VERSION = /[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+@[0-9A-Fa-f]{7,40}(?![0-9A-Za-z])/u;
 /**
- * Les jetons d'un texte lu : chaque suite de signes entre deux blancs, entière (ce qui est collé devant un signe refusé, comme
- * « compte/dépôt#12 », « a.b@x » ou le lien entier, en fait partie), sa ponctuation finale retirée (. , ; : ! ? ) ] >).
+ * Un lien, ou une écriture qui en déguise un (W9, correction de Julien du 11.12.2026), dans un jeton entier, avant que sa
+ * ponctuation finale ne soit retirée : « :// », « ]( », « ]: » (la définition d'un lien de référence), « <http » et « www. »
+ * sans casse, « % » suivi de deux signes hexadécimaux, une entité nommée « &nom; » que sansEntites ne décode pas, une barre
+ * oblique inverse devant une ponctuation ASCII (« GH\-13 », « depot\#12 »). « 50 % » et « étape 2 : fait » n'en sont pas.
  */
-const jetons = (t: string): string[] => t.split(/\s+/u).map((x) => x.replace(/[.,;:!?)\]>]+$/u, "")).filter(Boolean);
+const LIEN = /:\/\/|\]\(|\]:|<http|www\.|%[0-9a-f]{2}|\\[!-\/:-@\[-`{-~]/iu;
+const ENTITE_NOMMEE = /&([A-Za-z][A-Za-z0-9]*);/gu;
+const lienEcrit = (b: string): boolean => LIEN.test(b) || [...b.matchAll(ENTITE_NOMMEE)].some((x) => !Object.hasOwn(NOMMEES, x[1].toLowerCase()));
+/** Un jeton : `brut`, la suite de signes entre deux blancs ; `j`, la même sans sa ponctuation finale (. , ; : ! ? ) ] >). */
+type Jeton = Readonly<{ brut: string; j: string }>;
+/**
+ * Les jetons d'un texte lu : chaque suite de signes entre deux blancs, entière (ce qui est collé devant un signe refusé, comme
+ * « compte/dépôt#12 », « a.b@x » ou le lien entier, en fait partie).
+ */
+const jetons = (t: string): Jeton[] =>
+  t.split(/\s+/u).flatMap((brut) => {
+    const j = brut.replace(/[.,;:!?)\]>]+$/u, "");
+    return j ? [{ brut, j }] : [];
+  });
 /** Le motif du refus d'un jeton, ou null s'il ne porte aucun signe refusé. */
-function motifJeton(j: string): "reference" | "mention" | null {
-  if (VERSION.test(j) || GH.test(j) || lienGithub(j) || /#[A-Za-z0-9]/u.test(j)) return "reference";
+function motifJeton({ brut, j }: Jeton): "reference" | "mention" | null {
+  if (lienEcrit(brut) || VERSION.test(j) || GH.test(j) || lienGithub(j) || /#[A-Za-z0-9]/u.test(j)) return "reference";
   return AROBASE.test(j) ? "mention" : null;
 }
 /** Le ticket commenté : le compte, le dépôt et le numéro qui partent dans l'appel. */
@@ -598,20 +621,29 @@ function duTicket(j: string, ticket: TicketCommente | undefined): boolean {
   return true;
 }
 /**
+ * Un jeton refusé que le texte du titulaire permet : le même jeton entier (`j`) dans la même lecture de ce texte. Un lien
+ * (lienEcrit) y figure aussi tel quel, signes de fin compris, sauf un point, une virgule, « ! » ou « ? » de fin de phrase :
+ * jamais un « ]: », un « ) » ou un « ; » de plus, qui en changerait la lecture.
+ */
+function permisPar(x: Jeton, siens: readonly Jeton[]): boolean {
+  if (!lienEcrit(x.brut)) return siens.some((y) => y.j === x.j);
+  return siens.some((y) => y.brut === x.brut) || (/^[.,!?]*$/u.test(x.brut.slice(x.j.length)) && siens.some((y) => y.j === x.j));
+}
+/**
  * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Chacune de
  * ses deux lectures (lecturesControle) est contrôlée ; un jeton refusé ne passe que s'il figure tel quel, comme jeton entier,
- * dans la même lecture du texte du titulaire (jamais une partie : « lea@exemple.fr » ne permet pas « @exemple »), ou s'il
- * désigne le ticket commenté (duTicket). Sans texte du titulaire, seule la seconde exception reste.
+ * dans la même lecture du texte du titulaire (permisPar ; jamais une partie : « lea@exemple.fr » ne permet pas « @exemple »),
+ * ou s'il désigne le ticket commenté sans aucun lien (duTicket). Sans texte du titulaire, seule la seconde exception reste.
  */
 export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: TicketCommente): "commande" | "reference" | "mention" | null {
   const lectures = lecturesControle(texte);
-  if (lectures.some((t) => COMMANDE_BARRE.test(t) || COMMANDE_BORS.test(t))) return "commande";
+  if (lectures.some(commande)) return "commande";
   const siennes = typeof titulaire === "string" ? lecturesControle(titulaire) : (["", ""] as const);
   for (const k of [1, 0] as const) {
-    const permis = new Set(jetons(siennes[k]));
-    for (const j of jetons(lectures[k])) {
-      const motif = motifJeton(j);
-      if (motif && !permis.has(j) && !duTicket(j, ticket)) return motif;
+    const siens = jetons(siennes[k]);
+    for (const x of jetons(lectures[k])) {
+      const motif = motifJeton(x);
+      if (motif && !permisPar(x, siens) && (lienEcrit(x.brut) || !duTicket(x.j, ticket))) return motif;
     }
   }
   return null;

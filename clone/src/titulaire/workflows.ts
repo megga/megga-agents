@@ -1371,12 +1371,14 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     chemins.push(vers);
   }
   // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :
-  // refusé avant toute proposition s'il porte la commande d'un robot, une mention, une référence ou un lien GitHub, sauf un
-  // jeton que le titulaire a tapé tel quel dans son texte (seulement si ce champ est de Etat.tapes) ou le ticket commenté.
+  // refusé avant toute proposition s'il porte la commande d'un robot, une mention, une référence ou un lien, sauf un jeton
+  // que le titulaire a tapé tel quel dans son texte ou le ticket commenté. Ce texte ne compte que si son champ est de
+  // Etat.exacts (W9, correction de Julien du 11.12.2026) : écrit exactement dans la demande (tapeExact), jamais seulement
+  // retrouvé après `normal` (Etat.tapes), qui ferait de « @exemple » un texte tapé dans « lea@exemple.fr ».
   if (commentaire && corps !== undefined) {
     const [compte, depot, numero] = [args[commentaire.compte], args[commentaire.depot], args[commentaire.numero]];
     const ticket = typeof compte === "string" && typeof depot === "string" && typeof numero === "number" ? { compte, depot, numero } : undefined;
-    const tape = !etat.entreeEffacee && !!etat.tapes?.includes(commentaire.mentions);
+    const tape = !etat.entreeEffacee && !!etat.exacts?.includes(commentaire.mentions);
     const refus = commentaireRefuse(corps, tape ? etat.entree[commentaire.mentions] : undefined, ticket);
     if (refus) throw new Echec({ commande: "commentaire avec une commande", reference: "commentaire avec une référence", mention: "commentaire avec une mention" }[refus], `commentaire_${refus}`);
   }
