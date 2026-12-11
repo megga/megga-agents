@@ -62,7 +62,7 @@
 
 import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES, LITIGE, NUMERO_PREFIXE, UUID, uuidAvecTirets } from "../../commun/gestes";
 import {
-  adressesControlees, ARG_AGENDA, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
+  adressesControlees, ARG_AGENDA, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
@@ -110,17 +110,13 @@ const SORTIES_CLOSES = new Set(["annule", "echec", "incertain"]);
 
 /**
  * Le résultat d'une étape : sa valeur ; `t`, elle porte un contenu écrit par d'autres ; `boite`, ce contenu vient d'une
- * vraie boîte (jamais gardé dans l'instance) ; `efface`, il a été retiré.
+ * vraie boîte (jamais gardé dans l'instance) ; `efface`, il a été retiré. `entree` (W3) : les clés d'une correspondance
+ * remplies par un champ de l'entrée du titulaire lui-même, repris tel quel (« initData », jamais un gabarit), quand rien de
+ * reçu n'y entre ; une lecture d'application peut alors partir sans demande. `exacts` (W6) : celles d'un champ écrit exactement
+ * dans la demande (Etat.exacts), que la
+ * correspondance porte un contenu reçu ou non ; un identifiant à forme fermée (« uuids », « litiges ») n'en part que s'il y est.
  */
-/**
- * `entree` (W3) : les clés d'une correspondance remplies par un champ de l'entrée du titulaire lui-même, repris tel quel
- * (« initData », jamais un gabarit) ; ce qui permet à une lecture d'application de partir sans demande (simple).
- */
-/**
- * `tapes` (W6) : les mêmes clés, que la correspondance porte un contenu reçu ou non ; ce qui permet à un identifiant à forme
- * fermée (« uuids », « litiges ») de partir (pont).
- */
-type Resultat = { v: unknown; t?: true; boite?: true; efface?: true; entree?: string[]; tapes?: string[] };
+type Resultat = { v: unknown; t?: true; boite?: true; efface?: true; entree?: string[]; exacts?: string[] };
 
 interface Etat {
   version: number;
@@ -147,6 +143,11 @@ interface Etat {
    * n'en est pas la preuve. Seuls eux font partir une lecture d'application sans demande (simple) ; absent, aucun.
    */
   tapes?: string[];
+  /**
+   * Parmi eux, ceux que la demande porte exactement (W6, tapeExact) : seuls eux remplissent un identifiant à forme fermée
+   * (« uuids », « litiges », pont) ; absent, aucun.
+   */
+  exacts?: string[];
   /**
    * L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). Une
    * boucle (W4) attend toutes ses propositions (items, dont la première est `item`) et tous ses mails partis seuls (episodes,
@@ -183,7 +184,8 @@ export interface Droits {
 }
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
-export type Lancement = { id: string; etat: Issue } | { refus: "inconnu" | "entree" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
+/** `raison` (W6) : le texte de la rédaction qui a fini le workflow par un arrêt déclaré (ARRETS_REDACTION). */
+export type Lancement = { id: string; etat: Issue; raison?: string } | { refus: "inconnu" | "entree" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
 
 /** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
@@ -218,6 +220,13 @@ class Abandon extends Error {
 /** Le workflow a été clos pendant qu'il tournait (balayerPerdus, une instance qui l'a cru perdu) : rien de plus ne part. */
 class Clos extends Error {}
 
+/** Une rédaction a rendu l'arrêt que son étape déclare (W6, ARRETS_REDACTION) : le workflow finit là, rien de plus ne part. */
+class Fin extends Error {
+  constructor(readonly arret: ArretRedaction, readonly texte: string) {
+    super(arret);
+  }
+}
+
 /** Le chiffrement de l'état est lié à sa ligne : un état ne se recopie pas sur un autre workflow. */
 const ctx = (id: string) => `workflows:etat:${id}`;
 /** L'agent qui a lancé le workflow (sa tâche le garde) ; absent : le clone. */
@@ -240,7 +249,7 @@ export async function lancer(
   m: Magasin,
   id: string,
   entree: unknown,
-  o: { parLeTitulaire: boolean; parent?: string; agent?: number; droits?: Droits; strict?: boolean; tapes?: string[] },
+  o: { parLeTitulaire: boolean; parent?: string; agent?: number; droits?: Droits; strict?: boolean; tapes?: string[]; exacts?: string[] },
 ): Promise<Lancement> {
   const g = workflowDe(id);
   if (!g || !dansLesDroits(g, o.droits)) return { refus: "inconnu" };
@@ -266,6 +275,7 @@ export async function lancer(
   const etat: Etat = {
     version: g.metadata.version, workflow: id, rang: 0, entree: e, resultats: vide(), choix: vide(), lu: !o.parLeTitulaire, parLeTitulaire: o.parLeTitulaire,
     ...(o.parLeTitulaire && o.tapes?.length ? { tapes: o.tapes } : {}),
+    ...(o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? { exacts: o.exacts.filter((k) => o.tapes!.includes(k)) } : {}),
     ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
   };
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
@@ -288,7 +298,9 @@ export async function lancer(
   m.sql("INSERT INTO workflows (id, workflow, etape, attend, etat, etat_c, cree_le, maj_le) VALUES (?, ?, 0, NULL, 'en_cours', ?, ?, ?)", run, id, chiffre, maintenant, maintenant);
   m.compter("taches");
   m.compter("workflows_lances");
-  return { id: run, etat: await mener(m, run, () => avancer(m, run, g, etat)) };
+  let raison: string | undefined;
+  const issue = await mener(m, run, () => avancer(m, run, g, etat), (t) => (raison = t));
+  return { id: run, etat: issue, ...(raison !== undefined ? { raison } : {}) };
 }
 
 /** Un workflow en cours sans nouvelles depuis PERDU_MS (une instance redémarrée en pleine étape) : clos en échec, jamais repris. */
@@ -337,11 +349,20 @@ function listeValide(p: ChampEntree, v: unknown): unknown[] | null {
   return objets.every((x) => x !== null) ? objets : null;
 }
 
-/** Mener un workflow jusqu'à sa fin ou sa pause ; une panne le clôt en échec, sans rien rejouer ; un arrêt, abandonné. */
-async function mener(m: Magasin, id: string, f: () => Promise<Issue>): Promise<Issue> {
+/**
+ * Mener un workflow jusqu'à sa fin ou sa pause ; une panne le clôt en échec, sans rien rejouer ; un arrêt, abandonné. L'arrêt
+ * déclaré d'une rédaction (Fin) le clôt fini, noté à la trace par son nom ; son texte va à `raison`.
+ */
+async function mener(m: Magasin, id: string, f: () => Promise<Issue>, raison?: (texte: string) => void): Promise<Issue> {
   try {
     return await f();
   } catch (x) {
+    if (x instanceof Fin) {
+      m.compter(`workflows_arretes_${x.arret}`);
+      await oublier(m, clore(m, id, "finie", "finie", true, x.arret));
+      raison?.(x.texte);
+      return "finie";
+    }
     if (x instanceof Clos) {
       const e = m.sql<{ etat: string }>("SELECT etat FROM workflows WHERE id = ?", id)[0]?.etat;
       return e === "finie" || e === "echec" ? e : "abandonnee";
@@ -368,11 +389,11 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>): Promise<I
  * abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte reste à
  * retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
  */
-function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true): number[] {
+function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true, nom?: string): number[] {
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
   m.sql("UPDATE taches SET etat = ? WHERE id = ?", tache, id);
   const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee", envois);
-  noter(m, id, { genre: "fin", decision: etat });
+  noter(m, id, { genre: "fin", decision: etat, ...(nom ? { nom } : {}) });
   return annules;
 }
 
@@ -889,6 +910,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
   let t = false;
   let boite = false;
   const duTitulaire: string[] = [];
+  const exacts: string[] = [];
   const sures = unefois(m);
   for (const [cle, s] of Object.entries(correspondance(e))) {
     if (cle === CLE_PIECES) {
@@ -952,6 +974,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       const x = entreeDe(etat)[s.path];
       v[cle] = etat.parLeTitulaire ? x : await adresse(x, (g.inputSchema.properties[s.path] as { format?: string } | undefined)?.format === "email");
       if (etat.parLeTitulaire && etat.tapes?.includes(s.path)) duTitulaire.push(cle);
+      if (etat.parLeTitulaire && etat.exacts?.includes(s.path)) exacts.push(cle);
     } else if ("titulaire" in s) {
       // L'adresse du titulaire lui-même (W2), lue de son compte : jamais une adresse de l'entrée ni d'un contenu lu.
       const a = adresseSeule(await m.courriel());
@@ -962,7 +985,7 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       v[cle] = r?.t ? await adresse(x, formatExtrait(g, s.step, s.path) === "email", r) : x;
     }
   }
-  return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}), ...(!t && duTitulaire.length ? { entree: duTitulaire } : {}), ...(duTitulaire.length ? { tapes: duTitulaire } : {}) };
+  return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}), ...(!t && duTitulaire.length ? { entree: duTitulaire } : {}), ...(exacts.length ? { exacts } : {}) };
 }
 
 /** L'élément courant d'une boucle (W4) : sa valeur, souillée si sa liste l'est, et le schéma de ses champs. */
@@ -988,7 +1011,7 @@ function piecesDe(source: object, etat: Etat): number[] {
 /** Une étape outil ou agent ; null quand le workflow se met en pause sur elle (une proposition, un mail dans sa fenêtre). */
 async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat): Promise<Resultat | null> {
   const entree = valeur(precedent);
-  if (e.type === "agent") return e.agentId === "extraction" && e.schema ? extraire(m, id, e.schema, entree, precedent, etat) : rediger(m, id, entree, precedent, etat);
+  if (e.type === "agent") return e.agentId === "extraction" && e.schema ? extraire(m, id, e.schema, entree, precedent, etat) : rediger(m, id, entree, precedent, etat, e.arret);
   if (!entree || typeof entree !== "object" || Array.isArray(entree)) throw new Echec("entrée d'outil invalide");
   const droits = await droitsActuels(m, id, etat.droits);
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
@@ -1176,10 +1199,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = pre + n;
     }
-    // Un identifiant à forme fermée (« uuids », « litiges », W6) : seulement une valeur que le titulaire a tapée telle quelle
-    // dans sa demande (tapeTelQuel, au lanceur), reprise de son entrée par la correspondance (correspondre, duTitulaire) ;
-    // une valeur que le modèle a prise ailleurs fait échouer l'étape.
-    if ((c.uuids?.includes(vers) || c.litiges?.includes(vers)) && !precedent.tapes?.includes(de)) throw new Echec("entrée du geste invalide", "pont_entree");
+    // Un identifiant à forme fermée (« uuids », « litiges », W6) : seulement une valeur que le titulaire a écrite exactement
+    // dans sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance (correspondre) ; une valeur que le
+    // modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape.
+    if ((c.uuids?.includes(vers) || c.litiges?.includes(vers)) && !precedent.exacts?.includes(de)) throw new Echec("entrée du geste invalide", "pont_entree");
     // Un identifiant de forme UUID (« uuids », W6) : avec ses tirets ou ses 32 chiffres hexadécimaux, posé avec ses tirets ;
     // sinon l'étape échoue.
     if (c.uuids?.includes(vers)) {
@@ -1236,8 +1259,11 @@ async function lireIdentite(m: Magasin, id: string, x: { chemin: string; nom: st
   return v;
 }
 
-/** L'agent de rédaction : une tâche fille du moteur, sans outil, payée et bornée comme une demande. */
-async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resultat, etat: Etat): Promise<Resultat> {
+/**
+ * L'agent de rédaction : une tâche fille du moteur, sans outil, payée et bornée comme une demande. `arret` (W6) : une réponse
+ * qui commence par son texte (ARRETS_REDACTION), après ses blancs, blancs insécables compris, finit le workflow (Fin).
+ */
+async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resultat, etat: Etat, arret?: ArretRedaction): Promise<Resultat> {
   const prompt = entree && typeof entree === "object" ? (entree as Record<string, unknown>).prompt : undefined;
   if (typeof prompt !== "string" || !prompt.trim()) throw new Echec("consigne absente");
   const r = await executerTache(m, {
@@ -1265,6 +1291,10 @@ async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resul
   if (r.arretee || stoppe(m, id, etat)) throw new Arret();
   refusDuMoteur(r);
   if (r.echec || !r.reponse.trim()) throw new Echec("rédaction impossible");
+  if (arret) {
+    const texte = r.reponse.trim().replace(/[\s\u00a0\u202f]+/gu, " ");
+    if (texte.startsWith(ARRETS_REDACTION[arret])) throw new Fin(arret, texte);
+  }
   return { v: vide({ text: r.reponse }), ...(precedent.t ? { t: true as const } : {}), ...(precedent.boite ? { boite: true as const } : {}) };
 }
 
@@ -1728,6 +1758,24 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
 }
 
 /**
+ * Une valeur de l'entrée écrite exactement dans la demande (W6, pour un identifiant à forme fermée) : une chaîne non vide,
+ * présente telle quelle, casse comprise, sans aucune normalisation, entre deux bords qui ne sont ni une lettre, ni un chiffre,
+ * ni « _ », ni « - » (jamais un morceau d'un mot plus long). Un UUID tapé sans tirets et rendu avec par le modèle n'y est pas.
+ */
+export function tapeExact(v: unknown, demande: string): boolean {
+  if (typeof v !== "string" || !v) return false;
+  const mot = /[\p{L}\p{N}_-]/u;
+  for (let i = demande.indexOf(v); i !== -1; i = demande.indexOf(v, i + 1)) {
+    // Le signe entier de chaque côté (une lettre hors du plan de base en prend deux).
+    const avant = [...demande.slice(Math.max(0, i - 2), i)].at(-1) ?? "";
+    const c = demande.codePointAt(i + v.length);
+    const apres = c === undefined ? "" : String.fromCodePoint(c);
+    if (!mot.test(avant) && !mot.test(apres)) return true;
+  }
+  return false;
+}
+
+/**
  * L'outil qui lance un workflow (W1), branché comme la délégation (moteur.ts) : `specialiste` absent, le clone et tous les
  * workflows livrés (un workflow partagé une fois) ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
  * outil du workflow. `sansLeTitulaire` : le lancement ne viendra jamais du titulaire (une routine), seuls ceux qui n'ont pas
@@ -1758,7 +1806,7 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
     nom: LANCER_WORKFLOW,
     description:
       "Run one of the workflows below with its input: a fixed sequence of steps written by MEGGA, under the same approval rules as your own actions. " +
-      `At most ${BORNES_LANCEMENT.parTour} per turn. The result is JSON: status (started or refused), how it ended or why it was refused; it never contains what the workflow read. ` +
+      `At most ${BORNES_LANCEMENT.parTour} per turn. The result is JSON: status (started or refused), how it ended or why it was refused, and reason when the workflow stopped itself without sending anything (tell the user); it never contains what the workflow read. ` +
       `Workflows: ${liste}`,
     schema: {
       type: "object",
@@ -1819,9 +1867,15 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
             (k) => tapeTelQuel(valide[k], g.inputSchema.properties[k], demande) && !horsDemande({ [k]: valide[k] }, g.inputSchema as unknown as Record<string, unknown>, demande),
           )
         : [];
-      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
+      // Parmi eux, ceux que la demande porte exactement (W6) : seuls eux remplissent un identifiant à forme fermée.
+      const exacts = tapes.filter((k) => tapeExact(valide[k], demande));
+      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, exacts, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
       if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");
+      // Fini par l'arrêt déclaré d'une rédaction (W6) : son texte dit au titulaire pourquoi rien n'est parti. Il a été écrit
+      // d'après un contenu lu : la suite de la demande compte comme après une lecture.
+      if (r.raison !== undefined)
+        return { ...rendu(wf, { status: "started", outcome: ISSUES[r.etat], reason: r.raison }, [{ outil: LANCER_WORKFLOW, decision: "agir" }], false), lu: { aLu: true, aLuTiers: true } };
       return rendu(wf, { status: "started", outcome: ISSUES[r.etat] }, [{ outil: LANCER_WORKFLOW, decision: "agir" }], false);
     },
   };

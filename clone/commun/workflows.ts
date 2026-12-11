@@ -178,8 +178,15 @@ export interface SchemaExtraction {
   properties: Record<string, ChampExtrait>;
   required?: string[];
 }
-/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. */
-export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction };
+/**
+ * Les arrêts qu'une rédaction peut déclarer (W6) : une réponse qui commence par ce texte, après ses blancs, finit le workflow
+ * là, sans rien proposer ni envoyer (src/titulaire/workflows.ts, rediger). Une liste fermée, écrite dans le code : un arrêt ne
+ * fait que retirer des étapes, il n'ouvre jamais un droit.
+ */
+export const ARRETS_REDACTION = { ne_pas_envoyer: "Ne pas envoyer :" } as const;
+export type ArretRedaction = keyof typeof ARRETS_REDACTION;
+/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. `arret` : seulement pour la rédaction (W6). */
+export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction; arret?: ArretRedaction };
 /** Un calcul (W4) : une opération de la liste fermée, ses arguments nommés ; il rend « valeur ». */
 export type EtapeCalcul = { type: "calcul"; id: string; op: Operation; args: Record<string, OperandeMontant> };
 export type Condition = { type: "conditional"; id: string; steps: (EtapeOutil | EtapeAgent)[]; predicates: Predicat[] };
@@ -420,8 +427,11 @@ export function verifier(g: unknown): Graphe {
       // ni le résultat d'un agent. Dans une branche, l'outil reçoit ce que la condition a reçu (l'étape d'avant la condition).
       if (typePrecedent !== "mapping") refus(`${id} : l'outil « ${String(e.id)} » ne suit pas une correspondance`);
     } else if (e.type === "agent") {
-      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire.
-      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
+      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire. Un arrêt, seulement pour la rédaction (W6), de la
+      // liste fermée.
+      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"], e.agentId === "redaction" ? ["arret"] : []))
+        refus(`${id} : étape agent invalide`);
+      if (e.arret !== undefined && (typeof e.arret !== "string" || !Object.hasOwn(ARRETS_REDACTION, e.arret))) refus(`${id} : arrêt « ${String(e.arret)} » non permis`);
       if (!(AGENTS_WORKFLOW as readonly string[]).includes(String(e.agentId))) refus(`${id} : agent « ${String(e.agentId)} » non permis`);
       if (e.agentId === "extraction") {
         if (!schemaSur(e.schema)) refus(`${id} : schéma d'extraction invalide`);

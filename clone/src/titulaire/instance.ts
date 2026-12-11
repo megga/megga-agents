@@ -2060,9 +2060,10 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const ligne = m.sql<{ workflow: string }>("SELECT workflow FROM workflows WHERE id = ?", workflow)[0];
       if (!ligne) return null;
-      // Un workflow qui lit une application tierce (W6) : ce qu'il propose a pu en être tiré ; rien ne part en groupe.
+      // Un workflow qui lit une application tierce (W6) : ce qu'il propose a pu en être tiré ; rien ne part en groupe. Un
+      // workflow absent du catalogue livré : rien non plus, rien n'est deviné.
       const g = workflowDe(ligne.workflow);
-      const seul = g !== null && litUneApplication(g);
+      const seul = !g || litUneApplication(g);
       if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       if (abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
       const valides: number[] = [];

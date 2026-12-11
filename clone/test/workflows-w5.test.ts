@@ -343,12 +343,11 @@ describe("les bornes des sept points", () => {
     expect(await executions()).toEqual([]);
   });
 
-  it("la défense de l'interprète, par un appel direct sans le titulaire, l'application branchée : aucune lecture ne part seule", async () => {
+  it("par un appel direct sans le titulaire, l'application branchée : refusé, aucune lecture ne part (le titulaire seul le lance, W6)", async () => {
     const { titulaire } = await titulaireAvec("w5-direct@exemple.fr", "stripe");
-    const r = await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" }, false);
+    expect(await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" }, false)).toEqual({ refus: "titulaire" });
     expect(await executions()).toEqual([]);
-    expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 1, attend: 1 });
-    expect(await propositions(titulaire, r.id)).toEqual([{ id: 1, outil: "t_c-stripe__STRIPE_LIST_INVOICES", motif: "routine", etat: "en_attente" }]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM workflows"))).toEqual([]);
   });
 });
 

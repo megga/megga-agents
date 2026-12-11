@@ -258,12 +258,13 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
       [AUTRE, ID, "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.relancer-impaye", "finance-bookkeeper-controller.repondre-litige"].sort(),
     );
     expect(enums.margaux).toBeNull();
-    // Paul envoie des mails : les deux points de W5 du comptable (une lecture d'application, un mail au titulaire) tiennent aussi,
-    // comme sa réponse à un litige (W6 : des mails, puis une action proposée). Sa relance d'un impayé, que le titulaire seul
-    // lance (metadata.parLeTitulaire, W6), n'est offerte qu'au clone.
-    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.repondre-litige"]);
+    // Paul envoie des mails : sa réponse à un litige tient aussi (W6 : des mails, puis une action proposée). Les deux points de
+    // W5 et la relance d'un impayé lisent une application en premier : le titulaire seul les lance (metadata.parLeTitulaire),
+    // seul le clone les offre.
+    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.repondre-litige"]);
     expect(enums.lea).toBeNull();
-    expect(enums.analyste).toEqual(["finance-financial-analyst.point-mensuel", AUTRE]);
+    // Le point mensuel de l'analyste lit une application en premier : réservé au titulaire (W6).
+    expect(enums.analyste).toEqual([AUTRE]);
     expect(enums.autre).toBeNull();
     expect(enums.sansDroits).toBeUndefined();
     expect(enums.horsListe).toEqual({ refus: "inconnu" });
@@ -287,8 +288,9 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
           };
         }),
       );
-      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tient aussi dans ses droits.
-      expect(enums.ecrit).toEqual(["finance-bookkeeper-controller.point-paiements", ESSAI]);
+      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tiendrait dans ses droits, mais il lit une
+      // application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
+      expect(enums.ecrit).toEqual([ESSAI]);
       expect(enums.lit).toBeNull();
       expect(enums.ailleurs).toBeNull();
     } finally {

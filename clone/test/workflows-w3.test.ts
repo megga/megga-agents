@@ -421,22 +421,31 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     GESTES.set(nom, lireGeste(nom, def));
   };
 
-  it("la défense de l'interprète, par un appel direct (une routine ne se voit pas offrir ce workflow) : la même lecture sans le titulaire, proposée, rien ne part", async () => {
+  it("la défense de l'interprète, par un appel direct sans le titulaire : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-ads-routine@exemple.fr", "googleads");
-    const r = await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" }, false);
-    expect(r).toMatchObject({ etat: "en_pause" });
-    const [p] = await propositions(titulaire, r.id);
-    expect(p).toMatchObject({ outil: "t_c-googleads__GOOGLEADS_SEARCH_GAQL", etat: "en_attente" });
+    // Le workflow livré lit une application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
+    expect(await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" }, false)).toEqual({ refus: "titulaire" });
+    // Le même premier pas, dans un graphe sans la marque : l'interprète propose la lecture.
+    await avec("routine", [depuis("sujet", { initData: true, path: "sujet" }), geste("publicite__rapport")], { sujet: { type: "string" } }, async (id) => {
+      const r = await lancer(titulaire, id, { sujet: "Publicité : la semaine" }, false);
+      expect(r).toMatchObject({ etat: "en_pause" });
+      const [p] = await propositions(titulaire, r.id);
+      expect(p).toMatchObject({ outil: "t_c-googleads__GOOGLEADS_SEARCH_GAQL", etat: "en_attente" });
+    });
     expect(await executions()).toEqual([]);
   });
 
-  it("la même lecture, lancée par un agent : proposée, rien ne part", async () => {
+  it("la même lecture, lancée par un agent : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-zendesk-agent@exemple.fr", "zendesk");
     expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "customer-service" }, outils: ["chercher_mails"] })).statut).toBe(201);
-    const r = await lancerPar(titulaire, "customer-service.repondre-ticket", { ticket: "1234" }, { agent: 2, droits: { outils: [], applications: ["zendesk"], lecture: false } });
-    expect(r).toMatchObject({ etat: "en_pause" });
-    const [p] = await propositions(titulaire, r.id);
-    expect(p).toMatchObject({ outil: "t_c-zendesk__ZENDESK_GET_TICKET_COMMENTS", etat: "en_attente" });
+    const droits = { agent: 2, droits: { outils: [], applications: ["zendesk"], lecture: false } };
+    expect(await lancerPar(titulaire, "customer-service.repondre-ticket", { ticket: "1234" }, droits)).toEqual({ refus: "titulaire" });
+    await avec("agent", [depuis("ticket", { initData: true, path: "ticket" }), geste("support_client__lire_ticket")], { ticket: { type: "string" } }, async (id) => {
+      const r = await lancerPar(titulaire, id, { ticket: "1234" }, droits);
+      expect(r).toMatchObject({ etat: "en_pause" });
+      const [p] = await propositions(titulaire, r.id);
+      expect(p).toMatchObject({ outil: "t_c-zendesk__ZENDESK_GET_TICKET_COMMENTS", etat: "en_attente" });
+    });
     expect(await executions()).toEqual([]);
   });
 

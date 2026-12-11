@@ -10,7 +10,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, UUID, uuidAvecTirets } from "../commun/gestes";
-import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
@@ -25,9 +25,12 @@ const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELEC
 const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
-/** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui. */
+/** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: unknown, parLeTitulaire = true) =>
-  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, tapes: parLeTitulaire ? Object.keys(entree as Json) : [] })) as Promise<Json>;
+  dans(titulaire, async (m) => {
+    const cles = parLeTitulaire ? Object.keys(entree as Json) : [];
+    return workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, tapes: cles, exacts: cles });
+  }) as Promise<Json>;
 /** Les exécutions d'outils d'application parties chez le faux fournisseur : l'outil et ses arguments. */
 const executions = async () =>
   (await journal())
@@ -316,6 +319,21 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
+  it("tout workflow livré qui lit une application porte la marque, et aucun autre : quatorze, chacun lit en premier", () => {
+    const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
+    for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
+    for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
+    // Le premier outil de chacun : le geste qui lit.
+    for (const g of lisants) {
+      const premier = toutesLesEtapes(g).find((e) => e.type === "tool")!;
+      expect(gesteDe((premier as { toolId: string }).toolId)?.geste.genre, g.id).toBe("lire");
+    }
+    const noms = new Set(lisants.map((g) => g.id.slice(g.metadata.specialiste.length + 1)));
+    expect([...noms].sort()).toEqual(
+      [...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement"].sort(),
+    );
+  });
+
   it("la marque se relit au chargement : vraie ou absente, rien d'autre", () => {
     for (const v of [false, "oui", 1, null]) {
       const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!) as unknown as Json;
@@ -362,33 +380,60 @@ describe("la relance d'un impayé", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("une facture absente de la liste : la rédaction écrit « Ne pas envoyer : », sans montant ni date, et rien ne part sans le titulaire", async () => {
+  it("une facture absente de la liste : « Ne pas envoyer : », sans montant ni date ; le workflow finit là, aucun mail proposé", async () => {
     await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: false, solde: 0, total: 0, echeance: "1970-01-01", devise: "XXX" })) } });
     const { titulaire } = await titulaireAvec("w6-impaye-absente@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, { ...ENTREE, facture: "9999" });
-    expect(r).toMatchObject({ etat: "en_pause" });
+    // La raison, le texte de la rédaction, rendue avec l'issue.
+    expect(r).toMatchObject({ etat: "finie" });
+    expect(r.raison).toMatch(/^Ne pas envoyer : .*parmi les factures en retard/u);
+    expect(r.raison).not.toMatch(/\d/);
     const [redaction] = await redactions();
     expect(redaction).toContain("trouvee: false");
     for (const autre of ["7311", "450", "900"]) expect(redaction, autre).not.toContain(`: ${autre}`);
-    const props = await propositions(titulaire, r.id);
-    expect(props.map((x) => x.etat)).toEqual(["en_attente"]);
-    const { corps } = await entreeProposee(titulaire, props[0].id as number);
-    expect(corps).toMatch(/^Ne pas envoyer\s:\s.*parmi les factures en retard/u);
-    expect(corps).not.toMatch(/\d/);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await etat(titulaire, r.id)).toMatchObject({ etat: "finie" });
+    // La trace le dit par son nom, sans texte.
+    expect((await lignes(titulaire, "SELECT genre, nom, decision FROM etapes WHERE tache = ? AND genre = 'fin'", r.id))).toEqual([{ genre: "fin", nom: "ne_pas_envoyer", decision: "finie" }]);
+    expect(await compteur(titulaire, "workflows_arretes_ne_pas_envoyer")).toBe(1);
     expect((await executions()).length).toBe(1);
   });
 
-  it("une facture pas encore échue : la rédaction écrit « Ne pas envoyer : », sans montant ni date", async () => {
+  it("une facture pas encore échue : « Ne pas envoyer : », sans montant ni date ; le workflow finit là, aucun mail proposé", async () => {
     const dans30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
     await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450, total: 900, echeance: dans30, devise: "CHF" })) } });
     const { titulaire } = await titulaireAvec("w6-impaye-pas-echue@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, ENTREE);
-    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(r).toMatchObject({ etat: "finie" });
+    expect(r.raison).toMatch(/^Ne pas envoyer : .*pas encore échue/u);
+    expect(r.raison).not.toMatch(/\d/);
     expect((await redactions())[0]).toContain(`echeance: ${dans30}`);
-    const [p] = await propositions(titulaire, r.id);
-    const { corps } = await entreeProposee(titulaire, p.id as number);
-    expect(corps).toMatch(/^Ne pas envoyer\s:\s.*pas encore échue/u);
-    expect(corps).not.toMatch(/\d/);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+  });
+
+  it("lancée par le clone, la raison revient au modèle avec l'issue, et la suite de la demande compte comme après une lecture", async () => {
+    await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: false, solde: 0, total: 0, echeance: "1970-01-01", devise: "XXX" })) } });
+    const { titulaire } = await titulaireAvec("w6-impaye-clone@exemple.fr", "quickbooks");
+    const demande = "Relance la facture 9999 de Boulangerie Rive à compta@boulangerie.example, sujet Facture 9999.";
+    const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }], id: crypto.randomUUID() };
+    const x = (await dans(titulaire, async (m) =>
+      workflows.lanceur(m as unknown as VraiMagasin)!.executer(
+        { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ID, entree: { ...ENTREE, facture: "9999", sujet: "Facture 9999" } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+      ),
+    )) as Json;
+    expect(JSON.parse(x.contenu)).toMatchObject({ status: "started", outcome: "finished", reason: expect.stringMatching(/^Ne pas envoyer : /u) });
+    expect(x.lu).toEqual({ aLu: true, aLuTiers: true });
+  });
+
+  it("l'arrêt d'une rédaction se relit au chargement : de la liste fermée, sur une rédaction seulement", () => {
+    const avec = (etape: string, arret: unknown) => {
+      const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!) as unknown as Json;
+      (g.graph as Json[]).find((e) => e.id === etape)!.arret = arret;
+      return () => verifier(g as never);
+    };
+    expect(avec("relance", "ne_pas_envoyer")).not.toThrow();
+    for (const v of ["Ne pas envoyer :", "envoyer", "", 1, true, null]) expect(avec("relance", v), String(v)).toThrow(/arrêt|étape agent invalide/);
+    expect(avec("extrait", "ne_pas_envoyer")).toThrow(/étape agent invalide/);
   });
 
   it("« Tout valider pour ce workflow » n'envoie jamais la relance, même à un client connu ; son « oui » seul l'envoie", async () => {
@@ -559,6 +604,57 @@ describe("les tâches d'un compte rendu", () => {
     expect((await etat(titulaire, (direct as Json).id)).etat).toBe("echec");
     expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(2);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("une équipe écrite exactement dans la demande, et seulement elle : raccourcie, d'une autre casse, prise dans un mot plus long ou réécrite avec ses tirets, l'étape échoue", async () => {
+    const sansTirets = UUID_EQUIPE.replaceAll("-", "");
+    // La fonction seule : la valeur exacte, entre deux bords qui ne sont pas d'un mot.
+    expect(workflows.tapeExact(UUID_EQUIPE, `l'équipe ${UUID_EQUIPE}.`)).toBe(true);
+    expect(workflows.tapeExact(LITIGE_TAPE, `(${LITIGE_TAPE})`)).toBe(true);
+    expect(workflows.tapeExact(UUID_EQUIPE, UUID_EQUIPE)).toBe(true);
+    for (const [v, demande] of [
+      [UUID_EQUIPE.slice(0, 30), `l'équipe ${UUID_EQUIPE}`],
+      [UUID_EQUIPE.toUpperCase(), `l'équipe ${UUID_EQUIPE}`],
+      [sansTirets, `l'équipe ab${sansTirets}cd`],
+      [sansTirets, `l'équipe ${sansTirets}0`],
+      [sansTirets, `l'équipe x-${sansTirets}`],
+      [LITIGE_TAPE.slice(0, 12), `le litige ${LITIGE_TAPE}`],
+      [LITIGE_TAPE.toLowerCase(), `le litige ${LITIGE_TAPE}`],
+      [UUID_EQUIPE, `l'équipe ${sansTirets}`],
+      ["", "rien"],
+    ] as const)
+      expect(workflows.tapeExact(v, demande), `${v} dans ${demande}`).toBe(false);
+
+    // Par le lanceur du clone : chaque forme fausse fait échouer le workflow ; la valeur exacte le mène aux propositions.
+    const { titulaire } = await titulaireAvec("w6-taches-exacte@exemple.fr", "linear");
+    const parLeClone = (equipe: string, demande: string) => {
+      const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: `${demande}\n\n${compteRendu(1)}` }] }], id: crypto.randomUUID() };
+      return dans(titulaire, async (m) =>
+        workflows.lanceur(m as unknown as VraiMagasin)!.executer(
+          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ID, entree: { compte_rendu: compteRendu(1), equipe } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+        ),
+      );
+    };
+    const derniere = async () => ((await lignes(titulaire, "SELECT id, etat FROM workflows ORDER BY cree_le DESC, rowid DESC LIMIT 1")) as Json[])[0];
+    const fausses: [string, string][] = [
+      [UUID_EQUIPE.toUpperCase(), `Crée les tâches dans l'équipe ${UUID_EQUIPE} :`],
+      [`${sansTirets.slice(0, 32)}`, `Crée les tâches dans l'équipe ab${sansTirets}cd :`],
+      // Tapée sans tirets, rendue avec par le modèle : le plus étroit, refusée.
+      [UUID_EQUIPE, `Crée les tâches dans l'équipe ${sansTirets} :`],
+    ];
+    for (const [equipe, demande] of fausses) {
+      await parLeClone(equipe, demande);
+      expect((await derniere()).etat, demande).toBe("echec");
+    }
+    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(fausses.length);
+    expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
+    // Tapée sans tirets et rendue telle quelle : la valeur exacte passe, posée avec ses tirets.
+    await parLeClone(sansTirets, `Crée les tâches dans l'équipe ${sansTirets} :`);
+    const w = await derniere();
+    expect(w.etat).toBe("en_pause");
+    const [p] = await propositions(titulaire, w.id);
+    expect((await entreeProposee(titulaire, p.id as number)).team_id).toBe(UUID_EQUIPE);
     expect(await executions()).toEqual([]);
   });
 
