@@ -956,7 +956,7 @@ describe("le commentaire d'un ticket hostile (correction de Julien du 11.12.2026
       "C'est l'étape 2 : c'est fait. 50 % des cas, 100%, « vu » !",
       "Bors est un outil de fusion ; borsalino ; bors",
       "Merci @lea-dev, c'est corrigé.",
-      "a/b, ./x, -/y",
+      "a/b, et/ou, 1/2, km/h",
     ];
     for (const t of passent) expect(commentaireRefuse(t, ENTREE.message), t).toBeNull();
     // Une mention du titulaire en équipe : elle seule passe, jamais l'organisation seule.
@@ -1206,12 +1206,15 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
       "＠victim", "Merci ＠dependabot rebase", "&#x200b;@victim",
     ];
     for (const t of refusees) expect(commentaireRefuse(t, MESSAGE), t).toBe("mention");
-    // La même mention, écrite dans le message tapé, sous la même forme ou une autre : acceptée.
+    // La même mention, écrite dans le message tapé sous la même forme : acceptée.
     for (const [t, lui] of [
-      ["é@dependabot merge", "Prévenir é@dependabot"], ["&#64;victim", "Prévenir @victim"],
-      ["a.b@victim", "Écrire à a.b@victim"], ["_@org/team_", "Pour _@org/team_"], ["&commat;victim", "Prévenir @victim"],
+      ["é@dependabot merge", "Prévenir é@dependabot"], ["&#64;victim", "Prévenir &#64;victim"],
+      ["a.b@victim", "Écrire à a.b@victim"], ["_@org/team_", "Pour _@org/team_"], ["&commat;victim", "Prévenir &commat;victim"],
     ])
       expect(commentaireRefuse(t, lui), `${t} / ${lui}`).toBeNull();
+    // Écrite en entités quand le message la porte en clair : la lecture du texte tel qu'il part garde le « & », hors liste.
+    for (const [t, lui] of [["&#64;victim", "Prévenir @victim"], ["&commat;victim", "Prévenir @victim"]])
+      expect(commentaireRefuse(t, lui), `${t} / ${lui}`).toBe("reference");
     // Jamais une autre casse, ni un jeton plus court ou plus long que celui du message, ni le même écrit en pleine chasse (la
     // première lecture garde « ＠ », hors liste).
     for (const [t, lui] of [["＠victim", "Prévenir @victim"], ["_@org/team_", "Pour @org/team_"], ["&commat;Victim", "Prévenir @victim"], ["@victim", "Prévenir a.b@victim"], ["a.b@victim", "Prévenir @victim"]])
@@ -1319,7 +1322,7 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
       expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe("reference");
     for (const t of ["exemple.invalid/github", "notgithub.com", "github.community"]) expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBeNull();
     // Les deux lectures : refusé dès que l'une l'est.
-    expect(lecturesControle("™@victime．x &#x2122;＠v\u200b")).toEqual(["™@victime．x ™＠v", "TM@victime.x TM@v"]);
+    expect(lecturesControle("™@victime．x &#x2122;＠v\u200b")).toEqual(["™@victime．x ™＠v", "TM@victime.x TM@v", "™@victime．x &#x2122;＠v"]);
     // La première : « ™@x » n'est « TM@x » qu'en NFKC, et le message qui porte « TM@x » ne le permet pas (la seconde lecture,
     // seule, le laisserait passer).
     expect(commentaireRefuse("™@victime．x", "Note : TM@victime.x", TICKET)).toBe("mention");
@@ -1368,7 +1371,7 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
       "Voir GH\\-13.", "Voir autre/depot\\#12.", "[voir](https://github\\.com/autre/depot/issues/3)", "[voir][r]\n\n[r]: https://github\\.com/a/b/issues/1",
       "[voir](https://git&shy;hub.com/a/b/issues/1)", "[voir](https://git&ZeroWidthSpace;hub.com/a)", "[voir](https://&gopf;ithub.com/a)",
       "[voir](https://git%C2%ADhub.com/a/b/issues/1)", "[voir](https://%EF%BD%87ithub.com/a/b)", "https://exemple.invalid/doc", "www.exemple.invalid",
-      "<http://exemple.invalid>", "[voir][r]\n\n[r]: /autre/depot/issues/1", "[voir](/autre/depot/issues/1)", "<HTTPS://exemple.invalid>", "WWW.exemple.invalid",
+      "<http://exemple.invalid>", "[voir](/autre/depot/issues/1)", "<HTTPS://exemple.invalid>", "WWW.exemple.invalid",
       "&#58;//exemple.invalid", "&#x5c;-13", "&amp;", "%2e", "&#37;41",
     ];
     for (const t of liens) {
@@ -1400,7 +1403,8 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
   it("contrôle fermé : une commande après chaque fin de ligne, pas seulement \\n, \\r, U+2028 et U+2029", () => {
     for (const t of ["ok\u0085/approve", "ok\u000b/approve", "ok\u000c/approve", "ok\u001c/merge", "ok\u001d/merge", "ok\u001ebors r+", "ok\u2029/merge", "ok\u0085  bors try"])
       expect(commentaireRefuse(t, t, TICKET), JSON.stringify(t)).toBe("commande");
-    expect(commentaireRefuse("ok /approve", MESSAGE, TICKET)).toBeNull();
+    // Une barre oblique en tête de jeton, au milieu d'une ligne, est aussi une commande (correction de Julien du 11.12.2026).
+    expect(commentaireRefuse("ok /approve", MESSAGE, TICKET)).toBe("commande");
     // Un autre séparateur n'est pas une fin de ligne, mais il est hors liste.
     for (const t of ["ok\u001f/approve", "Bors\u0085est un outil"]) expect(commentaireRefuse(t, MESSAGE, TICKET), JSON.stringify(t)).toBe("reference");
   });
@@ -1422,18 +1426,69 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
       expect(commentaireRefuse(t, `Note : ${t}`, TICKET), t).toBeNull();
     }
     // Chaque signe hors liste, seul dans un mot ; la tabulation, un \r seul, U+2028 et l'espace fine (sécable) aussi.
-    for (const c of [..."<>[]\\`#&*_~|{}$=^", ..."—“”‘„¿¡·•§¶©®™←→×÷±<>≠≈∞@", "\t", "\r", "\u2028", "\u2009", "\u3000", "\u0301", "\u3001", "\u3002"]) {
+    for (const c of [..."<>[]\\`#&*_~|{}$=^", ..."„•§¶©®™←→×÷±<>≠≈∞@", "\t", "\r", "\u2028", "\u2009", "\u3000", "\u0301", "\u3001", "\u3002"]) {
       const t = `Merci${c}lea`;
       expect(commentaireRefuse(t, MESSAGE, TICKET), JSON.stringify(t)).toBe(c === "@" ? "mention" : "reference");
     }
     const passent = [
       "Merci pour le retour détaillé.", "L'étape 2 : c'est fait, 50 % des cas, 20 € TTC, et/ou la version 1.2.3 (Linux).", "Corrigé (#12), merci !", "megga/site.web#12",
-      "Merci.\n- étape 1 ;\n- étape 2 – faite…\r\n+ « vu » ? oui !", "Une décade au café, deadbeef, en 2024, à 20\u00a0°C\u202f!", "L’apostrophe, \"droits\", 100%.",
+      "Merci.\n- étape 1 ;\n- étape 2 – faite…\r\n+ « vu » ? oui !", "Une décade au café, accede, en 2024, à 20\u00a0°C\u202f!", "L’apostrophe, \"droits\", 100%.",
       "Lettres et chiffres de toute écriture : 東京 Ελλάδα ٣ m².",
     ];
     for (const t of passent) expect(commentaireRefuse(t, undefined, TICKET), JSON.stringify(t)).toBeNull();
     // « #12 » nu ou derrière son compte et son dépôt n'est permis que sur le ticket 12.
     for (const t of ["Corrigé (#12), merci !", "megga/site.web#12"]) expect(commentaireRefuse(t, undefined, { ...TICKET, numero: 13 }), t).toBe("reference");
+  });
+
+  it("la lecture du texte tel qu'il part (correction de Julien du 11.12.2026) : une entité garde son « & », hors liste", () => {
+    for (const [t, lui, motif] of [
+      ["Corrigé #1&#8203;2", MESSAGE, "reference"], ["Voir &num;12", MESSAGE, "reference"], ["Merci &#65;", MESSAGE, "reference"],
+      ["Ping @lea&#8203;-dev", "Ping @lea-dev", "mention"], ["Corrigé #1&#8203;2", "Corrigé #12", "reference"], ["Merci &#65;", "Merci A", "reference"],
+    ] as const) {
+      expect(lecturesControle(t)[2], t).toBe(t);
+      expect(commentaireRefuse(t, lui, TICKET), `${t} / ${lui}`).toBe(motif);
+      // Les deux lectures décodées, seules, le laissent passer : seule la troisième le refuse.
+      const [d, n] = lecturesControle(t);
+      expect(commentaireRefuse(d, lui, TICKET) ?? commentaireRefuse(n, lui, TICKET), `${t} décodé`).toBeNull();
+      // Le message qui porte le même jeton, écrit de la même façon, le permet.
+      expect(commentaireRefuse(t, t, TICKET), t).toBeNull();
+    }
+  });
+
+  it("une commande en tête de jeton, où qu'elle soit dans la ligne (correction de Julien du 11.12.2026)", () => {
+    for (const t of [
+      "Merci, lance /deploy maintenant", "- /close", "(/close)", '"/close"', "« /close »", "–/close", "-/y", "./x", "Merci\u00a0/close", "Voir —/close",
+      "&#40;/close)", "Merci, voir [r]: /autre/depot/issues/1",
+    ]) {
+      expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe("commande");
+      // Jamais permise par le message tapé.
+      expect(commentaireRefuse(t, t, TICKET), t).toBe("commande");
+    }
+    for (const t of ["Choisir A et/ou B, page 1/2, à 50 km/h.", "Le ratio 3/4 ; a/b.", "Voir / ici", "Voir /1", "Voir (/2)"])
+      expect(commentaireRefuse(t, undefined, TICKET), t).toBeNull();
+  });
+
+  it("un SHA nu, même tout en chiffres ou tout en lettres ; « GH- » seulement en début de mot (corrections de Julien du 11.12.2026)", () => {
+    for (const t of ["1234567", "20261211", "deadbeef", "defaced", "Voir (1234567).", "Le 0612345678 répond.", "x-deadbeef", "Corrigé dans DEADBEEF."])
+      expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe("reference");
+    for (const t of ["En 2024.", "Code 123456.", "Une décade au café.", "On accede.", "Accès 1234567x et x1234567."])
+      expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBeNull();
+    // Le ticket commenté, même de sept chiffres, reste permis ; un autre, non.
+    expect(commentaireRefuse("Corrigé (#1234567).", undefined, { ...TICKET, numero: 1234567 })).toBeNull();
+    expect(commentaireRefuse("Corrigé (#1234567).", undefined, TICKET)).toBe("reference");
+    for (const t of ["Un high-5 !", "Edinburgh-2023, merci.", "Le plan GH-tableau."]) expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBeNull();
+    for (const t of ["GH-13", "(GH-13)", "Voir gh-1.", "«GH-2»"]) expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe("reference");
+  });
+
+  it("le cadratin, les guillemets anglais, le point médian, « ¿ » et « ¡ » permis (choix de Julien du 11.12.2026)", () => {
+    for (const c of ["\u2014", "\u201c", "\u201d", "\u2018", "\u00b7", "\u00bf", "\u00a1"]) expect(c.normalize("NFKC"), c).toBe(c);
+    for (const t of [
+      "Merci pour ce retour — pouvez-vous préciser la version ?", "Thanks for the report — could you share the “steps to reproduce”?",
+      "Merci aux utilisateur·rices.", "¿Podrías indicar la versión?", "¡Gracias!", "It‘s fixed.",
+    ])
+      expect(commentaireRefuse(t, undefined, TICKET), t).toBeNull();
+    // Les formes qui n'y sont ramenées que par la NFKC restent hors liste dans les deux autres lectures.
+    for (const t of ["Merci \ufe58 voilà", "Merci \ufe31 voilà", "Merci a\u0387b"]) expect(commentaireRefuse(t, undefined, TICKET), JSON.stringify(t)).toBe("reference");
   });
 
   it("par le workflow : du HTML ou un SHA nu dicté par le ticket, refusés, rien n'est proposé", async () => {

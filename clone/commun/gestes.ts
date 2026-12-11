@@ -504,8 +504,8 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
 /**
  * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
  * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
- * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de deux façons (lecturesControle) et refusé,
- * l'étape en échec sans rien proposer, dès qu'une des deux lectures l'est (commentaireRefuse). Un contrôle fermé, par une
+ * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de trois façons (lecturesControle) et refusé,
+ * l'étape en échec sans rien proposer, dès qu'une des trois lectures l'est (commentaireRefuse). Un contrôle fermé, par une
  * liste de signes permis (SIGNES_PERMIS, choix de Julien du 11.12.2026) : le commentaire est du texte simple, sans Markdown ni
  * HTML ; une commande, une mention, une référence, un lien ou tout autre signe hors liste est refusé, sauf ce que le
  * titulaire a tapé à l'identique (`mentions`, un champ de l'entrée du workflow, seulement s'il est de Etat.exacts : écrit
@@ -537,9 +537,15 @@ const FINS_DE_LIGNE = /[\u000B\u000C\u001C-\u001E\u0085]/gu;
 const enLignes = (t: string): string => t.replace(FINS_DE_LIGNE, "\n");
 /** Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). */
 const COMMANDE_BARRE = /^\s*\//mu;
+/**
+ * Un jeton qui commence par « / » suivi d'une lettre ASCII, où qu'il soit dans la ligne (W9, correction de Julien du
+ * 11.12.2026) : après un blanc ou en début de texte, derrière des signes qui ne sont ni une lettre, ni un chiffre, ni « / »
+ * (« (/close) », « "/close" », « « /close » », « –/close », « - /close »). « et/ou », « 1/2 » et « km/h » n'en sont pas.
+ */
+const COMMANDE_JETON = /(?:^|\s)[^\p{L}\p{N}\s/]*\/[A-Za-z]/u;
 /** Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. */
 const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
-const commande = (t: string): boolean => COMMANDE_BARRE.test(enLignes(t)) || COMMANDE_BORS.test(enLignes(t));
+const commande = (t: string): boolean => [COMMANDE_BARRE, COMMANDE_JETON, COMMANDE_BORS].some((m) => m.test(enLignes(t)));
 /**
  * Les entités HTML qui écriraient un signe dans le commentaire rendu (W9, relecture du 11.12.2026) : numériques, décimales ou
  * hexadécimales, et nommées, « &commat; » (@), « &num; » (#), « &sol; » (/) et « &period; » (le point de « github.com »),
@@ -560,20 +566,23 @@ const sansEntites = (t: string): string =>
  */
 export const texteControle = (t: string): string => sansInvisibles(sansEntites(t.normalize("NFKC")).normalize("NFKC"));
 /**
- * Les deux lectures d'un texte (W9, correction de Julien du 11.12.2026) : ses entités décodées sans NFKC (« ™@x » reste
- * « ™@x », là où NFKC écrit « TM@x »), puis texteControle ; sans invisibles l'une et l'autre.
+ * Les trois lectures d'un texte (W9, corrections de Julien du 11.12.2026) : ses entités décodées sans NFKC (« ™@x » reste
+ * « ™@x », là où NFKC écrit « TM@x ») ; texteControle ; et le texte tel qu'il part, ni décodé ni en NFKC, où chaque « & »
+ * d'une entité reste écrit, hors liste (« #1&#8203;2 » n'est jamais « #12 », « &num;12 » jamais un texte simple). Sans
+ * invisibles toutes les trois.
  */
-export const lecturesControle = (t: string): readonly [string, string] => [sansInvisibles(sansEntites(t)), texteControle(t)];
+export const lecturesControle = (t: string): readonly [string, string, string] => [sansInvisibles(sansEntites(t)), texteControle(t), sansInvisibles(t)];
 /**
  * Les signes permis dans un jeton (W9, choix de Julien du 11.12.2026) : le commentaire est du texte simple, lu par une liste
  * de signes permis et non plus de formes interdites. Les lettres (\p{L}) et les chiffres (\p{N}) de toute écriture ; la
  * ponctuation du texte courant, « . , ; : ! ? » et les points de suspension, l'apostrophe droite et typographique (U+2019),
- * les guillemets droits et français, les parenthèses, le trait d'union et le demi-cadratin, « / », « + », « € », « % » et
- * « ° ». Rien d'autre : ni « < > [ ] \ ` @ # & * _ ~ | { } $ = ^ », qui écrivent du Markdown, du HTML, une mention ou une
+ * les guillemets droits, français et anglais (U+201C, U+201D, U+2018), les parenthèses, le trait d'union, le demi-cadratin
+ * et le cadratin (U+2014), « / », « + », « € », « % », « ° », le point médian (U+00B7), « ¿ » et « ¡ » ; aucun n'est
+ * réécrit par la NFKC. Rien d'autre : ni « < > [ ] \ ` @ # & * _ ~ | { } $ = ^ », qui écrivent du Markdown, du HTML, une mention ou une
  * référence, ni les marques combinantes (\p{M}), ni aucun autre symbole ou ponctuation, pleine chasse comprise. Les blancs
  * permis séparent les jetons (BLANCS).
  */
-const SIGNES_PERMIS = /^[\p{L}\p{N}.,;:!?…'’"«»()\-–/+€%°]*$/u;
+const SIGNES_PERMIS = /^[\p{L}\p{N}.,;:!?…'’‘"“”«»()\-–—/+€%°·¿¡]*$/u;
 /**
  * Les blancs permis : l'espace, l'espace insécable (U+00A0), la fine insécable (U+202F) et la fin de ligne, \n ou \r\n. Une
  * tabulation, un \r seul ou un autre séparateur reste dans son jeton, refusé par SIGNES_PERMIS.
@@ -581,12 +590,13 @@ const SIGNES_PERMIS = /^[\p{L}\p{N}.,;:!?…'’"«»()\-–/+€%°]*$/u;
 const BLANCS = /(?: |\u00a0|\u202f|\r\n|\n)+/u;
 /**
  * Ce que les signes permis écrivent encore et que le contrôle refuse : « :// », « www. » sans casse, « % » suivi de deux
- * signes hexadécimaux (un « %41 » décodé dans un lien), « GH- » suivi d'un chiffre sans casse, un nom github.com ou d'un de
- * ses sous-domaines ; et un SHA nu (SHA) : 7 à 40 signes hexadécimaux, entre deux signes qui ne sont ni une lettre ni un
- * chiffre ASCII, avec au moins un chiffre et une lettre (« 2024 » et « décade » n'en sont pas).
+ * signes hexadécimaux (un « %41 » décodé dans un lien), « GH- » suivi d'un chiffre sans casse en début de mot (ni une
+ * lettre ni un chiffre ASCII devant : « high-5 » passe), un nom github.com ou d'un de ses sous-domaines ; et un SHA nu
+ * (SHA) : 7 à 40 signes hexadécimaux, entre deux signes qui ne sont ni une lettre ni un chiffre ASCII, même tout en
+ * chiffres ou tout en lettres (« 1234567 », « deadbeef » ; « 2024 », « 123456 » et « décade » n'en sont pas).
  */
-const ECRITURE_REFUSEE = /:\/\/|www\.|%[0-9a-f]{2}|GH-[0-9]|(?<![A-Za-z0-9-])github\.com(?![A-Za-z0-9])/iu;
-const SHA = /(?<![A-Za-z0-9])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![A-Za-z0-9])/iu;
+const ECRITURE_REFUSEE = /:\/\/|www\.|%[0-9a-f]{2}|(?<![A-Za-z0-9])GH-[0-9]|(?<![A-Za-z0-9-])github\.com(?![A-Za-z0-9])/iu;
+const SHA = /(?<![A-Za-z0-9])[0-9a-f]{7,40}(?![A-Za-z0-9])/iu;
 /** Un jeton : `brut`, la suite de signes entre deux blancs permis ; `j`, la même sans sa ponctuation de fin de phrase (. , ! ?). */
 type Jeton = Readonly<{ brut: string; j: string }>;
 const jetons = (t: string): Jeton[] => t.split(BLANCS).flatMap((brut) => (brut ? [{ brut, j: brut.replace(/[.,!?]+$/u, "") }] : []));
@@ -614,7 +624,7 @@ const sansTicket = (brut: string, { compte, depot, numero }: TicketCommente): st
 const permisPar = (x: Jeton, siens: readonly Jeton[]): boolean => siens.some((y) => y.j === x.j);
 /**
  * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Chacune de
- * ses deux lectures (lecturesControle) est contrôlée : une commande, où qu'elle soit, le fait refuser ; puis chaque jeton
+ * ses trois lectures (lecturesControle) est contrôlée : une commande, où qu'elle soit, le fait refuser ; puis chaque jeton
  * doit être fait de signes permis seulement (motifJeton). Un jeton refusé ne passe que s'il figure tel quel, comme jeton
  * entier, dans la même lecture du texte du titulaire (permisPar ; jamais une partie : « lea@exemple.fr » ne permet pas
  * « @exemple »), ou si, ses références au ticket commenté retirées (sansTicket), il est fait de signes permis seulement.
@@ -623,8 +633,8 @@ const permisPar = (x: Jeton, siens: readonly Jeton[]): boolean => siens.some((y)
 export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: TicketCommente): "commande" | "reference" | "mention" | null {
   const lectures = lecturesControle(texte);
   if (lectures.some(commande)) return "commande";
-  const siennes = typeof titulaire === "string" ? lecturesControle(titulaire) : (["", ""] as const);
-  for (const k of [1, 0] as const) {
+  const siennes = typeof titulaire === "string" ? lecturesControle(titulaire) : (["", "", ""] as const);
+  for (const k of [1, 0, 2] as const) {
     const siens = jetons(siennes[k]);
     for (const x of jetons(lectures[k])) {
       const motif = motifJeton(x.brut);
