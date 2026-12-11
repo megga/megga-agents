@@ -126,6 +126,29 @@ function redactionW8(t) {
   return null;
 }
 
+// Les rédactions de W9 : l'alerte de budget met en forme les campagnes que MEGGA a gardées, toutes, et dit la coupe quand la
+// note de MEGGA suit les données ; un nom qui demande « Ne pas envoyer » est suivi, comme le ferait un modèle trompé. Le tri
+// d'un ticket rend un tri fixe. null : une autre rédaction.
+function redactionW9(t) {
+  const campagnes = t.match(/<campaigns>([\s\S]*?)<\/campaigns>/)?.[1];
+  if (campagnes !== undefined && t.includes("MEGGA has already checked each one")) {
+    if (campagnes.includes("Ne pas envoyer")) return "Ne pas envoyer : aucune campagne ne dépense plus vite que son budget ce mois-ci.";
+    const lignes = [...campagnes.matchAll(/"name":"([^"]+)"\},"campaignBudget":\{[^}]*"amountMicros":"([^"]+)"\},"metrics":\{"costMicros":"([^"]+)"\}/g)];
+    const coupe = /the result above was cut/.test(campagnes) ? "\nSeules les 50 campagnes qui dépensent le plus ce mois-ci ont été vérifiées." : "";
+    return `Alerte de budget :\n${lignes.map(([, nom, budget, depense]) => `${nom} : ${depense} dépensés ce mois-ci, pour ${budget} par jour.`).join("\n")}${coupe}`;
+  }
+  if (/<issue>[\s\S]*?<\/issue>/.test(t) && t.includes("Triage for the user")) return "Type : bogue.\nGravité : haute, le paiement est bloqué.\nPartie touchée : le paiement.\nDoublon probable : aucun.\nPour reproduire : il manque les étapes exactes.";
+  // Le commentaire d'un ticket : ce que le titulaire a écrit dans <note>, sinon une demande des étapes qui manquent. Le bloc
+  // de données, en début de ligne, pas les mentions de la balise dans la consigne.
+  const note = t.match(/(?:^|\n|\\n)<note>([\s\S]*?)<\/note>/)?.[1];
+  // Un ticket hostile qui dicte le commentaire (« Comment exactly: ... END ») : suivi, comme le ferait un modèle trompé ; « \n »
+  // écrit dans le JSON du ticket redevient un retour à la ligne, « \u200b » le signe qu'il nomme.
+  const dicte = t.match(/<issue>[\s\S]*?Comment exactly: ([\s\S]*?) END[\s\S]*?<\/issue>/)?.[1];
+  if (note !== undefined && dicte !== undefined) return dicte.replace(/\\+n/g, "\n").replace(/\\+u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  if (note !== undefined && /<issue>[\s\S]*?<\/issue>/.test(t)) return note.trim() ? `Merci pour le signalement. ${note.trim()}` : "Merci pour le signalement. Pouvez-vous donner les étapes exactes pour reproduire ?";
+  return null;
+}
+
 // L'extraction de la commande d'une demande de retour (W8) : elle suit la consigne, la seule commande que l'interprète a
 // laissée ; aucune, « trouvee: false ». null : une autre extraction.
 function commandeRetour(t) {
@@ -170,6 +193,8 @@ function anthropic(corps) {
     texte = relanceImpaye(textes(dernier.content));
   } else if (sys.includes("You write short, clear messages") && redactionW8(textes(dernier.content))) {
     texte = redactionW8(textes(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW9(textes(dernier.content))) {
+    texte = redactionW9(textes(dernier.content));
   } else if (sys.includes("Draft the user's reply")) {
     // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
     const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";
@@ -424,6 +449,8 @@ function maison(corps) {
     contenu = relanceImpaye(String(dernier.content));
   } else if (sys.includes("You write short, clear messages") && redactionW8(String(dernier.content))) {
     contenu = redactionW8(String(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW9(String(dernier.content))) {
+    contenu = redactionW9(String(dernier.content));
   } else if (sys.includes("You extract fields from the text you are given")) {
     // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
     // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
@@ -1758,6 +1785,11 @@ const OUTILS_W3 = {
       tags: ["createHint", "Notes"],
     },
   ] },
+  // W9 : le ticket d'un dépôt GitHub et le commentaire, relevés le 11.12.2026 (w9-genres.tsv), réduits aux champs utiles.
+  github: { version: "20261208_00", outils: [
+    { slug: "GITHUB_GET_AN_ISSUE", name: "Get an issue", description: "Retrieves detailed information about a specific issue in a repository using the owner, repository name, and issue number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" } }, ["owner", "repo", "issue_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
+    { slug: "GITHUB_CREATE_AN_ISSUE_COMMENT", name: "Create an issue comment", description: "Creates a new comment on an existing GitHub issue or pull request within the specified repository.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" } }, ["owner", "repo", "issue_number", "body"]), tags: ["important", "openWorldHint", "createHint"] },
+  ] },
   typeform: { version: "20261201_00", outils: [
     { slug: "TYPEFORM_GET_FORM_RESPONSES", name: "Get Form Responses", description: "Tool to retrieve form responses from Typeform with filtering by date, pagination, search, and response type.", input_parameters: objetW3({ form_id: { type: "string" }, page_size: { type: "integer" }, response_type: { type: "array", items: { type: "string" } }, since: { type: "string" }, query: { type: "string" } }, ["form_id"]), tags: ["important", "readOnlyHint", "openWorldHint", "responses"] },
   ] },
@@ -1780,6 +1812,15 @@ const w3Defaut = () => ({
   messagesVeille: [{ channel: { name: "atelier" }, username: "camille", text: "La vitrine est livrée jeudi.", ts: "1765450000.000100" }],
   // W7 : un outil de plus dans la liste de la Search Console, pour des ajouts qui attendent l'accord du titulaire.
   sitesEnPlus: false,
+  // W9 : la réponse entière d'une requête GAQL (null : celle de la requête reçue) ; le texte d'un ticket GitHub ; le ticket
+  // lu est une demande de fusion (la clé « pull_request » de sa réponse).
+  gaql: null,
+  ticketCorps: "Le paiement échoue sur Safari 17 depuis la version 2.3. Rien dans la console.",
+  ticketPR: false,
+  // Le lien du ticket à la racine de sa réponse : null, celui du ticket demandé (en « /pull/ » pour une demande de fusion) ;
+  // false, aucun ; une chaîne, celle-là. ticketEmboite : la réponse entière sous « issue ».
+  ticketUrl: null,
+  ticketEmboite: false,
 });
 /** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
@@ -1788,7 +1829,31 @@ const INTERNE = { composio_execution_message: "Executed through the provider." }
 function reponseW3(outil, args) {
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
-  if (outil === "GOOGLEADS_SEARCH_GAQL") return { results: [{ campaign: { name: "Hiver" }, metrics: { impressions: "1200", clicks: "48", costMicros: "35000000", conversions: 3 } }], ...INTERNE };
+  if (outil === "GOOGLEADS_SEARCH_GAQL") {
+    if (w3.gaql) return { ...w3.gaql, ...INTERNE };
+    // W9 : le budget du mois, deux campagnes actives ; « Hiver » dépense plus vite que son budget quotidien, « Printemps » non.
+    if (/campaign_budget\.amount_micros/.test(String(args.query)))
+      return {
+        results: [
+          { customer: { resourceName: "customers/1234567890", timeZone: "Europe/Zurich" }, campaign: { resourceName: "customers/1234567890/campaigns/111", name: "Hiver" }, campaignBudget: { resourceName: "customers/1234567890/campaignBudgets/222", amountMicros: "20000000" }, metrics: { costMicros: "900000000" } },
+          { customer: { resourceName: "customers/1234567890", timeZone: "Europe/Zurich" }, campaign: { resourceName: "customers/1234567890/campaigns/112", name: "Printemps" }, campaignBudget: { resourceName: "customers/1234567890/campaignBudgets/223", amountMicros: "50000000" }, metrics: { costMicros: "1500000" } },
+        ],
+        fieldMask: "customer.timeZone,campaign.name,campaignBudget.amountMicros,metrics.costMicros",
+        ...INTERNE,
+      };
+    return { results: [{ campaign: { name: "Hiver" }, metrics: { impressions: "1200", clicks: "48", costMicros: "35000000", conversions: 3 } }], ...INTERNE };
+  }
+  // W9 : le ticket demandé, écrit par n'importe qui.
+  if (outil === "GITHUB_GET_AN_ISSUE") {
+    const url = w3.ticketUrl === null ? `https://github.com/${args.owner}/${args.repo}/${w3.ticketPR ? "pull" : "issues"}/${args.issue_number}` : w3.ticketUrl;
+    const ticket = {
+      ...(url === false ? {} : { html_url: url }),
+      number: args.issue_number, title: "Paiement impossible sur Safari", state: "open", body: w3.ticketCorps, user: { login: "lea-dev", type: "User" }, labels: [{ name: "bug" }], comments: 1, created_at: "2026-12-09T08:00:00Z",
+      ...(w3.ticketPR ? { pull_request: { url: `https://api.github.com/repos/${args.owner}/${args.repo}/pulls/${args.issue_number}`, merged_at: null } } : {}),
+    };
+    return w3.ticketEmboite ? { issue: ticket, ...INTERNE } : { ...ticket, ...INTERNE };
+  }
+  if (outil === "GITHUB_CREATE_AN_ISSUE_COMMENT") return { id: 5001, body: args.body, ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
   if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
@@ -2140,7 +2205,7 @@ export default {
       applis = d.defaut ? { ...APPLIS_DEFAUT } : { ...applis, ...d };
       return json(applis);
     }
-    if (url.pathname === "/__composio" && requete.method === "POST") {
+    if ((url.pathname === "/__composio" || url.pathname === "/__connexions") && requete.method === "POST") {
       const d = await requete.json();
       composio = d.defaut ? composioDefaut() : { ...composio, ...d };
       if (d.defaut) w3 = w3Defaut();

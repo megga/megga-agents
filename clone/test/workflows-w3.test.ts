@@ -381,7 +381,7 @@ describe("les workflows W3 dans l'interprète", () => {
     const r = await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" });
     const [x] = await executions();
     expect(x.outil).toBe("GOOGLEADS_SEARCH_GAQL");
-    expect(x.args.query).toMatch(/^SELECT campaign\.name, .* DURING LAST_7_DAYS$/);
+    expect(x.args.query).toMatch(/^SELECT campaign\.name, .* DURING LAST_7_DAYS ORDER BY metrics\.cost_micros DESC LIMIT 50$/);
     expect((await consignes()).at(-1)).toContain("Hiver");
     for (const p of await propositions(titulaire, r.id)) {
       expect(p.outil).toBe("envoyer_mail");

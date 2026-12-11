@@ -60,7 +60,10 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, FILTRES_REPONSE, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
+import {
+  CHAMP_APPLICATION, clesRefuseesDe, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
+  garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets,
+} from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -149,6 +152,11 @@ interface Etat {
    */
   exacts?: string[];
   /**
+   * Les paires « compte/dépôt » GitHub que la demande porte exactement, ensemble (W9, lanceur, tapeExact) : un compte et un
+   * dépôt tapés ne partent que si leur paire y est (lancer, pont) ; absent, aucune.
+   */
+  paires?: string[];
+  /**
    * L'étape en pause : sur sa proposition dans « À valider » (item), ou sur un mail envoyé seul dans sa fenêtre (episode). Une
    * boucle (W4) attend toutes ses propositions (items, dont la première est `item`) et tous ses mails partis seuls (episodes,
    * dont le dernier est `episode` s'il n'y a aucune proposition). Pour lire à la reprise l'issue du mail de chaque élément :
@@ -220,7 +228,10 @@ class Abandon extends Error {
 /** Le workflow a été clos pendant qu'il tournait (balayerPerdus, une instance qui l'a cru perdu) : rien de plus ne part. */
 class Clos extends Error {}
 
-/** Une rédaction a rendu l'arrêt que son étape déclare (W6, ARRETS_REDACTION) : le workflow finit là, rien de plus ne part. */
+/**
+ * Une rédaction a rendu l'arrêt que son étape déclare (W6, ARRETS_REDACTION), ou MEGGA a calculé qu'il n'y a rien à envoyer
+ * (W9, DEPASSEMENTS, texte écrit ici) : le workflow finit là, rien de plus ne part.
+ */
 class Fin extends Error {
   constructor(readonly arret: ArretRedaction, readonly texte: string) {
     super(arret);
@@ -249,7 +260,7 @@ export async function lancer(
   m: Magasin,
   id: string,
   entree: unknown,
-  o: { parLeTitulaire: boolean; parent?: string; agent?: number; droits?: Droits; strict?: boolean; tapes?: string[]; exacts?: string[] },
+  o: { parLeTitulaire: boolean; parent?: string; agent?: number; droits?: Droits; strict?: boolean; tapes?: string[]; exacts?: string[]; paires?: string[] },
 ): Promise<Lancement> {
   const g = workflowDe(id);
   if (!g || !dansLesDroits(g, o.droits)) return { refus: "inconnu" };
@@ -265,7 +276,10 @@ export async function lancer(
   // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
   // non après une rédaction ou un mail déjà proposé (relecture de W8).
   const exacts = o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? o.exacts.filter((k) => o.tapes!.includes(k)) : [];
-  if (!identifiantsValides(g, e, exacts)) {
+  // Les paires « compte/dépôt » (W9) : recalculées ici depuis l'entrée validée et ses champs écrits exactement (pairesDe),
+  // et gardées seulement si le lanceur les a trouvées telles quelles dans la demande ; jamais une paire reprise sans elle.
+  const paires = exacts.length && o.paires?.length ? pairesDe(e, exacts).filter((p) => o.paires!.includes(p)) : [];
+  if (!identifiantsValides(g, e, exacts, paires)) {
     m.compter("workflows_refus_identifiant");
     return { refus: "identifiant" };
   }
@@ -283,6 +297,7 @@ export async function lancer(
     version: g.metadata.version, workflow: id, rang: 0, entree: e, resultats: vide(), choix: vide(), lu: !o.parLeTitulaire, parLeTitulaire: o.parLeTitulaire,
     ...(o.parLeTitulaire && o.tapes?.length ? { tapes: o.tapes } : {}),
     ...(exacts.length ? { exacts } : {}),
+    ...(paires.length ? { paires } : {}),
     ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
   };
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
@@ -320,11 +335,15 @@ export async function lancer(
  * champ n'est refusé que si aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
  * identifiant tiré d'une constante ou d'une étape n'est pas contrôlé ici : le pont le refuse en route.
  *
+ * Le compte et le dépôt GitHub d'une même application (W9, paireGithub) : repris tous deux de l'entrée, leur paire
+ * « compte/dépôt » doit aussi être écrite telle quelle dans la demande (`paires`, lanceur) ; un compte juste tapé ailleurs
+ * dans la demande (« megga » dans « megga-labs/megga ») ne passe pas.
+ *
  * Une limite pour les workflows à venir : toutes les branches et toutes les boucles sont contrôlées, sans évaluer les
  * prédicats. Deux branches qui posent le même champ de l'entrée vers deux applications aux formes différentes, choisies par
  * un prédicat, seraient refusées, puisque la valeur ne tient que l'une des deux formes. Aucun workflow livré n'a cette forme.
  */
-function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: readonly string[]): boolean {
+function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: readonly string[], paires: readonly string[]): boolean {
   const accepte = (c: Geste["applications"][string], vers: string, cle: string, v: unknown): boolean => {
     if (c.entiers?.includes(vers) && !(typeof v === "string" && /^\d{1,15}$/.test(v))) return false;
     const pre = c.prefixes && Object.hasOwn(c.prefixes, vers) ? c.prefixes[vers] : undefined;
@@ -358,9 +377,54 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
             (!Object.hasOwn(c.champs, de) || accepte(c, c.champs[de], src.path, v)) && (!entierFiltre(c) || (typeof v === "string" && /^\d{1,15}$/.test(v)));
           if (visees.length && !visees.some(([, c]) => tient(c))) return false;
         }
+        // La paire GitHub, quand ses deux champs viennent tels quels de l'entrée ; sinon le pont la refuse en route.
+        const depuisEntree = (de: string | undefined) => {
+          const src = de !== undefined && Object.hasOwn(cfg, de) ? cfg[de] : undefined;
+          return src && "initData" in src && Object.hasOwn(e, src.path) ? e[src.path] : undefined;
+        };
+        const tientPaire = (c: Geste["applications"][string]) => {
+          const p = paireGithub(c);
+          const [compte, depot] = p ? [depuisEntree(p.compte), depuisEntree(p.depot)] : [undefined, undefined];
+          return compte === undefined || depot === undefined || (typeof compte === "string" && typeof depot === "string" && paires.includes(`${compte}/${depot}`));
+        };
+        const avecPaire = applications.filter(([, c]) => paireGithub(c));
+        if (avecPaire.length && !avecPaire.some(([, c]) => tientPaire(c))) return false;
       }
     }
   return true;
+}
+
+/**
+ * La paire d'une application GitHub (W9, correction de Julien du 11.12.2026) : les champs du geste qui vont à son compte
+ * (« proprietaires_github ») et à son dépôt (« depots_github ») ; null si elle n'en a aucun. Un seul des deux, ou plus d'un
+ * chemin pour l'un : le champ manque, et la paire ne tient jamais au pont.
+ */
+function paireGithub(c: Geste["applications"][string]): { compte?: string; depot?: string } | null {
+  if (!c.proprietaires_github && !c.depots_github) return null;
+  const de = (l?: string[]) => (l?.length === 1 ? Object.keys(c.champs).find((k) => c.champs[k] === l[0]) : undefined);
+  return { compte: de(c.proprietaires_github), depot: de(c.depots_github) };
+}
+
+/**
+ * Les paires « compte/dépôt » que la demande porte exactement (W9) : pour deux champs de l'entrée écrits exactement
+ * (`exacts`), leurs deux valeurs jointes par « / », si cette paire est elle-même écrite telle quelle dans la demande
+ * (tapeExact). Seules elles font partir un compte et un dépôt GitHub (lancer, pont).
+ */
+function pairesTapees(entree: Record<string, unknown>, exacts: readonly string[], demande: string): string[] {
+  return pairesDe(entree, exacts).filter((p) => tapeExact(p, demande));
+}
+
+/** Les paires « a/b » de deux champs différents de l'entrée écrits exactement (`exacts`), chacun une chaîne, sans doublon. */
+function pairesDe(entree: Record<string, unknown>, exacts: readonly string[]): string[] {
+  const l: string[] = [];
+  for (const a of exacts)
+    for (const b of exacts) {
+      const [x, y] = [Object.hasOwn(entree, a) ? entree[a] : undefined, Object.hasOwn(entree, b) ? entree[b] : undefined];
+      if (a === b || typeof x !== "string" || typeof y !== "string") continue;
+      const p = `${x}/${y}`;
+      if (!l.includes(p)) l.push(p);
+    }
+  return l;
 }
 
 /** Un workflow en cours sans nouvelles depuis PERDU_MS (une instance redémarrée en pleine étape) : clos en échec, jamais repris. */
@@ -1079,7 +1143,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const droits = await droitsActuels(m, id, etat.droits);
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
   const g = gesteDe(e.toolId);
-  const appel = g ? pont(m, g.geste, entree as Record<string, unknown>, precedent, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
+  const appel = g ? pont(m, g, entree as Record<string, unknown>, precedent, etat, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
   const { nom, def, trace } = appel;
   // Les identités du compte connecté (W3), lues juste avant l'appel ; posées dans l'objet qui part, jamais dans l'entrée.
   for (const x of appel.identites ?? []) appel.poser!(x.chemin, await lireIdentite(m, id, x, etat));
@@ -1117,7 +1181,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    appel.filtres ? (c) => filtrerReponse(m, c, appel.filtres!) : undefined,
+    reecrireReponse(m, appel, debut),
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1193,6 +1257,16 @@ type Appel = {
   poser?: (chemin: string, v: unknown) => void;
   /** Les filtres de la réponse (FILTRES_REPONSE, W8) : pour chacun, le chemin dans chaque élément, sa comparaison et la valeur. */
   filtres?: Filtre[];
+  /** La conversion des montants en micros de la réponse (CONVERSIONS_MICROS, W9), si la lecture en a une. */
+  micros?: MicrosDef;
+  /** Le dépassement calculé en code avant la conversion (DEPASSEMENTS, W9), pour le seul geste qui en a un. */
+  depassement?: DepassementDef;
+  /** La limite de la requête que MEGGA dit après les données quand elle est atteinte (COUPES_DITES, W9). */
+  coupe?: CoupeDef;
+  /** Les clés à la racine de la réponse qui font échouer la lecture (CLES_REFUSEES, W9). */
+  clesRefusees?: readonly string[];
+  /** Le lien que la réponse doit porter à sa racine (LIENS_EXIGES, W9), ses valeurs celles qui partent. */
+  lienExige?: { cle: string; morceaux: readonly MorceauLien[] };
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1213,7 +1287,8 @@ function outilDuClone(toolId: string, entree: Record<string, unknown>, droits?: 
  * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
-function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precedent: Resultat, droits?: Droits): Appel {
+function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, etat: Etat, droits?: Droits): Appel {
+  const paires = etat.paires ?? [];
   const choisie = entree[CHAMP_APPLICATION];
   // Le choix de l'application ne vient jamais d'un contenu reçu (l'entrée d'un workflow qu'on n'a pas lancé comprise).
   if (choisie !== undefined && precedent.t) throw new Echec("application choisie par un contenu reçu", "pont_choix_recu");
@@ -1258,6 +1333,8 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   const envoyes: string[] = [];
   const chemins: string[] = [];
   const liensDonnes: string[] = [];
+  const commentaire = commentaireDe(nomGeste, retenue.application, c.outil);
+  let corps: string | undefined;
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
     envoyes.push(de);
@@ -1288,8 +1365,29 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       if (f === "uuids") v = uuidAvecTirets(v);
       if (f === "proprietes_search_console") liensDonnes.push(vers);
     }
+    // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, contrôlé après la boucle.
+    if (commentaire?.champ === de && typeof v === "string") v = corps = sansInvisibles(v);
     poser(vers, v);
     chemins.push(vers);
+  }
+  // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :
+  // refusé avant toute proposition s'il porte la commande d'un robot ou un signe hors de la liste permise (texte simple, sans
+  // Markdown ni HTML), sauf un jeton que le titulaire a tapé tel quel dans son texte ou le ticket commenté. Ce texte ne compte que si son champ est de
+  // Etat.exacts (W9, correction de Julien du 11.12.2026) : écrit exactement dans la demande (tapeExact), jamais seulement
+  // retrouvé après `normal` (Etat.tapes), qui ferait de « @exemple » un texte tapé dans « lea@exemple.fr ».
+  if (commentaire && corps !== undefined) {
+    const [compte, depot, numero] = [args[commentaire.compte], args[commentaire.depot], args[commentaire.numero]];
+    const ticket = typeof compte === "string" && typeof depot === "string" && typeof numero === "number" ? { compte, depot, numero } : undefined;
+    const tape = !etat.entreeEffacee && !!etat.exacts?.includes(commentaire.mentions);
+    const refus = commentaireRefuse(corps, tape ? etat.entree[commentaire.mentions] : undefined, ticket);
+    if (refus) throw new Echec({ commande: "commentaire avec une commande", reference: "commentaire avec une référence", mention: "commentaire avec une mention" }[refus], `commentaire_${refus}`);
+  }
+  // Le compte et le dépôt GitHub (W9) : chacun tapé exactement, et leur paire « compte/dépôt » écrite telle quelle dans la
+  // demande (Etat.paires, lanceur) ; un seul des deux, ou une paire que la demande ne porte pas, fait échouer l'étape.
+  const paire = paireGithub(c);
+  if (paire) {
+    const [compte, depot] = [paire.compte, paire.depot].map((de) => (de !== undefined && Object.hasOwn(entree, de) ? entree[de] : undefined));
+    if (typeof compte !== "string" || typeof depot !== "string" || !paires.includes(`${compte}/${depot}`)) throw new Echec("entrée du geste invalide", "pont_entree");
   }
   // Les constantes écrites par MEGGA dans la table (W3) : posées à chaque appel, jamais remplacées par l'entrée.
   for (const [ch, v] of Object.entries(c.constantes ?? {})) poser(ch, v);
@@ -1306,10 +1404,26 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
     if (typeof v !== "string" || !v || (d.comparaison === "entier" && !/^\d{1,15}$/.test(v))) throw new Echec("entrée du geste invalide", "pont_entree");
     filtres.push({ chemin: d.chemin, comparaison: d.comparaison, valeur: v });
   }
+  // Les montants en micros de sa réponse (W9) : convertis pour cette application et cet outil, écrits dans le code ; pour le
+  // seul geste qui en a un, les lignes qui dépassent leur budget, gardées en code avant la conversion.
+  const micros = conversionMicros(retenue.application, c.outil);
+  const depassement = micros ? depassementDe(nomGeste, retenue.application, c.outil) : undefined;
+  // La limite que MEGGA dit quand elle est atteinte, et les clés qui font échouer la lecture (W9) : pour ce seul geste.
+  const coupe = micros ? coupeDe(nomGeste, retenue.application, c.outil) : undefined;
+  const clesRefusees = clesRefuseesDe(nomGeste, retenue.application, c.outil);
+  // Le lien que la réponse doit porter (W9) : le gabarit rempli des valeurs qui partent, contrôlées plus haut.
+  const lien = lienExigeDe(nomGeste, retenue.application, c.outil);
+  const morceaux = lien ? lienAttendu(lien, args) : null;
+  if (lien && !morceaux) throw new Echec("entrée du geste invalide", "pont_entree");
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
     ...(filtres.length ? { filtres } : {}),
+    ...(micros ? { micros } : {}),
+    ...(depassement ? { depassement } : {}),
+    ...(coupe ? { coupe } : {}),
+    ...(clesRefusees ? { clesRefusees } : {}),
+    ...(lien && morceaux ? { lienExige: { cle: lien.cle, morceaux } } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -1321,13 +1435,14 @@ type Filtre = { chemin: readonly string[]; comparaison: "adresse" | "entier"; va
  * La réponse d'une lecture filtrée (W8, FILTRES_REPONSE) : seuls les éléments de la liste qui passent tous les filtres (une
  * adresse égale à la valeur partie sans tenir compte des majuscules ; le même entier), remis dans l'enveloppe d'un résultat
  * tiers et nettoyés comme une réponse reçue (resultatTiers). Appelée par le sas juste après la lecture, avant le relevé des
- * noms vus (executerOutil). Elle échoue, fermée, sur une réponse coupée par le relais, sur une réponse qui n'est pas une liste,
- * et sur une réponse dont le texte n'est pas exactement celui de la liste relue (`JSON.stringify(liste) !== texte`) : des clés
- * en double (JSON.parse garde la dernière) ou une séquence d'échappement apparue au nettoyage (des signes pleine chasse ramenés
- * à « " » ou « \ » par NFKC) ne choisissent jamais ce qui passe.
+ * noms vus (executerOutil). Elle échoue, fermée, sur une réponse coupée par le relais, sur une réponse dont le texte reçu
+ * porte un signe que la NFKC ramène à « " » ou « \ » (brutSur), sur une réponse qui n'est pas une liste, et sur une réponse
+ * dont le texte n'est pas exactement celui de la liste relue (`JSON.stringify(liste) !== texte`) : des clés en double
+ * (JSON.parse garde la dernière) ne choisissent jamais ce qui passe.
  */
-function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[]): string {
+function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[], brut: string | undefined): string {
   if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "filtre");
+  if (!brutSur(brut)) throw new Echec("réponse illisible pour son filtre", "filtre");
   const texte = texteDuResultat(contenu);
   let liste: unknown;
   try {
@@ -1345,6 +1460,97 @@ function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[])
     return (typeof a === "number" && Number.isSafeInteger(a) && String(a) === f.valeur) || (typeof a === "string" && a === f.valeur);
   };
   return resultatTiers(JSON.stringify(liste.filter((x) => filtres.every((f) => passe(x, f)))), m.config().langue);
+}
+
+/**
+ * Le texte reçu d'une lecture que l'interprète relit (W9, correction de Julien du 11.12.2026) : présent, et sans aucun signe
+ * que la NFKC ramène à « " » ou « \ » (RAMENES_A_GUILLEMET). Le nettoyage d'une réponse reçue la passe en NFKC (tiers.ts,
+ * texteNettoye) : un nom qui en porte fermerait sa chaîne et poserait d'autres éléments, sans clé en double, et le contrôle
+ * du JSON compact identique ne le verrait pas. Absent (rien n'a été reçu du relais) : refusé aussi.
+ */
+const brutSur = (brut: string | undefined): boolean => brut !== undefined && !RAMENES_A_GUILLEMET.test(brut);
+
+/**
+ * La réponse d'une lecture réécrite par l'interprète, avant le relevé des noms vus et avant toute étape (executerOutil) :
+ * relue pour ses clés refusées (W9), filtrée (W8), puis ses lignes qui dépassent gardées et ses micros convertis (W9).
+ * Chaque relecture relit aussi le texte reçu, avant son nettoyage (`brut`). Rien à relire : aucune fonction, la réponse passe
+ * telle que le sas la rend.
+ */
+function reecrireReponse(m: Magasin, appel: Appel, avant: number): ((contenu: string, brut: string | undefined) => string) | undefined {
+  const { filtres, micros, depassement, coupe, clesRefusees, lienExige } = appel;
+  if (!filtres && !micros && !clesRefusees && !lienExige) return undefined;
+  return (c, brut) => {
+    if (clesRefusees || lienExige) refuserCles(c, clesRefusees ?? [], brut, lienExige);
+    const filtree = filtres ? filtrerReponse(m, c, filtres, brut) : c;
+    return micros ? convertirReponse(m, filtree, micros, brut, avant, depassement, coupe) : filtree;
+  };
+}
+
+/**
+ * Une réponse qui porte à sa racine une clé refusée pour son geste (W9, CLES_REFUSEES : un ticket GitHub qui est une demande
+ * de fusion), ou qui n'y porte pas exactement le lien exigé (W9, LIENS_EXIGES : le lien du ticket demandé, jamais celui d'une
+ * demande de fusion, d'un autre dépôt ou d'un autre numéro) : l'étape de lecture échoue, aucun modèle ne la lit. Fermée : une réponse coupée par le relais (la clé pourrait
+ * être dans ce qui manque), un texte reçu qui porte un signe ramené à « " » ou « \ » (brutSur : un texte écrit par d'autres
+ * changerait la forme de l'objet relu), une réponse qui n'est pas un objet JSON échouent aussi. La réponse passe telle quelle.
+ */
+function refuserCles(contenu: string, cles: readonly string[], brut: string | undefined, lien?: Appel["lienExige"]): void {
+  if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "reponse_refusee");
+  if (!brutSur(brut)) throw new Echec("réponse illisible", "reponse_refusee");
+  const texte = texteDuResultat(contenu);
+  let x: unknown;
+  try {
+    x = texte === null ? undefined : JSON.parse(texte);
+  } catch {
+    x = undefined;
+  }
+  if (!x || typeof x !== "object" || Array.isArray(x)) throw new Echec("réponse illisible", "reponse_refusee");
+  if (cles.some((k) => Object.hasOwn(x, k))) throw new Echec("réponse refusée pour ce geste", "reponse_refusee");
+  if (lien && !(Object.hasOwn(x, lien.cle) && lienConforme((x as Record<string, unknown>)[lien.cle], lien.morceaux)))
+    throw new Echec("réponse refusée pour ce geste", "reponse_refusee");
+}
+
+/** Le texte de MEGGA qui finit l'alerte de budget quand aucune campagne ne dépasse (W9, DEPASSEMENTS) : coupée ou non. */
+export const RIEN_NE_DEPASSE = {
+  entier: `${ARRETS_REDACTION.ne_pas_envoyer} aucune campagne ne dépense plus vite que son budget ce mois-ci.`,
+  coupe: (n: number) => `${ARRETS_REDACTION.ne_pas_envoyer} aucune des ${n} campagnes qui dépensent le plus ne dépense plus vite que son budget ce mois-ci.`,
+} as const;
+
+/**
+ * La réponse d'une lecture dont les montants sont en micros (W9, CONVERSIONS_MICROS) : chacun écrit en unités, à deux
+ * décimales (convertirMicros), puis la réponse remise dans l'enveloppe d'un résultat tiers et nettoyée comme une réponse reçue
+ * (resultatTiers). Fermée comme le filtre : une réponse coupée par le relais (ce qui manque pourrait porter un montant non
+ * converti, et le reste ne se relit pas), un texte reçu qui porte un signe ramené à « " » ou « \ » (brutSur), une réponse
+ * qui ne se relit pas en JSON compact identique, sans liste de lignes hors d'une réponse vide reconnue, un montant ou une clé
+ * en micros qui n'a pas la forme attendue font échouer l'étape ; aucun modèle ne voit la réponse.
+ *
+ * La conversion et ses contrôles passent d'abord, sur la réponse entière (correction de Julien du 11.12.2026) : rien n'est
+ * décidé sur une réponse qu'elle refuserait. `depassement` (W9, DEPASSEMENTS) : ensuite, sur les vrais montants, seules les
+ * lignes qui dépassent sont gardées, les jours du mois comptés au fuseau du compte que la réponse dit (garderDepassements),
+ * à l'instant `avant`, pris avant l'appel à la régie (relecture du 11.12.2026) : une lecture qui passe minuit ne change pas
+ * le jour compté.
+ * Aucune : le workflow finit là (Fin), sans modèle, sans rien envoyer, sur un texte écrit ici. Une réponse qui atteint la
+ * limite de la requête (celle du dépassement, ou `coupe`, COUPES_DITES) : la ligne de coupe de MEGGA suit les données.
+ */
+function convertirReponse(m: Magasin, contenu: string, def: MicrosDef, brut: string | undefined, avant: number, depassement?: DepassementDef, coupe?: CoupeDef): string {
+  if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "micros");
+  if (!brutSur(brut)) throw new Echec("réponse illisible pour sa conversion", "micros");
+  const recu = texteDuResultat(contenu);
+  let converti = recu === null ? null : convertirMicros(recu, def);
+  if (recu === null || converti === null) throw new Echec("réponse illisible pour sa conversion", "micros");
+  let coupee = false;
+  if (depassement) {
+    const d = garderDepassements(recu, depassement, avant);
+    if (d === null) throw new Echec("réponse illisible pour sa conversion", "micros");
+    coupee = d.lues >= depassement.plafond;
+    if (!d.gardees) throw new Fin("ne_pas_envoyer", coupee ? RIEN_NE_DEPASSE.coupe(depassement.plafond) : RIEN_NE_DEPASSE.entier);
+    converti = convertirMicros(d.texte, def);
+    if (converti === null) throw new Echec("réponse illisible pour sa conversion", "micros");
+  } else if (coupe) {
+    const n = nombreDeLignes(recu, def);
+    if (n === null) throw new Echec("réponse illisible pour sa conversion", "micros");
+    coupee = n >= coupe.plafond;
+  }
+  return `${resultatTiers(converti, m.config().langue)}${coupee ? COUPE : ""}`;
 }
 
 /**
@@ -1881,7 +2087,8 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
 /**
  * Une valeur de l'entrée écrite exactement dans la demande (W6, pour un identifiant à forme fermée) : une chaîne non vide,
  * présente telle quelle, casse comprise, sans aucune normalisation, entre deux bords qui ne sont ni une lettre, ni un chiffre,
- * ni « _ », ni « - » (jamais un morceau d'un mot plus long). Un UUID tapé sans tirets et rendu avec par le modèle n'y est pas.
+ * ni « _ », ni « - » (jamais un morceau d'un mot plus long), ni un point collé à un autre mot (W9). Un UUID tapé sans tirets et
+ * rendu avec par le modèle n'y est pas.
  */
 export function tapeExact(v: unknown, demande: string): boolean {
   if (typeof v !== "string" || !v) return false;
@@ -1898,6 +2105,11 @@ export function tapeExact(v: unknown, demande: string): boolean {
     const c = demande.codePointAt(i + v.length);
     const apres = c === undefined ? "" : String.fromCodePoint(c);
     if (mot.test(avant) || mot.test(apres)) continue;
+    // Un point entre la valeur et un mot (W9) : « web » n'est pas écrit exactement dans « site.web », ni « site » dans
+    // « site.web » (un dépôt GitHub peut porter des points). Un point de fin de phrase, suivi d'un blanc, reste un bord.
+    const avantPoint = [...demande.slice(Math.max(0, i - 3), Math.max(0, i - 1))].at(-1) ?? "";
+    const c2 = apres === "." ? demande.codePointAt(i + v.length + 1) : undefined;
+    if ((avant === "." && mot.test(avantPoint)) || (c2 !== undefined && mot.test(String.fromCodePoint(c2)))) continue;
     if (propriete) {
       const finDePhrase = (apres === "." || apres === ",") && /^(?:\s|$)/u.test(demande.slice(i + v.length + 1, i + v.length + 2));
       if (adresse.test(avant) || (adresse.test(apres) && !finDePhrase)) continue;
@@ -2001,7 +2213,9 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
         : [];
       // Parmi eux, ceux que la demande porte exactement (W6) : seuls eux remplissent un identifiant à forme fermée.
       const exacts = tapes.filter((k) => tapeExact(valide[k], demande));
-      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, exacts, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
+      // Et les paires « compte/dépôt » qu'elle porte telles quelles (W9) : seules elles font partir un compte et un dépôt GitHub.
+      const paires = pairesTapees(valide, exacts, demande);
+      const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, exacts, paires, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
       if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");
       // Fini par l'arrêt déclaré d'une rédaction (W6) : son texte dit au titulaire pourquoi rien n'est parti. Il a été écrit

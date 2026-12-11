@@ -92,7 +92,21 @@
           "version": "20261125_00",
           "champs": {},
           "constantes": {
-            "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS"
+            "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS ORDER BY metrics.cost_micros DESC LIMIT 50"
+          }
+        }
+      }
+    },
+    "publicite__budget": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "googleads": {
+          "outil": "GOOGLEADS_SEARCH_GAQL",
+          "version": "20261125_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT customer.time_zone, campaign.name, campaign_budget.amount_micros, metrics.cost_micros FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING THIS_MONTH ORDER BY metrics.cost_micros DESC LIMIT 50"
           }
         }
       }
@@ -409,6 +423,43 @@
           "outil": "list_products",
           "champs": {},
           "constantes": { "stock_status": "outofstock", "per_page": 25 }
+        }
+      }
+    },
+    "developpement__lire_ticket": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "ticket": { "type": "string" } },
+        "required": ["proprietaire", "depot", "ticket"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_GET_AN_ISSUE",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "ticket": "issue_number" },
+          "entiers": ["issue_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"]
+        }
+      }
+    },
+    "developpement__commenter_ticket": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "ticket": { "type": "string" }, "corps": { "type": "string" } },
+        "required": ["proprietaire", "depot", "ticket", "corps"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "ticket": "issue_number", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["issue_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"]
         }
       }
     }

@@ -231,7 +231,10 @@ describe("les workflows de W6 : relus au chargement", () => {
       }
     }
     expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer"]);
-    expect(partage("repondre-litige").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "chief-financial-officer", "retail-customer-returns"]);
+    // W9 : deux spécialistes rattachés en fin de liste.
+    expect(partage("repondre-litige").specialistes).toEqual([
+      "finance-bookkeeper-controller", "support-finance-tracker", "chief-financial-officer", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist",
+    ]);
     // La fiche avant un rendez-vous : des spécialistes de la famille CRM seulement.
     expect(partage("fiche-avant-rendez-vous").specialistes).toEqual(["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller"]);
     // Fixer un rendez-vous s'ouvre au recrutement et à l'intégration des nouveaux employés.
@@ -324,7 +327,7 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
-  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt depuis W8, chacun lit en premier", () => {
+  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt-trois depuis W9, chacun lit en premier", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
     for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
     for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
@@ -341,6 +344,8 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         "rapport-positions", "synthese-enquete",
         // W8.
         "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
+        // W9.
+        "alerte-budget-publicite", "trier-ticket", "commenter-ticket",
       ].sort(),
     );
   });
