@@ -132,15 +132,15 @@ describe("la table des gestes : de la donnée relue par MEGGA, vérifiée au dé
     expect(() => lireGestes({ version: 2, gestes: table.gestes })).toThrow(GestesInvalides);
   });
 
-  it("un nom d'outil que l'instance réécrirait ou couperait est refusé au chargement", () => {
+  it("un nom d'outil que l'instance réécrirait est refusé au chargement ; un nom long passe, coupé avec son empreinte (W7)", () => {
     const avec = (outil: string, app = "essai") => () => lireGeste(CREER, { ...DEF_CREER, applications: { [app]: { outil, champs: { texte: "texte" } } } });
     // Un point serait remplacé par « _ » (tiers.garder) : l'outil ne serait jamais trouvé.
     expect(avec("notes.creer")).toThrow(/correspondance invalide/);
     expect(avec("notes creer")).toThrow(/correspondance invalide/);
-    // « t_c-essai__ » et l'outil : au-delà de 64 signes, le nom gardé serait coupé.
+    // Au-delà de 64 signes, le nom gardé et celui que le pont appelle sont le même (nomTiers) : rien n'est plus refusé.
     expect(avec("x".repeat(64 - "t_c-essai__".length))).not.toThrow();
-    expect(avec("x".repeat(65 - "t_c-essai__".length))).toThrow(/trop long/);
-    expect(avec("x".repeat(40), "y".repeat(20))).toThrow(/trop long/);
+    expect(avec("x".repeat(65 - "t_c-essai__".length))).not.toThrow();
+    expect(avec("x".repeat(40), "y".repeat(20))).not.toThrow();
   });
 
   it("un champ de texte libre ne passe qu'à un champ de l'outil de texte libre", () => {

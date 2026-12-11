@@ -761,6 +761,7 @@ export async function executerOutil(
   stop?: () => boolean,
   vus?: NomsVus,
   lectureSure?: readonly string[],
+  liensDonnes?: readonly string[],
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -917,7 +918,11 @@ export async function executerOutil(
   if ((d.decision === "agir" || d.decision === "proposer") && (genre === "envoyer" || tiers)) {
     const mots = origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "";
     // Les clés comprises : un lien posé en nom de champ partirait aussi.
-    if ((await liensInconnus(m, texteArguments(e), mots)).length) {
+    // Une propriété Search Console d'un workflow (W7, choix de Julien du 11.12.2026, `liensDonnes`, posé par
+    // src/titulaire/workflows.ts, simple) : la valeur de ces chemins seuls, d'une forme fermée et écrite exactement dans la
+    // demande du titulaire, compte comme un lien qu'il a donné ; les autres valeurs et toutes les clés restent lues.
+    const lus = liensDonnes?.length && origine === "mission" ? sansChemins(e, liensDonnes) : e;
+    if ((await liensInconnus(m, texteArguments(lus), mots)).length) {
       lien = true;
       m.compter("liens_inconnus");
       if (d.decision === "agir") d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };

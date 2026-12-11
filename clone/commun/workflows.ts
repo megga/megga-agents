@@ -714,6 +714,19 @@ export function reserveAuTitulaire(g: Graphe): boolean {
 }
 
 /**
+ * Un calcul fait seulement de l'horloge et de constantes (W7, choix de Julien du 11.12.2026) : sa valeur vient de MEGGA. Pour
+ * une lecture d'application sans demande (src/titulaire/workflows.ts, correspondre et simple), un champ qu'il remplit compte
+ * comme un champ de l'entrée tapé par le titulaire. Un calcul qui prend autre chose (l'entrée, une étape, l'élément d'une
+ * boucle) ne compte pas.
+ */
+export function calculDeMegga(g: Graphe, id: string): boolean {
+  const e = toutesLesEtapes(g).find((x) => x.id === id);
+  if (!e || e.type !== "calcul") return false;
+  const deMegga = (o: object) => Object.keys(o).length === 1 && ("const" in o || "horloge" in o);
+  return Object.values(e.args).every((a) => ("centimes" in a ? deMegga(a.centimes) && deMegga(a.devise) : deMegga(a)));
+}
+
+/**
  * Le workflow lit-il une application tierce (un geste qui lit, W6) ? Ce qu'il propose ensuite a pu en être tiré : « Tout
  * valider pour ce workflow » ne le laisse jamais partir en groupe (instance.ts, workflowEnGroupe).
  */

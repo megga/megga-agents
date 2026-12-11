@@ -17,6 +17,8 @@
 // « engager » peut enfin nommer les champs qu'une valeur lue peut remplir (« lus ») : jamais un identifiant ni une adresse.
 // W5 pose un préfixe de MEGGA devant un numéro tapé (« prefixes ») ; W6 contrôle un identifiant tapé de forme UUID (« uuids »)
 // ou de litige Stripe (« litiges »), et ajoute des champs de texte libre propres à une application (TEXTE_LIBRE_PAR_APPLICATION).
+// W7 ajoute quatre formes fermées d'identifiants tapés (un fichier Google, un formulaire Typeform, une page Facebook, une
+// propriété Search Console), et le nom d'un outil tiers coupé avec une empreinte au-delà de 64 signes (nomTiers).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { definition } from "./specialistes";
@@ -54,12 +56,26 @@ export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly strin
 /** Un champ de texte libre pour cette application : de la liste commune, ou de sa liste propre. */
 const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.includes(champ) || (Object.hasOwn(TEXTE_LIBRE_PAR_APPLICATION, champ) && TEXTE_LIBRE_PAR_APPLICATION[champ].includes(app));
 /**
- * Le nom d'un outil tiers tel que l'instance le garde (src/titulaire/tiers.ts, garder) : « t_<serveur>__<outil> », coupé à 64
- * signes, hors de [A-Za-z0-9_-] remplacé. Le serveur d'une application passée par le fournisseur de connexions ou par une clé
- * porte deux signes de plus que son nom court (« c-… », « k-… »).
+ * Le nom d'un outil tiers tel que le modèle le voit (W7, choix de Julien du 11.12.2026) : « t_<serveur>__<outil> », hors de
+ * [A-Za-z0-9_-] remplacé dans le nom de l'outil. Une seule fonction pour l'instance qui garde la liste (src/titulaire/tiers.ts,
+ * garder) et pour l'interprète qui appelle le geste (src/titulaire/workflows.ts, pont) : les deux tombent sur le même nom. Un
+ * nom de NOM_TIERS_MAX signes ou moins reste tel quel, au signe près ; au-delà, son début, puis « _ » et l'empreinte du nom
+ * entier (EMPREINTE_TIERS signes, en chiffres et minuscules). Le serveur d'une application (« c-<nom court> », 42 signes au
+ * plus) tient toujours dans le début gardé : le nom garde son « t_<serveur>__ ».
  */
-const NOM_TIERS_MAX = 64;
-const nomTiersMax = (application: string, outil: string) => `t_c-${application}__${outil}`.length <= NOM_TIERS_MAX;
+export const NOM_TIERS_MAX = 64;
+const EMPREINTE_TIERS = 13;
+/** L'empreinte courte et synchrone d'un nom (FNV-1a sur 64 bits, en base 36) : elle sépare deux noms au même début. */
+const empreinteCourte = (t: string): string => {
+  let h = 0xcbf29ce484222325n;
+  for (const o of new TextEncoder().encode(t)) h = BigInt.asUintN(64, (h ^ BigInt(o)) * 0x100000001b3n);
+  return h.toString(36).padStart(EMPREINTE_TIERS, "0");
+};
+export function nomTiers(serveur: string, outil: string): string {
+  const plein = `t_${serveur}__${outil.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  if (plein.length <= NOM_TIERS_MAX) return plein;
+  return `${plein.slice(0, NOM_TIERS_MAX - EMPREINTE_TIERS - 1)}_${empreinteCourte(plein)}`;
+}
 
 /** Un préfixe écrit par MEGGA devant un numéro (« properties/ ») : des lettres minuscules, puis une barre oblique. */
 const PREFIXE = /^[a-z]{1,32}\/$/;
@@ -79,6 +95,37 @@ export const uuidAvecTirets = (v: string): string =>
  * « dp_ » suivi de 8 à 64 lettres ou chiffres ; rien d'autre. Écrit ici, jamais dans la table.
  */
 export const LITIGE = /^(?:du|dp)_[A-Za-z0-9]{8,64}$/;
+
+/**
+ * Les identifiants reçus pour les formes fermées de W7 (choix de Julien du 11.12.2026), écrites ici, jamais dans la table :
+ * - « fichiers_google » : un classeur ou un document Google, 25 à 64 lettres, chiffres, « _ » ou « - » ;
+ * - « formulaires_typeform » : un formulaire Typeform, 6 à 16 lettres ou chiffres ;
+ * - « pages_facebook » : une page Facebook, des chiffres seuls, au plus 20, envoyés en chaîne ;
+ * - « proprietes_search_console » : une propriété Search Console, « https://<domaine>/ » (ou « http:// ») suivi d'un chemin
+ *   facultatif, ou « sc-domain:<domaine> » ; le domaine en minuscules, sans espace, ni port, ni « ? », ni « # ».
+ */
+export const FICHIER_GOOGLE = /^[A-Za-z0-9_-]{25,64}$/;
+export const FORMULAIRE_TYPEFORM = /^[A-Za-z0-9]{6,16}$/;
+export const PAGE_FACEBOOK = /^\d{1,20}$/;
+/** Un domaine : des étiquettes de lettres minuscules, de chiffres et de « - » (jamais au bord), la dernière commençant par une lettre. */
+const DOMAINE = String.raw`(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,20}[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?`;
+export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${DOMAINE}/[A-Za-z0-9._~%/-]*|sc-domain:${DOMAINE})$`);
+/**
+ * Les formes fermées d'un identifiant tapé (W6, W7) : le nom de la liste dans la correspondance, et la forme de la valeur
+ * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
+ */
+export const FORMES_FERMEES = Object.freeze({
+  uuids: UUID,
+  litiges: LITIGE,
+  fichiers_google: FICHIER_GOOGLE,
+  formulaires_typeform: FORMULAIRE_TYPEFORM,
+  pages_facebook: PAGE_FACEBOOK,
+  proprietes_search_console: PROPRIETE_SEARCH_CONSOLE,
+} as const);
+export type FormeFermee = keyof typeof FORMES_FERMEES;
+const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
+/** La forme fermée d'un chemin de l'outil, s'il en a une. */
+export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefined => NOMS_FORMES.find((f) => c[f]?.includes(chemin));
 
 export type GenreGeste = "lire" | "engager";
 export type Scalaire = string | number | boolean;
@@ -110,6 +157,14 @@ export interface Correspondance {
    * autre chaîne fait échouer l'étape.
    */
   litiges?: string[];
+  /**
+   * Les chemins qui reçoivent un identifiant des formes fermées de W7 (FICHIER_GOOGLE, FORMULAIRE_TYPEFORM, PAGE_FACEBOOK,
+   * PROPRIETE_SEARCH_CONSOLE) : tapé par le titulaire, posé tel quel ; toute autre chaîne fait échouer l'étape.
+   */
+  fichiers_google?: string[];
+  formulaires_typeform?: string[];
+  pages_facebook?: string[];
+  proprietes_search_console?: string[];
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
 }
@@ -269,10 +324,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", "uuids", "litiges", "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
-    // Un nom que l'instance couperait : l'outil serait introuvable, refusé ici plutôt qu'à la première étape.
-    if (!nomTiersMax(app, c.outil as string)) refus(`${app} : nom d'outil trop long`);
     if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
     /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
     const cibles: string[] = [];
@@ -322,7 +375,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         prefixes[ch] = pre as string;
       }
     }
-    // Les identifiants de forme fermée (W6) : « uuids » (UUID), « litiges » (LITIGE).
+    // Les identifiants de forme fermée (W6, W7) : FORMES_FERMEES, une seule forme par chemin.
     const formes: string[] = [];
     const formeFermee = (liste: unknown, nom: string) => {
       if (liste !== undefined && (!Array.isArray(liste) || !liste.length || new Set(liste).size !== liste.length)) refus(`${app} : ${nom} invalides`);
@@ -338,10 +391,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         formes.push(ch as string);
       }
     };
-    const uuids = c.uuids;
-    formeFermee(uuids, "uuids");
-    const litiges = c.litiges;
-    formeFermee(litiges, "litiges");
+    for (const f of NOMS_FORMES) formeFermee(c[f], f);
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
@@ -373,8 +423,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(Object.keys(constantes).length ? { constantes } : {}),
       ...(entiers !== undefined ? { entiers: [...(entiers as string[])] } : {}),
       ...(Object.keys(prefixes).length ? { prefixes } : {}),
-      ...(uuids !== undefined ? { uuids: [...(uuids as string[])] } : {}),
-      ...(litiges !== undefined ? { litiges: [...(litiges as string[])] } : {}),
+      ...Object.fromEntries(NOMS_FORMES.flatMap((f) => (c[f] !== undefined ? [[f, [...(c[f] as string[])]]] : []))),
       ...(Object.keys(identite).length ? { identite } : {}),
     };
   }
@@ -403,11 +452,10 @@ export function reservesConnus(gestes: ReadonlyMap<string, Geste>, noms: readonl
 }
 reservesConnus(GESTES, GESTES_DU_TITULAIRE);
 
-/** Chaque lecture d'identité garde un nom que l'instance ne coupe pas : sinon elle serait introuvable, à la première étape. */
+/** Chaque lecture d'identité nomme son application et un outil que l'instance ne réécrit pas : sinon elle serait introuvable. */
 export function identitesValides(ids: Readonly<Record<string, Identite>>): void {
   for (const [n, i] of Object.entries(ids))
-    if (!forme(i.application, APPLICATION, BORNES.nom) || !forme(i.outil, OUTIL, BORNES.outil) || !nomTiersMax(i.application, i.outil))
-      throw new GestesInvalides(`identité « ${n} » : nom d'outil invalide ou trop long`);
+    if (!forme(i.application, APPLICATION, BORNES.nom) || !forme(i.outil, OUTIL, BORNES.outil)) throw new GestesInvalides(`identité « ${n} » : nom d'outil invalide`);
 }
 identitesValides(IDENTITES);
 

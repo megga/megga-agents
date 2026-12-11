@@ -4,7 +4,7 @@
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
 import { contientA } from "../../passerelle/src/classes";
-import { lectureDeclaree } from "../../commun/gestes";
+import { lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { APPLICATIONS_CLE, applicationCle, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
@@ -19,7 +19,7 @@ import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisse
 import { motsDe } from "./documents";
 import { decoder, encoder } from "./sens";
 
-/** Le nom d'un outil tiers, tel que le modèle le voit : « t_<serveur>__<outil> ». */
+/** Le nom d'un outil tiers, tel que le modèle le voit : « t_<serveur>__<outil> », coupé par nomTiers (commun/gestes.ts). */
 const PREFIXE = "t_";
 export const estTiers = (nom: string) => nom.startsWith(PREFIXE) && nom.includes("__");
 
@@ -306,7 +306,9 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
   let ecart = lue.ecart ?? 0;
   const tries = [...lue.outils].sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
   for (const o of tries) {
-    const base = `${PREFIXE}${id}__${o.nom.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 64);
+    // Le même nom que celui que l'interprète des workflows appelle (W7, nomTiers) : au-delà de 64 signes, un début et une
+    // empreinte du nom entier, jamais une simple coupe (deux outils au même début ne se confondent plus).
+    const base = nomTiers(id, o.nom);
     // Seulement les outils que MEGGA a retenus pour ce serveur (Stripe en lecture) : les autres n'arrivent jamais au modèle.
     // Ni un outil dont le nom dit le fournisseur de connexions (sous-lot 26.1) : son nom irait tel quel au modèle.
     if (vus.has(base) || (c.seulement && !c.seulement.includes(o.nom)) || nommeFournisseur(o.nom)) continue;
