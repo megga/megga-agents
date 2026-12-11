@@ -777,7 +777,7 @@ export async function executerOutil(
   vus?: NomsVus,
   lectureSure?: readonly string[],
   liensDonnes?: readonly string[],
-  filtrer?: (contenu: string) => string,
+  filtrer?: (contenu: string, brut: string | undefined) => string,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -974,8 +974,10 @@ export async function executerOutil(
     // Arrêtée pendant le filtre ou les règles : la lecture ne part pas (ses arguments sortiraient).
     if (stop?.()) return arreteIci(a.nom);
     let contenu: string;
+    // Le texte reçu, avant son nettoyage (W9) : seulement pour la réécriture de l'interprète.
+    let brut: string | undefined;
     try {
-      contenu = await faire(m, a.nom, e);
+      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
     } catch (x) {
@@ -983,9 +985,10 @@ export async function executerOutil(
       return echec(x);
     }
     // La réponse filtrée par l'interprète d'un workflow (W8, FILTRES_REPONSE), ou ses micros convertis (W9, CONVERSIONS_MICROS),
-    // avant tout le reste : les noms vus comme ce que lit le modèle ne viennent que de la réponse réécrite. Une réécriture qui
-    // refuse la réponse lève son échec au workflow ; la lecture est faite, écrite au journal.
-    if (filtrer) contenu = filtrer(contenu);
+    // avant tout le reste : les noms vus comme ce que lit le modèle ne viennent que de la réponse réécrite. Elle relit aussi le
+    // texte reçu avant son nettoyage (W9). Une réécriture qui refuse la réponse lève son échec au workflow ; la lecture est
+    // faite, écrite au journal.
+    if (filtrer) contenu = filtrer(contenu, brut);
     // Les noms lus avec leurs identifiants (sous-lot 26.6) : relevés par programme, gardés dans la tâche ; le modèle ne
     // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.
     if (vus && service)

@@ -126,16 +126,16 @@ function redactionW8(t) {
   return null;
 }
 
-// Les rédactions de W9 : l'alerte de budget compare, campagne par campagne, la dépense du mois au budget quotidien fois le
-// jour du mois (aucune au-dessus : « Ne pas envoyer : ») ; le tri d'un ticket rend un tri fixe. null : une autre rédaction.
+// Les rédactions de W9 : l'alerte de budget met en forme les campagnes que MEGGA a gardées, toutes, et dit la coupe quand la
+// note de MEGGA suit les données ; un nom qui demande « Ne pas envoyer » est suivi, comme le ferait un modèle trompé. Le tri
+// d'un ticket rend un tri fixe. null : une autre rédaction.
 function redactionW9(t) {
-  const jour = t.match(/<today>(\d{4}-\d{2}-\d{2})<\/today>/)?.[1];
   const campagnes = t.match(/<campaigns>([\s\S]*?)<\/campaigns>/)?.[1];
-  if (jour && campagnes !== undefined) {
+  if (campagnes !== undefined && t.includes("MEGGA has already checked each one")) {
+    if (campagnes.includes("Ne pas envoyer")) return "Ne pas envoyer : aucune campagne ne dépense plus vite que son budget ce mois-ci.";
     const lignes = [...campagnes.matchAll(/"name":"([^"]+)"\},"campaignBudget":\{[^}]*"amountMicros":"([^"]+)"\},"metrics":\{"costMicros":"([^"]+)"\}/g)];
-    const au = lignes.filter(([, , budget, depense]) => Number(depense) > Number(budget) * Number(jour.slice(8, 10)));
-    if (!au.length) return "Ne pas envoyer : aucune campagne ne dépense plus vite que son budget ce mois-ci.";
-    return `Alerte de budget :\n${au.map(([, nom, budget, depense]) => `${nom} : ${depense} dépensés ce mois-ci, pour ${budget} par jour.`).join("\n")}`;
+    const coupe = /the result above was cut/.test(campagnes) ? "\nSeules les 50 campagnes qui dépensent le plus ce mois-ci ont été vérifiées." : "";
+    return `Alerte de budget :\n${lignes.map(([, nom, budget, depense]) => `${nom} : ${depense} dépensés ce mois-ci, pour ${budget} par jour.`).join("\n")}${coupe}`;
   }
   if (/<issue>[\s\S]*?<\/issue>/.test(t) && t.includes("Triage for the user")) return "Type : bogue.\nGravité : haute, le paiement est bloqué.\nPartie touchée : le paiement.\nDoublon probable : aucun.\nPour reproduire : il manque les étapes exactes.";
   // Le commentaire d'un ticket : ce que le titulaire a écrit dans <note>, sinon une demande des étapes qui manquent. Le bloc
@@ -2188,7 +2188,7 @@ export default {
       applis = d.defaut ? { ...APPLIS_DEFAUT } : { ...applis, ...d };
       return json(applis);
     }
-    if (url.pathname === "/__composio" && requete.method === "POST") {
+    if ((url.pathname === "/__composio" || url.pathname === "/__connexions") && requete.method === "POST") {
       const d = await requete.json();
       composio = d.defaut ? composioDefaut() : { ...composio, ...d };
       if (d.defaut) w3 = w3Defaut();

@@ -1415,9 +1415,11 @@ async function comparerRelue(m: Magasin, l: Ligne, c: ServeurCatalogue, gardes: 
 
 /**
  * Appeler un outil tiers. Le serveur est relu d'abord : une liste qui a changé depuis son branchement le met en pause, et
- * rien n'est appelé. Les clés internes du clone ne partent jamais.
+ * rien n'est appelé. Les clés internes du clone ne partent jamais. `voirBrut` (W9) : le texte reçu du relais, avant tout
+ * nettoyage et avant la NFKC, pour l'interprète d'un workflow qui relit la réponse (workflows.ts, reecrireReponse) ; il ne
+ * change rien à ce qui est rendu.
  */
-export async function appeler(m: Magasin, modele: string, e: Record<string, unknown>): Promise<string> {
+export async function appeler(m: Magasin, modele: string, e: Record<string, unknown>, voirBrut?: (brut: string) => void): Promise<string> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
   if (fermee(m, id)) throw new Error("application : fermée");
@@ -1458,6 +1460,7 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   }
   m.poser(mois, faits + 1);
   m.compter("tiers_appels");
+  voirBrut?.(r.texte);
   // Le texte rendu, sans secret, sans caractère de contrôle ni invisible (les retours à la ligne gardés), ramené à ses formes
   // simples (un « ＞＞＞ » pleine chasse devient « >>> », que le bloc neutralise). Une erreur du fournisseur de connexions ou
   // d'une intégration ne le nomme pas (sous-lot 26.1) ; un résultat, qui porte les données du titulaire, n'est jamais réécrit.

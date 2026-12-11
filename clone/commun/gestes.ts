@@ -21,8 +21,8 @@
 // propriété Search Console), et le nom d'un outil tiers coupé avec une empreinte au-delà de 64 signes (nomTiers).
 // W8 ajoute trois champs de texte libre propres à Mailchimp, la forme fermée d'une audience Mailchimp, et une lecture déclarée
 // pour une application à clé (LECTURES_DECLAREES_CLE).
-// W9 ajoute les formes fermées d'un compte et d'un dépôt GitHub, et la conversion des montants en micros d'une réponse lue
-// (CONVERSIONS_MICROS).
+// W9 ajoute les formes fermées d'un compte et d'un dépôt GitHub, la conversion des montants en micros d'une réponse lue
+// (CONVERSIONS_MICROS) et le dépassement d'un budget calculé en code (DEPASSEMENTS).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { definition } from "./specialistes";
@@ -188,6 +188,12 @@ export type FiltreReponse = keyof typeof FILTRES_REPONSE;
  * montant. L'interprète remplace chacun par sa valeur en unités, à deux décimales, avant que la réponse n'aille à une étape ou
  * au relevé des noms vus (src/titulaire/workflows.ts, pont) ; la clé reste celle de la réponse. Les chemins sont ceux que la
  * régie rend pour les champs de la requête (« metrics.cost_micros » devient « metrics.costMicros »).
+ *
+ * La conversion ne règle pas tout le masquage : un montant d'un million d'unités ou plus (« 1000000.00 ») a encore sept
+ * chiffres de suite, et la passerelle le masque toujours. La rédaction le lit comme un jeton, que la passerelle rend à sa
+ * vraie valeur au retour s'il est recopié tel quel ; les consignes qui lisent ces montants disent qu'un montant masqué n'est
+ * jamais deviné. Ce qui se calcule sur un montant (le dépassement d'un budget, DEPASSEMENTS) se fait ici, en code, sur les
+ * vrais montants, avant tout masquage.
  */
 export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[] }>;
 export const CONVERSIONS_MICROS = Object.freeze({
@@ -218,9 +224,19 @@ export function enUnites(v: unknown): string | null {
   return `${centimes / 100n}.${String(centimes % 100n).padStart(2, "0")}`;
 }
 /**
+ * Les signes dont la forme simple (NFKC) est « " » ou « \ » : « ＂ » (U+FF02), « ＼ » (U+FF3C) et « ﹨ » (U+FE68), les trois
+ * seuls de tout Unicode (relevé du 11.12.2026, relu par un essai sur chaque point de code). Une réponse tiers passe en NFKC
+ * avant que l'interprète ne la relise (src/titulaire/tiers.ts, texteNettoye) : écrits dans un nom, ils y deviennent des
+ * guillemets ou des échappements qui ferment une chaîne et posent d'autres éléments, sans clé en double, et le JSON relu est
+ * alors exactement celui du texte. Une réponse dont le texte reçu, avant la NFKC, en porte un est refusée par le filtre (W8)
+ * et la conversion (W9) (src/titulaire/workflows.ts, reecrireReponse).
+ */
+export const RAMENES_A_GUILLEMET = /[\uFF02\uFF3C\uFE68]/u;
+
+/**
  * La réponse d'une lecture, ses montants en micros convertis (CONVERSIONS_MICROS), en JSON compact ; null si elle est refusée.
  * Fermée comme le filtre de W8 : une réponse qui n'est pas un objet JSON dont le texte est exactement celui de l'objet relu
- * (`JSON.stringify(x) !== texte` : des clés en double, ou des signes pleine chasse ramenés à « " » ou « \ » par NFKC) ; une
+ * (`JSON.stringify(x) !== texte` : des clés en double, des blancs, un échappement) ; une
  * liste de lignes qui n'en est pas une, une ligne qui n'est pas un objet ; un montant qui n'a pas la forme d'un nombre de
  * micros ; et toute autre clé en « micros », à n'importe quelle profondeur et hors des chemins écrits ici (une réponse rendue
  * sous d'autres noms ne passe jamais avec ses micros). Une réponse sans liste de lignes (aucune ligne) passe telle quelle.
@@ -265,6 +281,65 @@ export function convertirMicros(texte: string, def: MicrosDef): string | null {
   };
   if (reste(x, [])) return null;
   return JSON.stringify(x);
+}
+
+/**
+ * Le dépassement du budget d'une campagne (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un
+ * seul geste, MEGGA décide en code quelles lignes de la réponse dépassent, et la rédaction ne fait plus que les mettre en
+ * forme ; un nom écrit par d'autres ne choisit jamais ce qui part, ni si quelque chose part. Une ligne dépasse quand sa
+ * dépense du mois est plus haute que son budget quotidien fois les jours écoulés du mois, aujourd'hui compris (au fuseau du
+ * titulaire, à l'horloge de MEGGA). Le calcul se fait sur les montants en micros reçus, avant leur conversion (CONVERSIONS_MICROS)
+ * et avant tout masquage : la passerelle ne voit que ce qui part ensuite vers un modèle. `plafond` : la limite de la requête
+ * écrite dans la table (« LIMIT 50 »), relue au chargement ; une réponse qui l'atteint a pu laisser des campagnes de côté,
+ * et l'interprète le dit après les données (src/titulaire/workflows.ts, convertirReponse).
+ */
+export type DepassementDef = Readonly<{ conversion: MicrosDef; depense: readonly string[]; budget: readonly string[]; plafond: number }>;
+export const DEPASSEMENTS = Object.freeze({
+  /** Le budget du mois de la régie : la dépense du mois contre le budget quotidien. */
+  publicite__budget: Object.freeze({
+    conversion: CONVERSIONS_MICROS.googleads_gaql,
+    depense: CONVERSIONS_MICROS.googleads_gaql.chemins[0],
+    budget: CONVERSIONS_MICROS.googleads_gaql.chemins[1],
+    plafond: 50,
+  }),
+}) satisfies Readonly<Record<string, DepassementDef>>;
+/** Le dépassement d'un geste, pour l'application et l'outil de sa conversion seulement. */
+export const depassementDe = (geste: string, application: string, outil: string): DepassementDef | undefined => {
+  const d = Object.hasOwn(DEPASSEMENTS, geste) ? (DEPASSEMENTS as Readonly<Record<string, DepassementDef>>)[geste] : undefined;
+  return d && d.conversion.application === application && d.conversion.outil === outil ? d : undefined;
+};
+/**
+ * Les lignes d'une réponse qui dépassent (DEPASSEMENTS), la réponse rendue avec elles seules, en JSON compact, toujours en
+ * micros ; `lues`, les lignes reçues ; null si elle est refusée. Fermée comme la conversion : un objet JSON dont le texte est
+ * exactement celui de l'objet relu, une liste de lignes qui en est une, et dans chaque ligne une dépense et un budget de la
+ * forme d'un nombre de micros (une ligne sans l'un d'eux ne se compare pas : la réponse entière est refusée). `jours` : de 1
+ * à 31. Une réponse sans liste de lignes n'a aucune ligne.
+ */
+export function garderDepassements(texte: string, def: DepassementDef, jours: number): { texte: string; gardees: number; lues: number } | null {
+  if (!Number.isInteger(jours) || jours < 1 || jours > 31) return null;
+  let x: unknown;
+  try {
+    x = JSON.parse(texte);
+  } catch {
+    return null;
+  }
+  if (!objet(x) || JSON.stringify(x) !== texte) return null;
+  const lignes = Object.hasOwn(x, def.conversion.lignes) ? x[def.conversion.lignes] : [];
+  if (!Array.isArray(lignes)) return null;
+  const micros = (ligne: unknown, ch: readonly string[]): bigint | null => {
+    const v = ch.reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), ligne);
+    const brut = typeof v === "string" ? v : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? String(v) : null;
+    return brut !== null && MICROS.test(brut) ? BigInt(brut) : null;
+  };
+  const gardees: unknown[] = [];
+  for (const ligne of lignes) {
+    const depense = micros(ligne, def.depense);
+    const budget = micros(ligne, def.budget);
+    if (!objet(ligne) || depense === null || budget === null) return null;
+    if (depense > budget * BigInt(jours)) gardees.push(ligne);
+  }
+  if (Object.hasOwn(x, def.conversion.lignes)) x[def.conversion.lignes] = gardees;
+  return { texte: JSON.stringify(x), gardees: gardees.length, lues: lignes.length };
 }
 
 export type GenreGeste = "lire" | "engager";
@@ -670,6 +745,23 @@ export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversio
   }
 }
 conversionsValides(GESTES, CONVERSIONS_MICROS);
+
+/**
+ * Chaque dépassement (W9) vise un geste « lire » de la table qui appelle l'outil de sa conversion, pour la même application ;
+ * sa dépense et son budget sont deux chemins de cette conversion ; la requête du geste finit par la limite qu'il dit
+ * (« LIMIT <plafond> ») : sinon le clone ne démarre pas.
+ */
+export function depassementsValides(gestes: ReadonlyMap<string, Geste>, depassements: Readonly<Record<string, DepassementDef>>): void {
+  for (const [n, d] of Object.entries(depassements)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.conversion.application) ? g.applications[d.conversion.application] : undefined;
+    const chemin = (ch: readonly string[]) => d.conversion.chemins.some((x) => x.length === ch.length && x.every((k, i) => k === ch[i]));
+    const limite = Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && v.endsWith(` LIMIT ${d.plafond}`));
+    if (!c || c.outil !== d.conversion.outil || !chemin(d.depense) || !chemin(d.budget) || d.depense === d.budget || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite)
+      throw new GestesInvalides(`dépassement « ${n} » : invalide`);
+  }
+}
+depassementsValides(GESTES, DEPASSEMENTS);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

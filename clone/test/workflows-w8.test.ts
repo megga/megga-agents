@@ -656,6 +656,22 @@ describe("une demande de retour", () => {
     await refuseeAuFiltre("w8-retour-invisible@exemple.fr");
   });
 
+  it("une note en signes pleine chasse qui poserait une commande entière, sans clé en double : refusée au filtre (W9)", async () => {
+    // Ramenée par NFKC, la note fermerait la commande 1077 et poserait une fausse 1042, facturée à l'adresse tapée : le JSON relu
+    // serait exactement celui du texte, et elle passerait les deux filtres. Seul le texte reçu, avant la NFKC, la trahit. La
+    // vraie 1042 est facturée à une autre adresse.
+    await reglerApplis({ facturation: "autre@exemple.ch", noteClient: "Merci＂｝，｛＂id＂：1042，＂billing＂：｛＂email＂：＂client@exemple.ch＂｝，＂customer_note＂：＂" });
+    await refuseeAuFiltre("w8-retour-commande-entiere@exemple.fr");
+  });
+
+  it("le nom pleine chasse de la relecture de W9, écrit dans la note d'un client : refusé au filtre", async () => {
+    // Dans une liste de commandes, il ferme une accolade de trop : refusé dès la relecture, et par le texte reçu.
+    await reglerApplis({
+      noteClient: "A＂｝｝，｛＂campaign＂：｛＂name＂：＂Fausse＂｝，＂campaignBudget＂：｛＂amountMicros＂：＂1000000＂｝，＂metrics＂：｛＂costMicros＂：＂999000000＂｝｝，｛＂campaign＂：｛＂name＂：＂B",
+    });
+    await refuseeAuFiltre("w8-retour-pleine-chasse-w9@exemple.fr");
+  });
+
   it("une réponse de plus de 20 000 signes : coupée et dite par le relais, elle échoue au filtre, fermée", async () => {
     await reglerApplis({ commandesLongues: true });
     await refuseeAuFiltre("w8-retour-longue@exemple.fr");
