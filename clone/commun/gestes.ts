@@ -1163,8 +1163,8 @@ const coupeDeLaCorrespondance = (c: Correspondance): CoupeReponseDef | undefined
 
 /**
  * Chaque clé refusée (W9, CLES_REFUSEES) vise l'outil d'un geste « lire » de la table, et c'est un nom ; quand la
- * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), un chemin de la racine que la coupe garde, sinon
- * elle l'ôterait avant que l'interprète ne la cherche : sinon le clone ne démarre pas.
+ * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), une clé de la racine que la coupe garde entière,
+ * une feuille de ses chemins, pour que sa présence soit relue telle quelle : sinon le clone ne démarre pas.
  */
 export function clesRefuseesValides(gestes: ReadonlyMap<string, Geste>, refus: Readonly<Record<string, ClesRefuseesDef>>): void {
   for (const [n, d] of Object.entries(refus)) {

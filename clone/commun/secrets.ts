@@ -141,19 +141,22 @@ export const REPONSE_RETIRE: Record<string, string> = {
   en: "I never keep a secret: your message was removed.",
 };
 
-/**
- * Les marques d'emphase du Markdown (gras, italique, barré, code en ligne) : « **Mot de passe** : … » ou « `Passwort`: … »
- * séparent le libellé de sa valeur sans rien changer au sens (W10, relecture du 11.12.2026).
- */
+/** Les marques d'emphase du Markdown (gras, italique, barré, code en ligne), retirées pour la seconde lecture (W10). */
 const EMPHASE = /[*_~`]/g;
+/**
+ * Une puce « * » en tête de ligne, après des blancs, suivie d'un blanc : gardée comme puce (« - ») avant que l'emphase ne soit
+ * retirée, pour qu'un élément de liste ouvre toujours une autre phrase (LISTE), comme à la première lecture (W10, seconde
+ * relecture du 11.12.2026).
+ */
+const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
 
 /**
- * Un message contient-il un secret ? Lu tel quel, puis sans ses marques d'emphase (EMPHASE) : la seconde lecture ne fait
- * qu'ajouter des secrets trouvés, jamais en retirer.
+ * Un message contient-il un secret ? Lu tel quel, puis comme un lecteur le lit, sans ses marques d'emphase (EMPHASE), ses
+ * puces gardées (PUCE) : la seconde lecture ne fait qu'ajouter des secrets trouvés, jamais en retirer.
  */
 export function contientSecret(brut: string): boolean {
   const t = brut.normalize("NFC");
-  return secretDans(t) || secretDans(t.replace(EMPHASE, ""));
+  return secretDans(t) || secretDans(t.replace(PUCE, "$1-").replace(EMPHASE, ""));
 }
 
 function secretDans(nfc: string): boolean {

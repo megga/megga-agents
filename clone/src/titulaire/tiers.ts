@@ -1489,7 +1489,7 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   // d'une intégration ne le nomme pas (sous-lot 26.1) ; un résultat, qui porte les données du titulaire, n'est jamais réécrit.
   const brut = r.erreur && duFournisseur(c) ? sansFournisseur(r.texte) : r.texte;
   // Un secret trouvé par le relais avant sa borne (W5), sur la réponse entière ; avec une coupe (W10), sur la réponse coupée et
-  // sur son texte lu, et la lecture a échoué plus haut. Remplacée comme un secret trouvé ici.
+  // sur ses textes lus, et la lecture a échoué plus haut. Remplacée comme un secret trouvé ici.
   const texte = r.secret === true ? (RETIRE[m.config().langue] ?? RETIRE.fr) : texteNettoye(brut, m.config().langue);
   // La coupe du relais, dite par MEGGA hors du bloc (W5) : jamais lue dans les données, qui pourraient la contrefaire.
   const coupe = r.tronque === true && r.secret !== true ? COUPE : "";
