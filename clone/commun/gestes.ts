@@ -23,8 +23,11 @@
 // pour une application à clé (LECTURES_DECLAREES_CLE).
 // W9 ajoute les formes fermées d'un compte et d'un dépôt GitHub, la conversion des montants en micros d'une réponse lue
 // (CONVERSIONS_MICROS) et le dépassement d'un budget calculé en code (DEPASSEMENTS).
+// W10 nomme dans une correspondance de lecture la coupe fermée de sa réponse, faite par le relais (« coupe », COUPES_REPONSE,
+// écrites dans commun/coupes.ts).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { definition } from "./specialistes";
 
 export const VERSION_GESTES = 1;
@@ -458,6 +461,17 @@ export const LIENS_EXIGES = Object.freeze({
     gabarit: "https://github.com/{owner}/{repo}/issues/{issue_number}",
     sansCasse: Object.freeze(["owner", "repo"]),
   }),
+  /**
+   * La demande de fusion lue (W10) : celle du compte, du dépôt et du numéro demandés, et c'est une demande de fusion ; un
+   * ticket a son lien en « /issues/ ». Le lien est gardé par la coupe de sa réponse (COUPES_REPONSE.github_pr).
+   */
+  developpement__lire_pr: Object.freeze({
+    application: "github",
+    outil: "GITHUB_GET_A_PULL_REQUEST",
+    cle: "html_url",
+    gabarit: "https://github.com/{owner}/{repo}/pull/{pull_number}",
+    sansCasse: Object.freeze(["owner", "repo"]),
+  }),
 }) satisfies Readonly<Record<string, LienExigeDef>>;
 /** Le lien exigé d'un geste, pour son application et son outil seulement. */
 export const lienExigeDe = (geste: string, application: string, outil: string): LienExigeDef | undefined => {
@@ -733,6 +747,11 @@ export interface Correspondance {
    * adresse, un champ requis qui part vers l'outil ; pour un entier, un champ qui peut rester hors de l'appel.
    */
   filtres?: { nom: FiltreReponse; champ: string }[];
+  /**
+   * La coupe fermée de la réponse (W10, COUPES_REPONSE) : pour une lecture seulement, une coupe écrite pour cette application
+   * et cet outil. Le pont la demande au relais, qui ne rend que les chemins qu'elle garde.
+   */
+  coupe?: CoupeReponse;
 }
 export interface Geste {
   genre: GenreGeste;
@@ -906,7 +925,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres", "coupe"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
     if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
     /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
@@ -1017,6 +1036,12 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         filtres.push({ nom: (f as { nom: FiltreReponse }).nom, champ: champ as string });
       }
     }
+    // La coupe fermée de la réponse (W10) : pour une lecture seulement, une coupe de la liste fermée, écrite pour cette
+    // application et cet outil ; jamais une autre, que le relais refuserait de toute façon.
+    if (c.coupe !== undefined) {
+      const def = typeof c.coupe === "string" && Object.hasOwn(COUPES_REPONSE, c.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe] : undefined;
+      if (x.genre !== "lire" || !def || def.application !== app || def.outil !== c.outil) refus(`${app} : coupe invalide`);
+    }
     // Un champ requis du geste part toujours : chaque application le reçoit.
     for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
     applications[app] = {
@@ -1030,6 +1055,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...Object.fromEntries(NOMS_FORMES.flatMap((f) => (c[f] !== undefined ? [[f, [...(c[f] as string[])]]] : []))),
       ...(Object.keys(identite).length ? { identite } : {}),
       ...(filtres.length ? { filtres } : {}),
+      ...(c.coupe !== undefined ? { coupe: c.coupe as CoupeReponse } : {}),
     };
   }
   return {
@@ -1131,20 +1157,31 @@ export function coupesValides(gestes: ReadonlyMap<string, Geste>, coupes: Readon
 }
 coupesValides(GESTES, COUPES_DITES);
 
-/** Chaque clé refusée (W9, CLES_REFUSEES) vise l'outil d'un geste « lire » de la table, et c'est un nom : sinon le clone ne démarre pas. */
+/** La coupe fermée (W10) que nomme une correspondance, ou rien. */
+const coupeDeLaCorrespondance = (c: Correspondance): CoupeReponseDef | undefined =>
+  c.coupe !== undefined && Object.hasOwn(COUPES_REPONSE, c.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe] : undefined;
+
+/**
+ * Chaque clé refusée (W9, CLES_REFUSEES) vise l'outil d'un geste « lire » de la table, et c'est un nom ; quand la
+ * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), une clé de la racine que la coupe garde entière,
+ * une feuille de ses chemins, pour que sa présence soit relue telle quelle : sinon le clone ne démarre pas.
+ */
 export function clesRefuseesValides(gestes: ReadonlyMap<string, Geste>, refus: Readonly<Record<string, ClesRefuseesDef>>): void {
   for (const [n, d] of Object.entries(refus)) {
     const g = gestes.get(n);
     const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
-    if (!c || c.outil !== d.outil || !d.cles.length || !d.cles.every((k) => SEGMENT.test(k) && !INTERDITS.has(k))) throw new GestesInvalides(`clés refusées « ${n} » : invalides`);
+    const coupe = c && coupeDeLaCorrespondance(c);
+    if (!c || c.outil !== d.outil || !d.cles.length || !d.cles.every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) || (c.coupe !== undefined && !(coupe && d.cles.every((k) => coupe.chemins.includes(k)))))
+      throw new GestesInvalides(`clés refusées « ${n} » : invalides`);
   }
 }
 clesRefuseesValides(GESTES, CLES_REFUSEES);
 
 /**
- * Chaque lien exigé (W9, LIENS_EXIGES) vise l'outil d'un geste « lire » de la table ; sa clé est un nom ; son gabarit commence
- * par « https:// » et chacun de ses chemins, un au moins, est celui d'un champ du geste à forme fermée chez l'outil (un entier,
- * un compte ou un dépôt GitHub) ; ses chemins sans casse en sont : sinon le clone ne démarre pas.
+ * Chaque lien exigé (W9, LIENS_EXIGES) vise l'outil d'un geste « lire » de la table ; sa clé est un nom, et, quand la
+ * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), une des clés que la coupe exige ; son gabarit
+ * commence par « https:// » et chacun de ses chemins, un au moins, est celui d'un champ du geste à forme fermée chez l'outil
+ * (un entier, un compte ou un dépôt GitHub) ; ses chemins sans casse en sont : sinon le clone ne démarre pas.
  */
 export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Readonly<Record<string, LienExigeDef>>): void {
   for (const [n, d] of Object.entries(liens)) {
@@ -1153,8 +1190,10 @@ export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Re
     const morceaux = morceauxDuGabarit(typeof d.gabarit === "string" ? d.gabarit : "");
     const chemins = morceaux.flatMap((m) => (m.chemin !== undefined ? [m.chemin] : []));
     const fermes = c ? [...(c.entiers ?? []), ...(c.proprietaires_github ?? []), ...(c.depots_github ?? [])] : [];
+    const coupe = c && coupeDeLaCorrespondance(c);
     const ok =
-      !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && d.gabarit.startsWith("https://") && chemins.length > 0 &&
+      !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && (c.coupe === undefined || (!!coupe && coupe.exiges.includes(d.cle))) &&
+      d.gabarit.startsWith("https://") && chemins.length > 0 &&
       morceaux.every((m) => m.chemin !== undefined || !/[{}]/.test(m.texte!)) &&
       chemins.every((ch) => fermes.includes(ch) && Object.values(c.champs).includes(ch)) && d.sansCasse.every((ch) => chemins.includes(ch));
     if (!ok) throw new GestesInvalides(`lien exigé « ${n} » : invalide`);

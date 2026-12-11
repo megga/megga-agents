@@ -4,7 +4,9 @@
 // contient que des statuts.
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { coupeReponseDe, couperReponse, textesLus } from "../../commun/coupes";
 import { nommeFournisseur } from "../../commun/fournisseur";
+import { contientSecretEnLigne } from "../../commun/secrets";
 import { reponseBornee } from "./borne";
 import { lireBorne } from "./mcp";
 
@@ -213,10 +215,19 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
   return { outils, ...(ecart ? { ecart } : {}), ...(version ? { version } : {}) };
 }
 
-/** Appeler un outil, au nom du titulaire opaque, par son compte branché ; le résultat en texte, borné. */
-export async function appelerComposio(env: EnvComposio, d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string }): Promise<ReponseTiers> {
+/**
+ * Appeler un outil, au nom du titulaire opaque, par son compte branché ; le résultat en texte, borné. `coupeReponse` (W10) : le
+ * nom d'une coupe fermée de la réponse (commun/coupes.ts), qui doit viser exactement cet outil, sinon « demande invalide » avant
+ * tout appel ; la réponse réussie est alors coupée avant la recherche des secrets et la borne, et la coupe faite est rendue
+ * avec elle. Sans coupe, rien ne change.
+ */
+export async function appelerComposio(
+  env: EnvComposio,
+  d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string },
+): Promise<ReponseTiers> {
   if (!OUTIL.test(d.outil) || !UTILISATEUR.test(d.utilisateur) || !COMPTE.test(d.compte) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (d.version !== undefined && !versionValide(d.version)) throw new Error("demande invalide");
+  if (d.coupeReponse !== undefined && !coupeReponseDe(d.coupeReponse, d.outil)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
   let r: { statut: number; c: Corps; illisible?: true };
   try {
@@ -255,7 +266,20 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
   // Seul le message interne du fournisseur sur l'exécution est retiré (W3, choix de Julien du 08.12.2026) : il n'est pas une
   // donnée du titulaire et n'entre jamais dans une consigne.
   // Les secrets cherchés sur le texte entier, puis la borne, dite par un drapeau (relais/src/borne.ts).
-  return reponseBornee(erreur ? (typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? "")) : JSON.stringify(sansMessageInterne(c.data ?? null)), erreur);
+  if (erreur || d.coupeReponse === undefined)
+    return reponseBornee(erreur ? (typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? "")) : JSON.stringify(sansMessageInterne(c.data ?? null)), erreur);
+  // La coupe fermée (W10) : une valeur neuve, faite des seuls chemins gardés. Une réponse hors de sa forme fait échouer l'appel,
+  // jamais passer la réponse entière ; le journal ne dit que le nom de la coupe.
+  const coupee = couperReponse(c.data ?? null, d.coupeReponse);
+  if (coupee === null) {
+    console.log(JSON.stringify({ relais: "coupe", nom: d.coupeReponse, resultat: "hors_forme" }));
+    throw new Error("application : réponse hors de sa forme");
+  }
+  // Les secrets cherchés d'abord sur les textes tels que le modèle les lit (textesLus, relectures du 11.12.2026), chacun à part,
+  // lu comme une ligne d'un texte plus long (contientSecretEnLigne), tel quel puis ramené à ses formes simples. Un secret
+  // trouvé : la même réponse vide qu'un secret trouvé par la borne, qui cherche ensuite sur la réponse coupée en JSON.
+  if (textesLus(coupee).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
+  return { ...reponseBornee(JSON.stringify(sansMessageInterne(coupee)), false), coupeReponse: d.coupeReponse };
 }
 
 /**

@@ -1761,6 +1761,8 @@ const OUTILS_W3 = {
     { slug: "SLACK_SEARCH_MESSAGES", name: "Search messages", description: "Workspace-wide Slack message search with date ranges and filters. Use `query` modifiers (e.g., in:#channel, from:@user, before/after:YYYY-MM-DD), sorting (score/timestamp), and pagination.", input_parameters: objetW3({ query: { type: "string" }, count: { type: "integer" }, sort: { type: "string" }, sort_dir: { type: "string" }, page: { type: "integer" }, team_id: { type: "string" } }, ["query"]), tags: ["important", "openWorldHint", "readOnlyHint", "idempotentHint", "search"] },
   ] },
   notion: { version: "20261208_00", outils: [
+    // W10 : les blocs du premier niveau d'une page, relevés le 08.12.2026, réduits aux champs utiles.
+    { slug: "NOTION_FETCH_BLOCK_CONTENTS", name: "Fetch Notion block children", description: "Retrieves a paginated list of direct, first-level child block objects for a given parent Notion block or page ID.", input_parameters: objetW3({ block_id: { type: "string" }, page_size: { type: "integer" }, start_cursor: { type: "string" } }, ["block_id"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
     { slug: "NOTION_CREATE_NOTION_PAGE", name: "Create Notion page", description: "Creates a new page in a Notion workspace under a specified parent page or database. Supports creating pages with markdown content using the native markdown parameter, or as an empty page that can be populated later.", input_parameters: objetW3({ parent_id: { type: "string" }, title: { type: "string" }, markdown: { type: "string" }, icon: { type: "string" }, cover: { type: "string" } }, ["parent_id", "title"]), tags: ["important", "openWorldHint", "createHint"] },
   ] },
   quickbooks: { version: "20261207_00", outils: [
@@ -1788,6 +1790,8 @@ const OUTILS_W3 = {
   // W9 : le ticket d'un dépôt GitHub et le commentaire, relevés le 11.12.2026 (w9-genres.tsv), réduits aux champs utiles.
   github: { version: "20261208_00", outils: [
     { slug: "GITHUB_GET_AN_ISSUE", name: "Get an issue", description: "Retrieves detailed information about a specific issue in a repository using the owner, repository name, and issue number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" } }, ["owner", "repo", "issue_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
+    // W10 : la demande de fusion, relevée le 08.12.2026, réduite aux champs utiles.
+    { slug: "GITHUB_GET_A_PULL_REQUEST", name: "Get a pull request", description: "Retrieves a specific pull request from a GitHub repository using its owner, repository name, and pull request number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, pull_number: { type: "integer" } }, ["owner", "repo", "pull_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
     { slug: "GITHUB_CREATE_AN_ISSUE_COMMENT", name: "Create an issue comment", description: "Creates a new comment on an existing GitHub issue or pull request within the specified repository.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" } }, ["owner", "repo", "issue_number", "body"]), tags: ["important", "openWorldHint", "createHint"] },
   ] },
   typeform: { version: "20261201_00", outils: [
@@ -1821,7 +1825,43 @@ const w3Defaut = () => ({
   // false, aucun ; une chaîne, celle-là. ticketEmboite : la réponse entière sous « issue ».
   ticketUrl: null,
   ticketEmboite: false,
+  // W10 : la description d'une demande de fusion ; son lien à la racine (null : celui de la demande ; false : aucun ; une
+  // chaîne : celle-là) ; `prReponse`, la réponse entière rendue telle quelle (null : la demande de fusion). Les blocs d'une
+  // page Notion (null : la page d'essai) ; `pageSuite`, d'autres blocs après ceux-là ; `pageReponse`, la réponse entière.
+  prCorps: "Corrige le paiement sur Safari 17 : la session était lue avant le chargement du formulaire.",
+  prUrl: null,
+  prReponse: null,
+  pageBlocs: null,
+  pageSuite: false,
+  pageReponse: null,
+  // W10 : un outil d'application qui dit avoir échoué, avec ce texte (null : il réussit).
+  echec: null,
 });
+/** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
+const texteNotion = (texte, lien = null) => ({
+  type: "text", text: { content: texte, link: lien ? { url: lien } : null }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: "default" }, plain_text: texte, href: lien,
+});
+/** Un bloc de Notion, tel que la page le rend : ses identifiants, son parent, ses auteurs. */
+const blocNotion = (page, n, type, contenu, enfants = false) => ({
+  object: "block", id: `0b5e7c1a-3d2f-4e8b-9a6c-1f2e3d4c5b${String(60 + n).padStart(2, "0")}`, parent: { type: "page_id", page_id: page }, created_time: "2026-12-09T08:00:00.000Z",
+  last_edited_time: "2026-12-10T16:20:00.000Z", created_by: { object: "user", id: "7d1e2f3a-4b5c-4d6e-8f9a-0b1c2d3e4f5a" }, last_edited_by: { object: "user", id: "7d1e2f3a-4b5c-4d6e-8f9a-0b1c2d3e4f5a" },
+  has_children: enfants, archived: false, in_trash: false, type, [type]: contenu,
+});
+/** La page d'essai : un titre, deux paragraphes (l'un avec un lien), une tâche cochée, une image, une page enfant, un bloc replié. */
+function blocsDePage(page) {
+  return [
+    blocNotion(page, 1, "heading_2", { rich_text: [texteNotion("Ouverture de la boutique")], is_toggleable: false, color: "default" }),
+    blocNotion(page, 2, "paragraph", { rich_text: [texteNotion("La boutique ouvre le 3 mars, rue du Marché.")], color: "default" }),
+    blocNotion(page, 3, "paragraph", { rich_text: [texteNotion("Voir "), texteNotion("le devis", "https://exemple.ch/devis-vitrine")], color: "default" }),
+    blocNotion(page, 4, "to_do", { rich_text: [texteNotion("Valider le devis de la vitrine")], checked: true, color: "default" }),
+    blocNotion(page, 5, "image", {
+      caption: [texteNotion("Plan de la vitrine")], type: "file",
+      file: { url: "https://prod-files-secure.s3.us-west-2.amazonaws.com/4f1c/plan.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=3b7e9d2a5c8f1e4b6a0d9c3f7e2b5a8d1c4f7e0a3b6d9c2f5e8a1b4d7c0e3f6a9", expiry_time: "2026-12-11T10:00:00.000Z" },
+    }),
+    blocNotion(page, 6, "child_page", { title: "Annexe : fournisseurs" }, true),
+    blocNotion(page, 7, "toggle", { rich_text: [texteNotion("Questions ouvertes")], color: "default" }, true),
+  ];
+}
 /** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
 let w3 = w3Defaut();
@@ -1854,6 +1894,29 @@ function reponseW3(outil, args) {
     return w3.ticketEmboite ? { issue: ticket, ...INTERNE } : { ...ticket, ...INTERNE };
   }
   if (outil === "GITHUB_CREATE_AN_ISSUE_COMMENT") return { id: 5001, body: args.body, ...INTERNE };
+  // W10 : la demande de fusion, avec ses empreintes de commit (40 signes, que la recherche des secrets prend pour des jetons).
+  if (outil === "GITHUB_GET_A_PULL_REQUEST") {
+    if (w3.prReponse !== null) return w3.prReponse;
+    const url = w3.prUrl === null ? `https://github.com/${args.owner}/${args.repo}/pull/${args.pull_number}` : w3.prUrl;
+    const depot = { id: 700100, name: args.repo, full_name: `${args.owner}/${args.repo}`, private: false, owner: { login: args.owner, id: 9100 } };
+    return {
+      url: `https://api.github.com/repos/${args.owner}/${args.repo}/pulls/${args.pull_number}`, id: 2200113344, node_id: "PR_kwDOLq1x9c5_Abc12",
+      ...(url === false ? {} : { html_url: url }),
+      number: args.pull_number, state: "open", locked: false, title: "Corriger le paiement sur Safari", body: w3.prCorps,
+      user: { login: "lea-dev", id: 5511, avatar_url: "https://avatars.githubusercontent.com/u/5511?v=4", type: "User" },
+      labels: [{ id: 31, name: "bug" }], created_at: "2026-12-09T08:00:00Z", updated_at: "2026-12-10T16:20:00Z", closed_at: null, merged_at: null,
+      merge_commit_sha: "e5bd3914e2e596debea16f433f57875b5b90bcd6", draft: false,
+      head: { label: "lea-dev:correction-safari", ref: "correction-safari", sha: "6dcb09b5b57875f334f61aebed695e2e4193db5e", user: { login: "lea-dev", id: 5511 }, repo: depot },
+      base: { label: `${args.owner}:main`, ref: "main", sha: "9a1c2e3f4b5d6a7b8c9d0e1f2a3b4c5d6e7f8a9b", user: { login: args.owner, id: 9100 }, repo: depot },
+      merged: false, mergeable: true, mergeable_state: "clean", comments: 2, review_comments: 3, commits: 4, additions: 120, deletions: 8, changed_files: 5,
+      ...INTERNE,
+    };
+  }
+  // W10 : les blocs du premier niveau d'une page Notion, chacun avec ses identifiants ; une image avec son adresse signée.
+  if (outil === "NOTION_FETCH_BLOCK_CONTENTS") {
+    if (w3.pageReponse !== null) return w3.pageReponse;
+    return { object: "list", results: w3.pageBlocs ?? blocsDePage(args.block_id), next_cursor: w3.pageSuite ? "2f0c41d2-8b3a-4c55-9e61-0d7a9b1c3e44" : null, has_more: w3.pageSuite, type: "block", block: {}, request_id: "8c3a1f20-55e4-4d0b-a7c2-6b9e0f1d2a33", ...INTERNE };
+  }
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
   if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
@@ -1981,6 +2044,8 @@ function faussesApplis(url, methode, corps, entetes) {
     const w3Appli = Object.values(OUTILS_W3).find((x) => x.outils.some((o) => o.slug === execution[1]));
     if (w3Appli) {
       if (d.version && d.version !== w3Appli.version) return json({ error: { message: "Tool not found", slug: "Tool_ToolNotFound" } }, 404);
+      // W10 : l'outil dit qu'il a échoué (« successful » faux), avec ce texte.
+      if (w3.echec) return json({ data: null, successful: false, error: w3.echec, log_id: "log_1" });
       return json({ data: reponseW3(execution[1], d.arguments ?? {}), successful: true, error: null, log_id: "log_1" });
     }
     if (d.version && d.version !== composio.version) return json({ error: { message: "Tool not found", slug: "Tool_ToolNotFound" } }, 404);

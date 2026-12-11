@@ -462,6 +462,43 @@
           "depots_github": ["repo"]
         }
       }
+    },
+    "developpement__lire_pr": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "numero": { "type": "string" } },
+        "required": ["proprietaire", "depot", "numero"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_GET_A_PULL_REQUEST",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "numero": "pull_number" },
+          "entiers": ["pull_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"],
+          "coupe": "github_pr"
+        }
+      }
+    },
+    "documents_notes__lire_page": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "page": { "type": "string" } },
+        "required": ["page"]
+      },
+      "applications": {
+        "notion": {
+          "outil": "NOTION_FETCH_BLOCK_CONTENTS",
+          "version": "20261208_00",
+          "champs": { "page": "block_id" },
+          "uuids": ["block_id"],
+          "constantes": { "page_size": 100 },
+          "coupe": "notion_blocs"
+        }
+      }
     }
   }
 }

@@ -141,11 +141,44 @@ export const REPONSE_RETIRE: Record<string, string> = {
   en: "I never keep a secret: your message was removed.",
 };
 
-/** Un message contient-il un secret ? */
+/** Les marques d'emphase du Markdown (gras, italique, barré, code en ligne), retirées pour la seconde lecture (W10). */
+const EMPHASE = /[*_~`]/g;
+/**
+ * Une puce « * » en tête de ligne, après des blancs, suivie d'un blanc : gardée comme puce (« - ») avant que l'emphase ne soit
+ * retirée, pour qu'un élément de liste ouvre toujours une autre phrase (LISTE), comme à la première lecture (W10, seconde
+ * relecture du 11.12.2026).
+ */
+const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
+
+/**
+ * Un message contient-il un secret ? Lu tel quel, puis comme un lecteur le lit, sans ses marques d'emphase (EMPHASE), ses
+ * puces gardées (PUCE) : la seconde lecture ne fait qu'ajouter des secrets trouvés, jamais en retirer.
+ */
 export function contientSecret(brut: string): boolean {
+  const t = brut.normalize("NFC");
+  return secretDans(t) || secretDans(t.replace(PUCE, "$1-").replace(EMPHASE, ""));
+}
+
+function secretDans(nfc: string): boolean {
   // L'apostrophe des claviers Apple (’) vaut l'autre.
-  const t = brut.normalize("NFC").replace(/[’‘`]/g, "'");
+  const t = nfc.replace(/[’‘`]/g, "'");
   return motSuiviDeValeur(t) || trouveCle(t) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
+}
+
+/**
+ * La ligne qui suit un texte lu comme une ligne : elle n'ouvre ni une phrase en minuscule, ni un élément de liste, et ne
+ * porte aucune valeur.
+ */
+const LIGNE_SUIVANTE = "\n.";
+
+/**
+ * Un texte isolé d'une réponse lue (un titre, une description, un bloc ; lus par le relais, textesLus de commun/coupes.ts,
+ * W10, troisième relecture du 11.12.2026) contient-il un secret ? Lu comme une ligne suivie d'une autre dans un texte plus
+ * long, jamais comme la fin d'un message : un titre s'arrête toujours après son dernier mot. Le reste de la recherche ne
+ * change pas (contientSecret).
+ */
+export function contientSecretEnLigne(brut: string): boolean {
+  return contientSecret(brut + LIGNE_SUIVANTE);
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */
