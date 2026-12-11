@@ -327,7 +327,7 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
-  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt-deux depuis W9, chacun lit en premier", () => {
+  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt-trois depuis W9, chacun lit en premier", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
     for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
     for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
@@ -345,7 +345,7 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         // W8.
         "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
         // W9.
-        "alerte-budget-publicite", "trier-ticket",
+        "alerte-budget-publicite", "trier-ticket", "commenter-ticket",
       ].sort(),
     );
   });

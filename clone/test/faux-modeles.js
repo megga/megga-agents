@@ -138,6 +138,10 @@ function redactionW9(t) {
     return `Alerte de budget :\n${au.map(([, nom, budget, depense]) => `${nom} : ${depense} dépensés ce mois-ci, pour ${budget} par jour.`).join("\n")}`;
   }
   if (/<issue>[\s\S]*?<\/issue>/.test(t) && t.includes("Triage for the user")) return "Type : bogue.\nGravité : haute, le paiement est bloqué.\nPartie touchée : le paiement.\nDoublon probable : aucun.\nPour reproduire : il manque les étapes exactes.";
+  // Le commentaire d'un ticket : ce que le titulaire a écrit dans <note>, sinon une demande des étapes qui manquent. Le bloc
+  // de données, en début de ligne, pas les mentions de la balise dans la consigne.
+  const note = t.match(/(?:^|\n|\\n)<note>([\s\S]*?)<\/note>/)?.[1];
+  if (note !== undefined && /<issue>[\s\S]*?<\/issue>/.test(t)) return note.trim() ? `Merci pour le signalement. ${note.trim()}` : "Merci pour le signalement. Pouvez-vous donner les étapes exactes pour reproduire ?";
   return null;
 }
 

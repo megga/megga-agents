@@ -177,6 +177,7 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       // W9.
       "alerte-budget-publicite": "paid-media-ppc-strategist",
       "trier-ticket": "engineering-code-reviewer",
+      "commenter-ticket": "engineering-code-reviewer",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);
