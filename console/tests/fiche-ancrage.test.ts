@@ -42,12 +42,20 @@ describe("la fiche du clone", () => {
     expect(entete).not.toContain('closest("main")');
   });
 
-  it("sait par l'en-tête, et non par l'adresse, si une pastille porte déjà son nom", () => {
-    // Les deux bouts du signal, et le fournisseur qui les relie.
+  it("sait par l'en-tête, et non par ce qu'on lui dit du dehors, si une pastille porte déjà son nom", () => {
+    const coquille = lire("coquille.tsx");
+    const fiche = lire("fiche-agent.tsx");
+
+    // Les deux bouts du signal.
     expect(lire("fil.tsx")).toContain("useDirePastille()");
-    expect(lire("fiche-agent.tsx")).toContain("usePastilleConv()");
-    expect(lire("coquille.tsx")).toContain("PastilleFournisseur");
-    // Et la fiche ne décide pas sur une adresse.
-    expect(lire("fiche-agent.tsx")).not.toContain("usePathname");
+    expect(fiche).toContain("usePastilleConv()");
+    // Et les deux fournisseurs POSÉS, pas seulement importés : sans eux la fiche lirait la valeur par défaut, donc zéro,
+    // et écrirait son nom sous la pastille sans que rien ne tombe (TypeScript ne voit pas un import devenu inutile).
+    expect(coquille).toContain("<CompterFournisseur ");
+    expect(coquille).toContain("<NombreFournisseur ");
+
+    // La fiche ne reçoit rien du dehors : la régression d'avant lui passait l'adresse par une propriété.
+    expect(fiche).toMatch(/export function FicheAgent\(\)/);
+    expect(fiche).not.toContain("usePathname");
   });
 });

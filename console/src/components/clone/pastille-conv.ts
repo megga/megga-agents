@@ -15,22 +15,26 @@ import { createContext, useContext, useEffect } from "react";
  * montre que `Panne`) ; à l'inverse, les Réglages ouverts en bento changent l'adresse tout en laissant la conversation,
  * et sa pastille, derrière eux. C'est donc la pastille elle-même qui se signale, tant qu'elle est montée.
  *
- * Un compte, et non un oui-ou-non : pendant une navigation, l'écran qui arrive est monté avant que celui qui part ne
- * s'en aille, et deux pastilles peuvent se chevaucher un instant.
+ * Deux contextes et non un seul. Celui du compteur ne change jamais d'identité : il enveloppe l'écran, et une valeur
+ * neuve à chaque changement obligerait React à refaire côté navigateur l'écran encore en chargement (voir la même
+ * précaution sur `ouvrirListe`, dans la coquille). Celui du compte n'enveloppe que la fiche, qui est seule à le lire.
+ *
+ * Un compte et non un oui-ou-non : deux en-têtes peuvent coexister un instant, ce qui s'observe en développement local
+ * quand on passe de la conversation à un autre écran. Un oui-ou-non se tromperait alors au démontage du premier ; le
+ * compte, non. En production un oui-ou-non suffirait sans doute, mais rien ne coûte ici à être sûr.
  */
-const PastilleContexte = createContext<{ nombre: number; compter: React.Dispatch<React.SetStateAction<number>> }>({
-  nombre: 0,
-  compter: () => {},
-});
+const CompterContexte = createContext<React.Dispatch<React.SetStateAction<number>>>(() => {});
+const NombreContexte = createContext(0);
 
-export const PastilleFournisseur = PastilleContexte.Provider;
+export const CompterFournisseur = CompterContexte.Provider;
+export const NombreFournisseur = NombreContexte.Provider;
 
 /** La fiche : y a-t-il une pastille à l'écran pour porter le nom du clone ? */
-export const usePastilleConv = () => useContext(PastilleContexte).nombre > 0;
+export const usePastilleConv = () => useContext(NombreContexte) > 0;
 
 /** L'en-tête de la conversation : il se signale tant qu'il est là. */
 export function useDirePastille() {
-  const { compter } = useContext(PastilleContexte);
+  const compter = useContext(CompterContexte);
   useEffect(() => {
     compter((n) => n + 1);
     return () => compter((n) => n - 1);
