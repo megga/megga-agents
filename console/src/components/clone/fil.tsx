@@ -159,7 +159,7 @@ export function EnTeteConversation() {
           if (fiche?.id === PREMIER) return fermerFiche(fiche.n);
           const b = e.currentTarget.getBoundingClientRect();
           // Le cadre où la fiche est placée (coquille) : le même repère pour la mesure et pour le placement.
-          const z = (e.currentTarget.closest("[data-zone-ecran]") ?? e.currentTarget.closest("main"))?.getBoundingClientRect();
+          const z = e.currentTarget.closest("[data-zone-ecran]")?.getBoundingClientRect();
           ouvrirFiche(PREMIER, { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) });
         }}
         className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"

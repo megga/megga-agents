@@ -19,11 +19,17 @@ import { describe, expect, it } from "vitest";
  *    seconde. L'essai exige donc les deux ensemble, pour qu'on ne puisse plus prendre l'une sans l'autre.
  *
  * La règle tient parce que `--c-souci` ne sert qu'au bandeau : partout où ce fond paraît, ces mesures sont celles de la
- * toile. Le `flex-wrap` et le `row-gap` ne sont pas exigés ici : le dépôt fait déborder le texte sur sa ligne quand la
- * place manque, à toute largeur, plutôt qu'en dessous de 700 px, et un bandeau sans bouton ne se replie jamais.
+ * toile.
+ *
+ * Le `flex-wrap` n'est pas exigé : le dépôt fait déborder le texte sur sa ligne quand la place manque, à toute largeur,
+ * plutôt qu'en dessous de 700 px. Le `row-gap`, lui, n'a de sens que là où ça se replie : il est donc exigé des seules
+ * lignes qui portent `flex-wrap`, et pas d'un bandeau d'une icône et d'un texte, qui ne se replie jamais.
  */
 const SOUCI = "bg-c-souci";
 const EXIGE = ["rounded-[16px]", "@max-[700px]:pr-2.5", "@max-[700px]:pb-2.5", "@max-[700px]:pl-3.5"];
+/** Le `row-gap:6px` de la même règle, pour ce qui se replie. */
+const REPLI = "flex-wrap";
+const ECART_REPLI = "@max-[700px]:gap-y-1.5";
 
 function fichiers(dossier: string): string[] {
   return readdirSync(dossier).flatMap((n) => {
@@ -42,7 +48,8 @@ describe("le bandeau d'avis", () => {
         .forEach((ligne, i) => {
           if (!ligne.includes(SOUCI)) return;
           vus += 1;
-          const manque = EXIGE.filter((c) => !ligne.includes(c));
+          const attendu = ligne.includes(REPLI) ? [...EXIGE, ECART_REPLI] : EXIGE;
+          const manque = attendu.filter((c) => !ligne.includes(c));
           if (manque.length) fautifs.push(`${f}:${i + 1} — manque ${manque.join(", ")}`);
         });
     }

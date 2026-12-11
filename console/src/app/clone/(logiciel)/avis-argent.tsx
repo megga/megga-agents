@@ -164,7 +164,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
           <p className="m-0 min-w-0 flex-1 text-[14.5px] leading-[21px]">{souci ?? texte}</p>
         </div>
         {(second || bouton || avis.genre === "vingt") && (
-          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3.5 gap-y-2">
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3.5 gap-y-2 @max-[700px]:gap-y-1.5">
             {second && (
               <Link href={second} className="inline-flex h-9 flex-none items-center px-1.5 text-[14px] font-medium whitespace-nowrap text-c-texte-2 no-underline hover:text-c-texte">
                 {F.acheterDesCredits}

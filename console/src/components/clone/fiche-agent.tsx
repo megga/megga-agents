@@ -71,16 +71,16 @@ async function rondDe(f: File): Promise<string | null> {
   }
 }
 
-export function FicheAgent() {
+export function FicheAgent({ pastilleEnTete = false }: { pastilleEnTete?: boolean }) {
   const { agents, fiche, fermerFiche } = useAgents();
   const agent = fiche ? agents?.find((a) => a.id === fiche.id) : undefined;
   if (!fiche || !agent) return null;
   // Une autre ouverture : tout repart de zéro (panneau, saisie, animation) ; le minuteur d'une fermeture en cours meurt avec
   // l'ancienne et ne referme jamais la nouvelle.
-  return <Fiche key={fiche.n} agent={agent} depart={fiche.depart} fermer={() => fermerFiche(fiche.n)} />;
+  return <Fiche key={fiche.n} agent={agent} depart={fiche.depart} fermer={() => fermerFiche(fiche.n)} pastilleEnTete={pastilleEnTete} />;
 }
 
-function Fiche({ agent, depart, fermer }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void }) {
+function Fiche({ agent, depart, fermer, pastilleEnTete }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void; pastilleEnTete: boolean }) {
   const { modifier, supprimer, versions } = useAgents();
   const [sort, setSort] = useState(false);
   const [panneau, setPanneau] = useState<Panneau>("");
@@ -142,12 +142,13 @@ function Fiche({ agent, depart, fermer }: { agent: AgentVu; depart: { bw: number
         }}
       >
         {/*
-          Le nom en tête de la fiche, dans la bande que son fond réserve. Pas pour le clone : là, c'est la pastille de
-          l'en-tête qui s'y pose, comme dans la toile (.tete-conv au-dessus de .fiche), et on la laisse seule plutôt que
-          d'en dessiner une copie par-dessus. Pour un agent ouvert depuis la barre, la conversation reste celle du clone,
-          donc la fiche écrit son nom elle-même.
+          Le nom en tête de la fiche, dans la bande que son fond réserve. On le laisse de côté dans un seul cas : la fiche
+          du clone, ouverte sur la conversation, où la pastille de l'en-tête vient s'y poser, comme dans la toile
+          (.tete-conv au-dessus de .fiche, qui n'écrit pas de nom). Partout ailleurs la fiche le porte elle-même : pour un
+          agent, dont la conversation reste celle du clone, et pour le clone sur un autre écran, car la fiche ne se referme
+          pas quand on change d'écran et qu'aucune pastille ne l'y attend.
         */}
-        {!agent.premier && (
+        {!(agent.premier && pastilleEnTete) && (
           <div className="ag-qui">
             <span>
               <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />

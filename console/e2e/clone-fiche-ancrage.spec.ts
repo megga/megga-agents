@@ -50,6 +50,8 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   await expect(page).toHaveURL(`${APP}/clone`);
 
   const pastille = page.locator("header button[aria-expanded]");
+  const nomDuClone = ((await pastille.innerText()).split("\n")[0] || "").trim();
+  expect(nomDuClone.length).toBeGreaterThan(0);
   await pastille.click();
   await page.waitForTimeout(900);
 
@@ -95,4 +97,21 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   expect(apres.ecart).toBe(avant.ecart);
   expect(apres.ecart).toBeGreaterThanOrEqual(0);
   expect(apres.ecart).toBeLessThan(apres.bandeReservee);
+
+  // La fiche ne se referme pas quand on change d'écran, et le Journal n'a pas de pastille : la fiche doit alors écrire
+  // son nom elle-même, sinon la bande qu'elle réserve en haut reste vide et la carte n'est plus nommée.
+  await page.getByRole("link", { name: "Journal", exact: true }).first().click();
+  await expect(page).toHaveURL(`${APP}/clone/journal`);
+  // L'adresse change avant l'écran : on attend son titre, sinon on mesure encore la conversation.
+  await expect(page.getByRole("heading", { level: 1, name: "Journal" })).toBeVisible();
+  const ailleurs = await page.evaluate(() => {
+    const f = document.querySelector(".ag-fiche");
+    const q = document.querySelector(".ag-qui");
+    return {
+      ficheOuverte: !!f,
+      nomDansLaFiche: q ? (q.textContent || "").trim() : null,
+    };
+  });
+  expect(ailleurs.ficheOuverte).toBe(true);
+  expect(ailleurs.nomDansLaFiche).toContain(nomDuClone);
 });

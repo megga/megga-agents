@@ -226,7 +226,8 @@ export function Coquille({
               */}
               <div data-zone-ecran className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                 <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
-                <FicheAgent />
+                {/* La fiche ne se referme pas quand on change d'écran : elle doit savoir si la pastille de la conversation est là pour écrire son nom à sa place. */}
+                <FicheAgent pastilleEnTete={surConversation} />
               </div>
             </main>
             <OuReglages.Provider value="case">{reglages}</OuReglages.Provider>
