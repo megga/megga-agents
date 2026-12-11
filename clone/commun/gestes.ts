@@ -149,6 +149,19 @@ const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
 /** La forme fermée d'un chemin de l'outil, s'il en a une. */
 export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefined => NOMS_FORMES.find((f) => c[f]?.includes(chemin));
 
+/**
+ * Les filtres d'une réponse lue (relecture de W8, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : pour
+ * chacun, le chemin d'une adresse dans chaque élément de la liste rendue par la lecture. La correspondance d'un geste « lire »
+ * nomme le filtre et le champ du geste auquel cette adresse doit être égale (« filtre ») ; l'interprète ne garde que les
+ * éléments où elle l'est, sans tenir compte des majuscules, avant que la réponse n'aille à une étape. Une réponse qui n'est
+ * pas une liste fait échouer l'étape : aucun modèle ne voit un autre élément.
+ */
+export const FILTRES_REPONSE = Object.freeze({
+  /** L'adresse de facturation d'une commande (WooCommerce, list_orders). */
+  email_facturation: Object.freeze(["billing", "email"]),
+});
+export type FiltreReponse = keyof typeof FILTRES_REPONSE;
+
 export type GenreGeste = "lire" | "engager";
 export type Scalaire = string | number | boolean;
 export interface Correspondance {
@@ -191,6 +204,8 @@ export interface Correspondance {
   audiences_mailchimp?: string[];
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
+  /** Le filtre de la réponse (FILTRES_REPONSE) et le champ requis du geste, parti vers l'outil, auquel l'adresse doit être égale. */
+  filtre?: { nom: FiltreReponse; champ: string };
 }
 export interface Geste {
   genre: GenreGeste;
@@ -241,7 +256,8 @@ export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = O
  * WooCommerce, que le plancher retient parce que sa description nomme les remboursements qu'il compte. Une table à part :
  * une déclaration pour une application du fournisseur de connexions ne vaut jamais pour l'application à clé du même nom, ni
  * l'inverse. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour le serveur « k-<application> », pour un outil
- * « lecture seule » sans marque destructive ; le plancher passe encore avant, sauf pour les relevés d'argent qu'elle lit.
+ * « lecture seule » sans marque destructive ; le plancher passe encore avant, sur le nom entier et sur la description, dont
+ * seuls les remboursements énumérés parmi les totaux comptés sont retirés (tiers.ts, REMBOURSEMENTS_COMPTES).
  */
 export const LECTURES_DECLAREES_CLE: Readonly<Record<string, readonly string[]>> = Object.freeze({
   woocommerce: Object.freeze(["get_sales_report"]),
@@ -363,7 +379,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtre"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
     if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
     /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
@@ -455,6 +471,19 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         identite[poser(ch, "identité")] = n as string;
       }
     }
+    // Le filtre de la réponse : pour une lecture seulement, un filtre de la liste fermée, sur un champ requis du geste qui part
+    // vers l'outil, une chaîne ni texte libre ni valeur lue.
+    let filtre: Correspondance["filtre"];
+    if (c.filtre !== undefined) {
+      const f = c.filtre;
+      if (
+        x.genre !== "lire" || !objet(f) || !clesExactes(f, ["nom", "champ"]) || typeof f.nom !== "string" || !Object.hasOwn(FILTRES_REPONSE, f.nom) ||
+        typeof f.champ !== "string" || !Object.hasOwn(vers, f.champ) || properties[f.champ].type !== "string" || !((requis as string[] | undefined) ?? []).includes(f.champ) ||
+        TEXTE_LIBRE.includes(f.champ) || lusGeste.includes(f.champ)
+      )
+        refus(`${app} : filtre invalide`);
+      filtre = { nom: (f as { nom: FiltreReponse }).nom, champ: (f as { champ: string }).champ };
+    }
     // Un champ requis du geste part toujours : chaque application le reçoit.
     for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
     applications[app] = {
@@ -467,6 +496,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(Object.keys(prefixes).length ? { prefixes } : {}),
       ...Object.fromEntries(NOMS_FORMES.flatMap((f) => (c[f] !== undefined ? [[f, [...(c[f] as string[])]]] : []))),
       ...(Object.keys(identite).length ? { identite } : {}),
+      ...(filtre ? { filtre } : {}),
     };
   }
   return {

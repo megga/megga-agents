@@ -94,9 +94,9 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
     return "lire";
   // Une lecture déclarée pour une application à clé (W8, LECTURES_DECLAREES_CLE de commun/gestes.ts, choix de Julien du
   // 11.12.2026) : l'outil nommé, du seul serveur « k-<application> », « lecture seule » selon le classement de son intégration.
-  // Le plancher passe avant, sauf pour les relevés d'argent qu'elle lit, dans son nom comme dans sa description (les
-  // remboursements comptés par un rapport des ventes) : supprimer, un moyen de paiement, un mot de passe, un compte en banque
-  // ou un document d'identité la retiennent toujours.
+  // Le plancher passe avant, sur son nom entier et sur sa description, dont seuls les remboursements énumérés parmi les totaux
+  // comptés sont retirés (REMBOURSEMENTS_COMPTES) : un verbe, une autre somme d'argent, supprimer, un moyen de paiement, un mot
+  // de passe, un compte en banque ou un document d'identité la retiennent toujours.
   if (c?.cle && estCle(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o, "declaree") && lectureDeclaree(c.id.slice(CLE.length), o.nom, true))
     return "lire";
   if (connu === "lire") return "lire";
@@ -1481,6 +1481,9 @@ const FIN = "\n>>>";
  * bloc (`bloc`). Sans « MEGGA: », que neutraliserMegga réécrirait. Les consignes des workflows ne regardent qu'elle.
  */
 export const COUPE = "\nNote from MEGGA, outside the data: the result above was cut, it is incomplete.";
+
+/** Un résultat tiers relu par l'interprète (filtré, W8), remis dans son enveloppe : son texte, entre les deux. */
+export const resultatTiers = (texte: string): string => `${RESULTAT}${bloc(texte)}${FIN}`;
 
 /** Le texte d'un résultat tiers, sans son enveloppe ni la ligne de coupe (pour les noms vus, noms-vus.ts) ; null pour tout autre contenu. */
 export function texteDuResultat(contenu: string): string | null {

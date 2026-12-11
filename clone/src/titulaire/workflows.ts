@@ -60,7 +60,7 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
+import { CHAMP_APPLICATION, FILTRES_REPONSE, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -79,7 +79,7 @@ import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -185,7 +185,7 @@ export interface Droits {
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
 /** `raison` (W6) : le texte de la rédaction qui a fini le workflow par un arrêt déclaré (ARRETS_REDACTION). */
-export type Lancement = { id: string; etat: Issue; raison?: string } | { refus: "inconnu" | "entree" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
+export type Lancement = { id: string; etat: Issue; raison?: string } | { refus: "inconnu" | "entree" | "identifiant" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
 
 /** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
@@ -265,7 +265,10 @@ export async function lancer(
   // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
   // non après une rédaction ou un mail déjà proposé (relecture de W8).
   const exacts = o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? o.exacts.filter((k) => o.tapes!.includes(k)) : [];
-  if (!identifiantsValides(g, e, exacts)) return { refus: "entree" };
+  if (!identifiantsValides(g, e, exacts)) {
+    m.compter("workflows_refus_identifiant");
+    return { refus: "identifiant" };
+  }
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
   // Un graphe qui écrit au titulaire lui-même (« titulaire: courriel ») : sans adresse à son compte, il échouerait en route,
@@ -313,7 +316,12 @@ export async function lancer(
  * ou une boucle, vers un chemin « entiers », « prefixes » ou une forme fermée de l'application de ce geste. Des chiffres pour
  * un entier ; des chiffres, ou déjà préfixés, derrière un préfixe ; la forme, et une valeur que la demande porte exactement
  * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe ; sinon toutes celles du geste, et le
- * champ n'est refusé que si aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient.
+ * champ n'est refusé que si aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
+ * identifiant tiré d'une constante ou d'une étape n'est pas contrôlé ici : le pont le refuse en route.
+ *
+ * Une limite pour les workflows à venir : toutes les branches et toutes les boucles sont contrôlées, sans évaluer les
+ * prédicats. Deux branches qui posent le même champ de l'entrée vers deux applications aux formes différentes, choisies par
+ * un prédicat, seraient refusées, puisque la valeur ne tient que l'une des deux formes. Aucun workflow livré n'a cette forme.
  */
 function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: readonly string[]): boolean {
   const accepte = (c: Geste["applications"][string], vers: string, cle: string, v: unknown): boolean => {
@@ -1121,7 +1129,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     etat.attente = { etape: e.id, item: r.action.aValider };
     return null;
   }
-  if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), t: true };
+  if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(appel.filtre ? filtrerReponse(r.contenu, appel.filtre) : r.contenu) }), t: true };
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
     // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée ensuite.
@@ -1177,6 +1185,8 @@ type Appel = {
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
+  /** Le filtre de la réponse (FILTRES_REPONSE, W8) : le chemin de l'adresse dans chaque élément, et la valeur partie. */
+  filtre?: { chemin: readonly string[]; valeur: string };
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1281,12 +1291,38 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   // ne passe pas l'appel au relais, et une lecture sûre partirait en échec. Les valeurs viennent de l'entrée et de la table,
   // toutes écrites en JSON. Les identités lues ensuite (simple) y sont posées par `poser`.
   args = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
+  // Le filtre de la réponse (W8) : la valeur partie vers l'outil pour ce champ, telle quelle.
+  const filtre = c.filtre ? entree[c.filtre.champ] : undefined;
+  if (c.filtre && (typeof filtre !== "string" || !filtre)) throw new Echec("entrée du geste invalide", "pont_entree");
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
+    ...(c.filtre ? { filtre: { chemin: FILTRES_REPONSE[c.filtre.nom], valeur: filtre as string } } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
+}
+
+/**
+ * La réponse d'une lecture filtrée (W8, FILTRES_REPONSE) : seuls les éléments de la liste dont l'adresse au chemin du filtre
+ * est la valeur partie, sans tenir compte des majuscules ; remise dans l'enveloppe d'un résultat tiers. Une réponse qui n'est
+ * pas une liste entière (coupée par le relais, un objet, un texte) fait échouer l'étape : jamais rendue telle quelle.
+ */
+function filtrerReponse(contenu: string, f: { chemin: readonly string[]; valeur: string }): string {
+  if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "filtre");
+  const texte = texteDuResultat(contenu);
+  let liste: unknown;
+  try {
+    liste = texte === null ? undefined : JSON.parse(texte);
+  } catch {
+    liste = undefined;
+  }
+  if (!Array.isArray(liste)) throw new Echec("réponse illisible pour son filtre", "filtre");
+  const pareil = (a: string) => a.normalize("NFKC").toLowerCase();
+  const cle = pareil(f.valeur);
+  const lue = (x: unknown) =>
+    f.chemin.reduce<unknown>((o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), x);
+  return resultatTiers(JSON.stringify(liste.filter((x) => { const a = lue(x); return typeof a === "string" && pareil(a) === cle; })));
 }
 
 /**
@@ -1750,6 +1786,7 @@ const ISSUES: Record<Issue, string> = { finie: "finished", en_pause: "paused, wa
 const REFUS: Record<string, string> = {
   inconnu: "unknown workflow",
   entree: "the input does not match the workflow's fields",
+  identifiant: "an identifier in the input is not exactly what the user wrote: use the exact value from the user's request",
   adresse_titulaire: "the user's account has no email address",
   credits: "not enough credits",
   borne: "too many workflows running",

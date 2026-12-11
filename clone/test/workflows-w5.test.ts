@@ -304,7 +304,7 @@ describe("les bornes des sept points", () => {
   it("une propriété qui n'est pas un numéro : refusée au lancement, avant la lecture ; rien ne part ni n'est proposé", async () => {
     const { titulaire } = await titulaireAvec("w5-ga-forme@exemple.fr", "google_analytics");
     const formes = ["12a", "../x", "properties/../1", "properties/", "accounts/1", "1".repeat(21), " 123", "１２３"];
-    for (const propriete of formes) expect(await lancer(titulaire, VISITES, { sujet: "Le point", propriete }), propriete).toEqual({ refus: "entree" });
+    for (const propriete of formes) expect(await lancer(titulaire, VISITES, { sujet: "Le point", propriete }), propriete).toEqual({ refus: "identifiant" });
     expect(await executions()).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
   });

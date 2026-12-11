@@ -39,6 +39,8 @@ const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELEC
 const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
+/** Le refus d'un identifiant au lancement (relecture de W8), tel que le modèle le lit. */
+const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input is not exactly what the user wrote: use the exact value from the user's request" };
 /** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: unknown, parLeTitulaire = true) =>
   dans(titulaire, async (m) => {
@@ -824,7 +826,7 @@ describe("le rapport des positions", () => {
     const r = (await avec(g, (id) =>
       dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, { site: SITE, sujet: "Positions" }, { parLeTitulaire: false, tapes: ["site"], exacts: ["site"] })),
     )) as Json;
-    expect(r).toEqual({ refus: "entree" });
+    expect(r).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     expect(await executions()).toEqual([]);
@@ -851,20 +853,21 @@ describe("le rapport des positions", () => {
     expect((await executions()).map((x) => x.args.site_url)).toEqual(["sc-domain:boulangerie.example"]);
     await viderJournaux();
     const formes = ["boulangerie.example", "https://boulangerie.example", "https://WWW.boulangerie.example/", "https://boulangerie.example/?q=1", "sc-domain:Boulangerie.example", "ftp://boulangerie.example/"];
-    for (const site of formes) expect(await lancer(titulaire, POSITIONS, { site, sujet: "Positions" }), site).toEqual({ refus: "entree" });
+    for (const site of formes) expect(await lancer(titulaire, POSITIONS, { site, sujet: "Positions" }), site).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toHaveLength(1);
     expect(await executions()).toEqual([]);
   });
 
   it("une propriété que la demande ne porte pas exactement : refusée au lancement ; écrite telle quelle, la lecture part", async () => {
     const { titulaire } = await titulaireAvec("w7-positions-tape@exemple.fr", "google_search_console");
-    await parLeClone(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, "Fais-moi le rapport des positions de mon site.");
-    await parLeClone(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, "Fais-moi le rapport des positions de https://www.boulangerie.example");
+    for (const demande of ["Fais-moi le rapport des positions de mon site.", "Fais-moi le rapport des positions de https://www.boulangerie.example"])
+      expect(JSON.parse((await parLeClone(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, demande)).contenu), demande).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(2);
     // Tapée mais pas exacte (un appel direct sans les champs exacts) : de même.
     const direct = await dans(titulaire, async (m) =>
       workflows.lancer(m as unknown as VraiMagasin, POSITIONS, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, tapes: ["site", "sujet"] }),
     );
-    expect(direct).toEqual({ refus: "entree" });
+    expect(direct).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
     await parLeClone(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, `Fais-moi le rapport des positions de ${SITE} sur le dernier mois.`);
@@ -887,9 +890,10 @@ describe("la synthèse d'une enquête", () => {
   it("un formulaire mal formé, ou que la demande ne porte pas exactement : refusé au lancement, rien n'est lu", async () => {
     const { titulaire } = await titulaireAvec("w7-enquete-forme@exemple.fr", "typeform");
     for (const formulaire of ["abc", "a".repeat(17), "abc-1234", "../forms", "abc 1234"])
-      expect(await lancer(titulaire, ENQUETE, { formulaire, sujet: "Enquête" }), formulaire).toEqual({ refus: "entree" });
-    await parLeClone(titulaire, ENQUETE, { formulaire: FORMULAIRE, sujet: "Enquête" }, "Fais la synthèse de mon enquête de satisfaction.");
-    await parLeClone(titulaire, ENQUETE, { formulaire: FORMULAIRE, sujet: "Enquête" }, `Fais la synthèse de mon enquête ${FORMULAIRE.toLowerCase()}.`);
+      expect(await lancer(titulaire, ENQUETE, { formulaire, sujet: "Enquête" }), formulaire).toEqual({ refus: "identifiant" });
+    for (const demande of ["Fais la synthèse de mon enquête de satisfaction.", `Fais la synthèse de mon enquête ${FORMULAIRE.toLowerCase()}.`])
+      expect(JSON.parse((await parLeClone(titulaire, ENQUETE, { formulaire: FORMULAIRE, sujet: "Enquête" }, demande)).contenu), demande).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(5 + 2);
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
     await parLeClone(titulaire, ENQUETE, { formulaire: FORMULAIRE, sujet: "Enquête" }, `Fais la synthèse de mon enquête ${FORMULAIRE}.`);

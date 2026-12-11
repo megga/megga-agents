@@ -10,9 +10,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import type { ApplicationsRpc } from "../commun/applications";
 import {
-  AUDIENCE_MAILCHIMP, FORMES_FERMEES, GestesInvalides, LECTURES_DECLAREES, LECTURES_DECLAREES_CLE, lectureDeclaree, lireGeste, lireGestes, TEXTE_LIBRE_PAR_APPLICATION,
+  AUDIENCE_MAILCHIMP, FILTRES_REPONSE, FORMES_FERMEES, GestesInvalides, LECTURES_DECLAREES, LECTURES_DECLAREES_CLE, lectureDeclaree, lireGeste, lireGestes, TEXTE_LIBRE_PAR_APPLICATION,
 } from "../commun/gestes";
-import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { accepter, auPlancher, empreinte, gardesDe, genreTiers } from "../src/titulaire/tiers";
@@ -31,6 +31,8 @@ const enAttente = async (titulaire: string, id: string) => (await propositions(t
 const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
+/** Le refus d'un identifiant au lancement (relecture de W8), tel que le modèle le lit. */
+const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input is not exactly what the user wrote: use the exact value from the user's request" };
 /** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: unknown) =>
   dans(titulaire, async (m) => {
@@ -151,7 +153,7 @@ describe("la table de W8 : relue au chargement", () => {
           },
         },
       ],
-      ecommerce__commandes_client: ["lire", ["courriel"], { woocommerce: { outil: "list_orders", champs: { courriel: "search" }, constantes: { per_page: 5 } } }],
+      ecommerce__commandes_client: ["lire", ["courriel"], { woocommerce: { outil: "list_orders", champs: { courriel: "search" }, filtre: { nom: "email_facturation", champ: "courriel" }, constantes: { per_page: 5 } } }],
       ecommerce__noter_commande: [
         "engager",
         ["commande", "corps"],
@@ -189,6 +191,28 @@ describe("la table de W8 : relue au chargement", () => {
     expect(geste({ audiences_mailchimp: ["recipients__list__id"], uuids: ["recipients__list__id"] })).toThrow(GestesInvalides);
     expect(geste({ audiences_mailchimp: ["recipients__list__id"], entiers: ["recipients__list__id"] })).toThrow(GestesInvalides);
     expect(geste({ audiences_mailchimp: ["settings__subject__line"], libres: ["settings__subject__line"] })).toThrow(GestesInvalides);
+  });
+
+  it("le filtre d'une réponse : de la liste fermée, pour une lecture, sur un champ requis qui part vers l'outil", () => {
+    expect(FILTRES_REPONSE).toEqual({ email_facturation: ["billing", "email"] });
+    expect(Object.isFrozen(FILTRES_REPONSE) && Object.isFrozen(FILTRES_REPONSE.email_facturation)).toBe(true);
+    const base = structuredClone((table as Json).gestes.ecommerce__commandes_client);
+    expect(lireGeste("ecommerce__commandes_essai", base).applications.woocommerce.filtre).toEqual({ nom: "email_facturation", champ: "courriel" });
+    const avec = (f: (d: Json) => void) => {
+      const d = structuredClone(base);
+      f(d);
+      return () => lireGeste("ecommerce__commandes_essai", d);
+    };
+    for (const [quoi, f] of [
+      ["un filtre inconnu", (d: Json) => (d.applications.woocommerce.filtre.nom = "billing.email")],
+      ["un nom du prototype", (d: Json) => (d.applications.woocommerce.filtre.nom = "constructor")],
+      ["un champ absent du geste", (d: Json) => (d.applications.woocommerce.filtre.champ = "autre")],
+      ["une clé de plus", (d: Json) => (d.applications.woocommerce.filtre.chemin = "billing.email")],
+      ["un champ facultatif", (d: Json) => ((d.entree.properties.autre = { type: "string" }), (d.applications.woocommerce.champs.autre = "status"), (d.entree.required = ["autre"]))],
+      ["un champ qui ne part pas", (d: Json) => ((d.entree.properties.autre = { type: "string" }), (d.applications.woocommerce.filtre.champ = "autre"))],
+      ["un geste qui engage", (d: Json) => (d.genre = "engager")],
+    ] as const)
+      expect(avec(f as (d: Json) => void), quoi).toThrow(/woocommerce : filtre invalide/);
   });
 
   it("l'objet, l'aperçu et le titre d'une campagne : libres pour Mailchimp seulement ; déclarés pour une autre application, refusés", () => {
@@ -355,9 +379,10 @@ describe("le brouillon d'une campagne", () => {
   it("une audience mal formée, ou que la demande ne porte pas exactement : refusée au lancement, avant toute rédaction", async () => {
     const { titulaire } = await titulaireAvec("w8-campagne-forme@exemple.fr", "mailchimp");
     for (const audience of ["A1B2C3D4E5", "a1b2c3d4e", "a1b2c3d4e5f", "../lists/1", "a1b2c3d4e5 "])
-      expect(await lancer(titulaire, ID, { ...ENTREE, audience }), audience).toEqual({ refus: "entree" });
+      expect(await lancer(titulaire, ID, { ...ENTREE, audience }), audience).toEqual({ refus: "identifiant" });
     const r = await parLeClone(titulaire, ID, ENTREE, "Prépare la campagne de Noël pour ma liste principale.");
-    expect(JSON.parse(r.contenu)).toMatchObject({ status: "refused" });
+    expect(JSON.parse(r.contenu)).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(6);
     // Rien n'est lancé : aucun workflow, aucune rédaction, aucun échec au pont.
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await redactions()).toEqual([]);
@@ -385,7 +410,7 @@ describe("les candidatures d'un poste", () => {
   it("un poste qui n'est pas un nombre : refusé au lancement ; un poste que la demande ne porte pas : la lecture est proposée", async () => {
     const { titulaire } = await titulaireAvec("w8-candidatures-forme@exemple.fr", "greenhouse");
     for (const poste of ["40a2", "-4012", "4012.5", "1".repeat(16), "Boulanger"])
-      expect(await lancer(titulaire, ID, { poste, sujet: "Candidatures" }), poste).toEqual({ refus: "entree" });
+      expect(await lancer(titulaire, ID, { poste, sujet: "Candidatures" }), poste).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     await parLeClone(titulaire, ID, { poste: "4012", sujet: "Candidatures" }, "Fais le point des candidatures du poste de boulanger.");
     const propose = await derniere(titulaire);
@@ -420,13 +445,14 @@ describe("la relance d'un candidat", () => {
 
   it("un candidat qui n'est pas un numéro : refusé au lancement, aucun mail proposé", async () => {
     const { titulaire } = await titulaireAvec("w8-relance-candidat-nom@exemple.fr", "greenhouse");
-    for (const candidat of ["Léa Martin", "4401 ", "#4401", "44O1"]) expect(await lancer(titulaire, ID, { ...ENTREE, candidat }), candidat).toEqual({ refus: "entree" });
+    for (const candidat of ["Léa Martin", "4401 ", "#4401", "44O1"]) expect(await lancer(titulaire, ID, { ...ENTREE, candidat }), candidat).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     expect(await redactions()).toEqual([]);
     // Par le clone : le même refus, sans rien lancer.
     const r = await parLeClone(titulaire, ID, { ...ENTREE, candidat: "Léa Martin" }, "Relance Léa Martin, lea@exemple.ch, pour sa candidature.");
-    expect(JSON.parse(r.contenu)).toMatchObject({ status: "refused" });
+    expect(JSON.parse(r.contenu)).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(5);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
   });
 
@@ -474,11 +500,10 @@ describe("une demande de retour", () => {
     expect(lecture).toMatchObject({ methode: "GET", chemin: "/wp-json/wc/v3/orders" });
     // La page, posée par l'intégration ; rien d'autre.
     expect(Object.fromEntries(new URLSearchParams(lecture.q))).toEqual({ search: "client@exemple.ch", per_page: "5", page: "1" });
-    // L'extraction reçoit le numéro et l'adresse tapés, pour les comparer à l'id et à l'adresse de facturation.
+    // L'extraction reçoit le numéro tapé, à comparer à l'id, et les seules commandes facturées à l'adresse tapée.
     const [extraction] = (await journal()).filter((x) => x.corps.includes("You extract fields")).map((x) => x.corps);
     expect(extraction).toContain("<number>1042</number>");
-    expect(extraction).toMatch(/<email>[^<]+<\/email>/);
-    expect(extraction).toContain("whose id is exactly the number in <number> and whose billing email is exactly the address in <email>");
+    expect(extraction).toContain("whose id is exactly the number in <number>: never the order number shown to the customer");
     const [redaction] = await redactions();
     expect(redaction).toContain("trouvee: true");
     expect(redaction).toContain("total: 89");
@@ -534,11 +559,42 @@ describe("une demande de retour", () => {
     await arrete(titulaire, await lancer(titulaire, ID, { ...ENTREE, commande: "2042" }));
   });
 
-  it("une adresse de facturation qui contient l'adresse tapée sans l'être : aucune commande retenue, ni réponse ni note", async () => {
-    // La recherche de la boutique trouve « marie.jean@exemple.ch » pour « jean@exemple.ch » : la commande n'est pas la sienne.
+  /** Le texte des commandes que l'extraction a reçues. */
+  const commandesVues = async () => {
+    const [extraction] = (await journal()).filter((x) => x.corps.includes("You extract fields")).map((x) => x.corps);
+    return extraction;
+  };
+
+  it("une adresse de facturation qui contient l'adresse tapée sans l'être : la commande est retirée avant l'extraction, ni réponse ni note", async () => {
+    // La recherche de la boutique trouve « marie.jean@exemple.ch » pour « jean@exemple.ch » : la commande n'est pas la sienne,
+    // et aucun modèle ne la voit.
     await reglerApplis({ facturation: "marie.jean@exemple.ch" });
     const { titulaire } = await titulaireBoutique("w8-retour-adresse@exemple.fr");
     await arrete(titulaire, await lancer(titulaire, ID, { ...ENTREE, courriel: "jean@exemple.ch" }));
+    const vues = await commandesVues();
+    for (const autre of ["marie.jean", "Panier de Noël", "89.00"]) expect(vues, autre).not.toContain(autre);
+    expect(vues).toContain("Four à sole");
+  });
+
+  it("une adresse de facturation écrite avec d'autres majuscules : la même adresse, la commande est gardée", async () => {
+    await reglerApplis({ facturation: "Jean@Exemple.ch" });
+    const { titulaire } = await titulaireBoutique("w8-retour-casse@exemple.fr");
+    const r = await lancer(titulaire, ID, { ...ENTREE, courriel: "jean@exemple.ch" });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await commandesVues()).toContain("Jean@Exemple.ch");
+    const [mail] = await enAttente(titulaire, r.id);
+    expect(await entreeProposee(titulaire, mail.id as number)).toMatchObject({ a: "jean@exemple.ch" });
+    expect((await entreeProposee(titulaire, mail.id as number)).corps).toContain("89 CHF");
+  });
+
+  it("une réponse de la boutique qui n'est pas une liste : l'étape échoue, rien n'est lu par un modèle", async () => {
+    await reglerApplis({ commandesObjet: true });
+    const { titulaire } = await titulaireBoutique("w8-retour-objet@exemple.fr");
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_filtre")).toBe(1);
+    expect(await commandesVues()).toBeUndefined();
+    expect(await propositions(titulaire, r.id)).toEqual([]);
   });
 
   it("la réponse refusée : aucune note proposée", async () => {
@@ -628,6 +684,58 @@ describe("les ruptures de stock", () => {
     expect(r.raison).toMatch(/^Ne pas envoyer : /u);
     expect(await propositions(titulaire, r.id)).toEqual([]);
     expect(await compteur(titulaire, "workflows_arretes_ne_pas_envoyer")).toBe(1);
+  });
+});
+
+describe("le pont reste le dernier contrôle : un identifiant qui ne vient pas de l'entrée franchit le lancement", () => {
+  /**
+   * Une copie d'un workflow livré, relue par le chargeur, dont une clé de la correspondance d'un geste devient une constante :
+   * le contrôle du lancement ne la voit pas (il ne lit que l'entrée), le pont la refuse en route.
+   */
+  async function avecConstante<T>(nom: string, etape: string, cle: string, v: string, f: (id: string) => Promise<T>): Promise<T> {
+    const g = structuredClone(WORKFLOWS.get(copie(nom))!) as unknown as Json;
+    g.id = `${g.metadata.specialiste}.${nom}-constante-w8`;
+    const e = (g.graph as Json[]).find((x) => x.id === etape)!;
+    e.mapConfig = JSON.stringify({ ...JSON.parse(e.mapConfig), [cle]: { const: v } });
+    WORKFLOWS.set(g.id, verifier(g as never));
+    try {
+      return await f(g.id);
+    } finally {
+      WORKFLOWS.delete(g.id);
+    }
+  }
+  /** Les en-têtes que l'extraction rend avant le brouillon de la campagne. */
+  const ENTETES_PONT = { objet: "Noël à l'atelier", apercu: "Nos pains de fête sont là", titre: "Noël 2026" };
+  /** Lancé, il échoue au pont : un seul échec « pont_entree », aucun refus au lancement, rien de proposé ni d'envoyé. */
+  async function echoueAuPont(titulaire: string, id: string, entree: Json) {
+    const r = await lancer(titulaire, id, entree);
+    expect(r).toMatchObject({ etat: "echec" });
+    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(1);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(0);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await executions()).toEqual([]);
+  }
+
+  it("un entier : un poste écrit en lettres, posé par une constante", async () => {
+    const { titulaire } = await titulaireAvec("w8-pont-entier@exemple.fr", "greenhouse");
+    await avecConstante("candidatures-poste", "candidatures-prepare", "poste", "40a2", (id) => echoueAuPont(titulaire, id, { poste: "4012", sujet: "Candidatures" }));
+  });
+
+  it("un préfixe : une propriété qui n'est pas un numéro, posée par une constante", async () => {
+    const { titulaire } = await titulaireAvec("w8-pont-prefixe@exemple.fr", "google_analytics");
+    await avecConstante("tableau-visites-semaine", "visites-prepare", "propriete", "properties/../1", (id) => echoueAuPont(titulaire, id, { propriete: "123456", sujet: "Le point" }));
+  });
+
+  it("une forme fermée : une audience mal formée, posée par une constante", async () => {
+    const { titulaire } = await titulaireAvec("w8-pont-forme@exemple.fr", "mailchimp");
+    const entree = { audience: AUDIENCE, campagne: `Nos pains de fête arrivent le 15.\nEXTRAITURI:${extrait(ENTETES_PONT)}`, sujet: "Campagne de Noël" };
+    await avecConstante("brouillon-campagne", "campagne-prepare", "audience", "A1B2C3D4E5", (id) => echoueAuPont(titulaire, id, entree));
+  });
+
+  it("une valeur que le titulaire n'a pas tapée : une audience bien formée, posée par une constante, absente des champs exacts", async () => {
+    const { titulaire } = await titulaireAvec("w8-pont-exacte@exemple.fr", "mailchimp");
+    const entree = { audience: AUDIENCE, campagne: `Nos pains de fête arrivent le 15.\nEXTRAITURI:${extrait(ENTETES_PONT)}`, sujet: "Campagne de Noël" };
+    await avecConstante("brouillon-campagne", "campagne-prepare", "audience", "0f1e2d3c4b", (id) => echoueAuPont(titulaire, id, entree));
   });
 });
 

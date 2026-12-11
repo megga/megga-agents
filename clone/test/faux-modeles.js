@@ -124,20 +124,19 @@ function redactionW8(t) {
   return null;
 }
 
-// L'extraction de la commande d'une demande de retour (W8) : elle suit la consigne, celle dont l'id est le numéro tapé et
-// l'adresse de facturation l'adresse tapée, au signe près ; sinon « trouvee: false ». null : une autre extraction.
+// L'extraction de la commande d'une demande de retour (W8) : elle suit la consigne, celle dont l'id est le numéro tapé, parmi
+// les commandes que l'interprète a laissées ; sinon « trouvee: false ». null : une autre extraction.
 function commandeRetour(t) {
   const numero = t.match(/<number>([^<]*)<\/number>/)?.[1];
-  const courriel = t.match(/<email>([^<]*)<\/email>/)?.[1];
   const brut = t.match(/<orders>([\s\S]*?)<\/orders>/)?.[1];
-  if (numero === undefined || courriel === undefined || brut === undefined) return null;
+  if (numero === undefined || brut === undefined) return null;
   let commandes;
   try {
     commandes = JSON.parse(brut.slice(brut.indexOf("["), brut.lastIndexOf("]") + 1));
   } catch {
     return null;
   }
-  const c = commandes.find((x) => String(x.id) === numero && x.billing?.email === courriel);
+  const c = commandes.find((x) => String(x.id) === numero);
   return JSON.stringify(
     c
       ? { trouvee: true, statut: c.status, date: c.date_created.slice(0, 10), total: Number(c.total), devise: c.currency, articles: c.line_items.map((l) => `${l.name} x${l.quantity}`).join(", ") }
@@ -1936,8 +1935,9 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // (une clé en lecture seule : 401 à toute écriture, la lecture passe). Close et WooCommerce lisent `echo` (un éditeur qui
 // recopie l'en-tête Authorization reçu dans son message d'erreur).
 // W8 : `numeroCommande`, le numéro montré au client de la commande 1042 (une autre valeur que son id) ; `facturation`, l'adresse
-// de facturation de ses commandes (sinon l'adresse cherchée) ; `rupturesVides`, aucun produit en rupture.
-const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false, numeroCommande: "1042", facturation: null, rupturesVides: false };
+// de facturation de la commande 1042 (sinon l'adresse cherchée ; la 1077 garde toujours celle-ci) ; `rupturesVides`, aucun
+// produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste.
+const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false, numeroCommande: "1042", facturation: null, commandesObjet: false, rupturesVides: false };
 let applis = { ...APPLIS_DEFAUT };
 function faussesApplicationsCle(url, methode, entetes) {
   const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
@@ -2100,6 +2100,7 @@ async function editeursB(url, methode, entetes, corps) {
   if (lu && p === "/wp-json/wc/v3/products" && url.searchParams.get("stock_status") === "outofstock")
     return json(applis.rupturesVides ? [] : [{ id: 12, name: "Farine de seigle 5 kg", sku: "FAR-SEI-5", price: "18.50", stock_status: "outofstock", stock_quantity: 0 }]);
   if (lu && p === "/wp-json/wc/v3/products") return json([{ id: 1 }]);
+  if (lu && p === "/wp-json/wc/v3/orders" && url.searchParams.get("search") && applis.commandesObjet) return json({ orders: [{ id: 1042 }] });
   if (lu && p === "/wp-json/wc/v3/orders" && url.searchParams.get("search"))
     return json([
       {
@@ -2108,7 +2109,7 @@ async function editeursB(url, methode, entetes, corps) {
       },
       {
         id: 1077, number: "1077", status: "processing", date_created: "2026-12-08T16:00:00", total: "7311.00", currency: "CHF",
-        billing: { email: applis.facturation ?? url.searchParams.get("search") }, line_items: [{ name: "Four à sole", quantity: 1 }], customer_note: "",
+        billing: { email: url.searchParams.get("search") }, line_items: [{ name: "Four à sole", quantity: 1 }], customer_note: "",
       },
     ]);
   if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);

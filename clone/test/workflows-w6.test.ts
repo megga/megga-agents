@@ -25,6 +25,8 @@ const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELEC
 const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
+/** Le refus d'un identifiant au lancement (relecture de W8), tel que le modèle le lit. */
+const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input is not exactly what the user wrote: use the exact value from the user's request" };
 /** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: unknown, parLeTitulaire = true) =>
   dans(titulaire, async (m) => {
@@ -586,7 +588,7 @@ describe("les tâches d'un compte rendu", () => {
   it("une équipe qui n'est pas un UUID : refusée au lancement, avant toute proposition ; rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w6-taches-equipe@exemple.fr", "linear");
     for (const equipe of ["pas-un-uuid", "../teams", `${UUID_EQUIPE} `, "1234"])
-      expect(await lancer(titulaire, ID, { compte_rendu: compteRendu(1), equipe }), equipe).toEqual({ refus: "entree" });
+      expect(await lancer(titulaire, ID, { compte_rendu: compteRendu(1), equipe }), equipe).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
@@ -596,17 +598,18 @@ describe("les tâches d'un compte rendu", () => {
     // Lancée par le clone : la demande ne cite pas l'équipe, le modèle l'a prise ailleurs (tapeTelQuel la laisse hors des champs tapés).
     const demande = `Crée les tâches de ce compte rendu :\n\n${compteRendu(1)}`;
     const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }], id: crypto.randomUUID() };
-    await dans(titulaire, async (m) =>
+    const refuse = (await dans(titulaire, async (m) =>
       workflows.lanceur(m as unknown as VraiMagasin)!.executer(
         { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ID, entree: { compte_rendu: compteRendu(1), equipe: UUID_EQUIPE } } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
       ),
-    );
+    )) as Json;
+    expect(JSON.parse(refuse.contenu)).toMatchObject(REFUS_IDENTIFIANT);
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     // Un appel direct, l'équipe hors des champs tapés : de même.
     const direct = await dans(titulaire, async (m) =>
       workflows.lancer(m as unknown as VraiMagasin, ID, { compte_rendu: compteRendu(1), equipe: UUID_EQUIPE }, { parLeTitulaire: true, tapes: ["compte_rendu"] }),
     );
-    expect(direct).toEqual({ refus: "entree" });
+    expect(direct).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     expect(await executions()).toEqual([]);
@@ -648,7 +651,8 @@ describe("les tâches d'un compte rendu", () => {
       // Tapée sans tirets, rendue avec par le modèle : le plus étroit, refusée.
       [UUID_EQUIPE, `Crée les tâches dans l'équipe ${sansTirets} :`],
     ];
-    for (const [equipe, demande] of fausses) await parLeClone(equipe, demande);
+    for (const [equipe, demande] of fausses) expect(JSON.parse(((await parLeClone(equipe, demande)) as Json).contenu), demande).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(fausses.length);
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     // Tapée sans tirets et rendue telle quelle : la valeur exacte passe, posée avec ses tirets.
@@ -713,7 +717,7 @@ describe("le compte rendu d'une réunion", () => {
 
   it("une page parente qui n'est pas un UUID : refusée au lancement, rien n'est proposé ni ne part", async () => {
     const { titulaire } = await titulaireAvec("w6-cr-doc-page@exemple.fr", "notion");
-    expect(await lancer(titulaire, DOC, { du: DU, au: AU, notes: NOTES, page: "https://www.notion.so/page", titre: "Compte rendu" })).toEqual({ refus: "entree" });
+    expect(await lancer(titulaire, DOC, { du: DU, au: AU, notes: NOTES, page: "https://www.notion.so/page", titre: "Compte rendu" })).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
@@ -833,7 +837,7 @@ describe("la réponse à un litige", () => {
   it("un identifiant de litige mal formé : refusé au lancement, avant toute proposition ; rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w6-litige-forme@exemple.fr", "stripe");
     for (const litige of ["ch_1QaZ2wSx3EdC", "dp_123", "dp_1QaZ2wSx3EdC/close", "du_../../x", "pas un litige"])
-      expect(await lancer(titulaire, ID, entree({ litige })), litige).toEqual({ refus: "entree" });
+      expect(await lancer(titulaire, ID, entree({ litige })), litige).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
@@ -849,7 +853,8 @@ describe("la réponse à un litige", () => {
       );
     };
     // Le modèle a pris le litige ailleurs (un mail lu plus tôt, son dossier) : la demande ne le cite pas.
-    await parLeClone(`Réponds au litige de client@boutique.example : ${MOTIF}`);
+    expect(JSON.parse(((await parLeClone(`Réponds au litige de client@boutique.example : ${MOTIF}`)) as Json).contenu)).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(1);
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     // Tapé dans la demande : la réponse est proposée.

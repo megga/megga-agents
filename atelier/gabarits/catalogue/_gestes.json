@@ -369,6 +369,10 @@
         "woocommerce": {
           "outil": "list_orders",
           "champs": { "courriel": "search" },
+          "filtre": {
+            "nom": "email_facturation",
+            "champ": "courriel"
+          },
           "constantes": { "per_page": 5 }
         }
       }
