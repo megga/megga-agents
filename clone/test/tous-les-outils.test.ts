@@ -284,7 +284,7 @@ describe("chercher un outil", () => {
       const l = m.sql<{ tache: string; etat_c: string }>("SELECT tache, etat_c FROM reprises")[0];
       return JSON.parse(await m.d(l.etat_c, `reprises:etat:${l.tache}`)) as Json;
     });
-    expect(etat).toMatchObject({ ouverts: ["c-notes"], trouves: ["t_c-notes__NOTES_PAY_SUPPLIER"] });
+    expect(etat).toMatchObject({ ouverts: ["c-notes"], trouves: ["t_c-notes__NOTES_PAY_SUPPLIER"], noms: 2 });
     // Le « oui » (l'inscription d'essai vaut la preuve d'identité du plancher) : l'appel part, la demande reprend.
     expect((await appel(`/a-valider/${item}`, jeton, { decision: "oui" })).statut).toBe(200);
     await viderJournal();

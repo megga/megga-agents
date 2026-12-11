@@ -1691,6 +1691,14 @@ const OUTILS_W3 = {
     { slug: "QUICKBOOKS_QUERY_INVOICES", name: "Query Invoices", description: "Query QuickBooks invoices with custom SQL-like filters or customer, transaction-date and payment-status filters, with pagination. A custom query replaces the convenience filters; the overdue status filter checks only for a positive balance, so add a due-date condition to identify overdue invoices.", input_parameters: objetW3({ query: { type: "string" }, status: { type: "string" }, start_date: { type: "string" }, end_date: { type: "string" }, customer_id: { type: "string" }, max_results: { type: "integer" }, start_position: { type: "integer" } }), tags: ["important", "readOnlyHint", "openWorldHint", "Sales"] },
     { slug: "QUICKBOOKS_CREATE_BILL", name: "Create bill", description: "Create a bill.", input_parameters: objetW3({ VendorRef: { type: "object" }, Line: { type: "array" }, TxnDate: { type: "string" }, DueDate: { type: "string" }, DocNumber: { type: "string" }, PrivateNote: { type: "string" } }, ["VendorRef", "Line"]), tags: ["createHint"] },
   ] },
+  // W7 : deux applications de plus, relevées le 11.12.2026 (w7-releve.md), réduites aux champs utiles. Le nom de l'outil de
+  // référencement dépasse 64 signes une fois préfixé : l'instance et le pont le coupent de la même façon (nomTiers).
+  google_search_console: { version: "20261116_00", outils: [
+    { slug: "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY", name: "Search Analytics Query", description: "Queries Google Search Console for search analytics data including clicks, impressions, CTR, and average position, grouped and filtered by requested dimensions.", input_parameters: objetW3({ site_url: { type: "string" }, start_date: { type: "string" }, end_date: { type: "string" }, dimensions: { type: "array", items: { type: "string", enum: ["date", "query", "page", "country", "device", "searchAppearance"] } }, row_limit: { type: "integer" }, start_row: { type: "integer" }, dimension_filter_groups: { type: "array", items: { type: "object" } } }, ["site_url", "start_date", "end_date"]), tags: ["readOnlyHint", "openWorldHint"] },
+  ] },
+  typeform: { version: "20261201_00", outils: [
+    { slug: "TYPEFORM_GET_FORM_RESPONSES", name: "Get Form Responses", description: "Tool to retrieve form responses from Typeform with filtering by date, pagination, search, and response type.", input_parameters: objetW3({ form_id: { type: "string" }, page_size: { type: "integer" }, response_type: { type: "array", items: { type: "string" } }, since: { type: "string" }, query: { type: "string" } }, ["form_id"]), tags: ["important", "readOnlyHint", "openWorldHint", "responses"] },
+  ] },
 };
 const w3Defaut = () => ({
   personne: "AbC123_x",
@@ -1708,13 +1716,20 @@ const w3Defaut = () => ({
   // que rend la recherche des messages d'hier.
   extraitFactures: "",
   messagesVeille: [{ channel: { name: "atelier" }, username: "camille", text: "La vitrine est livrée jeudi.", ts: "1765450000.000100" }],
+  // W7 : un outil de plus dans la liste de la Search Console, pour des ajouts qui attendent l'accord du titulaire.
+  sitesEnPlus: false,
 });
+/** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
+const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
 function reponseW3(outil, args) {
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
   if (outil === "GOOGLEADS_SEARCH_GAQL") return { results: [{ campaign: { name: "Hiver" }, metrics: { impressions: "1200", clicks: "48", costMicros: "35000000", conversions: 3 } }], ...INTERNE };
+  // W7 : les lectures des deux workflows.
+  if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
+  if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
   // W5 : les lectures des points.
   if (outil === "STRIPE_RETRIEVE_BALANCE") return { object: "balance", available: [{ amount: 482000, currency: "chf" }], pending: [{ amount: 15000, currency: "chf" }], ...INTERNE };
   if (outil === "STRIPE_LIST_BALANCE_TRANSACTIONS") return { object: "list", data: [{ id: "txn_1", type: "charge", amount: 12000, fee: 380, net: 11620, currency: "chf", status: "available", description: "Abonnement Atelier" }], has_more: false, ...INTERNE };
@@ -1809,7 +1824,10 @@ function faussesApplis(url, methode, corps, entetes) {
     // Deux pages : la liste entière se lit par son curseur.
     const versionner = (x) => ({ ...x, ...(composio.version ? { version: composio.melange && x.slug === "NOTES_EFFACER" ? "20261101_00" : composio.version } : {}) });
     const w3Outils = Object.hasOwn(OUTILS_W3, q.get("toolkit_slug") ?? "") ? OUTILS_W3[q.get("toolkit_slug")] : null;
-    if (w3Outils) return json({ items: w3Outils.outils.map((x) => ({ ...x, version: w3Outils.version })), next_cursor: null });
+    if (w3Outils) {
+      const plus = q.get("toolkit_slug") === "google_search_console" && w3.sitesEnPlus ? [SITES_EN_PLUS] : [];
+      return json({ items: [...w3Outils.outils, ...plus].map((x) => ({ ...x, version: w3Outils.version })), next_cursor: null });
+    }
     const tout = q.get("toolkit_slug") === "notes" ? [...OUTILS_COMPOSIO, ...(composio.fuite ? OUTILS_FUITE : [])].map(versionner) : [];
     return q.get("cursor") === "page2" ? json({ items: tout.slice(2), next_cursor: null }) : json({ items: tout.slice(0, 2), next_cursor: tout.length > 2 ? "page2" : null });
   }

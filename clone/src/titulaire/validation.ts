@@ -11,7 +11,7 @@ import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
 import { apresDecision } from "./reprise";
-import { aEnvoyer, estTiers, outilVuDehors } from "./tiers";
+import { aEnvoyer, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
 import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
@@ -243,9 +243,10 @@ async function nomsDe(m: Magasin, c: string | null): Promise<Vu[]> {
 }
 
 /** L'aperçu d'un appel tiers, avec les noms de ses arguments tels qu'ils sont (le titulaire voit ce qui partira). */
-function avecNoms(a: Apercu, paires: Vu[]): Apercu {
+function avecNoms(m: Magasin, a: Apercu, paires: Vu[]): Apercu {
   if (!paires.length || !("arguments" in a)) return a;
-  const noms = nommer(paires, a.arguments, a.outil);
+  // Le même nom qu'à la création (moteur.ts, pairesPour) : la sorte d'un objet se lit dans le nom chez le serveur.
+  const noms = nommer(paires, a.arguments, nomBrutVu(m, a.outil) ?? a.outil);
   return noms ? { ...a, noms } : a;
 }
 
@@ -261,7 +262,7 @@ export async function attente(m: Magasin) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = avecNoms(await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
+    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
     l.push({
       id: v.id,
       domaine: v.domaine,

@@ -319,7 +319,7 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
-  it("tout workflow livré qui lit une application porte la marque, et aucun autre : quatorze, chacun lit en premier", () => {
+  it("tout workflow livré qui lit une application porte la marque, et aucun autre : seize depuis W7, chacun lit en premier", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
     for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
     for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
@@ -330,7 +330,11 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     }
     const noms = new Set(lisants.map((g) => g.id.slice(g.metadata.specialiste.length + 1)));
     expect([...noms].sort()).toEqual(
-      [...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement"].sort(),
+      [
+        ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
+        // W7.
+        "rapport-positions", "synthese-enquete",
+      ].sort(),
     );
   });
 

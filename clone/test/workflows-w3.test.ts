@@ -161,9 +161,11 @@ describe("la table étendue : relue au chargement", () => {
     expect(lireGeste("comptabilite__essai", lu("DocNumber", "numero")).lus).toEqual(["numero"]);
     // La table livrée se charge toujours.
     expect(lireGestes(table).size).toBe(GESTES.size);
-    // Une lecture d'identité dont le nom serait coupé par l'instance : refusée au chargement.
+    // Une lecture d'identité dont le nom serait réécrit par l'instance : refusée au chargement. Un nom long est coupé avec son
+    // empreinte, le même pour l'instance et le pont (W7, nomTiers) : il passe, jusqu'à la borne d'un nom d'outil.
     expect(() => identitesValides(IDENTITES)).not.toThrow();
-    expect(() => identitesValides({ x: { application: "linkedin", outil: "L".repeat(80), valeur: () => null } })).toThrow(GestesInvalides);
+    expect(() => identitesValides({ x: { application: "linkedin", outil: "L".repeat(80), valeur: () => null } })).not.toThrow();
+    expect(() => identitesValides({ x: { application: "linkedin", outil: "L".repeat(101), valeur: () => null } })).toThrow(GestesInvalides);
     expect(() => identitesValides({ x: { application: "linkedin", outil: "A B", valeur: () => null } })).toThrow(GestesInvalides);
   });
 

@@ -158,7 +158,9 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
     // Les lectures retirées le 08.12.2026 (une seule par workflow) ne restent pas dans la table.
     for (const n of ["facturation_paiement__solde", "facturation_paiement__mouvements", "comptabilite__creances", "crm__etapes_pipeline"]) expect(g.has(n), n).toBe(false);
     // Aucune lecture des intentions de paiement (elles portent un secret de paiement), ni des charges ou des litiges.
-    expect(JSON.stringify(table)).not.toMatch(/PAYMENT_INTENT|STRIPE_LIST_CHARGES|STRIPE_SEARCH_CHARGES|DISPUTES|SEARCH_CONSOLE|LIST_ACCOUNT_SUMMARIES/);
+    expect(JSON.stringify(table)).not.toMatch(/PAYMENT_INTENT|STRIPE_LIST_CHARGES|STRIPE_SEARCH_CHARGES|DISPUTES|LIST_ACCOUNT_SUMMARIES/);
+    // La Search Console arrive en W7 (le rapport des positions) : sa seule requête d'analyse, rien d'autre.
+    expect(JSON.stringify(table).match(/GOOGLE_SEARCH_CONSOLE_[A-Z_]*/g)).toEqual(["GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY"]);
     // Aucune date calculée : des périodes relatives écrites par MEGGA.
     expect(JSON.stringify(table)).not.toMatch(/horloge|\d{4}-\d{2}-\d{2}/);
   });

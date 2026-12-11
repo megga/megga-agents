@@ -286,6 +286,36 @@
           "constantes": { "first": 25, "include_transitions": false }
         }
       }
+    },
+    "referencement__positions": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "site": { "type": "string" }, "debut": { "type": "string" }, "fin": { "type": "string" } },
+        "required": ["site", "debut", "fin"]
+      },
+      "applications": {
+        "google_search_console": {
+          "outil": "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY",
+          "version": "20261116_00",
+          "champs": { "site": "site_url", "debut": "start_date", "fin": "end_date" },
+          "constantes": { "dimensions.0": "query", "row_limit": 25 },
+          "proprietes_search_console": ["site_url"]
+        }
+      }
+    },
+    "formulaires_enquetes__reponses": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "formulaire": { "type": "string" } }, "required": ["formulaire"] },
+      "applications": {
+        "typeform": {
+          "outil": "TYPEFORM_GET_FORM_RESPONSES",
+          "version": "20261201_00",
+          "champs": { "formulaire": "form_id" },
+          "constantes": { "page_size": 25, "response_type.0": "completed" },
+          "formulaires_typeform": ["form_id"]
+        }
+      }
     }
   }
 }

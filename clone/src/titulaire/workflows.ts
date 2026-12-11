@@ -60,9 +60,9 @@
 // workflow si le créneau est pris). Un mail qui porte des pièces jointes (« pieces », W4) est toujours proposé : leurs numéros
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
-import { CHAMP_APPLICATION, gesteDe, type Geste, IDENTITES, LITIGE, NUMERO_PREFIXE, UUID, uuidAvecTirets } from "../../commun/gestes";
+import { CHAMP_APPLICATION, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
 import {
-  adressesControlees, ARG_AGENDA, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
+  adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
@@ -79,7 +79,7 @@ import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { COUPE, estTiers, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 
@@ -111,10 +111,10 @@ const SORTIES_CLOSES = new Set(["annule", "echec", "incertain"]);
 /**
  * Le résultat d'une étape : sa valeur ; `t`, elle porte un contenu écrit par d'autres ; `boite`, ce contenu vient d'une
  * vraie boîte (jamais gardé dans l'instance) ; `efface`, il a été retiré. `entree` (W3) : les clés d'une correspondance
- * remplies par un champ de l'entrée du titulaire lui-même, repris tel quel (« initData », jamais un gabarit), quand rien de
- * reçu n'y entre ; une lecture d'application peut alors partir sans demande. `exacts` (W6) : celles d'un champ écrit exactement
- * dans la demande (Etat.exacts), que la
- * correspondance porte un contenu reçu ou non ; un identifiant à forme fermée (« uuids », « litiges ») n'en part que s'il y est.
+ * remplies par un champ de l'entrée du titulaire lui-même, repris tel quel (« initData », jamais un gabarit), ou par un calcul
+ * fait seulement de l'horloge et de constantes (W7, calculDeMegga), quand rien de reçu n'y entre ; une lecture d'application
+ * peut alors partir sans demande. `exacts` (W6) : celles d'un champ écrit exactement dans la demande (Etat.exacts), que la
+ * correspondance porte un contenu reçu ou non ; un identifiant à forme fermée (FORMES_FERMEES) n'en part que s'il y est.
  */
 type Resultat = { v: unknown; t?: true; boite?: true; efface?: true; entree?: string[]; exacts?: string[] };
 
@@ -145,7 +145,7 @@ interface Etat {
   tapes?: string[];
   /**
    * Parmi eux, ceux que la demande porte exactement (W6, tapeExact) : seuls eux remplissent un identifiant à forme fermée
-   * (« uuids », « litiges », pont) ; absent, aucun.
+   * (FORMES_FERMEES, pont) ; absent, aucun.
    */
   exacts?: string[];
   /**
@@ -983,6 +983,9 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
     } else {
       const { x, r } = deLEtape(s.step, s.path);
       v[cle] = r?.t ? await adresse(x, formatExtrait(g, s.step, s.path) === "email", r) : x;
+      // Le résultat d'un calcul fait seulement de l'horloge et de constantes (W7, calculDeMegga) : une valeur de MEGGA, qui
+      // compte comme un champ tapé par le titulaire pour une lecture d'application sans demande (simple, lectureSure).
+      if (etat.parLeTitulaire && !r?.t && calculDeMegga(g, s.step)) duTitulaire.push(cle);
     }
   }
   return { v, ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}), ...(!t && duTitulaire.length ? { entree: duTitulaire } : {}), ...(exacts.length ? { exacts } : {}) };
@@ -1037,8 +1040,9 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const apresLu = etat.lu || (!!g && !!precedent.t);
   // Une lecture d'application sans demande (W3, choix de Julien du 08.12.2026) : un geste « lire », que le sas garde aussi
   // « lire » (genreTiers, plancher compris), dans un workflow lancé par le titulaire lui-même (pas une routine, pas après un
-  // contenu lu, pas un agent), chaque champ parti tiré tel quel de son entrée ; les constantes de la table et les identités
-  // du compte connecté sont écrites par MEGGA ou lues par l'interprète. Sinon, la règle commune : proposée. Le filtre des
+  // contenu lu, pas un agent), chaque champ parti tiré tel quel de son entrée ou d'un calcul fait seulement de l'horloge et de
+  // constantes (W7, correspondre) ; les constantes de la table et les identités du compte connecté sont écrites par MEGGA ou
+  // lues par l'interprète. Sinon, la règle commune : proposée. Le filtre des
   // données sensibles s'applique avant, toujours (executerOutil).
   // Les chemins des valeurs de son entrée (`lectureSure`) : une donnée personnelle qu'il a écrite lui-même y part aussi sans
   // demande (choix de Julien du 08.12.2026, option 1) ; toute autre reste proposée.
@@ -1047,9 +1051,12 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k))
       ? (appel.chemins ?? [])
       : undefined;
+  // Le lien d'une propriété Search Console (W7, pont) : donné par le titulaire pour ce seul appel, une lecture sûre d'un
+  // workflow qu'il a lancé lui-même (ni une routine, ni un agent), avant toute lecture.
+  const liensDonnes = appel.liensDonnes && lectureSure && !etat.lu ? appel.liensDonnes : undefined;
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
-    avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure,
+    avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1115,6 +1122,11 @@ type Appel = {
   envoyes?: string[];
   /** Leurs chemins dans les arguments de l'outil (W3) : ce que le filtre du sas met de côté pour une lecture sans demande. */
   chemins?: string[];
+  /**
+   * Les chemins d'une propriété Search Console (W7, « proprietes_search_console ») : sa forme et sa présence exacte dans la
+   * demande contrôlées ici ; le lien qu'elle porte compte comme donné par le titulaire (moteur.ts, executerOutil).
+   */
+  liensDonnes?: string[];
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
@@ -1147,15 +1159,17 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   for (const { id: serveur } of m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le")) {
     if (droits && !servicePermis(serveur, droits.applications)) continue;
     const application = Object.keys(geste.applications).find((a) => servicePermis(serveur, [a]));
-    if (application && utilisable(m, `t_${serveur}__${geste.applications[application].outil}`)) candidates.push({ serveur, application });
+    if (application && utilisable(m, nomTiers(serveur, geste.applications[application].outil))) candidates.push({ serveur, application });
   }
   if (!candidates.length) throw new Echec("aucune application connectée pour ce geste", "pont_aucune");
   const retenue = choisie !== undefined ? candidates.find((c) => c.application === choisie) : candidates.length === 1 ? candidates[0] : undefined;
   if (!retenue) throw new Echec(choisie !== undefined ? "application demandée non connectée" : "plusieurs applications, préciser laquelle", choisie !== undefined ? "pont_non_connectee" : "pont_plusieurs");
   const c = geste.applications[retenue.application];
-  const nom = `t_${retenue.serveur}__${c.outil}`;
+  const nom = nomTiers(retenue.serveur, c.outil);
   const [def] = outilTiers(m, nom);
-  if (!def) throw new Echec("outil de l'application absent", "pont_outil_absent");
+  // L'outil gardé sous ce nom doit être celui de la table, au signe près (W7) : un autre outil au même nom pour le modèle
+  // (des signes remplacés, une empreinte partagée) ne passe jamais pour lui.
+  if (!def || gardeDe(m, nom)?.nom !== c.outil) throw new Echec("outil de l'application absent", "pont_outil_absent");
   // Le genre du sas, jamais celui de la table : un agent qui ne fait que lire n'appelle pas un outil qui écrit.
   if (droits?.lecture && def.genre !== "lire") throw new Echec("écriture hors des droits de l'agent", "droits");
   // Un geste qui reçoit des valeurs lues (W3) n'appelle jamais un outil que le sas dit « lire » : une lecture part sans
@@ -1180,6 +1194,7 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   };
   const envoyes: string[] = [];
   const chemins: string[] = [];
+  const liensDonnes: string[] = [];
   for (const [de, vers] of Object.entries(c.champs)) {
     if (!Object.hasOwn(entree, de) || entree[de] === undefined) continue;
     envoyes.push(de);
@@ -1199,18 +1214,17 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
       if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = pre + n;
     }
-    // Un identifiant à forme fermée (« uuids », « litiges », W6) : seulement une valeur que le titulaire a écrite exactement
-    // dans sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance (correspondre) ; une valeur que le
-    // modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape.
-    if ((c.uuids?.includes(vers) || c.litiges?.includes(vers)) && !precedent.exacts?.includes(de)) throw new Echec("entrée du geste invalide", "pont_entree");
-    // Un identifiant de forme UUID (« uuids », W6) : avec ses tirets ou ses 32 chiffres hexadécimaux, posé avec ses tirets ;
-    // sinon l'étape échoue.
-    if (c.uuids?.includes(vers)) {
-      if (typeof v !== "string" || !UUID.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
-      v = uuidAvecTirets(v);
+    // Un identifiant à forme fermée (FORMES_FERMEES : « uuids », « litiges » en W6 ; un fichier Google, un formulaire Typeform,
+    // une page Facebook, une propriété Search Console en W7) : seulement une valeur que le titulaire a écrite exactement dans
+    // sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance (correspondre), et de sa forme ; une
+    // valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape. Un UUID est posé avec ses tirets ;
+    // les autres, tels quels (une page Facebook reste une chaîne de chiffres).
+    const f = formeDe(c, vers);
+    if (f) {
+      if (!precedent.exacts?.includes(de) || typeof v !== "string" || !FORMES_FERMEES[f].test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
+      if (f === "uuids") v = uuidAvecTirets(v);
+      if (f === "proprietes_search_console") liensDonnes.push(vers);
     }
-    // L'identifiant d'un litige (« litiges », W6) : de la forme LITIGE, sinon l'étape échoue.
-    if (c.litiges?.includes(vers) && (typeof v !== "string" || !LITIGE.test(v))) throw new Echec("entrée du geste invalide", "pont_entree");
     poser(vers, v);
     chemins.push(vers);
   }
@@ -1222,7 +1236,7 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   args = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
-    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins,
+    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -1236,9 +1250,10 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
  */
 async function lireIdentite(m: Magasin, id: string, x: { chemin: string; nom: string; serveur: string }, etat: Etat): Promise<string> {
   const ident = IDENTITES[x.nom];
-  const nom = `t_${x.serveur}__${ident.outil}`;
+  const nom = nomTiers(x.serveur, ident.outil);
   const [def] = outilTiers(m, nom);
-  if (!def || def.genre !== "lire" || !utilisable(m, nom)) throw new Echec("identité du compte illisible", "identite");
+  // De même, l'outil gardé sous ce nom doit être la lecture nommée par la table, au signe près (W7, pont).
+  if (!def || def.genre !== "lire" || !utilisable(m, nom) || gardeDe(m, nom)?.nom !== ident.outil) throw new Echec("identité du compte illisible", "identite");
   const vus = depuisEtat(etat.vus);
   const r = await executerOutil(m, { type: "outil", id: crypto.randomUUID(), nom, entree: {} }, [def], "mission", id, [], etat.lu, !!etat.luTiers, undefined, () => stoppe(m, id, etat), vus);
   if (vus.size) etat.vus = versEtat(vus);
@@ -1765,12 +1780,23 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
 export function tapeExact(v: unknown, demande: string): boolean {
   if (typeof v !== "string" || !v) return false;
   const mot = /[\p{L}\p{N}_-]/u;
+  // Une propriété Search Console (W7) : elle compte comme un lien donné par le titulaire (moteur.ts, liensDonnes). Elle doit
+  // être l'adresse entière qu'il a écrite, jamais son début (« https://exemple.ch/fr » dans « https://exemple.ch/fr/blog/ ») ni
+  // un domaine plus court (« sc-domain:shop.exemple » dans « sc-domain:shop.exemple.ch ») : aucun signe d'adresse de chaque
+  // côté. Seul un point ou une virgule de fin de phrase la suit, devant un blanc ou à la fin du texte.
+  const propriete = PROPRIETE_SEARCH_CONSOLE.test(v);
+  const adresse = /[\p{L}\p{N}._~/:%-]/u;
   for (let i = demande.indexOf(v); i !== -1; i = demande.indexOf(v, i + 1)) {
     // Le signe entier de chaque côté (une lettre hors du plan de base en prend deux).
     const avant = [...demande.slice(Math.max(0, i - 2), i)].at(-1) ?? "";
     const c = demande.codePointAt(i + v.length);
     const apres = c === undefined ? "" : String.fromCodePoint(c);
-    if (!mot.test(avant) && !mot.test(apres)) return true;
+    if (mot.test(avant) || mot.test(apres)) continue;
+    if (propriete) {
+      const finDePhrase = (apres === "." || apres === ",") && /^(?:\s|$)/u.test(demande.slice(i + v.length + 1, i + v.length + 2));
+      if (adresse.test(avant) || (adresse.test(apres) && !finDePhrase)) continue;
+    }
+    return true;
   }
   return false;
 }
