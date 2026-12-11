@@ -124,7 +124,8 @@ function Fiche({ agent, depart, fermer }: { agent: AgentVu; depart: { bw: number
   const nomCouleur = COULEURS.find(([, c]) => c === couleur)?.[0] ?? COULEURS[0][0];
   const mascotte = agent.image && "mascotte" in agent.image ? agent.image.mascotte : null;
   const importee = !!agent.image && "importee" in agent.image;
-  const sous = agent.premier ? TC.votreClone : specialiteDe(agent);
+  // Lu seulement quand la fiche écrit son propre nom, donc jamais pour le clone (sa pastille le dit déjà).
+  const sous = specialiteDe(agent);
 
   return (
     <div className="ag-zone" style={{ "--bw": `${depart.bw}px`, "--bh": `${depart.bh}px`, "--by": `${depart.by}px` } as React.CSSProperties}>

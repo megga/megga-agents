@@ -217,8 +217,17 @@ export function Coquille({
             <SessionExpiree />
             <main className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>
               <AvisHorsLigne />
-              <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
-              <FicheAgent />
+              {/*
+                L'écran et la fiche dans le même cadre, posé SOUS le bandeau. La fiche est placée en absolu et son
+                origine verticale est mesurée une fois, à l'ouverture : si le bandeau paraît ou s'efface pendant ce
+                temps, tout ce qui est en dessous descend ou remonte de sa hauteur. Dans ce cadre, l'en-tête et la fiche
+                bougent ensemble, donc la mesure reste juste. (Sans lui, la pastille descendait seule et se posait au
+                milieu de la fiche, la bande que celle-ci réserve en haut restant vide.)
+              */}
+              <div data-zone-ecran className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
+                <FicheAgent />
+              </div>
             </main>
             <OuReglages.Provider value="case">{reglages}</OuReglages.Provider>
             <nav aria-label={TC.navigation} className="hidden h-[68px] flex-none bg-c-barre px-1 pb-[env(safe-area-inset-bottom)] @max-[700px]:flex">

@@ -122,6 +122,10 @@ export const Saisie = forwardRef<
  * Le haut de la conversation (la toile, .tete-conv) : le clone dans sa pastille, au milieu, sur l'axe de la saisie ; sur un
  * téléphone, le retour vers la liste à gauche.
  *
+ * Le `gap-2` est le `gap:8px` de la toile. Il ne sépare rien aujourd'hui, ni là ni ici : les deux autres enfants sont
+ * hors du flux (le retour vers la liste est en absolu, le titre est `sr-only`). Il est gardé pour le jour où un second
+ * élément viendrait dans le flux, pas parce qu'il fait quelque chose.
+ *
  * La toile pose `z-index:7; pointer-events:none` sur l'en-tête et `pointer-events:auto` sur ses enfants, pour que la
  * pastille flotte au-dessus de la fiche (z-index 6) dans la bande que celle-ci réserve en haut (`calc(--bh + 12px)`), et
  * que le reste de l'en-tête laisse passer les clics. Là, la fiche est toujours celle de la conversation, donc la règle est
@@ -154,7 +158,8 @@ export function EnTeteConversation() {
         onClick={(e) => {
           if (fiche?.id === PREMIER) return fermerFiche(fiche.n);
           const b = e.currentTarget.getBoundingClientRect();
-          const z = e.currentTarget.closest("main")?.getBoundingClientRect();
+          // Le cadre où la fiche est placée (coquille) : le même repère pour la mesure et pour le placement.
+          const z = (e.currentTarget.closest("[data-zone-ecran]") ?? e.currentTarget.closest("main"))?.getBoundingClientRect();
           ouvrirFiche(PREMIER, { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) });
         }}
         className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"

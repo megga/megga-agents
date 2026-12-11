@@ -1,0 +1,98 @@
+import { expect, test } from "@playwright/test";
+import { passerPremiersPas } from "./premiers-pas";
+
+// L'ancrage de la fiche du clone (toile, Main : .tete-conv au-dessus de .fiche-zone).
+//
+// La fiche est placée en absolu et son origine verticale, `--by`, est mesurée une seule fois, au clic sur la pastille.
+// Au-dessus d'elle, le bandeau « Hors ligne » paraît et s'efface au gré du réseau, et pousse de sa hauteur tout ce qui
+// suit. Si l'en-tête et la fiche ne vivent pas dans le même cadre, la pastille descend seule : elle se pose au milieu
+// de la fiche, et la bande que celle-ci réserve en haut reste vide. On ne le voyait pas tant que la fiche recouvrait
+// la pastille ; depuis que la pastille passe au-dessus (z-index 7, comme la toile), cela se verrait.
+//
+// L'essai ouvre la fiche, coupe le réseau, et vérifie que les deux ont bougé du même nombre de pixels.
+
+test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+
+const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
+const FAUX = "http://127.0.0.1:8788";
+const COURRIEL = `verif-ancrage-${Date.now()}@exemple.fr`;
+const MOT_DE_PASSE = "un-mot-de-passe-de-verification-ancrage";
+
+async function codeRecu(): Promise<string> {
+  for (let i = 0; i < 40; i++) {
+    const r = await fetch(`${FAUX}/courriel/dernier?a=${encodeURIComponent(COURRIEL)}`);
+    const { texte } = (await r.json()) as { texte: string | null };
+    const code = texte?.match(/\d{6}/)?.[0];
+    if (code) return code;
+    await new Promise((f) => setTimeout(f, 250));
+  }
+  throw new Error("aucun code reçu");
+}
+
+test("la pastille reste dans la bande de la fiche quand le bandeau paraît", async ({ page, context }) => {
+  test.setTimeout(8 * 60_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  await page.goto(`${APP}/clone/inscription`);
+  await page.getByLabel("E-mail").fill(COURRIEL);
+  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
+  await page.getByRole("button", { name: /Pays/ }).click();
+  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Passer" }).click();
+  await passerPremiersPas(page, APP, "Je suis graphiste.");
+  await expect(page).toHaveURL(`${APP}/clone`);
+
+  const pastille = page.locator("header button[aria-expanded]");
+  await pastille.click();
+  await page.waitForTimeout(900);
+
+  const mesurer = () =>
+    page.evaluate(() => {
+      const p = document.querySelector("header button[aria-expanded]") as HTMLElement;
+      const f = document.querySelector(".ag-fiche") as HTMLElement;
+      const b = p.getBoundingClientRect();
+      const r = f.getBoundingClientRect();
+      const dessus = document.elementsFromPoint(Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2));
+      const zone = document.querySelector("[data-zone-ecran]") as HTMLElement | null;
+      const principal = document.querySelector("main") as HTMLElement;
+      const premier = principal.firstElementChild as HTMLElement;
+      return {
+        pastilleHaut: Math.round(b.y),
+        ficheHaut: Math.round(r.y),
+        ecart: Math.round(b.y - r.y),
+        bandeReservee: Math.round(parseFloat(getComputedStyle(f).paddingTop)),
+        auDessus: dessus[0]?.tagName + "." + String(dessus[0]?.className).split(" ")[0],
+        // Le bandeau est-il vraiment là, et de quelle hauteur ?
+        premierDeMain: premier.tagName + "." + String(premier.className).split(" ")[0],
+        hauteurPremier: Math.round(premier.getBoundingClientRect().height),
+        zoneHaut: zone ? Math.round(zone.getBoundingClientRect().y) : null,
+      };
+    });
+
+  const avant = await mesurer();
+  // Le bandeau « Hors ligne » paraît au-dessus de l'écran et pousse tout ce qui suit.
+  await context.setOffline(true);
+  await expect(page.getByRole("status").filter({ hasText: /ligne/i }).first()).toBeVisible({ timeout: 5000 });
+  await page.waitForTimeout(400);
+  const apres = await mesurer();
+  await context.setOffline(false);
+
+  // Le bandeau a bien paru et pousse ce qui suit : sans cela l'essai ne prouverait rien.
+  expect(apres.hauteurPremier).toBeGreaterThan(30);
+  expect(apres.pastilleHaut - avant.pastilleHaut).toBeGreaterThan(30);
+
+  // La pastille est au-dessus de la fiche, dans les deux cas.
+  expect(avant.auDessus).not.toContain("ag-fiche");
+  expect(apres.auDessus).not.toContain("ag-fiche");
+  // Et elle reste dans la bande que la fiche réserve : la fiche a suivi le même décalage.
+  expect(apres.ecart).toBe(avant.ecart);
+  expect(apres.ecart).toBeGreaterThanOrEqual(0);
+  expect(apres.ecart).toBeLessThan(apres.bandeReservee);
+});
