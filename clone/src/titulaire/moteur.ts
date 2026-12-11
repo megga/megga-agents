@@ -778,6 +778,7 @@ export async function executerOutil(
   lectureSure?: readonly string[],
   liensDonnes?: readonly string[],
   filtrer?: (contenu: string, brut: string | undefined) => string,
+  coupe?: string,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -974,10 +975,12 @@ export async function executerOutil(
     // Arrêtée pendant le filtre ou les règles : la lecture ne part pas (ses arguments sortiraient).
     if (stop?.()) return arreteIci(a.nom);
     let contenu: string;
-    // Le texte reçu, avant son nettoyage (W9) : seulement pour la réécriture de l'interprète.
+    // Le texte reçu, avant son nettoyage (W9) : seulement pour la réécriture de l'interprète. La coupe fermée de la réponse
+    // (W10, `coupe`), posée par l'interprète d'un workflow d'après la table des gestes : seulement pour cette lecture faite
+    // seule ; une lecture proposée part après le « oui » sans elle.
     let brut: string | undefined;
     try {
-      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined);
+      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupe);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
     } catch (x) {

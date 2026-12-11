@@ -64,6 +64,7 @@ import {
   CHAMP_APPLICATION, clesRefuseesDe, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
   garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets,
 } from "../../commun/gestes";
+import type { CoupeReponse } from "../../commun/coupes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
@@ -1181,7 +1182,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut),
+    reecrireReponse(m, appel, debut), appel.coupeReponse,
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1267,6 +1268,11 @@ type Appel = {
   clesRefusees?: readonly string[];
   /** Le lien que la réponse doit porter à sa racine (LIENS_EXIGES, W9), ses valeurs celles qui partent. */
   lienExige?: { cle: string; morceaux: readonly MorceauLien[] };
+  /**
+   * La coupe fermée de la réponse (W10, COUPES_REPONSE) que nomme la correspondance retenue : demandée au relais avec l'appel,
+   * jamais choisie par un modèle.
+   */
+  coupeReponse?: CoupeReponse;
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1424,6 +1430,8 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     ...(coupe ? { coupe } : {}),
     ...(clesRefusees ? { clesRefusees } : {}),
     ...(lien && morceaux ? { lienExige: { cle: lien.cle, morceaux } } : {}),
+    // La coupe de la réponse (W10) : celle de la table, pour cette application et cet outil (contrôlée au chargement).
+    ...(c.coupe ? { coupeReponse: c.coupe } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };

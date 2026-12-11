@@ -1602,10 +1602,12 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
     expect((await entreeProposee(titulaire, p.id as number)).body).toBe("Merci @lea pour le retour");
   });
 
-  it("le lien exigé du ticket : écrit dans le code pour ce seul geste, relu au chargement", () => {
+  it("le lien exigé du ticket : écrit dans le code pour ce geste, relu au chargement", () => {
     const L = LIENS_EXIGES.developpement__lire_ticket;
     expect(LIENS_EXIGES).toEqual({
       developpement__lire_ticket: { application: "github", outil: "GITHUB_GET_AN_ISSUE", cle: "html_url", gabarit: "https://github.com/{owner}/{repo}/issues/{issue_number}", sansCasse: ["owner", "repo"] },
+      // W10 : la demande de fusion lue (workflows-w10.test.ts).
+      developpement__lire_pr: { application: "github", outil: "GITHUB_GET_A_PULL_REQUEST", cle: "html_url", gabarit: "https://github.com/{owner}/{repo}/pull/{pull_number}", sansCasse: ["owner", "repo"] },
     });
     expect(Object.isFrozen(LIENS_EXIGES) && Object.isFrozen(L) && Object.isFrozen(L.sansCasse)).toBe(true);
     expect(lienExigeDe("developpement__lire_ticket", "github", "GITHUB_GET_AN_ISSUE")).toBe(L);
