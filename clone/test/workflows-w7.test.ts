@@ -817,15 +817,15 @@ describe("le rapport des positions", () => {
     );
     expect(parUnAgent).toEqual({ refus: "titulaire" });
     // Une copie sans la marque, lancée comme une routine, la propriété donnée comme exacte : l'entrée d'une routine compte comme
-    // un contenu reçu, et un contenu reçu ne remplit jamais un identifiant ; l'étape échoue avant le sas.
+    // un contenu reçu, et un contenu reçu ne remplit jamais un identifiant : refusée au lancement (relecture de W8), avant le sas.
     const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
     g.id = `${g.metadata.specialiste}.positions-routine-w7`;
     delete g.metadata.parLeTitulaire;
     const r = (await avec(g, (id) =>
       dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, { site: SITE, sujet: "Positions" }, { parLeTitulaire: false, tapes: ["site"], exacts: ["site"] })),
     )) as Json;
-    expect((await etat(titulaire, r.id)).etat).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_contenu_recu")).toBe(1);
+    expect(r).toEqual({ refus: "entree" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
@@ -845,33 +845,27 @@ describe("le rapport des positions", () => {
     expect(tape(FORMULAIRE, `Le formulaire ${FORMULAIRE}.suite`)).toBe(true);
   });
 
-  it("une propriété de domaine passe aussi ; une propriété mal formée fait échouer le workflow avant toute lecture", async () => {
+  it("une propriété de domaine passe aussi ; une propriété mal formée est refusée au lancement, avant toute lecture", async () => {
     const { titulaire } = await titulaireAvec("w7-positions-forme@exemple.fr", "google_search_console");
     await lancer(titulaire, POSITIONS, { site: "sc-domain:boulangerie.example", sujet: "Positions" });
     expect((await executions()).map((x) => x.args.site_url)).toEqual(["sc-domain:boulangerie.example"]);
     await viderJournaux();
     const formes = ["boulangerie.example", "https://boulangerie.example", "https://WWW.boulangerie.example/", "https://boulangerie.example/?q=1", "sc-domain:Boulangerie.example", "ftp://boulangerie.example/"];
-    for (const site of formes) {
-      const r = await lancer(titulaire, POSITIONS, { site, sujet: "Positions" });
-      expect((await etat(titulaire, r.id)).etat, site).toBe("echec");
-      expect(await propositions(titulaire, r.id), site).toEqual([]);
-    }
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(formes.length);
+    for (const site of formes) expect(await lancer(titulaire, POSITIONS, { site, sujet: "Positions" }), site).toEqual({ refus: "entree" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toHaveLength(1);
     expect(await executions()).toEqual([]);
   });
 
-  it("une propriété que la demande ne porte pas exactement : le workflow échoue ; écrite telle quelle, la lecture part", async () => {
+  it("une propriété que la demande ne porte pas exactement : refusée au lancement ; écrite telle quelle, la lecture part", async () => {
     const { titulaire } = await titulaireAvec("w7-positions-tape@exemple.fr", "google_search_console");
     await parLeClone(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, "Fais-moi le rapport des positions de mon site.");
-    expect((await derniere(titulaire)).etat).toBe("echec");
     await parLeClone(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, "Fais-moi le rapport des positions de https://www.boulangerie.example");
-    expect((await derniere(titulaire)).etat).toBe("echec");
     // Tapée mais pas exacte (un appel direct sans les champs exacts) : de même.
-    const direct = (await dans(titulaire, async (m) =>
+    const direct = await dans(titulaire, async (m) =>
       workflows.lancer(m as unknown as VraiMagasin, POSITIONS, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, tapes: ["site", "sujet"] }),
-    )) as Json;
-    expect((await etat(titulaire, direct.id)).etat).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(3);
+    );
+    expect(direct).toEqual({ refus: "entree" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
     await parLeClone(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, `Fais-moi le rapport des positions de ${SITE} sur le dernier mois.`);
     expect((await derniere(titulaire)).etat).toBe("en_pause");
@@ -890,18 +884,13 @@ describe("la synthèse d'une enquête", () => {
     await resultatAuTitulaire(jeton, titulaire, "w7-enquete@exemple.fr", r.id);
   });
 
-  it("un formulaire mal formé, ou que la demande ne porte pas exactement : le workflow échoue, rien n'est lu", async () => {
+  it("un formulaire mal formé, ou que la demande ne porte pas exactement : refusé au lancement, rien n'est lu", async () => {
     const { titulaire } = await titulaireAvec("w7-enquete-forme@exemple.fr", "typeform");
-    const formes = ["abc", "a".repeat(17), "abc-1234", "../forms", "abc 1234"];
-    for (const formulaire of formes) {
-      const r = await lancer(titulaire, ENQUETE, { formulaire, sujet: "Enquête" });
-      expect((await etat(titulaire, r.id)).etat, formulaire).toBe("echec");
-    }
+    for (const formulaire of ["abc", "a".repeat(17), "abc-1234", "../forms", "abc 1234"])
+      expect(await lancer(titulaire, ENQUETE, { formulaire, sujet: "Enquête" }), formulaire).toEqual({ refus: "entree" });
     await parLeClone(titulaire, ENQUETE, { formulaire: FORMULAIRE, sujet: "Enquête" }, "Fais la synthèse de mon enquête de satisfaction.");
-    expect((await derniere(titulaire)).etat).toBe("echec");
     await parLeClone(titulaire, ENQUETE, { formulaire: FORMULAIRE, sujet: "Enquête" }, `Fais la synthèse de mon enquête ${FORMULAIRE.toLowerCase()}.`);
-    expect((await derniere(titulaire)).etat).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(formes.length + 2);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await executions()).toEqual([]);
     await parLeClone(titulaire, ENQUETE, { formulaire: FORMULAIRE, sujet: "Enquête" }, `Fais la synthèse de mon enquête ${FORMULAIRE}.`);
     expect((await derniere(titulaire)).etat).toBe("en_pause");

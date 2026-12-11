@@ -63,7 +63,7 @@
 import { CHAMP_APPLICATION, FORMES_FERMEES, formeDe, gesteDe, type Geste, IDENTITES, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, uuidAvecTirets } from "../../commun/gestes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
-  type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
@@ -262,6 +262,10 @@ export async function lancer(
   if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
   // Un workflow que le titulaire seul lance (W6) : jamais sans lui, jamais par un agent spécialisé, même hors du lanceur.
   if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
+  // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
+  // non après une rédaction ou un mail déjà proposé (relecture de W8).
+  const exacts = o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? o.exacts.filter((k) => o.tapes!.includes(k)) : [];
+  if (!identifiantsValides(g, e, exacts)) return { refus: "entree" };
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
   // Un graphe qui écrit au titulaire lui-même (« titulaire: courriel ») : sans adresse à son compte, il échouerait en route,
@@ -275,7 +279,7 @@ export async function lancer(
   const etat: Etat = {
     version: g.metadata.version, workflow: id, rang: 0, entree: e, resultats: vide(), choix: vide(), lu: !o.parLeTitulaire, parLeTitulaire: o.parLeTitulaire,
     ...(o.parLeTitulaire && o.tapes?.length ? { tapes: o.tapes } : {}),
-    ...(o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? { exacts: o.exacts.filter((k) => o.tapes!.includes(k)) } : {}),
+    ...(exacts.length ? { exacts } : {}),
     ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
   };
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
@@ -301,6 +305,49 @@ export async function lancer(
   let raison: string | undefined;
   const issue = await mener(m, run, () => avancer(m, run, g, etat), (t) => (raison = t));
   return { id: run, etat: issue, ...(raison !== undefined ? { raison } : {}) };
+}
+
+/**
+ * Les identifiants de l'entrée, contrôlés au lancement par la règle du pont (relecture de W8, choix de Julien du 11.12.2026) :
+ * chaque champ de l'entrée repris tel quel (« initData ») par la correspondance qui précède un geste, seul ou dans une branche
+ * ou une boucle, vers un chemin « entiers », « prefixes » ou une forme fermée de l'application de ce geste. Des chiffres pour
+ * un entier ; des chiffres, ou déjà préfixés, derrière un préfixe ; la forme, et une valeur que la demande porte exactement
+ * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe ; sinon toutes celles du geste, et le
+ * champ n'est refusé que si aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient.
+ */
+function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: readonly string[]): boolean {
+  const accepte = (c: Geste["applications"][string], vers: string, cle: string, v: unknown): boolean => {
+    if (c.entiers?.includes(vers) && !(typeof v === "string" && /^\d{1,15}$/.test(v))) return false;
+    const pre = c.prefixes && Object.hasOwn(c.prefixes, vers) ? c.prefixes[vers] : undefined;
+    if (pre !== undefined) {
+      const n = typeof v === "string" && v.startsWith(pre) ? v.slice(pre.length) : v;
+      if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) return false;
+    }
+    const f = formeDe(c, vers);
+    if (f && !(exacts.includes(cle) && typeof v === "string" && FORMES_FERMEES[f].test(v))) return false;
+    return true;
+  };
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const p = suite[i - 1];
+      if (!p || p.type !== "mapping") continue;
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
+        if (!geste) continue;
+        const cfg = correspondance(p);
+        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        const applications = Object.entries(geste.applications).filter(([a]) => choisie === undefined || a === choisie);
+        for (const [de, src] of Object.entries(cfg)) {
+          if (!("initData" in src) || !Object.hasOwn(e, src.path) || e[src.path] === undefined) continue;
+          const v = e[src.path];
+          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de));
+          if (visees.length && !visees.some(([, c]) => accepte(c, c.champs[de], src.path, v))) return false;
+        }
+      }
+    }
+  return true;
 }
 
 /** Un workflow en cours sans nouvelles depuis PERDU_MS (une instance redémarrée en pleine étape) : clos en échec, jamais repris. */

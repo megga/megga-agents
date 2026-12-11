@@ -124,6 +124,27 @@ function redactionW8(t) {
   return null;
 }
 
+// L'extraction de la commande d'une demande de retour (W8) : elle suit la consigne, celle dont l'id est le numéro tapé et
+// l'adresse de facturation l'adresse tapée, au signe près ; sinon « trouvee: false ». null : une autre extraction.
+function commandeRetour(t) {
+  const numero = t.match(/<number>([^<]*)<\/number>/)?.[1];
+  const courriel = t.match(/<email>([^<]*)<\/email>/)?.[1];
+  const brut = t.match(/<orders>([\s\S]*?)<\/orders>/)?.[1];
+  if (numero === undefined || courriel === undefined || brut === undefined) return null;
+  let commandes;
+  try {
+    commandes = JSON.parse(brut.slice(brut.indexOf("["), brut.lastIndexOf("]") + 1));
+  } catch {
+    return null;
+  }
+  const c = commandes.find((x) => String(x.id) === numero && x.billing?.email === courriel);
+  return JSON.stringify(
+    c
+      ? { trouvee: true, statut: c.status, date: c.date_created.slice(0, 10), total: Number(c.total), devise: c.currency, articles: c.line_items.map((l) => `${l.name} x${l.quantity}`).join(", ") }
+      : { trouvee: false, statut: "none", date: "1970-01-01", total: 0, devise: "XXX", articles: "none" },
+  );
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
@@ -409,10 +430,11 @@ function maison(corps) {
     // « EXTRAIT64: » (sous-lot W3) : la même réponse écrite en base64, qui traverse telle quelle un mail rendu en JSON.
     // « EXTRAITURI: » (sous-lot W6) : la même réponse encodée pour une adresse, sans aucune longue suite de lettres et de
     // chiffres que le relais prendrait pour un jeton (une réponse d'application traverse sa recherche de secrets).
+    const retour = commandeRetour(String(dernier.content));
     const b = String(dernier.content).match(/EXTRAIT64:([A-Za-z0-9+/=]+)/);
     const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
-    contenu = b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.";
+    contenu = retour ?? (b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.");
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
@@ -1913,9 +1935,9 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // deux appels qui se chevauchent) et `redirection` (un hôte qui renvoie ailleurs, en 302). WooCommerce lit `ecritureRefusee`
 // (une clé en lecture seule : 401 à toute écriture, la lecture passe). Close et WooCommerce lisent `echo` (un éditeur qui
 // recopie l'en-tête Authorization reçu dans son message d'erreur).
-// W8 : `extraitCommande`, ce que l'extraction rend des commandes du client (après « EXTRAITURI: », dans la note du client de la
-// commande) ; `rupturesVides`, aucun produit en rupture.
-const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false, extraitCommande: "", rupturesVides: false };
+// W8 : `numeroCommande`, le numéro montré au client de la commande 1042 (une autre valeur que son id) ; `facturation`, l'adresse
+// de facturation de ses commandes (sinon l'adresse cherchée) ; `rupturesVides`, aucun produit en rupture.
+const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false, numeroCommande: "1042", facturation: null, rupturesVides: false };
 let applis = { ...APPLIS_DEFAUT };
 function faussesApplicationsCle(url, methode, entetes) {
   const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
@@ -2081,10 +2103,13 @@ async function editeursB(url, methode, entetes, corps) {
   if (lu && p === "/wp-json/wc/v3/orders" && url.searchParams.get("search"))
     return json([
       {
-        id: 1042, number: "1042", status: "completed", date_created: "2026-12-01T10:00:00", total: "89.00", currency: "CHF", billing: { email: url.searchParams.get("search") },
-        line_items: [{ name: "Panier de Noël", quantity: 1 }], customer_note: applis.extraitCommande ? `EXTRAITURI:${applis.extraitCommande}` : "",
+        id: 1042, number: applis.numeroCommande, status: "completed", date_created: "2026-12-01T10:00:00", total: "89.00", currency: "CHF",
+        billing: { email: applis.facturation ?? url.searchParams.get("search") }, line_items: [{ name: "Panier de Noël", quantity: 1 }], customer_note: "",
       },
-      { id: 1077, number: "1077", status: "processing", date_created: "2026-12-08T16:00:00", total: "7311.00", currency: "CHF", billing: { email: url.searchParams.get("search") }, line_items: [{ name: "Four à sole", quantity: 1 }], customer_note: "" },
+      {
+        id: 1077, number: "1077", status: "processing", date_created: "2026-12-08T16:00:00", total: "7311.00", currency: "CHF",
+        billing: { email: applis.facturation ?? url.searchParams.get("search") }, line_items: [{ name: "Four à sole", quantity: 1 }], customer_note: "",
+      },
     ]);
   if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);
   if (lu && p === "/wp-json/wc/v3/reports/sales")

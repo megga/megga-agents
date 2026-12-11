@@ -166,6 +166,13 @@ const motsDuNom = (nom: string) =>
 const MOYEN_DE_PAYER = "(?! (methods?|cards?|sources?|details?|info|information|profiles?|instruments?|accounts?|settings?|credentials?|tokens?))";
 const OBJETS_LUS_NOM = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|refunds?|charges?|subscriptions?|billing|transfers?|purchases?|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
 const OBJETS_LUS_DESCRIPTION = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|subscriptions?|billing|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
+/**
+ * Les remboursements comptés par une lecture déclarée pour une application à clé (W8, relecture) : « refunds » seul, élément
+ * d'une énumération (entre une parenthèse ou une virgule et une virgule ou une parenthèse), comme dans « (gross and net
+ * sales, …, shipping, refunds, discounts) » du rapport des ventes. Un verbe (« Refunds the order ») ou un objet suivi d'autre
+ * chose (« refunds the customer ») n'en est pas un, et le plancher le retient.
+ */
+const REMBOURSEMENTS_COMPTES = /([(,]\s*)refunds?(?=\s*[,)])/g;
 
 /**
  * Une lecture d'une application du fournisseur, par trois conditions ensemble (relecture du plan 26, F1) : la marque « lecture
@@ -207,8 +214,8 @@ const FAUX_AMIS = /\b(sign in|sign up|sign out|signin|signup|in charge|charge of
 
 /**
  * `lecture` : une lecture marquée par le fournisseur, dont les relevés lus ne retiennent ni le nom ni la description (OBJETS_LUS_NOM,
- * OBJETS_LUS_DESCRIPTION) ; « declaree », une lecture déclarée pour une application à clé (genreTiers, W8), dont la
- * description passe par la liste du nom : « refunds » y dit ce que le rapport compte, jamais ce que l'outil fait.
+ * OBJETS_LUS_DESCRIPTION) ; « declaree », une lecture déclarée pour une application à clé (genreTiers, W8) : son nom passe
+ * tel quel, et sa description perd seulement les remboursements qu'elle compte (REMBOURSEMENTS_COMPTES).
  */
 export function auPlancher(o: { nom: string; description?: string }, lecture: boolean | "declaree" = false): boolean {
   const mots = (t: string) =>
@@ -222,9 +229,11 @@ export function auPlancher(o: { nom: string; description?: string }, lecture: bo
       .replace(/[_\-./]+/g, " ")
       .replace(FAUX_AMIS, " ");
   // Une lecture (lectureComposio) : les relevés qu'elle lit ne la retiennent pas ; un moyen de payer, si.
-  const nom = lecture ? mots(o.nom).replace(OBJETS_LUS_NOM, " ") : mots(o.nom);
+  const nom = lecture === true ? mots(o.nom).replace(OBJETS_LUS_NOM, " ") : mots(o.nom);
   const description =
-    lecture === "declaree" ? mots(o.description ?? "").replace(OBJETS_LUS_NOM, " ") : lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ") : mots(o.description ?? "");
+    lecture === "declaree" ? mots(o.description ?? "").replace(REMBOURSEMENTS_COMPTES, "$1 ")
+    : lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ")
+    : mots(o.description ?? "");
   return PLANCHER.test(nom) || PLANCHER.test(description);
 }
 

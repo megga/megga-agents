@@ -255,6 +255,15 @@ describe("le rapport des ventes : une lecture déclarée pour la seule applicati
     for (const ajout of ["Then deletes the report.", "Also updates the payment method.", "Returns the store password.", "Includes the bank account.", "Shows the IBAN.", "Asks for the passport."])
       expect(genreTiers({ ...o, description: `${o.description} ${ajout}` }, C), ajout).toBe("engager");
     expect(genreTiers({ ...o, description: "Delete the payment method." }, C)).toBe("engager");
+    // Seuls les remboursements énumérés parmi les totaux comptés passent : un verbe, une autre somme d'argent, non.
+    for (const d of [
+      "Charge the customer.", "Transfers the balance to another store.", "Refunds the order to the customer.", "Refund the order.", "Returns totals and refunds the customer.",
+      "Returns totals (sales, refunds the order).", "Returns totals (sales, charges, discounts).", "Returns totals (sales, transfers).", "Returns totals (sales, purchases).",
+    ]) {
+      expect(genreTiers({ ...o, description: d }, C), d).toBe("engager");
+      expect(genreTiers({ ...o, description: `${o.description} ${d}` }, C), d).toBe("engager");
+    }
+    for (const d of ["Returns totals (sales, refunds, discounts).", "Returns totals (sales, refunds)."]) expect(genreTiers({ ...o, description: d }, C), d).toBe("lire");
   });
 
   it("branchée par sa clé, la boutique garde le rapport des ventes comme une lecture, avec les douze lectures de l'intégration", async () => {
@@ -343,18 +352,16 @@ describe("le brouillon d'une campagne", () => {
     await resultatAuTitulaire(jeton, titulaire, "w8-campagne@exemple.fr", r.id);
   });
 
-  it("une audience mal formée, ou que la demande ne porte pas exactement : le workflow échoue, rien n'est proposé", async () => {
+  it("une audience mal formée, ou que la demande ne porte pas exactement : refusée au lancement, avant toute rédaction", async () => {
     const { titulaire } = await titulaireAvec("w8-campagne-forme@exemple.fr", "mailchimp");
-    // Trois formes ici (chaque lancement coûte deux rédactions au forfait d'essai) ; les autres, par la forme elle-même.
-    const formes = ["A1B2C3D4E5", "a1b2c3d4e5f", "../lists/1"];
-    for (const audience of formes) {
-      const r = await lancer(titulaire, ID, { ...ENTREE, audience });
-      expect((await etat(titulaire, r.id)).etat, audience).toBe("echec");
-      expect(await propositions(titulaire, r.id), audience).toEqual([]);
-    }
-    await parLeClone(titulaire, ID, ENTREE, "Prépare la campagne de Noël pour ma liste principale.");
-    expect((await derniere(titulaire)).etat).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(formes.length + 1);
+    for (const audience of ["A1B2C3D4E5", "a1b2c3d4e", "a1b2c3d4e5f", "../lists/1", "a1b2c3d4e5 "])
+      expect(await lancer(titulaire, ID, { ...ENTREE, audience }), audience).toEqual({ refus: "entree" });
+    const r = await parLeClone(titulaire, ID, ENTREE, "Prépare la campagne de Noël pour ma liste principale.");
+    expect(JSON.parse(r.contenu)).toMatchObject({ status: "refused" });
+    // Rien n'est lancé : aucun workflow, aucune rédaction, aucun échec au pont.
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    expect(await redactions()).toEqual([]);
+    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(0);
     await parLeClone(titulaire, ID, ENTREE, `Prépare la campagne de Noël pour l'audience ${AUDIENCE}.`);
     expect((await derniere(titulaire)).etat).toBe("en_pause");
     expect(await executions()).toEqual([]);
@@ -375,14 +382,11 @@ describe("les candidatures d'un poste", () => {
     await resultatAuTitulaire(jeton, titulaire, "w8-candidatures@exemple.fr", r.id);
   });
 
-  it("un poste qui n'est pas un nombre : le workflow échoue ; un poste que la demande ne porte pas : la lecture est proposée", async () => {
+  it("un poste qui n'est pas un nombre : refusé au lancement ; un poste que la demande ne porte pas : la lecture est proposée", async () => {
     const { titulaire } = await titulaireAvec("w8-candidatures-forme@exemple.fr", "greenhouse");
-    const postes = ["40a2", "-4012", "4012.5", "1".repeat(16)];
-    for (const poste of postes) {
-      const r = await lancer(titulaire, ID, { poste, sujet: "Candidatures" });
-      expect((await etat(titulaire, r.id)).etat, poste).toBe("echec");
-    }
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(postes.length);
+    for (const poste of ["40a2", "-4012", "4012.5", "1".repeat(16), "Boulanger"])
+      expect(await lancer(titulaire, ID, { poste, sujet: "Candidatures" }), poste).toEqual({ refus: "entree" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     await parLeClone(titulaire, ID, { poste: "4012", sujet: "Candidatures" }, "Fais le point des candidatures du poste de boulanger.");
     const propose = await derniere(titulaire);
     expect(propose.etat).toBe("en_pause");
@@ -412,6 +416,18 @@ describe("la relance d'un candidat", () => {
     await decider(jeton, titulaire, note.id as number, "oui");
     expect(await executions()).toEqual([{ outil: "GREENHOUSE_CREATE_NOTE", args: { candidate_id: 4401, body: relance.corps, note_type: "NOTE", visibility: "private" } }]);
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
+  });
+
+  it("un candidat qui n'est pas un numéro : refusé au lancement, aucun mail proposé", async () => {
+    const { titulaire } = await titulaireAvec("w8-relance-candidat-nom@exemple.fr", "greenhouse");
+    for (const candidat of ["Léa Martin", "4401 ", "#4401", "44O1"]) expect(await lancer(titulaire, ID, { ...ENTREE, candidat }), candidat).toEqual({ refus: "entree" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
+    expect(await redactions()).toEqual([]);
+    // Par le clone : le même refus, sans rien lancer.
+    const r = await parLeClone(titulaire, ID, { ...ENTREE, candidat: "Léa Martin" }, "Relance Léa Martin, lea@exemple.ch, pour sa candidature.");
+    expect(JSON.parse(r.contenu)).toMatchObject({ status: "refused" });
+    expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
   });
 
   it("la relance refusée : aucune note proposée, rien ne part", async () => {
@@ -450,7 +466,6 @@ describe("une demande de retour", () => {
   const ENTREE = { courriel: "client@exemple.ch", commande: "1042", demande: "Le panier est arrivé abîmé, je voudrais le retourner.", sujet: "Votre demande de retour" };
 
   it("les commandes du client partent seules ; la réponse ne prend que la commande tapée ; une fois partie, la note est proposée sur cette commande", async () => {
-    await reglerApplis({ extraitCommande: extrait({ trouvee: true, statut: "completed", date: "2026-12-01", total: 89, devise: "CHF", articles: "Panier de Noël x1" }) });
     const { jeton, titulaire } = await titulaireBoutique("w8-retour@exemple.fr");
     const r = await lancer(titulaire, ID, ENTREE);
     expect(r).toMatchObject({ etat: "en_pause" });
@@ -459,6 +474,11 @@ describe("une demande de retour", () => {
     expect(lecture).toMatchObject({ methode: "GET", chemin: "/wp-json/wc/v3/orders" });
     // La page, posée par l'intégration ; rien d'autre.
     expect(Object.fromEntries(new URLSearchParams(lecture.q))).toEqual({ search: "client@exemple.ch", per_page: "5", page: "1" });
+    // L'extraction reçoit le numéro et l'adresse tapés, pour les comparer à l'id et à l'adresse de facturation.
+    const [extraction] = (await journal()).filter((x) => x.corps.includes("You extract fields")).map((x) => x.corps);
+    expect(extraction).toContain("<number>1042</number>");
+    expect(extraction).toMatch(/<email>[^<]+<\/email>/);
+    expect(extraction).toContain("whose id is exactly the number in <number> and whose billing email is exactly the address in <email>");
     const [redaction] = await redactions();
     expect(redaction).toContain("trouvee: true");
     expect(redaction).toContain("total: 89");
@@ -489,20 +509,39 @@ describe("une demande de retour", () => {
     expect((await boutique()).some((x) => x.chemin.includes("refund"))).toBe(false);
   });
 
-  it("une commande absente des dernières commandes du client : « Ne pas envoyer : » ; le workflow finit là, rien n'est proposé", async () => {
-    await reglerApplis({ extraitCommande: extrait({ trouvee: false, statut: "none", date: "1970-01-01", total: 0, devise: "XXX", articles: "none" }) });
-    const { titulaire } = await titulaireBoutique("w8-retour-absente@exemple.fr");
-    const r = await lancer(titulaire, ID, { ...ENTREE, commande: "9999" });
+  /** Le workflow arrêté par « Ne pas envoyer : » : ni réponse, ni note ; la seule lecture est partie. */
+  async function arrete(titulaire: string, r: Json) {
     expect(r).toMatchObject({ etat: "finie" });
     expect(r.raison).toMatch(/^Ne pas envoyer : /u);
     expect(r.raison).not.toMatch(/\d/);
     expect(await propositions(titulaire, r.id)).toEqual([]);
     expect(await compteur(titulaire, "workflows_arretes_ne_pas_envoyer")).toBe(1);
     expect(await boutique()).toHaveLength(1);
+    const [redaction] = await redactions();
+    expect(redaction).toContain("trouvee: false");
+    for (const lu of ["89", "Panier de Noël", "7311"]) expect(redaction, lu).not.toContain(lu);
+  }
+
+  it("une commande absente des dernières commandes du client : « Ne pas envoyer : » ; le workflow finit là, rien n'est proposé", async () => {
+    const { titulaire } = await titulaireBoutique("w8-retour-absente@exemple.fr");
+    await arrete(titulaire, await lancer(titulaire, ID, { ...ENTREE, commande: "9999" }));
+  });
+
+  it("le numéro montré au client tapé à la place de l'id : aucune commande retenue, ni réponse ni note", async () => {
+    // La commande 1042 porte le numéro 2042 : la note partirait sur l'id, jamais sur ce numéro.
+    await reglerApplis({ numeroCommande: "2042" });
+    const { titulaire } = await titulaireBoutique("w8-retour-numero@exemple.fr");
+    await arrete(titulaire, await lancer(titulaire, ID, { ...ENTREE, commande: "2042" }));
+  });
+
+  it("une adresse de facturation qui contient l'adresse tapée sans l'être : aucune commande retenue, ni réponse ni note", async () => {
+    // La recherche de la boutique trouve « marie.jean@exemple.ch » pour « jean@exemple.ch » : la commande n'est pas la sienne.
+    await reglerApplis({ facturation: "marie.jean@exemple.ch" });
+    const { titulaire } = await titulaireBoutique("w8-retour-adresse@exemple.fr");
+    await arrete(titulaire, await lancer(titulaire, ID, { ...ENTREE, courriel: "jean@exemple.ch" }));
   });
 
   it("la réponse refusée : aucune note proposée", async () => {
-    await reglerApplis({ extraitCommande: extrait({ trouvee: true, statut: "completed", date: "2026-12-01", total: 89, devise: "CHF", articles: "Panier de Noël x1" }) });
     const { jeton, titulaire } = await titulaireBoutique("w8-retour-non@exemple.fr");
     const r = await lancer(titulaire, ID, ENTREE);
     const [mail] = await enAttente(titulaire, r.id);
@@ -512,10 +551,12 @@ describe("une demande de retour", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("une adresse que la demande ne porte pas : la lecture n'est pas faite seule", async () => {
+  it("une adresse que la demande ne porte pas : la lecture est proposée, rien ne part", async () => {
     const { titulaire } = await titulaireBoutique("w8-retour-tape@exemple.fr");
     await parLeClone(titulaire, ID, ENTREE, "Réponds à la demande de retour de la commande 1042.");
-    expect((await derniere(titulaire)).etat).not.toBe("finie");
+    const w = await derniere(titulaire);
+    expect(w.etat).toBe("en_pause");
+    expect((await enAttente(titulaire, w.id)).map((x) => x.outil)).toEqual(["t_k-woocommerce__list_orders"]);
     expect(await boutique()).toEqual([]);
   });
 });
