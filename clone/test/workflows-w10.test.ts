@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse, lireCoupe, TEXTES_NOTION, textesLus, type CoupeReponseDef } from "../commun/coupes";
 import { clesRefuseesValides, GESTES, GestesInvalides, lienAttendu, lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGestes, nomTiers } from "../commun/gestes";
-import { contientSecret } from "../commun/secrets";
+import { contientSecret, contientSecretEnLigne } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -338,20 +338,38 @@ describe("la coupe par le relais", () => {
     expect(JSON.parse(pr.texte).body).toContain("**Paiement**");
   });
 
-  it("chaque texte lu cherché à part : un dernier bloc « Mot de passe : tournesol » vide la page ; un titre et une description voisins passent", async () => {
+  it("chaque texte lu cherché à part, comme une ligne : un dernier bloc « Mot de passe : tournesol » ou une carte vident la page ; des titres et des descriptions ordinaires passent", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-textes@exemple.fr", "github", "notion");
     const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION, coupeReponse: "notion_blocs" };
+    const vide = { texte: "", erreur: false, secret: true, coupeReponse: "notion_blocs" };
     const acces = [bloc("heading_2", { rich_text: [riche("Accès")] }), bloc("paragraph", { rich_text: [riche("Mot de passe : tournesol")] })];
-    for (const pageBlocs of [acces, [...acces, bloc("paragraph", { rich_text: [riche("ensuite, la salle du fond")] })]]) {
+    for (const pageBlocs of [
+      acces,
+      [...acces, bloc("paragraph", { rich_text: [riche("ensuite, la salle du fond")] })],
+      [bloc("paragraph", { rich_text: [riche("Carte : 4111 1111 1111 1111")] })],
+    ]) {
       await regler({ w3: { pageBlocs } });
-      expect(await relais(titulaire, d), String(pageBlocs.length)).toEqual({ texte: "", erreur: false, secret: true, coupeReponse: "notion_blocs" });
+      expect(await relais(titulaire, d), JSON.stringify(pageBlocs).slice(-80)).toEqual(vide);
     }
-    for (const [title, body] of [["Fix password reset", "Closes: #1234"], ["Add OTP login", "Ticket: AUTH-482"]]) {
+    // Des titres de blocs ordinaires, chacun seul en dernier bloc de sa page, puis ensemble.
+    const titres = ["Mot de passe Wi-Fi", "Réinitialiser le mot de passe Gmail", "Changer le mot de passe Windows"];
+    for (const liste of [...titres.map((t) => [t]), titres]) {
+      await regler({ w3: { pageBlocs: liste.map((t) => bloc("heading_2", { rich_text: [riche(t)] })) } });
+      const r = await relais(titulaire, d);
+      expect(r.secret, liste.join()).toBeUndefined();
+      for (const t of liste) expect(r.texte, t).toContain(t);
+    }
+    for (const [title, body] of [
+      ["Fix password reset", "Closes: #1234"], ["Add OTP Login", "Ticket: AUTH-482"], ["Update Password Policy", "Corrige la session."],
+      ["Implement Password Hashing", "Corrige la session."], ["Support Passcode Entry", "Corrige la session."],
+    ]) {
       await regler({ w3: { prReponse: demandeDeFusion({ title, body }) } });
       const r = await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" }));
       expect(r.secret, title).toBeUndefined();
       expect(JSON.parse(r.texte), title).toMatchObject({ title, body });
     }
+    await regler({ w3: { prReponse: demandeDeFusion({ title: "Update Password Policy", body: "Carte : 4111 1111 1111 1111" }) } });
+    expect(await relais(titulaire, PR(comptes.github, { coupeReponse: "github_pr" }))).toEqual({ ...vide, coupeReponse: "github_pr" });
   });
 
   it("la page : sans coupe, l'adresse signée d'une image vide la réponse entière ; coupée, le texte passe", async () => {
@@ -412,6 +430,20 @@ describe("les textes lus d'une réponse coupée, et les marques d'emphase", () =
       "Le champ `identifiant_de_la_facture` vaut `facture_2026_12`.",
     ])
       expect(contientSecret(t), t).toBe(false);
+  });
+
+  it("un texte isolé lu comme une ligne : des titres ordinaires passent ; ce que la recherche prend dans un texte lu le reste", () => {
+    for (const t of [
+      "Update Password Policy", "Add OTP Login", "Implement Password Hashing", "Support Passcode Entry", "Mot de passe Wi-Fi", "Réinitialiser le mot de passe Gmail",
+      "Changer le mot de passe Windows", "Fix password reset", "Closes: #1234", "Ticket: AUTH-482",
+    ])
+      expect(contientSecretEnLigne(t), t).toBe(false);
+    for (const t of [
+      "Mot de passe : tournesol", "Accès\nMot de passe : tournesol", "Mot de passe : Tournesol.", "Mot de passe\nSonnenblume-8841", `Passwort : ${MOT_DE_PASSE}`,
+      `**Passwort**: ${MOT_DE_PASSE}`, `## Accès\n\n\`Mot de passe\` : ${MOT_DE_PASSE}`, "mon mot de passe Gmail est Tournesol-8841", "The password is Sunflower", "code PIN 4821",
+      `Clé : ${SHA}`, "Carte : 4111 1111 1111 1111",
+    ])
+      expect(contientSecretEnLigne(t), t).toBe(true);
   });
 
   it("une liste à puces « * » se lit comme une liste à puces « - » : chaque élément ouvre une autre phrase", () => {
@@ -532,15 +564,18 @@ describe("le résumé d'une demande de fusion", () => {
     expect((await executions()).map((x) => x.outil)).toEqual(["GITHUB_GET_A_PULL_REQUEST"]);
   });
 
-  it("un titre et une description voisins, lus chacun à part : « Fix password reset », « Closes: #1234 » ; le résumé la lit", async () => {
-    await regler({ w3: { prReponse: demandeDeFusion({ title: "Fix password reset", body: "Closes: #1234" }) } });
+  it("un titre et une description ordinaires, lus chacun à part comme une ligne : « Fix password reset », « Update Password Policy » ; le résumé les lit", async () => {
     const { titulaire } = await titulaireAvec("w10-pr-voisins@exemple.fr", "github");
-    const r = await lancer(titulaire, ID, ENTREE);
-    expect(r).toMatchObject({ etat: "en_pause" });
-    const redaction = await redigee();
-    expect(redaction).toContain("Fix password reset");
-    expect(redaction).toContain("Closes: #1234");
-    expect((await enAttente(titulaire, r.id)).map((x) => x.outil)).toEqual(["envoyer_mail"]);
+    for (const [title, body] of [["Fix password reset", "Closes: #1234"], ["Update Password Policy", "Corrige la session."]]) {
+      await viderJournaux();
+      await regler({ w3: { prReponse: demandeDeFusion({ title, body }) } });
+      const r = await lancer(titulaire, ID, ENTREE);
+      expect(r, title).toMatchObject({ etat: "en_pause" });
+      const redaction = await redigee();
+      expect(redaction, title).toContain(title);
+      expect(redaction, title).toContain(body);
+      expect((await enAttente(titulaire, r.id)).map((x) => x.outil)).toEqual(["envoyer_mail"]);
+    }
     expect(await compteur(titulaire, "tiers_coupes_secrets")).toBe(0);
   });
 

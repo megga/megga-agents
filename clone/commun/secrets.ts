@@ -165,6 +165,22 @@ function secretDans(nfc: string): boolean {
   return motSuiviDeValeur(t) || trouveCle(t) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
 }
 
+/**
+ * La ligne qui suit un texte lu comme une ligne : elle n'ouvre ni une phrase en minuscule, ni un élément de liste, et ne
+ * porte aucune valeur.
+ */
+const LIGNE_SUIVANTE = "\n.";
+
+/**
+ * Un texte isolé d'une réponse lue (un titre, une description, un bloc ; lus par le relais, textesLus de commun/coupes.ts,
+ * W10, troisième relecture du 11.12.2026) contient-il un secret ? Lu comme une ligne suivie d'une autre dans un texte plus
+ * long, jamais comme la fin d'un message : un titre s'arrête toujours après son dernier mot. Le reste de la recherche ne
+ * change pas (contientSecret).
+ */
+export function contientSecretEnLigne(brut: string): boolean {
+  return contientSecret(brut + LIGNE_SUIVANTE);
+}
+
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */
 export function sansSecret(t: string, langue = "fr"): { texte: string; retire: boolean } {
   return contientSecret(t) ? { texte: RETIRE[langue] ?? RETIRE.fr, retire: true } : { texte: t, retire: false };
