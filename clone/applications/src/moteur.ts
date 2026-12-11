@@ -33,8 +33,12 @@ export interface Integration {
   auth?: Auth | Auth[];
 }
 
-/** Le texte rendu au plus long, comme pour les autres outils tiers. */
-const TEXTE_MAX = 20_000;
+/**
+ * Le texte rendu au plus long par le Worker (relecture de W8) : deux fois la borne du relais (relais/src/borne.ts, 20 000
+ * signes), qui cherche les secrets sur tout ce texte avant de le couper à la sienne et de le dire (`tronque`). Un texte plus
+ * long est coupé ici, et le Worker le dit aussi : une coupe n'est jamais tue.
+ */
+const TEXTE_MAX = 40_000;
 /**
  * Le délai d'un appel : une action qui ne répond pas en une minute a pu se faire ; une vérification, 20 secondes. À ce
  * délai, le Worker (src/creer.ts) annule aussi toute requête de l'appel encore en route (src/sortie.ts).
@@ -369,9 +373,10 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     if (statut === 401 && propre === undefined && !lecture) throw new Error("application : accès refusé");
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
-    return { texte: sansCle(message.replace(/\s+/g, " ").trim(), cle, a, TEXTE_MAX), erreur: true };
+    const texte = message.replace(/\s+/g, " ").trim();
+    return { texte: sansCle(texte, cle, a, TEXTE_MAX), erreur: true, ...(texte.length > TEXTE_MAX ? { tronque: true } : {}) };
   }
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
-  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle, a, TEXTE_MAX), erreur: false };
+  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle, a, TEXTE_MAX), erreur: false, ...(t.length > TEXTE_MAX ? { tronque: true } : {}) };
 }

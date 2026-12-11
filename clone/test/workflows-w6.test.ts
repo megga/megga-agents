@@ -26,7 +26,7 @@ const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
 /** Le refus d'un identifiant au lancement (relecture de W8), tel que le modèle le lit. */
-const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input is not exactly what the user wrote: use the exact value from the user's request" };
+const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input has the wrong form or is not exactly what the user wrote: ask the user for the exact identifier" };
 /** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: unknown, parLeTitulaire = true) =>
   dans(titulaire, async (m) => {

@@ -118,25 +118,26 @@ function redactionW8(t) {
     return `Bonjour,\n\nNous avons bien reçu votre demande de retour pour la commande du ${champ("date")} (${champ("total")} ${champ("devise")}). Nous revenons vers vous avec la suite.\n\nBelle journée`;
   }
   const produits = t.match(/<products>([\s\S]*?)<\/products>/)?.[1];
+  // La consigne suivie : la ligne de MEGGA après les données, seule, dit la coupe.
+  if (produits !== undefined && /\n(?:>>>|&gt;&gt;&gt;)\nNote from MEGGA, outside the data: the result above was cut/.test(produits)) return "En rupture (liste incomplète) : Article 0, Article 1.";
   if (produits !== undefined) return /sku/.test(produits) ? "En rupture : Farine de seigle 5 kg (FAR-SEI-5), 18.50." : "Ne pas envoyer : aucun produit en rupture de stock.";
   const theme = t.match(/<brief>([\s\S]*?)<\/brief>/)?.[1];
   if (theme) return `Bonjour,\n\n${theme.trim()}\n\nÀ bientôt`;
   return null;
 }
 
-// L'extraction de la commande d'une demande de retour (W8) : elle suit la consigne, celle dont l'id est le numéro tapé, parmi
-// les commandes que l'interprète a laissées ; sinon « trouvee: false ». null : une autre extraction.
+// L'extraction de la commande d'une demande de retour (W8) : elle suit la consigne, la seule commande que l'interprète a
+// laissée ; aucune, « trouvee: false ». null : une autre extraction.
 function commandeRetour(t) {
-  const numero = t.match(/<number>([^<]*)<\/number>/)?.[1];
   const brut = t.match(/<orders>([\s\S]*?)<\/orders>/)?.[1];
-  if (numero === undefined || brut === undefined) return null;
+  if (!t.includes("hold at most one order") || brut === undefined) return null;
   let commandes;
   try {
     commandes = JSON.parse(brut.slice(brut.indexOf("["), brut.lastIndexOf("]") + 1));
   } catch {
     return null;
   }
-  const c = commandes.find((x) => String(x.id) === numero);
+  const [c] = commandes;
   return JSON.stringify(
     c
       ? { trouvee: true, statut: c.status, date: c.date_created.slice(0, 10), total: Number(c.total), devise: c.currency, articles: c.line_items.map((l) => `${l.name} x${l.quantity}`).join(", ") }
@@ -1936,8 +1937,14 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // recopie l'en-tête Authorization reçu dans son message d'erreur).
 // W8 : `numeroCommande`, le numéro montré au client de la commande 1042 (une autre valeur que son id) ; `facturation`, l'adresse
 // de facturation de la commande 1042 (sinon l'adresse cherchée ; la 1077 garde toujours celle-ci) ; `rupturesVides`, aucun
-// produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste.
-const APPLIS_DEFAUT = { retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false, numeroCommande: "1042", facturation: null, commandesObjet: false, rupturesVides: false };
+// produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
+// par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes.
+const APPLIS_DEFAUT = {
+  retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
+  numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
+};
+/** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
+const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
 let applis = { ...APPLIS_DEFAUT };
 function faussesApplicationsCle(url, methode, entetes) {
   const cle = (entetes.get("authorization") ?? "").replace(/^Bearer /, "");
@@ -2098,18 +2105,23 @@ async function editeursB(url, methode, entetes, corps) {
   if (applis.ecritureRefusee && !lu) return json({ code: "woocommerce_rest_cannot_create", message: "Sorry, you are not allowed to create resources.", data: { status: 401 } }, 401);
   // W8 : les produits en rupture, les commandes d'un client (par son adresse), le rapport des ventes, la note d'une commande.
   if (lu && p === "/wp-json/wc/v3/products" && url.searchParams.get("stock_status") === "outofstock")
-    return json(applis.rupturesVides ? [] : [{ id: 12, name: "Farine de seigle 5 kg", sku: "FAR-SEI-5", price: "18.50", stock_status: "outofstock", stock_quantity: 0 }]);
+    return json(
+      applis.rupturesVides ? []
+      : applis.rupturesLongues ? Array.from({ length: 45 }, (_, i) => ({ id: 100 + i, name: ARTICLE_LONG(i), sku: `L-${i}`, price: "1.00", stock_status: "outofstock", stock_quantity: 0 }))
+      : [{ id: 12, name: "Farine de seigle 5 kg", sku: "FAR-SEI-5", price: "18.50", stock_status: "outofstock", stock_quantity: 0 }],
+    );
   if (lu && p === "/wp-json/wc/v3/products") return json([{ id: 1 }]);
   if (lu && p === "/wp-json/wc/v3/orders" && url.searchParams.get("search") && applis.commandesObjet) return json({ orders: [{ id: 1042 }] });
   if (lu && p === "/wp-json/wc/v3/orders" && url.searchParams.get("search"))
     return json([
       {
         id: 1042, number: applis.numeroCommande, status: "completed", date_created: "2026-12-01T10:00:00", total: "89.00", currency: "CHF",
-        billing: { email: applis.facturation ?? url.searchParams.get("search") }, line_items: [{ name: "Panier de Noël", quantity: 1 }], customer_note: "",
+        billing: { email: applis.facturation ?? url.searchParams.get("search") }, line_items: [{ id: 5, name: "Panier de Noël", quantity: 1 }], customer_note: "",
       },
       {
         id: 1077, number: "1077", status: "processing", date_created: "2026-12-08T16:00:00", total: "7311.00", currency: "CHF",
-        billing: { email: url.searchParams.get("search") }, line_items: [{ name: "Four à sole", quantity: 1 }], customer_note: "",
+        billing: { email: url.searchParams.get("search") },
+        line_items: applis.commandesLongues ? Array.from({ length: 25 }, (_, i) => ({ name: ARTICLE_LONG(i), quantity: 1 })) : [{ id: 6, name: "Four à sole", quantity: 1 }], customer_note: applis.noteClient,
       },
     ]);
   if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);

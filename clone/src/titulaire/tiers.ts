@@ -1462,9 +1462,8 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   // simples (un « ＞＞＞ » pleine chasse devient « >>> », que le bloc neutralise). Une erreur du fournisseur de connexions ou
   // d'une intégration ne le nomme pas (sous-lot 26.1) ; un résultat, qui porte les données du titulaire, n'est jamais réécrit.
   const brut = r.erreur && duFournisseur(c) ? sansFournisseur(r.texte) : r.texte;
-  const propre = brut.normalize("NFKC").replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, (x) => (x === "\n" ? x : " "));
   // Un secret trouvé par le relais sur la réponse entière, avant sa coupe (W5) : remplacée comme un secret trouvé ici.
-  const texte = r.secret === true ? (RETIRE[m.config().langue] ?? RETIRE.fr) : sansSecret(propre, m.config().langue).texte;
+  const texte = r.secret === true ? (RETIRE[m.config().langue] ?? RETIRE.fr) : texteNettoye(brut, m.config().langue);
   // La coupe du relais, dite par MEGGA hors du bloc (W5) : jamais lue dans les données, qui pourraient la contrefaire.
   const coupe = r.tronque === true && r.secret !== true ? COUPE : "";
   // Le serveur dit que l'outil a échoué : rien n'est dit fait (ni au journal, ni au titulaire, ni pour le lot).
@@ -1482,8 +1481,18 @@ const FIN = "\n>>>";
  */
 export const COUPE = "\nNote from MEGGA, outside the data: the result above was cut, it is incomplete.";
 
-/** Un résultat tiers relu par l'interprète (filtré, W8), remis dans son enveloppe : son texte, entre les deux. */
-export const resultatTiers = (texte: string): string => `${RESULTAT}${bloc(texte)}${FIN}`;
+/**
+ * Le texte d'une réponse tiers tel que le modèle peut le lire : ramené à ses formes simples (NFKC), sans caractère de contrôle
+ * ni invisible (les retours à la ligne gardés), sans secret. Le même pour une réponse reçue et pour une réponse que
+ * l'interprète a relue et réécrite (filtrée, W8).
+ */
+export function texteNettoye(t: string, langue: string): string {
+  const propre = t.normalize("NFKC").replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, (x) => (x === "\n" ? x : " "));
+  return sansSecret(propre, langue).texte;
+}
+
+/** Un résultat tiers réécrit par l'interprète (filtré, W8) : nettoyé comme une réponse reçue, remis dans son enveloppe. */
+export const resultatTiers = (texte: string, langue: string): string => `${RESULTAT}${bloc(texteNettoye(texte, langue))}${FIN}`;
 
 /** Le texte d'un résultat tiers, sans son enveloppe ni la ligne de coupe (pour les noms vus, noms-vus.ts) ; null pour tout autre contenu. */
 export function texteDuResultat(contenu: string): string | null {

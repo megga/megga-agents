@@ -364,16 +364,16 @@
     },
     "ecommerce__commandes_client": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" }, "commande": { "type": "string" } }, "required": ["courriel"] },
       "applications": {
         "woocommerce": {
           "outil": "list_orders",
           "champs": { "courriel": "search" },
-          "filtre": {
-            "nom": "email_facturation",
-            "champ": "courriel"
-          },
-          "constantes": { "per_page": 5 }
+          "filtres": [
+            { "nom": "email_facturation", "champ": "courriel" },
+            { "nom": "id_commande", "champ": "commande" }
+          ],
+          "constantes": { "per_page": 3 }
         }
       }
     },

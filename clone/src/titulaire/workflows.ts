@@ -313,7 +313,8 @@ export async function lancer(
 /**
  * Les identifiants de l'entrée, contrôlés au lancement par la règle du pont (relecture de W8, choix de Julien du 11.12.2026) :
  * chaque champ de l'entrée repris tel quel (« initData ») par la correspondance qui précède un geste, seul ou dans une branche
- * ou une boucle, vers un chemin « entiers », « prefixes » ou une forme fermée de l'application de ce geste. Des chiffres pour
+ * ou une boucle, vers un chemin « entiers », « prefixes » ou une forme fermée de l'application de ce geste, ou vers un filtre
+ * « entier » de sa réponse (FILTRES_REPONSE, W8). Des chiffres pour
  * un entier ; des chiffres, ou déjà préfixés, derrière un préfixe ; la forme, et une valeur que la demande porte exactement
  * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe ; sinon toutes celles du geste, et le
  * champ n'est refusé que si aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
@@ -350,8 +351,12 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
         for (const [de, src] of Object.entries(cfg)) {
           if (!("initData" in src) || !Object.hasOwn(e, src.path) || e[src.path] === undefined) continue;
           const v = e[src.path];
-          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de));
-          if (visees.length && !visees.some(([, c]) => accepte(c, c.champs[de], src.path, v))) return false;
+          // Un champ vers un chemin de l'outil, ou vers un filtre « entier » de la réponse (W8), que le pont exige en chiffres.
+          const entierFiltre = (c: Geste["applications"][string]) => (c.filtres ?? []).some((f) => f.champ === de && FILTRES_REPONSE[f.nom].comparaison === "entier");
+          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de) || entierFiltre(c));
+          const tient = (c: Geste["applications"][string]) =>
+            (!Object.hasOwn(c.champs, de) || accepte(c, c.champs[de], src.path, v)) && (!entierFiltre(c) || (typeof v === "string" && /^\d{1,15}$/.test(v)));
+          if (visees.length && !visees.some(([, c]) => tient(c))) return false;
         }
       }
     }
@@ -1112,6 +1117,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
+    appel.filtres ? (c) => filtrerReponse(m, c, appel.filtres!) : undefined,
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -1129,7 +1135,7 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     etat.attente = { etape: e.id, item: r.action.aValider };
     return null;
   }
-  if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(appel.filtre ? filtrerReponse(r.contenu, appel.filtre) : r.contenu) }), t: true };
+  if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), t: true };
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
     // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée ensuite.
@@ -1185,8 +1191,8 @@ type Appel = {
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
-  /** Le filtre de la réponse (FILTRES_REPONSE, W8) : le chemin de l'adresse dans chaque élément, et la valeur partie. */
-  filtre?: { chemin: readonly string[]; valeur: string };
+  /** Les filtres de la réponse (FILTRES_REPONSE, W8) : pour chacun, le chemin dans chaque élément, sa comparaison et la valeur. */
+  filtres?: Filtre[];
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1291,24 +1297,36 @@ function pont(m: Magasin, geste: Geste, entree: Record<string, unknown>, precede
   // ne passe pas l'appel au relais, et une lecture sûre partirait en échec. Les valeurs viennent de l'entrée et de la table,
   // toutes écrites en JSON. Les identités lues ensuite (simple) y sont posées par `poser`.
   args = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
-  // Le filtre de la réponse (W8) : la valeur partie vers l'outil pour ce champ, telle quelle.
-  const filtre = c.filtre ? entree[c.filtre.champ] : undefined;
-  if (c.filtre && (typeof filtre !== "string" || !filtre)) throw new Echec("entrée du geste invalide", "pont_entree");
+  // Les filtres de la réponse (W8) : la valeur de l'entrée du geste pour chacun, présente ; un entier écrit en chiffres, comme
+  // un champ « entiers ». Sinon l'étape échoue avant l'appel.
+  const filtres: Filtre[] = [];
+  for (const f of c.filtres ?? []) {
+    const d = FILTRES_REPONSE[f.nom];
+    const v = entree[f.champ];
+    if (typeof v !== "string" || !v || (d.comparaison === "entier" && !/^\d{1,15}$/.test(v))) throw new Echec("entrée du geste invalide", "pont_entree");
+    filtres.push({ chemin: d.chemin, comparaison: d.comparaison, valeur: v });
+  }
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
-    ...(c.filtre ? { filtre: { chemin: FILTRES_REPONSE[c.filtre.nom], valeur: filtre as string } } : {}),
+    ...(filtres.length ? { filtres } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
 }
 
+type Filtre = { chemin: readonly string[]; comparaison: "adresse" | "entier"; valeur: string };
+
 /**
- * La réponse d'une lecture filtrée (W8, FILTRES_REPONSE) : seuls les éléments de la liste dont l'adresse au chemin du filtre
- * est la valeur partie, sans tenir compte des majuscules ; remise dans l'enveloppe d'un résultat tiers. Une réponse qui n'est
- * pas une liste entière (coupée par le relais, un objet, un texte) fait échouer l'étape : jamais rendue telle quelle.
+ * La réponse d'une lecture filtrée (W8, FILTRES_REPONSE) : seuls les éléments de la liste qui passent tous les filtres (une
+ * adresse égale à la valeur partie sans tenir compte des majuscules ; le même entier), remis dans l'enveloppe d'un résultat
+ * tiers et nettoyés comme une réponse reçue (resultatTiers). Appelée par le sas juste après la lecture, avant le relevé des
+ * noms vus (executerOutil). Elle échoue, fermée, sur une réponse coupée par le relais, sur une réponse qui n'est pas une liste,
+ * et sur une réponse dont le texte n'est pas exactement celui de la liste relue (`JSON.stringify(liste) !== texte`) : des clés
+ * en double (JSON.parse garde la dernière) ou une séquence d'échappement apparue au nettoyage (des signes pleine chasse ramenés
+ * à « " » ou « \ » par NFKC) ne choisissent jamais ce qui passe.
  */
-function filtrerReponse(contenu: string, f: { chemin: readonly string[]; valeur: string }): string {
+function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[]): string {
   if (contenu.endsWith(COUPE)) throw new Echec("réponse coupée", "filtre");
   const texte = texteDuResultat(contenu);
   let liste: unknown;
@@ -1317,12 +1335,16 @@ function filtrerReponse(contenu: string, f: { chemin: readonly string[]; valeur:
   } catch {
     liste = undefined;
   }
-  if (!Array.isArray(liste)) throw new Echec("réponse illisible pour son filtre", "filtre");
+  if (!Array.isArray(liste) || JSON.stringify(liste) !== texte) throw new Echec("réponse illisible pour son filtre", "filtre");
   const pareil = (a: string) => a.normalize("NFKC").toLowerCase();
-  const cle = pareil(f.valeur);
-  const lue = (x: unknown) =>
-    f.chemin.reduce<unknown>((o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), x);
-  return resultatTiers(JSON.stringify(liste.filter((x) => { const a = lue(x); return typeof a === "string" && pareil(a) === cle; })));
+  const lue = (x: unknown, chemin: readonly string[]) =>
+    chemin.reduce<unknown>((o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), x);
+  const passe = (x: unknown, f: Filtre): boolean => {
+    const a = lue(x, f.chemin);
+    if (f.comparaison === "adresse") return typeof a === "string" && pareil(a) === pareil(f.valeur);
+    return (typeof a === "number" && Number.isSafeInteger(a) && String(a) === f.valeur) || (typeof a === "string" && a === f.valeur);
+  };
+  return resultatTiers(JSON.stringify(liste.filter((x) => filtres.every((f) => passe(x, f)))), m.config().langue);
 }
 
 /**
@@ -1786,7 +1808,7 @@ const ISSUES: Record<Issue, string> = { finie: "finished", en_pause: "paused, wa
 const REFUS: Record<string, string> = {
   inconnu: "unknown workflow",
   entree: "the input does not match the workflow's fields",
-  identifiant: "an identifier in the input is not exactly what the user wrote: use the exact value from the user's request",
+  identifiant: "an identifier in the input has the wrong form or is not exactly what the user wrote: ask the user for the exact identifier",
   adresse_titulaire: "the user's account has no email address",
   credits: "not enough credits",
   borne: "too many workflows running",
