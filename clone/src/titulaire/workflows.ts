@@ -1371,8 +1371,8 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     chemins.push(vers);
   }
   // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :
-  // refusé avant toute proposition s'il porte la commande d'un robot, une mention, une référence ou un lien, sauf un jeton
-  // que le titulaire a tapé tel quel dans son texte ou le ticket commenté. Ce texte ne compte que si son champ est de
+  // refusé avant toute proposition s'il porte la commande d'un robot ou un signe hors de la liste permise (texte simple, sans
+  // Markdown ni HTML), sauf un jeton que le titulaire a tapé tel quel dans son texte ou le ticket commenté. Ce texte ne compte que si son champ est de
   // Etat.exacts (W9, correction de Julien du 11.12.2026) : écrit exactement dans la demande (tapeExact), jamais seulement
   // retrouvé après `normal` (Etat.tapes), qui ferait de « @exemple » un texte tapé dans « lea@exemple.fr ».
   if (commentaire && corps !== undefined) {

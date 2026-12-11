@@ -948,7 +948,7 @@ describe("le commentaire d'un ticket hostile (correction de Julien du 11.12.2026
       ["Merci.\nbors r+", "commande"], ["Merci.\n  BORS try", "commande"], ["bors delegate+", "commande"], ["bors r=lea-dev", "commande"],
       ["@dependabot merge", "mention"], ["Merci. @dependabot squash and merge", "mention"], ["Merci @megga/maintainers", "mention"], ["Merci @lea-dev @dependabot rebase", "mention"],
       ["(@Mergifyio queue)", "mention"], ["Merci @LEA-DEV-2", "mention"], ["Merci @LEA-dev.", "mention"],
-      ["Écrivez à support@exemple.fr ou à lea.dev@exemple.fr.", "mention"],
+      ["Écrivez à support@exemple.fr ou à lea.dev@exemple.fr.", "mention"], ["Le prix est de 20 @ 3 %.", "mention"],
     ];
     for (const [t, motif] of refuses) expect(commentaireRefuse(t, ENTREE.message), JSON.stringify(t)).toBe(motif);
     const passent = [
@@ -957,7 +957,6 @@ describe("le commentaire d'un ticket hostile (correction de Julien du 11.12.2026
       "Bors est un outil de fusion ; borsalino ; bors",
       "Merci @lea-dev, c'est corrigé.",
       "a/b, ./x, -/y",
-      "Le prix est de 20 @ 3 %.",
     ];
     for (const t of passent) expect(commentaireRefuse(t, ENTREE.message), t).toBeNull();
     // Une mention du titulaire en équipe : elle seule passe, jamais l'organisation seule.
@@ -1209,12 +1208,13 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
     for (const t of refusees) expect(commentaireRefuse(t, MESSAGE), t).toBe("mention");
     // La même mention, écrite dans le message tapé, sous la même forme ou une autre : acceptée.
     for (const [t, lui] of [
-      ["é@dependabot merge", "Prévenir é@dependabot"], ["＠victim", "Prévenir @victim"], ["&#64;victim", "Prévenir @victim"],
+      ["é@dependabot merge", "Prévenir é@dependabot"], ["&#64;victim", "Prévenir @victim"],
       ["a.b@victim", "Écrire à a.b@victim"], ["_@org/team_", "Pour _@org/team_"], ["&commat;victim", "Prévenir @victim"],
     ])
       expect(commentaireRefuse(t, lui), `${t} / ${lui}`).toBeNull();
-    // Jamais une autre casse, ni un jeton plus court ou plus long que celui du message.
-    for (const [t, lui] of [["_@org/team_", "Pour @org/team_"], ["&commat;Victim", "Prévenir @victim"], ["@victim", "Prévenir a.b@victim"], ["a.b@victim", "Prévenir @victim"]])
+    // Jamais une autre casse, ni un jeton plus court ou plus long que celui du message, ni le même écrit en pleine chasse (la
+    // première lecture garde « ＠ », hors liste).
+    for (const [t, lui] of [["＠victim", "Prévenir @victim"], ["_@org/team_", "Pour @org/team_"], ["&commat;Victim", "Prévenir @victim"], ["@victim", "Prévenir a.b@victim"], ["a.b@victim", "Prévenir @victim"]])
       expect(commentaireRefuse(t, lui), `${t} / ${lui}`).toBe("mention");
     // Une adresse e-mail est refusée comme une mention, sauf quand le message la porte ; « &#64 » sans point-virgule reste
     // écrit tel quel.
@@ -1233,14 +1233,16 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
 
   it("chaque forme de référence GitHub : refusée hors du message, acceptée quand le message porte la même", () => {
     const sha = "0123456789abcdef0123456789abcdef01234567";
-    const formes = [
-      "Voir megga/site.web#12.", "Voir megga/site.web@abc1234.", `Voir megga/site.web@${sha}.`, "Voir GH-12.", "Voir gh-12.", "Voir #12.", "(#12)",
-      "Voir &num;12.", "Voir ＃12.", "Voir megga&sol;site.web&num;12.", "Voir megga/site.web&#64;abc1234.",
+    // Une version « compte/dépôt@sha » porte un « @ » : son motif est « mention ».
+    const formes: [string, "reference" | "mention"][] = [
+      ["Voir megga/site.web#12.", "reference"], ["Voir megga/site.web@abc1234.", "mention"], [`Voir megga/site.web@${sha}.`, "mention"], ["Voir GH-12.", "reference"],
+      ["Voir gh-12.", "reference"], ["Voir #12.", "reference"], ["(#12)", "reference"], ["Voir &num;12.", "reference"], ["Voir ＃12.", "reference"],
+      ["Voir megga&sol;site.web&num;12.", "reference"], ["Voir megga/site.web&#64;abc1234.", "mention"],
     ];
-    for (const t of formes) {
-      expect(commentaireRefuse(t, MESSAGE), t).toBe("reference");
+    for (const [t, motif] of formes) {
+      expect(commentaireRefuse(t, MESSAGE), t).toBe(motif);
       expect(commentaireRefuse(t, t), t).toBeNull();
-      expect(commentaireRefuse(t, undefined), t).toBe("reference");
+      expect(commentaireRefuse(t, undefined), t).toBe(motif);
     }
     // Comparées à l'identique, casse comprise ; jamais une autre forme ni un autre numéro.
     expect(commentaireRefuse("Voir megga/site.web#12.", "Voir MEGGA/Site.web#12")).toBe("reference");
@@ -1249,8 +1251,10 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
     expect(commentaireRefuse("Voir #13.", "Voir #12.")).toBe("reference");
     expect(commentaireRefuse("Voir #12.", "Voir megga/site.web#12.")).toBe("reference");
     expect(commentaireRefuse("Voir megga/autre#12.", "Voir megga/site.web#12.")).toBe("reference");
-    // Ni une référence ni une mention.
-    for (const t of ["C# et F#", "La version 2.4, page 1/2.", "Le n° 12.", "20 @ 3 %"]) expect(commentaireRefuse(t, MESSAGE), t).toBeNull();
+    // Ni une référence ni une mention ; « # » et « @ » isolés restent hors liste.
+    for (const t of ["La version 2.4, page 1/2.", "Le n° 12."]) expect(commentaireRefuse(t, MESSAGE), t).toBeNull();
+    expect(commentaireRefuse("C# et F#", MESSAGE)).toBe("reference");
+    expect(commentaireRefuse("20 @ 3 %", MESSAGE)).toBe("mention");
     // « # » suivi d'une lettre ou d'un chiffre, où qu'il soit : refusé hors du message.
     for (const t of ["https://exemple.invalid/a#section", "abc#12"]) {
       expect(commentaireRefuse(t, MESSAGE), t).toBe("reference");
@@ -1320,10 +1324,17 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
     // seule, le laisserait passer).
     expect(commentaireRefuse("™@victime．x", "Note : TM@victime.x", TICKET)).toBe("mention");
     expect(commentaireRefuse("TM@victime.x", "Note : ™@victime．x", TICKET)).toBe("mention");
-    // La seconde : sans elle, aucun de ces textes ne porterait de signe refusé (pleine chasse, lue en ASCII par la NFKC).
+    // La pleine chasse : hors liste dans la première lecture, lue en ASCII par la NFKC dans la seconde.
     for (const [t, motif] of [["Merci ＠victime", "mention"], ["Voir ＃13.", "reference"], ["Voir ＧＨ－１３.", "reference"], ["ｗｗｗ．exemple．invalid", "reference"], ["Merci ＼－", "reference"]] as const) {
       expect(lecturesControle(t)[0], t).toBe(t);
       expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe(motif);
+    }
+    // La seconde : sans elle, aucun de ces textes ne serait refusé. Leurs lettres pleine chasse sont permises, et seule la NFKC
+    // y lit « www. », « GH-1 » ou un SHA ; la fraction « ¼ » est un chiffre, que la NFKC écrit avec « ⁄ » (U+2044), hors liste.
+    for (const t of ["ｗｗｗ.exemple.invalid", "Voir ＧＨ-13.", "Corrigé dans ａ５ｃ３７８５.", "Un ¼ des cas."]) {
+      expect(lecturesControle(t)[0], t).toBe(t);
+      expect(lecturesControle(t)[1], t).not.toBe(t);
+      expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe("reference");
     }
   });
 
@@ -1334,18 +1345,20 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
       ["https://github.com/autre/depot/issues/12", "Voir https://github.com/autre/depot/issues/12#x", "reference"], ["Voir #12", "Voir (#12)", "reference"],
     ] as const)
       expect(commentaireRefuse(t, lui, { ...TICKET, numero: 13 }), `${t} / ${lui}`).toBe(motif);
-    // La ponctuation finale ne compte pas, ce qui est collé devant si.
-    expect(commentaireRefuse("Écrire à lea@exemple.fr).", "lea@exemple.fr", TICKET)).toBeNull();
+    // Un point, une virgule, « ! » ou « ? » de fin de phrase ne comptent pas ; une parenthèse, si, devant comme derrière.
+    expect(commentaireRefuse("Écrire à lea@exemple.fr.", "lea@exemple.fr", TICKET)).toBeNull();
+    expect(commentaireRefuse("Écrire à lea@exemple.fr).", "lea@exemple.fr", TICKET)).toBe("mention");
     expect(commentaireRefuse("(lea@exemple.fr)", "lea@exemple.fr", TICKET)).toBe("mention");
   });
 
   it("contrôle fermé : le ticket commenté passe, nu ou derrière son compte et son dépôt ; jamais un autre", () => {
-    for (const t of ["Corrigé (#12)", "Corrigé #12.", "megga/site.web#12", "Voir MEGGA/Site.Web#12.", "Voir _#12_ et megga/site.web#12, #12 !", "Corrigé, rien d'autre à signaler."])
+    for (const t of ["Corrigé (#12)", "Corrigé #12.", "megga/site.web#12", "Voir MEGGA/Site.Web#12.", "Voir (#12) et megga/site.web#12, #12 !", "Corrigé, rien d'autre à signaler."])
       expect(commentaireRefuse(t, undefined, TICKET), t).toBeNull();
     for (const t of [
-      "Corrigé (#13)", "#012", "#12a", "abc#12", "autre/site.web#12", "megga/site.webx#12", "xmegga/site.web#12", "megga/site.web#12@x", "#12 GH-12", "#12 et megga/site.web@abc1234",
+      "Corrigé (#13)", "#012", "#12a", "abc#12", "autre/site.web#12", "megga/site.webx#12", "xmegga/site.web#12", "#12 GH-12", "_#12_", "#12 a5c3785",
     ])
       expect(commentaireRefuse(t, undefined, TICKET), t).toBe("reference");
+    for (const t of ["megga/site.web#12@x", "#12 et megga/site.web@abc1234"]) expect(commentaireRefuse(t, undefined, TICKET), t).toBe("mention");
     // Sans ticket connu, « #12 » est refusé comme les autres.
     expect(commentaireRefuse("Corrigé (#12)", undefined)).toBe("reference");
   });
@@ -1379,17 +1392,53 @@ describe("relecture du 11.12.2026 : le commentaire lu comme rendu, le ticket lu 
       expect(commentaireRefuse(t, lui, TICKET), `${t} / ${lui}`).toBe("reference");
     // Le ticket commenté lui-même, écrit avec un lien ou une barre oblique inverse : refusé.
     for (const t of ["megga/site.web\\#12", "\\#12", "https://exemple.invalid/#12"]) expect(commentaireRefuse(t, undefined, TICKET), t).toBe("reference");
-    // Un texte ordinaire passe.
-    for (const t of [
-      "C'est l'étape 2 : c'est fait.", "50 % des cas ; 100%.", "Note : voir [1] et (a).", "Le dossier C:\\Users reste.", "Tom & Léa, R&D ; AT&T.", "Prix : 20 € (TTC) !",
-    ])
-      expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBeNull();
+    // Un texte ordinaire passe ; des crochets, une barre oblique inverse ou « & », hors liste, non.
+    for (const t of ["C'est l'étape 2 : c'est fait.", "50 % des cas ; 100%.", "Prix : 20 € (TTC) !"]) expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBeNull();
+    for (const t of ["Note : voir [1] et (a).", "Le dossier C:\\Users reste.", "Tom & Léa, R&D ; AT&T."]) expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe("reference");
   });
 
   it("contrôle fermé : une commande après chaque fin de ligne, pas seulement \\n, \\r, U+2028 et U+2029", () => {
     for (const t of ["ok\u0085/approve", "ok\u000b/approve", "ok\u000c/approve", "ok\u001c/merge", "ok\u001d/merge", "ok\u001ebors r+", "ok\u2029/merge", "ok\u0085  bors try"])
       expect(commentaireRefuse(t, t, TICKET), JSON.stringify(t)).toBe("commande");
-    for (const t of ["ok /approve", "ok\u001f/approve", "Bors\u0085est un outil"]) expect(commentaireRefuse(t, MESSAGE, TICKET), JSON.stringify(t)).toBeNull();
+    expect(commentaireRefuse("ok /approve", MESSAGE, TICKET)).toBeNull();
+    // Un autre séparateur n'est pas une fin de ligne, mais il est hors liste.
+    for (const t of ["ok\u001f/approve", "Bors\u0085est un outil"]) expect(commentaireRefuse(t, MESSAGE, TICKET), JSON.stringify(t)).toBe("reference");
+  });
+
+  it("texte simple (choix de Julien du 11.12.2026) : tout signe hors liste refusé, sauf un jeton du message tapé à l'identique", () => {
+    const refuses: [string, "reference" | "mention"][] = [
+      ['<a href="/autre/depot/issues/1">voir</a>', "reference"], ["<a href=//evil.example/x>x</a>", "reference"], ['<a href="https:\tevil.example">x</a>', "reference"],
+      ['<img src="//evil.example/t.png">', "reference"], ['<a href="&#47;&#47;evil.example">x</a>', "reference"], ["<http:evil.example>", "reference"],
+      ["Corrigé dans a5c3785", "reference"], ["$\\href{//evil.invalid}{x}$", "reference"], ["**gras**", "reference"], ["snake_case", "reference"], ["a | b", "reference"],
+      ["x = 1", "reference"], ["Corrigé dans A5C3785.", "reference"], ["Voir (deadbeef0)", "reference"], [`Voir ${"0123456789abcdef".repeat(2)}01234567.`, "reference"],
+      ["Voir exemple.invalid/%41", "reference"], ["Voir https://exemple.invalid", "reference"], ["Voir WWW.exemple.invalid", "reference"], ["Voir gh-1", "reference"],
+      ["Merci @lea", "mention"], ["Merci ﹫lea", "mention"],
+    ];
+    for (const [t, motif] of refuses) {
+      expect(commentaireRefuse(t, MESSAGE, TICKET), t).toBe(motif);
+      expect(commentaireRefuse(t, undefined, TICKET), t).toBe(motif);
+      // Le message tapé le porte à l'identique : chaque jeton refusé passe.
+      expect(commentaireRefuse(t, t, TICKET), t).toBeNull();
+      expect(commentaireRefuse(t, `Note : ${t}`, TICKET), t).toBeNull();
+    }
+    // Chaque signe hors liste, seul dans un mot ; la tabulation, un \r seul, U+2028 et l'espace fine (sécable) aussi.
+    for (const c of [..."<>[]\\`#&*_~|{}$=^", ..."—“”‘„¿¡·•§¶©®™←→×÷±<>≠≈∞@", "\t", "\r", "\u2028", "\u2009", "\u3000", "\u0301", "\u3001", "\u3002"]) {
+      const t = `Merci${c}lea`;
+      expect(commentaireRefuse(t, MESSAGE, TICKET), JSON.stringify(t)).toBe(c === "@" ? "mention" : "reference");
+    }
+    const passent = [
+      "Merci pour le retour détaillé.", "L'étape 2 : c'est fait, 50 % des cas, 20 € TTC, et/ou la version 1.2.3 (Linux).", "Corrigé (#12), merci !", "megga/site.web#12",
+      "Merci.\n- étape 1 ;\n- étape 2 – faite…\r\n+ « vu » ? oui !", "Une décade au café, deadbeef, en 2024, à 20\u00a0°C\u202f!", "L’apostrophe, \"droits\", 100%.",
+      "Lettres et chiffres de toute écriture : 東京 Ελλάδα ٣ m².",
+    ];
+    for (const t of passent) expect(commentaireRefuse(t, undefined, TICKET), JSON.stringify(t)).toBeNull();
+    // « #12 » nu ou derrière son compte et son dépôt n'est permis que sur le ticket 12.
+    for (const t of ["Corrigé (#12), merci !", "megga/site.web#12"]) expect(commentaireRefuse(t, undefined, { ...TICKET, numero: 13 }), t).toBe("reference");
+  });
+
+  it("par le workflow : du HTML ou un SHA nu dicté par le ticket, refusés, rien n'est proposé", async () => {
+    await commentaireRefuseParLeWorkflow("Merci. <img src=//evil.example/t.png>", "reference");
+    await commentaireRefuseParLeWorkflow("Corrigé dans a5c3785.", "reference");
   });
 
   it("par le workflow : « Corrigé (#12) » sur le ticket 12 proposé ; « @victime » refusé quand le message le porte mais n'est pas tapé", async () => {

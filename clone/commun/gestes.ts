@@ -505,8 +505,9 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
  * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
  * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
  * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de deux façons (lecturesControle) et refusé,
- * l'étape en échec sans rien proposer, dès qu'une des deux lectures l'est (commentaireRefuse). Un contrôle fermé : tout signe
- * que GitHub pourrait lire comme une commande, une mention, une référence ou un lien (lienEcrit) est refusé, sauf ce que le
+ * l'étape en échec sans rien proposer, dès qu'une des deux lectures l'est (commentaireRefuse). Un contrôle fermé, par une
+ * liste de signes permis (SIGNES_PERMIS, choix de Julien du 11.12.2026) : le commentaire est du texte simple, sans Markdown ni
+ * HTML ; une commande, une mention, une référence, un lien ou tout autre signe hors liste est refusé, sauf ce que le
  * titulaire a tapé à l'identique (`mentions`, un champ de l'entrée du workflow, seulement s'il est de Etat.exacts : écrit
  * exactement dans sa demande) et le ticket commenté lui-même (`numero`, `compte`, `depot` : les chemins de l'outil qui le
  * désignent). Un refus à tort vaut mieux qu'un contournement.
@@ -542,8 +543,8 @@ const commande = (t: string): boolean => COMMANDE_BARRE.test(enLignes(t)) || COM
 /**
  * Les entités HTML qui écriraient un signe dans le commentaire rendu (W9, relecture du 11.12.2026) : numériques, décimales ou
  * hexadécimales, et nommées, « &commat; » (@), « &num; » (#), « &sol; » (/) et « &period; » (le point de « github.com »),
- * chacune avec son point-virgule, comme le rendu les lit ; sans casse. Sans point-virgule, l'entité reste écrite telle quelle,
- * et son « #12 » se lit comme une référence. Un point de code hors d'Unicode reste écrit tel quel.
+ * chacune avec son point-virgule, comme le rendu les lit ; sans casse. Sans point-virgule, ou une autre entité nommée, elle
+ * reste écrite telle quelle, et son « & » la fait refuser. Un point de code hors d'Unicode reste écrit tel quel.
  */
 const ENTITES = /&#(?:x([0-9a-f]{1,6})|(\d{1,7}));|&(commat|num|sol|period);/giu;
 const NOMMEES: Readonly<Record<string, string>> = Object.freeze({ commat: "@", num: "#", sol: "/", period: "." });
@@ -564,76 +565,60 @@ export const texteControle = (t: string): string => sansInvisibles(sansEntites(t
  */
 export const lecturesControle = (t: string): readonly [string, string] => [sansInvisibles(sansEntites(t)), texteControle(t)];
 /**
- * Les signes que le contrôle refuse dans un jeton : « @ » ou « # » suivi d'une lettre ou d'un chiffre ASCII, quel que soit le
- * signe d'avant (une adresse e-mail comprise) ; « GH- » suivi d'un chiffre, sans casse ; un nom github.com ou d'un de ses
- * sous-domaines, son point écrit aussi « %2e », « 。 », « ． » ou « ｡ », lu aussi les « %xx » décodés.
+ * Les signes permis dans un jeton (W9, choix de Julien du 11.12.2026) : le commentaire est du texte simple, lu par une liste
+ * de signes permis et non plus de formes interdites. Les lettres (\p{L}) et les chiffres (\p{N}) de toute écriture ; la
+ * ponctuation du texte courant, « . , ; : ! ? » et les points de suspension, l'apostrophe droite et typographique (U+2019),
+ * les guillemets droits et français, les parenthèses, le trait d'union et le demi-cadratin, « / », « + », « € », « % » et
+ * « ° ». Rien d'autre : ni « < > [ ] \ ` @ # & * _ ~ | { } $ = ^ », qui écrivent du Markdown, du HTML, une mention ou une
+ * référence, ni les marques combinantes (\p{M}), ni aucun autre symbole ou ponctuation, pleine chasse comprise. Les blancs
+ * permis séparent les jetons (BLANCS).
  */
-const AROBASE = /@[A-Za-z0-9]/u;
-const DIESE = /#[A-Za-z0-9]/gu;
-const GH = /GH-[0-9]/iu;
-const GITHUB = /(?<![A-Za-z0-9-])github(?:\.|%2e|\u3002|\uFF0E|\uFF61)com(?![A-Za-z0-9])/iu;
-const sansPourcents = (t: string): string => t.replace(/%([0-9a-f]{2})/giu, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
-const lienGithub = (j: string): boolean => GITHUB.test(j) || GITHUB.test(sansPourcents(j));
-/** « compte/dépôt » collé devant un signe, aux formes de PROPRIETAIRE_GITHUB et DEPOT_GITHUB, en fin du texte d'avant. */
-const PAIRE_AVANT = /[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/u;
-/** Une version d'un dépôt : « compte/dépôt@sha », 7 à 40 signes hexadécimaux. */
-const VERSION = /[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+@[0-9A-Fa-f]{7,40}(?![0-9A-Za-z])/u;
+const SIGNES_PERMIS = /^[\p{L}\p{N}.,;:!?…'’"«»()\-–/+€%°]*$/u;
 /**
- * Un lien, ou une écriture qui en déguise un (W9, correction de Julien du 11.12.2026), dans un jeton entier, avant que sa
- * ponctuation finale ne soit retirée : « :// », « ]( », « ]: » (la définition d'un lien de référence), « <http » et « www. »
- * sans casse, « % » suivi de deux signes hexadécimaux, une entité nommée « &nom; » que sansEntites ne décode pas, une barre
- * oblique inverse devant une ponctuation ASCII (« GH\-13 », « depot\#12 »). « 50 % » et « étape 2 : fait » n'en sont pas.
+ * Les blancs permis : l'espace, l'espace insécable (U+00A0), la fine insécable (U+202F) et la fin de ligne, \n ou \r\n. Une
+ * tabulation, un \r seul ou un autre séparateur reste dans son jeton, refusé par SIGNES_PERMIS.
  */
-const LIEN = /:\/\/|\]\(|\]:|<http|www\.|%[0-9a-f]{2}|\\[!-\/:-@\[-`{-~]/iu;
-const ENTITE_NOMMEE = /&([A-Za-z][A-Za-z0-9]*);/gu;
-const lienEcrit = (b: string): boolean => LIEN.test(b) || [...b.matchAll(ENTITE_NOMMEE)].some((x) => !Object.hasOwn(NOMMEES, x[1].toLowerCase()));
-/** Un jeton : `brut`, la suite de signes entre deux blancs ; `j`, la même sans sa ponctuation finale (. , ; : ! ? ) ] >). */
+const BLANCS = /(?: |\u00a0|\u202f|\r\n|\n)+/u;
+/**
+ * Ce que les signes permis écrivent encore et que le contrôle refuse : « :// », « www. » sans casse, « % » suivi de deux
+ * signes hexadécimaux (un « %41 » décodé dans un lien), « GH- » suivi d'un chiffre sans casse, un nom github.com ou d'un de
+ * ses sous-domaines ; et un SHA nu (SHA) : 7 à 40 signes hexadécimaux, entre deux signes qui ne sont ni une lettre ni un
+ * chiffre ASCII, avec au moins un chiffre et une lettre (« 2024 » et « décade » n'en sont pas).
+ */
+const ECRITURE_REFUSEE = /:\/\/|www\.|%[0-9a-f]{2}|GH-[0-9]|(?<![A-Za-z0-9-])github\.com(?![A-Za-z0-9])/iu;
+const SHA = /(?<![A-Za-z0-9])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![A-Za-z0-9])/iu;
+/** Un jeton : `brut`, la suite de signes entre deux blancs permis ; `j`, la même sans sa ponctuation de fin de phrase (. , ! ?). */
 type Jeton = Readonly<{ brut: string; j: string }>;
-/**
- * Les jetons d'un texte lu : chaque suite de signes entre deux blancs, entière (ce qui est collé devant un signe refusé, comme
- * « compte/dépôt#12 », « a.b@x » ou le lien entier, en fait partie).
- */
-const jetons = (t: string): Jeton[] =>
-  t.split(/\s+/u).flatMap((brut) => {
-    const j = brut.replace(/[.,;:!?)\]>]+$/u, "");
-    return j ? [{ brut, j }] : [];
-  });
-/** Le motif du refus d'un jeton, ou null s'il ne porte aucun signe refusé. */
-function motifJeton({ brut, j }: Jeton): "reference" | "mention" | null {
-  if (lienEcrit(brut) || VERSION.test(j) || GH.test(j) || lienGithub(j) || /#[A-Za-z0-9]/u.test(j)) return "reference";
-  return AROBASE.test(j) ? "mention" : null;
-}
+const jetons = (t: string): Jeton[] => t.split(BLANCS).flatMap((brut) => (brut ? [{ brut, j: brut.replace(/[.,!?]+$/u, "") }] : []));
+/** Le motif du refus d'un jeton, ou null s'il passe : « mention » s'il porte un « @ », en NFKC aussi (« ＠ »), sinon « reference ». */
+const motifJeton = (brut: string): "reference" | "mention" | null =>
+  SIGNES_PERMIS.test(brut) && !ECRITURE_REFUSEE.test(brut) && !SHA.test(brut) ? null : brut.normalize("NFKC").includes("@") ? "mention" : "reference";
 /** Le ticket commenté : le compte, le dépôt et le numéro qui partent dans l'appel. */
 export type TicketCommente = Readonly<{ compte: string; depot: string; numero: number }>;
+/** « #<n> », précédé ou non de « compte/dépôt » (aux formes de PROPRIETAIRE_GITHUB et DEPOT_GITHUB), sans lettre ni chiffre ASCII après. */
+const REFERENCE = /(?:([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+))?#(\d+)(?![A-Za-z0-9])/gu;
 /**
- * Un jeton dont chaque signe refusé désigne le ticket commenté : seulement des « #<n> » au numéro de ce ticket, chacun nu (ni
- * une lettre ni un chiffre ASCII devant) ou collé à son « compte/dépôt » (sans casse ASCII) ; aucun autre signe refusé.
+ * Le jeton sans ses références au ticket commenté : chaque « #<n> » au numéro de ce ticket, nu (ni une lettre ni un chiffre
+ * ASCII devant) ou collé à son « compte/dépôt » (sans casse ASCII), retiré ; toute autre référence reste, et le jeton est
+ * refusé avec elle.
  */
-function duTicket(j: string, ticket: TicketCommente | undefined): boolean {
-  if (!ticket || AROBASE.test(j) || GH.test(j) || lienGithub(j)) return false;
-  for (const { index: i } of j.matchAll(DIESE)) {
-    const n = /^#(\d+)(?![A-Za-z0-9])/u.exec(j.slice(i));
-    if (!n || n[1] !== String(ticket.numero)) return false;
-    const avant = j.slice(0, i);
-    const paire = PAIRE_AVANT.exec(avant);
-    if (paire ? minusculesAscii(paire[0]) !== minusculesAscii(`${ticket.compte}/${ticket.depot}`) : /[A-Za-z0-9]$/u.test(avant)) return false;
-  }
-  return true;
-}
+const sansTicket = (brut: string, { compte, depot, numero }: TicketCommente): string =>
+  brut.replace(REFERENCE, (x, paire: string | undefined, n: string, i: number) =>
+    n === String(numero) && (paire ? minusculesAscii(paire) === minusculesAscii(`${compte}/${depot}`) : !/[A-Za-z0-9]/u.test(brut[i - 1] ?? "")) ? "" : x,
+  );
 /**
- * Un jeton refusé que le texte du titulaire permet : le même jeton entier (`j`) dans la même lecture de ce texte. Un lien
- * (lienEcrit) y figure aussi tel quel, signes de fin compris, sauf un point, une virgule, « ! » ou « ? » de fin de phrase :
- * jamais un « ]: », un « ) » ou un « ; » de plus, qui en changerait la lecture.
+ * Un jeton refusé que le texte du titulaire permet : le même jeton entier dans la même lecture de ce texte, ses signes hors
+ * liste compris (une adresse e-mail, un lien) ; seuls un point, une virgule, « ! » ou « ? » de fin de phrase peuvent
+ * différer, jamais un « ) », un « ; » ou un « ]: » de plus, qui en changerait la lecture.
  */
-function permisPar(x: Jeton, siens: readonly Jeton[]): boolean {
-  if (!lienEcrit(x.brut)) return siens.some((y) => y.j === x.j);
-  return siens.some((y) => y.brut === x.brut) || (/^[.,!?]*$/u.test(x.brut.slice(x.j.length)) && siens.some((y) => y.j === x.j));
-}
+const permisPar = (x: Jeton, siens: readonly Jeton[]): boolean => siens.some((y) => y.j === x.j);
 /**
  * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Chacune de
- * ses deux lectures (lecturesControle) est contrôlée ; un jeton refusé ne passe que s'il figure tel quel, comme jeton entier,
- * dans la même lecture du texte du titulaire (permisPar ; jamais une partie : « lea@exemple.fr » ne permet pas « @exemple »),
- * ou s'il désigne le ticket commenté sans aucun lien (duTicket). Sans texte du titulaire, seule la seconde exception reste.
+ * ses deux lectures (lecturesControle) est contrôlée : une commande, où qu'elle soit, le fait refuser ; puis chaque jeton
+ * doit être fait de signes permis seulement (motifJeton). Un jeton refusé ne passe que s'il figure tel quel, comme jeton
+ * entier, dans la même lecture du texte du titulaire (permisPar ; jamais une partie : « lea@exemple.fr » ne permet pas
+ * « @exemple »), ou si, ses références au ticket commenté retirées (sansTicket), il est fait de signes permis seulement.
+ * Sans texte du titulaire, seule la seconde exception reste.
  */
 export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: TicketCommente): "commande" | "reference" | "mention" | null {
   const lectures = lecturesControle(texte);
@@ -642,8 +627,8 @@ export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: Ti
   for (const k of [1, 0] as const) {
     const siens = jetons(siennes[k]);
     for (const x of jetons(lectures[k])) {
-      const motif = motifJeton(x);
-      if (motif && !permisPar(x, siens) && (lienEcrit(x.brut) || !duTicket(x.j, ticket))) return motif;
+      const motif = motifJeton(x.brut);
+      if (motif && !permisPar(x, siens) && (!ticket || motifJeton(sansTicket(x.brut, ticket)))) return motif;
     }
   }
   return null;
