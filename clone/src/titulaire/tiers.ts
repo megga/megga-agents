@@ -1426,19 +1426,41 @@ export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, u
 }
 
 /**
- * Les valeurs d'une ligne (W12, CELLULES : l'objet des cellules d'une écriture écrite dans commun/gestes.ts) mises bout à bout,
- * dans l'ordre de l'objet, séparées par une espace : le filtre les juge ainsi en plus des arguments (moteur.ts), et un numéro
- * coupé entre deux cellules est refusé comme dans une seule. Que l'appel vienne du pont d'un workflow ou d'un agent en direct.
- * Seulement l'objet des cellules de cet outil ; undefined pour tout autre outil ou un objet absent.
+ * Les valeurs des lignes (W12, CELLULES : l'écriture écrite dans commun/gestes.ts) mises bout à bout, séparées par une espace :
+ * le filtre les juge ainsi en plus des arguments (moteur.ts), et un numéro coupé entre deux cellules est refusé comme dans une
+ * seule. Que l'appel vienne du pont d'un workflow ou d'un agent en direct. W13 : l'outil prend une liste de lignes
+ * (`regle.liste`), dix au plus chez le fournisseur, chacune avec l'objet de ses cellules (`regle.ligne`) ; un agent qui
+ * l'appelle en direct peut en envoyer plusieurs. Toutes sont jointes, dans l'ordre de la liste, chaque ligne dans l'ordre de
+ * son objet (celui qui part, l'ordre de W12) : un numéro coupé entre deux lignes est refusé comme entre deux cellules.
+ *
+ * Une forme inattendue n'ôte jamais rien au contrôle : l'argument entier reste jugé comme avant (moteur.ts), et tout ce que la
+ * liste porte hors des cellules attendues (une liste qui n'en est pas une, une ligne qui n'est pas un objet, des cellules
+ * qui ne sont pas un objet, une autre clé dans une ligne) y est joint aussi, valeur par valeur, sans les clés. Seulement pour
+ * l'écriture de cet outil ; undefined pour tout autre outil, ou une liste absente ou sans valeur.
  */
 export function cellulesJointes(m: Magasin, modele: string, e: Record<string, unknown>): string | undefined {
   if (!estTiers(modele)) return undefined;
   const regle = cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""));
   if (!regle || gardeDe(m, modele)?.nom !== regle.outil) return undefined;
-  const ligne = Object.hasOwn(e, regle.chemin) ? e[regle.chemin] : undefined;
-  if (!ligne || typeof ligne !== "object") return undefined;
-  return Object.values(ligne).map(texteArguments).join(" ");
+  if (!Object.hasOwn(e, regle.liste) || e[regle.liste] === undefined || e[regle.liste] === null) return undefined;
+  const lignes = e[regle.liste];
+  const morceaux: string[] = [];
+  for (const l of Array.isArray(lignes) ? lignes : [lignes]) {
+    if (!l || typeof l !== "object" || Array.isArray(l)) {
+      morceaux.push(...valeursSeules(l));
+      continue;
+    }
+    for (const [k, v] of Object.entries(l)) {
+      if (k === regle.ligne && v && typeof v === "object" && !Array.isArray(v)) morceaux.push(...Object.values(v).map(texteArguments));
+      else morceaux.push(...valeursSeules(v));
+    }
+  }
+  return morceaux.length ? morceaux.join(" ") : undefined;
 }
+
+/** Les valeurs simples d'une valeur, à toute profondeur, dans leur ordre, sans aucune clé : chacune en texte. */
+const valeursSeules = (v: unknown, profondeur = 0): string[] =>
+  profondeur > 32 ? [texteArguments(v)] : Array.isArray(v) ? v.flatMap((x) => valeursSeules(x, profondeur + 1)) : v && typeof v === "object" ? Object.values(v).flatMap((x) => valeursSeules(x, profondeur + 1)) : v == null ? [] : [String(v)];
 
 /** Ce qui partira vers le serveur, tel quel : pour l'aperçu d'un appel tiers proposé. */
 export function aEnvoyer(m: Magasin, modele: string, e: Record<string, unknown>): { serveur: string; outil: string; arguments: Record<string, unknown> } | null {

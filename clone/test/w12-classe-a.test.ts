@@ -295,17 +295,17 @@ describe("dans le sas des outils tiers : un numéro coupé est refusé, jamais p
     for (const [nom, texte] of ENVOIS) expect((await outilEchappe(jeton, "t_k-close__create_note", { leadId: "lead_EssaiW12", note: texte }))[0], nom).toMatchObject(REFUS);
   });
 
-  it("une ligne Airtable en direct (t_c-airtable__AIRTABLE_CREATE_RECORD) : ses valeurs jugées aussi bout à bout", async () => {
+  it("une ligne Airtable en direct (t_c-airtable__AIRTABLE_CREATE_RECORDS, W13) : ses valeurs jugées aussi bout à bout", async () => {
     const { jeton } = await inscrire("w12-ligne-directe@exemple.fr");
     await brancher(jeton, "airtable");
     await viderJournaux();
-    const ligne = (fields: Json) => outilEchappe(jeton, "t_c-airtable__AIRTABLE_CREATE_RECORD", { baseId: "appR7kQ2mXv9Lt4Wz", tableIdOrName: "Clients", fields });
+    const ligne = (fields: Json) => outilEchappe(jeton, "t_c-airtable__AIRTABLE_CREATE_RECORDS", { baseId: "appR7kQ2mXv9Lt4Wz", tableIdOrName: "Clients", records: [{ fields }] });
     // Un IBAN coupé entre deux cellules, puis entre trois, dans l'ordre de l'objet.
     expect((await ligne({ Nom: "CH93 0076 2011", Ville: "6238 5295 7" }))[0]).toMatchObject(REFUS);
     expect((await ligne({ A: "CH93 0076", B: "2011 6238", C: "5295 7" }))[0]).toMatchObject(REFUS);
     // Le témoin : deux valeurs ordinaires, un téléphone et un montant ne sont pas refusés.
     for (const fields of [{ Nom: "Boulangerie Rive", Ville: "Genève" }, { "Téléphone": "079 123 45 67", "Montant (€)": "12 000,50" }])
-      expect((await ligne(fields))[0], JSON.stringify(fields)).toMatchObject({ outil: "t_c-airtable__AIRTABLE_CREATE_RECORD", decision: "proposer" });
+      expect((await ligne(fields))[0], JSON.stringify(fields)).toMatchObject({ outil: "t_c-airtable__AIRTABLE_CREATE_RECORDS", decision: "proposer" });
   });
 
   it("un outil du fournisseur (t_c-notion__NOTION_CREATE_NOTION_PAGE)", async () => {

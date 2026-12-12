@@ -1826,10 +1826,38 @@ const OUTILS_W3 = {
     { slug: "GITHUB_GET_A_PULL_REQUEST", name: "Get a pull request", description: "Retrieves a specific pull request from a GitHub repository using its owner, repository name, and pull request number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, pull_number: { type: "integer" } }, ["owner", "repo", "pull_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
     { slug: "GITHUB_CREATE_AN_ISSUE_COMMENT", name: "Create an issue comment", description: "Creates a new comment on an existing GitHub issue or pull request within the specified repository.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" } }, ["owner", "repo", "issue_number", "body"]), tags: ["important", "openWorldHint", "createHint"] },
   ] },
-  // W12 : la création d'une ligne, réduite aux champs utiles. Ni la version ni les marques ne sont relevées : celles d'ici sont
-  // écrites pour les essais, comme le nom de l'objet des valeurs (« fields »).
-  airtable: { version: "20261212_00", outils: [
-    { slug: "AIRTABLE_CREATE_RECORD", name: "Create record", description: "Creates a new record in a table of an Airtable base, with the given field values.", input_parameters: objetW3({ baseId: { type: "string" }, tableIdOrName: { type: "string" }, fields: { type: "object" }, typecast: { type: "boolean" } }, ["baseId", "tableIdOrName", "fields"]), tags: ["openWorldHint", "createHint"] },
+  // W13 : Airtable relevé le 12.12.2026 (version 20261116_00), noms, descriptions et marques tels quels, schémas réduits à
+  // leurs champs (les valeurs des cellules, le fuseau et la langue sans leur détail). La création d'une seule ligne y est
+  // dépréciée : le relais l'écarte de la liste gardée. `w3.deprecies` marque d'autres outils dépréciés.
+  airtable: { version: "20261116_00", outils: [
+    {
+      slug: "AIRTABLE_CREATE_RECORD", name: "Create a record (Deprecated)",
+      description: "DEPRECATED: Use CreateRecords instead. Creates a new record in a specified Airtable table; field values must conform to column types, null, empty-string and false values are omitted, and some values may be normalized before submission.",
+      input_parameters: objetW3({ baseId: { type: "string" }, fields: { type: "object" }, typecast: { type: "boolean" }, tableIdOrName: { type: "string" }, returnFieldsByFieldId: { type: "boolean" } }, ["baseId", "tableIdOrName"]),
+      tags: ["important", "openWorldHint", "records_management", "deprecated", "createHint"], is_deprecated: true,
+    },
+    {
+      slug: "AIRTABLE_CREATE_RECORDS", name: "Create records",
+      description: "Tool to create multiple records (up to 10) in a specified Airtable table. Use when you need to add new rows to a table with field values. Rate limit: 5 requests per second per base.",
+      input_parameters: objetW3({
+        baseId: { type: "string" },
+        records: { type: "array", items: { type: "object", required: ["fields"], properties: { fields: { type: "object" } } } },
+        typecast: { type: "boolean" }, tableIdOrName: { type: "string" }, returnFieldsByFieldId: { type: "boolean" },
+      }, ["baseId", "tableIdOrName", "records"]),
+      tags: ["important", "openWorldHint", "createHint", "records_management"],
+    },
+    {
+      slug: "AIRTABLE_LIST_RECORDS", name: "List records",
+      description: "Tool to list records from an Airtable table with filtering, sorting, and pagination. Use when you need to retrieve multiple records from a table with optional query parameters.",
+      input_parameters: objetW3({
+        sort: { type: "array", items: { type: "object", required: ["field"], properties: { field: { type: "string" }, direction: { type: "string", enum: ["asc", "desc"] } } } },
+        view: { type: "string" }, baseId: { type: "string" }, fields: { type: "array", items: { type: "string" } }, offset: { type: "string" },
+        pageSize: { type: "integer", minimum: 1, maximum: 100 }, timeZone: { type: "string" }, cellFormat: { type: "string", enum: ["json", "string"] }, maxRecords: { type: "integer" },
+        userLocale: { type: "string" }, tableIdOrName: { type: "string" }, recordMetadata: { type: "array", items: { type: "string" } }, filterByFormula: { type: "string" },
+        returnFieldsByFieldId: { type: "boolean" },
+      }, ["baseId", "tableIdOrName"]),
+      tags: ["readOnlyHint", "openWorldHint"],
+    },
   ] },
   typeform: { version: "20261201_00", outils: [
     { slug: "TYPEFORM_GET_FORM_RESPONSES", name: "Get Form Responses", description: "Tool to retrieve form responses from Typeform with filtering by date, pagination, search, and response type.", input_parameters: objetW3({ form_id: { type: "string" }, page_size: { type: "integer" }, response_type: { type: "array", items: { type: "string" } }, since: { type: "string" }, query: { type: "string" } }, ["form_id"]), tags: ["important", "readOnlyHint", "openWorldHint", "responses"] },
@@ -1873,6 +1901,12 @@ const w3Defaut = () => ({
   pageReponse: null,
   // W10 : un outil d'application qui dit avoir échoué, avec ce texte (null : il réussit).
   echec: null,
+  // W13 : les lignes d'une table Airtable (null : la table d'essai) ; `tableSuite`, le curseur d'une page suivante ;
+  // `tableReponse`, la réponse entière ; `deprecies`, les outils listés comme dépréciés en plus de ceux du relevé.
+  tableLignes: null,
+  tableSuite: false,
+  tableReponse: null,
+  deprecies: [],
 });
 /** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
 const texteNotion = (texte, lien = null) => ({
@@ -1897,6 +1931,23 @@ function blocsDePage(page) {
     }),
     blocNotion(page, 6, "child_page", { title: "Annexe : fournisseurs" }, true),
     blocNotion(page, 7, "toggle", { rich_text: [texteNotion("Questions ouvertes")], color: "default" }, true),
+  ];
+}
+/**
+ * Une ligne d'une table Airtable, telle que la lecture la rend (W13, schéma de sortie relevé le 12.12.2026) : son identifiant,
+ * sa date, et ses valeurs sous le nom de leur colonne, d'un texte à une pièce jointe à adresse signée.
+ */
+const ligneAirtable = (n, fields) => ({ id: `recA7kQ2mXv9Lt4W${String.fromCharCode(97 + (n % 26))}`, createdTime: `2026-12-0${1 + (n % 9)}T08:00:00.000Z`, fields });
+/** La table d'essai : deux clients, avec un montant, une case, une pièce jointe, un responsable, des étiquettes et un lien. */
+function lignesTable() {
+  const piece = (nom) => ({
+    id: "attQ1w2E3r4T5y6U7", url: `https://v5.airtableusercontent.com/v3/u/48/48/1765450000000/aB3dE6gH9jK2mN5pQ8sT1v/${nom}?X-Amz-Signature=3b7e9d2a5c8f1e4b6a0d9c3f7e2b5a8d1c4f7e0a3b6d9c2f5e8a1b4d7c0e3f6a9`,
+    filename: nom, size: 48213, type: "application/pdf", thumbnails: { small: { url: "https://v5.airtableusercontent.com/v3/u/48/48/1765450000000/small", width: 36, height: 36 } },
+  });
+  const responsable = { id: "usrZ9y8X7w6V5u4T3", email: "camille@boulangerie-rive.example", name: "Camille" };
+  return [
+    ligneAirtable(0, { Nom: "Boulangerie Rive", Ville: "Genève", Montant: 1250.5, "Payé": true, Devis: [piece("devis-rive.pdf")], Responsable: responsable, "Étiquettes": ["fidèle", "pain"], Commandes: ["recB1c2D3e4F5g6H7"] }),
+    ligneAirtable(1, { Nom: "Café du Lac", Ville: "Lausanne", Montant: 480, Remarque: "Livraison le mardi.", Calcul: { specialValue: "NaN" }, Note: null }),
   ];
 }
 /** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
@@ -1954,6 +2005,12 @@ function reponseW3(outil, args) {
     if (w3.pageReponse !== null) return w3.pageReponse;
     return { object: "list", results: w3.pageBlocs ?? blocsDePage(args.block_id), next_cursor: w3.pageSuite ? "2f0c41d2-8b3a-4c55-9e61-0d7a9b1c3e44" : null, has_more: w3.pageSuite, type: "block", block: {}, request_id: "8c3a1f20-55e4-4d0b-a7c2-6b9e0f1d2a33", ...INTERNE };
   }
+  // W13 : les lignes d'une table Airtable, et les lignes créées.
+  if (outil === "AIRTABLE_LIST_RECORDS") {
+    if (w3.tableReponse !== null) return w3.tableReponse;
+    return { records: w3.tableLignes ?? lignesTable(), ...(w3.tableSuite ? { offset: "itrQ7w8E9r0T1y2U3/recA7kQ2mXv9Lt4Wz" } : {}), ...INTERNE };
+  }
+  if (outil === "AIRTABLE_CREATE_RECORDS") return { records: (args.records ?? []).map((r, i) => ligneAirtable(i, r.fields)), ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
   if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
@@ -2064,7 +2121,7 @@ function faussesApplis(url, methode, corps, entetes) {
     const w3Outils = Object.hasOwn(OUTILS_W3, q.get("toolkit_slug") ?? "") ? OUTILS_W3[q.get("toolkit_slug")] : null;
     if (w3Outils) {
       const plus = q.get("toolkit_slug") === "google_search_console" && w3.sitesEnPlus ? [SITES_EN_PLUS] : [];
-      return json({ items: [...w3Outils.outils, ...plus].map((x) => ({ ...x, version: w3Outils.version })), next_cursor: null });
+      return json({ items: [...w3Outils.outils, ...plus].map((x) => ({ ...x, version: w3Outils.version, ...(w3.deprecies.includes(x.slug) ? { is_deprecated: true } : {}) })), next_cursor: null });
     }
     const tout = q.get("toolkit_slug") === "notes" ? [...OUTILS_COMPOSIO, ...(composio.fuite ? OUTILS_FUITE : [])].map(versionner) : [];
     return q.get("cursor") === "page2" ? json({ items: tout.slice(2), next_cursor: null }) : json({ items: tout.slice(0, 2), next_cursor: tout.length > 2 ? "page2" : null });
