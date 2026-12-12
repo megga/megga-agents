@@ -4,7 +4,7 @@
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
 import { contientA } from "../../passerelle/src/classes";
-import { lectureDeclaree, nomTiers } from "../../commun/gestes";
+import { cellulesDe, lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { coupeReponseDe } from "../../commun/coupes";
 import { cheminControle, descriptionControlee, destinatairesDe, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
@@ -1423,6 +1423,21 @@ export function destinatairesCle(m: Magasin, modele: string, e: Record<string, u
 export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, unknown>): Record<string, unknown> | undefined {
   const a = actionCle(m, modele);
   return a ? ecritureLue(a.application, a.action, e) : undefined;
+}
+
+/**
+ * Les valeurs d'une ligne (W12, CELLULES : l'objet des cellules d'une écriture écrite dans commun/gestes.ts) mises bout à bout,
+ * dans l'ordre de l'objet, séparées par une espace : le filtre les juge ainsi en plus des arguments (moteur.ts), et un numéro
+ * coupé entre deux cellules est refusé comme dans une seule. Que l'appel vienne du pont d'un workflow ou d'un agent en direct.
+ * Seulement l'objet des cellules de cet outil ; undefined pour tout autre outil ou un objet absent.
+ */
+export function cellulesJointes(m: Magasin, modele: string, e: Record<string, unknown>): string | undefined {
+  if (!estTiers(modele)) return undefined;
+  const regle = cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""));
+  if (!regle || gardeDe(m, modele)?.nom !== regle.outil) return undefined;
+  const ligne = Object.hasOwn(e, regle.chemin) ? e[regle.chemin] : undefined;
+  if (!ligne || typeof ligne !== "object") return undefined;
+  return Object.values(ligne).map(texteArguments).join(" ");
 }
 
 /** Ce qui partira vers le serveur, tel quel : pour l'aperçu d'un appel tiers proposé. */

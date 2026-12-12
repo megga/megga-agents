@@ -74,6 +74,8 @@ const BASE = "appR7kQ2mXv9Lt4Wz";
 const TABLE = "tblH3pN8sDf2Jc6Yb";
 const ENTREE = { base: BASE, table: TABLE, colonne_1: "Nom", valeur_1: "Boulangerie Rive", colonne_2: "Ville", valeur_2: "Genève" };
 const DEMANDE = `Ajoute la Boulangerie Rive, à Genève, dans la table ${TABLE} de la base ${BASE}.`;
+/** Les invisibles refusés dans un nom de table ou de colonne et dans une valeur : U+034F, U+3164, U+115F, U+FFA0, U+FE0F, U+E0100, U+2800, U+200D, U+00AD. */
+const INVISIBLES = ["\u034F", "\u3164", "\u115F", "\uFFA0", "\uFE0F", "\u{E0100}", "\u2800", "\u200D", "\u00AD"];
 const RETENUS = [
   "data-consolidation-agent", "sales-data-extraction-agent", "project-management-experiment-tracker", "finance-fpa-analyst", "specialized-pricing-analyst", "gis-analyst",
   "marketing-x-twitter-intelligence-analyst",
@@ -115,14 +117,17 @@ describe("la table de W12 : relue au chargement", () => {
       [
         TABLE_AIRTABLE,
         [TABLE, "Clients", "Ventes 2026", "Suivi des dépenses", "Prospects (Suisse)", "Chef d'équipe", "stock_magasin", "Été-Automne"],
-        ["", " Clients", "Clients ", "Ventes/2026", "site.web", "Clients?x=1", "Clients#a", "100%", "Clients\nAutre", "a".repeat(101), "-Clients", "Clients​Autre", "{Clients}"],
+        ["", " Clients", "Clients ", "Ventes/2026", "site.web", "Clients?x=1", "Clients#a", "100%", "Clients\nAutre", "a".repeat(101), "-Clients", "Clients​Autre", "{Clients}", ...INVISIBLES.map((i) => `Clients${i}Autre`), ...INVISIBLES.map((i) => `Clients${i}`)],
       ],
       [
         COLONNE_AIRTABLE,
-        ["Nom", "Ville", "Prix (CHF)", "N° client", "Date d'entrée", "Taux %", "E-mail", "Date/heure", "Total 2026.", "Q&R"],
-        ["", " Nom", "Nom ", "https://exemple.ch", "lea@exemple.ch", "Nom\nAutre", "Nom​Autre", "\"Nom\"", "[Nom]", "{Nom}", "a".repeat(101), "-Nom"],
+        ["Nom", "Ville", "Prix (CHF)", "N° client", "Date d'entrée", "Taux %", "E-mail", "Date/heure", "Total 2026.", "Q&R", "Montant (€)", "Payé ?", "Urgent !", "Prix $", "Café", "2026"],
+        ["", " Nom", "Nom ", "https://exemple.ch", "lea@exemple.ch", "Nom\nAutre", "Nom​Autre", "\"Nom\"", "[Nom]", "{Nom}", "a".repeat(101), "-Nom", "?Nom", "€", "Nom 🎉", "Note ❤️", "Équipe 👩‍💻", ...INVISIBLES.map((i) => `Nom${i}Autre`), ...INVISIBLES.map((i) => `Nom${i}`)],
       ],
     ];
+    // Un accent combinant, visible, reste permis.
+    expect(TABLE_AIRTABLE.test("Cafe\u0301s")).toBe(true);
+    expect(COLONNE_AIRTABLE.test("Re\u0301gion")).toBe(true);
     for (const [forme, bonnes, mauvaises] of cas) {
       for (const v of bonnes) expect(forme.test(v), v).toBe(true);
       for (const v of mauvaises) expect(forme.test(v), v).toBe(false);
@@ -239,27 +244,61 @@ describe("ajouter une ligne", () => {
     expect(id).toMatchObject({ status: "started" });
   });
 
-  it("les cellules au pont : une paire à moitié vide, une colonne en double ou hors de sa forme font échouer l'étape ; une paire vide est laissée", async () => {
+  it("les cellules au lancement : une paire à moitié vide, une colonne en double ou hors de sa forme, une valeur avec un invisible sont refusées, rien ne démarre ; une paire vide est laissée", async () => {
     const { titulaire } = await titulaireAvec("w12-ligne-cellules@exemple.fr", "airtable");
-    for (const x of [
+    const mauvaises: Json[] = [
       { colonne_3: "Pays" },
       { valeur_3: "Suisse" },
       { colonne_3: "Pays", valeur_3: "" },
+      { colonne_3: "", valeur_3: "Suisse" },
       { colonne_3: "Nom", valeur_3: "Autre" },
       { colonne_3: "constructor", valeur_3: "x" },
       { colonne_3: "__proto__", valeur_3: "x" },
       { colonne_3: "https://exemple.ch", valeur_3: "x" },
       { colonne_3: "Nom​", valeur_3: "x" },
-    ]) {
-      const r = await lancer(titulaire, ID, { ...ENTREE, ...x });
-      expect(r, JSON.stringify(x)).toMatchObject({ etat: "echec" });
-      expect(await propositions(titulaire, r.id), JSON.stringify(x)).toEqual([]);
-    }
-    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(8);
-    const r = await lancer(titulaire, ID, { ...ENTREE, colonne_3: "", valeur_3: "" });
+      { colonne_3: "Pays", valeur_3: "Sui​sse" },
+      ...INVISIBLES.map((i) => ({ colonne_3: `Pa${i}ys`, valeur_3: "Suisse" })),
+      ...INVISIBLES.map((i) => ({ colonne_3: "Pays", valeur_3: `Sui${i}sse` })),
+    ];
+    for (const x of mauvaises) expect(await lancer(titulaire, ID, { ...ENTREE, ...x }), JSON.stringify(x)).toEqual({ refus: "entree" });
+    expect(await compteur(titulaire, "workflows_refus_cellules")).toBe(mauvaises.length);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    expect(await lignes(titulaire, "SELECT id FROM a_valider")).toEqual([]);
+    // Par le clone aussi : le refus d'une entrée hors de son schéma, rien ne démarre.
+    expect(JSON.parse((await parLeClone(titulaire, ID, { ...ENTREE, colonne_3: "Pays" }, DEMANDE)).contenu)).toMatchObject({ status: "refused" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    // Une paire vide est laissée ; un accent combinant, des symboles monétaires et « ? » restent permis.
+    const r = await lancer(titulaire, ID, { ...ENTREE, colonne_3: "", valeur_3: "", colonne_4: "Montant (€)", valeur_4: "12 000,50", colonne_5: "Payé ?", valeur_5: "Oui" });
     const [p] = await propositions(titulaire, r.id);
-    expect((await entreeProposee(titulaire, p.id as number)).fields).toEqual({ Nom: "Boulangerie Rive", Ville: "Genève" });
+    expect((await entreeProposee(titulaire, p.id as number)).fields).toEqual({ Nom: "Boulangerie Rive", Ville: "Genève", "Montant (€)": "12 000,50", "Payé ?": "Oui" });
     expect(await executions()).toEqual([]);
+  });
+
+  it("un IBAN coupé entre deux cellules est refusé par le sas, « donnée sensible vers un outil tiers » ; rien n'est proposé", async () => {
+    const { titulaire } = await titulaireAvec("w12-ligne-coupe@exemple.fr", "airtable");
+    const r = await lancer(titulaire, ID, { ...ENTREE, valeur_1: "CH93 0076 2011", valeur_2: "6238 5295 7" });
+    expect(r).toMatchObject({ etat: "echec" });
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await compteur(titulaire, "tiers_refus")).toBe(1);
+    expect(await executions()).toEqual([]);
+    // Le témoin : un téléphone et une date, chacun dans sa cellule, sont proposés.
+    const t = await lancer(titulaire, ID, { ...ENTREE, valeur_1: "079 123 45 67", valeur_2: "2026-12-12" });
+    expect(t).toMatchObject({ etat: "en_pause" });
+    expect(await compteur(titulaire, "tiers_refus")).toBe(1);
+  });
+
+  it("une colonne au nom d'un index passe en tête de l'objet : le pont lit aussi les valeurs dans l'ordre des paires", async () => {
+    const { titulaire } = await titulaireAvec("w12-ligne-index@exemple.fr", "airtable");
+    // Dans l'ordre de l'objet (« 2026 » d'abord), le numéro ne se lit plus ; dans l'ordre des paires, si.
+    const r = await lancer(titulaire, ID, { ...ENTREE, colonne_1: "Compte", valeur_1: "CH93 0076 2011", colonne_2: "2026", valeur_2: "6238 5295 7" });
+    expect(r).toMatchObject({ etat: "echec" });
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect(await compteur(titulaire, "workflows_echecs_pont_sensible")).toBe(1);
+    expect(await executions()).toEqual([]);
+    // Le témoin : la même colonne avec une valeur ordinaire est proposée, l'index en tête de l'objet.
+    const t = await lancer(titulaire, ID, { ...ENTREE, colonne_2: "2026", valeur_2: "12 000,50" });
+    const [p] = await propositions(titulaire, t.id);
+    expect((await entreeProposee(titulaire, p.id as number)).fields).toEqual({ 2026: "12 000,50", Nom: "Boulangerie Rive" });
   });
 
   it("les règles du sas, inchangées : une donnée sensible dans une valeur est refusée, un lien que le titulaire n'a pas donné est marqué", async () => {

@@ -166,11 +166,18 @@ export { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ROLE_PANDADOC };
  * - « tables_airtable » : une table, « tbl » suivi de 14 lettres ou chiffres, ou son nom : 1 à 100 lettres, chiffres,
  *   espaces, « _ », « - », apostrophes ou parenthèses, une lettre ou un chiffre au début et une lettre, un chiffre ou « ) » à
  *   la fin. Ni « . », ni « / », ni « ? », ni « # », ni « % » : le nom part dans le chemin de l'adresse de l'appel, et n'y
- *   ajoute rien.
+ *   ajoute rien. Aucun invisible (INVISIBLES_AIRTABLE) ; un accent combinant reste permis.
  * Chacun tapé exactement par le titulaire, comme toute forme fermée.
  */
 export const BASE_AIRTABLE = /^app[A-Za-z0-9]{14}$/;
-export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
+/**
+ * Les invisibles refusés dans un nom de table ou de colonne et dans la valeur d'une cellule Airtable (W12, relecture du
+ * 12.12.2026) : tout signe ignorable par défaut (signes sans largeur, joints, U+034F, sélecteurs de variante, remplissages
+ * hangul U+115F, U+1160, U+3164, U+FFA0, que les expressions lisent comme des lettres), tout \p{Cf} et le blanc braille
+ * U+2800. Un accent combinant, visible, n'en est pas un.
+ */
+export const INVISIBLES_AIRTABLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/u;
+export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
 /**
  * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9, W11, W12) : le nom de la liste dans la correspondance, et la forme de la valeur
  * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
@@ -205,16 +212,21 @@ export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefi
  *
  * La correspondance nomme ses paires (« cellules ») : pour chacune, le champ du geste qui porte le nom d'une colonne et celui
  * qui porte sa valeur, deux chaînes de l'entrée. Le pont en fait l'objet de la ligne : chaque nom de colonne à sa forme
- * (`colonne`), une seule fois ; une paire vide (ni nom ni valeur) est laissée, une paire à moitié vide fait échouer l'étape,
- * et une ligne sans cellule aussi. La valeur part telle quelle, en texte : le sas la juge comme tout argument d'un outil tiers
- * (une donnée sensible refusée, un lien que le titulaire n'a pas donné marqué, l'action toujours proposée dans un workflow).
+ * (`colonne`), une seule fois ; chaque valeur une chaîne non vide sans invisible (valeurCelluleValide) ; une paire vide (ni
+ * nom ni valeur) est laissée, une paire à moitié vide fait échouer l'étape, et une ligne sans cellule aussi. Les mêmes règles
+ * refusent l'entrée dès le lancement (src/titulaire/workflows.ts, cellulesValides). La valeur part telle quelle, en texte :
+ * le sas la juge comme tout argument d'un outil tiers (une donnée sensible refusée, un lien que le titulaire n'a pas donné
+ * marqué, l'action toujours proposée dans un workflow), et juge aussi les valeurs de la ligne mises bout à bout
+ * (src/titulaire/tiers.ts, cellulesJointes) : un numéro coupé entre deux cellules est refusé.
  */
 export type CellulesDef = Readonly<{ outil: string; chemin: string; formes: Readonly<Record<string, FormeFermee>>; colonne: RegExp }>;
 /**
- * Le nom d'une colonne Airtable : 1 à 100 lettres, chiffres ou espaces, et « _ ' ’ ( ) . , & % # ° / + - », une lettre ou un
- * chiffre au début. Ni « : », ni « @ », ni guillemet, ni crochet, ni accolade, ni fin de ligne, ni signe invisible.
+ * Le nom d'une colonne Airtable : 1 à 100 lettres, chiffres ou espaces, et « _ ' ’ ( ) . , & % # ° / + - ? ! » et les
+ * symboles monétaires (\p{Sc} : « Montant (€) », « Payé ? »), une lettre ou un chiffre au début. Ni « : », ni « @ », ni
+ * guillemet, ni crochet, ni accolade, ni fin de ligne, ni émoji, ni aucun invisible (INVISIBLES_AIRTABLE) ; un accent
+ * combinant reste permis.
  */
-export const COLONNE_AIRTABLE = /^(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’().,&%#°/+-]*[\p{L}\p{M}\p{N}).%#°])?$/u;
+export const COLONNE_AIRTABLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}\p{Sc} _'’().,&%#°/+?!-]*[\p{L}\p{M}\p{N}\p{Sc}).%#°?!])?$/u;
 export const CELLULES = Object.freeze({
   airtable: Object.freeze({
     outil: "AIRTABLE_CREATE_RECORD",
@@ -230,6 +242,8 @@ export const cellulesDe = (application: string): CellulesDef | undefined =>
   Object.hasOwn(CELLULES, application) ? (CELLULES as Readonly<Record<string, CellulesDef>>)[application] : undefined;
 /** Un nom de colonne reçu à la forme de son application, jamais un nom du prototype. */
 export const colonneValide = (d: CellulesDef, nom: unknown): nom is string => typeof nom === "string" && d.colonne.test(nom) && !INTERDITS.has(nom);
+/** La valeur d'une cellule : une chaîne non vide, sans aucun invisible (INVISIBLES_AIRTABLE). */
+export const valeurCelluleValide = (v: unknown): v is string => typeof v === "string" && v !== "" && !INVISIBLES_AIRTABLE.test(v);
 
 /**
  * Les filtres d'une réponse lue (relecture de W8, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : chacun pour

@@ -7,7 +7,6 @@
 // Prototype : des règles (formats et vocabulaire). En production, un détecteur d'entités ouvert s'y ajoute, servi
 // par les modèles maison. Dans le doute, la classe la plus haute.
 
-import { sansInvisibles } from "../../commun/html-restreint";
 import type { Classe } from "../../commun/modele";
 
 /** Ce qui fait passer un texte en classe A, avec le nom de la raison (sans la valeur, pour le journal). */
@@ -203,21 +202,127 @@ function cleDans(t: string): boolean {
 }
 
 /**
- * Les lectures d'un texte que jugent les détecteurs : le texte tel quel, puis, s'il en diffère, sa forme NFKC sans
- * caractères invisibles (ceux de commun/html-restreint.ts : \p{Cf}, sélecteurs de variante et du mongol). Un numéro, un mot
- * ou une clé écrits en pleine chasse, ou coupés par un signe sans largeur (U+200B, U+200D, U+2060, U+FEFF, U+00AD…), sont
- * lus entiers (W12). La seconde lecture s'ajoute à la première : elle ne peut que trouver plus. Un texte tout en ASCII n'a
- * qu'une lecture (rien à normaliser ni à retirer) : la classe se juge sur chaque requête de modèle.
+ * Les invisibles que retire la lecture des détecteurs (W12, choix de Julien du 12.12.2026) : tout signe ignorable par défaut
+ * (\p{Default_Ignorable_Code_Point} : signes sans largeur, joints, U+034F, sélecteurs de variante, remplissages hangul
+ * U+115F, U+1160, U+3164, U+FFA0…), tout \p{Cf}, le blanc braille U+2800, les contrôles C0 hors tabulation et fins de ligne, DEL
+ * et les contrôles C1. Plus large que sansInvisibles de commun/html-restreint.ts, qui sert aux articles et ne change pas.
  */
-function lectures(t: string): readonly string[] {
-  if (!/[^\x00-\x7F]/.test(t)) return [t];
-  const v = sansInvisibles(t.normalize("NFKC"));
-  return v === t ? [t] : [t, v];
+const INVISIBLES_LECTURE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/gu;
+const MARQUES = /\p{M}/gu;
+const CHIFFRES_AUTRES = /(?![0-9])\p{Nd}/gu;
+const TIRETS = /[\p{Pd}\u2212]/gu;
+const TIRET_ENTRE_CHIFFRES = /(?<=[0-9])-(?=[0-9])/g;
+const BARRE_ENTRE = /(?<=[A-Za-z0-9])[/·](?=[A-Za-z0-9])/g;
+const BLANCS = /[\s\p{Zs}]+/gu;
+
+/**
+ * Un chiffre d'une autre écriture (\p{Nd}) ramené au chiffre ASCII de même valeur. Unicode n'attribue les chiffres décimaux
+ * que par suites contiguës de dix, de 0 à 9 : la valeur est le nombre de chiffres qui le précèdent sans interruption,
+ * modulo 10 (plusieurs suites peuvent se suivre).
+ */
+const valeurs = new Map<string, string>();
+function chiffreAscii(c: string): string {
+  let v = valeurs.get(c);
+  if (v === undefined) {
+    let cp = c.codePointAt(0)!;
+    let n = 0;
+    while (/\p{Nd}/u.test(String.fromCodePoint(cp - 1))) {
+      cp--;
+      n++;
+    }
+    v = String(n % 10);
+    valeurs.set(c, v);
+  }
+  return v;
 }
 
-/** Le texte contient-il une clé d'API, un jeton ou une clé privée ? Dans l'une de ses lectures. */
+/**
+ * La garde de mémoire de la lecture (W12) : un texte de plus de LECTURE_MAX signes n'est pas lu, et une lecture qui dépasse
+ * CROISSANCE fois la longueur du texte (plus MARGE, pour qu'un texte de quelques signes qui se décomposent, « ﷺ » en donne
+ * 18, ne compte pas) est arrêtée là. Dans les deux cas, le texte est de classe A d'office, raison « lecture-bornee » : un
+ * échec fermé. Le texte tel quel n'est jamais jugé seul à la place, une donnée cachée dans la lecture passerait.
+ *
+ * Effet voulu sur les appelants : une requête de modèle de plus de deux millions de signes reste sur les modèles maison
+ * (passerelle, route « maison »), et un document dont le texte dépasse la borne est déposé sensible (src/titulaire/
+ * documents.ts, preparer : un fichier va jusqu'à 10 Mio).
+ */
+export const LECTURE_MAX = 2_000_000;
+const CROISSANCE = 4;
+const MARGE = 64;
+/** La lecture se fait par morceaux de cette taille au plus, coupés devant un signe ASCII : la borne s'y contrôle en route. */
+const MORCEAU = 1 << 16;
+
+/**
+ * La lecture signe à signe : sans invisibles, NFKD sans marques (\p{M}), NFKC, chaque chiffre en ASCII, chaque tiret
+ * (\p{Pd}, U+2212) en « - ». null si elle dépasse `borne`. Coupée en morceaux devant un signe ASCII, qui ne se compose
+ * avec aucun signe qui le précède et garde ses marques avec lui ; sans signe ASCII dans le dernier demi-morceau, la coupe
+ * ne sépare jamais deux moitiés d'un signe (une paire de substitution). Les marques étant retirées, une coupe ailleurs ne
+ * change que la composition des jamos hangul, sans chiffre ni lettre latine.
+ */
+function lectureDesSignes(t: string, borne: number): string | null {
+  const s = t.replace(INVISIBLES_LECTURE, "");
+  const morceaux: string[] = [];
+  let n = 0;
+  for (let i = 0; i < s.length; ) {
+    let j = Math.min(i + MORCEAU, s.length);
+    if (j < s.length) {
+      let k = j;
+      while (k > i + MORCEAU / 2 && s.charCodeAt(k) >= 0x80) k--;
+      if (s.charCodeAt(k) < 0x80) j = k;
+      else if (s.charCodeAt(j) >= 0xdc00 && s.charCodeAt(j) <= 0xdfff) j--;
+    }
+    const p = s.slice(i, j).normalize("NFKD").replace(MARQUES, "").normalize("NFKC").replace(CHIFFRES_AUTRES, chiffreAscii).replace(TIRETS, "-");
+    n += p.length;
+    if (n > borne) return null;
+    morceaux.push(p);
+    i = j;
+  }
+  return morceaux.join("");
+}
+
+/** Un texte tout en ASCII visible, sans blancs répétés, sans « - » entre deux chiffres ni « / » entre deux lettres ou chiffres. */
+const ASCII_VISIBLE = /^[\x20-\x7E]*$/;
+const A_RELIRE = /  |[0-9]-[0-9]|[A-Za-z0-9]\/[A-Za-z0-9]/;
+
+/**
+ * Les lectures d'un texte que jugent les détecteurs (W12, choix de Julien du 12.12.2026), ou null si le texte dépasse la
+ * garde de mémoire (LECTURE_MAX, CROISSANCE) : il est alors de classe A d'office.
+ *
+ * 1. Le texte tel quel, toujours jugé en premier.
+ * 2. Sa lecture signe à signe (lectureDesSignes) : sans invisibles, sans marques, en NFKC, ses chiffres en ASCII, ses tirets
+ *    en « - ». Un numéro, un mot ou une clé coupés par un signe sans largeur ou un remplissage, accentués, écrits en pleine
+ *    chasse ou en chiffres d'une autre écriture sont lus entiers ; une clé ou un numéro de sécurité sociale américain y
+ *    gardent leurs tirets et leurs « / ».
+ * 3. La même, ses séparateurs relus (secondeLecture) : « - » entre deux chiffres, « / » et « · » entre deux lettres ou
+ *    chiffres ASCII comme une espace, toute suite de blancs (tabulations, fins de ligne, espaces de toute largeur) comme une
+ *    espace. Ni « _ » ni « , » : ils séparent des noms de code et les nombres d'un tracé, lus ainsi à tort.
+ *
+ * Chaque lecture s'ajoute aux autres : elle ne peut que trouver plus. Leur limite : des lettres d'un autre alphabet qui
+ * imitent le latin, ou un numéro espacé signe par signe, ne sont pas reconnus.
+ *
+ * Un texte en ASCII visible, sans blancs répétés, sans « - » entre deux chiffres ni « / » entre deux lettres ou chiffres
+ * (ASCII_VISIBLE, A_RELIRE) a une seule lecture : chaque étape le laisse tel quel (aucun invisible, aucune marque, NFKD et
+ * NFKC sans effet sur l'ASCII, « - » est déjà le tiret lu, son seul blanc est l'espace, jamais doublée).
+ */
+export function lectures(t: string): readonly string[] | null {
+  if (t.length > LECTURE_MAX) return null;
+  if (ASCII_VISIBLE.test(t) && !A_RELIRE.test(t)) return [t];
+  const signes = lectureDesSignes(t, CROISSANCE * t.length + MARGE);
+  if (signes === null) return null;
+  const separes = signes.replace(TIRET_ENTRE_CHIFFRES, " ").replace(BARRE_ENTRE, " ").replace(BLANCS, " ");
+  return [...new Set([t, signes, separes])];
+}
+
+/** La dernière lecture d'un texte (lectures, 3), ou null au-delà de la garde de mémoire : pour les essais. */
+export function secondeLecture(t: string): string | null {
+  const ls = lectures(t);
+  return ls && ls[ls.length - 1];
+}
+
+/** Le texte contient-il une clé d'API, un jeton ou une clé privée ? Dans l'une de ses lectures ; oui au-delà de la garde. */
 export function trouveCle(t: string): boolean {
-  return lectures(t).some(cleDans);
+  const ls = lectures(t);
+  return ls === null || ls.some(cleDans);
 }
 
 const DETECTEURS: Detecteur[] = [
@@ -235,9 +340,13 @@ const DETECTEURS: Detecteur[] = [
   { raison: "vocabulaire", trouve: (t) => MOTS_A.some((r) => r.test(t)) },
 ];
 
+/** La raison d'un texte au-delà de la garde de mémoire de la lecture (LECTURE_MAX, CROISSANCE) : classe A d'office. */
+export const RAISON_BORNEE = "lecture-bornee";
+
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
 function raisonsDe(texte: string): string[] {
   const ls = lectures(texte);
+  if (ls === null) return [RAISON_BORNEE];
   return DETECTEURS.filter((d) => ls.some(d.trouve)).map((d) => d.raison);
 }
 
@@ -261,5 +370,5 @@ export function classer(textes: string[], personnel: boolean, sensibles: string[
 /** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? */
 export function contientA(texte: string): boolean {
   const ls = lectures(texte);
-  return DETECTEURS.some((d) => ls.some(d.trouve));
+  return ls === null || DETECTEURS.some((d) => ls.some(d.trouve));
 }

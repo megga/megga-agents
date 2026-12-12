@@ -1,15 +1,18 @@
-// La classe A lue entière (W12, choix de Julien du 12.12.2026) : chaque détecteur de passerelle/src/classes.ts juge le texte
-// tel quel et, s'il en diffère, sa lecture NFKC sans caractères invisibles. Un IBAN, un numéro AVS ou une carte coupés par
-// un signe sans largeur, ou écrits en pleine chasse, restent de classe A : à la passerelle (route « maison ») comme dans le
-// sas des outils tiers (refus « donnée sensible vers un outil tiers »). Un texte ordinaire, émojis composés et écritures qui
-// emploient le joint compris, reste hors de la classe A.
+// La classe A lue entière (W12, choix de Julien du 12.12.2026, relecture du même jour) : chaque détecteur de
+// passerelle/src/classes.ts juge le texte tel quel et, s'il en diffère, ses lectures (`lectures` : sans invisibles ni marques,
+// en NFKC, chiffres d'autres écritures en ASCII, tirets ramenés à « - », puis « - » entre chiffres, « / » et « · » entre lettres
+// ou chiffres et suites de blancs lus comme une espace). Un IBAN, un numéro AVS ou une carte coupés par un signe sans largeur
+// ou un remplissage, écrits en pleine chasse ou en chiffres devanagari, séparés par des tabulations, des tirets ou des « / »,
+// restent de classe A : à la passerelle (route « maison ») comme dans le sas des outils tiers (refus « donnée sensible vers
+// un outil tiers »). Un texte au-delà de la garde de mémoire est de classe A d'office (« lecture-bornee »). Un texte ordinaire,
+// émojis composés et écritures qui emploient le joint compris, reste hors de la classe A.
 //
 // Toutes les valeurs sont des numéros d'exemple : aucun compte réel.
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
-import { classer, contientA, trouveCle } from "../passerelle/src/classes";
+import { classer, contientA, LECTURE_MAX, lectures, secondeLecture, trouveCle } from "../passerelle/src/classes";
 import { appel, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -103,7 +106,117 @@ describe("les détecteurs de classe A lisent le texte sans invisibles et en NFKC
     const t = "Été 👩‍💻 ".repeat(100_000);
     const debut = Date.now();
     expect(contientA(t)).toBe(false);
-    expect(Date.now() - debut).toBeLessThan(5000);
+    expect(Date.now() - debut).toBeLessThan(1000);
+  }, 30_000);
+});
+
+/** Chaque chiffre ASCII écrit en chiffre devanagari (U+0966 à U+096F). */
+const devanagari = (s: string) => s.replace(/[0-9]/g, (c) => String.fromCodePoint(0x966 + Number(c)));
+
+describe("la seconde lecture : invisibles élargis, marques, chiffres, tirets, barres et blancs", () => {
+  it("chaque cas relevé à la relecture est de classe A, avec sa raison", () => {
+    const cas: [string, string, string][] = [
+      ["U+200B devant un accent combinant", "un me​́dicament", "vocabulaire"],
+      ["IBAN coupé par U+034F", "CH93͏0076 2011 6238 5295 7", "iban"],
+      ["IBAN coupé par U+3164", "CH93ㅤ0076 2011 6238 5295 7", "iban"],
+      ["IBAN coupé par U+115F", "CH93ᅟ0076 2011 6238 5295 7", "iban"],
+      ["IBAN coupé par U+2800", "CH93⠀0076 2011 6238 5295 7", "iban"],
+      ["IBAN coupé par U+0080", "CH93\u00800076 2011 6238 5295 7", "iban"],
+      ["IBAN coupé par un contrôle C0", "CH93\u00010076 2011 6238 5295 7", "iban"],
+      ["IBAN séparé par deux espaces", "CH93  0076  2011  6238  5295  7", "iban"],
+      ["IBAN séparé par des tabulations", "CH93\t0076\t2011\t6238\t5295\t7", "iban"],
+      ["IBAN séparé par des fins de ligne", "CH93\n0076\n2011\n6238\n5295\n7", "iban"],
+      ["IBAN séparé par « – »", "CH93–0076–2011–6238–5295–7", "iban"],
+      ["IBAN séparé par U+2212", "CH93−0076−2011−6238−5295−7", "iban"],
+      ["IBAN en chiffres devanagari", devanagari(IBAN), "iban"],
+      ["IBAN séparé par une espace fine insécable", "CH93\u202F0076\u202F2011\u202F6238\u202F5295\u202F7", "iban"],
+      ["carte séparée par « / »", "4111/1111/1111/1111", "carte"],
+      ["carte séparée par « · »", "4111·1111·1111·1111", "carte"],
+      ["AVS séparé par « - »", "756-1234-5678-97", "avs"],
+      ["AVS séparé par « ‑ »", "756‑1234‑5678‑97", "avs"],
+      ["mot de passe coupé par une fin de ligne", "mon mot de\npasse est rangé", "vocabulaire"],
+      ["mot de passe en deux espaces", "mon mot  de passe", "vocabulaire"],
+      ["mot de passe coupé par « / »", "mot/de/passe", "vocabulaire"],
+      ["SSN en pleine chasse, ses tirets gardés", large("SSN 123-45-6789"), "ssn-us"],
+      ["SSN séparé par « – »", "SSN 123–45–6789", "ssn-us"],
+    ];
+    for (const [nom, t, raison] of cas) {
+      expect(contientA(t), nom).toBe(true);
+      expect(classer([`Bonjour, ${t}, merci.`], true).raisons, nom).toContain(raison);
+    }
+  });
+
+  it("le texte tel quel reste jugé en premier : une donnée en clair à côté d'un texte que la lecture change reste trouvée", () => {
+    expect(classer([`ID: AKIA${"Z7Q2XK4M9WPL3TNB"}, Été 2026-12-12`], true).raisons).toEqual(["cle"]);
+    expect(classer(["Été : SSN 123-45-6789"], true).raisons).toEqual(["ssn-us"]);
+  });
+
+  it("les témoins ordinaires gardent leur classe : émojis, arabe, hindi, persan, dates, fractions, téléphone, montants", () => {
+    for (const t of [
+      "Je suis développeuse 👩‍💻 et j'adore ça ❤️ 👨‍👩‍👧‍👦 ✌🏽 🏳️‍🌈",
+      "مرحبا، كيف حالك اليوم؟ نلتقي غدا في المكتب.",
+      "नमस्ते, आप कैसे हैं? कल दफ़्तर में मिलते हैं। १२ बजे",
+      "می‌خواهم فردا به دفتر بیایم.",
+      "Livraison le 2026-12-12",
+      "Ajoutez 1/2 litre de lait",
+      "Appelez-moi au 079 123 45 67",
+      "Total : 12 000,50 CHF",
+      "Facture 2026-12-12, 1/2 payée, 079 123 45 67, 12 000,50 €",
+      "Rendez-vous le 12/03/2026 à 14 h, salle 4",
+      "src/titulaire/workflows.ts, branche w12-workflows",
+      "ﷺ",
+    ]) {
+      expect(classer([t], true), t).toEqual({ classe: "B", raisons: [] });
+      expect(trouveCle(t), t).toBe(false);
+    }
+    // Ni « _ » ni « , » ne sont lus comme des séparateurs.
+    expect(secondeLecture("NOM_DE_CODE_4111_1111")).toBe("NOM_DE_CODE_4111_1111");
+    expect(secondeLecture("M 12,5 L 3,4 é")).toBe("M 12,5 L 3,4 e");
+  });
+
+  it("un texte en ASCII visible, sans blancs répétés ni « - » ou « / » à relire, a une seule lecture : la lecture complète le laisse tel quel", () => {
+    const signes = "aZ09 -/,._:@\"'#".split("");
+    let graine = 7;
+    const hasard = () => (graine = (graine * 48271) % 2147483647) / 2147483647;
+    let essayes = 0;
+    for (let n = 0; n < 4000; n++) {
+      const t = Array.from({ length: 1 + Math.floor(hasard() * 40) }, () => signes[Math.floor(hasard() * signes.length)]).join("");
+      if (!/^[\x20-\x7E]*$/.test(t) || /  |[0-9]-[0-9]|[A-Za-z0-9]\/[A-Za-z0-9]/.test(t)) continue;
+      essayes++;
+      expect(lectures(t), t).toEqual([t]);
+      // Un signe sans largeur au bout force la lecture complète, qui le retire et rend le texte lui-même.
+      expect(lectures(`${t}​`), t).toEqual([`${t}​`, t]);
+    }
+    expect(essayes).toBeGreaterThan(1000);
+    // Et chaque texte que le raccourci écarte est relu.
+    for (const t of ["a  b", "1-2", "a/b", "a\tb", "a\nb", "a\u0001b"]) expect(lectures(t)!.length, JSON.stringify(t)).toBeGreaterThan(1);
+  });
+});
+
+describe("la garde de mémoire de la lecture : classe A d'office, sans lire au-delà", () => {
+  it("un texte qui gonfle à la lecture au-delà de quatre fois sa longueur : classe A, raison « lecture-bornee »", () => {
+    for (const t of ["ﷺ".repeat(1000), `Bonjour ${"ﷺ".repeat(500)}`, "㌀ﷺ".repeat(100_000)]) {
+      const debut = Date.now();
+      expect(classer([t], true)).toEqual({ classe: "A", raisons: ["lecture-bornee"] });
+      expect(contientA(t)).toBe(true);
+      expect(trouveCle(t)).toBe(true);
+      expect(lectures(t)).toBeNull();
+      expect(Date.now() - debut).toBeLessThan(1000);
+    }
+    // Quatre fois sa longueur au plus : lu, et sans donnée, hors de la classe A.
+    expect(classer(["㌀".repeat(10_000)], true)).toEqual({ classe: "B", raisons: [] });
+  });
+
+  it("un texte de plus de deux millions de signes : classe A d'office, sans être lu ; à la borne, lu", () => {
+    const long = "a".repeat(LECTURE_MAX + 1);
+    let debut = Date.now();
+    expect(classer([long], true)).toEqual({ classe: "A", raisons: ["lecture-bornee"] });
+    expect(contientA(long)).toBe(true);
+    expect(Date.now() - debut).toBeLessThan(200);
+    const juste = "Été ".repeat(LECTURE_MAX / 4);
+    debut = Date.now();
+    expect(classer([juste], true)).toEqual({ classe: "B", raisons: [] });
+    expect(Date.now() - debut).toBeLessThan(2000);
   }, 30_000);
 });
 
@@ -125,17 +238,22 @@ describe("à la passerelle : un IBAN coupé garde la tâche sur les modèles mai
   it("IBAN coupé par U+200D, AVS en pleine chasse : route « maison », classe A, la raison dans le motif", async () => {
     expect(await env.PASSERELLE.generer(requete(`Mon IBAN : CH93‍0076 2011 6238 5295 7`))).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:iban" });
     expect(await env.PASSERELLE.generer(requete(`Mon numéro AVS : ${large(AVS)}`))).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:avs" });
+    // Séparé par des tabulations, en chiffres devanagari ; un texte qui gonfle à la lecture reste aussi sur les modèles maison.
+    expect(await env.PASSERELLE.generer(requete("Mon IBAN : CH93\t0076\t2011\t6238\t5295\t7"))).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:iban" });
+    expect(await env.PASSERELLE.generer(requete(`Mon IBAN : ${devanagari(IBAN)}`))).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:iban" });
+    expect(await env.PASSERELLE.generer(requete("ﷺ".repeat(200)))).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:lecture-bornee" });
     // Le témoin : le même message sans numéro sort.
-    expect(await env.PASSERELLE.generer(requete("Bonjour 👩‍💻, à demain ❤️"))).toMatchObject({ route: "exterieur" });
+    expect(await env.PASSERELLE.generer(requete("Bonjour 👩‍💻, à demain ❤️, le 2026-12-12 au 079 123 45 67"))).toMatchObject({ route: "exterieur" });
   });
 });
 
 /**
- * Le message qui fait appeler un outil tel quel au faux modèle, chaque signe hors ASCII écrit en échappement JSON : le
- * message du titulaire est tout en ASCII, l'invisible ou la pleine chasse n'arrivent que dans l'appel.
+ * Le message qui fait appeler un outil tel quel au faux modèle, chaque signe hors ASCII, chaque « / » et chaque « - » de
+ * l'entrée écrits en échappement JSON : le message du titulaire est tout en ASCII et ne se lit pas comme un numéro ;
+ * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel.
  */
 const outilEchappe = async (jeton: string, nom: string, entree: unknown) => {
-  const texte = `OUTIL ${nom} ${JSON.stringify(entree)}`.replace(/[^\x00-\x7F]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const texte = `OUTIL ${nom} ${JSON.stringify(entree).replace(/[^\x00-\x7F]|[/-]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}`;
   expect(texte).toMatch(/^[\x00-\x7F]*$/);
   return ((await appel("/messages", jeton, { texte })).corps as Json).actions as Json[];
 };
@@ -145,6 +263,10 @@ const ENVOIS: [string, string][] = [
   ["AVS coupé par U+00AD", `AVS 756­.1234.5678.97`],
   ["carte coupée par U+2060", `carte 4111⁠1111 1111 1111`],
   ["IBAN en pleine chasse", `IBAN ${large(IBAN)}`],
+  ["IBAN séparé par des tabulations", "IBAN CH93\t0076\t2011\t6238\t5295\t7"],
+  ["IBAN en chiffres devanagari", `IBAN ${devanagari(IBAN)}`],
+  ["carte séparée par « / »", "carte 4111/1111/1111/1111"],
+  ["AVS séparé par « - »", "AVS 756-1234-5678-97"],
 ];
 const REFUS = { decision: "refuser", raison: "donnée sensible vers un outil tiers" };
 
@@ -171,6 +293,19 @@ describe("dans le sas des outils tiers : un numéro coupé est refusé, jamais p
     const { jeton } = await inscrire("w12-cle@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "close", cle: { secret_text: "api_EssaiId1.CleEssaiClose1" } })).statut).toBe(201);
     for (const [nom, texte] of ENVOIS) expect((await outilEchappe(jeton, "t_k-close__create_note", { leadId: "lead_EssaiW12", note: texte }))[0], nom).toMatchObject(REFUS);
+  });
+
+  it("une ligne Airtable en direct (t_c-airtable__AIRTABLE_CREATE_RECORD) : ses valeurs jugées aussi bout à bout", async () => {
+    const { jeton } = await inscrire("w12-ligne-directe@exemple.fr");
+    await brancher(jeton, "airtable");
+    await viderJournaux();
+    const ligne = (fields: Json) => outilEchappe(jeton, "t_c-airtable__AIRTABLE_CREATE_RECORD", { baseId: "appR7kQ2mXv9Lt4Wz", tableIdOrName: "Clients", fields });
+    // Un IBAN coupé entre deux cellules, puis entre trois, dans l'ordre de l'objet.
+    expect((await ligne({ Nom: "CH93 0076 2011", Ville: "6238 5295 7" }))[0]).toMatchObject(REFUS);
+    expect((await ligne({ A: "CH93 0076", B: "2011 6238", C: "5295 7" }))[0]).toMatchObject(REFUS);
+    // Le témoin : deux valeurs ordinaires, un téléphone et un montant ne sont pas refusés.
+    for (const fields of [{ Nom: "Boulangerie Rive", Ville: "Genève" }, { "Téléphone": "079 123 45 67", "Montant (€)": "12 000,50" }])
+      expect((await ligne(fields))[0], JSON.stringify(fields)).toMatchObject({ outil: "t_c-airtable__AIRTABLE_CREATE_RECORD", decision: "proposer" });
   });
 
   it("un outil du fournisseur (t_c-notion__NOTION_CREATE_NOTION_PAGE)", async () => {
