@@ -4,9 +4,9 @@
 // contient que des statuts.
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
-import { coupeReponseDe, couperReponse, textesLus } from "../../commun/coupes";
-import { nommeFournisseur } from "../../commun/fournisseur";
+import { coupeReponseDe, couperReponse, PROFONDEUR_REPONSE, textesLus } from "../../commun/coupes";
 import { contientSecretEnLigne } from "../../commun/secrets";
+import { nommeFournisseur } from "../../commun/fournisseur";
 import { reponseBornee } from "./borne";
 import { lireBorne } from "./mcp";
 
@@ -265,9 +265,13 @@ export async function appelerComposio(
   // Brut : les données du titulaire ne sont jamais réécrites ; l'instance masque seulement le texte d'une erreur (sous-lot 26.1).
   // Seul le message interne du fournisseur sur l'exécution est retiré (W3, choix de Julien du 08.12.2026) : il n'est pas une
   // donnée du titulaire et n'entre jamais dans une consigne.
-  // Les secrets cherchés sur le texte entier, puis la borne, dite par un drapeau (relais/src/borne.ts).
-  if (erreur || d.coupeReponse === undefined)
-    return reponseBornee(erreur ? (typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? "")) : JSON.stringify(sansMessageInterne(c.data ?? null)), erreur);
+  // Les secrets cherchés sur le texte entier et sur ce que la donnée déjà lue donne à lire, puis la borne, dite par un drapeau
+  // (relais/src/borne.ts).
+  if (erreur) return typeof c.error === "string" ? reponseBornee(c.error, true) : reponseBornee(JSON.stringify(c.error ?? ""), true, [c.error ?? ""]);
+  if (d.coupeReponse === undefined) {
+    const v = sansMessageInterne(c.data ?? null);
+    return reponseBornee(JSON.stringify(v), false, [v]);
+  }
   // La coupe fermée (W10) : une valeur neuve, faite des seuls chemins gardés. Une réponse hors de sa forme fait échouer l'appel,
   // jamais passer la réponse entière ; le journal ne dit que le nom de la coupe.
   const coupee = couperReponse(c.data ?? null, d.coupeReponse);
@@ -275,11 +279,13 @@ export async function appelerComposio(
     console.log(JSON.stringify({ relais: "coupe", nom: d.coupeReponse, resultat: "hors_forme" }));
     throw new Error("application : réponse hors de sa forme");
   }
-  // Les secrets cherchés d'abord sur les textes tels que le modèle les lit (textesLus, relectures du 11.12.2026), chacun à part,
-  // lu comme une ligne d'un texte plus long (contientSecretEnLigne), tel quel puis ramené à ses formes simples. Un secret
-  // trouvé : la même réponse vide qu'un secret trouvé par la borne, qui cherche ensuite sur la réponse coupée en JSON.
+  // Les secrets cherchés d'abord sur les textes tels que le modèle les lit (textesLus, relectures du 11.12.2026), avec les
+  // paires « colonne : valeur » des objets « * » (W13), chacun lu comme une ligne d'un texte plus long, tel quel puis ramené à
+  // ses formes simples. Puis la borne, sur la réponse coupée en JSON et sur ce que sa valeur donne à lire (contientSecretLu).
+  // Un secret trouvé vide la réponse coupée, comme toute autre.
   if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
-  return { ...reponseBornee(JSON.stringify(sansMessageInterne(coupee)), false), coupeReponse: d.coupeReponse };
+  const v = sansMessageInterne(coupee);
+  return { ...reponseBornee(JSON.stringify(v), false, [v]), coupeReponse: d.coupeReponse };
 }
 
 /**
@@ -287,7 +293,7 @@ export async function appelerComposio(
  * réponse entière est refusée : ni rendue sans filtre, ni réécrite (une branche coupée changerait les données du titulaire).
  */
 const MESSAGE_INTERNE = "composio_execution_message";
-export const PROFONDEUR_MAX = 32;
+export const PROFONDEUR_MAX = PROFONDEUR_REPONSE;
 export function sansMessageInterne(v: unknown, profondeur = 0): unknown {
   if (!v || typeof v !== "object") return v;
   if (profondeur >= PROFONDEUR_MAX) throw new Error("incertain : réponse trop profonde");
