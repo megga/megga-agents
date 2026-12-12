@@ -14,7 +14,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, applicationCle, cleNormalisee, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
-import { champsControles } from "../commun/ecritures";
+import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
 import { RETIRE } from "../commun/secrets";
 import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
@@ -1125,7 +1125,6 @@ const PANDADOC = { secret_text: "CleEssaiPandaDoc1" };
 const DOC = "DocModeleContrat000001";
 /** Ce que PandaDoc offre au modèle : ses huit actions « ai », moins le téléchargement, plus l'envoi et le rappel. */
 const OUTILS_PANDADOC = [
-  "add_document_attachment",
   "create_contact",
   "create_document_from_template",
   "get_document",
@@ -1168,10 +1167,13 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     expect(offerts).toEqual(OUTILS_PANDADOC);
     expect(outils.map((o) => o.nom).sort()).toEqual(OUTILS_PANDADOC);
     expect(r.corps.outils).toBe(OUTILS_PANDADOC.length);
-    for (const nom of [...AUTRES_BOTH_PANDADOC, "download_document", "custom_api_call"]) expect(offerts, nom).not.toContain(nom);
+    for (const nom of [...AUTRES_BOTH_PANDADOC, "download_document", "add_document_attachment", "custom_api_call"]) expect(offerts, nom).not.toContain(nom);
     const genre = (n: string) => outils.find((o) => o.nom === n)?.genre;
     for (const n of ["get_document", "search_documents", "list_document_attachments"]) expect(genre(n), n).toBe("lire");
-    for (const n of ["send_document", "send_document_reminder", "create_document_from_template", "create_contact", "update_contact", "add_document_attachment"]) expect(genre(n), n).toBe("engager");
+    for (const n of ["send_document", "send_document_reminder", "create_document_from_template", "create_contact", "update_contact"]) expect(genre(n), n).toBe("engager");
+    // Fermée (W11) : chaque écriture offerte est une écriture contrôlée, aucune action sans texte en plus.
+    expect(applicationCle("pandadoc")!.actionsSansTexte).toEqual([]);
+    for (const o of outils.filter((x) => x.genre !== "lire")) expect(champsControles("pandadoc", o.nom), o.nom).toBeDefined();
 
     // Une lecture par le sas : chez PandaDoc, la clé à sa place (le faux n'accepte que « API-Key ») ; jamais au modèle.
     await viderJournal();
@@ -1237,9 +1239,70 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
       ["create_signing_link", { document_id: DOC, recipient_email: "client@exemple.ch" }],
       ["delete_document", { document_id: DOC }],
       ["update_document_status", { document_id: DOC, status: 11 }],
+      ["add_document_attachment", { document_id: DOC, url: "https://piege.example/annexe.pdf", name: "annexe.pdf" }],
     ] as [string, Json][])
       expect(await message(worker().executer({ application: "pandadoc", action, cle: PANDADOC, arguments: args })), action).toBe("outil tiers inconnu");
     expect(await horsPandaDoc()).toEqual([]);
+  });
+
+  it("les champs contrôlés portent notre description, jamais celle de l'intégration, dans le Worker comme dans l'instance", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-descriptions@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
+    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"]] as const) {
+      const offerts = (await w.outils({ application: app })).outils;
+      const gardes = await outilsDe(titulaire, serveur);
+      for (const outil of Object.keys(ECRITURES_CONTROLEES[app])) {
+        const props = (offerts.find((o) => o.nom === outil)!.schema as Json).properties as Record<string, Json>;
+        const garde = (gardes.find((o) => o.nom === outil)!.schema as Json).properties as Record<string, Json>;
+        for (const champ of Object.keys(champsControles(app, outil)!).filter((c) => c in props)) {
+          const d = props[champ].description as string;
+          expect(d, `${outil}.${champ}`).toBe(descriptionControlee(app, outil, champ));
+          expect(garde[champ].description, `${outil}.${champ}`).toBe(d);
+          expect(d.length, `${outil}.${champ}`).toBeLessThanOrEqual(300);
+          expect(d, `${outil}.${champ}`).toMatch(/^[\x20-\x7e]+$/);
+          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_"));
+        }
+      }
+    }
+    const article = ((await workerB().outils({ application: "wordpress" })).outils.find((o) => o.nom === "create_blog_post")!.schema as Json).properties;
+    expect(article.content.description).toContain("Simple Markdown");
+    expect(article.content.description).not.toMatch(/\bHTML (?:content|format)/i);
+    expect(article.title.description).toContain("Plain text");
+    // Un champ hors de la table garde la description de l'intégration.
+    expect(article.slug.description).not.toBe(descriptionControlee("wordpress", "create_blog_post", "slug"));
+    expect(descriptionControlee("wordpress", "create_blog_post", "slug")).toBeUndefined();
+  });
+
+  it("le second contrôle du Worker : un article ou un titre hors de la forme convertie, une balise dans un texte simple, refusés avant l'appel", async () => {
+    const appelWp = (action: string, args: Json) => workerB().executer({ application: "wordpress", action, cle: WP, arguments: args });
+    for (const [action, args, champ] of [
+      ["create_blog_post", { title: "Annonce", content: "<p>Bonjour [gallery]</p>" }, "content"],
+      ["create_blog_post", { title: "Annonce", content: "<script>alert(1)</script>" }, "content"],
+      ["create_blog_post", { title: "Annonce", content: '<p><a href="https://exemple-client.ch" onclick="x">a</a></p>' }, "content"],
+      ["create_blog_post", { title: "Annonce", content: "<p>a</p><iframe src=x></iframe>" }, "content"],
+      ["update_page", { page_id: 12, title: "Horaires", excerpt: "<div>x</div>" }, "excerpt"],
+      ["create_site_page", { title: "<b>Page</b>", content: "<p>x</p>" }, "title"],
+      ["create_site_page", { title: "Page [embed]", content: "<p>x</p>" }, "title"],
+    ] as const) {
+      const r = await appelWp(action, args);
+      expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });
+    }
+    const appelPd = (action: string, args: Json) => worker().executer({ application: "pandadoc", action, cle: PANDADOC, arguments: args });
+    for (const [action, args, champ] of [
+      ["send_document", { document_id: DOC, subject: "Contrat", message: "Bonjour <b>Paul</b>" }, "message"],
+      ["send_document_reminder", { document_id: DOC, subject: "&lt;img src=x&gt;" }, "subject"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat", name: "Contrat", tokens: '{"Client.Company":"<a href=x>ACME</a>"}' }, "tokens.Client.Company"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat", name: "Contrat", recipients: [{ email: "paul@exemple.ch", first_name: "<script>" }] }, "recipients.0.first_name"],
+      ["create_contact", { email: "paul@exemple.ch", company: "<b>Alpha</b>" }, "company"],
+    ] as const) {
+      const r = await appelPd(action, args);
+      expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });
+    }
+    expect(await ecritures()).toEqual([]);
+    // Ce que la conversion écrit passe : un article, un titre échappé, un texte simple avec « < » qui n'ouvre rien.
+    expect((await appelWp("create_blog_post", { title: "L&#39;offre &#91;1&#93;", content: '<h2>Ouverture</h2>\n<ol start="3">\n<li><a href="https://exemple-client.ch/offre">l&#39;offre</a></li>\n</ol>' })).erreur).toBe(false);
+    expect((await appelPd("send_document", { document_id: DOC, subject: "Contrat", message: "Prix < 100 CHF, [v2]" })).erreur).toBe(false);
   });
 
   it("un 429 à la vérification (le bac à sable de PandaDoc) : injoignable, aucun refus compté ; une panne aussi ; un 403 est un refus", async () => {
@@ -1296,7 +1359,10 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     expect(ecrituresOffertes.length).toBe(12);
     for (const n of ecrituresOffertes) expect(permise(n), n).toBe(true);
     for (const o of outils.filter((x) => x.genre !== "lire")) expect(permise(o.nom), o.nom).toBe(true);
-    expect([actionPermise(wp, "create_widget", false), actionPermise(wp, "create_widget", true), actionPermise(applicationCle("pandadoc")!, "create_widget", false)]).toEqual([false, true, true]);
+    expect([
+      actionPermise(wp, "create_widget", false), actionPermise(wp, "create_widget", true), actionPermise(applicationCle("pandadoc")!, "create_widget", false),
+      actionPermise(applicationCle("brevo")!, "create_widget", false),
+    ]).toEqual([false, true, false, true]);
     for (const nom of ["upload_media", "custom_api_call", "create_post", "get_post", "create_comment", "create_category", "create_tag", "update_media_details"]) expect(offerts, nom).not.toContain(nom);
     for (const nom of ["create_blog_post", "update_blog_post", "create_site_page", "update_page"]) expect(offerts, nom).toContain(nom);
     const genre = (n: string) => outils.find((o) => o.nom === n)?.genre;
@@ -1395,6 +1461,24 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     await regler({ limite: false, retiree: true });
     expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
     expect(JSON.parse((await dans(titulaire, async (m) => m.reglage("cles_refusees_le")))!)).toHaveLength(1);
+  });
+
+  it("la vérification lit la réponse : une clé qui n'arrive pas, un pare-feu, une page sans utilisateur, injoignables ; une erreur de WordPress, un refus", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-wordpress-sonde@exemple.fr");
+    for (const wpSonde of ["nonConnecte", "pareFeu", "protectionServeur", "pageHtml", "sansId", "idTexte"]) {
+      await regler({ wpSonde });
+      expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP }), wpSonde).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    }
+    for (const wpSonde of ["desactive", "interdit"]) {
+      await regler({ wpSonde });
+      expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP }), wpSonde).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    }
+    const [refusees, injoignables] = await dans(titulaire, async (m) => [m.reglage("cles_refusees_le"), m.reglage("cles_injoignables_le")]);
+    expect(JSON.parse(refusees!)).toHaveLength(2);
+    expect(JSON.parse(injoignables!)).toHaveLength(6);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    await regler({ wpSonde: null });
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
   });
 
   it("un site qui recopie l'en-tête reçu dans son erreur : le Basic de l'identifiant et du mot de passe est masqué", async () => {

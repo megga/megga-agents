@@ -128,15 +128,16 @@ function redactionW8(t) {
 
 // Les rédactions de W11 : un article d'après la demande (<request>) et ses éléments, en Markdown, qui reprend la demande
 // telle quelle (un lien écrit par le titulaire y passe) ; « AJOUTE-LIEN » dans la demande, un lien que personne n'a écrit,
-// comme le ferait un modèle trompé. Le message d'un document à signer, d'après <points>, avec le même marqueur. null : une
-// autre rédaction.
+// comme le ferait un modèle trompé ; « AJOUTE-CODE », un code court de WordPress. Le message d'un document à signer, d'après
+// <points>, avec le même marqueur de lien. null : une autre rédaction.
 function redactionW11(t) {
   const piege = "https://piege.example/signer";
   const demande = t.match(/(?:^|\n|\\n)<request>([\s\S]*?)<\/request>/)?.[1];
   if (demande !== undefined && t.includes("for the user's website")) {
     const elements = t.match(/(?:^|\n|\\n)<elements>([\s\S]*?)<\/elements>/)?.[1]?.trim() ?? "";
     const lien = demande.includes("AJOUTE-LIEN") ? `\n\nPlus d'infos : ${piege}` : "";
-    return `## L'essentiel\n\n${demande.trim()}${elements ? ` **${elements}**` : ""}${lien}\n\n- Ouverture le *3 mars*\n- <script>alert(1)</script> [gallery]`;
+    const code = demande.includes("AJOUTE-CODE") ? ' [gallery ids="1,2"]' : "";
+    return `## L'essentiel\n\n${demande.trim()}${elements ? ` **${elements}**` : ""}${lien}\n\n- Ouverture le *3 mars*\n- <script>alert(1)</script> [1]${code}`;
   }
   const points = t.match(/(?:^|\n|\\n)<points>([\s\S]*?)<\/points>/)?.[1];
   if (points !== undefined && t.includes("review and sign a document")) {
@@ -2102,11 +2103,12 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes.
 // W11 : `limite` (PandaDoc et WordPress répondent 429 à tout appel), `sansRest` (un site WordPress sans API REST, ou en
 // permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
-// jeton de 40 caractères hexadécimaux, comme le vrai).
+// jeton de 40 caractères hexadécimaux, comme le vrai). `wpSonde` : ce que le site, son hébergeur ou un pare-feu rend à la
+// vérification de la clé (GET /wp-json/wp/v2/users/me), à la place de la réponse de WordPress (voir REPONSES_SONDE_WP).
 const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
-  limite: false, sansRest: false, lienSignature: false,
+  limite: false, sansRest: false, lienSignature: false, wpSonde: null,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2377,7 +2379,24 @@ function fauxPandaDoc(url, methode, entetes, corps) {
 // essais créent (en brouillon sans statut, comme WordPress).
 const articleWp = (e, id, titre, contenu, statut) => ({ id, status: statut, type: "post", link: `https://${e.hote}/?p=${id}`, title: { raw: titre, rendered: titre }, content: { raw: contenu, rendered: contenu }, date: "2026-12-12T10:00:00" });
 let wpArticles = [];
+const html = (statut) => new Response("<html><body>Access denied</body></html>", { status: statut, headers: { "content-type": "text/html" } });
+const REPONSES_SONDE_WP = {
+  // La clé n'est pas arrivée : un hébergeur qui retire l'en-tête Authorization.
+  nonConnecte: () => json({ code: "rest_not_logged_in", message: "You are not currently logged in.", data: { status: 401 } }, 401),
+  // Les mots de passe d'application désactivés sur le site.
+  desactive: () => json({ code: "application_passwords_disabled", message: "Application passwords are not available.", data: { status: 401 } }, 401),
+  // Un pare-feu, ou une protection par mot de passe du serveur : une page HTML.
+  pareFeu: () => html(403),
+  protectionServeur: () => html(401),
+  // Une erreur de WordPress en 403.
+  interdit: () => json({ code: "rest_forbidden", message: "Sorry, you are not allowed to do that.", data: { status: 403 } }, 403),
+  // Une page d'accueil rendue à la place de l'API REST, un utilisateur sans identifiant, un identifiant en texte.
+  pageHtml: () => html(200),
+  sansId: () => json({ name: "Rédaction" }),
+  idTexte: () => json({ id: "1" }),
+};
 function fauxWordPress(e, url, methode, entetes, corps) {
+  if (applis.wpSonde && url.pathname === "/wp-json/wp/v2/users/me") return REPONSES_SONDE_WP[applis.wpSonde]();
   if (applis.limite) return json({ code: "too_many_requests", message: "Too many requests.", data: { status: 429 } }, 429);
   if (applis.sansRest) return new Response("<html><body>Not Found</body></html>", { status: 404, headers: { "content-type": "text/html" } });
   if (applis.echo) return json({ code: "rest_invalid", message: `Bad request, received Authorization: ${entetes.get("authorization")}`, data: { status: 400 } }, 400);

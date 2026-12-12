@@ -81,6 +81,7 @@ import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, ex
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
+import { liens } from "./bornes";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
 import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, resultatTiers, texteDuResultat, utilisable } from "./tiers";
@@ -2099,7 +2100,9 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
  * Une valeur de l'entrée écrite exactement dans la demande (W6, pour un identifiant à forme fermée) : une chaîne non vide,
  * présente telle quelle, casse comprise, sans aucune normalisation, entre deux bords qui ne sont ni une lettre, ni un chiffre,
  * ni « _ », ni « - » (jamais un morceau d'un mot plus long), ni un point collé à un autre mot (W9). Un UUID tapé sans tirets et
- * rendu avec par le modèle n'y est pas.
+ * rendu avec par le modèle n'y est pas. Ni une valeur dont le bord droit coupe une adresse (W11) : « Voir
+ * https://exemple.ch/offre » n'est pas écrit exactement dans « Voir https://exemple.ch/offre/detail », ni dans
+ * « …/offre?ref=1 ». Le bord gauche reste libre : un identifiant pris dans un lien collé y est écrit exactement.
  */
 export function tapeExact(v: unknown, demande: string): boolean {
   if (typeof v !== "string" || !v) return false;
@@ -2125,9 +2128,21 @@ export function tapeExact(v: unknown, demande: string): boolean {
       const finDePhrase = (apres === "." || apres === ",") && /^(?:\s|$)/u.test(demande.slice(i + v.length + 1, i + v.length + 2));
       if (adresse.test(avant) || (adresse.test(apres) && !finDePhrase)) continue;
     }
+    if (apres && !/\s/u.test(apres) && coupeUneAdresse(v, demande.slice(i + v.length))) continue;
     return true;
   }
   return false;
+}
+
+/**
+ * Une valeur dont le dernier mot, prolongé de la suite de la demande jusqu'au prochain blanc, y donne un lien qu'il ne donne
+ * pas seul (le lecteur des bornes, domaines sans protocole compris) : son bord droit coupe une adresse (W11).
+ */
+function coupeUneAdresse(v: string, suite: string): boolean {
+  const mot = v.slice(v.search(/\S*$/u));
+  const prolonge = mot + suite.slice(0, suite.search(/\s|$/u));
+  const seuls = new Set(liens(mot, true));
+  return liens(prolonge, true).some((x) => !seuls.has(x));
 }
 
 /**
@@ -2153,7 +2168,9 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
   const liste = graphes
     .map((g) => {
       const requis = g.inputSchema.required ?? [];
-      const champs = Object.entries(g.inputSchema.properties).map(([k, p]) => `${k} (${decrireType(p)}${requis.includes(k) ? ", required" : ""})`);
+      const champs = Object.entries(g.inputSchema.properties).map(
+        ([k, p]) => `${k} (${decrireType(p)}${requis.includes(k) ? ", required" : ""}${"description" in p && p.description ? `; ${p.description}` : ""})`,
+      );
       return `${g.id}: ${g.description ?? ""} Input fields: ${champs.join(", ")}.`;
     })
     .join(" ");

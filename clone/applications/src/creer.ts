@@ -3,6 +3,7 @@
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { LICENCES } from "./licences";
 import { DELAI_ACTION, DELAI_VERIFICATION, executer, outils, verifier, type Integration } from "./moteur";
 import { sortieFiltree, type Appel } from "./sortie";
@@ -111,7 +112,7 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
     }
     async executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
       const { a, i, hotes } = await cle(d.application, d.cle);
-      if (!d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments) || JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
+      if (!d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments) || JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
       return dansUnAppel(hotes, delais.action, (v) => executer(i, a, d.action, d.cle, d.arguments, v));
     }
     async licences() {

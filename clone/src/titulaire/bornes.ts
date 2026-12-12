@@ -700,6 +700,19 @@ async function contexte(m: Magasin, demande: string): Promise<{ liens: Set<strin
 }
 
 /**
+ * Les liens d'un texte que les textes donnés n'écrivent pas tels quels (W11, les écritures contrôlées) : la lecture de
+ * liensInconnus, sans le portrait ni les domaines du titulaire, et sans ce qu'un lien donné contient plus loin. Un domaine
+ * sans protocole (« exemple.ch/signer ») ou une adresse qui commence par « // » y est un lien ; une adresse e-mail seule,
+ * « Node.js » ou « README.md », non. Pure : pour le sas (tiers.ts, ecritureDuSas).
+ */
+export function liensNonEcrits(texte: string, ecrits: readonly string[]): string[] {
+  const { liens: l, dans } = lecture(texte, true, true);
+  if (!l.length) return [];
+  const permis = new Set(ecrits.flatMap((t) => lecture(t, true, false).liens));
+  return l.filter((x) => !permis.has(x) && !dans.get(x)?.every((e) => e !== null && permis.has(e)));
+}
+
+/**
  * Les liens d'une action que le titulaire n'a jamais donnés : ni dans sa demande, ni dans son portrait, ni sur un domaine
  * qui est le sien. Un lien donné vaut aussi pour ce qu'il contient plus loin (« exemple.fr/devis » couvre
  * « exemple.fr/devis/12 »), jamais pour d'autres paramètres. Une destination prise dans un lien donné tel quel l'a été avec

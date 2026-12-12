@@ -878,6 +878,8 @@ export async function executerOutil(
         action: { outil: a.nom, decision: "refuser", raison: "écriture refusée" },
       };
     }
+    // Un champ vide d'une modification est retiré par la conversion (W11) : il ne part pas.
+    for (const k of Object.keys(e)) if (!Object.hasOwn(ec.args, k)) delete e[k];
     Object.assign(e, ec.args);
     lue = ecritureLueDuSas(m, a.nom, e);
     // Une valeur d'une liste que le schéma de l'outil déclare à sa place (« Last Month ») n'est pas un nom propre (G1).
@@ -1125,6 +1127,7 @@ const REFUS_ECRITURE: Readonly<Record<string, string>> = {
   vide: "is empty",
   long: "is too long",
   balise: "has an HTML tag: write plain text",
+  code: "has a word in square brackets, which the website would run as a shortcode: remove the brackets",
   champ: "is not a field this action accepts: leave it out",
   forme: "does not have the form this field accepts",
   action: "is not allowed for this application",

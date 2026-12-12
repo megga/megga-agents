@@ -516,13 +516,14 @@
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "modele": { "type": "string" }, "nom": { "type": "string" }, "destinataire": { "type": "string" }, "role": { "type": "string" } },
-        "required": ["modele", "nom", "destinataire"]
+        "properties": { "modele": { "type": "string" }, "titre": { "type": "string" }, "destinataire": { "type": "string" }, "role": { "type": "string" } },
+        "required": ["modele", "titre", "destinataire"]
       },
       "applications": {
         "pandadoc": {
           "outil": "create_document_from_template",
-          "champs": { "modele": "template_id", "nom": "name", "destinataire": "recipients.0.email", "role": "recipients.0.role" },
+          "champs": { "modele": "template_id", "titre": "name", "destinataire": "recipients.0.email", "role": "recipients.0.role" },
+          "libres": ["name"],
           "documents_pandadoc": ["template_id"],
           "destinataires_pandadoc": ["recipients.0.email"],
           "roles_pandadoc": ["recipients.0.role"],

@@ -4,6 +4,7 @@
 
 import { actionPermise, modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
 
 /** Ce qu'une intégration expose, au plus juste : ses actions et sa connexion. */
 interface Prop {
@@ -128,7 +129,8 @@ function schemaObjet(props: Record<string, Prop>, profondeur = 0): Record<string
  * (ApplicationCle.actionsExclues) et, pour une application fermée, les écritures hors de ses listes (actionPermise, W11).
  * Leur classement (lecture, recherche, écriture, destruction) devient les marques que le sas
  * lit, comme celles d'un serveur MCP : jamais une garantie seule (genreTiers, clone/src/titulaire/tiers.ts). La même liste
- * sert à `executer` : le Worker ne fait rien qu'il n'offre.
+ * sert à `executer` : le Worker ne fait rien qu'il n'offre. Un champ d'une écriture contrôlée (W11) porte notre description
+ * (commun/ecritures.ts, descriptionControlee), jamais celle de l'intégration, qui dirait d'y écrire du HTML.
  */
 export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
   const toutes = Object.values(i.actions()).filter(
@@ -141,6 +143,11 @@ export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
   for (const a of [...base, ...ajoutees.filter((x) => !base.includes(x))]) {
     const schema = schemaObjet(a.props ?? {});
     if (!schema) continue;
+    const proprietes = schema.properties as Record<string, Record<string, unknown>>;
+    for (const k of Object.keys(proprietes)) {
+      const description = descriptionControlee(app.id, a.name, k);
+      if (description) proprietes[k] = { ...proprietes[k], description };
+    }
     const c = a.classification;
     l.push({
       nom: a.name,
@@ -373,6 +380,10 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   } catch (x) {
     return { texte: (x as Error).message, erreur: true };
   }
+  // Le second contrôle d'une écriture contrôlée (W11), après celui du sas : un article n'a que les balises que la conversion
+  // écrit et aucun « [ » brut, un titre ni « < » ni « [ », un texte simple aucune balise. Rien ne part sinon.
+  const refuse = ecritureSure(a.id, nom, props);
+  if (refuse !== undefined) return { texte: `champ ${refuse} : texte refusé`, erreur: true };
   let r: unknown;
   try {
     r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), vu?.fin ?? AbortSignal.timeout(DELAI_ACTION));

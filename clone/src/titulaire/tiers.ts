@@ -6,7 +6,7 @@
 import { contientA } from "../../passerelle/src/classes";
 import { lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { coupeReponseDe } from "../../commun/coupes";
-import { ecritureControlee, ecritureLue, type EcritureControlee } from "../../commun/ecritures";
+import { descriptionControlee, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, APPLICATIONS_CLE, applicationCle, cleNormalisee, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
@@ -16,6 +16,7 @@ import { GENRES, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import type { DefOutil } from "./outils";
 import { contientSecret, RETIRE, sansSecret } from "./secrets";
+import { liensNonEcrits } from "./bornes";
 import { logoCopie } from "../../commun/logos";
 import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
 import { motsDe } from "./documents";
@@ -331,7 +332,8 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
   // Ni un outil dont le nom dit le fournisseur de connexions (sous-lot 26.1) : son nom irait tel quel au modèle.
   // Une application à clé fermée (W11, actionPermise) : ses écritures hors de ses listes, que le Worker n'offre pas, ne sont
   // pas gardées non plus.
-  const appFermee = c.cle && estCle(id) ? applicationCle(id.slice(CLE.length)) : undefined;
+  const appCle = c.cle && estCle(id) ? id.slice(CLE.length) : undefined;
+  const appFermee = appCle !== undefined ? applicationCle(appCle) : undefined;
   const tries = [...lue.outils]
     .filter((o) => !(c.seulement && !c.seulement.includes(o.nom)) && !nommeFournisseur(o.nom) && !(appFermee && !actionPermise(appFermee, o.nom, o.annotations?.readOnlyHint === true)))
     .sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
@@ -350,6 +352,13 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
     vus.add(base);
     const schema = o.schema?.type === "object" || !o.schema?.type ? schemaPropre(o.schema) : null;
     if (!schema || JSON.stringify(schema).length > 4000) continue;
+    // Un champ d'une écriture contrôlée (W11) : la description écrite par MEGGA (commun/ecritures.ts), qui dit ce que le sas
+    // acceptera, à la place de celle du serveur, coupée plus haut à 100 signes. Elle ne vient pas du serveur.
+    if (appCle !== undefined)
+      for (const [k, p] of Object.entries(schema.properties as Record<string, Record<string, unknown>>)) {
+        const d = descriptionControlee(appCle, o.nom, k);
+        if (d) p.description = d;
+      }
     const genre = genreTiers(o, c);
     // Une application en lecture seule (Stripe) : ses écritures n'arrivent jamais au modèle.
     if (c.lectureSeule && genre !== "lire") continue;
@@ -1368,15 +1377,20 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
  * l'appel vienne d'un agent en direct ou du pont d'un workflow (moteur.ts, executerOutil, seul appelant). La proposition
  * garde la valeur convertie, celle qui partira : appeler l'envoie telle quelle, et un outil tiers ne se retouche pas. Un
  * refus fait échouer l'appel, rien ne part. `titulaire` : les textes écrits tels quels par le titulaire, seule source des
- * liens permis ; absent, aucun lien ne passe. Une action d'une application fermée hors de ses listes (actionPermise, W11)
- * est refusée d'abord, sans champ. Tout autre outil : ses arguments, tels quels.
+ * liens permis ; absent, aucun lien ne passe. Une fois convertie, chaque texte contrôlé est relu tel qu'on le lit
+ * (ecritureLue) par le lecteur des bornes, qui voit aussi un domaine sans protocole (« exemple.ch/signer ») : un lien que le
+ * titulaire n'a pas écrit tel quel fait refuser (« lien »). Une action d'une application fermée hors de ses listes
+ * (actionPermise, W11) est refusée d'abord, sans champ. Tout autre outil : ses arguments, tels quels.
  */
 export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unknown>, titulaire: readonly string[] | undefined): EcritureControlee {
   const a = actionCle(m, modele);
   if (!a) return { args: e };
   const app = applicationCle(a.application);
   if (app && !actionPermise(app, a.action, a.lecture)) return { refus: "action", raison: "action hors des listes de l'application", champ: "" };
-  return ecritureControlee(a.application, a.action, e, titulaire ?? []);
+  const r = ecritureControlee(a.application, a.action, e, titulaire ?? []);
+  if ("refus" in r) return r;
+  const lien = textesControles(a.application, a.action, r.args).find((x) => liensNonEcrits(x.texte, titulaire ?? []).length);
+  return lien ? { refus: "lien", raison: "lien que le titulaire n'a pas écrit", champ: lien.champ } : r;
 }
 
 /** Une écriture contrôlée déjà convertie, lue comme un texte (commun/ecritures.ts, ecritureLue) ; undefined hors de la table. */

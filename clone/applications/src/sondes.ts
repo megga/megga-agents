@@ -11,12 +11,45 @@ import { Injoignable, type Integration } from "./moteur";
 /** La requête qui vérifie une clé : la clé telle que la vérification la reçoit (le secret seul, ou les champs). */
 export type Sonde = (auth: unknown) => { url: string; entetes: Record<string, string> };
 
+/** Ce qu'une réponse dit de la clé, lue avec son corps (ReglesSonde.juger). */
+export type Jugement = "acceptee" | "refusee" | "injoignable";
+
 /**
  * `remplacer` : la nôtre prend la place de celle de l'intégration (WooCommerce, PandaDoc, WordPress). `injoignable` : les
  * statuts, hors 2xx, 401 et 403, qui ne disent rien de la clé (un 429, une route absente) : la vérification est alors
- * « injoignable », jamais un refus compté.
+ * « injoignable », jamais un refus compté. `juger` (W11, WordPress) : la réponse jugée sur son statut et son corps, lu en
+ * JSON (null sinon), au lieu des deux règles précédentes.
  */
-export type ReglesSonde = { remplacer?: boolean; injoignable?: (statut: number) => boolean };
+export type ReglesSonde = { remplacer?: boolean; injoignable?: (statut: number) => boolean; juger?: (statut: number, corps: unknown) => Jugement };
+
+/** Le corps d'une réponse lu en JSON, ses 16 premiers Kio au plus ; null s'il n'en est pas. */
+async function corpsJson(r: Response): Promise<unknown> {
+  const lecteur = r.body?.getReader();
+  if (!lecteur) return null;
+  const morceaux: Uint8Array[] = [];
+  let taille = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    morceaux.push(value);
+    taille += value.byteLength;
+    if (taille > 16_384) {
+      await lecteur.cancel();
+      return null;
+    }
+  }
+  const octets = new Uint8Array(taille);
+  let i = 0;
+  for (const m of morceaux) {
+    octets.set(m, i);
+    i += m.byteLength;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(octets));
+  } catch {
+    return null;
+  }
+}
 
 /**
  * L'intégration, avec une vérification de la clé pour son genre de clé : acceptée si l'éditeur répond 2xx, refusée sur un
@@ -28,6 +61,11 @@ export function avecSonde(i: Integration, genre: "SECRET_TEXT" | "CUSTOM_AUTH", 
   const validate = async ({ auth }: { auth: unknown }) => {
     const { url, entetes } = sonde(auth);
     const r = await fetch(url, { headers: { accept: "application/json", ...entetes } });
+    if (regles.juger) {
+      const j = regles.juger(r.status, await corpsJson(r));
+      if (j === "injoignable") throw new Injoignable(r.status);
+      return { valid: j === "acceptee" };
+    }
     await r.body?.cancel();
     if (r.ok) return { valid: true };
     if (r.status === 401 || r.status === 403) return { valid: false };
@@ -80,8 +118,7 @@ export const injoignablePandaDoc = (statut: number) => statut === 429;
 /**
  * WordPress : l'utilisateur de la clé, son identifiant seul (GET /wp-json/wp/v2/users/me), sur l'adresse du site sans barre
  * finale (adresseSure), identifiant et mot de passe d'application en « Basic », comme la piece. Une route qui ne répond
- * qu'avec une clé acceptée. Toute réponse autre que 2xx, 401 ou 403 (un site sans API REST, des permaliens « Simple », un
- * 429 de l'hébergeur) ne dit rien de la clé.
+ * qu'avec une clé acceptée. La réponse est jugée avec son corps (jugerWordPress).
  */
 export const sondeWordPress: Sonde = (auth) => {
   const base = adresseSure(champ(auth, "website_url")) ?? "https://adresse-refusee.invalid";
@@ -90,4 +127,20 @@ export const sondeWordPress: Sonde = (auth) => {
     entetes: { authorization: `Basic ${btoa(`${champ(auth, "username")}:${champ(auth, "password")}`)}` },
   };
 };
-export const injoignableWordPress = () => true;
+/**
+ * La réponse de WordPress (W11) : acceptée seulement en 2xx avec un utilisateur, en JSON, à l'identifiant entier. Refusée sur
+ * un 401 ou un 403 que WordPress écrit (une erreur JSON à « code » : `incorrect_password`, `invalid_username`,
+ * `invalid_email`, `application_passwords_disabled`…), sauf `rest_not_logged_in` : la clé n'est pas arrivée
+ * (un hébergeur qui retire l'en-tête Authorization), rien n'est dit d'elle. Un 401 ou un 403 que WordPress n'a pas écrit (un
+ * pare-feu, une protection par mot de passe du serveur), un 2xx sans utilisateur (une page d'accueil rendue à la place de
+ * l'API REST) et tout autre statut (un site sans API REST, des permaliens « Simple », un 429 de l'hébergeur) ne disent rien
+ * de la clé : injoignable.
+ */
+export function jugerWordPress(statut: number, corps: unknown): Jugement {
+  const objet = corps && typeof corps === "object" && !Array.isArray(corps) ? (corps as Record<string, unknown>) : undefined;
+  if (statut >= 200 && statut < 300) return Number.isInteger(objet?.id) ? "acceptee" : "injoignable";
+  const code = typeof objet?.code === "string" ? objet.code : undefined;
+  if (statut === 401 && code !== undefined && code !== "rest_not_logged_in") return "refusee";
+  if (statut === 403 && code !== undefined) return "refusee";
+  return "injoignable";
+}

@@ -5,7 +5,7 @@
 // message d'un document à signer) suit la même règle des liens, sans Markdown ni balise. Fonctions pures, sans réseau.
 
 import { describe, expect, it } from "vitest";
-import { ARTICLE_MAX, articleEnHtml, texteSimple, TITRE_MAX, titreEnHtml } from "../commun/html-restreint";
+import { ARTICLE_MAX, articleEnHtml, htmlDeLArticle, porteUneBalise, texteSimple, TITRE_MAX, titreEnHtml } from "../commun/html-restreint";
 
 /** Le HTML d'un article accepté ; un refus fait échouer l'essai. */
 const html = (texte: string, titulaire?: unknown): string => {
@@ -196,9 +196,35 @@ describe("le HTML écrit par le rédacteur n'est que du texte", () => {
     expect(motif('<img src="https://evil.example/pixel.png">')).toBe("lien");
   });
 
-  it("les codes courts de WordPress ne s'écrivent pas : crochets échappés", () => {
-    expect(html('[gallery ids="1,2"]')).toBe("<p>&#91;gallery ids=&quot;1,2&quot;&#93;</p>");
-    expect(html("[contact-form-7 id=12] et [note]")).toBe("<p>&#91;contact-form-7 id=12&#93; et &#91;note&#93;</p>");
+  it("un code court de WordPress fait refuser l'article, dans chaque lecture ; un chiffre entre crochets reste du texte échappé", () => {
+    // Échappé, l'éditeur classique le réécrirait en clair dès que le titulaire retouche le brouillon.
+    for (const t of [
+      '[gallery ids="1,2"]', "[contact-form-7 id=12] et [note]", "Fin [/embed]", "[Été]", "- [audio src=x]", "## [caption]", "**[gallery]**", "[gal\u200Blery]",
+      "[&#103;allery]", "&#91;gallery&#93;", "\\[gallery]", "[le site](https://exemple.ch/offre) [gallery]", "[[gallery]](https://exemple.ch/offre)", "[x [gallery]](https://exemple.ch/offre)",
+    ])
+      expect(motif(t, DEMANDE), t).toBe("code");
+    // Un lien Markdown est lu d'abord comme un lien : son texte est contrôlé comme le reste.
+    expect(html("[l'offre](https://exemple.ch/offre)", DEMANDE)).toBe('<p><a href="https://exemple.ch/offre">l&#39;offre</a></p>');
+    expect(motif("[Voir](https://exemple.ch/offre)", DEMANDE)).not.toBe("code");
+    expect(html("Voir [1], [2025] et [ seul ou [-x]")).toBe("<p>Voir &#91;1&#93;, &#91;2025&#93; et &#91; seul ou &#91;-x&#93;</p>");
+    expect(html("Une note [1]\n\n- [2] la suite")).toBe("<p>Une note &#91;1&#93;</p>\n<ul>\n<li>&#91;2&#93; la suite</li>\n</ul>");
+    // Un texte simple (PandaDoc) n'a pas cette règle : rien n'y lit un code court.
+    expect(texteSimple("Contrat [Alpha] [v2]", undefined)).toEqual({ texte: "Contrat [Alpha] [v2]" });
+  });
+
+  it("le second contrôle du Worker : seules les balises que la conversion écrit, aucun crochet brut ; un texte simple sans balise", () => {
+    const ecrit = (articleEnHtml(`## Titre\n\n### Sous-titre\n\nVoir [l'offre](${OFFRE}), **gras** et *italique* [1].\n\n- a\n- b\n\n3. c\n4. d`, DEMANDE) as { html: string }).html;
+    expect(ecrit).toContain('<ol start="3">');
+    expect(htmlDeLArticle(ecrit)).toBe(true);
+    for (const t of [
+      "<p>[gallery]</p>", "<p>a]</p>", "<script>x</script>", "<p onclick=x>a</p>", '<a href="https://x.example" target="_blank">x</a>', '<a title="x">x</a>', "<a>x</a>", "<p>a < b</p>",
+      "<p>a > b</p>", "<br>", "<img src=x>", "<!-- x -->", '<a href="x"y">z</a>', "<P>a</P>", "<p >a</p>", '<ol start="-1">',
+    ])
+      expect(htmlDeLArticle(t), t).toBe(false);
+    expect(porteUneBalise("Contrat <b>")).toBe(true);
+    expect(porteUneBalise("Contrat &lt;b&gt;")).toBe(true);
+    expect(porteUneBalise("Contrat <\u200Bb>")).toBe(true);
+    expect(porteUneBalise("3 < 5 et 5 > 3")).toBe(false);
   });
 
   it("les entités restent écrites : aucune ne refait une balise", () => {
@@ -359,7 +385,9 @@ describe("un lien déguisé fait refuser l'article", () => {
 
 describe("le titre", () => {
   it("du texte seul, échappé, sur une ligne, sans Markdown", () => {
-    expect(titreEnHtml(`Mon <b>titre</b> & "cie" l'été [x]`, undefined)).toEqual({ html: "Mon &lt;b&gt;titre&lt;/b&gt; &amp; &quot;cie&quot; l&#39;été &#91;x&#93;" });
+    expect(titreEnHtml(`Mon <b>titre</b> & "cie" l'été [1]`, undefined)).toEqual({ html: "Mon &lt;b&gt;titre&lt;/b&gt; &amp; &quot;cie&quot; l&#39;été &#91;1&#93;" });
+    // Un code court, dans chaque lecture, ou un lien Markdown qui n'en est pas un dans un titre : refusés.
+    for (const t of ["Mon titre [x]", "[gallery]", "Fin [/embed]", "[ga\u200Dllery]", "&#91;gallery&#93;", "Note [y] et [1]"]) expect(motifTitre(t, undefined), t).toBe("code");
     expect(titreEnHtml("**Titre** _en_ # Markdown", undefined)).toEqual({ html: "**Titre** _en_ # Markdown" });
     expect(titreEnHtml("  Titre\nsur  deux\tlignes  ", undefined)).toEqual({ html: "Titre sur deux lignes" });
     expect(titreEnHtml("标题：我们的服务\u200B", undefined)).toEqual({ html: "标题：我们的服务" });
@@ -415,11 +443,13 @@ describe("la conversion tient sur tout texte", () => {
       const titulaire = hasard() < 0.5 ? `Lien : ${OFFRE}` : undefined;
       const r = articleEnHtml(texte, titulaire);
       if ("refus" in r) {
-        expect(["lien", "vide"], texte).toContain(r.refus);
+        expect(["lien", "vide", "code"], texte).toContain(r.refus);
         continue;
       }
       rendus++;
       sain(r.html, titulaire ? [OFFRE] : []);
+      // Le second contrôle du Worker d'applications reconnaît chaque article converti.
+      expect(htmlDeLArticle(r.html), texte).toBe(true);
       const vu = ramene(affiche(r.html)).split(OFFRE).join(" ");
       expect(vu, texte).not.toMatch(/:\/\/|www\.[\p{L}\p{N}]/iu);
       const titre = titreEnHtml(texte, titulaire);
@@ -444,7 +474,7 @@ describe("la conversion tient sur tout texte", () => {
     // Chacun coupé à la borne : au-delà, il serait refusé avant toute lecture.
     for (const t of textes.map((x) => x.slice(0, ARTICLE_MAX))) {
       const r = articleEnHtml(t, DEMANDE);
-      expect("html" in r || ["lien", "vide"].includes(r.refus), t.slice(0, 20)).toBe(true);
+      expect("html" in r || ["lien", "vide", "code"].includes(r.refus), t.slice(0, 20)).toBe(true);
       if ("html" in r) sain(r.html, [OFFRE, "https://exemple.ch/contact"]);
     }
   });

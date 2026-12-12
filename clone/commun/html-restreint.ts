@@ -5,25 +5,33 @@
 // Permis : les titres (« # » et « ## » en h2, le titre de l'article étant déjà le h1 de la page ; « ### » et au-delà en h3),
 // les paragraphes séparés par une ligne vide, les listes à puces (« - », « * ») et numérotées (« 1. »), le gras, l'italique,
 // et les liens « [texte](https://…) » ou une adresse « https://… » seule, seulement si l'adresse est écrite telle quelle par
-// le titulaire. Tout autre signe est du texte : « < », « > », « & », « " », « ' » échappés partout, et « [ », « ] » aussi,
-// pour qu'aucun code court de WordPress (« [gallery] », « [embed] ») ne s'écrive. Pas de liste de signes permis (celle du
-// commentaire de W9 refuserait un article ordinaire) : un lien que le titulaire n'a pas écrit, même déguisé, fait refuser
-// tout l'article. Le texte simple (texteSimple) suit la même règle des liens, sans Markdown : l'objet et le message d'un
-// document à signer. Fonctions pures, sans dépendance : commun/ecritures.ts les applique aux champs qu'il contrôle.
+// le titulaire. Tout autre signe est du texte : « < », « > », « & », « " », « ' », « [ » et « ] » échappés partout. Un code
+// court de WordPress (« [gallery] », « [/embed] ») fait refuser, dans chaque lecture du titre, du corps et de l'extrait :
+// échappé, l'éditeur classique le réécrirait en clair dès que le titulaire retouche le brouillon. Pas de liste de signes
+// permis (celle du commentaire de W9 refuserait un article ordinaire) : un lien que le titulaire n'a pas écrit, même
+// déguisé, fait refuser tout l'article. Le texte simple (texteSimple) suit la même règle des liens, sans Markdown : l'objet
+// et le message d'un document à signer. Fonctions pures, sans dépendance : commun/ecritures.ts les applique aux champs qu'il
+// contrôle.
 
-/** Un article, en signes au plus : au-delà de ce qu'une rédaction écrit (16 000 jetons de sortie), il est refusé. */
+/**
+ * Un texte reçu, en signes au plus : au-delà de ce qu'une rédaction écrit (16 000 jetons de sortie), il est refusé avant toute
+ * lecture. Les arguments convertis ont leur propre borne, plus courte (ARGUMENTS_MAX, commun/ecritures.ts).
+ */
 export const ARTICLE_MAX = 100_000;
 /** Un titre, en points de code au plus, une fois ses blancs repliés. */
 export const TITRE_MAX = 300;
 
-/** Le motif d'un refus : un lien que le titulaire n'a pas écrit (ou une forme de lien que ce code n'écrit pas), rien à publier, trop long. */
-export type MotifArticle = "lien" | "vide" | "long";
+/**
+ * Le motif d'un refus : un lien que le titulaire n'a pas écrit (ou une forme de lien que ce code n'écrit pas), rien à publier,
+ * trop long, un code court de WordPress.
+ */
+export type MotifArticle = "lien" | "vide" | "long" | "code";
 /** Le HTML écrit, ou le refus avec sa raison (pour l'échec de l'étape, comme le commentaire de W9). */
 export type ConversionArticle = Readonly<{ html: string }> | Readonly<{ refus: MotifArticle; raison: string }>;
 
 const RAISONS: Readonly<Record<"article" | "titre", Readonly<Record<MotifArticle, string>>>> = {
-  article: { lien: "article avec un lien que le titulaire n'a pas écrit", vide: "article vide", long: "article trop long" },
-  titre: { lien: "titre avec un lien que le titulaire n'a pas écrit", vide: "titre vide", long: "titre trop long" },
+  article: { lien: "article avec un lien que le titulaire n'a pas écrit", vide: "article vide", long: "article trop long", code: "article avec un code court" },
+  titre: { lien: "titre avec un lien que le titulaire n'a pas écrit", vide: "titre vide", long: "titre trop long", code: "titre avec un code court" },
 };
 const refus = (de: "article" | "titre", motif: MotifArticle): ConversionArticle => ({ refus: motif, raison: RAISONS[de][motif] });
 
@@ -170,8 +178,10 @@ function liensPermis(x: string, permises: ReadonlySet<string>): boolean {
 const textesDe = (x: unknown): string[] => (typeof x === "string" ? [x] : Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
 /**
  * Les adresses écrites par le titulaire, dans chacune des deux lectures (nue, profonde) de ses textes : telles qu'écrites et
- * sans leur ponctuation de fin de phrase. Jamais une partie d'une adresse (« https://exemple.ch » dans
- * « https://exemple.ch/offre »), ni une adresse écrite dans une autre (« ?r=https://… »).
+ * sans leur ponctuation de fin de phrase. Jamais une partie d'une adresse d'un de ces textes (« https://exemple.ch » dans
+ * « https://exemple.ch/offre »), ni une adresse écrite dans une autre (« ?r=https://… »). Pour un workflow, ces textes sont
+ * les champs de l'entrée qu'il a écrits exactement (src/titulaire/workflows.ts, tapeExact) : un champ dont le bord droit
+ * coupe une adresse de sa demande n'en est pas un.
  */
 function permisesPar(titulaire: unknown): [Set<string>, Set<string>] {
   const lectures: [Set<string>, Set<string>] = [new Set(), new Set()];
@@ -185,6 +195,29 @@ function permisesPar(titulaire: unknown): [Set<string>, Set<string>] {
 const lectureSure = (x: string, [nues, profondes]: readonly [ReadonlySet<string>, ReadonlySet<string>]): boolean => {
   const n = nue(x);
   return liensPermis(n, nues) && liensPermis(profonde(n), profondes);
+};
+
+// --- Les codes courts de WordPress ---
+
+/**
+ * Un code court de WordPress, ouvrant ou fermant : « [ » suivi d'une lettre, ou de « / » puis d'une lettre (« [gallery] »,
+ * « [/embed] »). « [1] », « [2025] » ou « [ » seul n'en sont pas.
+ */
+const CODE_COURT = /\[\/?\p{L}/u;
+/**
+ * L'ouverture d'un lien Markdown, lue dans le texte écrit : un « [ » dont le « ] » suivant, sans autre crochet entre eux, est
+ * collé à « ( ». La conversion le lit comme un lien (ou refuse son adresse) ; son texte est contrôlé dans le texte affiché.
+ */
+const OUVERTURE_LIEN = /\[(?=[^[\]]*\]\()/gu;
+/**
+ * Une lecture qui porte un code court. `ecrit` : le texte tel que le rédacteur l'a écrit, où l'ouverture d'un lien Markdown
+ * n'en est pas un ; le texte affiché et un titre n'ont aucun lien Markdown.
+ */
+const codeCourt = (x: string, ecrit: boolean): boolean => CODE_COURT.test(ecrit ? x.replace(OUVERTURE_LIEN, "") : x);
+/** Un texte dont aucune des deux lectures ne porte de code court. */
+const sansCodeCourt = (x: string, ecrit: boolean): boolean => {
+  const n = nue(x);
+  return !codeCourt(n, ecrit) && !codeCourt(profonde(n), ecrit);
 };
 
 // --- Le texte d'un bloc : emphases et liens ---
@@ -538,6 +571,7 @@ export function articleEnHtml(texte: string, titulaire: unknown): ConversionArti
   if (!nue(t).trim()) return refus("article", "vide");
   const permises = permisesPar(titulaire);
   if (!lectureSure(t, permises)) return refus("article", "lien");
+  if (!sansCodeCourt(t, true)) return refus("article", "code");
   const html: string[] = [];
   const affiche: string[] = [];
   try {
@@ -558,8 +592,10 @@ export function articleEnHtml(texte: string, titulaire: unknown): ConversionArti
     if (e instanceof LienRefuse) return refus("article", "lien");
     throw e;
   }
-  // Le texte que l'article affiche : un lien caché dans le texte d'un lien, une emphase ou un échappement y est lu.
+  // Le texte que l'article affiche : un lien ou un code court caché dans le texte d'un lien, une emphase ou un échappement y
+  // est lu.
   if (!lectureSure(affiche.join("\n"), permises)) return refus("article", "lien");
+  if (!sansCodeCourt(affiche.join("\n"), false)) return refus("article", "code");
   return html.length ? { html: html.join("\n") } : refus("article", "vide");
 }
 
@@ -568,7 +604,7 @@ export type MotifTexte = MotifArticle | "balise";
 /** Le texte gardé, nettoyé, ou le refus avec sa raison. */
 export type ConversionTexte = Readonly<{ texte: string }> | Readonly<{ refus: MotifTexte; raison: string }>;
 const RAISONS_TEXTE: Readonly<Record<MotifTexte, string>> = {
-  lien: "texte avec un lien que le titulaire n'a pas écrit", vide: "texte vide", long: "texte trop long", balise: "texte avec une balise",
+  lien: "texte avec un lien que le titulaire n'a pas écrit", vide: "texte vide", long: "texte trop long", balise: "texte avec une balise", code: "texte avec un code court",
 };
 /**
  * Le début d'une balise (« <a », « </ », « <! », « <? ») : un texte simple n'en porte aucune, ni écrite, ni en entités
@@ -595,9 +631,31 @@ export function texteSimple(texte: string, titulaire: unknown): ConversionTexte 
 }
 
 /**
+ * Les balises que la conversion d'un article écrit (articleEnHtml), et elles seules : un paragraphe, un titre h2 ou h3, une
+ * liste (numérotée, avec son premier numéro), un élément, le gras, l'italique, un lien avec sa seule adresse.
+ */
+const BALISE_ECRITE = /<(?:p|h2|h3|ul|ol|li|strong|em|\/(?:p|h2|h3|ul|ol|li|strong|em|a)|ol start="[0-9]{1,9}"|a href="[^"<>[\]]*")>/gu;
+/**
+ * Un article en HTML tel que la conversion l'écrit (W11) : aucune autre balise, aucun « < », « > », « [ » ou « ] » brut hors
+ * de ces balises. Pour le second contrôle du Worker d'applications (commun/ecritures.ts, ecritureSure).
+ */
+export function htmlDeLArticle(html: string): boolean {
+  return !/[<>[\]]/u.test(html.replace(BALISE_ECRITE, ""));
+}
+
+/**
+ * Un texte qui porte une balise, dans l'une de ses deux lectures, comme texteSimple la refuse : pour le second contrôle du
+ * Worker d'applications (commun/ecritures.ts, ecritureSure), qui n'a pas les textes du titulaire.
+ */
+export function porteUneBalise(texte: string): boolean {
+  const n = nue(nettoyer(texte));
+  return BALISE.test(n) || BALISE.test(profonde(n));
+}
+
+/**
  * Le titre d'un article : du texte seul, sur une ligne (ses espaces et fins de ligne repliés, les insécables gardées), échappé,
- * jamais lu comme du Markdown. Refusé vide, trop long, ou avec une adresse que le titulaire n'a pas écrite (les mêmes lectures
- * que l'article) ; une adresse qu'il a écrite y reste du texte.
+ * jamais lu comme du Markdown. Refusé vide, trop long, avec une adresse que le titulaire n'a pas écrite (les mêmes lectures
+ * que l'article) ou avec un code court ; une adresse qu'il a écrite y reste du texte.
  */
 export function titreEnHtml(texte: string, titulaire: unknown): ConversionArticle {
   if (typeof texte !== "string") return refus("titre", "vide");
@@ -606,5 +664,6 @@ export function titreEnHtml(texte: string, titulaire: unknown): ConversionArticl
   if (!nue(t).trim()) return refus("titre", "vide");
   if ([...t].length > TITRE_MAX) return refus("titre", "long");
   if (!lectureSure(t, permisesPar(titulaire))) return refus("titre", "lien");
+  if (!sansCodeCourt(t, false)) return refus("titre", "code");
   return { html: echapper(t) };
 }

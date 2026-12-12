@@ -6,7 +6,7 @@
 
 import { creerApplications } from "../src/creer";
 import type { Integration } from "../src/moteur";
-import { avecSonde, injoignableWordPress, sondeWooCommerce, sondeWordPress } from "../src/sondes";
+import { avecSonde, jugerWordPress, sondeWooCommerce, sondeWordPress } from "../src/sondes";
 
 const piece = (x: unknown) => x as Integration;
 
@@ -14,7 +14,7 @@ export const Applications = creerApplications("b", {
   invoiceninja: async () => piece((await import("@activepieces/piece-invoiceninja")).invoiceninja),
   odoo: async () => piece((await import("@activepieces/piece-odoo")).odoo),
   woocommerce: async () => avecSonde(piece((await import("@activepieces/piece-woocommerce")).woocommerce), "CUSTOM_AUTH", sondeWooCommerce, { remplacer: true }),
-  wordpress: async () => avecSonde(piece((await import("@activepieces/piece-wordpress")).wordpress), "CUSTOM_AUTH", sondeWordPress, { remplacer: true, injoignable: injoignableWordPress }),
+  wordpress: async () => avecSonde(piece((await import("@activepieces/piece-wordpress")).wordpress), "CUSTOM_AUTH", sondeWordPress, { remplacer: true, juger: jugerWordPress }),
 });
 
 export default {

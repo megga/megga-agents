@@ -75,11 +75,11 @@ export interface ApplicationCle {
   /**
    * Les actions jamais offertes pour cette application, en plus de `custom_api_call` (PandaDoc : `download_document`, qui
    * écrit un fichier par `files.write`, que le contexte du Worker refuse : elle échoue toujours après le téléchargement ;
-   * WordPress : ses écritures de texte hors des écritures contrôlées, W11).
+   * WordPress et PandaDoc : leurs écritures de texte hors des écritures contrôlées, W11).
    */
   actionsExclues?: readonly string[];
   /**
-   * Une application fermée (W11, choix de Julien du 12.12.2026 : WordPress) : les actions sans texte libre qui restent à
+   * Une application fermée (W11, choix de Julien du 12.12.2026 : WordPress et PandaDoc) : les actions sans texte libre qui restent à
    * valider, relevées une à une dans l'intégration, ses écritures qui n'ont qu'un identifiant et un statut (corbeille,
    * suppression, modération) et les recherches que le plancher du sas garde à valider. Avec les écritures contrôlées
    * (commun/ecritures.ts), ce sont ses seules écritures offertes par le Worker, gardées par l'instance et laissées passer par
@@ -226,7 +226,11 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     hotes: ["api.pandadoc.com"],
     // Envoyer un document en brouillon à ses destinataires, et leur rappeler de le signer : marquées « both ».
     actionsAjoutees: ["send_document", "send_document_reminder"],
-    actionsExclues: ["download_document"],
+    // Joindre un fichier à un document : une adresse de fichier et un nom écrits par le modèle, hors des écritures contrôlées.
+    actionsExclues: ["download_document", "add_document_attachment"],
+    // Fermée (W11) : ses écritures sont toutes dans la table des écritures contrôlées ; ses trois lectures (un document, sa
+    // recherche, ses pièces jointes) restent des lectures dans l'instance. Aucune action sans texte libre en plus.
+    actionsSansTexte: [],
   },
   // La famille « b » (lot du 07.12.2026) : l'adresse du service est dans la clé du titulaire (hoteDe), contrôlée par
   // adresseSure. Aucun hôte fixe : seulement celui de la clé de l'appel.
