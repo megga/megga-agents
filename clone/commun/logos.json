@@ -1,5 +1,5 @@
 {
-  "mis_a_jour": "2026-12-07",
+  "mis_a_jour": "2026-12-12",
   "logos": {
     "aircall": "aircall.svg",
     "airtable": "airtable.svg",
@@ -25,6 +25,7 @@
     "crowdin": "crowdin.svg",
     "dart": "dart.svg",
     "daytona": "daytona.svg",
+    "deepl": "deepl.svg",
     "dialpad": "dialpad.svg",
     "discord": "discord.svg",
     "discordbot": "discordbot.svg",
@@ -68,6 +69,7 @@
     "hugging_face": "hugging_face.svg",
     "instagram": "instagram.svg",
     "intercom": "intercom.svg",
+    "invoiceninja": "invoiceninja.svg",
     "jira": "jira.svg",
     "kit": "kit.svg",
     "klaviyo": "klaviyo.svg",
@@ -152,8 +154,6 @@
     "zoom": "zoom.svg"
   },
   "absents": [
-    "deepl",
-    "google_maps",
-    "invoiceninja"
+    "google_maps"
   ]
 }
