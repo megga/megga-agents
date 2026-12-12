@@ -775,18 +775,24 @@ describe("les ruptures de stock", () => {
     await resultatAuTitulaire(jeton, titulaire, "w8-ruptures-longues@exemple.fr", r.id);
   });
 
-  it("le Worker rend la réponse entière jusqu'à un million de signes ; au-delà, il la coupe et le dit", async () => {
+  it("le Worker rend la réponse entière jusqu'à un million d'octets ; au-delà, il la refuse, jamais coupée", async () => {
     await reglerApplis({ rupturesLongues: true });
     const r = await workerB().executer({ application: "woocommerce", action: "list_products", cle: WOO, arguments: { stock_status: "outofstock", per_page: 25 } });
     expect(r.erreur).toBe(false);
     expect(r.tronque).toBeUndefined();
     expect(r.texte.length).toBeGreaterThan(40_000);
     expect(JSON.parse(r.texte)).toHaveLength(45);
-    // Au-delà d'un million de signes : coupée à la borne, et dite.
-    await reglerApplis({ rupturesLongues: false, noteClient: "Livraison après 18 h. ".repeat(50_000) });
-    const long = await workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: { search: "client@exemple.ch", per_page: 3 } });
-    expect(long).toMatchObject({ erreur: false, tronque: true });
-    expect(long.texte.length).toBe(1_000_000);
+    // Par le relais. Une lecture de plus d'un million d'octets (600 000 signes, deux octets chacun), un secret en tête : refusée,
+    // sans rien de la réponse.
+    const { titulaire } = await titulaireBoutique("w8-reponse-trop-grande@exemple.fr");
+    const relais = (d: Json) => dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerApplication(d as never));
+    await reglerApplis({ rupturesLongues: false, noteClient: `Mot de passe\nTournesol-8841\n${"é".repeat(600_000)}` });
+    const lue = await relais({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: { search: "client@exemple.ch", per_page: 3 } });
+    expect(lue).toEqual({ texte: "response too large: narrow the request", erreur: true });
+    // Une écriture faite dont le résultat dépasse la borne : faite, son résultat illisible.
+    await reglerApplis({ noteClient: "", noteLongue: true });
+    const ecrite = await relais({ application: "woocommerce", action: "add_order_note", cle: WOO, arguments: { id: 1042, note: "Colis parti.", customer_note: false } });
+    expect(ecrite).toEqual({ texte: "done (result too large to read)", erreur: false });
   });
 
   it("aucun produit en rupture : « Ne pas envoyer : » ; rien n'est proposé", async () => {

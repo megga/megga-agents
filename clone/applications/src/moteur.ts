@@ -35,12 +35,20 @@ export interface Integration {
 }
 
 /**
- * Le texte rendu au plus long par le Worker : un million de signes, bien au-delà de la borne du relais (relais/src/borne.ts,
- * 20 000 signes), qui cherche les secrets sur tout ce texte, et sur ce qu'il donne à lire s'il est en JSON entier, avant de le
- * couper à la sienne et de le dire (`tronque`). Un texte plus long est coupé ici, et le Worker le dit aussi : une coupe n'est
- * jamais tue. La sortie refuse déjà une réponse de plus de 5 Mo (src/sortie.ts, REPONSE_MAX).
+ * Le texte rendu au plus long par le Worker, en octets UTF-8 : un million, comme une réponse d'un serveur MCP (relais/src/mcp.ts,
+ * REPONSE_MAX). Le Worker ne coupe jamais : le relais cherche les secrets sur tout le texte, et sur ce qu'il donne à lire s'il
+ * est en JSON, ce qu'un JSON coupé ne permet plus ; puis il le coupe à sa borne (relais/src/borne.ts) et le dit (`tronque`).
+ * Un texte plus long est refusé, comme une réponse que la sortie trouve trop grande (src/sortie.ts) : tropGrande.
  */
 const TEXTE_MAX = 1_000_000;
+/** Plus long que TEXTE_MAX en octets UTF-8 (un signe en fait au moins un). */
+const tropLong = (t: string) => t.length > TEXTE_MAX || new TextEncoder().encode(t).byteLength > TEXTE_MAX;
+/**
+ * Une réponse trop grande pour être lue : une lecture, ou une action qui n'est pas faite, le dit au modèle, qui peut la
+ * refaire plus étroite ; une écriture faite l'est, son résultat illisible.
+ */
+const tropGrande = (lue: boolean, faite: boolean): ReponseTiers =>
+  lue || !faite ? { texte: "response too large: narrow the request", erreur: true } : { texte: "done (result too large to read)", erreur: false };
 /**
  * Le délai d'un appel : une action qui ne répond pas en une minute a pu se faire ; une vérification, 20 secondes. À ce
  * délai, le Worker (src/creer.ts) annule aussi toute requête de l'appel encore en route (src/sortie.ts).
@@ -213,13 +221,12 @@ const parties = (v: string) => v.split(/[_.:-]/).filter((x) => x.length >= MORCE
  * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. D'abord chaque forme entière
  * (formesDeLaCle : telle quelle, encodée, en Basic), cherchée telle quelle, un texte, jamais une expression régulière.
  * Puis tout morceau de MORCEAU caractères pris dans une partie d'une valeur secrète (parties), comme la fin qu'un éditeur
- * recopie dans son erreur : les morceaux qui se touchent ou se chevauchent sont masqués d'un seul bloc. Le texte est borné
- * à `max` après le masquage, et relu sur `max` plus la longueur de la plus longue forme : une clé coupée à la borne est
- * masquée entière.
+ * recopie dans son erreur : les morceaux qui se touchent ou se chevauchent sont masqués d'un seul bloc. Le texte n'est
+ * jamais coupé, ni allongé : chaque bloc masqué a au moins MORCEAU caractères, et « [clé] » six octets.
  */
-function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
+function sansCle(t: string, cle: Cle, a: ApplicationCle): string {
   const formes = formesDeLaCle(cle, a).sort((x, y) => y.length - x.length);
-  let x = t.slice(0, max + (formes[0]?.length ?? 0));
+  let x = t;
   for (const f of formes) x = x.split(f).join("[clé]");
   const morceaux = new Set<string>();
   for (const c of a.champs) {
@@ -227,7 +234,7 @@ function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
     if (!c.secret || typeof v !== "string") continue;
     for (const p of parties(v)) for (let i = 0; i + MORCEAU <= p.length; i++) morceaux.add(p.slice(i, i + MORCEAU));
   }
-  if (!morceaux.size) return x.slice(0, max);
+  if (!morceaux.size) return x;
   const masque = new Uint8Array(x.length);
   for (let i = 0; i + MORCEAU <= x.length; i++) if (morceaux.has(x.slice(i, i + MORCEAU))) masque.fill(1, i, i + MORCEAU);
   let r = "";
@@ -241,7 +248,7 @@ function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
     while (i < x.length && masque[i]) i++;
     debut = i;
   }
-  return (r + x.slice(debut)).slice(0, max);
+  return r + x.slice(debut);
 }
 
 /**
@@ -372,6 +379,7 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   // Seulement une action offerte au sas : la même règle que la liste, actions ajoutées et exclues de l'application comprises.
   if (!outils(i, a).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
   const action = i.actions()[nom];
+  const lue = action.classification === "READ" || action.classification === "SEARCH";
   // Une application en lecture seule (Stripe) : seulement une lecture ou une recherche, quoi que demande l'instance. Le
   // Worker tient la règle lui-même, en plus du sas.
   if (a.lectureSeule && action.classification !== "READ" && action.classification !== "SEARCH") throw new Error("outil tiers inconnu");
@@ -396,25 +404,21 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // Parti sans réponse (le délai, une coupure du réseau), ou une panne chez l'éditeur pendant l'appel : il a pu se faire.
     // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire. Une erreur
     // sans statut propre après une panne vue par la sortie : incertaine aussi.
-    // Une réponse refusée parce que trop grande (src/sortie.ts) : l'éditeur a répondu. Une lecture le dit au modèle, qui
-    // peut la refaire plus étroite ; une écriture acceptée (statut sous 400) est faite, son résultat illisible.
-    if (vu?.tropGrande && message !== "délai") {
-      const lue = action.classification === "READ" || action.classification === "SEARCH";
-      if (lue || vu.statut === undefined || vu.statut >= 400) return { texte: "response too large: narrow the request", erreur: true };
-      return { texte: "done (result too large to read)", erreur: false };
-    }
+    // Une réponse refusée parce que trop grande (src/sortie.ts) : l'éditeur a répondu. Une écriture acceptée (statut sous
+    // 400) est faite (tropGrande).
+    if (vu?.tropGrande && message !== "délai") return tropGrande(lue, vu.statut !== undefined && vu.statut < 400);
     if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)) throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé. Un 401 qui ne vient
     // que de la sortie (l'intégration a perdu le statut) après une écriture n'efface pas la clé : WooCommerce répond 401 à
     // une écriture faite avec une clé en lecture seule, toujours valable pour lire.
-    const lecture = action.classification === "READ" || action.classification === "SEARCH";
-    if (statut === 401 && propre === undefined && !lecture) throw new Error("application : accès refusé");
+    if (statut === 401 && propre === undefined && !lue) throw new Error("application : accès refusé");
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
     const texte = message.replace(/\s+/g, " ").trim();
-    return { texte: sansCle(texte, cle, a, TEXTE_MAX), erreur: true, ...(texte.length > TEXTE_MAX ? { tronque: true } : {}) };
+    return tropLong(texte) ? tropGrande(lue, false) : { texte: sansCle(texte, cle, a), erreur: true };
   }
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
-  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle, a, TEXTE_MAX), erreur: false, ...(t.length > TEXTE_MAX ? { tronque: true } : {}) };
+  if (t === null) return { texte: "done (result not readable)", erreur: false };
+  return tropLong(t) ? tropGrande(lue, true) : { texte: sansCle(t, cle, a), erreur: false };
 }
