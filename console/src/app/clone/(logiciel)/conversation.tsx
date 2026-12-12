@@ -7,6 +7,7 @@ import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
+import { joursDuFil } from "@/lib/clone-fil";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
@@ -29,7 +30,8 @@ import { lireJson } from "./gestes";
 /** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
 const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
 
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[] };
+/** `le` : la date du message, rendue par la porte. Elle sert aux intitulés de jour du fil (la toile, Main : `.jour`). */
+type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[] };
 
 /** Un message envoyé : son texte et ses pièces (un renvoi, après « Non envoyé », les reprend telles quelles). */
 type Envoi = { t: string; pieces: readonly PieceChoisie[] };
@@ -95,7 +97,7 @@ async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boo
   const l = brut.map((e): Echange => {
     const pieces = e.auteur === "titulaire" ? piecesDe(e.pieces) : [];
     const cartes = e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes), routines: cartesRoutine(e.cartes) } : {};
-    return { id: e.id, auteur: e.auteur, texte: e.texte, ...cartes, ...(pieces.length ? { pieces } : {}) };
+    return { id: e.id, auteur: e.auteur, texte: e.texte, ...(e.le ? { le: e.le } : {}), ...cartes, ...(pieces.length ? { pieces } : {}) };
   });
   return { l: l.filter((e) => e.texte.trim() || e.cartes?.length || e.routines?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
@@ -318,7 +320,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     }
     setErreur(null);
     const vues = jointes.map((p): PieceVue => ({ nom: p.nom, taille: p.taille, type: "", ...(p.src ? { src: p.src } : {}) }));
-    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, ...(vues.length ? { pieces: vues } : {}) }]);
+    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, le: new Date().toISOString(), ...(vues.length ? { pieces: vues } : {}) }]);
     if (jointes.length) fichiers.current.set(local, jointes);
     // Hors ligne, rien ne part : la bulle le dit, avec « Réessayer » (la toile, .non-envoye).
     if (!navigator.onLine) return setNonEnvoyes((n) => new Set(n).add(local));
@@ -380,7 +382,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       const cartes = cartesConnexion(corps?.cartes);
       const routines = cartesRoutine(corps?.cartes);
       if (corps?.reponse || cartes.length || routines.length) {
-        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes, routines }]);
+        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", le: new Date().toISOString(), cartes, routines }]);
         signalerReponse();
       }
       // Une application proposée : son état, avant qu'on n'y touche.
@@ -409,6 +411,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     }
   }
 
+  // Les intitulés de jour, comme la toile les pose (`.jour`) : un avant le premier message, puis à chaque changement de
+  // journée. Recalculés à chaque rendu, donc justes quand on passe minuit la fenêtre ouverte.
+  const jours = joursDuFil(echanges);
+
   return (
     <>
       <p className="sr-only" aria-live="polite">{annonce}</p>
@@ -430,9 +436,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           ) : (
             charge && !echanges.length && <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />
           )}
-          {echanges.map((m) =>
-            m.auteur === "titulaire" ? (
-              <Fragment key={m.id}>
+          {echanges.map((m, i) => (
+            <Fragment key={m.id}>
+              {jours[i] && <span className="self-center text-[12px] font-medium text-c-texte-3">{jours[i]}</span>}
+              {m.auteur === "titulaire" ? (
+              <>
                 {/* Comme la toile : chaque pièce dans sa bulle, puis celle du texte. */}
                 {m.pieces?.map((p, i) => (
                   <MessageMoi key={i} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
@@ -464,10 +472,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                     </button>
                   </p>
                 )}
-              </Fragment>
+              </>
             ) : (
               <MessageClone
-                key={m.id}
                 cartes={
                   m.cartes?.length || m.routines?.length ? (
                     <>
@@ -482,8 +489,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 {/* La réponse, puis ce que la toile écrit avec la carte (la borne de la demande, les 20 routines atteintes). */}
                 {[m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n") || null}
               </MessageClone>
-            ),
-          )}
+              )}
+            </Fragment>
+          ))}
           {/* Le clone écrit une fois les pièces parties : pendant l'envoi, leur barre suffit. */}
           {attend && !Object.values(progres).some((v) => v < 100) && <CloneEcrit />}
           {erreur && <p role="alert" className="m-0 text-center text-[13px] text-c-texte-2">{erreur}</p>}
