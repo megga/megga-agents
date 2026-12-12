@@ -207,11 +207,19 @@ export function heureEnMots(hm: string): string {
   return TC.routine.heure(h, mn);
 }
 
+/**
+ * Le jour civil d'un instant dans un fuseau, en nombre de jours : deux instants de la même journée là-bas donnent le même
+ * nombre. Sert à dire le jour d'une routine, et à grouper le fil de la conversation par journée.
+ */
+export function jourCivilEn(t: number, zone: Zone): number {
+  const a = local(t, zone);
+  return Date.UTC(a.a, a.mo - 1, a.j) / JOUR_MS;
+}
+
 /** Le jour d'un instant, par rapport à maintenant : « Aujourd’hui », « Demain », « Hier », sinon « Lundi 8 déc. ». */
 export function jourEnMots(t: number, zone: Zone, maintenant: number): string {
   const a = local(t, zone);
-  const b = local(maintenant, zone);
-  const ecart = Math.round((Date.UTC(a.a, a.mo - 1, a.j) - Date.UTC(b.a, b.mo - 1, b.j)) / JOUR_MS);
+  const ecart = Math.round(jourCivilEn(t, zone) - jourCivilEn(maintenant, zone));
   if (ecart === 0) return TC.routine.aujourdhui;
   if (ecart === 1) return TC.routine.demain;
   if (ecart === -1) return TC.routine.hier;

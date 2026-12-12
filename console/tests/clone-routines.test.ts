@@ -304,14 +304,33 @@ describe("les cartes dans le fil", () => {
       cartes: [{ genre: "routine", id: 4, titre: "Trier les mails du matin", agent: 1, frequence: { jour: "07:00" }, prochaine: null, etat: "attente" }, { genre: "routines_pleines" }],
     });
     porte.reponse = [
-      { id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" },
-      { id: 2, auteur: "clone", canal: "app", texte: "", le: "x", cartes: [{ genre: "routine", id: 4, titre: "T", agent: 1, frequence: { jour: "07:00" }, prochaine: null, etat: "refusee", tache: "t" }, { genre: "choix", choix_c: "x" }] },
-      { id: 3, auteur: "clone", canal: "app", texte: "Oui.", le: "x", cartes: [{ genre: "choix", choix_c: "x" }] },
+      { id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "2026-12-11T08:00:00.000Z" },
+      { id: 2, auteur: "clone", canal: "app", texte: "", le: "2026-12-11T08:00:01.000Z", cartes: [{ genre: "routine", id: 4, titre: "T", agent: 1, frequence: { jour: "07:00" }, prochaine: null, etat: "refusee", tache: "t" }, { genre: "choix", choix_c: "x" }] },
+      { id: 3, auteur: "clone", canal: "app", texte: "Oui.", le: "2026-12-11T08:00:02.000Z", cartes: [{ genre: "choix", choix_c: "x" }] },
     ];
     expect(((await (await lireConversation(new Request("https://app.megga.ai/api/clone/conversation"))).json()) as { echanges: unknown[] }).echanges).toEqual([
-      { id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" },
-      { id: 2, auteur: "clone", canal: "app", texte: "", le: "x", cartes: [{ genre: "routine", id: 4, titre: "T", agent: 1, frequence: { jour: "07:00" }, prochaine: null, etat: "refusee" }] },
-      { id: 3, auteur: "clone", canal: "app", texte: "Oui.", le: "x" },
+      { id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "2026-12-11T08:00:00.000Z" },
+      { id: 2, auteur: "clone", canal: "app", texte: "", le: "2026-12-11T08:00:01.000Z", cartes: [{ genre: "routine", id: 4, titre: "T", agent: 1, frequence: { jour: "07:00" }, prochaine: null, etat: "refusee" }] },
+      { id: 3, auteur: "clone", canal: "app", texte: "Oui.", le: "2026-12-11T08:00:02.000Z" },
+    ]);
+  });
+
+  it("ne rend au navigateur qu'une date qu'il saura lire : un instant complet, normalisé, et rien d'autre", async () => {
+    // L'écran coupe le fil par journée dans le fuseau du titulaire. Une date sans heure se lirait à minuit en temps
+    // universel, donc la veille pour qui vit à l'ouest : mieux vaut ne rien rendre qu'un intitulé faux.
+    porte.reponse = [
+      { id: 1, auteur: "clone", canal: "app", texte: "Avec le fuseau", le: "2026-12-11T09:00:00+01:00" },
+      { id: 2, auteur: "clone", canal: "app", texte: "Sans heure", le: "2026-12-11" },
+      { id: 3, auteur: "clone", canal: "app", texte: "Illisible", le: "x" },
+      { id: 4, auteur: "clone", canal: "app", texte: "Un nombre", le: 1765440000000 },
+      { id: 5, auteur: "clone", canal: "app", texte: "Rien" },
+    ];
+    expect(((await (await lireConversation(new Request("https://app.megga.ai/api/clone/conversation"))).json()) as { echanges: unknown[] }).echanges).toEqual([
+      { id: 1, auteur: "clone", canal: "app", texte: "Avec le fuseau", le: "2026-12-11T08:00:00.000Z" },
+      { id: 2, auteur: "clone", canal: "app", texte: "Sans heure" },
+      { id: 3, auteur: "clone", canal: "app", texte: "Illisible" },
+      { id: 4, auteur: "clone", canal: "app", texte: "Un nombre" },
+      { id: 5, auteur: "clone", canal: "app", texte: "Rien" },
     ]);
   });
 });

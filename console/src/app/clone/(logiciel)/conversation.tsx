@@ -16,6 +16,7 @@ import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
 import { CarteRoutine } from "./routine";
+import { lireFuseau } from "./argent-commun";
 import { lireJson } from "./gestes";
 
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
@@ -116,6 +117,8 @@ async function lireEtats(): Promise<Map<string, string> | null> {
 export function Conversation({ retour = null, service = null, cloneAttend = false }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; cloneAttend?: boolean }) {
   const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
+  // Le fuseau du titulaire, celui que son navigateur annonce : les journées du fil sont les siennes.
+  const [fuseau] = useState(lireFuseau);
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
   const [charge, setCharge] = useState(false);
@@ -412,8 +415,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   }
 
   // Les intitulés de jour, comme la toile les pose (`.jour`) : un avant le premier message, puis à chaque changement de
-  // journée. Recalculés à chaque rendu, donc justes quand on passe minuit la fenêtre ouverte.
-  const jours = joursDuFil(echanges);
+  // journée, dans le fuseau du titulaire. Recalculés à chaque rendu, donc à chaque message ; une fenêtre laissée ouverte
+  // et inactive garde « Aujourd'hui » jusqu'au rendu suivant, faute d'un minuteur qui ne servirait qu'à cela.
+  const jours = joursDuFil(echanges, fuseau);
 
   return (
     <>
@@ -442,8 +446,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               {m.auteur === "titulaire" ? (
               <>
                 {/* Comme la toile : chaque pièce dans sa bulle, puis celle du texte. */}
-                {m.pieces?.map((p, i) => (
-                  <MessageMoi key={i} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
+                {m.pieces?.map((p, n) => (
+                  <MessageMoi key={n} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
                     {null}
                   </MessageMoi>
                 ))}

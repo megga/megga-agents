@@ -1,63 +1,41 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { jourDuFil, joursDuFil } from "@/lib/clone-fil";
+import { dateDe, joursDuFil } from "@/lib/clone-fil";
 
-// Les intitulés de jour du fil (la toile, Main : `.jour`). Tout est calculé contre un « maintenant » donné, pour que
-// l'essai ne dépende pas de l'heure à laquelle il tourne.
+// Les intitulés de jour du fil (la toile, Main : `.jour`). Le fuseau et le « maintenant » sont toujours donnés : l'essai
+// ne doit dépendre ni de l'heure ni du réglage de la machine qui le lance.
 
-/** Une date locale, écrite comme on la lit : le fuseau de la machine est celui du titulaire. */
-const local = (a: number, m: number, j: number, h = 12, mn = 0) => new Date(a, m - 1, j, h, mn);
-
-describe("l'intitulé du jour d'un message", () => {
-  const maintenant = local(2026, 12, 12, 15, 30);
-
-  it("dit « Aujourd’hui » pour le jour même, d'un bout à l'autre de la journée", () => {
-    expect(jourDuFil(local(2026, 12, 12, 0, 1).toISOString(), maintenant)).toBe("Aujourd’hui");
-    expect(jourDuFil(local(2026, 12, 12, 23, 59).toISOString(), maintenant)).toBe("Aujourd’hui");
-  });
-
-  it("dit « Hier » pour la veille, même une minute avant minuit", () => {
-    expect(jourDuFil(local(2026, 12, 11, 23, 59).toISOString(), maintenant)).toBe("Hier");
-    expect(jourDuFil(local(2026, 12, 11, 0, 0).toISOString(), maintenant)).toBe("Hier");
-  });
-
-  it("écrit le jour et la date au-delà, avec une majuscule, comme la planche", () => {
-    // Le 3 décembre 2026 est un jeudi.
-    expect(jourDuFil(local(2026, 12, 3).toISOString(), maintenant)).toBe("Jeudi 3 déc.");
-    expect(jourDuFil(local(2026, 1, 1).toISOString(), maintenant)).toBe("Jeudi 1 janv.");
-  });
-
-  it("ne dit rien d'une date que la porte n'a pas rendue, ou qu'on ne sait pas lire", () => {
-    for (const mauvais of [undefined, null, "", "pas une date", 12, {}]) expect(jourDuFil(mauvais, maintenant)).toBeNull();
-  });
-
-  it("ne confond pas le jour local avec le jour UTC", () => {
-    // 23 h 30 locales, un jour où l'écart au temps universel fait basculer la date là-bas mais pas ici.
-    const tard = local(2026, 12, 12, 23, 30);
-    expect(jourDuFil(tard.toISOString(), maintenant)).toBe("Aujourd’hui");
-  });
-});
+const PARIS = "Europe/Paris";
+const LA = "America/Los_Angeles";
+const KOLKATA = "Asia/Kolkata";
+/** Un instant, écrit en temps universel, comme la porte le rend. */
+const t = (iso: string) => new Date(iso).getTime();
+const le = (iso: string) => ({ le: iso });
 
 describe("les intitulés d'une suite de messages", () => {
-  const maintenant = local(2026, 12, 12, 15, 30);
-  const m = (d: Date) => ({ le: d.toISOString() });
+  // Vendredi 11 décembre 2026, 14 h 30 à Paris.
+  const maintenant = t("2026-12-11T13:30:00Z");
 
-  it("en pose un avant le premier message, puis à chaque changement de jour", () => {
+  it("en pose un avant le premier, puis à chaque changement de journée", () => {
     expect(
-      joursDuFil([m(local(2026, 12, 10, 9)), m(local(2026, 12, 10, 18)), m(local(2026, 12, 11, 8)), m(local(2026, 12, 12, 9))], maintenant),
-    ).toEqual(["Jeudi 10 déc.", null, "Hier", "Aujourd’hui"]);
+      joursDuFil([le("2026-12-09T08:00:00Z"), le("2026-12-09T17:00:00Z"), le("2026-12-10T07:00:00Z"), le("2026-12-11T08:00:00Z")], PARIS, maintenant),
+    ).toEqual(["Mercredi 9 déc.", null, "Hier", "Aujourd’hui"]);
   });
 
   it("n'en pose qu'un quand tout le fil tient dans la même journée", () => {
-    expect(joursDuFil([m(local(2026, 12, 12, 8)), m(local(2026, 12, 12, 9)), m(local(2026, 12, 12, 10))], maintenant)).toEqual([
+    expect(joursDuFil([le("2026-12-11T07:00:00Z"), le("2026-12-11T08:00:00Z"), le("2026-12-11T09:00:00Z")], PARIS, maintenant)).toEqual([
       "Aujourd’hui",
       null,
       null,
     ]);
   });
 
-  it("laisse un message sans date sous l'intitulé en cours, sans couper le fil", () => {
-    expect(joursDuFil([m(local(2026, 12, 11, 9)), { le: undefined }, m(local(2026, 12, 11, 10)), m(local(2026, 12, 12, 9))], maintenant)).toEqual([
+  it("dit « Demain » d'un message daté d'un peu plus tard que l'horloge du navigateur", () => {
+    expect(joursDuFil([le("2026-12-12T08:00:00Z")], PARIS, maintenant)).toEqual(["Demain"]);
+  });
+
+  it("laisse un message sans date lisible sous l'intitulé en cours, sans couper le fil", () => {
+    expect(joursDuFil([le("2026-12-10T09:00:00Z"), { le: undefined }, le("2026-12-10T10:00:00Z"), le("2026-12-11T09:00:00Z")], PARIS, maintenant)).toEqual([
       "Hier",
       null,
       null,
@@ -65,22 +43,57 @@ describe("les intitulés d'une suite de messages", () => {
     ]);
   });
 
-  it("ne pose rien sur un fil vide", () => {
-    expect(joursDuFil([], maintenant)).toEqual([]);
+  it("pose le premier intitulé même si le fil commence par un message sans date", () => {
+    expect(joursDuFil([{ le: null }, le("2026-12-11T09:00:00Z")], PARIS, maintenant)).toEqual([null, "Aujourd’hui"]);
   });
 
-  it("pose le premier intitulé même si le fil commence par un message sans date", () => {
-    expect(joursDuFil([{ le: null }, m(local(2026, 12, 12, 9))], maintenant)).toEqual([null, "Aujourd’hui"]);
+  it("ne pose rien sur un fil vide", () => {
+    expect(joursDuFil([], PARIS, maintenant)).toEqual([]);
+  });
+
+  it("compte les journées dans le fuseau du titulaire, pas en temps universel", () => {
+    // 23 h 30 le 11 décembre à Los Angeles, c'est déjà le 12 en temps universel. Vu de là-bas, c'est « Aujourd’hui » ;
+    // une version qui compterait en UTC dirait « Demain ». L'essai tombe donc où qu'il tourne, le fuseau étant donné.
+    const laMaintenant = t("2026-12-11T20:00:00Z"); // 12 h à Los Angeles
+    expect(joursDuFil([le("2026-12-12T07:30:00Z")], LA, laMaintenant)).toEqual(["Aujourd’hui"]);
+    // Et vu de Paris, le même instant est bien le lendemain.
+    expect(joursDuFil([le("2026-12-12T07:30:00Z")], PARIS, laMaintenant)).toEqual(["Demain"]);
+  });
+
+  it("tient les fuseaux à la demi-heure", () => {
+    // 00 h 15 le 12 décembre à Kolkata (+5:30), soit 18 h 45 le 11 en temps universel.
+    const kolkataMaintenant = t("2026-12-11T19:00:00Z");
+    expect(joursDuFil([le("2026-12-11T18:45:00Z")], KOLKATA, kolkataMaintenant)).toEqual(["Aujourd’hui"]);
+    expect(joursDuFil([le("2026-12-11T18:15:00Z")], KOLKATA, kolkataMaintenant)).toEqual(["Hier"]);
+  });
+
+  it("tient le changement d'heure : une journée de 23 h et une de 25 h restent des journées", () => {
+    // Paris, nuit du 24 au 25 octobre 2026 (on recule d'une heure) et du 28 au 29 mars (on avance).
+    expect(joursDuFil([le("2026-10-24T21:30:00Z")], PARIS, t("2026-10-25T09:00:00Z"))).toEqual(["Hier"]);
+    expect(joursDuFil([le("2026-03-28T22:30:00Z")], PARIS, t("2026-03-29T08:00:00Z"))).toEqual(["Hier"]);
+  });
+
+  it("écrit la date sans année et sans « 1er », comme la planche", () => {
+    expect(joursDuFil([le("2026-11-01T09:00:00Z")], PARIS, maintenant)).toEqual(["Dimanche 1 nov."]);
+    expect(joursDuFil([le("2025-12-12T09:00:00Z")], PARIS, maintenant)).toEqual(["Vendredi 12 déc."]);
+  });
+});
+
+describe("la date d'un échange", () => {
+  it("ne lit que ce qui est lisible", () => {
+    for (const mauvais of [undefined, null, "", "pas une date", 12, {}, new Date("x")]) expect(dateDe(mauvais)).toBeNull();
+    expect(dateDe("2026-12-11T13:30:00Z")?.toISOString()).toBe("2026-12-11T13:30:00.000Z");
   });
 });
 
 describe("les intitulés dans l'écran", () => {
-  // Le calcul ci-dessus ne sert à rien s'il n'est pas rendu. Ces lignes gardent le lien entre la fonction et le fil ;
-  // elles lisent du texte, pas une mise en page, et c'est pourquoi elles disent aussi quelle classe l'intitulé porte.
+  // Le calcul ne sert à rien s'il n'est pas rendu. Ces lignes lisent la SOURCE, pas le rendu : elles gardent le câblage
+  // (la fonction appelée, l'intitulé écrit devant le message, la date gardée à la lecture) et les classes de la toile.
+  // Elles ne prouvent pas qu'un intitulé paraît à l'écran : c'est à l'œil et au navigateur de le dire.
   const ecran = readFileSync("src/app/clone/(logiciel)/conversation.tsx", "utf8");
 
-  it("sont calculés pour les messages affichés, et écrits devant eux", () => {
-    expect(ecran).toContain("joursDuFil(echanges)");
+  it("sont calculés pour les messages affichés, dans le fuseau du titulaire, et écrits devant eux", () => {
+    expect(ecran).toContain("joursDuFil(echanges, fuseau)");
     expect(ecran).toMatch(/\{jours\[i\] && </);
   });
 
