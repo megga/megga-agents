@@ -27,6 +27,8 @@
 // écrites dans commun/coupes.ts).
 // W12 ajoute les formes fermées d'une base et d'une table Airtable, et les cellules d'une ligne (« cellules », CELLULES) : un
 // objet dont les noms et les valeurs viennent de l'entrée du geste, pour une seule écriture écrite ici.
+// W13 fait viser à cette écriture l'outil vivant du fournisseur (une liste de lignes, « records.0.fields »), et donne à son
+// application une seule lecture, écrite ici aussi (CELLULES, `lecture`), coupée par le relais (COUPES_REPONSE).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
@@ -207,8 +209,15 @@ export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefi
  * Les cellules d'une ligne (W12, choix de Julien du 12.12.2026), écrites ici, jamais dans la table : pour une application, la
  * seule écriture que ses correspondances peuvent appeler (`outil`), le chemin de l'objet de la ligne (`chemin`), et les seuls
  * autres chemins qu'elles posent, chacun à sa forme fermée et toujours posé (`formes`). Une application d'ici est fermée :
- * aucun autre outil, aucune lecture, ni constante (pas de conversion des valeurs par l'application, pas de colonne créée), ni
- * texte libre, ni valeur lue.
+ * aucun autre outil, ni constante (pas de conversion des valeurs par l'application, pas de colonne créée), ni texte libre, ni
+ * valeur lue.
+ *
+ * W13 (relevé du 12.12.2026) : l'outil d'une seule ligne est déprécié chez le fournisseur, et le relais écarte les outils
+ * dépréciés ; l'écriture vise celui qui crée une liste de lignes (dix au plus). L'objet de la ligne est posé dans la première
+ * (`chemin`, « <liste>.0.<ligne> ») ; `liste` et `ligne` disent où le sas lit les cellules de chaque ligne, qu'un agent qui
+ * appelle l'outil en direct peut envoyer à plusieurs (src/titulaire/tiers.ts, cellulesJointes). Et une seule lecture
+ * (`lecture`) : son outil, la coupe fermée de sa réponse, et ses constantes exactes ; les mêmes `formes` y sont posées, rien
+ * d'autre (ni filtre, ni curseur, ni colonnes choisies).
  *
  * La correspondance nomme ses paires (« cellules ») : pour chacune, le champ du geste qui porte le nom d'une colonne et celui
  * qui porte sa valeur, deux chaînes de l'entrée. Le pont en fait l'objet de la ligne : chaque nom de colonne à sa forme
@@ -219,7 +228,15 @@ export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefi
  * marqué, l'action toujours proposée dans un workflow), et juge aussi les valeurs de la ligne mises bout à bout
  * (src/titulaire/tiers.ts, cellulesJointes) : un numéro coupé entre deux cellules est refusé.
  */
-export type CellulesDef = Readonly<{ outil: string; chemin: string; formes: Readonly<Record<string, FormeFermee>>; colonne: RegExp }>;
+export type CellulesDef = Readonly<{
+  outil: string;
+  chemin: string;
+  liste: string;
+  ligne: string;
+  formes: Readonly<Record<string, FormeFermee>>;
+  colonne: RegExp;
+  lecture?: Readonly<{ outil: string; coupe: CoupeReponse; constantes: Readonly<Record<string, Scalaire>> }>;
+}>;
 /**
  * Le nom d'une colonne Airtable : 1 à 100 lettres, chiffres ou espaces, et « _ ' ’ ( ) . , & % # ° / + - ? ! » et les
  * symboles monétaires (\p{Sc} : « Montant (€) », « Payé ? »), une lettre ou un chiffre au début. Ni « : », ni « @ », ni
@@ -229,10 +246,21 @@ export type CellulesDef = Readonly<{ outil: string; chemin: string; formes: Read
 export const COLONNE_AIRTABLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}\p{Sc} _'’().,&%#°/+?!-]*[\p{L}\p{M}\p{N}\p{Sc}).%#°?!])?$/u;
 export const CELLULES = Object.freeze({
   airtable: Object.freeze({
-    outil: "AIRTABLE_CREATE_RECORD",
-    chemin: "fields",
+    outil: "AIRTABLE_CREATE_RECORDS",
+    chemin: "records.0.fields",
+    liste: "records",
+    ligne: "fields",
     formes: Object.freeze({ baseId: "bases_airtable" as const, tableIdOrName: "tables_airtable" as const }),
     colonne: COLONNE_AIRTABLE,
+    /**
+     * Cent lignes de la table, une seule page (W13) : sans « maxRecords », le fournisseur lirait toutes les pages. Les valeurs
+     * en JSON, jamais mises en texte par l'application (« cellFormat »).
+     */
+    lecture: Object.freeze({
+      outil: "AIRTABLE_LIST_RECORDS",
+      coupe: "airtable_lignes" as const,
+      constantes: Object.freeze({ pageSize: 100, maxRecords: 100, cellFormat: "json" }),
+    }),
   }),
 }) satisfies Readonly<Record<string, CellulesDef>>;
 /** Les paires d'une correspondance, au plus : un nom de colonne et sa valeur chacune. */
@@ -973,6 +1001,9 @@ const dernier = (c: string) => c.slice(c.lastIndexOf(".") + 1);
 const sechevauchent = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 /** Un dictionnaire sans prototype. */
 const vide = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+/** Les mêmes constantes : les mêmes chemins, chacun à la même valeur. */
+const memesConstantes = (a: Readonly<Record<string, Scalaire>>, b: Readonly<Record<string, Scalaire>>): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(b).every(([k, v]) => Object.hasOwn(a, k) && a[k] === v);
 
 /** Un geste de la table, vérifié ; `nom` est « <famille>__<geste> », la famille connue de _familles.yaml. */
 export function lireGeste(nom: string, x: unknown, familles: Record<string, string[]> = definition().familles): Geste {
@@ -1152,17 +1183,21 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       }
       poser(regle!.chemin, "cellules");
     }
-    // Une application de CELLULES est fermée : une écriture, son seul outil, ses cellules, et ses seuls chemins, chacun à sa
-    // forme fermée ; rien d'autre (ni constante, ni texte libre, ni entier, ni préfixe, ni identité).
+    // Une application de CELLULES est fermée. Une écriture : son seul outil, ses cellules, et ses seuls chemins, chacun à sa
+    // forme fermée ; rien d'autre (ni constante, ni texte libre, ni entier, ni préfixe, ni identité, ni coupe). Une lecture
+    // (W13) : la sienne seulement, si elle en a une ; son outil, sa coupe, les mêmes chemins à leurs formes, et exactement ses
+    // constantes ; ni cellules, ni filtre, ni rien d'autre.
     if (regle) {
       const chemins = Object.values(vers);
       const attendus = Object.keys(regle.formes);
-      if (
-        x.genre !== "engager" || c.outil !== regle.outil || !Object.keys(cellules).length ||
-        chemins.length !== attendus.length || !attendus.every((ch) => chemins.includes(ch) && formeDe(c as unknown as Correspondance, ch) === regle.formes[ch]) ||
-        libresOutil.length || Object.keys(constantes).length || entiers !== undefined || Object.keys(prefixes).length || Object.keys(identite).length
-      )
-        refus(`${app} : écriture hors des cellules`);
+      const formesExactes = chemins.length === attendus.length && attendus.every((ch) => chemins.includes(ch) && formeDe(c as unknown as Correspondance, ch) === regle.formes[ch]);
+      const autres = !!libresOutil.length || entiers !== undefined || !!Object.keys(prefixes).length || !!Object.keys(identite).length || !!filtres.length;
+      const lecture = regle.lecture;
+      if (x.genre === "engager") {
+        if (c.outil !== regle.outil || !Object.keys(cellules).length || !formesExactes || autres || Object.keys(constantes).length || c.coupe !== undefined)
+          refus(`${app} : écriture hors des cellules`);
+      } else if (!lecture || c.outil !== lecture.outil || c.coupe !== lecture.coupe || Object.keys(cellules).length || !formesExactes || autres || !memesConstantes(constantes, lecture.constantes))
+        refus(`${app} : lecture hors de la sienne`);
     }
     const champsCellules = [...Object.keys(cellules), ...Object.values(cellules)];
     // Un champ requis du geste part toujours : chaque application le reçoit, par « champs » ou par ses cellules.
@@ -1226,6 +1261,31 @@ export function lireGestes(x: unknown, familles?: Record<string, string[]>): Map
   if (!noms.length || noms.length > BORNES.gestes) throw new GestesInvalides("gestes : table invalide");
   return new Map(noms.map((n) => [n, lireGeste(n, (x.gestes as Record<string, unknown>)[n], familles)]));
 }
+
+/**
+ * Les cellules écrites dans le code (CELLULES), vérifiées au chargement (W13) : le chemin de l'objet de la ligne est
+ * « <liste>.0.<ligne> », deux noms simples ; la lecture, s'il y en a une, nomme une coupe écrite pour son application et son
+ * outil, dont le plafond tient la page et le nombre de lignes que ses constantes demandent. Cette coupe a exactement ses deux
+ * chemins, la date de chaque ligne et ses valeurs simples (« <liste>[].createdTime », « <liste>[].<ligne>.* »), et n'exige
+ * que la liste (relecture du 12.12.2026) : un chemin ajouté plus tard (l'identifiant d'une ligne) empêche le chargement.
+ */
+export function cellulesDefValides(cellules: Readonly<Record<string, CellulesDef>>, coupes: Readonly<Record<string, CoupeReponseDef>> = COUPES_REPONSE): void {
+  for (const [app, d] of Object.entries(cellules)) {
+    const ok = SEGMENT.test(d.liste) && SEGMENT.test(d.ligne) && !INTERDITS.has(d.liste) && !INTERDITS.has(d.ligne) && d.chemin === `${d.liste}.0.${d.ligne}`;
+    if (!ok) throw new GestesInvalides(`cellules ${app} : chemin invalide`);
+    const l = d.lecture;
+    if (!l) continue;
+    const coupe = Object.hasOwn(coupes, l.coupe) ? coupes[l.coupe] : undefined;
+    const taille = [l.constantes.pageSize, l.constantes.maxRecords];
+    if (
+      !coupe || coupe.application !== app || coupe.outil !== l.outil || l.outil === d.outil ||
+      JSON.stringify(coupe.chemins) !== JSON.stringify([`${d.liste}[].createdTime`, `${d.liste}[].${d.ligne}.*`]) || JSON.stringify(coupe.exiges) !== JSON.stringify([d.liste]) ||
+      !taille.every((n) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= (coupe.plafond ?? 0))
+    )
+      throw new GestesInvalides(`cellules ${app} : lecture invalide`);
+  }
+}
+cellulesDefValides(CELLULES);
 
 /** Les gestes livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer. */
 export const GESTES = lireGestes(table);

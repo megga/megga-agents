@@ -355,6 +355,8 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         "alerte-budget-publicite", "trier-ticket", "commenter-ticket",
         // W10.
         "resume-pr", "resume-page",
+        // W13.
+        "rapport-table",
       ].sort(),
     );
   });

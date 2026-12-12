@@ -189,6 +189,8 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       "rediger-article": "marketing-content-creator",
       // W12.
       "ajouter-ligne": "data-consolidation-agent",
+      // W13.
+      "rapport-table": "support-analytics-reporter",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);
