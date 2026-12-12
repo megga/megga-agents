@@ -11,7 +11,7 @@
 // et la recherche d'aujourd'hui décide sur chaque lecture. Chacune ne fait qu'ajouter des secrets trouvés, jamais en retirer.
 // Le relais lit de même ce qu'une réponse JSON donne à lire (contientSecretLu).
 
-import { suitesCarte, trouveCle } from "../passerelle/src/classes";
+import { BORNE_SECRETS, suitesCarte, trouveCle } from "../passerelle/src/classes";
 import { lectureReponse } from "./coupes";
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
@@ -216,7 +216,10 @@ class DejaLus {
 function secretDans(nfc: string): boolean {
   // L'apostrophe des claviers Apple (’) vaut l'autre.
   const t = nfc.replace(/[’‘`]/g, "'");
-  return motSuiviDeValeur(t) || trouveCle(t) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
+  // La clé est cherchée avec la borne absolue de la lecture (BORNE_SECRETS) : seule la mémoire compte. Avec la borne de la
+  // passerelle, un signe répété qui gonfle (« ﷺ », « ㌖ ») vaudrait un secret, et viderait un message ou une réponse entière,
+  // une liste comprise. Un texte de plus de LECTURE_MAX signes reste un secret.
+  return motSuiviDeValeur(t) || trouveCle(t, BORNE_SECRETS) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
 }
 
 // ---------- Les autres lectures d'un texte (relevé du 11.12.2026, choix de Julien) ----------

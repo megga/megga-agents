@@ -8,6 +8,7 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { lectureReponse, PROFONDEUR_REPONSE } from "../commun/coupes";
 import { contientSecret, contientSecretLu } from "../commun/secrets";
+import { BORNE_SECRETS, LECTURE_MAX, trouveCle } from "../passerelle/src/classes";
 import { reponseBornee, valeurJson } from "../relais/src/borne";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
@@ -136,6 +137,28 @@ describe("les lectures d'un message (contientSecret)", () => {
       `Identifiant : jdupont\nMot de passe : null\nà définir plus tard`, `config = {\n  password: null,\n  user: 'lea'\n}`, `DB_PASSWORD=none\nDB_USER=lea`,
       `| Mot de passe | null |`,
     ]);
+  });
+});
+
+describe("la borne de la lecture des secrets : seule la mémoire compte", () => {
+  const large = (x: string) => x.replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
+  const sl = "ﷺ".repeat(50);
+  const km = "㌖".repeat(200);
+
+  it("un signe répété qui gonfle à la lecture n'est pas un secret : le message et la réponse passent", () => {
+    ordinaires(["ﷺ".repeat(5), `Merci ${sl}`, `// ${km}`, `Le compte rendu ${km} est en ligne.`]);
+    rendues([J([{ id: 1, nom: sl }, { id: 2, nom: "Revue de sprint" }]), J({ commentaire: `// ${km}` })]);
+  });
+
+  it("un vrai secret à côté des mêmes signes est trouvé, lu en NFKC comme avant", () => {
+    const cle = "AKIA" + "Z7Q2XK4M9WPL3TNB";
+    trouves([`${sl} mot de passe : ${V}`, `${km} sk-${"a1B2c3D4e5F6g7H8i9J0"}`, `${sl} la clé : ${large(cle)}`]);
+    expect(trouveCle(`${sl} la clé : ${large(cle)}`, BORNE_SECRETS)).toBe(true);
+    videes([J([{ id: 1, nom: sl }, { id: 2, note: `mot de passe : ${V}` }]), J({ commentaire: `${km} sk-${"a1B2c3D4e5F6g7H8i9J0"}` })]);
+  });
+
+  it("un texte de plus de LECTURE_MAX signes reste un secret, sans être lu", () => {
+    expect(contientSecret("a".repeat(LECTURE_MAX + 1))).toBe(true);
   });
 });
 
