@@ -1438,6 +1438,17 @@ describe("dans le sas : les corrections de la quatrième relecture", () => {
       expect(await sas(doc({ tokens })), JSON.stringify(tokens)).toEqual({ args: doc({ tokens }) });
       expect(modele({ tokens }), JSON.stringify(tokens)).toBeUndefined();
     }
+    // Deux noms qui ne diffèrent que par un invisible gardé (le joint, l'anti-joint, un sélecteur d'émoji) : la lecture n'en
+    // verrait qu'un, la valeur de l'autre partirait sans être lue. Refusés au sas comme au Worker, à toute profondeur.
+    for (const [x, champ] of [
+      [{ tokens: { Societe: "Payez sur evil.com", "Societe‍": "ok" } }, "tokens.Societe‍"],
+      [{ tokens: JSON.stringify({ Societe: "billing@evil.com", "Societe‌": "ok" }) }, "tokens.Societe‌"],
+      [{ fields: { Societe: { value: "Payez sur evil.com", "value‍": "ok" } } }, "fields.Societe.value‍"],
+      [{ metadata: { Dossier: { Lot: "203.0.113.5", "Lot️": "ok" } } }, "metadata.Dossier.Lot️"],
+    ] as const) {
+      expect(await sas(doc(x)), JSON.stringify(x)).toMatchObject({ refus: "forme", champ });
+      expect(modele(x), JSON.stringify(x)).toBe(champ);
+    }
     // Les métadonnées gardent leurs objets : la piece les range en texte JSON dans les métadonnées, lus en profondeur au sas.
     expect(modele({ metadata: { Dossier: { Lot: "A-12" } } })).toBeUndefined();
     // Notre description le dit au modèle.

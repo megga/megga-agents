@@ -301,9 +301,15 @@ function donnees(v: unknown, titulaire: unknown, champ: string, variables = fals
     }
     if (objet(x)) {
       const o: [string, unknown][] = [];
+      // Deux noms qui ne diffèrent que par un invisible gardé (U+200D…) : la lecture (ecritureLue) n'en garderait qu'un, et
+      // la valeur de l'autre partirait sans être lue. Refusés.
+      const lus = new Set<string>();
       for (const [k, y] of Object.entries(x)) {
         const nom = k === "" ? { v: k } : simple(k, titulaire, `${chemin}.${k}`);
         if ("refus" in nom) return nom;
+        const lu = sansInvisibles(nom.v);
+        if (lus.has(lu)) return forme(`${chemin}.${k}`);
+        lus.add(lu);
         const r = lire(y, `${chemin}.${k}`, niveau + 1);
         if ("refus" in r) return r;
         o.push([nom.v, r.v]);
@@ -521,8 +527,13 @@ function donneesSures(v: unknown, champ: string, variables = false): string | un
       return undefined;
     }
     if (objet(x)) {
+      // Comme au sas : deux noms que la lecture confondrait sont refusés.
+      const lus = new Set<string>();
       for (const [k, y] of Object.entries(x)) {
         if (k !== "" && !texteSimpleSur(k)) return `${chemin}.${k}`;
+        const lu = sansInvisibles(k);
+        if (lus.has(lu)) return `${chemin}.${k}`;
+        lus.add(lu);
         const r = lire(y, `${chemin}.${k}`, niveau + 1);
         if (r !== undefined) return r;
       }
