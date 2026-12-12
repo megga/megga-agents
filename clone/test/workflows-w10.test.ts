@@ -151,7 +151,8 @@ beforeEach(async () => {
 
 describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
   it("deux coupes écrites dans le code, chacune pour un seul outil relevé ; aucune clé du prototype", () => {
-    expect(Object.keys(COUPES_REPONSE)).toEqual(["github_pr", "notion_blocs"]);
+    // W13 ajoute la sienne, en dernier (test/workflows-w13.test.ts).
+    expect(Object.keys(COUPES_REPONSE)).toEqual(["github_pr", "notion_blocs", "airtable_lignes"]);
     expect(Object.isFrozen(COUPES_REPONSE) && Object.isFrozen(COUPES_REPONSE.github_pr) && Object.isFrozen(COUPES_REPONSE.github_pr.chemins)).toBe(true);
     expect(COUPES_REPONSE.github_pr).toMatchObject({ application: "github", outil: "GITHUB_GET_A_PULL_REQUEST", exiges: ["html_url"] });
     expect(COUPES_REPONSE.notion_blocs).toMatchObject({ application: "notion", outil: "NOTION_FETCH_BLOCK_CONTENTS", plafond: 100, exiges: ["results", "has_more"] });
@@ -406,13 +407,13 @@ describe("la coupe par le relais", () => {
 
 describe("les textes lus d'une réponse coupée, et les marques d'emphase", () => {
   it("les textes lus : les textes riches joints, chaque liste sur sa ligne ; puis chaque ligne seule ; puis chaque autre chaîne seule", () => {
-    expect(textesLus({ a: [{ plain_text: "Pass" }, { plain_text: "wort" }], b: "x", c: { d: [{ plain_text: "y" }], e: 3, f: true, g: null } })).toEqual(["Passwort\ny", "Passwort", "y", "x"]);
+    expect(textesLus({ a: [{ plain_text: "Pass" }, { plain_text: "wort" }], b: "x", c: { d: [{ plain_text: "y" }], e: 3, f: true, g: null } }, "notion_blocs")).toEqual(["Passwort\ny", "Passwort", "y", "x"]);
     // Une liste mêlée : chaque objet sans « plain_text » texte est lu comme le reste ; un seul texte riche n'est pas lu deux fois.
-    expect(textesLus({ l: [{ plain_text: "a" }, { plain_text: 1 }, "b", { plain_text: "c", lien: "z" }] })).toEqual(["ac", "b", "z"]);
+    expect(textesLus({ l: [{ plain_text: "a" }, { plain_text: 1 }, "b", { plain_text: "c", lien: "z" }] }, "notion_blocs")).toEqual(["ac", "b", "z"]);
     const v = couperReponse(page([bloc("paragraph", { rich_text: [riche("Mot de "), forme("passe", { bold: true })] }), bloc("quote", { rich_text: [riche("Bonne"), riche(" journée")] })]), "notion_blocs");
-    expect(textesLus(v)).toEqual(["Mot de passe\nBonne journée", "Mot de passe", "Bonne journée", "paragraph", "quote"]);
+    expect(textesLus(v, "notion_blocs")).toEqual(["Mot de passe\nBonne journée", "Mot de passe", "Bonne journée", "paragraph", "quote"]);
     // Sans texte riche : chaque chaîne seule, jamais jointe à une autre.
-    expect(textesLus(couperReponse(demandeDeFusion({ body: "**Corrige** la session." }), "github_pr"))).toEqual([
+    expect(textesLus(couperReponse(demandeDeFusion({ body: "**Corrige** la session." }), "github_pr"), "github_pr")).toEqual([
       "Corriger le paiement sur Safari", "**Corrige** la session.", "open", "lea-dev", "main", "correction-safari", "https://github.com/megga/site.web/pull/42",
     ]);
   });
@@ -482,8 +483,8 @@ describe("la table de W10 : relue au chargement", () => {
     });
     // La taille de page posée par la table tient dans le plafond de la coupe.
     expect(COUPES_REPONSE.notion_blocs.plafond).toBeGreaterThanOrEqual(GESTES.get("documents_notes__lire_page")!.applications.notion.constantes!.page_size as number);
-    // Aucun autre geste ne nomme de coupe.
-    expect([...GESTES].flatMap(([n, x]) => Object.values(x.applications).filter((c) => c.coupe).map(() => n))).toEqual(["developpement__lire_pr", "documents_notes__lire_page"]);
+    // Aucun autre geste ne nomme de coupe, sauf la lecture d'une table de W13 (test/workflows-w13.test.ts).
+    expect([...GESTES].flatMap(([n, x]) => Object.values(x.applications).filter((c) => c.coupe).map(() => n))).toEqual(["tableurs_bases__lire_table", "developpement__lire_pr", "documents_notes__lire_page"]);
   });
 
   it("le chargeur refuse une coupe d'un autre outil, d'une autre application, inconnue, sur une écriture ou qui n'est pas un nom", () => {

@@ -1527,9 +1527,10 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // Les cellules d'une ligne (W12, CELLULES) : l'objet de la ligne fait des paires de l'entrée du geste, chaque nom de colonne à
   // la forme de l'application et une seule fois, chaque valeur une chaîne non vide sans invisible, posée telle quelle. Une paire
   // vide (ni nom ni valeur) est laissée ; une paire à moitié vide, ou une ligne sans cellule, fait échouer l'étape. Le lancement
-  // refuse déjà une telle entrée (cellulesValides) : ce contrôle reste, en défense. Le sas juge ensuite l'objet comme tout
-  // argument, et ses valeurs mises bout à bout dans l'ordre de l'objet (executerOutil, tiers.cellulesJointes) : rien ici ne
-  // le fait partir sans demande.
+  // refuse déjà une telle entrée (cellulesValides) : ce contrôle reste, en défense. L'objet est posé comme la seule ligne de la
+  // liste de l'outil (W13, `regle.chemin`, « records.0.fields ») ; le sas juge ensuite la liste comme tout argument, et les
+  // valeurs mises bout à bout dans l'ordre de l'objet (executerOutil, tiers.cellulesJointes) : rien ici ne le fait partir sans
+  // demande.
   if (c.cellules) {
     const regle = cellulesDe(retenue.application);
     if (!regle) throw new Echec("cellules hors de leur application", "pont_entree");

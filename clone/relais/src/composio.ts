@@ -278,7 +278,7 @@ export async function appelerComposio(
   // Les secrets cherchés d'abord sur les textes tels que le modèle les lit (textesLus, relectures du 11.12.2026), chacun à part,
   // lu comme une ligne d'un texte plus long (contientSecretEnLigne), tel quel puis ramené à ses formes simples. Un secret
   // trouvé : la même réponse vide qu'un secret trouvé par la borne, qui cherche ensuite sur la réponse coupée en JSON.
-  if (textesLus(coupee).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
+  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
   return { ...reponseBornee(JSON.stringify(sansMessageInterne(coupee)), false), coupeReponse: d.coupeReponse };
 }
 

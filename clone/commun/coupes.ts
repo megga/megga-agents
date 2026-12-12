@@ -17,6 +17,15 @@
 // La coupe ne joue que quand l'instance la demande, pour la lecture d'un workflow dont la correspondance la nomme
 // (src/titulaire/workflows.ts, pont), et seulement pour l'outil qu'elle vise : le relais refuse toute autre demande. Aucun
 // modèle ne la choisit, elle vient de la table seule. Sans coupe demandée, aucun appel ne change.
+//
+// W13 (choix de Julien du 12.12.2026) : les lignes d'une table Airtable (« airtable_lignes »), dont les noms de colonnes sont
+// libres. Un chemin ne peut pas les nommer : le segment « * » garde chaque clé d'un objet dont la valeur est simple (une
+// chaîne, un nombre fini, un booléen) et écarte en silence toutes les autres (un objet, une liste, null), jamais copiées. Les
+// pièces jointes et leurs adresses signées, les collaborateurs et leur e-mail, les lignes liées et les choix multiples partent
+// ainsi avec les objets et les listes. Une colonne dont le nom porte un invisible ou un signe de contrôle, vide, ou
+// « __proto__ », est écartée entière, son nom et sa valeur (cleEtoile, relecture du 12.12.2026) ; la lecture continue avec
+// les autres. Les textes lus d'un tel objet comptent aussi chaque colonne avec sa valeur (« Mot de passe : tournesol »), comme
+// le modèle les lit : textesLus les tire de l'arbre de la coupe, jamais de l'identité d'un objet.
 
 /** Une erreur dans une coupe écrite ici : le clone et le relais ne démarrent pas, jamais en silence. */
 export class CoupeInvalide extends Error {}
@@ -30,6 +39,12 @@ export class CoupeInvalide extends Error {}
  * exactement la chaîne `valeur` : « results[type=paragraph] »). Le dernier segment désigne une valeur simple : une chaîne, un
  * nombre, un booléen ou null ; un objet ou une liste à sa place fait échouer la coupe, jamais une branche entière copiée. Une
  * clé absente de la réponse reste absente ; null, là où un objet ou une liste est attendu, reste null.
+ *
+ * Le dernier segment peut aussi être « * » (W13) : l'objet à ce chemin, dont chaque clé est gardée si sa valeur est une
+ * chaîne, un nombre fini ou un booléen ; une autre valeur (un objet, une liste, null) est écartée, jamais copiée ; une clé que
+ * cleEtoile refuse l'est aussi, avec sa valeur. « * » n'est jamais le premier segment, ni suivi d'un autre, et il est le seul chemin de
+ * son objet (« fields.* » et « fields.Nom » ensemble sont refusés) ; à sa place, un objet est attendu, null reste null, toute
+ * autre valeur fait échouer la coupe.
  *
  * `plafond` : le nombre d'éléments au plus de chaque liste traversée, présent si et seulement si un chemin traverse une liste.
  * Une liste plus longue fait échouer l'appel, jamais coupée en silence. `exiges` : des clés de la racine, gardées par un chemin,
@@ -87,6 +102,20 @@ export const COUPES_REPONSE = Object.freeze({
     plafond: 100,
     exiges: Object.freeze(["results", "has_more"]),
   }),
+  /**
+   * Les lignes d'une table Airtable (« AIRTABLE_LIST_RECORDS », relevé du 12.12.2026, version 20261116_00), à la racine de la
+   * réponse d'après le schéma de sortie relevé (W13) : pour chaque ligne, sa date de création et ses valeurs simples, sous le
+   * nom de leur colonne. Ni « id » de ligne, ni « offset » (le curseur de la page suivante), ni « commentCount » ; aucune
+   * pièce jointe, aucun collaborateur, aucune ligne liée, aucun choix multiple, aucun calcul en erreur (des objets ou des
+   * listes). Cent lignes au plus : la taille de page et le nombre de lignes que la table pose (« pageSize », « maxRecords »).
+   */
+  airtable_lignes: Object.freeze({
+    application: "airtable",
+    outil: "AIRTABLE_LIST_RECORDS",
+    chemins: Object.freeze(["records[].createdTime", "records[].fields.*"]),
+    plafond: 100,
+    exiges: Object.freeze(["records"]),
+  }),
 }) satisfies Readonly<Record<string, CoupeReponseDef>>;
 export type CoupeReponse = keyof typeof COUPES_REPONSE;
 
@@ -103,8 +132,10 @@ type Feuille = { readonly genre: "feuille" };
 type Objet = { readonly genre: "objet"; readonly cles: ReadonlyMap<string, Noeud> };
 /** Une liste : son élément, et pour une liste lue « selon » une clé, l'élément de chaque valeur de cette clé. */
 type Liste = { readonly genre: "liste"; readonly element: Noeud; readonly selon?: Readonly<{ cle: string; cas: ReadonlyMap<string, Objet> }> };
-type Noeud = Feuille | Objet | Liste;
-type Segment = { cle: string; liste: boolean; si?: { cle: string; valeur: string } };
+/** Un objet lu par « * » (W13) : chacune de ses clés, sa valeur simple seulement. */
+type Etoile = { readonly genre: "etoile" };
+type Noeud = Feuille | Objet | Liste | Etoile;
+type Segment = { cle: string; liste: boolean; etoile?: true; si?: { cle: string; valeur: string } };
 
 const NOM = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const SEGMENT = /^([A-Za-z_][A-Za-z0-9_]{0,63})(?:\[(?:([A-Za-z_][A-Za-z0-9_]{0,63})=([A-Za-z0-9_]{1,64}))?\])?$/;
@@ -115,12 +146,28 @@ const CHEMINS_MAX = 50;
 const SEGMENTS_MAX = 8;
 const PLAFOND_MAX = 1000;
 const FEUILLE: Feuille = Object.freeze({ genre: "feuille" });
+const ETOILE: Etoile = Object.freeze({ genre: "etoile" });
+/**
+ * Une clé gardée par « * » (W13) : une chaîne non vide, sans aucun invisible (tout signe ignorable par défaut, tout \p{Cf}, le
+ * blanc braille U+2800, comme INVISIBLES_AIRTABLE de commun/gestes.ts), sans signe de contrôle (\p{Cc} : fin de ligne,
+ * tabulation), et jamais « __proto__ ». Une autre clé est écartée avec sa valeur, jamais copiée (relecture du 12.12.2026) :
+ * un nom de colonne coupé par un invisible ne cache ni un mot ni un secret au relais, et la lecture garde les autres colonnes.
+ * Un émoji composé (U+200D) ou suivi de son sélecteur de variante (U+FE0F) porte un invisible : sa colonne est écartée.
+ * « constructor » et « prototype » sont des colonnes comme les autres : l'objet gardé n'a pas de prototype.
+ */
+const CLE_ETOILE_REFUSEE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\u2800]/u;
+export const cleEtoile = (k: string): boolean => k !== "" && k !== "__proto__" && !CLE_ETOILE_REFUSEE.test(k);
 
 function segments(nom: string, chemin: unknown): Segment[] {
   if (typeof chemin !== "string") throw new CoupeInvalide(`${nom} : chemin invalide`);
   const s = chemin.split(".");
   if (s.length > SEGMENTS_MAX) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » trop long`);
-  return s.map((x) => {
+  return s.map((x, i) => {
+    // « * » (W13) : le dernier segment, jamais le premier.
+    if (x === "*") {
+      if (i === 0 || i !== s.length - 1) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
+      return { cle: x, liste: false, etoile: true };
+    }
     const m = SEGMENT.exec(x);
     if (!m || INTERDITS.has(m[1]) || (m[2] !== undefined && INTERDITS.has(m[2]))) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
     return { cle: m[1], liste: x.endsWith("]"), ...(m[2] !== undefined ? { si: { cle: m[2], valeur: m[3] } } : {}) };
@@ -130,9 +177,13 @@ function segments(nom: string, chemin: unknown): Segment[] {
 /**
  * Les chemins d'un même objet, en un arbre : une clé est une feuille, un objet ou une liste, jamais deux à la fois ; un
  * chemin repris est refusé ; une liste lue selon une clé ne l'est que selon celle-là, et chaque cas y garde aussi les chemins
- * « [] » de cette liste. `listes` compte les listes traversées.
+ * « [] » de cette liste. `listes` compte les listes traversées. Un objet lu par « * » (W13) n'a que ce chemin.
  */
-function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Objet {
+function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Objet | Etoile {
+  if (chemins.some((c) => c[0]?.etoile)) {
+    if (chemins.length !== 1 || chemins[0].length !== 1) throw new CoupeInvalide(`${nom} : « * » repris ou à côté d'une autre clé`);
+    return ETOILE;
+  }
   const parCle = new Map<string, Segment[][]>();
   for (const c of chemins) {
     if (!c.length) throw new CoupeInvalide(`${nom} : chemin vide`);
@@ -167,8 +218,11 @@ function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Obje
     const selon = conditions[0][0].si!.cle;
     if (conditions.some((c) => c[0].si!.cle !== selon || c.length < 2)) throw new CoupeInvalide(`${nom} : liste « ${cle} » lue selon plusieurs clés, ou sans chemin`);
     const cas = new Map<string, Objet>();
-    for (const valeur of new Set(conditions.map((c) => c[0].si!.valeur)))
-      cas.set(valeur, objetDe(nom, [...simples, ...conditions.filter((c) => c[0].si!.valeur === valeur).map((c) => c.slice(1))], listes));
+    for (const valeur of new Set(conditions.map((c) => c[0].si!.valeur))) {
+      const o = objetDe(nom, [...simples, ...conditions.filter((c) => c[0].si!.valeur === valeur).map((c) => c.slice(1))], listes);
+      if (o.genre !== "objet") throw new CoupeInvalide(`${nom} : liste « ${cle} » lue selon une clé avec « * »`);
+      cas.set(valeur, o);
+    }
     cles.set(cle, { genre: "liste", element, selon: { cle: selon, cas } });
   }
   return { genre: "objet", cles };
@@ -184,6 +238,7 @@ export function lireCoupe(nom: string, d: CoupeReponseDef): { racine: Objet; pla
   if (!Array.isArray(d.chemins) || !d.chemins.length || d.chemins.length > CHEMINS_MAX) throw new CoupeInvalide(`${nom} : chemins invalides`);
   const listes = { n: 0 };
   const racine = objetDe(nom, d.chemins.map((c) => segments(nom, c)), listes);
+  if (racine.genre !== "objet") throw new CoupeInvalide(`${nom} : chemins invalides`);
   if (listes.n ? !(Number.isInteger(d.plafond) && d.plafond! >= 1 && d.plafond! <= PLAFOND_MAX) : d.plafond !== undefined) throw new CoupeInvalide(`${nom} : plafond invalide`);
   if (!Array.isArray(d.exiges) || !d.exiges.length || d.exiges.some((k) => typeof k !== "string" || !NOM.test(k) || !racine.cles.has(k)) || new Set(d.exiges).size !== d.exiges.length)
     throw new CoupeInvalide(`${nom} : clés exigées invalides`);
@@ -199,6 +254,8 @@ const LUES: ReadonlyMap<string, { racine: Objet; plafond: number }> = new Map(
 
 const HORS_FORME = Symbol("hors forme");
 const simple = (v: unknown) => v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v));
+/** Une valeur gardée par « * » (W13) : une chaîne, un nombre fini ou un booléen ; jamais null. */
+const simpleEtoile = (v: unknown) => typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v));
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** La valeur gardée d'après un nœud, dans des objets sans prototype ; HORS_FORME levé sur une forme inattendue. */
@@ -208,6 +265,12 @@ function garder(v: unknown, n: Noeud, plafond: number): unknown {
     return v;
   }
   if (v === null) return null;
+  if (n.genre === "etoile") {
+    if (!objet(v)) throw HORS_FORME;
+    const o = Object.create(null) as Record<string, unknown>;
+    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && simpleEtoile(w)) o[k] = w;
+    return o;
+  }
   if (n.genre === "objet") {
     if (!objet(v)) throw HORS_FORME;
     const o = Object.create(null) as Record<string, unknown>;
@@ -242,15 +305,49 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
 }
 
 /**
+ * Les paires « clé : valeur » des objets « * » d'une réponse coupée, trouvés en suivant l'arbre de la coupe (W13) : pour
+ * chacun, ses paires jointes une par ligne, puis chaque paire seule. Seules les valeurs simples comptent ; une valeur absente
+ * ou d'une autre forme que l'arbre n'est pas suivie (couperReponse l'a déjà refusée).
+ */
+function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
+  if (n.genre === "feuille" || v === null || v === undefined) return;
+  if (n.genre === "etoile") {
+    if (!objet(v)) return;
+    const l = Object.entries(v).flatMap(([k, w]) => (simpleEtoile(w) ? [`${k} : ${String(w)}`] : []));
+    if (l.length) sortie.push(l.join("\n"), ...(l.length > 1 ? l : []));
+    return;
+  }
+  if (n.genre === "objet") {
+    if (objet(v)) for (const [k, enfant] of n.cles) if (Object.hasOwn(v, k)) pairesEtoiles(v[k], enfant, sortie);
+    return;
+  }
+  if (!Array.isArray(v)) return;
+  for (const x of v) {
+    const choix = n.selon && objet(x) && Object.hasOwn(x, n.selon.cle) ? x[n.selon.cle] : undefined;
+    const cas = typeof choix === "string" ? n.selon!.cas.get(choix) : undefined;
+    pairesEtoiles(x, cas ?? n.element, sortie);
+  }
+}
+
+/**
  * Les textes d'une réponse coupée tels que le modèle les lit (W10, relectures du 11.12.2026), chacun cherché à part par la
  * recherche des secrets. D'abord les textes riches joints : les « plain_text » des objets d'une même liste collés, comme le
  * modèle les lit, chaque liste sur sa ligne, les listes à la suite comme sur la page. Puis chaque ligne de ce texte joint,
  * seule. Puis chaque autre chaîne, seule, jamais collée aux textes riches ni aux autres chaînes. Les clés, les nombres et les
  * booléens n'y sont pas ; la réponse coupée en JSON est cherchée aussi, par la borne.
+ *
+ * Sauf dans un objet gardé par « * » (W13) : ses clés sont des noms écrits par le titulaire ou ses collaborateurs (les colonnes
+ * d'une table), lus par le modèle avec leur valeur. Pour chacun, à la fin : ses paires « clé : valeur » jointes, une par ligne,
+ * puis chaque paire seule. Une colonne « Mot de passe » et sa valeur se lisent ensemble. Ces objets sont trouvés par l'arbre
+ * de la coupe nommée (`nom`, relecture du 12.12.2026), jamais par l'identité de la valeur : une copie de la réponse coupée
+ * (JSON relu) garde ses paires. Une coupe inconnue lève une erreur : rien n'est cherché à moitié.
  */
-export function textesLus(v: unknown): string[] {
+export function textesLus(v: unknown, nom: string): string[] {
+  const c = Object.hasOwn(COUPES_REPONSE, nom) ? LUES.get(nom) : undefined;
+  if (!c) throw new Error("coupe inconnue");
   const riches: string[] = [];
   const autres: string[] = [];
+  const paires: string[] = [];
   const lire = (x: unknown): void => {
     if (typeof x === "string") autres.push(x);
     else if (Array.isArray(x)) {
@@ -266,8 +363,9 @@ export function textesLus(v: unknown): string[] {
     } else if (objet(x)) for (const w of Object.values(x)) lire(w);
   };
   lire(v);
-  if (!riches.length) return autres;
+  pairesEtoiles(v, c.racine, paires);
+  if (!riches.length) return [...autres, ...paires];
   const joint = riches.join("\n");
   const lignes = joint.split("\n");
-  return [joint, ...(lignes.length > 1 ? lignes : []), ...autres];
+  return [joint, ...(lignes.length > 1 ? lignes : []), ...autres, ...paires];
 }
