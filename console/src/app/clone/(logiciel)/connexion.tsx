@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN } from "@/components/clone/fenetre";
 import { VisageClone } from "@/components/clone/mascotte";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CarteConnexion } from "@/lib/clone-outils";
+import type { AvisCle } from "@/lib/clone-cle";
 import { TC } from "@/lib/textes-clone";
+import { avisRetour, FenetreCle } from "./fenetre-cle";
 import { poster } from "./gestes";
 
 // Une application à connecter, proposée par le clone dans la conversation (sa carte, gardée avec sa réponse), comme sur la
@@ -15,18 +17,19 @@ import { poster } from "./gestes";
 // puis l'écran de l'éditeur ou de Composio, et le retour sur cette carte.
 
 /** La tuile d'une application : son logo officiel, ou son initiale quand il n'y en a pas (jamais une icône à la place). */
-function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: boolean }) {
+export function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: boolean }) {
   const [casse, setCasse] = useState(false);
+  const logo = !!carte.logo && !casse;
+  // Toujours claire, pour les logos : la grande, sur le blanc de la fenêtre, d'un gris à peine marqué. Une initiale, aux couleurs
+  // du thème (la toile, .cx-tuile.ini).
+  const fond = !logo ? "bg-c-champ" : grande ? "bg-[color-mix(in_srgb,var(--c-texte)_5%,white)]" : "bg-white";
   return (
-    // Toujours claire, pour les logos : la grande, sur le blanc de la fenêtre, d'un gris à peine marqué.
-    <span
-      className={`grid flex-none place-items-center overflow-hidden ${grande ? "size-16 rounded-2xl bg-[color-mix(in_srgb,var(--c-texte)_5%,white)]" : "size-10 rounded-[10px] bg-white"}`}
-    >
-      {carte.logo && !casse ? (
+    <span className={`grid flex-none place-items-center overflow-hidden ${grande ? "size-16 rounded-2xl" : "size-10 rounded-[10px]"} ${fond}`}>
+      {logo ? (
         // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
         <img src={carte.logo} alt="" referrerPolicy="no-referrer" className={grande ? "size-9" : "size-7"} onError={() => setCasse(true)} />
       ) : (
-        <span aria-hidden="true" className={`font-semibold text-[#121416] ${grande ? "text-[26px]" : "text-[17px]"}`}>
+        <span aria-hidden="true" className={`font-semibold text-c-texte ${grande ? "text-[26px]" : "text-[17px]"}`}>
           {carte.nom.slice(0, 1).toUpperCase()}
         </span>
       )}
@@ -59,12 +62,24 @@ export function CarteApp({
   const [souci, setSouci] = useState<string | null>(null);
   // Le retour ne vaut que jusqu'au prochain essai.
   const [retourVu, setRetourVu] = useState(retour);
+  // Une application à clé (sous-lot 26.8) : sa propre fenêtre, qui se rouvre au retour d'une page d'accord avec son avis, ou à
+  // l'étape de l'adresse. Rouverte ainsi, elle ne reste pas sur une application déjà connectée (en pause comprise).
+  const [avisCle, setAvisCle] = useState<AvisCle | null>(null);
+  const [deRetour, setDeRetour] = useState(false);
+  useEffect(() => {
+    const a = carte.parCle ? avisRetour(carte.service, retour) : null;
+    if (!a) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois monté : au rendu du serveur, aucun stockage
+    setAvisCle(a.avis);
+    setDeRetour(true);
+    setOuvert(true);
+  }, [carte.parCle, carte.service, retour]);
   const connectee = etat === "actif";
   const aRevoir = etat === "pause";
   const plusPropose = etat === "hors_catalogue";
   const aRefaire = etat === "a_rebrancher";
   // Ce que dit la carte, et son bouton : un souci en rouge, avec « Réessayer » (maquette : cx-sous .err).
-  const rate = !connectee && !aRevoir && !plusPropose ? (souci ?? (retourVu === "refuse" ? TC.connexionAnnulee : retourVu === "erreur" ? TC.neRepondPas(carte.nom) : null)) : null;
+  const rate = !connectee && !aRevoir && !plusPropose && !carte.parCle ? (souci ?? (retourVu === "refuse" ? TC.connexionAnnulee : retourVu === "erreur" ? TC.neRepondPas(carte.nom) : null)) : null;
   const sous = connectee ? (
     <b className="font-semibold text-c-vert">{TC.connectee}</b>
   ) : aRevoir ? (
@@ -113,6 +128,8 @@ export function CarteApp({
               setDepart(depuis(e.currentTarget));
               setSouci(null);
               setRetourVu(null);
+              setAvisCle(null);
+              setDeRetour(false);
               setOuvert(true);
             }}
           >
@@ -120,7 +137,23 @@ export function CarteApp({
           </button>
         )}
       </div>
-      <Dialog open={ouvert} onOpenChange={(o) => !o && !attente && setOuvert(false)}>
+      {carte.parCle && (
+        <FenetreCle
+          ouvert={ouvert && !(deRetour && (connectee || aRevoir))}
+          fermer={() => setOuvert(false)}
+          service={carte.service}
+          nom={carte.nom}
+          tuile={<Tuile carte={carte} grande />}
+          champs={carte.champs}
+          accord={!!carte.accord}
+          adresse={carte.adresse}
+          depart={depart}
+          depuis="conversation"
+          avisInitial={avisCle}
+          apres={relire}
+        />
+      )}
+      <Dialog open={ouvert && !carte.parCle} onOpenChange={(o) => !o && !attente && setOuvert(false)}>
         <DialogContent showCloseButton={false} className="cx-fen flex w-[calc(100%-32px)] max-w-[400px] flex-col gap-5 rounded-[26px] p-7 sm:max-w-[400px]" style={depart ? ({ "--depart": depart } as CSSProperties) : undefined}>
           <div className="mx-auto mt-1.5 flex items-center gap-3" aria-hidden="true">
             <span className="grid size-16 flex-none place-items-center rounded-2xl bg-c-accent-doux">

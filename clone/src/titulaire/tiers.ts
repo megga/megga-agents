@@ -9,7 +9,7 @@ import { coupeReponseDe } from "../../commun/coupes";
 import { cheminControle, descriptionControlee, destinatairesDe, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
@@ -605,8 +605,32 @@ type OutilVu = { nom: string; description: string; genre: Genre };
 const outilVu = (o: OutilGarde): OutilVu => ({ nom: sansFournisseur(o.nom, 100), description: sansFournisseur(o.description, 400), genre: o.genre });
 type Changements = { empreinte: string; ajoutes: OutilVu[]; retires: string[]; modifies: OutilVu[] };
 
+/**
+ * Un champ de la fenêtre d'une application à clé (26.8) : son nom chez l'intégration, s'il se masque, sa sorte, si les espaces
+ * y sont ôtées, la valeur proposée d'avance. Ni sa forme ni ses valeurs : l'instance en reste seule juge.
+ */
+export type ChampVu = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: boolean; espaces?: boolean; defaut?: string };
+const champVu = (x: ChampCle): ChampVu => ({
+  nom: x.nom,
+  secret: x.secret,
+  ...(x.sorte ? { sorte: x.sorte } : {}),
+  ...(x.sansEspaces ? { sansEspaces: true } : {}),
+  ...(x.espaces ? { espaces: true } : {}),
+  ...(x.defaut ? { defaut: x.defaut } : {}),
+});
+
+/**
+ * Ce que la fenêtre d'une application à clé demande (26.8) : ses champs (jamais un champ déduit) et sa page d'accord s'il y
+ * en a une. Les mêmes dans GET /outils et dans la carte de connexion. null pour un service qui n'est pas une application à clé.
+ */
+export function fenetreCle(service: string): { champs: ChampVu[]; accord?: true } | null {
+  const a = estCle(service) ? applicationCle(service.slice(CLE.length)) : undefined;
+  if (!a) return null;
+  return { champs: a.champs.filter((x) => !x.deduit).map(champVu), ...(a.accord ? { accord: true as const } : {}) };
+}
+
 /** Les serveurs du catalogue, branchés ou non ; jamais une adresse ni un jeton. */
-export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: Changements; champs?: string[] }[] {
+export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: Changements; champs?: ChampVu[]; accord?: true }[] {
   const branches = new Map(m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, attente FROM serveurs").map((l) => [l.id, l]));
   // Le catalogue, puis les applications branchées par Composio quand Composio est ouvert à ce titulaire.
   const applis = [...branches.values()].filter((l) => estComposio(l.id) && permis(m) && !fermee(m, l.id)).map((l): ServeurCatalogue => ({ id: l.id, nom: l.nom, url: l.url, composio: true }));
@@ -627,9 +651,12 @@ export function serveurs(m: Magasin): { id: string; nom: string; etat: string; o
         modifies: apres.filter((o) => avant.has(o.nom) && avant.get(o.nom) !== JSON.stringify(o)).map(outilVu),
       };
     }
-    // Une application à clé : les champs que la fenêtre demande, par leur nom chez l'intégration.
-    const champs = c.cle ? applicationCle(c.id.slice(CLE.length))?.champs.map((x) => x.nom) : undefined;
-    return { id: c.id, nom: sansFournisseur(c.nom, 80), etat: l?.etat ?? "non_branche", outils: l ? nombreDe(m, l.id) : 0, ...(changements ? { changements } : {}), ...(champs ? { champs } : {}) };
+    // Une application à clé : les champs que la fenêtre demande, et sa page d'accord s'il y en a une (fenetreCle).
+    const f = c.cle ? fenetreCle(c.id) : null;
+    return {
+      id: c.id, nom: sansFournisseur(c.nom, 80), etat: l?.etat ?? "non_branche", outils: l ? nombreDe(m, l.id) : 0,
+      ...(changements ? { changements } : {}), ...(f ? { champs: f.champs } : {}), ...(f?.accord ? { accord: true as const } : {}),
+    };
   });
   // Un serveur sorti du catalogue : plus offert au modèle, mais montré, pour que le titulaire le retire. Une application
   // fermée par MEGGA (APPLICATIONS_FERMEES) : suspendue, ses outils gardés tels quels jusqu'à sa réouverture.
@@ -941,14 +968,24 @@ export function ouvrir(m: Magasin): DefOutil | null {
 /**
  * La carte qui propose de connecter (ou reconnecter) un service dans la conversation : son id, son nom, son logo officiel
  * s'il est connu. L'app lit son état (non branché, à rebrancher, actif) dans /outils au moment de l'afficher. Posée pendant
- * un message du titulaire, elle reste avec la réponse ; ailleurs (une tâche de fond), elle n'est gardée nulle part.
+ * un message du titulaire, elle reste avec la réponse ; ailleurs (une tâche de fond), elle n'est gardée nulle part. Une
+ * application à clé : ses champs et sa page d'accord sont ajoutés à la lecture (lectures.ts, cartesLues, par fenetreCle), et
+ * `adresse_c` (26.8, WordPress et WooCommerce) garde chiffrée l'adresse du site que le modèle a passée, relue en `adresse`.
  */
-function carteConnexion(m: Magasin, c: ServeurCatalogue, logo?: string): void {
+function carteConnexion(m: Magasin, c: ServeurCatalogue, logo?: string, adresse_c?: string): void {
   const l = logo ?? logoDe(c.id);
   // Le titulaire s'identifie chez l'application (son écran de connexion) : la fenêtre le dit (« Mot de passe »).
   const chez = !!(c.oauth || c.composio);
-  m.carte({ genre: "connexion", service: c.id, nom: texteVu(c.nom, 60), ...(l ? { logo: l } : {}), ...(chez ? { chezApplication: true as const } : {}), ...(c.cle ? { parCle: true as const } : {}) });
+  // Une seule carte par service et par tour : l'adresse chiffrée change à chaque fois, la comparaison du magasin ne la voit pas.
+  if (adresse_c && m.cartes.some((x) => x.genre === "connexion" && x.service === c.id)) return;
+  m.carte({
+    genre: "connexion", service: c.id, nom: texteVu(c.nom, 60), ...(l ? { logo: l } : {}), ...(chez ? { chezApplication: true as const } : {}),
+    ...(c.cle ? { parCle: true as const } : {}), ...(adresse_c ? { adresse_c } : {}),
+  });
 }
+
+/** Le chiffrement de l'adresse gardée dans une carte de connexion : rien du modèle en clair dans echanges.cartes. */
+export const ETIQUETTE_CARTE_ADRESSE = "echanges:cartes:adresse";
 
 /**
  * L'outil qui propose au titulaire de connecter un service dont la demande a besoin : une carte dans la conversation, avec
@@ -974,14 +1011,26 @@ export function proposeur(m: Magasin): DefOutil | null {
       (liste ? `MEGGA's catalog: ${liste}. ` : "") +
       (composio ? "Any other app too (HubSpot, Google Sheets, Slack...). " : "") +
       "Pass the app's id, or its name as the user says it. If several apps match, ask the user which one.",
-    schema: { type: "object", properties: { service: { type: "string", description: "The app id, or its name as the user says it" } }, required: ["service"], additionalProperties: false },
+    schema: {
+      type: "object",
+      properties: {
+        service: { type: "string", description: "The app id, or its name as the user says it" },
+        adresse: { type: "string", description: "WordPress or WooCommerce: the address of the user's site or store, if they gave it" },
+      },
+      required: ["service"],
+      additionalProperties: false,
+    },
     domaine: "administratif",
     genre: "lire",
   };
 }
 
-/** Proposer de connecter un service : la carte posée, et ce que le modèle en sait. */
-export async function proposerConnexion(m: Magasin, service: string): Promise<string> {
+/**
+ * Proposer de connecter un service : la carte posée, et ce que le modèle en sait. `adresse` (26.8) : l'adresse du site ou de
+ * la boutique que le titulaire a donnée, gardée seulement pour WordPress et WooCommerce, passée par adresseDuSite et jetée
+ * si elle est refusée. Un préremplissage de la fenêtre, que le titulaire valide : rien ne part d'ici.
+ */
+export async function proposerConnexion(m: Magasin, service: string, adresse?: string): Promise<string> {
   if (strict(m)) throw new Error("not available at the Strict level");
   // Par son id ou par son nom tel que le titulaire le dit (commun/recherche-applications.ts) : le catalogue d'abord, puis les
   // applications à clé, puis la copie du catalogue du fournisseur de connexions ; sa recherche en direct en dernier.
@@ -1025,7 +1074,8 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
       if (etat === "actif") return `${k.nom} is already connected: open it with ${OUVRIR}.`;
       // En pause : la fenêtre de la clé n'y peut rien (brancherCle ne rebranche qu'une clé perdue). Pas de carte.
       if (etat === "pause") return `${k.nom} changed its tools: the user must accept the new list first, in their connected apps. It cannot be used before.`;
-      carteConnexion(m, k, logoCle(ac.logo));
+      const site = adresse !== undefined && ac.accord && ac.hoteDe ? adresseDuSite(adresse) : null;
+      carteConnexion(m, k, logoCle(ac.logo), site ? await m.c(site.slice("https://".length), ETIQUETTE_CARTE_ADRESSE) : undefined);
       return CARTE_POSEE;
     }
     case "bouton": {
@@ -2010,10 +2060,7 @@ async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGa
  * WordPress, collé en six groupes de quatre) sont ôtées avant le contrôle et l'enregistrement (cleNormalisee) ; rien d'autre.
  */
 export async function brancherCle(m: Magasin, application: string, recue: unknown): Promise<{ outils: number }> {
-  if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
-  if (!permisCle(m) || fermee(m, `${CLE}${application}`)) throw new Error("application : fermée");
-  const a = clesOffertes(m).find((x) => x.id === application);
-  if (!a) throw new Error("application inconnue");
+  const a = cleOfferte(m, application);
   const cle = cleNormalisee(a, recue);
   if (!cleValide(a, cle)) throw new Error("clé invalide");
   const c = serveurCle(`${CLE}${a.id}`)!;
@@ -2028,8 +2075,9 @@ export async function brancherCle(m: Magasin, application: string, recue: unknow
   // Une panne chez l'éditeur (« application : injoignable ») remonte telle quelle : ce n'est pas une clé refusée, mais elle
   // compte dans le second plafond.
   let valide: boolean;
+  let adoptee: string | undefined;
   try {
-    valide = await m.env.RELAIS.verifierCle({ application: a.id, cle });
+    ({ valide, adresse: adoptee } = await m.env.RELAIS.verifierCle({ application: a.id, cle }));
   } catch (x) {
     if ((x as Error).message === "application : injoignable") {
       m.poser(CLES_INJOIGNABLES, JSON.stringify([...injoignables, maintenant]));
@@ -2042,8 +2090,10 @@ export async function brancherCle(m: Magasin, application: string, recue: unknow
     m.compter("cles_refusees");
     throw new Error("clé refusée par l'application");
   }
-  // Seulement les champs de l'application, recopiés : rien d'autre de la demande n'est gardé.
-  const propre = Object.fromEntries(a.champs.map((x) => [x.nom, cle[x.nom]]));
+  // Seulement les champs de l'application, recopiés : rien d'autre de la demande n'est gardé. L'adresse adoptée après une
+  // redirection à « www. » près (26.8, WordPress et WooCommerce) remplace celle donnée, si elle en est bien la jumelle.
+  const propre: Cle = Object.fromEntries(a.champs.map((x) => [x.nom, cle[x.nom]]));
+  if (adoptee !== undefined && a.accord && a.hoteDe && adressesJumelles(propre[a.hoteDe], adoptee)) propre[a.hoteDe] = adoptee;
   const connexion = await m.c(JSON.stringify({ cle: propre }), ETIQUETTE);
   m.compter("cles_branchements");
   if (l) {
@@ -2052,4 +2102,143 @@ export async function brancherCle(m: Magasin, application: string, recue: unknow
     return { outils: nombreDe(m, c.id) };
   }
   return inscrire(m, c, await m.env.RELAIS.outilsApplication({ application: a.id }), connexion);
+}
+
+/** Une application à clé offerte à ce titulaire, ou l'erreur qui dit pourquoi elle ne l'est pas. */
+function cleOfferte(m: Magasin, application: string): ApplicationCle {
+  if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
+  if (!permisCle(m) || fermee(m, `${CLE}${application}`)) throw new Error("application : fermée");
+  const a = clesOffertes(m).find((x) => x.id === application);
+  if (!a) throw new Error("application inconnue");
+  return a;
+}
+
+// ---------- La page d'accord de l'éditeur (26.8, docs/clone-agent/27-applications-a-cle.md) : WordPress et WooCommerce ----------
+
+/**
+ * Un essai d'accord en cours, un par application : l'état, l'adresse du site (normalisée, ou adoptée à « www. » près),
+ * l'échéance. `cle_c` (WooCommerce) : la clé que la boutique a envoyée au rappel, chiffrée comme les clés gardées, qui attend
+ * la confirmation du titulaire ; jamais en clair, effacée avec l'essai.
+ */
+type EssaiAccord = { etat: string; application: string; adresse: string; expire: number; cle_c?: string };
+const ACCORD_ATTENTE = "accord_attente:";
+/** Le chiffrement de la clé en attente : la clé du titulaire, comme les clés gardées, sous sa propre étiquette. */
+const ETIQUETTE_ATTENTE = "reglages:accord_attente";
+const essaisAccord = (m: Magasin) =>
+  m.sql<{ cle: string; valeur: string }>("SELECT cle, valeur FROM reglages WHERE cle LIKE 'accord\\_attente:%' ESCAPE '\\'").map((x) => ({ cle: x.cle, a: JSON.parse(x.valeur) as EssaiAccord }));
+
+/** Les essais échus effacés, avec la clé qui attendait dans l'un d'eux ; l'alarme « accord » le fait à l'échéance. */
+export function purgerAccords(m: Magasin): void {
+  const maintenant = Date.now();
+  for (const { cle, a } of essaisAccord(m)) if (a.expire <= maintenant) m.sql("DELETE FROM reglages WHERE cle = ?", cle);
+}
+
+/**
+ * Les pages d'accord demandées, en 24 h glissantes : chacune fait lire le site du titulaire par nos Workers (son index de
+ * l'API REST, ou la page d'accord de WooCommerce). Un plafond à part, pour qu'il ne puisse pas les faire frapper en boucle.
+ */
+const ACCORDS = "accords_le";
+const ACCORDS_MAX = 30;
+const ACCORD_MS = 10 * 60_000;
+
+/** L'adresse d'un site telle que le titulaire l'écrit : « https:// » ajouté quand elle n'a pas de schéma, puis adresseSure. */
+export function adresseDuSite(v: string): string | null {
+  const t = v.trim();
+  return adresseSure(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(t) ? t : `https://${t}`);
+}
+
+/**
+ * La page d'accord de l'éditeur pour cette application et ce site : son adresse et un état à usage unique, valable 10
+ * minutes, gardé ici avec l'application et l'adresse normalisée. Un nouvel essai remplace celui d'avant pour la même
+ * application. Le relais lit le site (par le Worker d'applications de la famille, son filtre de sortie) et dit si la page
+ * existe ; sans elle, « accord indisponible » : la fenêtre passe aux champs. Un site qui redirige vers la même adresse à
+ * « www. » près : l'adresse adoptée est celle gardée avec l'état (adressesJumelles, contrôlée encore ici).
+ */
+export async function accordApplication(m: Magasin, application: string, recue: string): Promise<{ url: string; etat: string }> {
+  const a = cleOfferte(m, application);
+  if (!a.accord) throw new Error("application inconnue");
+  const adresse = adresseDuSite(recue);
+  if (adresse === null) throw new Error("adresse refusée");
+  const l = ligne(m, `${CLE}${a.id}`);
+  if (l && l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
+  const maintenant = Date.now();
+  const accords = dernieres24h(m, ACCORDS, maintenant);
+  if (accords.length >= ACCORDS_MAX || dernieres24h(m, CLES_REFUSEES, maintenant).length >= CLES_REFUSEES_MAX || dernieres24h(m, CLES_INJOIGNABLES, maintenant).length >= CLES_INJOIGNABLES_MAX)
+    throw new Error("trop d'essais : réessayez demain");
+  m.poser(ACCORDS, JSON.stringify([...accords, maintenant]));
+  for (const { cle, a: x } of essaisAccord(m)) if (x.application === a.id || x.expire < maintenant) m.sql("DELETE FROM reglages WHERE cle = ?", cle);
+  const etat = auHasard(32);
+  const r = await m.env.RELAIS.accordApplication({ application: a.id, adresse, etat });
+  const site = r.adresse !== undefined && adressesJumelles(adresse, r.adresse) ? r.adresse : adresse;
+  m.poser(`${ACCORD_ATTENTE}${a.id}`, JSON.stringify({ etat, application: a.id, adresse: site, expire: maintenant + ACCORD_MS } satisfies EssaiAccord));
+  // L'état aussi, pour la console : le rappel de WooCommerce lui arrive sans la session du titulaire, elle le retrouve par lui.
+  return { url: r.url, etat };
+}
+
+/**
+ * Ce que la console rapporte de la page d'accord : ce que l'éditeur a rendu, tel quel, le refus du titulaire, ou (WooCommerce)
+ * sa confirmation, venue de son navigateur sous sa session.
+ */
+export type RetourAccord = {
+  etat: string; refus?: boolean; confirme?: boolean;
+  site_url?: string; user_login?: string; password?: string; consumer_key?: string; consumer_secret?: string;
+};
+
+/**
+ * Le retour de la page d'accord. Un état inconnu ou échu : « état inconnu ». Le refus du titulaire clôt l'état, et efface une
+ * clé qui attendait.
+ *
+ * WordPress, en un temps : le mot de passe revient par le navigateur du titulaire, sous sa session. L'état est consommé
+ * (usage unique, même quand la suite échoue), le site que WordPress dit (site_url) doit avoir l'origine de l'adresse de
+ * l'état, et la clé est branchée par le même chemin qu'une clé collée (brancherCle : contrôle, vérification chez l'éditeur,
+ * plafonds, chiffrement). L'adresse vient de l'état, jamais du retour.
+ *
+ * WooCommerce, en deux temps. Le rappel (la boutique envoie la clé de serveur à serveur, sans la session du titulaire) : la
+ * forme contrôlée, la clé gardée chiffrée avec l'état, sans rien vérifier chez la boutique (elle attend notre réponse) et
+ * sans consommer l'état ; un second rappel n'y change rien. Puis la confirmation (`confirme`, le navigateur du titulaire
+ * revenu de la boutique, sous sa session) : l'état consommé, la clé vérifiée et branchée par brancherCle. Sans confirmation
+ * avant l'échéance, la clé en attente est effacée (purgerAccords, à l'alarme « accord »). L'état n'est connu que de
+ * l'instance qui l'a tiré : la confirmation d'un autre titulaire n'y trouve rien.
+ */
+export async function retourAccord(m: Magasin, d: RetourAccord): Promise<{ outils: number } | { refus: true } | { attente: true }> {
+  purgerAccords(m);
+  const trouve = essaisAccord(m).find((x) => egales(x.a.etat, d.etat));
+  if (!trouve) throw new Error("état inconnu");
+  const e = trouve.a;
+  const consommer = () => m.sql("DELETE FROM reglages WHERE cle = ?", trouve.cle);
+  if (d.refus) {
+    consommer();
+    return { refus: true };
+  }
+  if (e.application === "woocommerce") {
+    if (!d.confirme) {
+      // Le rappel : seulement la forme, rien ne sort.
+      if (e.cle_c) throw new Error("clé déjà reçue");
+      const a = applicationCle(e.application)!;
+      const cle = cleNormalisee(a, { baseUrl: e.adresse, consumerKey: d.consumer_key, consumerSecret: d.consumer_secret });
+      if (!cleValide(a, cle)) throw new Error("clé invalide");
+      const cle_c = await m.c(JSON.stringify({ consumerKey: cle.consumerKey, consumerSecret: cle.consumerSecret }), ETIQUETTE_ATTENTE);
+      m.poser(trouve.cle, JSON.stringify({ ...e, cle_c } satisfies EssaiAccord));
+      await m.planifier("accord", e.expire);
+      return { attente: true };
+    }
+    consommer();
+    if (!e.cle_c) throw new Error("clé invalide");
+    const k = JSON.parse(await m.d(e.cle_c, ETIQUETTE_ATTENTE)) as { consumerKey: string; consumerSecret: string };
+    return brancherCle(m, e.application, { baseUrl: e.adresse, consumerKey: k.consumerKey, consumerSecret: k.consumerSecret });
+  }
+  consommer();
+  if (e.application !== "wordpress") throw new Error("application inconnue");
+  if (origine(d.site_url) !== new URL(e.adresse).origin) throw new Error("adresse refusée");
+  return brancherCle(m, e.application, { website_url: e.adresse, username: d.user_login, password: d.password });
+}
+
+/** L'origine d'une adresse (schéma, hôte, port), ou null. */
+function origine(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  try {
+    return new URL(v).origin;
+  } catch {
+    return null;
+  }
 }

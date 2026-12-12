@@ -34,6 +34,8 @@ Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout c
 
 Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle, le relais et la porte. Toujours le clone avant la console : la console nouvelle appelle des routes que l'ancienne porte n'a pas ; pour revenir en arrière, la console d'abord.
 
+Avant une version qui touche les gestes des workflows (`atelier/gabarits/catalogue/_gestes.json`, `clone/commun/gestes.ts`), lancer `node outils/garde-gestes.mjs` depuis `clone/` : il compare la table aux listes d'outils vivantes du fournisseur (outil absent ou déprécié, champ inconnu, requis jamais posé, versions mêlées) et sort en 1 au moindre problème bloquant. Il lit la clé d'essai dans `CLE_ESSAI` ou dans `~/.config/megga/fournisseur-essai.env` ; il ne tourne pas dans la CI.
+
 ## Changer la clé de zone
 
 En cas de fuite, ou par prudence :

@@ -119,6 +119,8 @@ export default defineConfig(async () => ({
               GOOGLE_CLIENT_SECRET: "secret-client-essai",
               GOOGLE_RETOUR: "https://app.megga.ai/api/clone/google",
               OUTILS_RETOUR: "https://app.megga.ai/api/clone/outils",
+              ACCORD_RETOUR: "https://app.megga.ai/clone/accord",
+              ACCORD_RAPPEL: "https://app.megga.ai/api/clone/accord",
               COMPOSIO_API_KEY: "cle-composio-essai",
               COMPOSIO_URL: "https://composio.example/api/v3.1",
               GOOGLE_COMPTES_URL: "https://accounts.google.example/o/oauth2/v2/auth",

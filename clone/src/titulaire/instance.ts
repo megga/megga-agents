@@ -1876,6 +1876,27 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** La page d'accord de l'éditeur (26.8, WordPress et WooCommerce) pour le site du titulaire : son adresse et l'état. */
+  async accordApplication(application: string, adresse: string): Promise<{ url: string; etat: string }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.accordApplication(this.m, application, adresse);
+    });
+  }
+
+  /**
+   * Le retour de la page d'accord : l'application branchée par sa clé rendue, le refus du titulaire, ou (le rappel de
+   * WooCommerce) la clé gardée en attente de sa confirmation.
+   */
+  async retourAccord(d: tiers.RetourAccord): Promise<{ outils: number } | { refus: true } | { attente: true }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      const r = await tiers.retourAccord(this.m, d);
+      if ("outils" in r) await reprise.apresConnexion(this.m);
+      return r;
+    });
+  }
+
   /** Le retour de Composio : l'application branchée. */
   async retourApplication(etat: string, compte: string, statut: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
@@ -2403,7 +2424,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -2412,7 +2433,7 @@ export class Titulaire extends DurableObject<Env> {
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
@@ -2420,7 +2441,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'revocations', 'source')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source')",
         Date.now() + 86_400_000,
         Date.now(),
       );
@@ -2455,6 +2476,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      // Une page d'accord échue (26.8) : son état et la clé de WooCommerce qui attendait la confirmation, effacés.
+      else if (e.genre === "accord") await this.enSerie(async () => tiers.purgerAccords(m));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
       // Les rappels de l'abonnement (lot 3 de l'audit) : la fin de l'essai, le renouvellement de l'annuel, la pause d'un impayé.
       else if (e.genre === "abonnement") await this.enSerie(() => abonnement.echeance(m, donnees));

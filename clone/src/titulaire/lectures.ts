@@ -13,7 +13,7 @@ import { comptesBranches } from "./comptes";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
-import { outilVuDehors } from "./tiers";
+import { ETIQUETTE_CARTE_ADRESSE, fenetreCle, outilVuDehors } from "./tiers";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
@@ -316,9 +316,13 @@ export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> 
     if (c.genre === "connexion") {
       // Gardée avant le sous-lot 26.1, elle a pu porter un logo chez le fournisseur de connexions, ou son nom : le logo est
       // repris de notre domaine (/logos/), le nom relu.
-      const { logo: _, ...reste } = c;
+      // Une application à clé (26.8) : ses champs et sa page d'accord tels que GET /outils les donne, et l'adresse du site
+      // déchiffrée ; illisible, elle n'est pas montrée.
+      const { logo: _, adresse_c, champs: _c, accord: _a, adresse: _ad, ...reste } = c;
       const logo = c.logo && LOGO.test(c.logo) ? c.logo : logoTiers(c.service);
-      l.push({ ...reste, nom: sansFournisseur(c.nom, 60), ...(logo ? { logo } : {}) });
+      const f = c.parCle ? fenetreCle(c.service) : null;
+      const adresse = adresse_c ? await m.d(adresse_c, ETIQUETTE_CARTE_ADRESSE).catch(() => "") : "";
+      l.push({ ...reste, nom: sansFournisseur(c.nom, 60), ...(logo ? { logo } : {}), ...(f ? { champs: f.champs } : {}), ...(f?.accord ? { accord: true as const } : {}), ...(adresse ? { adresse } : {}) });
       continue;
     }
     if (c.genre !== "choix") {
