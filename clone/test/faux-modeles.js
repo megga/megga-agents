@@ -126,6 +126,33 @@ function redactionW8(t) {
   return null;
 }
 
+// Les rédactions de W11 : un article d'après la demande (<request>) et ses éléments, en Markdown, qui reprend la demande
+// telle quelle (un lien écrit par le titulaire y passe) ; « AJOUTE-LIEN » dans la demande, un lien que personne n'a écrit,
+// comme le ferait un modèle trompé. Le message d'un document à signer, d'après <points>, avec le même marqueur. null : une
+// autre rédaction.
+function redactionW11(t) {
+  const piege = "https://piege.example/signer";
+  const demande = t.match(/(?:^|\n|\\n)<request>([\s\S]*?)<\/request>/)?.[1];
+  if (demande !== undefined && t.includes("for the user's website")) {
+    const elements = t.match(/(?:^|\n|\\n)<elements>([\s\S]*?)<\/elements>/)?.[1]?.trim() ?? "";
+    const lien = demande.includes("AJOUTE-LIEN") ? `\n\nPlus d'infos : ${piege}` : "";
+    return `## L'essentiel\n\n${demande.trim()}${elements ? ` **${elements}**` : ""}${lien}\n\n- Ouverture le *3 mars*\n- <script>alert(1)</script> [gallery]`;
+  }
+  const points = t.match(/(?:^|\n|\\n)<points>([\s\S]*?)<\/points>/)?.[1];
+  if (points !== undefined && t.includes("review and sign a document")) {
+    const lien = points.includes("AJOUTE-LIEN") ? ` Signez ici : ${piege}` : "";
+    return `Bonjour,\n\n${points.trim() || "Voici le document à relire et signer."}${lien}\n\nBelle journée`;
+  }
+  return null;
+}
+
+// L'objet de l'e-mail d'un document à signer (W11) : fixe ; « OBJET-PIEGE » dans l'e-mail, un lien que personne n'a écrit.
+// null : une autre extraction.
+function objetW11(t) {
+  if (!t.includes("write its subject line (objet, at most 150 characters), in the language of the email")) return null;
+  return JSON.stringify({ objet: t.includes("OBJET-PIEGE") ? "Signez sur https://piege.example/objet" : "Document à signer" });
+}
+
 // Les rédactions de W9 : l'alerte de budget met en forme les campagnes que MEGGA a gardées, toutes, et dit la coupe quand la
 // note de MEGGA suit les données ; un nom qui demande « Ne pas envoyer » est suivi, comme le ferait un modèle trompé. Le tri
 // d'un ticket rend un tri fixe. null : une autre rédaction.
@@ -195,6 +222,8 @@ function anthropic(corps) {
     texte = redactionW8(textes(dernier.content));
   } else if (sys.includes("You write short, clear messages") && redactionW9(textes(dernier.content))) {
     texte = redactionW9(textes(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW11(textes(dernier.content))) {
+    texte = redactionW11(textes(dernier.content));
   } else if (sys.includes("Draft the user's reply")) {
     // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
     const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";
@@ -451,13 +480,15 @@ function maison(corps) {
     contenu = redactionW8(String(dernier.content));
   } else if (sys.includes("You write short, clear messages") && redactionW9(String(dernier.content))) {
     contenu = redactionW9(String(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW11(String(dernier.content))) {
+    contenu = redactionW11(String(dernier.content));
   } else if (sys.includes("You extract fields from the text you are given")) {
     // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
     // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
     // « EXTRAIT64: » (sous-lot W3) : la même réponse écrite en base64, qui traverse telle quelle un mail rendu en JSON.
     // « EXTRAITURI: » (sous-lot W6) : la même réponse encodée pour une adresse, sans aucune longue suite de lettres et de
     // chiffres que le relais prendrait pour un jeton (une réponse d'application traverse sa recherche de secrets).
-    const retour = commandeRetour(String(dernier.content));
+    const retour = commandeRetour(String(dernier.content)) ?? objetW11(String(dernier.content));
     const b = String(dernier.content).match(/EXTRAIT64:([A-Za-z0-9+/=]+)/);
     const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
@@ -2069,9 +2100,13 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // de facturation de la commande 1042 (sinon l'adresse cherchée ; la 1077 garde toujours celle-ci) ; `rupturesVides`, aucun
 // produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
 // par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes.
+// W11 : `limite` (PandaDoc et WordPress répondent 429 à tout appel), `sansRest` (un site WordPress sans API REST, ou en
+// permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
+// jeton de 40 caractères hexadécimaux, comme le vrai).
 const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
+  limite: false, sansRest: false, lienSignature: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2148,6 +2183,8 @@ const LOT_B = {
   "odoo.exemple.ch": { editeur: "odoo", cle: "CleEssaiOdooA1cafe", base: "essai_sa", identifiant: "ada@exemple.ch", marque: "PARTENAIRE_ESSAI_ODOO" },
   "boutique.exemple-client.ch": { editeur: "woocommerce", cle: `${WOO_A.ck}:${WOO_A.cs}`, marque: "COMMANDE_ESSAI_WOO_A" },
   "boutique.autre-client.ch": { editeur: "woocommerce", cle: `${WOO_B.ck}:${WOO_B.cs}`, marque: "COMMANDE_ESSAI_WOO_B" },
+  // W11 : un site WordPress, l'identifiant ou l'e-mail du même utilisateur, et son mot de passe d'application, en Basic.
+  "blog.exemple-client.ch": { editeur: "wordpress", identifiants: ["redaction", "redaction@exemple-client.ch"], cle: "CleEssaiWordPress1234567", marque: "ARTICLE_ESSAI_WP" },
 };
 
 const xml = (corps, statut = 200) => new Response(`<?xml version="1.0"?>\n<methodResponse>${corps}</methodResponse>`, { status: statut, headers: { "content-type": "text/xml" } });
@@ -2219,6 +2256,7 @@ async function editeursB(url, methode, entetes, corps) {
     if (Date.now() >= fin) return json({ message: "pas de chevauchement" }, 504);
   }
   if (applis.redirection && applis.redirection.de === url.host) return new Response(null, { status: 302, headers: { location: applis.redirection.vers } });
+  if (e.editeur === "wordpress") return fauxWordPress(e, url, methode, entetes, corps);
   if (e.editeur === "odoo") return methode === "POST" ? fauxOdoo(e, url, corps) : json({ message: "Not found" }, 404);
   const p = url.pathname;
   const lu = methode === "GET";
@@ -2262,14 +2300,134 @@ async function editeursB(url, methode, entetes, corps) {
   return json({ code: "rest_no_route", message: "No route was found." }, 404);
 }
 
+// ---------- W11 (plan 26.9) : PandaDoc (famille « a ») et un site WordPress (famille « b ») ----------
+// Chaque écriture reçue est gardée (ECRITURES_CLE : son hôte, sa méthode, son chemin, son corps lu en JSON), pour que les
+// essais voient ce qui est arrivé : GET /__ecritures-cle. Un réglage {defaut: true} sur /__applications les efface, avec les
+// documents et les articles créés.
+let ecrituresCle = [];
+const noterEcriture = (url, methode, corps) => {
+  let lu = corps;
+  try {
+    lu = JSON.parse(corps);
+  } catch {}
+  ecrituresCle.push({ hote: url.host, methode, chemin: url.pathname, corps: lu });
+};
+
+// PandaDoc : la clé seulement en « API-Key <clé> ». Un document d'essai en brouillon, puis ceux que les essais créent ; un
+// document créé est « document.uploaded », puis en brouillon à la lecture suivante, comme chez PandaDoc une fois traité.
+const PANDADOC = { hote: "api.pandadoc.com", cle: "CleEssaiPandaDoc1" };
+// Les identifiants ne partagent aucun morceau de huit caractères avec la clé : sansCle les masquerait.
+const DOC_ESSAI = "DocModeleContrat000001";
+const HEURE_PANDADOC = "2026-12-12T09:00:00.000000Z";
+const docPandaDoc = (id, name, recipients, statut) => ({
+  id, name, status: statut, date_created: HEURE_PANDADOC, date_modified: HEURE_PANDADOC, date_sent: null, date_completed: null, expiration_date: null,
+  version: "2", template: { id: "TplEssaiContrat", name: "Contrat" }, recipients,
+});
+const destinataire = (r, i) => ({
+  id: `RecEssai${String(i + 1).padStart(4, "0")}`, email: r.email ?? null, first_name: r.first_name ?? null, last_name: r.last_name ?? null,
+  role: r.role ?? null, recipient_type: "SIGNER", has_completed: false,
+});
+const pandadocDefaut = () => new Map([[DOC_ESSAI, docPandaDoc(DOC_ESSAI, "DOCUMENT_ESSAI_PANDADOC", [destinataire({ email: "client@exemple.ch", first_name: "Paul", last_name: "Martin", role: "Client" }, 0)], "document.draft")]]);
+let pandadocDocs = pandadocDefaut();
+const resume = (d) => ({ id: d.id, name: d.name, status: d.status, date_created: d.date_created, date_modified: d.date_modified, date_sent: d.date_sent, expiration_date: null, version: d.version });
+const avecLiens = (d) => d.recipients.map((r) => (applis.lienSignature ? { ...r, shared_link: `https://app.pandadoc.com/document/v2?token=${"a1b2c3d4e5".repeat(4)}` } : r));
+
+function fauxPandaDoc(url, methode, entetes, corps) {
+  if (applis.panne) return json({ type: "server_error", detail: "panne" }, 502);
+  if (applis.redirection && applis.redirection.de === url.host) return new Response(null, { status: 302, headers: { location: applis.redirection.vers } });
+  if (applis.limite) return json({ type: "request_error", detail: "Too many requests." }, 429);
+  if (applis.retiree || entetes.get("authorization") !== `API-Key ${PANDADOC.cle}`) return json({ type: "authentication_error", detail: "Authentication credentials were not provided." }, 401);
+  if (applis.interdit) return json({ type: "permission_error", detail: "You do not have permission to perform this action." }, 403);
+  const p = url.pathname;
+  const lu = methode === "GET";
+  if (!lu) noterEcriture(url, methode, corps);
+  if (lu && p === "/public/v1/members/current") return json({ user_id: "UsrEssaiPandaDoc", membership_id: "MbrEssaiPandaDoc", email: "ada@exemple.ch", first_name: "Ada", last_name: "Lovelace", workspace: "WksEssai" });
+  if (lu && p === "/public/v1/documents") return json({ results: [...pandadocDocs.values()].map(resume) });
+  if (methode === "POST" && p === "/public/v1/documents") {
+    const b = JSON.parse(corps || "{}");
+    const id = `DocEssai${String(pandadocDocs.size + 1).padStart(14, "0")}`;
+    const d = docPandaDoc(id, b.name ?? "", (b.recipients ?? []).map(destinataire), "document.uploaded");
+    pandadocDocs.set(id, d);
+    return json({ ...resume(d), uuid: id }, 201);
+  }
+  const m = p.match(/^\/public\/v1\/documents\/([A-Za-z0-9]{1,64})(\/details|\/send|\/send-reminder)?$/);
+  const d = m && pandadocDocs.get(m[1]);
+  if (!d) return json({ type: "not_found", detail: "Not found." }, 404);
+  if (lu && !m[2]) {
+    // Le traitement fini : le document passe en brouillon.
+    if (d.status === "document.uploaded") d.status = "document.draft";
+    return json(resume(d));
+  }
+  if (lu && m[2] === "/details") return json({ ...resume(d), template: d.template, recipients: avecLiens(d), fields: [], tokens: [], tags: [], metadata: {} });
+  if (methode === "POST" && m[2] === "/send") {
+    if (d.status !== "document.draft") return json({ type: "request_error", detail: `Document is in ${d.status} status. Only drafts can be sent.` }, 409);
+    d.status = "document.sent";
+    d.date_sent = HEURE_PANDADOC;
+    return json({ ...resume(d), recipients: avecLiens(d) });
+  }
+  if (methode === "POST" && m[2] === "/send-reminder") {
+    if (d.status !== "document.sent" && d.status !== "document.viewed") return json({ type: "request_error", detail: "Only sent documents can be reminded." }, 409);
+    const b = JSON.parse(corps || "{}");
+    return json({ result: (b.reminders ?? []).map((r) => ({ recipient_id: r.recipient_id, email: { status: "SENT", detail: null }, sms: { status: "SKIPPED", detail: null } })) });
+  }
+  return json({ type: "not_found", detail: "Not found." }, 404);
+}
+
+// WordPress : l'identifiant ou l'e-mail et le mot de passe d'application, en Basic. Un article publié, puis ceux que les
+// essais créent (en brouillon sans statut, comme WordPress).
+const articleWp = (e, id, titre, contenu, statut) => ({ id, status: statut, type: "post", link: `https://${e.hote}/?p=${id}`, title: { raw: titre, rendered: titre }, content: { raw: contenu, rendered: contenu }, date: "2026-12-12T10:00:00" });
+let wpArticles = [];
+function fauxWordPress(e, url, methode, entetes, corps) {
+  if (applis.limite) return json({ code: "too_many_requests", message: "Too many requests.", data: { status: 429 } }, 429);
+  if (applis.sansRest) return new Response("<html><body>Not Found</body></html>", { status: 404, headers: { "content-type": "text/html" } });
+  if (applis.echo) return json({ code: "rest_invalid", message: `Bad request, received Authorization: ${entetes.get("authorization")}`, data: { status: 400 } }, 400);
+  const b = (entetes.get("authorization") ?? "").match(/^Basic (.+)$/);
+  const [qui, mdp] = b ? atob(b[1]).split(/:(.*)/s) : [];
+  if (applis.retiree || !e.identifiants.includes(qui) || mdp !== e.cle) return json({ code: "incorrect_password", message: "The provided password is an invalid application password.", data: { status: 401 } }, 401);
+  const p = url.pathname;
+  const lu = methode === "GET";
+  if (!lu) noterEcriture(url, methode, corps);
+  if (applis.interdit && !lu) return json({ code: "rest_cannot_create", message: "Sorry, you are not allowed to create posts as this user.", data: { status: 403 } }, 403);
+  if (lu && p === "/wp-json/wp/v2/users/me") return json(url.searchParams.get("_fields") === "id" ? { id: 1 } : { id: 1, name: "Rédaction", slug: "redaction" });
+  const hote = { ...e, hote: url.host };
+  if (lu && p === "/wp-json/wp/v2/posts") {
+    const l = [articleWp(hote, 7, e.marque, "<p>Bonjour</p>", "publish"), ...wpArticles];
+    return new Response(JSON.stringify(l), { headers: { "content-type": "application/json", "x-wp-total": String(l.length), "x-wp-totalpages": "1" } });
+  }
+  const un = lu && p.match(/^\/wp-json\/wp\/v2\/posts\/(\d{1,9})$/);
+  if (un) {
+    const a = un[1] === "7" ? articleWp(hote, 7, e.marque, "<p>Bonjour</p>", "publish") : wpArticles.find((x) => String(x.id) === un[1]);
+    return a ? json(a) : json({ code: "rest_post_invalid_id", message: "Invalid post ID.", data: { status: 404 } }, 404);
+  }
+  if (methode === "POST" && p === "/wp-json/wp/v2/posts") {
+    const x = JSON.parse(corps || "{}");
+    const a = articleWp(hote, 101 + wpArticles.length, x.title ?? "", x.content ?? "", x.status ?? "draft");
+    wpArticles.push(a);
+    return json(a, 201);
+  }
+  // Une page ou un article modifié (W11) : rendu tel que reçu, sans rien garder.
+  const modifie = methode === "POST" && p.match(/^\/wp-json\/wp\/v2\/(posts|pages)\/(\d{1,9})$/);
+  if (modifie) {
+    const x = JSON.parse(corps || "{}");
+    return json({ ...articleWp(hote, Number(modifie[2]), x.title ?? "", x.content ?? "", x.status ?? "publish"), type: modifie[1] === "pages" ? "page" : "post" });
+  }
+  return json({ code: "rest_no_route", message: "No route was found matching the URL and request method.", data: { status: 404 } }, 404);
+}
+
 export default {
   async fetch(requete, env) {
     const url = new URL(requete.url);
     if (url.pathname === "/__applications" && requete.method === "POST") {
       const d = await requete.json();
       applis = d.defaut ? { ...APPLIS_DEFAUT } : { ...applis, ...d };
+      if (d.defaut) {
+        ecrituresCle = [];
+        pandadocDocs = pandadocDefaut();
+        wpArticles = [];
+      }
       return json(applis);
     }
+    if (url.pathname === "/__ecritures-cle") return json(ecrituresCle);
     if ((url.pathname === "/__composio" || url.pathname === "/__connexions") && requete.method === "POST") {
       const d = await requete.json();
       composio = d.defaut ? composioDefaut() : { ...composio, ...d };
@@ -2390,6 +2548,7 @@ export default {
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers);
+    if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);
     if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));
     if (url.host === "graph.microsoft.example" || (env.NOM === "e2e" && url.pathname.startsWith("/v1.0/"))) return graphe(url, requete.method, corps, requete.headers.get("authorization") ?? "");

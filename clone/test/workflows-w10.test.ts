@@ -832,7 +832,9 @@ describe("les workflows de W10 : relus au chargement", () => {
   ];
 
   it("chacun recopié sous ses spécialistes, dans l'ordre demandé ; les deux résumés lisent en premier une seule application, pour le titulaire seul", () => {
-    expect((PARTAGES as Json[]).slice(-3).map((x) => x.nom)).toEqual(W10);
+    // Les trois de W10 se suivent, dans cet ordre ; ceux de W11 viennent après.
+    const noms = (PARTAGES as Json[]).map((x) => x.nom as string);
+    expect(noms.slice(noms.indexOf(W10[0]), noms.indexOf(W10[0]) + 3)).toEqual(W10);
     expect(partage("resume-pr").specialistes).toEqual(partage("trier-ticket").specialistes);
     expect(partage("resume-page").specialistes).toEqual(DOCUMENTS);
     expect(partage("rediger-document").specialistes).toEqual(DOCUMENTS);

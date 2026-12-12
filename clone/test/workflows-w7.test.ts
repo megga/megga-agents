@@ -295,8 +295,12 @@ describe("la table de W7 : relue au chargement", () => {
       for (const v of bonnes) expect(forme.test(v), v).toBe(true);
       for (const v of mauvaises) expect(forme.test(v), v).toBe(false);
     }
-    // W8 ajoute l'audience Mailchimp, en dernier (test/workflows-w8.test.ts).
-    expect(Object.keys(FORMES_FERMEES)).toEqual(["uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console", "audiences_mailchimp", "proprietaires_github", "depots_github"]);
+    // W8 ajoute l'audience Mailchimp (test/workflows-w8.test.ts), W9 le compte et le dépôt GitHub, W11 les trois formes de
+    // PandaDoc, en dernier (test/workflows-w11.test.ts).
+    expect(Object.keys(FORMES_FERMEES)).toEqual([
+      "uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console", "audiences_mailchimp", "proprietaires_github", "depots_github",
+      "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc",
+    ]);
     expect(FORMES_FERMEES.uuids).toBe(UUID);
     expect(FORMES_FERMEES.litiges).toBe(LITIGE);
   });
@@ -328,10 +332,10 @@ describe("la table de W7 : relue au chargement", () => {
     for (const f of ["fichiers_google", "formulaires_typeform", "pages_facebook"]) expect(engager(f), f).not.toThrow();
   });
 
-  it("les textes libres de W6 (et de W8, pour Mailchimp) restent les seuls : un titre ou un corps de document Google, refusé", () => {
+  it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
-      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"],
+      title: ["linear", "notion", "wordpress"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
     });
     const geste = (libre: string) => () =>
       lireGeste("documents_notes__essai", {

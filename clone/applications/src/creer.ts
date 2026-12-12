@@ -93,7 +93,10 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
   return class Applications extends WorkerEntrypoint implements ApplicationsRpc {
     async outils(d: { application: string }) {
       // Aucune sortie : l'appel n'a aucun hôte permis.
-      return dansUnAppel(new Set(), delais.verification, async () => ({ outils: outils((await trouver(d.application)).i) }));
+      return dansUnAppel(new Set(), delais.verification, async () => {
+        const { a, i } = await trouver(d.application);
+        return { outils: outils(i, a) };
+      });
     }
     async verifier(d: { application: string; cle: Cle }) {
       const { a, i, hotes } = await cle(d.application, d.cle);

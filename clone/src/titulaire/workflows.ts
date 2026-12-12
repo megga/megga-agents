@@ -1179,10 +1179,13 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   // Le lien d'une propriété Search Console (W7, pont) : donné par le titulaire pour ce seul appel, une lecture sûre d'un
   // workflow qu'il a lancé lui-même (ni une routine, ni un agent), avant toute lecture.
   const liensDonnes = appel.liensDonnes && lectureSure && !etat.lu ? appel.liensDonnes : undefined;
+  // Les champs de l'entrée que le titulaire a écrits exactement (Etat.exacts, comme le commentaire de W9) : seule source des
+  // liens d'une écriture contrôlée (W11, tiers.ts, ecritureDuSas). Le pont ne convertit rien ; une entrée effacée n'en donne aucun.
+  const exacts = etat.parLeTitulaire && !etat.entreeEffacee ? (etat.exacts ?? []).map((k) => etat.entree[k]).filter((v): v is string => typeof v === "string") : [];
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts,
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });

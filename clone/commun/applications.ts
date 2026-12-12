@@ -3,6 +3,7 @@
 // tournent dans nos Workers d'applications, appelés par le relais seul. Les applications à bouton (OAuth) restent chez le
 // fournisseur de connexions. Rien ici n'est montré au client tel quel : les noms des applications seulement.
 
+import { champsControles } from "./ecritures";
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
 /**
@@ -22,6 +23,12 @@ export interface ChampCle {
    * (adresseSure), ou l'identifiant de connexion d'un compte, souvent un e-mail (IDENTIFIANT). Jamais secret.
    */
   sorte?: "adresse" | "identifiant";
+  /**
+   * Les espaces ASCII ôtées à l'entrée de la clé dans l'instance (brancherCle), avant cleValide et avant l'enregistrement
+   * (cleNormalisee) : le mot de passe d'application de WordPress, que WordPress affiche en six groupes de quatre séparés par
+   * des espaces. Ce champ seul.
+   */
+  sansEspaces?: boolean;
 }
 
 /** Une application à clé du catalogue de MEGGA. */
@@ -58,6 +65,36 @@ export interface ApplicationCle {
    * forme d'un nom de modèle (modelePermis).
    */
   modeles?: { champ: string; refuses: readonly string[] };
+  /**
+   * Une liste fermée d'actions que l'intégration marque `audience: "both"` (pour un écran et pour un agent), offertes en plus
+   * de celles marquées « ai » (PandaDoc : l'envoi d'un document et son rappel). Une action de la liste qui ne serait plus
+   * marquée « both » n'est plus offerte. Le Worker d'applications (applications/src/moteur.ts, outils) tient cette liste pour
+   * ce qu'il offre comme pour ce qu'il fait ; l'instance ne reçoit que sa liste.
+   */
+  actionsAjoutees?: readonly string[];
+  /**
+   * Les actions jamais offertes pour cette application, en plus de `custom_api_call` (PandaDoc : `download_document`, qui
+   * écrit un fichier par `files.write`, que le contexte du Worker refuse : elle échoue toujours après le téléchargement ;
+   * WordPress : ses écritures de texte hors des écritures contrôlées, W11).
+   */
+  actionsExclues?: readonly string[];
+  /**
+   * Une application fermée (W11, choix de Julien du 12.12.2026 : WordPress) : les actions sans texte libre qui restent à
+   * valider, relevées une à une dans l'intégration, ses écritures qui n'ont qu'un identifiant et un statut (corbeille,
+   * suppression, modération) et les recherches que le plancher du sas garde à valider. Avec les écritures contrôlées
+   * (commun/ecritures.ts), ce sont ses seules écritures offertes par le Worker, gardées par l'instance et laissées passer par
+   * le sas (actionPermise) : une écriture que l'intégration ajouterait n'est jamais offerte.
+   */
+  actionsSansTexte?: readonly string[];
+}
+
+/**
+ * Une action permise pour une application (actionsSansTexte, W11) : toutes, sans liste fermée ; sinon une lecture, une
+ * écriture contrôlée ou une action de la liste. `lecture` : le classement de l'intégration (lecture ou recherche) pour le
+ * Worker et pour l'instance qui garde sa liste ; le genre gardé (« lire ») pour le sas, qui n'a plus ce classement.
+ */
+export function actionPermise(a: ApplicationCle, nom: string, lecture: boolean): boolean {
+  return !a.actionsSansTexte || lecture || champsControles(a.id, nom) !== undefined || a.actionsSansTexte.includes(nom);
 }
 
 /**
@@ -175,6 +212,22 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     logo: "deepl",
     hotes: ["api.deepl.com", "api-free.deepl.com"],
   },
+  // W11 (12.12.2026) : un paquet publié, tel quel. Sa vérification de la clé avale toute erreur (un 429 ou une panne y
+  // deviendrait une clé refusée) : la nôtre la remplace (applications/src/sondes.ts).
+  {
+    id: "pandadoc",
+    nom: "PandaDoc",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // PandaDoc ne publie pas la forme de sa clé : la forme commune. La piece la pose en « API-Key <clé> ».
+    champs: [{ nom: "secret_text", secret: true }],
+    sujet: "documents and contracts sent for e-signature, templates, contacts",
+    logo: "pandadoc",
+    hotes: ["api.pandadoc.com"],
+    // Envoyer un document en brouillon à ses destinataires, et leur rappeler de le signer : marquées « both ».
+    actionsAjoutees: ["send_document", "send_document_reminder"],
+    actionsExclues: ["download_document"],
+  },
   // La famille « b » (lot du 07.12.2026) : l'adresse du service est dans la clé du titulaire (hoteDe), contrôlée par
   // adresseSure. Aucun hôte fixe : seulement celui de la clé de l'appel.
   {
@@ -236,6 +289,41 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     hoteDe: "baseUrl",
     // La piece envoie « consumerKey:consumerSecret » en Basic.
     basic: { utilisateur: "consumerKey", motDePasse: "consumerSecret" },
+  },
+  // W11 (12.12.2026) : WordPress installé chez le titulaire, un paquet publié, tel quel. Sa vérification de la clé lit une
+  // route publique, qui répond sans la clé : la nôtre la remplace (applications/src/sondes.ts).
+  {
+    id: "wordpress",
+    nom: "WordPress",
+    famille: "b",
+    genreCle: "CUSTOM_AUTH",
+    champs: [
+      // L'adresse du site ; la piece y ajoute « /wp-json/wp/v2 », après en avoir ôté les barres finales.
+      { nom: "website_url", secret: false, sorte: "adresse" },
+      // L'identifiant de connexion. Avec une espace, il est refusé : le titulaire donne son e-mail, que WordPress accepte aussi.
+      { nom: "username", secret: false, sorte: "identifiant" },
+      // Un mot de passe d'application (Users > Profile > Application Passwords) : 24 lettres et chiffres, que WordPress
+      // affiche en six groupes de quatre. Les espaces sont ôtées à l'entrée (cleNormalisee).
+      { nom: "password", secret: true, forme: /^[A-Za-z0-9]{24}$/, sansEspaces: true },
+    ],
+    sujet: "website: posts, pages, categories, tags, comments, media, users",
+    logo: "wordpress",
+    hotes: [],
+    hoteDe: "website_url",
+    // La piece envoie « username:password » en Basic.
+    basic: { utilisateur: "username", motDePasse: "password" },
+    // Les écritures de texte hors des écritures contrôlées (W11, commun/ecritures.ts, choix de Julien du 12.12.2026) : un
+    // commentaire, une catégorie, une étiquette, les textes d'un média. Le texte d'un titre, d'un article ou d'une page part
+    // seulement converti par le sas ; ces quatre ne partent pas. Supprimer, mettre à la corbeille ou modérer n'écrivent aucun
+    // texte : offerts.
+    actionsExclues: ["create_comment", "create_category", "create_tag", "update_media_details"],
+    // Fermée (W11) : hors des écritures contrôlées, seules ces actions sans texte libre restent à valider. Mettre à la
+    // corbeille, supprimer : un identifiant ; modérer un commentaire : un identifiant et un statut. Et les deux recherches que
+    // le plancher garde à valider, leur description nommant trash_post et trash_page.
+    actionsSansTexte: [
+      "delete_category", "delete_comment", "delete_media", "delete_post_permanently", "delete_tag", "moderate_comment", "trash_page", "trash_post",
+      "list_pages", "list_posts",
+    ],
   },
 ];
 
@@ -330,6 +418,22 @@ export function hotesDeLaCle(a: ApplicationCle, cle: Cle): ReadonlySet<string> |
     l.add(h);
   }
   return l;
+}
+
+/**
+ * La clé telle que l'instance la garde (brancherCle) : les espaces ASCII ôtées des seuls champs qui le demandent (ChampCle.sansEspaces, le
+ * mot de passe d'application de WordPress), avant cleValide et avant l'enregistrement. Rien d'autre ne change : un autre
+ * champ, une autre application, un champ de trop ou une clé qui n'est pas un objet restent tels quels, et cleValide en juge.
+ * Le relais et le Worker d'applications ne normalisent rien : une clé qui leur arrive avec une espace est refusée.
+ */
+export function cleNormalisee(a: ApplicationCle, cle: unknown): unknown {
+  if (!cle || typeof cle !== "object" || Array.isArray(cle)) return cle;
+  const c: Record<string, unknown> = { ...(cle as Record<string, unknown>) };
+  for (const x of a.champs) {
+    const v = c[x.nom];
+    if (x.sansEspaces && typeof v === "string") c[x.nom] = v.replaceAll(" ", "");
+  }
+  return c;
 }
 
 /**

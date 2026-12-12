@@ -11,7 +11,7 @@ import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
 import { apresDecision } from "./reprise";
-import { aEnvoyer, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
+import { aEnvoyer, ecritureLueDuSas, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
 import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
@@ -219,8 +219,11 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
     // Illisible : aucune adresse nommée.
   }
   const inconnus = await destinatairesInconnus(m, outil, e, demande ? [texteDe(demande)] : []);
+  // Une écriture contrôlée, gardée convertie (W11) : ses règles se cherchent aussi dans sa lecture, comme à la proposition.
+  const tiers = estTiers(outil);
+  const lue = tiers ? ecritureLueDuSas(m, outil, e) : undefined;
   const d = decider(
-    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesPourRegles(e, estTiers(outil)) },
+    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesPourRegles(e, tiers) + (lue ? `\n${textesPourRegles(lue, tiers)}` : "") },
     m.config().clone.autonomie,
     await reglesDures(m),
     m.reglage("pause") === "1",

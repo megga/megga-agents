@@ -47,6 +47,7 @@
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
+import { champsControles } from "./ecritures";
 import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
@@ -707,10 +708,26 @@ export function adressesControlees(g: Graphe): string[] {
 /**
  * Le workflow ne part que lancé par le titulaire lui-même : il le déclare (metadata.parLeTitulaire, W6), il en a besoin pour
  * aller au bout (besoinDuTitulaire), ou il appelle un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
- * lancement sans le titulaire est refusé avant tout tour.
+ * lancement sans le titulaire est refusé avant tout tour. Depuis W11 : il écrit un texte libre dans une écriture contrôlée
+ * (ecritUnTexteControle).
  */
 export function reserveAuTitulaire(g: Graphe): boolean {
-  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g) || ecritUnTexteControle(g);
+}
+
+/**
+ * Le workflow écrit-il un texte libre dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
+ * titulaire l'a écrit tel quel dans l'entrée (Etat.exacts) : lancé sans lui, un texte rédigé qui en porte un fait échouer le
+ * workflow après sa rédaction, comme ce que besoinDuTitulaire compte. Il lui est donc réservé.
+ */
+export function ecritUnTexteControle(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => {
+    const geste = e.type === "tool" ? gesteDe(e.toolId)?.geste : undefined;
+    return !!geste && Object.entries(geste.applications).some(([app, c]) => {
+      const champs = champsControles(app, c.outil);
+      return !!champs && (c.libres ?? []).some((l) => Object.hasOwn(champs, l));
+    });
+  });
 }
 
 /**

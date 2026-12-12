@@ -1,21 +1,29 @@
-// La vérification d'une clé pour une intégration qui n'en a pas (sous-lot 26.4) : Brevo, MailerLite et DeepL n'ont pas
-// d'`auth.validate`, et celle de WooCommerce ne regarde que le début de l'adresse, sans requête. Une lecture sans effet chez
-// l'éditeur, avec la clé posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker
-// (src/creer.ts) : seulement les hôtes de la famille, ou de la clé de l'appel.
+// La vérification d'une clé pour une intégration qui n'en a pas, ou dont la vérification ne répond pas à la question
+// (sous-lot 26.4, W11) : Brevo, MailerLite et DeepL n'ont pas d'`auth.validate` ; celle de WooCommerce ne regarde que le
+// début de l'adresse, sans requête ; celle de PandaDoc avale toute erreur (un 429 ou une panne y devient une clé refusée) ;
+// celle de WordPress lit une route publique, qui répond sans la clé. Une lecture sans effet chez l'éditeur, avec la clé
+// posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker (src/creer.ts) : seulement les
+// hôtes de la famille, ou de la clé de l'appel, sans suivre de redirection.
 
 import { adresseSure } from "../../commun/applications";
-import type { Integration } from "./moteur";
+import { Injoignable, type Integration } from "./moteur";
 
 /** La requête qui vérifie une clé : la clé telle que la vérification la reçoit (le secret seul, ou les champs). */
 export type Sonde = (auth: unknown) => { url: string; entetes: Record<string, string> };
 
 /**
- * L'intégration, avec une vérification de la clé pour son genre de clé : acceptée si l'éditeur répond 2xx, refusée sur un
- * 401 ou un 403. Toute autre réponse lève une erreur portant son statut : une erreur de serveur devient « injoignable »
- * (moteur.ts, verifier), le reste un refus. `remplacer` : la nôtre prend la place de celle de l'intégration (WooCommerce,
- * qui accepte toute clé sans requête).
+ * `remplacer` : la nôtre prend la place de celle de l'intégration (WooCommerce, PandaDoc, WordPress). `injoignable` : les
+ * statuts, hors 2xx, 401 et 403, qui ne disent rien de la clé (un 429, une route absente) : la vérification est alors
+ * « injoignable », jamais un refus compté.
  */
-export function avecSonde(i: Integration, genre: "SECRET_TEXT" | "CUSTOM_AUTH", sonde: Sonde, remplacer = false): Integration {
+export type ReglesSonde = { remplacer?: boolean; injoignable?: (statut: number) => boolean };
+
+/**
+ * L'intégration, avec une vérification de la clé pour son genre de clé : acceptée si l'éditeur répond 2xx, refusée sur un
+ * 401 ou un 403. Un statut que `injoignable` retient lève Injoignable. Toute autre réponse lève une erreur portant son
+ * statut : une erreur de serveur ou une redirection devient « injoignable » (moteur.ts, verifier), le reste un refus.
+ */
+export function avecSonde(i: Integration, genre: "SECRET_TEXT" | "CUSTOM_AUTH", sonde: Sonde, regles: ReglesSonde = {}): Integration {
   const auths = Array.isArray(i.auth) ? i.auth : i.auth ? [i.auth] : [];
   const validate = async ({ auth }: { auth: unknown }) => {
     const { url, entetes } = sonde(auth);
@@ -23,11 +31,12 @@ export function avecSonde(i: Integration, genre: "SECRET_TEXT" | "CUSTOM_AUTH", 
     await r.body?.cancel();
     if (r.ok) return { valid: true };
     if (r.status === 401 || r.status === 403) return { valid: false };
+    if (regles.injoignable?.(r.status)) throw new Injoignable(r.status);
     throw Object.assign(new Error("vérification"), { status: r.status });
   };
   return {
     actions: () => i.actions(),
-    auth: auths.map((a) => (a.type === genre && (remplacer || !a.validate) ? { ...a, validate } : a)),
+    auth: auths.map((a) => (a.type === genre && (regles.remplacer || !a.validate) ? { ...a, validate } : a)),
   };
 }
 
@@ -60,3 +69,25 @@ export const sondeWooCommerce: Sonde = (auth) => {
     entetes: { authorization: `Basic ${btoa(`${champ(auth, "consumerKey")}:${champ(auth, "consumerSecret")}`)}` },
   };
 };
+
+/**
+ * PandaDoc : le membre à qui appartient la clé (GET /public/v1/members/current), la clé en « API-Key », ôtée de ses blancs
+ * comme la piece le fait. Un 429 (le bac à sable de PandaDoc : 10 requêtes par minute) ne dit rien de la clé.
+ */
+export const sondePandaDoc: Sonde = (auth) => ({ url: "https://api.pandadoc.com/public/v1/members/current", entetes: { authorization: `API-Key ${secret(auth).trim()}` } });
+export const injoignablePandaDoc = (statut: number) => statut === 429;
+
+/**
+ * WordPress : l'utilisateur de la clé, son identifiant seul (GET /wp-json/wp/v2/users/me), sur l'adresse du site sans barre
+ * finale (adresseSure), identifiant et mot de passe d'application en « Basic », comme la piece. Une route qui ne répond
+ * qu'avec une clé acceptée. Toute réponse autre que 2xx, 401 ou 403 (un site sans API REST, des permaliens « Simple », un
+ * 429 de l'hébergeur) ne dit rien de la clé.
+ */
+export const sondeWordPress: Sonde = (auth) => {
+  const base = adresseSure(champ(auth, "website_url")) ?? "https://adresse-refusee.invalid";
+  return {
+    url: `${base}/wp-json/wp/v2/users/me?_fields=id`,
+    entetes: { authorization: `Basic ${btoa(`${champ(auth, "username")}:${champ(auth, "password")}`)}` },
+  };
+};
+export const injoignableWordPress = () => true;
