@@ -1426,19 +1426,34 @@ export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, u
 }
 
 /**
- * Les valeurs d'une ligne (W12, CELLULES : l'objet des cellules d'une écriture écrite dans commun/gestes.ts) mises bout à bout,
- * dans l'ordre de l'objet, séparées par une espace : le filtre les juge ainsi en plus des arguments (moteur.ts), et un numéro
- * coupé entre deux cellules est refusé comme dans une seule. Que l'appel vienne du pont d'un workflow ou d'un agent en direct.
- * Seulement l'objet des cellules de cet outil ; undefined pour tout autre outil ou un objet absent.
+ * Les valeurs d'une écriture dans une application de CELLULES (W12, commun/gestes.ts) mises bout à bout, séparées par une
+ * espace : le filtre les juge ainsi en plus des arguments (moteur.ts), et un numéro coupé entre deux cellules est refusé comme
+ * dans une seule. Que l'appel vienne du pont d'un workflow ou d'un agent en direct.
+ *
+ * W13 (relecture du 12.12.2026) : tout outil de l'application que le sas ne garde pas en lecture, chez le fournisseur
+ * (« c-airtable ») comme sur son serveur officiel (« airtable », commun/tiers.ts) : créer, mettre à jour, remplacer, une ligne
+ * ou plusieurs, et les outils du serveur officiel dont les noms ne sont pas connus d'avance. Toutes les valeurs simples des
+ * arguments, à toute profondeur, dans leur ordre, sans aucune clé (valeursSeules) : pour la création de lignes, la base, la
+ * table, puis chaque ligne dans l'ordre de la liste, chacune dans l'ordre de son objet (l'ordre de W12). Un numéro coupé entre
+ * deux cellules, entre deux lignes, ou dans l'objet d'une cellule (un code-barres, `{ text }`) est refusé comme dans une
+ * seule valeur. Une forme inattendue n'ôte rien : tout y est joint, et l'argument entier reste jugé comme avant.
+ *
+ * Seulement l'ordre où les valeurs partent : un numéro dont les morceaux sont rangés à l'envers dans l'objet (la fin dans la
+ * première colonne) n'est pas recousu ici ; la proposition au titulaire, qui montre l'appel tel quel, reste la barrière.
+ * undefined pour une lecture, un outil d'une autre application, un outil qui n'est pas gardé, ou des arguments sans valeur.
  */
 export function cellulesJointes(m: Magasin, modele: string, e: Record<string, unknown>): string | undefined {
   if (!estTiers(modele)) return undefined;
-  const regle = cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""));
-  if (!regle || gardeDe(m, modele)?.nom !== regle.outil) return undefined;
-  const ligne = Object.hasOwn(e, regle.chemin) ? e[regle.chemin] : undefined;
-  if (!ligne || typeof ligne !== "object") return undefined;
-  return Object.values(ligne).map(texteArguments).join(" ");
+  if (!cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""))) return undefined;
+  const garde = gardeDe(m, modele);
+  if (!garde || garde.genre === "lire") return undefined;
+  const morceaux = valeursSeules(e);
+  return morceaux.length ? morceaux.join(" ") : undefined;
 }
+
+/** Les valeurs simples d'une valeur, à toute profondeur, dans leur ordre, sans aucune clé : chacune en texte. */
+const valeursSeules = (v: unknown, profondeur = 0): string[] =>
+  profondeur > 32 ? [texteArguments(v)] : Array.isArray(v) ? v.flatMap((x) => valeursSeules(x, profondeur + 1)) : v && typeof v === "object" ? Object.values(v).flatMap((x) => valeursSeules(x, profondeur + 1)) : v == null ? [] : [String(v)];
 
 /** Ce qui partira vers le serveur, tel quel : pour l'aperçu d'un appel tiers proposé. */
 export function aEnvoyer(m: Magasin, modele: string, e: Record<string, unknown>): { serveur: string; outil: string; arguments: Record<string, unknown> } | null {

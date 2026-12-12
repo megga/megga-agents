@@ -1,7 +1,8 @@
 // Les workflows des spécialistes, sous-lot W12 (choix de Julien du 12.12.2026) : ajouter une ligne dans une table Airtable, sans
 // aucune lecture. La base et la table sont tapées par le titulaire (formes fermées), les noms de colonnes et les valeurs
-// viennent de l'entrée, et la ligne est toujours proposée. L'application est celle du faux fournisseur (test/faux-modeles.js) :
-// aucun compte réel.
+// viennent de l'entrée, et la ligne est toujours proposée. W13 : l'outil d'une seule ligne est déprécié chez le fournisseur ;
+// la ligne part comme la seule de la liste de l'outil qui en crée plusieurs (« records.0.fields »). L'application est celle du
+// faux fournisseur (test/faux-modeles.js), sous les noms et la version relevés le 12.12.2026 : aucun compte réel.
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -69,7 +70,9 @@ async function titulaireAvec(courriel: string, ...slugs: string[]) {
 const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
 const NOM = "ajouter-ligne";
 const ID = `${partage(NOM).specialistes[0]}.${NOM}`;
-const OUTIL = "t_c-airtable__AIRTABLE_CREATE_RECORD";
+const OUTIL = "t_c-airtable__AIRTABLE_CREATE_RECORDS";
+/** La liste de lignes qui part : la seule ligne du workflow. */
+const ligne = (fields: Json) => [{ fields }];
 const BASE = "appR7kQ2mXv9Lt4Wz";
 const TABLE = "tblH3pN8sDf2Jc6Yb";
 const ENTREE = { base: BASE, table: TABLE, colonne_1: "Nom", valeur_1: "Boulangerie Rive", colonne_2: "Ville", valeur_2: "Genève" };
@@ -95,7 +98,7 @@ describe("la table de W12 : relue au chargement", () => {
     expect(Object.keys(g.entree.properties)).toEqual(["base", "table", ...Object.entries(paires).flat()]);
     expect(g.applications).toEqual({
       airtable: {
-        outil: "AIRTABLE_CREATE_RECORD", version: "20261212_00", champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"], cellules: paires,
+        outil: "AIRTABLE_CREATE_RECORDS", version: "20261116_00", champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"], cellules: paires,
       },
     });
     expect(GESTES.get("tableurs_bases__ajouter_ligne")).toEqual(g);
@@ -103,7 +106,7 @@ describe("la table de W12 : relue au chargement", () => {
     expect(JSON.stringify(g)).not.toContain("typecast");
     expect(Object.keys(CELLULES)).toEqual(["airtable"]);
     expect(Object.isFrozen(CELLULES) && Object.isFrozen(CELLULES.airtable) && Object.isFrozen(CELLULES.airtable.formes)).toBe(true);
-    expect(CELLULES.airtable).toMatchObject({ outil: "AIRTABLE_CREATE_RECORD", chemin: "fields", formes: { baseId: "bases_airtable", tableIdOrName: "tables_airtable" } });
+    expect(CELLULES.airtable).toMatchObject({ outil: "AIRTABLE_CREATE_RECORDS", chemin: "records.0.fields", liste: "records", ligne: "fields", formes: { baseId: "bases_airtable", tableIdOrName: "tables_airtable" } });
     for (const n of ["notion", "constructor", "__proto__", "toString"]) expect(cellulesDe(n), n).toBeUndefined();
     expect(CELLULES_MAX).toBe(8);
   });
@@ -136,7 +139,7 @@ describe("la table de W12 : relue au chargement", () => {
 
   it("une application des cellules est fermée : un autre outil, une lecture, une constante, un autre champ ou une cellule mal faite sont refusés", () => {
     const ENT = { properties: { base: { type: "string" }, table: { type: "string" }, colonne_1: { type: "string" }, valeur_1: { type: "string" }, titre: { type: "string" }, n: { type: "number" } }, required: ["base", "table"] };
-    const BON = { outil: "AIRTABLE_CREATE_RECORD", champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"], cellules: { colonne_1: "valeur_1" } };
+    const BON = { outil: "AIRTABLE_CREATE_RECORDS", champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"], cellules: { colonne_1: "valeur_1" } };
     const NEUF = Array.from({ length: 9 }, (_, i) => i);
     // Neuf paires et la base et la table : vingt champs, la borne d'un geste ; seule la borne des cellules les refuse.
     expect(() => lireGeste("tableurs_bases__essai", { genre: "engager", entree: { type: "object", properties: { base: { type: "string" }, table: { type: "string" }, ...Object.fromEntries(NEUF.flatMap((i) => [[`c${i}`, { type: "string" }], [`v${i}`, { type: "string" }]])) } }, applications: { airtable: { ...BON, cellules: Object.fromEntries(NEUF.slice(0, 8).map((i) => [`c${i}`, `v${i}`])) } } })).not.toThrow();
@@ -144,6 +147,7 @@ describe("la table de W12 : relue au chargement", () => {
     expect(geste(BON)().applications.airtable.cellules).toEqual({ colonne_1: "valeur_1" });
     const refuses: [string, () => unknown][] = [
       ["un autre outil", geste({ ...BON, outil: "AIRTABLE_UPDATE_RECORD" })],
+      ["l'outil déprécié d'une seule ligne", geste({ ...BON, outil: "AIRTABLE_CREATE_RECORD" })],
       ["une suppression", geste({ ...BON, outil: "AIRTABLE_DELETE_RECORD" })],
       ["une lecture", geste({ ...BON, outil: "AIRTABLE_LIST_RECORDS" }, "lire")],
       ["la création en lecture", geste(BON, "lire")],
@@ -176,9 +180,9 @@ describe("ajouter une ligne", () => {
     const props = await propositions(titulaire, r.id);
     expect(props.map((x) => [x.outil, x.etat])).toEqual([[OUTIL, "en_attente"]]);
     // Tout est tapé par le titulaire, et la ligne reste proposée.
-    expect(await entreeProposee(titulaire, props[0].id as number)).toEqual({ baseId: BASE, tableIdOrName: TABLE, fields: { Nom: "Boulangerie Rive", Ville: "Genève" } });
+    expect(await entreeProposee(titulaire, props[0].id as number)).toEqual({ baseId: BASE, tableIdOrName: TABLE, records: ligne({ Nom: "Boulangerie Rive", Ville: "Genève" }) });
     await decider(jeton, titulaire, props[0].id as number, "oui");
-    expect(await executions()).toEqual([{ outil: "AIRTABLE_CREATE_RECORD", args: { baseId: BASE, tableIdOrName: TABLE, fields: { Nom: "Boulangerie Rive", Ville: "Genève" } } }]);
+    expect(await executions()).toEqual([{ outil: "AIRTABLE_CREATE_RECORDS", args: { baseId: BASE, tableIdOrName: TABLE, records: ligne({ Nom: "Boulangerie Rive", Ville: "Genève" }) } }]);
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
     expect(await episodes(titulaire, r.id)).not.toContainEqual(expect.objectContaining({ genre: "lire" }));
   });
@@ -204,9 +208,9 @@ describe("ajouter une ligne", () => {
     expect(await executions()).toEqual([]);
     const props = await propositions(titulaire, r.id);
     expect(props.map((x) => x.outil)).toEqual([OUTIL]);
-    expect((await entreeProposee(titulaire, props[0].id as number)).fields).toEqual({ Nom: "Boulangerie Rive", Ville: "Genève" });
+    expect((await entreeProposee(titulaire, props[0].id as number)).records).toEqual(ligne({ Nom: "Boulangerie Rive", Ville: "Genève" }));
     await decider(jeton, titulaire, props[0].id as number, "oui");
-    expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_CREATE_RECORD"]);
+    expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_CREATE_RECORDS"]);
     expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: { ...droits, lecture: true } }))).toEqual({ refus: "inconnu" });
     // Sans l'application dans ses droits, non plus.
     expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: { ...droits, applications: [] }, tapes: cles, exacts: cles }))).toEqual({ refus: "inconnu" });
@@ -270,7 +274,7 @@ describe("ajouter une ligne", () => {
     // Une paire vide est laissée ; un accent combinant, des symboles monétaires et « ? » restent permis.
     const r = await lancer(titulaire, ID, { ...ENTREE, colonne_3: "", valeur_3: "", colonne_4: "Montant (€)", valeur_4: "12 000,50", colonne_5: "Payé ?", valeur_5: "Oui" });
     const [p] = await propositions(titulaire, r.id);
-    expect((await entreeProposee(titulaire, p.id as number)).fields).toEqual({ Nom: "Boulangerie Rive", Ville: "Genève", "Montant (€)": "12 000,50", "Payé ?": "Oui" });
+    expect((await entreeProposee(titulaire, p.id as number)).records).toEqual(ligne({ Nom: "Boulangerie Rive", Ville: "Genève", "Montant (€)": "12 000,50", "Payé ?": "Oui" }));
     expect(await executions()).toEqual([]);
   });
 
@@ -298,7 +302,7 @@ describe("ajouter une ligne", () => {
     // Le témoin : la même colonne avec une valeur ordinaire est proposée, l'index en tête de l'objet.
     const t = await lancer(titulaire, ID, { ...ENTREE, colonne_2: "2026", valeur_2: "12 000,50" });
     const [p] = await propositions(titulaire, t.id);
-    expect((await entreeProposee(titulaire, p.id as number)).fields).toEqual({ 2026: "12 000,50", Nom: "Boulangerie Rive" });
+    expect((await entreeProposee(titulaire, p.id as number)).records).toEqual(ligne({ 2026: "12 000,50", Nom: "Boulangerie Rive" }));
   });
 
   it("les règles du sas, inchangées : une donnée sensible dans une valeur est refusée, un lien que le titulaire n'a pas donné est marqué", async () => {
@@ -319,17 +323,19 @@ describe("ajouter une ligne", () => {
 });
 
 describe("le workflow de W12 : relu au chargement", () => {
-  it("en dernier, recopié sous ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
-    expect((PARTAGES as Json[]).at(-1)!.nom).toBe(NOM);
+  it("après ceux de W11, recopié sous ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
+    // Le rapport d'une table (W13) vient juste après.
+    expect((PARTAGES as Json[]).map((y) => y.nom).slice(-2)).toEqual([NOM, "rapport-table"]);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(RETENUS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", ...Array.from({ length: 8 }, (_, i) => [`colonne_${i + 1}`, `valeur_${i + 1}`]).flat()]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "colonne_1", "valeur_1"]);
-    // Chaque spécialiste a Airtable parmi ses applications, et n'avait aucun autre workflow.
+    // Chaque spécialiste a Airtable parmi ses applications, et n'avait aucun autre workflow (W13 rattache à certains d'entre eux
+    // le rapport d'une table).
     for (const s of RETENUS) {
       expect(applicationsDe(definition(), s), s).toContain("airtable");
-      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s)).map((y) => y.nom), s).toEqual([NOM]);
+      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s) && y.nom !== "rapport-table").map((y) => y.nom), s).toEqual([NOM]);
     }
     for (const [i, s] of RETENUS.entries()) {
       const g = WORKFLOWS.get(`${s}.${NOM}`)!;
@@ -341,7 +347,7 @@ describe("le workflow de W12 : relu au chargement", () => {
       expect(reserveAuTitulaire(g), g.id).toBe(true);
     }
     // Aucun autre workflow livré n'ajoute de ligne.
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__")).map((y) => y.nom)).toEqual([NOM]);
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toEqual([NOM]);
   });
 
   it("offert aux agents qui ont l'application et peuvent écrire ; jamais à une routine", async () => {

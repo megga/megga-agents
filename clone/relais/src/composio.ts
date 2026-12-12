@@ -4,7 +4,8 @@
 // contient que des statuts.
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
-import { coupeReponseDe, couperReponse, PROFONDEUR_REPONSE } from "../../commun/coupes";
+import { coupeReponseDe, couperReponse, PROFONDEUR_REPONSE, textesLus } from "../../commun/coupes";
+import { contientSecretEnLigne } from "../../commun/secrets";
 import { nommeFournisseur } from "../../commun/fournisseur";
 import { reponseBornee } from "./borne";
 import { lireBorne } from "./mcp";
@@ -278,8 +279,11 @@ export async function appelerComposio(
     console.log(JSON.stringify({ relais: "coupe", nom: d.coupeReponse, resultat: "hors_forme" }));
     throw new Error("application : réponse hors de sa forme");
   }
-  // La borne cherche les secrets sur la réponse coupée en JSON et sur les textes tels que le modèle les lit (textesLus,
-  // relectures du 11.12.2026, compris dans contientSecretLu) : un secret trouvé vide la réponse coupée, comme toute autre.
+  // Les secrets cherchés d'abord sur les textes tels que le modèle les lit (textesLus, relectures du 11.12.2026), avec les
+  // paires « colonne : valeur » des objets « * » (W13), chacun lu comme une ligne d'un texte plus long, tel quel puis ramené à
+  // ses formes simples. Puis la borne, sur la réponse coupée en JSON et sur ce que sa valeur donne à lire (contientSecretLu).
+  // Un secret trouvé vide la réponse coupée, comme toute autre.
+  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
   const v = sansMessageInterne(coupee);
   return { ...reponseBornee(JSON.stringify(v), false, [v]), coupeReponse: d.coupeReponse };
 }
