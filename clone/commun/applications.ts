@@ -80,12 +80,19 @@ export interface ApplicationCle {
   actionsExclues?: readonly string[];
   /**
    * Une application fermée (W11, choix de Julien du 12.12.2026 : WordPress et PandaDoc) : les actions sans texte libre qui restent à
-   * valider, relevées une à une dans l'intégration, ses écritures qui n'ont qu'un identifiant et un statut (corbeille,
-   * suppression, modération) et les recherches que le plancher du sas garde à valider. Avec les écritures contrôlées
-   * (commun/ecritures.ts), ce sont ses seules écritures offertes par le Worker, gardées par l'instance et laissées passer par
-   * le sas (actionPermise) : une écriture que l'intégration ajouterait n'est jamais offerte.
+   * valider, relevées une à une dans l'intégration, ses écritures qui n'ont qu'un identifiant (corbeille, suppression) et
+   * les recherches que le plancher du sas garde à valider. Avec les écritures contrôlées (commun/ecritures.ts), ce sont ses
+   * seules écritures offertes par le Worker, gardées par l'instance et laissées passer par le sas (actionPermise) : une
+   * écriture que l'intégration ajouterait n'est jamais offerte.
    */
   actionsSansTexte?: readonly string[];
+  /**
+   * Les actions au plancher de MEGGA, déclarées ici (W11, choix de Julien du 12.12.2026) : signer, supprimer, mettre à la
+   * corbeille. Au plancher quelle que soit leur description, partout où il compte : leur genre (src/titulaire/tiers.ts,
+   * genreTiers), la carte et la preuve d'identité d'un « oui » (auPlancherModele). Le plancher lu dans le nom et la
+   * description s'y ajoute, jamais ne s'y substitue.
+   */
+  actionsAuPlancher?: readonly string[];
 }
 
 /**
@@ -95,6 +102,11 @@ export interface ApplicationCle {
  */
 export function actionPermise(a: ApplicationCle, nom: string, lecture: boolean): boolean {
   return !a.actionsSansTexte || lecture || champsControles(a.id, nom) !== undefined || a.actionsSansTexte.includes(nom);
+}
+
+/** Une action qu'une application à clé déclare au plancher (actionsAuPlancher, W11) ; faux pour une application inconnue. */
+export function auPlancherDeclare(application: string, nom: string): boolean {
+  return (applicationCle(application)?.actionsAuPlancher ?? []).includes(nom);
 }
 
 /**
@@ -231,6 +243,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     // Fermée (W11) : ses écritures sont toutes dans la table des écritures contrôlées ; ses trois lectures (un document, sa
     // recherche, ses pièces jointes) restent des lectures dans l'instance. Aucune action sans texte libre en plus.
     actionsSansTexte: [],
+    // Au plancher (W11) : envoyer un document à signer et rappeler de le signer, quoi que dise leur description.
+    actionsAuPlancher: ["send_document", "send_document_reminder"],
   },
   // La famille « b » (lot du 07.12.2026) : l'adresse du service est dans la clé du titulaire (hoteDe), contrôlée par
   // adresseSure. Aucun hôte fixe : seulement celui de la clé de l'appel.
@@ -318,16 +332,17 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     basic: { utilisateur: "username", motDePasse: "password" },
     // Les écritures de texte hors des écritures contrôlées (W11, commun/ecritures.ts, choix de Julien du 12.12.2026) : un
     // commentaire, une catégorie, une étiquette, les textes d'un média. Le texte d'un titre, d'un article ou d'une page part
-    // seulement converti par le sas ; ces quatre ne partent pas. Supprimer, mettre à la corbeille ou modérer n'écrivent aucun
-    // texte : offerts.
-    actionsExclues: ["create_comment", "create_category", "create_tag", "update_media_details"],
+    // seulement converti par le sas ; ces quatre ne partent pas. Ni modifier un article ou une page : sur un article déjà
+    // publié, le nouveau texte serait en ligne dès l'appel, et un appel ne fait que des brouillons. Ni modérer un
+    // commentaire : l'approuver publie le texte d'un inconnu, que la carte ne montre pas. Supprimer ou mettre à la corbeille
+    // n'écrivent aucun texte : offerts.
+    actionsExclues: ["create_comment", "create_category", "create_tag", "update_media_details", "update_blog_post", "update_page", "moderate_comment"],
     // Fermée (W11) : hors des écritures contrôlées, seules ces actions sans texte libre restent à valider. Mettre à la
-    // corbeille, supprimer : un identifiant ; modérer un commentaire : un identifiant et un statut. Et les deux recherches que
-    // le plancher garde à valider, leur description nommant trash_post et trash_page.
-    actionsSansTexte: [
-      "delete_category", "delete_comment", "delete_media", "delete_post_permanently", "delete_tag", "moderate_comment", "trash_page", "trash_post",
-      "list_pages", "list_posts",
-    ],
+    // corbeille, supprimer : un identifiant. Et les deux recherches que le plancher garde à valider, leur description nommant
+    // trash_post et trash_page.
+    actionsSansTexte: ["delete_category", "delete_comment", "delete_media", "delete_post_permanently", "delete_tag", "trash_page", "trash_post", "list_pages", "list_posts"],
+    // Au plancher (W11) : mettre à la corbeille et supprimer, quoi que dise leur description.
+    actionsAuPlancher: ["trash_post", "trash_page", "delete_post_permanently", "delete_category", "delete_comment", "delete_media", "delete_tag"],
   },
 ];
 

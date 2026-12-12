@@ -1198,7 +1198,7 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
       application: "pandadoc",
       action: "create_document_from_template",
       cle: PANDADOC,
-      arguments: { template_id: "TplEssaiContrat", name: "Contrat Martin", recipients: [{ email: "paul@exemple.ch", first_name: "Paul", role: "Client" }], wait_until_ready: false },
+      arguments: { template_id: "TplEssaiContrat0000001", name: "Contrat Martin", recipients: [{ email: "paul@exemple.ch", first_name: "Paul", role: "Client" }], wait_until_ready: false },
     });
     expect(cree.erreur).toBe(false);
     const id = JSON.parse(cree.texte).id as string;
@@ -1213,7 +1213,7 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     expect(JSON.parse(rappel.texte)).toMatchObject({ document_id: DOC, results: [{ recipient_id: "RecEssai0001", email_status: "SENT" }] });
     for (const t of [cree.texte, envoi.texte, rappel.texte]) expect(t).not.toContain(PANDADOC.secret_text);
     expect(await ecritures()).toEqual([
-      { hote: "api.pandadoc.com", methode: "POST", chemin: "/public/v1/documents", corps: { template_uuid: "TplEssaiContrat", name: "Contrat Martin", recipients: [{ email: "paul@exemple.ch", first_name: "Paul", role: "Client" }] } },
+      { hote: "api.pandadoc.com", methode: "POST", chemin: "/public/v1/documents", corps: { template_uuid: "TplEssaiContrat0000001", name: "Contrat Martin", recipients: [{ email: "paul@exemple.ch", first_name: "Paul", role: "Client" }] } },
       { hote: "api.pandadoc.com", methode: "POST", chemin: `/public/v1/documents/${DOC}/send`, corps: { silent: false, subject: "Contrat", message: "Merci de signer" } },
       { hote: "api.pandadoc.com", methode: "POST", chemin: `/public/v1/documents/${DOC}/send-reminder`, corps: { reminders: [{ recipient_id: "RecEssai0001", delivery_methods: { email: true, sms: false } }] } },
     ]);
@@ -1281,7 +1281,14 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
       ["create_blog_post", { title: "Annonce", content: "<script>alert(1)</script>" }, "content"],
       ["create_blog_post", { title: "Annonce", content: '<p><a href="https://exemple-client.ch" onclick="x">a</a></p>' }, "content"],
       ["create_blog_post", { title: "Annonce", content: "<p>a</p><iframe src=x></iframe>" }, "content"],
-      ["update_page", { page_id: 12, title: "Horaires", excerpt: "<div>x</div>" }, "excerpt"],
+      ["create_site_page", { title: "Horaires", content: "<p>x</p>", excerpt: "<div>x</div>" }, "excerpt"],
+      // Un lien vers autre chose qu'une adresse http ou https, même écrit en entités.
+      ["create_blog_post", { title: "Annonce", content: '<p><a href="javascript:alert(1)">x</a></p>' }, "content"],
+      ["create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>' }, "content"],
+      // Les champs fermés, relus comme dans le sas : une valeur hors de sa forme, un champ hors de la liste.
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", status: "publish" }, "status"],
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", author: 3 }, "author"],
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", acf: { encart: "x" } }, "acf"],
       ["create_site_page", { title: "<b>Page</b>", content: "<p>x</p>" }, "title"],
       ["create_site_page", { title: "Page [embed]", content: "<p>x</p>" }, "title"],
     ] as const) {
@@ -1292,9 +1299,12 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     for (const [action, args, champ] of [
       ["send_document", { document_id: DOC, subject: "Contrat", message: "Bonjour <b>Paul</b>" }, "message"],
       ["send_document_reminder", { document_id: DOC, subject: "&lt;img src=x&gt;" }, "subject"],
-      ["create_document_from_template", { template_id: "TplEssaiContrat", name: "Contrat", tokens: '{"Client.Company":"<a href=x>ACME</a>"}' }, "tokens.Client.Company"],
-      ["create_document_from_template", { template_id: "TplEssaiContrat", name: "Contrat", recipients: [{ email: "paul@exemple.ch", first_name: "<script>" }] }, "recipients.0.first_name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: '{"Client.Company":"<a href=x>ACME</a>"}' }, "tokens.Client.Company"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: [{ email: "paul@exemple.ch", first_name: "<script>" }] }, "recipients.0.first_name"],
       ["create_contact", { email: "paul@exemple.ch", company: "<b>Alpha</b>" }, "company"],
+      ["send_document", { document_id: DOC, subject: "Contrat", sender_email: "patron@exemple.ch" }, "sender_email"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: [{ email: "Paul <paul@exemple.ch>" }] }, "recipients.0.email"],
+      ["create_contact", { email: "paul@exemple.ch", phone: "appelez https://piege.example" }, "phone"],
     ] as const) {
       const r = await appelPd(action, args);
       expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });
@@ -1349,25 +1359,28 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     const outils = await outilsDe(titulaire, "k-wordpress");
     const offerts = (await workerB().outils({ application: "wordpress" })).outils.map((o) => o.nom);
     expect(outils.map((o) => o.nom).sort()).toEqual(offerts);
-    expect(r.corps.outils).toBe(25);
+    expect(r.corps.outils).toBe(22);
     // Fermée (W11, actionPermise) : chaque écriture offerte est une écriture contrôlée ou une action sans texte libre de sa
     // liste ; pour le sas, chaque outil gardé qui n'est pas une lecture aussi. Une écriture que l'intégration ajouterait n'est
     // jamais offerte.
     const wp = applicationCle("wordpress")!;
     const permise = (n: string) => champsControles("wordpress", n) !== undefined || wp.actionsSansTexte!.includes(n);
     const ecrituresOffertes = (await workerB().outils({ application: "wordpress" })).outils.filter((o) => o.annotations?.readOnlyHint !== true).map((o) => o.nom);
-    expect(ecrituresOffertes.length).toBe(12);
+    expect(ecrituresOffertes.length).toBe(9);
     for (const n of ecrituresOffertes) expect(permise(n), n).toBe(true);
     for (const o of outils.filter((x) => x.genre !== "lire")) expect(permise(o.nom), o.nom).toBe(true);
     expect([
       actionPermise(wp, "create_widget", false), actionPermise(wp, "create_widget", true), actionPermise(applicationCle("pandadoc")!, "create_widget", false),
       actionPermise(applicationCle("brevo")!, "create_widget", false),
     ]).toEqual([false, true, false, true]);
-    for (const nom of ["upload_media", "custom_api_call", "create_post", "get_post", "create_comment", "create_category", "create_tag", "update_media_details"]) expect(offerts, nom).not.toContain(nom);
-    for (const nom of ["create_blog_post", "update_blog_post", "create_site_page", "update_page"]) expect(offerts, nom).toContain(nom);
+    for (const nom of [
+      "upload_media", "custom_api_call", "create_post", "get_post", "create_comment", "create_category", "create_tag", "update_media_details", "update_blog_post", "update_page", "moderate_comment",
+    ])
+      expect(offerts, nom).not.toContain(nom);
+    for (const nom of ["create_blog_post", "create_site_page"]) expect(offerts, nom).toContain(nom);
     const genre = (n: string) => outils.find((o) => o.nom === n)?.genre;
     for (const n of ["get_post_by_id", "get_page", "get_current_user", "list_tags", "list_comments", "search_site_content"]) expect(genre(n), n).toBe("lire");
-    for (const n of ["create_blog_post", "update_blog_post", "trash_post", "delete_post_permanently", "moderate_comment", "delete_media"]) expect(genre(n), n).toBe("engager");
+    for (const n of ["create_blog_post", "create_site_page", "trash_post", "delete_post_permanently", "delete_comment", "delete_media"]) expect(genre(n), n).toBe("engager");
     // Deux recherches restent au plancher du sas : leur description nomme trash_post et trash_page.
     for (const n of ["list_posts", "list_pages"]) expect(genre(n), n).toBe("engager");
 

@@ -15,13 +15,18 @@
 // booléen, le choix d'une liste), chacun à sa forme. Tout autre champ (« acf », un objet libre ; « meta » ; l'expéditeur
 // d'un document ; ce que l'intégration ajouterait demain) fait refuser l'appel.
 //
+// WordPress n'a que des créations : un article ou une page en brouillon. Modifier un article déjà publié mettrait le nouveau
+// texte en ligne dès l'appel ; ces deux actions ne sont pas offertes (commun/applications.ts, actionsExclues).
+//
 // ecritureControlee est la seule couture : elle prend les arguments qui partiraient vers l'outil et les rend convertis, ou le
 // refus. Elle ne lit rien, n'écrit rien et ne décide pas d'où vient le texte du titulaire : le sas l'appelle, une seule fois,
 // avant toute proposition (src/titulaire/tiers.ts, ecritureDuSas ; choix de Julien du 12.12.2026, « dans le sas »), puis y
-// cherche avec le lecteur des bornes les liens que ce code ne voit pas (un domaine sans protocole). Le Worker d'applications
-// refait un contrôle de la forme convertie avant l'appel (ecritureSure).
+// cherche avec le lecteur des bornes les liens que ce code ne voit pas (un domaine sans protocole, une adresse e-mail). Le
+// lancement d'un workflow passe par la même conversion les champs de son entrée qui remplissent directement un texte contrôlé
+// (texteControle). Le Worker d'applications refait un contrôle de la forme convertie et des champs fermés avant l'appel
+// (ecritureSure).
 
-import { articleEnHtml, htmlDeLArticle, porteUneBalise, texteSimple, titreEnHtml } from "./html-restreint";
+import { articleEnHtml, htmlDeLArticle, porteUneBalise, sansInvisibles, texteSimple, titreEnHtml } from "./html-restreint";
 
 /**
  * La conversion d'un champ : un titre ou un article en HTML ; un texte simple contrôlé ; une liste de textes simples
@@ -76,10 +81,11 @@ const TELEPHONE: Forme = (v) => typeof v === "string" && /^(?=(?:\D*\d){3})\+?[0
 /** L'ordre de signature d'un destinataire : un entier de 1 à 1 000. */
 const ORDRE: Forme = (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000;
 
-/** Les champs communs d'un article et d'une page (la piece, contentProps), hors des textes convertis. */
+/** Les champs communs d'un article et d'une page créés (la piece, contentProps), hors des textes convertis. */
 const FERMES_CONTENU = {
-  // Un brouillon ou un article en attente de relecture, jamais publié ni planifié par un appel (choix de Julien du
-  // 12.12.2026) ; ni un auteur choisi par le modèle.
+  // Une création seulement : un brouillon ou un article en attente de relecture, jamais publié ni planifié par un appel
+  // (choix de Julien du 12.12.2026) ; ni un auteur choisi par le modèle. Aucune modification n'est offerte : sur un article
+  // déjà publié, elle mettrait le nouveau texte en ligne, quel que soit son statut.
   status: CHOIX("draft", "pending"),
   date: DATE,
   slug: SLUG,
@@ -110,9 +116,7 @@ const FERMES_CONTACT = Object.freeze({ email: COURRIEL, phone: TELEPHONE });
 export const CHAMPS_FERMES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Forme>>>>>> = Object.freeze({
   wordpress: Object.freeze({
     create_blog_post: FERMES_ARTICLE,
-    update_blog_post: Object.freeze({ ...FERMES_ARTICLE, post_id: IDENTIFIANT }),
     create_site_page: FERMES_PAGE,
-    update_page: Object.freeze({ ...FERMES_PAGE, page_id: IDENTIFIANT }),
   }),
   pandadoc: Object.freeze({
     create_document_from_template: Object.freeze({ template_id: ID_PANDADOC, folder_id: ID_PANDADOC, wait_until_ready: BOOLEEN }),
@@ -148,9 +152,7 @@ const CONTACT_PANDADOC = Object.freeze({
 export const ECRITURES_CONTROLEES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Conversion>>>>>> = Object.freeze({
   wordpress: Object.freeze({
     create_blog_post: CONTENU_WORDPRESS,
-    update_blog_post: CONTENU_WORDPRESS,
     create_site_page: CONTENU_WORDPRESS,
-    update_page: CONTENU_WORDPRESS,
   }),
   pandadoc: Object.freeze({
     create_document_from_template: Object.freeze({ name: "texte", recipients: "destinataires", fields: "donnees", tokens: "donnees", metadata: "donnees", tags: "textes" } as const),
@@ -179,11 +181,24 @@ export function champsControles(application: string, outil: string): Readonly<Re
 }
 
 /**
- * Les écritures qui modifient (W11) : un champ contrôlé laissé vide (« » ou null) n'y change rien, l'intégration le dit
- * (« Leave empty to keep the current value ») ; il est retiré avant la conversion. Une création garde ses champs requis.
+ * Les écritures qui modifient (W11) : un champ contrôlé laissé vide n'y change rien, l'intégration le dit (« Leave empty to
+ * keep the current value ») ; sa description le dit aussi au modèle (descriptionControlee).
  */
-const MODIFICATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({ wordpress: ["update_blog_post", "update_page"], pandadoc: ["update_contact"] });
+const MODIFICATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({ pandadoc: ["update_contact"] });
 const modifie = (application: string, outil: string) => Object.hasOwn(MODIFICATIONS, application) && MODIFICATIONS[application].includes(outil);
+
+/**
+ * Les champs contrôlés requis par l'intégration (W11), relevés dans les pieces (`required: true` : @activepieces/piece-wordpress
+ * 0.9.6, contentProps en création ; @activepieces/piece-pandadoc 0.3.6, create_document_from_template). Laissé vide (« » ou
+ * null), un champ requis fait refuser l'appel (« vide ») ; un autre champ contrôlé vide est retiré avant la conversion : la
+ * piece le laisserait de côté, et une modification n'y change rien. Un champ absent reste absent.
+ */
+const REQUIS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
+  wordpress: Object.freeze({ create_blog_post: ["title", "content"], create_site_page: ["title", "content"] }),
+  pandadoc: Object.freeze({ create_document_from_template: ["name", "recipients"] }),
+});
+const requis = (application: string, outil: string, champ: string) =>
+  Object.hasOwn(REQUIS, application) && Object.hasOwn(REQUIS[application], outil) && REQUIS[application][outil].includes(champ);
 
 /**
  * Ce que la table fait d'un chemin d'une écriture contrôlée (« recipients.0.email »), pour la table des gestes : un texte
@@ -308,30 +323,41 @@ function convertir(conversion: Conversion, v: unknown, titulaire: unknown, champ
 }
 
 /**
+ * Les champs fermés d'arguments d'une écriture de la table : le premier hors de la liste (« champ ») ou hors de sa forme
+ * (« forme »), ou undefined. Les champs contrôlés ne sont pas lus ici.
+ */
+function hors(application: string, outil: string, champs: Readonly<Record<string, Conversion>>, args: Record<string, unknown>): Refus | undefined {
+  const fermes = champsFermes(application, outil);
+  if (!fermes) return undefined;
+  for (const [champ, v] of Object.entries(args)) {
+    if (Object.hasOwn(champs, champ)) continue;
+    if (!Object.hasOwn(fermes, champ)) return { refus: "champ", raison: "champ hors de la liste fermée", champ };
+    if (!valeurFermee(application, outil, champ, v)) return { refus: "forme", raison: "valeur hors de sa forme", champ };
+  }
+  return undefined;
+}
+
+/**
  * Les arguments d'un appel, leurs champs contrôlés convertis (W11), ou le refus du premier qui ne passe pas, avec son champ
- * (ou son chemin, « recipients.0.first_name »). Hors de la table, rien ne change. Un champ absent reste absent ; dans une
- * modification (MODIFICATIONS), un champ contrôlé vide (« » ou null) est retiré. Un champ texte qui n'est pas une chaîne est
- * refusé (« vide »). Un champ ni contrôlé ni fermé est refusé (« champ »), une valeur fermée mal formée aussi (« forme »),
- * avant toute conversion. Des arguments convertis plus longs que ARGUMENTS_MAX en JSON sont refusés (« long ») : le relais
- * les refuserait après le « oui ».
+ * (ou son chemin, « recipients.0.first_name »). Hors de la table, rien ne change. Un champ absent reste absent ; un champ
+ * contrôlé vide (« » ou null) est retiré, sauf un champ requis (REQUIS), refusé (« vide »). Un champ texte qui n'est pas une
+ * chaîne est refusé (« vide »). Un champ ni contrôlé ni fermé est refusé (« champ »), une valeur fermée mal formée aussi
+ * (« forme »), avant toute conversion. Des arguments convertis plus longs que ARGUMENTS_MAX en JSON sont refusés (« long ») :
+ * le relais les refuserait après le « oui ».
  * `titulaire` : ce que le titulaire a écrit exactement (une chaîne, ou une liste de chaînes), seule source des liens
  * permis ; sans lui, tout lien fait refuser. Les arguments reçus ne sont jamais modifiés : un nouvel objet est rendu.
  */
 export function ecritureControlee(application: string, outil: string, args: Record<string, unknown>, titulaire: unknown): EcritureControlee {
   const champs = champsControles(application, outil);
   if (!champs) return { args };
-  const fermes = champsFermes(application, outil);
-  if (fermes)
-    for (const [champ, v] of Object.entries(args)) {
-      if (Object.hasOwn(champs, champ)) continue;
-      if (!Object.hasOwn(fermes, champ)) return { refus: "champ", raison: "champ hors de la liste fermée", champ };
-      if (!valeurFermee(application, outil, champ, v)) return { refus: "forme", raison: "valeur hors de sa forme", champ };
-    }
+  const refuse = hors(application, outil, champs, args);
+  if (refuse) return refuse;
   const sortie: Record<string, unknown> = { ...args };
   for (const [champ, conversion] of Object.entries(champs)) {
     if (!Object.hasOwn(args, champ)) continue;
     const v = args[champ];
-    if ((v === "" || v === null) && modifie(application, outil)) {
+    if (v === "" || v === null) {
+      if (requis(application, outil, champ)) return { refus: "vide", raison: "champ requis vide", champ };
       delete sortie[champ];
       continue;
     }
@@ -350,26 +376,37 @@ export function ecritureControlee(application: string, outil: string, args: Reco
 /** Nos échappements (commun/html-restreint.ts), défaits pour la lecture : ceux-là seuls. */
 const LUS: Readonly<Record<string, string>> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&#91;": "[", "&#93;": "]" };
 
+/** Une valeur sans aucun caractère invisible (sansInvisibles), à toute profondeur, noms des objets compris. */
+function sansInvisiblesPartout(v: unknown): unknown {
+  if (typeof v === "string") return sansInvisibles(v);
+  if (Array.isArray(v)) return v.map(sansInvisiblesPartout);
+  if (objet(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [sansInvisibles(k), sansInvisiblesPartout(x)]));
+  return v;
+}
+
 /**
  * Les arguments d'un appel déjà converti, chaque titre et chaque article lus comme un texte (sans balise, nos échappements
  * défaits), et des données écrites en texte JSON lues comme un objet. Pour les règles du titulaire, le filtre des données et
- * le lecteur des liens, qui jugent aussi ce qu'il lirait (« l'offre », jamais « l&#39;offre ») : jamais envoyés. Hors de la
- * table : undefined.
+ * le lecteur des liens, qui jugent aussi ce qu'il lirait (« l'offre », jamais « l&#39;offre ») : jamais envoyés. Chaque
+ * texte d'un champ contrôlé y perd aussi tous ses invisibles, textes simples compris : le texte envoyé garde le joint, l'anti-
+ * joint et les sélecteurs des émojis (commun/html-restreint.ts, INVISIBLES_RETIRES), mais un numéro coupé par l'un d'eux
+ * (« CH93 », un joint, « 0076… ») se lit ici entier. Hors de la table : undefined.
  */
 export function ecritureLue(application: string, outil: string, args: Record<string, unknown>): Record<string, unknown> | undefined {
   const champs = champsControles(application, outil);
   if (!champs) return undefined;
   const lue: Record<string, unknown> = { ...args };
   for (const [champ, conversion] of Object.entries(champs)) {
-    const v = lue[champ];
-    if (typeof v !== "string") continue;
-    if (conversion === "titre" || conversion === "article") lue[champ] = v.replace(/<[^>]*>/g, " ").replace(/&(?:amp|lt|gt|quot|#39|#91|#93);/g, (x) => LUS[x]);
-    else if (conversion === "donnees")
+    if (!Object.hasOwn(lue, champ)) continue;
+    let v = lue[champ];
+    if (typeof v === "string" && (conversion === "titre" || conversion === "article")) v = v.replace(/<[^>]*>/g, " ").replace(/&(?:amp|lt|gt|quot|#39|#91|#93);/g, (x) => LUS[x]);
+    else if (typeof v === "string" && conversion === "donnees")
       try {
-        lue[champ] = JSON.parse(v);
+        v = JSON.parse(v);
       } catch {
         // Illisible : lu tel quel (la conversion l'aurait refusé).
       }
+    lue[champ] = sansInvisiblesPartout(v);
   }
   return lue;
 }
@@ -399,14 +436,18 @@ export function textesControles(application: string, outil: string, args: Record
 }
 
 /**
- * Le second contrôle, dans le Worker d'applications (W11) : les champs contrôlés d'une écriture de la table, tels qu'ils
- * arrivent (les données déjà lues de leur texte JSON), avant l'appel. Un article n'a que les balises que la conversion
- * écrit et aucun « [ » brut ; un titre, ni « < » ni « [ » ; chaque texte simple (noms compris), aucune balise. Le chemin du
- * premier refusé, ou undefined. Le Worker n'a pas les textes du titulaire : les liens restent au sas.
+ * Le second contrôle, dans le Worker d'applications (W11) : une écriture de la table telle qu'elle arrive (les données déjà
+ * lues de leur texte JSON), avant l'appel. Ses champs fermés comme dans le sas : un champ hors de la liste fermée, ou une
+ * valeur hors de sa forme. Chaque destinataire d'un document : ses seules clés, chacune à sa forme. Un article n'a que les
+ * balises que la conversion écrit et aucun « [ » brut ; un titre, ni « < » ni « [ » ; chaque texte simple (noms compris),
+ * aucune balise. Le chemin du premier refusé, ou undefined. Le Worker n'a pas les textes du titulaire : les liens restent
+ * au sas.
  */
 export function ecritureSure(application: string, outil: string, args: Record<string, unknown>): string | undefined {
   const champs = champsControles(application, outil);
   if (!champs) return undefined;
+  const refuse = hors(application, outil, champs, args);
+  if (refuse) return refuse.champ;
   for (const [champ, conversion] of Object.entries(champs)) {
     if (!Object.hasOwn(args, champ) || args[champ] === null || args[champ] === undefined) continue;
     const v = args[champ];
@@ -414,12 +455,41 @@ export function ecritureSure(application: string, outil: string, args: Record<st
       if (typeof v !== "string" || (conversion === "article" ? !htmlDeLArticle(v) : /[<[]/.test(v))) return champ;
       continue;
     }
+    if (conversion === "destinataires") {
+      if (!Array.isArray(v)) return champ;
+      for (const [i, d] of v.entries()) {
+        if (!objet(d)) return `${champ}.${i}`;
+        for (const [k, x] of Object.entries(d)) {
+          if (!Object.hasOwn(DESTINATAIRE, k)) return `${champ}.${i}.${k}`;
+          const s = DESTINATAIRE[k];
+          if (s !== "texte" && x !== null && x !== "" && !s(x)) return `${champ}.${i}.${k}`;
+        }
+      }
+    }
     const l: { champ: string; texte: string }[] = [];
     chaque(v, champ, l);
     const balise = l.find((x) => porteUneBalise(x.texte));
     if (balise) return balise.champ;
   }
   return undefined;
+}
+
+/**
+ * La conversion d'un texte contrôlé, par son chemin (« title », « recipients.0.first_name ») : la valeur convertie, ou le
+ * refus. Pour le lancement d'un workflow (src/titulaire/workflows.ts, lancer), qui y passe chaque champ de son entrée repris
+ * tel quel vers un texte contrôlé, avant toute étape payante : la même conversion que le sas, avec les mêmes textes du
+ * titulaire. « » ou null : retiré par le sas, sauf un champ requis (« vide »). undefined : le chemin n'est pas un texte
+ * contrôlé. `lu` : le texte converti tel qu'on le lit (ecritureLue), pour le lecteur des bornes.
+ */
+export function texteControle(application: string, outil: string, chemin: string, v: unknown, titulaire: unknown): { v: unknown; lu: unknown } | Refus | undefined {
+  const champs = champsControles(application, outil);
+  if (cheminControle(application, outil, chemin)?.genre !== "texte" || !champs) return undefined;
+  const conversion: Conversion = Object.hasOwn(champs, chemin) ? champs[chemin] : "texte";
+  if (v === "" || v === null) return requis(application, outil, chemin) ? { refus: "vide", raison: "champ requis vide", champ: chemin } : { v, lu: v };
+  const r = convertir(conversion, v, titulaire, chemin);
+  if ("refus" in r) return r;
+  const lue = Object.hasOwn(champs, chemin) ? ecritureLue(application, outil, { [chemin]: r.v })![chemin] : sansInvisiblesPartout(r.v);
+  return { v: r.v, lu: lue };
 }
 
 // --- Les descriptions des champs contrôlés ---

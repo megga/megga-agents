@@ -26,7 +26,10 @@ export const TITRE_MAX = 300;
  * trop long, un code court de WordPress.
  */
 export type MotifArticle = "lien" | "vide" | "long" | "code";
-/** Le HTML écrit, ou le refus avec sa raison (pour l'échec de l'étape, comme le commentaire de W9). */
+/**
+ * Le HTML écrit, ou le refus avec sa raison. La raison n'est lue que par les essais : le sas ne garde que le motif et le
+ * champ (src/titulaire/moteur.ts, executerOutil, REFUS_ECRITURE), et l'échec d'une étape ne la montre pas.
+ */
 export type ConversionArticle = Readonly<{ html: string }> | Readonly<{ refus: MotifArticle; raison: string }>;
 
 const RAISONS: Readonly<Record<"article" | "titre", Readonly<Record<MotifArticle, string>>>> = {
@@ -66,6 +69,11 @@ const nettoyer = (x: string): string =>
     .replace(INVISIBLES_RETIRES, "");
 /** La première lecture : le texte nettoyé, sans aucun invisible. */
 const nue = (t: string): string => t.replace(INVISIBLES, "");
+/**
+ * Un texte sans aucun des invisibles d'INVISIBLES, joint et sélecteurs des émojis compris : pour la lecture d'une écriture
+ * contrôlée (commun/ecritures.ts, ecritureLue), que jugent les règles et le filtre des données. Jamais pour le texte envoyé.
+ */
+export const sansInvisibles = nue;
 
 /**
  * Les entités qu'un lecteur ou un outil décoderait : numériques, décimales ou hexadécimales, avec ou sans point-virgule, et
@@ -181,7 +189,8 @@ const textesDe = (x: unknown): string[] => (typeof x === "string" ? [x] : Array.
  * sans leur ponctuation de fin de phrase. Jamais une partie d'une adresse d'un de ces textes (« https://exemple.ch » dans
  * « https://exemple.ch/offre »), ni une adresse écrite dans une autre (« ?r=https://… »). Pour un workflow, ces textes sont
  * les champs de l'entrée qu'il a écrits exactement (src/titulaire/workflows.ts, tapeExact) : un champ dont le bord droit
- * coupe une adresse de sa demande n'en est pas un.
+ * coupe une adresse de sa demande n'en est pas un, ni un champ qui commence par une adresse e-mail ou un lien collé à gauche
+ * à un signe d'adresse (« jean+client@exemple.ch », « …?to=https://exemple.ch/offre »).
  */
 function permisesPar(titulaire: unknown): [Set<string>, Set<string>] {
   const lectures: [Set<string>, Set<string>] = [new Set(), new Set()];
@@ -200,10 +209,12 @@ const lectureSure = (x: string, [nues, profondes]: readonly [ReadonlySet<string>
 // --- Les codes courts de WordPress ---
 
 /**
- * Un code court de WordPress, ouvrant ou fermant : « [ » suivi d'une lettre, ou de « / » puis d'une lettre (« [gallery] »,
- * « [/embed] »). « [1] », « [2025] » ou « [ » seul n'en sont pas.
+ * Un code court de WordPress, ouvrant ou fermant : « [ » ou « [/ » suivi d'un signe qu'un nom de code court peut porter,
+ * c'est-à-dire tout sauf un blanc, « ] », « [ », « < », « > », « & », « / », « = » et un contrôle (« [gallery] »,
+ * « [/embed] », « [3d-flip-book id="1"] », « [$x] », un émoji en tête). Seul un nombre entier entre crochets reste permis
+ * (« [1] », « [2025] ») ; « [ » seul, ou suivi d'une espace, n'en est pas un.
  */
-const CODE_COURT = /\[\/?\p{L}/u;
+const CODE_COURT = /\[(?:\/(?=[^\s\][<>&/=\p{Cc}])|(?=[^\s\][<>&/=\p{Cc}])(?!\d+\]))/u;
 /**
  * L'ouverture d'un lien Markdown, lue dans le texte écrit : un « [ » dont le « ] » suivant, sans autre crochet entre eux, est
  * collé à « ( ». La conversion le lit comme un lien (ou refuse son adresse) ; son texte est contrôlé dans le texte affiché.
@@ -632,9 +643,11 @@ export function texteSimple(texte: string, titulaire: unknown): ConversionTexte 
 
 /**
  * Les balises que la conversion d'un article écrit (articleEnHtml), et elles seules : un paragraphe, un titre h2 ou h3, une
- * liste (numérotée, avec son premier numéro), un élément, le gras, l'italique, un lien avec sa seule adresse.
+ * liste (numérotée, avec son premier numéro), un élément, le gras, l'italique, un lien avec sa seule adresse, qui commence
+ * par « http:// » ou « https:// » (en majuscules ou non, comme la conversion l'accepte) : jamais « javascript: », même écrit
+ * en entités.
  */
-const BALISE_ECRITE = /<(?:p|h2|h3|ul|ol|li|strong|em|\/(?:p|h2|h3|ul|ol|li|strong|em|a)|ol start="[0-9]{1,9}"|a href="[^"<>[\]]*")>/gu;
+const BALISE_ECRITE = /<(?:p|h2|h3|ul|ol|li|strong|em|\/(?:p|h2|h3|ul|ol|li|strong|em|a)|ol start="[0-9]{1,9}"|a href="[hH][tT][tT][pP][sS]?:\/\/[^"<>[\]]*")>/gu;
 /**
  * Un article en HTML tel que la conversion l'écrit (W11) : aucune autre balise, aucun « < », « > », « [ » ou « ] » brut hors
  * de ces balises. Pour le second contrôle du Worker d'applications (commun/ecritures.ts, ecritureSure).

@@ -206,10 +206,29 @@ describe("le HTML écrit par le rédacteur n'est que du texte", () => {
     // Un lien Markdown est lu d'abord comme un lien : son texte est contrôlé comme le reste.
     expect(html("[l'offre](https://exemple.ch/offre)", DEMANDE)).toBe('<p><a href="https://exemple.ch/offre">l&#39;offre</a></p>');
     expect(motif("[Voir](https://exemple.ch/offre)", DEMANDE)).not.toBe("code");
-    expect(html("Voir [1], [2025] et [ seul ou [-x]")).toBe("<p>Voir &#91;1&#93;, &#91;2025&#93; et &#91; seul ou &#91;-x&#93;</p>");
+    expect(html("Voir [1], [2025] et [ seul ou [ ]")).toBe("<p>Voir &#91;1&#93;, &#91;2025&#93; et &#91; seul ou &#91; &#93;</p>");
     expect(html("Une note [1]\n\n- [2] la suite")).toBe("<p>Une note &#91;1&#93;</p>\n<ul>\n<li>&#91;2&#93; la suite</li>\n</ul>");
     // Un texte simple (PandaDoc) n'a pas cette règle : rien n'y lit un code court.
     expect(texteSimple("Contrat [Alpha] [v2]", undefined)).toEqual({ texte: "Contrat [Alpha] [v2]" });
+  });
+
+  it("un nom de code court peut commencer par tout signe hors d'un blanc, d'un crochet, de « < > & / = » et d'un contrôle : seul un entier entre crochets passe", () => {
+    const signes = ['[3d-flip-book id="1"]', "[0abc]", "[$x]", "[-x]", "[.x]", "[@x]", "[#x]", "[!x]", "[~x]", "[^x]", "[_x]", "[😀x]", "[/-x]", "[1a]", "[2025-12]", "[+1]"];
+    // Dans le corps, dans un titre, dans l'extrait (une écriture « article »), seul ou dans une phrase : refusés.
+    for (const t of signes) {
+      expect(motif(t), t).toBe("code");
+      expect(motif(`Voir ${t} ici`), t).toBe("code");
+      expect(motifTitre(`Bilan ${t}`), t).toBe("code");
+    }
+    // Un entier entre crochets, un crochet suivi d'un blanc ou d'un signe exclu : du texte.
+    for (const t of ["[1]", "[2025]", "[ 1]", "[ x]", "[]", "[[1]]", "[<x]", "[>x]", "[&x]", "[=x]", "[/ x]", "[//]"]) {
+      expect(motif(`Voir ${t}`), t).toBeNull();
+      expect(motifTitre(`Voir ${t}`), t).toBeNull();
+    }
+    // Un lien Markdown est lu d'abord : son crochet n'ouvre pas un code court.
+    expect(motif("[Voir](https://exemple.ch/offre) [1]", DEMANDE)).toBeNull();
+    // Le texte simple de PandaDoc garde ses crochets.
+    for (const t of ["Contrat [v2]", "[$x]", '[3d-flip-book id="1"]']) expect(texteSimple(t, undefined), t).toEqual({ texte: t });
   });
 
   it("le second contrôle du Worker : seules les balises que la conversion écrit, aucun crochet brut ; un texte simple sans balise", () => {
@@ -221,6 +240,10 @@ describe("le HTML écrit par le rédacteur n'est que du texte", () => {
       "<p>a > b</p>", "<br>", "<img src=x>", "<!-- x -->", '<a href="x"y">z</a>', "<P>a</P>", "<p >a</p>", '<ol start="-1">',
     ])
       expect(htmlDeLArticle(t), t).toBe(false);
+    // Un lien n'a qu'une adresse http ou https, en majuscules ou non : jamais javascript:, même en entités.
+    for (const href of ["javascript:alert(1)", "javascript&#58;alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "//piege.example", "mailto:x@exemple.ch", " https://exemple.ch"])
+      expect(htmlDeLArticle(`<p><a href="${href}">x</a></p>`), href).toBe(false);
+    for (const href of ["https://exemple.ch/offre", "http://exemple.ch", "HTTPS://exemple.ch/offre?a=1&amp;b=2"]) expect(htmlDeLArticle(`<p><a href="${href}">x</a></p>`), href).toBe(true);
     expect(porteUneBalise("Contrat <b>")).toBe(true);
     expect(porteUneBalise("Contrat &lt;b&gt;")).toBe(true);
     expect(porteUneBalise("Contrat <\u200Bb>")).toBe(true);

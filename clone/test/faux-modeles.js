@@ -2424,11 +2424,10 @@ function fauxWordPress(e, url, methode, entetes, corps) {
     wpArticles.push(a);
     return json(a, 201);
   }
-  // Une page ou un article modifié (W11) : rendu tel que reçu, sans rien garder.
-  const modifie = methode === "POST" && p.match(/^\/wp-json\/wp\/v2\/(posts|pages)\/(\d{1,9})$/);
-  if (modifie) {
+  // Une page créée (W11) : rendue telle que reçue, en brouillon, sans rien garder.
+  if (methode === "POST" && p === "/wp-json/wp/v2/pages") {
     const x = JSON.parse(corps || "{}");
-    return json({ ...articleWp(hote, Number(modifie[2]), x.title ?? "", x.content ?? "", x.status ?? "publish"), type: modifie[1] === "pages" ? "page" : "post" });
+    return json({ ...articleWp(hote, 201, x.title ?? "", x.content ?? "", x.status ?? "draft"), type: "page" }, 201);
   }
   return json({ code: "rest_no_route", message: "No route was found matching the URL and request method.", data: { status: 404 } }, 404);
 }

@@ -6,10 +6,10 @@
 import { contientA } from "../../passerelle/src/classes";
 import { lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { coupeReponseDe } from "../../commun/coupes";
-import { descriptionControlee, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
+import { champsControles, cheminControle, descriptionControlee, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, APPLICATIONS_CLE, applicationCle, cleNormalisee, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
@@ -84,6 +84,9 @@ const duFournisseur = (c: ServeurCatalogue) => !!(c.composio || c.cle);
 export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   const connu = c?.genres?.[o.nom];
   if (o.annotations?.destructiveHint === true) return "engager";
+  // Une action qu'une application à clé déclare au plancher (W11, actionsAuPlancher de commun/applications.ts) : « engager »,
+  // quoi que disent son classement et sa description.
+  if (c?.cle && estCle(c.id) && auPlancherDeclare(c.id.slice(CLE.length), o.nom)) return "engager";
   // Composio (lot C4.6c) : une lecture quand Composio la dit « lecture seule » (choix de Julien du 25.11.2026), et jamais sur
   // cette seule marque (relecture du plan 26, F1, 01.12.2026) : son nom doit aussi dire une lecture, et le plancher ne doit
   // le retenir pour rien d'autre que ce qu'il lit (lectureComposio).
@@ -240,11 +243,16 @@ export function auPlancher(o: { nom: string; description?: string }, lecture: bo
   return PLANCHER.test(nom) || PLANCHER.test(description);
 }
 
-/** Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr). */
+/**
+ * Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr) ;
+ * une action qu'une application à clé déclare au plancher aussi (W11, actionsAuPlancher), quelle que soit sa description.
+ */
 export function auPlancherModele(m: Magasin, modele: string): boolean {
   if (!estTiers(modele)) return true;
   const o = gardeDe(m, modele);
-  return !o || auPlancher(o);
+  if (!o) return true;
+  const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
+  return (estCle(id) && auPlancherDeclare(id.slice(CLE.length), o.nom)) || auPlancher(o);
 }
 
 /**
@@ -1378,8 +1386,8 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
  * garde la valeur convertie, celle qui partira : appeler l'envoie telle quelle, et un outil tiers ne se retouche pas. Un
  * refus fait échouer l'appel, rien ne part. `titulaire` : les textes écrits tels quels par le titulaire, seule source des
  * liens permis ; absent, aucun lien ne passe. Une fois convertie, chaque texte contrôlé est relu tel qu'on le lit
- * (ecritureLue) par le lecteur des bornes, qui voit aussi un domaine sans protocole (« exemple.ch/signer ») : un lien que le
- * titulaire n'a pas écrit tel quel fait refuser (« lien »). Une action d'une application fermée hors de ses listes
+ * (ecritureLue) par le lecteur des bornes, qui voit aussi un domaine sans protocole (« exemple.ch/signer », « evil.com ») et
+ * une adresse e-mail : un lien ou une adresse que le titulaire n'a pas écrits tels quels font refuser (« lien »). Une action d'une application fermée hors de ses listes
  * (actionPermise, W11) est refusée d'abord, sans champ. Tout autre outil : ses arguments, tels quels.
  */
 export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unknown>, titulaire: readonly string[] | undefined): EcritureControlee {
@@ -1389,8 +1397,29 @@ export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unkn
   if (app && !actionPermise(app, a.action, a.lecture)) return { refus: "action", raison: "action hors des listes de l'application", champ: "" };
   const r = ecritureControlee(a.application, a.action, e, titulaire ?? []);
   if ("refus" in r) return r;
-  const lien = textesControles(a.application, a.action, r.args).find((x) => liensNonEcrits(x.texte, titulaire ?? []).length);
+  // Une adresse e-mail n'est lue comme un lien que dans un texte : le destinataire d'un document (une forme d'adresse) est
+  // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus).
+  const lien = textesControles(a.application, a.action, r.args).find(
+    (x) => liensNonEcrits(x.texte, titulaire ?? [], cheminControle(a.application, a.action, x.champ)?.genre !== "forme").length,
+  );
   return lien ? { refus: "lien", raison: "lien que le titulaire n'a pas écrit", champ: lien.champ } : r;
+}
+
+/**
+ * Les adresses des destinataires d'une écriture contrôlée (W11, un champ « destinataires » de commun/ecritures.ts : les
+ * signataires d'un document créé d'un modèle), que le sas lit comme celles d'un e-mail (moteur.ts, destinatairesInconnus).
+ * Un destinataire sans adresse en rend une vide, donc inconnue. undefined pour tout autre outil.
+ */
+export function destinatairesCle(m: Magasin, modele: string, e: Record<string, unknown>): string[] | undefined {
+  const a = actionCle(m, modele);
+  const champs = a ? champsControles(a.application, a.action) : undefined;
+  const avec = champs ? Object.keys(champs).filter((k) => champs[k] === "destinataires") : [];
+  if (!avec.length) return undefined;
+  return avec.flatMap((k) => {
+    const l = e[k];
+    if (!Array.isArray(l)) return [];
+    return l.map((d) => (d && typeof d === "object" && typeof (d as Record<string, unknown>).email === "string" ? ((d as Record<string, unknown>).email as string) : ""));
+  });
 }
 
 /** Une écriture contrôlée déjà convertie, lue comme un texte (commun/ecritures.ts, ecritureLue) ; undefined hors de la table. */

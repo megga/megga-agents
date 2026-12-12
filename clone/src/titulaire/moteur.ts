@@ -16,7 +16,7 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
@@ -878,7 +878,7 @@ export async function executerOutil(
         action: { outil: a.nom, decision: "refuser", raison: "écriture refusée" },
       };
     }
-    // Un champ vide d'une modification est retiré par la conversion (W11) : il ne part pas.
+    // Un champ contrôlé vide qui n'est pas requis est retiré par la conversion (W11) : il ne part pas.
     for (const k of Object.keys(e)) if (!Object.hasOwn(ec.args, k)) delete e[k];
     Object.assign(e, ec.args);
     lue = ecritureLueDuSas(m, a.nom, e);
@@ -1123,11 +1123,11 @@ export async function executerOutil(
 
 /** Ce que le modèle lit d'une écriture contrôlée refusée (W11, commun/html-restreint.ts), par motif. */
 const REFUS_ECRITURE: Readonly<Record<string, string>> = {
-  lien: "has a link the user did not write exactly: remove it, or ask the user for the exact address",
+  lien: "has a link or an email address the user did not write exactly: remove it, or ask the user for the exact address",
   vide: "is empty",
   long: "is too long",
   balise: "has an HTML tag: write plain text",
-  code: "has a word in square brackets, which the website would run as a shortcode: remove the brackets",
+  code: "has text in square brackets, which the website would run as a shortcode: remove the brackets (only a number may stay in brackets)",
   champ: "is not a field this action accepts: leave it out",
   forme: "does not have the form this field accepts",
   action: "is not allowed for this application",
@@ -1166,9 +1166,16 @@ export async function adressesConfirmees(m: Magasin): Promise<Set<string>> {
   return sures;
 }
 
-/** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
+/**
+ * Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait : ceux d'un
+ * e-mail, d'un événement, et les signataires d'un document créé par une application à clé (W11, tiers.ts, destinatairesCle).
+ */
 export async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
-  const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
+  const cibles =
+    outil === "envoyer_mail" ? [String(e.a ?? "")]
+    : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String)
+    : estTiers(outil) ? (destinatairesCle(m, outil, e) ?? [])
+    : [];
   if (!cibles.length) return [];
   // Connus : le titulaire, les personnes qu'il a confirmées et ceux à qui il a écrit.
   const connus = await adressesConfirmees(m);
