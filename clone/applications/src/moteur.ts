@@ -35,11 +35,12 @@ export interface Integration {
 }
 
 /**
- * Le texte rendu au plus long par le Worker (relecture de W8) : deux fois la borne du relais (relais/src/borne.ts, 20 000
- * signes), qui cherche les secrets sur tout ce texte avant de le couper à la sienne et de le dire (`tronque`). Un texte plus
- * long est coupé ici, et le Worker le dit aussi : une coupe n'est jamais tue.
+ * Le texte rendu au plus long par le Worker : un million de signes, bien au-delà de la borne du relais (relais/src/borne.ts,
+ * 20 000 signes), qui cherche les secrets sur tout ce texte, et sur ce qu'il donne à lire s'il est en JSON entier, avant de le
+ * couper à la sienne et de le dire (`tronque`). Un texte plus long est coupé ici, et le Worker le dit aussi : une coupe n'est
+ * jamais tue. La sortie refuse déjà une réponse de plus de 5 Mo (src/sortie.ts, REPONSE_MAX).
  */
-const TEXTE_MAX = 40_000;
+const TEXTE_MAX = 1_000_000;
 /**
  * Le délai d'un appel : une action qui ne répond pas en une minute a pu se faire ; une vérification, 20 secondes. À ce
  * délai, le Worker (src/creer.ts) annule aussi toute requête de l'appel encore en route (src/sortie.ts).

@@ -775,15 +775,18 @@ describe("les ruptures de stock", () => {
     await resultatAuTitulaire(jeton, titulaire, "w8-ruptures-longues@exemple.fr", r.id);
   });
 
-  it("le Worker coupe à deux fois la borne du relais et le dit ; une réponse qui tient part sans drapeau", async () => {
+  it("le Worker rend la réponse entière jusqu'à un million de signes ; au-delà, il la coupe et le dit", async () => {
     await reglerApplis({ rupturesLongues: true });
     const r = await workerB().executer({ application: "woocommerce", action: "list_products", cle: WOO, arguments: { stock_status: "outofstock", per_page: 25 } });
-    expect(r).toMatchObject({ erreur: false, tronque: true });
-    expect(r.texte.length).toBe(40_000);
-    // Une réponse qui tient : sans drapeau.
-    await reglerApplis({ rupturesLongues: false });
-    const court = await workerB().executer({ application: "woocommerce", action: "list_products", cle: WOO, arguments: { stock_status: "outofstock", per_page: 25 } });
-    expect(court.tronque).toBeUndefined();
+    expect(r.erreur).toBe(false);
+    expect(r.tronque).toBeUndefined();
+    expect(r.texte.length).toBeGreaterThan(40_000);
+    expect(JSON.parse(r.texte)).toHaveLength(45);
+    // Au-delà d'un million de signes : coupée à la borne, et dite.
+    await reglerApplis({ rupturesLongues: false, noteClient: "Livraison après 18 h. ".repeat(50_000) });
+    const long = await workerB().executer({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: { search: "client@exemple.ch", per_page: 3 } });
+    expect(long).toMatchObject({ erreur: false, tronque: true });
+    expect(long.texte.length).toBe(1_000_000);
   });
 
   it("aucun produit en rupture : « Ne pas envoyer : » ; rien n'est proposé", async () => {
