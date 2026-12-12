@@ -196,7 +196,6 @@ Versions exactes dans `clone/package.json`, avec des `overrides` pour les dépen
 
 La fenêtre de clé, la page d'accord de WordPress et de WooCommerce et la carte de connexion (26.8) sont faites. Restent :
 
-- Les logos de DeepL et d'Invoice Ninja, absents de `clone/commun/logos.json` et de `console/public/logos/`.
 - L'ouverture d'`APPLICATIONS_CLE` en `essai`, puis en `ouvert` : décision de Julien.
 - Le mot de passe d'application de WordPress revient dans l'adresse de retour : la console l'efface de la barre d'adresse dès la page chargée, mais il reste dans l'historique du navigateur du titulaire.
 - La page d'accord de WooCommerce ne dit pas qui l'a acceptée : un titulaire peut la faire accepter par l'administrateur d'une boutique qui n'est pas la sienne, puis confirmer lui-même sous sa session. Le deux-temps empêche seulement l'activation au rappel et la confirmation par un autre compte. Risque accepté par Julien le 12.12.2026, la page d'accord est gardée.
