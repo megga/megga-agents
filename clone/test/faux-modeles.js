@@ -2176,10 +2176,12 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
 // jeton de 40 caractères hexadécimaux, comme le vrai). `wpSonde` : ce que le site, son hébergeur ou un pare-feu rend à la
 // vérification de la clé (GET /wp-json/wp/v2/users/me), à la place de la réponse de WordPress (voir REPONSES_SONDE_WP).
+// 26.8 : `sansAccord`, un site sans page d'accord (mots de passe d'application coupés, ou une boutique sans WooCommerce) ;
+// `accordAilleurs`, un index de WordPress qui nomme une page d'accord sur un autre hôte.
 const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
-  limite: false, sansRest: false, lienSignature: false, wpSonde: null,
+  limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2329,6 +2331,17 @@ async function editeursB(url, methode, entetes, corps) {
     if (Date.now() >= fin) return json({ message: "pas de chevauchement" }, 504);
   }
   if (applis.redirection && applis.redirection.de === url.host) return new Response(null, { status: 302, headers: { location: applis.redirection.vers } });
+  // La page d'accord de l'éditeur (26.8), lue sans clé : l'index de l'API REST de WordPress (son seul champ
+  // « authentication » quand « _fields » le demande, « [] » sans mots de passe d'application), et la page d'accord de
+  // WooCommerce ouverte sans paramètre (401, comme wp_die, qui nomme le premier paramètre manquant).
+  if (methode === "GET" && e.editeur === "wordpress" && url.pathname === "/wp-json/") {
+    const page = `https://${applis.accordAilleurs ? "ailleurs.exemple-client.ch" : url.host}/wp-admin/authorize-application.php`;
+    return json({ authentication: applis.sansAccord ? [] : { "application-passwords": { endpoints: { authorization: page } } } });
+  }
+  if (methode === "GET" && e.editeur === "woocommerce" && url.pathname === "/wc-auth/v1/authorize") {
+    if (applis.sansAccord) return new Response("<html><body>Not Found</body></html>", { status: 404, headers: { "content-type": "text/html" } });
+    return new Response("<!DOCTYPE html><html><head><title>Access denied</title></head><body><p>Error: Missing parameter app_name.</p></body></html>", { status: 401, headers: { "content-type": "text/html" } });
+  }
   if (e.editeur === "wordpress") return fauxWordPress(e, url, methode, entetes, corps);
   if (e.editeur === "odoo") return methode === "POST" ? fauxOdoo(e, url, corps) : json({ message: "Not found" }, 404);
   const p = url.pathname;

@@ -9,7 +9,7 @@ import { coupeReponseDe } from "../../commun/coupes";
 import { cheminControle, descriptionControlee, destinatairesDe, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
@@ -605,8 +605,21 @@ type OutilVu = { nom: string; description: string; genre: Genre };
 const outilVu = (o: OutilGarde): OutilVu => ({ nom: sansFournisseur(o.nom, 100), description: sansFournisseur(o.description, 400), genre: o.genre });
 type Changements = { empreinte: string; ajoutes: OutilVu[]; retires: string[]; modifies: OutilVu[] };
 
+/**
+ * Un champ de la fenêtre d'une application à clé (26.8) : son nom chez l'intégration, s'il se masque, sa sorte, si les espaces
+ * y sont ôtées, la valeur proposée d'avance. Ni sa forme ni ses valeurs : l'instance en reste seule juge.
+ */
+type ChampVu = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: boolean; defaut?: string };
+const champVu = (x: ChampCle): ChampVu => ({
+  nom: x.nom,
+  secret: x.secret,
+  ...(x.sorte ? { sorte: x.sorte } : {}),
+  ...(x.sansEspaces ? { sansEspaces: true } : {}),
+  ...(x.defaut ? { defaut: x.defaut } : {}),
+});
+
 /** Les serveurs du catalogue, branchés ou non ; jamais une adresse ni un jeton. */
-export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: Changements; champs?: string[] }[] {
+export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: Changements; champs?: ChampVu[]; accord?: true }[] {
   const branches = new Map(m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, attente FROM serveurs").map((l) => [l.id, l]));
   // Le catalogue, puis les applications branchées par Composio quand Composio est ouvert à ce titulaire.
   const applis = [...branches.values()].filter((l) => estComposio(l.id) && permis(m) && !fermee(m, l.id)).map((l): ServeurCatalogue => ({ id: l.id, nom: l.nom, url: l.url, composio: true }));
@@ -627,9 +640,13 @@ export function serveurs(m: Magasin): { id: string; nom: string; etat: string; o
         modifies: apres.filter((o) => avant.has(o.nom) && avant.get(o.nom) !== JSON.stringify(o)).map(outilVu),
       };
     }
-    // Une application à clé : les champs que la fenêtre demande, par leur nom chez l'intégration.
-    const champs = c.cle ? applicationCle(c.id.slice(CLE.length))?.champs.map((x) => x.nom) : undefined;
-    return { id: c.id, nom: sansFournisseur(c.nom, 80), etat: l?.etat ?? "non_branche", outils: l ? nombreDe(m, l.id) : 0, ...(changements ? { changements } : {}), ...(champs ? { champs } : {}) };
+    // Une application à clé : les champs que la fenêtre demande (jamais un champ déduit), et sa page d'accord s'il y en a une.
+    const a = c.cle ? applicationCle(c.id.slice(CLE.length)) : undefined;
+    const champs = a?.champs.filter((x) => !x.deduit).map(champVu);
+    return {
+      id: c.id, nom: sansFournisseur(c.nom, 80), etat: l?.etat ?? "non_branche", outils: l ? nombreDe(m, l.id) : 0,
+      ...(changements ? { changements } : {}), ...(champs ? { champs } : {}), ...(a?.accord ? { accord: true as const } : {}),
+    };
   });
   // Un serveur sorti du catalogue : plus offert au modèle, mais montré, pour que le titulaire le retire. Une application
   // fermée par MEGGA (APPLICATIONS_FERMEES) : suspendue, ses outils gardés tels quels jusqu'à sa réouverture.
@@ -2010,10 +2027,7 @@ async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGa
  * WordPress, collé en six groupes de quatre) sont ôtées avant le contrôle et l'enregistrement (cleNormalisee) ; rien d'autre.
  */
 export async function brancherCle(m: Magasin, application: string, recue: unknown): Promise<{ outils: number }> {
-  if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
-  if (!permisCle(m) || fermee(m, `${CLE}${application}`)) throw new Error("application : fermée");
-  const a = clesOffertes(m).find((x) => x.id === application);
-  if (!a) throw new Error("application inconnue");
+  const a = cleOfferte(m, application);
   const cle = cleNormalisee(a, recue);
   if (!cleValide(a, cle)) throw new Error("clé invalide");
   const c = serveurCle(`${CLE}${a.id}`)!;
@@ -2052,4 +2066,98 @@ export async function brancherCle(m: Magasin, application: string, recue: unknow
     return { outils: nombreDe(m, c.id) };
   }
   return inscrire(m, c, await m.env.RELAIS.outilsApplication({ application: a.id }), connexion);
+}
+
+/** Une application à clé offerte à ce titulaire, ou l'erreur qui dit pourquoi elle ne l'est pas. */
+function cleOfferte(m: Magasin, application: string): ApplicationCle {
+  if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
+  if (!permisCle(m) || fermee(m, `${CLE}${application}`)) throw new Error("application : fermée");
+  const a = clesOffertes(m).find((x) => x.id === application);
+  if (!a) throw new Error("application inconnue");
+  return a;
+}
+
+// ---------- La page d'accord de l'éditeur (26.8, docs/clone-agent/27-applications-a-cle.md) : WordPress et WooCommerce ----------
+
+/** Un essai d'accord en cours, un par application : l'état, l'adresse du site (normalisée), l'échéance. */
+type EssaiAccord = { etat: string; application: string; adresse: string; expire: number };
+const ACCORD_ATTENTE = "accord_attente:";
+const essaisAccord = (m: Magasin) =>
+  m.sql<{ cle: string; valeur: string }>("SELECT cle, valeur FROM reglages WHERE cle LIKE 'accord\\_attente:%' ESCAPE '\\'").map((x) => ({ cle: x.cle, a: JSON.parse(x.valeur) as EssaiAccord }));
+
+/**
+ * Les pages d'accord demandées, en 24 h glissantes : chacune fait lire le site du titulaire par nos Workers (son index de
+ * l'API REST, ou la page d'accord de WooCommerce). Un plafond à part, pour qu'il ne puisse pas les faire frapper en boucle.
+ */
+const ACCORDS = "accords_le";
+const ACCORDS_MAX = 30;
+const ACCORD_MS = 10 * 60_000;
+
+/** L'adresse d'un site telle que le titulaire l'écrit : « https:// » ajouté quand elle n'a pas de schéma, puis adresseSure. */
+export function adresseDuSite(v: string): string | null {
+  const t = v.trim();
+  return adresseSure(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(t) ? t : `https://${t}`);
+}
+
+/**
+ * La page d'accord de l'éditeur pour cette application et ce site : son adresse et un état à usage unique, valable 10
+ * minutes, gardé ici avec l'application et l'adresse normalisée. Un nouvel essai remplace celui d'avant pour la même
+ * application. Le relais lit le site (par le Worker d'applications de la famille, son filtre de sortie) et dit si la page
+ * existe ; sans elle, « accord indisponible » : la fenêtre passe aux champs.
+ */
+export async function accordApplication(m: Magasin, application: string, recue: string): Promise<{ url: string; etat: string }> {
+  const a = cleOfferte(m, application);
+  if (!a.accord) throw new Error("application inconnue");
+  const adresse = adresseDuSite(recue);
+  if (adresse === null) throw new Error("adresse refusée");
+  const l = ligne(m, `${CLE}${a.id}`);
+  if (l && l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
+  const maintenant = Date.now();
+  const accords = dernieres24h(m, ACCORDS, maintenant);
+  if (accords.length >= ACCORDS_MAX || dernieres24h(m, CLES_REFUSEES, maintenant).length >= CLES_REFUSEES_MAX || dernieres24h(m, CLES_INJOIGNABLES, maintenant).length >= CLES_INJOIGNABLES_MAX)
+    throw new Error("trop d'essais : réessayez demain");
+  m.poser(ACCORDS, JSON.stringify([...accords, maintenant]));
+  for (const { cle, a: x } of essaisAccord(m)) if (x.application === a.id || x.expire < maintenant) m.sql("DELETE FROM reglages WHERE cle = ?", cle);
+  const etat = auHasard(32);
+  const { url } = await m.env.RELAIS.accordApplication({ application: a.id, adresse, etat });
+  m.poser(`${ACCORD_ATTENTE}${a.id}`, JSON.stringify({ etat, application: a.id, adresse, expire: maintenant + ACCORD_MS } satisfies EssaiAccord));
+  // L'état aussi, pour la console : le rappel de WooCommerce lui arrive sans la session du titulaire, elle le retrouve par lui.
+  return { url, etat };
+}
+
+/** Ce que la console rapporte de la page d'accord : ce que l'éditeur a rendu, tel quel, ou le refus du titulaire. */
+export type RetourAccord = { etat: string; refus?: boolean; site_url?: string; user_login?: string; password?: string; consumer_key?: string; consumer_secret?: string };
+
+/** La clé rendue par l'éditeur, dans les champs de l'application ; l'adresse toujours celle de l'état. */
+const CLE_RENDUE: Record<string, (adresse: string, d: RetourAccord) => Record<string, unknown>> = {
+  wordpress: (adresse, d) => ({ website_url: adresse, username: d.user_login, password: d.password }),
+  woocommerce: (adresse, d) => ({ baseUrl: adresse, consumerKey: d.consumer_key, consumerSecret: d.consumer_secret }),
+};
+
+/**
+ * Le retour de la page d'accord : l'état consommé (usage unique, même quand la suite échoue ; échu, il est inconnu), puis la
+ * clé rendue branchée par le même chemin qu'une clé collée (brancherCle : contrôle, vérification chez l'éditeur, plafonds,
+ * chiffrement). L'adresse vient de l'état, jamais du retour : le site que WordPress dit (site_url) doit avoir la même origine.
+ */
+export async function retourAccord(m: Magasin, d: RetourAccord): Promise<{ outils: number } | { refus: true }> {
+  const trouve = essaisAccord(m).find((x) => egales(x.a.etat, d.etat));
+  if (!trouve) throw new Error("état inconnu");
+  m.sql("DELETE FROM reglages WHERE cle = ?", trouve.cle);
+  const e = trouve.a;
+  if (e.expire < Date.now()) throw new Error("état inconnu");
+  if (d.refus) return { refus: true };
+  const rendue = CLE_RENDUE[e.application];
+  if (!rendue) throw new Error("application inconnue");
+  if (e.application === "wordpress" && origine(d.site_url) !== new URL(e.adresse).origin) throw new Error("adresse refusée");
+  return brancherCle(m, e.application, rendue(e.adresse, d));
+}
+
+/** L'origine d'une adresse (schéma, hôte, port), ou null. */
+function origine(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  try {
+    return new URL(v).origin;
+  } catch {
+    return null;
+  }
 }

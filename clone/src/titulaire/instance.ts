@@ -1876,6 +1876,24 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** La page d'accord de l'éditeur (26.8, WordPress et WooCommerce) pour le site du titulaire : son adresse et l'état. */
+  async accordApplication(application: string, adresse: string): Promise<{ url: string; etat: string }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.accordApplication(this.m, application, adresse);
+    });
+  }
+
+  /** Le retour de la page d'accord : l'application branchée par sa clé rendue, ou le refus du titulaire. */
+  async retourAccord(d: tiers.RetourAccord): Promise<{ outils: number } | { refus: true }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      const r = await tiers.retourAccord(this.m, d);
+      if ("outils" in r) await reprise.apresConnexion(this.m);
+      return r;
+    });
+  }
+
   /** Le retour de Composio : l'application branchée. */
   async retourApplication(etat: string, compte: string, statut: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {

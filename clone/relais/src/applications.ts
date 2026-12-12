@@ -2,7 +2,7 @@
 // au Worker d'applications de sa famille, pour un seul appel. Il ne la garde pas et ne l'écrit dans aucun journal : son
 // journal ne dit que l'application, le genre d'appel et l'issue.
 
-import { applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { adresseSure, applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { reponseBornee } from "./borne";
@@ -11,6 +11,12 @@ export interface EnvApplications {
   /** Un Worker d'applications par famille (applications/<famille>.jsonc). Sans lui, ses applications sont fermées. */
   APPLICATIONS_A?: ApplicationsRpc;
   APPLICATIONS_B?: ApplicationsRpc;
+  /**
+   * La page de la console où l'éditeur ramène le titulaire après sa page d'accord (26.8), et la route de la console où
+   * WooCommerce envoie la clé, de serveur à serveur. Sans elles, la page d'accord est fermée.
+   */
+  ACCORD_RETOUR?: string;
+  ACCORD_RAPPEL?: string;
 }
 
 const NOM_ACTION = /^[A-Za-z0-9_-]{1,100}$/;
@@ -72,4 +78,49 @@ export async function appelerApplication(env: EnvApplications, d: { application:
     if (connu(m)) throw new Error(m);
     throw new Error("application : échec de l'appel");
   }
+}
+
+/** L'identifiant de MEGGA auprès de WordPress (app_id, un UUID fixe) : WordPress le garde avec le mot de passe qu'il crée. */
+export const APP_ID_WORDPRESS = "53151d52-6ae4-4f52-a75d-ee62382bfe51";
+/** L'état d'un essai d'accord, tel que l'instance le tire (auHasard). */
+const ETAT = /^[A-Za-z0-9_-]{32,128}$/;
+
+/**
+ * L'adresse de la page d'accord de l'éditeur (26.8) : la page lue sur le site par le Worker d'applications, puis ses
+ * paramètres, avec l'état et les adresses de la console. WordPress ramène le titulaire à ACCORD_RETOUR, avec le mot de passe
+ * créé ou, avant WordPress 7.3, « success=false » au refus. WooCommerce envoie la clé à ACCORD_RAPPEL, puis ramène le
+ * titulaire à ACCORD_RETOUR avec « success=1 » ou « success=0 » ; l'état y est aussi le user_id que WooCommerce rend.
+ */
+export async function accordApplication(env: EnvApplications, d: { application: string; adresse: string; etat: string }): Promise<{ url: string }> {
+  const { a, w } = workerDe(env, d.application);
+  if (!a.accord || adresseSure(d.adresse) !== d.adresse || !ETAT.test(d.etat)) throw new Error("demande invalide");
+  if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw new Error("application : fermée");
+  let point: string | null;
+  try {
+    point = (await w.accord({ application: d.application, adresse: d.adresse })).point;
+  } catch (x) {
+    const m = (x as Error).message;
+    noter(d.application, "accord", m === "application : injoignable" ? "injoignable" : "echec");
+    if (connu(m)) throw new Error(m);
+    throw new Error("application : échec de la vérification");
+  }
+  // Deuxième contrôle : la page sur l'hôte du site, en https.
+  let u: URL | null = null;
+  try {
+    if (point) u = new URL(point);
+  } catch {
+    u = null;
+  }
+  if (!u || u.protocol !== "https:" || u.hostname !== new URL(d.adresse).hostname) {
+    noter(d.application, "accord", "absent");
+    throw new Error("accord indisponible");
+  }
+  noter(d.application, "accord", "offert");
+  const retour = `${env.ACCORD_RETOUR}?${new URLSearchParams({ etat: d.etat })}`;
+  u.search = String(
+    a.id === "wordpress"
+      ? new URLSearchParams({ app_name: "MEGGA", app_id: APP_ID_WORDPRESS, success_url: retour, reject_url: `${retour}&success=false` })
+      : new URLSearchParams({ app_name: "MEGGA", scope: "read_write", user_id: d.etat, return_url: retour, callback_url: `${env.ACCORD_RAPPEL}?${new URLSearchParams({ etat: d.etat })}` }),
+  );
+  return { url: u.toString() };
 }

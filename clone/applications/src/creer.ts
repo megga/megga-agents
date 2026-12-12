@@ -2,11 +2,12 @@
 // seul, par RPC. Il ne garde rien entre deux appels.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { adresseSure, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { LICENCES } from "./licences";
 import { DELAI_ACTION, DELAI_VERIFICATION, executer, outils, verifier, type Integration } from "./moteur";
 import { sortieFiltree, type Appel } from "./sortie";
+import { PAGES_ACCORD } from "./sondes";
 
 /**
  * Rien d'une intégration n'est écrit au journal : leur client HTTP y met l'erreur de l'éditeur, qui peut reprendre un bout de
@@ -114,6 +115,26 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
       const { a, i, hotes } = await cle(d.application, d.cle);
       if (!d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments) || JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
       return dansUnAppel(hotes, delais.action, (v) => executer(i, a, d.action, d.cle, d.arguments, v));
+    }
+    async accord(d: { application: string; adresse: string }) {
+      // Une application de la famille qui a sa page d'accord (26.8) ; l'adresse déjà sûre, telle qu'adresseSure la rend.
+      const a = applicationCle(d.application);
+      const page = a && a.famille === famille && a.accord && Object.hasOwn(PAGES_ACCORD, a.id) ? PAGES_ACCORD[a.id] : undefined;
+      if (!page) throw new Error("application inconnue");
+      const adresse = adresseSure(d.adresse);
+      if (adresse === null || adresse !== d.adresse) throw new Error("adresse refusée");
+      // Le seul hôte du site, sans suivre de redirection. Une panne (pas de réponse, une erreur de serveur) n'est pas une page
+      // absente : « injoignable ».
+      return dansUnAppel(new Set([new URL(adresse).hostname]), delais.verification, async (v) => {
+        let point: string | null;
+        try {
+          point = await page(adresse);
+        } catch {
+          throw new Error("application : injoignable");
+        }
+        if (v.panne) throw new Error("application : injoignable");
+        return { point };
+      });
     }
     async licences() {
       return LICENCES;

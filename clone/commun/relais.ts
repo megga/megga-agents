@@ -213,6 +213,11 @@ export interface RelaisRpc {
   outilsApplication(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
   /** La clé du titulaire est-elle acceptée par l'application ? Vrai ou faux, rien d'autre. */
   verifierCle(d: { application: string; cle: Cle }): Promise<boolean>;
+  /**
+   * L'adresse de la page d'accord de l'éditeur (26.8, WordPress et WooCommerce) pour ce site, avec l'état de l'instance et
+   * les adresses de retour de la console ; « accord indisponible » si le site ne l'offre pas.
+   */
+  accordApplication(d: { application: string; adresse: string; etat: string }): Promise<{ url: string }>;
   /** Faire une action d'une application à clé, avec la clé du titulaire, pour ce seul appel. */
   appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */

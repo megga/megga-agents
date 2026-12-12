@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { OutilVu, ServeurOutils } from "@/lib/clone-outils";
+import { type AvisCle, applicationDe } from "@/lib/clone-cle";
+import { logoAdmis, type OutilVu, type ServeurOutils } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
+import { Tuile } from "../connexion";
+import { avisRetour, FenetreCle } from "../fenetre-cle";
 import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, PLEIN_BLEU, poster } from "../gestes";
 
 // Les outils tiers dans Mes comptes (lots C4.6a et C4.6b du clone) : les serveurs du catalogue de MEGGA, à brancher en se
@@ -29,6 +32,9 @@ const ACTIONS: Record<Geste["g"], (nom: string) => string> = {
  * Rebrancher, Accepter).
  */
 function etat(s: ServeurOutils): string | null {
+  // Une application à clé (sous-lot 26.8) : « Connectée », jamais rien de sa clé ; après un refus de la clé, « Accès expiré ».
+  if (s.champs && s.etat === "actif" && !s.changements) return TC.connectee;
+  if (s.champs && s.etat === "a_rebrancher") return TC.accesExpire;
   if (s.etat === "actif") return TC.nOutils(s.outils);
   if (s.etat === "pause" && !s.changements) return TC.outilAChange;
   if (s.etat === "hors_catalogue") return TC.horsCatalogue;
@@ -70,8 +76,27 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
     const l = await lireJson<ServeurOutils[]>("/api/clone/outils/liste");
     if (l) setListe(l);
   };
+  // Une application à clé : sa fenêtre (sous-lot 26.8), la même que dans la conversation, qui vaut confirmation. Elle garde son
+  // serveur le temps de se fermer ; au retour d'une page d'accord, elle se rouvre avec son avis.
+  const [cle, setCle] = useState<{ s: ServeurOutils; avis: AvisCle | null } | null>(null);
+  const [cleOuverte, setCleOuverte] = useState(false);
+  useEffect(() => {
+    const a = avisRetour(null, retour === "branche" ? null : retour);
+    const s = a && initial.find((x) => x.id === a.service && x.champs);
+    if (!a || !s) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois monté : au rendu du serveur, aucun stockage
+    setNote(null);
+    setCle({ s, avis: a.avis });
+    setCleOuverte(true);
+  }, [initial, retour]);
   const ouvrir = (g: Geste) => {
     setNote(null);
+    // Connecter ou reconnecter une application à clé : sa fenêtre, pas la confirmation.
+    if (g.s.champs && (g.g === "brancher" || g.g === "rebrancher")) {
+      setCle({ s: g.s, avis: null });
+      setCleOuverte(true);
+      return;
+    }
     setDernier(g);
     setGeste(g);
   };
@@ -138,6 +163,19 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
         <p role="status" className="text-[14px] text-muted-ink">
           {note}
         </p>
+      )}
+      {cle && (
+        <FenetreCle
+          ouvert={cleOuverte}
+          fermer={() => setCleOuverte(false)}
+          service={cle.s.id}
+          nom={cle.s.nom}
+          tuile={<Tuile carte={{ service: cle.s.id, nom: cle.s.nom, ...(logoAdmis(`/logos/${applicationDe(cle.s.id)}.svg`) ? { logo: `/logos/${applicationDe(cle.s.id)}.svg` } : {}) }} grande />}
+          serveur={cle.s}
+          depuis="reglages"
+          avisInitial={cle.avis}
+          apres={relire}
+        />
       )}
       <Confirmer
         question={dernier ? QUESTIONS[dernier.g](dernier.s.nom) : ""}
