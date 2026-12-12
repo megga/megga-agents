@@ -70,6 +70,7 @@ import {
   type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
+import { cheminControle, texteControle } from "../../commun/ecritures";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
 import { jourDe } from "./banque";
@@ -81,6 +82,7 @@ import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, ex
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, OUTILS_CLONE } from "./outils";
+import { liens, liensNonEcrits } from "./bornes";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
 import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, resultatTiers, texteDuResultat, utilisable } from "./tiers";
@@ -194,7 +196,7 @@ export interface Droits {
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
 /** `raison` (W6) : le texte de la rédaction qui a fini le workflow par un arrêt déclaré (ARRETS_REDACTION). */
-export type Lancement = { id: string; etat: Issue; raison?: string } | { refus: "inconnu" | "entree" | "identifiant" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
+export type Lancement = { id: string; etat: Issue; raison?: string } | { refus: "inconnu" | "entree" | "identifiant" | "ecriture" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
 
 /** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
@@ -283,6 +285,15 @@ export async function lancer(
   if (!identifiantsValides(g, e, exacts, paires)) {
     m.compter("workflows_refus_identifiant");
     return { refus: "identifiant" };
+  }
+  // Un texte de l'entrée repris tel quel vers un texte contrôlé (W11) : converti ici comme le sas le convertira, avec les
+  // mêmes textes du titulaire (ses champs écrits exactement, comme pour le pont, simple), avant toute rédaction payée ; un
+  // refus arrête le lancement, rien ne s'écrit.
+  // Un compte ou un dépôt GitHub (champsGithub) n'en est jamais un.
+  const github = champsGithub(g);
+  if (!ecrituresValides(g, e, exacts.flatMap((k) => (typeof e[k] === "string" && !github.has(k) ? [e[k] as string] : [])))) {
+    m.compter("workflows_refus_ecriture");
+    return { refus: "ecriture" };
   }
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
@@ -396,6 +407,44 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
 }
 
 /**
+ * Les textes de l'entrée qui remplissent directement un texte contrôlé d'une application à clé (W11, commun/ecritures.ts),
+ * contrôlés au lancement : chaque champ repris tel quel (« initData ») par la correspondance qui précède un geste, seul ou
+ * dans une branche ou une boucle, vers un chemin qu'une écriture contrôlée convertit (un titre, un nom de document). La
+ * même conversion que le sas (texteControle), puis le même lecteur des liens sur ce qu'on lira (liensNonEcrits), avec les
+ * mêmes textes du titulaire (`titulaire`). Comme pour les identifiants, l'application est celle que la correspondance fixe,
+ * sinon toutes celles du geste, et le champ n'est refusé que si aucune ne l'accepte. Un texte rédigé, tiré d'une constante
+ * ou d'une étape, n'est contrôlé qu'au sas.
+ */
+function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: readonly string[]): boolean {
+  const accepte = (application: string, c: Geste["applications"][string], de: string, v: unknown): boolean => {
+    const r = texteControle(application, c.outil, c.champs[de], v, titulaire);
+    if (r === undefined) return true;
+    if ("refus" in r) return false;
+    return typeof r.lu !== "string" || !liensNonEcrits(r.lu, titulaire, cheminControle(application, c.outil, c.champs[de])?.genre !== "forme").length;
+  };
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const p = suite[i - 1];
+      if (!p || p.type !== "mapping") continue;
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
+        if (!geste) continue;
+        const cfg = correspondance(p);
+        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        const applications = Object.entries(geste.applications).filter(([a]) => choisie === undefined || a === choisie);
+        for (const [de, src] of Object.entries(cfg)) {
+          if (!("initData" in src) || !Object.hasOwn(e, src.path) || e[src.path] === undefined) continue;
+          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de));
+          if (visees.length && !visees.some(([a, c]) => accepte(a, c, de, e[src.path]))) return false;
+        }
+      }
+    }
+  return true;
+}
+
+/**
  * La paire d'une application GitHub (W9, correction de Julien du 11.12.2026) : les champs du geste qui vont à son compte
  * (« proprietaires_github ») et à son dépôt (« depots_github ») ; null si elle n'en a aucun. Un seul des deux, ou plus d'un
  * chemin pour l'un : le champ manque, et la paire ne tient jamais au pont.
@@ -412,7 +461,38 @@ function paireGithub(c: Geste["applications"][string]): { compte?: string; depot
  * (tapeExact). Seules elles font partir un compte et un dépôt GitHub (lancer, pont).
  */
 function pairesTapees(entree: Record<string, unknown>, exacts: readonly string[], demande: string): string[] {
-  return pairesDe(entree, exacts).filter((p) => tapeExact(p, demande));
+  return pairesDe(entree, exacts).filter((p) => tapeExact(p, demande, true));
+}
+
+/**
+ * Les champs de l'entrée repris tels quels (« initData ») par la correspondance qui précède un geste, seul, dans une branche
+ * ou dans une boucle, vers le compte ou le dépôt d'une application GitHub (W9, paireGithub) : l'application que la
+ * correspondance fixe, sinon toutes celles du geste. Écrits exactement selon la règle de W9 (tapeExact, `github`), ils ne
+ * sont jamais un texte du titulaire pour une écriture contrôlée (W11, lancer, simple).
+ */
+function champsGithub(g: Graphe): Set<string> {
+  const l = new Set<string>();
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const p = suite[i - 1];
+      if (!p || p.type !== "mapping") continue;
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
+        if (!geste) continue;
+        const cfg = correspondance(p);
+        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        for (const [a, c] of Object.entries(geste.applications)) {
+          if ((choisie !== undefined && a !== choisie) || !paireGithub(c)) continue;
+          for (const [de, src] of Object.entries(cfg)) {
+            if (!("initData" in src) || !Object.hasOwn(c.champs, de)) continue;
+            if (c.proprietaires_github?.includes(c.champs[de]) || c.depots_github?.includes(c.champs[de])) l.add(src.path);
+          }
+        }
+      }
+    }
+  return l;
 }
 
 /** Les paires « a/b » de deux champs différents de l'entrée écrits exactement (`exacts`), chacun une chaîne, sans doublon. */
@@ -1179,10 +1259,16 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   // Le lien d'une propriété Search Console (W7, pont) : donné par le titulaire pour ce seul appel, une lecture sûre d'un
   // workflow qu'il a lancé lui-même (ni une routine, ni un agent), avant toute lecture.
   const liensDonnes = appel.liensDonnes && lectureSure && !etat.lu ? appel.liensDonnes : undefined;
+  // Les champs de l'entrée que le titulaire a écrits exactement (Etat.exacts, comme le commentaire de W9) : seule source des
+  // liens d'une écriture contrôlée (W11, tiers.ts, ecritureDuSas), sauf un compte ou un dépôt GitHub (champsGithub). Le pont ne
+  // convertit rien ; une entrée effacée n'en donne aucun.
+  const graphe = etat.parLeTitulaire && !etat.entreeEffacee ? workflowDe(etat.workflow) : undefined;
+  const github = graphe ? champsGithub(graphe) : new Set<string>();
+  const exacts = graphe ? (etat.exacts ?? []).filter((k) => !github.has(k)).map((k) => etat.entree[k]).filter((v): v is string => typeof v === "string") : [];
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts,
   );
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
@@ -2023,6 +2109,8 @@ const REFUS: Record<string, string> = {
   inconnu: "unknown workflow",
   entree: "the input does not match the workflow's fields",
   identifiant: "an identifier in the input has the wrong form or is not exactly what the user wrote: ask the user for the exact identifier",
+  ecriture:
+    "a text in the input goes to the application as is and would be refused there (a link or an email address the user did not write exactly, an HTML tag, text in square brackets, a line break in a one-line field, or an empty required field): ask the user to correct it",
   adresse_titulaire: "the user's account has no email address",
   credits: "not enough credits",
   borne: "too many workflows running",
@@ -2096,11 +2184,24 @@ export function tapeTelQuel(v: unknown, p: unknown, demande: string): boolean {
  * Une valeur de l'entrée écrite exactement dans la demande (W6, pour un identifiant à forme fermée) : une chaîne non vide,
  * présente telle quelle, casse comprise, sans aucune normalisation, entre deux bords qui ne sont ni une lettre, ni un chiffre,
  * ni « _ », ni « - » (jamais un morceau d'un mot plus long), ni un point collé à un autre mot (W9). Un UUID tapé sans tirets et
- * rendu avec par le modèle n'y est pas.
+ * rendu avec par le modèle n'y est pas. Ni une valeur dont le bord droit coupe une adresse (W11) : « Voir
+ * https://exemple.ch/offre » n'est pas écrit exactement dans « Voir https://exemple.ch/offre/detail », ni dans
+ * « …/offre?ref=1 ». Ni une adresse e-mail ou un lien collés à gauche à un signe d'adresse (W11) : « client@exemple.ch »
+ * n'est pas écrit exactement dans « jean+client@exemple.ch », ni « https://exemple.ch/offre » dans
+ * « https://suivi.example/r?to=https://exemple.ch/offre ». Pour un identifiant, le bord gauche reste libre : un identifiant pris
+ * dans un lien collé y est écrit exactement. `github` : un compte, un dépôt GitHub ou leur paire (W9), sans ces deux contrôles
+ * de W11 : « megga.github.io » est écrit exactement dans « megga-labs/megga.github.io », comme « megga-labs ».
  */
-export function tapeExact(v: unknown, demande: string): boolean {
+export function tapeExact(v: unknown, demande: string, github = false): boolean {
   if (typeof v !== "string" || !v) return false;
   const mot = /[\p{L}\p{N}_-]/u;
+  // Une valeur qui commence par une adresse e-mail ou par un lien que lit le lecteur commun des bornes (bornes.ts, liens) :
+  // sa gauche est un blanc, une ponctuation de phrase ou le début de la demande, jamais un signe qui peut être dans une
+  // adresse (une lettre, un chiffre, « . _ ~ / : % + = ? & # @ ! $ * - »). Un domaine seul de deux niveaux garde son bord
+  // gauche libre, comme un identifiant : un dépôt GitHub peut s'appeler « site.web ».
+  const premier = v.split(/\s/u)[0];
+  const lien = liens(premier, true).length > 0 || (premier.includes("@") && liensNonEcrits(premier, []).length > 0);
+  const signeAdresse = /[\p{L}\p{N}._~/:%+=?&#@!$*-]/u;
   // Une propriété Search Console (W7) : elle compte comme un lien donné par le titulaire (moteur.ts, liensDonnes). Elle doit
   // être l'adresse entière qu'il a écrite, jamais son début (« https://exemple.ch/fr » dans « https://exemple.ch/fr/blog/ ») ni
   // un domaine plus court (« sc-domain:shop.exemple » dans « sc-domain:shop.exemple.ch ») : aucun signe d'adresse de chaque
@@ -2122,9 +2223,22 @@ export function tapeExact(v: unknown, demande: string): boolean {
       const finDePhrase = (apres === "." || apres === ",") && /^(?:\s|$)/u.test(demande.slice(i + v.length + 1, i + v.length + 2));
       if (adresse.test(avant) || (adresse.test(apres) && !finDePhrase)) continue;
     }
+    if (!github && lien && signeAdresse.test(avant)) continue;
+    if (!github && apres && !/\s/u.test(apres) && coupeUneAdresse(v, demande.slice(i + v.length))) continue;
     return true;
   }
   return false;
+}
+
+/**
+ * Une valeur dont le dernier mot, prolongé de la suite de la demande jusqu'au prochain blanc, y donne un lien qu'il ne donne
+ * pas seul (le lecteur des bornes, domaines sans protocole compris) : son bord droit coupe une adresse (W11).
+ */
+function coupeUneAdresse(v: string, suite: string): boolean {
+  const mot = v.slice(v.search(/\S*$/u));
+  const prolonge = mot + suite.slice(0, suite.search(/\s|$/u));
+  const seuls = new Set(liens(mot, true));
+  return liens(prolonge, true).some((x) => !seuls.has(x));
 }
 
 /**
@@ -2150,7 +2264,9 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
   const liste = graphes
     .map((g) => {
       const requis = g.inputSchema.required ?? [];
-      const champs = Object.entries(g.inputSchema.properties).map(([k, p]) => `${k} (${decrireType(p)}${requis.includes(k) ? ", required" : ""})`);
+      const champs = Object.entries(g.inputSchema.properties).map(
+        ([k, p]) => `${k} (${decrireType(p)}${requis.includes(k) ? ", required" : ""}${"description" in p && p.description ? `; ${p.description}` : ""})`,
+      );
       return `${g.id}: ${g.description ?? ""} Input fields: ${champs.join(", ")}.`;
     })
     .join(" ");
@@ -2219,8 +2335,10 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
             (k) => tapeTelQuel(valide[k], g.inputSchema.properties[k], demande) && !horsDemande({ [k]: valide[k] }, g.inputSchema as unknown as Record<string, unknown>, demande),
           )
         : [];
-      // Parmi eux, ceux que la demande porte exactement (W6) : seuls eux remplissent un identifiant à forme fermée.
-      const exacts = tapes.filter((k) => tapeExact(valide[k], demande));
+      // Parmi eux, ceux que la demande porte exactement (W6) : seuls eux remplissent un identifiant à forme fermée. Un compte
+      // ou un dépôt GitHub, selon la règle de W9 (champsGithub).
+      const github = champsGithub(g);
+      const exacts = tapes.filter((k) => tapeExact(valide[k], demande, github.has(k)));
       // Et les paires « compte/dépôt » qu'elle porte telles quelles (W9) : seules elles font partir un compte et un dépôt GitHub.
       const paires = pairesTapees(valide, exacts, demande);
       const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, exacts, paires, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });

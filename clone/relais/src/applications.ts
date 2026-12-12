@@ -4,6 +4,7 @@
 
 import { applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { reponseBornee } from "./borne";
 
 export interface EnvApplications {
@@ -56,7 +57,7 @@ export async function verifierCle(env: EnvApplications, d: { application: string
 export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
   const { a, w } = workerDe(env, d.application);
   if (!NOM_ACTION.test(d.action) || !cleValide(a, d.cle) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
-  if (JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
+  if (JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
   try {
     const r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
     noter(d.application, "executer", r.erreur ? "erreur" : "ok");

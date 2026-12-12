@@ -47,6 +47,7 @@
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
+import { champsControles } from "./ecritures";
 import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
@@ -195,9 +196,12 @@ export type EtapeCorps = Correspondance | EtapeOutil | EtapeAgent | EtapeCalcul;
 /** Une boucle (W4) : un niveau, sur une liste de l'entrée ou d'une extraction, `max` éléments au plus. */
 export type Boucle = { type: "foreach"; id: string; max: number; items: { initData: true; path: string } | { step: string; path: string }; steps: EtapeCorps[] };
 export type Entree = Correspondance | EtapeOutil | EtapeAgent | Condition | EtapeCalcul | Boucle;
-/** Un champ de l'entrée : un scalaire, une liste de numéros (des pièces jointes), ou une liste d'objets plats (W4). */
+/**
+ * Un champ de l'entrée : un scalaire, une liste de numéros (des pièces jointes), ou une liste d'objets plats (W4). Un scalaire
+ * peut porter une description (W11), en anglais, écrite par MEGGA pour le modèle qui le remplit.
+ */
 export type ChampEntree =
-  | { type: string; format?: "email" }
+  | { type: string; format?: "email"; description?: string }
   | { type: "array"; maxItems: number; items: { type: "integer" } }
   | { type: "array"; maxItems: number; items: SchemaElement };
 
@@ -368,9 +372,13 @@ export function verifier(g: unknown): Graphe {
   const props = ent.properties as Record<string, Record<string, unknown>>;
   for (const k of champs) {
     const p = props[k];
-    // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée.
+    // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée. Une description (W11) :
+    // un texte de MEGGA, 300 signes au plus, que le lanceur montre au modèle.
     const ok =
-      (clesExactes(p, ["type"], ["format"]) && TYPES_ENTREE.has(String(p.type)) && (p.format === undefined || (p.format === "email" && p.type === "string"))) ||
+      (clesExactes(p, ["type"], ["format", "description"]) &&
+        TYPES_ENTREE.has(String(p.type)) &&
+        (p.format === undefined || (p.format === "email" && p.type === "string")) &&
+        (p.description === undefined || (typeof p.description === "string" && p.description.trim() !== "" && p.description.length <= 300))) ||
       (p.type === "array" && clesExactes(p, ["type", "maxItems", "items"]) && Number.isInteger(p.maxItems) && (p.maxItems as number) >= 1 && (p.maxItems as number) <= BOUCLE_MAX && objet(p.items) && clesExactes(p.items, ["type"]) && p.items.type === "integer") ||
       listeSure(p);
     if (!ok) refus(`${id} : entrée « ${k} » invalide`);
@@ -707,10 +715,26 @@ export function adressesControlees(g: Graphe): string[] {
 /**
  * Le workflow ne part que lancé par le titulaire lui-même : il le déclare (metadata.parLeTitulaire, W6), il en a besoin pour
  * aller au bout (besoinDuTitulaire), ou il appelle un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
- * lancement sans le titulaire est refusé avant tout tour.
+ * lancement sans le titulaire est refusé avant tout tour. Depuis W11 : il écrit un texte libre dans une écriture contrôlée
+ * (ecritUnTexteControle).
  */
 export function reserveAuTitulaire(g: Graphe): boolean {
-  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g) || ecritUnTexteControle(g);
+}
+
+/**
+ * Le workflow écrit-il un texte libre dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
+ * titulaire l'a écrit tel quel dans l'entrée (Etat.exacts) : lancé sans lui, un texte rédigé qui en porte un fait échouer le
+ * workflow après sa rédaction, comme ce que besoinDuTitulaire compte. Il lui est donc réservé.
+ */
+export function ecritUnTexteControle(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => {
+    const geste = e.type === "tool" ? gesteDe(e.toolId)?.geste : undefined;
+    return !!geste && Object.entries(geste.applications).some(([app, c]) => {
+      const champs = champsControles(app, c.outil);
+      return !!champs && (c.libres ?? []).some((l) => Object.hasOwn(champs, l));
+    });
+  });
 }
 
 /**

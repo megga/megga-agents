@@ -28,6 +28,8 @@
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
+import { applicationCle } from "./applications";
+import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
 
 export const VERSION_GESTES = 1;
@@ -53,17 +55,21 @@ export const TEXTE_LIBRE_OUTIL: readonly string[] = [
 /**
  * Les champs de texte libre qui ne valent que pour une application (W6) : le titre et le corps d'une tâche Linear, le titre et
  * le corps d'une page Notion, le texte des preuves d'un litige Stripe. W8 (choix de Julien du 11.12.2026) : l'objet, le texte
- * d'aperçu et le titre interne d'un brouillon de campagne Mailchimp, écrits par la rédaction. Déclarés « libres » pour une
- * autre application : refusés.
+ * d'aperçu et le titre interne d'un brouillon de campagne Mailchimp, écrits par la rédaction. W11 (choix de Julien du
+ * 12.12.2026) : le titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc, chacun converti ou
+ * contrôlé avant de partir (commun/ecritures.ts) ; un lien n'y passe que s'il est écrit tel quel par le titulaire. Déclarés
+ * « libres » pour une autre application : refusés.
  */
 export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly string[]>> = {
-  title: ["linear", "notion"],
+  title: ["linear", "notion", "wordpress"],
   description: ["linear"],
   markdown: ["notion"],
   uncategorized_text: ["stripe"],
   settings__subject__line: ["mailchimp"],
   settings__preview__text: ["mailchimp"],
   settings__title: ["mailchimp"],
+  message: ["pandadoc"],
+  name: ["pandadoc"],
 };
 /** Un champ de texte libre pour cette application : de la liste commune, ou de sa liste propre. */
 const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.includes(champ) || (Object.hasOwn(TEXTE_LIBRE_PAR_APPLICATION, champ) && TEXTE_LIBRE_PAR_APPLICATION[champ].includes(app));
@@ -146,7 +152,14 @@ export const AUDIENCE_MAILCHIMP = /^[0-9a-f]{10}$/;
 export const PROPRIETAIRE_GITHUB = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 export const DEPOT_GITHUB = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 /**
- * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9) : le nom de la liste dans la correspondance, et la forme de la valeur
+ * Les identifiants reçus pour un document à signer PandaDoc (W11) : « documents_pandadoc » (un modèle ou un document),
+ * « destinataires_pandadoc » (l'adresse du seul destinataire), « roles_pandadoc » (son rôle dans le modèle). Leurs formes sont
+ * celles des écritures contrôlées (commun/ecritures.ts), qui les relisent dans le sas. Chacun tapé exactement par le
+ * titulaire, comme toute forme fermée.
+ */
+export { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ROLE_PANDADOC };
+/**
+ * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9, W11) : le nom de la liste dans la correspondance, et la forme de la valeur
  * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
  */
 export const FORMES_FERMEES = Object.freeze({
@@ -159,6 +172,9 @@ export const FORMES_FERMEES = Object.freeze({
   audiences_mailchimp: AUDIENCE_MAILCHIMP,
   proprietaires_github: PROPRIETAIRE_GITHUB,
   depots_github: DEPOT_GITHUB,
+  documents_pandadoc: DOCUMENT_PANDADOC,
+  destinataires_pandadoc: DESTINATAIRE_PANDADOC,
+  roles_pandadoc: ROLE_PANDADOC,
 } as const);
 export type FormeFermee = keyof typeof FORMES_FERMEES;
 const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
@@ -740,6 +756,10 @@ export interface Correspondance {
   /** Les chemins qui reçoivent le compte et le nom d'un dépôt GitHub (W9) : tapés par le titulaire, posés tels quels. */
   proprietaires_github?: string[];
   depots_github?: string[];
+  /** Les chemins qui reçoivent un modèle ou un document, l'adresse et le rôle du destinataire PandaDoc (W11) : tapés par le titulaire, posés tels quels. */
+  documents_pandadoc?: string[];
+  destinataires_pandadoc?: string[];
+  roles_pandadoc?: string[];
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
   /**
@@ -1044,6 +1064,35 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     }
     // Un champ requis du geste part toujours : chaque application le reçoit.
     for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
+    // Une action exclue de l'offre d'une application à clé (ApplicationCle.actionsExclues) : le Worker ne la fait jamais.
+    if ((applicationCle(app)?.actionsExclues ?? []).includes(c.outil as string)) refus(`${app} : outil « ${c.outil} » exclu de l'offre`);
+    // Les écritures contrôlées (W11, commun/ecritures.ts) : une application de la table est fermée. Une écriture n'y appelle
+    // qu'un outil de la table, et une lecture jamais un outil de la table ni une action de sa liste sans texte : le genre
+    // « lire » de la table ne fait rien proposer. Un texte libre n'y va qu'à un texte que la table convertit, et un texte
+    // converti n'y reçoit qu'un texte libre : ni un champ tapé, ni une constante. Sous un champ converti, une valeur fermée
+    // (l'adresse et le rôle d'un destinataire) reçoit un champ tapé ou une constante à sa forme, jamais un texte libre.
+    if (Object.hasOwn(ECRITURES_CONTROLEES, app)) {
+      const outil = c.outil as string;
+      const controles = champsControles(app, outil);
+      if (x.genre === "engager" && !controles) refus(`${app} : écriture hors des écritures contrôlées`);
+      if (x.genre === "lire" && (controles || (applicationCle(app)?.actionsSansTexte ?? []).includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
+      for (const l of libresOutil) if (cheminControle(app, outil, l)?.genre !== "texte") refus(`${app} : libre « ${l} » hors des écritures contrôlées`);
+      for (const ch of [...Object.values(vers), ...Object.keys(constantes)]) {
+        const g = cheminControle(app, outil, ch);
+        if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);
+      }
+      // Un outil fermé (CHAMPS_FERMES) : un champ n'y est que contrôlé ou fermé, jamais au bout d'un chemin, et une constante
+      // fermée a sa forme. Le sas refuserait l'appel ; la table l'est avant.
+      const fermes = champsFermes(app, outil);
+      if (fermes)
+        for (const ch of [...Object.values(vers), ...Object.keys(constantes)])
+          if (!cheminControle(app, outil, ch) && !Object.hasOwn(fermes, ch)) refus(`${app} : champ « ${ch} » hors de la liste fermée`);
+      for (const [ch, v] of Object.entries(constantes)) {
+        const g = cheminControle(app, outil, ch);
+        if ((g?.genre === "forme" && !(v === null || v === "" || g.forme(v))) || (fermes && Object.hasOwn(fermes, ch) && !valeurFermee(app, outil, ch, v)))
+          refus(`${app} : constante « ${ch} » hors de sa forme`);
+      }
+    }
     applications[app] = {
       outil: c.outil as string,
       champs: vers,

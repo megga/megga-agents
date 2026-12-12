@@ -499,6 +499,61 @@
           "coupe": "notion_blocs"
         }
       }
+    },
+    "site_web__creer_article": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "titre": { "type": "string" }, "corps": { "type": "string" } }, "required": ["titre", "corps"] },
+      "applications": {
+        "wordpress": {
+          "outil": "create_blog_post",
+          "champs": { "titre": "title", "corps": "content" },
+          "libres": ["title", "content"],
+          "constantes": { "status": "draft" }
+        }
+      }
+    },
+    "signature_contrats__preparer": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "modele": { "type": "string" }, "titre": { "type": "string" }, "destinataire": { "type": "string" }, "role": { "type": "string" } },
+        "required": ["modele", "titre", "destinataire"]
+      },
+      "applications": {
+        "pandadoc": {
+          "outil": "create_document_from_template",
+          "champs": { "modele": "template_id", "titre": "name", "destinataire": "recipients.0.email", "role": "recipients.0.role" },
+          "libres": ["name"],
+          "documents_pandadoc": ["template_id"],
+          "destinataires_pandadoc": ["recipients.0.email"],
+          "roles_pandadoc": ["recipients.0.role"],
+          "constantes": { "wait_until_ready": false }
+        }
+      }
+    },
+    "signature_contrats__envoyer": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "document": { "type": "string" }, "sujet": { "type": "string" }, "corps": { "type": "string" } }, "required": ["document", "sujet", "corps"] },
+      "applications": {
+        "pandadoc": {
+          "outil": "send_document",
+          "champs": { "document": "document_id", "sujet": "subject", "corps": "message" },
+          "libres": ["subject", "message"],
+          "documents_pandadoc": ["document_id"],
+          "constantes": { "silent": false }
+        }
+      }
+    },
+    "signature_contrats__relancer": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "document": { "type": "string" } }, "required": ["document"] },
+      "applications": {
+        "pandadoc": {
+          "outil": "send_document_reminder",
+          "champs": { "document": "document_id" },
+          "documents_pandadoc": ["document_id"]
+        }
+      }
     }
   }
 }

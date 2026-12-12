@@ -1,10 +1,11 @@
 // La famille « a » des applications à clé (sous-lot 26.4), chacune chargée à la demande. Des paquets publiés, tels quels,
 // sauf Notion, reconstruite depuis ses sources (applications/sources/notion), avec le fetch natif à la place de node-fetch
-// (alias de applications/a.jsonc). Brevo, MailerLite et DeepL reçoivent notre vérification de la clé (src/sondes.ts).
+// (alias de applications/a.jsonc). Brevo, MailerLite et DeepL reçoivent notre vérification de la clé (src/sondes.ts) ;
+// celle de PandaDoc (W11) remplace la sienne, qui avale toute erreur.
 
 import { creerApplications } from "../src/creer";
 import type { Integration } from "../src/moteur";
-import { avecSonde, sondeBrevo, sondeDeepL, sondeMailerLite } from "../src/sondes";
+import { avecSonde, injoignablePandaDoc, sondeBrevo, sondeDeepL, sondeMailerLite, sondePandaDoc } from "../src/sondes";
 
 const piece = (x: unknown) => x as Integration;
 
@@ -18,6 +19,7 @@ export const Applications = creerApplications("a", {
   folk: async () => piece((await import("@activepieces/piece-folk")).folk),
   clockify: async () => piece((await import("@activepieces/piece-clockify")).clockify),
   deepl: async () => avecSonde(piece((await import("@activepieces/piece-deepl")).deepl), "CUSTOM_AUTH", sondeDeepL),
+  pandadoc: async () => avecSonde(piece((await import("@activepieces/piece-pandadoc")).pandadoc), "SECRET_TEXT", sondePandaDoc, { remplacer: true, injoignable: injoignablePandaDoc }),
 });
 
 export default {

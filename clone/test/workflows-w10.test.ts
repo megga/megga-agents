@@ -602,6 +602,27 @@ describe("le résumé d'une demande de fusion", () => {
     expect(await executions()).toEqual([{ outil: "GITHUB_GET_A_PULL_REQUEST", args: { owner: "megga", repo: "site.web", pull_number: 42 } }]);
   });
 
+  it("par le clone : un dépôt qui porte un nom de domaine, écrit après son compte, part comme écrit (W11, relecture)", async () => {
+    const { titulaire } = await titulaireAvec("w10-pr-domaine@exemple.fr", "github");
+    for (const [proprietaire, depot, demande] of [
+      ["megga-labs", "megga.github.io", "Résume la PR 12 de megga-labs/megga.github.io"],
+      ["megga", "docs.megga.ch", "Résume la PR 12 de megga/docs.megga.ch."],
+    ]) {
+      await viderJournaux();
+      const r = JSON.parse((await parLeClone(titulaire, ID, { ...ENTREE, proprietaire, depot, numero: "12" }, demande)).contenu);
+      expect(r, demande).toMatchObject({ status: "started" });
+      // Lancé, la lecture proposée sur le compte et le dépôt tels qu'écrits : le dépôt se lit aussi comme un hôte de trois
+      // niveaux, que le sas propose (« lien »), comme avant W11.
+      const w = await derniere(titulaire);
+      expect(w.etat, demande).toBe("en_pause");
+      const props = await propositions(titulaire, w.id as string);
+      expect(props.map((x) => x.motif), demande).toEqual(["lien"]);
+      expect(await entreeProposee(titulaire, props[0].id as number), demande).toEqual({ owner: proprietaire, repo: depot, pull_number: 12 });
+      expect(await executions(), demande).toEqual([]);
+    }
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(0);
+  });
+
   it("la lecture échoue sans le lien exigé : en « /issues/ », d'un autre dépôt, d'un autre numéro, absent ; rien n'est rédigé", async () => {
     const { titulaire } = await titulaireAvec("w10-pr-lien@exemple.fr", "github");
     await regler({ w3: { prUrl: "https://github.com/MEGGA/Site.web/pull/42" } });
@@ -832,7 +853,9 @@ describe("les workflows de W10 : relus au chargement", () => {
   ];
 
   it("chacun recopié sous ses spécialistes, dans l'ordre demandé ; les deux résumés lisent en premier une seule application, pour le titulaire seul", () => {
-    expect((PARTAGES as Json[]).slice(-3).map((x) => x.nom)).toEqual(W10);
+    // Les trois de W10 se suivent, dans cet ordre ; ceux de W11 viennent après.
+    const noms = (PARTAGES as Json[]).map((x) => x.nom as string);
+    expect(noms.slice(noms.indexOf(W10[0]), noms.indexOf(W10[0]) + 3)).toEqual(W10);
     expect(partage("resume-pr").specialistes).toEqual(partage("trier-ticket").specialistes);
     expect(partage("resume-page").specialistes).toEqual(DOCUMENTS);
     expect(partage("rediger-document").specialistes).toEqual(DOCUMENTS);

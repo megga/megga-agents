@@ -6,15 +6,17 @@
 import { contientA } from "../../passerelle/src/classes";
 import { lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { coupeReponseDe } from "../../commun/coupes";
+import { cheminControle, descriptionControlee, destinatairesDe, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { APPLICATIONS_CLE, applicationCle, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import type { DefOutil } from "./outils";
 import { contientSecret, RETIRE, sansSecret } from "./secrets";
+import { liensNonEcrits } from "./bornes";
 import { logoCopie } from "../../commun/logos";
 import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
 import { motsDe } from "./documents";
@@ -82,6 +84,9 @@ const duFournisseur = (c: ServeurCatalogue) => !!(c.composio || c.cle);
 export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   const connu = c?.genres?.[o.nom];
   if (o.annotations?.destructiveHint === true) return "engager";
+  // Une action qu'une application à clé déclare au plancher (W11, actionsAuPlancher de commun/applications.ts) : « engager »,
+  // quoi que disent son classement et sa description.
+  if (c?.cle && estCle(c.id) && auPlancherDeclare(c.id.slice(CLE.length), o.nom)) return "engager";
   // Composio (lot C4.6c) : une lecture quand Composio la dit « lecture seule » (choix de Julien du 25.11.2026), et jamais sur
   // cette seule marque (relecture du plan 26, F1, 01.12.2026) : son nom doit aussi dire une lecture, et le plancher ne doit
   // le retenir pour rien d'autre que ce qu'il lit (lectureComposio).
@@ -238,11 +243,16 @@ export function auPlancher(o: { nom: string; description?: string }, lecture: bo
   return PLANCHER.test(nom) || PLANCHER.test(description);
 }
 
-/** Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr). */
+/**
+ * Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr) ;
+ * une action qu'une application à clé déclare au plancher aussi (W11, actionsAuPlancher), quelle que soit sa description.
+ */
 export function auPlancherModele(m: Magasin, modele: string): boolean {
   if (!estTiers(modele)) return true;
   const o = gardeDe(m, modele);
-  return !o || auPlancher(o);
+  if (!o) return true;
+  const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
+  return (estCle(id) && auPlancherDeclare(id.slice(CLE.length), o.nom)) || auPlancher(o);
 }
 
 /**
@@ -328,7 +338,13 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
   let ecart = lue.ecart ?? 0;
   // Seulement les outils que MEGGA a retenus pour ce serveur (Stripe en lecture) : les autres n'arrivent jamais au modèle.
   // Ni un outil dont le nom dit le fournisseur de connexions (sous-lot 26.1) : son nom irait tel quel au modèle.
-  const tries = [...lue.outils].filter((o) => !(c.seulement && !c.seulement.includes(o.nom)) && !nommeFournisseur(o.nom)).sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
+  // Une application à clé fermée (W11, actionPermise) : ses écritures hors de ses listes, que le Worker n'offre pas, ne sont
+  // pas gardées non plus.
+  const appCle = c.cle && estCle(id) ? id.slice(CLE.length) : undefined;
+  const appFermee = appCle !== undefined ? applicationCle(appCle) : undefined;
+  const tries = [...lue.outils]
+    .filter((o) => !(c.seulement && !c.seulement.includes(o.nom)) && !nommeFournisseur(o.nom) && !(appFermee && !actionPermise(appFermee, o.nom, o.annotations?.readOnlyHint === true)))
+    .sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
   // Le même nom que celui que l'interprète des workflows appelle (W7, nomTiers) : au-delà de 64 signes, un début et une
   // empreinte du nom entier, jamais une simple coupe. Deux outils au même nom pour le modèle (deux noms bruts que le
   // remplacement des signes confond, « a.b » et « a_b ») : le premier dans l'ordre des noms est gardé, l'autre écarté et
@@ -344,6 +360,13 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
     vus.add(base);
     const schema = o.schema?.type === "object" || !o.schema?.type ? schemaPropre(o.schema) : null;
     if (!schema || JSON.stringify(schema).length > 4000) continue;
+    // Un champ d'une écriture contrôlée (W11) : la description écrite par MEGGA (commun/ecritures.ts), qui dit ce que le sas
+    // acceptera, à la place de celle du serveur, coupée plus haut à 100 signes. Elle ne vient pas du serveur.
+    if (appCle !== undefined)
+      for (const [k, p] of Object.entries(schema.properties as Record<string, Record<string, unknown>>)) {
+        const d = descriptionControlee(appCle, o.nom, k);
+        if (d) p.description = d;
+      }
     const genre = genreTiers(o, c);
     // Une application en lecture seule (Stripe) : ses écritures n'arrivent jamais au modèle.
     if (c.lectureSeule && genre !== "lire") continue;
@@ -1347,6 +1370,61 @@ function envoyes(o: OutilGarde, e: Record<string, unknown>): Record<string, unkn
   return Object.fromEntries(Object.entries(e).filter(([k]) => !INTERNES.includes(k) && declares.includes(k)));
 }
 
+/** L'application à clé, le nom de l'action et le genre gardé d'un outil gardé ; undefined pour tout autre outil. */
+function actionCle(m: Magasin, modele: string): { application: string; action: string; lecture: boolean } | undefined {
+  if (!estTiers(modele)) return undefined;
+  const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
+  if (!estCle(id)) return undefined;
+  const o = gardeDe(m, modele);
+  return o ? { application: id.slice(CLE.length), action: o.nom, lecture: o.genre === "lire" } : undefined;
+}
+
+/**
+ * Les écritures contrôlées d'une application à clé (W11, choix de Julien du 12.12.2026 : « dans le sas ») : les champs de
+ * texte que la table convertit (commun/ecritures.ts) le sont ici, une seule fois, avant le filtre et toute proposition, que
+ * l'appel vienne d'un agent en direct ou du pont d'un workflow (moteur.ts, executerOutil, seul appelant). La proposition
+ * garde la valeur convertie, celle qui partira : appeler l'envoie telle quelle, et un outil tiers ne se retouche pas. Un
+ * refus fait échouer l'appel, rien ne part. `titulaire` : les textes écrits tels quels par le titulaire, seule source des
+ * liens permis ; absent, aucun lien ne passe. Une fois convertie, chaque texte contrôlé est relu tel qu'on le lit
+ * (ecritureLue) par le lecteur des bornes, qui voit aussi un domaine sans protocole (« exemple.ch/signer », « evil.com ») et
+ * une adresse e-mail : un lien ou une adresse que le titulaire n'a pas écrits tels quels font refuser (« lien »). Une action d'une application fermée hors de ses listes
+ * (actionPermise, W11) est refusée d'abord, sans champ. Tout autre outil : ses arguments, tels quels.
+ */
+export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unknown>, titulaire: readonly string[] | undefined): EcritureControlee {
+  const a = actionCle(m, modele);
+  if (!a) return { args: e };
+  const app = applicationCle(a.application);
+  if (app && !actionPermise(app, a.action, a.lecture)) return { refus: "action", raison: "action hors des listes de l'application", champ: "" };
+  const r = ecritureControlee(a.application, a.action, e, titulaire ?? []);
+  if ("refus" in r) return r;
+  // Une adresse e-mail n'est lue comme un lien que dans un texte : le destinataire d'un document (une forme d'adresse) est
+  // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus). Le nom posé directement sous un champ
+  // de données (« Client.Company », « Client.Address.City », le nom d'une variable d'un document ; textesControles le marque)
+  // n'est lu ni comme un hôte ou un domaine seuls, ni comme une adresse IP ou e-mail : ses destinataires ne le lisent pas. Il
+  // reste un texte simple, sans balise ; un lien avec un protocole, « www. », un chemin ou « // » y fait refuser. Un nom plus
+  // profond et chaque valeur sont lus comme tout texte.
+  const lien = textesControles(a.application, a.action, r.args).find(
+    (x) => liensNonEcrits(x.texte, titulaire ?? [], !x.nom && cheminControle(a.application, a.action, x.champ)?.genre !== "forme", !x.nom).length,
+  );
+  return lien ? { refus: "lien", raison: "lien que le titulaire n'a pas écrit", champ: lien.champ } : r;
+}
+
+/**
+ * Les adresses des destinataires d'une écriture contrôlée (W11, commun/ecritures.ts, destinatairesDe : les signataires d'un
+ * document créé d'un modèle, l'adresse d'un contact créé ou modifié), que le sas lit comme celles d'un e-mail (moteur.ts,
+ * destinatairesInconnus). Un destinataire sans adresse en rend une vide, donc inconnue. undefined pour tout autre outil.
+ */
+export function destinatairesCle(m: Magasin, modele: string, e: Record<string, unknown>): string[] | undefined {
+  const a = actionCle(m, modele);
+  return a ? destinatairesDe(a.application, a.action, e) : undefined;
+}
+
+/** Une écriture contrôlée déjà convertie, lue comme un texte (commun/ecritures.ts, ecritureLue) ; undefined hors de la table. */
+export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, unknown>): Record<string, unknown> | undefined {
+  const a = actionCle(m, modele);
+  return a ? ecritureLue(a.application, a.action, e) : undefined;
+}
+
 /** Ce qui partira vers le serveur, tel quel : pour l'aperçu d'un appel tiers proposé. */
 export function aEnvoyer(m: Magasin, modele: string, e: Record<string, unknown>): { serveur: string; outil: string; arguments: Record<string, unknown> } | null {
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
@@ -1898,13 +1976,15 @@ async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGa
 /**
  * Brancher une application à clé : la clé collée dans la fenêtre de l'app (jamais dans la conversation), vérifiée par
  * l'application, gardée chiffrée dans l'instance (comme les jetons des autres connexions), la liste des actions lue et
- * figée. Une clé refusée n'est pas gardée.
+ * figée. Une clé refusée n'est pas gardée. Les espaces d'un champ qui le demande (le mot de passe d'application de
+ * WordPress, collé en six groupes de quatre) sont ôtées avant le contrôle et l'enregistrement (cleNormalisee) ; rien d'autre.
  */
-export async function brancherCle(m: Magasin, application: string, cle: unknown): Promise<{ outils: number }> {
+export async function brancherCle(m: Magasin, application: string, recue: unknown): Promise<{ outils: number }> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   if (!permisCle(m) || fermee(m, `${CLE}${application}`)) throw new Error("application : fermée");
   const a = clesOffertes(m).find((x) => x.id === application);
   if (!a) throw new Error("application inconnue");
+  const cle = cleNormalisee(a, recue);
   if (!cleValide(a, cle)) throw new Error("clé invalide");
   const c = serveurCle(`${CLE}${a.id}`)!;
   const l = ligne(m, c.id);

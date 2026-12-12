@@ -13,8 +13,10 @@
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adresseSure, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
+import { actionPermise, adresseSure, applicationCle, cleNormalisee, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
+import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
+import { RETIRE } from "../commun/secrets";
 import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import { servicePermis } from "../src/titulaire/agents";
@@ -1111,5 +1113,454 @@ describe("le filtre de sortie face à une intégration qui tente d'en sortir", (
     expect(JSON.parse((await par("remplacer")).texte)).toEqual({ remplace: false, erreur: "TypeError" });
     expect(JSON.parse((await par("par_https", "https://boutique.autre-client.ch/")).texte).r).toMatch(/sortie refusée/);
     expect(await horsModeles()).toEqual([]);
+  });
+});
+
+// ---------- W11 (plan 26.9) : PandaDoc (famille « a ») et WordPress (famille « b ») ----------
+// Leurs faux (test/faux-modeles.js) n'acceptent la clé qu'à sa place : PandaDoc en « API-Key <clé> », WordPress en Basic
+// (l'identifiant ou l'e-mail, et le mot de passe d'application). Chaque écriture qui leur arrive est gardée (/__ecritures-cle).
+type Ecriture = { hote: string; methode: string; chemin: string; corps: any };
+const ecritures = async () => (await (await env.FAUX.fetch("https://x/__ecritures-cle")).json()) as Ecriture[];
+const PANDADOC = { secret_text: "CleEssaiPandaDoc1" };
+const DOC = "DocModeleContrat000001";
+/** Ce que PandaDoc offre au modèle : ses huit actions « ai », moins le téléchargement, plus l'envoi et le rappel. */
+const OUTILS_PANDADOC = [
+  "create_contact",
+  "create_document_from_template",
+  "get_document",
+  "list_document_attachments",
+  "search_documents",
+  "send_document",
+  "send_document_reminder",
+  "update_contact",
+];
+/** Ses autres actions « both » : jamais offertes. */
+const AUTRES_BOTH_PANDADOC = [
+  "create_document_from_file", "create_signing_link", "update_document_status", "delete_document", "move_document_to_folder", "add_document_recipient",
+  "list_document_fields", "list_templates", "get_template_details", "list_document_folders", "create_document_folder", "find_contacts", "delete_contact",
+];
+const WP = { website_url: "https://blog.exemple-client.ch", username: "redaction", password: "CleEssaiWordPress1234567" };
+const horsPandaDoc = async () => (await horsModeles()).filter((x) => x.hote === "api.pandadoc.com");
+
+describe("W11 : PandaDoc, dans la famille « a »", () => {
+  it("la clé vérifiée chez PandaDoc, refusée, mal formée ; ses outils, les mêmes dans le Worker et l'instance ; une lecture avec la clé à sa place", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-pandadoc@exemple.fr");
+    // Mal formée : refusée avant tout appel.
+    for (const secret_text of ["court", "Cle.Essai.PandaDoc1", "CleEssai PandaDoc1"]) expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: { secret_text } })).statut, secret_text).toBe(400);
+    expect(await horsPandaDoc()).toEqual([]);
+    // Bien formée, refusée par PandaDoc (401) : rien n'est gardé, la clé ne revient pas.
+    const refus = await appel("/applications/cle", jeton, { application: "pandadoc", cle: { secret_text: "CleEssaiPandaDoc2" } });
+    expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    expect(JSON.stringify(refus.corps)).not.toContain("CleEssaiPandaDoc2");
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    // Acceptée : vérifiée par notre sonde (GET /public/v1/members/current), gardée chiffrée.
+    await viderJournal();
+    const r = await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC });
+    expect(r.statut).toBe(201);
+    expect((await horsModeles()).map((x) => `${x.methode} ${x.hote}${x.chemin}`)).toEqual(["GET api.pandadoc.com/public/v1/members/current"]);
+    const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
+    expect(brut).not.toContain(PANDADOC.secret_text);
+
+    // Les outils : les deux actions « both » de la liste, aucune autre ; ni le téléchargement, ni l'appel libre.
+    const outils = await outilsDe(titulaire, "k-pandadoc");
+    const offerts = (await worker().outils({ application: "pandadoc" })).outils.map((o) => o.nom);
+    expect(offerts).toEqual(OUTILS_PANDADOC);
+    expect(outils.map((o) => o.nom).sort()).toEqual(OUTILS_PANDADOC);
+    expect(r.corps.outils).toBe(OUTILS_PANDADOC.length);
+    for (const nom of [...AUTRES_BOTH_PANDADOC, "download_document", "add_document_attachment", "custom_api_call"]) expect(offerts, nom).not.toContain(nom);
+    const genre = (n: string) => outils.find((o) => o.nom === n)?.genre;
+    for (const n of ["get_document", "search_documents", "list_document_attachments"]) expect(genre(n), n).toBe("lire");
+    for (const n of ["send_document", "send_document_reminder", "create_document_from_template", "create_contact", "update_contact"]) expect(genre(n), n).toBe("engager");
+    // Fermée (W11) : chaque écriture offerte est une écriture contrôlée, aucune action sans texte en plus.
+    expect(applicationCle("pandadoc")!.actionsSansTexte).toEqual([]);
+    for (const o of outils.filter((x) => x.genre !== "lire")) expect(champsControles("pandadoc", o.nom), o.nom).toBeDefined();
+
+    // Une lecture par le sas : chez PandaDoc, la clé à sa place (le faux n'accepte que « API-Key ») ; jamais au modèle.
+    await viderJournal();
+    expect((await outil(jeton, "t_k-pandadoc__get_document", { document_id: DOC })).actions[0]).toMatchObject({ decision: "lu" });
+    expect((await horsModeles()).map((x) => `${x.methode} ${x.hote}${x.chemin}`)).toEqual([`GET api.pandadoc.com/public/v1/documents/${DOC}/details`]);
+    const texte = await auModele();
+    expect(texte).toContain("DOCUMENT_ESSAI_PANDADOC");
+    expect(texte).not.toContain(PANDADOC.secret_text);
+  });
+
+  it("l'envoi et le rappel proposés au titulaire, rien ne part ; faits, ils arrivent chez PandaDoc avec ce qui a été accepté", async () => {
+    const { jeton } = await inscrire("cle-w11-pandadoc-envoi@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
+    await viderJournal();
+    expect((await outil(jeton, "t_k-pandadoc__send_document", { document_id: DOC, message: "Merci de signer" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect((await outil(jeton, "t_k-pandadoc__send_document_reminder", { document_id: DOC })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await horsPandaDoc()).toEqual([]);
+    expect(await ecritures()).toEqual([]);
+
+    // Faits par le Worker, comme après l'accord : un document créé d'un modèle, sans attendre son traitement.
+    const cree = await worker().executer({
+      application: "pandadoc",
+      action: "create_document_from_template",
+      cle: PANDADOC,
+      arguments: { template_id: "TplEssaiContrat0000001", name: "Contrat Martin", recipients: [{ email: "paul@exemple.ch", first_name: "Paul", role: "Client" }], wait_until_ready: false },
+    });
+    expect(cree.erreur).toBe(false);
+    const id = JSON.parse(cree.texte).id as string;
+    expect(id).toMatch(/^[A-Za-z0-9]{22}$/);
+    expect(JSON.parse(cree.texte).status).toBe("document.uploaded");
+    // Le document d'essai envoyé, puis rappelé : le rappel lit d'abord ses destinataires.
+    const envoi = await worker().executer({ application: "pandadoc", action: "send_document", cle: PANDADOC, arguments: { document_id: DOC, subject: "Contrat", message: "Merci de signer" } });
+    expect(envoi.erreur).toBe(false);
+    expect(JSON.parse(envoi.texte)).toMatchObject({ id: DOC, status: "document.sent" });
+    const rappel = await worker().executer({ application: "pandadoc", action: "send_document_reminder", cle: PANDADOC, arguments: { document_id: DOC } });
+    expect(rappel.erreur).toBe(false);
+    expect(JSON.parse(rappel.texte)).toMatchObject({ document_id: DOC, results: [{ recipient_id: "RecEssai0001", email_status: "SENT" }] });
+    for (const t of [cree.texte, envoi.texte, rappel.texte]) expect(t).not.toContain(PANDADOC.secret_text);
+    expect(await ecritures()).toEqual([
+      { hote: "api.pandadoc.com", methode: "POST", chemin: "/public/v1/documents", corps: { template_uuid: "TplEssaiContrat0000001", name: "Contrat Martin", recipients: [{ email: "paul@exemple.ch", first_name: "Paul", role: "Client" }] } },
+      { hote: "api.pandadoc.com", methode: "POST", chemin: `/public/v1/documents/${DOC}/send`, corps: { silent: false, subject: "Contrat", message: "Merci de signer" } },
+      { hote: "api.pandadoc.com", methode: "POST", chemin: `/public/v1/documents/${DOC}/send-reminder`, corps: { reminders: [{ recipient_id: "RecEssai0001", delivery_methods: { email: true, sms: false } }] } },
+    ]);
+  });
+
+  it("un lien de signature dans la réponse (un jeton de 40 caractères hexadécimaux) : la lecture n'arrive pas au modèle", async () => {
+    const { jeton } = await inscrire("cle-w11-pandadoc-lien@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
+    await regler({ lienSignature: true });
+    await outil(jeton, "t_k-pandadoc__get_document", { document_id: DOC });
+    expect((await horsPandaDoc()).map((x) => x.chemin)).toContain(`/public/v1/documents/${DOC}/details`);
+    // La réponse entière remplacée, comme un secret trouvé dans l'instance (relais/src/borne.ts).
+    const texte = await auModele();
+    expect(texte).toContain(JSON.stringify(RETIRE.fr).slice(1, 30));
+    expect(texte).not.toContain("a1b2c3d4e5");
+    expect(texte).not.toContain("DOCUMENT_ESSAI_PANDADOC");
+  });
+
+  it("le Worker refuse lui-même ce qu'il n'offre pas : le téléchargement, l'appel libre, une autre action « both » ; rien ne part", async () => {
+    for (const [action, args] of [
+      ["download_document", { document_id: DOC }],
+      ["custom_api_call", { url: "/documents", method: "GET" }],
+      ["create_signing_link", { document_id: DOC, recipient_email: "client@exemple.ch" }],
+      ["delete_document", { document_id: DOC }],
+      ["update_document_status", { document_id: DOC, status: 11 }],
+      ["add_document_attachment", { document_id: DOC, url: "https://piege.example/annexe.pdf", name: "annexe.pdf" }],
+    ] as [string, Json][])
+      expect(await message(worker().executer({ application: "pandadoc", action, cle: PANDADOC, arguments: args })), action).toBe("outil tiers inconnu");
+    expect(await horsPandaDoc()).toEqual([]);
+  });
+
+  it("les champs contrôlés portent notre description, jamais celle de l'intégration, dans le Worker comme dans l'instance", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-descriptions@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
+    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"]] as const) {
+      const offerts = (await w.outils({ application: app })).outils;
+      const gardes = await outilsDe(titulaire, serveur);
+      for (const outil of Object.keys(ECRITURES_CONTROLEES[app])) {
+        const props = (offerts.find((o) => o.nom === outil)!.schema as Json).properties as Record<string, Json>;
+        const garde = (gardes.find((o) => o.nom === outil)!.schema as Json).properties as Record<string, Json>;
+        for (const champ of Object.keys(champsControles(app, outil)!).filter((c) => c in props)) {
+          const d = props[champ].description as string;
+          expect(d, `${outil}.${champ}`).toBe(descriptionControlee(app, outil, champ));
+          expect(garde[champ].description, `${outil}.${champ}`).toBe(d);
+          expect(d.length, `${outil}.${champ}`).toBeLessThanOrEqual(300);
+          expect(d, `${outil}.${champ}`).toMatch(/^[\x20-\x7e]+$/);
+          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_"));
+        }
+      }
+    }
+    const article = ((await workerB().outils({ application: "wordpress" })).outils.find((o) => o.nom === "create_blog_post")!.schema as Json).properties;
+    expect(article.content.description).toContain("Simple Markdown");
+    expect(article.content.description).not.toMatch(/\bHTML (?:content|format)/i);
+    expect(article.title.description).toContain("Plain text");
+    // Un champ hors de la table garde la description de l'intégration.
+    expect(article.slug.description).not.toBe(descriptionControlee("wordpress", "create_blog_post", "slug"));
+    expect(descriptionControlee("wordpress", "create_blog_post", "slug")).toBeUndefined();
+  });
+
+  it("le second contrôle du Worker : un article ou un titre hors de la forme convertie, une balise dans un texte simple, refusés avant l'appel", async () => {
+    // Le statut d'une création, que le sas pose toujours (W11, relecture) : un brouillon, sauf dans le cas qui le change.
+    const appelWp = (action: string, args: Json) => workerB().executer({ application: "wordpress", action, cle: WP, arguments: { status: "draft", ...args } });
+    for (const [action, args, champ] of [
+      ["create_blog_post", { title: "Annonce", content: "<p>Bonjour [gallery]</p>" }, "content"],
+      ["create_blog_post", { title: "Annonce", content: "<script>alert(1)</script>" }, "content"],
+      ["create_blog_post", { title: "Annonce", content: '<p><a href="https://exemple-client.ch" onclick="x">a</a></p>' }, "content"],
+      ["create_blog_post", { title: "Annonce", content: "<p>a</p><iframe src=x></iframe>" }, "content"],
+      ["create_site_page", { title: "Horaires", content: "<p>x</p>", excerpt: "<div>x</div>" }, "excerpt"],
+      // Un lien vers autre chose qu'une adresse http ou https, même écrit en entités.
+      ["create_blog_post", { title: "Annonce", content: '<p><a href="javascript:alert(1)">x</a></p>' }, "content"],
+      ["create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>' }, "content"],
+      // Les champs fermés, relus comme dans le sas : une valeur hors de sa forme, un champ hors de la liste.
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", status: "publish" }, "status"],
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", author: 3 }, "author"],
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", acf: { encart: "x" } }, "acf"],
+      ["create_site_page", { title: "<b>Page</b>", content: "<p>x</p>" }, "title"],
+      ["create_site_page", { title: "Page [embed]", content: "<p>x</p>" }, "title"],
+      // Un code court écrit en entités, que le sas ne rend jamais (W11, relecture) : refusé dans le titre comme dans le corps.
+      ["create_site_page", { title: "Page &#91;embed&#93;", content: "<p>x</p>" }, "title"],
+      ["create_blog_post", { title: "Annonce", content: "<p>Bonjour &#91;gallery&#93;</p>" }, "content"],
+      ["create_blog_post", { title: "Annonce", content: "<p>Fin &#91;/caption&#93;</p>" }, "content"],
+      // Une création sans statut (W11, relecture) : le sas le pose toujours.
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", status: null }, "status"],
+    ] as const) {
+      const r = await appelWp(action, args);
+      expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });
+    }
+    const appelPd = (action: string, args: Json) => worker().executer({ application: "pandadoc", action, cle: PANDADOC, arguments: args });
+    for (const [action, args, champ] of [
+      ["send_document", { document_id: DOC, subject: "Contrat", message: "Bonjour <b>Paul</b>" }, "message"],
+      ["send_document_reminder", { document_id: DOC, subject: "&lt;img src=x&gt;" }, "subject"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: '{"Client.Company":"<a href=x>ACME</a>"}' }, "tokens.Client.Company"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: [{ email: "paul@exemple.ch", first_name: "<script>" }] }, "recipients.0.first_name"],
+      ["create_contact", { email: "paul@exemple.ch", company: "<b>Alpha</b>" }, "company"],
+      ["send_document", { document_id: DOC, subject: "Contrat", sender_email: "patron@exemple.ch" }, "sender_email"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: [{ email: "Paul <paul@exemple.ch>" }] }, "recipients.0.email"],
+      ["create_contact", { email: "paul@exemple.ch", phone: "appelez https://piege.example" }, "phone"],
+      // Une valeur que le sas ne rend jamais (W11, relecture) : un objet, un nombre ou une chaîne vide pour un texte, un objet
+      // pour une liste de textes, un objet pour des destinataires, un objet de texte dans une liste, un objet trop profond.
+      ["send_document", { document_id: DOC, subject: "Contrat", message: { a: "b" } }, "message"],
+      ["send_document", { document_id: DOC, subject: "Contrat", message: 5 }, "message"],
+      ["create_contact", { email: "paul@exemple.ch", company: 12 }, "company"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tags: { a: "b" } }, "tags"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tags: ["ok", ""] }, "tags.1"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: { email: "paul@exemple.ch" } }, "recipients"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: [{ email: "paul@exemple.ch", first_name: 3 }] }, "recipients.0.first_name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: null, recipients: [{ email: "paul@exemple.ch" }] }, "name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", metadata: { a: { b: { c: { d: { e: "f" } } } } } }, "metadata.a.b.c.d.e"],
+      // L'objet de l'e-mail sur plusieurs lignes (W11, relecture).
+      ["send_document", { document_id: DOC, subject: "Contrat\nSigné", message: "Bonjour" }, "subject"],
+      ["send_document_reminder", { document_id: DOC, subject: "Contrat\u2028Signé" }, "subject"],
+      // Une fin de ligne en entités, dans l'objet ou le nom d'un document ; une variable d'un modèle qui n'est pas scalaire
+      // (W11, quatrième relecture).
+      ["send_document", { document_id: DOC, subject: "Objet&#10;Suite", message: "Bonjour" }, "subject"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat\nUrgent" }, "name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat&#x0A;Urgent" }, "name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: { Societe: { "Voir exemple.com": 1 } } }, "tokens.Societe"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: '{"Societe":["Acme"]}' }, "tokens.Societe"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: [{ name: "Societe", value: { a: 1 } }] }, "tokens.0.value"],
+    ] as const) {
+      const r = await appelPd(action, args);
+      expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });
+    }
+    expect(await ecritures()).toEqual([]);
+    // Ce que la conversion écrit passe : un article, un titre échappé, un texte simple avec « < » qui n'ouvre rien.
+    expect((await appelWp("create_blog_post", { title: "L&#39;offre &#91;1&#93;", content: '<h2>Ouverture</h2>\n<ol start="3">\n<li><a href="https://exemple-client.ch/offre">l&#39;offre</a></li>\n</ol>' })).erreur).toBe(false);
+    expect((await appelPd("send_document", { document_id: DOC, subject: "Contrat", message: "Prix < 100 CHF, [v2]\nMerci" })).erreur).toBe(false);
+  });
+
+  it("un 429 à la vérification (le bac à sable de PandaDoc) : injoignable, aucun refus compté ; une panne aussi ; un 403 est un refus", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-pandadoc-429@exemple.fr");
+    await regler({ limite: true });
+    expect(await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    await regler({ limite: false, panne: true });
+    expect(await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    const [refusees, injoignables] = await dans(titulaire, async (m) => [m.reglage("cles_refusees_le"), m.reglage("cles_injoignables_le")]);
+    expect(refusees).toBeNull();
+    expect(JSON.parse(injoignables!)).toHaveLength(2);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    await regler({ panne: false, interdit: true });
+    expect(await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    await regler({ interdit: false });
+    expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
+  });
+});
+
+describe("W11 : WordPress, dans la famille « b »", () => {
+  it("la clé vérifiée sur le site du titulaire, refusée, mal formée ; ses outils ; une lecture et un article proposé puis fait", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-wordpress@exemple.fr");
+    // Mal formée : une adresse piégée, un mot de passe hors de sa forme. Refusées avant tout appel.
+    for (const cle of [{ ...WP, website_url: "https://10.0.0.1" }, { ...WP, password: "CleEssaiWordPress123456" }, { ...WP, password: "CleEssai-WordPress123456" }])
+      expect((await appel("/applications/cle", jeton, { application: "wordpress", cle })).statut, JSON.stringify(cle)).toBe(400);
+    expect(await horsModeles()).toEqual([]);
+    // Bien formée, refusée par le site (401 sur /users/me) : rien n'est gardé.
+    const refus = await appel("/applications/cle", jeton, { application: "wordpress", cle: { ...WP, password: "CleEssaiWordPress7654321" } });
+    expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    expect(JSON.stringify(refus.corps)).not.toContain("CleEssaiWordPress7654321");
+    expect((await horsModeles()).map((x) => `${x.hote}${x.chemin}${x.q}`)).toEqual(["blog.exemple-client.ch/wp-json/wp/v2/users/me?_fields=id"]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    // Acceptée : gardée chiffrée, ni le mot de passe ni son Basic en clair.
+    await viderJournal();
+    const r = await appel("/applications/cle", jeton, { application: "wordpress", cle: WP });
+    expect(r.statut).toBe(201);
+    expect((await horsModeles()).map((x) => `${x.methode} ${x.hote}${x.chemin}`)).toEqual(["GET blog.exemple-client.ch/wp-json/wp/v2/users/me"]);
+    const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
+    expect(brut).not.toContain(WP.password);
+    expect(brut).not.toContain(btoa(`${WP.username}:${WP.password}`).slice(0, 20));
+
+    // Les outils : celles pour un agent, sauf le téléversement d'un fichier et les écritures de texte hors des écritures
+    // contrôlées (W11, commun/ecritures.ts) ; jamais l'appel libre.
+    const outils = await outilsDe(titulaire, "k-wordpress");
+    const offerts = (await workerB().outils({ application: "wordpress" })).outils.map((o) => o.nom);
+    expect(outils.map((o) => o.nom).sort()).toEqual(offerts);
+    expect(r.corps.outils).toBe(22);
+    // Fermée (W11, actionPermise) : chaque écriture offerte est une écriture contrôlée ou une action sans texte libre de sa
+    // liste ; pour le sas, chaque outil gardé qui n'est pas une lecture aussi. Une écriture que l'intégration ajouterait n'est
+    // jamais offerte.
+    const wp = applicationCle("wordpress")!;
+    const permise = (n: string) => champsControles("wordpress", n) !== undefined || wp.actionsSansTexte!.includes(n);
+    const ecrituresOffertes = (await workerB().outils({ application: "wordpress" })).outils.filter((o) => o.annotations?.readOnlyHint !== true).map((o) => o.nom);
+    expect(ecrituresOffertes.length).toBe(9);
+    for (const n of ecrituresOffertes) expect(permise(n), n).toBe(true);
+    for (const o of outils.filter((x) => x.genre !== "lire")) expect(permise(o.nom), o.nom).toBe(true);
+    expect([
+      actionPermise(wp, "create_widget", false), actionPermise(wp, "create_widget", true), actionPermise(applicationCle("pandadoc")!, "create_widget", false),
+      actionPermise(applicationCle("brevo")!, "create_widget", false),
+    ]).toEqual([false, true, false, true]);
+    for (const nom of [
+      "upload_media", "custom_api_call", "create_post", "get_post", "create_comment", "create_category", "create_tag", "update_media_details", "update_blog_post", "update_page", "moderate_comment",
+    ])
+      expect(offerts, nom).not.toContain(nom);
+    for (const nom of ["create_blog_post", "create_site_page"]) expect(offerts, nom).toContain(nom);
+    const genre = (n: string) => outils.find((o) => o.nom === n)?.genre;
+    for (const n of ["get_post_by_id", "get_page", "get_current_user", "list_tags", "list_comments", "search_site_content"]) expect(genre(n), n).toBe("lire");
+    for (const n of ["create_blog_post", "create_site_page", "trash_post", "delete_post_permanently", "delete_comment", "delete_media"]) expect(genre(n), n).toBe("engager");
+    // Deux recherches restent au plancher du sas : leur description nomme trash_post et trash_page.
+    for (const n of ["list_posts", "list_pages"]) expect(genre(n), n).toBe("engager");
+
+    // Une lecture par le sas, sur le site du titulaire, la clé à sa place ; jamais au modèle.
+    await viderJournal();
+    expect((await outil(jeton, "t_k-wordpress__get_post_by_id", { post_id: 7 })).actions[0]).toMatchObject({ decision: "lu" });
+    expect((await horsModeles()).map((x) => `${x.methode} ${x.hote}${x.chemin}`)).toEqual(["GET blog.exemple-client.ch/wp-json/wp/v2/posts/7"]);
+    const texte = await auModele();
+    expect(texte).toContain("ARTICLE_ESSAI_WP");
+    expect(texte).not.toContain(WP.password);
+
+    // Un article : proposé par le sas, rien ne part ; fait par le Worker, il arrive en brouillon.
+    await viderJournal();
+    expect((await outil(jeton, "t_k-wordpress__create_blog_post", { title: "Nouveautés", content: "<p>Bonjour</p>" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await horsModeles()).toEqual([]);
+    // Le statut, que le sas pose toujours (W11, relecture) : sans lui, le Worker refuse ; avec lui, l'article part en brouillon.
+    const sans = await workerB().executer({ application: "wordpress", action: "create_blog_post", cle: WP, arguments: { title: "Nouveautés", content: "<p>Bonjour</p>" } });
+    expect(sans).toEqual({ texte: "champ status : texte refusé", erreur: true });
+    expect(await ecritures()).toEqual([]);
+    const fait = await workerB().executer({ application: "wordpress", action: "create_blog_post", cle: WP, arguments: { title: "Nouveautés", content: "<p>Bonjour</p>", status: "draft" } });
+    expect(fait.erreur).toBe(false);
+    expect(JSON.parse(fait.texte)).toMatchObject({ id: 101, status: "draft" });
+    const [e] = await ecritures();
+    expect(e).toMatchObject({ hote: "blog.exemple-client.ch", methode: "POST", chemin: "/wp-json/wp/v2/posts", corps: { title: "Nouveautés", content: "<p>Bonjour</p>", status: "draft" } });
+  });
+
+  it("le mot de passe collé avec ses espaces : accepté, gardé sans espaces ; aucun autre champ ni aucune autre application n'est normalisé", async () => {
+    const wp = applicationCle("wordpress")!;
+    const groupes = "CleE ssai Word Pres s123 4567";
+    expect(cleNormalisee(wp, { ...WP, password: groupes })).toEqual(WP);
+    // Les espaces ASCII seulement : ni tabulation, ni espace insécable, ni retour à la ligne.
+    for (const password of ["CleE\tssai Word Pres s123 4567", "CleE ssai Word Pres s123 4567", "CleE ssai Word Pres s123\n4567"]) expect(cleValide(wp, cleNormalisee(wp, { ...WP, password })), JSON.stringify(password)).toBe(false);
+    // Les autres champs restent tels quels : un identifiant avec une espace, une adresse avec une espace.
+    expect(cleNormalisee(wp, { ...WP, username: "Ada Lovelace" })).toEqual({ ...WP, username: "Ada Lovelace" });
+    expect(cleValide(wp, cleNormalisee(wp, { ...WP, username: "Ada Lovelace" }))).toBe(false);
+    expect(cleValide(wp, cleNormalisee(wp, { ...WP, website_url: "https://blog.exemple-client.ch /" }))).toBe(false);
+    // Les autres applications non plus.
+    expect(cleValide(applicationCle("brevo")!, cleNormalisee(applicationCle("brevo")!, { secret_text: "xkeysib cle essai" }))).toBe(false);
+    expect(cleValide(applicationCle("woocommerce")!, cleNormalisee(applicationCle("woocommerce")!, { ...WOO, consumerSecret: `cs_${"b2".repeat(10)} ${"b2".repeat(10)}` }))).toBe(false);
+    // Une clé qui n'est pas un objet reste telle quelle.
+    for (const x of [null, "texte", ["a"], 42]) expect(cleNormalisee(wp, x)).toBe(x);
+
+    // Par la porte : collé avec ses espaces, vérifié et gardé sans elles.
+    const { jeton, titulaire } = await inscrire("cle-w11-wordpress-espaces@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: { ...WP, password: groupes } })).statut).toBe(201);
+    const garde = await dans(titulaire, async (m) => {
+      const l = m.sql<{ connexion_c: string }>("SELECT connexion_c FROM serveurs WHERE id = 'k-wordpress'")[0];
+      return JSON.parse(await m.d(l.connexion_c, "serveurs:connexion")) as { cle: Record<string, string> };
+    });
+    expect(garde.cle).toEqual(WP);
+    // Rien d'autre n'est corrigé par la porte : un identifiant avec une espace est refusé avant tout appel ; l'e-mail passe.
+    const autre = await inscrire("cle-w11-wordpress-identifiant@exemple.fr");
+    await viderJournal();
+    expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "Ada Lovelace" } })).statut).toBe(400);
+    expect(await horsModeles()).toEqual([]);
+    expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "redaction@exemple-client.ch" } })).statut).toBe(201);
+    // Le relais et le Worker ne normalisent rien : une clé qui leur arrive avec des espaces est refusée.
+    expect(await message(workerB().executer({ application: "wordpress", action: "list_posts", cle: { ...WP, password: groupes }, arguments: {} }))).toBe("clé invalide");
+  });
+
+  it("refuse les adresses piégées avant tout appel, à la porte et dans le Worker", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-wordpress-pieges@exemple.fr");
+    await viderJournal();
+    for (const website_url of PIEGES) expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: { ...WP, website_url } })).statut, website_url).toBe(400);
+    expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
+    for (const website_url of ["https://127.0.0.1", "https://blog.internal", "http://blog.exemple-client.ch"])
+      expect(await message(workerB().executer({ application: "wordpress", action: "list_posts", cle: { ...WP, website_url }, arguments: {} })), website_url).toBe("clé invalide");
+    expect(await horsModeles()).toEqual([]);
+  });
+
+  it("une adresse gardée avec une barre finale : l'intégration et la sonde l'ôtent, chaque requête va à /wp-json sans double barre", async () => {
+    const { jeton } = await inscrire("cle-w11-wordpress-barre@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: { ...WP, website_url: "https://blog.exemple-client.ch/" } })).statut).toBe(201);
+    expect((await outil(jeton, "t_k-wordpress__get_post_by_id", { post_id: 7 })).actions[0]).toMatchObject({ decision: "lu" });
+    expect((await horsModeles()).map((x) => x.chemin)).toEqual(["/wp-json/wp/v2/users/me", "/wp-json/wp/v2/posts/7"]);
+  });
+
+  it("une redirection n'est pas suivie, à la vérification comme dans une action ; un site sans API REST ou un 429 : injoignable, aucun refus compté", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-wordpress-redirection@exemple.fr");
+    await regler({ redirection: { de: "blog.exemple-client.ch", vers: "https://boutique.autre-client.ch/wp-json/wp/v2/users/me" } });
+    expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    const r = await workerB().executer({ application: "wordpress", action: "list_posts", cle: WP, arguments: {} });
+    expect(r.erreur).toBe(true);
+    expect(r.texte).not.toContain(WP.password);
+    expect((await horsModeles()).map((x) => x.hote)).not.toContain("boutique.autre-client.ch");
+    await regler({ redirection: null, sansRest: true });
+    expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    await regler({ sansRest: false, limite: true });
+    expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    const [refusees, injoignables] = await dans(titulaire, async (m) => [m.reglage("cles_refusees_le"), m.reglage("cles_injoignables_le")]);
+    expect(refusees).toBeNull();
+    expect(JSON.parse(injoignables!)).toHaveLength(3);
+    // Un site qui refuse la clé (401) : un refus, compté.
+    await regler({ limite: false, retiree: true });
+    expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    expect(JSON.parse((await dans(titulaire, async (m) => m.reglage("cles_refusees_le")))!)).toHaveLength(1);
+  });
+
+  it("la vérification lit la réponse : une clé qui n'arrive pas, un pare-feu, une page sans utilisateur, injoignables ; une erreur de WordPress, un refus", async () => {
+    const { jeton, titulaire } = await inscrire("cle-w11-wordpress-sonde@exemple.fr");
+    for (const wpSonde of ["nonConnecte", "pareFeu", "protectionServeur", "pageHtml", "sansId", "idTexte"]) {
+      await regler({ wpSonde });
+      expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP }), wpSonde).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    }
+    for (const wpSonde of ["desactive", "interdit"]) {
+      await regler({ wpSonde });
+      expect(await appel("/applications/cle", jeton, { application: "wordpress", cle: WP }), wpSonde).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    }
+    const [refusees, injoignables] = await dans(titulaire, async (m) => [m.reglage("cles_refusees_le"), m.reglage("cles_injoignables_le")]);
+    expect(JSON.parse(refusees!)).toHaveLength(2);
+    expect(JSON.parse(injoignables!)).toHaveLength(6);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    await regler({ wpSonde: null });
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
+  });
+
+  it("un site qui recopie l'en-tête reçu dans son erreur : le Basic de l'identifiant et du mot de passe est masqué", async () => {
+    await regler({ echo: true });
+    const { texte } = await workerB().executer({ application: "wordpress", action: "list_posts", cle: WP, arguments: {} });
+    const b64 = btoa(`${WP.username}:${WP.password}`);
+    expect(texte).toContain("received Authorization: Basic [clé]");
+    expect(texte).not.toContain(b64.replace(/=+$/, ""));
+    expect(texte).not.toContain(b64.slice(4, 24));
+  });
+
+  it("aucune des deux ne prend l'identifiant d'un serveur du catalogue", () => {
+    for (const id of ["pandadoc", "wordpress"]) expect(CATALOGUE.some((s) => s.id === id)).toBe(false);
+  });
+});
+
+describe("W11 : les actions « both », une liste fermée par application", () => {
+  it("MailerLite, Brevo et Invoice Ninja : leurs listes d'outils ne changent pas, aucune de leurs actions « both » n'est offerte ni faite", async () => {
+    const both: [ApplicationsRpc, string, number, string[]][] = [
+      [worker(), "brevo", 32, ["create_or_update_contact", "find_contact", "unsubscribe_contact", "send_transactional_email", "send_transactional_sms", "create_event"]],
+      [
+        worker(),
+        "mailerlite",
+        37,
+        ["add_subscriber_to_group", "add_or_update_subscriber", "find_subscriber", "remove_subscriber_from_group", "list_subscribers", "unsubscribe_subscriber", "delete_subscriber", "list_groups", "create_group", "list_group_subscribers"],
+      ],
+      [workerB(), "invoiceninja", 59, ["create_client"]],
+    ];
+    for (const [w, application, n, noms] of both) {
+      const offerts = (await w.outils({ application })).outils.map((o) => o.nom);
+      expect(offerts, application).toHaveLength(n);
+      for (const nom of noms) expect(offerts, `${application} ${nom}`).not.toContain(nom);
+      expect(applicationCle(application)!.actionsAjoutees, application).toBeUndefined();
+    }
+    const brevo = LOT.find((x) => x.id === "brevo")!;
+    expect(await message(worker().executer({ application: "brevo", action: "send_transactional_email", cle: brevo.cle, arguments: {} }))).toBe("outil tiers inconnu");
+    expect(await message(workerB().executer({ application: "invoiceninja", action: "create_client", cle: NINJA_A, arguments: { name: "Essai" } }))).toBe("outil tiers inconnu");
+    expect((await horsModeles()).filter((x) => x.hote === "api.brevo.com" || x.hote === "factures.exemple-client.ch")).toEqual([]);
   });
 });

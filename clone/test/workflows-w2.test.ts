@@ -182,6 +182,11 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       "resume-pr": "engineering-code-reviewer",
       "resume-page": "specialized-document-generator",
       "rediger-document": "specialized-document-generator",
+      // W11.
+      "preparer-signature": "sales-proposal-strategist",
+      "envoyer-a-signer": "sales-proposal-strategist",
+      "relancer-signature": "sales-proposal-strategist",
+      "rediger-article": "marketing-content-creator",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);

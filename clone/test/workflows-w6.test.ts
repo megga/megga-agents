@@ -149,24 +149,31 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("les textes libres de W6 ne valent que pour leur application : déclarés pour une autre, la table est refusée", () => {
-    // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp.
+    // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp ; W11, le
+    // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
-      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"],
+      title: ["linear", "notion", "wordpress"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"], name: ["pandadoc"],
     });
     for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
-    // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre.
+    // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre. Une
+    // application des écritures contrôlées (W11, commun/ecritures.ts) est fermée : son texte libre va à un outil de la table,
+    // jamais au bout d'un chemin.
+    const FERMEES: Record<string, string> = { wordpress: "create_blog_post", pandadoc: "send_document" };
+    // Le nom d'un document PandaDoc n'est un texte contrôlé que pour sa création.
+    const outilDe = (app: string, libre: string) => (app === "pandadoc" && libre.endsWith("name") ? "create_document_from_template" : (FERMEES[app] ?? "OUTIL_ESSAI"));
     const geste = (app: string, libre: string) => () =>
       lireGeste("documents_notes__essai", {
         genre: "engager",
         entree: { type: "object", properties: { corps: { type: "string" } }, required: ["corps"] },
-        applications: { [app]: { outil: "OUTIL_ESSAI", champs: { corps: libre }, libres: [libre] } },
+        applications: { [app]: { outil: outilDe(app, libre), champs: { corps: libre }, libres: [libre] } },
       });
     for (const [libre, siennes] of Object.entries(TEXTE_LIBRE_PAR_APPLICATION)) {
       for (const app of siennes) {
         expect(geste(app, libre), `${libre} pour ${app}`).not.toThrow();
-        // Aussi au bout d'un chemin.
-        expect(geste(app, `page.${libre}`), `page.${libre} pour ${app}`).not.toThrow();
+        // Aussi au bout d'un chemin, hors d'une application fermée.
+        if (Object.hasOwn(FERMEES, app)) expect(geste(app, `page.${libre}`), `page.${libre} pour ${app}`).toThrow(/hors des écritures contrôlées/);
+        else expect(geste(app, `page.${libre}`), `page.${libre} pour ${app}`).not.toThrow();
       }
       for (const autre of ["linear", "notion", "stripe", "hubspot", "clickup", "mailchimp"].filter((a) => !siennes.includes(a))) {
         expect(geste(autre, libre), `${libre} pour ${autre}`).toThrow(/libre « .+ » invalide/);

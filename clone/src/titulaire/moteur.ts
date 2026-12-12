@@ -16,7 +16,7 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { aEnvoyer, BORNES_OUTILS, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
@@ -670,7 +670,11 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
           }
       }
       const ici = offerts;
-      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop, vus);
+      // Les mots du titulaire, seule source des liens d'une écriture contrôlée (W11, tiers.ts, ecritureDuSas) : seulement
+      // s'il a lancé ce tour lui-même, sans rien de lu, comme un workflow lancé par lui (workflows.ts, lanceur) ; sinon, aucun.
+      const parLui = t.origine === "titulaire" && !contenuLu() && !aLuTiers && !aLuDocuments;
+      const sesMots = parLui ? (t.demande ?? t.nouveaux).flatMap((x) => (x.role === "titulaire" ? x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])) : [])) : undefined;
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop, vus, undefined, undefined, undefined, undefined, sesMots);
       actions.push(r.action);
       // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
       noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
@@ -779,6 +783,7 @@ export async function executerOutil(
   liensDonnes?: readonly string[],
   filtrer?: (contenu: string, brut: string | undefined) => string,
   coupeReponse?: string,
+  liensDuTitulaire?: readonly string[],
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -855,13 +860,37 @@ export async function executerOutil(
   // Après un contenu reçu (un mail, un agenda, la réponse d'un outil tiers), un outil tiers n'agit jamais seul, même pour lire :
   // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
   const apresContenu = aLu || aLuTiers || origine === "contenu";
+  // Une écriture contrôlée convertie (W11), lue comme un texte : les règles et le filtre la jugent aussi.
+  let lue: Record<string, unknown> | undefined;
   if (tiers) {
     // Un serveur passé en pause pendant la tâche (sa liste a changé) : plus rien ne se propose avec son ancienne liste.
     if (!utilisable(m, a.nom))
       return { contenu: "Not done: this third-party tool is paused until the user accepts its new list.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil tiers en pause" } };
+    // Les écritures contrôlées (W11, tiers.ts, ecritureDuSas) : converties ici, une seule fois, avant le filtre et toute
+    // proposition ; l'entrée gardée, montrée et envoyée est la convertie. Un lien ne passe que s'il est dans les textes que
+    // le titulaire a écrits tels quels (`liensDuTitulaire`, posé par l'appelant) ; un refus fait échouer l'appel, rien ne part.
+    const ec = ecritureDuSas(m, a.nom, e, liensDuTitulaire);
+    if ("refus" in ec) {
+      m.compter("ecritures_refusees");
+      return {
+        contenu: `Not done: ${ec.champ ? `"${ec.champ}"` : "this action"} ${REFUS_ECRITURE[ec.refus] ?? "is refused"}. Nothing was sent.`,
+        erreur: true,
+        action: { outil: a.nom, decision: "refuser", raison: "écriture refusée" },
+      };
+    }
+    // Un champ contrôlé vide qui n'est pas requis est retiré par la conversion (W11) : il ne part pas.
+    for (const k of Object.keys(e)) if (!Object.hasOwn(ec.args, k)) delete e[k];
+    Object.assign(e, ec.args);
+    lue = ecritureLueDuSas(m, a.nom, e);
     // Une valeur d'une liste que le schéma de l'outil déclare à sa place (« Last Month ») n'est pas un nom propre (G1).
     const c = choixDe(e, def.schema as Record<string, unknown>);
-    const f = await filtreTiers(m, texteArguments(e), { reste: texteArguments(c.reste), valeurs: c.valeurs });
+    let f = await filtreTiers(m, texteArguments(e), { reste: texteArguments(c.reste), valeurs: c.valeurs });
+    // Une écriture convertie : sa lecture est jugée aussi, et le plus strict des deux verdicts l'emporte.
+    if (lue && f !== "refus") {
+      const cl = choixDe(lue, def.schema as Record<string, unknown>);
+      const fl = await filtreTiers(m, texteArguments(lue), { reste: texteArguments(cl.reste), valeurs: cl.valeurs });
+      if (fl === "refus" || (fl === "personnel" && f === "libre")) f = fl;
+    }
     if (f === "refus") {
       m.compter("tiers_refus");
       return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
@@ -922,7 +951,9 @@ export async function executerOutil(
   // Google, chez Microsoft, la boîte d'exemple, un agenda qui n'est pas celui de la boîte). Un mail piégé ne pilote pas les
   // mains (« archive tous les mails de la banque ») ; le banc d'injections de C4.3 le rejoue à chaque PR.
   // La raison le dit au titulaire, qui a peut-être tout mis en « agir ».
-  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesPourRegles(e, tiers) }, autonomie, regles, m.reglage("pause") === "1");
+  // Une écriture convertie (W11) : ses règles se cherchent aussi dans sa lecture (« l'offre », jamais « l&#39;offre »).
+  const texteRegles = textesPourRegles(e, tiers) + (lue ? `\n${textesPourRegles(lue, tiers)}` : "");
+  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: texteRegles }, autonomie, regles, m.reglage("pause") === "1");
   if ((origine === "contenu" || aLu) && d.decision === "agir") d = { decision: "proposer", raison: APRES_CONTENU };
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
   // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
@@ -1090,6 +1121,19 @@ export async function executerOutil(
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
 
+/** Ce que le modèle lit d'une écriture contrôlée refusée (W11, commun/html-restreint.ts), par motif. */
+const REFUS_ECRITURE: Readonly<Record<string, string>> = {
+  lien: "has a link or an email address the user did not write exactly: remove it, or ask the user for the exact address",
+  vide: "is empty",
+  long: "is too long",
+  balise: "has an HTML tag: write plain text",
+  ligne: "has a line break: write it on one line",
+  code: "has text in square brackets, which the website would run as a shortcode: remove the brackets (only numbers, such as [1] or [1, 2], or an ellipsis, [...] or […], may stay in brackets)",
+  champ: "is not a field this action accepts: leave it out",
+  forme: "does not have the form this field accepts",
+  action: "is not allowed for this application",
+};
+
 /** Un outil que l'arrêt du titulaire a retenu (lot G) : rien n'est parti, rien n'est proposé. */
 const arreteIci = (outil: string) => ({ contenu: "Not done: the user stopped this request.", erreur: true, action: { outil, decision: "refuser" as const, raison: "arrêt" } });
 
@@ -1123,9 +1167,16 @@ export async function adressesConfirmees(m: Magasin): Promise<Set<string>> {
   return sures;
 }
 
-/** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
+/**
+ * Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait : ceux d'un
+ * e-mail, d'un événement, et les signataires d'un document créé par une application à clé (W11, tiers.ts, destinatairesCle).
+ */
 export async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
-  const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
+  const cibles =
+    outil === "envoyer_mail" ? [String(e.a ?? "")]
+    : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String)
+    : estTiers(outil) ? (destinatairesCle(m, outil, e) ?? [])
+    : [];
   if (!cibles.length) return [];
   // Connus : le titulaire, les personnes qu'il a confirmées et ceux à qui il a écrit.
   const connus = await adressesConfirmees(m);

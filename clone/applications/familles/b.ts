@@ -2,18 +2,19 @@
 // clé du titulaire (sa boutique, son serveur), au lieu d'une liste fixe d'hôtes. Le filtre de sortie de cette famille ne
 // permet, à chaque appel, que l'hôte lu dans la clé de cet appel (src/creer.ts, commun/applications.ts, hotesDeLaCle). Des
 // paquets publiés, tels quels. WooCommerce reçoit notre vérification de la clé (src/sondes.ts) : la sienne accepte toute
-// clé sans requête.
+// clé sans requête. WordPress (W11) aussi : la sienne lit une route publique, qui répond sans la clé.
 
 import { creerApplications } from "../src/creer";
 import type { Integration } from "../src/moteur";
-import { avecSonde, sondeWooCommerce } from "../src/sondes";
+import { avecSonde, jugerWordPress, sondeWooCommerce, sondeWordPress } from "../src/sondes";
 
 const piece = (x: unknown) => x as Integration;
 
 export const Applications = creerApplications("b", {
   invoiceninja: async () => piece((await import("@activepieces/piece-invoiceninja")).invoiceninja),
   odoo: async () => piece((await import("@activepieces/piece-odoo")).odoo),
-  woocommerce: async () => avecSonde(piece((await import("@activepieces/piece-woocommerce")).woocommerce), "CUSTOM_AUTH", sondeWooCommerce, true),
+  woocommerce: async () => avecSonde(piece((await import("@activepieces/piece-woocommerce")).woocommerce), "CUSTOM_AUTH", sondeWooCommerce, { remplacer: true }),
+  wordpress: async () => avecSonde(piece((await import("@activepieces/piece-wordpress")).wordpress), "CUSTOM_AUTH", sondeWordPress, { remplacer: true, juger: jugerWordPress }),
 });
 
 export default {

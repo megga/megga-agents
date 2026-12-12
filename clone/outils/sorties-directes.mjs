@@ -6,7 +6,8 @@
 // Cet outil construit chaque famille avec le métafichier du bundler, lit chaque fichier pris et compte ce qui pourrait
 // ouvrir une socket : `cloudflare:sockets`, `net.connect(`, `tls.connect(`, et l'import de `net` ou `tls` (un paquet assemblé
 // et réduit renomme `net` : seul son import se voit). Les occurrences d'aujourd'hui sont listées dans CONNUES, chacune relue :
-// toutes sont dans du code que nos actions n'appellent pas : undici, recopié par folk et Invoice Ninja, sert d'option
+// toutes sont dans du code que nos actions n'appellent pas : undici, recopié par folk, Invoice Ninja et PandaDoc (W11 : son
+// connecteur, son agent SOCKS5, sa résolution DNS ; relu le 12.12.2026), sert d'option
 // `dispatcher` que le `fetch` de workerd ignore ; les agents de proxy (http-proxy-agent, https-proxy-agent, agent-base,
 // pris par pieces-common pour Notion, et ceux qu'axios recopie dans MailerLite) ne servent qu'avec un proxy configuré, ce
 // que le Worker n'a pas. Toute occurrence nouvelle, ou plus nombreuse, fait échouer l'outil : elle se relit avant d'entrer.
@@ -36,6 +37,7 @@ export const CONNUES = {
   "@activepieces/piece-folk@0.2.2": { "import net": 5, "import tls": 2 },
   "@activepieces/piece-invoiceninja@0.5.4": { "import net": 5, "import tls": 2 },
   "@activepieces/piece-mailer-lite@0.10.4": { "import net": 1, "import tls": 1 },
+  "@activepieces/piece-pandadoc@0.3.6": { "import net": 5, "import tls": 2 },
   "agent-base@7.1.4": { "import net": 1 },
   "http-proxy-agent@7.0.2": { "net.connect(": 1, "tls.connect(": 1, "import net": 1, "import tls": 1 },
   "https-proxy-agent@7.0.6": { "net.connect(": 1, "tls.connect(": 2, "import net": 1, "import tls": 1 },

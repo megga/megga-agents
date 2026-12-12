@@ -2,8 +2,9 @@
 // intégrations libres (licence MIT, applications/LICENCES.md) avec la clé que le relais lui passe pour un seul appel. Il ne
 // garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
 
-import { modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
 
 /** Ce qu'une intégration expose, au plus juste : ses actions et sa connexion. */
 interface Prop {
@@ -47,8 +48,25 @@ export const DELAI_ACTION = 60_000;
 export const DELAI_VERIFICATION = 20_000;
 /** Les noms d'action que le sas accepte. */
 const NOM = /^[A-Za-z0-9_-]{1,100}$/;
-/** Les actions jamais offertes : un appel HTTP libre vers l'application (n'importe quelle méthode, n'importe quel chemin). */
+/**
+ * Les actions jamais offertes, pour toute application : un appel HTTP libre vers l'application (n'importe quelle méthode,
+ * n'importe quel chemin). Chaque application peut en exclure d'autres (ApplicationCle.actionsExclues).
+ */
 const EXCLUES = new Set(["custom_api_call"]);
+
+/** Exclue pour cette application : partout (EXCLUES), ou dans sa liste fermée (ApplicationCle.actionsExclues). */
+const exclue = (a: ApplicationCle, nom: string) => EXCLUES.has(nom) || (a.actionsExclues ?? []).includes(nom);
+
+/**
+ * Une vérification de la clé restée sans réponse sur la question posée : levée par notre sonde (src/sondes.ts) pour un
+ * statut qui ne dit rien de la clé (un 429 de PandaDoc, toute réponse de WordPress autre que 2xx, 401 ou 403). `verifier`
+ * la rend « application : injoignable », jamais un refus.
+ */
+export class Injoignable extends Error {
+  constructor(readonly statut: number) {
+    super("vérification sans réponse");
+  }
+}
 
 const texte = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -106,17 +124,30 @@ function schemaObjet(props: Record<string, Prop>, profondeur = 0): Record<string
 
 /**
  * Les actions d'une intégration, prêtes pour le sas du clone. Celles faites pour un agent quand l'intégration en a (champs
- * simples, sans liste lue chez l'éditeur) ; sinon toutes celles que le modèle peut remplir. Leur classement (lecture,
- * recherche, écriture, destruction) devient les marques que le sas lit, comme celles d'un serveur MCP : jamais une garantie
- * seule (genreTiers, clone/src/titulaire/tiers.ts).
+ * simples, sans liste lue chez l'éditeur) ; sinon toutes celles que le modèle peut remplir. S'y ajoutent les seules actions
+ * « both » de la liste fermée de l'application (ApplicationCle.actionsAjoutees), et s'en retirent ses exclues
+ * (ApplicationCle.actionsExclues) et, pour une application fermée, les écritures hors de ses listes (actionPermise, W11).
+ * Leur classement (lecture, recherche, écriture, destruction) devient les marques que le sas
+ * lit, comme celles d'un serveur MCP : jamais une garantie seule (genreTiers, clone/src/titulaire/tiers.ts). La même liste
+ * sert à `executer` : le Worker ne fait rien qu'il n'offre. Un champ d'une écriture contrôlée (W11) porte notre description
+ * (commun/ecritures.ts, descriptionControlee), jamais celle de l'intégration, qui dirait d'y écrire du HTML.
  */
-export function outils(i: Integration): OutilTiers[] {
-  const toutes = Object.values(i.actions()).filter((a) => NOM.test(a.name) && !EXCLUES.has(a.name));
+export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
+  const toutes = Object.values(i.actions()).filter(
+    (a) => NOM.test(a.name) && !exclue(app, a.name) && actionPermise(app, a.name, a.classification === "READ" || a.classification === "SEARCH"),
+  );
   const pourAgent = toutes.filter((a) => a.audience === "ai");
+  const ajoutees = toutes.filter((a) => a.audience === "both" && (app.actionsAjoutees ?? []).includes(a.name));
+  const base = pourAgent.length ? pourAgent : toutes;
   const l: OutilTiers[] = [];
-  for (const a of pourAgent.length ? pourAgent : toutes) {
+  for (const a of [...base, ...ajoutees.filter((x) => !base.includes(x))]) {
     const schema = schemaObjet(a.props ?? {});
     if (!schema) continue;
+    const proprietes = schema.properties as Record<string, Record<string, unknown>>;
+    for (const k of Object.keys(proprietes)) {
+      const description = descriptionControlee(app.id, a.name, k);
+      if (description) proprietes[k] = { ...proprietes[k], description };
+    }
     const c = a.classification;
     l.push({
       nom: a.name,
@@ -215,7 +246,8 @@ function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
 /**
  * La clé est-elle acceptée ? Une panne n'est pas un refus : sans réponse, ou une erreur de serveur chez l'éditeur, la
  * vérification lève « application : injoignable ». Brevo, MailerLite et DeepL n'ont pas de vérification : la nôtre
- * (src/sondes.ts) la fait. Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
+ * (src/sondes.ts) la fait ; elle remplace celle de WooCommerce, PandaDoc et WordPress, et lève Injoignable sur un statut qui
+ * ne dit rien de la clé (un 429 de PandaDoc). Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
  * vérification et rendent « non valide » (applications/sources/notion/src/lib/auth.ts, non modifié) ; c'est la sortie du
  * Worker (src/creer.ts) qui voit alors la panne.
  */
@@ -225,6 +257,7 @@ export async function verifier(i: Integration, a: ApplicationCle, cle: Cle, fin:
   try {
     return (await avecDelai(auth.validate({ auth: valeurVerifiee(a, cle), server: SERVEUR }), fin)).valid === true;
   } catch (x) {
+    if (x instanceof Injoignable) throw new Error("application : injoignable");
     const statut = statutDe(x);
     // Une redirection (3xx) n'est pas un refus de la clé : la sortie ne la suit pas, l'éditeur n'a pas répondu à la question.
     if ((x as Error)?.message === "délai" || (statut === undefined && coupure(x)) || (statut !== undefined && (statut >= 500 || (statut >= 300 && statut < 400)))) throw new Error("application : injoignable");
@@ -334,9 +367,9 @@ function lisible(r: unknown): string | null {
 export type VuSortie = { panne: boolean; statut?: number; fin?: AbortSignal; tropGrande?: boolean };
 
 export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>, vu?: VuSortie): Promise<ReponseTiers> {
-  if (!NOM.test(nom) || EXCLUES.has(nom)) throw new Error("outil tiers inconnu");
-  // Seulement une action offerte au sas : la même règle que la liste.
-  if (!outils(i).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
+  if (!NOM.test(nom) || exclue(a, nom)) throw new Error("outil tiers inconnu");
+  // Seulement une action offerte au sas : la même règle que la liste, actions ajoutées et exclues de l'application comprises.
+  if (!outils(i, a).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
   const action = i.actions()[nom];
   // Une application en lecture seule (Stripe) : seulement une lecture ou une recherche, quoi que demande l'instance. Le
   // Worker tient la règle lui-même, en plus du sas.
@@ -347,6 +380,10 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   } catch (x) {
     return { texte: (x as Error).message, erreur: true };
   }
+  // Le second contrôle d'une écriture contrôlée (W11), après celui du sas : un article n'a que les balises que la conversion
+  // écrit et aucun « [ » brut, un titre ni « < » ni « [ », un texte simple aucune balise. Rien ne part sinon.
+  const refuse = ecritureSure(a.id, nom, props);
+  if (refuse !== undefined) return { texte: `champ ${refuse} : texte refusé`, erreur: true };
   let r: unknown;
   try {
     r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), vu?.fin ?? AbortSignal.timeout(DELAI_ACTION));
