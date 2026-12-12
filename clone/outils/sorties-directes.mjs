@@ -4,11 +4,11 @@
 // `node:net` et `node:tls`, que workerd fait passer par elle) ne le traverserait pas.
 //
 // Cet outil construit chaque famille avec le métafichier du bundler, lit chaque fichier pris et compte ce qui pourrait
-// ouvrir une socket : `cloudflare:sockets`, `net.connect(`, `tls.connect(`, et l'import de `net` ou `tls` (un paquet assemblé
-// et réduit renomme `net` : seul son import se voit). Les occurrences d'aujourd'hui sont listées dans CONNUES, chacune relue :
-// toutes sont dans du code que nos actions n'appellent pas : undici, recopié par folk, Invoice Ninja et PandaDoc (W11 : son
-// connecteur, son agent SOCKS5, sa résolution DNS ; relu le 12.12.2026), sert d'option
-// `dispatcher` que le `fetch` de workerd ignore ; les agents de proxy (http-proxy-agent, https-proxy-agent, agent-base,
+// ouvrir une socket : `cloudflare:sockets`, `net.connect(`, `tls.connect(`, `new WebSocket(`, `new EventSource(`, et l'import
+// de `net` ou `tls` (un paquet assemblé et réduit renomme `net` : seul son import se voit). Les occurrences d'aujourd'hui
+// sont listées dans CONNUES, chacune relue : toutes sont dans du code que nos actions n'appellent pas : undici, recopié par
+// folk, Invoice Ninja et PandaDoc (W11 : son connecteur, son agent SOCKS5, sa résolution DNS ; relu le 12.12.2026), sert
+// d'option `dispatcher` que le `fetch` de workerd ignore ; les agents de proxy (http-proxy-agent, https-proxy-agent, agent-base,
 // pris par pieces-common pour Notion, et ceux qu'axios recopie dans MailerLite) ne servent qu'avec un proxy configuré, ce
 // que le Worker n'a pas. Toute occurrence nouvelle, ou plus nombreuse, fait échouer l'outil : elle se relit avant d'entrer.
 //
@@ -30,6 +30,10 @@ export const MOTIFS = {
   "tls.connect(": /\btls\.connect\(/g,
   "import net": /require\(\s*["'](?:node:)?net["']\s*\)|from\s*["'](?:node:)?net["']/g,
   "import tls": /require\(\s*["'](?:node:)?tls["']\s*\)|from\s*["'](?:node:)?tls["']/g,
+  // Une connexion ouverte par le constructeur d'un WebSocket ou d'un EventSource, et non par `fetch` : comptée aussi ; le
+  // constructeur nommé seul ou par un objet (« new globalThis.WebSocket( »).
+  "new WebSocket(": /\bnew\s+(?:[\w$]+\s*\.\s*)?WebSocket\s*\(/g,
+  "new EventSource(": /\bnew\s+(?:[\w$]+\s*\.\s*)?EventSource\s*\(/g,
 };
 
 /** Les occurrences relues : « paquet@version » ou chemin de nos sources, puis le motif et le nombre vu. */

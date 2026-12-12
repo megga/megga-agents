@@ -1027,8 +1027,9 @@ export function proposeur(m: Magasin): DefOutil | null {
 
 /**
  * Proposer de connecter un service : la carte posée, et ce que le modèle en sait. `adresse` (26.8) : l'adresse du site ou de
- * la boutique que le titulaire a donnée, gardée seulement pour WordPress et WooCommerce, passée par adresseDuSite et jetée
- * si elle est refusée. Un préremplissage de la fenêtre, que le titulaire valide : rien ne part d'ici.
+ * la boutique que le titulaire a écrite pour cette demande, sans rien de lu dans la tâche (moteur.ts, executerOutil, ôte
+ * toute autre), gardée seulement pour WordPress et WooCommerce, passée par adresseDuSite et jetée si elle est refusée. Un
+ * préremplissage de la fenêtre, que le titulaire valide : rien ne part d'ici.
  */
 export async function proposerConnexion(m: Magasin, service: string, adresse?: string): Promise<string> {
   if (strict(m)) throw new Error("not available at the Strict level");

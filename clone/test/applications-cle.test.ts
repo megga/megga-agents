@@ -369,6 +369,31 @@ describe("le Worker d'applications", () => {
     }
     expect((await journal()).some((x) => x.hote === "api.notion.com")).toBe(false);
   });
+
+  it("refuse un identifiant piégé en camelCase (Clockify : workspaceId, projectId, et chaque élément d'une liste …Ids)", async () => {
+    const CLOCKIFY = { secret_text: "CleEssaiClockify1" };
+    const faire = (action: string, args: Json) => worker().executer({ application: "clockify", action, cle: CLOCKIFY, arguments: args });
+    for (const piege of ["../../../user", "a?b=1", "a#b", "a/b"]) {
+      for (const action of ["clockify_get_project", "clockify_delete_project"]) {
+        expect(await faire(action, { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: piege }), `${action} ${piege}`).toEqual({ texte: "champ projectId : identifiant invalide", erreur: true });
+        expect(await faire(action, { workspaceId: piege, projectId: "p1" }), `${action} ${piege}`).toEqual({ texte: "champ workspaceId : identifiant invalide", erreur: true });
+      }
+      expect(await faire("clockify_get_time_entries_by_ids", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", timeEntryIds: ["e1", piege] }), piege).toEqual({ texte: "champ timeEntryIds : identifiant invalide", erreur: true });
+    }
+    expect((await journal()).some((x) => x.hote === "api.clockify.me")).toBe(false);
+    // Un identifiant ordinaire passe : la requête arrive chez l'éditeur, au chemin attendu.
+    await faire("clockify_get_project", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: "5e7f9a0b1c2d3e4f5a6b7c8d" });
+    expect((await journal()).map((x) => `${x.hote}${x.chemin}`)).toContain("api.clockify.me/api/v1/workspaces/ESPACE_ESSAI_CLOCKIFY/projects/5e7f9a0b1c2d3e4f5a6b7c8d");
+  });
+
+  it("un identifiant légitime de Close et de folk passe toujours (camelCase compris)", async () => {
+    const r = await worker().executer({ application: "close", action: "get_lead", cle: { secret_text: "api_EssaiId1.CleEssaiClose1" }, arguments: { leadId: "lead_AbC123-xyz" } });
+    expect(r.texte).not.toContain("identifiant invalide");
+    expect((await journal()).some((x) => x.hote === "api.close.com" && x.chemin.includes("lead_AbC123-xyz"))).toBe(true);
+    const f = await worker().executer({ application: "folk", action: "get_person_ai", cle: { secret_text: "folk_cle-essai-1" }, arguments: { personId: "per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f" } });
+    expect(f.texte).not.toContain("identifiant invalide");
+    expect((await journal()).some((x) => x.hote === "api.folk.app" && x.chemin.includes("per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f"))).toBe(true);
+  });
 });
 
 // Le lot du 07.12.2026 : sept applications de plus, chacune face à son faux éditeur (test/faux-modeles.js, LOT_CLE), qui
@@ -629,6 +654,17 @@ const PIEGES = [
   "https://bücher.ch",
   " https://boutique.exemple-client.ch",
   "https://boutique.exemple-client.ch.",
+  // Le service de métadonnées des nuages, l'IPv4 dans l'IPv6, l'adresse nulle, un entier, le nom local à point final :
+  // écrits avec et sans « https:// ».
+  "https://169.254.169.254",
+  "169.254.169.254",
+  "https://[::ffff:127.0.0.1]",
+  "[::ffff:127.0.0.1]",
+  "https://0.0.0.0",
+  "0.0.0.0",
+  "2130706433",
+  "https://localhost.",
+  "localhost.",
   "https://clone.megga.ai",
   "https://megga-ai.api-963.workers.dev",
   "boutique.exemple-client.ch",

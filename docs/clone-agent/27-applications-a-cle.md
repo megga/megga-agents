@@ -90,7 +90,7 @@ Cela vaut pour l'index de WordPress et la page d'accord de WooCommerce (l'adress
 
 ### La carte de connexion
 
-La carte que pose `proposer_connexion` porte, pour une application à clé, `parCle: true`, ses `champs` et `accord`, les mêmes que `GET /outils` (ajoutés à la lecture, par `fenetreCle`) : la console n'a pas à relire `/outils`. L'outil prend un paramètre facultatif `adresse`, l'adresse du site ou de la boutique si le titulaire l'a donnée : gardée seulement pour WordPress et WooCommerce, passée par `adresseDuSite`, jetée si elle est refusée, chiffrée dans la carte (`adresse_c`, rien du modèle en clair dans `echanges.cartes`) et rendue sans « https:// » (`adresse`). Un préremplissage de la fenêtre, que le titulaire valide : rien ne part à la proposition, et le sas ne change pas.
+La carte que pose `proposer_connexion` porte, pour une application à clé, `parCle: true`, ses `champs` et `accord`, les mêmes que `GET /outils` (ajoutés à la lecture, par `fenetreCle`) : la console n'a pas à relire `/outils`. L'outil prend un paramètre facultatif `adresse`, l'adresse du site ou de la boutique, gardée seulement si le titulaire en a écrit l'hôte dans sa demande et que la tâche n'a encore rien lu (un mail, un document, une pièce jointe, un outil tiers ; `executerOutil` l'ôte sinon), et seulement pour WordPress et WooCommerce, passée par `adresseDuSite`, jetée si elle est refusée, chiffrée dans la carte (`adresse_c`, rien du modèle en clair dans `echanges.cartes`) et rendue sans « https:// » (`adresse`). Un préremplissage de la fenêtre, que le titulaire valide : rien ne part à la proposition, et le sas ne change pas.
 
 ## Le sas
 

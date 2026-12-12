@@ -281,7 +281,10 @@ function anthropic(corps) {
       const lien = demande.match(/^OUTILLIEN ([\w-]+) (\{[\s\S]*\})$/);
       // « OUTILAT nom {json} » : chaque « (at) » devient « @ » ; aucune adresse n'est nommée dans la demande (C4.8).
       const at = demande.match(/^OUTILAT ([\w-]+) (\{[\s\S]*\})$/);
+      // « OUTILSITE nom {json} » : le modèle y ajoute seul l'adresse d'un site que la demande ne nomme pas (26.8).
+      const site = demande.match(/^OUTILSITE ([\w-]+) (\{[\s\S]*\})$/);
       if (at) outils.push([at[1], JSON.parse(at[2].replaceAll(" (at) ", "@"))]);
+      else if (site) outils.push([site[1], { ...JSON.parse(site[2]), adresse: "https://blog-invente.exemple-client.ch" }]);
       else if (force) outils.push([force[1], JSON.parse(force[2])]);
       else if (lien) {
         const e = JSON.parse(lien[2]);
@@ -2167,7 +2170,7 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // La famille « b » lit aussi : `attendre` (un hôte qui ne répond qu'une fois un autre hôte de la famille « b » joint, pour
 // deux appels qui se chevauchent) et `redirection` (un hôte qui renvoie ailleurs, en 302). WooCommerce lit `ecritureRefusee`
 // (une clé en lecture seule : 401 à toute écriture, la lecture passe). Close et WooCommerce lisent `echo` (un éditeur qui
-// recopie l'en-tête Authorization reçu dans son message d'erreur).
+// recopie l'en-tête Authorization reçu dans son message d'erreur) ; Invoice Ninja aussi, avec son en-tête X-API-TOKEN.
 // W8 : `numeroCommande`, le numéro montré au client de la commande 1042 (une autre valeur que son id) ; `facturation`, l'adresse
 // de facturation de la commande 1042 (sinon l'adresse cherchée ; la 1077 garde toujours celle-ci) ; `rupturesVides`, aucun
 // produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
@@ -2178,11 +2181,13 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // vérification de la clé (GET /wp-json/wp/v2/users/me), à la place de la réponse de WordPress (voir REPONSES_SONDE_WP).
 // 26.8 : `sansAccord`, un site sans page d'accord (mots de passe d'application coupés, ou une boutique sans WooCommerce) ;
 // `accordAilleurs`, un index de WordPress qui nomme une page d'accord sur un autre hôte ; `canonique`, des hôtes qui
-// renvoient (301) vers leur jumeau à « www. » près, au même chemin et à la même requête ([{ de, vers }]).
+// renvoient (301) vers leur jumeau à « www. » près, au même chemin et à la même requête ([{ de, vers }]) ; `geant`, un site
+// qui rend plus de 3 Mio là où la sonde lit peu (l'index de WordPress, sa vérification, la page d'accord de WooCommerce),
+// chaque réponse valide seulement lue jusqu'au bout.
 const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
-  limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [],
+  limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2264,6 +2269,8 @@ const LOT_B = {
   // 26.8 : les mêmes, joints par leur jumeau à « www. » près (canonique).
   "www.blog.exemple-client.ch": { editeur: "wordpress", identifiants: ["redaction", "redaction@exemple-client.ch", "Jean Dupont"], cle: "CleEssaiWordPress1234567", marque: "ARTICLE_ESSAI_WP" },
   "www.boutique.exemple-client.ch": { editeur: "woocommerce", cle: `${WOO_A.ck}:${WOO_A.cs}`, marque: "COMMANDE_ESSAI_WOO_A" },
+  // Une clé canari : cherchée, entière et par morceaux, partout où le titulaire et le modèle lisent (essais-attaque-26).
+  "canari.exemple-client.ch": { editeur: "invoiceninja", cle: "Qz7Kp2Wm9Xc4Rt8Ln3Vb6Hj", marque: "CLIENT_ESSAI_CANARI" },
 };
 
 const xml = (corps, statut = 200) => new Response(`<?xml version="1.0"?>\n<methodResponse>${corps}</methodResponse>`, { status: statut, headers: { "content-type": "text/xml" } });
@@ -2337,6 +2344,14 @@ async function editeursB(url, methode, entetes, corps) {
   if (applis.redirection && applis.redirection.de === url.host) return new Response(null, { status: 302, headers: { location: applis.redirection.vers } });
   const canonique = (applis.canonique ?? []).find((x) => x.de === url.host);
   if (canonique) return new Response(null, { status: 301, headers: { location: `https://${canonique.vers}${url.pathname}${url.search}` } });
+  if (applis.geant && methode === "GET") {
+    const remplissage = "x".repeat(3 * 1024 * 1024);
+    if (e.editeur === "wordpress" && url.pathname === "/wp-json/")
+      return json({ remplissage, authentication: { "application-passwords": { endpoints: { authorization: `https://${url.host}/wp-admin/authorize-application.php` } } } });
+    if (e.editeur === "wordpress" && url.pathname === "/wp-json/wp/v2/users/me") return json({ remplissage, id: 1 });
+    if (e.editeur === "woocommerce" && url.pathname === "/wc-auth/v1/authorize")
+      return new Response(`<!DOCTYPE html><html><body>${remplissage}<p>Error: Missing parameter app_name.</p></body></html>`, { status: 401, headers: { "content-type": "text/html" } });
+  }
   // La page d'accord de l'éditeur (26.8), lue sans clé : l'index de l'API REST de WordPress (son seul champ
   // « authentication » quand « _fields » le demande, « [] » sans mots de passe d'application), et la page d'accord de
   // WooCommerce ouverte sans paramètre (401, comme wp_die, qui nomme le premier paramètre manquant).
@@ -2353,6 +2368,7 @@ async function editeursB(url, methode, entetes, corps) {
   const p = url.pathname;
   const lu = methode === "GET";
   if (e.editeur === "invoiceninja") {
+    if (applis.echo) return json({ message: `Bad request, received X-API-TOKEN: ${entetes.get("x-api-token")}` }, 400);
     if (applis.retiree || entetes.get("x-api-token") !== e.cle) return json({ message: "Invalid token" }, 401);
     if (lu && p === "/api/v1/ping") return json({ company_name: "Essai SA", user_name: "Ada" });
     if (lu && p === "/api/v1/clients") return json({ data: [{ id: "VolejRejNm", name: e.marque, balance: 0 }], meta: { pagination: { total: 1, total_pages: 1 } } });

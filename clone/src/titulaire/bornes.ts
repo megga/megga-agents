@@ -769,6 +769,18 @@ export function liensNonEcrits(texte: string, ecrits: readonly string[], avecCou
 }
 
 /**
+ * L'hôte d'une adresse est-il écrit dans ces textes (26.8, l'adresse d'un site dans la carte de connexion) ? Parmi les hôtes
+ * de leurs liens, lus comme liensNonEcrits les lit (un domaine seul de deux niveaux compris), sous la forme comparée de
+ * formeLien (en minuscules, « www. » ôté) ; le chemin ne compte pas. Pure.
+ */
+export function hoteEcrit(adresse: string, ecrits: readonly string[]): boolean {
+  const f = formeLien(adresse.trim());
+  if (!f) return false;
+  const h = hoteDe(f);
+  return ecrits.some((t) => lecture(t, true, false, true).liens.some((x) => hoteDe(x) === h));
+}
+
+/**
  * Les liens d'une action que le titulaire n'a jamais donnés : ni dans sa demande, ni dans son portrait, ni sur un domaine
  * qui est le sien. Un lien donné vaut aussi pour ce qu'il contient plus loin (« exemple.fr/devis » couvre
  * « exemple.fr/devis/12 »), jamais pour d'autres paramètres. Une destination prise dans un lien donné tel quel l'a été avec

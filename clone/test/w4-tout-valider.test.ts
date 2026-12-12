@@ -175,6 +175,19 @@ describe("tout valider pour ce workflow", () => {
     expect((await appel(`/a-valider/${lien}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
   });
 
+  // Voulu (W4, décision de Julien du 07.12.2026) : le motif « contenu » n'est pas dans HORS_GROUPE. Un mail préparé après la
+  // lecture d'un contenu part avec le groupe quand rien d'autre ne le retient : destinataire connu, ni lien jamais donné,
+  // ni pièce, ni doute. Le titulaire a vu chaque proposition avant de cliquer.
+  it("voulu : un mail proposé après un contenu lu, à un destinataire connu, sans lien ni pièce, part avec « Tout valider pour ce workflow »", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-contenu@exemple.fr");
+    const w = await tache(titulaire, true);
+    const apresContenu = await proposer(titulaire, w, "Après un contenu", undefined, { corps: "Bonjour Julie, bien reçu, je reviens vers vous demain.", raison: "Après un contenu reçu : cela attend votre accord." });
+    await lignes(titulaire, "UPDATE a_valider SET motif = 'contenu' WHERE id = ?", apresContenu);
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids: [apresContenu] })).corps).toEqual({ valides: [apresContenu], ecartes: [] });
+    expect(await envoyes(titulaire)).toEqual(["Après un contenu"]);
+    expect((await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", apresContenu))[0].etat).toBe("valide_lot");
+  });
+
   it("jamais en groupe : un lien ou un doute du contrôle de cohérence, même masqué par un autre motif", async () => {
     const { jeton, titulaire } = await titulaireAvecJulie("w4-doute@exemple.fr");
     const w = await tache(titulaire, true);

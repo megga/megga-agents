@@ -298,12 +298,16 @@ async function avecDelai<T>(p: Promise<T>, fin: AbortSignal): Promise<T> {
 
 /** Un identifiant chez l'éditeur : des lettres, des chiffres, « _ » et « - ». Les intégrations le mettent dans le chemin. */
 const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
+/** Un champ d'identifiant : « id », « …_id », ou en camelCase « …Id » (workspaceId) ; au pluriel, une liste d'identifiants. */
+const CHAMP_ID = /^id$|_id$|[a-z0-9]Id$/;
+const CHAMP_IDS = /^ids$|_ids$|[a-z0-9]Ids$/;
 
 /**
- * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id » ou « …_id »)
- * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
- * (notion_query_database), et « ../comments# » y changerait la requête. Un nom de modèle libre (ApplicationCle.modeles,
- * Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur, quelle que soit l'action.
+ * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id », « …_id » ou
+ * « …Id », et chaque texte d'une liste « ids », « …_ids » ou « …Ids ») n'a que des lettres, des chiffres, « _ » et « - » :
+ * certaines actions le collent dans le chemin sans l'encoder (notion_query_database, Clockify), et « ../comments# » y
+ * changerait la requête. Un nom de modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets
+ * ou la configuration du serveur, quelle que soit l'action.
  */
 function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
@@ -312,7 +316,8 @@ function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>):
     const p = props[k];
     if (!p) continue;
     if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
-    if ((p.type === "SHORT_TEXT" || p.type === "LONG_TEXT") && (k === "id" || k.endsWith("_id")) && typeof v === "string" && !IDENTIFIANT.test(v)) throw new Error(`champ ${k} : identifiant invalide`);
+    if ((p.type === "SHORT_TEXT" || p.type === "LONG_TEXT") && CHAMP_ID.test(k) && typeof v === "string" && !IDENTIFIANT.test(v)) throw new Error(`champ ${k} : identifiant invalide`);
+    if (CHAMP_IDS.test(k) && Array.isArray(v) && v.some((x) => typeof x === "string" && !IDENTIFIANT.test(x))) throw new Error(`champ ${k} : identifiant invalide`);
     if ((p.type === "JSON" || p.type === "OBJECT") && typeof v === "string") {
       try {
         r[k] = JSON.parse(v);
