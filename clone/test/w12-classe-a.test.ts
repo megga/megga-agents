@@ -252,10 +252,10 @@ describe("à la passerelle : un IBAN coupé garde la tâche sur les modèles mai
  * l'entrée écrits en échappement JSON : le message du titulaire est tout en ASCII et ne se lit pas comme un numéro ;
  * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel.
  */
-const outilEchappe = async (jeton: string, nom: string, entree: unknown) => {
+const corpsEchappe = async (jeton: string, nom: string, entree: unknown) => {
   const texte = `OUTIL ${nom} ${JSON.stringify(entree).replace(/[^\x00-\x7F]|[/-]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}`;
   expect(texte).toMatch(/^[\x00-\x7F]*$/);
-  return ((await appel("/messages", jeton, { texte })).corps as Json).actions as Json[];
+  return (await appel("/messages", jeton, { texte })).corps as Json;
 };
 /** Les numéros envoyés à chaque outil : coupés, ou en pleine chasse. */
 const ENVOIS: [string, string][] = [
@@ -269,6 +269,20 @@ const ENVOIS: [string, string][] = [
   ["AVS séparé par « - »", "AVS 756-1234-5678-97"],
 ];
 const REFUS = { decision: "refuser", raison: "donnée sensible vers un outil tiers" };
+/**
+ * Les envois que la recherche des secrets retire dès le message (commun/secrets.ts, lectures du 11.12.2026) : ils
+ * n'atteignent ni un modèle ni le sas. La carte coupée reste jugée par le sas sous sa forme « / ».
+ */
+const RETIRES_DES_LE_MESSAGE = new Set(["carte coupée par U+2060"]);
+const RETIRE = { reponse: "Je ne garde jamais un secret : votre message a été retiré.", credits: 0 };
+const outilEchappe = async (jeton: string, nom: string, entree: unknown) => (await corpsEchappe(jeton, nom, entree)).actions as Json[];
+/** Jamais proposé : refusé par le sas, ou retiré dès le message (RETIRES_DES_LE_MESSAGE). */
+async function jamaisPropose(jeton: string, nom: string, entree: unknown, envoi: string) {
+  const corps = await corpsEchappe(jeton, nom, entree);
+  if (!RETIRES_DES_LE_MESSAGE.has(envoi)) return expect((corps.actions as Json[])[0], envoi).toMatchObject(REFUS);
+  expect(corps, envoi).toMatchObject(RETIRE);
+  expect(corps.actions ?? [], envoi).toEqual([]);
+}
 
 /** Brancher une application du faux fournisseur, comme test/workflows-w10.test.ts. */
 async function brancher(jeton: string, slug: string) {
@@ -286,13 +300,13 @@ describe("dans le sas des outils tiers : un numéro coupé est refusé, jamais p
   it("un serveur branché (t_essai__creer_note)", async () => {
     const { jeton } = await inscrire("w12-serveur@exemple.fr");
     expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
-    for (const [nom, texte] of ENVOIS) expect((await outilEchappe(jeton, "t_essai__creer_note", { texte }))[0], nom).toMatchObject(REFUS);
+    for (const [nom, texte] of ENVOIS) await jamaisPropose(jeton, "t_essai__creer_note", { texte }, nom);
   });
 
   it("une application à clé hors des écritures contrôlées (t_k-close__create_note)", async () => {
     const { jeton } = await inscrire("w12-cle@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "close", cle: { secret_text: "api_EssaiId1.CleEssaiClose1" } })).statut).toBe(201);
-    for (const [nom, texte] of ENVOIS) expect((await outilEchappe(jeton, "t_k-close__create_note", { leadId: "lead_EssaiW12", note: texte }))[0], nom).toMatchObject(REFUS);
+    for (const [nom, texte] of ENVOIS) await jamaisPropose(jeton, "t_k-close__create_note", { leadId: "lead_EssaiW12", note: texte }, nom);
   });
 
   it("une ligne Airtable en direct (t_c-airtable__AIRTABLE_CREATE_RECORD) : ses valeurs jugées aussi bout à bout", async () => {
@@ -313,9 +327,6 @@ describe("dans le sas des outils tiers : un numéro coupé est refusé, jamais p
     await brancher(jeton, "notion");
     await viderJournaux();
     for (const [nom, texte] of ENVOIS)
-      expect(
-        (await outilEchappe(jeton, "t_c-notion__NOTION_CREATE_NOTION_PAGE", { parent_id: "9f8e7d6c-5b4a-4321-8fed-cba987654321", title: "Note", markdown: texte }))[0],
-        nom,
-      ).toMatchObject(REFUS);
+      await jamaisPropose(jeton, "t_c-notion__NOTION_CREATE_NOTION_PAGE", { parent_id: "9f8e7d6c-5b4a-4321-8fed-cba987654321", title: "Note", markdown: texte }, nom);
   });
 });

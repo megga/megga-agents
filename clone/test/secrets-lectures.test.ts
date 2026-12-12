@@ -1,0 +1,319 @@
+// Les lectures des secrets du 11.12.2026 (relevé sur le dépôt, choix de Julien). Un message est lu aussi comme un lecteur le
+// voit autrement (commun/secrets.ts, lectures 1 à 9) ; une réponse en JSON est lue aussi, au relais, sur ses trois voies, pour
+// ce qu'elle donne à lire (commun/coupes.ts, lectureReponse ; relais/src/borne.ts ; lectures 10 à 12). Chaque lecture ne fait
+// qu'ajouter des secrets trouvés : des textes ordinaires du dépôt, des pages, des fils et des agendas ordinaires passent
+// toujours. Les applications sont celles des faux serveurs (test/faux-modeles.js) : aucun compte réel.
+
+import { env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { lectureReponse, PROFONDEUR_REPONSE } from "../commun/coupes";
+import { contientSecret, contientSecretLu } from "../commun/secrets";
+import { reponseBornee, valeurJson } from "../relais/src/borne";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+
+type Json = Record<string, any>;
+
+const V = "Tournesol-8841";
+const E = "Sunflower-8841";
+const J = (x: unknown) => JSON.stringify(x);
+
+const trouves = (cas: string[]) => {
+  for (const t of cas) expect(contientSecret(t), J(t)).toBe(true);
+};
+const ordinaires = (cas: string[]) => {
+  for (const t of cas) expect(contientSecret(t), J(t)).toBe(false);
+};
+/** La borne du relais sur un texte de réponse : vidée pour un secret, ou rendue. */
+const videes = (cas: string[]) => {
+  for (const t of cas) expect(reponseBornee(t, false), t.slice(0, 160)).toEqual({ texte: "", erreur: false, secret: true });
+};
+const rendues = (cas: string[]) => {
+  for (const t of cas) expect(reponseBornee(t, false), t.slice(0, 160)).toEqual({ texte: t, erreur: false });
+};
+
+/** Un texte riche de Notion : son texte à « text.content » et à « plain_text ». */
+const riche = (texte: string) => ({ type: "text", text: { content: texte, link: null }, annotations: { bold: false }, plain_text: texte, href: null });
+const paragraphe = (...morceaux: string[]) => ({
+  object: "block", id: "0b5e7c1a-3d2f-4e8b-9a6c-1f2e3d4c5b61", has_children: false, type: "paragraph", paragraph: { rich_text: morceaux.map(riche) },
+});
+/** Les blocs d'un message de Slack : ses mots en morceaux « text ». */
+const blocsSlack = (...morceaux: string[]) => [{ type: "rich_text", elements: [{ type: "rich_text_section", elements: morceaux.map((text) => ({ type: "text", text })) }] }];
+/** Un message de Slack : son texte, et les mêmes mots dans ses blocs. */
+const slack = (...morceaux: string[]) => ({ type: "message", user: "U02ABCDEF", ts: "1765443600.000100", text: morceaux.join(""), blocks: blocsSlack(...morceaux) });
+/** Un paragraphe d'un document de traitement de texte, en morceaux « textRun ». */
+const documentTexte = (...morceaux: string[]) => ({ body: { content: [{ paragraph: { elements: morceaux.map((content) => ({ textRun: { content } })) } }] } });
+/** Un paragraphe d'un ticket, en morceaux « text » avec leurs marques. */
+const ticket = (...morceaux: string[]) => ({ type: "doc", content: [{ type: "paragraph", content: morceaux.map((text, i) => ({ type: "text", text, ...(i ? { marks: [{ type: "strong" }] } : {}) })) }] });
+/** Des listes et des objets emboîtés, `n` niveaux sous la racine. */
+const imbrique = (n: number): unknown => (n === 0 ? { feuille: "x" } : n % 2 ? [imbrique(n - 1)] : { a: imbrique(n - 1) });
+
+describe("les lectures d'un message (contientSecret)", () => {
+  it("1. sans signes invisibles, les formes larges ramenées : un mot coupé par un signe sans chasse, un deux-points pleine chasse", () => {
+    trouves([
+      `mot de pa\u200Bsse : ${V}`, `md\u200Dp : chat123`, `mot de passe\uFF1A ${V}`,
+      `pass\u00ADword: ${E}`, `pass\u2060word: ${E}`, `\uFF50\uFF41\uFF53\uFF53\uFF57\uFF4F\uFF52\uFF44: ${E}`,
+    ]);
+    ordinaires([`Le mot de pa\u200Bsse est trop court.`, `pass\u00ADword reset link sent`]);
+  });
+
+  it("2. les échappements décodés : entités, « \\u003a » et « \\x3a » écrits, « %3A », une ponctuation après une barre oblique inverse", () => {
+    trouves([
+      `mot de passe&#58; ${V}`, `mot de passe\\u003a ${V}`, `mot de passe \\: ${V}`,
+      `password&#x3A; ${E}`, `password&colon; ${E}`, `password\\x3a ${E}`, `password%3A%20${E}`,
+    ]);
+    ordinaires([`Mot de passe&nbsp;: 12 signes au moins`, `Password&#58; at least 12 characters`, `Escape the colon as \\: in YAML`]);
+  });
+
+  it("3. le HTML rendu : chaque bloc et chaque cellule sur sa ligne, les balises retirées, sans les commentaires", () => {
+    trouves([
+      `<b>Mot de passe</b> : ${V}`, `<tr><td>Mot de passe</td><td>${V}</td></tr>`, `<div>Mot de<!-- x --> passe</div><div>${V}</div>`,
+      `<label>Code PIN</label><span>4821</span>`, `<p>Password&nbsp;: ${E}</p>`, `<tr><th>Password</th><td>${E}</td></tr>`,
+    ]);
+    ordinaires([
+      `<label>Mot de passe</label><input type="password">`, `<td>Mot de passe</td><td>Modifié le 11.12.2026</td>`,
+      `<p>Forgot your <a href="/reset">password</a>?</p>`, `<tr><th>Password</th><td>Changed on 12/11/2026</td></tr>`,
+    ]);
+  });
+
+  it("4. une ligne de tableau Markdown : chaque cellule sur sa ligne", () => {
+    trouves([`| Mot de passe | ${V} |`, `| Code PIN | 4821 |`, `| Field | Value |\n|---|---|\n| Password | ${E} |`]);
+    ordinaires([`| Mot de passe | 12 signes au moins |`, `| Champ | Règle |\n|---|---|\n| Mot de passe | 12 signes au moins |`, `| Password | Required |`]);
+  });
+
+  it("5. un élément de liste d'un seul mot rejoint la ligne d'avant, sans sa marque", () => {
+    trouves([`Mot de passe :\n- ${V}`, `Mot de passe\n1. ${V}`, `Code PIN\n• 4821`, `Password:\n* ${E}`]);
+    ordinaires([`Mot de passe :\n- 12 signes au moins`, `Mot de passe :\n- oublié`, `Password rules:\n- at least 12 characters`]);
+  });
+
+  it("6. une clé de mot de passe, de code PIN ou d'OTP lue comme son libellé, suivie de sa valeur", () => {
+    trouves([
+      `db_password: "${V}"`, `motDePasse = 'tournesol'`, `"Passwort": "${V}"`, `contrasena: "${V}"`, `"meetingPin": 482913`, `meeting_pin=482913`,
+      `{"password": "${E}"}`, `:password => "${E}"`, `user-passcode: "4821"`, `"otp": "482913"`, `MYSQL_PWD=tournesol`, `export SMTP_PASSWORD=tournesol`,
+      `PWD=${V}`,
+    ]);
+    ordinaires([
+      `{ password: motDePasse }`, `"has_password": true`, `"password": null`, `"password": "********"`, `"password": "[masqué]"`,
+      `"pin_count": 2`, `"is_pinned": true`, `code_client`, `"password": "{{password}}"`, `"pin": "<pin>"`, `otp_length = 6`,
+      `if (user.password == hash) return true;`,
+      // Le répertoire courant d'un terminal.
+      `PWD=/home/lea`, `OLDPWD=~/projets`, `SHELL=/bin/zsh\nPWD=/Users/lea/site\nHOME=/Users/lea`, `{"PWD": "/home/lea"}`,
+      // Des lignes et des formes du dépôt : une interface, un alias de type, un corps de requête.
+      `interface Compte {\n  email: string;\n  password: string;\n  pin?: number;\n}`,
+      `type Entree = { email: string; password: string };`,
+      `{ corps: { email: A.courriel, password: A.motDePasse } }`,
+    ]);
+  });
+
+  it("les rendus enchaînés : un texte qui mêle plusieurs écritures, lu d'une traite, lignes comprises", () => {
+    trouves([
+      `<p>mot de pa&#8203;sse : ${V}</p>`, `{"db_pass\u200Bword": "${V}"}`, `<td>Mot de pa\u00ADsse</td><td>${V}</td>`,
+      `password&ZeroWidthSpace;: ${E}`, `mot de pa\u200Bsse : tournesol\nensuite, la salle du fond`,
+    ]);
+    ordinaires([
+      `<p>Mot de passe : obligatoire</p><p>Identifiant : votre e-mail</p>`, `<p>Le mot de pa&shy;sse est long</p><p>et compliqué</p>`,
+      `<li>Mot de passe : 12 signes</li><li>une majuscule</li>`, `<div>Mot de passe</div><div>oublié ?</div>`,
+    ]);
+  });
+
+  it("7. dans un texte de plusieurs lignes, une ligne qui finit par « : valeur » ou « = valeur » lue comme une ligne de fiche", () => {
+    trouves([`Accès\nMot de passe : tournesol\nensuite, la salle du fond`, `Wi-Fi\nmot de passe = chatnoir\npuis la salle`, `Password: sunflower\nthen the back room`, `Accès Wi-Fi\nPasswort: sonnenblume\ndanach links`]);
+    ordinaires([
+      `Le mot de passe est long\net compliqué`, `The password is long\nand complicated`, `Mot de passe : obligatoire\nIdentifiant : votre e-mail`,
+      `Password: required\nUsername: your e-mail`,
+    ]);
+  });
+
+  it("8. une ligne qui porte un identifiant puis un mot de passe, lue seule", () => {
+    trouves([`identifiant jdupont, mot de passe Soleil\nmerci de vérifier`, `username jsmith password Sunshine\nthanks`]);
+    ordinaires([`Identifiant et mot de passe oubliés\nContactez le support`, `L'e-mail et le mot de passe sont obligatoires.\nMerci.`, `Enter your username and password\nto continue`]);
+  });
+
+  it("9. « none » et « null » après un mot de passe : une valeur absente", () => {
+    ordinaires([`password=None`, `Password: none`, `mot de passe : null`, `cle = load_pem_private_key(texte.encode(), password=None)`]);
+    trouves([`mot de passe : nonne-8841`, `password: Nullarbor-22`]);
+  });
+});
+
+describe("ce qu'une réponse JSON donne à lire (lectureReponse)", () => {
+  it("les morceaux de texte riche, à « plain_text », « text », « content », « textRun.content » ou « text.content » : joints dans chaque liste, puis chacun seul", () => {
+    const v = {
+      a: [{ plain_text: "Mot de " }, { plain_text: "passe" }],
+      b: [{ text: "pass" }, { text: "word" }],
+      c: [{ content: "pass" }, { content: "code" }],
+      d: [{ textRun: { content: "Pass" } }, { textRun: { content: "wort" } }],
+      e: [{ text: { content: "md" } }, { text: { content: "p" } }],
+      f: "seule",
+    };
+    expect(lectureReponse(v)).toEqual({
+      textes: [
+        "Mot de passe\npassword\npasscode\nPasswort\nmdp", "Mot de passe", "password", "passcode", "Passwort", "mdp", "seule",
+        "Mot de ", "passe", "pass", "word", "pass", "code", "Pass", "wort", "md", "p",
+      ],
+      libelles: [],
+    });
+  });
+
+  it("les autres champs d'un objet à morceau sont lus comme le reste", () => {
+    expect(lectureReponse([{ type: "text", text: { content: "Bonjour", link: { url: "https://exemple.ch" } }, plain_text: "Bonjour" }])).toEqual({
+      textes: ["Bonjour", "text", "Bonjour", "https://exemple.ch", "Bonjour"],
+      libelles: [],
+    });
+  });
+
+  it("dans chaque objet, une chaîne qui finit par « : » ou « = » et la chaîne qui la suit", () => {
+    expect(lectureReponse({ titre: "Mot de passe :", n: 3, description: V, sous: { label: "Code =", valeur: "4821", fin: "x" } }).libelles).toEqual([
+      ["Mot de passe :", V],
+      ["Code =", "4821"],
+    ]);
+  });
+
+  it("à la profondeur du relais, la lecture échoue « incertain » ; juste avant, elle lit tout", () => {
+    expect(lectureReponse(imbrique(PROFONDEUR_REPONSE - 1)).textes).toEqual(["x"]);
+    expect(() => lectureReponse(imbrique(PROFONDEUR_REPONSE))).toThrow("incertain : réponse trop profonde");
+    expect(() => reponseBornee(J(imbrique(PROFONDEUR_REPONSE + 10)), false)).toThrow("incertain : réponse trop profonde");
+  });
+});
+
+describe("la borne du relais sur une réponse en JSON (reponseBornee)", () => {
+  it("valeurJson : un objet, une liste ou une chaîne en JSON ; rien d'autre", () => {
+    expect(valeurJson(' {"a": 1}')).toEqual({ a: 1 });
+    expect(valeurJson("[1]")).toEqual([1]);
+    expect(valeurJson('"x"')).toBe("x");
+    for (const t of ["Fait.", "42", "true", "{a: 1}", "[", ""]) expect(valeurJson(t), t).toBeUndefined();
+  });
+
+  it("10. les morceaux de texte riche joints : une page, un fil, un document, un ticket", () => {
+    videes([
+      J({ results: [paragraphe("Mot de passe : ", V)] }), J({ results: [paragraphe("Password: ", E)] }),
+      J({ blocks: blocsSlack("mot de passe : ", V) }), J({ blocks: blocsSlack("Wi-Fi password: ", E) }),
+      J(documentTexte("Mot de passe : ", `${V}\n`)), J(documentTexte("Passcode: ", "482913\n")),
+      J(ticket("Mot de passe : ", V)), J(ticket("Password: ", E)),
+    ]);
+    rendues([
+      J({ ok: true, messages: [slack("On se voit à 14 h ", "pour la revue ?"), slack("Oui, salle 2.")] }),
+      J({ results: [paragraphe("Code PIN des badges : ", "à renouveler en janvier")] }),
+      J({ results: [paragraphe("Mot de passe : ", "12 signes au moins")] }),
+      J({
+        kind: "calendar#event", id: "7k2m4n6p8q0r2s4t6u8v0w2x4y", summary: "Revue de sprint", location: "Salle 2",
+        start: { dateTime: "2026-12-15T09:00:00+01:00" }, end: { dateTime: "2026-12-15T09:45:00+01:00" },
+        attendees: [{ email: "lea@exemple.ch", responseStatus: "accepted" }],
+        conferenceData: { entryPoints: [{ entryPointType: "video", uri: "https://visio.exemple.ch/r/revue-sprint", label: "visio.exemple.ch/r/revue-sprint" }] },
+      }),
+    ]);
+  });
+
+  it("11. chaque texte lu comme une ligne d'un texte plus long, tel quel puis en formes simples", () => {
+    videes([
+      J({ note: `Mot de passe\n${V}` }), J({ note: "Code PIN\n4821\n" }), J({ note: "identifiant jdupont, mot de passe Soleil" }),
+      J({ body: "Password: sunflower\nthen the back room" }), J({ note: "username jsmith, password Sunshine" }), J({ note: `Passwort\uFF1A\n${V}` }),
+    ]);
+    rendues([
+      J({ title: "Changer de mot de passe", id: "8f3a2c91-4b2d-4e6f-9a1b-2c3d4e5f6a7b" }),
+      J({ body: "Le mot de passe est long\net compliqué" }), J({ note: "The password is long\nand complicated" }),
+    ]);
+  });
+
+  it("12. un libellé fort qui finit par « : » ou « = », joint à la chaîne qui le suit dans le même objet", () => {
+    videes([
+      J({ title: "Mot de passe :", description: V }), J({ champ: "Code PIN :", valeur: "4821" }), J({ title: "Mot de passe du Wi-Fi :", n: 3, description: "chatnoir" }),
+      J({ label: "Password =", value: "sunflower" }),
+    ]);
+    rendues([
+      J({ titre: "Code PIN des badges :", texte: "à renouveler en janvier" }), J({ label: "Mot de passe :", aide: "12 signes au moins" }),
+      J({ label: "Code postal :", valeur: "1204" }), J({ question: "Quel est votre mot de passe ?", reponse: "Je ne sais plus" }),
+      J({ label: "Password:", hint: "At least 12 characters" }),
+    ]);
+  });
+
+  it("les valeurs déjà lues par la voie remplacent la lecture du texte ; contientSecretLu les lit de même", () => {
+    expect(reponseBornee("Fait.", false, [{ title: "Mot de passe :", description: V }])).toEqual({ texte: "", erreur: false, secret: true });
+    expect(reponseBornee("Fait.", true, [undefined, { title: "Revue de sprint" }])).toEqual({ texte: "Fait.", erreur: true });
+    expect(contientSecretLu({ results: [paragraphe("Mot de passe : ", V)] })).toBe(true);
+    expect(contientSecretLu({ results: [paragraphe("La boutique ouvre ", "le 3 mars.")] })).toBe(false);
+  });
+});
+
+describe("les trois voies du relais", () => {
+  const VERSION = "20261208_00";
+  const UUID_PAGE = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
+  const WOO = { baseUrl: "https://boutique.exemple-client.ch", consumerKey: `ck_${"a1".repeat(20)}`, consumerSecret: `cs_${"b2".repeat(20)}` };
+  const vide = { texte: "", erreur: false, secret: true };
+  const reglerApplis = (d: Json) => env.FAUX.fetch("https://x/__applications", { method: "POST", body: J(d) });
+  const relais = (titulaire: string, f: (r: Json) => Promise<unknown>) =>
+    dans(titulaire, async (m) => f((m as unknown as VraiMagasin).env.RELAIS as unknown as Json).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+  /** Un appel d'outil par le fournisseur de connexions, au relais. */
+  const fournisseur = (titulaire: string, d: Json) => relais(titulaire, (r) => r.appelerComposio(d));
+  /** Brancher une application du faux fournisseur ; rend le compte et l'utilisateur opaque du branchement. */
+  async function brancher(jeton: string, slug: string): Promise<{ compte: string; utilisateur: string }> {
+    const r = await appel("/applications", jeton, { slug });
+    expect(r.statut, slug).toBe(200);
+    const compte = new URL(r.corps.url).pathname.split("ln_")[1];
+    const lien = JSON.parse((await journal()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!.corps);
+    const etatLien = new URLSearchParams(lien.callback_url.split("?")[1]).get("application")!;
+    expect((await appel("/applications/retour", jeton, { etat: etatLien, compte, statut: "success" })).statut, slug).toBe(201);
+    await viderJournaux();
+    return { compte, utilisateur: lien.user_id };
+  }
+
+  beforeEach(async () => {
+    await viderJournaux();
+    await regler({ defaut: true });
+    await reglerApplis({ defaut: true });
+    await env.FAUX.fetch("https://x/__outils", { method: "POST", body: J({ version: 1 }) });
+  });
+  afterEach(async () => {
+    await regler({ defaut: true });
+    await reglerApplis({ defaut: true });
+  });
+
+  it("le fournisseur, sans coupe : la donnée lue telle quelle ; en erreur, l'objet de l'erreur", async () => {
+    const t = await inscrire("lectures-fournisseur@exemple.fr");
+    const { compte, utilisateur } = await brancher(t.jeton, "github");
+    const d = { outil: "GITHUB_GET_A_PULL_REQUEST", utilisateur, compte, arguments: { owner: "megga", repo: "site.web", pull_number: 42 }, version: VERSION };
+    await regler({ w3: { prReponse: { number: 42, title: "Accès au serveur", body: `Mot de passe\n${V}` } } });
+    expect(await fournisseur(t.titulaire, d)).toEqual(vide);
+    const ordinaire = { number: 42, title: "Changer de mot de passe", body: "Le mot de passe est long\net compliqué" };
+    await regler({ w3: { prReponse: ordinaire } });
+    expect(await fournisseur(t.titulaire, d)).toEqual({ texte: J(ordinaire), erreur: false });
+    await regler({ w3: { prReponse: null, echec: { message: "Mot de passe :", detail: V } } });
+    expect(await fournisseur(t.titulaire, d)).toEqual({ ...vide, erreur: true });
+    await regler({ w3: { prReponse: null, echec: { message: "Not Found", status: 404 } } });
+    expect(await fournisseur(t.titulaire, d)).toEqual({ texte: J({ message: "Not Found", status: 404 }), erreur: true });
+  });
+
+  it("le fournisseur, avec la coupe d'une page : un morceau « Mot de passe : tournesol » suivi d'un autre vide la réponse coupée", async () => {
+    const t = await inscrire("lectures-coupe@exemple.fr");
+    const { compte, utilisateur } = await brancher(t.jeton, "notion");
+    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur, compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION, coupeReponse: "notion_blocs" };
+    await regler({ w3: { pageBlocs: [paragraphe("Mot de passe : tournesol", " et le badge à l'accueil")] } });
+    expect(await fournisseur(t.titulaire, d)).toEqual({ ...vide, coupeReponse: "notion_blocs" });
+    await regler({ w3: { pageBlocs: [paragraphe("Code PIN des badges : ", "à renouveler en janvier")] } });
+    const r = await fournisseur(t.titulaire, d);
+    expect(r).toMatchObject({ erreur: false, coupeReponse: "notion_blocs" });
+    expect(r.secret).toBeUndefined();
+    expect(r.texte).toContain("à renouveler en janvier");
+  });
+
+  it("un serveur MCP : chaque texte en JSON lu à part", async () => {
+    const t = await inscrire("lectures-mcp@exemple.fr");
+    const lire = (texte: string) =>
+      relais(t.titulaire, (r) => r.appelerOutilTiers({ url: "https://outils.example/mcp", outil: "lire_notes", arguments: { requete: `envers:${[...texte].reverse().join("")}` } }));
+    expect(await lire(J({ results: [{ plain_text: "Mot de passe : " }, { plain_text: V }] }))).toEqual(vide);
+    expect(await lire(J({ title: "Password:", value: E }))).toEqual(vide);
+    const fil = J({ ok: true, messages: [slack("On se voit à 14 h ", "pour la revue ?")] });
+    expect(await lire(fil)).toEqual({ texte: fil, erreur: false });
+  });
+
+  it("une application à clé : la réponse de la boutique lue en JSON", async () => {
+    const t = await inscrire("lectures-boutique@exemple.fr");
+    const commandes = () => relais(t.titulaire, (r) => r.appelerApplication({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: { search: "client@exemple.ch", per_page: 3 } }));
+    await reglerApplis({ noteClient: `Mot de passe\n${V}` });
+    expect(await commandes()).toEqual(vide);
+    await reglerApplis({ noteClient: "Merci, livraison après 18 h." });
+    const r = await commandes();
+    expect(r.secret).toBeUndefined();
+    expect(r.erreur).toBe(false);
+    expect(JSON.parse(r.texte)[1].customer_note).toBe("Merci, livraison après 18 h.");
+  });
+});
