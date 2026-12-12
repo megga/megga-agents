@@ -61,7 +61,7 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  CHAMP_APPLICATION, clesRefuseesDe, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
+  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
   garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets,
 } from "../../commun/gestes";
 import type { CoupeReponse } from "../../commun/coupes";
@@ -1461,6 +1461,27 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     if (commentaire?.champ === de && typeof v === "string") v = corps = sansInvisibles(v);
     poser(vers, v);
     chemins.push(vers);
+  }
+  // Les cellules d'une ligne (W12, CELLULES) : l'objet de la ligne fait des paires de l'entrée du geste, chaque nom de colonne à
+  // la forme de l'application et une seule fois, chaque valeur une chaîne non vide, posée telle quelle. Une paire vide (ni nom
+  // ni valeur) est laissée ; une paire à moitié vide, ou une ligne sans cellule, fait échouer l'étape. Le sas juge ensuite
+  // l'objet comme tout argument (executerOutil) : rien ici ne le fait partir sans demande.
+  if (c.cellules) {
+    const regle = cellulesDe(retenue.application);
+    if (!regle) throw new Echec("cellules hors de leur application", "pont_entree");
+    const ligne = vide<string>();
+    const absente = (x: unknown) => x === undefined || x === null || x === "";
+    for (const [col, val] of Object.entries(c.cellules)) {
+      const [nomColonne, valeurColonne] = [Object.hasOwn(entree, col) ? entree[col] : undefined, Object.hasOwn(entree, val) ? entree[val] : undefined];
+      if (absente(nomColonne) && absente(valeurColonne)) continue;
+      if (!colonneValide(regle, nomColonne) || Object.hasOwn(ligne, nomColonne) || typeof valeurColonne !== "string" || !valeurColonne)
+        throw new Echec("entrée du geste invalide", "pont_entree");
+      ligne[nomColonne] = valeurColonne;
+      envoyes.push(col, val);
+    }
+    if (!Object.keys(ligne).length) throw new Echec("entrée du geste incomplète", "pont_entree");
+    poser(regle.chemin, ligne);
+    chemins.push(regle.chemin);
   }
   // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :
   // refusé avant toute proposition s'il porte la commande d'un robot ou un signe hors de la liste permise (texte simple, sans

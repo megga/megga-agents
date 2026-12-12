@@ -289,6 +289,35 @@
         }
       }
     },
+    "tableurs_bases__ajouter_ligne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": {
+          "base": { "type": "string" },
+          "table": { "type": "string" },
+          "colonne_1": { "type": "string" }, "valeur_1": { "type": "string" },
+          "colonne_2": { "type": "string" }, "valeur_2": { "type": "string" },
+          "colonne_3": { "type": "string" }, "valeur_3": { "type": "string" },
+          "colonne_4": { "type": "string" }, "valeur_4": { "type": "string" },
+          "colonne_5": { "type": "string" }, "valeur_5": { "type": "string" },
+          "colonne_6": { "type": "string" }, "valeur_6": { "type": "string" },
+          "colonne_7": { "type": "string" }, "valeur_7": { "type": "string" },
+          "colonne_8": { "type": "string" }, "valeur_8": { "type": "string" }
+        },
+        "required": ["base", "table", "colonne_1", "valeur_1"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_CREATE_RECORD",
+          "version": "20261212_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        }
+      }
+    },
     "gestion_projet__tickets": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },

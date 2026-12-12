@@ -7,6 +7,7 @@
 // Prototype : des règles (formats et vocabulaire). En production, un détecteur d'entités ouvert s'y ajoute, servi
 // par les modèles maison. Dans le doute, la classe la plus haute.
 
+import { sansInvisibles } from "../../commun/html-restreint";
 import type { Classe } from "../../commun/modele";
 
 /** Ce qui fait passer un texte en classe A, avec le nom de la raison (sans la valeur, pour le journal). */
@@ -195,9 +196,6 @@ const VERIFIES: readonly { motif: RegExp; valide: (v: string) => boolean }[] = [
   },
 ];
 
-/** Les caractères invisibles qui peuvent couper une clé sans se voir. */
-const INVISIBLES = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
-
 function cleDans(t: string): boolean {
   if (MOTIFS_CLES.some((r) => r.test(t))) return true;
   for (const { motif, valide } of VERIFIES) for (const m of t.matchAll(motif)) if (valide(m[1])) return true;
@@ -205,14 +203,21 @@ function cleDans(t: string): boolean {
 }
 
 /**
- * Le texte contient-il une clé d'API, un jeton ou une clé privée ? Le texte tel quel, puis, s'il en diffère, sa forme
- * NFKC sans caractères invisibles : une clé écrite en pleine chasse, ou coupée par une espace de largeur nulle.
+ * Les lectures d'un texte que jugent les détecteurs : le texte tel quel, puis, s'il en diffère, sa forme NFKC sans
+ * caractères invisibles (ceux de commun/html-restreint.ts : \p{Cf}, sélecteurs de variante et du mongol). Un numéro, un mot
+ * ou une clé écrits en pleine chasse, ou coupés par un signe sans largeur (U+200B, U+200D, U+2060, U+FEFF, U+00AD…), sont
+ * lus entiers (W12). La seconde lecture s'ajoute à la première : elle ne peut que trouver plus. Un texte tout en ASCII n'a
+ * qu'une lecture (rien à normaliser ni à retirer) : la classe se juge sur chaque requête de modèle.
  */
+function lectures(t: string): readonly string[] {
+  if (!/[^\x00-\x7F]/.test(t)) return [t];
+  const v = sansInvisibles(t.normalize("NFKC"));
+  return v === t ? [t] : [t, v];
+}
+
+/** Le texte contient-il une clé d'API, un jeton ou une clé privée ? Dans l'une de ses lectures. */
 export function trouveCle(t: string): boolean {
-  if (cleDans(t)) return true;
-  if (!/[^\x00-\x7F]/.test(t)) return false;
-  const v = t.normalize("NFKC").replace(INVISIBLES, "");
-  return v !== t && cleDans(v);
+  return lectures(t).some(cleDans);
 }
 
 const DETECTEURS: Detecteur[] = [
@@ -226,9 +231,15 @@ const DETECTEURS: Detecteur[] = [
   { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
   { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },
   { raison: "mrz", trouve: mrz },
-  { raison: "cle", trouve: trouveCle },
+  { raison: "cle", trouve: cleDans },
   { raison: "vocabulaire", trouve: (t) => MOTS_A.some((r) => r.test(t)) },
 ];
+
+/** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
+function raisonsDe(texte: string): string[] {
+  const ls = lectures(texte);
+  return DETECTEURS.filter((d) => ls.some(d.trouve)).map((d) => d.raison);
+}
 
 export interface Classement {
   classe: Classe;
@@ -242,12 +253,13 @@ export interface Classement {
 export function classer(textes: string[], personnel: boolean, sensibles: string[] = []): Classement {
   const raisons = new Set<string>();
   if (sensibles.length) raisons.add("marque-sensible");
-  for (const t of textes) for (const d of DETECTEURS) if (d.trouve(t)) raisons.add(d.raison);
+  for (const t of textes) for (const r of raisonsDe(t)) raisons.add(r);
   if (raisons.size) return { classe: "A", raisons: [...raisons] };
   return { classe: personnel ? "B" : "C", raisons: [] };
 }
 
 /** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? */
 export function contientA(texte: string): boolean {
-  return DETECTEURS.some((d) => d.trouve(texte));
+  const ls = lectures(texte);
+  return DETECTEURS.some((d) => ls.some(d.trouve));
 }

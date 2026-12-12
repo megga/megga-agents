@@ -1,0 +1,329 @@
+// Les workflows des spécialistes, sous-lot W12 (choix de Julien du 12.12.2026) : ajouter une ligne dans une table Airtable, sans
+// aucune lecture. La base et la table sont tapées par le titulaire (formes fermées), les noms de colonnes et les valeurs
+// viennent de l'entrée, et la ligne est toujours proposée. L'application est celle du faux fournisseur (test/faux-modeles.js) :
+// aucun compte réel.
+
+import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import {
+  BASE_AIRTABLE, CELLULES, CELLULES_MAX, COLONNE_AIRTABLE, cellulesDe, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, TABLE_AIRTABLE,
+} from "../commun/gestes";
+import { applicationsDe, definition } from "../commun/specialistes";
+import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { instanceDe } from "../src/porte/instances";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import * as workflows from "../src/titulaire/workflows";
+import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+
+type Json = Record<string, any>;
+
+const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
+const etat = async (titulaire: string, id: string) => (await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id))[0] as Json;
+const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELECT id, outil, motif, etat FROM a_valider WHERE tache = ? ORDER BY id", id);
+const entreeProposee = (titulaire: string, item: number) =>
+  dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
+const episodes = (titulaire: string, id: string) => lignes(titulaire, "SELECT genre, resultat FROM episodes WHERE tache = ? ORDER BY id", id);
+const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
+const REFUS_IDENTIFIANT = { status: "refused", reason: "an identifier in the input has the wrong form or is not exactly what the user wrote: ask the user for the exact identifier" };
+/** Un lancement direct par le titulaire : chaque champ de l'entrée tapé, `exacts` ceux écrits exactement (tous, par défaut). */
+const lancer = (titulaire: string, id: string, entree: Json, exacts: string[] = Object.keys(entree)) =>
+  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire: true, tapes: Object.keys(entree), exacts })) as Promise<Json>;
+/** Un lancement par le clone, depuis la demande du titulaire : seuls les champs que la demande porte comptent comme tapés. */
+const parLeClone = (titulaire: string, id: string, entree: Json, demande: string) => {
+  const tache = { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }], id: crypto.randomUUID() };
+  return dans(titulaire, async (m) =>
+    workflows.lanceur(m as unknown as VraiMagasin)!.executer(
+      { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: id, entree } }, tache as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+    ),
+  ) as Promise<Json>;
+};
+const derniere = async (titulaire: string) => ((await lignes(titulaire, "SELECT id, etat FROM workflows ORDER BY cree_le DESC, rowid DESC LIMIT 1")) as Json[])[0];
+/** Les exécutions d'outils d'application parties chez le faux fournisseur : l'outil et ses arguments. */
+const executions = async () =>
+  (await journal())
+    .filter((x) => x.chemin.includes("/tools/execute/"))
+    .map((x) => ({ outil: x.chemin.split("/").at(-1)!, args: (JSON.parse(x.corps).arguments ?? {}) as Json }));
+const appelsModeles = async () => (await journal()).filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions"));
+
+async function decider(jeton: string, titulaire: string, item: number, decision: "oui" | "non") {
+  expect((await appel(`/a-valider/${item}`, jeton, { decision })).statut).toBe(200);
+  await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+}
+/** Brancher une application du faux fournisseur. */
+async function brancher(jeton: string, slug: string): Promise<void> {
+  const r = await appel("/applications", jeton, { slug });
+  expect(r.statut, slug).toBe(200);
+  const compte = new URL(r.corps.url).pathname.split("ln_")[1];
+  const lien = JSON.parse((await journal()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!.corps);
+  const etatLien = new URLSearchParams(lien.callback_url.split("?")[1]).get("application")!;
+  expect((await appel("/applications/retour", jeton, { etat: etatLien, compte, statut: "success" })).statut, slug).toBe(201);
+  await viderJournaux();
+}
+async function titulaireAvec(courriel: string, ...slugs: string[]) {
+  const t = await inscrire(courriel);
+  for (const s of slugs) await brancher(t.jeton, s);
+  return t;
+}
+
+const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+const NOM = "ajouter-ligne";
+const ID = `${partage(NOM).specialistes[0]}.${NOM}`;
+const OUTIL = "t_c-airtable__AIRTABLE_CREATE_RECORD";
+const BASE = "appR7kQ2mXv9Lt4Wz";
+const TABLE = "tblH3pN8sDf2Jc6Yb";
+const ENTREE = { base: BASE, table: TABLE, colonne_1: "Nom", valeur_1: "Boulangerie Rive", colonne_2: "Ville", valeur_2: "Genève" };
+const DEMANDE = `Ajoute la Boulangerie Rive, à Genève, dans la table ${TABLE} de la base ${BASE}.`;
+const RETENUS = [
+  "data-consolidation-agent", "sales-data-extraction-agent", "project-management-experiment-tracker", "finance-fpa-analyst", "specialized-pricing-analyst", "gis-analyst",
+  "marketing-x-twitter-intelligence-analyst",
+];
+
+beforeEach(async () => {
+  await viderJournaux();
+  await regler({ defaut: true });
+});
+
+describe("la table de W12 : relue au chargement", () => {
+  it("un geste qui engage, à son seul outil : la base et la table à leurs formes fermées, huit paires de cellules", () => {
+    const paires = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`colonne_${i + 1}`, `valeur_${i + 1}`]));
+    const g = lireGestes(table).get("tableurs_bases__ajouter_ligne")!;
+    expect(g.genre).toBe("engager");
+    expect(g.entree.required).toEqual(["base", "table", "colonne_1", "valeur_1"]);
+    expect(Object.keys(g.entree.properties)).toEqual(["base", "table", ...Object.entries(paires).flat()]);
+    expect(g.applications).toEqual({
+      airtable: {
+        outil: "AIRTABLE_CREATE_RECORD", version: "20261212_00", champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"], cellules: paires,
+      },
+    });
+    expect(GESTES.get("tableurs_bases__ajouter_ligne")).toEqual(g);
+    // Ni conversion des valeurs, ni colonne créée : aucune constante, aucun autre champ de l'outil.
+    expect(JSON.stringify(g)).not.toContain("typecast");
+    expect(Object.keys(CELLULES)).toEqual(["airtable"]);
+    expect(Object.isFrozen(CELLULES) && Object.isFrozen(CELLULES.airtable) && Object.isFrozen(CELLULES.airtable.formes)).toBe(true);
+    expect(CELLULES.airtable).toMatchObject({ outil: "AIRTABLE_CREATE_RECORD", chemin: "fields", formes: { baseId: "bases_airtable", tableIdOrName: "tables_airtable" } });
+    for (const n of ["notion", "constructor", "__proto__", "toString"]) expect(cellulesDe(n), n).toBeUndefined();
+    expect(CELLULES_MAX).toBe(8);
+  });
+
+  it("les formes de la base, de la table et d'un nom de colonne ; les deux formes en dernier", () => {
+    expect(Object.keys(FORMES_FERMEES).slice(-2)).toEqual(["bases_airtable", "tables_airtable"]);
+    expect(FORMES_FERMEES.bases_airtable).toBe(BASE_AIRTABLE);
+    expect(FORMES_FERMEES.tables_airtable).toBe(TABLE_AIRTABLE);
+    const cas: [RegExp, string[], string[]][] = [
+      [BASE_AIRTABLE, [BASE, "app00000000000000"], ["", "app123", `${BASE}x`, "APPR7kQ2mXv9Lt4Wz", "tblH3pN8sDf2Jc6Yb", "appR7kQ2mXv9Lt4W-", ` ${BASE}`, `https://airtable.com/${BASE}`]],
+      [
+        TABLE_AIRTABLE,
+        [TABLE, "Clients", "Ventes 2026", "Suivi des dépenses", "Prospects (Suisse)", "Chef d'équipe", "stock_magasin", "Été-Automne"],
+        ["", " Clients", "Clients ", "Ventes/2026", "site.web", "Clients?x=1", "Clients#a", "100%", "Clients\nAutre", "a".repeat(101), "-Clients", "Clients​Autre", "{Clients}"],
+      ],
+      [
+        COLONNE_AIRTABLE,
+        ["Nom", "Ville", "Prix (CHF)", "N° client", "Date d'entrée", "Taux %", "E-mail", "Date/heure", "Total 2026.", "Q&R"],
+        ["", " Nom", "Nom ", "https://exemple.ch", "lea@exemple.ch", "Nom\nAutre", "Nom​Autre", "\"Nom\"", "[Nom]", "{Nom}", "a".repeat(101), "-Nom"],
+      ],
+    ];
+    for (const [forme, bonnes, mauvaises] of cas) {
+      for (const v of bonnes) expect(forme.test(v), v).toBe(true);
+      for (const v of mauvaises) expect(forme.test(v), v).toBe(false);
+    }
+  });
+
+  it("une application des cellules est fermée : un autre outil, une lecture, une constante, un autre champ ou une cellule mal faite sont refusés", () => {
+    const ENT = { properties: { base: { type: "string" }, table: { type: "string" }, colonne_1: { type: "string" }, valeur_1: { type: "string" }, titre: { type: "string" }, n: { type: "number" } }, required: ["base", "table"] };
+    const BON = { outil: "AIRTABLE_CREATE_RECORD", champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"], cellules: { colonne_1: "valeur_1" } };
+    const NEUF = Array.from({ length: 9 }, (_, i) => i);
+    // Neuf paires et la base et la table : vingt champs, la borne d'un geste ; seule la borne des cellules les refuse.
+    expect(() => lireGeste("tableurs_bases__essai", { genre: "engager", entree: { type: "object", properties: { base: { type: "string" }, table: { type: "string" }, ...Object.fromEntries(NEUF.flatMap((i) => [[`c${i}`, { type: "string" }], [`v${i}`, { type: "string" }]])) } }, applications: { airtable: { ...BON, cellules: Object.fromEntries(NEUF.slice(0, 8).map((i) => [`c${i}`, `v${i}`])) } } })).not.toThrow();
+    const geste = (c: Json, genre = "engager", app = "airtable", entree: Json = ENT) => () => lireGeste("tableurs_bases__essai", { genre, entree: { type: "object", ...entree }, applications: { [app]: c } });
+    expect(geste(BON)().applications.airtable.cellules).toEqual({ colonne_1: "valeur_1" });
+    const refuses: [string, () => unknown][] = [
+      ["un autre outil", geste({ ...BON, outil: "AIRTABLE_UPDATE_RECORD" })],
+      ["une suppression", geste({ ...BON, outil: "AIRTABLE_DELETE_RECORD" })],
+      ["une lecture", geste({ ...BON, outil: "AIRTABLE_LIST_RECORDS" }, "lire")],
+      ["la création en lecture", geste(BON, "lire")],
+      ["sans cellules", geste({ outil: BON.outil, champs: BON.champs, bases_airtable: BON.bases_airtable, tables_airtable: BON.tables_airtable })],
+      ["une conversion des valeurs", geste({ ...BON, constantes: { typecast: true } })],
+      ["une conversion tirée de l'entrée", geste({ ...BON, champs: { ...BON.champs, titre: "typecast" } })],
+      ["une base sans sa forme", geste({ ...BON, bases_airtable: undefined, uuids: ["baseId"] })],
+      ["une table sans forme", geste({ ...BON, tables_airtable: undefined })],
+      ["la base et la table échangées", geste({ ...BON, bases_airtable: ["tableIdOrName"], tables_airtable: ["baseId"] })],
+      ["une cellule de texte libre", geste({ ...BON, cellules: { colonne_1: "titre" } })],
+      ["une cellule en nombre", geste({ ...BON, cellules: { colonne_1: "n" } })],
+      ["un champ deux fois", geste({ ...BON, cellules: { colonne_1: "colonne_1" } })],
+      ["un champ repris par champs", geste({ ...BON, cellules: { base: "valeur_1" } })],
+      ["un champ inconnu", geste({ ...BON, cellules: { colonne_1: "valeur_9" } })],
+      ["une cellule hors de son application", geste({ outil: "NOTION_CREATE_NOTION_PAGE", champs: { base: "parent_id" }, uuids: ["parent_id"], cellules: { colonne_1: "valeur_1" } }, "engager", "notion")],
+      ["neuf paires", geste({ ...BON, cellules: Object.fromEntries(NEUF.map((i) => [`c${i}`, `v${i}`])) }, "engager", "airtable", { properties: { base: { type: "string" }, table: { type: "string" }, ...Object.fromEntries(NEUF.flatMap((i) => [[`c${i}`, { type: "string" }], [`v${i}`, { type: "string" }]])) } })],
+      ["un champ requis sans correspondance", geste({ ...BON, cellules: { colonne_1: "valeur_1" } }, "engager", "airtable", { ...ENT, required: ["base", "titre"] })],
+    ];
+    for (const [quoi, f] of refuses) expect(f, quoi).toThrow(GestesInvalides);
+  });
+});
+
+describe("ajouter une ligne", () => {
+  it("lancée par le titulaire : aucune lecture, la ligne proposée avec la base, la table et les cellules exactes ; rien avant le « oui », un seul appel après", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w12-ligne@exemple.fr", "airtable");
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await executions()).toEqual([]);
+    expect(await appelsModeles()).toEqual([]);
+    const props = await propositions(titulaire, r.id);
+    expect(props.map((x) => [x.outil, x.etat])).toEqual([[OUTIL, "en_attente"]]);
+    // Tout est tapé par le titulaire, et la ligne reste proposée.
+    expect(await entreeProposee(titulaire, props[0].id as number)).toEqual({ baseId: BASE, tableIdOrName: TABLE, fields: { Nom: "Boulangerie Rive", Ville: "Genève" } });
+    await decider(jeton, titulaire, props[0].id as number, "oui");
+    expect(await executions()).toEqual([{ outil: "AIRTABLE_CREATE_RECORD", args: { baseId: BASE, tableIdOrName: TABLE, fields: { Nom: "Boulangerie Rive", Ville: "Genève" } } }]);
+    expect((await etat(titulaire, r.id)).etat).toBe("finie");
+    expect(await episodes(titulaire, r.id)).not.toContainEqual(expect.objectContaining({ genre: "lire" }));
+  });
+
+  it("un « non » : rien ne part, le workflow se clôt", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w12-ligne-non@exemple.fr", "airtable");
+    const r = await lancer(titulaire, ID, { ...ENTREE, table: "Clients" });
+    const [p] = await propositions(titulaire, r.id);
+    expect((await entreeProposee(titulaire, p.id as number)).tableIdOrName).toBe("Clients");
+    await decider(jeton, titulaire, p.id as number, "non");
+    expect(await executions()).toEqual([]);
+    expect((await etat(titulaire, r.id)).etat).not.toBe("en_pause");
+  });
+
+  it("lancée par un agent spécialisé avec ses droits : la ligne est proposée, rien ne part seul ; en lecture seule, il ne la voit pas", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w12-ligne-agent@exemple.fr", "airtable");
+    expect((await appel("/agents", jeton, { prenom: "Noé", specialite: { catalogue: "sales-data-extraction-agent" }, outils: ["envoyer_mail"] })).statut).toBe(201);
+    const id = `sales-data-extraction-agent.${NOM}`;
+    const cles = Object.keys(ENTREE);
+    const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false };
+    const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits, tapes: cles, exacts: cles }))) as Json;
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await executions()).toEqual([]);
+    const props = await propositions(titulaire, r.id);
+    expect(props.map((x) => x.outil)).toEqual([OUTIL]);
+    expect((await entreeProposee(titulaire, props[0].id as number)).fields).toEqual({ Nom: "Boulangerie Rive", Ville: "Genève" });
+    await decider(jeton, titulaire, props[0].id as number, "oui");
+    expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_CREATE_RECORD"]);
+    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: { ...droits, lecture: true } }))).toEqual({ refus: "inconnu" });
+    // Sans l'application dans ses droits, non plus.
+    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: { ...droits, applications: [] }, tapes: cles, exacts: cles }))).toEqual({ refus: "inconnu" });
+  });
+
+  it("une base ou une table pas tapée exactement, ou hors de sa forme : refusée au lancement, rien n'est proposé", async () => {
+    const { titulaire } = await titulaireAvec("w12-ligne-forme@exemple.fr", "airtable");
+    for (const [k, v] of [["base", "app123"], ["base", `https://airtable.com/${BASE}`], ["base", TABLE], ["table", "Ventes/2026"], ["table", "site.web"], ["table", " Clients"]])
+      expect(await lancer(titulaire, ID, { ...ENTREE, [k]: v }), `${k} ${v}`).toEqual({ refus: "identifiant" });
+    // De la bonne forme, mais pas écrites exactement dans la demande.
+    expect(await lancer(titulaire, ID, ENTREE, ["table", "colonne_1", "valeur_1"])).toEqual({ refus: "identifiant" });
+    expect(await lancer(titulaire, ID, ENTREE, ["base", "colonne_1", "valeur_1"])).toEqual({ refus: "identifiant" });
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(8);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("par le clone : la base et la table comparées exactement à la demande", async () => {
+    const { titulaire } = await titulaireAvec("w12-ligne-clone@exemple.fr", "airtable");
+    const entree = { ...ENTREE, table: "Clients" };
+    for (const demande of [
+      `Ajoute la Boulangerie Rive, à Genève, dans la table clients de la base ${BASE}.`,
+      `Ajoute la Boulangerie Rive, à Genève, dans la table Clients de la base ${BASE.slice(0, -1)}.`,
+      `Ajoute la Boulangerie Rive, à Genève, dans la table Clients2026 de la base ${BASE}.`,
+    ])
+      expect(JSON.parse((await parLeClone(titulaire, ID, entree, demande)).contenu), demande).toMatchObject(REFUS_IDENTIFIANT);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    const r = JSON.parse((await parLeClone(titulaire, ID, entree, `Ajoute la Boulangerie Rive, à Genève, dans la table Clients de la base ${BASE}.`)).contenu);
+    expect(r).toMatchObject({ status: "started" });
+    const w = await derniere(titulaire);
+    expect(w.etat).toBe("en_pause");
+    expect((await propositions(titulaire, w.id as string)).map((x) => x.outil)).toEqual([OUTIL]);
+    expect(await executions()).toEqual([]);
+    const id = JSON.parse((await parLeClone(titulaire, ID, ENTREE, DEMANDE)).contenu);
+    expect(id).toMatchObject({ status: "started" });
+  });
+
+  it("les cellules au pont : une paire à moitié vide, une colonne en double ou hors de sa forme font échouer l'étape ; une paire vide est laissée", async () => {
+    const { titulaire } = await titulaireAvec("w12-ligne-cellules@exemple.fr", "airtable");
+    for (const x of [
+      { colonne_3: "Pays" },
+      { valeur_3: "Suisse" },
+      { colonne_3: "Pays", valeur_3: "" },
+      { colonne_3: "Nom", valeur_3: "Autre" },
+      { colonne_3: "constructor", valeur_3: "x" },
+      { colonne_3: "__proto__", valeur_3: "x" },
+      { colonne_3: "https://exemple.ch", valeur_3: "x" },
+      { colonne_3: "Nom​", valeur_3: "x" },
+    ]) {
+      const r = await lancer(titulaire, ID, { ...ENTREE, ...x });
+      expect(r, JSON.stringify(x)).toMatchObject({ etat: "echec" });
+      expect(await propositions(titulaire, r.id), JSON.stringify(x)).toEqual([]);
+    }
+    expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(8);
+    const r = await lancer(titulaire, ID, { ...ENTREE, colonne_3: "", valeur_3: "" });
+    const [p] = await propositions(titulaire, r.id);
+    expect((await entreeProposee(titulaire, p.id as number)).fields).toEqual({ Nom: "Boulangerie Rive", Ville: "Genève" });
+    expect(await executions()).toEqual([]);
+  });
+
+  it("les règles du sas, inchangées : une donnée sensible dans une valeur est refusée, un lien que le titulaire n'a pas donné est marqué", async () => {
+    const { titulaire } = await titulaireAvec("w12-ligne-sas@exemple.fr", "airtable");
+    const iban = await lancer(titulaire, ID, { ...ENTREE, colonne_3: "Compte", valeur_3: "CH93 0076 2011 6238 5295 7" });
+    expect(iban).toMatchObject({ etat: "echec" });
+    expect(await propositions(titulaire, iban.id)).toEqual([]);
+    expect(await compteur(titulaire, "tiers_refus")).toBe(1);
+    const lien = await lancer(titulaire, ID, { ...ENTREE, colonne_3: "Site", valeur_3: "https://boulangerie-rive.example/menu" });
+    expect(lien).toMatchObject({ etat: "en_pause" });
+    const [p] = await propositions(titulaire, lien.id);
+    expect(p.outil).toBe(OUTIL);
+    // Proposée, jamais validable en lot ; le lien relevé par le sas.
+    expect(p.motif).not.toBe("reglage");
+    expect(await compteur(titulaire, "liens_inconnus")).toBe(1);
+    expect(await executions()).toEqual([]);
+  });
+});
+
+describe("le workflow de W12 : relu au chargement", () => {
+  it("en dernier, recopié sous ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
+    expect((PARTAGES as Json[]).at(-1)!.nom).toBe(NOM);
+    const x = partage(NOM);
+    expect(x.specialistes).toEqual(RETENUS);
+    expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });
+    expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", ...Array.from({ length: 8 }, (_, i) => [`colonne_${i + 1}`, `valeur_${i + 1}`]).flat()]);
+    expect(x.workflow.inputSchema.required).toEqual(["base", "table", "colonne_1", "valeur_1"]);
+    // Chaque spécialiste a Airtable parmi ses applications, et n'avait aucun autre workflow.
+    for (const s of RETENUS) {
+      expect(applicationsDe(definition(), s), s).toContain("airtable");
+      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s)).map((y) => y.nom), s).toEqual([NOM]);
+    }
+    for (const [i, s] of RETENUS.entries()) {
+      const g = WORKFLOWS.get(`${s}.${NOM}`)!;
+      expect(copieDuClone(g), g.id).toBe(i === 0);
+      expect(toutesLesEtapes(g).map((e) => e.type), g.id).toEqual(["mapping", "tool"]);
+      expect(toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : [])), g.id).toEqual(["geste_tableurs_bases__ajouter_ligne"]);
+      expect(litUneApplication(g), g.id).toBe(false);
+      // L'entrée remplit des identifiants : jamais lancé sans le titulaire (une routine, un mail).
+      expect(reserveAuTitulaire(g), g.id).toBe(true);
+    }
+    // Aucun autre workflow livré n'ajoute de ligne.
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__")).map((y) => y.nom)).toEqual([NOM]);
+  });
+
+  it("offert aux agents qui ont l'application et peuvent écrire ; jamais à une routine", async () => {
+    const { titulaire } = await inscrire("w12-offres@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      const v = m as unknown as VraiMagasin;
+      const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
+      const droits = (applications: string[], lecture = false) => ({ outils: ["envoyer_mail"], applications, lecture });
+      return {
+        routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
+        avec: enumDe(workflows.lanceur(v, "gis-analyst", droits(["airtable"]))),
+        sans: enumDe(workflows.lanceur(v, "gis-analyst", droits([]))),
+        lecture: enumDe(workflows.lanceur(v, "gis-analyst", droits(["airtable"], true))),
+        titulaire: enumDe(workflows.lanceur(v)),
+      };
+    });
+    expect(r.routine.filter((x) => x.endsWith(`.${NOM}`))).toEqual([]);
+    expect(r.avec).toContain(`gis-analyst.${NOM}`);
+    expect(r.sans).not.toContain(`gis-analyst.${NOM}`);
+    expect(r.lecture).not.toContain(`gis-analyst.${NOM}`);
+    expect(r.titulaire).toContain(ID);
+    expect(r.titulaire.filter((x) => x.endsWith(`.${NOM}`))).toEqual([ID]);
+  });
+});

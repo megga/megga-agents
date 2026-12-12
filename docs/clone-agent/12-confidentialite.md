@@ -22,7 +22,7 @@ Quatre pièces :
 | **C. Neutre** | rien de personnel : consignes du clone, recettes communes, pages publiques, textes génériques | partout |
 
 **Comment une donnée reçoit sa classe** :
-- **À l'ingestion** : un modèle maison et des règles (formats d'IBAN, de cartes, de numéros AVS ou de sécurité sociale, de clés d'API, de jetons et de clés privées, mots du vocabulaire médical ou juridique) classent chaque source, chaque mail, chaque fait. Le champ `sensible` du modèle de soi (04) devient la classe A.
+- **À l'ingestion** : un modèle maison et des règles (formats d'IBAN, de cartes, de numéros AVS ou de sécurité sociale, de clés d'API, de jetons et de clés privées, mots du vocabulaire médical ou juridique) classent chaque source, chaque mail, chaque fait. Les règles lisent le texte tel quel et, s'il en diffère, en NFKC sans caractères invisibles (`clone/passerelle/src/classes.ts`) : un numéro coupé par un signe sans largeur ou écrit en pleine chasse est lu entier. Le champ `sensible` du modèle de soi (04) devient la classe A.
 - **Par source** : le titulaire peut marquer une source entière (« tout ce qui vient de ma mutuelle », un dossier Drive) ou un domaine (« finances ») comme sensible.
 - **Par contagion** : un texte qui cite une donnée de classe A devient classe A pour le tour.
 - **Dans le doute, la classe la plus haute.** Un classement incertain vaut A.
