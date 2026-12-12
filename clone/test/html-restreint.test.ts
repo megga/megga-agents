@@ -5,7 +5,7 @@
 // message d'un document à signer) suit la même règle des liens, sans Markdown ni balise. Fonctions pures, sans réseau.
 
 import { describe, expect, it } from "vitest";
-import { ARTICLE_MAX, articleEnHtml, htmlDeLArticle, porteUneBalise, texteSimple, TITRE_MAX, titreEnHtml } from "../commun/html-restreint";
+import { ARTICLE_MAX, articleEnHtml, htmlDeLArticle, ligneSimple, porteUneBalise, texteSimple, TITRE_MAX, titreEnHtml } from "../commun/html-restreint";
 
 /** Le HTML d'un article accepté ; un refus fait échouer l'essai. */
 const html = (texte: string, titulaire?: unknown): string => {
@@ -229,6 +229,18 @@ describe("le HTML écrit par le rédacteur n'est que du texte", () => {
     expect(motif("[Voir](https://exemple.ch/offre) [1]", DEMANDE)).toBeNull();
     // Le texte simple de PandaDoc garde ses crochets.
     for (const t of ["Contrat [v2]", "[$x]", '[3d-flip-book id="1"]']) expect(texteSimple(t, undefined), t).toEqual({ texte: t });
+  });
+
+  it("une coupe et une liste de nombres entiers entre crochets restent du texte (W11, seconde relecture) ; tout autre nom reste refusé", () => {
+    for (const t of ["[…]", "[...]", "[1, 2]", "[1,2,3]", "[1 ,2]", "[12,  345]"]) {
+      expect(motif(`Il écrit ${t} plus loin`), t).toBeNull();
+      expect(motifTitre(`Bilan ${t}`), t).toBeNull();
+    }
+    expect(html("Citation […] et notes [1, 2]")).toBe("<p>Citation &#91;…&#93; et notes &#91;1, 2&#93;</p>");
+    for (const t of ["[3d-flip-book]", "[.x]", "[-x]", "[1, x]", "[1,]", "[,1]", "[1, 2, a]", "[…x]", "[….]", "[....]", "[..]", "[1.5]", "[1;2]"]) {
+      expect(motif(`Voir ${t}`), t).toBe("code");
+      expect(motifTitre(`Voir ${t}`), t).toBe("code");
+    }
   });
 
   it("le second contrôle du Worker : seules les balises que la conversion écrit, aucun crochet brut ; un texte simple sans balise", () => {
@@ -532,6 +544,18 @@ describe("le texte simple d'un document à signer", () => {
     // Sans texte du titulaire, aucun lien ne passe.
     expect(simple(`Le détail : ${OFFRE}`)).toBe("lien");
     expect(simple(`Le détail : ${OFFRE}`, [])).toBe("lien");
+  });
+
+  it("sur une seule ligne (l'objet de l'e-mail, W11, seconde relecture) : toute fin de ligne refusée, le reste comme un texte simple", () => {
+    for (const fin of ["\n", "\r", "\r\n", "\u2028", "\u2029", "\u0085", "\u000B", "\u000C", "\u001C", "\u001E"]) {
+      const r = ligneSimple(`Contrat${fin}Alpha`, undefined);
+      expect(r, JSON.stringify(fin)).toEqual({ refus: "ligne", raison: "texte sur plusieurs lignes" });
+    }
+    expect(ligneSimple("Contrat Alpha & Fils [v2]", undefined)).toEqual({ texte: "Contrat Alpha & Fils [v2]" });
+    expect(ligneSimple("Contrat\tAlpha", undefined)).toEqual({ texte: "Contrat Alpha" });
+    expect(ligneSimple("<b>Contrat</b>", undefined)).toMatchObject({ refus: "balise" });
+    expect(ligneSimple(`Voir ${OFFRE}`, undefined)).toMatchObject({ refus: "lien" });
+    expect(ligneSimple("", undefined)).toMatchObject({ refus: "vide" });
   });
 
   it("une balise, même déguisée, un texte vide ou trop long : refusés", () => {

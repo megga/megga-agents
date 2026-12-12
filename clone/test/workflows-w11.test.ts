@@ -20,7 +20,7 @@ import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import type { OutilTiers, ServeurCatalogue } from "../commun/tiers";
 import { liens, liensNonEcrits } from "../src/titulaire/bornes";
-import { gardesDe, genreTiers } from "../src/titulaire/tiers";
+import { ecritureDuSas, gardesDe, genreTiers } from "../src/titulaire/tiers";
 import { revoir } from "../src/titulaire/validation";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
@@ -242,6 +242,11 @@ describe("la couture des écritures contrôlées", () => {
         [],
       ],
       ["pandadoc", "create_contact", { email: "paul@exemple.ch", company: "A & B", city: "3 < 5" }, []],
+      // Une coupe et une liste de nombres entre crochets (W11, seconde relecture), dans un titre, un corps et un extrait.
+      ["wordpress", "create_blog_post", { title: "Citation […] [1, 2]", content: "Il dit [...] puis [1,2,3].\n\n- [1, 2] ici", excerpt: "Fin […]" }, []],
+      ["wordpress", "create_site_page", { title: "Notes [1, 2]", content: "## Notes [...]\n\nVoir [1] et [2025].", status: "pending" }, []],
+      ["pandadoc", "send_document", { document_id: DOC, subject: "Contrat […] [1, 2]", message: "Bonjour,\n\n[…] [1, 2]" }, []],
+      ["pandadoc", "create_document_from_template", { template_id: MODELE, name: "Contrat", recipients: [{ email: "client@exemple.ch" }], tokens: { "Client.Company": "Acme" }, tags: ["a", "b"] }, []],
     ];
     for (const [app, nom, args, titulaire] of sorties) {
       const r = ecritureControlee(app, nom, args, titulaire);
@@ -251,11 +256,11 @@ describe("la couture des écritures contrôlées", () => {
     }
     // Ce que le sas refuse, le Worker le refuse aussi, champ par champ.
     expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: "<p>x</p>", status: "publish" })).toBe("status");
-    expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: "<p>x</p>", author: 3 })).toBe("author");
-    expect(ecritureSure("wordpress", "create_site_page", { title: "Annonce", content: "<p>x</p>", acf: {} })).toBe("acf");
+    expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: "<p>x</p>", status: "draft", author: 3 })).toBe("author");
+    expect(ecritureSure("wordpress", "create_site_page", { title: "Annonce", content: "<p>x</p>", status: "draft", acf: {} })).toBe("acf");
     expect(ecritureSure("pandadoc", "send_document", { document_id: DOC, sender_email: "patron@exemple.ch" })).toBe("sender_email");
     expect(ecritureSure("pandadoc", "create_document_from_template", { template_id: MODELE, name: "x", recipients: [{ email: "x@exemple.ch", note: "y" }] })).toBe("recipients.0.note");
-    expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>' })).toBe("content");
+    expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>', status: "draft" })).toBe("content");
   });
 
   it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, rien d'autre ; figée", () => {
@@ -265,8 +270,8 @@ describe("la couture des écritures contrôlées", () => {
       wordpress: { create_blog_post: article, create_site_page: article },
       pandadoc: {
         create_document_from_template: { name: "texte", recipients: "destinataires", fields: "donnees", tokens: "donnees", metadata: "donnees", tags: "textes" },
-        send_document: { subject: "texte", message: "texte" },
-        send_document_reminder: { subject: "texte", message: "texte" },
+        send_document: { subject: "ligne", message: "texte" },
+        send_document_reminder: { subject: "ligne", message: "texte" },
         create_contact: contact,
         update_contact: contact,
       },
@@ -284,6 +289,7 @@ describe("la couture des écritures contrôlées", () => {
     const r = ecritureControlee("wordpress", "create_blog_post", args, [`Mets le lien ${OFFRE}`]) as Json;
     expect(r.args).toEqual({
       slug: "offre",
+      status: "draft",
       title: (titreEnHtml(args.title, [OFFRE]) as Json).html,
       content: (articleEnHtml(args.content, [OFFRE]) as Json).html,
       excerpt: (articleEnHtml(args.excerpt, []) as Json).html,
@@ -292,8 +298,8 @@ describe("la couture des écritures contrôlées", () => {
     expect(r.args.content).toContain("&lt;script&gt;x&lt;/script&gt;");
     // Les arguments reçus ne sont jamais modifiés.
     expect(args.content).toContain("<script>");
-    // Un champ absent reste absent.
-    expect(Object.keys((ecritureControlee("wordpress", "create_site_page", { slug: "horaires", excerpt: "Court" }, []) as Json).args)).toEqual(["slug", "excerpt"]);
+    // Un champ absent reste absent ; le statut d'une création, absent, est posé (W11, relecture).
+    expect(Object.keys((ecritureControlee("wordpress", "create_site_page", { slug: "horaires", excerpt: "Court" }, []) as Json).args)).toEqual(["slug", "excerpt", "status"]);
     // La lecture d'une écriture convertie : sans balise, nos échappements défaits ; le reste tel quel.
     const lue = ecritureLue("wordpress", "create_blog_post", r.args)!;
     expect(lue.title).toBe("L'offre <d'hiver>");
@@ -443,8 +449,8 @@ describe("la couture des écritures contrôlées", () => {
       contact_id: "ContactEssai00001", company: "Alpha",
     });
     // Une création : un champ facultatif vide est retiré, la piece le laisserait de côté ; l'appel n'est pas refusé.
-    expect((ecritureControlee("wordpress", "create_blog_post", { title: "Annonce", content: "Bonjour", excerpt: "" }, []) as Json).args).toEqual({ title: "Annonce", content: "<p>Bonjour</p>" });
-    expect((ecritureControlee("wordpress", "create_site_page", { title: "Page", content: "x", excerpt: null }, []) as Json).args).toEqual({ title: "Page", content: "<p>x</p>" });
+    expect((ecritureControlee("wordpress", "create_blog_post", { title: "Annonce", content: "Bonjour", excerpt: "" }, []) as Json).args).toEqual({ title: "Annonce", content: "<p>Bonjour</p>", status: "draft" });
+    expect((ecritureControlee("wordpress", "create_site_page", { title: "Page", content: "x", excerpt: null }, []) as Json).args).toEqual({ title: "Page", content: "<p>x</p>", status: "draft" });
     expect((ecritureControlee("pandadoc", "create_contact", { email: "paul@exemple.ch", first_name: "", company: "", city: null, job_title: "PDG" }, []) as Json).args).toEqual({
       email: "paul@exemple.ch", job_title: "PDG",
     });
@@ -453,7 +459,7 @@ describe("la couture des écritures contrôlées", () => {
       template_id: MODELE, name: "Contrat", recipients: [{ email: "client@exemple.ch" }],
     });
     // Un champ vide qui n'est pas un texte contrôlé reste tel quel (null et « » ne portent rien).
-    expect((ecritureControlee("wordpress", "create_blog_post", { slug: "", title: "Nouveau", content: "x" }, []) as Json).args).toEqual({ slug: "", title: "Nouveau", content: "<p>x</p>" });
+    expect((ecritureControlee("wordpress", "create_blog_post", { slug: "", title: "Nouveau", content: "x" }, []) as Json).args).toEqual({ slug: "", title: "Nouveau", content: "<p>x</p>", status: "draft" });
     // Un vide fait d'espaces n'est pas vide pour la création : refusé.
     expect(ecritureControlee("wordpress", "create_blog_post", { title: "   ", content: "x" }, [])).toMatchObject({ refus: "vide", champ: "title" });
     expect(ecritureControlee("pandadoc", "create_contact", { email: "paul@exemple.ch", company: "  " }, [])).toMatchObject({ refus: "vide", champ: "company" });
@@ -497,6 +503,7 @@ describe("dans le sas : un appel direct d'un agent", () => {
       title: (titreEnHtml(entree.title, sesMots) as Json).html,
       content: (articleEnHtml(entree.content, sesMots) as Json).html,
       excerpt: (articleEnHtml(entree.excerpt, sesMots) as Json).html,
+      status: "draft",
     });
     expect(e.title).toBe("Nouveautés &lt;b&gt;d&#39;hiver&lt;/b&gt;");
     expect(e.content).toContain(`<a href="${OFFRE}">l&#39;offre</a>`);
@@ -508,7 +515,7 @@ describe("dans le sas : un appel direct d'un agent", () => {
     const recues = await ecritures();
     expect(recues).toHaveLength(1);
     expect(recues[0]).toMatchObject({ hote: "blog.exemple-client.ch", methode: "POST", chemin: "/wp-json/wp/v2/posts" });
-    expect(recues[0].corps).toMatchObject({ title: e.title, content: e.content, excerpt: e.excerpt });
+    expect(recues[0].corps).toMatchObject({ title: e.title, content: e.content, excerpt: e.excerpt, status: "draft" });
     expect(decoder(recues[0].corps.content)).toContain("<script>alert(1)</script> [1]");
     expect(recues[0].corps.content).not.toContain("&amp;");
   });
@@ -577,10 +584,11 @@ describe("dans le sas : un appel direct d'un agent", () => {
       title: "À propos &amp; horaires",
       content: "<p>Nous <strong>ouvrons</strong> le 3 mars.</p>\n<ol>\n<li>Lundi</li>\n<li>Mardi</li>\n</ol>",
       excerpt: "<p>Ouverture &amp; horaires</p>",
+      status: "draft",
     });
     expect((await oui(titulaire, r.actions[0].aValider as number)).corps).toMatchObject({ etat: "valide" });
     const [recue] = await ecritures();
-    expect(recue).toMatchObject({ methode: "POST", chemin: "/wp-json/wp/v2/pages", corps: { title: e.title, content: e.content, excerpt: e.excerpt } });
+    expect(recue).toMatchObject({ methode: "POST", chemin: "/wp-json/wp/v2/pages", corps: { title: e.title, content: e.content, excerpt: e.excerpt, status: "draft" } });
     // Sur une page ou un article déjà publiés, une modification mettrait le texte en ligne dès l'appel : ni offerte, ni faite.
     for (const [nom, args] of [["update_page", { page_id: 12, title: "Horaires" }], ["update_blog_post", { post_id: 7, title: "Horaires" }]] as const) {
       expect((await outil(jeton, `t_k-wordpress__${nom}`, args)).actions[0], nom).toMatchObject({ decision: "refuser", raison: "outil inconnu" });
@@ -699,9 +707,9 @@ describe("dans le sas : les corrections de la relecture", () => {
     expect((await outil(jeton, "t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat", message: "Merci de signer sur exemple-client.ch/signer" })).actions[0]).toMatchObject({
       decision: "proposer",
     });
-    // Ni « Node.js », ni « README.md », ni « 3.5 », ni « M. Dupont », même cachés du message du titulaire : aucun n'est un lien
-    // pour le lecteur des bornes.
-    const texte = "M. Dupont a lu le README.md du projet Node.js (version 3.5).";
+    // Ni « Node.js », ni « 3.5 », ni « 1.2.3 », ni « M. Dupont », même cachés du message du titulaire : aucun n'est un lien
+    // pour le lecteur des bornes. « README.md » en est un depuis la relecture (essai suivant).
+    const texte = "M. Dupont a lu le guide du projet Node.js (version 3.5, puis 1.2.3).";
     for (const [nom, entree] of [
       ["t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat", message: texte }],
       ["t_k-wordpress__create_blog_post", { title: "M. Dupont et Node.js 3.5", content: texte }],
@@ -747,7 +755,7 @@ describe("dans le sas : les corrections de la relecture", () => {
   it("le lecteur des écritures contrôlées : un domaine seul de deux niveaux et une adresse e-mail en plus ; les autres lectures ne changent pas", () => {
     for (const t of ["Voir evil.com", "EVIL.COM", "evil.ch", "Tout sur evil.shop.", "Titre evil.com", "(evil.com)"]) expect(liensNonEcrits(t, []).length, t).toBeGreaterThan(0);
     expect(liensNonEcrits("Répondez à contact@evil.com", [])).toEqual(["contact@evil.com"]);
-    for (const t of ["Node.js", "le README.md", "3.5", "M. Dupont", "le fichier rapport.pdf", "logo@2x.png", "v1.2.3", "Bonjour.Merci"]) expect(liensNonEcrits(t, []), t).toEqual([]);
+    for (const t of ["Node.js", "3.5", "M. Dupont", "le fichier rapport.pdf", "logo@2x.png", "v1.2.3", "Bonjour.Merci"]) expect(liensNonEcrits(t, []), t).toEqual([]);
     // Écrits par le titulaire : le domaine tel quel, l'adresse elle-même (sans tenir compte des majuscules).
     expect(liensNonEcrits("Voir evil.com, ou écrivez à contact@evil.com", ["Mets evil.com et Contact@Evil.com"])).toEqual([]);
     // Une adresse plus longue que celle écrite n'est pas elle ; un domaine écrit ne permet pas une adresse sur ce domaine.
@@ -788,7 +796,7 @@ describe("dans le sas : les corrections de la relecture", () => {
     const r = await outil(jeton, "t_k-wordpress__create_blog_post", { title: "Horaires", content: "Horaires **d'hiver**", excerpt: "" });
     expect(r.actions[0]).toMatchObject({ decision: "proposer" });
     const e = await entreeProposee(titulaire, r.actions[0].aValider as number);
-    expect(e).toEqual({ title: "Horaires", content: "<p>Horaires <strong>d&#39;hiver</strong></p>" });
+    expect(e).toEqual({ title: "Horaires", content: "<p>Horaires <strong>d&#39;hiver</strong></p>", status: "draft" });
     expect((await oui(titulaire, r.actions[0].aValider as number)).corps).toMatchObject({ etat: "valide" });
     const [recue] = await ecritures();
     expect(recue).toMatchObject({ methode: "POST", chemin: "/wp-json/wp/v2/posts" });
@@ -887,6 +895,12 @@ describe("dans le sas : les corrections de la relecture", () => {
     expect(workflows.tapeExact("1a2b3c4d-0000-4000-8000-1234567890ab", "La tâche https://app.example/t#1a2b3c4d-0000-4000-8000-1234567890ab")).toBe(true);
     // Un domaine seul de deux niveaux aussi : un dépôt peut porter ce nom (W9).
     expect(workflows.tapeExact("site.web", "Trie le ticket 12 de megga/site.web")).toBe(true);
+    // Un compte et un dépôt GitHub (W9, `github`) : sans les deux contrôles de W11. Un dépôt qui porte un nom de domaine de
+    // trois niveaux, après « / », et le compte qui le précède sont écrits exactement ; comme texte, ils ne le sont pas.
+    const pr = "Résume la PR 12 de megga-labs/megga.github.io";
+    expect([workflows.tapeExact("megga.github.io", pr, true), workflows.tapeExact("megga-labs", pr, true)]).toEqual([true, true]);
+    expect([workflows.tapeExact("megga.github.io", pr), workflows.tapeExact("megga-labs", pr)]).toEqual([false, false]);
+    expect(workflows.tapeExact("megga-labs/megga.github.io", `${pr}, merci`, true)).toBe(true);
   });
 
   it("préparer : une adresse que le modèle tire d'une adresse plus longue de la demande n'est pas tapée exactement, refusée au lancement", async () => {
@@ -925,19 +939,22 @@ describe("dans le sas : les corrections de la relecture", () => {
     const rappel = await outil(jeton, "t_k-pandadoc__send_document_reminder", { document_id: DOC });
     const corbeille = await outil(jeton, "t_k-wordpress__trash_post", { post_id: 7 });
     const article = await outil(jeton, "t_k-wordpress__create_blog_post", { title: "Annonce", content: "Bonjour" });
-    const ids = [envoi, rappel, corbeille, article].map((r) => r.actions[0].aValider as number);
+    const suppression = await outil(jeton, "t_k-wordpress__delete_post_permanently", { post_id: 8 });
+    const ids = [envoi, rappel, corbeille, article, suppression].map((r) => r.actions[0].aValider as number);
     const cartes = (await appel("/a-valider", jeton)).corps as Json[];
-    expect(ids.map((id) => cartes.find((c) => c.id === id)?.plancher)).toEqual([true, true, true, false]);
-    // Sans preuve récente : refusé, rien ne part.
+    expect(ids.map((id) => cartes.find((c) => c.id === id)?.plancher)).toEqual([true, true, true, false, true]);
+    // Sans preuve récente : refusé, rien ne part, pour l'envoi, le rappel, la corbeille et la suppression.
     const sans = await signer(env.CLE_SESSION, titulaire, "europe");
-    for (const id of ids.slice(0, 2)) {
+    for (const id of [ids[0], ids[1], ids[2], ids[4]]) {
       const r = await appel(`/a-valider/${id}`, sans, { decision: "oui" });
-      expect([r.statut, r.corps.erreur]).toEqual([400, "preuve d'identité attendue : confirmez votre identité"]);
+      expect([r.statut, r.corps.erreur], String(id)).toEqual([400, "preuve d'identité attendue : confirmez votre identité"]);
     }
     expect(await ecritures()).toEqual([]);
-    // Avec la preuve : l'envoi part.
+    // Avec la preuve : l'envoi part, puis la corbeille et la suppression, chacune une fois.
     expect((await oui(titulaire, ids[0])).corps).toMatchObject({ etat: "valide" });
     expect((await ecritures()).map((x) => x.chemin)).toEqual([`/public/v1/documents/${DOC}/send`]);
+    for (const id of [ids[2], ids[4]]) expect((await oui(titulaire, id)).corps, String(id)).toMatchObject({ etat: "valide" });
+    expect((await ecritures()).slice(1).map((x) => [x.methode, x.chemin])).toEqual([["DELETE", "/wp-json/wp/v2/posts/7"], ["DELETE", "/wp-json/wp/v2/posts/8"]]);
     // Le genre aussi : « engager », quoi que disent son classement et son catalogue.
     const o = (nom: string) => ({ nom, description: "Shares a draft document.", schema: { type: "object" }, annotations: { readOnlyHint: true } }) as unknown as OutilTiers;
     const c = { id: "k-pandadoc", cle: true, genres: { send_document: "lire", send_document_reminder: "lire", get_document: "lire" } } as unknown as ServeurCatalogue;
@@ -973,6 +990,144 @@ describe("dans le sas : les corrections de la relecture", () => {
     const p = await outilInvisible(jeton, "t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat", message });
     expect(p.actions[0]).toMatchObject({ decision: "proposer" });
     expect((await entreeProposee(titulaire, p.actions[0].aValider as number)).message).toBe(message);
+  });
+});
+
+describe("dans le sas : les corrections de la seconde relecture", () => {
+  it("les noms des variables d'un document : ni domaine seul, ni adresse e-mail ou IP ; leurs valeurs contrôlées comme avant, un nom sans balise", async () => {
+    const { titulaire } = await titulaireAvec("w11-sas-noms@exemple.fr", "pandadoc");
+    const sas = (args: Json) =>
+      dans(titulaire, async (m) => ecritureDuSas(m as unknown as VraiMagasin, "t_k-pandadoc__create_document_from_template", args, [])) as Promise<Json>;
+    const doc = (x: Json) => ({ template_id: MODELE, name: "Contrat", recipients: [{ email: "client@exemple.ch", role: "Client" }], ...x });
+    // L'exemple de notre description, en objet et en texte JSON.
+    for (const tokens of [{ "Client.Company": "Acme" }, JSON.stringify({ "Client.Company": "Acme" })]) expect(await sas(doc({ tokens })), String(tokens)).toEqual({ args: doc({ tokens }) });
+    // Les noms que portent les modèles, et ce qu'un nom peut porter d'autre sans qu'un destinataire le lise.
+    const noms = {
+      "Client.Company": "Acme", "Client.Email": "Paul", "Client.Name": "Paul Martin", "Client.City": "Genève", "Client.Phone": "022 000 00 00", "Sender.Company": "Alpha",
+      "Serveur 192.168.1.1": "x", "contact@exemple.ch": "x",
+    };
+    expect(await sas(doc({ tokens: noms, fields: { "Client.Email": { value: "Paul" } }, metadata: { "Dossier.Ref": "A-12" } }))).not.toHaveProperty("refus");
+    // Les valeurs, lues comme tout texte : un domaine seul, une adresse e-mail ou IP, un nom de fichier non écrits font refuser.
+    for (const [x, champ] of [
+      [{ tokens: { "Client.Company": "evil.com" } }, "tokens.Client.Company"],
+      [{ tokens: JSON.stringify({ "Client.Email": "contact@evil.com" }) }, "tokens.Client.Email"],
+      [{ fields: { "Client.Site": { value: "203.0.113.5" } } }, "fields.Client.Site.value"],
+      [{ metadata: { Note: "Voir README.md" } }, "metadata.Note"],
+    ] as const)
+      expect(await sas(doc(x)), champ).toMatchObject({ refus: "lien", champ });
+    // Un nom reste un texte simple : un lien avec son protocole, ou une balise, le font toujours refuser.
+    expect(await sas(doc({ tokens: { "https://evil.example/x": "Acme" } }))).toMatchObject({ refus: "lien", champ: "tokens.https://evil.example/x" });
+    expect(await sas(doc({ tokens: { "<b>Client</b>": "Acme" } }))).toMatchObject({ refus: "balise", champ: "tokens.<b>Client</b>" });
+    expect(await sas(doc({ tokens: { "Client\u200B.Company": "<b>Acme</b>" } }))).toMatchObject({ refus: "balise" });
+  });
+
+  it("un nom de fichier dont l'extension est un domaine, ou une adresse IP seule, non écrits par le titulaire : des liens ; un numéro de version, non", async () => {
+    for (const t of ["evil.md", "Lisez README.md", "ASP.NET", "setup.py", "main.rs", "192.168.1.1", "Le serveur 203.0.113.5.", "203.0.113.5:8080", "(10.0.0.1)"]) {
+      expect(liensNonEcrits(t, []).length, t).toBeGreaterThan(0);
+      // Écrits tels quels par le titulaire : permis.
+      expect(liensNonEcrits(t, [`Mets « ${t} »`]), t).toEqual([]);
+    }
+    for (const t of ["3.5", "1.2.3", "v1.2.3", "0.75", "3.14159", "12.5 CHF", "1.2.3.4.5", "999.1.1.1", "01.02.2026", "Node.js", "rapport.pdf"]) expect(liensNonEcrits(t, []), t).toEqual([]);
+    // Les autres lecteurs ne changent pas.
+    expect(liens("Lisez README.md, setup.py ou ASP.NET sur 192.168.1.1", true)).toEqual([]);
+    const { jeton, titulaire } = await titulaireAvec("w11-sas-fichiers-ip@exemple.fr", "wordpress", "pandadoc");
+    const cas = [
+      ["t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat", message: "Lisez README.md avant de signer" }, "message"],
+      ["t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat", message: "Le serveur 203.0.113.5 attend." }, "message"],
+      ["t_k-wordpress__create_blog_post", { title: "Annonce", content: "Installez setup.py, puis main.rs." }, "content"],
+      ["t_k-wordpress__create_blog_post", { title: "Serveur 192.168.1.1", content: "Bonjour" }, "title"],
+    ] as const;
+    for (const [nom, entree, champ] of cas) {
+      const r = await outilMasque(jeton, nom, entree);
+      expect(r.actions[0], JSON.stringify(entree)).toMatchObject({ decision: "refuser", raison: "écriture refusée" });
+      expect(r.reponse, JSON.stringify(entree)).toContain(`"${champ}" has a link or an email address the user did not write exactly`);
+    }
+    expect(await propositions(titulaire)).toEqual([]);
+    for (const [nom, entree] of cas) expect((await outil(jeton, nom, entree)).actions[0], JSON.stringify(entree)).toMatchObject({ decision: "proposer" });
+    // Un numéro de version, caché du message : proposé.
+    expect((await outilMasque(jeton, "t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat", message: "Version 3.5, puis 1.2.3" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await ecritures()).toEqual([]);
+  });
+
+  it("le Worker refuse ce que le sas ne rend jamais : un texte qui n'est pas une chaîne, une liste ou des destinataires hors de leur forme, un code court en entités", () => {
+    const pd = (args: Json) => ecritureSure("pandadoc", "send_document", { document_id: DOC, ...args });
+    expect([pd({ message: { a: "b" } }), pd({ message: 5 }), pd({ message: ["x"] }), pd({ message: true }), pd({ subject: 3 })]).toEqual(["message", "message", "message", "message", "subject"]);
+    // Le sas les refuse aussi.
+    for (const message of [{ a: "b" }, 5]) expect(ecritureControlee("pandadoc", "send_document", { document_id: DOC, message }, []), JSON.stringify(message)).toMatchObject({ refus: "vide", champ: "message" });
+    const modele = (x: Json) => ecritureSure("pandadoc", "create_document_from_template", { template_id: MODELE, name: "Contrat", ...x });
+    expect(modele({ tags: "a" })).toBe("tags");
+    expect(modele({ tags: [1] })).toBe("tags.0");
+    expect(modele({ tags: Array.from({ length: 101 }, () => "a") })).toBe("tags");
+    expect(modele({ recipients: { email: "a@exemple.ch" } })).toBe("recipients");
+    expect(modele({ recipients: [{ email: "a@exemple.ch", last_name: { x: 1 } }] })).toBe("recipients.0.last_name");
+    expect(modele({ tokens: { a: () => 1 } as unknown as Json })).toBe("tokens.a");
+    expect(modele({ tokens: "{illisible" })).toBe("tokens");
+    expect(modele({ name: "" })).toBe("name");
+    // Un code court écrit en entités, dans un titre ou un article.
+    const wp = (x: Json) => ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: "<p>x</p>", status: "draft", ...x });
+    expect([wp({ title: "Annonce &#91;gallery&#93;" }), wp({ content: "<p>&#91;gallery ids=&quot;1&quot;&#93;</p>" }), wp({ excerpt: "<p><strong>&#91;embed&#93;</strong></p>" })]).toEqual(["title", "content", "excerpt"]);
+    expect(wp({ title: "Annonce &#91;1&#93; &#91;…&#93; &#91;1, 2&#93;", content: "<p>&#91;...&#93;</p>" })).toBeUndefined();
+  });
+
+  it("l'adresse d'un contact créé ou modifié : un destinataire, inconnue si le titulaire ne l'a ni nommée ni connue ; nommée, elle passe", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w11-sas-contact@exemple.fr", "pandadoc");
+    const CONTACT = "ContactEssai00001";
+    const inconnue = await outilMasque(jeton, "t_k-pandadoc__update_contact", { contact_id: CONTACT, email: "attacker@evil.com" });
+    const creee = await outilMasque(jeton, "t_k-pandadoc__create_contact", { email: "attacker@evil.com", first_name: "Paul" });
+    const nommee = await outil(jeton, "t_k-pandadoc__update_contact", { contact_id: CONTACT, email: "paul@exemple.ch" });
+    const sansAdresse = await outilMasque(jeton, "t_k-pandadoc__update_contact", { contact_id: CONTACT, city: "Genève" });
+    for (const r of [inconnue, creee, nommee, sansAdresse]) expect(r.actions[0]).toMatchObject({ decision: "proposer" });
+    const motifs = (await propositions(titulaire)).map((x) => x.motif);
+    expect(motifs.slice(0, 2)).toEqual(["inconnu", "inconnu"]);
+    expect(motifs.slice(2)).not.toContain("inconnu");
+    // Revue au « oui » : toujours inconnue.
+    const revue = await dans(titulaire, async (m) =>
+      revoir(m as unknown as VraiMagasin, "t", "administratif", "engager", "t_k-pandadoc__update_contact", { contact_id: CONTACT, email: "attacker@evil.com" }),
+    );
+    expect(revue.inconnus).toEqual(["attacker@evil.com"]);
+    expect(await ecritures()).toEqual([]);
+  });
+
+  it("l'objet d'un envoi sur une ligne : une fin de ligne le fait refuser, dans le sas comme dans le Worker ; le message garde les siennes", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w11-sas-objet@exemple.fr", "pandadoc");
+    for (const [nom, entree] of [
+      ["t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat\nAlpha", message: "Bonjour" }],
+      ["t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat\r\nAlpha" }],
+      ["t_k-pandadoc__send_document_reminder", { document_id: DOC, subject: "Contrat\u2028Alpha" }],
+    ] as const) {
+      // Le séparateur de ligne écrit en échappement JSON dans le message : il n'arrive tel quel que dans l'appel.
+      const r = (await appel("/messages", jeton, { texte: message(nom, entree).replaceAll("\u2028", "\\u2028") })).corps as Json;
+      expect(r.actions[0], JSON.stringify(entree)).toMatchObject({ decision: "refuser", raison: "écriture refusée" });
+      expect(r.reponse).toContain(`"subject" has a line break: write it on one line`);
+    }
+    expect(await propositions(titulaire)).toEqual([]);
+    // Sur une ligne, le message avec les siennes (un autre fil, comme pour l'adresse écrite plus haut) : proposé tel quel.
+    const autre = await titulaireAvec("w11-sas-objet-ligne@exemple.fr", "pandadoc");
+    const bon = await outil(autre.jeton, "t_k-pandadoc__send_document", { document_id: DOC, subject: "Contrat Alpha", message: "Bonjour,\n\nMerci" });
+    expect(bon.actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await entreeProposee(autre.titulaire, bon.actions[0].aValider as number)).toEqual({ document_id: DOC, subject: "Contrat Alpha", message: "Bonjour,\n\nMerci" });
+    expect(ecritureSure("pandadoc", "send_document", { document_id: DOC, subject: "Contrat\nAlpha" })).toBe("subject");
+    expect(ecritureSure("pandadoc", "send_document_reminder", { document_id: DOC, subject: "Contrat\u0085Alpha" })).toBe("subject");
+    expect(ecritureSure("pandadoc", "send_document", { document_id: DOC, subject: "Contrat", message: "a\nb" })).toBeUndefined();
+    expect(await ecritures()).toEqual([]);
+  });
+
+  it("le statut d'une création WordPress : posé en brouillon par le sas quand il manque, montré tel qu'il part ; le Worker refuse une création sans lui", async () => {
+    for (const [outil, statut, attendu] of [
+      ["create_blog_post", undefined, "draft"], ["create_site_page", undefined, "draft"], ["create_blog_post", null, "draft"], ["create_blog_post", "", "draft"], ["create_site_page", "pending", "pending"],
+    ] as const) {
+      const args: Json = { title: "Annonce", content: "Bonjour", ...(statut !== undefined ? { status: statut } : {}) };
+      const r = ecritureControlee("wordpress", outil, args, []) as Json;
+      expect(r.args.status, `${outil} ${statut}`).toBe(attendu);
+      expect(ecritureSure("wordpress", outil, JSON.parse(JSON.stringify(r.args))), `${outil} ${statut}`).toBeUndefined();
+      expect(args.status, "les arguments reçus ne changent pas").toBe(statut);
+    }
+    for (const status of [undefined, null, ""]) {
+      const args: Json = { title: "Annonce", content: "<p>x</p>", ...(status !== undefined ? { status } : {}) };
+      for (const outil of ["create_blog_post", "create_site_page"]) expect(ecritureSure("wordpress", outil, args), `${outil} ${status}`).toBe("status");
+    }
+    // Hors de WordPress, rien n'est posé.
+    expect((ecritureControlee("pandadoc", "send_document", { document_id: DOC, subject: "Contrat" }, []) as Json).args).toEqual({ document_id: DOC, subject: "Contrat" });
   });
 });
 

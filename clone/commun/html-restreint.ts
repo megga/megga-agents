@@ -211,10 +211,11 @@ const lectureSure = (x: string, [nues, profondes]: readonly [ReadonlySet<string>
 /**
  * Un code court de WordPress, ouvrant ou fermant : « [ » ou « [/ » suivi d'un signe qu'un nom de code court peut porter,
  * c'est-à-dire tout sauf un blanc, « ] », « [ », « < », « > », « & », « / », « = » et un contrôle (« [gallery] »,
- * « [/embed] », « [3d-flip-book id="1"] », « [$x] », un émoji en tête). Seul un nombre entier entre crochets reste permis
- * (« [1] », « [2025] ») ; « [ » seul, ou suivi d'une espace, n'en est pas un.
+ * « [/embed] », « [3d-flip-book id="1"] », « [$x] », un émoji en tête). Restent permis entre crochets : un nombre entier
+ * (« [1] », « [2025] »), une liste de nombres entiers séparés par des virgules et des blancs (« [1, 2] », « [1,2,3] ») et
+ * une coupe (« […] », « [...] ») ; « [ » seul, ou suivi d'une espace, n'en est pas un.
  */
-const CODE_COURT = /\[(?:\/(?=[^\s\][<>&/=\p{Cc}])|(?=[^\s\][<>&/=\p{Cc}])(?!\d+\]))/u;
+const CODE_COURT = /\[(?:\/(?=[^\s\][<>&/=\p{Cc}])|(?=[^\s\][<>&/=\p{Cc}])(?!(?:\d+(?:\s*,\s*\d+)*|…|\.\.\.)\]))/u;
 /**
  * L'ouverture d'un lien Markdown, lue dans le texte écrit : un « [ » dont le « ] » suivant, sans autre crochet entre eux, est
  * collé à « ( ». La conversion le lit comme un lien (ou refuse son adresse) ; son texte est contrôlé dans le texte affiché.
@@ -230,6 +231,12 @@ const sansCodeCourt = (x: string, ecrit: boolean): boolean => {
   const n = nue(x);
   return !codeCourt(n, ecrit) && !codeCourt(profonde(n), ecrit);
 };
+/**
+ * Un texte affiché (sans lien Markdown) dont l'une des deux lectures porte un code court, comme le sas le refuse dans un
+ * titre ou un article : pour le second contrôle du Worker d'applications (commun/ecritures.ts, ecritureSure), sur le titre
+ * ou l'article tel que la conversion l'écrit, ses balises ôtées et nos échappements défaits.
+ */
+export const porteUnCodeCourt = (texte: string): boolean => !sansCodeCourt(nettoyer(texte), false);
 
 // --- Le texte d'un bloc : emphases et liens ---
 
@@ -610,12 +617,16 @@ export function articleEnHtml(texte: string, titulaire: unknown): ConversionArti
   return html.length ? { html: html.join("\n") } : refus("article", "vide");
 }
 
-/** Le motif du refus d'un texte simple : ceux d'un article, ou une balise qu'un lecteur de HTML écrirait. */
-export type MotifTexte = MotifArticle | "balise";
+/**
+ * Le motif du refus d'un texte simple : ceux d'un article, une balise qu'un lecteur de HTML écrirait, ou une fin de ligne
+ * dans un texte d'une seule ligne (ligneSimple).
+ */
+export type MotifTexte = MotifArticle | "balise" | "ligne";
 /** Le texte gardé, nettoyé, ou le refus avec sa raison. */
 export type ConversionTexte = Readonly<{ texte: string }> | Readonly<{ refus: MotifTexte; raison: string }>;
 const RAISONS_TEXTE: Readonly<Record<MotifTexte, string>> = {
   lien: "texte avec un lien que le titulaire n'a pas écrit", vide: "texte vide", long: "texte trop long", balise: "texte avec une balise", code: "texte avec un code court",
+  ligne: "texte sur plusieurs lignes",
 };
 /**
  * Le début d'une balise (« <a », « </ », « <! », « <? ») : un texte simple n'en porte aucune, ni écrite, ni en entités
@@ -639,6 +650,34 @@ export function texteSimple(texte: string, titulaire: unknown): ConversionTexte 
   if (!n.trim()) return non("vide");
   if (BALISE.test(n) || BALISE.test(profonde(n))) return non("balise");
   return lectureSure(t, permisesPar(titulaire)) ? { texte: t } : non("lien");
+}
+
+/**
+ * Une fin de ligne : \n, et chacun des séparateurs que la conversion ramène à \n (FINS_DE_LIGNE : \r, U+2028, U+2029, U+0085,
+ * les tabulations verticales, les sauts de page et les séparateurs d'information).
+ */
+const FIN_DE_LIGNE = /[\n\r\u2028\u2029\u0085\u000B\u000C\u001C-\u001E]/u;
+/** Un texte écrit sur une seule ligne, sans aucune fin de ligne (FIN_DE_LIGNE) : pour le sas et pour le Worker d'applications. */
+export const surUneLigne = (texte: string): boolean => !FIN_DE_LIGNE.test(texte);
+
+/**
+ * Un texte simple d'une seule ligne (W11) : l'objet de l'e-mail d'un document à signer. Comme texteSimple, et refusé s'il
+ * porte une fin de ligne (« ligne ») : jamais replié, le titulaire voit dans la carte ce qui part.
+ */
+export function ligneSimple(texte: string, titulaire: unknown): ConversionTexte {
+  if (typeof texte === "string" && !surUneLigne(texte)) return { refus: "ligne", raison: RAISONS_TEXTE.ligne };
+  return texteSimple(texte, titulaire);
+}
+
+/**
+ * Un texte simple tel que texteSimple le rend (W11), sans les textes du titulaire : une chaîne d'au plus ARTICLE_MAX signes,
+ * qui ne reste pas vide une fois nettoyée et ne porte aucune balise. Pour le second contrôle du Worker d'applications
+ * (commun/ecritures.ts, ecritureSure) : les liens restent au sas.
+ */
+export function texteSimpleSur(texte: unknown): boolean {
+  if (typeof texte !== "string" || texte.length > ARTICLE_MAX) return false;
+  const n = nue(nettoyer(texte));
+  return !!n.trim() && !BALISE.test(n) && !BALISE.test(profonde(n));
 }
 
 /**

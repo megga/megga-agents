@@ -80,16 +80,23 @@ const HOTE_SEUL = new RegExp(
 );
 
 /**
- * Un domaine seul de deux niveaux (« evil.com », « EVIL.COM », « evil.ch »), sans chemin : lu seulement dans une écriture
- * contrôlée (W11, liensNonEcrits), où un texte part vers d'autres sous le nom du titulaire et où un lecteur d'e-mail en fait
- * un lien. Gardé, comme HOTE_SEUL, sur un vrai domaine de premier niveau, hors extension de fichier (EXTENSIONS, et
- * FICHIERS_NUS) ; jamais collé à une adresse e-mail ni à la suite d'un mot, ni sur des chiffres (« 3.5 »).
+ * Un domaine seul de deux niveaux (« evil.com », « EVIL.COM », « evil.ch », « README.md », « setup.py »), sans chemin : lu
+ * seulement dans une écriture contrôlée (W11, liensNonEcrits), où un texte part vers d'autres sous le nom du titulaire et où
+ * un lecteur d'e-mail en fait un lien. Gardé, comme HOTE_SEUL, sur un vrai domaine de premier niveau, hors extension de
+ * fichier qui n'en est pas un (EXTENSIONS) ; jamais collé à une adresse e-mail ni à la suite d'un mot, ni sur des chiffres
+ * (« 3.5 »). Un nom de fichier dont l'extension est aussi un domaine de premier niveau (.md, .py, .rs, .net) en est un.
  */
 const DOMAINE_NU = new RegExp(String.raw`${AVANT}${ETIQUETTE}\.${FIN}\.?(?::\d{1,5})?(?![\p{L}\p{M}\p{N}_@/?#-]|\.[\p{L}\p{M}\p{N}_])`, "giu");
-/** Les extensions de fichiers qui sont aussi des domaines, lues comme des fichiers dans un domaine seul de deux niveaux : « README.md ». */
-const FICHIERS_NUS = new Set(["md"]);
-/** Les domaines seuls de deux niveaux d'un texte (DOMAINE_NU), hors FICHIERS_NUS ; le reste du tri est celui de HOTE_SEUL. */
-const domaines = (t: string) => [...t.matchAll(DOMAINE_NU)].map((x) => x[0]).filter((x) => !FICHIERS_NUS.has(premierNiveau(x)));
+/** Les domaines seuls de deux niveaux d'un texte (DOMAINE_NU) ; le reste du tri est celui de HOTE_SEUL. */
+const domaines = (t: string) => [...t.matchAll(DOMAINE_NU)].map((x) => x[0]);
+/** Un nombre de 0 à 255, écrit sans zéro en tête : l'octet d'une adresse IPv4. */
+const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+/**
+ * Une adresse IPv4 seule (« 192.168.1.1 », « 203.0.113.5:8080 »), sans chemin : lue seulement dans une écriture contrôlée
+ * (W11, liensNonEcrits), comme DOMAINE_NU. Quatre octets ; jamais collée à un mot ni à un autre nombre à points : un numéro
+ * de version (« 3.5 », « 1.2.3 ») ou un nombre décimal n'en est pas une.
+ */
+const IP_SEULE = new RegExp(String.raw`${AVANT}${OCTET}(?:\.${OCTET}){3}\.?(?::\d{1,5})?(?![\p{L}\p{M}\p{N}_@/?#-]|\.[\p{L}\p{M}\p{N}_])`, "gu");
 
 /**
  * Des extensions de fichiers qui ne sont pas des domaines de premier niveau (un essai le vérifie) : un « hôte » qui finit
@@ -632,7 +639,8 @@ export function liens(texte: string, hotesSeuls = false): string[] {
 /**
  * Les liens d'un texte (voir liens) ; avec les destinations, aussi, pour chaque lien qui n'est qu'une destination, les
  * liens entiers qui la contiennent, sous leur forme comparée (null quand l'un d'eux n'est pas lisible). `domainesNus` (avec
- * hotesSeuls) : aussi les domaines seuls de deux niveaux (DOMAINE_NU), pour une écriture contrôlée seulement.
+ * hotesSeuls) : aussi les domaines seuls de deux niveaux (DOMAINE_NU) et les adresses IPv4 seules (IP_SEULE), pour une
+ * écriture contrôlée seulement.
  */
 function lecture(texte: string, hotesSeuls: boolean, avecDestinations: boolean, domainesNus = false): { liens: string[]; dans: Map<string, (string | null)[]> } {
   // Chaque lien n'est lu qu'une fois par le parseur : un texte qui répète un même lien ne le fait pas relire.
@@ -655,6 +663,7 @@ function lecture(texte: string, hotesSeuls: boolean, avecDestinations: boolean, 
       // En seconde lecture, un hôte seul tout en chinois, japonais ou coréen est une suite de phrases
       // (« 我们去北京。你好。我爱你 », 我爱你 est un domaine) : il faut un chemin pour en faire un lien.
       .filter((x) => !seconde || !x.replace(/\.$/, "").split(".").every((e) => TOUT_ASIATIQUE.test(e))),
+    ...(hotesSeuls && domainesNus ? [...t.matchAll(IP_SEULE)].map((x) => x[0]) : []),
   ].filter(pasUnFichier);
   const premiere = lisible(texte);
   // La seconde lecture ne garde un hôte qui finit en chinois, japonais ou coréen que sur un vrai domaine en ces écritures :
@@ -740,14 +749,16 @@ function courriels(texte: string): string[] {
  * liensInconnus, sans le portrait ni les domaines du titulaire, et sans ce qu'un lien donné contient plus loin. Un texte
  * contrôlé part vers d'autres sous le nom du titulaire, et un lecteur d'e-mail ou un site en fait des liens : un domaine
  * sans protocole (« exemple.ch/signer »), une adresse qui commence par « // », un domaine seul de deux niveaux (« evil.com »,
- * DOMAINE_NU) y sont des liens. Avec `courriels`, une adresse e-mail aussi, permise seulement si les textes donnés
- * l'écrivent elle-même (sans tenir compte des majuscules) : pour un champ dont la forme est déjà une adresse (le
- * destinataire d'un document), le sas lit ses destinataires à part (moteur.ts, destinatairesInconnus). « Node.js »,
- * « README.md », « 3.5 », « M. Dupont » n'en sont pas. Pure : pour le sas (tiers.ts, ecritureDuSas). liensInconnus et les
- * autres lectures ne lisent ni les domaines seuls de deux niveaux, ni les adresses e-mail.
+ * « README.md », DOMAINE_NU) et une adresse IPv4 seule (« 192.168.1.1 », IP_SEULE) y sont des liens. Avec `courriels`, une
+ * adresse e-mail aussi, permise seulement si les textes donnés l'écrivent elle-même (sans tenir compte des majuscules) :
+ * pour un champ dont la forme est déjà une adresse (le destinataire d'un document), le sas lit ses destinataires à part
+ * (moteur.ts, destinatairesInconnus). Sans `domainesNus` (et sans `courriels`), ni domaine seul de deux niveaux, ni adresse
+ * IPv4 seule : le nom d'une variable d'un document (« Client.Company »), que ses destinataires ne lisent pas. « Node.js »,
+ * « 3.5 », « 1.2.3 », « M. Dupont » n'en sont pas. Pure : pour le sas (tiers.ts, ecritureDuSas). liensInconnus et les
+ * autres lectures ne lisent ni les domaines seuls de deux niveaux, ni les adresses IPv4 seules, ni les adresses e-mail.
  */
-export function liensNonEcrits(texte: string, ecrits: readonly string[], avecCourriels = true): string[] {
-  const { liens: l, dans } = lecture(texte, true, true, true);
+export function liensNonEcrits(texte: string, ecrits: readonly string[], avecCourriels = true, domainesNus = true): string[] {
+  const { liens: l, dans } = lecture(texte, true, true, domainesNus);
   const adresses = avecCourriels ? courriels(texte) : [];
   if (!l.length && !adresses.length) return [];
   const permis = new Set(ecrits.flatMap((t) => lecture(t, true, false, true).liens));

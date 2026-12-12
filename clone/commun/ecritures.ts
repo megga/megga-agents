@@ -26,14 +26,15 @@
 // (texteControle). Le Worker d'applications refait un contrôle de la forme convertie et des champs fermés avant l'appel
 // (ecritureSure).
 
-import { articleEnHtml, htmlDeLArticle, porteUneBalise, sansInvisibles, texteSimple, titreEnHtml } from "./html-restreint";
+import { articleEnHtml, htmlDeLArticle, ligneSimple, porteUnCodeCourt, sansInvisibles, surUneLigne, texteSimple, texteSimpleSur, titreEnHtml } from "./html-restreint";
 
 /**
- * La conversion d'un champ : un titre ou un article en HTML ; un texte simple contrôlé ; une liste de textes simples
- * (« textes ») ; des données dont chaque nom et chaque texte est un texte simple, en texte JSON ou en objet (« donnees ») ;
- * les destinataires d'un document, chacun de la sous-table DESTINATAIRE (« destinataires »).
+ * La conversion d'un champ : un titre ou un article en HTML ; un texte simple contrôlé (« texte »), ou sur une seule ligne
+ * (« ligne ») ; une liste de textes simples (« textes ») ; des données dont chaque nom et chaque texte est un texte simple,
+ * en texte JSON ou en objet (« donnees ») ; les destinataires d'un document, chacun de la sous-table DESTINATAIRE
+ * (« destinataires »).
  */
-export type Conversion = "titre" | "article" | "texte" | "textes" | "donnees" | "destinataires";
+export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "destinataires";
 
 /**
  * Les arguments d'un appel à une application à clé, en signes de JSON, au plus : au-delà, le relais (relais/src/applications.ts)
@@ -142,8 +143,8 @@ export function valeurFermee(application: string, outil: string, champ: string, 
 
 /** Les champs d'un titre, d'un article ou d'une page WordPress : le titre, le corps et l'extrait. */
 const CONTENU_WORDPRESS = Object.freeze({ title: "titre", content: "article", excerpt: "article" } as const);
-/** L'objet et le message de l'e-mail qu'envoie PandaDoc. */
-const COURRIEL_PANDADOC = Object.freeze({ subject: "texte", message: "texte" } as const);
+/** L'objet de l'e-mail qu'envoie PandaDoc, sur une ligne ; son message, qui garde les siennes. */
+const COURRIEL_PANDADOC = Object.freeze({ subject: "ligne", message: "texte" } as const);
 /** Les textes d'un contact PandaDoc (la piece : contactFields). */
 const CONTACT_PANDADOC = Object.freeze({
   first_name: "texte", last_name: "texte", company: "texte", job_title: "texte", street_address: "texte", city: "texte", state: "texte", postal_code: "texte", country: "texte",
@@ -201,6 +202,19 @@ const requis = (application: string, outil: string, champ: string) =>
   Object.hasOwn(REQUIS, application) && Object.hasOwn(REQUIS[application], outil) && REQUIS[application][outil].includes(champ);
 
 /**
+ * Les champs fermés que le sas pose quand ils manquent (W11), avec leur valeur : le statut d'un article ou d'une page créés
+ * WordPress, un brouillon. Sans lui, WordPress ou une extension choisirait ; posé avant la proposition, la carte montre ce
+ * qui part. Le Worker d'applications refuse un appel qui ne le porte pas (ecritureSure).
+ */
+const POSES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>> = Object.freeze({
+  wordpress: Object.freeze({ create_blog_post: Object.freeze({ status: "draft" }), create_site_page: Object.freeze({ status: "draft" }) }),
+});
+const poses = (application: string, outil: string): Readonly<Record<string, unknown>> =>
+  Object.hasOwn(POSES, application) && Object.hasOwn(POSES[application], outil) ? POSES[application][outil] : {};
+/** Un champ fermé absent, ou qui ne porte rien (null, « ») : la piece le laisse de côté. */
+const absent = (args: Record<string, unknown>, champ: string) => !Object.hasOwn(args, champ) || args[champ] === null || args[champ] === undefined || args[champ] === "";
+
+/**
  * Ce que la table fait d'un chemin d'une écriture contrôlée (« recipients.0.email »), pour la table des gestes : un texte
  * converti (« texte »), qui ne reçoit qu'un texte libre ; une valeur fermée (« forme », avec sa forme), qui n'en reçoit
  * jamais ; rien de permis (« hors »). undefined : le chemin n'est pas sous un champ contrôlé.
@@ -210,7 +224,7 @@ export function cheminControle(application: string, outil: string, chemin: strin
   const [tete, ...reste] = chemin.split(".");
   if (!champs || !Object.hasOwn(champs, tete)) return undefined;
   const c = champs[tete];
-  if (!reste.length) return c === "titre" || c === "article" || c === "texte" ? { genre: "texte" } : { genre: "hors" };
+  if (!reste.length) return c === "titre" || c === "article" || c === "texte" || c === "ligne" ? { genre: "texte" } : { genre: "hors" };
   if (c === "destinataires" && reste.length === 2 && /^(?:0|[1-9][0-9]?)$/.test(reste[0]) && Object.hasOwn(DESTINATAIRE, reste[1])) {
     const s = DESTINATAIRE[reste[1]];
     return s === "texte" ? { genre: "texte" } : { genre: "forme", forme: s };
@@ -223,10 +237,10 @@ export type EcritureControlee = Readonly<{ args: Record<string, unknown> }> | Re
 
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Un texte simple, ou son refus, avec son chemin. */
-function simple(v: unknown, titulaire: unknown, champ: string): { v: string } | Refus {
+/** Un texte simple, ou son refus, avec son chemin ; `ligne` : sur une seule ligne (ligneSimple). */
+function simple(v: unknown, titulaire: unknown, champ: string, ligne = false): { v: string } | Refus {
   if (typeof v !== "string") return { refus: "vide", raison: "texte vide", champ };
-  const r = texteSimple(v, titulaire);
+  const r = ligne ? ligneSimple(v, titulaire) : texteSimple(v, titulaire);
   return "refus" in r ? { refus: r.refus, raison: r.raison, champ } : { v: r.texte };
 }
 
@@ -315,6 +329,7 @@ function textes(v: unknown, titulaire: unknown, champ: string): { v: unknown } |
 /** Un champ converti, ou son refus. */
 function convertir(conversion: Conversion, v: unknown, titulaire: unknown, champ: string): { v: unknown } | Refus {
   if (conversion === "texte") return simple(v, titulaire, champ);
+  if (conversion === "ligne") return simple(v, titulaire, champ, true);
   if (conversion === "textes") return textes(v, titulaire, champ);
   if (conversion === "donnees") return donnees(v, titulaire, champ);
   if (conversion === "destinataires") return destinataires(v, titulaire, champ);
@@ -343,7 +358,8 @@ function hors(application: string, outil: string, champs: Readonly<Record<string
  * contrôlé vide (« » ou null) est retiré, sauf un champ requis (REQUIS), refusé (« vide »). Un champ texte qui n'est pas une
  * chaîne est refusé (« vide »). Un champ ni contrôlé ni fermé est refusé (« champ »), une valeur fermée mal formée aussi
  * (« forme »), avant toute conversion. Des arguments convertis plus longs que ARGUMENTS_MAX en JSON sont refusés (« long ») :
- * le relais les refuserait après le « oui ».
+ * le relais les refuserait après le « oui ». Un champ fermé que le sas pose (POSES : le statut d'une création WordPress) est
+ * posé à sa valeur s'il est absent ou vide.
  * `titulaire` : ce que le titulaire a écrit exactement (une chaîne, ou une liste de chaînes), seule source des liens
  * permis ; sans lui, tout lien fait refuser. Les arguments reçus ne sont jamais modifiés : un nouvel objet est rendu.
  */
@@ -353,6 +369,7 @@ export function ecritureControlee(application: string, outil: string, args: Reco
   const refuse = hors(application, outil, champs, args);
   if (refuse) return refuse;
   const sortie: Record<string, unknown> = { ...args };
+  for (const [champ, v] of Object.entries(poses(application, outil))) if (absent(args, champ)) sortie[champ] = v;
   for (const [champ, conversion] of Object.entries(champs)) {
     if (!Object.hasOwn(args, champ)) continue;
     const v = args[champ];
@@ -411,65 +428,123 @@ export function ecritureLue(application: string, outil: string, args: Record<str
   return lue;
 }
 
+/** Un texte d'une écriture contrôlée, avec son chemin ; `nom` : le nom d'un objet (« Client.Company »), jamais sa valeur. */
+export type TexteControle = { champ: string; texte: string; nom?: true };
+
 /** Chaque texte d'une valeur, noms des objets compris, avec son chemin. */
-function chaque(v: unknown, chemin: string, l: { champ: string; texte: string }[]): void {
+function chaque(v: unknown, chemin: string, l: TexteControle[]): void {
   if (typeof v === "string") l.push({ champ: chemin, texte: v });
   else if (Array.isArray(v)) v.forEach((x, i) => chaque(x, `${chemin}.${i}`, l));
   else if (objet(v))
     for (const [k, x] of Object.entries(v)) {
-      l.push({ champ: `${chemin}.${k}`, texte: k });
+      l.push({ champ: `${chemin}.${k}`, texte: k, nom: true });
       chaque(x, `${chemin}.${k}`, l);
     }
 }
 
 /**
  * Les textes des champs contrôlés d'une écriture déjà convertie, tels qu'on les lit (ecritureLue), chacun avec son chemin :
- * pour le sas, qui y cherche les liens avec le lecteur des bornes (src/titulaire/tiers.ts, ecritureDuSas). Hors de la table :
- * aucun.
+ * pour le sas, qui y cherche les liens avec le lecteur des bornes (src/titulaire/tiers.ts, ecritureDuSas). Le nom d'un objet
+ * est marqué (`nom`) : les destinataires d'un document ne lisent pas le nom d'une variable. Hors de la table : aucun.
  */
-export function textesControles(application: string, outil: string, args: Record<string, unknown>): { champ: string; texte: string }[] {
+export function textesControles(application: string, outil: string, args: Record<string, unknown>): TexteControle[] {
   const champs = champsControles(application, outil);
   const lue = ecritureLue(application, outil, args);
-  const l: { champ: string; texte: string }[] = [];
+  const l: TexteControle[] = [];
   if (champs && lue) for (const champ of Object.keys(champs)) if (Object.hasOwn(lue, champ)) chaque(lue[champ], champ, l);
   return l;
 }
 
+/** Une valeur de données (« donnees ») que le sas laisserait passer : le chemin de la première qui ne passe pas, ou undefined. */
+function donneesSures(v: unknown, champ: string): string | undefined {
+  let valeur = v;
+  if (typeof v === "string") {
+    try {
+      valeur = JSON.parse(v);
+    } catch {
+      return champ;
+    }
+  }
+  let compte = 0;
+  const lire = (x: unknown, chemin: string, niveau: number): string | undefined => {
+    if (++compte > BORNES.valeurs || niveau > BORNES.profondeur) return chemin;
+    if (x === null || typeof x === "boolean" || (typeof x === "number" && Number.isFinite(x)) || x === "") return undefined;
+    if (typeof x === "string") return texteSimpleSur(x) ? undefined : chemin;
+    if (Array.isArray(x)) {
+      for (const [i, y] of x.entries()) {
+        const r = lire(y, `${chemin}.${i}`, niveau + 1);
+        if (r !== undefined) return r;
+      }
+      return undefined;
+    }
+    if (objet(x)) {
+      for (const [k, y] of Object.entries(x)) {
+        if (k !== "" && !texteSimpleSur(k)) return `${chemin}.${k}`;
+        const r = lire(y, `${chemin}.${k}`, niveau + 1);
+        if (r !== undefined) return r;
+      }
+      return undefined;
+    }
+    return chemin;
+  };
+  return lire(valeur, champ, 0);
+}
+
+/** Nos échappements défaits, une fois : le texte qu'affiche un titre ou un article tel que la conversion l'écrit. */
+const affiche = (html: string) => html.replace(/&(?:amp|lt|gt|quot|#39|#91|#93);/g, (x) => LUS[x]);
+
 /**
  * Le second contrôle, dans le Worker d'applications (W11) : une écriture de la table telle qu'elle arrive (les données déjà
- * lues de leur texte JSON), avant l'appel. Ses champs fermés comme dans le sas : un champ hors de la liste fermée, ou une
- * valeur hors de sa forme. Chaque destinataire d'un document : ses seules clés, chacune à sa forme. Un article n'a que les
- * balises que la conversion écrit et aucun « [ » brut ; un titre, ni « < » ni « [ » ; chaque texte simple (noms compris),
- * aucune balise. Le chemin du premier refusé, ou undefined. Le Worker n'a pas les textes du titulaire : les liens restent
- * au sas.
+ * lues de leur texte JSON), avant l'appel. Ses champs fermés comme dans le sas : un champ hors de la liste fermée, une
+ * valeur hors de sa forme, un champ que le sas pose et qui manque (POSES : le statut d'une création WordPress). Chaque champ
+ * contrôlé à la forme que le sas écrit : un champ requis jamais vide ; un article n'a que les balises que la conversion écrit
+ * et aucun « [ » brut, un titre ni « < » ni « [ », et ni l'un ni l'autre de code court une fois nos échappements défaits
+ * (« &#91;gallery&#93; ») ; un texte simple est une chaîne non vide sans balise, sur une ligne pour « ligne » ; une liste de
+ * textes, des destinataires et des données, à la forme et dans les bornes du sas, chaque texte simple (noms compris) sans
+ * balise. Le chemin du premier refusé, ou undefined. Le Worker n'a pas les textes du titulaire : les liens restent au sas.
  */
 export function ecritureSure(application: string, outil: string, args: Record<string, unknown>): string | undefined {
   const champs = champsControles(application, outil);
   if (!champs) return undefined;
   const refuse = hors(application, outil, champs, args);
   if (refuse) return refuse.champ;
+  for (const champ of Object.keys(poses(application, outil))) if (absent(args, champ)) return champ;
   for (const [champ, conversion] of Object.entries(champs)) {
-    if (!Object.hasOwn(args, champ) || args[champ] === null || args[champ] === undefined) continue;
+    if (!Object.hasOwn(args, champ) || args[champ] === undefined) continue;
     const v = args[champ];
+    if (v === null || v === "") {
+      if (requis(application, outil, champ)) return champ;
+      continue;
+    }
     if (conversion === "article" || conversion === "titre") {
-      if (typeof v !== "string" || (conversion === "article" ? !htmlDeLArticle(v) : /[<[]/.test(v))) return champ;
+      if (typeof v !== "string") return champ;
+      if (conversion === "article" ? !htmlDeLArticle(v) || porteUnCodeCourt(affiche(v.replace(/<[^>]*>/g, ""))) : /[<[]/.test(v) || porteUnCodeCourt(affiche(v))) return champ;
+      continue;
+    }
+    if (conversion === "texte" || conversion === "ligne") {
+      if (!texteSimpleSur(v) || (conversion === "ligne" && !surUneLigne(v as string))) return champ;
+      continue;
+    }
+    if (conversion === "textes") {
+      if (!Array.isArray(v) || v.length > BORNES.textes) return champ;
+      const i = v.findIndex((x) => !texteSimpleSur(x));
+      if (i !== -1) return `${champ}.${i}`;
       continue;
     }
     if (conversion === "destinataires") {
-      if (!Array.isArray(v)) return champ;
+      if (!Array.isArray(v) || v.length > BORNES.destinataires) return champ;
       for (const [i, d] of v.entries()) {
         if (!objet(d)) return `${champ}.${i}`;
         for (const [k, x] of Object.entries(d)) {
           if (!Object.hasOwn(DESTINATAIRE, k)) return `${champ}.${i}.${k}`;
           const s = DESTINATAIRE[k];
-          if (s !== "texte" && x !== null && x !== "" && !s(x)) return `${champ}.${i}.${k}`;
+          if (x !== null && x !== "" && (s === "texte" ? !texteSimpleSur(x) : !s(x))) return `${champ}.${i}.${k}`;
         }
       }
+      continue;
     }
-    const l: { champ: string; texte: string }[] = [];
-    chaque(v, champ, l);
-    const balise = l.find((x) => porteUneBalise(x.texte));
-    if (balise) return balise.champ;
+    const d = donneesSures(v, champ);
+    if (d !== undefined) return d;
   }
   return undefined;
 }
@@ -492,6 +567,35 @@ export function texteControle(application: string, outil: string, chemin: string
   return { v: r.v, lu: lue };
 }
 
+/**
+ * Les champs fermés d'une écriture de la table qui portent l'adresse d'un destinataire (W11) : l'adresse e-mail d'un contact
+ * PandaDoc, créé ou modifié, à qui PandaDoc écrira.
+ */
+const ADRESSES_DESTINATAIRES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
+  pandadoc: Object.freeze({ create_contact: Object.freeze(["email"]), update_contact: Object.freeze(["email"]) }),
+});
+
+/**
+ * Les adresses des destinataires d'une écriture de la table (W11), que le sas lit comme celles d'un e-mail
+ * (src/titulaire/tiers.ts, destinatairesCle) : l'adresse de chaque destinataire d'un champ « destinataires » (les signataires
+ * d'un document), une vide pour un destinataire sans adresse, donc inconnue ; l'adresse d'un contact (ADRESSES_DESTINATAIRES),
+ * quand elle part. undefined pour une écriture qui n'a ni l'un ni l'autre.
+ */
+export function destinatairesDe(application: string, outil: string, args: Record<string, unknown>): string[] | undefined {
+  const champs = champsControles(application, outil);
+  const avec = champs ? Object.keys(champs).filter((k) => champs[k] === "destinataires") : [];
+  const adresses = Object.hasOwn(ADRESSES_DESTINATAIRES, application) && Object.hasOwn(ADRESSES_DESTINATAIRES[application], outil) ? ADRESSES_DESTINATAIRES[application][outil] : [];
+  if (!avec.length && !adresses.length) return undefined;
+  const signataires = avec.flatMap((k) => {
+    const l = args[k];
+    if (!Array.isArray(l)) return [];
+    return l.map((d) => (objet(d) && typeof d.email === "string" ? d.email : ""));
+  });
+  // Une adresse absente ou vide ne part pas (la piece la laisse de côté) ; toute autre valeur part, inconnue si ce n'est pas une adresse.
+  const contacts = adresses.flatMap((k) => (absent(args, k) ? [] : [typeof args[k] === "string" ? (args[k] as string) : ""]));
+  return [...signataires, ...contacts];
+}
+
 // --- Les descriptions des champs contrôlés ---
 
 /** Ce que chaque conversion accepte, pour le modèle (en anglais). */
@@ -500,6 +604,7 @@ const REGLES: Readonly<Record<Conversion, string>> = {
     "Simple Markdown: paragraphs, ## and ### headings, - or 1. lists, **bold**, *italic*, and [text](address) links only to an address the user wrote, copied exactly. HTML shows as text; a word in square brackets ([gallery]) is refused.",
   titre: "Plain text on one line: no Markdown, no HTML, no word in square brackets ([gallery]). An address only if the user wrote it, copied exactly.",
   texte: "Plain text: no Markdown, no HTML tag. An address only if the user wrote it, copied exactly.",
+  ligne: "Plain text on one line: no line break, no Markdown, no HTML tag. An address only if the user wrote it, copied exactly.",
   textes: "Each in plain text: no HTML tag. An address only if the user wrote it, copied exactly.",
   donnees: "As JSON text; each name and value in plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
   destinataires:

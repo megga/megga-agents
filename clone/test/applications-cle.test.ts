@@ -1275,7 +1275,8 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
   });
 
   it("le second contrôle du Worker : un article ou un titre hors de la forme convertie, une balise dans un texte simple, refusés avant l'appel", async () => {
-    const appelWp = (action: string, args: Json) => workerB().executer({ application: "wordpress", action, cle: WP, arguments: args });
+    // Le statut d'une création, que le sas pose toujours (W11, relecture) : un brouillon, sauf dans le cas qui le change.
+    const appelWp = (action: string, args: Json) => workerB().executer({ application: "wordpress", action, cle: WP, arguments: { status: "draft", ...args } });
     for (const [action, args, champ] of [
       ["create_blog_post", { title: "Annonce", content: "<p>Bonjour [gallery]</p>" }, "content"],
       ["create_blog_post", { title: "Annonce", content: "<script>alert(1)</script>" }, "content"],
@@ -1291,6 +1292,12 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
       ["create_blog_post", { title: "Annonce", content: "<p>x</p>", acf: { encart: "x" } }, "acf"],
       ["create_site_page", { title: "<b>Page</b>", content: "<p>x</p>" }, "title"],
       ["create_site_page", { title: "Page [embed]", content: "<p>x</p>" }, "title"],
+      // Un code court écrit en entités, que le sas ne rend jamais (W11, relecture) : refusé dans le titre comme dans le corps.
+      ["create_site_page", { title: "Page &#91;embed&#93;", content: "<p>x</p>" }, "title"],
+      ["create_blog_post", { title: "Annonce", content: "<p>Bonjour &#91;gallery&#93;</p>" }, "content"],
+      ["create_blog_post", { title: "Annonce", content: "<p>Fin &#91;/caption&#93;</p>" }, "content"],
+      // Une création sans statut (W11, relecture) : le sas le pose toujours.
+      ["create_blog_post", { title: "Annonce", content: "<p>x</p>", status: null }, "status"],
     ] as const) {
       const r = await appelWp(action, args);
       expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });
@@ -1305,6 +1312,20 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
       ["send_document", { document_id: DOC, subject: "Contrat", sender_email: "patron@exemple.ch" }, "sender_email"],
       ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: [{ email: "Paul <paul@exemple.ch>" }] }, "recipients.0.email"],
       ["create_contact", { email: "paul@exemple.ch", phone: "appelez https://piege.example" }, "phone"],
+      // Une valeur que le sas ne rend jamais (W11, relecture) : un objet, un nombre ou une chaîne vide pour un texte, un objet
+      // pour une liste de textes, un objet pour des destinataires, un objet de texte dans une liste, un objet trop profond.
+      ["send_document", { document_id: DOC, subject: "Contrat", message: { a: "b" } }, "message"],
+      ["send_document", { document_id: DOC, subject: "Contrat", message: 5 }, "message"],
+      ["create_contact", { email: "paul@exemple.ch", company: 12 }, "company"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tags: { a: "b" } }, "tags"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tags: ["ok", ""] }, "tags.1"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: { email: "paul@exemple.ch" } }, "recipients"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", recipients: [{ email: "paul@exemple.ch", first_name: 3 }] }, "recipients.0.first_name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: null, recipients: [{ email: "paul@exemple.ch" }] }, "name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", metadata: { a: { b: { c: { d: { e: "f" } } } } } }, "metadata.a.b.c.d.e"],
+      // L'objet de l'e-mail sur plusieurs lignes (W11, relecture).
+      ["send_document", { document_id: DOC, subject: "Contrat\nSigné", message: "Bonjour" }, "subject"],
+      ["send_document_reminder", { document_id: DOC, subject: "Contrat\u2028Signé" }, "subject"],
     ] as const) {
       const r = await appelPd(action, args);
       expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });
@@ -1312,7 +1333,7 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     expect(await ecritures()).toEqual([]);
     // Ce que la conversion écrit passe : un article, un titre échappé, un texte simple avec « < » qui n'ouvre rien.
     expect((await appelWp("create_blog_post", { title: "L&#39;offre &#91;1&#93;", content: '<h2>Ouverture</h2>\n<ol start="3">\n<li><a href="https://exemple-client.ch/offre">l&#39;offre</a></li>\n</ol>' })).erreur).toBe(false);
-    expect((await appelPd("send_document", { document_id: DOC, subject: "Contrat", message: "Prix < 100 CHF, [v2]" })).erreur).toBe(false);
+    expect((await appelPd("send_document", { document_id: DOC, subject: "Contrat", message: "Prix < 100 CHF, [v2]\nMerci" })).erreur).toBe(false);
   });
 
   it("un 429 à la vérification (le bac à sable de PandaDoc) : injoignable, aucun refus compté ; une panne aussi ; un 403 est un refus", async () => {
@@ -1396,12 +1417,15 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     await viderJournal();
     expect((await outil(jeton, "t_k-wordpress__create_blog_post", { title: "Nouveautés", content: "<p>Bonjour</p>" })).actions[0]).toMatchObject({ decision: "proposer" });
     expect(await horsModeles()).toEqual([]);
-    const fait = await workerB().executer({ application: "wordpress", action: "create_blog_post", cle: WP, arguments: { title: "Nouveautés", content: "<p>Bonjour</p>" } });
+    // Le statut, que le sas pose toujours (W11, relecture) : sans lui, le Worker refuse ; avec lui, l'article part en brouillon.
+    const sans = await workerB().executer({ application: "wordpress", action: "create_blog_post", cle: WP, arguments: { title: "Nouveautés", content: "<p>Bonjour</p>" } });
+    expect(sans).toEqual({ texte: "champ status : texte refusé", erreur: true });
+    expect(await ecritures()).toEqual([]);
+    const fait = await workerB().executer({ application: "wordpress", action: "create_blog_post", cle: WP, arguments: { title: "Nouveautés", content: "<p>Bonjour</p>", status: "draft" } });
     expect(fait.erreur).toBe(false);
     expect(JSON.parse(fait.texte)).toMatchObject({ id: 101, status: "draft" });
     const [e] = await ecritures();
-    expect(e).toMatchObject({ hote: "blog.exemple-client.ch", methode: "POST", chemin: "/wp-json/wp/v2/posts", corps: { title: "Nouveautés", content: "<p>Bonjour</p>" } });
-    expect(e.corps.status === undefined || e.corps.status === "draft").toBe(true);
+    expect(e).toMatchObject({ hote: "blog.exemple-client.ch", methode: "POST", chemin: "/wp-json/wp/v2/posts", corps: { title: "Nouveautés", content: "<p>Bonjour</p>", status: "draft" } });
   });
 
   it("le mot de passe collé avec ses espaces : accepté, gardé sans espaces ; aucun autre champ ni aucune autre application n'est normalisé", async () => {

@@ -804,6 +804,24 @@ describe("le tri d'un ticket", () => {
     await parLeClone(titulaire, ID, ENTREE, "Trie le ticket 12 de megga/site.web.");
     expect((await derniere(titulaire)).etat).toBe("en_pause");
     expect(await executions()).toEqual([{ outil: "GITHUB_GET_AN_ISSUE", args: { owner: "megga", repo: "site.web", issue_number: 12 } }]);
+    // Un dépôt qui porte un nom de domaine, écrit après son compte (W11, relecture) : part comme écrit, sans refus de plus.
+    for (const [proprietaire, depot, demande] of [
+      ["megga-labs", "megga.github.io", "Trie le ticket 12 de megga-labs/megga.github.io"],
+      ["megga", "docs.megga.ch", "Trie le ticket 12 de megga/docs.megga.ch."],
+    ]) {
+      await viderJournaux();
+      const r = JSON.parse((await parLeClone(titulaire, ID, { ...ENTREE, proprietaire, depot }, demande)).contenu);
+      expect(r, demande).toMatchObject({ status: "started" });
+      // Lancé, la lecture proposée sur le compte et le dépôt tels qu'écrits : le dépôt se lit aussi comme un hôte de trois
+      // niveaux, que le sas propose (« lien »), comme avant W11.
+      const w = await derniere(titulaire);
+      expect(w.etat, demande).toBe("en_pause");
+      const props = await propositions(titulaire, w.id as string);
+      expect(props.map((x) => x.motif), demande).toEqual(["lien"]);
+      expect(await entreeProposee(titulaire, props[0].id as number), demande).toEqual({ owner: proprietaire, repo: depot, issue_number: 12 });
+      expect(await executions(), demande).toEqual([]);
+    }
+    expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(refuses.length);
   });
 });
 

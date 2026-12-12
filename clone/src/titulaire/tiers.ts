@@ -6,7 +6,7 @@
 import { contientA } from "../../passerelle/src/classes";
 import { lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { coupeReponseDe } from "../../commun/coupes";
-import { champsControles, cheminControle, descriptionControlee, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
+import { cheminControle, descriptionControlee, destinatairesDe, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type Cle } from "../../commun/applications";
@@ -1398,28 +1398,23 @@ export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unkn
   const r = ecritureControlee(a.application, a.action, e, titulaire ?? []);
   if ("refus" in r) return r;
   // Une adresse e-mail n'est lue comme un lien que dans un texte : le destinataire d'un document (une forme d'adresse) est
-  // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus).
+  // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus). Le nom d'un objet (« Client.Company »,
+  // le nom d'une variable d'un document) n'est lu ni comme un domaine seul, ni comme une adresse IP ou e-mail : ses
+  // destinataires ne le lisent pas. Il reste un texte simple, sans balise, et sa valeur est lue comme tout texte.
   const lien = textesControles(a.application, a.action, r.args).find(
-    (x) => liensNonEcrits(x.texte, titulaire ?? [], cheminControle(a.application, a.action, x.champ)?.genre !== "forme").length,
+    (x) => liensNonEcrits(x.texte, titulaire ?? [], !x.nom && cheminControle(a.application, a.action, x.champ)?.genre !== "forme", !x.nom).length,
   );
   return lien ? { refus: "lien", raison: "lien que le titulaire n'a pas écrit", champ: lien.champ } : r;
 }
 
 /**
- * Les adresses des destinataires d'une écriture contrôlée (W11, un champ « destinataires » de commun/ecritures.ts : les
- * signataires d'un document créé d'un modèle), que le sas lit comme celles d'un e-mail (moteur.ts, destinatairesInconnus).
- * Un destinataire sans adresse en rend une vide, donc inconnue. undefined pour tout autre outil.
+ * Les adresses des destinataires d'une écriture contrôlée (W11, commun/ecritures.ts, destinatairesDe : les signataires d'un
+ * document créé d'un modèle, l'adresse d'un contact créé ou modifié), que le sas lit comme celles d'un e-mail (moteur.ts,
+ * destinatairesInconnus). Un destinataire sans adresse en rend une vide, donc inconnue. undefined pour tout autre outil.
  */
 export function destinatairesCle(m: Magasin, modele: string, e: Record<string, unknown>): string[] | undefined {
   const a = actionCle(m, modele);
-  const champs = a ? champsControles(a.application, a.action) : undefined;
-  const avec = champs ? Object.keys(champs).filter((k) => champs[k] === "destinataires") : [];
-  if (!avec.length) return undefined;
-  return avec.flatMap((k) => {
-    const l = e[k];
-    if (!Array.isArray(l)) return [];
-    return l.map((d) => (d && typeof d === "object" && typeof (d as Record<string, unknown>).email === "string" ? ((d as Record<string, unknown>).email as string) : ""));
-  });
+  return a ? destinatairesDe(a.application, a.action, e) : undefined;
 }
 
 /** Une écriture contrôlée déjà convertie, lue comme un texte (commun/ecritures.ts, ecritureLue) ; undefined hors de la table. */

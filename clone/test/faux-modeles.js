@@ -2424,6 +2424,12 @@ function fauxWordPress(e, url, methode, entetes, corps) {
     wpArticles.push(a);
     return json(a, 201);
   }
+  // Un article mis à la corbeille, ou supprimé avec « force=true » (W11) : rendu comme WordPress le rend, sans rien garder.
+  const efface = methode === "DELETE" && p.match(/^\/wp-json\/wp\/v2\/posts\/(\d{1,9})$/);
+  if (efface) {
+    const a = articleWp(hote, Number(efface[1]), e.marque, "<p>Bonjour</p>", "trash");
+    return url.searchParams.get("force") === "true" ? json({ deleted: true, previous: { ...a, status: "publish" } }) : json(a);
+  }
   // Une page créée (W11) : rendue telle que reçue, en brouillon, sans rien garder.
   if (methode === "POST" && p === "/wp-json/wp/v2/pages") {
     const x = JSON.parse(corps || "{}");

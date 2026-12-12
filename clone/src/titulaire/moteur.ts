@@ -1127,6 +1127,7 @@ const REFUS_ECRITURE: Readonly<Record<string, string>> = {
   vide: "is empty",
   long: "is too long",
   balise: "has an HTML tag: write plain text",
+  ligne: "has a line break: write it on one line",
   code: "has text in square brackets, which the website would run as a shortcode: remove the brackets (only a number may stay in brackets)",
   champ: "is not a field this action accepts: leave it out",
   forme: "does not have the form this field accepts",
