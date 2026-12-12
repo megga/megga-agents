@@ -1265,19 +1265,21 @@ export function lireGestes(x: unknown, familles?: Record<string, string[]>): Map
 /**
  * Les cellules écrites dans le code (CELLULES), vérifiées au chargement (W13) : le chemin de l'objet de la ligne est
  * « <liste>.0.<ligne> », deux noms simples ; la lecture, s'il y en a une, nomme une coupe écrite pour son application et son
- * outil, qui garde exactement les valeurs simples de chaque ligne (« <liste>[].<ligne>.* »), et dont le plafond tient la page
- * et le nombre de lignes que ses constantes demandent.
+ * outil, dont le plafond tient la page et le nombre de lignes que ses constantes demandent. Cette coupe a exactement ses deux
+ * chemins, la date de chaque ligne et ses valeurs simples (« <liste>[].createdTime », « <liste>[].<ligne>.* »), et n'exige
+ * que la liste (relecture du 12.12.2026) : un chemin ajouté plus tard (l'identifiant d'une ligne) empêche le chargement.
  */
-export function cellulesDefValides(cellules: Readonly<Record<string, CellulesDef>>): void {
+export function cellulesDefValides(cellules: Readonly<Record<string, CellulesDef>>, coupes: Readonly<Record<string, CoupeReponseDef>> = COUPES_REPONSE): void {
   for (const [app, d] of Object.entries(cellules)) {
     const ok = SEGMENT.test(d.liste) && SEGMENT.test(d.ligne) && !INTERDITS.has(d.liste) && !INTERDITS.has(d.ligne) && d.chemin === `${d.liste}.0.${d.ligne}`;
     if (!ok) throw new GestesInvalides(`cellules ${app} : chemin invalide`);
     const l = d.lecture;
     if (!l) continue;
-    const coupe = Object.hasOwn(COUPES_REPONSE, l.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[l.coupe] : undefined;
+    const coupe = Object.hasOwn(coupes, l.coupe) ? coupes[l.coupe] : undefined;
     const taille = [l.constantes.pageSize, l.constantes.maxRecords];
     if (
-      !coupe || coupe.application !== app || coupe.outil !== l.outil || l.outil === d.outil || !coupe.chemins.includes(`${d.liste}[].${d.ligne}.*`) ||
+      !coupe || coupe.application !== app || coupe.outil !== l.outil || l.outil === d.outil ||
+      JSON.stringify(coupe.chemins) !== JSON.stringify([`${d.liste}[].createdTime`, `${d.liste}[].${d.ligne}.*`]) || JSON.stringify(coupe.exiges) !== JSON.stringify([d.liste]) ||
       !taille.every((n) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= (coupe.plafond ?? 0))
     )
       throw new GestesInvalides(`cellules ${app} : lecture invalide`);

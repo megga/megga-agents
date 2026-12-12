@@ -407,13 +407,13 @@ describe("la coupe par le relais", () => {
 
 describe("les textes lus d'une réponse coupée, et les marques d'emphase", () => {
   it("les textes lus : les textes riches joints, chaque liste sur sa ligne ; puis chaque ligne seule ; puis chaque autre chaîne seule", () => {
-    expect(textesLus({ a: [{ plain_text: "Pass" }, { plain_text: "wort" }], b: "x", c: { d: [{ plain_text: "y" }], e: 3, f: true, g: null } })).toEqual(["Passwort\ny", "Passwort", "y", "x"]);
+    expect(textesLus({ a: [{ plain_text: "Pass" }, { plain_text: "wort" }], b: "x", c: { d: [{ plain_text: "y" }], e: 3, f: true, g: null } }, "notion_blocs")).toEqual(["Passwort\ny", "Passwort", "y", "x"]);
     // Une liste mêlée : chaque objet sans « plain_text » texte est lu comme le reste ; un seul texte riche n'est pas lu deux fois.
-    expect(textesLus({ l: [{ plain_text: "a" }, { plain_text: 1 }, "b", { plain_text: "c", lien: "z" }] })).toEqual(["ac", "b", "z"]);
+    expect(textesLus({ l: [{ plain_text: "a" }, { plain_text: 1 }, "b", { plain_text: "c", lien: "z" }] }, "notion_blocs")).toEqual(["ac", "b", "z"]);
     const v = couperReponse(page([bloc("paragraph", { rich_text: [riche("Mot de "), forme("passe", { bold: true })] }), bloc("quote", { rich_text: [riche("Bonne"), riche(" journée")] })]), "notion_blocs");
-    expect(textesLus(v)).toEqual(["Mot de passe\nBonne journée", "Mot de passe", "Bonne journée", "paragraph", "quote"]);
+    expect(textesLus(v, "notion_blocs")).toEqual(["Mot de passe\nBonne journée", "Mot de passe", "Bonne journée", "paragraph", "quote"]);
     // Sans texte riche : chaque chaîne seule, jamais jointe à une autre.
-    expect(textesLus(couperReponse(demandeDeFusion({ body: "**Corrige** la session." }), "github_pr"))).toEqual([
+    expect(textesLus(couperReponse(demandeDeFusion({ body: "**Corrige** la session." }), "github_pr"), "github_pr")).toEqual([
       "Corriger le paiement sur Safari", "**Corrige** la session.", "open", "lea-dev", "main", "correction-safari", "https://github.com/megga/site.web/pull/42",
     ]);
   });

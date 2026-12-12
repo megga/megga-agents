@@ -15,6 +15,7 @@ import { applicationsDe, definition } from "../commun/specialistes";
 import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { cellulesJointes } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
@@ -185,35 +186,40 @@ describe("la coupe des lignes d'une table (« records[].fields.* »)", () => {
     for (const [nom, data] of refusees) expect(couperReponse(data, "airtable_lignes"), nom).toBeNull();
   });
 
-  it("une colonne au nom qui porte un invisible, un signe de contrôle ou un nom du prototype fait échouer la coupe, même si sa valeur aurait été écartée", () => {
-    const INVISIBLES = ["​", "‍", "­", "͏", "⁠", "﻿", "ㅤ", "ᅟ", "ﾠ", "️", "\u{E0100}", "⠀", "‮"];
+  it("une colonne au nom qui porte un invisible ou un signe de contrôle, vide, ou « __proto__ », est écartée avec sa valeur ; les autres restent", () => {
+    const INVISIBLES = ["\u200B", "\u200D", "\u00AD", "\u034F", "\u2060", "\uFEFF", "\u3164", "\u115F", "\uFFA0", "\uFE0F", "\u{E0100}", "\u2800", "\u202E"];
     const CONTROLES = ["\n", "\t", "\r", "\u0000", "\u0085"];
     for (const i of [...INVISIBLES, ...CONTROLES]) {
       const nom = `Mot de${i}passe`;
       expect(cleEtoile(nom), JSON.stringify(nom)).toBe(false);
-      expect(couperReponse(reponse([ligne({ Nom: "x", [nom]: "tournesol" })]), "airtable_lignes"), JSON.stringify(nom)).toBeNull();
-      expect(couperReponse(reponse([ligne({ Nom: "x", [nom]: [PIECE] })]), "airtable_lignes"), JSON.stringify(nom)).toBeNull();
+      for (const valeur of ["tournesol", [PIECE]]) {
+        const v = coupee(reponse([ligne({ Nom: "x", [nom]: valeur, Ville: "Genève" })]));
+        expect(v, JSON.stringify(nom)).toEqual({ records: [{ createdTime: "2026-12-01T08:00:00.000Z", fields: { Nom: "x", Ville: "Genève" } }] });
+        expect(JSON.stringify(v)).not.toContain("tournesol");
+      }
     }
-    // Une clé du prototype, telle que JSON.parse la crée en propre ; une clé vide.
-    for (const brut of ['{"records":[{"fields":{"__proto__":"x"}}]}', '{"records":[{"fields":{"constructor":"x"}}]}', '{"records":[{"fields":{"prototype":1}}]}', '{"records":[{"fields":{"":"x"}}]}'])
-      expect(couperReponse(JSON.parse(brut), "airtable_lignes"), brut).toBeNull();
-    // Un émoji composé ou suivi de son sélecteur de variante porte un invisible : la lecture échoue aussi (point laissé à Julien).
-    for (const nom of ["Équipe 👩\u200D💻", "\u26A0\uFE0F Urgent"]) expect(couperReponse(reponse([ligne({ [nom]: "x" })]), "airtable_lignes"), nom).toBeNull();
+    // Un émoji composé, ou suivi de son sélecteur de variante, porte un invisible : sa colonne est écartée, les autres restent.
+    const emojis = { "⚠\uFE0F Urgent": "oui", "Équipe \u{1F469}\u200D\u{1F4BB}": "atelier", "Équipe \u{1F35E}": "pain", Nom: "Rive" };
+    expect(coupee(reponse([ligne(emojis)]))!.records[0].fields).toEqual({ "Équipe \u{1F35E}": "pain", Nom: "Rive" });
+    // Une clé vide et « __proto__ », telles que JSON.parse les crée en propre : écartées.
+    for (const brut of ['{"records":[{"fields":{"__proto__":"x","Nom":"Rive"}}]}', '{"records":[{"fields":{"":"x","Nom":"Rive"}}]}'])
+      expect(coupee(JSON.parse(brut)), brut).toEqual({ records: [{ fields: { Nom: "Rive" } }] });
     // Un accent combinant, visible, reste permis.
-    expect(coupee(reponse([ligne({ "Région": "Vaud" })]))!.records[0].fields).toEqual({ "Région": "Vaud" });
+    expect(coupee(reponse([ligne({ "Re\u0301gion": "Vaud" })]))!.records[0].fields).toEqual({ "Re\u0301gion": "Vaud" });
   });
 
-  it("les textes lus : chaque colonne avec sa valeur, une ligne à la fois puis chacune seule ; un mot de passe sous sa colonne vide la réponse", () => {
-    const v = couperReponse(reponse([ligne({ Nom: "Boulangerie Rive", Montant: 1250.5, "Payé": true }), ligne({ Remarque: "Livrer mardi" })]), "airtable_lignes");
-    expect(textesLus(v)).toEqual([
-      "2026-12-01T08:00:00.000Z", "Boulangerie Rive", "2026-12-01T08:00:00.000Z", "Livrer mardi",
-      "Nom : Boulangerie Rive\nMontant : 1250.5\nPayé : true", "Nom : Boulangerie Rive", "Montant : 1250.5", "Payé : true", "Remarque : Livrer mardi",
-    ]);
-    // La colonne et sa valeur, lues ensemble : « Mot de passe : tournesol » ; chacune seule ne dit rien.
-    const acces = couperReponse(reponse([ligne({ Site: "Boutique", "Mot de passe": "tournesol" })]), "airtable_lignes");
-    expect(contientSecretEnLigne("tournesol") || contientSecretEnLigne("Mot de passe")).toBe(false);
-    expect(textesLus(acces).some((t) => contientSecretEnLigne(t))).toBe(true);
-    expect(textesLus(acces).some((t) => contientSecretEnLigne(t.normalize("NFKC")))).toBe(true);
+  it("« constructor » et « prototype » sont des colonnes comme les autres, gardées, écrites en JSON, relues, lues avec leur valeur", () => {
+    const brut = JSON.parse('{"records":[{"createdTime":"2026-12-01T08:00:00.000Z","fields":{"constructor":"Atelier","prototype":2,"toString":"x","hasOwnProperty":true}}]}');
+    const v = couperReponse(brut, "airtable_lignes")!;
+    const texte = JSON.stringify(v);
+    expect(JSON.parse(texte)).toEqual({ records: [{ createdTime: "2026-12-01T08:00:00.000Z", fields: { constructor: "Atelier", prototype: 2, toString: "x", hasOwnProperty: true } }] });
+    expect(textesLus(v, "airtable_lignes")).toEqual(["2026-12-01T08:00:00.000Z", "Atelier", "x", "constructor : Atelier\nprototype : 2\ntoString : x\nhasOwnProperty : true", "constructor : Atelier", "prototype : 2", "toString : x", "hasOwnProperty : true"]);
+    // La réponse relue garde son prototype ordinaire : ses méthodes ne sont pas remplacées par les colonnes.
+    const relue = JSON.parse(texte) as Json;
+    expect(Object.getPrototypeOf(relue.records[0].fields)).toBe(Object.prototype);
+    expect(relue.records[0].fields.constructor).toBe("Atelier");
+    expect(Object.keys(relue.records[0].fields)).toEqual(["constructor", "prototype", "toString", "hasOwnProperty"]);
+    expect(contientSecret(texte)).toBe(false);
   });
 
   it("le segment « * » : le dernier, jamais le premier, seul dans son objet ; une coupe mal écrite empêche le chargement", () => {
@@ -284,7 +290,7 @@ describe("la coupe par le relais", () => {
 
   it("une réponse hors de sa forme : l'appel échoue ; une coupe d'un autre outil : « demande invalide », rien ne part", async () => {
     const { titulaire, comptes } = await titulaireAvec("w13-relais-forme@exemple.fr", "airtable");
-    for (const tableReponse of [{}, { records: { a: 1 } }, reponse(Array.from({ length: 101 }, () => ligne({ Nom: "x" }))), reponse([ligne({ "Nom​": "x" })])]) {
+    for (const tableReponse of [{}, { records: { a: 1 } }, reponse(Array.from({ length: 101 }, () => ligne({ Nom: "x" })))]) {
       await regler({ w3: { tableReponse } });
       expect(await relais(titulaire, LISTE(comptes.airtable, { coupeReponse: "airtable_lignes" })), JSON.stringify(tableReponse).slice(0, 60)).toEqual({ erreur: "application : réponse hors de sa forme" });
     }
@@ -293,6 +299,14 @@ describe("la coupe par le relais", () => {
       expect(await relais(titulaire, LISTE(comptes.airtable, { coupeReponse })), coupeReponse).toEqual({ erreur: "demande invalide" });
     expect(await relais(titulaire, { ...LISTE(comptes.airtable, { coupeReponse: "airtable_lignes" }), outil: "AIRTABLE_CREATE_RECORDS" })).toEqual({ erreur: "demande invalide" });
     expect(await executions()).toEqual([]);
+  });
+
+  it("une colonne au nom refusé est écartée avec sa valeur, la lecture continue avec les autres", async () => {
+    const { titulaire, comptes } = await titulaireAvec("w13-relais-colonne@exemple.fr", "airtable");
+    await regler({ w3: { tableLignes: [ligne({ Nom: "Boutique", "Mot\u200Bde passe": "tournesol", "\u26A0\uFE0F Urgent": "oui", Ville: "Genève" })] } });
+    const r = await relais(titulaire, LISTE(comptes.airtable, { coupeReponse: "airtable_lignes" }));
+    expect(r.secret).toBeUndefined();
+    expect(JSON.parse(r.texte)).toEqual({ records: [{ createdTime: "2026-12-01T08:00:00.000Z", fields: { Nom: "Boutique", Ville: "Genève" } }] });
   });
 });
 
@@ -366,6 +380,18 @@ describe("la table de W13 : relue au chargement", () => {
       ["sans nombre de lignes", { airtable: { ...a, lecture: { ...a.lecture!, constantes: { pageSize: 100, cellFormat: "json" } } } }],
     ];
     for (const [nom, d] of mauvaises) expect(() => cellulesDefValides(d), nom).toThrow(GestesInvalides);
+    // La coupe de la lecture a exactement ses deux chemins, et n'exige que la liste : un chemin ajouté (l'identifiant d'une
+    // ligne), retiré ou déplacé, ou une autre clé exigée, empêche le chargement.
+    const c = COUPES_REPONSE.airtable_lignes as CoupeReponseDef;
+    expect(() => cellulesDefValides({ airtable: a }, { ...COUPES_REPONSE, airtable_lignes: { ...c } })).not.toThrow();
+    for (const [nom, d] of [
+      ["l'identifiant de chaque ligne", { ...c, chemins: [...c.chemins, "records[].id"] }],
+      ["le curseur", { ...c, chemins: [...c.chemins, "offset"] }],
+      ["sans la date", { ...c, chemins: ["records[].fields.*"] }],
+      ["dans l'autre ordre", { ...c, chemins: [...c.chemins].reverse() }],
+      ["une clé exigée de plus", { ...c, chemins: [...c.chemins, "offset"], exiges: ["records", "offset"] }],
+    ] as [string, CoupeReponseDef][])
+      expect(() => cellulesDefValides({ airtable: a }, { ...COUPES_REPONSE, airtable_lignes: d }), nom).toThrow(GestesInvalides);
   });
 });
 
@@ -434,7 +460,7 @@ describe("le rapport d'une table", () => {
 
   it("une base ou une table pas tapée exactement, ou hors de sa forme : refusée au lancement, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w13-rapport-forme@exemple.fr", "airtable");
-    for (const [k, v] of [["base", "app123"], ["base", `https://airtable.com/${BASE}`], ["base", TABLE], ["table", "Ventes/2026"], ["table", "Clients?x=1"], ["table", " Clients"], ["table", "Clients​Autre"]])
+    for (const [k, v] of [["base", "app123"], ["base", `https://airtable.com/${BASE}`], ["base", TABLE], ["table", "Ventes/2026"], ["table", "Clients?x=1"], ["table", " Clients"], ["table", "Clients\u200BAutre"]])
       expect(await lancer(titulaire, ID, { ...ENTREE, [k]: v }), `${k} ${v}`).toEqual({ refus: "identifiant" });
     expect(await lancer(titulaire, ID, ENTREE, ["table", "sujet"])).toEqual({ refus: "identifiant" });
     expect(await lancer(titulaire, ID, ENTREE, ["base", "sujet"])).toEqual({ refus: "identifiant" });
@@ -518,11 +544,11 @@ describe("le workflow de W13 : relu au chargement", () => {
 describe("la ligne Airtable par l'outil vivant (W13)", () => {
   it("l'outil d'une seule ligne, déprécié, n'est jamais gardé ; un outil que le fournisseur dit déprécié ne l'est pas non plus, et le pont n'a rien à appeler", async () => {
     const { titulaire } = await titulaireAvec("w13-deprecie@exemple.fr", "airtable");
-    expect(await gardes(titulaire, "airtable")).toEqual(["t_c-airtable__AIRTABLE_CREATE_RECORDS", "t_c-airtable__AIRTABLE_LIST_RECORDS"]);
+    expect(await gardes(titulaire, "airtable")).toEqual(["t_c-airtable__AIRTABLE_CREATE_RECORDS", "t_c-airtable__AIRTABLE_LIST_RECORDS", "t_c-airtable__AIRTABLE_UPDATE_RECORD"]);
     // Le fournisseur marque dépréciés les deux outils des workflows : le relais les écarte, les deux workflows échouent au pont.
     await regler({ w3: { deprecies: ["AIRTABLE_CREATE_RECORDS", "AIRTABLE_LIST_RECORDS"] } });
     const autre = await titulaireAvec("w13-deprecie-2@exemple.fr", "airtable");
-    expect(await gardes(autre.titulaire, "airtable")).toEqual([]);
+    expect(await gardes(autre.titulaire, "airtable")).toEqual(["t_c-airtable__AIRTABLE_UPDATE_RECORD"]);
     const ajout = await lancer(autre.titulaire, `${partage("ajouter-ligne").specialistes[0]}.ajouter-ligne`, { base: BASE, table: TABLE, colonne_1: "Nom", valeur_1: "Boulangerie Rive" });
     const rapport = await lancer(autre.titulaire, ID, ENTREE);
     for (const r of [ajout, rapport]) {
@@ -554,6 +580,55 @@ describe("la ligne Airtable par l'outil vivant (W13)", () => {
     const ok = await envoi([{ fields: { Nom: "Boulangerie Rive", "Téléphone": "079 123 45 67" } }, { fields: { Nom: "Café du Lac", "Montant (€)": "12 000,50" } }]);
     expect(ok[0]).toMatchObject({ outil: "t_c-airtable__AIRTABLE_CREATE_RECORDS", decision: "proposer" });
     expect(await executions()).toEqual([]);
+  });
+
+  it("une cellule en objet (un code-barres) : sa valeur jointe sans sa clé, un numéro coupé avec elle est refusé", async () => {
+    const { jeton } = await titulaireAvec("w13-code-barres@exemple.fr", "airtable");
+    const envoi = (fields: Json) => outilEchappe(jeton, "t_c-airtable__AIRTABLE_CREATE_RECORDS", { baseId: BASE, tableIdOrName: "Clients", records: [{ fields }] });
+    expect((await envoi({ Compte: "CH93 0076 2011", Code: { text: "6238 5295 7", type: "code128" } }))[0]).toMatchObject({ decision: "refuser", raison: "donnée sensible vers un outil tiers" });
+    expect((await envoi({ Nom: "Boulangerie Rive", Code: { text: "4006381333931", type: "ean13" } }))[0]).toMatchObject({ decision: "proposer" });
+  });
+
+  it("toute écriture Airtable, chez le fournisseur comme sur le serveur officiel, joint ses valeurs ; une lecture n'est pas touchée", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w13-autres-ecritures@exemple.fr", "airtable");
+    // Le serveur officiel d'Airtable (commun/tiers.ts) et, pour témoin, celui de Linear, branchés et actifs ; un outil qui lit et
+    // un outil qui écrit chacun, sous des noms que MEGGA ne connaît pas d'avance (test/lien-26-3.test.ts, brancher).
+    await dans(titulaire, async (m) => {
+      for (const [id, nom, lire, ecrire] of [["airtable", "Airtable", "list_records", "update_records"], ["linear", "Linear", "list_issues", "create_issue"]]) {
+        const o = (n: string, genre: string) => ({ modele: `t_${id}__${n}`, nom: n, description: `Third-party tool from "${nom}".`, schema: { type: "object", properties: { fields: { type: "object" }, recordId: { type: "string" } } }, genre });
+        m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES (?, ?, ?, 'actif', 'x', '[]', ?, ?)", id, nom, `https://${id}.example/mcp`, Date.now(), Date.now());
+        for (const x of [o(lire, "lire"), o(ecrire, "engager")]) m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil) VALUES (?, 'gardee', ?, ?)", id, x.modele, JSON.stringify(x));
+      }
+    });
+    const REFUS = { decision: "refuser", raison: "donnée sensible vers un outil tiers" };
+    const coupe = { A: "CH93 0076 2011", B: "6238 5295 7" };
+    // La mise à jour d'une ligne chez le fournisseur, et l'écriture du serveur officiel : refusées.
+    expect((await outilEchappe(jeton, "t_c-airtable__AIRTABLE_UPDATE_RECORD", { baseId: BASE, tableIdOrName: "Clients", recordId: "recA7kQ2mXv9Lt4Wa", fields: coupe }))[0]).toMatchObject(REFUS);
+    expect((await outilEchappe(jeton, "t_airtable__update_records", { recordId: "recA7kQ2mXv9Lt4Wa", fields: coupe }))[0]).toMatchObject(REFUS);
+    // Le témoin : la même entrée vers une application hors des cellules n'est pas recousue (le jugement de l'argument entier
+    // seul ne la refuse pas) ; et des cellules ordinaires sont proposées.
+    expect((await outilEchappe(jeton, "t_linear__create_issue", { recordId: "recA7kQ2mXv9Lt4Wa", fields: coupe }))[0]).toMatchObject({ decision: "proposer" });
+    expect((await outilEchappe(jeton, "t_c-airtable__AIRTABLE_UPDATE_RECORD", { baseId: BASE, tableIdOrName: "Clients", recordId: "recA7kQ2mXv9Lt4Wa", fields: { Ville: "Genève" } }))[0]).toMatchObject({ decision: "proposer" });
+    expect((await outilEchappe(jeton, "t_airtable__update_records", { recordId: "recA7kQ2mXv9Lt4Wa", fields: { Ville: "Genève" } }))[0]).toMatchObject({ decision: "proposer" });
+    expect(await executions()).toEqual([]);
+    // Une lecture, chez le fournisseur comme sur le serveur officiel, et un outil hors des cellules : rien n'est joint.
+    const jointes = await dans(titulaire, async (m) => {
+      const v = m as unknown as VraiMagasin;
+      return {
+        fournisseur: cellulesJointes(v, "t_c-airtable__AIRTABLE_LIST_RECORDS", { baseId: BASE, tableIdOrName: "Clients", filterByFormula: "CH93 0076 2011", view: "6238 5295 7" }),
+        officiel: cellulesJointes(v, "t_airtable__list_records", { fields: coupe }),
+        linear: cellulesJointes(v, "t_linear__create_issue", { fields: coupe }),
+        inconnu: cellulesJointes(v, "t_airtable__inconnu", { fields: coupe }),
+        ecriture: cellulesJointes(v, "t_airtable__update_records", { recordId: "recA7kQ2mXv9Lt4Wa", fields: { A: "CH93 0076 2011", Code: { text: "6238 5295 7" } } }),
+        creation: cellulesJointes(v, "t_c-airtable__AIRTABLE_CREATE_RECORDS", { baseId: BASE, tableIdOrName: "Clients", records: [{ fields: { A: "1", B: "2" } }, { fields: { C: "3" } }] }),
+      };
+    });
+    expect(jointes).toEqual({
+      fournisseur: undefined, officiel: undefined, linear: undefined, inconnu: undefined,
+      ecriture: "recA7kQ2mXv9Lt4Wa CH93 0076 2011 6238 5295 7",
+      // La création : la base, la table, puis chaque ligne dans l'ordre, chacune dans l'ordre de son objet.
+      creation: `${BASE} Clients 1 2 3`,
+    });
   });
 
   it("dans le workflow, un IBAN coupé entre deux cellules reste refusé par le sas ; la ligne part seule dans la liste", async () => {

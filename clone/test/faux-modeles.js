@@ -1826,7 +1826,8 @@ const OUTILS_W3 = {
     { slug: "GITHUB_GET_A_PULL_REQUEST", name: "Get a pull request", description: "Retrieves a specific pull request from a GitHub repository using its owner, repository name, and pull request number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, pull_number: { type: "integer" } }, ["owner", "repo", "pull_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
     { slug: "GITHUB_CREATE_AN_ISSUE_COMMENT", name: "Create an issue comment", description: "Creates a new comment on an existing GitHub issue or pull request within the specified repository.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" } }, ["owner", "repo", "issue_number", "body"]), tags: ["important", "openWorldHint", "createHint"] },
   ] },
-  // W13 : Airtable relevé le 12.12.2026 (version 20261116_00), noms, descriptions et marques tels quels, schémas réduits à
+  // W13 : Airtable relevé le 12.12.2026 (version 20261116_00), noms, descriptions et marques tels quels (la mise à jour d'une
+  // ligne ajoutée à la relecture du 12.12.2026), schémas réduits à
   // leurs champs (les valeurs des cellules, le fuseau et la langue sans leur détail). La création d'une seule ligne y est
   // dépréciée : le relais l'écarte de la liste gardée. `w3.deprecies` marque d'autres outils dépréciés.
   airtable: { version: "20261116_00", outils: [
@@ -1845,6 +1846,14 @@ const OUTILS_W3 = {
         typecast: { type: "boolean" }, tableIdOrName: { type: "string" }, returnFieldsByFieldId: { type: "boolean" },
       }, ["baseId", "tableIdOrName", "records"]),
       tags: ["important", "openWorldHint", "createHint", "records_management"],
+    },
+    {
+      slug: "AIRTABLE_UPDATE_RECORD", name: "Update record",
+      description: "Modifies specified fields of an existing record in an Airtable base and table; the base, table, and record must exist.",
+      input_parameters: objetW3({
+        baseId: { type: "string" }, fields: { type: "object" }, recordId: { type: "string" }, typecast: { type: "boolean" }, tableIdOrName: { type: "string" }, returnFieldsByFieldId: { type: "boolean" },
+      }, ["baseId", "tableIdOrName", "recordId", "fields"]),
+      tags: ["updateHint", "openWorldHint", "important", "records_management"],
     },
     {
       slug: "AIRTABLE_LIST_RECORDS", name: "List records",

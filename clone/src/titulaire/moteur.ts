@@ -891,7 +891,8 @@ export async function executerOutil(
       const fl = await filtreTiers(m, texteArguments(lue), { reste: texteArguments(cl.reste), valeurs: cl.valeurs });
       if (fl === "refus" || (fl === "personnel" && f === "libre")) f = fl;
     }
-    // Les valeurs d'une ligne (W12, tiers.cellulesJointes), jugées aussi mises bout à bout : seul leur refus compte.
+    // Les valeurs d'une écriture dans une application des cellules (W12, W13, tiers.cellulesJointes), jugées aussi mises bout
+    // à bout : seul leur refus compte.
     const jointes = f === "refus" ? undefined : cellulesJointes(m, a.nom, e);
     if (jointes !== undefined && (await filtreTiers(m, jointes)) === "refus") f = "refus";
     if (f === "refus") {

@@ -1426,35 +1426,28 @@ export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, u
 }
 
 /**
- * Les valeurs des lignes (W12, CELLULES : l'écriture écrite dans commun/gestes.ts) mises bout à bout, séparées par une espace :
- * le filtre les juge ainsi en plus des arguments (moteur.ts), et un numéro coupé entre deux cellules est refusé comme dans une
- * seule. Que l'appel vienne du pont d'un workflow ou d'un agent en direct. W13 : l'outil prend une liste de lignes
- * (`regle.liste`), dix au plus chez le fournisseur, chacune avec l'objet de ses cellules (`regle.ligne`) ; un agent qui
- * l'appelle en direct peut en envoyer plusieurs. Toutes sont jointes, dans l'ordre de la liste, chaque ligne dans l'ordre de
- * son objet (celui qui part, l'ordre de W12) : un numéro coupé entre deux lignes est refusé comme entre deux cellules.
+ * Les valeurs d'une écriture dans une application de CELLULES (W12, commun/gestes.ts) mises bout à bout, séparées par une
+ * espace : le filtre les juge ainsi en plus des arguments (moteur.ts), et un numéro coupé entre deux cellules est refusé comme
+ * dans une seule. Que l'appel vienne du pont d'un workflow ou d'un agent en direct.
  *
- * Une forme inattendue n'ôte jamais rien au contrôle : l'argument entier reste jugé comme avant (moteur.ts), et tout ce que la
- * liste porte hors des cellules attendues (une liste qui n'en est pas une, une ligne qui n'est pas un objet, des cellules
- * qui ne sont pas un objet, une autre clé dans une ligne) y est joint aussi, valeur par valeur, sans les clés. Seulement pour
- * l'écriture de cet outil ; undefined pour tout autre outil, ou une liste absente ou sans valeur.
+ * W13 (relecture du 12.12.2026) : tout outil de l'application que le sas ne garde pas en lecture, chez le fournisseur
+ * (« c-airtable ») comme sur son serveur officiel (« airtable », commun/tiers.ts) : créer, mettre à jour, remplacer, une ligne
+ * ou plusieurs, et les outils du serveur officiel dont les noms ne sont pas connus d'avance. Toutes les valeurs simples des
+ * arguments, à toute profondeur, dans leur ordre, sans aucune clé (valeursSeules) : pour la création de lignes, la base, la
+ * table, puis chaque ligne dans l'ordre de la liste, chacune dans l'ordre de son objet (l'ordre de W12). Un numéro coupé entre
+ * deux cellules, entre deux lignes, ou dans l'objet d'une cellule (un code-barres, `{ text }`) est refusé comme dans une
+ * seule valeur. Une forme inattendue n'ôte rien : tout y est joint, et l'argument entier reste jugé comme avant.
+ *
+ * Seulement l'ordre où les valeurs partent : un numéro dont les morceaux sont rangés à l'envers dans l'objet (la fin dans la
+ * première colonne) n'est pas recousu ici ; la proposition au titulaire, qui montre l'appel tel quel, reste la barrière.
+ * undefined pour une lecture, un outil d'une autre application, un outil qui n'est pas gardé, ou des arguments sans valeur.
  */
 export function cellulesJointes(m: Magasin, modele: string, e: Record<string, unknown>): string | undefined {
   if (!estTiers(modele)) return undefined;
-  const regle = cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""));
-  if (!regle || gardeDe(m, modele)?.nom !== regle.outil) return undefined;
-  if (!Object.hasOwn(e, regle.liste) || e[regle.liste] === undefined || e[regle.liste] === null) return undefined;
-  const lignes = e[regle.liste];
-  const morceaux: string[] = [];
-  for (const l of Array.isArray(lignes) ? lignes : [lignes]) {
-    if (!l || typeof l !== "object" || Array.isArray(l)) {
-      morceaux.push(...valeursSeules(l));
-      continue;
-    }
-    for (const [k, v] of Object.entries(l)) {
-      if (k === regle.ligne && v && typeof v === "object" && !Array.isArray(v)) morceaux.push(...Object.values(v).map(texteArguments));
-      else morceaux.push(...valeursSeules(v));
-    }
-  }
+  if (!cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""))) return undefined;
+  const garde = gardeDe(m, modele);
+  if (!garde || garde.genre === "lire") return undefined;
+  const morceaux = valeursSeules(e);
   return morceaux.length ? morceaux.join(" ") : undefined;
 }
 

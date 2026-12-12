@@ -22,9 +22,10 @@
 // libres. Un chemin ne peut pas les nommer : le segment « * » garde chaque clé d'un objet dont la valeur est simple (une
 // chaîne, un nombre fini, un booléen) et écarte en silence toutes les autres (un objet, une liste, null), jamais copiées. Les
 // pièces jointes et leurs adresses signées, les collaborateurs et leur e-mail, les lignes liées et les choix multiples partent
-// ainsi avec les objets et les listes. Une clé de colonne qui porte un invisible, un signe de contrôle ou un nom du prototype
-// fait échouer la coupe (CLE_ETOILE) : ni écartée ni copiée. Les textes lus d'un tel objet comptent aussi chaque colonne
-// avec sa valeur (« Mot de passe : tournesol »), comme le modèle les lit (textesLus).
+// ainsi avec les objets et les listes. Une colonne dont le nom porte un invisible ou un signe de contrôle, vide, ou
+// « __proto__ », est écartée entière, son nom et sa valeur (cleEtoile, relecture du 12.12.2026) ; la lecture continue avec
+// les autres. Les textes lus d'un tel objet comptent aussi chaque colonne avec sa valeur (« Mot de passe : tournesol »), comme
+// le modèle les lit : textesLus les tire de l'arbre de la coupe, jamais de l'identité d'un objet.
 
 /** Une erreur dans une coupe écrite ici : le clone et le relais ne démarrent pas, jamais en silence. */
 export class CoupeInvalide extends Error {}
@@ -40,8 +41,8 @@ export class CoupeInvalide extends Error {}
  * clé absente de la réponse reste absente ; null, là où un objet ou une liste est attendu, reste null.
  *
  * Le dernier segment peut aussi être « * » (W13) : l'objet à ce chemin, dont chaque clé est gardée si sa valeur est une
- * chaîne, un nombre fini ou un booléen ; une autre valeur (un objet, une liste, null) est écartée, jamais copiée ; une clé hors
- * de CLE_ETOILE fait échouer la coupe. « * » n'est jamais le premier segment, ni suivi d'un autre, et il est le seul chemin de
+ * chaîne, un nombre fini ou un booléen ; une autre valeur (un objet, une liste, null) est écartée, jamais copiée ; une clé que
+ * cleEtoile refuse l'est aussi, avec sa valeur. « * » n'est jamais le premier segment, ni suivi d'un autre, et il est le seul chemin de
  * son objet (« fields.* » et « fields.Nom » ensemble sont refusés) ; à sa place, un objet est attendu, null reste null, toute
  * autre valeur fait échouer la coupe.
  *
@@ -149,11 +150,13 @@ const ETOILE: Etoile = Object.freeze({ genre: "etoile" });
 /**
  * Une clé gardée par « * » (W13) : une chaîne non vide, sans aucun invisible (tout signe ignorable par défaut, tout \p{Cf}, le
  * blanc braille U+2800, comme INVISIBLES_AIRTABLE de commun/gestes.ts), sans signe de contrôle (\p{Cc} : fin de ligne,
- * tabulation), et jamais un nom du prototype. Une autre clé fait échouer la coupe : un nom de colonne coupé par un invisible
- * ne cache ni un mot ni un secret au relais, et ne disparaît pas en silence.
+ * tabulation), et jamais « __proto__ ». Une autre clé est écartée avec sa valeur, jamais copiée (relecture du 12.12.2026) :
+ * un nom de colonne coupé par un invisible ne cache ni un mot ni un secret au relais, et la lecture garde les autres colonnes.
+ * Un émoji composé (U+200D) ou suivi de son sélecteur de variante (U+FE0F) porte un invisible : sa colonne est écartée.
+ * « constructor » et « prototype » sont des colonnes comme les autres : l'objet gardé n'a pas de prototype.
  */
 const CLE_ETOILE_REFUSEE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\u2800]/u;
-export const cleEtoile = (k: string): boolean => k !== "" && !CLE_ETOILE_REFUSEE.test(k) && !INTERDITS.has(k);
+export const cleEtoile = (k: string): boolean => k !== "" && k !== "__proto__" && !CLE_ETOILE_REFUSEE.test(k);
 
 function segments(nom: string, chemin: unknown): Segment[] {
   if (typeof chemin !== "string") throw new CoupeInvalide(`${nom} : chemin invalide`);
@@ -254,8 +257,6 @@ const simple = (v: unknown) => v === null || typeof v === "string" || typeof v =
 /** Une valeur gardée par « * » (W13) : une chaîne, un nombre fini ou un booléen ; jamais null. */
 const simpleEtoile = (v: unknown) => typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v));
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-/** Les objets construits par « * » (W13) : leurs textes lus comptent chaque clé avec sa valeur (textesLus). */
-const ETOILES = new WeakSet<object>();
 
 /** La valeur gardée d'après un nœud, dans des objets sans prototype ; HORS_FORME levé sur une forme inattendue. */
 function garder(v: unknown, n: Noeud, plafond: number): unknown {
@@ -267,11 +268,7 @@ function garder(v: unknown, n: Noeud, plafond: number): unknown {
   if (n.genre === "etoile") {
     if (!objet(v)) throw HORS_FORME;
     const o = Object.create(null) as Record<string, unknown>;
-    for (const [k, w] of Object.entries(v)) {
-      if (!cleEtoile(k)) throw HORS_FORME;
-      if (simpleEtoile(w)) o[k] = w;
-    }
-    ETOILES.add(o);
+    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && simpleEtoile(w)) o[k] = w;
     return o;
   }
   if (n.genre === "objet") {
@@ -308,6 +305,31 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
 }
 
 /**
+ * Les paires « clé : valeur » des objets « * » d'une réponse coupée, trouvés en suivant l'arbre de la coupe (W13) : pour
+ * chacun, ses paires jointes une par ligne, puis chaque paire seule. Seules les valeurs simples comptent ; une valeur absente
+ * ou d'une autre forme que l'arbre n'est pas suivie (couperReponse l'a déjà refusée).
+ */
+function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
+  if (n.genre === "feuille" || v === null || v === undefined) return;
+  if (n.genre === "etoile") {
+    if (!objet(v)) return;
+    const l = Object.entries(v).flatMap(([k, w]) => (simpleEtoile(w) ? [`${k} : ${String(w)}`] : []));
+    if (l.length) sortie.push(l.join("\n"), ...(l.length > 1 ? l : []));
+    return;
+  }
+  if (n.genre === "objet") {
+    if (objet(v)) for (const [k, enfant] of n.cles) if (Object.hasOwn(v, k)) pairesEtoiles(v[k], enfant, sortie);
+    return;
+  }
+  if (!Array.isArray(v)) return;
+  for (const x of v) {
+    const choix = n.selon && objet(x) && Object.hasOwn(x, n.selon.cle) ? x[n.selon.cle] : undefined;
+    const cas = typeof choix === "string" ? n.selon!.cas.get(choix) : undefined;
+    pairesEtoiles(x, cas ?? n.element, sortie);
+  }
+}
+
+/**
  * Les textes d'une réponse coupée tels que le modèle les lit (W10, relectures du 11.12.2026), chacun cherché à part par la
  * recherche des secrets. D'abord les textes riches joints : les « plain_text » des objets d'une même liste collés, comme le
  * modèle les lit, chaque liste sur sa ligne, les listes à la suite comme sur la page. Puis chaque ligne de ce texte joint,
@@ -316,9 +338,13 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
  *
  * Sauf dans un objet gardé par « * » (W13) : ses clés sont des noms écrits par le titulaire ou ses collaborateurs (les colonnes
  * d'une table), lus par le modèle avec leur valeur. Pour chacun, à la fin : ses paires « clé : valeur » jointes, une par ligne,
- * puis chaque paire seule. Une colonne « Mot de passe » et sa valeur se lisent ensemble.
+ * puis chaque paire seule. Une colonne « Mot de passe » et sa valeur se lisent ensemble. Ces objets sont trouvés par l'arbre
+ * de la coupe nommée (`nom`, relecture du 12.12.2026), jamais par l'identité de la valeur : une copie de la réponse coupée
+ * (JSON relu) garde ses paires. Une coupe inconnue lève une erreur : rien n'est cherché à moitié.
  */
-export function textesLus(v: unknown): string[] {
+export function textesLus(v: unknown, nom: string): string[] {
+  const c = Object.hasOwn(COUPES_REPONSE, nom) ? LUES.get(nom) : undefined;
+  if (!c) throw new Error("coupe inconnue");
   const riches: string[] = [];
   const autres: string[] = [];
   const paires: string[] = [];
@@ -334,15 +360,10 @@ export function textesLus(v: unknown): string[] {
         }
       }
       if (morceaux.length) riches.push(morceaux.join(""));
-    } else if (objet(x)) {
-      if (ETOILES.has(x)) {
-        const l = Object.entries(x).map(([k, w]) => `${k} : ${String(w)}`);
-        if (l.length) paires.push(l.join("\n"), ...(l.length > 1 ? l : []));
-      }
-      for (const w of Object.values(x)) lire(w);
-    }
+    } else if (objet(x)) for (const w of Object.values(x)) lire(w);
   };
   lire(v);
+  pairesEtoiles(v, c.racine, paires);
   if (!riches.length) return [...autres, ...paires];
   const joint = riches.join("\n");
   const lignes = joint.split("\n");
