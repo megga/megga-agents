@@ -2,9 +2,15 @@
 // les écrans de connexion des éditeurs du catalogue, seuls admis pour un lien rendu par la porte. Les textes sont dans
 // textes-clone.ts.
 
+import { adresseSure, APPLICATIONS_ACCORD, applicationDe, avecHttps, champsVus, type ChampCle } from "./clone-cle";
+
 export type OutilVu = { nom: string; description: string; genre: string };
 export type Changements = { empreinte: string; ajoutes: OutilVu[]; retires: string[]; modifies: OutilVu[] };
-export type ServeurOutils = { id: string; nom: string; etat: string; outils: number; changements?: Changements };
+/**
+ * Un serveur d'outils tel que l'écran le voit. Une application à clé (« k-… », sous-lot 26.8) porte aussi les champs que sa
+ * fenêtre demande, et `accord` quand elle passe par la page d'accord de son éditeur (WordPress, WooCommerce).
+ */
+export type ServeurOutils = { id: string; nom: string; etat: string; outils: number; changements?: Changements; champs?: ChampCle[]; accord?: true };
 
 export const ETATS = ["non_branche", "actif", "pause", "a_rebrancher", "hors_catalogue"] as const;
 
@@ -73,9 +79,30 @@ export function carteDuRetour(cookie: string | null): string | null {
 
 /**
  * Une application à connecter, proposée par le clone dans la conversation : ce que la carte montre, et rien d'autre.
- * chezApplication : le titulaire s'identifie chez l'application (la fenêtre le dit).
+ * chezApplication : le titulaire s'identifie chez l'application (la fenêtre le dit). parCle : une application à clé (sous-lot
+ * 26.8), dont la fenêtre demande les champs ; la carte les porte (champs), avec accord pour WordPress et WooCommerce et
+ * l'adresse du site quand le clone la connaît (adresse, écrite sans « https:// ») : la fenêtre s'ouvre sans relire la liste.
  */
-export type CarteConnexion = { service: string; nom: string; logo?: string; chezApplication?: true };
+export type CarteConnexion = {
+  service: string;
+  nom: string;
+  logo?: string;
+  chezApplication?: true;
+  parCle?: true;
+  accord?: true;
+  champs?: ChampCle[];
+  adresse?: string;
+};
+
+/** Une application qui passe par la page d'accord de son éditeur (WordPress, WooCommerce), d'après son serveur. */
+const parAccord = (service: string) => APPLICATIONS_ACCORD.includes(applicationDe(service) ?? "");
+
+/** L'adresse d'un site donnée par la carte de WordPress ou de WooCommerce : un texte court, une adresse sûre une fois « https:// » ajouté ; sinon rien. */
+function adresseDeCarte(service: string, v: unknown): string | undefined {
+  if (!parAccord(service) || typeof v !== "string") return undefined;
+  const t = v.trim();
+  return t && t.length <= 300 && adresseSure(avecHttps(t)) ? t : undefined;
+}
 
 /**
  * Le logo officiel d'une application : sa copie sur notre domaine (public/logos/, copiée par le clone,
@@ -96,7 +123,20 @@ export function cartesConnexion(v: unknown): CarteConnexion[] {
     const nom = typeof c.nom === "string" ? c.nom.trim().slice(0, 60) : "";
     if (!nom || l.some((y) => y.service === c.service)) continue;
     const logo = logoAdmis(c.logo);
-    l.push({ service: c.service, nom, ...(logo ? { logo } : {}), ...(c.chezApplication === true ? { chezApplication: true as const } : {}) });
+    // Une application à clé seulement si le serveur en est une (« k-… ») : jamais la fenêtre de clé pour un autre.
+    const parCle = c.parCle === true && c.service.startsWith("k-");
+    const champs = parCle ? champsVus(c.champs) : undefined;
+    const adresse = champs ? adresseDeCarte(c.service, c.adresse) : undefined;
+    l.push({
+      service: c.service,
+      nom,
+      ...(logo ? { logo } : {}),
+      ...(c.chezApplication === true ? { chezApplication: true as const } : {}),
+      ...(parCle ? { parCle: true as const } : {}),
+      ...(champs ? { champs } : {}),
+      ...(champs && c.accord === true && parAccord(c.service) ? { accord: true as const } : {}),
+      ...(adresse ? { adresse } : {}),
+    });
   }
   return l;
 }
@@ -120,8 +160,11 @@ export function serveur(v: unknown): ServeurOutils {
   const c = s.changements as Record<string, unknown> | undefined;
   // Toute la liste qui attend l'accord : il porte sur son empreinte entière, jusqu'aux 1 000 outils que le clone garde.
   const liste = (x: unknown) => (Array.isArray(x) ? x.slice(0, OUTILS_MAX) : []);
+  const id = texte(s.id, 100);
+  // Les champs d'une application à clé (sous-lot 26.8) : leurs noms et leur sorte, jamais une valeur secrète.
+  const champs = id.startsWith("k-") ? champsVus(s.champs) : undefined;
   return {
-    id: texte(s.id, 100),
+    id,
     nom: texte(s.nom, 100),
     // Une application fermée par MEGGA (« fermee » du clone, sous-lot 26.0b) se montre comme une application plus proposée :
     // aucun bouton pour la connecter, seulement Retirer.
@@ -130,5 +173,7 @@ export function serveur(v: unknown): ServeurOutils {
     ...(c && typeof c.empreinte === "string"
       ? { changements: { empreinte: texte(c.empreinte, 64), ajoutes: liste(c.ajoutes).map(outilVu), retires: liste(c.retires).map((x) => texte(x, 128)), modifies: liste(c.modifies).map(outilVu) } }
       : {}),
+    ...(champs ? { champs } : {}),
+    ...(champs && s.accord === true && parAccord(id) ? { accord: true as const } : {}),
   };
 }

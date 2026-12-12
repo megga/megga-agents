@@ -2176,10 +2176,13 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
 // jeton de 40 caractères hexadécimaux, comme le vrai). `wpSonde` : ce que le site, son hébergeur ou un pare-feu rend à la
 // vérification de la clé (GET /wp-json/wp/v2/users/me), à la place de la réponse de WordPress (voir REPONSES_SONDE_WP).
+// 26.8 : `sansAccord`, un site sans page d'accord (mots de passe d'application coupés, ou une boutique sans WooCommerce) ;
+// `accordAilleurs`, un index de WordPress qui nomme une page d'accord sur un autre hôte ; `canonique`, des hôtes qui
+// renvoient (301) vers leur jumeau à « www. » près, au même chemin et à la même requête ([{ de, vers }]).
 const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
-  limite: false, sansRest: false, lienSignature: false, wpSonde: null,
+  limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [],
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2257,7 +2260,10 @@ const LOT_B = {
   "boutique.exemple-client.ch": { editeur: "woocommerce", cle: `${WOO_A.ck}:${WOO_A.cs}`, marque: "COMMANDE_ESSAI_WOO_A" },
   "boutique.autre-client.ch": { editeur: "woocommerce", cle: `${WOO_B.ck}:${WOO_B.cs}`, marque: "COMMANDE_ESSAI_WOO_B" },
   // W11 : un site WordPress, l'identifiant ou l'e-mail du même utilisateur, et son mot de passe d'application, en Basic.
-  "blog.exemple-client.ch": { editeur: "wordpress", identifiants: ["redaction", "redaction@exemple-client.ch"], cle: "CleEssaiWordPress1234567", marque: "ARTICLE_ESSAI_WP" },
+  "blog.exemple-client.ch": { editeur: "wordpress", identifiants: ["redaction", "redaction@exemple-client.ch", "Jean Dupont"], cle: "CleEssaiWordPress1234567", marque: "ARTICLE_ESSAI_WP" },
+  // 26.8 : les mêmes, joints par leur jumeau à « www. » près (canonique).
+  "www.blog.exemple-client.ch": { editeur: "wordpress", identifiants: ["redaction", "redaction@exemple-client.ch", "Jean Dupont"], cle: "CleEssaiWordPress1234567", marque: "ARTICLE_ESSAI_WP" },
+  "www.boutique.exemple-client.ch": { editeur: "woocommerce", cle: `${WOO_A.ck}:${WOO_A.cs}`, marque: "COMMANDE_ESSAI_WOO_A" },
 };
 
 const xml = (corps, statut = 200) => new Response(`<?xml version="1.0"?>\n<methodResponse>${corps}</methodResponse>`, { status: statut, headers: { "content-type": "text/xml" } });
@@ -2329,6 +2335,19 @@ async function editeursB(url, methode, entetes, corps) {
     if (Date.now() >= fin) return json({ message: "pas de chevauchement" }, 504);
   }
   if (applis.redirection && applis.redirection.de === url.host) return new Response(null, { status: 302, headers: { location: applis.redirection.vers } });
+  const canonique = (applis.canonique ?? []).find((x) => x.de === url.host);
+  if (canonique) return new Response(null, { status: 301, headers: { location: `https://${canonique.vers}${url.pathname}${url.search}` } });
+  // La page d'accord de l'éditeur (26.8), lue sans clé : l'index de l'API REST de WordPress (son seul champ
+  // « authentication » quand « _fields » le demande, « [] » sans mots de passe d'application), et la page d'accord de
+  // WooCommerce ouverte sans paramètre (401, comme wp_die, qui nomme le premier paramètre manquant).
+  if (methode === "GET" && e.editeur === "wordpress" && url.pathname === "/wp-json/") {
+    const page = `https://${applis.accordAilleurs ? "ailleurs.exemple-client.ch" : url.host}/wp-admin/authorize-application.php`;
+    return json({ authentication: applis.sansAccord ? [] : { "application-passwords": { endpoints: { authorization: page } } } });
+  }
+  if (methode === "GET" && e.editeur === "woocommerce" && url.pathname === "/wc-auth/v1/authorize") {
+    if (applis.sansAccord) return new Response("<html><body>Not Found</body></html>", { status: 404, headers: { "content-type": "text/html" } });
+    return new Response("<!DOCTYPE html><html><head><title>Access denied</title></head><body><p>Error: Missing parameter app_name.</p></body></html>", { status: 401, headers: { "content-type": "text/html" } });
+  }
   if (e.editeur === "wordpress") return fauxWordPress(e, url, methode, entetes, corps);
   if (e.editeur === "odoo") return methode === "POST" ? fauxOdoo(e, url, corps) : json({ message: "Not found" }, 404);
   const p = url.pathname;
@@ -2408,6 +2427,8 @@ const avecLiens = (d) => d.recipients.map((r) => (applis.lienSignature ? { ...r,
 function fauxPandaDoc(url, methode, entetes, corps) {
   if (applis.panne) return json({ type: "server_error", detail: "panne" }, 502);
   if (applis.redirection && applis.redirection.de === url.host) return new Response(null, { status: 302, headers: { location: applis.redirection.vers } });
+  const canonique = (applis.canonique ?? []).find((x) => x.de === url.host);
+  if (canonique) return new Response(null, { status: 301, headers: { location: `https://${canonique.vers}${url.pathname}${url.search}` } });
   if (applis.limite) return json({ type: "request_error", detail: "Too many requests." }, 429);
   if (applis.retiree || entetes.get("authorization") !== `API-Key ${PANDADOC.cle}`) return json({ type: "authentication_error", detail: "Authentication credentials were not provided." }, 401);
   if (applis.interdit) return json({ type: "permission_error", detail: "You do not have permission to perform this action." }, 403);

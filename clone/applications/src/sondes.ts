@@ -22,8 +22,8 @@ export type Jugement = "acceptee" | "refusee" | "injoignable";
  */
 export type ReglesSonde = { remplacer?: boolean; injoignable?: (statut: number) => boolean; juger?: (statut: number, corps: unknown) => Jugement };
 
-/** Le corps d'une réponse lu en JSON, ses 16 premiers Kio au plus ; null s'il n'en est pas. */
-async function corpsJson(r: Response): Promise<unknown> {
+/** Le corps d'une réponse en texte, `max` octets au plus (16 Kio par défaut) ; null au-delà ou sans corps. */
+async function corpsTexte(r: Response, max = 16_384): Promise<string | null> {
   const lecteur = r.body?.getReader();
   if (!lecteur) return null;
   const morceaux: Uint8Array[] = [];
@@ -33,7 +33,7 @@ async function corpsJson(r: Response): Promise<unknown> {
     if (done) break;
     morceaux.push(value);
     taille += value.byteLength;
-    if (taille > 16_384) {
+    if (taille > max) {
       await lecteur.cancel();
       return null;
     }
@@ -44,8 +44,15 @@ async function corpsJson(r: Response): Promise<unknown> {
     octets.set(m, i);
     i += m.byteLength;
   }
+  return new TextDecoder().decode(octets);
+}
+
+/** Le corps d'une réponse lu en JSON, `max` octets au plus (16 Kio par défaut) ; null s'il n'en est pas. */
+async function corpsJson(r: Response, max?: number): Promise<unknown> {
+  const t = await corpsTexte(r, max);
+  if (t === null) return null;
   try {
-    return JSON.parse(new TextDecoder().decode(octets));
+    return JSON.parse(t);
   } catch {
     return null;
   }
@@ -144,3 +151,53 @@ export function jugerWordPress(statut: number, corps: unknown): Jugement {
   if (statut === 403 && code !== undefined) return "refusee";
   return "injoignable";
 }
+
+// ---------- La page d'accord de l'éditeur (26.8) : lue sur le site, sans clé, par le même filtre de sortie ----------
+
+/** Le chemin de la page d'accord de WordPress : des segments sûrs, finis par authorize-application.php. */
+const PAGE_WORDPRESS = /^(\/[A-Za-z0-9._~-]+)*\/authorize-application\.php$/;
+
+/**
+ * WordPress (depuis 5.6) : l'index de l'API REST du site (GET /wp-json/, son seul champ « authentication ») nomme la page
+ * d'accord des mots de passe d'application quand le site les offre. Acceptée seulement en https, sur l'hôte du site, sans
+ * port, identifiants, requête ni fragment, à un chemin de authorize-application.php : rendue refaite de ces seuls morceaux.
+ * null sinon (un site sans API REST, en permaliens « Simple », sans https, ou qui a coupé les mots de passe d'application).
+ */
+export async function accordWordPress(adresse: string): Promise<string | null> {
+  const r = await fetch(`${adresse}/wp-json/?_fields=authentication`, { headers: { accept: "application/json" } });
+  if (!r.ok) {
+    await r.body?.cancel();
+    return null;
+  }
+  // Un site qui ignore « _fields » rend tout l'index : lu jusqu'à 1 Mio.
+  const corps = (await corpsJson(r, 1_048_576)) as { authentication?: { "application-passwords"?: { endpoints?: { authorization?: unknown } } } } | null;
+  const point = corps?.authentication?.["application-passwords"]?.endpoints?.authorization;
+  if (typeof point !== "string" || point.length > 500) return null;
+  let u: URL;
+  try {
+    u = new URL(point);
+  } catch {
+    return null;
+  }
+  const site = new URL(adresse);
+  if (u.protocol !== "https:" || u.hostname !== site.hostname || u.port || u.username || u.password || u.search || u.hash || !PAGE_WORDPRESS.test(u.pathname)) return null;
+  return `https://${u.hostname}${u.pathname}`;
+}
+
+/**
+ * WooCommerce : sa page d'accord (/wc-auth/v1/authorize) ouverte sans paramètre répond 401 et nomme le premier paramètre
+ * manquant, « app_name » (class-wc-auth.php, make_validation) ; un site sans WooCommerce, ou en permaliens « Simple », rend
+ * autre chose. Rendue telle quelle, sur l'adresse de la boutique ; null sinon.
+ */
+export async function accordWooCommerce(adresse: string): Promise<string | null> {
+  const point = `${adresse}/wc-auth/v1/authorize`;
+  const r = await fetch(point);
+  if (r.status !== 401) {
+    await r.body?.cancel();
+    return null;
+  }
+  return (await corpsTexte(r, 65_536))?.includes("app_name") ? point : null;
+}
+
+/** Les pages d'accord, par application (ApplicationCle.accord). */
+export const PAGES_ACCORD: Readonly<Record<string, (adresse: string) => Promise<string | null>>> = { wordpress: accordWordPress, woocommerce: accordWooCommerce };

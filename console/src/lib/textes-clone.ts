@@ -600,6 +600,26 @@ export const TC = {
     { k: "Suppression", v: "Approbation nécessaire" },
     ...(chezApplication ? [{ k: "Mot de passe", v: `Saisi chez ${s}` }] : []),
   ],
+  // Une application à clé (sous-lot 26.8, toile Main et Applications, cx-fen) : chaque champ nommé dans le champ, puis la
+  // réponse de l'application sous les champs.
+  champsCle: {
+    adresse: "Adresse",
+    jeton: "Jeton d’API",
+    base: "Base de données",
+    identifiant: "Identifiant",
+    cleApi: "Clé d’API",
+    adresseBoutique: "Adresse de la boutique",
+    cleClient: "Clé client",
+    secretClient: "Secret client",
+    adresseSite: "Adresse du site",
+    motDePasseApplication: "Mot de passe d’application",
+  },
+  avisCle: {
+    refusee: (s: string) => `Clé refusée par ${s}.`,
+    essais: "Trop d’essais.",
+    indispo: (s: string) => `${s} ne répond pas.`,
+    refus: (s: string) => `Connexion refusée dans ${s}.`,
+  },
   // Ce qu'un outil peut faire, selon MEGGA : montré avant d'accepter une liste qui a changé.
   genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
   outilSansReponse: "Pas de réponse du service.",

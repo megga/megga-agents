@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
       // Les logos des applications (public/logos/, sous-lot 26.1) : des images seules, même ouvertes à part ; la dernière
       // politique l'emporte sur celle de toute la console.
       { source: "/logos/:fichier", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; sandbox" }, { key: "Cache-Control", value: "public, max-age=86400" }] },
+      // Le retour d'une page d'accord (sous-lot 26.8) : son adresse porte un mot de passe d'application, jamais envoyé en
+      // référent ni gardé en cache.
+      { source: "/clone/accord", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "Cache-Control", value: "no-store" }] },
     ];
   },
   // Un dossier de construction à part pour les essais de bout en bout (playwright.config.ts).

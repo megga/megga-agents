@@ -29,6 +29,19 @@ export interface ChampCle {
    * des espaces. Ce champ seul.
    */
   sansEspaces?: boolean;
+  /**
+   * Un identifiant (sorte « identifiant ») qui accepte des espaces à l'intérieur (IDENTIFIANT_ESPACES) : l'identifiant de
+   * connexion de WordPress, qui peut en avoir (« Jean Dupont »), choix de Julien du 12.12.2026. Ce champ seul ; les autres
+   * identifiants (Odoo) gardent IDENTIFIANT.
+   */
+  espaces?: boolean;
+  /** La valeur que la fenêtre propose d'avance, modifiable (l'adresse du service hébergé d'Invoice Ninja). */
+  defaut?: string;
+  /**
+   * Un champ que la fenêtre ne demande jamais : l'instance le déduit des autres champs (cleNormalisee), avant cleValide (26.8,
+   * le plan d'un compte DeepL, lu dans sa clé).
+   */
+  deduit?: (cle: Record<string, unknown>) => string;
 }
 
 /** Une application à clé du catalogue de MEGGA. */
@@ -93,6 +106,12 @@ export interface ApplicationCle {
    * description s'y ajoute, jamais ne s'y substitue.
    */
   actionsAuPlancher?: readonly string[];
+  /**
+   * La clé se donne aussi par la page d'accord de l'éditeur (26.8, choix de Julien du 12.12.2026) : le titulaire n'y donne
+   * que l'adresse de son site, l'éditeur crée la clé et la rend (tiers.ts, accordApplication et retourAccord). Les champs
+   * restent le secours, quand le site n'offre pas cette page.
+   */
+  accord?: boolean;
 }
 
 /**
@@ -215,10 +234,11 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     nom: "DeepL",
     famille: "a",
     genreCle: "CUSTOM_AUTH",
-    // La clé : un UUID, suivi de « :fx » pour le plan gratuit (documentation de DeepL). Le plan choisit l'hôte.
+    // La clé : un UUID, suivi de « :fx » pour le plan gratuit (documentation de DeepL). Le plan choisit l'hôte ; il est lu
+    // dans la clé, jamais demandé (26.8).
     champs: [
       { nom: "key", secret: true, forme: /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(:fx)?$/ },
-      { nom: "type", secret: false, valeurs: ["free", "paid"] },
+      { nom: "type", secret: false, valeurs: ["free", "paid"], deduit: (c) => (typeof c.key === "string" && c.key.endsWith(":fx") ? "free" : "paid") },
     ],
     sujet: "text translation",
     logo: "deepl",
@@ -255,7 +275,7 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     genreCle: "CUSTOM_AUTH",
     champs: [
       // https://invoicing.co pour le service hébergé, ou l'adresse du serveur du titulaire.
-      { nom: "base_url", secret: false, sorte: "adresse" },
+      { nom: "base_url", secret: false, sorte: "adresse", defaut: "https://invoicing.co" },
       // Le jeton d'API (Settings > Account Management > API Tokens) ; Invoice Ninja ne publie pas sa forme.
       { nom: "access_token", secret: true },
     ],
@@ -307,6 +327,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     hoteDe: "baseUrl",
     // La piece envoie « consumerKey:consumerSecret » en Basic.
     basic: { utilisateur: "consumerKey", motDePasse: "consumerSecret" },
+    // La page d'accord de WooCommerce (/wc-auth/v1/authorize) : la boutique envoie la clé et le secret à la console.
+    accord: true,
   },
   // W11 (12.12.2026) : WordPress installé chez le titulaire, un paquet publié, tel quel. Sa vérification de la clé lit une
   // route publique, qui répond sans la clé : la nôtre la remplace (applications/src/sondes.ts).
@@ -318,8 +340,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     champs: [
       // L'adresse du site ; la piece y ajoute « /wp-json/wp/v2 », après en avoir ôté les barres finales.
       { nom: "website_url", secret: false, sorte: "adresse" },
-      // L'identifiant de connexion. Avec une espace, il est refusé : le titulaire donne son e-mail, que WordPress accepte aussi.
-      { nom: "username", secret: false, sorte: "identifiant" },
+      // L'identifiant de connexion, ou l'e-mail, que WordPress accepte aussi. Il peut avoir des espaces à l'intérieur (espaces).
+      { nom: "username", secret: false, sorte: "identifiant", espaces: true },
       // Un mot de passe d'application (Users > Profile > Application Passwords) : 24 lettres et chiffres, que WordPress
       // affiche en six groupes de quatre. Les espaces sont ôtées à l'entrée (cleNormalisee).
       { nom: "password", secret: true, forme: /^[A-Za-z0-9]{24}$/, sansEspaces: true },
@@ -343,6 +365,9 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     actionsSansTexte: ["delete_category", "delete_comment", "delete_media", "delete_post_permanently", "delete_tag", "trash_page", "trash_post", "list_pages", "list_posts"],
     // Au plancher (W11) : mettre à la corbeille et supprimer, quoi que dise leur description.
     actionsAuPlancher: ["trash_post", "trash_page", "delete_post_permanently", "delete_category", "delete_comment", "delete_media", "delete_tag"],
+    // La page d'accord de WordPress (authorize-application.php, depuis WordPress 5.6) : le mot de passe d'application revient
+    // dans l'adresse de retour.
+    accord: true,
   },
 ];
 
@@ -367,6 +392,12 @@ const SURE = /^[A-Za-z0-9_.:-]{1,2000}$/;
  * oblique inverse. 254 caractères au plus.
  */
 const IDENTIFIANT = /^(?=.{1,254}$)[A-Za-z0-9._+-]+(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
+/**
+ * Le même, avec des espaces ASCII à l'intérieur de la partie avant « @ » (ChampCle.espaces) : jamais au bord (le trim de
+ * cleNormalisee les ôte), jamais « : » (il couperait « identifiant:mot de passe » en Basic), ni tabulation, ni caractère de
+ * contrôle, ni espace insécable. 254 caractères au plus.
+ */
+const IDENTIFIANT_ESPACES = /^(?=.{1,254}$)[A-Za-z0-9._+-]+( +[A-Za-z0-9._+-]+)*(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
 
 /**
  * Les suffixes refusés dans l'adresse d'un service : les noms qui ne sont pas publics (RFC 6761, 6762, 8375 et l'usage) et
@@ -406,6 +437,43 @@ export function adresseSure(v: unknown): string | null {
   return `https://${hote}${chemin}`;
 }
 
+/** Deux hôtes qui ne diffèrent que par un « www. » en tête de l'un (« exemple.ch » et « www.exemple.ch »). */
+const hotesJumeaux = (a: string, b: string) => (b === `www.${a}` && !a.startsWith("www.")) || (a === `www.${b}` && !b.startsWith("www."));
+
+/**
+ * Deux adresses sûres du même site à « www. » près (26.8) : chacune telle qu'adresseSure la rend, le même chemin, et des
+ * hôtes jumeaux. Le relais et l'instance n'acceptent une adresse adoptée par le Worker d'applications qu'ainsi.
+ */
+export function adressesJumelles(a: unknown, b: unknown): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || adresseSure(a) !== a || adresseSure(b) !== b) return false;
+  const x = new URL(a);
+  const y = new URL(b);
+  return x.pathname === y.pathname && hotesJumeaux(x.hostname, y.hostname);
+}
+
+/**
+ * L'adresse adoptée après une redirection (26.8) : le site répond à `demandee` (une requête faite sur `adresse`) par une
+ * redirection vers la même adresse à « www. » près, en https, sans port ni identifiants, au même chemin et à la même requête.
+ * Rendue : `adresse` refaite sur l'autre hôte, contrôlée de nouveau par adresseSure ; null pour toute autre redirection (un
+ * autre hôte, un autre chemin, http, une adresse relative). Une fonction pure : elle ne suit rien.
+ */
+export function adresseJumelle(adresse: string, demandee: string, lieu: string | null | undefined): string | null {
+  if (!lieu || adresseSure(adresse) !== adresse) return null;
+  let d: URL;
+  let l: URL;
+  try {
+    d = new URL(demandee);
+    l = new URL(lieu, d);
+  } catch {
+    return null;
+  }
+  const a = new URL(adresse);
+  if (d.hostname !== a.hostname || l.protocol !== "https:" || l.port || l.username || l.password || l.hash) return null;
+  if (l.pathname !== d.pathname || l.search !== d.search || !hotesJumeaux(d.hostname, l.hostname)) return null;
+  const adoptee = adresseSure(`https://${l.hostname}${a.pathname === "/" ? "" : a.pathname}`);
+  return adoptee !== null && adressesJumelles(adresse, adoptee) ? adoptee : null;
+}
+
 /** La forme d'un nom de modèle Odoo : des minuscules, des chiffres, « _ », séparés par des points. 128 caractères au plus. */
 const NOM_MODELE = /^(?=.{1,128}$)[a-z0-9_]+(\.[a-z0-9_]+)*$/;
 
@@ -440,18 +508,21 @@ export function hotesDeLaCle(a: ApplicationCle, cle: Cle): ReadonlySet<string> |
 }
 
 /**
- * La clé telle que l'instance la garde (brancherCle) : les espaces ASCII ôtées des seuls champs qui le demandent (ChampCle.sansEspaces, le
- * mot de passe d'application de WordPress), avant cleValide et avant l'enregistrement. Rien d'autre ne change : un autre
- * champ, une autre application, un champ de trop ou une clé qui n'est pas un objet restent tels quels, et cleValide en juge.
- * Le relais et le Worker d'applications ne normalisent rien : une clé qui leur arrive avec une espace est refusée.
+ * La clé telle que l'instance la garde (brancherCle), avant cleValide et avant l'enregistrement : chaque champ de
+ * l'application ôté des blancs du début et de la fin (26.8, une clé collée avec son retour à la ligne) ; les espaces ASCII
+ * ôtées partout des seuls champs qui le demandent (ChampCle.sansEspaces, le mot de passe d'application de WordPress) ; les
+ * champs déduits posés (ChampCle.deduit, le plan DeepL), à la place de toute valeur reçue. Rien d'autre ne change : un
+ * champ de trop ou une clé qui n'est pas un objet restent tels quels, et cleValide en juge. Le relais et le Worker
+ * d'applications ne normalisent rien : une clé qui leur arrive avec une espace est refusée.
  */
 export function cleNormalisee(a: ApplicationCle, cle: unknown): unknown {
   if (!cle || typeof cle !== "object" || Array.isArray(cle)) return cle;
   const c: Record<string, unknown> = { ...(cle as Record<string, unknown>) };
   for (const x of a.champs) {
     const v = c[x.nom];
-    if (x.sansEspaces && typeof v === "string") c[x.nom] = v.replaceAll(" ", "");
+    if (typeof v === "string") c[x.nom] = x.sansEspaces ? v.trim().replaceAll(" ", "") : v.trim();
   }
+  for (const x of a.champs) if (x.deduit) c[x.nom] = x.deduit(c);
   return c;
 }
 
@@ -468,7 +539,7 @@ export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
     const v = c[x.nom];
     if (typeof v !== "string") return false;
     if (x.sorte === "adresse") return !x.secret && adresseSure(v) !== null;
-    if (x.sorte === "identifiant") return !x.secret && IDENTIFIANT.test(v);
+    if (x.sorte === "identifiant") return !x.secret && (x.espaces ? IDENTIFIANT_ESPACES : IDENTIFIANT).test(v);
     if (!SURE.test(v)) return false;
     if (x.secret && v.length < 8) return false;
     return x.valeurs ? x.valeurs.includes(v) : (x.forme ?? FORME_COMMUNE).test(v);
@@ -479,8 +550,18 @@ export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
 export interface ApplicationsRpc {
   /** Les actions d'une application, prêtes pour le sas : nom, description, schéma, marques de lecture ou de destruction. */
   outils(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
-  /** La clé est-elle acceptée par l'application ? Rien d'autre ne revient : ni message, ni compte. */
-  verifier(d: { application: string; cle: Cle }): Promise<{ valide: boolean }>;
+  /**
+   * La clé est-elle acceptée par l'application ? Rien d'autre ne revient : ni message, ni compte. `adresse` : pour une
+   * application à page d'accord (WordPress, WooCommerce), l'adresse du site adoptée après une redirection à « www. » près
+   * (adresseJumelle), quand la clé y est acceptée ; l'instance la garde à la place de celle donnée.
+   */
+  verifier(d: { application: string; cle: Cle }): Promise<{ valide: boolean; adresse?: string }>;
+  /**
+   * La page d'accord de l'éditeur sur ce site (26.8, une application marquée `accord`) : son adresse, lue sur le site, ou null
+   * s'il ne l'offre pas. Seul l'hôte de l'adresse est joint ; une seule redirection est suivie, vers la même adresse à
+   * « www. » près (adresseJumelle), dans un second appel à ce seul hôte : `adresse` est alors l'adresse adoptée.
+   */
+  accord(d: { application: string; adresse: string }): Promise<{ point: string | null; adresse?: string }>;
   /** Faire une action avec la clé du titulaire. */
   executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** Les avis de licence des intégrations portées, tels que leurs licences les demandent. */

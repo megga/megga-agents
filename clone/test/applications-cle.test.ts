@@ -80,7 +80,7 @@ describe("brancher une application à clé (26.4)", () => {
   it("Stripe : la clé vérifiée chez Stripe, gardée chiffrée, jamais rendue ; seulement les lectures", async () => {
     const { jeton, titulaire } = await inscrire("cle-stripe@exemple.fr");
     const avant = ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-stripe");
-    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: ["secret_text"] });
+    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: [{ nom: "secret_text", secret: true }] });
     const r = await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE });
     expect(r.statut).toBe(201);
     expect(r.corps.outils).toBeGreaterThan(20);
@@ -250,7 +250,7 @@ describe("proposer de connecter", () => {
     expect(description).toContain("k-notion (Notion: pages, databases, comments)");
     expect(description).toContain("k-stripe (Stripe: ");
     const r = await outil(jeton, "proposer_connexion", { service: "notion" });
-    expect(r.cartes).toContainEqual({ genre: "connexion", service: "k-notion", nom: "Notion", logo: "/logos/notion.svg", parCle: true });
+    expect(r.cartes).toContainEqual({ genre: "connexion", service: "k-notion", nom: "Notion", logo: "/logos/notion.svg", parCle: true, champs: [{ nom: "accessToken", secret: true }] });
     // Une fois branchée, elle n'est plus proposée.
     await appel("/applications/cle", jeton, { application: "notion", cle: NOTION });
     expect(await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposeur(m)?.description ?? "")).not.toContain("k-notion");
@@ -451,7 +451,8 @@ const LOT: CasLot[] = [
     id: "deepl",
     cle: DEEPL,
     autre: { key: "0e55a100-0000-4000-8000-000000000009:fx", type: "free" },
-    malFormee: { key: "0e55a100-0000-4000-8000-000000000001:fx", type: "pro" },
+    // Le plan est déduit de la clé (26.8) : une clé mal formée seulement.
+    malFormee: { key: "0e55a100-0000-4000-8000-000000000001:xx", type: "free" },
     hote: "api-free.deepl.com",
     verification: "/v2/usage",
     offertes: 1,
@@ -532,12 +533,24 @@ describe("le lot du 07.12.2026 : Brevo, MailerLite, Klaviyo, Close, folk, Clocki
     expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
   });
 
-  it("DeepL : le plan choisit l'hôte ; une clé gratuite annoncée payante va chez api.deepl.com, qui la refuse", async () => {
+  it("DeepL : le plan lu dans la clé (26.8) choisit l'hôte ; un plan envoyé ne compte pas", async () => {
+    // Une clé gratuite annoncée payante : déduite gratuite, vérifiée chez api-free.deepl.com.
     const { jeton } = await inscrire("cle-lot-deepl-plan@exemple.fr");
     const r = await appel("/applications/cle", jeton, { application: "deepl", cle: { ...DEEPL, type: "paid" } });
-    expect(r).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    expect(r.statut).toBe(201);
+    expect((await journal()).some((x) => x.hote === "api-free.deepl.com" && x.chemin === "/v2/usage")).toBe(true);
+    expect((await journal()).some((x) => x.hote === "api.deepl.com")).toBe(false);
+    // Une clé payante, sans plan : vérifiée chez api.deepl.com.
+    await viderJournal();
+    const { jeton: j2, titulaire: t2 } = await inscrire("cle-lot-deepl-payant@exemple.fr");
+    expect((await appel("/applications/cle", j2, { application: "deepl", cle: { key: "0e55a100-0000-4000-8000-000000000002" } })).statut).toBe(201);
     expect((await journal()).some((x) => x.hote === "api.deepl.com" && x.chemin === "/v2/usage")).toBe(true);
     expect((await journal()).some((x) => x.hote === "api-free.deepl.com")).toBe(false);
+    const garde = await dans(t2, async (m) => {
+      const l = m.sql<{ connexion_c: string }>("SELECT connexion_c FROM serveurs WHERE id = 'k-deepl'")[0];
+      return JSON.parse(await m.d(l.connexion_c, "serveurs:connexion")) as { cle: Record<string, string> };
+    });
+    expect(garde.cle).toEqual({ key: "0e55a100-0000-4000-8000-000000000002", type: "paid" });
   });
 
   it("les formes de clé : le point et le deux-points où l'éditeur les met, jamais un guillemet, une barre oblique inverse, un espace", () => {
@@ -621,6 +634,9 @@ const PIEGES = [
   "boutique.exemple-client.ch",
   `https://${"a".repeat(300)}.ch`,
 ];
+
+/** Les mêmes, par la porte : l'instance ôte les blancs du début et de la fin de chaque champ (26.8), ce piège-là n'en est plus un. */
+const PIEGES_PORTE = PIEGES.filter((p) => p.trim() === p);
 
 type CasB = {
   id: string;
@@ -806,7 +822,7 @@ describe("l'adresse du service dans la clé (famille b)", () => {
   it("refuse les adresses piégées avant tout appel, à la porte et dans le Worker", async () => {
     const { jeton, titulaire } = await inscrire("cle-b-pieges@exemple.fr");
     await viderJournal();
-    for (const baseUrl of PIEGES) expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: { ...WOO, baseUrl } })).statut, baseUrl).toBe(400);
+    for (const baseUrl of PIEGES_PORTE) expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: { ...WOO, baseUrl } })).statut, baseUrl).toBe(400);
     for (const base_url of PIEGES.slice(0, 8)) expect((await appel("/applications/cle", jeton, { application: "odoo", cle: { ...ODOO, base_url } })).statut, base_url).toBe(400);
     expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
     // Le Worker refait le contrôle, même appelé en direct.
@@ -1442,9 +1458,9 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     expect(cleNormalisee(wp, { ...WP, password: groupes })).toEqual(WP);
     // Les espaces ASCII seulement : ni tabulation, ni espace insécable, ni retour à la ligne.
     for (const password of ["CleE\tssai Word Pres s123 4567", "CleE ssai Word Pres s123 4567", "CleE ssai Word Pres s123\n4567"]) expect(cleValide(wp, cleNormalisee(wp, { ...WP, password })), JSON.stringify(password)).toBe(false);
-    // Les autres champs restent tels quels : un identifiant avec une espace, une adresse avec une espace.
+    // Les autres champs restent tels quels : un identifiant avec une espace (accepté, ChampCle.espaces), une adresse avec une espace.
     expect(cleNormalisee(wp, { ...WP, username: "Ada Lovelace" })).toEqual({ ...WP, username: "Ada Lovelace" });
-    expect(cleValide(wp, cleNormalisee(wp, { ...WP, username: "Ada Lovelace" }))).toBe(false);
+    expect(cleValide(wp, cleNormalisee(wp, { ...WP, username: "Ada Lovelace" }))).toBe(true);
     expect(cleValide(wp, cleNormalisee(wp, { ...WP, website_url: "https://blog.exemple-client.ch /" }))).toBe(false);
     // Les autres applications non plus.
     expect(cleValide(applicationCle("brevo")!, cleNormalisee(applicationCle("brevo")!, { secret_text: "xkeysib cle essai" }))).toBe(false);
@@ -1460,10 +1476,10 @@ describe("W11 : WordPress, dans la famille « b »", () => {
       return JSON.parse(await m.d(l.connexion_c, "serveurs:connexion")) as { cle: Record<string, string> };
     });
     expect(garde.cle).toEqual(WP);
-    // Rien d'autre n'est corrigé par la porte : un identifiant avec une espace est refusé avant tout appel ; l'e-mail passe.
+    // Rien d'autre n'est corrigé par la porte : un identifiant avec « : » est refusé avant tout appel ; l'e-mail passe.
     const autre = await inscrire("cle-w11-wordpress-identifiant@exemple.fr");
     await viderJournal();
-    expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "Ada Lovelace" } })).statut).toBe(400);
+    expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "Ada:Lovelace" } })).statut).toBe(400);
     expect(await horsModeles()).toEqual([]);
     expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "redaction@exemple-client.ch" } })).statut).toBe(201);
     // Le relais et le Worker ne normalisent rien : une clé qui leur arrive avec des espaces est refusée.
@@ -1473,7 +1489,7 @@ describe("W11 : WordPress, dans la famille « b »", () => {
   it("refuse les adresses piégées avant tout appel, à la porte et dans le Worker", async () => {
     const { jeton, titulaire } = await inscrire("cle-w11-wordpress-pieges@exemple.fr");
     await viderJournal();
-    for (const website_url of PIEGES) expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: { ...WP, website_url } })).statut, website_url).toBe(400);
+    for (const website_url of PIEGES_PORTE) expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: { ...WP, website_url } })).statut, website_url).toBe(400);
     expect(await dans(titulaire, async (m) => [m.sql("SELECT id FROM serveurs").length, m.reglage("cles_refusees_le")])).toEqual([0, null]);
     for (const website_url of ["https://127.0.0.1", "https://blog.internal", "http://blog.exemple-client.ch"])
       expect(await message(workerB().executer({ application: "wordpress", action: "list_posts", cle: { ...WP, website_url }, arguments: {} })), website_url).toBe("clé invalide");
