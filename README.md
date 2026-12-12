@@ -8,6 +8,8 @@ La base chez Cloudflare (architecture cible et migration depuis Neon) : [docs/ba
 
 Clone Agent, le clone IA grand public qui fait à la place de chacun ce qu'il n'aime pas faire : [docs/clone-agent/](docs/clone-agent/README.md) (cadrage, à valider par Julien).
 
+Le bandeau commun aux sites de MEGGA, le pied de page à poser sur megga.ai et megga.io : [docs/bandeau-megga/](docs/bandeau-megga/README.md).
+
 ## Ce qu'il y a ici
 
 | Dossier | Contenu |
