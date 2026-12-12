@@ -25,6 +25,8 @@
 // (CONVERSIONS_MICROS) et le dépassement d'un budget calculé en code (DEPASSEMENTS).
 // W10 nomme dans une correspondance de lecture la coupe fermée de sa réponse, faite par le relais (« coupe », COUPES_REPONSE,
 // écrites dans commun/coupes.ts).
+// W12 ajoute les formes fermées d'une base et d'une table Airtable, et les cellules d'une ligne (« cellules », CELLULES) : un
+// objet dont les noms et les valeurs viennent de l'entrée du geste, pour une seule écriture écrite ici.
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
@@ -159,7 +161,25 @@ export const DEPOT_GITHUB = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
  */
 export { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ROLE_PANDADOC };
 /**
- * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9, W11) : le nom de la liste dans la correspondance, et la forme de la valeur
+ * Les identifiants reçus pour une ligne Airtable (W12, choix de Julien du 12.12.2026), écrits ici, jamais dans la table :
+ * - « bases_airtable » : une base, « app » suivi de 14 lettres ou chiffres ;
+ * - « tables_airtable » : une table, « tbl » suivi de 14 lettres ou chiffres, ou son nom : 1 à 100 lettres, chiffres,
+ *   espaces, « _ », « - », apostrophes ou parenthèses, une lettre ou un chiffre au début et une lettre, un chiffre ou « ) » à
+ *   la fin. Ni « . », ni « / », ni « ? », ni « # », ni « % » : le nom part dans le chemin de l'adresse de l'appel, et n'y
+ *   ajoute rien. Aucun invisible (INVISIBLES_AIRTABLE) ; un accent combinant reste permis.
+ * Chacun tapé exactement par le titulaire, comme toute forme fermée.
+ */
+export const BASE_AIRTABLE = /^app[A-Za-z0-9]{14}$/;
+/**
+ * Les invisibles refusés dans un nom de table ou de colonne et dans la valeur d'une cellule Airtable (W12, relecture du
+ * 12.12.2026) : tout signe ignorable par défaut (signes sans largeur, joints, U+034F, sélecteurs de variante, remplissages
+ * hangul U+115F, U+1160, U+3164, U+FFA0, que les expressions lisent comme des lettres), tout \p{Cf} et le blanc braille
+ * U+2800. Un accent combinant, visible, n'en est pas un.
+ */
+export const INVISIBLES_AIRTABLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/u;
+export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
+/**
+ * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9, W11, W12) : le nom de la liste dans la correspondance, et la forme de la valeur
  * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
  */
 export const FORMES_FERMEES = Object.freeze({
@@ -175,11 +195,55 @@ export const FORMES_FERMEES = Object.freeze({
   documents_pandadoc: DOCUMENT_PANDADOC,
   destinataires_pandadoc: DESTINATAIRE_PANDADOC,
   roles_pandadoc: ROLE_PANDADOC,
+  bases_airtable: BASE_AIRTABLE,
+  tables_airtable: TABLE_AIRTABLE,
 } as const);
 export type FormeFermee = keyof typeof FORMES_FERMEES;
 const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
 /** La forme fermée d'un chemin de l'outil, s'il en a une. */
 export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefined => NOMS_FORMES.find((f) => c[f]?.includes(chemin));
+
+/**
+ * Les cellules d'une ligne (W12, choix de Julien du 12.12.2026), écrites ici, jamais dans la table : pour une application, la
+ * seule écriture que ses correspondances peuvent appeler (`outil`), le chemin de l'objet de la ligne (`chemin`), et les seuls
+ * autres chemins qu'elles posent, chacun à sa forme fermée et toujours posé (`formes`). Une application d'ici est fermée :
+ * aucun autre outil, aucune lecture, ni constante (pas de conversion des valeurs par l'application, pas de colonne créée), ni
+ * texte libre, ni valeur lue.
+ *
+ * La correspondance nomme ses paires (« cellules ») : pour chacune, le champ du geste qui porte le nom d'une colonne et celui
+ * qui porte sa valeur, deux chaînes de l'entrée. Le pont en fait l'objet de la ligne : chaque nom de colonne à sa forme
+ * (`colonne`), une seule fois ; chaque valeur une chaîne non vide sans invisible (valeurCelluleValide) ; une paire vide (ni
+ * nom ni valeur) est laissée, une paire à moitié vide fait échouer l'étape, et une ligne sans cellule aussi. Les mêmes règles
+ * refusent l'entrée dès le lancement (src/titulaire/workflows.ts, cellulesValides). La valeur part telle quelle, en texte :
+ * le sas la juge comme tout argument d'un outil tiers (une donnée sensible refusée, un lien que le titulaire n'a pas donné
+ * marqué, l'action toujours proposée dans un workflow), et juge aussi les valeurs de la ligne mises bout à bout
+ * (src/titulaire/tiers.ts, cellulesJointes) : un numéro coupé entre deux cellules est refusé.
+ */
+export type CellulesDef = Readonly<{ outil: string; chemin: string; formes: Readonly<Record<string, FormeFermee>>; colonne: RegExp }>;
+/**
+ * Le nom d'une colonne Airtable : 1 à 100 lettres, chiffres ou espaces, et « _ ' ’ ( ) . , & % # ° / + - ? ! » et les
+ * symboles monétaires (\p{Sc} : « Montant (€) », « Payé ? »), une lettre ou un chiffre au début. Ni « : », ni « @ », ni
+ * guillemet, ni crochet, ni accolade, ni fin de ligne, ni émoji, ni aucun invisible (INVISIBLES_AIRTABLE) ; un accent
+ * combinant reste permis.
+ */
+export const COLONNE_AIRTABLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}\p{Sc} _'’().,&%#°/+?!-]*[\p{L}\p{M}\p{N}\p{Sc}).%#°?!])?$/u;
+export const CELLULES = Object.freeze({
+  airtable: Object.freeze({
+    outil: "AIRTABLE_CREATE_RECORD",
+    chemin: "fields",
+    formes: Object.freeze({ baseId: "bases_airtable" as const, tableIdOrName: "tables_airtable" as const }),
+    colonne: COLONNE_AIRTABLE,
+  }),
+}) satisfies Readonly<Record<string, CellulesDef>>;
+/** Les paires d'une correspondance, au plus : un nom de colonne et sa valeur chacune. */
+export const CELLULES_MAX = 8;
+/** Les cellules écrites pour cette application, ou rien. */
+export const cellulesDe = (application: string): CellulesDef | undefined =>
+  Object.hasOwn(CELLULES, application) ? (CELLULES as Readonly<Record<string, CellulesDef>>)[application] : undefined;
+/** Un nom de colonne reçu à la forme de son application, jamais un nom du prototype. */
+export const colonneValide = (d: CellulesDef, nom: unknown): nom is string => typeof nom === "string" && d.colonne.test(nom) && !INTERDITS.has(nom);
+/** La valeur d'une cellule : une chaîne non vide, sans aucun invisible (INVISIBLES_AIRTABLE). */
+export const valeurCelluleValide = (v: unknown): v is string => typeof v === "string" && v !== "" && !INVISIBLES_AIRTABLE.test(v);
 
 /**
  * Les filtres d'une réponse lue (relecture de W8, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : chacun pour
@@ -760,6 +824,14 @@ export interface Correspondance {
   documents_pandadoc?: string[];
   destinataires_pandadoc?: string[];
   roles_pandadoc?: string[];
+  /** Les chemins qui reçoivent une base et une table Airtable (W12) : tapées par le titulaire, posées telles quelles. */
+  bases_airtable?: string[];
+  tables_airtable?: string[];
+  /**
+   * Les cellules d'une ligne (W12, CELLULES) : champ du geste qui porte le nom d'une colonne → champ qui porte sa valeur. Pour
+   * une application de CELLULES seulement ; le chemin de l'objet est écrit dans le code.
+   */
+  cellules?: Record<string, string>;
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
   /**
@@ -945,7 +1017,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres", "coupe"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres", "coupe", "cellules"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
     if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
     /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
@@ -1062,8 +1134,39 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       const def = typeof c.coupe === "string" && Object.hasOwn(COUPES_REPONSE, c.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe] : undefined;
       if (x.genre !== "lire" || !def || def.application !== app || def.outil !== c.outil) refus(`${app} : coupe invalide`);
     }
-    // Un champ requis du geste part toujours : chaque application le reçoit.
-    for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
+    // Les cellules d'une ligne (W12, CELLULES) : pour une application de la liste seulement. Chaque paire, deux champs du geste
+    // en chaîne, chacun une seule fois, ni repris par « champs », ni texte libre, ni valeur lue ; CELLULES_MAX paires au plus.
+    const regle = cellulesDe(app);
+    const cellules = vide<string>();
+    if (c.cellules !== undefined) {
+      if (!regle || !objet(c.cellules) || !Object.keys(c.cellules).length || Object.keys(c.cellules).length > CELLULES_MAX) refus(`${app} : cellules invalides`);
+      const pris = new Set<string>();
+      for (const [colonne, valeur] of Object.entries(c.cellules as Record<string, unknown>)) {
+        if (valeur === colonne) refus(`${app} : cellule « ${colonne} » invalide`);
+        for (const k of [colonne, valeur])
+          if (typeof k !== "string" || !Object.hasOwn(properties, k) || properties[k].type !== "string" || Object.hasOwn(vers, k) || TEXTE_LIBRE.includes(k) || lusGeste.includes(k) || pris.has(k))
+            refus(`${app} : cellule « ${String(k)} » invalide`);
+        pris.add(colonne);
+        pris.add(valeur as string);
+        cellules[colonne] = valeur as string;
+      }
+      poser(regle!.chemin, "cellules");
+    }
+    // Une application de CELLULES est fermée : une écriture, son seul outil, ses cellules, et ses seuls chemins, chacun à sa
+    // forme fermée ; rien d'autre (ni constante, ni texte libre, ni entier, ni préfixe, ni identité).
+    if (regle) {
+      const chemins = Object.values(vers);
+      const attendus = Object.keys(regle.formes);
+      if (
+        x.genre !== "engager" || c.outil !== regle.outil || !Object.keys(cellules).length ||
+        chemins.length !== attendus.length || !attendus.every((ch) => chemins.includes(ch) && formeDe(c as unknown as Correspondance, ch) === regle.formes[ch]) ||
+        libresOutil.length || Object.keys(constantes).length || entiers !== undefined || Object.keys(prefixes).length || Object.keys(identite).length
+      )
+        refus(`${app} : écriture hors des cellules`);
+    }
+    const champsCellules = [...Object.keys(cellules), ...Object.values(cellules)];
+    // Un champ requis du geste part toujours : chaque application le reçoit, par « champs » ou par ses cellules.
+    for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k) && !champsCellules.includes(k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
     // Une action exclue de l'offre d'une application à clé (ApplicationCle.actionsExclues) : le Worker ne la fait jamais.
     if ((applicationCle(app)?.actionsExclues ?? []).includes(c.outil as string)) refus(`${app} : outil « ${c.outil} » exclu de l'offre`);
     // Les écritures contrôlées (W11, commun/ecritures.ts) : une application de la table est fermée. Une écriture n'y appelle
@@ -1105,6 +1208,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(Object.keys(identite).length ? { identite } : {}),
       ...(filtres.length ? { filtres } : {}),
       ...(c.coupe !== undefined ? { coupe: c.coupe as CoupeReponse } : {}),
+      ...(Object.keys(cellules).length ? { cellules } : {}),
     };
   }
   return {

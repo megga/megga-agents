@@ -296,10 +296,10 @@ describe("la table de W7 : relue au chargement", () => {
       for (const v of mauvaises) expect(forme.test(v), v).toBe(false);
     }
     // W8 ajoute l'audience Mailchimp (test/workflows-w8.test.ts), W9 le compte et le dépôt GitHub, W11 les trois formes de
-    // PandaDoc, en dernier (test/workflows-w11.test.ts).
+    // PandaDoc (test/workflows-w11.test.ts), W12 la base et la table Airtable, en dernier (test/workflows-w12.test.ts).
     expect(Object.keys(FORMES_FERMEES)).toEqual([
       "uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console", "audiences_mailchimp", "proprietaires_github", "depots_github",
-      "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc",
+      "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc", "bases_airtable", "tables_airtable",
     ]);
     expect(FORMES_FERMEES.uuids).toBe(UUID);
     expect(FORMES_FERMEES.litiges).toBe(LITIGE);

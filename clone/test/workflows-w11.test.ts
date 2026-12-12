@@ -141,8 +141,10 @@ describe("la table de W11 : relue au chargement", () => {
     expect(JSON.stringify(g.get("signature_contrats__envoyer"))).not.toContain("sender_email");
   });
 
-  it("les trois formes de PandaDoc, en dernier : un identifiant de 16 à 32 lettres ou chiffres, une adresse, un rôle", () => {
-    expect(Object.keys(FORMES_FERMEES).slice(-3)).toEqual(["documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc"]);
+  it("les trois formes de PandaDoc, ensemble : un identifiant de 16 à 32 lettres ou chiffres, une adresse, un rôle", () => {
+    // Celles de W12 viennent après (test/workflows-w12.test.ts).
+    const formes = Object.keys(FORMES_FERMEES);
+    expect(formes.slice(formes.indexOf("documents_pandadoc"), formes.indexOf("documents_pandadoc") + 3)).toEqual(["documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc"]);
     expect(FORMES_FERMEES.documents_pandadoc).toBe(DOCUMENT_PANDADOC);
     const cas: [RegExp, string[], string[]][] = [
       [DOCUMENT_PANDADOC, [DOC, MODELE, "a".repeat(16), "A1".repeat(16)], ["", "a".repeat(15), "a".repeat(33), "DocModele-Contrat0001", "DocModele Contrat0001", "https://app.pandadoc.com/a/#/documents/DocModeleContrat000001", "DocModeleContrat00000é"]],
@@ -1300,7 +1302,9 @@ describe("un texte de l'entrée vers un texte contrôlé : contrôlé au lanceme
 
 describe("les workflows de W11 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes, dans l'ordre demandé, à ses seuls outils ; tous réservés au titulaire", () => {
-    expect((PARTAGES as Json[]).slice(-4).map((x) => x.nom)).toEqual(W11);
+    // Les quatre de W11 se suivent, dans cet ordre ; celui de W12 vient après.
+    const noms = (PARTAGES as Json[]).map((x) => x.nom as string);
+    expect(noms.slice(noms.indexOf(W11[0]), noms.indexOf(W11[0]) + 4)).toEqual(W11);
     for (const n of ["preparer-signature", "envoyer-a-signer", "relancer-signature"]) expect(partage(n).specialistes, n).toEqual(SIGNATURE);
     expect(partage("rediger-article").specialistes).toEqual(ARTICLE);
     expect(partage("rediger-article").specialistes).not.toContain("sales-offer-lead-gen-strategist");
