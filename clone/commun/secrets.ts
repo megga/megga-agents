@@ -167,15 +167,53 @@ const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
  * lectures du texte (lectures, relevé du 11.12.2026), lue de même : elles aussi ne font qu'ajouter.
  */
 export function contientSecret(brut: string): boolean {
+  return chercher(brut);
+}
+
+/** contientSecret, dans une recherche qui en fait plusieurs : `deja`, les textes qu'elle a déjà lus sans secret (DejaLus). */
+function chercher(brut: string, deja?: DejaLus): boolean {
   const t = brut.normalize("NFC");
-  if (lu(t)) return true;
-  for (const v of lectures(t)) if (lu(v.normalize("NFC"))) return true;
+  if (lu(t, deja)) return true;
+  for (const v of lectures(t)) if (lu(v.normalize("NFC"), deja)) return true;
   return false;
 }
 
-/** Un texte lu tel quel, puis sans ses marques d'emphase, ses puces gardées (W10). */
-function lu(nfc: string): boolean {
-  return secretDans(nfc) || secretDans(nfc.replace(PUCE, "$1-").replace(EMPHASE, ""));
+/**
+ * Un texte lu tel quel, puis sans ses marques d'emphase, ses puces gardées (W10) : la seconde lecture seulement si elle change
+ * le texte. Un texte que la même recherche a déjà lu n'est pas relu (DejaLus).
+ */
+function lu(nfc: string, deja?: DejaLus): boolean {
+  if (deja?.vu(nfc)) return false;
+  if (secretDans(nfc)) return true;
+  const sansEmphase = nfc.replace(PUCE, "$1-").replace(EMPHASE, "");
+  return sansEmphase !== nfc && secretDans(sansEmphase);
+}
+
+/**
+ * Les textes déjà lus pendant une même recherche (un appel de secretDansReponse ou de contientSecretLu), jamais d'une recherche
+ * à l'autre (mesure de performance du 12.12.2026). Un texte lu avec un secret arrête la recherche : un texte déjà vu a donc été
+ * lu sans secret, et le relire rendrait la même réponse. Seuls les textes d'au moins DEJA_MIN signes sont retenus (un texte
+ * court se relit vite), au plus DEJA_MAX signes en tout : au-delà, les plus anciens sont oubliés. Un texte oublié ou jamais
+ * retenu est relu, comme avant.
+ */
+const DEJA_MIN = 1000;
+const DEJA_MAX = 4_000_000;
+class DejaLus {
+  private readonly lus = new Set<string>();
+  private signes = 0;
+  /** `t` a-t-il déjà été lu ? Sinon, il est retenu s'il est assez long, à la place des plus anciens s'il le faut. */
+  vu(t: string): boolean {
+    if (this.lus.has(t)) return true;
+    if (t.length < DEJA_MIN || t.length > DEJA_MAX) return false;
+    for (const ancien of this.lus) {
+      if (this.signes + t.length <= DEJA_MAX) break;
+      this.lus.delete(ancien);
+      this.signes -= ancien.length;
+    }
+    this.lus.add(t);
+    this.signes += t.length;
+    return false;
+  }
 }
 
 function secretDans(nfc: string): boolean {
@@ -340,11 +378,25 @@ function clesLues(t: string): string {
     });
 }
 
-/** Les rendus d'un texte, chacun lu à part (lectures 1 à 6). */
-const RENDUS: readonly ((t: string) => string)[] = [sansInvisibles, decoder, rendreHtml, cellules, valeursRejointes, clesLues];
+/**
+ * Les rendus d'un texte, chacun lu à part (lectures 1 à 6), chacun avec sa garde : un signe sans lequel il rend le texte tel
+ * quel, cherché d'abord (mesure de performance du 12.12.2026). NFKC et INVISIBLES ne changent aucun signe ASCII ; chaque
+ * échappement commence par « & », « \ » ou « % » ; une balise par « < », une entité par « & » (BALISE_OU_ENTITE) ; une ligne
+ * de tableau a « | » ; un élément de liste suit un retour à la ligne ; chaque nom de LIBELLES_CLES contient « pass », « pwd »,
+ * « mdp », « contrase », « pin » ou « otp ».
+ */
+const RENDUS: readonly (readonly [RegExp, (t: string) => string])[] = [
+  [/[^\x00-\x7F]/, sansInvisibles],
+  [/[&\\%]/, decoder],
+  [/[<&]/, rendreHtml],
+  [/\|/, cellules],
+  [/\n/, valeursRejointes],
+  [/pass|pwd|mdp|contrase|pin|otp/i, clesLues],
+];
 /**
  * Les rendus enchaînés, chacun sur le précédent : un texte qui mêle plusieurs écritures est lu aussi d'une traite. Mesuré le
- * 12.12.2026 sur le corpus du relevé : rien de plus refusé à tort.
+ * 12.12.2026 sur le corpus du relevé : rien de plus refusé à tort. Quand aucun rendu ne change le texte, leur enchaînement non
+ * plus : il n'est pas fait.
  */
 const enchaines = (t: string) => clesLues(valeursRejointes(cellules(sansInvisibles(rendreHtml(decoder(t))))));
 /** Les lignes d'un texte de plusieurs lignes ; aucune pour un texte d'une ligne, déjà lu comme une fin de texte. */
@@ -380,12 +432,13 @@ const porteUnMot = (l: string) => MOT_SEUL.test(l.replace(/[’‘`]/g, "'")) ||
  */
 function* lectures(t: string): Generator<string> {
   const lus = new Set([t]);
-  for (const rendre of RENDUS) {
+  for (const [garde, rendre] of RENDUS) {
+    if (!garde.test(t)) continue;
     const v = rendre(t);
     if (!lus.has(v)) yield v;
     lus.add(v);
   }
-  const e = enchaines(t);
+  const e = lus.size > 1 ? enchaines(t) : t;
   if (!lus.has(e)) yield e;
   const lignes = new Set([...parLignes(t), ...(e === t ? [] : parLignes(e))]);
   for (const l of lignes) if (ligneDeFiche(l) && porteUnMot(l)) yield l + LIGNE_SUIVANTE;
@@ -399,7 +452,7 @@ function* lectures(t: string): Generator<string> {
  * change pas (contientSecret).
  */
 export function contientSecretEnLigne(brut: string): boolean {
-  return contientSecret(brut + LIGNE_SUIVANTE);
+  return chercher(brut + LIGNE_SUIVANTE);
 }
 
 /**
@@ -417,15 +470,33 @@ const LIBELLE_FORT =
  * part, par la borne.
  */
 export function contientSecretLu(v: unknown): boolean {
+  return secretLu(v, new DejaLus());
+}
+
+/** contientSecretLu, dans une recherche qui en fait plusieurs (DejaLus). */
+function secretLu(v: unknown, deja: DejaLus): boolean {
   const { textes, libelles } = lectureReponse(v);
   const lus = new Set(textes);
   for (const [libelle, valeur] of libelles) if (LIBELLE_FORT.test(libelle)) lus.add(`${libelle}\n${valeur}`);
   for (const t of lus) {
-    if (contientSecretEnLigne(t)) return true;
+    if (chercher(t + LIGNE_SUIVANTE, deja)) return true;
     const simple = t.normalize("NFKC");
-    if (simple !== t && contientSecretEnLigne(simple)) return true;
+    if (simple !== t && chercher(simple + LIGNE_SUIVANTE, deja)) return true;
   }
   return false;
+}
+
+/**
+ * Une réponse lue par le relais (relais/src/borne.ts) contient-elle un secret ? Son texte entier, tel quel, puis ramené à ses
+ * formes simples (NFKC) s'il en change ; puis chacune des valeurs JSON qu'elle donne à lire (contientSecretLu). Une seule
+ * recherche : un texte déjà lu par l'une de ces lectures n'est pas relu par une autre (DejaLus).
+ */
+export function secretDansReponse(texte: string, valeurs: readonly unknown[]): boolean {
+  const deja = new DejaLus();
+  if (chercher(texte, deja)) return true;
+  const simple = texte.normalize("NFKC");
+  if (simple !== texte && chercher(simple, deja)) return true;
+  return valeurs.some((v) => v !== undefined && secretLu(v, deja));
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */

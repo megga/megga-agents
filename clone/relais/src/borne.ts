@@ -6,7 +6,7 @@
 // se dit par un drapeau à part (`tronque`), jamais dans le texte, que les données pourraient contrefaire.
 
 import type { ReponseTiers } from "../../commun/tiers";
-import { contientSecret, contientSecretLu } from "../../commun/secrets";
+import { secretDansReponse } from "../../commun/secrets";
 
 export const TEXTE_MAX = 20_000;
 /** Le recul au plus, pour couper sur une virgule, une espace ou un retour à la ligne plutôt qu'au milieu d'une valeur. */
@@ -45,9 +45,7 @@ export function valeurJson(t: string): unknown {
  * (valeurJson). Une valeur trop profonde fait échouer l'appel, « incertain » (commun/coupes.ts, PROFONDEUR_REPONSE).
  */
 export function reponseBornee(texte: string, erreur: boolean, lues?: readonly unknown[], max = TEXTE_MAX): ReponseTiers {
-  const valeurs = lues ?? [valeurJson(texte)];
-  if (contientSecret(texte) || contientSecret(texte.normalize("NFKC")) || valeurs.some((v) => v !== undefined && contientSecretLu(v)))
-    return { texte: "", erreur, secret: true };
+  if (secretDansReponse(texte, lues ?? [valeurJson(texte)])) return { texte: "", erreur, secret: true };
   const c = couper(texte, max);
   return { texte: c.texte, erreur, ...(c.tronque ? { tronque: true } : {}) };
 }
