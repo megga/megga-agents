@@ -19,16 +19,17 @@ import { poster } from "./gestes";
 /** La tuile d'une application : son logo officiel, ou son initiale quand il n'y en a pas (jamais une icône à la place). */
 export function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: boolean }) {
   const [casse, setCasse] = useState(false);
+  const logo = !!carte.logo && !casse;
+  // Toujours claire, pour les logos : la grande, sur le blanc de la fenêtre, d'un gris à peine marqué. Une initiale, aux couleurs
+  // du thème (la toile, .cx-tuile.ini).
+  const fond = !logo ? "bg-c-champ" : grande ? "bg-[color-mix(in_srgb,var(--c-texte)_5%,white)]" : "bg-white";
   return (
-    // Toujours claire, pour les logos : la grande, sur le blanc de la fenêtre, d'un gris à peine marqué.
-    <span
-      className={`grid flex-none place-items-center overflow-hidden ${grande ? "size-16 rounded-2xl bg-[color-mix(in_srgb,var(--c-texte)_5%,white)]" : "size-10 rounded-[10px] bg-white"}`}
-    >
-      {carte.logo && !casse ? (
+    <span className={`grid flex-none place-items-center overflow-hidden ${grande ? "size-16 rounded-2xl" : "size-10 rounded-[10px]"} ${fond}`}>
+      {logo ? (
         // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
         <img src={carte.logo} alt="" referrerPolicy="no-referrer" className={grande ? "size-9" : "size-7"} onError={() => setCasse(true)} />
       ) : (
-        <span aria-hidden="true" className={`font-semibold text-[#121416] ${grande ? "text-[26px]" : "text-[17px]"}`}>
+        <span aria-hidden="true" className={`font-semibold text-c-texte ${grande ? "text-[26px]" : "text-[17px]"}`}>
           {carte.nom.slice(0, 1).toUpperCase()}
         </span>
       )}
@@ -61,13 +62,16 @@ export function CarteApp({
   const [souci, setSouci] = useState<string | null>(null);
   // Le retour ne vaut que jusqu'au prochain essai.
   const [retourVu, setRetourVu] = useState(retour);
-  // Une application à clé (sous-lot 26.8) : sa propre fenêtre, qui se rouvre au retour d'une page d'accord avec son avis.
+  // Une application à clé (sous-lot 26.8) : sa propre fenêtre, qui se rouvre au retour d'une page d'accord avec son avis, ou à
+  // l'étape de l'adresse. Rouverte ainsi, elle ne reste pas sur une application déjà connectée (en pause comprise).
   const [avisCle, setAvisCle] = useState<AvisCle | null>(null);
+  const [deRetour, setDeRetour] = useState(false);
   useEffect(() => {
     const a = carte.parCle ? avisRetour(carte.service, retour) : null;
     if (!a) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois monté : au rendu du serveur, aucun stockage
     setAvisCle(a.avis);
+    setDeRetour(true);
     setOuvert(true);
   }, [carte.parCle, carte.service, retour]);
   const connectee = etat === "actif";
@@ -125,6 +129,7 @@ export function CarteApp({
               setSouci(null);
               setRetourVu(null);
               setAvisCle(null);
+              setDeRetour(false);
               setOuvert(true);
             }}
           >
@@ -134,11 +139,14 @@ export function CarteApp({
       </div>
       {carte.parCle && (
         <FenetreCle
-          ouvert={ouvert}
+          ouvert={ouvert && !(deRetour && (connectee || aRevoir))}
           fermer={() => setOuvert(false)}
           service={carte.service}
           nom={carte.nom}
           tuile={<Tuile carte={carte} grande />}
+          champs={carte.champs}
+          accord={!!carte.accord}
+          adresse={carte.adresse}
           depart={depart}
           depuis="conversation"
           avisInitial={avisCle}

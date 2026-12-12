@@ -4,7 +4,7 @@
 // donne que l'adresse de son site, l'éditeur rend la clé, branchée par le même chemin qu'une clé collée. Les sites des
 // titulaires d'essai sont le faux fournisseur (test/faux-modeles.js, LOT_B).
 
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
@@ -68,7 +68,7 @@ describe("la fenêtre de clé (26.8)", () => {
       accord: true,
       champs: [
         { nom: "website_url", secret: false, sorte: "adresse" },
-        { nom: "username", secret: false, sorte: "identifiant" },
+        { nom: "username", secret: false, sorte: "identifiant", espaces: true },
         { nom: "password", secret: true, sansEspaces: true },
       ],
     });
@@ -192,17 +192,13 @@ describe("le retour de la page d'accord (26.8)", () => {
     });
   });
 
-  it("WooCommerce : la clé et le secret rendus, vérifiés sur la boutique de l'état, gardés chiffrés", async () => {
-    const { jeton, titulaire } = await inscrire("retour-woo@exemple.fr");
-    const etat = await accord(jeton, "woocommerce", "boutique.exemple-client.ch");
-    await viderJournal();
-    const r = await appel("/applications/accord/retour", jeton, { etat, consumer_key: WOO_A.ck, consumer_secret: WOO_A.cs });
-    expect(r.statut).toBe(201);
-    expect((await sites()).map((x) => `${x.methode} ${x.hote}${x.chemin}`)).toEqual(["GET boutique.exemple-client.ch/wp-json/wc/v3/products"]);
-    expect(await cleGardee(titulaire, "k-woocommerce")).toEqual({ baseUrl: "https://boutique.exemple-client.ch", consumerKey: WOO_A.ck, consumerSecret: WOO_A.cs });
-    const tout = await brut(titulaire);
-    expect(tout).not.toContain(WOO_A.ck);
-    expect(tout).not.toContain(WOO_A.cs);
+  it("WordPress : le mot de passe en six groupes de quatre, avec ses espaces, passe par le retour", async () => {
+    const { jeton, titulaire } = await inscrire("retour-wp-groupes@exemple.fr");
+    const etat = await accord(jeton, "wordpress", "blog.exemple-client.ch");
+    const groupes = WP_MDP.match(/.{4}/g)!.join(" ");
+    expect(groupes).toBe("CleE ssai Word Pres s123 4567");
+    expect((await appel("/applications/accord/retour", jeton, { etat, site_url: "https://blog.exemple-client.ch", user_login: "redaction", password: groupes })).statut).toBe(201);
+    expect((await cleGardee(titulaire, "k-wordpress")).password).toBe(WP_MDP);
   });
 
   it("WordPress : un site_url d'une autre origine est refusé, rien ne part, et l'état est consommé", async () => {
@@ -267,13 +263,235 @@ describe("le retour de la page d'accord (26.8)", () => {
     await viderJournal();
     expect(await appel("/applications/accord/retour", jeton, { etat, consumer_key: "ck_court", consumer_secret: WOO_A.cs })).toMatchObject({ statut: 400, corps: { erreur: "clé invalide" } });
     expect(await sites()).toEqual([]);
-    // Au plafond des clés refusées : ni la page d'accord ni le retour ne font plus rien partir.
+    // Au plafond des clés refusées : ni la page d'accord ni la confirmation ne font plus rien partir.
     etat = await accord(jeton, "woocommerce", "boutique.exemple-client.ch");
+    expect((await appel("/applications/accord/retour", jeton, { etat, consumer_key: WOO_A.ck, consumer_secret: WOO_A.cs })).statut).toBe(201);
     await dans(titulaire, async (m) => m.poser("cles_refusees_le", JSON.stringify(Array(10).fill(Date.now() - 1000))));
     await viderJournal();
-    expect(await appel("/applications/accord/retour", jeton, { etat, consumer_key: WOO_A.ck, consumer_secret: WOO_A.cs })).toMatchObject({ statut: 429, corps: { erreur: "trop d'essais : réessayez demain" } });
+    expect(await appel("/applications/accord/retour", jeton, { etat, confirme: true })).toMatchObject({ statut: 429, corps: { erreur: "trop d'essais : réessayez demain" } });
     expect(await appel("/applications/accord", jeton, { application: "woocommerce", adresse: "boutique.exemple-client.ch" })).toMatchObject({ statut: 429 });
     expect(await sites()).toEqual([]);
     expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+  });
+});
+
+describe("WooCommerce en deux temps (26.8)", () => {
+  const accord = async (jeton: string) => ((await appel("/applications/accord", jeton, { application: "woocommerce", adresse: "boutique.exemple-client.ch" })).corps as { etat: string }).etat;
+  const rappel = (jeton: string, etat: string, k = WOO_A) => appel("/applications/accord/retour", jeton, { etat, consumer_key: k.ck, consumer_secret: k.cs });
+  const confirmer = (jeton: string, etat: string) => appel("/applications/accord/retour", jeton, { etat, confirme: true });
+  const essai = (titulaire: string) => dans(titulaire, async (m) => m.reglage("accord_attente:woocommerce"));
+
+  it("le rappel garde la clé chiffrée, sans rien vérifier ni consommer l'état ; la confirmation du titulaire la vérifie et la branche", async () => {
+    const { jeton, titulaire } = await inscrire("woo-deux-temps@exemple.fr");
+    const etat = await accord(jeton);
+    await viderJournal();
+    expect(await rappel(jeton, etat)).toEqual({ statut: 201, corps: { attente: true } });
+    // Rien n'est parti chez la boutique ; rien n'est branché ; la clé attend, chiffrée, avec l'état encore là.
+    expect(await sites()).toEqual([]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    const garde = JSON.parse((await essai(titulaire))!);
+    expect(garde).toMatchObject({ etat, application: "woocommerce", adresse: "https://boutique.exemple-client.ch" });
+    expect(typeof garde.cle_c).toBe("string");
+    let tout = await brut(titulaire);
+    expect(tout).not.toContain(WOO_A.ck);
+    expect(tout).not.toContain(WOO_A.cs);
+    // Son échéance est planifiée.
+    expect(await dans(titulaire, async (m) => m.sql<{ quand: number }>("SELECT quand FROM echeances WHERE genre = 'accord'").map((x) => x.quand))).toEqual([garde.expire]);
+    // Un second rappel ne remplace pas la clé reçue.
+    expect(await rappel(jeton, etat, { ck: `ck_${"c3".repeat(20)}`, cs: `cs_${"d4".repeat(20)}` })).toMatchObject({ statut: 400, corps: { erreur: "clé déjà reçue" } });
+    // La confirmation : l'état consommé, la clé vérifiée sur la boutique de l'état, branchée, gardée chiffrée.
+    const r = await confirmer(jeton, etat);
+    expect(r.statut).toBe(201);
+    expect(r.corps.outils).toBeGreaterThan(0);
+    expect((await sites()).map((x) => `${x.methode} ${x.hote}${x.chemin}`)).toEqual(["GET boutique.exemple-client.ch/wp-json/wc/v3/products"]);
+    expect(await cleGardee(titulaire, "k-woocommerce")).toEqual({ baseUrl: "https://boutique.exemple-client.ch", consumerKey: WOO_A.ck, consumerSecret: WOO_A.cs });
+    expect(await essai(titulaire)).toBeNull();
+    tout = await brut(titulaire);
+    expect(tout).not.toContain(WOO_A.ck);
+    expect(tout).not.toContain(WOO_A.cs);
+    expect(await confirmer(jeton, etat)).toMatchObject({ statut: 400, corps: { erreur: "état inconnu" } });
+  });
+
+  it("un autre titulaire ne confirme rien ; sans confirmation, la clé en attente est effacée à l'échéance", async () => {
+    const { jeton, titulaire } = await inscrire("woo-echeance@exemple.fr");
+    const autre = await inscrire("woo-echeance-autre@exemple.fr");
+    const etat = await accord(jeton);
+    expect((await rappel(jeton, etat)).statut).toBe(201);
+    await viderJournal();
+    // L'état n'est connu que de l'instance qui l'a tiré.
+    expect(await confirmer(autre.jeton, etat)).toMatchObject({ statut: 400, corps: { erreur: "état inconnu" } });
+    expect(await dans(autre.titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    expect(JSON.parse((await essai(titulaire))!).cle_c).toBeTruthy();
+    // L'échéance passée : l'alarme efface l'essai et sa clé.
+    await dans(titulaire, async (m) => {
+      m.poser("accord_attente:woocommerce", JSON.stringify({ ...JSON.parse(m.reglage("accord_attente:woocommerce")!), expire: Date.now() - 1 }));
+      m.sql("UPDATE echeances SET quand = ? WHERE genre = 'accord'", Date.now() - 1);
+      await m.ctx.storage.setAlarm(Date.now() - 1);
+    });
+    expect(await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"))).toBe(true);
+    expect(await essai(titulaire)).toBeNull();
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM echeances WHERE genre = 'accord'").length)).toBe(0);
+    expect(await confirmer(jeton, etat)).toMatchObject({ statut: 400, corps: { erreur: "état inconnu" } });
+    expect(await sites()).toEqual([]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+  });
+
+  it("le refus efface la clé en attente ; une confirmation sans clé reçue ne branche rien", async () => {
+    const { jeton, titulaire } = await inscrire("woo-refus@exemple.fr");
+    let etat = await accord(jeton);
+    expect((await rappel(jeton, etat)).statut).toBe(201);
+    await viderJournal();
+    expect(await appel("/applications/accord/retour", jeton, { etat, refus: true })).toEqual({ statut: 200, corps: { refus: true } });
+    expect(await essai(titulaire)).toBeNull();
+    expect(await confirmer(jeton, etat)).toMatchObject({ statut: 400, corps: { erreur: "état inconnu" } });
+    // Sans rappel : la confirmation consomme l'état et ne branche rien.
+    etat = await accord(jeton);
+    await viderJournal();
+    expect(await confirmer(jeton, etat)).toMatchObject({ statut: 400, corps: { erreur: "clé invalide" } });
+    expect(await essai(titulaire)).toBeNull();
+    // Un rappel mal formé n'est pas gardé et ne consomme pas l'état.
+    etat = await accord(jeton);
+    await viderJournal();
+    expect(await rappel(jeton, etat, { ck: "ck_court", cs: WOO_A.cs })).toMatchObject({ statut: 400, corps: { erreur: "clé invalide" } });
+    expect(JSON.parse((await essai(titulaire))!).cle_c).toBeUndefined();
+    expect((await rappel(jeton, etat)).statut).toBe(201);
+    expect(await sites()).toEqual([]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+  });
+});
+
+describe("l'adresse à « www. » près (26.8)", () => {
+  const WP = { username: "redaction", password: WP_MDP };
+
+  it("WordPress : la page d'accord lue sur l'adresse canonique, gardée avec l'état ; le retour branche cette adresse", async () => {
+    const { jeton, titulaire } = await inscrire("www-wp-accord@exemple.fr");
+    await regler({ canonique: [{ de: "blog.exemple-client.ch", vers: "www.blog.exemple-client.ch" }] });
+    const r = await appel("/applications/accord", jeton, { application: "wordpress", adresse: "blog.exemple-client.ch" });
+    expect(r.statut).toBe(201);
+    const { url, etat } = r.corps as { url: string; etat: string };
+    const u = new URL(url);
+    expect(`${u.origin}${u.pathname}`).toBe("https://www.blog.exemple-client.ch/wp-admin/authorize-application.php");
+    expect((await sites()).map((x) => `${x.hote}${x.chemin}${x.q}`)).toEqual(["blog.exemple-client.ch/wp-json/?_fields=authentication", "www.blog.exemple-client.ch/wp-json/?_fields=authentication"]);
+    expect(JSON.parse((await dans(titulaire, async (m) => m.reglage("accord_attente:wordpress")))!).adresse).toBe("https://www.blog.exemple-client.ch");
+    await viderJournal();
+    expect((await appel("/applications/accord/retour", jeton, { etat, site_url: "https://www.blog.exemple-client.ch", user_login: "redaction", password: WP_MDP })).statut).toBe(201);
+    expect((await sites()).map((x) => `${x.hote}${x.chemin}`)).toEqual(["www.blog.exemple-client.ch/wp-json/wp/v2/users/me"]);
+    expect((await cleGardee(titulaire, "k-wordpress")).website_url).toBe("https://www.blog.exemple-client.ch");
+  });
+
+  it("WooCommerce : de « www. » vers l'adresse nue, pour la page d'accord comme pour la clé collée", async () => {
+    const { jeton, titulaire } = await inscrire("www-woo@exemple.fr");
+    await regler({ canonique: [{ de: "www.boutique.exemple-client.ch", vers: "boutique.exemple-client.ch" }] });
+    const r = await appel("/applications/accord", jeton, { application: "woocommerce", adresse: "www.boutique.exemple-client.ch" });
+    expect(r.statut).toBe(201);
+    expect(new URL(r.corps.url).host).toBe("boutique.exemple-client.ch");
+    expect(JSON.parse((await dans(titulaire, async (m) => m.reglage("accord_attente:woocommerce")))!).adresse).toBe("https://boutique.exemple-client.ch");
+    await viderJournal();
+    expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: { baseUrl: "https://www.boutique.exemple-client.ch", consumerKey: WOO_A.ck, consumerSecret: WOO_A.cs } })).statut).toBe(201);
+    expect((await sites()).map((x) => `${x.hote}${x.chemin}`)).toEqual(["www.boutique.exemple-client.ch/wp-json/wc/v3/products", "boutique.exemple-client.ch/wp-json/wc/v3/products"]);
+    expect((await cleGardee(titulaire, "k-woocommerce")).baseUrl).toBe("https://boutique.exemple-client.ch");
+  });
+
+  it("WordPress, la clé collée : vérifiée sur l'adresse adoptée, gardée avec elle", async () => {
+    const { jeton, titulaire } = await inscrire("www-wp-cle@exemple.fr");
+    await regler({ canonique: [{ de: "blog.exemple-client.ch", vers: "www.blog.exemple-client.ch" }] });
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: { website_url: "https://blog.exemple-client.ch", ...WP } })).statut).toBe(201);
+    expect((await sites()).map((x) => `${x.hote}${x.chemin}`)).toEqual(["blog.exemple-client.ch/wp-json/wp/v2/users/me", "www.blog.exemple-client.ch/wp-json/wp/v2/users/me"]);
+    expect((await cleGardee(titulaire, "k-wordpress")).website_url).toBe("https://www.blog.exemple-client.ch");
+  });
+
+  it("aucune autre redirection n'est suivie : un autre chemin, http, un autre hôte, une seconde redirection", async () => {
+    const { jeton, titulaire } = await inscrire("www-refus@exemple.fr");
+    const cle = () => appel("/applications/cle", jeton, { application: "wordpress", cle: { website_url: "https://blog.exemple-client.ch", ...WP } });
+    for (const vers of [
+      "https://www.blog.exemple-client.ch/autre",
+      "http://www.blog.exemple-client.ch/wp-json/wp/v2/users/me?_fields=id",
+      "https://autre.exemple-client.ch/wp-json/wp/v2/users/me?_fields=id",
+      "https://www.blog.exemple-client.ch:8443/wp-json/wp/v2/users/me?_fields=id",
+      "/wp-json/wp/v2/users/me?_fields=id",
+    ]) {
+      await regler({ redirection: { de: "blog.exemple-client.ch", vers } });
+      await viderJournal();
+      expect(await cle(), vers).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+      expect((await sites()).map((x) => x.hote), vers).toEqual(["blog.exemple-client.ch"]);
+    }
+    await regler({ redirection: { de: "blog.exemple-client.ch", vers: "https://www.blog.exemple-client.ch/wp-json/?autre=1" } });
+    expect(await appel("/applications/accord", jeton, { application: "wordpress", adresse: "blog.exemple-client.ch" })).toMatchObject({ statut: 409, corps: { erreur: "accord indisponible" } });
+    // Deux redirections (l'adresse nue vers « www. », puis retour) : la seconde n'est pas suivie.
+    await regler({ redirection: null, canonique: [{ de: "blog.exemple-client.ch", vers: "www.blog.exemple-client.ch" }, { de: "www.blog.exemple-client.ch", vers: "blog.exemple-client.ch" }] });
+    await viderJournal();
+    expect(await cle()).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+    expect(await appel("/applications/accord", jeton, { application: "wordpress", adresse: "blog.exemple-client.ch" })).toMatchObject({ statut: 409, corps: { erreur: "accord indisponible" } });
+    expect((await sites()).map((x) => x.hote)).toEqual(["blog.exemple-client.ch", "www.blog.exemple-client.ch", "blog.exemple-client.ch", "www.blog.exemple-client.ch"]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+  });
+});
+
+describe("la carte de connexion (26.8)", () => {
+  const proposer = async (jeton: string, entree: Json) => (await appel("/messages", jeton, { texte: `OUTIL proposer_connexion ${JSON.stringify(entree)}` })).corps as Json;
+  const CHAMPS_WP = [
+    { nom: "website_url", secret: false, sorte: "adresse" },
+    { nom: "username", secret: false, sorte: "identifiant", espaces: true },
+    { nom: "password", secret: true, sansEspaces: true },
+  ];
+
+  it("une application à clé : ses champs et sa page d'accord ; l'adresse donnée, sans « https:// », gardée chiffrée", async () => {
+    const { jeton, titulaire } = await inscrire("carte-champs@exemple.fr");
+    const r = await proposer(jeton, { service: "wordpress", adresse: "https://www.blog.exemple-client.ch/" });
+    const attendue = { genre: "connexion", service: "k-wordpress", nom: "WordPress", logo: "/logos/wordpress.svg", parCle: true, champs: CHAMPS_WP, accord: true, adresse: "www.blog.exemple-client.ch" };
+    expect(r.cartes).toEqual([attendue]);
+    const relue = ((await appel("/conversation", jeton)).corps as Json[]).filter((e) => e.auteur === "clone" && e.canal === "app").at(-1)?.cartes;
+    expect(relue).toEqual([attendue]);
+    // Gardée chiffrée : ni l'adresse ni son chiffré ne sont rendus en clair dans la table des échanges.
+    const cartes = await dans(titulaire, async (m) => m.sql<{ cartes: string | null }>("SELECT cartes FROM echanges WHERE cartes IS NOT NULL").map((x) => x.cartes).join(""));
+    expect(cartes).toContain("adresse_c");
+    expect(cartes).not.toContain("blog.exemple-client.ch");
+    // Rien ne part chez le site à la proposition.
+    expect(await sites()).toEqual([]);
+  });
+
+  it("une adresse refusée est jetée ; une application sans page d'accord n'en garde pas ; sans adresse, la carte porte ses champs", async () => {
+    const { jeton } = await inscrire("carte-adresse@exemple.fr");
+    for (const adresse of ["http://blog.exemple-client.ch", "10.0.0.1", "intranet.local", "https://blog.exemple-client.ch/?x=1"]) {
+      const c = (await proposer(jeton, { service: "woocommerce", adresse })).cartes as Json[];
+      expect(c, adresse).toEqual([{ genre: "connexion", service: "k-woocommerce", nom: "WooCommerce", logo: "/logos/woocommerce.svg", parCle: true, champs: [{ nom: "baseUrl", secret: false, sorte: "adresse" }, { nom: "consumerKey", secret: true }, { nom: "consumerSecret", secret: true }], accord: true }]);
+    }
+    const ninja = ((await proposer(jeton, { service: "invoiceninja", adresse: "factures.exemple-client.ch" })).cartes as Json[])[0];
+    expect(ninja.adresse).toBeUndefined();
+    expect(ninja.accord).toBeUndefined();
+    expect(ninja.champs).toEqual([{ nom: "base_url", secret: false, sorte: "adresse", defaut: "https://invoicing.co" }, { nom: "access_token", secret: true }]);
+    expect(((await proposer(jeton, { service: "woocommerce" })).cartes as Json[])[0].adresse).toBeUndefined();
+    expect(await sites()).toEqual([]);
+  });
+});
+
+describe("l'identifiant WordPress avec des espaces (12.12.2026)", () => {
+  const ODOO = { base_url: "https://odoo.exemple.ch", database: "essai_sa", api_key: "CleEssaiOdooA1cafe" };
+
+  it("« Jean Dupont » branché par la clé collée et par la page d'accord ; « Jean:Dupont » refusé ; un identifiant Odoo avec une espace toujours refusé", async () => {
+    const { jeton, titulaire } = await inscrire("wp-espaces-cle@exemple.fr");
+    // Par la clé collée : les blancs du bord ôtés, l'espace intérieure gardée, l'identifiant posé tel quel en Basic.
+    expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: { website_url: "https://blog.exemple-client.ch", username: " Jean Dupont ", password: WP_MDP } })).statut).toBe(201);
+    expect((await cleGardee(titulaire, "k-wordpress")).username).toBe("Jean Dupont");
+    // Par la page d'accord.
+    const autre = await inscrire("wp-espaces-accord@exemple.fr");
+    const etat = ((await appel("/applications/accord", autre.jeton, { application: "wordpress", adresse: "blog.exemple-client.ch" })).corps as { etat: string }).etat;
+    expect((await appel("/applications/accord/retour", autre.jeton, { etat, site_url: "https://blog.exemple-client.ch", user_login: "Jean Dupont", password: WP_MDP })).statut).toBe(201);
+    expect((await cleGardee(autre.titulaire, "k-wordpress")).username).toBe("Jean Dupont");
+    // « : », une tabulation, une espace insécable, plus de 254 caractères : refusés avant tout appel.
+    const troisieme = await inscrire("wp-espaces-refus@exemple.fr");
+    await viderJournal();
+    for (const username of ["Jean:Dupont", "Jean\tDupont", "Jean\u00a0Dupont", `Jean ${"x".repeat(250)}`])
+      expect(await appel("/applications/cle", troisieme.jeton, { application: "wordpress", cle: { website_url: "https://blog.exemple-client.ch", username, password: WP_MDP } }), JSON.stringify(username)).toMatchObject({ statut: 400, corps: { erreur: "clé invalide" } });
+    const e2 = ((await appel("/applications/accord", troisieme.jeton, { application: "wordpress", adresse: "blog.exemple-client.ch" })).corps as { etat: string }).etat;
+    await viderJournal();
+    expect(await appel("/applications/accord/retour", troisieme.jeton, { etat: e2, site_url: "https://blog.exemple-client.ch", user_login: "Jean:Dupont", password: WP_MDP })).toMatchObject({ statut: 400, corps: { erreur: "clé invalide" } });
+    // Odoo garde la règle commune : un identifiant avec une espace est refusé.
+    expect(await appel("/applications/cle", troisieme.jeton, { application: "odoo", cle: { ...ODOO, username: "ada lovelace" } })).toMatchObject({ statut: 400, corps: { erreur: "clé invalide" } });
+    expect(await sites()).toEqual([]);
+    // GET /outils : la règle est dite à la console.
+    const liste = (await appel("/outils", jeton)).corps as Json[];
+    expect(liste.find((x) => x.id === "k-wordpress")!.champs[1]).toEqual({ nom: "username", secret: false, sorte: "identifiant", espaces: true });
+    expect(liste.find((x) => x.id === "k-odoo")!.champs.find((x: Json) => x.nom === "username")).toEqual({ nom: "username", secret: false, sorte: "identifiant" });
   });
 });

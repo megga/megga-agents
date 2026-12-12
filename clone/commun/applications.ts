@@ -29,6 +29,12 @@ export interface ChampCle {
    * des espaces. Ce champ seul.
    */
   sansEspaces?: boolean;
+  /**
+   * Un identifiant (sorte « identifiant ») qui accepte des espaces à l'intérieur (IDENTIFIANT_ESPACES) : l'identifiant de
+   * connexion de WordPress, qui peut en avoir (« Jean Dupont »), choix de Julien du 12.12.2026. Ce champ seul ; les autres
+   * identifiants (Odoo) gardent IDENTIFIANT.
+   */
+  espaces?: boolean;
   /** La valeur que la fenêtre propose d'avance, modifiable (l'adresse du service hébergé d'Invoice Ninja). */
   defaut?: string;
   /**
@@ -334,8 +340,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     champs: [
       // L'adresse du site ; la piece y ajoute « /wp-json/wp/v2 », après en avoir ôté les barres finales.
       { nom: "website_url", secret: false, sorte: "adresse" },
-      // L'identifiant de connexion. Avec une espace, il est refusé : le titulaire donne son e-mail, que WordPress accepte aussi.
-      { nom: "username", secret: false, sorte: "identifiant" },
+      // L'identifiant de connexion, ou l'e-mail, que WordPress accepte aussi. Il peut avoir des espaces à l'intérieur (espaces).
+      { nom: "username", secret: false, sorte: "identifiant", espaces: true },
       // Un mot de passe d'application (Users > Profile > Application Passwords) : 24 lettres et chiffres, que WordPress
       // affiche en six groupes de quatre. Les espaces sont ôtées à l'entrée (cleNormalisee).
       { nom: "password", secret: true, forme: /^[A-Za-z0-9]{24}$/, sansEspaces: true },
@@ -386,6 +392,12 @@ const SURE = /^[A-Za-z0-9_.:-]{1,2000}$/;
  * oblique inverse. 254 caractères au plus.
  */
 const IDENTIFIANT = /^(?=.{1,254}$)[A-Za-z0-9._+-]+(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
+/**
+ * Le même, avec des espaces ASCII à l'intérieur de la partie avant « @ » (ChampCle.espaces) : jamais au bord (le trim de
+ * cleNormalisee les ôte), jamais « : » (il couperait « identifiant:mot de passe » en Basic), ni tabulation, ni caractère de
+ * contrôle, ni espace insécable. 254 caractères au plus.
+ */
+const IDENTIFIANT_ESPACES = /^(?=.{1,254}$)[A-Za-z0-9._+-]+( +[A-Za-z0-9._+-]+)*(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
 
 /**
  * Les suffixes refusés dans l'adresse d'un service : les noms qui ne sont pas publics (RFC 6761, 6762, 8375 et l'usage) et
@@ -423,6 +435,43 @@ export function adresseSure(v: unknown): string | null {
   if (SUFFIXES_REFUSES.some((s) => hote === s || hote.endsWith(`.${s}`))) return null;
   if (chemin.split("/").some((s) => s === "." || s === "..")) return null;
   return `https://${hote}${chemin}`;
+}
+
+/** Deux hôtes qui ne diffèrent que par un « www. » en tête de l'un (« exemple.ch » et « www.exemple.ch »). */
+const hotesJumeaux = (a: string, b: string) => (b === `www.${a}` && !a.startsWith("www.")) || (a === `www.${b}` && !b.startsWith("www."));
+
+/**
+ * Deux adresses sûres du même site à « www. » près (26.8) : chacune telle qu'adresseSure la rend, le même chemin, et des
+ * hôtes jumeaux. Le relais et l'instance n'acceptent une adresse adoptée par le Worker d'applications qu'ainsi.
+ */
+export function adressesJumelles(a: unknown, b: unknown): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || adresseSure(a) !== a || adresseSure(b) !== b) return false;
+  const x = new URL(a);
+  const y = new URL(b);
+  return x.pathname === y.pathname && hotesJumeaux(x.hostname, y.hostname);
+}
+
+/**
+ * L'adresse adoptée après une redirection (26.8) : le site répond à `demandee` (une requête faite sur `adresse`) par une
+ * redirection vers la même adresse à « www. » près, en https, sans port ni identifiants, au même chemin et à la même requête.
+ * Rendue : `adresse` refaite sur l'autre hôte, contrôlée de nouveau par adresseSure ; null pour toute autre redirection (un
+ * autre hôte, un autre chemin, http, une adresse relative). Une fonction pure : elle ne suit rien.
+ */
+export function adresseJumelle(adresse: string, demandee: string, lieu: string | null | undefined): string | null {
+  if (!lieu || adresseSure(adresse) !== adresse) return null;
+  let d: URL;
+  let l: URL;
+  try {
+    d = new URL(demandee);
+    l = new URL(lieu, d);
+  } catch {
+    return null;
+  }
+  const a = new URL(adresse);
+  if (d.hostname !== a.hostname || l.protocol !== "https:" || l.port || l.username || l.password || l.hash) return null;
+  if (l.pathname !== d.pathname || l.search !== d.search || !hotesJumeaux(d.hostname, l.hostname)) return null;
+  const adoptee = adresseSure(`https://${l.hostname}${a.pathname === "/" ? "" : a.pathname}`);
+  return adoptee !== null && adressesJumelles(adresse, adoptee) ? adoptee : null;
 }
 
 /** La forme d'un nom de modèle Odoo : des minuscules, des chiffres, « _ », séparés par des points. 128 caractères au plus. */
@@ -490,7 +539,7 @@ export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
     const v = c[x.nom];
     if (typeof v !== "string") return false;
     if (x.sorte === "adresse") return !x.secret && adresseSure(v) !== null;
-    if (x.sorte === "identifiant") return !x.secret && IDENTIFIANT.test(v);
+    if (x.sorte === "identifiant") return !x.secret && (x.espaces ? IDENTIFIANT_ESPACES : IDENTIFIANT).test(v);
     if (!SURE.test(v)) return false;
     if (x.secret && v.length < 8) return false;
     return x.valeurs ? x.valeurs.includes(v) : (x.forme ?? FORME_COMMUNE).test(v);
@@ -501,13 +550,18 @@ export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
 export interface ApplicationsRpc {
   /** Les actions d'une application, prêtes pour le sas : nom, description, schéma, marques de lecture ou de destruction. */
   outils(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
-  /** La clé est-elle acceptée par l'application ? Rien d'autre ne revient : ni message, ni compte. */
-  verifier(d: { application: string; cle: Cle }): Promise<{ valide: boolean }>;
+  /**
+   * La clé est-elle acceptée par l'application ? Rien d'autre ne revient : ni message, ni compte. `adresse` : pour une
+   * application à page d'accord (WordPress, WooCommerce), l'adresse du site adoptée après une redirection à « www. » près
+   * (adresseJumelle), quand la clé y est acceptée ; l'instance la garde à la place de celle donnée.
+   */
+  verifier(d: { application: string; cle: Cle }): Promise<{ valide: boolean; adresse?: string }>;
   /**
    * La page d'accord de l'éditeur sur ce site (26.8, une application marquée `accord`) : son adresse, lue sur le site, ou null
-   * s'il ne l'offre pas. Seul l'hôte de l'adresse est joint, sans suivre de redirection.
+   * s'il ne l'offre pas. Seul l'hôte de l'adresse est joint ; une seule redirection est suivie, vers la même adresse à
+   * « www. » près (adresseJumelle), dans un second appel à ce seul hôte : `adresse` est alors l'adresse adoptée.
    */
-  accord(d: { application: string; adresse: string }): Promise<{ point: string | null }>;
+  accord(d: { application: string; adresse: string }): Promise<{ point: string | null; adresse?: string }>;
   /** Faire une action avec la clé du titulaire. */
   executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** Les avis de licence des intégrations portées, tels que leurs licences les demandent. */

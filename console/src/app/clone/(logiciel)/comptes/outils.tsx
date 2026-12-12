@@ -61,13 +61,25 @@ function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
   );
 }
 
-export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; retour: "branche" | "refuse" | "erreur" | null }) {
+export function SectionOutils({
+  initial,
+  retour,
+  service = null,
+}: {
+  initial: ServeurOutils[];
+  retour: "branche" | "refuse" | "erreur" | null;
+  /** L'application du retour, quand l'adresse la nomme. */
+  service?: string | null;
+}) {
   const [liste, setListe] = useState(initial);
   const [geste, setGeste] = useState<Geste | null>(null);
   // La fenêtre garde son texte le temps de se fermer.
   const [dernier, setDernier] = useState<Geste | null>(null);
-  // Branché : la ligne le dit déjà ; seul un souci s'écrit.
-  const [note, setNote] = useState<string | null>(retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null);
+  // Branché : la ligne le dit déjà ; seul un souci s'écrit. Le retour d'une application à clé se dit dans sa fenêtre, rouverte :
+  // aucune note, même le temps d'un rendu.
+  const [note, setNote] = useState<string | null>(() =>
+    initial.some((x) => x.id === service && x.champs) ? null : retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null,
+  );
   // Le retour de l'éditeur lu une fois : l'adresse redevient celle de l'écran.
   useEffect(() => {
     if (retour) window.history.replaceState(null, "", "/clone/reglages/applications");
@@ -81,14 +93,14 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
   const [cle, setCle] = useState<{ s: ServeurOutils; avis: AvisCle | null } | null>(null);
   const [cleOuverte, setCleOuverte] = useState(false);
   useEffect(() => {
-    const a = avisRetour(null, retour === "branche" ? null : retour);
-    const s = a && initial.find((x) => x.id === a.service && x.champs);
+    // Une application déjà connectée (en pause comprise) ne rouvre pas sa fenêtre.
+    const s = initial.find((x) => x.id === service && x.champs && x.etat !== "actif" && x.etat !== "pause");
+    const a = s ? avisRetour(s.id, retour === "branche" ? null : retour) : null;
     if (!a || !s) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois monté : au rendu du serveur, aucun stockage
-    setNote(null);
     setCle({ s, avis: a.avis });
     setCleOuverte(true);
-  }, [initial, retour]);
+  }, [initial, retour, service]);
   const ouvrir = (g: Geste) => {
     setNote(null);
     // Connecter ou reconnecter une application à clé : sa fenêtre, pas la confirmation.
@@ -171,7 +183,8 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
           service={cle.s.id}
           nom={cle.s.nom}
           tuile={<Tuile carte={{ service: cle.s.id, nom: cle.s.nom, ...(logoAdmis(`/logos/${applicationDe(cle.s.id)}.svg`) ? { logo: `/logos/${applicationDe(cle.s.id)}.svg` } : {}) }} grande />}
-          serveur={cle.s}
+          champs={cle.s.champs}
+          accord={!!cle.s.accord}
           depuis="reglages"
           avisInitial={cle.avis}
           apres={relire}

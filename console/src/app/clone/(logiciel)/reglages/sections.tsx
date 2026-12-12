@@ -13,7 +13,7 @@ import { pret } from "@/lib/base";
 import { auClone } from "@/lib/clone";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
-import { serveur, type ServeurOutils } from "@/lib/clone-outils";
+import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { sansForfait } from "@/lib/clone-paiement";
 import { borne, paiementDuClone } from "@/lib/clone-profil";
 import { identifiantSupportDe } from "@/lib/clone-support";
@@ -85,11 +85,14 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       const retour = compte === "refuse" || compte === "erreur" ? compte : null;
       // Le souci général déjà dit en haut de la section : jamais une seconde fois.
       const retourOutils = outils === "branche" || outils === "refuse" || (outils === "erreur" && etat) ? outils : null;
+      // L'application du retour (une application à clé, sous-lot 26.8) : sa fenêtre s'y rouvre.
+      const service = un(r.service);
+      const serviceRetour = typeof service === "string" && ID_OUTIL.test(service) ? service : null;
       return {
         contenu: (
           <>
             {etat ? <EcranComptes initial={etat} retour={retour} sources={sources} /> : <Panne />}
-            <SectionOutils initial={serveurs} retour={retourOutils} />
+            <SectionOutils initial={serveurs} retour={retourOutils} service={serviceRetour} />
           </>
         ),
       };

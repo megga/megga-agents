@@ -36,6 +36,7 @@ const PLUS = { agent: ["id"], clone_compte: ["titulaire"] };
 const LIEES = [
   ["usage_agent", ["agent", "jour"], (u) => [[`id-${u}`, "2026-12-01"]], "agent = ?", (u) => `id-${u}`],
   ["admin_clone_relance", ["titulaire", "demande_par"], (u) => [[`titulaire-${u}`, "membre"]], "titulaire = ?", (u) => `titulaire-${u}`],
+  ["clone_accord_cle", ["empreinte", "titulaire", "expire_le"], (u) => [[`empreinte-${u}`, `titulaire-${u}`, "2026-12-12T20:00:00.000Z"]], "titulaire = ?", (u) => `titulaire-${u}`],
   [
     "verification",
     ["id", "identifier", "value"],
@@ -160,8 +161,9 @@ describe("le rejeu sur une base SQLite (effacements.mjs)", () => {
       const chemin = base(sans);
       const r = await rejouerSurLaBase(chemin, await registre("ondine"));
       assert.equal(r.effacees, 1, sans.join());
-      // Sans ses agents ou son lien, ce qu'on retrouve par eux reste : rien ne les nomme plus (l'usage, une relance).
-      const restent = sans.includes("agent") || sans.includes("clone_compte") ? 1 : 0;
+      // Sans ses agents ou son lien, ce qu'on retrouve par eux reste : rien ne les nomme plus (l'usage ; une relance et une
+      // page d'accord en cours).
+      const restent = sans.includes("agent") ? 1 : sans.includes("clone_compte") ? 2 : 0;
       assert.equal(compter(chemin, "ondine"), restent, sans.join());
     }
   });

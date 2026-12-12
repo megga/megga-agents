@@ -2,7 +2,7 @@
 // au Worker d'applications de sa famille, pour un seul appel. Il ne la garde pas et ne l'écrit dans aucun journal : son
 // journal ne dit que l'application, le genre d'appel et l'issue.
 
-import { adresseSure, applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { adressesJumelles, adresseSure, applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { reponseBornee } from "./borne";
@@ -43,12 +43,23 @@ export async function outilsApplication(env: EnvApplications, d: { application: 
 const CONNUS = ["application : connexion à refaire", "application : accès refusé", "application : injoignable", "outil tiers inconnu"];
 const connu = (m: string) => m.startsWith("incertain") || CONNUS.includes(m);
 
-export async function verifierCle(env: EnvApplications, d: { application: string; cle: Cle }): Promise<boolean> {
+/**
+ * La clé est-elle acceptée ? `adresse` : l'adresse du site adoptée par le Worker d'applications après une redirection à
+ * « www. » près (26.8), seulement pour une application à page d'accord, et seulement jumelle de celle de la clé
+ * (adressesJumelles) : rien d'autre ne passe.
+ */
+export async function verifierCle(env: EnvApplications, d: { application: string; cle: Cle }): Promise<{ valide: boolean; adresse?: string }> {
   const { a, w } = workerDe(env, d.application);
-  if (!cleValide(a, d.cle)) return false;
+  if (!cleValide(a, d.cle)) return { valide: false };
   let valide: boolean;
+  let adresse: string | undefined;
   try {
-    valide = (await w.verifier({ application: d.application, cle: d.cle })).valide === true;
+    const r = await w.verifier({ application: d.application, cle: d.cle });
+    valide = r.valide === true;
+    if (valide && r.adresse !== undefined) {
+      if (!a.accord || !a.hoteDe || !adressesJumelles(d.cle[a.hoteDe], r.adresse)) throw new Error("adresse adoptée refusée");
+      adresse = r.adresse;
+    }
   } catch (x) {
     const m = (x as Error).message;
     noter(d.application, "verifier", m === "application : injoignable" ? "injoignable" : "echec");
@@ -56,8 +67,8 @@ export async function verifierCle(env: EnvApplications, d: { application: string
     if (connu(m)) throw new Error(m);
     throw new Error("application : échec de la vérification");
   }
-  noter(d.application, "verifier", valide ? "acceptee" : "refusee");
-  return valide;
+  noter(d.application, "verifier", valide ? (adresse ? "acceptee_www" : "acceptee") : "refusee");
+  return adresse ? { valide, adresse } : { valide };
 }
 
 export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
@@ -91,27 +102,35 @@ const ETAT = /^[A-Za-z0-9_-]{32,128}$/;
  * créé ou, avant WordPress 7.3, « success=false » au refus. WooCommerce envoie la clé à ACCORD_RAPPEL, puis ramène le
  * titulaire à ACCORD_RETOUR avec « success=1 » ou « success=0 » ; l'état y est aussi le user_id que WooCommerce rend.
  */
-export async function accordApplication(env: EnvApplications, d: { application: string; adresse: string; etat: string }): Promise<{ url: string }> {
+export async function accordApplication(env: EnvApplications, d: { application: string; adresse: string; etat: string }): Promise<{ url: string; adresse?: string }> {
   const { a, w } = workerDe(env, d.application);
   if (!a.accord || adresseSure(d.adresse) !== d.adresse || !ETAT.test(d.etat)) throw new Error("demande invalide");
   if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw new Error("application : fermée");
   let point: string | null;
+  // Le site : l'adresse demandée, ou celle que le Worker a adoptée après une redirection à « www. » près, jumelle de la
+  // demandée (adressesJumelles) ; rien d'autre.
+  let site = d.adresse;
   try {
-    point = (await w.accord({ application: d.application, adresse: d.adresse })).point;
+    const r = await w.accord({ application: d.application, adresse: d.adresse });
+    point = r.point;
+    if (r.adresse !== undefined) {
+      if (!adressesJumelles(d.adresse, r.adresse)) point = null;
+      else site = r.adresse;
+    }
   } catch (x) {
     const m = (x as Error).message;
     noter(d.application, "accord", m === "application : injoignable" ? "injoignable" : "echec");
     if (connu(m)) throw new Error(m);
     throw new Error("application : échec de la vérification");
   }
-  // Deuxième contrôle : la page sur l'hôte du site, en https.
+  // Deuxième contrôle : la page sur l'hôte du site (l'adopté, s'il l'a été), en https.
   let u: URL | null = null;
   try {
     if (point) u = new URL(point);
   } catch {
     u = null;
   }
-  if (!u || u.protocol !== "https:" || u.hostname !== new URL(d.adresse).hostname) {
+  if (!u || u.protocol !== "https:" || u.hostname !== new URL(site).hostname) {
     noter(d.application, "accord", "absent");
     throw new Error("accord indisponible");
   }
@@ -122,5 +141,5 @@ export async function accordApplication(env: EnvApplications, d: { application: 
       ? new URLSearchParams({ app_name: "MEGGA", app_id: APP_ID_WORDPRESS, success_url: retour, reject_url: `${retour}&success=false` })
       : new URLSearchParams({ app_name: "MEGGA", scope: "read_write", user_id: d.etat, return_url: retour, callback_url: `${env.ACCORD_RAPPEL}?${new URLSearchParams({ etat: d.etat })}` }),
   );
-  return { url: u.toString() };
+  return site === d.adresse ? { url: u.toString() } : { url: u.toString(), adresse: site };
 }

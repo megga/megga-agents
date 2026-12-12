@@ -250,7 +250,7 @@ describe("proposer de connecter", () => {
     expect(description).toContain("k-notion (Notion: pages, databases, comments)");
     expect(description).toContain("k-stripe (Stripe: ");
     const r = await outil(jeton, "proposer_connexion", { service: "notion" });
-    expect(r.cartes).toContainEqual({ genre: "connexion", service: "k-notion", nom: "Notion", logo: "/logos/notion.svg", parCle: true });
+    expect(r.cartes).toContainEqual({ genre: "connexion", service: "k-notion", nom: "Notion", logo: "/logos/notion.svg", parCle: true, champs: [{ nom: "accessToken", secret: true }] });
     // Une fois branchée, elle n'est plus proposée.
     await appel("/applications/cle", jeton, { application: "notion", cle: NOTION });
     expect(await dans(titulaire, async (m) => (await import("../src/titulaire/tiers")).proposeur(m)?.description ?? "")).not.toContain("k-notion");
@@ -1458,9 +1458,9 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     expect(cleNormalisee(wp, { ...WP, password: groupes })).toEqual(WP);
     // Les espaces ASCII seulement : ni tabulation, ni espace insécable, ni retour à la ligne.
     for (const password of ["CleE\tssai Word Pres s123 4567", "CleE ssai Word Pres s123 4567", "CleE ssai Word Pres s123\n4567"]) expect(cleValide(wp, cleNormalisee(wp, { ...WP, password })), JSON.stringify(password)).toBe(false);
-    // Les autres champs restent tels quels : un identifiant avec une espace, une adresse avec une espace.
+    // Les autres champs restent tels quels : un identifiant avec une espace (accepté, ChampCle.espaces), une adresse avec une espace.
     expect(cleNormalisee(wp, { ...WP, username: "Ada Lovelace" })).toEqual({ ...WP, username: "Ada Lovelace" });
-    expect(cleValide(wp, cleNormalisee(wp, { ...WP, username: "Ada Lovelace" }))).toBe(false);
+    expect(cleValide(wp, cleNormalisee(wp, { ...WP, username: "Ada Lovelace" }))).toBe(true);
     expect(cleValide(wp, cleNormalisee(wp, { ...WP, website_url: "https://blog.exemple-client.ch /" }))).toBe(false);
     // Les autres applications non plus.
     expect(cleValide(applicationCle("brevo")!, cleNormalisee(applicationCle("brevo")!, { secret_text: "xkeysib cle essai" }))).toBe(false);
@@ -1476,10 +1476,10 @@ describe("W11 : WordPress, dans la famille « b »", () => {
       return JSON.parse(await m.d(l.connexion_c, "serveurs:connexion")) as { cle: Record<string, string> };
     });
     expect(garde.cle).toEqual(WP);
-    // Rien d'autre n'est corrigé par la porte : un identifiant avec une espace est refusé avant tout appel ; l'e-mail passe.
+    // Rien d'autre n'est corrigé par la porte : un identifiant avec « : » est refusé avant tout appel ; l'e-mail passe.
     const autre = await inscrire("cle-w11-wordpress-identifiant@exemple.fr");
     await viderJournal();
-    expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "Ada Lovelace" } })).statut).toBe(400);
+    expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "Ada:Lovelace" } })).statut).toBe(400);
     expect(await horsModeles()).toEqual([]);
     expect((await appel("/applications/cle", autre.jeton, { application: "wordpress", cle: { ...WP, username: "redaction@exemple-client.ch" } })).statut).toBe(201);
     // Le relais et le Worker ne normalisent rien : une clé qui leur arrive avec des espaces est refusée.

@@ -5,8 +5,11 @@
 
 import { TC } from "./textes-clone";
 
-/** Un champ de la clé : son nom chez l'intégration, masqué ou non, sa sorte, et sa valeur de départ (jamais pour un secret). */
-export type ChampCle = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: true; defaut?: string };
+/**
+ * Un champ de la clé : son nom chez l'intégration, masqué ou non, sa sorte, et sa valeur de départ (jamais pour un secret).
+ * espaces : un identifiant qui admet des espaces intérieures (celui de WordPress, « Jean Dupont »).
+ */
+export type ChampCle = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: true; espaces?: true; defaut?: string };
 
 /** Les applications qui passent par leur page d'accord (WordPress, WooCommerce) : la fenêtre ne demande que l'adresse. */
 export const APPLICATIONS_ACCORD: readonly string[] = ["wordpress", "woocommerce"];
@@ -34,7 +37,15 @@ export function champsVus(v: unknown): ChampCle[] | undefined {
     // Un champ secret n'est jamais prérempli ; une adresse ou un identifiant peut l'être.
     const secret = c.secret !== false;
     const defaut = !secret && typeof c.defaut === "string" && c.defaut.length <= 300 ? c.defaut : undefined;
-    l.push({ nom: c.nom, secret: sorte ? false : secret, ...(sorte ? { sorte } : {}), ...(c.sansEspaces === true ? { sansEspaces: true as const } : {}), ...(defaut ? { defaut } : {}) });
+    l.push({
+      nom: c.nom,
+      secret: sorte ? false : secret,
+      ...(sorte ? { sorte } : {}),
+      ...(c.sansEspaces === true ? { sansEspaces: true as const } : {}),
+      // Les espaces intérieures, pour un identifiant seulement.
+      ...(c.espaces === true && sorte === "identifiant" ? { espaces: true as const } : {}),
+      ...(defaut ? { defaut } : {}),
+    });
   }
   return l.length ? l : undefined;
 }
@@ -77,6 +88,11 @@ export function adresseSure(v: string): string | null {
 
 const SURE = /^[A-Za-z0-9_.:-]{1,2000}$/;
 const IDENTIFIANT = /^(?=.{1,254}$)[A-Za-z0-9._+-]+(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
+/**
+ * Un identifiant qui admet des espaces (ChampCle.espaces, celui de WordPress) : le même, avec des espaces ASCII à l'intérieur
+ * de la partie avant « @ », jamais au bord ; ni « : », ni caractère de contrôle ; 254 caractères au plus. La règle du clone.
+ */
+const IDENTIFIANT_ESPACES = /^(?=.{1,254}$)[A-Za-z0-9._+-]+( +[A-Za-z0-9._+-]+)*(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
 const FORME_COMMUNE = /^[A-Za-z0-9_-]{8,500}$/;
 /** Les formes publiées par les éditeurs, celles du clone ; un autre champ secret suit la forme commune. */
 const FORMES: Record<string, Record<string, RegExp>> = {
@@ -103,16 +119,17 @@ export function valeurEnvoyee(application: string, c: ChampCle, brute: string): 
 export function champValide(application: string, c: ChampCle, brute: string): boolean {
   const v = valeurEnvoyee(application, c, brute);
   if (c.sorte === "adresse") return adresseSure(v) !== null;
-  if (c.sorte === "identifiant") return IDENTIFIANT.test(v);
+  if (c.sorte === "identifiant") return (c.espaces ? IDENTIFIANT_ESPACES : IDENTIFIANT).test(v);
   if (!SURE.test(v) || (c.secret && v.length < 8)) return false;
   return (FORMES[application]?.[c.nom] ?? FORME_COMMUNE).test(v);
 }
 
 /**
  * Ce que la fenêtre fait d'un refus du clone : un avis sous les champs (refusee, essais, indispo, refus), les champs qui
- * tremblent (adresse, invalide), le secours de la page d'accord (secours), ou rien à dire (deja : la ligne relue le montre).
+ * tremblent (adresse, invalide), le secours de la page d'accord (secours), rien à dire (deja : la ligne relue le montre), ou
+ * l'étape de l'adresse reprise sans avis (inconnu : l'état de la page d'accord échu ou déjà pris).
  */
-export type GenreRefus = "refusee" | "essais" | "indispo" | "refus" | "secours" | "adresse" | "invalide" | "deja";
+export type GenreRefus = "refusee" | "essais" | "indispo" | "refus" | "secours" | "adresse" | "invalide" | "deja" | "inconnu";
 export type AvisCle = "refusee" | "essais" | "indispo" | "refus";
 export const AVIS_CLE: readonly AvisCle[] = ["refusee", "essais", "indispo", "refus"];
 
@@ -123,6 +140,7 @@ export function genreDuRefus(statut: number, message: string): GenreRefus {
     if (/refusée par l'application|clé refusée/.test(message)) return "refusee";
     if (/adresse/.test(message)) return "adresse";
     if (/déjà branché/.test(message)) return "deja";
+    if (/état inconnu/.test(message)) return "inconnu";
     if (/invalide/.test(message)) return "invalide";
   }
   return "indispo";
@@ -152,18 +170,45 @@ export const ETAT_ACCORD = /^[A-Za-z0-9_-]{16,200}$/;
 
 /**
  * L'avis laissé par la page de retour d'une page d'accord (sessionStorage, rien de la clé) : la fenêtre de cette application
- * se rouvre avec lui, dans la conversation ou les Réglages.
+ * se rouvre avec lui, dans la conversation ou les Réglages ; sans avis (null), elle reprend à l'étape de l'adresse.
  */
 export const AVIS_RETOUR = "clone-cle-avis";
+export type AvisRetour = { service: string; avis: AvisCle | null };
+
+/**
+ * L'avis d'un retour de page d'accord pour cette application : celui que la page de retour a gardé, lu seulement s'il est à
+ * ce service, et toujours effacé à la lecture ; sans lui, ce que dit l'adresse (refuse : refus ; erreur : indispo). null :
+ * rien à rouvrir (pas de retour), et rien n'est lu.
+ */
+export function lireAvisRetour(
+  stockage: Pick<Storage, "getItem" | "removeItem"> | null,
+  service: string,
+  retour: "refuse" | "erreur" | null,
+): { avis: AvisCle | null } | null {
+  if (!retour || !applicationDe(service)) return null;
+  let garde: AvisRetour | null = null;
+  try {
+    const brut = stockage?.getItem(AVIS_RETOUR) ?? null;
+    stockage?.removeItem(AVIS_RETOUR);
+    const v = JSON.parse(brut ?? "null") as { service?: unknown; avis?: unknown } | null;
+    if (v && typeof v.service === "string" && (v.avis === null || AVIS_CLE.includes(v.avis as AvisCle))) garde = { service: v.service, avis: v.avis as AvisCle | null };
+  } catch {
+    // illisible : l'adresse seule
+  }
+  if (garde?.service === service) return { avis: garde.avis };
+  return { avis: retour === "refuse" ? "refus" : "indispo" };
+}
 
 /**
  * Ce que la page de retour d'une page d'accord envoie à la console, tiré de son adresse. WordPress : site_url, user_login et
- * password, ou success=false (refusé). WooCommerce : success=1 (la clé est déjà arrivée par le rappel) ou success=0, avec
- * user_id. L'état est celui que le clone a mis dans l'adresse de retour.
+ * password, ou success=false (refusé). WooCommerce : success=1 (la clé est arrivée en attente par le rappel ; le titulaire la
+ * confirme) ou success=0, avec user_id. L'état est celui que le clone a mis dans l'adresse de retour ; sans lui, null : rien
+ * ne part.
  */
-export function retourDe(q: URLSearchParams): Record<string, unknown> {
+export function retourDe(q: URLSearchParams): Record<string, unknown> | null {
   const etat = q.get("etat") ?? "";
-  if (q.has("user_id")) return { application: "woocommerce", etat, ...(q.get("success") === "1" ? { fait: true } : { refus: true }) };
+  if (!ETAT_ACCORD.test(etat)) return null;
+  if (q.has("user_id")) return { application: "woocommerce", etat, ...(q.get("success") === "1" ? { confirme: true } : { refus: true }) };
   const password = q.get("password");
   if (password && q.get("success") !== "false") {
     return { application: "wordpress", etat, site_url: q.get("site_url") ?? "", user_login: q.get("user_login") ?? "", password };

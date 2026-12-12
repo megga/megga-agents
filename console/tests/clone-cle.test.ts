@@ -4,8 +4,8 @@ import { POST as rappel } from "@/app/api/clone/accord/route";
 import { POST as retourAccord } from "@/app/api/clone/outils/accord/retour/route";
 import { POST as cle } from "@/app/api/clone/outils/cle/route";
 import { oublierSessions } from "@/lib/clone";
-import { creerTableAccordCle, noterAccord, prendreAccord } from "@/lib/clone-accord";
-import { adresseSure, type ChampCle, champValide, genreDuRefus, nomDuChamp, pageAccordAdmise, retourDe, texteAvis, valeurEnvoyee } from "@/lib/clone-cle";
+import { abandonnerAccord, creerTableAccordCle, noterAccord, prendreAccord } from "@/lib/clone-accord";
+import { adresseSure, AVIS_RETOUR, type ChampCle, champValide, genreDuRefus, lireAvisRetour, nomDuChamp, pageAccordAdmise, retourDe, texteAvis, valeurEnvoyee } from "@/lib/clone-cle";
 import { cartesConnexion, serveur } from "@/lib/clone-outils";
 import type { Base } from "@/lib/donnees/base";
 import { baseSqlite } from "@/lib/donnees/sqlite";
@@ -75,6 +75,27 @@ const WOOCOMMERCE: ChampCle[] = [
 const HEX = "0123456789abcdef0123456789abcdef01234567";
 
 describe("la carte et la liste", () => {
+  it("la carte d'une application à clé porte ses champs, l'accord et l'adresse du site (WordPress, WooCommerce seuls)", () => {
+    const l = cartesConnexion([
+      { genre: "connexion", service: "k-wordpress", nom: "WordPress", parCle: true, accord: true, champs: WORDPRESS, adresse: "monsite.ch/blog" },
+      { genre: "connexion", service: "k-woocommerce", nom: "WooCommerce", parCle: true, accord: true, champs: WOOCOMMERCE, adresse: "http://boutique.ch" },
+      { genre: "connexion", service: "k-odoo", nom: "Odoo", parCle: true, champs: [{ nom: "base_url", secret: false, sorte: "adresse" }], adresse: "odoo.ch", accord: true },
+      { genre: "connexion", service: "k-deepl", nom: "DeepL", parCle: true },
+      { genre: "connexion", service: "c-notion", nom: "Notion", champs: WORDPRESS, accord: true, adresse: "monsite.ch" },
+    ]);
+    expect(l).toEqual([
+      { service: "k-wordpress", nom: "WordPress", parCle: true, accord: true, champs: WORDPRESS, adresse: "monsite.ch/blog" },
+      // Une adresse refusée (http) est jetée ; la carte garde ses champs.
+      { service: "k-woocommerce", nom: "WooCommerce", parCle: true, accord: true, champs: WOOCOMMERCE },
+      // L'accord et l'adresse, jamais hors de WordPress et WooCommerce.
+      { service: "k-odoo", nom: "Odoo", parCle: true, champs: [{ nom: "base_url", secret: false, sorte: "adresse" }] },
+      // Une ancienne carte, sans champs : la fenêtre relira la liste.
+      { service: "k-deepl", nom: "DeepL", parCle: true },
+      { service: "c-notion", nom: "Notion" },
+    ]);
+    expect(cartesConnexion([{ genre: "connexion", service: "k-wordpress", nom: "WordPress", parCle: true, champs: WORDPRESS, adresse: `${"a".repeat(300)}.ch` }])[0].adresse).toBeUndefined();
+  });
+
   it("parCle seulement pour une application à clé ; jamais pour un autre serveur", () => {
     const l = cartesConnexion([
       { genre: "connexion", service: "k-wordpress", nom: "WordPress", logo: "/logos/wordpress.svg", parCle: true },
@@ -151,6 +172,24 @@ describe("la forme des champs, avant l'envoi", () => {
     expect(champValide("wordpress", WORDPRESS[2], "abcd EFGH 1234 ijkl MNOP 567")).toBe(false);
     expect(champValide("wordpress", WORDPRESS[1], "camille@exemple.ch")).toBe(true);
     expect(champValide("wordpress", WORDPRESS[1], "camille dupont")).toBe(false);
+  });
+
+  it("l'identifiant de WordPress admet des espaces quand le clone le dit (espaces) ; jamais « : » ; Odoo, sans espaces", () => {
+    const champs = serveur({ id: "k-wordpress", nom: "WordPress", champs: [WORDPRESS[0], { ...WORDPRESS[1], espaces: true }, WORDPRESS[2]], accord: true }).champs ?? [];
+    const identifiant = champs[1];
+    expect(identifiant).toEqual({ nom: "username", secret: false, sorte: "identifiant", espaces: true });
+    expect(champValide("wordpress", identifiant, "Jean Dupont")).toBe(true);
+    expect(champValide("wordpress", identifiant, " Jean Dupont ")).toBe(true);
+    expect(valeurEnvoyee("wordpress", identifiant, " Jean Dupont ")).toBe("Jean Dupont");
+    expect(champValide("wordpress", identifiant, "camille@exemple.ch")).toBe(true);
+    expect(champValide("wordpress", identifiant, "Jean:Dupont")).toBe(false);
+    expect(champValide("wordpress", identifiant, "Jean\tDupont")).toBe(false);
+    expect(champValide("wordpress", identifiant, `${"a".repeat(255)}`)).toBe(false);
+    expect(champValide("wordpress", identifiant, "   ")).toBe(false);
+    // Un identifiant sans la propriété, et une propriété ailleurs que sur un identifiant : rien ne change.
+    const odoo = serveur({ id: "k-odoo", nom: "Odoo", champs: [{ nom: "username", secret: false, sorte: "identifiant" }, { nom: "api_key", secret: true, espaces: true }] }).champs ?? [];
+    expect(odoo).toEqual([{ nom: "username", secret: false, sorte: "identifiant" }, { nom: "api_key", secret: true }]);
+    expect(champValide("odoo", odoo[0], "Jean Dupont")).toBe(false);
   });
 
   it("DeepL : une clé seule, « :fx » permis ; une clé commune sinon", () => {
@@ -244,21 +283,66 @@ describe("la page d'accord", () => {
 
 describe("le rappel de WooCommerce", () => {
   const ETAT = "w".repeat(40);
-  const appel = (q: string, corps: unknown) =>
-    rappel(new Request(`https://app.megga.ai/api/clone/accord${q}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }));
+  /** Un rappel tel que la boutique l'envoie : un JSON, sa longueur annoncée (content-length). */
+  const appel = (q: string, corps: unknown, entetes: Record<string, string> = {}) => {
+    const texte = typeof corps === "string" ? corps : JSON.stringify(corps);
+    return rappel(
+      new Request(`https://app.megga.ai/api/clone/accord${q}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": String(new TextEncoder().encode(texte).byteLength), ...entetes },
+        body: texte,
+      }),
+    );
+  };
   const CLE = { key_id: 7, user_id: ETAT, consumer_key: `ck_${HEX}`, consumer_secret: `cs_${HEX}`, key_permissions: "read_write" };
+  beforeEach(() => {
+    porte.reponses["/applications/accord/retour"] = { statut: 201, corps: { attente: true } };
+  });
 
-  it("un user_id différent de l'état est refusé, sans rien chez le clone", async () => {
+  it("la clé au clone, en attente : 200 à la boutique ; un user_id différent de l'état est refusé, sans rien chez le clone", async () => {
     await noterAccord(etat.db, ETAT, "t_essai");
     expect((await appel(`?etat=${ETAT}`, { ...CLE, user_id: "x".repeat(40) })).status).toBe(400);
     expect((await appel(`?etat=${ETAT}`, { ...CLE, consumer_key: "ck_court" })).status).toBe(400);
     expect((await appel("?etat=court", CLE)).status).toBe(400);
     expect(porte.appels).toEqual([]);
     // L'état n'a pas été pris : le bon rappel passe encore.
-    expect((await appel(`?etat=${ETAT}`, CLE)).status).toBe(200);
+    const r = await appel(`?etat=${ETAT}`, CLE);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({});
     expect(porte.appels).toEqual([{ chemin: "/applications/accord/retour", corps: { etat: ETAT, consumer_key: `ck_${HEX}`, consumer_secret: `cs_${HEX}` } }]);
     // Une fois seulement.
     expect((await appel(`?etat=${ETAT}`, CLE)).status).toBe(400);
+  });
+
+  it("un second rappel (« clé déjà reçue ») : 200, la première clé gardée par le clone", async () => {
+    await noterAccord(etat.db, ETAT, "t_essai");
+    porte.reponses["/applications/accord/retour"] = { statut: 400, corps: { erreur: "clé déjà reçue" } };
+    expect((await appel(`?etat=${ETAT}`, CLE)).status).toBe(200);
+  });
+
+  it("le clone qui ne dit pas la clé en attente : jamais 200 à la boutique", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await noterAccord(etat.db, ETAT, "t_essai");
+    porte.reponses["/applications/accord/retour"] = { statut: 201, corps: { outils: 12 } };
+    expect((await appel(`?etat=${ETAT}`, CLE)).status).toBe(502);
+  });
+
+  it("un corps sans longueur annoncée, ou de plus de 4 000 octets, même annoncé plus court : refusé, sans rien chez le clone", async () => {
+    await noterAccord(etat.db, ETAT, "t_essai");
+    const texte = JSON.stringify(CLE);
+    // Sans content-length (un envoi par morceaux).
+    const sans = new Request(`https://app.megga.ai/api/clone/accord?etat=${ETAT}`, { method: "POST", headers: { "content-type": "application/json" }, body: texte });
+    expect(sans.headers.get("content-length")).toBeNull();
+    expect((await rappel(sans)).status).toBe(400);
+    // Annoncé trop grand.
+    expect((await appel(`?etat=${ETAT}`, { ...CLE, bourre: "x".repeat(4000) })).status).toBe(400);
+    // Annoncé petit, plus long en vrai : la lecture s'arrête à l'annonce.
+    expect((await appel(`?etat=${ETAT}`, { ...CLE, bourre: "x".repeat(5000) }, { "content-length": "200" })).status).toBe(400);
+    expect((await appel(`?etat=${ETAT}`, CLE, { "content-length": "20" })).status).toBe(400);
+    expect((await appel(`?etat=${ETAT}`, CLE, { "content-length": "abc" })).status).toBe(400);
+    expect(porte.appels).toEqual([]);
+    // L'état est resté : le vrai rappel passe.
+    expect((await appel(`?etat=${ETAT}`, CLE)).status).toBe(200);
   });
 
   it("un état inconnu ou échu : refusé ; une panne du clone ne journalise ni l'état ni la clé", async () => {
@@ -277,9 +361,33 @@ describe("le rappel de WooCommerce", () => {
   });
 });
 
+describe("les états de la page d'accord, côté console", () => {
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const lignes = async () => Number((await etat.db.un<{ n: unknown }>("SELECT COUNT(*) AS n FROM clone_accord_cle"))?.n);
+
+  it("prendre un état efface aussi les lignes échues", async () => {
+    await noterAccord(etat.db, A, "t_essai", new Date(Date.now() - 11 * 60_000));
+    // Une ligne échue écrite à la main (noterAccord les efface déjà au passage).
+    await etat.db.ecrire("INSERT INTO clone_accord_cle (empreinte, titulaire, expire_le) VALUES ('echue', 't_autre', ?)", new Date(Date.now() - 60_000).toISOString());
+    await etat.db.ecrire("INSERT INTO clone_accord_cle (empreinte, titulaire, expire_le) VALUES ('vive', 't_autre', ?)", new Date(Date.now() + 60_000).toISOString());
+    expect(await lignes()).toBe(3);
+    expect(await prendreAccord(etat.db, B)).toBeNull();
+    expect(await etat.db.tous("SELECT empreinte FROM clone_accord_cle")).toEqual([{ empreinte: "vive" }]);
+  });
+
+  it("abandonner un état : seulement celui de ce titulaire", async () => {
+    await noterAccord(etat.db, A, "t_autre");
+    await abandonnerAccord(etat.db, A, "t_essai");
+    expect(await lignes()).toBe(1);
+    await abandonnerAccord(etat.db, A, "t_autre");
+    expect(await lignes()).toBe(0);
+  });
+});
+
 describe("le retour d'une page d'accord", () => {
   const ETAT = "r".repeat(40);
-  it("la page lit l'adresse de WordPress et de WooCommerce", () => {
+  it("la page lit l'adresse de WordPress et de WooCommerce ; sans état, rien ne part", () => {
     expect(retourDe(new URLSearchParams(`etat=${ETAT}&site_url=https://monsite.ch&user_login=camille&password=abcd EFGH 1234 ijkl MNOP 5678`))).toEqual({
       application: "wordpress",
       etat: ETAT,
@@ -288,8 +396,12 @@ describe("le retour d'une page d'accord", () => {
       password: "abcd EFGH 1234 ijkl MNOP 5678",
     });
     expect(retourDe(new URLSearchParams(`etat=${ETAT}&success=false`))).toEqual({ application: "wordpress", etat: ETAT, refus: true });
-    expect(retourDe(new URLSearchParams(`etat=${ETAT}&success=1&user_id=${ETAT}`))).toEqual({ application: "woocommerce", etat: ETAT, fait: true });
+    expect(retourDe(new URLSearchParams(`etat=${ETAT}&success=1&user_id=${ETAT}`))).toEqual({ application: "woocommerce", etat: ETAT, confirme: true });
     expect(retourDe(new URLSearchParams(`etat=${ETAT}&success=0&user_id=${ETAT}`))).toEqual({ application: "woocommerce", etat: ETAT, refus: true });
+    // /clone/accord sans paramètre, ou sans état lisible : rien à poster, la page ramène à /clone.
+    expect(retourDe(new URLSearchParams(""))).toBeNull();
+    expect(retourDe(new URLSearchParams("success=1&user_id=x"))).toBeNull();
+    expect(retourDe(new URLSearchParams("etat=court&success=false"))).toBeNull();
   });
 
   it("WordPress : le mot de passe au clone, puis la carte de la conversation ; le témoin s'efface", async () => {
@@ -299,20 +411,101 @@ describe("le retour d'une page d'accord", () => {
     expect(r.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(porte.appels).toEqual([{ chemin: "/applications/accord/retour", corps: { etat: ETAT, site_url: "https://monsite.ch", user_login: "camille", password: "abcdEFGH1234ijklMNOP5678" } }]);
     porte.reponses["/applications/accord/retour"] = { statut: 429, corps: { erreur: "trop d'essais : réessayez demain" } };
-    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", corps))).json()).toEqual({ vers: "/clone/reglages/applications?outils=erreur", service: "k-wordpress", avis: "essais" });
+    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", corps))).json()).toEqual({
+      vers: "/clone/reglages/applications?outils=erreur&service=k-wordpress",
+      service: "k-wordpress",
+      avis: "essais",
+    });
   });
 
-  it("refusée chez l'éditeur : l'état clos, l'avis ; WooCommerce : la ligne relue dit si c'est fait", async () => {
+  it("refusée chez l'éditeur : l'état clos, l'avis", async () => {
     const r = await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "wordpress", etat: ETAT, refus: true }));
-    expect(await r.json()).toEqual({ vers: "/clone/reglages/applications?outils=refuse", service: "k-wordpress", avis: "refus" });
+    expect(await r.json()).toEqual({ vers: "/clone/reglages/applications?outils=refuse&service=k-wordpress", service: "k-wordpress", avis: "refus" });
     expect(porte.appels).toEqual([{ chemin: "/applications/accord/retour", corps: { etat: ETAT, refus: true } }]);
-    porte.reponses["/outils"] = { statut: 200, corps: [{ id: "k-woocommerce", etat: "actif" }] };
-    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, fait: true }))).json()).toEqual({ vers: "/clone/reglages/applications?outils=branche" });
-    porte.reponses["/outils"] = { statut: 200, corps: [{ id: "k-woocommerce", etat: "non_branche" }] };
-    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, fait: true }))).json()).toEqual({
-      vers: "/clone/reglages/applications?outils=erreur",
+  });
+
+  it("WooCommerce : la confirmation du titulaire au clone, qui rend l'issue réelle ; la liste n'est pas relue", async () => {
+    porte.reponses["/applications/accord/retour"] = { statut: 201, corps: { outils: 12 } };
+    const ok = await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, confirme: true }, "clone-retour-outils=conversation.k-woocommerce"));
+    expect(await ok.json()).toEqual({ vers: "/clone?outils=branche&service=k-woocommerce" });
+    expect(porte.appels).toEqual([{ chemin: "/applications/accord/retour", corps: { etat: ETAT, confirme: true } }]);
+    // La clé refusée par la boutique : l'avis de brancherCle.
+    porte.reponses["/applications/accord/retour"] = { statut: 400, corps: { erreur: "clé refusée par l'application" } };
+    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, confirme: true }))).json()).toEqual({
+      vers: "/clone/reglages/applications?outils=erreur&service=k-woocommerce",
+      service: "k-woocommerce",
+      avis: "refusee",
+    });
+    // Confirmée sans rappel reçu (« clé invalide », l'état pris) : la boutique n'a pas répondu.
+    porte.reponses["/applications/accord/retour"] = { statut: 400, corps: { erreur: "clé invalide" } };
+    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, confirme: true }))).json()).toEqual({
+      vers: "/clone/reglages/applications?outils=erreur&service=k-woocommerce",
       service: "k-woocommerce",
       avis: "indispo",
     });
+    // Sans confirmation explicite, rien ne part au clone.
+    porte.appels.length = 0;
+    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, fait: true }))).json()).toEqual({
+      vers: "/clone/reglages/applications?outils=erreur&service=k-woocommerce",
+      service: "k-woocommerce",
+      avis: "indispo",
+    });
+    expect(porte.appels.map((a) => a.chemin)).not.toContain("/outils");
+    expect(porte.appels).toEqual([]);
+  });
+
+  it("état inconnu : la fenêtre reprend à l'adresse, sans avis ; déjà connectée : connectée", async () => {
+    porte.reponses["/applications/accord/retour"] = { statut: 400, corps: { erreur: "état inconnu" } };
+    expect(genreDuRefus(400, "état inconnu")).toBe("inconnu");
+    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, confirme: true }, "clone-retour-outils=conversation.k-woocommerce"))).json()).toEqual({
+      vers: "/clone?outils=erreur&service=k-woocommerce",
+      service: "k-woocommerce",
+      avis: null,
+    });
+    porte.reponses["/applications/accord/retour"] = { statut: 400, corps: { erreur: "serveur déjà branché" } };
+    expect(await (await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, confirme: true }))).json()).toEqual({
+      vers: "/clone/reglages/applications?outils=branche&service=k-woocommerce",
+    });
+  });
+
+  it("WooCommerce refusé dans la boutique : la ligne de l'état n'est effacée que si elle est au titulaire de la session", async () => {
+    // Un autre titulaire connaît l'état : son essai reste.
+    await noterAccord(etat.db, ETAT, "t_autre");
+    const r = await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, refus: true }));
+    expect(((await r.json()) as { avis: string }).avis).toBe("refus");
+    expect(porte.appels).toEqual([{ chemin: "/applications/accord/retour", corps: { etat: ETAT, refus: true } }]);
+    expect(await prendreAccord(etat.db, ETAT)).toBe("t_autre");
+    // Le sien : effacée.
+    await noterAccord(etat.db, ETAT, "t_essai");
+    await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, refus: true }));
+    expect(await prendreAccord(etat.db, ETAT)).toBeNull();
+  });
+});
+
+describe("l'avis gardé par la page de retour (sessionStorage)", () => {
+  /** Un stockage de session en mémoire. */
+  const stockage = (v: unknown) => {
+    const m = new Map<string, string>(v === undefined ? [] : [[AVIS_RETOUR, JSON.stringify(v)]]);
+    return { getItem: (k: string) => m.get(k) ?? null, removeItem: (k: string) => void m.delete(k), m };
+  };
+
+  it("lu pour son propre service, et toujours effacé à la lecture", () => {
+    const s = stockage({ service: "k-wordpress", avis: "essais" });
+    expect(lireAvisRetour(s, "k-wordpress", "erreur")).toEqual({ avis: "essais" });
+    expect(s.m.size).toBe(0);
+    // L'avis d'une autre application : effacé, jamais montré ici ; ce que dit l'adresse à la place.
+    const autre = stockage({ service: "k-woocommerce", avis: "refusee" });
+    expect(lireAvisRetour(autre, "k-wordpress", "erreur")).toEqual({ avis: "indispo" });
+    expect(autre.m.size).toBe(0);
+  });
+
+  it("sans avis (état inconnu) : la fenêtre sans avis ; sans retour : rien de lu ; sans stockage : l'adresse seule", () => {
+    expect(lireAvisRetour(stockage({ service: "k-woocommerce", avis: null }), "k-woocommerce", "erreur")).toEqual({ avis: null });
+    const garde = stockage({ service: "k-wordpress", avis: "refus" });
+    expect(lireAvisRetour(garde, "k-wordpress", null)).toBeNull();
+    expect(garde.m.size).toBe(1);
+    expect(lireAvisRetour(null, "k-wordpress", "refuse")).toEqual({ avis: "refus" });
+    expect(lireAvisRetour(stockage({ service: "k-wordpress", avis: "inconnu" }), "k-wordpress", "erreur")).toEqual({ avis: "indispo" });
+    expect(lireAvisRetour(stockage(undefined), "notion", "erreur")).toBeNull();
   });
 });

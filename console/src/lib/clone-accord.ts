@@ -33,12 +33,21 @@ export async function noterAccord(b: Base, etat: string, titulaire: string, main
   });
 }
 
-/** Le titulaire d'un état, une fois : la ligne s'efface à la lecture. null pour un état inconnu ou échu. */
+/** Le titulaire d'un état, une fois : la ligne s'efface à la lecture, les échues au passage. null pour un état inconnu ou échu. */
 export async function prendreAccord(b: Base, etat: string, maintenant = new Date()): Promise<string | null> {
   return b.transaction(async (tx) => {
+    await tx.ecrire("DELETE FROM clone_accord_cle WHERE expire_le < ?", maintenant.toISOString());
     const l = await tx.un<{ titulaire: string; expire_le: string }>("SELECT titulaire, expire_le FROM clone_accord_cle WHERE empreinte = ?", empreinte(etat));
     if (!l) return null;
     await tx.ecrire("DELETE FROM clone_accord_cle WHERE empreinte = ?", empreinte(etat));
     return Date.parse(l.expire_le) > maintenant.getTime() ? l.titulaire : null;
   });
+}
+
+/**
+ * Un état abandonné (WooCommerce refusé dans la boutique) : sa ligne s'efface, seulement si elle est à ce titulaire. Un autre
+ * titulaire qui connaîtrait l'état ne peut pas défaire l'essai en cours d'un autre.
+ */
+export async function abandonnerAccord(b: Base, etat: string, titulaire: string): Promise<void> {
+  await b.ecrire("DELETE FROM clone_accord_cle WHERE empreinte = ? AND titulaire = ?", empreinte(etat), titulaire);
 }

@@ -827,12 +827,14 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /applications/accord/retour": {
       // Ce que l'éditeur a rendu (le mot de passe de WordPress, la clé de WooCommerce), relayé par la console : passé tel quel
-      // à l'instance, qui le vérifie et le chiffre ; jamais écrit ni rendu. Une valeur trop longue n'est pas lue.
+      // à l'instance, qui le vérifie et le chiffre ; jamais écrit ni rendu. Une valeur trop longue n'est pas lue. WooCommerce
+      // en deux temps : le rappel de la boutique (201 { attente: true }), puis la confirmation du titulaire (confirme).
       const c = await lireCorps(r);
       const lu = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : undefined);
       const x = await moi.retourAccord({
         etat: texte(c.etat, "etat", 200),
         ...(c.refus === true ? { refus: true } : {}),
+        ...(c.confirme === true ? { confirme: true } : {}),
         site_url: lu(c.site_url, 300),
         user_login: lu(c.user_login, 254),
         password: lu(c.password, 200),
