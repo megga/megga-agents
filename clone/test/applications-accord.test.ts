@@ -8,6 +8,8 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
+import { executerOutil } from "../src/titulaire/moteur";
+import { ETIQUETTE_CARTE_ADRESSE, PROPOSER, proposeur } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 
@@ -513,6 +515,34 @@ describe("la carte de connexion (26.8)", () => {
     // Contre-épreuve : un domaine de deux niveaux que le titulaire écrit lui-même, sans « https:// », est gardé.
     const gardee = (await proposer(jeton, { service: "wordpress", adresse: "camille-blog.ch" })).cartes as Json[];
     expect(gardee).toEqual([{ ...SANS_ADRESSE_WP, adresse: "camille-blog.ch" }]);
+    expect(await sites()).toEqual([]);
+  });
+
+  // La barrière de l'hôte seule (relecture du 13.12.2026) : le titulaire a écrit « monsite.ch » pour cette demande, rien n'est
+  // lu dans la tâche, et le modèle passe une autre adresse. L'hôte contrôlé est celui de l'adresse que la carte garde
+  // (adresseDuSite sur l'adresse entière), jamais celui d'un texte qui serait coupé ensuite.
+  const adresseDeLaCarte = (titulaire: string, adresse: string) =>
+    dans(titulaire, async (m) => {
+      m.cartes = [];
+      const a = { type: "outil" as const, id: crypto.randomUUID(), nom: PROPOSER, entree: { service: "wordpress", adresse } };
+      const r = await executerOutil(m, a, [proposeur(m)!], "titulaire", "carte-hote", [], false, false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, ["Connecte mon WordPress, mon site est monsite.ch"]);
+      expect(r.action.decision).toBe("lu");
+      const c = m.cartes as Json[];
+      expect(c.map((x) => x.service)).toEqual(["k-wordpress"]);
+      return c[0].adresse_c ? m.d(c[0].adresse_c, ETIQUETTE_CARTE_ADRESSE) : undefined;
+    });
+
+  it("l'hôte contrôlé est celui de l'adresse servie : un remplissage avant « @ », des identifiants, un sous-domaine non écrit ne passent pas", async () => {
+    const { jeton, titulaire } = await inscrire("carte-hote@exemple.fr");
+    // Des blancs jusqu'à 300 caractères, puis « @ » : l'adresse entière a l'hôte monsite.ch, ses 300 premiers caractères
+    // seraient https://monsite-ch.co.
+    const remplie = `${" ".repeat(300 - "https://monsite-ch.co".length)}https://monsite-ch.co@monsite.ch`;
+    for (const adresse of [remplie, "https://monsite.ch@pirate.ch", "https://blog.monsite.ch"]) expect(await adresseDeLaCarte(titulaire, adresse), adresse.trim()).toBeUndefined();
+    // Contre-épreuve : l'hôte écrit, sous une autre forme, est gardé tel que la carte le sert.
+    expect(await adresseDeLaCarte(titulaire, "https://MonSite.ch/")).toBe("monsite.ch");
+    // Le même remplissage écrit par le titulaire lui-même dans sa demande : la carte est posée sans adresse.
+    expect(((await proposer(jeton, { service: "wordpress", adresse: remplie })).cartes as Json[])).toEqual([SANS_ADRESSE_WP]);
+    expect(await cartesGardees(titulaire)).not.toContain("adresse_c");
     expect(await sites()).toEqual([]);
   });
 });

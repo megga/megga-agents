@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accordWooCommerce, accordWordPress, avecSonde, jugerWordPress, sondeWordPress } from "../applications/src/sondes";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
+import { hoteEcrit } from "../src/titulaire/bornes";
 import type { Magasin } from "../src/titulaire/magasin";
 
 type Json = Record<string, any>;
@@ -291,16 +292,16 @@ describe("le retour de la page d'accord, rejoué ou croisé (M6)", () => {
     expect(rappels.find((r) => r.statut === 400)!.corps.erreur).toBe("clé déjà reçue");
     const gardee = rappels[0].statut === 201 ? WOO_A : WOO_B;
     await viderJournal();
-    const deux = parStatut(await Promise.all([retour(jeton, { etat, confirme: true }), retour(jeton, { etat, confirme: true })]));
-    expect(deux[1]).toMatchObject({ statut: 400, corps: { erreur: "état inconnu" } });
+    // L'ordre dans lequel l'instance traite les deux confirmations n'est pas sûr : chacune est lue par son issue, triée.
+    const issues = (await Promise.all([retour(jeton, { etat, confirme: true }), retour(jeton, { etat, confirme: true })]))
+      .map((r) => (r.statut === 201 ? "branchée" : `${r.statut} ${r.corps.erreur}`))
+      .sort();
     expect((await sites()).map((x) => `${x.methode} ${x.hote}${x.chemin}`)).toEqual(["GET boutique.exemple-client.ch/wp-json/wc/v3/products"]);
     if (gardee === WOO_A) {
-      expect(deux[0].statut).toBe(201);
+      expect(issues).toEqual(["400 état inconnu", "branchée"]);
       expect(await cleGardee(titulaire, "k-woocommerce")).toEqual({ baseUrl: "https://boutique.exemple-client.ch", consumerKey: WOO_A.ck, consumerSecret: WOO_A.cs });
-    } else {
-      expect(deux[0]).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
-      expect(await serveurs(titulaire)).toBe(0);
-    }
+    } else expect(issues).toEqual(["400 clé refusée par l'application", "400 état inconnu"]);
+    expect(await serveurs(titulaire)).toBe(gardee === WOO_A ? 1 : 0);
     expect(await essai(titulaire, "woocommerce")).toBeNull();
   });
 });
@@ -391,5 +392,31 @@ describe("une confirmation WooCommerce que la boutique refuse (M10)", () => {
     for (const s of [WOO_B.ck, WOO_B.cs]) expect(tables).not.toContain(s);
     expect(JSON.parse((await dans(titulaire, async (m) => m.reglage("cles_refusees_le")))!)).toHaveLength(1);
     expect(await retour(jeton, { etat, confirme: true })).toMatchObject({ statut: 400, corps: { erreur: "état inconnu" } });
+  });
+});
+
+describe("l'hôte d'une adresse écrit par le titulaire (26.8, hoteEcrit)", () => {
+  it("le même hôte sous une autre forme est écrit ; un sous-domaine, un hôte vu dans une adresse e-mail ou après « @ » ne l'est pas", () => {
+    const ecrit = (adresse: string, texte: string) => hoteEcrit(adresse, [texte]);
+    // « www. », la casse, un point final, une barre finale, le schéma absent, d'un côté comme de l'autre.
+    expect(ecrit("https://www.monsite.ch", "Mon site : monsite.ch")).toBe(true);
+    expect(ecrit("monsite.ch", "Mon site : www.monsite.ch")).toBe(true);
+    expect(ecrit("https://MonSite.CH", "Mon site : monsite.ch")).toBe(true);
+    expect(ecrit("monsite.ch", "Mon site : MONSITE.CH")).toBe(true);
+    expect(ecrit("https://monsite.ch", "Mon site est monsite.ch.")).toBe(true);
+    expect(ecrit("monsite.ch.", "Mon site : monsite.ch")).toBe(true);
+    expect(ecrit("https://monsite.ch/", "Mon site : monsite.ch")).toBe(true);
+    expect(ecrit("monsite.ch", "Mon site : https://monsite.ch/")).toBe(true);
+    // Un domaine nu de deux niveaux, écrit seul.
+    expect(ecrit("https://camille-blog.ch", "Branche camille-blog.ch")).toBe(true);
+    // Un nom de domaine international et sa forme punycode.
+    expect(ecrit("https://café.ch", "Mon site : xn--caf-dma.ch")).toBe(true);
+    expect(ecrit("https://xn--caf-dma.ch", "Mon site : café.ch")).toBe(true);
+    // Ce qui n'est pas l'hôte écrit.
+    expect(ecrit("https://blog.monsite.ch", "Mon site : monsite.ch")).toBe(false);
+    expect(ecrit("https://monsite.ch", "Écrivez-moi à camille@monsite.ch")).toBe(false);
+    expect(ecrit("exemple.ch@pirate.ch", "Mon site : exemple.ch")).toBe(false);
+    expect(ecrit("https://monsite-ch.co", "Mon site : monsite.ch")).toBe(false);
+    expect(ecrit("", "Mon site : monsite.ch")).toBe(false);
   });
 });

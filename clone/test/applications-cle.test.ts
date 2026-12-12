@@ -378,12 +378,51 @@ describe("le Worker d'applications", () => {
         expect(await faire(action, { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: piege }), `${action} ${piege}`).toEqual({ texte: "champ projectId : identifiant invalide", erreur: true });
         expect(await faire(action, { workspaceId: piege, projectId: "p1" }), `${action} ${piege}`).toEqual({ texte: "champ workspaceId : identifiant invalide", erreur: true });
       }
+      // timeEntryIds part dans le corps du POST, pas dans le chemin : l'essai montre que la règle des listes se déclenche.
       expect(await faire("clockify_get_time_entries_by_ids", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", timeEntryIds: ["e1", piege] }), piege).toEqual({ texte: "champ timeEntryIds : identifiant invalide", erreur: true });
     }
     expect((await journal()).some((x) => x.hote === "api.clockify.me")).toBe(false);
     // Un identifiant ordinaire passe : la requête arrive chez l'éditeur, au chemin attendu.
     await faire("clockify_get_project", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: "5e7f9a0b1c2d3e4f5a6b7c8d" });
     expect((await journal()).map((x) => `${x.hote}${x.chemin}`)).toContain("api.clockify.me/api/v1/workspaces/ESPACE_ESSAI_CLOCKIFY/projects/5e7f9a0b1c2d3e4f5a6b7c8d");
+  });
+
+  it("un identifiant n'est ni un tableau, ni un objet, ni un booléen, quel que soit le type du champ ; un nombre déclaré reçu en texte est relu (relecture du 13.12.2026)", async () => {
+    const CLOCKIFY = { secret_text: "CleEssaiClockify1" };
+    const clockify = (action: string, args: Json) => worker().executer({ application: "clockify", action, cle: CLOCKIFY, arguments: args });
+    // Un tableau d'un seul texte deviendrait ce texte dans le gabarit du chemin (« /projects/../../../user ») ; un objet ou un
+    // booléen, « [object Object] » ou « true ».
+    for (const piege of [["../../../user"], { id: "p1" }, true]) {
+      expect(await clockify("clockify_get_project", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: piege }), JSON.stringify(piege)).toEqual({ texte: "champ projectId : identifiant invalide", erreur: true });
+      expect(await clockify("clockify_get_project", { workspaceId: piege, projectId: "p1" }), JSON.stringify(piege)).toEqual({ texte: "champ workspaceId : identifiant invalide", erreur: true });
+    }
+    // Dans une liste : seulement des textes ou des nombres qui sont des identifiants, ni tableau imbriqué ni objet.
+    for (const piege of [[["../../../user"]], [{ id: "e1" }], ["e1", null]])
+      expect(await clockify("clockify_get_time_entries_by_ids", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", timeEntryIds: piege }), JSON.stringify(piege)).toEqual({ texte: "champ timeEntryIds : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.clockify.me")).toBe(false);
+
+    // Brevo déclare template_id en nombre et le colle tel quel dans le chemin : en texte, « 1/../../../contacts/lists/5 »
+    // enverrait DELETE /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur.
+    const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
+    const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
+    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42]])
+      expect(await brevo("delete_email_template", { template_id }), JSON.stringify(template_id)).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
+    // Un nombre ordinaire passe, au chemin attendu.
+    await brevo("delete_email_template", { template_id: 42 });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/smtp/templates/42"]);
+
+    // Close : un leadId vide veut dire « un nouveau lead ». Le champ facultatif vide ne part pas ; vide et requis, il est refusé.
+    await viderJournal();
+    const CLOSE = { secret_text: "api_EssaiId1.CleEssaiClose1" };
+    const r = await worker().executer({ application: "close", action: "create_contact_ai", cle: CLOSE, arguments: { leadId: "", name: "Ada Lovelace" } });
+    expect(r.texte).not.toContain("identifiant invalide");
+    const envois = (await journal()).filter((x) => x.hote === "api.close.com");
+    expect(envois.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["POST /api/v1/contact/"]);
+    expect(JSON.parse(envois[0].corps)).toEqual({ name: "Ada Lovelace" });
+    await viderJournal();
+    expect(await worker().executer({ application: "close", action: "get_lead", cle: CLOSE, arguments: { leadId: "" } })).toEqual({ texte: "champ leadId : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.close.com")).toBe(false);
   });
 
   it("un identifiant légitime de Close et de folk passe toujours (camelCase compris)", async () => {

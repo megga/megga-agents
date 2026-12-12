@@ -4,13 +4,14 @@
 // `node:net` et `node:tls`, que workerd fait passer par elle) ne le traverserait pas.
 //
 // Cet outil construit chaque famille avec le métafichier du bundler, lit chaque fichier pris et compte ce qui pourrait
-// ouvrir une socket : `cloudflare:sockets`, `net.connect(`, `tls.connect(`, `new WebSocket(`, `new EventSource(`, et l'import
-// de `net` ou `tls` (un paquet assemblé et réduit renomme `net` : seul son import se voit). Les occurrences d'aujourd'hui
-// sont listées dans CONNUES, chacune relue : toutes sont dans du code que nos actions n'appellent pas : undici, recopié par
-// folk, Invoice Ninja et PandaDoc (W11 : son connecteur, son agent SOCKS5, sa résolution DNS ; relu le 12.12.2026), sert
-// d'option `dispatcher` que le `fetch` de workerd ignore ; les agents de proxy (http-proxy-agent, https-proxy-agent, agent-base,
-// pris par pieces-common pour Notion, et ceux qu'axios recopie dans MailerLite) ne servent qu'avec un proxy configuré, ce
-// que le Worker n'a pas. Toute occurrence nouvelle, ou plus nombreuse, fait échouer l'outil : elle se relit avant d'entrer.
+// ouvrir une socket : `cloudflare:sockets`, `net.connect(`, `tls.connect(`, le nom `WebSocket` ou `EventSource` partout où il
+// paraît, et l'import de `net` ou `tls` (un paquet assemblé et réduit renomme `net` : seul son import se voit). Les
+// occurrences d'aujourd'hui sont listées dans CONNUES, chacune relue : toutes sont dans du code que nos actions n'appellent
+// pas : undici, recopié par folk, Invoice Ninja et PandaDoc (W11 : son connecteur, son agent SOCKS5, sa résolution DNS ; relu
+// le 12.12.2026), sert d'option `dispatcher` que le `fetch` de workerd ignore ; les agents de proxy (http-proxy-agent,
+// https-proxy-agent, agent-base, pris par pieces-common pour Notion, et ceux qu'axios recopie dans MailerLite) ne servent
+// qu'avec un proxy configuré, ce que le Worker n'a pas. Toute occurrence nouvelle, ou plus nombreuse, fait échouer l'outil :
+// elle se relit avant d'entrer.
 //
 //   node outils/sorties-directes.mjs            liste les occurrences
 //   node outils/sorties-directes.mjs --verifier échoue sur toute occurrence hors de CONNUES
@@ -30,18 +31,25 @@ export const MOTIFS = {
   "tls.connect(": /\btls\.connect\(/g,
   "import net": /require\(\s*["'](?:node:)?net["']\s*\)|from\s*["'](?:node:)?net["']/g,
   "import tls": /require\(\s*["'](?:node:)?tls["']\s*\)|from\s*["'](?:node:)?tls["']/g,
-  // Une connexion ouverte par le constructeur d'un WebSocket ou d'un EventSource, et non par `fetch` : comptée aussi ; le
-  // constructeur nommé seul ou par un objet (« new globalThis.WebSocket( »).
-  "new WebSocket(": /\bnew\s+(?:[\w$]+\s*\.\s*)?WebSocket\s*\(/g,
-  "new EventSource(": /\bnew\s+(?:[\w$]+\s*\.\s*)?EventSource\s*\(/g,
+  // Une connexion ouverte par un WebSocket ou un EventSource, et non par `fetch` : le nom compté partout où il paraît, pas
+  // seulement après « new » : « new globalThis["WebSocket"]( », « Reflect.construct(WebSocket, … », un alias réduit
+  // (« var W=globalThis.WebSocket; new W(u) ») le portent aussi (relecture du 13.12.2026).
+  WebSocket: /\bWebSocket\b/g,
+  EventSource: /\bEventSource\b/g,
 };
 
-/** Les occurrences relues : « paquet@version » ou chemin de nos sources, puis le motif et le nombre vu. */
+/**
+ * Les occurrences relues : « paquet@version » ou chemin de nos sources, puis le motif et le nombre vu. WebSocket et
+ * EventSource (relus le 13.12.2026) : les 38 de chacune des trois copies d'undici, les mêmes à des noms réduits près, toutes
+ * dans undici lui-même : les noms des en-têtes Sec-WebSocket-*, ses propres classes WebSocket et EventSource et leurs
+ * messages, leurs exports, et `install()`, qui les poserait sur globalThis et que rien n'appelle. Aucune action ne les
+ * construit ; leur connexion passerait par le connecteur d'undici, qui importe `net` (compté ci-dessous).
+ */
 export const CONNUES = {
-  "@activepieces/piece-folk@0.2.2": { "import net": 5, "import tls": 2 },
-  "@activepieces/piece-invoiceninja@0.5.4": { "import net": 5, "import tls": 2 },
+  "@activepieces/piece-folk@0.2.2": { "import net": 5, "import tls": 2, WebSocket: 28, EventSource: 10 },
+  "@activepieces/piece-invoiceninja@0.5.4": { "import net": 5, "import tls": 2, WebSocket: 28, EventSource: 10 },
   "@activepieces/piece-mailer-lite@0.10.4": { "import net": 1, "import tls": 1 },
-  "@activepieces/piece-pandadoc@0.3.6": { "import net": 5, "import tls": 2 },
+  "@activepieces/piece-pandadoc@0.3.6": { "import net": 5, "import tls": 2, WebSocket: 28, EventSource: 10 },
   "agent-base@7.1.4": { "import net": 1 },
   "http-proxy-agent@7.0.2": { "net.connect(": 1, "tls.connect(": 1, "import net": 1, "import tls": 1 },
   "https-proxy-agent@7.0.6": { "net.connect(": 1, "tls.connect(": 2, "import net": 1, "import tls": 1 },

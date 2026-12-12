@@ -309,13 +309,18 @@ const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
 /** Un champ d'identifiant : « id », « …_id », ou en camelCase « …Id » (workspaceId) ; au pluriel, une liste d'identifiants. */
 const CHAMP_ID = /^id$|_id$|[a-z0-9]Id$/;
 const CHAMP_IDS = /^ids$|_ids$|[a-z0-9]Ids$/;
+/** Un identifiant : un texte qui en a la forme, ou un nombre fini qui l'a une fois écrit (« 42 », jamais « 1.5 » ni « 1e+21 »). */
+const identifiant = (v: unknown) => (typeof v === "string" && IDENTIFIANT.test(v)) || (typeof v === "number" && Number.isFinite(v) && IDENTIFIANT.test(String(v)));
 
 /**
  * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id », « …_id » ou
- * « …Id », et chaque texte d'une liste « ids », « …_ids » ou « …Ids ») n'a que des lettres, des chiffres, « _ » et « - » :
+ * « …Id », et chaque élément d'une liste « ids », « …_ids » ou « …Ids ») n'a que des lettres, des chiffres, « _ » et « - » :
  * certaines actions le collent dans le chemin sans l'encoder (notion_query_database, Clockify), et « ../comments# » y
- * changerait la requête. Un nom de modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets
- * ou la configuration du serveur, quelle que soit l'action.
+ * changerait la requête. Quel que soit le type déclaré du champ : un tableau y deviendrait son texte (« ["../user"] »), et
+ * Brevo colle tel quel un identifiant déclaré en nombre ; seuls un texte ou un nombre passent (relecture du 13.12.2026).
+ * Vide, un identifiant facultatif ne part pas (Close : sans leadId, un nouveau lead) ; requis, il est refusé. Un nom de
+ * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
+ * quelle que soit l'action.
  */
 function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
@@ -324,8 +329,11 @@ function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>):
     const p = props[k];
     if (!p) continue;
     if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
-    if ((p.type === "SHORT_TEXT" || p.type === "LONG_TEXT") && CHAMP_ID.test(k) && typeof v === "string" && !IDENTIFIANT.test(v)) throw new Error(`champ ${k} : identifiant invalide`);
-    if (CHAMP_IDS.test(k) && Array.isArray(v) && v.some((x) => typeof x === "string" && !IDENTIFIANT.test(x))) throw new Error(`champ ${k} : identifiant invalide`);
+    if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
+      if (v === "" && !p.required) continue;
+      if (!identifiant(v)) throw new Error(`champ ${k} : identifiant invalide`);
+    }
+    if (CHAMP_IDS.test(k) && Array.isArray(v) && !v.every(identifiant)) throw new Error(`champ ${k} : identifiant invalide`);
     if ((p.type === "JSON" || p.type === "OBJECT") && typeof v === "string") {
       try {
         r[k] = JSON.parse(v);

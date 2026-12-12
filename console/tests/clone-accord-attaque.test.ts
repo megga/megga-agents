@@ -51,9 +51,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** La page ouverte à cette adresse, jusqu'à son départ. */
-async function ouvrir(recherche: string): Promise<void> {
-  lieu.search = recherche;
+/** La page ouverte à cette adresse (sa recherche, et son fragment s'il y en a un), jusqu'à son départ. */
+async function ouvrir(recherche: string, fragment = ""): Promise<void> {
+  Object.assign(lieu, { search: recherche, hash: fragment });
   RetourAccord();
   await vi.waitFor(() => expect(suite.some((l) => l.startsWith("aller "))).toBe(true));
 }
@@ -81,7 +81,7 @@ describe("la page de retour efface son adresse avant tout appel", () => {
   });
 
   it("sans état lisible : l'adresse effacée quand même, rien ne part, retour à la conversation", async () => {
-    await ouvrir(`?site_url=https://monsite.ch&user_login=camille&password=${encodeURIComponent(MOT_DE_PASSE)}#fin`);
+    await ouvrir(`?site_url=https://monsite.ch&user_login=camille&password=${encodeURIComponent(MOT_DE_PASSE)}`, "#fin");
     expect(suite).toEqual(["effacer /clone/accord", "aller /clone"]);
     expect([lieu.search, lieu.hash]).toEqual(["", ""]);
     expect(fetch).not.toHaveBeenCalled();
