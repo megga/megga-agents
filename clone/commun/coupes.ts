@@ -249,13 +249,19 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
  */
 export const PROFONDEUR_REPONSE = 32;
 
+/** Le genre d'un morceau de texte riche à « text » ou « content » (Slack, Jira et Confluence) ; un message entier n'en est pas un. */
+const FRAGMENTS = new Set(["text", "link"]);
+
 /**
- * Le morceau de texte riche d'un objet d'une liste (relevé du 11.12.2026, choix de Julien) : la chaîne à sa clé « plain_text »,
- * « text » ou « content », ou à « textRun.content » ou « text.content » (Notion, Slack, Jira et Confluence, Google Docs), dans
- * cet ordre. `cle` et `sous` disent où il est, pour ne pas le relire comme une autre chaîne.
+ * Le morceau de texte riche d'un objet d'une liste (relevé du 11.12.2026, choix de Julien) : la chaîne à sa clé « plain_text » ;
+ * à « text » ou « content » si son genre (« type ») est un morceau (FRAGMENTS) ; ou à « textRun.content » ou « text.content »
+ * (Notion, Slack, Jira et Confluence, Google Docs), dans cet ordre. `cle` et `sous` disent où il est, pour ne pas le relire
+ * comme une autre chaîne.
  */
 function morceauDe(e: Record<string, unknown>): { texte: string; cle: string; sous?: string } | undefined {
-  for (const cle of ["plain_text", "text", "content"]) if (typeof e[cle] === "string") return { texte: e[cle] as string, cle };
+  if (typeof e.plain_text === "string") return { texte: e.plain_text, cle: "plain_text" };
+  if (typeof e.type === "string" && FRAGMENTS.has(e.type))
+    for (const cle of ["text", "content"]) if (typeof e[cle] === "string") return { texte: e[cle] as string, cle };
   for (const cle of ["textRun", "text"]) {
     const o = e[cle];
     if (objet(o) && typeof o.content === "string") return { texte: o.content, cle, sous: "content" };
@@ -263,14 +269,23 @@ function morceauDe(e: Record<string, unknown>): { texte: string; cle: string; so
   return undefined;
 }
 
+/** Le corps d'un objet qui n'est pas un morceau (un message d'un fil) : sa chaîne à « text » ou « content ». */
+function corpsDe(e: Record<string, unknown>): string | undefined {
+  for (const cle of ["text", "content"]) if (typeof e[cle] === "string") return e[cle] as string;
+  return undefined;
+}
+
 /** La fin d'un libellé : « : » ou « = », puis des blancs au plus. */
 const FIN_DE_LIBELLE = /[:=]\s*$/;
+/** Les clés d'un corps de texte (un morceau, un message) : lues par les textes joints et les lignes, jamais comme un libellé. */
+const CORPS = new Set(["plain_text", "text", "content"]);
 
 /**
  * Ce qu'une réponse JSON donne à lire, en un seul parcours, à PROFONDEUR_REPONSE au plus. `riches` : dans chaque liste, les
- * morceaux de texte riche de ses objets (morceauDe) collés dans l'ordre, comme le modèle les lit ; `morceaux` : chacun d'eux ;
- * `autres` : chaque autre chaîne ; `libelles` : dans un même objet, chaque chaîne qui finit comme un libellé (FIN_DE_LIBELLE)
- * et la chaîne qui la suit. Les clés, les nombres et les booléens n'y sont pas.
+ * morceaux de texte riche de ses objets (morceauDe) collés dans l'ordre, comme le modèle les lit, et ses messages (corpsDe)
+ * chacun sur sa ligne ; `morceaux` : chaque morceau ;
+ * `autres` : chaque autre chaîne ; `libelles` : dans un même objet, chaque chaîne hors d'un corps de texte (CORPS) qui finit
+ * comme un libellé (FIN_DE_LIBELLE), et la chaîne qui la suit. Les clés, les nombres et les booléens n'y sont pas.
  */
 function lire(v: unknown) {
   const riches: string[] = [];
@@ -287,17 +302,27 @@ function lire(v: unknown) {
   };
   const liste = (x: unknown[], p: number) => {
     profondeur(p);
-    const joints: string[] = [];
+    const joints: { texte: string; ou: string }[] = [];
+    const messages: string[] = [];
     for (const e of x) {
       const m = objet(e) ? morceauDe(e) : undefined;
-      if (!m) valeur(e, p + 1);
-      else {
-        joints.push(m.texte);
+      if (!m) {
+        const c = objet(e) ? corpsDe(e) : undefined;
+        if (c !== undefined) messages.push(c);
+        valeur(e, p + 1);
+      } else {
+        joints.push({ texte: m.texte, ou: m.sous ? `${m.cle}.${m.sous}` : m.cle });
         morceaux.push(m.texte);
         champs(e as Record<string, unknown>, p + 1, m.cle, m.sous);
       }
     }
-    if (joints.length) riches.push(joints.join(""));
+    // Les messages d'un fil, chacun sur sa ligne, comme un lecteur les lit à la suite.
+    if (messages.length > 1) riches.push(messages.join("\n"));
+    if (!joints.length) return;
+    riches.push(joints.map((j) => j.texte).join(""));
+    // Une liste qui mêle plusieurs sortes de morceaux : chaque sorte jointe aussi à part, les « plain_text » comme en W10.
+    const ous = new Set(joints.map((j) => j.ou));
+    if (ous.size > 1) for (const ou of ous) riches.push(joints.filter((j) => j.ou === ou).map((j) => j.texte).join(""));
   };
   /** Les valeurs d'un objet, sauf le morceau déjà lu (à `sauf`, ou à `sauf`.`sous`) ; chaque libellé et la chaîne qui le suit. */
   const champs = (o: Record<string, unknown>, p: number, sauf?: string, sous?: string): void => {
@@ -306,7 +331,7 @@ function lire(v: unknown) {
     for (const [k, w] of Object.entries(o)) {
       if (typeof w === "string") {
         if (avant !== undefined && FIN_DE_LIBELLE.test(avant)) libelles.push([avant, w]);
-        avant = w;
+        avant = CORPS.has(k) ? undefined : w;
         if (k !== sauf) autres.push(w);
       } else if (k === sauf && sous !== undefined && objet(w)) champs(w, p + 1, sous);
       else valeur(w, p + 1);

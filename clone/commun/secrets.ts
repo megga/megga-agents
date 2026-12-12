@@ -28,11 +28,8 @@ const FAIBLES = String.raw`mots de passe|passwords|pin|code`;
 const MOT = new RegExp(String.raw`\b(?:(${FORTS})|(${FAIBLES}))\b`.replace(/ /g, String.raw`\s+`), "gi");
 /** Ce que « code » désigne sans être un secret. */
 const CODES_PUBLICS = /\b(?:postal|promo|promotionnel|source|naf|ape|couleur|barre|barres|route|civil|p[ée]nal|travail|vestimentaire)\b/i;
-/**
- * Ce qui suit « : » ou « est » sans être une valeur : la suite d'une phrase. « none » et « null » : une valeur absente
- * (relevé du 11.12.2026, choix de Julien).
- */
-const MOTS_VIDES = new Set(["je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une", "des", "du", "de", "à", "a", "au", "aux", "pas", "plus", "trop", "très", "tout", "tous", "toujours", "jamais", "souvent", "obligatoire", "nécessaire", "oublié", "perdu", "faux", "bon", "mauvais", "simple", "compliqué", "the", "a", "an", "not", "too", "always", "never", "required", "wrong", "none", "null"]);
+/** Ce qui suit « : » ou « est » sans être une valeur : la suite d'une phrase. */
+const MOTS_VIDES = new Set(["je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une", "des", "du", "de", "à", "a", "au", "aux", "pas", "plus", "trop", "très", "tout", "tous", "toujours", "jamais", "souvent", "obligatoire", "nécessaire", "oublié", "perdu", "faux", "bon", "mauvais", "simple", "compliqué", "the", "a", "an", "not", "too", "always", "never", "required", "wrong"]);
 
 const chiffre = (v: string) => /\d/.test(v);
 /** La valeur est-elle la fin de la phrase (rien qu'une ponctuation après) ? */
@@ -223,8 +220,8 @@ function secretDans(nfc: string): boolean {
 }
 
 // ---------- Les autres lectures d'un texte (relevé du 11.12.2026, choix de Julien) ----------
-// Chacune est mesurée sur les textes ordinaires du dépôt avant d'être retenue ; chacune est faite sur le texte reçu, jamais sur
-// le rendu d'une autre. Toutes restent d'un coût proportionnel à la longueur du texte, quel qu'il soit.
+// Chacune est mesurée sur les textes ordinaires du dépôt avant d'être retenue ; chacune est faite sur le texte reçu, puis toutes
+// l'une sur l'autre (enchaines). Toutes restent d'un coût proportionnel à la longueur du texte, quel qu'il soit.
 
 /**
  * La ligne qui suit un texte lu comme une ligne : elle n'ouvre ni une phrase en minuscule, ni un élément de liste, et ne
@@ -348,13 +345,16 @@ const VALEUR_VIDE =
  * commençant par une lettre ou un chiffre.
  */
 const CLE_VALEUR =
-  /(?<![\p{L}\p{N}_])(["']?)([\p{L}\p{N}_.-]{1,80})\1(?::|[^\S\n]*(?:=>|=(?!=)))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(]{0,199}))/gu;
+  /(?<![\p{L}\p{N}_])(["']?)([\p{L}\p{N}_.-]{1,80})\1(?::|[^\S\n]*(?:=>|=(?!=)))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(&]{0,199}))/gu;
 /** Une variable d'environnement sur sa ligne : « DB_PASSWORD=… », « export MYSQL_PWD=… ». */
 const LIGNE_ENV = /^[^\S\n]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]{0,80})=([^\s"'#]{3,200})[^\S\n]*$/gm;
 
 const libelleDe = (cle: string) => LIBELLES_CLES.find(([r]) => r.test(cle))?.[1];
-/** Le répertoire courant d'un terminal (« PWD=/home/lea », « OLDPWD=~/projets ») : un chemin, jamais lu comme un mot de passe. */
-const repertoireCourant = (cle: string, v: string) => /^(?:OLD)?PWD$/.test(cle) && /^(?:[/~]|[A-Za-z]:[\\/])/.test(v);
+/**
+ * Le répertoire courant d'un terminal (« PWD=/home/lea », « OLDPWD=~/projets », « process.env.PWD = "./src" ») : un chemin ou
+ * une variable, jamais lu comme un mot de passe.
+ */
+const repertoireCourant = (cle: string, v: string) => /(?:^|\.)(?:OLD)?PWD$/.test(cle) && /^(?:[/~.$]|[A-Za-z]:[\\/])/.test(v);
 const lueCommeLibelle = (libelle: string, valeur: string) => `\n${libelle} : ${valeur}\n`;
 
 /**
@@ -412,7 +412,7 @@ const FIN_LUE = 200;
 /** 7. Une ligne de fiche dont la valeur n'est ni vide, ni masquée, ni un nom de type (« password: string; »). */
 function ligneDeFiche(l: string): boolean {
   const m = FIN_DE_FICHE.exec(l.slice(-FIN_LUE));
-  return !!m && !VALEUR_VIDE.test(m[1].replace(/[.,;!?…)\]]+$/, ""));
+  return !!m && !VALEUR_VIDE.test(m[1].replace(/[.,;:!?…)\]]+$/, ""));
 }
 /** 8. Un identifiant puis un mot de passe sur la même ligne, à 80 signes au plus : « identifiant jdupont, mot de passe Soleil ». */
 const PAIRE =

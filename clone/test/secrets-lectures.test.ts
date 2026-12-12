@@ -90,7 +90,7 @@ describe("les lectures d'un message (contientSecret)", () => {
     trouves([
       `db_password: "${V}"`, `motDePasse = 'tournesol'`, `"Passwort": "${V}"`, `contrasena: "${V}"`, `"meetingPin": 482913`, `meeting_pin=482913`,
       `{"password": "${E}"}`, `:password => "${E}"`, `user-passcode: "4821"`, `"otp": "482913"`, `MYSQL_PWD=tournesol`, `export SMTP_PASSWORD=tournesol`,
-      `PWD=${V}`,
+      `PWD=${V}`, `user=lea&pwd=Soleil22`, `https://exemple.ch/login?user=lea&pwd=Soleil22`, `a=1&db_password=Soleil22`, `a=1&user_pin=482913`,
     ]);
     ordinaires([
       `{ password: motDePasse }`, `"has_password": true`, `"password": null`, `"password": "********"`, `"password": "[masqué]"`,
@@ -98,6 +98,7 @@ describe("les lectures d'un message (contientSecret)", () => {
       `if (user.password == hash) return true;`,
       // Le répertoire courant d'un terminal.
       `PWD=/home/lea`, `OLDPWD=~/projets`, `SHELL=/bin/zsh\nPWD=/Users/lea/site\nHOME=/Users/lea`, `{"PWD": "/home/lea"}`,
+      `process.env.PWD = "/home/lea"`, `export PWD=$HOME/projets`, `PWD=./src`,
       // Des lignes et des formes du dépôt : une interface, un alias de type, un corps de requête.
       `interface Compte {\n  email: string;\n  password: string;\n  pin?: number;\n}`,
       `type Entree = { email: string; password: string };`,
@@ -129,9 +130,12 @@ describe("les lectures d'un message (contientSecret)", () => {
     ordinaires([`Identifiant et mot de passe oubliés\nContactez le support`, `L'e-mail et le mot de passe sont obligatoires.\nMerci.`, `Enter your username and password\nto continue`]);
   });
 
-  it("9. « none » et « null » après un mot de passe : une valeur absente", () => {
-    ordinaires([`password=None`, `Password: none`, `mot de passe : null`, `cle = load_pem_private_key(texte.encode(), password=None)`]);
-    trouves([`mot de passe : nonne-8841`, `password: Nullarbor-22`]);
+  it("9. une valeur absente (None, null) n'est pas lue comme une valeur par les lectures ajoutées", () => {
+    ordinaires([
+      `def connecter(hote, password=None):\n    return ouvrir(hote)`, `cle = load_pem_private_key(texte.encode(), password=None)\nreturn cle`,
+      `Identifiant : jdupont\nMot de passe : null\nà définir plus tard`, `config = {\n  password: null,\n  user: 'lea'\n}`, `DB_PASSWORD=none\nDB_USER=lea`,
+      `| Mot de passe | null |`,
+    ]);
   });
 });
 
@@ -139,17 +143,28 @@ describe("ce qu'une réponse JSON donne à lire (lectureReponse)", () => {
   it("les morceaux de texte riche, à « plain_text », « text », « content », « textRun.content » ou « text.content » : joints dans chaque liste, puis chacun seul", () => {
     const v = {
       a: [{ plain_text: "Mot de " }, { plain_text: "passe" }],
-      b: [{ text: "pass" }, { text: "word" }],
-      c: [{ content: "pass" }, { content: "code" }],
+      b: [{ type: "text", text: "pass" }, { type: "text", text: "word" }],
+      c: [{ type: "link", content: "pass" }, { type: "text", content: "code" }],
       d: [{ textRun: { content: "Pass" } }, { textRun: { content: "wort" } }],
       e: [{ text: { content: "md" } }, { text: { content: "p" } }],
       f: "seule",
     };
     expect(lectureReponse(v)).toEqual({
       textes: [
-        "Mot de passe\npassword\npasscode\nPasswort\nmdp", "Mot de passe", "password", "passcode", "Passwort", "mdp", "seule",
+        "Mot de passe\npassword\npasscode\nPasswort\nmdp", "Mot de passe", "password", "passcode", "Passwort", "mdp", "text", "text", "link", "text", "seule",
         "Mot de ", "passe", "pass", "word", "pass", "code", "Pass", "wort", "md", "p",
       ],
+      libelles: [],
+    });
+  });
+
+  it("à « text » ou « content », un morceau a le genre « text » ou « link » ; une liste qui mêle des sortes de morceaux les joint aussi par sorte", () => {
+    expect(lectureReponse({ results: [{ plain_text: "Mot de passe : " }, { type: "text", text: "voir plus bas" }, { plain_text: V }] }).textes).toContain(`Mot de passe : ${V}`);
+  });
+
+  it("les messages d'un fil : chacun sur sa ligne, à la suite ; le texte d'un message n'est jamais lu comme un libellé", () => {
+    expect(lectureReponse({ messages: [{ type: "message", text: "Mot de passe :", ts: "1765443600.000100" }, { type: "message", text: V }] })).toEqual({
+      textes: [`Mot de passe :\n${V}`, "Mot de passe :", V, "message", "Mot de passe :", "1765443600.000100", "message", V],
       libelles: [],
     });
   });
@@ -189,11 +204,13 @@ describe("la borne du relais sur une réponse en JSON (reponseBornee)", () => {
       J({ blocks: blocsSlack("mot de passe : ", V) }), J({ blocks: blocsSlack("Wi-Fi password: ", E) }),
       J(documentTexte("Mot de passe : ", `${V}\n`)), J(documentTexte("Passcode: ", "482913\n")),
       J(ticket("Mot de passe : ", V)), J(ticket("Password: ", E)),
+      J({ ok: true, messages: [slack("Mot de passe :"), slack(V)] }),
     ]);
     rendues([
       J({ ok: true, messages: [slack("On se voit à 14 h ", "pour la revue ?"), slack("Oui, salle 2.")] }),
       J({ results: [paragraphe("Code PIN des badges : ", "à renouveler en janvier")] }),
       J({ results: [paragraphe("Mot de passe : ", "12 signes au moins")] }),
+      J({ ok: true, messages: [{ type: "message", user: "U02ABCDEF", text: "Quelqu'un a le mot de passe du wifi :", ts: "1765443600.000100" }, slack("Oui, je te l'envoie en privé.")] }),
       J({
         kind: "calendar#event", id: "7k2m4n6p8q0r2s4t6u8v0w2x4y", summary: "Revue de sprint", location: "Salle 2",
         start: { dateTime: "2026-12-15T09:00:00+01:00" }, end: { dateTime: "2026-12-15T09:45:00+01:00" },
