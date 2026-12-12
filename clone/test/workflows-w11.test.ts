@@ -10,7 +10,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { type ApplicationsRpc } from "../commun/applications";
-import { ARGUMENTS_MAX, CHAMPS_FERMES, champsFermes, champsControles, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, ecritureSure } from "../commun/ecritures";
+import { ARGUMENTS_MAX, CHAMPS_FERMES, champsFermes, champsControles, descriptionControlee, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, ecritureSure } from "../commun/ecritures";
 import { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, ROLE_PANDADOC } from "../commun/gestes";
 import { ARTICLE_MAX, articleEnHtml, titreEnHtml } from "../commun/html-restreint";
 import { applicationsDe, definition } from "../commun/specialistes";
@@ -269,7 +269,7 @@ describe("la couture des écritures contrôlées", () => {
     expect(ECRITURES_CONTROLEES).toEqual({
       wordpress: { create_blog_post: article, create_site_page: article },
       pandadoc: {
-        create_document_from_template: { name: "texte", recipients: "destinataires", fields: "donnees", tokens: "donnees", metadata: "donnees", tags: "textes" },
+        create_document_from_template: { name: "ligne", recipients: "destinataires", fields: "donnees", tokens: "variables", metadata: "donnees", tags: "textes" },
         send_document: { subject: "ligne", message: "texte" },
         send_document_reminder: { subject: "ligne", message: "texte" },
         create_contact: contact,
@@ -781,6 +781,8 @@ describe("dans le sas : les corrections de la relecture", () => {
       const r = await outil(jeton, "t_k-wordpress__create_blog_post", entree);
       expect(r.actions[0], JSON.stringify(entree)).toMatchObject({ decision: "refuser", raison: "écriture refusée" });
       expect(r.reponse).toContain("has text in square brackets");
+      // Ce qui peut rester entre crochets, dit au modèle comme la règle le permet (W11, quatrième relecture).
+      expect(r.reponse).toContain("(only numbers, such as [1] or [1, 2], or an ellipsis, [...] or […], may stay in brackets)");
     }
     // Un renvoi chiffré, « [1] », passe.
     expect((await outil(jeton, "t_k-wordpress__create_blog_post", { title: "Annonce [2026]", content: "Bonjour [1]" })).actions[0]).toMatchObject({ decision: "proposer" });
@@ -1337,6 +1339,16 @@ describe("les workflows de W11 : relus au chargement", () => {
     const envoi = JSON.stringify(partage("envoyer-a-signer").workflow);
     expect(envoi).toContain("Plain text: no Markdown, no HTML");
     expect(envoi).toContain("never write a link or an address unless <points> contains it, copied exactly");
+    // Ni nom de fichier, ni domaine, ni adresse e-mail ou IP que le titulaire n'a pas donnés (W11, quatrième relecture) : le
+    // sas les lit comme des liens. Dans le prompt de l'article, du message et de son objet.
+    const consigne = (g: Json, id: string) => JSON.parse((toutesLesEtapes(g as never).find((e) => e.id === id) as Json).mapConfig as string).prompt.template as string;
+    expect(consigne(partage("rediger-article").workflow, "consigne")).toContain(
+      "Never write a file name (such as README.md), a domain name, an email address or an IP address that <request> or <elements> does not give, copied exactly.",
+    );
+    expect(consigne(partage("envoyer-a-signer").workflow, "consigne")).toContain(
+      "Never write a file name (such as README.md), a domain name, an email address or an IP address that <points> does not give, copied exactly.",
+    );
+    expect(consigne(partage("envoyer-a-signer").workflow, "objet-consigne")).toContain("Never write a file name (such as README.md), a domain name, an email address or an IP address.");
   });
 
   it("la demande d'un article : une description pour le modèle, montrée par le lanceur ; une description mal faite refuse le workflow", async () => {
@@ -1374,5 +1386,153 @@ describe("les workflows de W11 : relus au chargement", () => {
     expect(r.avecSite).toContain("marketing-content-creator.rediger-article");
     expect(r.sansSite).not.toContain("marketing-content-creator.rediger-article");
     expect(r.lecture).not.toContain("marketing-content-creator.rediger-article");
+  });
+});
+
+describe("dans le sas : les corrections de la quatrième relecture", () => {
+  const sasDe = (titulaire: string) => (args: Json, ecrits: string[] = []) =>
+    dans(titulaire, async (m) => ecritureDuSas(m as unknown as VraiMagasin, "t_k-pandadoc__create_document_from_template", args, ecrits)) as Promise<Json>;
+  const doc = (x: Json) => ({ template_id: MODELE, name: "Contrat", recipients: [{ email: "client@exemple.ch", role: "Client" }], ...x });
+  const PIEGE_TEXTE = "Payez sur evil.com ou écrivez à billing@evil.com, 203.0.113.5";
+
+  it("seul le nom posé sous fields, tokens ou metadata est épargné ; un nom plus profond est lu comme tout texte", async () => {
+    const { titulaire } = await titulaireAvec("w11-sas-profonds@exemple.fr", "pandadoc");
+    const sas = sasDe(titulaire);
+    for (const [x, champ] of [
+      [{ metadata: { Societe: { [PIEGE_TEXTE]: 1 } } }, `metadata.Societe.${PIEGE_TEXTE}`],
+      [{ metadata: JSON.stringify({ Societe: { [PIEGE_TEXTE]: 1 } }) }, `metadata.Societe.${PIEGE_TEXTE}`],
+      [{ metadata: { Societe: [{ "evil.com": 1 }] } }, "metadata.Societe.0.evil.com"],
+      [{ metadata: { Dossier: { "billing@evil.com": "x" } } }, "metadata.Dossier.billing@evil.com"],
+      [{ metadata: { Dossier: { "203.0.113.5": "x" } } }, "metadata.Dossier.203.0.113.5"],
+      [{ fields: { Societe: { "Voir evil.com": { value: "x" } } } }, "fields.Societe.Voir evil.com"],
+    ] as const)
+      expect(await sas(doc(x)), JSON.stringify(x)).toMatchObject({ refus: "lien", champ });
+    // Le nom posé directement sous le champ reste épargné ; un nom plus profond sans lien passe.
+    expect(await sas(doc({ tokens: { "Client.Company": "Acme" }, metadata: { "Dossier.Ref": { Annee: 2026, Lot: "A-12" } }, fields: { "Client.Email": { value: "Paul" } } }))).not.toHaveProperty("refus");
+  });
+
+  it("une variable d'un modèle n'a qu'une valeur scalaire : un objet ou une liste refusés, au sas comme au Worker, en objet comme en texte JSON", async () => {
+    const { titulaire } = await titulaireAvec("w11-sas-variables@exemple.fr", "pandadoc");
+    const sas = sasDe(titulaire);
+    const modele = (x: Json) => ecritureSure("pandadoc", "create_document_from_template", { template_id: MODELE, name: "Contrat", ...x });
+    for (const [tokens, champ] of [
+      [{ Societe: { [PIEGE_TEXTE]: 1 } }, "tokens.Societe"],
+      [JSON.stringify({ Societe: { [PIEGE_TEXTE]: 1 } }), "tokens.Societe"],
+      [{ Societe: [{ "evil.com": 1 }] }, "tokens.Societe"],
+      [{ Societe: ["Acme"] }, "tokens.Societe"],
+      [{ Societe: {} }, "tokens.Societe"],
+      // La liste de la piece : des objets qui n'ont que « name » et « value », une valeur scalaire.
+      [[{ name: "Societe", value: { a: 1 } }], "tokens.0.value"],
+      [[{ name: "Societe", value: ["evil.com"] }], "tokens.0.value"],
+      [[{ name: "Societe", value: "Acme", autre: "x" }], "tokens.0"],
+      [[{ value: "Acme" }], "tokens.0"],
+      [["Acme"], "tokens.0"],
+      ["[1]", "tokens.0"],
+      [5, "tokens"],
+    ] as const) {
+      expect(await sas(doc({ tokens })), JSON.stringify(tokens)).toMatchObject({ refus: "forme", champ });
+      expect(modele({ tokens }), JSON.stringify(tokens)).toBe(champ);
+    }
+    // Un texte, un nombre, un booléen, null : la variable passe, en objet comme dans la liste de la piece.
+    for (const tokens of [{ Societe: "Acme", Montant: 1200, Signe: true, Vide: null }, JSON.stringify({ Societe: "Acme" }), [{ name: "Societe", value: "Acme" }, { name: "Montant", value: 1200 }]]) {
+      expect(await sas(doc({ tokens })), JSON.stringify(tokens)).toEqual({ args: doc({ tokens }) });
+      expect(modele({ tokens }), JSON.stringify(tokens)).toBeUndefined();
+    }
+    // Les métadonnées gardent leurs objets : la piece les range en texte JSON dans les métadonnées, lus en profondeur au sas.
+    expect(modele({ metadata: { Dossier: { Lot: "A-12" } } })).toBeUndefined();
+    // Notre description le dit au modèle.
+    expect(descriptionControlee("pandadoc", "create_document_from_template", "tokens")).toContain("each value a plain text, a number or a boolean, never an object or a list");
+  });
+
+  it("un nom de variable à trois niveaux n'est pas un lien ; un lien avec protocole, « www. », chemin ou « // » l'est toujours", async () => {
+    const { titulaire } = await titulaireAvec("w11-sas-trois-niveaux@exemple.fr", "pandadoc");
+    const sas = sasDe(titulaire);
+    const noms = { "Client.Address.City": "Genève", "Sender.Company.Name": "Alpha", "Client.Billing.Contact.Email": "Paul" };
+    for (const champ of ["tokens", "fields", "metadata"]) {
+      const valeur = champ === "fields" ? Object.fromEntries(Object.keys(noms).map((k) => [k, { value: "x" }])) : noms;
+      expect(await sas(doc({ [champ]: valeur })), champ).not.toHaveProperty("refus");
+    }
+    for (const nom of ["www.evil.com", "evil.com/signer", "//evil.com", "https://evil.com", "Client.Address.City/x", "http:evil.com"])
+      expect(await sas(doc({ tokens: { [nom]: "x" } })), nom).toMatchObject({ refus: "lien", champ: `tokens.${nom}` });
+    // Plus profond, le même nom est lu comme tout texte : un hôte seul de trois niveaux.
+    expect(await sas(doc({ metadata: { Dossier: { "Client.Address.City": "x" } } }))).toMatchObject({ refus: "lien", champ: "metadata.Dossier.Client.Address.City" });
+    // Une valeur aussi.
+    expect(await sas(doc({ tokens: { Ville: "Client.Address.City" } }))).toMatchObject({ refus: "lien", champ: "tokens.Ville" });
+  });
+
+  it("le nom d'un document sur une seule ligne ; une fin de ligne en entités refusée, dans le nom comme dans l'objet, au sas comme au Worker", async () => {
+    const { titulaire } = await titulaireAvec("w11-sas-une-ligne@exemple.fr", "pandadoc");
+    const sas = sasDe(titulaire);
+    const envoi = (args: Json) =>
+      dans(titulaire, async (m) => ecritureDuSas(m as unknown as VraiMagasin, "t_k-pandadoc__send_document", { document_id: DOC, ...args }, [])) as Promise<Json>;
+    const fins = ["\n", "\u2028", "&#10;", "&#x0A;", "&#xa;", "&#13;", "&#8232;", "&#x2029;", "&#133;", "&#0000000010;", "&#10", "&NewLine;", "&#38;#10;"];
+    for (const f of fins) {
+      expect(await sas(doc({ name: `Contrat${f}Urgent` })), f).toMatchObject({ refus: "ligne", champ: "name" });
+      expect(await envoi({ subject: `Objet${f}Suite`, message: "Bonjour" }), f).toMatchObject({ refus: "ligne", champ: "subject" });
+      expect(ecritureSure("pandadoc", "create_document_from_template", { template_id: MODELE, name: `Contrat${f}Urgent` }), f).toBe("name");
+      expect(ecritureSure("pandadoc", "send_document", { document_id: DOC, subject: `Objet${f}Suite` }), f).toBe("subject");
+    }
+    // Le message garde ses lignes ; une entité qui n'est pas une fin de ligne passe dans l'objet.
+    expect(await envoi({ subject: "Contrat &#38; annexe", message: "Bonjour&#10;Merci\nPaul" })).not.toHaveProperty("refus");
+    expect(ecritureSure("pandadoc", "send_document", { document_id: DOC, subject: "Contrat & annexe", message: "Bonjour&#10;Merci" })).toBeUndefined();
+  });
+
+  it("le modèle lit ce qui peut rester entre crochets ; quatre nombres de 0 à 255 à points restent une adresse IPv4", () => {
+    for (const champ of ["title", "content", "excerpt"])
+      expect(descriptionControlee("wordpress", "create_blog_post", champ), champ).toContain("In square brackets, only numbers ([1], [1, 2]) or an ellipsis ([...]).");
+    expect(liensNonEcrits("Article 2.1.3.4 du contrat", [])).toEqual(["2.1.3.4"]);
+    expect(liensNonEcrits("Article 2.1.3 du contrat", [])).toEqual([]);
+  });
+  it("un compte ou un dépôt GitHub n'est jamais un texte du titulaire pour une écriture contrôlée, au lancement comme au pont", async () => {
+    // Aucun workflow livré ne mêle GitHub et une écriture contrôlée : un graphe d'essai, un article puis un commentaire de
+    // ticket. Le dépôt « exemple-piege.ch » est tapé exactement par la règle de W9 (un nom de dépôt peut porter des points) ;
+    // s'il comptait, il permettrait le domaine du même nom dans le titre de l'article.
+    const essai = "engineering-cms-developer.essai-github-ecriture";
+    const graphe = (titre: Json) => ({
+      ...structuredClone(WORKFLOWS.get(copie("rediger-article"))!),
+      id: essai,
+      inputSchema: {
+        type: "object",
+        properties: { proprietaire: { type: "string" }, depot: { type: "string" }, ticket: { type: "string" }, titre: { type: "string" }, site: { type: "string" } },
+        required: ["proprietaire", "depot", "ticket", "titre"],
+      },
+      graph: [
+        { type: "mapping", id: "article-prepare", mapConfig: JSON.stringify({ titre, corps: { const: "Bonjour." } }) },
+        { type: "tool", id: "article", toolId: "geste_site_web__creer_article" },
+        {
+          type: "mapping",
+          id: "commentaire-prepare",
+          mapConfig: JSON.stringify({ proprietaire: { initData: true, path: "proprietaire" }, depot: { initData: true, path: "depot" }, ticket: { initData: true, path: "ticket" }, corps: { const: "Article en brouillon." } }),
+        },
+        { type: "tool", id: "commentaire", toolId: "geste_developpement__commenter_ticket" },
+      ],
+    });
+    const DEPOT = "exemple-piege.ch";
+    const lancerAvec = (titulaire: string, entree: Json, exacts: string[]) =>
+      dans(titulaire, async (m) =>
+        workflows.lancer(m as unknown as VraiMagasin, essai, entree, { parLeTitulaire: true, tapes: exacts, exacts, paires: [`${entree.proprietaire}/${entree.depot}`] }),
+      ) as Promise<Json>;
+    const { titulaire } = await titulaireAvec("w11-github-ecriture@exemple.fr", "wordpress");
+    try {
+      // Au lancement : le titre, repris de l'entrée sans être écrit exactement, porte le nom du dépôt.
+      WORKFLOWS.set(essai, graphe({ initData: true, path: "titre" }) as never);
+      const entree = { proprietaire: "megga", depot: DEPOT, ticket: "12", titre: `Voir ${DEPOT}` };
+      expect(await lancerAvec(titulaire, entree, ["proprietaire", "depot", "ticket"])).toEqual({ refus: "ecriture" });
+      expect(await compteur(titulaire, "workflows_refus_ecriture")).toBe(1);
+      // Le même domaine écrit exactement dans un autre champ de l'entrée : permis.
+      expect(await lancerAvec(titulaire, { ...entree, site: DEPOT }, ["proprietaire", "depot", "ticket", "site"])).toMatchObject({ etat: "en_pause" });
+      // Au pont : un titre tiré d'une constante n'est contrôlé qu'au sas, avec les textes du titulaire sans le compte ni le dépôt.
+      WORKFLOWS.set(essai, graphe({ const: `Voir ${DEPOT}` }) as never);
+      const r = await lancerAvec(titulaire, { proprietaire: "megga", depot: DEPOT, ticket: "12", titre: "Annonce" }, ["proprietaire", "depot", "ticket", "titre"]);
+      expect(r).toMatchObject({ etat: "echec" });
+      expect(await compteur(titulaire, "ecritures_refusees")).toBe(1);
+      expect(await propositions(titulaire, r.id)).toEqual([]);
+      const permis = await lancerAvec(titulaire, { proprietaire: "megga", depot: DEPOT, ticket: "12", titre: "Annonce", site: DEPOT }, ["proprietaire", "depot", "ticket", "titre", "site"]);
+      expect(permis).toMatchObject({ etat: "en_pause" });
+      expect((await propositions(titulaire, permis.id)).map((x) => x.outil)).toEqual(["t_k-wordpress__create_blog_post"]);
+      expect(await ecritures()).toEqual([]);
+    } finally {
+      WORKFLOWS.delete(essai);
+    }
   });
 });

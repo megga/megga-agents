@@ -94,7 +94,8 @@ const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
 /**
  * Une adresse IPv4 seule (« 192.168.1.1 », « 203.0.113.5:8080 »), sans chemin : lue seulement dans une écriture contrôlée
  * (W11, liensNonEcrits), comme DOMAINE_NU. Quatre octets ; jamais collée à un mot ni à un autre nombre à points : un numéro
- * de version (« 3.5 », « 1.2.3 ») ou un nombre décimal n'en est pas une.
+ * de version (« 3.5 », « 1.2.3 ») ou un nombre décimal n'en est pas une. Toute suite de quatre nombres de 0 à 255 en est
+ * une, même un numéro d'article (« Article 2.1.3.4 ») : rien ne les distingue.
  */
 const IP_SEULE = new RegExp(String.raw`${AVANT}${OCTET}(?:\.${OCTET}){3}\.?(?::\d{1,5})?(?![\p{L}\p{M}\p{N}_@/?#-]|\.[\p{L}\p{M}\p{N}_])`, "gu");
 
@@ -752,13 +753,14 @@ function courriels(texte: string): string[] {
  * « README.md », DOMAINE_NU) et une adresse IPv4 seule (« 192.168.1.1 », IP_SEULE) y sont des liens. Avec `courriels`, une
  * adresse e-mail aussi, permise seulement si les textes donnés l'écrivent elle-même (sans tenir compte des majuscules) :
  * pour un champ dont la forme est déjà une adresse (le destinataire d'un document), le sas lit ses destinataires à part
- * (moteur.ts, destinatairesInconnus). Sans `domainesNus` (et sans `courriels`), ni domaine seul de deux niveaux, ni adresse
- * IPv4 seule : le nom d'une variable d'un document (« Client.Company »), que ses destinataires ne lisent pas. « Node.js »,
+ * (moteur.ts, destinatairesInconnus). Sans `hotesSeuls` (et sans `courriels`), aucun hôte seul, de deux niveaux ou plus
+ * (« Client.Address.City »), ni adresse IPv4 seule : le nom d'une variable d'un document, que ses destinataires ne lisent
+ * pas ; un lien avec un protocole, « www. », un chemin ou « // » y reste un lien. « Node.js »,
  * « 3.5 », « 1.2.3 », « M. Dupont » n'en sont pas. Pure : pour le sas (tiers.ts, ecritureDuSas). liensInconnus et les
  * autres lectures ne lisent ni les domaines seuls de deux niveaux, ni les adresses IPv4 seules, ni les adresses e-mail.
  */
-export function liensNonEcrits(texte: string, ecrits: readonly string[], avecCourriels = true, domainesNus = true): string[] {
-  const { liens: l, dans } = lecture(texte, true, true, domainesNus);
+export function liensNonEcrits(texte: string, ecrits: readonly string[], avecCourriels = true, hotesSeuls = true): string[] {
+  const { liens: l, dans } = lecture(texte, hotesSeuls, true, hotesSeuls);
   const adresses = avecCourriels ? courriels(texte) : [];
   if (!l.length && !adresses.length) return [];
   const permis = new Set(ecrits.flatMap((t) => lecture(t, true, false, true).liens));

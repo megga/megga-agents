@@ -76,14 +76,16 @@ const nue = (t: string): string => t.replace(INVISIBLES, "");
 export const sansInvisibles = nue;
 
 /**
- * Les entités qu'un lecteur ou un outil décoderait : numériques, décimales ou hexadécimales, avec ou sans point-virgule, et
- * nommées (avec leur point-virgule, sans casse) pour les signes d'une adresse, d'un lien Markdown, d'un échappement ou d'une
- * emphase. L'article n'en décode aucune : son « & » est échappé, elles restent écrites telles quelles.
+ * Les entités qu'un lecteur ou un outil décoderait : numériques, décimales ou hexadécimales, avec ou sans point-virgule,
+ * autant de zéros en tête qu'on veut (comme le lit un navigateur), et nommées (avec leur point-virgule, sans casse) pour les
+ * signes d'une adresse, d'un lien Markdown, d'un échappement, d'une emphase ou d'une fin de ligne. L'article n'en décode
+ * aucune : son « & » est échappé, elles restent écrites telles quelles.
  */
-const ENTITES = /&#(?:[xX]([0-9a-fA-F]{1,6})|(\d{1,7}));?|&([A-Za-z]{2,8});/gu;
+const ENTITES = /&#(?:[xX]0*([0-9a-fA-F]{1,6})|0*(\d{1,7}));?|&([A-Za-z]{2,8});/gu;
 const NOMMEES: Readonly<Record<string, string>> = {
   colon: ":", sol: "/", period: ".", lpar: "(", rpar: ")", lsqb: "[", rsqb: "]", lbrack: "[", rbrack: "]", bsol: "\\", ast: "*", midast: "*", lowbar: "_",
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", excl: "!", quest: "?", num: "#", commat: "@", percnt: "%", equals: "=", plus: "+", hyphen: "-", nbsp: "\u00A0",
+  newline: "\n",
 };
 const decoder = (t: string): string =>
   t.replace(ENTITES, (x, hex: string | undefined, dec: string | undefined, nom: string | undefined) => {
@@ -657,12 +659,17 @@ export function texteSimple(texte: string, titulaire: unknown): ConversionTexte 
  * les tabulations verticales, les sauts de page et les séparateurs d'information).
  */
 const FIN_DE_LIGNE = /[\n\r\u2028\u2029\u0085\u000B\u000C\u001C-\u001E]/u;
-/** Un texte écrit sur une seule ligne, sans aucune fin de ligne (FIN_DE_LIGNE) : pour le sas et pour le Worker d'applications. */
-export const surUneLigne = (texte: string): boolean => !FIN_DE_LIGNE.test(texte);
+/**
+ * Un texte écrit sur une seule ligne, sans aucune fin de ligne (FIN_DE_LIGNE), ni écrite, ni en entités (« &#10; »,
+ * « &#x0A; », « &#13; », « &#8232; », « &NewLine; ») dans la lecture profonde, comme la recherche d'une balise : pour le sas
+ * et pour le Worker d'applications.
+ */
+export const surUneLigne = (texte: string): boolean => !FIN_DE_LIGNE.test(texte) && !FIN_DE_LIGNE.test(profonde(texte));
 
 /**
- * Un texte simple d'une seule ligne (W11) : l'objet de l'e-mail d'un document à signer. Comme texteSimple, et refusé s'il
- * porte une fin de ligne (« ligne ») : jamais replié, le titulaire voit dans la carte ce qui part.
+ * Un texte simple d'une seule ligne (W11) : l'objet de l'e-mail d'un document à signer, le nom d'un document. Comme
+ * texteSimple, et refusé s'il porte une fin de ligne, même en entités (« ligne », surUneLigne) : jamais replié, le titulaire
+ * voit dans la carte ce qui part.
  */
 export function ligneSimple(texte: string, titulaire: unknown): ConversionTexte {
   if (typeof texte === "string" && !surUneLigne(texte)) return { refus: "ligne", raison: RAISONS_TEXTE.ligne };

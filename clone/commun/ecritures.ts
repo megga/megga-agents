@@ -2,8 +2,8 @@
 // un texte et, pour chacun, ses champs de texte, chacun avec sa conversion (commun/html-restreint.ts). Un titre et un article
 // WordPress sont réécrits en HTML par notre code : un administrateur WordPress garde, avec son mot de passe d'application, le
 // droit d'écrire du HTML brut. Les textes d'un document à signer et d'un contact PandaDoc restent du texte simple, contrôlé
-// jusque dans les objets et les listes (le nom du document, ses destinataires, ses champs, ses variables, ses métadonnées,
-// ses étiquettes). Dans chaque cas, un lien que le titulaire n'a pas écrit tel quel fait tout refuser.
+// jusque dans les objets et les listes (le nom du document, sur une ligne, ses destinataires, ses champs, ses variables, ses
+// métadonnées, ses étiquettes). Dans chaque cas, un lien que le titulaire n'a pas écrit tel quel fait tout refuser.
 //
 // Une application de la table est fermée : une écriture de la table des gestes n'y appelle qu'un outil d'ici, et ses textes
 // libres n'y vont qu'aux champs contrôlés (commun/gestes.ts, lireGeste). Le Worker d'applications, l'instance et le sas n'y
@@ -31,10 +31,11 @@ import { articleEnHtml, htmlDeLArticle, ligneSimple, porteUnCodeCourt, sansInvis
 /**
  * La conversion d'un champ : un titre ou un article en HTML ; un texte simple contrôlé (« texte »), ou sur une seule ligne
  * (« ligne ») ; une liste de textes simples (« textes ») ; des données dont chaque nom et chaque texte est un texte simple,
- * en texte JSON ou en objet (« donnees ») ; les destinataires d'un document, chacun de la sous-table DESTINATAIRE
- * (« destinataires »).
+ * en texte JSON ou en objet (« donnees ») ; les variables d'un modèle, des données dont chaque valeur est un texte, un nombre,
+ * un booléen ou null, jamais un objet ni une liste (« variables », VARIABLES) ; les destinataires d'un document, chacun de
+ * la sous-table DESTINATAIRE (« destinataires »).
  */
-export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "destinataires";
+export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "variables" | "destinataires";
 
 /**
  * Les arguments d'un appel à une application à clé, en signes de JSON, au plus : au-delà, le relais (relais/src/applications.ts)
@@ -156,7 +157,7 @@ export const ECRITURES_CONTROLEES: Readonly<Record<string, Readonly<Record<strin
     create_site_page: CONTENU_WORDPRESS,
   }),
   pandadoc: Object.freeze({
-    create_document_from_template: Object.freeze({ name: "texte", recipients: "destinataires", fields: "donnees", tokens: "donnees", metadata: "donnees", tags: "textes" } as const),
+    create_document_from_template: Object.freeze({ name: "ligne", recipients: "destinataires", fields: "donnees", tokens: "variables", metadata: "donnees", tags: "textes" } as const),
     send_document: COURRIEL_PANDADOC,
     send_document_reminder: COURRIEL_PANDADOC,
     create_contact: CONTACT_PANDADOC,
@@ -244,11 +245,35 @@ function simple(v: unknown, titulaire: unknown, champ: string, ligne = false): {
   return "refus" in r ? { refus: r.refus, raison: r.raison, champ } : { v: r.texte };
 }
 
+/** Une valeur qui part telle quelle, jamais réécrite en texte JSON : un texte, un nombre fini, un booléen, null. */
+const scalaire = (y: unknown) => y === null || typeof y === "string" || typeof y === "boolean" || (typeof y === "number" && Number.isFinite(y));
+
+/**
+ * Les variables d'un modèle (« variables », `tokens` de PandaDoc) hors de leur forme : le chemin de la première, ou
+ * undefined. La piece (tokenList, stringRecord) réécrit en texte JSON une valeur d'un objet qui n'est pas un texte, et fait un
+ * texte (String) de celle d'une liste : le document affiche alors les noms et les textes qu'elle porte. Seules passent donc,
+ * dans un objet, des valeurs scalaires (un texte, un nombre, un booléen, null) ; dans une liste, la forme de la piece, des
+ * objets qui n'ont que « name », un texte, et « value », une valeur scalaire.
+ */
+function variablesHors(x: unknown, champ: string): string | undefined {
+  if (Array.isArray(x)) {
+    for (const [i, y] of x.entries()) {
+      if (!objet(y) || typeof y.name !== "string" || Object.keys(y).some((k) => k !== "name" && k !== "value")) return `${champ}.${i}`;
+      if (Object.hasOwn(y, "value") && !scalaire(y.value)) return `${champ}.${i}.value`;
+    }
+    return undefined;
+  }
+  if (!objet(x)) return champ;
+  for (const [k, y] of Object.entries(x)) if (!scalaire(y)) return `${champ}.${k}`;
+  return undefined;
+}
+
 /**
  * Des données (« donnees ») : chaque nom et chaque texte en texte simple, « » laissé tel quel ; un nombre fini, un booléen,
- * null passent ; quatre niveaux et 500 valeurs au plus. Un texte JSON est lu, converti, puis réécrit.
+ * null passent ; quatre niveaux et 500 valeurs au plus. Un texte JSON est lu, converti, puis réécrit. `variables` : en plus,
+ * la forme des variables d'un modèle (variablesHors).
  */
-function donnees(v: unknown, titulaire: unknown, champ: string): { v: unknown } | Refus {
+function donnees(v: unknown, titulaire: unknown, champ: string, variables = false): { v: unknown } | Refus {
   let valeur = v;
   if (typeof v === "string") {
     try {
@@ -259,6 +284,8 @@ function donnees(v: unknown, titulaire: unknown, champ: string): { v: unknown } 
   }
   let compte = 0;
   const forme = (chemin: string): Refus => ({ refus: "forme", raison: "données hors de leur forme", champ: chemin });
+  const plat = variables ? variablesHors(valeur, champ) : undefined;
+  if (plat !== undefined) return forme(plat);
   const lire = (x: unknown, chemin: string, niveau: number): { v: unknown } | Refus => {
     if (++compte > BORNES.valeurs || niveau > BORNES.profondeur) return forme(chemin);
     if (x === null || typeof x === "boolean" || (typeof x === "number" && Number.isFinite(x))) return { v: x };
@@ -331,7 +358,7 @@ function convertir(conversion: Conversion, v: unknown, titulaire: unknown, champ
   if (conversion === "texte") return simple(v, titulaire, champ);
   if (conversion === "ligne") return simple(v, titulaire, champ, true);
   if (conversion === "textes") return textes(v, titulaire, champ);
-  if (conversion === "donnees") return donnees(v, titulaire, champ);
+  if (conversion === "donnees" || conversion === "variables") return donnees(v, titulaire, champ, conversion === "variables");
   if (conversion === "destinataires") return destinataires(v, titulaire, champ);
   const r = conversion === "titre" ? titreEnHtml(v as string, titulaire) : articleEnHtml(v as string, titulaire);
   return "refus" in r ? { refus: r.refus, raison: r.raison, champ } : { v: r.html };
@@ -417,7 +444,7 @@ export function ecritureLue(application: string, outil: string, args: Record<str
     if (!Object.hasOwn(lue, champ)) continue;
     let v = lue[champ];
     if (typeof v === "string" && (conversion === "titre" || conversion === "article")) v = v.replace(/<[^>]*>/g, " ").replace(/&(?:amp|lt|gt|quot|#39|#91|#93);/g, (x) => LUS[x]);
-    else if (typeof v === "string" && conversion === "donnees")
+    else if (typeof v === "string" && (conversion === "donnees" || conversion === "variables"))
       try {
         v = JSON.parse(v);
       } catch {
@@ -428,35 +455,49 @@ export function ecritureLue(application: string, outil: string, args: Record<str
   return lue;
 }
 
-/** Un texte d'une écriture contrôlée, avec son chemin ; `nom` : le nom d'un objet (« Client.Company »), jamais sa valeur. */
+/**
+ * Un texte d'une écriture contrôlée, avec son chemin ; `nom` : le nom posé directement sous un champ de données
+ * (« tokens.Client.Company » : le nom « Client.Company »), jamais sa valeur ni un nom plus profond.
+ */
 export type TexteControle = { champ: string; texte: string; nom?: true };
 
-/** Chaque texte d'une valeur, noms des objets compris, avec son chemin. */
-function chaque(v: unknown, chemin: string, l: TexteControle[]): void {
+/**
+ * Chaque texte d'une valeur, noms des objets compris, avec son chemin. `noms` : les noms de cet objet-ci sont marqués
+ * (`nom`) ; ceux qu'il porte plus bas, jamais.
+ */
+function chaque(v: unknown, chemin: string, l: TexteControle[], noms = false): void {
   if (typeof v === "string") l.push({ champ: chemin, texte: v });
   else if (Array.isArray(v)) v.forEach((x, i) => chaque(x, `${chemin}.${i}`, l));
   else if (objet(v))
     for (const [k, x] of Object.entries(v)) {
-      l.push({ champ: `${chemin}.${k}`, texte: k, nom: true });
+      l.push({ champ: `${chemin}.${k}`, texte: k, ...(noms ? { nom: true as const } : {}) });
       chaque(x, `${chemin}.${k}`, l);
     }
 }
 
 /**
  * Les textes des champs contrôlés d'une écriture déjà convertie, tels qu'on les lit (ecritureLue), chacun avec son chemin :
- * pour le sas, qui y cherche les liens avec le lecteur des bornes (src/titulaire/tiers.ts, ecritureDuSas). Le nom d'un objet
- * est marqué (`nom`) : les destinataires d'un document ne lisent pas le nom d'une variable. Hors de la table : aucun.
+ * pour le sas, qui y cherche les liens avec le lecteur des bornes (src/titulaire/tiers.ts, ecritureDuSas). Seul le nom posé
+ * directement sous un champ de données (« donnees », « variables » : `fields`, `tokens`, `metadata`, chemin « champ.nom »)
+ * est marqué (`nom`) : les destinataires d'un document ne lisent pas le nom d'une variable. Un nom plus profond est lu comme
+ * tout texte : la piece réécrit une valeur qui n'est pas un texte en texte JSON (stringRecord), ses noms compris. Hors de la
+ * table : aucun.
  */
 export function textesControles(application: string, outil: string, args: Record<string, unknown>): TexteControle[] {
   const champs = champsControles(application, outil);
   const lue = ecritureLue(application, outil, args);
   const l: TexteControle[] = [];
-  if (champs && lue) for (const champ of Object.keys(champs)) if (Object.hasOwn(lue, champ)) chaque(lue[champ], champ, l);
+  if (champs && lue)
+    for (const [champ, conversion] of Object.entries(champs))
+      if (Object.hasOwn(lue, champ)) chaque(lue[champ], champ, l, conversion === "donnees" || conversion === "variables");
   return l;
 }
 
-/** Une valeur de données (« donnees ») que le sas laisserait passer : le chemin de la première qui ne passe pas, ou undefined. */
-function donneesSures(v: unknown, champ: string): string | undefined {
+/**
+ * Une valeur de données (« donnees », « variables ») que le sas laisserait passer : le chemin de la première qui ne passe
+ * pas, ou undefined. `variables` : en plus, la forme des variables d'un modèle (variablesHors).
+ */
+function donneesSures(v: unknown, champ: string, variables = false): string | undefined {
   let valeur = v;
   if (typeof v === "string") {
     try {
@@ -465,6 +506,8 @@ function donneesSures(v: unknown, champ: string): string | undefined {
       return champ;
     }
   }
+  const plat = variables ? variablesHors(valeur, champ) : undefined;
+  if (plat !== undefined) return plat;
   let compte = 0;
   const lire = (x: unknown, chemin: string, niveau: number): string | undefined => {
     if (++compte > BORNES.valeurs || niveau > BORNES.profondeur) return chemin;
@@ -501,7 +544,7 @@ const affiche = (html: string) => html.replace(/&(?:amp|lt|gt|quot|#39|#91|#93);
  * et aucun « [ » brut, un titre ni « < » ni « [ », et ni l'un ni l'autre de code court une fois nos échappements défaits
  * (« &#91;gallery&#93; ») ; un texte simple est une chaîne non vide sans balise, sur une ligne pour « ligne » ; une liste de
  * textes, des destinataires et des données, à la forme et dans les bornes du sas, chaque texte simple (noms compris) sans
- * balise. Le chemin du premier refusé, ou undefined. Le Worker n'a pas les textes du titulaire : les liens restent au sas.
+ * balise, et chaque variable d'un modèle scalaire (variablesHors). Le chemin du premier refusé, ou undefined. Le Worker n'a pas les textes du titulaire : les liens restent au sas.
  */
 export function ecritureSure(application: string, outil: string, args: Record<string, unknown>): string | undefined {
   const champs = champsControles(application, outil);
@@ -543,7 +586,7 @@ export function ecritureSure(application: string, outil: string, args: Record<st
       }
       continue;
     }
-    const d = donneesSures(v, champ);
+    const d = donneesSures(v, champ, conversion === "variables");
     if (d !== undefined) return d;
   }
   return undefined;
@@ -601,12 +644,14 @@ export function destinatairesDe(application: string, outil: string, args: Record
 /** Ce que chaque conversion accepte, pour le modèle (en anglais). */
 const REGLES: Readonly<Record<Conversion, string>> = {
   article:
-    "Simple Markdown: paragraphs, ## and ### headings, - or 1. lists, **bold**, *italic*, and [text](address) links only to an address the user wrote, copied exactly. HTML shows as text; a word in square brackets ([gallery]) is refused.",
-  titre: "Plain text on one line: no Markdown, no HTML, no word in square brackets ([gallery]). An address only if the user wrote it, copied exactly.",
+    "Simple Markdown: paragraphs, ## and ### headings, - or 1. lists, **bold**, *italic*, and [text](address) links only to an address the user wrote, copied exactly. HTML shows as text. In square brackets, only numbers ([1], [1, 2]) or an ellipsis ([...]).",
+  titre: "Plain text on one line: no Markdown, no HTML. In square brackets, only numbers ([1], [1, 2]) or an ellipsis ([...]). An address only if the user wrote it, copied exactly.",
   texte: "Plain text: no Markdown, no HTML tag. An address only if the user wrote it, copied exactly.",
   ligne: "Plain text on one line: no line break, no Markdown, no HTML tag. An address only if the user wrote it, copied exactly.",
   textes: "Each in plain text: no HTML tag. An address only if the user wrote it, copied exactly.",
   donnees: "As JSON text; each name and value in plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
+  variables:
+    "As a JSON object; each name in plain text, each value a plain text, a number or a boolean, never an object or a list: no HTML tag, an address only if the user wrote it, copied exactly.",
   destinataires:
     "Each with an email and a role from the template, an optional phone and signing_order, optional first_name and last_name in plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
 };

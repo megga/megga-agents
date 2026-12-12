@@ -1326,6 +1326,14 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
       // L'objet de l'e-mail sur plusieurs lignes (W11, relecture).
       ["send_document", { document_id: DOC, subject: "Contrat\nSigné", message: "Bonjour" }, "subject"],
       ["send_document_reminder", { document_id: DOC, subject: "Contrat\u2028Signé" }, "subject"],
+      // Une fin de ligne en entités, dans l'objet ou le nom d'un document ; une variable d'un modèle qui n'est pas scalaire
+      // (W11, quatrième relecture).
+      ["send_document", { document_id: DOC, subject: "Objet&#10;Suite", message: "Bonjour" }, "subject"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat\nUrgent" }, "name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat&#x0A;Urgent" }, "name"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: { Societe: { "Voir exemple.com": 1 } } }, "tokens.Societe"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: '{"Societe":["Acme"]}' }, "tokens.Societe"],
+      ["create_document_from_template", { template_id: "TplEssaiContrat0000001", name: "Contrat", tokens: [{ name: "Societe", value: { a: 1 } }] }, "tokens.0.value"],
     ] as const) {
       const r = await appelPd(action, args);
       expect(r, `${action} ${JSON.stringify(args)}`).toEqual({ texte: `champ ${champ} : texte refusé`, erreur: true });

@@ -1398,9 +1398,11 @@ export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unkn
   const r = ecritureControlee(a.application, a.action, e, titulaire ?? []);
   if ("refus" in r) return r;
   // Une adresse e-mail n'est lue comme un lien que dans un texte : le destinataire d'un document (une forme d'adresse) est
-  // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus). Le nom d'un objet (« Client.Company »,
-  // le nom d'une variable d'un document) n'est lu ni comme un domaine seul, ni comme une adresse IP ou e-mail : ses
-  // destinataires ne le lisent pas. Il reste un texte simple, sans balise, et sa valeur est lue comme tout texte.
+  // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus). Le nom posé directement sous un champ
+  // de données (« Client.Company », « Client.Address.City », le nom d'une variable d'un document ; textesControles le marque)
+  // n'est lu ni comme un hôte ou un domaine seuls, ni comme une adresse IP ou e-mail : ses destinataires ne le lisent pas. Il
+  // reste un texte simple, sans balise ; un lien avec un protocole, « www. », un chemin ou « // » y fait refuser. Un nom plus
+  // profond et chaque valeur sont lus comme tout texte.
   const lien = textesControles(a.application, a.action, r.args).find(
     (x) => liensNonEcrits(x.texte, titulaire ?? [], !x.nom && cheminControle(a.application, a.action, x.champ)?.genre !== "forme", !x.nom).length,
   );
