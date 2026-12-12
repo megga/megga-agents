@@ -2174,7 +2174,8 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // W8 : `numeroCommande`, le numéro montré au client de la commande 1042 (une autre valeur que son id) ; `facturation`, l'adresse
 // de facturation de la commande 1042 (sinon l'adresse cherchée ; la 1077 garde toujours celle-ci) ; `rupturesVides`, aucun
 // produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
-// par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes.
+// par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes ;
+// `noteLongue`, une note ajoutée rendue avec plus d'un million d'octets.
 // W11 : `limite` (PandaDoc et WordPress répondent 429 à tout appel), `sansRest` (un site WordPress sans API REST, ou en
 // permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
 // jeton de 40 caractères hexadécimaux, comme le vrai). `wpSonde` : ce que le site, son hébergeur ou un pare-feu rend à la
@@ -2186,7 +2187,7 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // chaque réponse valide seulement lue jusqu'au bout.
 const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
-  numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false,
+  numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
@@ -2404,7 +2405,7 @@ async function editeursB(url, methode, entetes, corps) {
   if (lu && p === "/wp-json/wc/v3/reports/sales")
     return json([{ total_sales: "1520.00", net_sales: "1402.00", average_sales: "217.14", total_orders: 31, total_items: 58, total_tax: "108.00", total_shipping: "54.00", total_refunds: 45, total_discount: "20.00", totals_grouped_by: "day", totals: { "2026-12-07": { sales: "230.00", orders: 5, items: 9, tax: "16.00", shipping: "8.00", discount: "0.00" } } }]);
   const note = p.match(/^\/wp-json\/wc\/v3\/orders\/(\d+)\/notes$/);
-  if (methode === "POST" && note) return json({ id: 9, note: JSON.parse(corps || "{}").note ?? "", customer_note: JSON.parse(corps || "{}").customer_note ?? null, date_created: "2026-12-11T09:00:00" }, 201);
+  if (methode === "POST" && note) return json({ id: 9, note: JSON.parse(corps || "{}").note ?? "", customer_note: JSON.parse(corps || "{}").customer_note ?? null, date_created: "2026-12-11T09:00:00", ...(applis.noteLongue ? { _links: { self: [{ href: "x".repeat(1_100_000) }] } } : {}) }, 201);
   return json({ code: "rest_no_route", message: "No route was found." }, 404);
 }
 

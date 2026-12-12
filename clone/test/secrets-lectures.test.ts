@@ -333,4 +333,18 @@ describe("les trois voies du relais", () => {
     expect(r.erreur).toBe(false);
     expect(JSON.parse(r.texte)[1].customer_note).toBe("Merci, livraison après 18 h.");
   });
+
+  it("une application à clé : une réponse de plus de 40 000 signes est lue en JSON entière, avant la borne", async () => {
+    const t = await inscrire("lectures-boutique-longue@exemple.fr");
+    const commandes = () => relais(t.titulaire, (r) => r.appelerApplication({ application: "woocommerce", action: "list_orders", cle: WOO, arguments: { search: "client@exemple.ch", per_page: 3 } }));
+    // Le secret tôt dans la réponse, dans ce qu'elle donne à lire ; la suite la porte à près de 45 000 signes.
+    const suite = " Merci, livraison après 18 h.".repeat(1_500);
+    await reglerApplis({ noteClient: `Mot de passe\n${V}\n${suite}` });
+    expect(await commandes()).toEqual(vide);
+    await reglerApplis({ noteClient: `Rappel${suite}` });
+    const r = await commandes();
+    expect(r.secret).toBeUndefined();
+    expect(r).toMatchObject({ erreur: false, tronque: true });
+    expect(r.texte.length).toBeLessThanOrEqual(20_000);
+  });
 });
