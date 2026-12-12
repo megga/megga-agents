@@ -9,10 +9,10 @@
 //
 // Le relais applique la coupe à la réponse réussie de l'outil, avant la recherche des secrets et la borne (appelerComposio) :
 // il construit une valeur neuve avec les seuls chemins listés, rien d'autre n'est copié. La recherche des secrets court
-// ensuite sur ce qui reste, deux fois : sur les textes lus (textesLus, relectures du 11.12.2026), puis, avec la borne, sur la
-// réponse coupée en JSON, sans changement. Un champ gardé qui porte un jeton vide toujours la réponse entière (échec fermé,
-// assumé). Une réponse qui n'a pas la forme attendue fait échouer l'appel, jamais passer la réponse entière. Une réponse en
-// erreur (« successful » faux) n'est pas coupée : elle reste traitée comme avant W10.
+// ensuite sur ce qui reste, à la borne, comme sur toute réponse JSON : sur la réponse coupée en JSON, et sur ce qu'elle donne
+// à lire (lectureReponse, relevé du 11.12.2026 : les textes lus de W10, et plus). Un champ gardé qui porte un jeton vide
+// toujours la réponse entière (échec fermé, assumé). Une réponse qui n'a pas la forme attendue fait échouer l'appel, jamais
+// passer la réponse entière. Une réponse en erreur (« successful » faux) n'est pas coupée : elle reste traitée comme avant W10.
 //
 // La coupe ne joue que quand l'instance la demande, pour la lecture d'un workflow dont la correspondance la nomme
 // (src/titulaire/workflows.ts, pont), et seulement pour l'outil qu'elle vise : le relais refuse toute autre demande. Aucun
@@ -241,33 +241,106 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
   return d.exiges.every((k) => Object.hasOwn(v, k) && v[k] !== null) ? v : null;
 }
 
+// ---------- Ce qu'une réponse donne à lire ----------
+
 /**
- * Les textes d'une réponse coupée tels que le modèle les lit (W10, relectures du 11.12.2026), chacun cherché à part par la
- * recherche des secrets. D'abord les textes riches joints : les « plain_text » des objets d'une même liste collés, comme le
- * modèle les lit, chaque liste sur sa ligne, les listes à la suite comme sur la page. Puis chaque ligne de ce texte joint,
- * seule. Puis chaque autre chaîne, seule, jamais collée aux textes riches ni aux autres chaînes. Les clés, les nombres et les
- * booléens n'y sont pas ; la réponse coupée en JSON est cherchée aussi, par la borne.
+ * La profondeur lue au plus d'une réponse : celle du relais (sansMessageInterne, relais/src/composio.ts). Au-delà, la lecture
+ * échoue, comme là-bas : une branche non lue ne passe jamais sans recherche.
+ */
+export const PROFONDEUR_REPONSE = 32;
+
+/**
+ * Le morceau de texte riche d'un objet d'une liste (relevé du 11.12.2026, choix de Julien) : la chaîne à sa clé « plain_text »,
+ * « text » ou « content », ou à « textRun.content » ou « text.content » (Notion, Slack, Jira et Confluence, Google Docs), dans
+ * cet ordre. `cle` et `sous` disent où il est, pour ne pas le relire comme une autre chaîne.
+ */
+function morceauDe(e: Record<string, unknown>): { texte: string; cle: string; sous?: string } | undefined {
+  for (const cle of ["plain_text", "text", "content"]) if (typeof e[cle] === "string") return { texte: e[cle] as string, cle };
+  for (const cle of ["textRun", "text"]) {
+    const o = e[cle];
+    if (objet(o) && typeof o.content === "string") return { texte: o.content, cle, sous: "content" };
+  }
+  return undefined;
+}
+
+/** La fin d'un libellé : « : » ou « = », puis des blancs au plus. */
+const FIN_DE_LIBELLE = /[:=]\s*$/;
+
+/**
+ * Ce qu'une réponse JSON donne à lire, en un seul parcours, à PROFONDEUR_REPONSE au plus. `riches` : dans chaque liste, les
+ * morceaux de texte riche de ses objets (morceauDe) collés dans l'ordre, comme le modèle les lit ; `morceaux` : chacun d'eux ;
+ * `autres` : chaque autre chaîne ; `libelles` : dans un même objet, chaque chaîne qui finit comme un libellé (FIN_DE_LIBELLE)
+ * et la chaîne qui la suit. Les clés, les nombres et les booléens n'y sont pas.
+ */
+function lire(v: unknown) {
+  const riches: string[] = [];
+  const morceaux: string[] = [];
+  const autres: string[] = [];
+  const libelles: [string, string][] = [];
+  const profondeur = (p: number) => {
+    if (p >= PROFONDEUR_REPONSE) throw new Error("incertain : réponse trop profonde");
+  };
+  const valeur = (x: unknown, p: number): void => {
+    if (typeof x === "string") autres.push(x);
+    else if (Array.isArray(x)) liste(x, p);
+    else if (objet(x)) champs(x, p);
+  };
+  const liste = (x: unknown[], p: number) => {
+    profondeur(p);
+    const joints: string[] = [];
+    for (const e of x) {
+      const m = objet(e) ? morceauDe(e) : undefined;
+      if (!m) valeur(e, p + 1);
+      else {
+        joints.push(m.texte);
+        morceaux.push(m.texte);
+        champs(e as Record<string, unknown>, p + 1, m.cle, m.sous);
+      }
+    }
+    if (joints.length) riches.push(joints.join(""));
+  };
+  /** Les valeurs d'un objet, sauf le morceau déjà lu (à `sauf`, ou à `sauf`.`sous`) ; chaque libellé et la chaîne qui le suit. */
+  const champs = (o: Record<string, unknown>, p: number, sauf?: string, sous?: string): void => {
+    profondeur(p);
+    let avant: string | undefined;
+    for (const [k, w] of Object.entries(o)) {
+      if (typeof w === "string") {
+        if (avant !== undefined && FIN_DE_LIBELLE.test(avant)) libelles.push([avant, w]);
+        avant = w;
+        if (k !== sauf) autres.push(w);
+      } else if (k === sauf && sous !== undefined && objet(w)) champs(w, p + 1, sous);
+      else valeur(w, p + 1);
+    }
+  };
+  valeur(v, 0);
+  return { riches, morceaux, autres, libelles };
+}
+
+/** Les textes lus : les textes riches joints, chaque liste sur sa ligne ; puis chaque ligne seule ; puis chaque autre chaîne. */
+function textesDe(l: { riches: string[]; autres: string[] }): string[] {
+  if (!l.riches.length) return l.autres;
+  const joint = l.riches.join("\n");
+  const lignes = joint.split("\n");
+  return [joint, ...(lignes.length > 1 ? lignes : []), ...l.autres];
+}
+
+/**
+ * Les textes d'une réponse tels que le modèle les lit (W10, relectures du 11.12.2026 ; généralisés le 11.12.2026 à tous les
+ * textes riches, morceauDe), chacun cherché à part par la recherche des secrets. D'abord les textes riches joints : les
+ * morceaux des objets d'une même liste collés, comme le modèle les lit, chaque liste sur sa ligne, les listes à la suite comme
+ * sur la page. Puis chaque ligne de ce texte joint, seule. Puis chaque autre chaîne, seule, jamais collée aux textes riches ni
+ * aux autres chaînes. Les clés, les nombres et les booléens n'y sont pas ; la réponse en JSON est cherchée aussi, par la borne.
  */
 export function textesLus(v: unknown): string[] {
-  const riches: string[] = [];
-  const autres: string[] = [];
-  const lire = (x: unknown): void => {
-    if (typeof x === "string") autres.push(x);
-    else if (Array.isArray(x)) {
-      const morceaux: string[] = [];
-      for (const e of x) {
-        if (!objet(e) || typeof e.plain_text !== "string") lire(e);
-        else {
-          morceaux.push(e.plain_text);
-          for (const [k, w] of Object.entries(e)) if (k !== "plain_text") lire(w);
-        }
-      }
-      if (morceaux.length) riches.push(morceaux.join(""));
-    } else if (objet(x)) for (const w of Object.values(x)) lire(w);
-  };
-  lire(v);
-  if (!riches.length) return autres;
-  const joint = riches.join("\n");
-  const lignes = joint.split("\n");
-  return [joint, ...(lignes.length > 1 ? lignes : []), ...autres];
+  return textesDe(lire(v));
+}
+
+/**
+ * Ce qu'une réponse JSON donne à lire au relais (relevé du 11.12.2026, choix de Julien ; contientSecretLu, commun/secrets.ts) :
+ * ses textes lus (textesLus), puis chaque morceau de texte riche seul, d'un seul parcours ; et, dans chaque objet, chaque
+ * chaîne qui finit comme un libellé avec la chaîne qui la suit.
+ */
+export function lectureReponse(v: unknown): { textes: string[]; libelles: [string, string][] } {
+  const l = lire(v);
+  return { textes: [...textesDe(l), ...l.morceaux], libelles: l.libelles };
 }

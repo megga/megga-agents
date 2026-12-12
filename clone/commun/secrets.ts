@@ -5,8 +5,14 @@
 // Les clés et jetons de la passerelle (passerelle/src/classes.ts), plus les formes larges et le motif général du noyau
 // Python (noyau/garde.py) ; les mots du noyau (noyau/memoire.py), mais suivis d'une valeur : un message entier est en jeu
 // ici, pas un souvenir.
+//
+// Les lectures ajoutées le 11.12.2026 (relevé sur le dépôt, choix de Julien) : le texte est lu aussi tel qu'un lecteur le
+// voit autrement (sans signes invisibles, échappements décodés, HTML rendu, tableau en lignes, clé lue comme son libellé…),
+// et la recherche d'aujourd'hui décide sur chaque lecture. Chacune ne fait qu'ajouter des secrets trouvés, jamais en retirer.
+// Le relais lit de même ce qu'une réponse JSON donne à lire (contientSecretLu).
 
 import { suitesCarte, trouveCle } from "../passerelle/src/classes";
+import { lectureReponse } from "./coupes";
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
 // Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
@@ -22,8 +28,11 @@ const FAIBLES = String.raw`mots de passe|passwords|pin|code`;
 const MOT = new RegExp(String.raw`\b(?:(${FORTS})|(${FAIBLES}))\b`.replace(/ /g, String.raw`\s+`), "gi");
 /** Ce que « code » désigne sans être un secret. */
 const CODES_PUBLICS = /\b(?:postal|promo|promotionnel|source|naf|ape|couleur|barre|barres|route|civil|p[ée]nal|travail|vestimentaire)\b/i;
-/** Ce qui suit « : » ou « est » sans être une valeur : la suite d'une phrase. */
-const MOTS_VIDES = new Set(["je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une", "des", "du", "de", "à", "a", "au", "aux", "pas", "plus", "trop", "très", "tout", "tous", "toujours", "jamais", "souvent", "obligatoire", "nécessaire", "oublié", "perdu", "faux", "bon", "mauvais", "simple", "compliqué", "the", "a", "an", "not", "too", "always", "never", "required", "wrong"]);
+/**
+ * Ce qui suit « : » ou « est » sans être une valeur : la suite d'une phrase. « none » et « null » : une valeur absente
+ * (relevé du 11.12.2026, choix de Julien).
+ */
+const MOTS_VIDES = new Set(["je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une", "des", "du", "de", "à", "a", "au", "aux", "pas", "plus", "trop", "très", "tout", "tous", "toujours", "jamais", "souvent", "obligatoire", "nécessaire", "oublié", "perdu", "faux", "bon", "mauvais", "simple", "compliqué", "the", "a", "an", "not", "too", "always", "never", "required", "wrong", "none", "null"]);
 
 const chiffre = (v: string) => /\d/.test(v);
 /** La valeur est-elle la fin de la phrase (rien qu'une ponctuation après) ? */
@@ -32,8 +41,10 @@ const finDePhrase = (suite: string) => /^ *(?:[.!?…,;)\]]|$)/.test(suite);
 const finDeLigne = (suite: string) => /^ *\n(?!\p{Ll})/u.test(suite);
 /** Seule sur sa ligne : « Mot de passe », puis « Tournesol-8841 » à la ligne, comme dans une fiche copiée. */
 const seuleSurSaLigne = (suite: string) => /^["»'”]? *(?:\n|$)/.test(suite);
+/** La marque d'un élément de liste : « - », « • », « 2. », « a) ». */
+const MARQUE = String.raw`(?:[-*•·–—]|\d{1,2}[.)]|[a-z]\))`;
 /** Un élément de liste en tête de ligne : « - acheter du pain », « • appeler Marc », « 2. relancer ». */
-const LISTE = /\n(?=(?:[-*•·–—]|\d{1,2}[.)]|[a-z]\)) )/;
+const LISTE = new RegExp(String.raw`\n(?=${MARQUE} )`);
 
 /**
  * Le texte en phrases : une suite d'espaces ou de tabulations vaut une espace, plusieurs retours à la ligne (« \r\n »
@@ -152,11 +163,19 @@ const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
 
 /**
  * Un message contient-il un secret ? Lu tel quel, puis comme un lecteur le lit, sans ses marques d'emphase (EMPHASE), ses
- * puces gardées (PUCE) : la seconde lecture ne fait qu'ajouter des secrets trouvés, jamais en retirer.
+ * puces gardées (PUCE) : la seconde lecture ne fait qu'ajouter des secrets trouvés, jamais en retirer. Puis chacune des autres
+ * lectures du texte (lectures, relevé du 11.12.2026), lue de même : elles aussi ne font qu'ajouter.
  */
 export function contientSecret(brut: string): boolean {
   const t = brut.normalize("NFC");
-  return secretDans(t) || secretDans(t.replace(PUCE, "$1-").replace(EMPHASE, ""));
+  if (lu(t)) return true;
+  for (const v of lectures(t)) if (lu(v.normalize("NFC"))) return true;
+  return false;
+}
+
+/** Un texte lu tel quel, puis sans ses marques d'emphase, ses puces gardées (W10). */
+function lu(nfc: string): boolean {
+  return secretDans(nfc) || secretDans(nfc.replace(PUCE, "$1-").replace(EMPHASE, ""));
 }
 
 function secretDans(nfc: string): boolean {
@@ -165,6 +184,10 @@ function secretDans(nfc: string): boolean {
   return motSuiviDeValeur(t) || trouveCle(t) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
 }
 
+// ---------- Les autres lectures d'un texte (relevé du 11.12.2026, choix de Julien) ----------
+// Chacune est mesurée sur les textes ordinaires du dépôt avant d'être retenue ; chacune est faite sur le texte reçu, jamais sur
+// le rendu d'une autre. Toutes restent d'un coût proportionnel à la longueur du texte, quel qu'il soit.
+
 /**
  * La ligne qui suit un texte lu comme une ligne : elle n'ouvre ni une phrase en minuscule, ni un élément de liste, et ne
  * porte aucune valeur.
@@ -172,13 +195,237 @@ function secretDans(nfc: string): boolean {
 const LIGNE_SUIVANTE = "\n.";
 
 /**
- * Un texte isolé d'une réponse lue (un titre, une description, un bloc ; lus par le relais, textesLus de commun/coupes.ts,
- * W10, troisième relecture du 11.12.2026) contient-il un secret ? Lu comme une ligne suivie d'une autre dans un texte plus
+ * Les signes sans chasse : les formats (Cf : espaces et liants sans chasse, trait d'union conditionnel, marques de sens), le
+ * liant de graphèmes, les remplissages hangûl et khmers, les séparateurs mongols et les sélecteurs de variante.
+ */
+const INVISIBLES = /[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0]/gu;
+/** 1. Le texte sans ses signes invisibles (INVISIBLES), ses formes larges ramenées (NFKC) : « mot de passe： ». */
+const sansInvisibles = (t: string) => t.normalize("NFKC").replace(INVISIBLES, "");
+
+/** Les entités nommées décodées : les signes d'un libellé, de sa valeur et de ce qui les sépare. */
+const ENTITES = new Map(
+  Object.entries({
+    nbsp: " ", colon: ":", equals: "=", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", period: ".", comma: ",", semi: ";", hyphen: "-",
+    dash: "-", ndash: "–", mdash: "—", lowbar: "_", ast: "*", num: "#", excl: "!", quest: "?", vert: "|", verbar: "|", Tab: "\t",
+    NewLine: "\n", ZeroWidthSpace: "\u200B", shy: "\u00AD",
+  }),
+);
+/** Le signe d'un point de code écrit en chiffres, ou rien s'il n'en est pas un. */
+const signe = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
+
+/**
+ * 2. Les échappements décodés : les entités HTML (« &#58; », « &#x3A; », « &colon; »), « \u003a » et « \x3a » écrits, « %3A »,
+ * « %3D » et « %20 », une ponctuation précédée d'une barre oblique inverse (« \: »).
+ */
+function decoder(t: string): string {
+  return t
+    .replace(/&#(\d{1,7});?/g, (_, n: string) => signe(Number(n)))
+    .replace(/&#x([0-9a-f]{1,6});?/gi, (_, n: string) => signe(parseInt(n, 16)))
+    .replace(/&([A-Za-z]{2,14});/g, (m, n: string) => ENTITES.get(n) ?? m)
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, n: string) => signe(parseInt(n, 16)))
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_, n: string) => signe(parseInt(n, 16)))
+    .replace(/%(3A|3D|20)/gi, (_, n: string) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/\\([!-\/:-@[-`{-~])/g, "$1");
+}
+
+/** Une balise ou une entité : le texte est lu aussi rendu, comme une page. */
+const BALISE_OU_ENTITE = /<\/?[A-Za-z][^<>]{0,1000}>|&[#A-Za-z]/;
+/** Les balises d'un bloc, d'une ligne de tableau, d'une cellule, d'un libellé ou d'un choix : un retour à la ligne. */
+const BLOCS =
+  /<\/?(?:br|p|div|li|tr|td|th|h[1-6]|table|thead|tbody|tfoot|ul|ol|dl|dt|dd|section|article|header|footer|nav|aside|main|blockquote|pre|hr|caption|figure|figcaption|label|option|form|fieldset|legend|address|details|summary)\b[^<>]{0,1000}>/gi;
+const BALISE = /<\/?[A-Za-z][^<>]{0,1000}>/g;
+/** Ce qu'une page ne montre pas : un script, un style, un modèle, un dessin. */
+const CACHE = /<(script|style|template|svg)\b/gi;
+const FINS_CACHEES = new Map(["script", "style", "template", "svg"].map((n) => [n, new RegExp(`</${n}\\s*>`, "gi")]));
+
+/** Les commentaires retirés, chacun jusqu'à sa fin ; un commentaire sans fin reste. */
+function sansCommentaires(t: string): string {
+  let sortie = "";
+  let i = 0;
+  for (let j = t.indexOf("<!--"); j >= 0; j = t.indexOf("<!--", i)) {
+    const fin = t.indexOf("-->", j + 4);
+    if (fin < 0) break;
+    sortie += `${t.slice(i, j)} `;
+    i = fin + 3;
+  }
+  return sortie + t.slice(i);
+}
+
+/** Ce qu'une page cache (CACHE), retiré jusqu'à sa balise fermante ; sans elle, seule la balise ouvrante l'est, ensuite. */
+function sansCaches(t: string): string {
+  let sortie = "";
+  let i = 0;
+  const sansFin = new Set<string>();
+  CACHE.lastIndex = 0;
+  for (let m = CACHE.exec(t); m; m = CACHE.exec(t)) {
+    const nom = m[1].toLowerCase();
+    if (sansFin.has(nom)) continue;
+    const f = FINS_CACHEES.get(nom)!;
+    f.lastIndex = CACHE.lastIndex;
+    const fin = f.exec(t);
+    if (!fin) {
+      sansFin.add(nom);
+      continue;
+    }
+    sortie += `${t.slice(i, m.index)}\n`;
+    i = CACHE.lastIndex = fin.index + fin[0].length;
+  }
+  return sortie + t.slice(i);
+}
+
+/**
+ * 3. Le HTML rendu, seulement si le texte a une balise ou une entité : sans ses commentaires ni ce qu'une page cache, chaque
+ * bloc et chaque cellule sur sa ligne, les autres balises retirées, puis les entités décodées.
+ */
+function rendreHtml(t: string): string {
+  if (!BALISE_OU_ENTITE.test(t)) return t;
+  return decoder(sansCaches(sansCommentaires(t)).replace(BLOCS, "\n").replace(BALISE, ""));
+}
+
+/** Une ligne de tableau Markdown : « | Mot de passe | … | ». */
+const LIGNE_DE_TABLEAU = /^[^\S\n]*\|.*\|[^\S\n]*$/gm;
+/** 4. Chaque cellule d'une ligne de tableau sur sa ligne. */
+const cellules = (t: string) => t.replace(LIGNE_DE_TABLEAU, (l) => l.split("|").map((c) => c.trim()).filter(Boolean).join("\n"));
+
+/** Un élément de liste qui ne porte qu'un mot, seul sur sa ligne : « - Tournesol-8841 ». */
+const VALEUR_EN_LISTE = new RegExp(String.raw`\n[^\S\n]*${MARQUE}[^\S\n]+(\S+)[^\S\n]*(?=\n|$)`, "g");
+/** 5. Un tel élément rejoint la phrase d'avant, sans sa marque : « Mot de passe :\n- Tournesol-8841 ». */
+const valeursRejointes = (t: string) => t.replace(VALEUR_EN_LISTE, "\n$1");
+
+/** Le libellé lu d'une clé dont le nom finit par un mot de secret, en snake_case, kebab-case ou camelCase. */
+const LIBELLES_CLES: readonly (readonly [RegExp, string])[] = [
+  [/(?:password|passwd|pwd|passwort|mdp|mot[_-]?de[_-]?passe|contrase(?:n|ñ)a)$/i, "mot de passe"],
+  [/passcode$/i, "passcode"],
+  [/(?:^|[_.-])pin$/i, "code pin"],
+  [/[a-z0-9]Pin$/, "code pin"],
+  [/(?:^|[_.-])otp$/i, "otp"],
+  [/[a-z0-9]Otp$/, "otp"],
+];
+/** Une valeur qui n'en est pas une : masquée, vide, une variable à remplacer, un nom de type. */
+const VALEUR_VIDE =
+  /^(?:\*+|x+|•+|\.+|…|-+|<[^>]*>|\$\{?[\w.]+\}?|\{\{.*\}\}|%\w+%|\[[^\]]*\]|null|none|nil|true|false|undefined|redacted|changeme|string|str|number|int|boolean|bool|optional)$/i;
+/**
+ * Une clé et sa valeur : « "password": "…" », « db_password: '…' », « motDePasse = 4821 », « :password => "…" ». La clé est
+ * citée ou non ; « : » est collé à la clé, « = » et « => » le sont ou non (jamais « == ») ; la valeur est citée, ou nue,
+ * commençant par une lettre ou un chiffre.
+ */
+const CLE_VALEUR =
+  /(?<![\p{L}\p{N}_])(["']?)([\p{L}\p{N}_.-]{1,80})\1(?::|[^\S\n]*(?:=>|=(?!=)))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(]{0,199}))/gu;
+/** Une variable d'environnement sur sa ligne : « DB_PASSWORD=… », « export MYSQL_PWD=… ». */
+const LIGNE_ENV = /^[^\S\n]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]{0,80})=([^\s"'#]{3,200})[^\S\n]*$/gm;
+
+const libelleDe = (cle: string) => LIBELLES_CLES.find(([r]) => r.test(cle))?.[1];
+/** Le répertoire courant d'un terminal (« PWD=/home/lea », « OLDPWD=~/projets ») : un chemin, jamais lu comme un mot de passe. */
+const repertoireCourant = (cle: string, v: string) => /^(?:OLD)?PWD$/.test(cle) && /^(?:[/~]|[A-Za-z]:[\\/])/.test(v);
+const lueCommeLibelle = (libelle: string, valeur: string) => `\n${libelle} : ${valeur}\n`;
+
+/**
+ * 6. Une clé dont le nom finit par un mot de secret, lue comme son libellé suivi de sa valeur : « db_password: "…" » se lit
+ * « mot de passe : … », « meetingPin: 482913 » « code pin : 482913 ». La valeur est citée (toute valeur), ou nue avec un
+ * chiffre ; ou c'est une variable d'environnement sur sa ligne, avec toute valeur nue. Jamais une valeur vide ou masquée
+ * (VALEUR_VIDE), de moins de trois signes, ni un appel (une valeur nue suivie d'une parenthèse).
+ */
+function clesLues(t: string): string {
+  return t
+    .replace(LIGNE_ENV, (m: string, cle: string, v: string) => {
+      const l = libelleDe(cle);
+      return l && !VALEUR_VIDE.test(v) && !repertoireCourant(cle, v) ? lueCommeLibelle(l, v) : m;
+    })
+    .replace(CLE_VALEUR, (m: string, _q: string, cle: string, citee: string | undefined, apostrophes: string | undefined, nue: string | undefined, i: number, s: string) => {
+      const l = libelleDe(cle);
+      const v = (citee ?? apostrophes ?? nue ?? "").trim();
+      if (!l || v.length < 3 || VALEUR_VIDE.test(v) || repertoireCourant(cle, v)) return m;
+      if (nue !== undefined && (!/\d/.test(v) || s[i + m.length] === "(")) return m;
+      return lueCommeLibelle(l, v);
+    });
+}
+
+/** Les rendus d'un texte, chacun lu à part (lectures 1 à 6). */
+const RENDUS: readonly ((t: string) => string)[] = [sansInvisibles, decoder, rendreHtml, cellules, valeursRejointes, clesLues];
+/**
+ * Les rendus enchaînés, chacun sur le précédent : un texte qui mêle plusieurs écritures est lu aussi d'une traite. Mesuré le
+ * 12.12.2026 sur le corpus du relevé : rien de plus refusé à tort.
+ */
+const enchaines = (t: string) => clesLues(valeursRejointes(cellules(sansInvisibles(rendreHtml(decoder(t))))));
+/** Les lignes d'un texte de plusieurs lignes ; aucune pour un texte d'une ligne, déjà lu comme une fin de texte. */
+const parLignes = (t: string) => {
+  const l = t.split(/\r?\n/);
+  return l.length < 2 ? [] : l;
+};
+
+/** La fin d'une ligne de fiche : « : valeur » ou « = valeur », un seul mot après. */
+const FIN_DE_FICHE = /[:=][^\S\n]*["«'“]?([^\s"»'”]+)[^\S\n]*$/;
+/** La fin d'une ligne cherchée : assez pour un libellé et sa valeur, et un coût borné sur une ligne sans fin. */
+const FIN_LUE = 200;
+/** 7. Une ligne de fiche dont la valeur n'est ni vide, ni masquée, ni un nom de type (« password: string; »). */
+function ligneDeFiche(l: string): boolean {
+  const m = FIN_DE_FICHE.exec(l.slice(-FIN_LUE));
+  return !!m && !VALEUR_VIDE.test(m[1].replace(/[.,;!?…)\]]+$/, ""));
+}
+/** 8. Un identifiant puis un mot de passe sur la même ligne, à 80 signes au plus : « identifiant jdupont, mot de passe Soleil ». */
+const PAIRE =
+  /\b(?:identifiant|login|username|user[^\S\n]?name|utilisateur|user|e-?mail|courriel|compte|account|benutzer(?:name)?)\b[^\n]{0,80}?\b(?:mot[^\S\n]+de[^\S\n]+passe|mdp|password|passwort|pwd|passcode)\b/i;
+
+/** Un mot de secret (MOT) dans une ligne, telle quelle ou sans ses marques d'emphase, comme secretDans les lit. */
+const MOT_SEUL = new RegExp(MOT.source, "i");
+const porteUnMot = (l: string) => MOT_SEUL.test(l.replace(/[’‘`]/g, "'")) || MOT_SEUL.test(l.replace(EMPHASE, "").replace(/[’‘]/g, "'"));
+
+/**
+ * Les autres lectures d'un texte, chacune à part : ses rendus (1 à 6) qui le changent, puis enchaînés. Puis, dans un texte
+ * de plusieurs lignes, tel quel ou rendu d'une traite : chaque ligne de fiche (« Mot de passe : tournesol ») lue comme une
+ * ligne suivie d'une autre (7), jamais une ligne qui finit par « est … » ; et chaque ligne qui porte un identifiant et un mot
+ * de passe, lue seule, comme une fin de texte (8). Une ligne de fiche sans mot de secret n'est pas relue : lue seule, elle ne
+ * trouverait rien que le texte entier n'ait déjà trouvé (le reste de la recherche ne dépend pas de la fin de la ligne). Une
+ * même lecture n'est faite qu'une fois.
+ */
+function* lectures(t: string): Generator<string> {
+  const lus = new Set([t]);
+  for (const rendre of RENDUS) {
+    const v = rendre(t);
+    if (!lus.has(v)) yield v;
+    lus.add(v);
+  }
+  const e = enchaines(t);
+  if (!lus.has(e)) yield e;
+  const lignes = new Set([...parLignes(t), ...(e === t ? [] : parLignes(e))]);
+  for (const l of lignes) if (ligneDeFiche(l) && porteUnMot(l)) yield l + LIGNE_SUIVANTE;
+  for (const l of lignes) if (PAIRE.test(l)) yield l.trim();
+}
+
+/**
+ * Un texte isolé d'une réponse lue (un titre, une description, un bloc ; lus par le relais, contientSecretLu ; W10, troisième
+ * relecture du 11.12.2026) contient-il un secret ? Lu comme une ligne suivie d'une autre dans un texte plus
  * long, jamais comme la fin d'un message : un titre s'arrête toujours après son dernier mot. Le reste de la recherche ne
  * change pas (contientSecret).
  */
 export function contientSecretEnLigne(brut: string): boolean {
   return contientSecret(brut + LIGNE_SUIVANTE);
+}
+
+/**
+ * Un libellé fort, dans une chaîne d'une réponse qui finit par « : » ou « = » : un mot de secret, au plus 40 signes avant
+ * (« Mot de passe du Wi-Fi : », « Code PIN = »).
+ */
+const LIBELLE_FORT =
+  /(?:mot\s+de\s+passe|\bmdp\b|password|passwort|passcode|contrase[ñn]a|\bpin\b|\botp\b|code\s+(?:d['’]acc[eè]s|secret|de\s+connexion|wi-?fi|de\s+v[ée]rification|de\s+validation|de\s+confirmation|de\s+s[ée]curit[ée]|re[çc]u|sms))[^\n]{0,40}[:=]\s*$/i;
+
+/**
+ * Une réponse JSON lue par le relais (relais/src/borne.ts ; relevé du 11.12.2026, choix de Julien) contient-elle un secret ?
+ * Chaque texte qu'elle donne à lire (lectureReponse, commun/coupes.ts : les textes riches joints, chaque ligne, chaque chaîne),
+ * et chaque libellé fort joint à la chaîne qui le suit dans le même objet : lus comme une ligne d'un texte plus long
+ * (contientSecretEnLigne), tels quels puis ramenés à leurs formes simples (NFKC). La réponse entière, en texte, est cherchée à
+ * part, par la borne.
+ */
+export function contientSecretLu(v: unknown): boolean {
+  const { textes, libelles } = lectureReponse(v);
+  const lus = new Set(textes);
+  for (const [libelle, valeur] of libelles) if (LIBELLE_FORT.test(libelle)) lus.add(`${libelle}\n${valeur}`);
+  for (const t of lus) {
+    if (contientSecretEnLigne(t)) return true;
+    const simple = t.normalize("NFKC");
+    if (simple !== t && contientSecretEnLigne(simple)) return true;
+  }
+  return false;
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */
