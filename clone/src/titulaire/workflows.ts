@@ -61,9 +61,11 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  CHAMP_APPLICATION, clesRefuseesDe, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
-  garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets,
+  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
+  garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
 } from "../../commun/gestes";
+import { contientA } from "../../passerelle/src/classes";
+import { contientSecret } from "../../commun/secrets";
 import type { CoupeReponse } from "../../commun/coupes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
@@ -286,6 +288,11 @@ export async function lancer(
     m.compter("workflows_refus_identifiant");
     return { refus: "identifiant" };
   }
+  // Les cellules d'une ligne (W12) que le pont refuserait : refusées ici, comme une entrée hors de son schéma.
+  if (!cellulesValides(g, e)) {
+    m.compter("workflows_refus_cellules");
+    return { refus: "entree" };
+  }
   // Un texte de l'entrée repris tel quel vers un texte contrôlé (W11) : converti ici comme le sas le convertira, avec les
   // mêmes textes du titulaire (ses champs écrits exactement, comme pour le pont, simple), avant toute rédaction payée ; un
   // refus arrête le lancement, rien ne s'écrit.
@@ -401,6 +408,61 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
         };
         const avecPaire = applications.filter(([, c]) => paireGithub(c));
         if (avecPaire.length && !avecPaire.some(([, c]) => tientPaire(c))) return false;
+      }
+    }
+  return true;
+}
+
+/**
+ * Les cellules d'une ligne (W12, CELLULES), contrôlées au lancement par la règle du pont (relecture du 12.12.2026) : pour
+ * chaque geste précédé d'une correspondance, seul ou dans une branche ou une boucle, et chaque application du geste qui a des
+ * cellules (celle que la correspondance fixe, sinon toutes), les paires dont le nom et la valeur viennent tels quels de
+ * l'entrée (« initData »). Refusées : une paire à moitié vide, un nom de colonne hors de sa forme ou en double, une valeur qui
+ * n'est pas une chaîne non vide sans invisible (valeurCelluleValide), une ligne sans aucune cellule. Comme pour les
+ * identifiants, refusé seulement si aucune application ne l'accepte. Une paire tirée d'une étape ou d'une constante n'est
+ * contrôlée qu'au pont, et une ligne qui en a une n'est pas jugée vide ici.
+ */
+function cellulesValides(g: Graphe, e: Record<string, unknown>): boolean {
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const p = suite[i - 1];
+      if (!p || p.type !== "mapping") continue;
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
+        if (!geste) continue;
+        const cfg = correspondance(p);
+        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        // La valeur d'un champ du geste lue dans l'entrée : absente (aucune source, ou un champ que l'entrée n'a pas), ou
+        // inconnue au lancement (une étape, une constante).
+        const INCONNUE = Symbol();
+        const lue = (de: string): unknown => {
+          if (!Object.hasOwn(cfg, de)) return undefined;
+          const src = cfg[de];
+          if (!("initData" in src)) return INCONNUE;
+          return Object.hasOwn(e, src.path) ? e[src.path] : undefined;
+        };
+        const absente = (x: unknown) => x === undefined || x === null || x === "";
+        const tient = (application: string, c: Geste["applications"][string]): boolean => {
+          const regle = cellulesDe(application);
+          if (!regle || !c.cellules) return false;
+          const noms = new Set<string>();
+          let inconnue = false;
+          for (const [col, val] of Object.entries(c.cellules)) {
+            const [nom, valeur] = [lue(col), lue(val)];
+            if (nom === INCONNUE || valeur === INCONNUE) {
+              inconnue = true;
+              continue;
+            }
+            if (absente(nom) && absente(valeur)) continue;
+            if (!colonneValide(regle, nom) || noms.has(nom) || !valeurCelluleValide(valeur)) return false;
+            noms.add(nom);
+          }
+          return inconnue || noms.size > 0;
+        };
+        const visees = Object.entries(geste.applications).filter(([a, c]) => (choisie === undefined || a === choisie) && c.cellules);
+        if (visees.length && !visees.some(([a, c]) => tient(a, c))) return false;
       }
     }
   return true;
@@ -1461,6 +1523,37 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     if (commentaire?.champ === de && typeof v === "string") v = corps = sansInvisibles(v);
     poser(vers, v);
     chemins.push(vers);
+  }
+  // Les cellules d'une ligne (W12, CELLULES) : l'objet de la ligne fait des paires de l'entrée du geste, chaque nom de colonne à
+  // la forme de l'application et une seule fois, chaque valeur une chaîne non vide sans invisible, posée telle quelle. Une paire
+  // vide (ni nom ni valeur) est laissée ; une paire à moitié vide, ou une ligne sans cellule, fait échouer l'étape. Le lancement
+  // refuse déjà une telle entrée (cellulesValides) : ce contrôle reste, en défense. Le sas juge ensuite l'objet comme tout
+  // argument, et ses valeurs mises bout à bout dans l'ordre de l'objet (executerOutil, tiers.cellulesJointes) : rien ici ne
+  // le fait partir sans demande.
+  if (c.cellules) {
+    const regle = cellulesDe(retenue.application);
+    if (!regle) throw new Echec("cellules hors de leur application", "pont_entree");
+    const ligne = vide<string>();
+    const ordre: string[] = [];
+    const absente = (x: unknown) => x === undefined || x === null || x === "";
+    for (const [col, val] of Object.entries(c.cellules)) {
+      const [nomColonne, valeurColonne] = [Object.hasOwn(entree, col) ? entree[col] : undefined, Object.hasOwn(entree, val) ? entree[val] : undefined];
+      if (absente(nomColonne) && absente(valeurColonne)) continue;
+      if (!colonneValide(regle, nomColonne) || Object.hasOwn(ligne, nomColonne) || !valeurCelluleValide(valeurColonne))
+        throw new Echec("entrée du geste invalide", "pont_entree");
+      ligne[nomColonne] = valeurColonne;
+      ordre.push(nomColonne);
+      envoyes.push(col, val);
+    }
+    if (!ordre.length) throw new Echec("entrée du geste incomplète", "pont_entree");
+    // Une colonne au nom d'un index (« 2026 ») passe en tête de l'objet, et le sas lit les valeurs dans cet ordre : lues ici
+    // aussi dans l'ordre des paires, un numéro coupé entre deux cellules reste refusé.
+    if (Object.keys(ligne).some((k, i) => k !== ordre[i])) {
+      const jointes = ordre.map((k) => ligne[k]).join(" ");
+      if (contientA(jointes) || contientSecret(jointes)) throw new Echec("donnée sensible vers un outil tiers", "pont_sensible");
+    }
+    poser(regle.chemin, ligne);
+    chemins.push(regle.chemin);
   }
   // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :
   // refusé avant toute proposition s'il porte la commande d'un robot ou un signe hors de la liste permise (texte simple, sans

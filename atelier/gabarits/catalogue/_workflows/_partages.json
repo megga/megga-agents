@@ -2008,5 +2008,54 @@
         { "type": "tool", "id": "article", "toolId": "geste_site_web__creer_article" }
       ]
     }
+  },
+  {
+    "nom": "ajouter-ligne",
+    "specialistes": [
+      "data-consolidation-agent",
+      "sales-data-extraction-agent",
+      "project-management-experiment-tracker",
+      "finance-fpa-analyst",
+      "specialized-pricing-analyst",
+      "gis-analyst",
+      "marketing-x-twitter-intelligence-analyst"
+    ],
+    "workflow": {
+      "description": "Ajouter une ligne : proposer de l'ajouter, avec les colonnes et les valeurs données, dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché.",
+      "metadata": { "version": 1, "source": "MEGGA" },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "base": { "type": "string", "description": "The base ID (app and 14 letters or digits), copied exactly from the user's message." },
+          "table": { "type": "string", "description": "The table ID (tbl and 14 letters or digits) or the table name, copied exactly from the user's message." },
+          "colonne_1": { "type": "string", "description": "The name of a column of the table." },
+          "valeur_1": { "type": "string", "description": "The value of that column in the new row, as text." },
+          "colonne_2": { "type": "string" },
+          "valeur_2": { "type": "string" },
+          "colonne_3": { "type": "string" },
+          "valeur_3": { "type": "string" },
+          "colonne_4": { "type": "string" },
+          "valeur_4": { "type": "string" },
+          "colonne_5": { "type": "string" },
+          "valeur_5": { "type": "string" },
+          "colonne_6": { "type": "string" },
+          "valeur_6": { "type": "string" },
+          "colonne_7": { "type": "string" },
+          "valeur_7": { "type": "string" },
+          "colonne_8": { "type": "string" },
+          "valeur_8": { "type": "string" }
+        },
+        "required": ["base", "table", "colonne_1", "valeur_1"]
+      },
+      "outputSchema": { "type": "object" },
+      "graph": [
+        {
+          "type": "mapping",
+          "id": "ligne-prepare",
+          "mapConfig": "{\"base\":{\"initData\":true,\"path\":\"base\"},\"table\":{\"initData\":true,\"path\":\"table\"},\"colonne_1\":{\"initData\":true,\"path\":\"colonne_1\"},\"valeur_1\":{\"initData\":true,\"path\":\"valeur_1\"},\"colonne_2\":{\"initData\":true,\"path\":\"colonne_2\"},\"valeur_2\":{\"initData\":true,\"path\":\"valeur_2\"},\"colonne_3\":{\"initData\":true,\"path\":\"colonne_3\"},\"valeur_3\":{\"initData\":true,\"path\":\"valeur_3\"},\"colonne_4\":{\"initData\":true,\"path\":\"colonne_4\"},\"valeur_4\":{\"initData\":true,\"path\":\"valeur_4\"},\"colonne_5\":{\"initData\":true,\"path\":\"colonne_5\"},\"valeur_5\":{\"initData\":true,\"path\":\"valeur_5\"},\"colonne_6\":{\"initData\":true,\"path\":\"colonne_6\"},\"valeur_6\":{\"initData\":true,\"path\":\"valeur_6\"},\"colonne_7\":{\"initData\":true,\"path\":\"colonne_7\"},\"valeur_7\":{\"initData\":true,\"path\":\"valeur_7\"},\"colonne_8\":{\"initData\":true,\"path\":\"colonne_8\"},\"valeur_8\":{\"initData\":true,\"path\":\"valeur_8\"}}"
+        },
+        { "type": "tool", "id": "ligne", "toolId": "geste_tableurs_bases__ajouter_ligne" }
+      ]
+    }
   }
 ]

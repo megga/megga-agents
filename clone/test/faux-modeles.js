@@ -1826,6 +1826,11 @@ const OUTILS_W3 = {
     { slug: "GITHUB_GET_A_PULL_REQUEST", name: "Get a pull request", description: "Retrieves a specific pull request from a GitHub repository using its owner, repository name, and pull request number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, pull_number: { type: "integer" } }, ["owner", "repo", "pull_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
     { slug: "GITHUB_CREATE_AN_ISSUE_COMMENT", name: "Create an issue comment", description: "Creates a new comment on an existing GitHub issue or pull request within the specified repository.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" } }, ["owner", "repo", "issue_number", "body"]), tags: ["important", "openWorldHint", "createHint"] },
   ] },
+  // W12 : la création d'une ligne, réduite aux champs utiles. Ni la version ni les marques ne sont relevées : celles d'ici sont
+  // écrites pour les essais, comme le nom de l'objet des valeurs (« fields »).
+  airtable: { version: "20261212_00", outils: [
+    { slug: "AIRTABLE_CREATE_RECORD", name: "Create record", description: "Creates a new record in a table of an Airtable base, with the given field values.", input_parameters: objetW3({ baseId: { type: "string" }, tableIdOrName: { type: "string" }, fields: { type: "object" }, typecast: { type: "boolean" } }, ["baseId", "tableIdOrName", "fields"]), tags: ["openWorldHint", "createHint"] },
+  ] },
   typeform: { version: "20261201_00", outils: [
     { slug: "TYPEFORM_GET_FORM_RESPONSES", name: "Get Form Responses", description: "Tool to retrieve form responses from Typeform with filtering by date, pagination, search, and response type.", input_parameters: objetW3({ form_id: { type: "string" }, page_size: { type: "integer" }, response_type: { type: "array", items: { type: "string" } }, since: { type: "string" }, query: { type: "string" } }, ["form_id"]), tags: ["important", "readOnlyHint", "openWorldHint", "responses"] },
   ] },
