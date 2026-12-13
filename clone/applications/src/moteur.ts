@@ -3,9 +3,11 @@
 // avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
 // connaît aucun titulaire.
 
-import { actionPermise, champsExclusDe, modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, champsExclusDe, descriptionDe, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
+import { champRefuse, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
+import { champsLus, lectureDesChamps, valeursRefusees, type ChampsModele } from "./valeurs";
 
 /** Ce qu'une intégration expose, au plus juste : ses actions et sa connexion. */
 interface Prop {
@@ -141,7 +143,8 @@ function schemaObjet(props: Record<string, Prop>, profondeur = 0): Record<string
  * MCP : jamais une garantie seule (genreTiers, clone/src/titulaire/tiers.ts). La même liste sert à `executer` : le Worker ne
  * fait rien qu'il n'offre. Les champs exclus d'une action (ApplicationCle.champsExclus) sortent de son schéma. Un champ d'une
  * écriture contrôlée (W11) porte notre description (commun/ecritures.ts, descriptionControlee), jamais celle de
- * l'intégration, qui dirait d'y écrire du HTML.
+ * l'intégration, qui dirait d'y écrire du HTML ; un champ de ApplicationCle.descriptions aussi (le domaine, la méthode et
+ * ses arguments d'Odoo, choix de Julien du 13.12.2026), telle quelle : elle tient en cent signes, forme JSON comprise.
  */
 export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
   const toutes = Object.values(i.actions()).filter(
@@ -161,7 +164,7 @@ export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
     if (!schema) continue;
     const proprietes = schema.properties as Record<string, Record<string, unknown>>;
     for (const k of Object.keys(proprietes)) {
-      const description = descriptionControlee(app.id, a.name, k);
+      const description = descriptionControlee(app.id, a.name, k) ?? descriptionDe(app, a.name, k);
       if (description) proprietes[k] = { ...proprietes[k], description };
     }
     const c = a.classification;
@@ -401,8 +404,12 @@ function formeHorsChemin(application: string, action: string, champ: string): Re
  * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
  * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
  * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
- * quelle que soit l'action. Un champ exclu (ApplicationCle.champsExclus) que l'action déclare fait refuser l'appel
- * avant tout le reste, quelle qu'en soit la valeur, vide et null compris.
+ * quelle que soit l'action ; un modèle en lecture seule n'y sert qu'à une action marquée lecture ou recherche, la règle de
+ * la lecture seule d'une application (executer). Un champ exclu (ApplicationCle.champsExclus) que l'action déclare fait
+ * refuser l'appel avant tout le reste, quelle qu'en soit la valeur, vide et null compris. Un champ relu
+ * (ApplicationCle.relus : le domaine, le tri, la méthode d'Odoo et ses arguments, choix de Julien du 13.12.2026) suit sa
+ * règle (commun/odoo.ts, champRefuse), une fois tous les champs lus : la même que dans l'instance ; les valeurs d'une
+ * écriture se relisent ensuite, avec Odoo (executer).
  */
 function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
@@ -413,7 +420,7 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
     if (!Object.hasOwn(props, k)) continue;
     const p = props[k];
     if (!p) continue;
-    if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
+    if (app.modeles?.champ === k && !modelePermis(app, v, a.classification === "READ" || a.classification === "SEARCH")) throw new Error("model not allowed");
     if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
       if (v === "" && !p.required) continue;
       const forme = typeof v === "string" ? formeHorsChemin(app.id, nom, k) : undefined;
@@ -431,6 +438,8 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
     const x = r[k];
     if (remonte(x) || (Array.isArray(x) && x.some(remonte))) throw new Error(`champ ${k} : valeur invalide`);
   }
+  const relu = champRefuse(app, nom, r);
+  if (relu !== undefined) throw new Error(`${relu} not allowed`);
   return r;
 }
 
@@ -458,6 +467,40 @@ function contexte(auth: unknown, propsValue: Record<string, unknown>) {
     project: { id: "1", externalId: async () => null },
     generateResumeUrl: () => "",
   };
+}
+
+/**
+ * Les valeurs d'une écriture (ApplicationCle.relus, « valeurs » : odoo_create_record, odoo_update_records ; choix de Julien
+ * du 13.12.2026), relues avec les champs de chaque modèle visé, lus par l'action de l'intégration nommée dans
+ * ApplicationCle.modeles.champsDe (src/valeurs.ts, lectureDesChamps), avec la même clé, une fois par modèle et par appel,
+ * dans le délai de l'appel. Le refus rendu au modèle, ou undefined. Une lecture qui échoue, tarde ou ne se lit pas fait
+ * refuser l'appel : rien n'est écrit.
+ */
+async function valeursSures(i: Integration, a: ApplicationCle, nom: string, cle: Cle, props: Record<string, unknown>, fin: AbortSignal): Promise<string | undefined> {
+  const champs = Object.entries(relusDe(a, nom)).filter(([k, regle]) => regle === "valeurs" && Object.hasOwn(props, k));
+  if (!champs.length) return undefined;
+  const modele = a.modeles ? props[a.modeles.champ] : undefined;
+  const lecture = a.modeles?.champsDe ? i.actions()[a.modeles.champsDe] : undefined;
+  if (typeof modele !== "string" || !lecture) return "values not checked: model fields not readable";
+  const lus = new Map<string, Promise<ChampsModele>>();
+  const lire = (m: string) => {
+    let p = lus.get(m);
+    if (!p) {
+      p = avecDelai(lecture.run(contexte(valeurAuth(a, cle), lectureDesChamps(m))), fin).then(champsLus);
+      lus.set(m, p);
+    }
+    return p;
+  };
+  for (const [k] of champs) {
+    let refus: string | undefined;
+    try {
+      refus = await valeursRefusees(a, modele, props[k], lire);
+    } catch {
+      return "values not checked: model fields not readable";
+    }
+    if (refus !== undefined) return `${k} not allowed: ${refus.slice(0, 300)}`;
+  }
+  return undefined;
 }
 
 /** Le texte d'un résultat ; null s'il ne se lit pas en JSON (une boucle, un nombre trop grand). */
@@ -495,9 +538,12 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   // écrit et aucun « [ » brut, un titre ni « < » ni « [ », un texte simple aucune balise. Rien ne part sinon.
   const refuse = ecritureSure(a.id, nom, props);
   if (refuse !== undefined) return { texte: `champ ${refuse} : texte refusé`, erreur: true };
+  const fin = vu?.fin ?? AbortSignal.timeout(DELAI_ACTION);
+  const valeurs = await valeursSures(i, a, nom, cle, props, fin);
+  if (valeurs !== undefined) return { texte: valeurs, erreur: true };
   let r: unknown;
   try {
-    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), vu?.fin ?? AbortSignal.timeout(DELAI_ACTION));
+    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), fin);
   } catch (x) {
     const propre = statutDe(x);
     // Une erreur sans statut : celui de la dernière réponse que la sortie a vue, s'il dit une erreur.
@@ -516,9 +562,13 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     if (statut === 401 && propre === undefined && !lue) throw new Error("application : accès refusé");
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
-    const texte = message.replace(/\s+/g, " ").trim();
+    const brut = message.replace(/\s+/g, " ").trim();
+    const texte = a.modeles ? texteSansSecret(brut) : brut;
     return tropLong(texte) ? tropGrande(lue, false) : { texte: sansCle(texte, cle, a), erreur: true };
   }
+  // Une application à modèle libre (Odoo) : la réponse rendue sans champ secret, ni valeur secrète dans une adresse (choix
+  // de Julien du 13.12.2026, commun/odoo.ts, sansChampsSecrets), quelle que soit l'action.
+  if (a.modeles) r = sansChampsSecrets(r);
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
   if (t === null) return { texte: "done (result not readable)", erreur: false };

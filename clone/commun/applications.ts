@@ -73,11 +73,26 @@ export interface ApplicationCle {
    */
   basic?: { utilisateur: string; motDePasse?: string };
   /**
-   * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, et les modèles jamais permis, quelle que soit
-   * l'action (« ir.* » : tout ce qui commence par « ir. »). Le Worker d'applications refuse aussi toute valeur qui n'a pas la
-   * forme d'un nom de modèle (modelePermis).
+   * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, les modèles jamais permis, quelle que soit
+   * l'action (« ir.* » : tout ce qui commence par « ir. »), et ceux permis seulement à une action marquée lecture ou
+   * recherche (`lectureSeule`, écrits de même), et ceux qu'une écriture ne vise jamais mais qu'une valeur peut lier
+   * (`jamaisEcrits` ; modelePermis, modeleLiable). Le Worker d'applications refuse aussi toute valeur qui n'a pas la forme d'un
+   * nom de modèle (modelePermis). `champsDe` : l'action de l'intégration par laquelle le Worker lit les champs d'un modèle
+   * chez l'éditeur (applications/src/valeurs.ts, lectureDesChamps), pour relire les valeurs d'une écriture (relus,
+   * « valeurs ») ; sans elle, ces écritures sont refusées.
    */
-  modeles?: { champ: string; refuses: readonly string[] };
+  modeles?: { champ: string; refuses: readonly string[]; lectureSeule?: readonly string[]; jamaisEcrits?: readonly string[]; champsDe?: string };
+  /**
+   * Les champs relus avant tout appel, par action, avec leur règle (choix de Julien du 13.12.2026, Odoo ; commun/odoo.ts) :
+   * un domaine, un tri, une méthode et ses arguments, relus par le Worker d'applications et par l'instance ; les valeurs
+   * d'une écriture, par le Worker seul, avec les champs du modèle lus chez l'éditeur (applications/src/valeurs.ts).
+   */
+  relus?: Readonly<Record<string, Readonly<Record<string, Relu>>>>;
+  /**
+   * Les descriptions de champs vues par le modèle à la place de celles de l'intégration, par action (en anglais). Chacune tient
+   * en cent signes : l'instance n'en garde pas plus (src/titulaire/tiers.ts, schemaPropre).
+   */
+  descriptions?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
    * Une liste fermée d'actions que l'intégration marque `audience: "both"` (pour un écran et pour un agent), offertes en plus
    * de celles marquées « ai » (PandaDoc : l'envoi d'un document et son rappel). Une action de la liste qui ne serait plus
@@ -139,6 +154,35 @@ export function auPlancherDeclare(application: string, nom: string): boolean {
 export function champsExclusDe(a: ApplicationCle, action: string): readonly string[] {
   return a.champsExclus && Object.hasOwn(a.champsExclus, action) ? a.champsExclus[action] : [];
 }
+
+/**
+ * La règle d'un champ relu avant tout appel (ApplicationCle.relus, commun/odoo.ts) : un domaine, un tri, le nom d'une
+ * méthode, ses arguments positionnels, ses arguments nommés, des noms de champs demandés, les valeurs d'une écriture.
+ */
+export type Relu = "domaine" | "tri" | "methode" | "arguments" | "options" | "champs" | "valeurs";
+
+/** Les champs relus d'une action et leur règle (relus) ; aucun hors de la liste. Seulement des clés propres. */
+export function relusDe(a: ApplicationCle, action: string): Readonly<Record<string, Relu>> {
+  return a.relus && Object.hasOwn(a.relus, action) ? a.relus[action] : {};
+}
+
+/** Notre description d'un champ (descriptions), ou undefined : celle de l'intégration reste. Seulement des clés propres. */
+export function descriptionDe(a: ApplicationCle, action: string, champ: string): string | undefined {
+  const d = a.descriptions && Object.hasOwn(a.descriptions, action) ? a.descriptions[action] : undefined;
+  return d && Object.hasOwn(d, champ) ? d[champ] : undefined;
+}
+
+/**
+ * Nos descriptions des champs d'Odoo (descriptions), chacune en cent signes au plus : le domaine (commun/odoo.ts,
+ * domaineSur), la méthode d'odoo_call_method et ses arguments (methodeSure, argumentsSurs, optionsSures).
+ */
+const DOMAINE_ODOO = 'JSON list of [field, op, value] on own fields only, no "." or any. Relation: ["x_id", "in", [ids]]';
+const METHODE_ODOO = {
+  method: "Method: action_* or button_*, message_subscribe, message_unsubscribe or toggle_active.",
+  ids: "Record IDs to call the method on, for example [12].",
+  args: "Leave empty.",
+  kwargs: "JSON object: empty, except partner_ids for message_subscribe/unsubscribe, subtype_ids for subscribe.",
+};
 
 /**
  * Les Workers d'applications. Un par famille, chacun sous la limite de taille d'un Worker. La famille « a » joint des hôtes
@@ -312,6 +356,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     id: "odoo",
     nom: "Odoo",
     famille: "b",
+    // Le téléchargement d'une pièce jointe n'est pas offert (choix de Julien du 13.12.2026).
+    actionsExclues: ["odoo_download_attachment"],
     genreCle: "CUSTOM_AUTH",
     // Pas de champ « port » : toujours 443, le port par défaut de l'intégration.
     champs: [
@@ -327,11 +373,40 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     logo: "odoo",
     hotes: [],
     hoteDe: "base_url",
-    // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion)
-    // ou la configuration du serveur : jamais lus ni écrits par le modèle, même avec une clé d'administrateur.
+    // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion,
+    // réglages des terminaux de paiement) ou la configuration du serveur : jamais visés par le champ `model`, même avec une
+    // clé d'administrateur. Un modèle de paiement visé par ce champ ne sert qu'à une lecture (choix de Julien du 13.12.2026).
+    // Les utilisateurs, les groupes, le site et les assistants du portail et des mots de passe ne sont jamais écrits, mais
+    // une valeur peut les lier (choix de Julien du même jour).
     modeles: {
       champ: "model",
-      refuses: ["ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*"],
+      refuses: [
+        "ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "pos.payment.method", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*",
+        "certificate.*",
+      ],
+      lectureSeule: ["payment.*", "account.payment", "account.payment.register", "account.batch.payment"],
+      jamaisEcrits: ["res.users*", "res.groups*", "website", "portal.wizard*", "change.password*"],
+      champsDe: "odoo_call_method",
+    },
+    // Choix de Julien du 13.12.2026 : un domaine ne porte que des conditions sur les champs du modèle lui-même, avec un
+    // opérateur de la liste fermée, un tri aucun « . » ; aucun champ secret n'est demandé, filtré, trié ni écrit ; une méthode appelée est un bouton (action_, button_) ou l'une des trois de la liste, sans argument, sauf les
+    // abonnés d'un suivi ; les valeurs d'une écriture ne visent que des champs connus du modèle et des modèles liés permis
+    // en écriture, chemins liés compris.
+    relus: {
+      odoo_count_records: { domain: "domaine" },
+      odoo_search_records: { domain: "domaine", order: "tri", fields: "champs" },
+      odoo_get_records: { fields: "champs" },
+      odoo_get_model_fields: { field_names: "champs" },
+      odoo_name_search: { domain: "domaine" },
+      odoo_call_method: { method: "methode", args: "arguments", kwargs: "options" },
+      odoo_create_record: { values: "valeurs" },
+      odoo_update_records: { values: "valeurs" },
+    },
+    descriptions: {
+      odoo_count_records: { domain: DOMAINE_ODOO },
+      odoo_search_records: { domain: DOMAINE_ODOO },
+      odoo_name_search: { domain: DOMAINE_ODOO },
+      odoo_call_method: METHODE_ODOO,
     },
   },
   {
@@ -504,14 +579,28 @@ export function adresseJumelle(adresse: string, demandee: string, lieu: string |
 /** La forme d'un nom de modèle Odoo : des minuscules, des chiffres, « _ », séparés par des points. 128 caractères au plus. */
 const NOM_MODELE = /^(?=.{1,128}$)[a-z0-9_]+(\.[a-z0-9_]+)*$/;
 
+/** Un nom de modèle dans une liste de ApplicationCle.modeles : une entrée finie par « * » vaut tout ce qui commence par ce qui la précède. */
+const dansListe = (liste: readonly string[], v: string) => liste.some((r) => (r.endsWith("*") ? v.startsWith(r.slice(0, -1)) : v === r));
+
 /**
  * Un nom de modèle que le modèle de langue peut viser (ApplicationCle.modeles) : de la forme d'un nom de modèle, hors des
- * modèles refusés. Une entrée finie par « * » refuse tout ce qui commence par ce qui la précède.
+ * modèles refusés ; un modèle en lecture seule ou jamais écrit, seulement pour une lecture (`lecture` : une action marquée
+ * lecture ou recherche).
  */
-export function modelePermis(a: ApplicationCle, v: unknown): boolean {
+export function modelePermis(a: ApplicationCle, v: unknown, lecture: boolean): boolean {
   if (!a.modeles) return true;
-  if (typeof v !== "string" || !NOM_MODELE.test(v)) return false;
-  return !a.modeles.refuses.some((r) => (r.endsWith("*") ? v.startsWith(r.slice(0, -1)) : v === r));
+  if (typeof v !== "string" || !NOM_MODELE.test(v) || dansListe(a.modeles.refuses, v)) return false;
+  return lecture || (!dansListe(a.modeles.lectureSeule ?? [], v) && !dansListe(a.modeles.jamaisEcrits ?? [], v));
+}
+
+/**
+ * Un modèle qu'une valeur d'écriture peut lier (applications/src/valeurs.ts) : de la forme d'un nom de modèle, hors des
+ * modèles refusés et en lecture seule. Un modèle jamais écrit se lie, sans y créer ni y modifier de ligne.
+ */
+export function modeleLiable(a: ApplicationCle, v: unknown): boolean {
+  if (!a.modeles) return true;
+  if (typeof v !== "string" || !NOM_MODELE.test(v) || dansListe(a.modeles.refuses, v)) return false;
+  return !dansListe(a.modeles.lectureSeule ?? [], v);
 }
 
 /** L'hôte d'une adresse sûre (adresseSure), ou null. */

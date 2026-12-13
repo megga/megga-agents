@@ -9,7 +9,8 @@ import { coupeReponseDe } from "../../commun/coupes";
 import { cheminControle, descriptionControlee, destinatairesDe, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
+import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
+import { champRefuse } from "../../commun/odoo";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
@@ -1439,14 +1440,22 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
  * liens permis ; absent, aucun lien ne passe. Une fois convertie, chaque texte contrôlé est relu tel qu'on le lit
  * (ecritureLue) par le lecteur des bornes, qui voit aussi un domaine sans protocole (« exemple.ch/signer », « evil.com ») et
  * une adresse e-mail : un lien ou une adresse que le titulaire n'a pas écrits tels quels font refuser (« lien »). Une action d'une application fermée hors de ses listes
- * (actionPermise, W11) est refusée d'abord, sans champ. Un instant d'un champ d'un jour devient le jour du titulaire, dans
- * son fuseau. Tout autre outil : ses arguments, tels quels.
+ * (actionPermise, W11) est refusée d'abord, sans champ. Puis, pour une application qui prend un nom de modèle libre (Odoo,
+ * choix de Julien du 13.12.2026), le modèle donné (modelePermis, au genre gardé) et ses champs relus (commun/odoo.ts : le
+ * domaine, le tri, la méthode et ses arguments, lus ensemble), sur la règle du Worker d'applications : un refus (« valeur »), et
+ * rien n'est proposé. Les valeurs d'une écriture ne se relisent qu'avec Odoo, dans le Worker. Un instant d'un champ d'un jour
+ * devient le jour du titulaire, dans son fuseau. Tout autre outil : ses arguments, tels quels.
  */
 export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unknown>, titulaire: readonly string[] | undefined): EcritureControlee {
   const a = actionCle(m, modele);
   if (!a) return { args: e };
   const app = applicationCle(a.application);
   if (app && !actionPermise(app, a.action, a.lecture)) return { refus: "action", raison: "action hors des listes de l'application", champ: "" };
+  const champModele = app?.modeles?.champ;
+  if (app && champModele !== undefined && Object.hasOwn(e, champModele) && !modelePermis(app, e[champModele], a.lecture))
+    return { refus: "valeur", raison: "modèle refusé", champ: champModele };
+  const relu = app ? champRefuse(app, a.action, e) : undefined;
+  if (relu !== undefined) return { refus: "valeur", raison: "valeur hors des règles de l'application", champ: relu };
   // Le fuseau du titulaire : la date d'échéance d'une tâche Pipedrive y devient son jour (commun/ecritures.ts, JOURS).
   const r = ecritureControlee(a.application, a.action, e, titulaire ?? [], m.config().fuseau);
   if ("refus" in r) return r;

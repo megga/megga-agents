@@ -544,7 +544,7 @@ describe("la carte de connexion (26.8)", () => {
     expect(((await proposer(jeton, { service: "wordpress", adresse: remplie })).cartes as Json[])).toEqual([SANS_ADRESSE_WP]);
     expect(await cartesGardees(titulaire)).not.toContain("adresse_c");
     expect(await sites()).toEqual([]);
-  });
+  }, 30_000); // inscription, quatre cartes et un tour du modèle : plus de 5 s sur un runner chargé
 });
 
 describe("l'identifiant WordPress avec des espaces (12.12.2026)", () => {
