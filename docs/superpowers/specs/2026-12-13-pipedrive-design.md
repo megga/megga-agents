@@ -57,7 +57,7 @@ Une entrée `pipedrive` dans `APPLICATIONS_CLE`, famille « a » :
 
 - `genreCle: "SECRET_TEXT"`, un champ secret. Forme : 40 caractères, lettres minuscules et chiffres (à confirmer sur un vrai jeton avant de la fermer ; sinon la forme commune).
 - `hotes: ["api.pipedrive.com"]`. Le jeton d'API est accepté sur cet hôte, sans le sous-domaine de l'entreprise.
-- `sujet` en anglais : « sales CRM deals, persons, organizations, activities, notes, pipelines ».
+- `sujet` en anglais, limité à ce que font les six actions : « sales CRM persons, open deals, pipeline stages, tasks ».
 - `logo: "pipedrive"`, à ajouter par `clone/outils/logos-applications.mjs`.
 
 La vérification du jeton est une lecture sans effet : `GET /api/v1/users/me`. 2xx : gardé. 401 ou 403 : refusé. Elle vit dans l'`auth.validate` de l'intégration, pas dans `sondes.ts`.
@@ -92,7 +92,7 @@ Les quatre gestes CRM gagnent une correspondance `pipedrive` :
 
 `list_deals` rend l'identifiant de l'étape, pas son nom. L'action joint le nom de l'étape (une lecture de `list_stages` dans le même appel ; le nom du pipeline vient en P2 avec `list_pipelines`) pour que `revue-pipeline` lise des mots. Le sas classe déjà « lire » une action à clé marquée lecture dont le nom dit une lecture (`clone/src/titulaire/tiers.ts`, autour de la ligne 95) : `list_deals` et `search_persons` passent sans rien déclarer de plus.
 
-`revue-pipeline` pose aujourd'hui `application: "hubspot"` en constante (`_partages.json`, étape `affaires-prepare`). Avec Pipedrive seul, le pont répondrait « application demandée non connectée ». La constante est retirée, `metadata.version` passe à 2. Le pont choisit alors seul le CRM connecté ; avec deux CRM branchés, le workflow s'arrête et le dit. Nommer l'application au lancement attend P2. Choix de ma part.
+`revue-pipeline` pose aujourd'hui `application: "hubspot"` en constante (`_partages.json`, étape `affaires-prepare`). Avec Pipedrive seul, le pont répondrait « application demandée non connectée ». La constante est retirée, `metadata.version` passe à 2. Le pont choisit alors seul le CRM connecté.
 
 #### L'échéance et le type
 
@@ -100,7 +100,7 @@ Les quatre gestes CRM gagnent une correspondance `pipedrive` :
 
 Le type `task` existe par défaut dans tout compte Pipedrive, mais un compte peut le désactiver. P1 le fixe dans l'action ; si Pipedrive le refuse, l'erreur le dit au titulaire. Lire les types du compte coûterait une requête de plus à chaque tâche. Choix de ma part.
 
-Quand un titulaire a branché HubSpot et Pipedrive, la règle du pont s'applique telle quelle (`clone/src/titulaire/workflows.ts`, autour de la ligne 1453) : une seule application connectée est retenue d'office ; deux, et le workflow s'arrête sur « plusieurs applications, préciser laquelle », jusqu'à ce que le titulaire en nomme une.
+Quand un titulaire a branché HubSpot et Pipedrive, les quatre workflows CRM prennent une entrée facultative `application`. Le titulaire la nomme lui-même dans sa demande ; une valeur tirée d'un contenu reçu reste refusée. Sans elle, avec deux CRM branchés, le lancement est refusé avant toute étape, et le refus nomme les applications branchées pour relancer avec l'une d'elles. Avec un seul CRM, rien ne change.
 
 ### Les essais
 

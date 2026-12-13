@@ -234,3 +234,14 @@ git commit -m "Pipedrive : licences, logo et doc des applications à clé"
 Pousser la branche et ouvrir la PR. Le lot touche un secret et le sas : dire à Julien qu'une relecture du code et une relecture de sécurité sont recommandées, et attendre son accord avant de les lancer. Ni fusion ni déploiement sans lui.
 
 Limite connue, à écrire dans la PR : un titulaire qui a HubSpot et Pipedrive branchés ne peut pas lancer `revue-pipeline` en routine tant que le workflow ne sait pas nommer l'application (P2).
+
+## Après les relectures du 13.12.2026
+
+Les relectures du code et de sécurité ont changé six points du plan, dans la même PR :
+
+- les quatre workflows CRM prennent l'application nommée par le titulaire au lancement ; sans elle et avec deux CRM, le lancement est refusé avant toute étape (le point 5 de relecture et l'essai « revue-pipeline s'arrête » sont remplacés) ;
+- `create_person` cherche l'adresse avant de créer et rend un 409 si elle existe, comme HubSpot ;
+- `create_activity` passe par les écritures contrôlées : l'échéance part au jour local du titulaire, le sujet et la note sont contrôlés ;
+- la vérification lit `GET /v1/users/me`, au chemin du client officiel, et n'accepte qu'une réponse qui porte l'identifiant de l'utilisateur ;
+- `list_deals` lit les affaires et 500 étapes au plus en parallèle, et rend les affaires sans nom d'étape si les étapes manquent ;
+- le message du 429 dit au modèle de ne plus appeler Pipedrive dans la tâche.
