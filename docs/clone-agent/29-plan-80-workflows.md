@@ -157,7 +157,7 @@ Une limite, à garder en tête pour le rattachement final : 77 des 88 liens port
 
 | Lot | Contenu | Heures |
 |---|---|---|
-| S4 | `_partages.json` (122 Ko, un fichier) découpé en un fichier par famille ; un workflow sur deux familles va dans celle de son premier geste ; l'unicité des noms contrôlée sur l'ensemble ; un workflow vérifié une fois, copié à la demande. | 2 à 3 |
+| S4 | `_partages.json` (122 Ko, un fichier) découpé en un fichier par famille, `_workflows/_partages/<famille>.json` ; un workflow sur deux familles va dans celle de son premier geste, un workflow sans geste dans `_partages/clone.json` (décision de Julien, 13.12.2026) ; l'unicité des noms contrôlée sur l'ensemble ; un workflow vérifié une fois, copié à la demande. | 2 à 3 |
 | S6 | Une liste d'applications « en essai », ouvertes aux seuls titulaires d'essai pendant que la voie est ouverte aux autres. Sans elle, ouvrir une voie pour la bêta ouvre toutes ses applications. | 2 à 3 |
 | S1 | Les applications choisies par famille. `applications_defaut` (migration 29), sa route, l'état qui garde une application par famille, les 23 workflows passés au choix au lancement, les deux lectures de 25 lignes ramenées à 20. | 10 à 14 |
 | S2a | Les tables déclaratives des six fichiers vers `_applications/<application>.json`, avec leur validation au chargement. Aucune règle n'est desserrée : relecture de sécurité. | 10 à 14 |
@@ -446,7 +446,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 ### Les lots, dans l'ordre
 
 - [x] R, les rattachements des 44 existants (PR 480, à fusionner)
-- [ ] S4, un fichier de workflows par famille
+- [x] S4, un fichier de workflows par famille (PR 484)
 - [ ] S6, les applications en essai
 - [ ] S1, les applications par famille (migration 29)
 - [ ] S5, la garde des gestes en CI
