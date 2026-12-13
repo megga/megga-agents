@@ -168,12 +168,14 @@ export function contientSecret(brut: string): boolean {
   const deja = new DejaLus();
   if (chercher(brut, deja)) return true;
   const json = enJson(brut);
-  return json !== undefined && secretLu(json, deja);
+  return json !== undefined && secretLu(json, deja, new Relus());
 }
 
+/** Le début d'un texte en JSON : une liste, un objet, une chaîne. */
+const DEBUT_JSON = /^\s*[[{"]/;
 /** Un texte en JSON (une liste, un objet, une chaîne), lu comme tel ; sinon rien. */
 function enJson(t: string): unknown {
-  if (!/^\s*[[{"]/.test(t)) return undefined;
+  if (!DEBUT_JSON.test(t)) return undefined;
   try {
     return JSON.parse(t);
   } catch {
@@ -358,13 +360,28 @@ const VALEUR_VIDE =
   /^(?:\*+|x+|•+|\.+|…|-+|<[^>]*>|\$\{?[\w.]+\}?|\{\{.*\}\}|%\w+%|\[[^\]]*\]|null|none|nil|true|false|undefined|redacted|changeme|string|str|number|int|boolean|bool|optional)$/i;
 /**
  * Une clé et sa valeur : « "password": "…" », « db_password: '…' », « motDePasse = 4821 », « :password => "…" ». La clé est
- * citée ou non ; « : » est collé à la clé, « = » et « => » le sont ou non (jamais « == ») ; la valeur est citée, ou nue,
- * commençant par une lettre ou un chiffre.
+ * citée ou non ; « : » est collé à la clé, ou suit une clé citée après des blancs quand elle ouvre un objet, une liste, un
+ * appel ou une ligne, ou suit une virgule (« { "password" : "…" } ») ; jamais après une condition (« x ? "a" : "b" ») ; « = »
+ * et « => » sont collés ou non (jamais « == ») ; la valeur est citée, ou nue, commençant par une lettre ou un chiffre.
  */
 const CLE_VALEUR =
-  /(?<![\p{L}\p{N}_])(["']?)([\p{L}\p{N}_.-]{1,80})\1(?::|[^\S\n]*(?:=>|=(?!=)))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(&]{0,199}))/gu;
+  /(?<![\p{L}\p{N}_])(["']?)([\p{L}\p{N}_.-]{1,80})\1(?::|[^\S\n]{1,40}:(?<=(?:^|[{,(\[\n])[^\S\n]{0,40}["'][\p{L}\p{N}_.-]{1,80}["'][^\S\n]{1,40}:)|[^\S\n]*(?:=>|=(?!=)))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(&]{0,199}))/gu;
 /** Une variable d'environnement sur sa ligne : « DB_PASSWORD=… », « export MYSQL_PWD=… ». */
 const LIGNE_ENV = /^[^\S\n]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]{0,80})=([^\s"'#]{3,200})[^\S\n]*$/gm;
+
+/**
+ * Une clé citée (guillemets doubles ou simples) qui finit par un mot de secret fort (FORTS), et sa valeur, comme CLE_VALEUR :
+ * « "Mot de passe": "…" », « 'code PIN': '…' », « "Ihr Passwort": "…" ». La clé ouvre un objet, une liste, un appel ou une
+ * ligne, ou suit une virgule, jamais une condition (« x ? "mot de passe" : "…" ») ; elle a les signes d'une clé de
+ * CLE_VALEUR et des blancs d'une même ligne, jamais une barre oblique (« "/change-password" », une route). Un « : » ou un
+ * « = » peut finir la clé (« "Mot de passe :": "…" »), et des blancs la séparer de « : », « = » ou « => » (« "Mot de passe"
+ * : "…" »). Une clé non citée ne prend jamais d'espace.
+ */
+const MOTS_FORTS_CLE = FORTS.replace(/'/g, "['’]").replace(/ /g, String.raw`[^\S\n]+`);
+const CLE_CITEE_VALEUR = new RegExp(
+  String.raw`(["'])(?<=(?:^|[{,(\[\n])[^\S\n]{0,40}["'])(?:(?!\1)[\p{L}\p{N}_.'’ \t-]){0,80}?(?<![\p{L}\p{N}])(${MOTS_FORTS_CLE})[^\S\n]*(?:[:=][^\S\n]*)?\1[^\S\n]*(?::|=>|=(?!=))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(&]{0,199}))`,
+  "giu",
+);
 
 const libelleDe = (cle: string) => LIBELLES_CLES.find(([r]) => r.test(cle))?.[1];
 /**
@@ -378,7 +395,10 @@ const lueCommeLibelle = (libelle: string, valeur: string) => `\n${libelle} : ${v
  * 6. Une clé dont le nom finit par un mot de secret, lue comme son libellé suivi de sa valeur : « db_password: "…" » se lit
  * « mot de passe : … », « meetingPin: 482913 » « code pin : 482913 ». La valeur est citée (toute valeur), ou nue avec un
  * chiffre ; ou c'est une variable d'environnement sur sa ligne, avec toute valeur nue. Jamais une valeur vide ou masquée
- * (VALEUR_VIDE), de moins de trois signes, ni un appel (une valeur nue suivie d'une parenthèse).
+ * (VALEUR_VIDE), de moins de trois signes, ni un appel (une valeur nue suivie d'une parenthèse). Puis une clé citée qui finit
+ * par un mot de secret fort, espaces comprises (CLE_CITEE_VALEUR), lue de même, avec son mot pour libellé : « "Mot de
+ * passe": "…" » se lit « mot de passe : … ». Elle ne remplace que les paires qu'elle lit comme un secret et laisse le reste
+ * tel quel : tout ce que la première lecture trouve reste trouvé.
  */
 function clesLues(t: string): string {
   return t
@@ -389,10 +409,22 @@ function clesLues(t: string): string {
     .replace(CLE_VALEUR, (m: string, _q: string, cle: string, citee: string | undefined, apostrophes: string | undefined, nue: string | undefined, i: number, s: string) => {
       const l = libelleDe(cle);
       const v = (citee ?? apostrophes ?? nue ?? "").trim();
-      if (!l || v.length < 3 || VALEUR_VIDE.test(v) || repertoireCourant(cle, v)) return m;
-      if (nue !== undefined && (!/\d/.test(v) || s[i + m.length] === "(")) return m;
+      if (!l || !valeurDeCle(v, nue, s[i + m.length]) || repertoireCourant(cle, v)) return m;
       return lueCommeLibelle(l, v);
+    })
+    .replace(CLE_CITEE_VALEUR, (m: string, _q: string, mot: string, citee: string | undefined, apostrophes: string | undefined, nue: string | undefined, i: number, s: string) => {
+      const v = (citee ?? apostrophes ?? nue ?? "").trim();
+      return valeurDeCle(v, nue, s[i + m.length]) ? lueCommeLibelle(mot.replace(/[^\S\n]+/g, " ").toLowerCase(), v) : m;
     });
+}
+
+/**
+ * La valeur d'une clé en est-elle une ? Au moins trois signes, ni vide ni masquée (VALEUR_VIDE) ; nue, avec un chiffre, et
+ * pas un appel (`apres`, le signe qui la suit, n'est pas une parenthèse).
+ */
+function valeurDeCle(v: string, nue: string | undefined, apres: string | undefined): boolean {
+  if (v.length < 3 || VALEUR_VIDE.test(v)) return false;
+  return nue === undefined || (/\d/.test(v) && apres !== "(");
 }
 
 /**
@@ -400,7 +432,7 @@ function clesLues(t: string): string {
  * quel, cherché d'abord (mesure de performance du 12.12.2026). NFKC et INVISIBLES ne changent aucun signe ASCII ; chaque
  * échappement commence par « & », « \ » ou « % » ; une balise par « < », une entité par « & » (BALISE_OU_ENTITE) ; une ligne
  * de tableau a « | » ; un élément de liste suit un retour à la ligne ; chaque nom de LIBELLES_CLES contient « pass », « pwd »,
- * « mdp », « contrase », « pin » ou « otp ».
+ * « mdp », « contrase », « pin » ou « otp », et chaque mot de FORTS (CLE_CITEE_VALEUR) l'un d'eux ou « code ».
  */
 const RENDUS: readonly (readonly [RegExp, (t: string) => string])[] = [
   [/[^\x00-\x7F]/, sansInvisibles],
@@ -408,7 +440,7 @@ const RENDUS: readonly (readonly [RegExp, (t: string) => string])[] = [
   [/[<&]/, rendreHtml],
   [/\|/, cellules],
   [/\n/, valeursRejointes],
-  [/pass|pwd|mdp|contrase|pin|otp/i, clesLues],
+  [/pass|pwd|mdp|contrase|pin|otp|code/i, clesLues],
 ];
 /**
  * Les rendus enchaînés, chacun sur le précédent : un texte qui mêle plusieurs écritures est lu aussi d'une traite. Mesuré le
@@ -503,18 +535,68 @@ const LIBELLE_FORT =
  * part, par la borne.
  */
 export function contientSecretLu(v: unknown): boolean {
-  return secretLu(v, new DejaLus());
+  return secretLu(v, new DejaLus(), new Relus());
 }
 
-/** contientSecretLu, dans une recherche qui en fait plusieurs (DejaLus). */
-function secretLu(v: unknown, deja: DejaLus): boolean {
+/**
+ * Les chaînes lues en JSON dans une chaîne, au plus PROFONDEUR_CHAINES niveaux sous la valeur reçue. Au-delà, une chaîne qui
+ * se lit encore en JSON compte comme un secret : une branche non lue ne passe jamais sans recherche (comme PROFONDEUR_REPONSE,
+ * commun/coupes.ts).
+ */
+const PROFONDEUR_CHAINES = 4;
+/**
+ * Les signes lus en JSON au plus, pendant une recherche, par signe des textes de la valeur reçue (secretLu, niveau 0) : une
+ * lecture entière à chaque niveau, la valeur reçue comprise. Une chaîne n'est lue en JSON qu'une fois par recherche, et une
+ * chaîne glissée dans une autre est plus courte qu'elle : des chaînes glissées les unes dans les autres, sans texte riche,
+ * tiennent toujours dans ce compte. Un même signe lu par plusieurs textes à chaque niveau (un texte riche joint, sa ligne, son
+ * morceau) peut le dépasser : au-delà, la chaîne compte comme un secret. Le coût de la recherche reste ainsi proportionnel à
+ * la longueur reçue.
+ */
+const RELUS_PAR_SIGNE = PROFONDEUR_CHAINES + 1;
+
+/** Les chaînes déjà lues en JSON pendant une même recherche, et les signes qu'il reste à lire ainsi (RELUS_PAR_SIGNE). */
+class Relus {
+  private readonly lues = new Set<string>();
+  private reste = 0;
+  /** Les textes de la valeur reçue : `n` signes, qui ouvrent RELUS_PAR_SIGNE fois autant de lecture. */
+  ouvrir(n: number): void {
+    this.reste += RELUS_PAR_SIGNE * n;
+  }
+  /** `t` est-il à lire en JSON (pas encore lu) ? `null` : le compte est dépassé. */
+  prendre(t: string): boolean | null {
+    if (this.lues.has(t)) return false;
+    if (t.length > this.reste) return null;
+    this.reste -= t.length;
+    this.lues.add(t);
+    return true;
+  }
+}
+
+/**
+ * contientSecretLu, dans une recherche qui en fait plusieurs (DejaLus, Relus). Chaque texte lu qui se lit lui-même en JSON
+ * (enJson) est lu aussi comme une valeur, un niveau plus bas : une réponse glissée en chaîne dans une autre, à plusieurs
+ * niveaux, est lue comme la première (PROFONDEUR_CHAINES).
+ */
+function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0): boolean {
   const { textes, libelles } = lectureReponse(v);
   const lus = new Set(textes);
   for (const [libelle, valeur] of libelles) if (LIBELLE_FORT.test(libelle)) lus.add(`${libelle}\n${valeur}`);
+  if (niveau === 0) {
+    let n = 0;
+    for (const t of lus) n += t.length;
+    relus.ouvrir(n);
+  }
   for (const t of lus) {
     if (chercher(t + LIGNE_SUIVANTE, deja)) return true;
     const simple = t.normalize("NFKC");
     if (simple !== t && chercher(simple + LIGNE_SUIVANTE, deja)) return true;
+    if (!DEBUT_JSON.test(t)) continue;
+    const aLire = relus.prendre(t);
+    if (aLire === null) return true;
+    if (!aLire) continue;
+    const json = enJson(t);
+    if (json === undefined) continue;
+    if (niveau >= PROFONDEUR_CHAINES || secretLu(json, deja, relus, niveau + 1)) return true;
   }
   return false;
 }
@@ -529,7 +611,8 @@ export function secretDansReponse(texte: string, valeurs: readonly unknown[]): b
   if (chercher(texte, deja)) return true;
   const simple = texte.normalize("NFKC");
   if (simple !== texte && chercher(simple, deja)) return true;
-  return valeurs.some((v) => v !== undefined && secretLu(v, deja));
+  const relus = new Relus();
+  return valeurs.some((v) => v !== undefined && secretLu(v, deja, relus));
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */
