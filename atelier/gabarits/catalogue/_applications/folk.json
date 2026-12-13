@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "application": "folk",
+  "coupes": {
+    "folk_personnes": {
+      "outil": "search_people",
+      "cle": true,
+      "chemins": [
+        "count",
+        "hasMore",
+        "items[].fullName",
+        "items[].jobTitle",
+        "items[].emails[]",
+        "items[].companies[].name",
+        "items[].createdAt"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
+    }
+  }
+}

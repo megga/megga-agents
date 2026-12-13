@@ -170,6 +170,10 @@ Une limite, à garder en tête pour le rattachement final : 77 des 88 liens port
 | S8 | Mesurer `startup_time_ms` et la mémoire des Workers des applications à clé, puis les découper par isolation. Ce qu'une famille de plus touche (dix endroits) se déduit de `FAMILLES`. Corriger le doc 27. | 3 à 5 |
 | S9 | Les mesures (migrations 30 et 0007), la ligne de journal par appel de geste, l'alerte, les purges, la restauration des workflows en pause. | 10 à 14 |
 
+Ce que S2a a fait (13.12.2026). Vingt-six fichiers `_applications/<application>.json`, un par application de `_gestes.json` et `invoiceninja` (sa seule coupe), lus par `clone/commun/tables-applications.ts`, qui n'importe que ces fichiers. Ils portent les textes libres, les étiquettes lues, les lectures déclarées des deux voies, les clés refusées, les liens exigés, les filtres, les cellules, les dépassements, les limites dites, les coupes de réponses, les champs fermés et les écritures contrôlées avec leurs tables voisines (jours, modifications, valeurs lues, requis, champs posés, adresses des destinataires, sens des champs). Une forme ou une conversion s'y nomme par une liste fermée du code ; aucune expression régulière, aucune fonction. `gestes.ts`, `coupes.ts` et `ecritures.ts` rebâtissent leurs tables d'avant, même nom, même contenu, même ordre ; leurs vérifications tournent toujours. Le comportement d'avant est figé par `clone/test/applications-s2a.test.ts` (4 494 sondes, 193 erreurs de chargement), écrit et passé sur main avant le déplacement, inchangé après. Une application nouvelle se met à la fin de `FICHIERS_APPLICATIONS` : l'ordre d'insertion des tables suit celui des fichiers.
+
+Ce qui reste en code, et corrige la section 4 : `APPLICATIONS_CLE` (`clone/commun/applications.ts`), parce que ses champs de clé portent des expressions régulières et une fonction (le plan de DeepL) ; il passe entier dans le fichier de son application après S2b et S2c, jamais coupé en deux. Pour S2c : `IDENTITES`, `COMMENTAIRES_CONTROLES`, `CONVERSIONS_MICROS`. Pour S2b : les formes fermées d'identifiants. Le schéma d'un destinataire PandaDoc (`DESTINATAIRE`, `ecritures.ts`) reste celui de la conversion « destinataires ». `tiers.ts` et l'interprète ne portaient pas de table, seulement du comportement (l'accord de WooCommerce et de WordPress). Une application à clé touche donc encore `applications.ts` jusqu'à S2b et S2c, ce que N2 doit savoir.
+
 L'ordre : S4, S6 et S1 d'abord. S2a à S2d et S3 ensuite, l'un après l'autre parce qu'ils touchent les mêmes fichiers. S5, S7 et S8 se font en parallèle du reste : ils vivent dans `clone/outils/`, la CI et `clone/applications/`. S9 passe avant la première vague d'applications et avant l'ouverture des voies à de vrais titulaires.
 
 ### Bloc N, les neuf applications déjà intégrées (pour la bêta)
@@ -464,7 +468,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] N1, les lectures des applications à clé (PR 496 ; reste : comptes d'essai, relevés, ouverture en essai, mesures)
 - [x] W14, les métiers (PR 495)
 - [x] E, les 44 existants enrichis (PR 500 ; sept variantes sorties, bloc E)
-- [ ] S2a, les tables par application
+- [x] S2a, les tables par application (PR à venir ; APPLICATIONS_CLE reste en code jusqu'à S2b et S2c)
 - [ ] S2b, les formes d'identifiants
 - [ ] S2c, les comportements
 - [ ] S2d, l'empreinte des gestes

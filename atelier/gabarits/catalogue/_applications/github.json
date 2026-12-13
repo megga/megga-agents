@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "application": "github",
+  "cles_refusees": {
+    "developpement__lire_ticket": {
+      "outil": "GITHUB_GET_AN_ISSUE",
+      "cles": ["pull_request"]
+    }
+  },
+  "liens_exiges": {
+    "developpement__lire_ticket": {
+      "outil": "GITHUB_GET_AN_ISSUE",
+      "cle": "html_url",
+      "gabarit": "https://github.com/{owner}/{repo}/issues/{issue_number}",
+      "sansCasse": ["owner", "repo"]
+    },
+    "developpement__lire_pr": {
+      "outil": "GITHUB_GET_A_PULL_REQUEST",
+      "cle": "html_url",
+      "gabarit": "https://github.com/{owner}/{repo}/pull/{pull_number}",
+      "sansCasse": ["owner", "repo"]
+    }
+  },
+  "coupes": {
+    "github_pr": {
+      "outil": "GITHUB_GET_A_PULL_REQUEST",
+      "chemins": [
+        "number",
+        "title",
+        "body",
+        "state",
+        "draft",
+        "merged",
+        "user.login",
+        "base.ref",
+        "head.ref",
+        "commits",
+        "additions",
+        "deletions",
+        "changed_files",
+        "comments",
+        "review_comments",
+        "html_url"
+      ],
+      "exiges": ["html_url"]
+    }
+  }
+}

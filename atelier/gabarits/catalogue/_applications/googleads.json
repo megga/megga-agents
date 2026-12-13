@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "application": "googleads",
+  "depassements": {
+    "publicite__budget": {
+      "conversion": "googleads_gaql",
+      "depense": ["metrics", "costMicros"],
+      "budget": ["campaignBudget", "amountMicros"],
+      "fuseau": { "requete": "customer.time_zone", "chemin": ["customer", "timeZone"] },
+      "plafond": 50
+    }
+  },
+  "coupes_dites": {
+    "publicite__rapport": {
+      "conversion": "googleads_gaql",
+      "plafond": 50
+    }
+  }
+}

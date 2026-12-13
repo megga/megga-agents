@@ -26,15 +26,19 @@
 // W10 nomme dans une correspondance de lecture la coupe fermée de sa réponse, faite par le relais (« coupe », COUPES_REPONSE,
 // écrites dans commun/coupes.ts).
 // W12 ajoute les formes fermées d'une base et d'une table Airtable, et les cellules d'une ligne (« cellules », CELLULES) : un
-// objet dont les noms et les valeurs viennent de l'entrée du geste, pour une seule écriture écrite ici.
+// objet dont les noms et les valeurs viennent de l'entrée du geste, pour une seule écriture écrite à part.
 // W13 fait viser à cette écriture l'outil vivant du fournisseur (une liste de lignes, « records.0.fields »), et donne à son
-// application une seule lecture, écrite ici aussi (CELLULES, `lecture`), coupée par le relais (COUPES_REPONSE).
+// application une seule lecture, écrite à part aussi (CELLULES, `lecture`), coupée par le relais (COUPES_REPONSE).
+// S2a (plan 29) : ces tables par application vivent dans le fichier de chaque application
+// (atelier/gabarits/catalogue/_applications/<application>.json, lu par commun/tables-applications.ts), jamais dans la table
+// des gestes ; ce module les rebâtit sous leur nom d'avant.
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { applicationCle, champsExclusDe } from "./applications";
 import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
+import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type FichierApplication } from "./tables-applications";
 
 export const VERSION_GESTES = 1;
 /** Le préfixe d'une étape qui vise un geste : « geste_<famille>__<geste> ». */
@@ -62,19 +66,15 @@ export const TEXTE_LIBRE_OUTIL: readonly string[] = [
  * d'aperçu et le titre interne d'un brouillon de campagne Mailchimp, écrits par la rédaction. W11 (choix de Julien du
  * 12.12.2026) : le titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc, chacun converti ou
  * contrôlé avant de partir (commun/ecritures.ts) ; un lien n'y passe que s'il est écrit tel quel par le titulaire. Déclarés
- * « libres » pour une autre application : refusés.
+ * « libres » pour une autre application : refusés. Écrits dans le fichier de chaque application (S2a, « textes_libres ») :
+ * par champ, les applications qui le déclarent, dans l'ordre des fichiers (commun/tables-applications.ts).
  */
-export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly string[]>> = {
-  title: ["linear", "notion", "wordpress"],
-  description: ["linear"],
-  markdown: ["notion"],
-  uncategorized_text: ["stripe"],
-  settings__subject__line: ["mailchimp"],
-  settings__preview__text: ["mailchimp"],
-  settings__title: ["mailchimp"],
-  message: ["pandadoc"],
-  name: ["pandadoc"],
-};
+export function tableTextesLibres(applications: readonly FichierApplication[]): Readonly<Record<string, readonly string[]>> {
+  const t: Record<string, string[]> = {};
+  for (const f of applications) for (const champ of f.textes_libres ?? []) (t[champ] ??= []).push(f.application);
+  return Object.freeze(Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Object.freeze(v)])));
+}
+export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly string[]>> = tableTextesLibres(APPLICATIONS);
 /** Un champ de texte libre pour cette application : de la liste commune, ou de sa liste propre. */
 const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.includes(champ) || (Object.hasOwn(TEXTE_LIBRE_PAR_APPLICATION, champ) && TEXTE_LIBRE_PAR_APPLICATION[champ].includes(app));
 /**
@@ -206,7 +206,8 @@ const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
 export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefined => NOMS_FORMES.find((f) => c[f]?.includes(chemin));
 
 /**
- * Les cellules d'une ligne (W12, choix de Julien du 12.12.2026), écrites ici, jamais dans la table : pour une application, la
+ * Les cellules d'une ligne (W12, choix de Julien du 12.12.2026), écrites dans le fichier de leur application
+ * (atelier/gabarits/catalogue/_applications/<application>.json, « cellules »), jamais dans la table des gestes : pour une application, la
  * seule écriture que ses correspondances peuvent appeler (`outil`), le chemin de l'objet de la ligne (`chemin`), et les seuls
  * autres chemins qu'elles posent, chacun à sa forme fermée et toujours posé (`formes`). Une application d'ici est fermée :
  * aucun autre outil, ni constante (pas de conversion des valeurs par l'application, pas de colonne créée), ni texte libre, ni
@@ -244,52 +245,48 @@ export type CellulesDef = Readonly<{
  * combinant reste permis.
  */
 export const COLONNE_AIRTABLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}\p{Sc} _'’().,&%#°/+?!-]*[\p{L}\p{M}\p{N}\p{Sc}).%#°?!])?$/u;
-export const CELLULES = Object.freeze({
-  airtable: Object.freeze({
-    outil: "AIRTABLE_CREATE_RECORDS",
-    chemin: "records.0.fields",
-    liste: "records",
-    ligne: "fields",
-    formes: Object.freeze({ baseId: "bases_airtable" as const, tableIdOrName: "tables_airtable" as const }),
-    colonne: COLONNE_AIRTABLE,
-    /**
-     * Cent lignes de la table, une seule page (W13) : sans « maxRecords », le fournisseur lirait toutes les pages. Les valeurs
-     * en JSON, jamais mises en texte par l'application (« cellFormat »).
-     */
-    lecture: Object.freeze({
-      outil: "AIRTABLE_LIST_RECORDS",
-      coupe: "airtable_lignes" as const,
-      constantes: Object.freeze({ pageSize: 100, maxRecords: 100, cellFormat: "json" }),
-    }),
-  }),
-}) satisfies Readonly<Record<string, CellulesDef>>;
+/** Les colonnes nommées par un fichier d'application (« colonne »), chacune à sa forme. */
+export const COLONNES = Object.freeze({ airtable: COLONNE_AIRTABLE });
+/**
+ * Les cellules de chaque application, depuis ses fichiers : ses formes, de FORMES_FERMEES, et sa colonne, de COLONNES. La
+ * lecture d'Airtable (W13) : cent lignes de la table, une seule page ; sans « maxRecords », le fournisseur lirait toutes les
+ * pages. Les valeurs en JSON, jamais mises en texte par l'application (« cellFormat »).
+ */
+export function tableCellules(applications: readonly FichierApplication[]): Readonly<Record<string, CellulesDef>> {
+  return parApplication(applications, "cellules", (d, app) => {
+    for (const [ch, f] of Object.entries(d.formes))
+      if (!Object.hasOwn(FORMES_FERMEES, f)) throw new ApplicationsInvalides(`${lieu(app, "cellules", "formes", ch)} : forme « ${f} » inconnue`);
+    if (!Object.hasOwn(COLONNES, d.colonne)) throw new ApplicationsInvalides(`${lieu(app, "cellules", "colonne")} : colonne « ${d.colonne} » inconnue`);
+    return Object.freeze({
+      outil: d.outil, chemin: d.chemin, liste: d.liste, ligne: d.ligne, formes: d.formes as Readonly<Record<string, FormeFermee>>, colonne: COLONNES[d.colonne as keyof typeof COLONNES],
+      ...(d.lecture ? { lecture: d.lecture } : {}),
+    });
+  });
+}
+export const CELLULES: Readonly<Record<string, CellulesDef>> = tableCellules(APPLICATIONS);
 /** Les paires d'une correspondance, au plus : un nom de colonne et sa valeur chacune. */
 export const CELLULES_MAX = 8;
 /** Les cellules écrites pour cette application, ou rien. */
-export const cellulesDe = (application: string): CellulesDef | undefined =>
-  Object.hasOwn(CELLULES, application) ? (CELLULES as Readonly<Record<string, CellulesDef>>)[application] : undefined;
+export const cellulesDe = (application: string): CellulesDef | undefined => (Object.hasOwn(CELLULES, application) ? CELLULES[application] : undefined);
 /** Un nom de colonne reçu à la forme de son application, jamais un nom du prototype. */
 export const colonneValide = (d: CellulesDef, nom: unknown): nom is string => typeof nom === "string" && d.colonne.test(nom) && !INTERDITS.has(nom);
 /** La valeur d'une cellule : une chaîne non vide, sans aucun invisible (INVISIBLES_AIRTABLE). */
 export const valeurCelluleValide = (v: unknown): v is string => typeof v === "string" && v !== "" && !INVISIBLES_AIRTABLE.test(v);
 
 /**
- * Les filtres d'une réponse lue (relecture de W8, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : chacun pour
+ * Les filtres d'une réponse lue (relecture de W8, choix de Julien du 11.12.2026), écrits dans le fichier de leur application
+ * (atelier/gabarits/catalogue/_applications/<application>.json, « filtres »), jamais dans la table des gestes : chacun pour
  * une seule lecture (son application et son outil, que le chargeur compare), avec le chemin d'une valeur dans chaque élément de
  * la liste rendue et sa comparaison : « adresse », égale sans tenir compte des majuscules ; « entier », le même nombre entier.
  * La correspondance d'un geste « lire » nomme ses filtres et, pour chacun, le champ du geste auquel la valeur doit être égale
  * (« filtres ») ; l'interprète ne garde que les éléments qui passent tous les filtres, avant que la réponse n'aille à une étape
  * ou au relevé des noms vus. Une réponse qui n'est pas exactement une liste JSON fait échouer l'étape : aucun modèle ne voit un
- * autre élément.
+ * autre élément. Ceux de WooCommerce : l'adresse de facturation d'une commande (« email_facturation ») et l'id d'une
+ * commande, jamais le numéro montré au client (« id_commande »).
  */
 export type FiltreDef = Readonly<{ application: string; outil: string; chemin: readonly string[]; comparaison: "adresse" | "entier" }>;
-export const FILTRES_REPONSE = Object.freeze({
-  /** L'adresse de facturation d'une commande. */
-  email_facturation: Object.freeze({ application: "woocommerce", outil: "list_orders", chemin: Object.freeze(["billing", "email"]), comparaison: "adresse" as const }),
-  /** L'id d'une commande (jamais le numéro montré au client). */
-  id_commande: Object.freeze({ application: "woocommerce", outil: "list_orders", chemin: Object.freeze(["id"]), comparaison: "entier" as const }),
-}) satisfies Readonly<Record<string, FiltreDef>>;
-export type FiltreReponse = keyof typeof FILTRES_REPONSE;
+export const FILTRES_REPONSE: Readonly<Record<string, FiltreDef>> = parCle(APPLICATIONS, "filtres", (d, application) => ({ application, ...d }));
+export type FiltreReponse = string;
 
 /**
  * Les montants en micros d'une réponse lue (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : pour une
@@ -422,7 +419,8 @@ export function convertirMicros(texte: string, def: MicrosDef): string | null {
 }
 
 /**
- * Le dépassement du budget d'une campagne (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un
+ * Le dépassement du budget d'une campagne (W9, correction de Julien du 11.12.2026), écrit dans le fichier de son application
+ * (atelier/gabarits/catalogue/_applications/<application>.json, « depassements »), jamais dans la table des gestes : pour un
  * seul geste, MEGGA décide en code quelles lignes de la réponse dépassent, et la rédaction ne fait plus que les mettre en
  * forme ; un nom écrit par d'autres ne choisit jamais ce qui part, ni si quelque chose part. Une ligne dépasse quand sa
  * dépense du mois est plus haute que son budget quotidien fois les jours écoulés du mois, aujourd'hui compris, à l'horloge de
@@ -431,7 +429,8 @@ export function convertirMicros(texte: string, def: MicrosDef): string | null {
  * montants en micros reçus, avant leur conversion (CONVERSIONS_MICROS) et avant tout masquage : la passerelle ne voit que ce
  * qui part ensuite vers un modèle. `plafond` : la limite de la requête écrite dans la table (« LIMIT 50 »), relue au
  * chargement ; une réponse qui l'atteint a pu laisser des campagnes de côté, et l'interprète le dit après les données
- * (src/titulaire/workflows.ts, convertirReponse).
+ * (src/titulaire/workflows.ts, convertirReponse). Celui de la régie (« publicite__budget ») : la dépense du mois contre le
+ * budget quotidien, au fuseau du compte.
  */
 export type DepassementDef = Readonly<{
   conversion: MicrosDef;
@@ -441,19 +440,19 @@ export type DepassementDef = Readonly<{
   fuseau: Readonly<{ requete: string; chemin: readonly string[] }>;
   plafond: number;
 }>;
-export const DEPASSEMENTS = Object.freeze({
-  /** Le budget du mois de la régie : la dépense du mois contre le budget quotidien, au fuseau du compte. */
-  publicite__budget: Object.freeze({
-    conversion: CONVERSIONS_MICROS.googleads_gaql,
-    depense: CONVERSIONS_MICROS.googleads_gaql.chemins[0],
-    budget: CONVERSIONS_MICROS.googleads_gaql.chemins[1],
-    fuseau: Object.freeze({ requete: "customer.time_zone", chemin: Object.freeze(["customer", "timeZone"]) }),
-    plafond: 50,
-  }),
-}) satisfies Readonly<Record<string, DepassementDef>>;
+/** La conversion des micros nommée par un fichier d'application, ou le refus à son lieu. */
+const conversionNommee = (nom: string, ...ou: Parameters<typeof lieu>): MicrosDef => {
+  if (!Object.hasOwn(CONVERSIONS_MICROS, nom)) throw new ApplicationsInvalides(`${lieu(...ou)} : conversion « ${nom} » inconnue`);
+  return (CONVERSIONS_MICROS as Readonly<Record<string, MicrosDef>>)[nom];
+};
+/** Les dépassements, depuis les fichiers : la conversion par son nom (CONVERSIONS_MICROS). */
+export function tableDepassements(applications: readonly FichierApplication[]): Readonly<Record<string, DepassementDef>> {
+  return parCle(applications, "depassements", (d, app, geste) => ({ ...d, conversion: conversionNommee(d.conversion, app, "depassements", geste, "conversion") }));
+}
+export const DEPASSEMENTS: Readonly<Record<string, DepassementDef>> = tableDepassements(APPLICATIONS);
 /** Le dépassement d'un geste, pour l'application et l'outil de sa conversion seulement. */
 export const depassementDe = (geste: string, application: string, outil: string): DepassementDef | undefined => {
-  const d = Object.hasOwn(DEPASSEMENTS, geste) ? (DEPASSEMENTS as Readonly<Record<string, DepassementDef>>)[geste] : undefined;
+  const d = Object.hasOwn(DEPASSEMENTS, geste) ? DEPASSEMENTS[geste] : undefined;
   return d && d.conversion.application === application && d.conversion.outil === outil ? d : undefined;
 };
 /**
@@ -514,19 +513,22 @@ export function garderDepassements(texte: string, def: DepassementDef, maintenan
 }
 
 /**
- * Les lectures dont la limite est dite par MEGGA (W9, correction de Julien du 11.12.2026), écrites ici, jamais dans la table :
+ * Les lectures dont la limite est dite par MEGGA (W9, correction de Julien du 11.12.2026), écrites dans le fichier de leur
+ * application (atelier/gabarits/catalogue/_applications/<application>.json, « coupes_dites »), jamais dans la table des gestes :
  * pour un seul geste, la limite de sa requête (« LIMIT 50 »), relue au chargement ; une réponse qui compte autant de lignes a
  * pu en laisser de côté, et l'interprète ajoute sa ligne de coupe après les données (src/titulaire/workflows.ts,
- * convertirReponse), comme pour l'alerte de budget (DEPASSEMENTS). La consigne ne compte plus les lignes elle-même.
+ * convertirReponse), comme pour l'alerte de budget (DEPASSEMENTS). La consigne ne compte plus les lignes elle-même. Celle de
+ * la régie (« publicite__rapport ») : le tableau de la semaine, les 50 campagnes qui ont le plus dépensé sur sept jours.
  */
 export type CoupeDef = Readonly<{ conversion: MicrosDef; plafond: number }>;
-export const COUPES_DITES = Object.freeze({
-  /** Le tableau de la semaine de la régie : les 50 campagnes qui ont le plus dépensé sur sept jours. */
-  publicite__rapport: Object.freeze({ conversion: CONVERSIONS_MICROS.googleads_gaql, plafond: 50 }),
-}) satisfies Readonly<Record<string, CoupeDef>>;
+/** Les limites dites, depuis les fichiers : la conversion par son nom (CONVERSIONS_MICROS). */
+export function tableCoupesDites(applications: readonly FichierApplication[]): Readonly<Record<string, CoupeDef>> {
+  return parCle(applications, "coupes_dites", (d, app, geste) => ({ conversion: conversionNommee(d.conversion, app, "coupes_dites", geste, "conversion"), plafond: d.plafond }));
+}
+export const COUPES_DITES: Readonly<Record<string, CoupeDef>> = tableCoupesDites(APPLICATIONS);
 /** La limite dite d'un geste, pour l'application et l'outil de sa conversion seulement. */
 export const coupeDe = (geste: string, application: string, outil: string): CoupeDef | undefined => {
-  const d = Object.hasOwn(COUPES_DITES, geste) ? (COUPES_DITES as Readonly<Record<string, CoupeDef>>)[geste] : undefined;
+  const d = Object.hasOwn(COUPES_DITES, geste) ? COUPES_DITES[geste] : undefined;
   return d && d.conversion.application === application && d.conversion.outil === outil ? d : undefined;
 };
 /** Le nombre de lignes d'une réponse, relue comme la conversion la relit (lignesDe) ; null si elle est refusée. */
@@ -537,53 +539,37 @@ export function nombreDeLignes(texte: string, def: MicrosDef): number | null {
 }
 
 /**
- * Les clés qui font refuser la réponse d'une lecture (W9, correction de Julien du 11.12.2026), écrites ici, jamais dans la
- * table : pour un seul geste, une clé à la racine de la réponse qui dit qu'elle n'est pas ce que le geste lit. Le ticket
+ * Les clés qui font refuser la réponse d'une lecture (W9, correction de Julien du 11.12.2026), écrites dans le fichier de leur
+ * application (atelier/gabarits/catalogue/_applications/<application>.json, « cles_refusees »), jamais dans la table des
+ * gestes : pour un seul geste, une clé à la racine de la réponse qui dit qu'elle n'est pas ce que le geste lit. Le ticket
  * GitHub lu par son numéro est une demande de fusion quand la réponse porte « pull_request » : son commentaire déclencherait
  * des robots d'intégration ; l'étape de lecture échoue (src/titulaire/workflows.ts, refuserCles).
  */
 export type ClesRefuseesDef = Readonly<{ application: string; outil: string; cles: readonly string[] }>;
-export const CLES_REFUSEES = Object.freeze({
-  developpement__lire_ticket: Object.freeze({ application: "github", outil: "GITHUB_GET_AN_ISSUE", cles: Object.freeze(["pull_request"]) }),
-}) satisfies Readonly<Record<string, ClesRefuseesDef>>;
+export const CLES_REFUSEES: Readonly<Record<string, ClesRefuseesDef>> = parCle(APPLICATIONS, "cles_refusees", (d, application) => ({ application, ...d }));
 /** Les clés refusées d'un geste, pour son application et son outil seulement. */
 export const clesRefuseesDe = (geste: string, application: string, outil: string): readonly string[] | undefined => {
-  const d = Object.hasOwn(CLES_REFUSEES, geste) ? (CLES_REFUSEES as Readonly<Record<string, ClesRefuseesDef>>)[geste] : undefined;
+  const d = Object.hasOwn(CLES_REFUSEES, geste) ? CLES_REFUSEES[geste] : undefined;
   return d && d.application === application && d.outil === outil ? d.cles : undefined;
 };
 
 /**
- * Le lien qu'une réponse de lecture doit porter à sa racine (W9, relecture du 11.12.2026), écrit ici, jamais dans la table :
+ * Le lien qu'une réponse de lecture doit porter à sa racine (W9, relecture du 11.12.2026), écrit dans le fichier de son
+ * application (atelier/gabarits/catalogue/_applications/<application>.json, « liens_exiges »), jamais dans la table des gestes :
  * pour un seul geste, la clé `cle`, dont la valeur est exactement le gabarit, chaque « {chemin} » remplacé par la valeur partie
  * à ce chemin de l'outil (tapée par le titulaire et contrôlée au pont), sans casse pour les chemins `sansCasse`, exacte pour les
  * autres. Le ticket GitHub lu est celui du compte, du dépôt et du numéro demandés, et c'est un ticket : une demande de fusion a
  * son lien en « /pull/ ». Une réponse sans ce lien à sa racine fait échouer l'étape de lecture (src/titulaire/workflows.ts,
  * refuserCles), comme une clé refusée (CLES_REFUSEES).
+ *
+ * La demande de fusion lue (W10) : celle du compte, du dépôt et du numéro demandés, et c'est une demande de fusion ; un
+ * ticket a son lien en « /issues/ ». Le lien est gardé par la coupe de sa réponse (COUPES_REPONSE.github_pr).
  */
 export type LienExigeDef = Readonly<{ application: string; outil: string; cle: string; gabarit: string; sansCasse: readonly string[] }>;
-export const LIENS_EXIGES = Object.freeze({
-  developpement__lire_ticket: Object.freeze({
-    application: "github",
-    outil: "GITHUB_GET_AN_ISSUE",
-    cle: "html_url",
-    gabarit: "https://github.com/{owner}/{repo}/issues/{issue_number}",
-    sansCasse: Object.freeze(["owner", "repo"]),
-  }),
-  /**
-   * La demande de fusion lue (W10) : celle du compte, du dépôt et du numéro demandés, et c'est une demande de fusion ; un
-   * ticket a son lien en « /issues/ ». Le lien est gardé par la coupe de sa réponse (COUPES_REPONSE.github_pr).
-   */
-  developpement__lire_pr: Object.freeze({
-    application: "github",
-    outil: "GITHUB_GET_A_PULL_REQUEST",
-    cle: "html_url",
-    gabarit: "https://github.com/{owner}/{repo}/pull/{pull_number}",
-    sansCasse: Object.freeze(["owner", "repo"]),
-  }),
-}) satisfies Readonly<Record<string, LienExigeDef>>;
+export const LIENS_EXIGES: Readonly<Record<string, LienExigeDef>> = parCle(APPLICATIONS, "liens_exiges", (d, application) => ({ application, ...d }));
 /** Le lien exigé d'un geste, pour son application et son outil seulement. */
 export const lienExigeDe = (geste: string, application: string, outil: string): LienExigeDef | undefined => {
-  const d = Object.hasOwn(LIENS_EXIGES, geste) ? (LIENS_EXIGES as Readonly<Record<string, LienExigeDef>>)[geste] : undefined;
+  const d = Object.hasOwn(LIENS_EXIGES, geste) ? LIENS_EXIGES[geste] : undefined;
   return d && d.application === application && d.outil === outil ? d : undefined;
 };
 /** Un morceau du lien attendu : du texte, comparé exactement ou sans casse ASCII. */
@@ -919,10 +905,9 @@ export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
  * classerait « engager » faute d'un verbe de lecture dans son nom, et qu'un geste « lire » de la table appelle (vérifié au
  * chargement, plus bas). Par application, outil par outil. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour
  * l'application nommée, pour un outil « lecture seule » sans marque destructive, et jamais pour un outil que le plancher retient.
+ * Écrites dans le fichier de leur application (S2a, « lectures_declarees »).
  */
-export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  google_analytics: Object.freeze(["GOOGLE_ANALYTICS_RUN_REPORT"]),
-});
+export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = parApplication(APPLICATIONS, "lectures_declarees", (l) => l);
 /**
  * Les lectures déclarées par MEGGA pour une application à clé (W8, choix de Julien du 11.12.2026) : le rapport des ventes de
  * WooCommerce, que le plancher retient parce que sa description nomme les remboursements qu'il compte. Une table à part :
@@ -930,10 +915,9 @@ export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = O
  * l'inverse. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour le serveur « k-<application> », pour un outil
  * « lecture seule » sans marque destructive ; le plancher passe encore avant, sur le nom entier et sur la description, dont
  * seuls les remboursements énumérés parmi les totaux comptés sont retirés (tiers.ts, REMBOURSEMENTS_COMPTES).
+ * Écrites dans le fichier de leur application (S2a, « lectures_declarees_cle »).
  */
-export const LECTURES_DECLAREES_CLE: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  woocommerce: Object.freeze(["get_sales_report"]),
-});
+export const LECTURES_DECLAREES_CLE: Readonly<Record<string, readonly string[]>> = parApplication(APPLICATIONS, "lectures_declarees_cle", (l) => l);
 /**
  * Un outil déclaré pour cette application, dans la table du fournisseur ou, `cle`, dans celle des applications à clé : une
  * clé propre de la table, jamais une du prototype (« constructor »).
@@ -1007,8 +991,9 @@ const CIBLE_IDENTIFIANT =
 /**
  * Les seules cibles en « Number » qu'une valeur lue peut remplir : l'étiquette d'un document, montrée dans l'aperçu d'une
  * action toujours proposée (le numéro d'une facture reçue). Par application et par chemin exact ; choix de Julien du 08.12.2026.
+ * Écrites dans le fichier de leur application (S2a, « etiquettes_lues »).
  */
-const ETIQUETTES_LUES: Readonly<Record<string, readonly string[]>> = Object.freeze({ quickbooks: Object.freeze(["DocNumber"]) });
+const ETIQUETTES_LUES: Readonly<Record<string, readonly string[]>> = parApplication(APPLICATIONS, "etiquettes_lues", (l) => l);
 const etiquette = (app: string, chemin: string) => Object.hasOwn(ETIQUETTES_LUES, app) && ETIQUETTES_LUES[app].includes(chemin);
 /** Une constante : un scalaire, une chaîne courte sans adresse ni lien. */
 const CONSTANTE_MAX = 300;
