@@ -343,6 +343,7 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
   // pas gardées non plus.
   const appCle = c.cle && estCle(id) ? id.slice(CLE.length) : undefined;
   const appFermee = appCle !== undefined ? applicationCle(appCle) : undefined;
+  const appTable = appCle ?? (c.composio && estComposio(id) ? id.slice(COMPOSIO.length) : undefined);
   const tries = [...lue.outils]
     .filter((o) => !(c.seulement && !c.seulement.includes(o.nom)) && !nommeFournisseur(o.nom) && !(appFermee && !actionPermise(appFermee, o.nom, o.annotations?.readOnlyHint === true)))
     .sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
@@ -362,10 +363,11 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
     const schema = o.schema?.type === "object" || !o.schema?.type ? schemaPropre(o.schema) : null;
     if (!schema || JSON.stringify(schema).length > 4000) continue;
     // Un champ d'une écriture contrôlée (W11) : la description écrite par MEGGA (commun/ecritures.ts), qui dit ce que le sas
-    // acceptera, à la place de celle du serveur, coupée plus haut à 100 signes. Elle ne vient pas du serveur.
-    if (appCle !== undefined)
+    // acceptera, à la place de celle du serveur, coupée plus haut à 100 signes. Elle ne vient pas du serveur. Une application
+    // à clé ou, par le fournisseur de connexions, une application de la table (HubSpot) : le sas les convertit toutes deux.
+    if (appTable !== undefined)
       for (const [k, p] of Object.entries(schema.properties as Record<string, Record<string, unknown>>)) {
-        const d = descriptionControlee(appCle, o.nom, k);
+        const d = descriptionControlee(appTable, o.nom, k);
         if (d) p.description = d;
       }
     const genre = genreTiers(o, c);

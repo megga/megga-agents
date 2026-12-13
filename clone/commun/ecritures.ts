@@ -257,6 +257,27 @@ const MODIFICATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze
 const modifie = (application: string, outil: string) => Object.hasOwn(MODIFICATIONS, application) && MODIFICATIONS[application].includes(outil);
 
 /**
+ * Les seuls champs contrôlés qu'une valeur lue d'un geste (« lus », commun/gestes.ts, lireGeste) peut remplir : le prénom et
+ * le nom d'une personne créée, tirés du mail d'un prospect (P1, décision de Julien du 13.12.2026), chacun en « ligne ». Une
+ * liste fermée : ni un titre, ni un article, ni un message, ni le texte d'une autre application.
+ */
+const LUS_CONTROLES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
+  pipedrive: Object.freeze({ create_person: Object.freeze(["first_name", "last_name"]) }),
+  hubspot: Object.freeze({ HUBSPOT_CREATE_CONTACT: Object.freeze(["firstname", "lastname"]) }),
+});
+/** Une valeur lue peut-elle remplir ce champ contrôlé (LUS_CONTROLES, converti en « ligne ») ? */
+export function luControlePermis(application: string, outil: string, champ: string): boolean {
+  const l = Object.hasOwn(LUS_CONTROLES, application) && Object.hasOwn(LUS_CONTROLES[application], outil) ? LUS_CONTROLES[application][outil] : [];
+  return l.includes(champ) && champsControles(application, outil)?.[champ] === "ligne";
+}
+/**
+ * Un prénom ou un nom (LUS_CONTROLES) fait d'espaces seulement : l'extraction d'un mail sans nom le rend ainsi. Vide, comme
+ * une chaîne vide (troisième relecture de P1, 13.12.2026), au sas comme au Worker. Seulement l'espace : un autre blanc, une
+ * fin de ligne restent jugés par la ligne.
+ */
+const nomBlanc = (application: string, outil: string, champ: string, v: unknown) => typeof v === "string" && /^ +$/.test(v) && luControlePermis(application, outil, champ);
+
+/**
  * Les champs requis par l'intégration (W11), relevés dans les pieces (`required: true` : @activepieces/piece-wordpress
  * 0.9.6, contentProps en création ; @activepieces/piece-pandadoc 0.3.6, create_document_from_template) et dans les actions
  * de Pipedrive. Un champ contrôlé requis laissé vide (« » ou null) fait refuser l'appel (« vide ») ; un autre champ contrôlé
@@ -494,7 +515,7 @@ export function ecritureControlee(application: string, outil: string, args: Reco
   for (const [champ, conversion] of Object.entries(champs)) {
     if (!Object.hasOwn(args, champ)) continue;
     const v = args[champ];
-    if (v === "" || v === null) {
+    if (v === "" || v === null || nomBlanc(application, outil, champ, v)) {
       if (requis(application, outil, champ)) return { refus: "vide", raison: "champ requis vide", champ };
       delete sortie[champ];
       continue;
@@ -656,7 +677,7 @@ export function ecritureSure(application: string, outil: string, args: Record<st
   for (const [champ, conversion] of Object.entries(champs)) {
     if (!Object.hasOwn(args, champ) || args[champ] === undefined) continue;
     const v = args[champ];
-    if (v === null || v === "") {
+    if (v === null || v === "" || nomBlanc(application, outil, champ, v)) {
       if (requis(application, outil, champ)) return champ;
       continue;
     }
@@ -770,6 +791,7 @@ const SENS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     message: "The email message.",
   },
   pipedrive: { subject: "The task subject.", note: "A note on the task.", first_name: "The first name.", last_name: "The last name." },
+  hubspot: { hs_task_subject: "The task subject.", hs_task_body: "The task body.", firstname: "The first name.", lastname: "The last name." },
 };
 
 /**

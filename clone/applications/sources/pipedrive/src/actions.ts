@@ -3,6 +3,7 @@
 // lecture rend une liste fermée de champs : jamais les champs personnalisés du compte (des clés de 40 caractères).
 
 import { jourEcrit } from "../../../../commun/ecritures";
+import { RienEnvoye } from "../../../src/moteur";
 import { donnees, pipedrive } from "./client";
 
 type Contexte = { auth: { secret_text: string }; propsValue: Record<string, unknown> };
@@ -55,13 +56,13 @@ const DELAI_RECHERCHE = 20_000;
 
 /**
  * Une erreur levée avant toute écriture : la recherche d'avant la création a échoué (une panne, le délai, une réponse
- * illisible), et rien n'a été envoyé. `avantEcriture` le dit au moteur (applications/src/moteur.ts, executer), qui la rend
- * comme une erreur ordinaire et jamais comme une écriture incertaine ; son statut garde les règles du 401 et du 403.
+ * illisible), et rien n'a été envoyé. RienEnvoye le dit au moteur (applications/src/moteur.ts, executer), qui la rend comme
+ * une erreur ordinaire et jamais comme une écriture incertaine ; son statut garde les règles du 401 et du 403.
  */
 function avantEcriture(x: unknown): Error {
   const status = (x as { status?: unknown } | null)?.status;
   const raison = x instanceof Error && x.name !== "AbortError" && x.name !== "TimeoutError" ? x.message : "Pipedrive did not answer in time";
-  return Object.assign(new Error(`${raison.replace(/\.+$/, "")}. The search for this email failed, so nothing was created.`), { avantEcriture: true, ...(typeof status === "number" ? { status } : {}) });
+  return new RienEnvoye(`${raison.replace(/\.+$/, "")}. The search for this email failed, so nothing was created.`, typeof status === "number" ? status : undefined);
 }
 
 export const actions = [

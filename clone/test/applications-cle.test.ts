@@ -2206,13 +2206,14 @@ describe("Pipedrive (P1)", () => {
   it("create_person sans prénom ni nom : name vaut l'adresse", async () => {
     expect((await faire("create_person", { email: "lea@prospect.example" })).erreur).toBe(false);
     expect((await faire("create_person", { email: "lea@prospect.example", first_name: " Léa ", last_name: "Martin" })).erreur).toBe(false);
-    // Un prénom fait d'espaces seulement : refusé par le Worker depuis que les noms sont des écritures contrôlées (décision de
-    // Julien du 13.12.2026, une ligne qui ne reste pas vide), rien ne part ; le sas le refuse avant (« vide »).
-    expect(await faire("create_person", { email: "lea@prospect.example", first_name: "  ", last_name: "Martin" })).toEqual({ texte: "champ first_name : texte refusé", erreur: true });
+    // Un prénom fait d'espaces seulement : vide, comme une chaîne vide, depuis la troisième relecture de P1 (13.12.2026 ; avant,
+    // le Worker le refusait et repondre-prospect échouait sur un mail sans prénom). Le nom seul part.
+    expect((await faire("create_person", { email: "lea@prospect.example", first_name: "  ", last_name: "Martin" })).erreur).toBe(false);
     const recus = (await versPipedrive()).filter((x) => x.methode === "POST").map((x) => [`${x.methode} ${x.chemin}${x.q}`, JSON.parse(x.corps)]);
     expect(recus).toEqual([
       ["POST /api/v2/persons", { name: "lea@prospect.example", emails: [{ value: "lea@prospect.example", primary: true }] }],
       ["POST /api/v2/persons", { name: "Léa Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
+      ["POST /api/v2/persons", { name: "Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
     ]);
   });
 
@@ -2245,29 +2246,63 @@ describe("Pipedrive (P1)", () => {
     expect(await faire("search_persons", { email: "lea@prospect.example" })).toEqual({ texte: "Pipedrive returned a search result in an unknown form", erreur: true });
   });
 
-  it("create_person : la recherche d'avant coupée (le réseau, son délai) : rien n'est parti, l'erreur le dit", async () => {
-    // Le délai propre de la recherche (20 s) est trop long pour un essai : une coupure du réseau suit le même chemin.
-    const { actions } = await import("../applications/sources/pipedrive/src/actions");
-    const creer = actions.find((a) => a.name === "create_person")!;
-    const vrai = globalThis.fetch;
-    let signal: AbortSignal | undefined;
-    globalThis.fetch = (async (_u: unknown, i?: RequestInit) => {
-      signal = i?.signal ?? undefined;
-      throw new TypeError("Network connection lost.");
-    }) as typeof fetch;
+  it("une erreur qui dit « avantEcriture » sans venir de Pipedrive écrite ici : incertaine, comme toute coupure", async () => {
+    // Troisième relecture de P1 (Julien, 13.12.2026) : seule l'erreur de l'intégration écrite ici (RienEnvoye) dit que rien
+    // n'est parti ; une pièce tierce qui pose le même champ n'y gagne rien.
+    const { executer } = await import("../applications/src/moteur");
+    const { pipedrive } = await import("../applications/sources/pipedrive/src/index");
+    const vraies = pipedrive.actions();
+    for (const leve of [Object.assign(new TypeError("Network connection lost."), { avantEcriture: true }), Object.assign(new Error("Bad gateway"), { avantEcriture: true, status: 502 })]) {
+      const autre = { ...pipedrive, actions: () => ({ ...vraies, create_person: { ...vraies.create_person, run: async () => Promise.reject(leve) } }) };
+      await expect(executer(autre, applicationCle("pipedrive")!, "create_person", PIPEDRIVE, { email: "lea@prospect.example" }), leve.message).rejects.toThrow("incertain : l'application n'a pas répondu");
+    }
+  });
+
+  it("create_person : la recherche d'avant coupée (le réseau, son délai de 20 s) : rien n'est parti, une erreur ordinaire du moteur", async () => {
+    // Par executer, le moteur du Worker (troisième relecture de P1, 13.12.2026), jamais par l'action seule : c'est lui qui
+    // choisit entre une erreur ordinaire et « incertain ». Le délai de la recherche ne s'attend pas 20 s : son signal est
+    // celui que la recherche a demandé à AbortSignal.timeout, déclenché ici.
+    const { executer } = await import("../applications/src/moteur");
+    const { pipedrive } = await import("../applications/sources/pipedrive/src/index");
+    const a = applicationCle("pipedrive")!;
+    const vrais = { fetch: globalThis.fetch, timeout: AbortSignal.timeout };
+    const delais: { ms: number; c: AbortController }[] = [];
+    const envoyes: string[] = [];
+    const vu = (u: unknown, i?: RequestInit) => envoyes.push(`${i?.method ?? "GET"} ${new URL(String(u instanceof Request ? u.url : u)).pathname}`);
+    AbortSignal.timeout = (ms: number) => {
+      const c = new AbortController();
+      delais.push({ ms, c });
+      return c.signal;
+    };
     try {
-      const e = await creer.run({ auth: { secret_text: JETON }, propsValue: { email: "lea@prospect.example" } }).then(() => null, (x: unknown) => x as Error & { avantEcriture?: boolean });
-      expect(e?.avantEcriture).toBe(true);
-      expect(e?.message).toBe("Network connection lost. The search for this email failed, so nothing was created.");
-      // La recherche porte son propre délai.
-      expect(signal).toBeInstanceOf(AbortSignal);
-      globalThis.fetch = (async (_u: unknown, i?: RequestInit) => {
-        throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError", signal: i?.signal });
+      // Le réseau coupé pendant la recherche.
+      globalThis.fetch = (async (u: unknown, i?: RequestInit) => {
+        vu(u, i);
+        throw new TypeError("Network connection lost.");
       }) as typeof fetch;
-      const d = await creer.run({ auth: { secret_text: JETON }, propsValue: { email: "lea@prospect.example" } }).then(() => null, (x: unknown) => x as Error & { avantEcriture?: boolean });
-      expect(d?.message).toBe("Pipedrive did not answer in time. The search for this email failed, so nothing was created.");
+      expect(await executer(pipedrive, a, "create_person", PIPEDRIVE, { email: "lea@prospect.example" })).toEqual({
+        texte: "Network connection lost. The search for this email failed, so nothing was created.",
+        erreur: true,
+      });
+      expect(envoyes).toEqual(["GET /api/v2/persons/search"]);
+      // La recherche sans réponse : son propre délai, 20 s, à part de celui de l'action, qui ne se déclenche pas.
+      envoyes.length = 0;
+      delais.length = 0;
+      globalThis.fetch = ((u: unknown, i?: RequestInit) => {
+        vu(u, i);
+        return new Promise((_, rejeter) => i!.signal!.addEventListener("abort", () => rejeter(i!.signal!.reason)));
+      }) as typeof fetch;
+      const r = executer(pipedrive, a, "create_person", PIPEDRIVE, { email: "lea@prospect.example" });
+      for (let n = 0; !envoyes.length && n < 100; n++) await new Promise((x) => setTimeout(x, 0));
+      const recherche = delais.filter((d) => d.ms === 20_000);
+      expect(recherche).toHaveLength(1);
+      expect(delais.length).toBe(2);
+      recherche[0].c.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      expect(await r).toEqual({ texte: "Pipedrive did not answer in time. The search for this email failed, so nothing was created.", erreur: true });
+      expect(envoyes).toEqual(["GET /api/v2/persons/search"]);
     } finally {
-      globalThis.fetch = vrai;
+      globalThis.fetch = vrais.fetch;
+      AbortSignal.timeout = vrais.timeout;
     }
   });
 

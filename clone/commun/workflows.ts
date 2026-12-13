@@ -489,9 +489,10 @@ export function verifier(g: unknown): Graphe {
         if (!deLEntree && !constante) refus(`${id} : « ${CLE_PIECES} » ne vient que de l'entrée ou du graphe`);
         continue;
       }
-      // L'application d'un geste (P1, point 7 de la note du 13.12.2026) : jamais tirée de l'entrée, ni d'un élément de boucle,
-      // telle quelle ou dans un gabarit. Le choix de l'entrée passe par lancer (choixAuLancement), qui contrôle que le
-      // titulaire l'a tapé ; une correspondance qui la reprendrait le contournerait.
+      // L'application d'un geste (P1, point 7 de la note du 13.12.2026, troisième relecture) : une constante du graphe, un nom
+      // seulement. Jamais l'entrée ni un élément de boucle, une étape d'avant ni un gabarit, même sans référence. Le choix de
+      // l'entrée passe par lancer (choixAuLancement), qui contrôle que le titulaire l'a tapé ; une correspondance qui la
+      // reprendrait le contournerait.
       if (cle === CHAMP_APPLICATION) {
         const deLEntree =
           clesExactes(src, ["initData", "path"]) ||
@@ -503,6 +504,7 @@ export function verifier(g: unknown): Graphe {
               return "initData" in r || "element" in r;
             }));
         if (deLEntree) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient jamais de l'entrée`);
+        if (!clesExactes(src, ["const"]) || typeof src.const !== "string" || !src.const) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient que d'une constante`);
       }
       // Les étapes d'où la clé tire sa valeur (ELEMENT pour l'élément courant d'une boucle).
       const sources: unknown[] = [];
@@ -752,7 +754,7 @@ export function reserveAuTitulaire(g: Graphe): boolean {
 }
 
 /**
- * Le workflow écrit-il un texte libre dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
+ * Le workflow écrit-il un texte libre, ou une valeur lue (P1), dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
  * titulaire l'a écrit tel quel dans l'entrée (Etat.exacts) : lancé sans lui, un texte rédigé qui en porte un fait échouer le
  * workflow après sa rédaction, comme ce que besoinDuTitulaire compte. Il lui est donc réservé.
  */
@@ -761,7 +763,9 @@ export function ecritUnTexteControle(g: Graphe): boolean {
     const geste = e.type === "tool" ? gesteDe(e.toolId)?.geste : undefined;
     return !!geste && Object.entries(geste.applications).some(([app, c]) => {
       const champs = champsControles(app, c.outil);
-      return !!champs && (c.libres ?? []).some((l) => Object.hasOwn(champs, l));
+      // Un texte libre, ou une valeur lue (« lus » : le prénom et le nom d'un prospect), vers un texte contrôlé.
+      const lus = (geste.lus ?? []).flatMap((de) => (Object.hasOwn(c.champs, de) ? [c.champs[de]] : []));
+      return !!champs && [...(c.libres ?? []), ...lus].some((l) => Object.hasOwn(champs, l));
     });
   });
 }

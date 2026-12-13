@@ -797,7 +797,9 @@ describe("le besoin du titulaire : ce qui échouerait à coup sûr sans lui", ()
       if (application) g.inputSchema.properties.application = { type: "string" };
       return verifier({ ...g, graph: etapes });
     };
-    const fixee = (sujet: Json) => correspondanceDe("prep", { application: { template: "essai" }, sujet });
+    // L'application en constante : un gabarit, même sans référence, est refusé au chargement depuis la troisième relecture de
+    // P1 (13.12.2026). Ce que l'essai mesure (la souillure par le sujet) n'en dépend pas.
+    const fixee = (sujet: Json) => correspondanceDe("prep", { application: { const: "essai" }, sujet });
     // Une application fixée, avec l'entrée en texte libre, juste avant le geste : la correspondance est souillée, le pont la refuse.
     expect(besoinDuTitulaire(graphe([fixee({ initData: true, path: "sujet" }), etape]))).toBe(true);
     // La même correspondance sans rien de l'entrée : rien n'est souillé.

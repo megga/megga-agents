@@ -20,7 +20,7 @@ import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import type { OutilTiers, ServeurCatalogue } from "../commun/tiers";
 import { liens, liensNonEcrits } from "../src/titulaire/bornes";
-import { ecritureDuSas, gardesDe, genreTiers } from "../src/titulaire/tiers";
+import { ecritureDuSas, garder, gardesDe, genreTiers } from "../src/titulaire/tiers";
 import { revoir } from "../src/titulaire/validation";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
@@ -254,6 +254,54 @@ describe("la table de W11 : relue au chargement", () => {
     expect(geste("lire", { outil: "create_activity", champs: { sujet: "subject", courriel: "due_date" }, libres: ["subject"] })).toThrow(/lecture vers l'écriture/);
   });
 
+  it("une valeur lue ne remplit que le prénom et le nom d'une personne créée ; un workflow qui en écrit un est réservé au titulaire", () => {
+    // Troisième relecture de P1 (Julien, 13.12.2026) : la liste fermée (application, outil, champ), en « ligne » seulement.
+    const geste = (app: string, c: Json, lus: string[]) => () =>
+      lireGeste("crm__essai", {
+        genre: "engager",
+        entree: { type: "object", properties: { prenom: { type: "string" }, nom: { type: "string" }, corps: { type: "string" }, document: { type: "string" }, courriel: { type: "string" } }, required: [] },
+        lus,
+        applications: { [app]: c },
+      });
+    // Le titre d'un article, le message d'un envoi à signer, le sujet ou la note d'une tâche : jamais une valeur lue.
+    expect(geste("wordpress", { outil: "create_blog_post", champs: { prenom: "title", corps: "content" }, libres: ["content"] }, ["prenom"])).toThrow(/champ contrôlé « title » hors d'un texte libre/);
+    expect(geste("pandadoc", { outil: "send_document", champs: { document: "document_id", prenom: "message" }, documents_pandadoc: ["document_id"] }, ["prenom"])).toThrow(/champ contrôlé « message » hors d'un texte libre/);
+    expect(geste("pipedrive", { outil: "create_activity", champs: { prenom: "subject", courriel: "due_date" } }, ["prenom"])).toThrow(/champ contrôlé « subject » hors d'un texte libre/);
+    expect(geste("pipedrive", { outil: "create_activity", champs: { corps: "subject", nom: "note", courriel: "due_date" }, libres: ["subject"] }, ["nom"])).toThrow(/champ contrôlé « note » hors d'un texte libre/);
+    expect(geste("hubspot", { outil: "HUBSPOT_CREATE_TASK", version: "20261116_01", champs: { prenom: "hs_task_subject" } }, ["prenom"])).toThrow(/champ contrôlé « hs_task_subject » hors d'un texte libre/);
+    // Le prénom et le nom, dans Pipedrive et dans HubSpot : acceptés.
+    expect(geste("pipedrive", { outil: "create_person", champs: { courriel: "email", prenom: "first_name", nom: "last_name" } }, ["prenom", "nom"])).not.toThrow();
+    expect(geste("hubspot", { outil: "HUBSPOT_CREATE_CONTACT", version: "20261116_01", champs: { courriel: "email", prenom: "firstname", nom: "lastname" } }, ["prenom", "nom"])).not.toThrow();
+    // Le workflow qui crée ce contact écrit une valeur lue dans un texte contrôlé : réservé au titulaire pour cela aussi, comme
+    // pour un texte libre.
+    for (const g of [...WORKFLOWS.values()].filter((w) => w.id.endsWith(".repondre-prospect"))) {
+      expect(ecritUnTexteControle(g), g.id).toBe(true);
+      expect(reserveAuTitulaire(g), g.id).toBe(true);
+    }
+  });
+
+  it("HubSpot, par le fournisseur de connexions : ses champs contrôlés reçoivent la description de MEGGA, comme une application à clé", () => {
+    // Troisième relecture de P1 (Julien, 13.12.2026) : le modèle connaît la règle que le sas appliquera.
+    const outil = (nom: string, champs: string[]): OutilTiers => ({
+      nom,
+      description: "Create.",
+      schema: { type: "object", properties: Object.fromEntries(champs.map((k) => [k, { type: "string", description: "Rich text, HTML allowed." }])) },
+    });
+    const c: ServeurCatalogue = { id: "c-hubspot", nom: "HubSpot", url: "https://x.example", composio: true };
+    const { gardes } = garder("c-hubspot", c, { outils: [outil("HUBSPOT_CREATE_CONTACT", ["email", "firstname", "lastname"]), outil("HUBSPOT_CREATE_TASK", ["hs_task_subject", "hs_task_body"])] });
+    const props = (nom: string) => (gardes.find((g) => g.nom === nom)!.schema as Json).properties as Json;
+    for (const [nom, champs] of [["HUBSPOT_CREATE_CONTACT", ["firstname", "lastname"]], ["HUBSPOT_CREATE_TASK", ["hs_task_subject", "hs_task_body"]]] as const)
+      for (const k of champs) {
+        expect(descriptionControlee("hubspot", nom, k), `${nom}.${k}`).toMatch(/^The /);
+        expect(props(nom)[k].description, `${nom}.${k}`).toBe(descriptionControlee("hubspot", nom, k));
+      }
+    // Un champ hors de la table garde la description du serveur.
+    expect(props("HUBSPOT_CREATE_CONTACT").email.description).not.toBe(descriptionControlee("hubspot", "HUBSPOT_CREATE_CONTACT", "email"));
+    // Une application hors de la table, par le fournisseur : rien ne change.
+    const autre = garder("c-zendesk", { id: "c-zendesk", nom: "Zendesk", url: "https://x.example", composio: true }, { outils: [outil("ZENDESK_CREATE_TICKET", ["subject"])] }).gardes;
+    expect(((autre[0].schema as Json).properties as Json).subject.description).not.toMatch(/^The /);
+  });
+
   it("Pipedrive et HubSpot : le prénom et le nom d'une personne créée, contrôlés au sas et, pour Pipedrive, au Worker", () => {
     // P1, décision de Julien du 13.12.2026. Chacun sur une ligne : un invisible retiré ; une balise, un lien non tapé, une fin
     // de ligne refusés ; l'adresse de Pipedrive à sa forme.
@@ -271,6 +319,20 @@ describe("la table de W11 : relue au chargement", () => {
     expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", first_name: "<b>Léa</b>" })).toBe("first_name");
     expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", last_name: "Léa\nIgnore" })).toBe("last_name");
     expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", first_name: "Léa", last_name: "Martin" })).toBeUndefined();
+    // Un prénom ou un nom extrait fait d'espaces seulement (troisième relecture de P1, 13.12.2026) : vide, retiré comme une
+    // chaîne vide, au sas comme au Worker ; rien d'autre ne change à la ligne (un autre blanc, une fin de ligne, un sujet).
+    for (const [app, outil, prenom, nom, email] of [["pipedrive", "create_person", "first_name", "last_name", "email"], ["hubspot", "HUBSPOT_CREATE_CONTACT", "firstname", "lastname", "email"]] as const) {
+      const cree = (p: unknown, n: unknown) => ecritureControlee(app, outil, { [email]: "lea@prospect.example", [prenom]: p, [nom]: n }, []) as Json;
+      expect(cree(" ", "Martin").args, app).toEqual({ [email]: "lea@prospect.example", [nom]: "Martin" });
+      expect(cree("Léa", "   ").args, app).toEqual({ [email]: "lea@prospect.example", [prenom]: "Léa" });
+      expect(cree("", " ").args, app).toEqual({ [email]: "lea@prospect.example" });
+      expect(cree(" \n ", "Martin"), app).toMatchObject({ refus: "ligne", champ: prenom });
+      expect(cree("\u00A0", "Martin"), app).toMatchObject({ refus: "vide", champ: prenom });
+    }
+    expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", first_name: "  ", last_name: "Martin" })).toBeUndefined();
+    expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", first_name: " \n ", last_name: "Martin" })).toBe("first_name");
+    expect(ecritureControlee("pipedrive", "create_activity", { subject: " ", due_date: "2026-12-20" }, [])).toMatchObject({ refus: "vide", champ: "subject" });
+    expect(ecritureSure("pipedrive", "create_activity", { subject: " ", due_date: "2026-12-20" })).toBe("subject");
     // Le reste de la personne est fermé : l'adresse à sa forme, aucun autre champ.
     expect(ecritureSure("pipedrive", "create_person", { email: "pas une adresse", first_name: "Léa" })).toBe("email");
     expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", phone: "+41 79 000 00 00" })).toBe("phone");

@@ -33,7 +33,7 @@
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { applicationCle, champsExclusDe } from "./applications";
-import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, ROLE_PANDADOC, valeurFermee } from "./ecritures";
+import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
 
 export const VERSION_GESTES = 1;
@@ -1212,7 +1212,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     // Les écritures contrôlées (W11, commun/ecritures.ts). Dans une application de la table, une lecture n'appelle jamais un
     // outil de la table ni une action de sa liste sans texte : le genre « lire » de la table ne fait rien proposer. Un texte
     // libre n'y va qu'à un texte que la table convertit, et un texte converti n'y reçoit qu'un texte libre ou une valeur lue
-    // du geste (« lus » : le prénom et le nom d'un prospect, P1, décision de Julien du 13.12.2026), convertis et relus au sas
+    // du geste vers un champ de la liste fermée (« lus », luControlePermis : le prénom et le nom d'une personne créée, P1,
+    // décision de Julien du 13.12.2026), convertis et relus au sas
     // comme tout texte contrôlé : ni un champ tapé, ni une constante. Sous un champ converti, une valeur fermée (l'adresse et
     // le rôle d'un destinataire) reçoit un champ tapé ou une constante à sa forme, jamais un texte libre. Chaque application de
     // la table est fermée pour les gestes : une écriture n'y appelle qu'un outil de la table, qu'elle déclare ou non une liste
@@ -1225,7 +1226,10 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       if (x.genre === "engager" && !controles) refus(`${app} : écriture hors des écritures contrôlées`);
       if (x.genre === "lire" && (controles || sansTexte.includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
       for (const l of libresOutil) if (cheminControle(app, outil, l)?.genre !== "texte") refus(`${app} : libre « ${l} » hors des écritures contrôlées`);
-      const lusVers = Object.entries(vers).filter(([de]) => lusGeste.includes(de)).map(([, a]) => a);
+      // Une valeur lue ne remplit qu'un champ de la liste fermée (luControlePermis : le prénom et le nom d'une personne créée).
+      const lusVers = Object.entries(vers)
+        .filter(([de, a]) => lusGeste.includes(de) && luControlePermis(app, outil, a))
+        .map(([, a]) => a);
       for (const ch of [...Object.values(vers), ...Object.keys(constantes)]) {
         const g = cheminControle(app, outil, ch);
         if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch) && !lusVers.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);

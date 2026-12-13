@@ -196,6 +196,11 @@ describe("le pont dans l'instance", () => {
     // qui lançait ce graphe, n'a plus d'objet (son refus d'un contenu reçu est désormais celui du chargement).
     for (const de of [{ initData: true, path: "application" }, { template: "${initData.application}" }])
       expect(() => verifier(graphe("deux", [choix(de), geste("notes")], { application: { type: "string" } })), JSON.stringify(de)).toThrow(/« application » ne vient jamais de l'entrée/);
+    // Ni d'une étape d'avant, ni d'un gabarit, même sans référence, ni d'une constante qui n'est pas un nom (troisième relecture
+    // de P1, 13.12.2026) : une constante seulement, comme le dit choixAuLancement.
+    for (const de of [{ step: "avant", path: "application" }, { template: "essai" }, { template: "${avant.application}" }, { titulaire: "courriel" }, { const: ["essai"] }, { const: 1 }, { const: "" }])
+      expect(() => verifier(graphe("deux", [avant(), choix(de), geste("notes")], { application: { type: "string" } })), JSON.stringify(de)).toThrow(/« application » ne vient que d'une constante/);
+    expect(() => verifier(graphe("deux", [avant(), choix({ const: "essai" }), geste("notes")]))).not.toThrow();
     await avec(graphe("deux", [avant(), geste("notes")]), async (id) => {
       await echoue(titulaire, "pont_plusieurs", () => lancer(titulaire, id, {}));
     });
@@ -204,7 +209,9 @@ describe("le pont dans l'instance", () => {
       expect(await appelsOutils()).toEqual([]);
       expect(await appelsOutils("mcp.taches.example")).toEqual([]);
     });
-    const melee = { type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: { template: "essai" }, sujet: { initData: true, path: "sujet" } }) };
+    // L'application en constante (un gabarit, même sans référence, est refusé au chargement depuis la troisième relecture de
+    // P1) : la correspondance reste souillée par le sujet de l'entrée, le pont refuse le choix.
+    const melee = { type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: { const: "essai" }, sujet: { initData: true, path: "sujet" } }) };
     await avec(graphe("deux-souille", [melee, geste("notes")], { sujet: { type: "string" } }), async (id) => {
       await echoue(titulaire, "pont_choix_recu", () => lancer(titulaire, id, { sujet: "Notes" }, false));
       expect(await appelsOutils()).toEqual([]);

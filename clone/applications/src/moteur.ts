@@ -80,6 +80,18 @@ export class Injoignable extends Error {
   }
 }
 
+/**
+ * Une erreur levée avant toute écriture, dont l'intégration écrite ici sait que rien n'est parti (Pipedrive : la recherche
+ * d'avant une création a échoué). `executer` la rend comme une erreur ordinaire, jamais incertaine. Seule une instance de
+ * cette classe le dit : une pièce tierce qui poserait un champ du même sens sur son erreur reste incertaine. Son statut, s'il
+ * y en a un, garde les règles du 401 et du 403.
+ */
+export class RienEnvoye extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
+
 const texte = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 /** Le schéma d'un champ, en JSON Schema ; null : un champ que le modèle ne peut pas remplir (une liste lue chez l'éditeur, un fichier). */
@@ -556,8 +568,9 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // 400) est faite (tropGrande).
     if (vu?.tropGrande && message !== "délai") return tropGrande(lue, vu.statut !== undefined && vu.statut < 400);
     // Une intégration écrite ici qui sait que rien n'est parti (Pipedrive : la recherche d'avant une création a échoué)
-    // le dit (`avantEcriture`) : une erreur ordinaire, jamais incertaine. Le délai de l'action reste incertain.
-    const avant = (x as { avantEcriture?: unknown } | null)?.avantEcriture === true && message !== "délai";
+    // le dit (RienEnvoye, jamais un champ qu'une pièce tierce pourrait poser) : une erreur ordinaire, jamais incertaine. Le
+    // délai de l'action reste incertain.
+    const avant = x instanceof RienEnvoye && message !== "délai";
     if (!avant && (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)))
       throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé. Un 401 qui ne vient
