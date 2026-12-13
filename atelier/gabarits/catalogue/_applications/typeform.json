@@ -1,4 +1,7 @@
 {
   "version": 1,
-  "application": "typeform"
+  "application": "typeform",
+  "identifiants": {
+    "formulaires_typeform": { "genre": "signes", "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [6, 16] }
+  }
 }

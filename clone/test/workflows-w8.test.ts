@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import type { ApplicationsRpc } from "../commun/applications";
 import {
-  AUDIENCE_MAILCHIMP, FILTRES_REPONSE, FORMES_FERMEES, GESTES, GestesInvalides, LECTURES_DECLAREES, LECTURES_DECLAREES_CLE, lectureDeclaree, lireGeste, lireGestes, TEXTE_LIBRE_PAR_APPLICATION,
+  FILTRES_REPONSE, FORMES_FERMEES, GESTES, GestesInvalides, LECTURES_DECLAREES, LECTURES_DECLAREES_CLE, lectureDeclaree, lireGeste, lireGestes, TEXTE_LIBRE_PAR_APPLICATION,
 } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -184,10 +184,9 @@ describe("la table de W8 : relue au chargement", () => {
   });
 
   it("l'audience Mailchimp : dix chiffres hexadécimaux en minuscules, la valeur entière, rien d'autre", () => {
-    for (const v of [AUDIENCE, "0123456789", "ffffffffff"]) expect(AUDIENCE_MAILCHIMP.test(v), v).toBe(true);
+    for (const v of [AUDIENCE, "0123456789", "ffffffffff"]) expect(FORMES_FERMEES.audiences_mailchimp.test(v), v).toBe(true);
     for (const v of ["", "A1B2C3D4E5", "a1b2c3d4e", "a1b2c3d4e5f", "a1b2c3d4eg", " a1b2c3d4e5", "a1b2c3d4e5\n", "../lists/1", "a1b2c3-4e5", "ａ1b2c3d4e5"])
-      expect(AUDIENCE_MAILCHIMP.test(v), JSON.stringify(v)).toBe(false);
-    expect(FORMES_FERMEES.audiences_mailchimp).toBe(AUDIENCE_MAILCHIMP);
+      expect(FORMES_FERMEES.audiences_mailchimp.test(v), JSON.stringify(v)).toBe(false);
   });
 
   it("la forme de l'audience : sur le chemin d'une chaîne tapée du geste, une fois, jamais avec une autre forme", () => {

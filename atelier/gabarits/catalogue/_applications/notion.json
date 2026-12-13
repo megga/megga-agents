@@ -1,6 +1,9 @@
 {
   "version": 1,
   "application": "notion",
+  "identifiants": {
+    "uuids": { "genre": "uuid" }
+  },
   "textes_libres": ["title", "markdown"],
   "coupes": {
     "notion_blocs": {

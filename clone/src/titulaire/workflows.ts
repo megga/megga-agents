@@ -61,9 +61,10 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
+  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
   familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
 } from "../../commun/gestes";
+import { formeDeLien, formeUuid } from "../../commun/identifiants";
 import { contientA } from "../../passerelle/src/classes";
 import { retenue as retenueParDefaut } from "./defauts";
 import { contientSecret } from "../../commun/secrets";
@@ -614,9 +615,9 @@ function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: read
  * chemin pour l'un : le champ manque, et la paire ne tient jamais au pont.
  */
 function paireGithub(c: Geste["applications"][string]): { compte?: string; depot?: string } | null {
-  if (!c.proprietaires_github && !c.depots_github) return null;
+  if (!c[FORME_COMPTE_GITHUB] && !c[FORME_DEPOT_GITHUB]) return null;
   const de = (l?: string[]) => (l?.length === 1 ? Object.keys(c.champs).find((k) => c.champs[k] === l[0]) : undefined);
-  return { compte: de(c.proprietaires_github), depot: de(c.depots_github) };
+  return { compte: de(c[FORME_COMPTE_GITHUB]), depot: de(c[FORME_DEPOT_GITHUB]) };
 }
 
 /**
@@ -651,7 +652,7 @@ function champsGithub(g: Graphe): Set<string> {
           if ((choisie !== undefined && a !== choisie) || !paireGithub(c)) continue;
           for (const [de, src] of Object.entries(cfg)) {
             if (!("initData" in src) || !Object.hasOwn(c.champs, de)) continue;
-            if (c.proprietaires_github?.includes(c.champs[de]) || c.depots_github?.includes(c.champs[de])) l.add(src.path);
+            if (c[FORME_COMPTE_GITHUB]?.includes(c.champs[de]) || c[FORME_DEPOT_GITHUB]?.includes(c.champs[de])) l.add(src.path);
           }
         }
       }
@@ -1499,7 +1500,7 @@ type Appel = {
   /** Leurs chemins dans les arguments de l'outil (W3) : ce que le filtre du sas met de côté pour une lecture sans demande. */
   chemins?: string[];
   /**
-   * Les chemins d'une propriété Search Console (W7, « proprietes_search_console ») : sa forme et sa présence exacte dans la
+   * Les chemins d'une propriété Search Console (W7, sa forme nommée, formeDeLien) : sa forme et sa présence exacte dans la
    * demande contrôlées ici ; le lien qu'elle porte compte comme donné par le titulaire (moteur.ts, executerOutil).
    */
   liensDonnes?: string[];
@@ -1623,16 +1624,17 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
       if (typeof n !== "string" || !NUMERO_PREFIXE.test(n)) throw new Echec("entrée du geste invalide", "pont_entree");
       v = pre + n;
     }
-    // Un identifiant à forme fermée (FORMES_FERMEES : « uuids », « litiges » en W6 ; un fichier Google, un formulaire Typeform,
-    // une page Facebook, une propriété Search Console en W7 ; une audience Mailchimp en W8) : seulement une valeur que le
-    // titulaire a écrite exactement dans sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance
-    // (correspondre), et de sa forme ; une valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape.
-    // Un UUID est posé avec ses tirets ; les autres, tels quels (une page Facebook reste une chaîne de chiffres).
+    // Un identifiant à forme fermée (FORMES_FERMEES, déclarées dans les fichiers d'applications : un UUID, un litige Stripe, un
+    // formulaire Typeform, une propriété Search Console, une audience Mailchimp…) : seulement une valeur que le titulaire a
+    // écrite exactement dans sa demande (tapeExact, au lanceur), reprise de son entrée par la correspondance (correspondre), et
+    // de sa forme ; une valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape. Une forme du genre
+    // « uuid » est posée avec ses tirets ; les autres, telles quelles. Une propriété Search Console (formeDeLien) compte comme
+    // un lien donné.
     const f = formeDe(c, vers);
     if (f) {
       if (!precedent.exacts?.includes(de) || typeof v !== "string" || !FORMES_FERMEES[f].test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
-      if (f === "uuids") v = uuidAvecTirets(v);
-      if (f === "proprietes_search_console") liensDonnes.push(vers);
+      if (formeUuid(f)) v = uuidAvecTirets(v);
+      if (formeDeLien(f)) liensDonnes.push(vers);
     }
     // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, contrôlé après la boucle.
     if (commentaire?.champ === de && typeof v === "string") v = corps = sansInvisibles(v);

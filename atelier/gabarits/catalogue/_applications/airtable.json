@@ -1,6 +1,10 @@
 {
   "version": 1,
   "application": "airtable",
+  "identifiants": {
+    "bases_airtable": { "genre": "signes", "prefixes": ["app"], "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [14, 14] },
+    "tables_airtable": { "genre": "nommee", "nom": "table_airtable" }
+  },
   "cellules": {
     "outil": "AIRTABLE_CREATE_RECORDS",
     "chemin": "records.0.fields",

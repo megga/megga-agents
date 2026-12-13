@@ -1,6 +1,11 @@
 {
   "version": 1,
   "application": "pandadoc",
+  "identifiants": {
+    "documents_pandadoc": { "genre": "nommee", "nom": "document_pandadoc" },
+    "destinataires_pandadoc": { "genre": "nommee", "nom": "destinataire_pandadoc" },
+    "roles_pandadoc": { "genre": "nommee", "nom": "role_pandadoc" }
+  },
   "textes_libres": ["message", "name"],
   "champs_fermes": {
     "create_document_from_template": {
