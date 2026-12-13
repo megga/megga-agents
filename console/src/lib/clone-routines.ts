@@ -376,7 +376,7 @@ export const routinesVues = (v: unknown): Routine[] => (Array.isArray(v) ? routi
 export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean; titre?: null };
 
 /**
- * L'écriture envoyée par le navigateur, relue avant la porte : seulement ces quatre champs, chacun à sa forme ; la création
+ * L'écriture envoyée par le navigateur, relue avant la porte : seulement l'agent, la consigne, la fréquence et l'activité, chacun à sa forme ; la création
  * attend l'agent, la consigne et la fréquence. Une modification peut aussi retirer le titre (titre: null, avec une autre
  * consigne), jamais en écrire un. null si un champ n'est pas lisible ou s'il n'y a rien à écrire.
  */

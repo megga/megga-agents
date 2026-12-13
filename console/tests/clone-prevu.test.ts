@@ -241,3 +241,16 @@ describe("ce que la fenêtre envoie", () => {
     expect(ecritureDeLaFenetre(null, { ...b, type: "une", dans: 1, heure: "14:00" }, rien, P, MAINT)).toMatchObject({ frequence: { une_fois: Date.parse("2026-12-04T13:00:00Z") } });
   });
 });
+
+describe("les routines arrêtées, à l'enregistrement", () => {
+  const P = "Europe/Paris";
+  const MAINT = Date.parse("2026-12-03T09:00:00Z");
+  const rien = { agent: false, quand: false };
+  it("une fois passée : la date montrée (demain) part avec la reprise", async () => {
+    const { depart, ecritureDeLaFenetre } = await import("@/app/clone/(logiciel)/journal/fenetre-routine");
+    const finie = routineDe({ ...brute, active: false, frequence: { une_fois: Date.parse("2026-12-01T13:00:00Z") }, dernier_etat: "faite" })!;
+    const b = depart(finie, null, [], P, MAINT);
+    expect([b.dans, b.heure]).toEqual([1, "14:00"]);
+    expect(ecritureDeLaFenetre(finie, b, rien, P, MAINT)).toEqual({ frequence: { une_fois: Date.parse("2026-12-04T13:00:00Z") }, active: true });
+  });
+});

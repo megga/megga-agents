@@ -91,7 +91,9 @@ export function ecritureDeLaFenetre(routine: Routine | null, b: Brouillon, touch
   const corps: EcritureRoutine = {};
   if (touche.agent && b.agent !== routine.agent) corps.agent = b.agent;
   if (consigne !== routine.consigne) Object.assign(corps, { consigne, titre: null });
-  if (touche.quand && !memeFrequence(f, routine.frequence)) corps.frequence = f;
+  // Une fois dont la date est passée : la date montrée (demain) est celle qui part, sans quoi la routine ne repartirait pas.
+  const passee = "une_fois" in routine.frequence && routine.frequence.une_fois <= maintenant;
+  if ((touche.quand || passee) && !memeFrequence(f, routine.frequence)) corps.frequence = f;
   if (!routine.active) corps.active = true;
   return Object.keys(corps).length ? corps : null;
 }
@@ -119,6 +121,8 @@ export function FenetreRoutine({
   const [b, setB] = useState<Brouillon>(() => depart(routine, agentDepart, agents, fuseau, maintenant));
   const [liste, setListe] = useState<"" | "date" | "jourm" | "heure">("");
   const idFen = useId();
+  // Le jour d'une fois lointaine reste dans la liste, même après un autre choix.
+  const [dansDOrigine] = useState(() => depart(routine, agentDepart, agents, fuseau, maintenant).dans);
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   // Ce que le titulaire a touché : une modification n'envoie que cela (une routine lointaine ne revient pas à demain, un
@@ -135,7 +139,9 @@ export function FenetreRoutine({
     const j = jourLocal(maintenant, o, fuseau);
     return jourEnMots(instantLocal(j.a, j.mo, j.j, "12:00", fuseau), fuseau, maintenant);
   };
-  const ok = !!b.consigne.trim() && (b.type !== "semaine" || b.jours.length > 0);
+  // Une routine arrêtée parce que son agent est parti ne repart qu'avec un autre agent, choisi.
+  const agentParti = !!routine && routine.etat === "indisponible" && !routine.active;
+  const ok = !!b.consigne.trim() && (b.type !== "semaine" || b.jours.length > 0) && (!agentParti || (touche.agent && b.agent !== routine.agent));
 
   // Le clone d'abord, puis les autres agents, dans l'ordre de la liste.
   const qui: { id: number; nom: string; agent: AgentVu | null }[] = [
@@ -162,7 +168,7 @@ export function FenetreRoutine({
             lib: TC.prevu.jour,
             valeur: nomDuJour(b.dans),
             // Les quatorze prochains jours, et celui de la routine s'il est plus loin.
-            choix: [...Array.from({ length: DATES }, (_, o) => o), ...(b.dans >= DATES ? [b.dans] : [])].map((o) => ({ k: o, nom: nomDuJour(o) })),
+            choix: [...Array.from({ length: DATES }, (_, o) => o), ...[b.dans, dansDOrigine].filter((d, i, l) => d >= DATES && l.indexOf(d) === i)].map((o) => ({ k: o, nom: nomDuJour(o) })),
             actuel: b.dans,
             choisir: (k: number | string) => maj({ dans: k as number }),
           },
@@ -204,7 +210,7 @@ export function FenetreRoutine({
         </span>
         <div className="flex flex-wrap gap-1.5">
           {qui.map((q) => (
-            <button key={q.id} type="button" role="radio" aria-checked={b.agent === q.id} tabIndex={b.agent === q.id ? 0 : -1} onClick={() => maj({ agent: q.id })} className={`${puce(b.agent === q.id)} pl-1.5`}>
+            <button key={q.id} type="button" role="radio" aria-checked={b.agent === q.id} tabIndex={b.agent === q.id || (!idsQui.includes(b.agent) && q.id === PREMIER) ? 0 : -1} onClick={() => maj({ agent: q.id })} className={`${puce(b.agent === q.id)} pl-1.5`}>
               {q.agent ? <VisageAgent agent={q.agent} className="size-6" /> : <VisageClone className="size-6" />}
               {q.nom}
             </button>

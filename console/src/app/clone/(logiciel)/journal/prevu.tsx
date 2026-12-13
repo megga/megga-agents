@@ -64,10 +64,12 @@ export function EcranPrevu() {
   const [supprimer, setSupprimer] = useState<Routine | null>(null);
   const [fenetre, setFenetre] = useState<{ routine: Routine | null } | null>(null);
 
-  const lire = useCallback(async () => {
+  // silencieuse : une panne laisse la liste en place (une relecture après un geste refusé, la fenêtre encore ouverte).
+  const lire = useCallback(async (silencieuse = false) => {
     const r = await fetch("/api/clone/routines", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
     const v = r?.ok ? await r.json().catch(() => null) : null;
-    setEtat(Array.isArray(v) ? { genre: "pret", routines: plusRecentes(routinesVues(v)) } : { genre: "erreur" });
+    if (Array.isArray(v)) setEtat({ genre: "pret", routines: plusRecentes(routinesVues(v)) });
+    else if (!silencieuse) setEtat({ genre: "erreur" });
   }, []);
   useEffect(() => {
     // La première lecture, à l'ouverture de la vue (une lecture du réseau : l'état suit sa réponse).
@@ -85,7 +87,8 @@ export function EcranPrevu() {
 
   // Les filtres : « Tous », puis chaque agent qui a une routine, dans l'ordre de la liste. Un filtre dont l'agent n'a plus de
   // routine reste posé, et la liste dit « Aucune routine » (la toile, .rt-aucune).
-  const auteurs = [...new Set(liste.map((r) => r.agent))];
+  // Seuls les agents connus ont leur filtre (la toile écarte les autres).
+  const auteurs = [...new Set(liste.map((r) => r.agent))].filter((a) => a === PREMIER || !!agentDe(a));
   const choisi = filtre;
   const vues = liste.filter((r) => choisi === "tous" || r.agent === choisi);
   const plein = liste.length >= ROUTINES_MAX;
@@ -100,7 +103,7 @@ export function EcranPrevu() {
     if (lue) remplacer(lue);
     else {
       setNote(erreurDe(x.corps));
-      await lire();
+      await lire(true);
     }
     setOccupe(null);
   };
@@ -247,7 +250,7 @@ export function EcranPrevu() {
             if (ouvert === id) setOuvert(null);
           } else {
             setNote(erreurDe(x.corps));
-            await lire();
+            await lire(true);
           }
         }}
       />
@@ -266,7 +269,7 @@ export function EcranPrevu() {
             const lue = x.ok ? routineVue(x.corps) : null;
             if (!lue) {
               // Une création peut avoir réussi sans se relire : la liste relue l'aurait montrée, avant un second essai.
-              if (nouvelle) void lire();
+              if (nouvelle) void lire(true);
               return erreurDe(x.corps);
             }
             remplacer(lue, nouvelle);
@@ -285,7 +288,7 @@ export function EcranPrevu() {
 
 /** L'état d'une routine sur sa ligne (la toile : rien pour une routine faite). */
 function etatDeLaLigne(r: Routine, nomClone: string): { texte: string; rouge: boolean } | null {
-  if (r.etat === "indisponible" && !r.active) return { texte: TC.prevu.etats.indisponible, rouge: false };
+  if (r.etat === "indisponible") return r.active ? null : { texte: TC.prevu.etats.indisponible, rouge: false };
   if ("une_fois" in r.frequence && r.derniere !== null && !r.active) return { texte: TC.prevu.terminee, rouge: false };
   if (!r.active) return { texte: TC.prevu.enPause, rouge: false };
   if (r.etat && r.etat !== "faite") return { texte: texteEtat(r.etat, nomClone), rouge: r.etat === "panne" };
