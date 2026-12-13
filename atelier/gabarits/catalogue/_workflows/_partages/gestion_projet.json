@@ -112,18 +112,19 @@
       },
       "outputSchema": { "type": "object" },
       "graph": [
+        { "type": "calcul", "id": "lendemain", "op": "date_plus_jours", "args": { "date": { "initData": true, "path": "date" }, "jours": { "const": 1 } } },
+        { "type": "calcul", "id": "debut", "op": "instant", "args": { "date": { "initData": true, "path": "date" }, "heure": { "const": "00:00" } } },
+        { "type": "calcul", "id": "fin", "op": "instant", "args": { "date": { "step": "lendemain", "path": "valeur" }, "heure": { "const": "00:00" } } },
         {
           "type": "mapping",
           "id": "tickets-prepare",
           "mapConfig": "{}"
         },
         { "type": "tool", "id": "tickets", "toolId": "geste_gestion_projet__tickets" },
-        { "type": "calcul", "id": "jour", "op": "date_plus_jours", "args": { "date": { "initData": true, "path": "date" }, "jours": { "const": 0 } } },
-        { "type": "calcul", "id": "lendemain", "op": "date_plus_jours", "args": { "date": { "initData": true, "path": "date" }, "jours": { "const": 1 } } },
         {
           "type": "mapping",
           "id": "agenda-prepare",
-          "mapConfig": "{\"du\":{\"step\":\"jour\",\"path\":\"valeur\"},\"au\":{\"step\":\"lendemain\",\"path\":\"valeur\"}}"
+          "mapConfig": "{\"du\":{\"step\":\"debut\",\"path\":\"valeur\"},\"au\":{\"step\":\"fin\",\"path\":\"valeur\"}}"
         },
         { "type": "tool", "id": "agenda", "toolId": "clone_voir_agenda" },
         {

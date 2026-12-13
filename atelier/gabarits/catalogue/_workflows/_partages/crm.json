@@ -225,11 +225,12 @@
       "outputSchema": { "type": "object" },
       "graph": [
         { "type": "calcul", "id": "hier", "op": "date_plus_jours", "args": { "date": { "horloge": "aujourdhui" }, "jours": { "const": -1 } } },
-        { "type": "calcul", "id": "jour", "op": "date_plus_jours", "args": { "date": { "horloge": "aujourdhui" }, "jours": { "const": 0 } } },
+        { "type": "calcul", "id": "debut", "op": "instant", "args": { "date": { "step": "hier", "path": "valeur" }, "heure": { "const": "00:00" } } },
+        { "type": "calcul", "id": "fin", "op": "instant", "args": { "date": { "horloge": "aujourdhui" }, "heure": { "const": "00:00" } } },
         {
           "type": "mapping",
           "id": "agenda-prepare",
-          "mapConfig": "{\"du\":{\"step\":\"hier\",\"path\":\"valeur\"},\"au\":{\"step\":\"jour\",\"path\":\"valeur\"}}"
+          "mapConfig": "{\"du\":{\"step\":\"debut\",\"path\":\"valeur\"},\"au\":{\"step\":\"fin\",\"path\":\"valeur\"}}"
         },
         { "type": "tool", "id": "agenda", "toolId": "clone_voir_agenda" },
         {
@@ -299,7 +300,7 @@
         {
           "type": "mapping",
           "id": "tache-prepare",
-          "mapConfig": "{\"sujet\":{\"initData\":true,\"path\":\"sujet\"},\"echeance\":{\"step\":\"echeance\",\"path\":\"valeur\"}}"
+          "mapConfig": "{\"sujet\":{\"initData\":true,\"path\":\"sujet\"},\"corps\":{\"template\":\"Suivi des rendez-vous du ${stepResults.hier.valeur}.\"},\"echeance\":{\"step\":\"echeance\",\"path\":\"valeur\"}}"
         },
         { "type": "tool", "id": "tache", "toolId": "geste_crm__creer_tache" }
       ]

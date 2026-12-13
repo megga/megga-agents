@@ -7,6 +7,7 @@
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { lireConfig } from "../commun/config";
 import { gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe } from "../commun/specialistes";
 import { choixAuLancement, copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
@@ -176,6 +177,8 @@ describe("le suivi des rendez-vous d'hier", () => {
     expect(String(tache.outil)).toMatch(/k-pipedrive__create_activity$/);
     const proposee = await entreeProposee(titulaire, tache.id as number);
     expect(proposee.subject).toBe(SUJET);
+    // La note : le jour des rendez-vous, calculé de l'horloge, jamais tiré de l'agenda lu.
+    expect(proposee.note).toBe(`Suivi des rendez-vous du ${await dateA(titulaire, -1)}.`);
     expect(String(proposee.due_date)).toContain(await dateA(titulaire, 7));
     expect(await versPipedrive()).toEqual([]);
     await decider(jeton, titulaire, tache.id as number, "oui");
@@ -275,7 +278,7 @@ describe("le suivi des rendez-vous d'hier", () => {
     await decider(jeton, titulaire, mail.id as number, "non");
     const [tache] = await enAttente(titulaire, r.id);
     expect(String(tache.outil)).toMatch(/k-pipedrive__create_activity$/);
-    expect((await entreeProposee(titulaire, tache.id as number)).subject).toBe(SUJET);
+    expect(await entreeProposee(titulaire, tache.id as number)).toMatchObject({ subject: SUJET, note: `Suivi des rendez-vous du ${await dateA(titulaire, -1)}.` });
     // Après la reprise, l'état ne garde plus rien de l'agenda lu.
     const garde = await dans(titulaire, async (m) => m.d(m.sql("SELECT etat_c FROM workflows WHERE id = ?", r.id)[0].etat_c, `workflows:etat:${r.id}`));
     expect(garde).not.toContain("Visite de l'appartement");
@@ -371,7 +374,7 @@ const evenementLe = (titulaire: string, jour: string, titre: string, heure = "10
 /** Ce que le faux modèle d'extraction rend des demandes de la semaine (le sujet d'un ticket de plus, test/faux-modeles.js). */
 const themesLus = (themes: Json[]) => reglerW3({ extraitTickets: encodeURIComponent(JSON.stringify({ themes })) });
 /** Un poste du budget : son nom porte ce que le faux modèle d'extraction rendra de son réel (« EXTRAIT: »). */
-const poste = (nom: string, centimes: number, reel: Json, devise = "CHF") => ({ poste: `${nom} EXTRAIT:${JSON.stringify(reel)}`, centimes, devise });
+const poste = (nom: string, centimes: number, reel: Json, devise = "CHF") => ({ poste: `${nom} EXTRAIT:${JSON.stringify({ incomplet: false, ...reel })}`, centimes, devise });
 
 describe("les trois workflows à une seule lecture : relus au chargement", () => {
   const ATTENDUS: [string, string, string[], string[], number, string[]][] = [
@@ -462,6 +465,8 @@ describe("l'ordre du jour d'une réunion", () => {
     await viderJournaux();
     const mal = await lancerUn(titulaire, ODJ, { ...ENTREE_ODJ, date: "15 décembre" });
     expect(mal).toMatchObject({ etat: "echec" });
+    // Les calculs de date sont en tête : rien n'est lu chez Linear.
+    expect(await executions()).toEqual([]);
     expect(await redactions()).toEqual([]);
   });
 
@@ -562,8 +567,9 @@ describe("les retours vers le backlog", () => {
 
 describe("le budget et le réel", () => {
   const LOYER = poste("Loyer", 500000, { trouve: true, centimes: 432100, devise: "CHF" });
-  const SALAIRES = poste("Salaires", 2000000, { trouve: false, centimes: 0, devise: "CHF" });
-  const ENTREE_B = { sujet: "Budget et réel", budget: [LOYER, SALAIRES] };
+  const SALAIRES = poste("Salaires", 5000000, { trouve: true, centimes: 5250000, devise: "CHF" });
+  const ASSURANCES = poste("Assurances", 300000, { trouve: false, incomplet: true, centimes: 0, devise: "CHF" });
+  const ENTREE_B = { sujet: "Budget et réel", budget: [LOYER, SALAIRES, ASSURANCES] };
   const avecQuickbooks = (courriel: string) => titulaireAvec(courriel, { pipedrive: false, slugs: ["quickbooks"] });
 
   it("cas normal : le compte de résultat lu seul ; un écart calculé par poste, jamais par le modèle ; le point proposé au titulaire", async () => {
@@ -571,15 +577,19 @@ describe("le budget et le réel", () => {
     const r = await lancerUn(titulaire, BUDGET, ENTREE_B);
     expect(r).toMatchObject({ etat: "en_pause" });
     expect(await executions()).toEqual(["QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT"]);
-    // Une extraction par poste, chacune sur son poste et le compte de résultat.
+    // Une extraction par poste, chacune sur son poste et le compte de résultat ; elle dit si le compte de résultat est coupé.
     const lus = await extractions();
-    expect(lus).toHaveLength(2);
+    expect(lus).toHaveLength(3);
     expect(lus[0]).toContain("<line>Loyer");
-    expect(lus[1]).toContain("<line>Salaires");
+    expect(lus[2]).toContain("<line>Assurances");
+    expect(lus[0]).toContain("If a note from MEGGA after the data says the report was cut, give incomplet: true");
+    // Les montants arrivent en unités, sous le seuil des longs nombres que le sas du modèle de rédaction masque.
     const [ecrite] = await redactions();
-    expect(ecrite).toContain("budget: 500000 CHF | actual: 432100 CHF | found in the report: true | gap, actual minus budget: -67900 CHF");
-    // Le sas du modèle de rédaction remplace le grand nombre par un numéro : l'écart reste celui du calcul.
-    expect(ecrite).toMatch(/found in the report: false \| gap, actual minus budget: -(?:2000000|\[NUMERO_\d+\]) CHF/);
+    expect(ecrite).toContain("budget: 5000 CHF | actual: 4321 CHF | found in the report: true | report cut: false | gap, actual minus budget: -679 CHF");
+    expect(ecrite).toContain("budget: 50000 CHF | actual: 52500 CHF | found in the report: true | report cut: false | gap, actual minus budget: 2500 CHF");
+    expect(ecrite).toContain("budget: 3000 CHF | actual: 0 CHF | found in the report: false | report cut: true | gap, actual minus budget: -3000 CHF");
+    expect(ecrite).toContain("never that the line is absent");
+    expect(ecrite).not.toMatch(/(?:budget|actual|minus budget): -?\[NUMERO_/);
     const props = await propositions(titulaire, r.id);
     expect(props.map((x) => x.outil)).toEqual(["envoyer_mail"]);
     expect((await entreeProposee(titulaire, props[0].id as number)).a).toBe("w14b-budget@exemple.fr");
@@ -672,5 +682,39 @@ describe("les trois workflows à une seule lecture : l'application de chaque fam
       expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire: false })), id).toEqual({ refus: "titulaire" });
     }
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+  });
+});
+
+describe("les bornes de l'agenda, dans le fuseau du titulaire", () => {
+  /** Un titulaire à Los Angeles (UTC-8 en décembre), son agenda Google branché : les bornes de la lecture se voient chez Google. */
+  async function aLosAngeles(courriel: string, slugs: string[] = []) {
+    const t = await titulaireAvec(courriel, { slugs });
+    await dans(t.titulaire, async (m) => {
+      const v = m as unknown as VraiMagasin;
+      v.poserConfig(lireConfig({ ...v.config(), fuseau: "America/Los_Angeles" }));
+    });
+    const u = new URL((await appel("/comptes/lien", t.jeton, { service: "google_agenda" })).corps.url);
+    expect((await appel("/comptes/retour", t.jeton, { code: "code-agenda", etat: u.searchParams.get("state") })).statut).toBe(200);
+    await viderJournaux();
+    return t;
+  }
+  const bornes = async () =>
+    (await journal()).filter((x) => x.chemin === "/calendar/v3/calendars/primary/events").map((x) => {
+      const q = new URLSearchParams(x.q);
+      return [q.get("timeMin"), q.get("timeMax")];
+    });
+
+  it("le suivi d'hier : de minuit à minuit à Los Angeles, soit 8 h UTC, jamais minuit UTC", async () => {
+    const { titulaire } = await aLosAngeles("w14b-fuseau-suivi@exemple.fr");
+    const hier = await dateA(titulaire, -1);
+    const aujourdhui = await dateA(titulaire, 0);
+    await lancerPar(titulaire);
+    expect(await bornes()).toEqual([[`${hier}T08:00:00.000Z`, `${aujourdhui}T08:00:00.000Z`]]);
+  });
+
+  it("l'ordre du jour : le jour donné, de minuit à minuit à Los Angeles", async () => {
+    const { titulaire } = await aLosAngeles("w14b-fuseau-odj@exemple.fr", ["linear"]);
+    await lancerUn(titulaire, ODJ, { sujet: "Ordre du jour", date: "2026-12-15", reunion: "Point hebdo" });
+    expect(await bornes()).toEqual([["2026-12-15T08:00:00.000Z", "2026-12-16T08:00:00.000Z"]]);
   });
 });
