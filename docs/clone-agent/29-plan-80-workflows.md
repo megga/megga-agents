@@ -420,7 +420,9 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | Une pièce ne part que dans un mail | en-tête de `workflows.ts` | publier une image, classer un document reçu | hors plan ; à rouvrir avec Instagram |
 | Les cellules d'un tableur ont une règle par application | `CELLULES`, `gestes.ts:247` | chaque tableur ajouté demande du code | passe en donnée dans S2a |
 | `modifier_evenement` et `repondre_invitation` hors des outils d'un workflow | `OUTILS_WORKFLOW` | déplacer ou décliner un rendez-vous | à ouvrir dans E, avec relecture de sécurité |
-| La rédaction d'un workflow ne porte pas les garde-fous du spécialiste qui le lance | `CONSIGNE_REDACTION`, `clone/src/titulaire/workflows.ts:95` | un workflow qui rédige, offert à un spécialiste sous garde-fou (juridique, santé, finance) | à traiter avant W14 : la rédaction reçoit les garde-fous du lanceur, ou le chargement refuse ce couple |
+| La rédaction d'un workflow ne portait pas les garde-fous de son spécialiste | `consigneRedaction`, `clone/src/titulaire/workflows.ts` | un workflow qui rédige, rattaché à un spécialiste juridique, santé ou sécurité | corrigé par la PR 481 ; une évaluation sur un vrai modèle reste à faire, par un entretien simulé, avant W14 |
+| L'extraction n'a pas les garde-fous du spécialiste | `CONSIGNE_EXTRACTION`, `clone/src/titulaire/workflows.ts` | un champ extrait (l'objet de `envoyer-a-signer`) repris dans un message | à traiter dans E |
+| Un agent qui change de spécialité pendant une pause finit le workflow sous les règles de l'ancienne | `droitsActuels`, `clone/src/titulaire/workflows.ts` | rare : un comptable devenu juriste | à traiter dans S9, avec la restauration |
 | Ni attente datée ni workflow imbriqué | en-tête de `workflows.ts` | une suite de relances à J+7 puis J+15 | reste aux routines |
 
 ## Annexe E. Le suivi
