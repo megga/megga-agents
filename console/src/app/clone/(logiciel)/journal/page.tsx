@@ -5,10 +5,12 @@ import { gardeClone } from "@/lib/clone-garde";
 import { etatDuClone } from "@/lib/clone-profil";
 import { TC } from "@/lib/textes-clone";
 import { EcranJournal } from "./ecran";
+import { VuesJournal } from "./vues";
 
 // Le journal du clone (lot C4.1) : chaque action, ce qui l'a provoquée et son résultat. La page a les mesures de la planche
 // Journal de la toile (.journal, .colonne, .haut-journal) : le titre défile avec la colonne de 760 px, 24 px de marge sur les
-// côtés. Les comptes branchés disent le logo d'un mail ou d'un événement, comme À valider.
+// côtés. Les comptes branchés disent le logo d'un mail ou d'un événement, comme À valider. Le titre et les deux vues, « Fait »
+// et « Prévu » (les routines), sont dans vues.tsx.
 export default async function PageJournal() {
   const e = await gardeClone();
   const [liste, comptes] = await Promise.all([
@@ -21,9 +23,7 @@ export default async function PageJournal() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4">
       <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-7">
-        {/* .haut-journal : 8 px de moins sous le titre à l'ordinateur, où la rangée se centre sur lui. */}
-        <h1 className="m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @min-[701px]:-mb-2 @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{TC.journal}</h1>
-        {liste ? <EcranJournal lignes={liste} comptes={comptes} /> : <Panne />}
+        <VuesJournal fait={liste ? <EcranJournal lignes={liste} comptes={comptes} /> : <Panne />} />
       </div>
     </div>
   );
