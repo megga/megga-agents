@@ -7,6 +7,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { applicationCle } from "../commun/applications";
 import { GESTES, GESTES_DU_TITULAIRE, GestesInvalides, identitesValides, IDENTITES, lireGeste, lireGestes, reservesConnus } from "../commun/gestes";
 import { besoinDuTitulaire, copieDuClone, PARTAGES, reserveAuTitulaire, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -84,13 +85,13 @@ const appli = (c: Json) => ({ applications: { quickbooks: { outil: "QUICKBOOKS_C
 const refuse = (def: unknown, nom = "comptabilite__essai") => expect(() => lireGeste(nom, def)).toThrow(GestesInvalides);
 
 describe("la table étendue : relue au chargement", () => {
-  it("les gestes livrés passent, chacun à sa version relevée ; les valeurs lues seulement dans un geste « engager »", () => {
+  it("les gestes livrés passent, chacun à sa version relevée, ou sans version pour une application à clé ; les valeurs lues seulement dans un geste « engager »", () => {
     const g = lireGestes(table);
     for (const n of ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "support_client__lire_ticket", "support_client__repondre", "reseaux_sociaux__publier", "publicite__rapport", "comptabilite__saisir_facture_fournisseur"]) {
       expect(g.has(n), n).toBe(true);
-      // Sans version : seulement une application à clé (Pipedrive, P1), dont l'intégration est écrite ici.
+      // Sans version : seulement une application à clé, dont l'intégration est dans le Worker des applications.
       for (const [a, c] of Object.entries(g.get(n)!.applications)) {
-        if (c.version === undefined) expect(a, n).toBe("pipedrive");
+        if (c.version === undefined) expect(applicationCle(a) !== undefined, `${n} ${a}`).toBe(true);
         else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
       }
       if (g.get(n)!.lus) expect(g.get(n)!.genre).toBe("engager");

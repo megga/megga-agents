@@ -8,6 +8,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { applicationCle } from "../commun/applications";
 import { GESTES, gesteDe, GestesInvalides, LECTURES_DECLAREES, lectureDeclaree, lecturesDeclareesValides, lireGeste, lireGestes } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -133,7 +134,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
 const entreeDe = (p: (typeof POINTS)[number]) => ({ sujet: "Le point", ...p.entree });
 
 describe("la table et les workflows de W5 : relus au chargement", () => {
-  it("les sept lectures livrées passent, chacune « lire », à sa version relevée ; seule la propriété Analytics vient de l'entrée", () => {
+  it("les sept lectures livrées passent, chacune « lire », à sa version relevée, ou sans version pour une application à clé ; seule la propriété Analytics vient de l'entrée", () => {
     const g = lireGestes(table);
     const noms = [
       "facturation_paiement__factures_ouvertes", "comptabilite__compte_resultat", "crm__affaires", "support_client__demandes_semaine",
@@ -144,8 +145,9 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
       expect(x, n).toBeDefined();
       expect(x.genre, n).toBe("lire");
       for (const [a, c] of Object.entries(x.applications)) {
-        // Sans version : seulement une application à clé (Pipedrive, P1), dont l'intégration est écrite ici.
-        if (c.version === undefined) expect(a, n).toBe("pipedrive");
+        // Sans version : seulement une application à clé, dont l'intégration est dans le Worker des applications. Stripe, à
+        // clé aussi, garde sa version : ce geste passe par le fournisseur de connexions.
+        if (c.version === undefined) expect(applicationCle(a) !== undefined, `${n} ${a}`).toBe(true);
         else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
         expect(c.identite, n).toBeUndefined();
       }

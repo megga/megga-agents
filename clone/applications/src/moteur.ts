@@ -1,6 +1,7 @@
 // Le moteur d'un Worker d'applications (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : il fait tourner des
-// intégrations libres (licence MIT, applications/LICENCES.md) avec la clé que le relais lui passe pour un seul appel. Il ne
-// garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
+// intégrations libres (licence MIT, applications/LICENCES.md) et celles que MEGGA écrit (applications/sources/pipedrive),
+// avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
+// connaît aucun titulaire.
 
 import { actionPermise, champsExclusDe, modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";

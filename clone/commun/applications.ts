@@ -238,7 +238,7 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     genreCle: "SECRET_TEXT",
     // La forme commune, tant qu'un vrai jeton n'a pas confirmé la sienne (40 lettres minuscules et chiffres).
     champs: [{ nom: "secret_text", secret: true }],
-    sujet: "sales CRM deals, persons, organizations, activities, notes, pipelines",
+    sujet: "sales CRM persons, open deals, pipeline stages, tasks",
     logo: "pipedrive",
     hotes: ["api.pipedrive.com"],
   },

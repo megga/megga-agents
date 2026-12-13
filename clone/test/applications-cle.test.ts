@@ -781,73 +781,79 @@ const LOT: CasLot[] = [
     offertes: 1,
     lecture: { action: "translate_text", arguments: { text: "Hello", target_lang: "FR" }, chemin: "/v2/translate", marque: "TRADUCTION_ESSAI_DEEPL" },
   },
-  // P1 (13.12.2026) : Pipedrive, une intégration écrite ici (applications/sources/pipedrive).
-  {
-    id: "pipedrive",
-    cle: { secret_text: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0" },
-    autre: { secret_text: "0000000000000000000000000000000000000001" },
-    malFormee: { secret_text: "jeton.pipedrive.essai1" },
-    hote: "api.pipedrive.com",
-    verification: "/v1/users/me",
-    offertes: 6,
-    lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
-  },
 ];
+// P1 (13.12.2026) : Pipedrive, une intégration écrite par MEGGA (applications/sources/pipedrive), hors du lot. Son cas commun
+// est rejoué dans « Pipedrive (P1) ».
+const PIPEDRIVE_CAS: CasLot = {
+  id: "pipedrive",
+  cle: { secret_text: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0" },
+  autre: { secret_text: "0000000000000000000000000000000000000001" },
+  malFormee: { secret_text: "jeton.pipedrive.essai1" },
+  hote: "api.pipedrive.com",
+  verification: "/v1/users/me",
+  offertes: 6,
+  lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
+};
 /** Ce qui ne doit jamais être une lecture : une action qui détruit, oublie, fusionne, envoie, importe (son verbe en tête), l'argent. */
 const JAMAIS_LIRE = /^(clockify_)?(delete|remove|forget|merge|send|import|bulk|create|update|rename|start|stop|log|subscribe|pause|mark|duplicate)_|billable|cost_rate|invoic|pay|refund|charge|transfer/i;
 const secrets = (c: CasLot) => Object.entries(c.cle).filter(([k]) => k !== "type").map(([, v]) => v);
+/** Le titre du cas commun d'une application à clé. */
+const titreCommun = (c: CasLot) => `${c.id} : la clé vérifiée chez l'éditeur, refusée, mal formée ; les outils ; une lecture avec la clé à sa place`;
+
+/** Le cas commun d'une application à clé, face à son faux éditeur. */
+function casCommun(c: CasLot): () => Promise<void> {
+  return async () => {
+    const { jeton, titulaire } = await inscrire(`cle-lot-${c.id}@exemple.fr`);
+    // Mal formée : refusée avant tout appel.
+    expect(cleValide(applicationCle(c.id)!, c.malFormee)).toBe(false);
+    expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.malFormee })).statut).toBe(400);
+    expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
+    // Bien formée, refusée par l'éditeur (401) : rien n'est gardé.
+    const refus = await appel("/applications/cle", jeton, { application: c.id, cle: c.autre });
+    expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    // Acceptée : vérifiée chez l'éditeur, gardée chiffrée.
+    await viderJournal();
+    const r = await appel("/applications/cle", jeton, { application: c.id, cle: c.cle });
+    expect(r.statut).toBe(201);
+    expect(r.corps.outils).toBe(c.offertes);
+    expect((await journal()).some((x) => x.hote === c.hote && x.chemin === c.verification)).toBe(true);
+    const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
+    for (const s of secrets(c)) expect(brut).not.toContain(s);
+
+    // Les outils : une lecture n'est « lire » que marquée lecture par l'intégration, jamais une action qui détruit ou bouge.
+    const outils = await outilsDe(titulaire, `k-${c.id}`);
+    expect(outils).toHaveLength(c.offertes);
+    const marques = new Map((await worker().outils({ application: c.id })).outils.map((o) => [o.nom, o.annotations]));
+    for (const o of outils.filter((x) => x.genre === "lire")) {
+      expect(marques.get(o.nom)).toEqual({ readOnlyHint: true, destructiveHint: false });
+      expect(o.nom).not.toMatch(JAMAIS_LIRE);
+    }
+    for (const [nom, a] of marques) if (a?.destructiveHint) expect(outils.find((o) => o.nom === nom)?.genre).toBe("engager");
+
+    // Une lecture : par le sas quand elle est « lire », sinon proposée et faite en direct par le Worker.
+    await viderJournal();
+    const l = c.lecture;
+    const genre = outils.find((o) => o.nom === l.action)?.genre;
+    if (genre === "lire") {
+      expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "lu" });
+      const texte = await auModele();
+      expect(texte).toContain(l.marque);
+      for (const s of secrets(c)) expect(texte).not.toContain(s);
+    } else {
+      expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "proposer" });
+      expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
+      const d = await worker().executer({ application: c.id, action: l.action, cle: c.cle, arguments: l.arguments });
+      expect(d.erreur).toBe(false);
+      expect(d.texte).toContain(l.marque);
+      for (const s of secrets(c)) expect(d.texte).not.toContain(s);
+    }
+    expect((await journal()).some((x) => x.hote === c.hote && x.chemin === l.chemin)).toBe(true);
+  };
+}
 
 describe("le lot du 07.12.2026 : Brevo, MailerLite, Klaviyo, Close, folk, Clockify, DeepL", () => {
-  for (const c of LOT) {
-    it(`${c.id} : la clé vérifiée chez l'éditeur, refusée, mal formée ; les outils ; une lecture avec la clé à sa place`, async () => {
-      const { jeton, titulaire } = await inscrire(`cle-lot-${c.id}@exemple.fr`);
-      // Mal formée : refusée avant tout appel.
-      expect(cleValide(applicationCle(c.id)!, c.malFormee)).toBe(false);
-      expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.malFormee })).statut).toBe(400);
-      expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
-      // Bien formée, refusée par l'éditeur (401) : rien n'est gardé.
-      const refus = await appel("/applications/cle", jeton, { application: c.id, cle: c.autre });
-      expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
-      expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
-      // Acceptée : vérifiée chez l'éditeur, gardée chiffrée.
-      await viderJournal();
-      const r = await appel("/applications/cle", jeton, { application: c.id, cle: c.cle });
-      expect(r.statut).toBe(201);
-      expect(r.corps.outils).toBe(c.offertes);
-      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === c.verification)).toBe(true);
-      const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
-      for (const s of secrets(c)) expect(brut).not.toContain(s);
-
-      // Les outils : une lecture n'est « lire » que marquée lecture par l'intégration, jamais une action qui détruit ou bouge.
-      const outils = await outilsDe(titulaire, `k-${c.id}`);
-      expect(outils).toHaveLength(c.offertes);
-      const marques = new Map((await worker().outils({ application: c.id })).outils.map((o) => [o.nom, o.annotations]));
-      for (const o of outils.filter((x) => x.genre === "lire")) {
-        expect(marques.get(o.nom)).toEqual({ readOnlyHint: true, destructiveHint: false });
-        expect(o.nom).not.toMatch(JAMAIS_LIRE);
-      }
-      for (const [nom, a] of marques) if (a?.destructiveHint) expect(outils.find((o) => o.nom === nom)?.genre).toBe("engager");
-
-      // Une lecture : par le sas quand elle est « lire », sinon proposée et faite en direct par le Worker.
-      await viderJournal();
-      const l = c.lecture;
-      const genre = outils.find((o) => o.nom === l.action)?.genre;
-      if (genre === "lire") {
-        expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "lu" });
-        const texte = await auModele();
-        expect(texte).toContain(l.marque);
-        for (const s of secrets(c)) expect(texte).not.toContain(s);
-      } else {
-        expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "proposer" });
-        expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
-        const d = await worker().executer({ application: c.id, action: l.action, cle: c.cle, arguments: l.arguments });
-        expect(d.erreur).toBe(false);
-        expect(d.texte).toContain(l.marque);
-        for (const s of secrets(c)) expect(d.texte).not.toContain(s);
-      }
-      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === l.chemin)).toBe(true);
-    });
-  }
+  for (const c of LOT) it(titreCommun(c), casCommun(c));
 
   it("une clé retirée chez l'éditeur : à rebrancher (Close, clé à point)", async () => {
     const close = LOT.find((x) => x.id === "close")!;
@@ -1361,23 +1367,28 @@ describe("Odoo : les modèles qui gardent des secrets ou la configuration", () =
 // P1 (13.12.2026) : Pipedrive par le jeton d'API personnel. Six actions écrites ici, face au faux Pipedrive
 // (test/faux-modeles.js, fauxPipedrive), qui ne lit le jeton que dans l'en-tête x-api-token.
 describe("Pipedrive (P1)", () => {
-  const PIPEDRIVE = LOT.find((x) => x.id === "pipedrive")!.cle;
+  const PIPEDRIVE = PIPEDRIVE_CAS.cle;
   const JETON = PIPEDRIVE.secret_text;
   const faire = (action: string, args: Json = {}) => worker().executer({ application: "pipedrive", action, cle: PIPEDRIVE, arguments: args });
   const versPipedrive = async () => (await journal()).filter((x) => x.hote === "api.pipedrive.com");
   // Un seul titulaire pour les essais qui passent par le sas : le fichier fait naître 50 titulaires au plus
-  // (PLACES_GRATUITES, vitest.config.ts). Le dernier essai lui retire sa clé : il reste le dernier.
+  // (PLACES_GRATUITES, vitest.config.ts). Un essai peut lui faire perdre sa clé (un 401) : elle est rebranchée au besoin,
+  // et l'ordre des essais ne compte pas.
   let commun: Promise<{ jeton: string; titulaire: string }> | null = null;
   const brancher = async () => {
-    commun ??= (async () => {
-      const t = await inscrire("pipedrive-sas@exemple.fr");
-      expect((await appel("/applications/cle", t.jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
-      return t;
-    })();
+    commun ??= inscrire("pipedrive-sas@exemple.fr");
     const t = await commun;
+    const serveur = await dans(t.titulaire, async (m) => m.sql<{ etat: string; c: string | null }>("SELECT etat, connexion_c AS c FROM serveurs WHERE id = 'k-pipedrive'")[0]);
+    if (serveur?.etat !== "actif" || serveur.c === null) expect((await appel("/applications/cle", t.jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
     await viderJournal();
     return t;
   };
+
+  it(titreCommun(PIPEDRIVE_CAS), casCommun(PIPEDRIVE_CAS));
+
+  it("pipedrive ne prend pas l'identifiant d'un serveur du catalogue", () => {
+    expect(CATALOGUE.some((s) => s.id === PIPEDRIVE_CAS.id)).toBe(false);
+  });
 
   it("le jeton part dans x-api-token, jamais dans l'adresse", async () => {
     const r = await faire("list_stages");
@@ -1394,9 +1405,11 @@ describe("Pipedrive (P1)", () => {
     expect(nu.status).toBe(401);
   });
 
-  it("les six actions, et rien qui supprime ou fusionne", async () => {
+  it("les six actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
     const { outils } = await worker().outils({ application: "pipedrive" });
     expect(outils.map((o) => o.nom)).toEqual(["create_activity", "create_person", "get_person", "list_deals", "list_stages", "search_persons"]);
+    // Le sujet que lit le modèle avant d'ouvrir l'application : ni organisations, ni notes, ni rien qu'aucune action ne lit.
+    expect(applicationCle("pipedrive")!.sujet).toBe("sales CRM persons, open deals, pipeline stages, tasks");
     for (const o of outils) {
       expect(o.annotations, o.nom).toEqual({ readOnlyHint: !o.nom.startsWith("create_"), destructiveHint: false });
       expect(o.description, o.nom).not.toBe("");
@@ -1892,7 +1905,7 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     const { jeton, titulaire } = await inscrire("cle-w11-descriptions@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
     expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
-    expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: LOT.find((x) => x.id === "pipedrive")!.cle })).statut).toBe(201);
+    expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE_CAS.cle })).statut).toBe(201);
     expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["wordpress", "pandadoc", "pipedrive"]);
     for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"]] as const) {
       const offerts = (await w.outils({ application: app })).outils;
