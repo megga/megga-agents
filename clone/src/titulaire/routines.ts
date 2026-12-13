@@ -461,10 +461,11 @@ async function occurrence(m: Magasin, r: Ligne, id: number, prevue: number): Pro
     await noter(m, id, prevue, "panne");
     return;
   }
+  const quoi = await quoiDeLaRoutine(m, r.titre_c, consigne);
   m.compter("routines_menees");
   m.sql("INSERT INTO routines_taches (routine, tache) VALUES (?, ?)", id, tache.id as string);
   // Le titulaire peut l'arrêter pendant qu'elle tourne, jusqu'à ce que son occurrence soit notée (lot G).
-  await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine", quoi: await quoiDeLaRoutine(m, r.titre_c, consigne) }, () => mener(m, id, prevue, tache));
+  await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine", quoi }, () => mener(m, id, prevue, tache));
 }
 
 /**

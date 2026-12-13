@@ -26,16 +26,15 @@ import { JournalCible } from "./cible";
 // (la toile ouvre la ligne sans défiler). La tâche d'une ligne est relue à la forme du clone (`tacheDe`) avant tout usage.
 // La tâche qui tourne chez le clone est la première ligne d'aujourd'hui, comme la toile : la tête de son agent, ce qu'elle
 // fait, « En cours » avec ses ondes ; ouverte, « Arrêter », sans confirmation (rien n'est supprimé ni payé). Arrêtée, elle
-// dit « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s tant qu'elle tourne, dix minutes au plus ;
-// finie, le journal se relit pour montrer ce qu'elle a fait. Les étapes et la confidentialité de la planche n'ont pas de
+// dit « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s, onglet visible ; finie, le journal se relit
+// pour montrer ce qu'elle a fait. Les étapes et la confidentialité de la planche n'ont pas de
 // source (la trace ne garde aucun texte) : la ligne ouverte n'a que son bouton.
 
 /** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
 const ROUGES = new Set(["echec"]);
 
-/** La tâche en cours relue toutes les 15 s tant qu'elle tourne, 40 fois au plus (dix minutes), comme « Lancer maintenant ». */
+/** La tâche en cours relue toutes les 15 s, onglet visible (une lecture en mémoire chez le clone, hors de sa file). */
 const RELIRE_MS = 15_000;
-const RELECTURES = 40;
 
 /** La tâche en cours relue : elle, null si rien ne tourne, undefined sur une panne (la ligne reste comme elle était). */
 async function lireEnCours(): Promise<TacheEnCours | null | undefined> {
@@ -87,40 +86,51 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     const t = setTimeout(() => void relire(), Math.max(0, prochain - Date.now()) + 3000);
     return () => clearTimeout(t);
   }, [prochain, relire]);
-  // La tâche en cours relue tant qu'elle tourne : une autre prend sa place ; finie (ou arrêtée et finie), le journal se relit.
-  const suivie = cours?.tache ?? null;
+  // La tâche en cours relue toutes les 15 s tant que l'onglet est visible, qu'une tâche tourne ou non : une tâche lancée après
+  // le chargement (une routine à son heure, « Lancer maintenant », un autre onglet) paraît, une autre prend la place de la
+  // précédente, une tâche finie part (arrêtée par le titulaire, sa ligne reste « Arrêtée ») et le journal se relit pour montrer
+  // ce qu'elle a fait. `vue` : la dernière tâche que le clone a dite, pour ne réagir qu'à un changement.
+  const vue = useRef<string | null>(enCours?.tache ?? null);
+  const ligneVue = useRef({ cours, arretee });
   useEffect(() => {
-    if (!suivie) return;
-    let n = 0;
+    ligneVue.current = { cours, arretee };
+  }, [cours, arretee]);
+  useEffect(() => {
     let fini = false;
+    let enVol = false;
     const verifier = async () => {
+      if (enVol || document.visibilityState !== "visible") return;
+      enVol = true;
       const v = await lireEnCours();
-      if (fini || v === undefined || v?.tache === suivie) return;
-      fini = true;
-      clearInterval(t);
-      // Arrêtée par le titulaire, sa ligne reste « Arrêtée » ; sinon elle part, et la suivante (s'il y en a une) la remplace.
-      if (suivie !== arretee || v) setCours(v);
-      void relire();
+      enVol = false;
+      if (fini || v === undefined || (v?.tache ?? null) === vue.current) return;
+      const avant = vue.current;
+      vue.current = v?.tache ?? null;
+      const { cours: c, arretee: a } = ligneVue.current;
+      if (v) setCours(v);
+      else if (c && c.tache !== a) setCours(null);
+      if (avant) void relire();
     };
-    const t = setInterval(() => {
-      if (++n > RELECTURES) clearInterval(t);
-      else void verifier();
-    }, RELIRE_MS);
+    const t = setInterval(() => void verifier(), RELIRE_MS);
     return () => {
       fini = true;
       clearInterval(t);
     };
-  }, [suivie, arretee, relire]);
+  }, [relire]);
+  // Un seul arrêt à la fois, même sur deux clics du même rendu.
+  const arretEnVol = useRef(false);
   const arreter = async (t: TacheEnCours) => {
-    if (arret) return;
+    if (arretEnVol.current) return;
+    arretEnVol.current = true;
     setArret(true);
     setNote(null);
     const r = await poster("/api/clone/taches", { tache: t.tache });
+    arretEnVol.current = false;
     setArret(false);
     if (!r.ok) return setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
     if (r.corps.etat === "arretee") return setArretee(t.tache);
-    // Rien à arrêter : elle venait de finir. Sa ligne part, le journal montre ce qu'elle a fait.
-    setCours(null);
+    // Rien à arrêter : elle venait de finir. Sa ligne part (si c'est encore elle), le journal montre ce qu'elle a fait.
+    setCours((c) => (c?.tache === t.tache ? null : c));
     await relire();
   };
   const zoneNote = note && (
@@ -151,7 +161,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
             </h2>
           )}
           {g.lignes.map((x) => {
-            if (x.genre === "cours") return cours && <LigneEnCours key="en-cours" tache={cours} arretee={arretee === cours.tache} occupe={arret} arreter={() => void arreter(cours)} agent={cours.agent === PREMIER ? null : (agents?.find((a) => a.id === cours.agent) ?? null)} />;
+            if (x.genre === "cours") return cours && <LigneEnCours key={cours.tache} tache={cours} arretee={arretee === cours.tache} occupe={arret} arreter={() => void arreter(cours)} agent={cours.agent === PREMIER ? null : (agents?.find((a) => a.id === cours.agent) ?? null)} />;
             const l = x.l;
             const cause = causeEnMots(l.cause, l.apercu);
             const lien = l.sortie?.etat === "parti" ? lienSur(l.sortie.lien) : null;
@@ -233,39 +243,48 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
 /**
  * La tâche en cours (la toile, Journal : la ligne `enCours`, `.heure.cours`, `.ondes`, `.annuler`) : la tête de son agent
  * dans la tuile blanche d'un logo, ce qu'elle fait, « En cours » et ses ondes ; ouverte, « Arrêter ». Arrêtée, « Arrêtée ».
- * `agent` : null pour le clone (sa tête), ou l'agent lu dans la liste (une tuile vide tant qu'elle n'est pas arrivée).
+ * `agent` : null pour le clone (sa tête), ou l'agent lu dans la liste (une tuile vide tant qu'elle n'est pas arrivée, ou
+ * pour un agent supprimé pendant que sa tâche tourne : une autre tête serait fausse).
  */
 function LigneEnCours({ tache, agent, arretee, occupe, arreter }: { tache: TacheEnCours; agent: AgentVu | null; arretee: boolean; occupe: boolean; arreter: () => void }) {
+  const tuile = (
+    <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[9px] bg-white">
+      {tache.agent === PREMIER ? <VisageClone className="size-[22px]" /> : agent && <VisageAgent agent={agent} className="size-[22px]" />}
+    </span>
+  );
+  // Arrêtée, il n'y a rien à déplier (ni étapes ni bouton) : la ligne seule, comme une ligne fermée.
+  if (arretee)
+    return (
+      <div className="flex items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] text-c-texte" data-testid="journal-en-cours">
+        {tuile}
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tache.quoi}</span>
+        <span className="flex-none text-[13px] text-c-texte-3 tabular-nums">{TC.journalArretee}</span>
+      </div>
+    );
   return (
     <div className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid="journal-en-cours">
       <details>
         <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden">
-          <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[9px] bg-white">
-            {tache.agent === PREMIER ? <VisageClone className="size-[22px]" /> : agent && <VisageAgent agent={agent} className="size-[22px]" />}
-          </span>
+          {tuile}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tache.quoi}</span>
-          <span className={`inline-flex flex-none items-center gap-2 text-[13px] tabular-nums ${arretee ? "text-c-texte-3" : "text-c-texte-2"}`}>
-            {!arretee && (
-              <span className="jr-ondes" aria-hidden="true">
-                <i style={{ height: 6 }} />
-                <i style={{ height: 12 }} />
-                <i style={{ height: 8 }} />
-              </span>
-            )}
-            {arretee ? TC.journalArretee : TC.prevu.enCours}
+          <span className="inline-flex flex-none items-center gap-2 text-[13px] text-c-texte-2 tabular-nums">
+            <span className="jr-ondes" aria-hidden="true">
+              <i style={{ height: 6 }} />
+              <i style={{ height: 12 }} />
+              <i style={{ height: 8 }} />
+            </span>
+            {TC.prevu.enCours}
           </span>
         </summary>
-        {!arretee && (
-          <button
-            type="button"
-            aria-label={`${TC.arreter} : ${tache.quoi}`}
-            aria-disabled={occupe}
-            className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! aria-disabled:cursor-default aria-disabled:opacity-60 @max-[700px]:ml-4`}
-            onClick={arreter}
-          >
-            {TC.arreter}
-          </button>
-        )}
+        <button
+          type="button"
+          aria-label={`${TC.arreter} : ${tache.quoi}`}
+          aria-disabled={occupe}
+          className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! aria-disabled:cursor-default aria-disabled:opacity-60 @max-[700px]:ml-4`}
+          onClick={arreter}
+        >
+          {TC.arreter}
+        </button>
       </details>
     </div>
   );

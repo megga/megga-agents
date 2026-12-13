@@ -21,7 +21,8 @@ export default async function PageJournal() {
     etatDuClone(e.lien.titulaire)
       .then((a) => (Array.isArray(a?.comptes) ? a.comptes.map((c) => c?.service).filter((x): x is string => typeof x === "string") : []))
       .catch((): string[] => []),
-    auCloneOuRien<unknown>(e.lien.titulaire, "/taches/en-cours")
+    // 5 secondes au plus : la ligne n'attarde jamais le journal.
+    auCloneOuRien<unknown>(e.lien.titulaire, "/taches/en-cours", process.env, 5_000)
       .then(tacheEnCoursDe)
       .catch(() => null),
   ]);
