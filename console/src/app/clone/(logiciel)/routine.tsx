@@ -166,7 +166,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
   return (
     <div
       // La toile, `.ro-carte` : dans la bulle, sur la pastille, 8 px au-dessus, et pas de règle qui change cette marge après un texte.
-      className={`-mx-2.5 mt-2 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-col @max-[700px]:min-w-0 rounded-[16px] bg-c-pastille py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
+      className={`-mx-2.5 mt-2 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-col @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0 rounded-[16px] bg-c-pastille py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
       data-testid={`routine-${carte.id}`}
     >
       <div className="flex items-center gap-3 pb-1.5">

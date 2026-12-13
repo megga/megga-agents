@@ -324,6 +324,7 @@ describe("les cartes dans le fil", () => {
       { id: 3, auteur: "clone", canal: "app", texte: "Illisible", le: "x" },
       { id: 4, auteur: "clone", canal: "app", texte: "Un nombre", le: 1765440000000 },
       { id: 5, auteur: "clone", canal: "app", texte: "Rien" },
+      { id: 6, auteur: "clone", canal: "app", texte: "Au bord de la plage", le: "+275760-09-13T00:00:00.000Z" },
     ];
     expect(((await (await lireConversation(new Request("https://app.megga.ai/api/clone/conversation"))).json()) as { echanges: unknown[] }).echanges).toEqual([
       { id: 1, auteur: "clone", canal: "app", texte: "Avec le fuseau", le: "2026-12-11T08:00:00.000Z" },
@@ -331,6 +332,7 @@ describe("les cartes dans le fil", () => {
       { id: 3, auteur: "clone", canal: "app", texte: "Illisible" },
       { id: 4, auteur: "clone", canal: "app", texte: "Un nombre" },
       { id: 5, auteur: "clone", canal: "app", texte: "Rien" },
+      { id: 6, auteur: "clone", canal: "app", texte: "Au bord de la plage" },
     ]);
   });
 });

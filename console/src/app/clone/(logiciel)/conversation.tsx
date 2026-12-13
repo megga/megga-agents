@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
@@ -16,7 +16,7 @@ import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
 import { CarteRoutine } from "./routine";
-import { lireFuseau } from "./argent-commun";
+import { lireFuseau, rien } from "./argent-commun";
 import { lireJson } from "./gestes";
 
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
@@ -117,8 +117,9 @@ async function lireEtats(): Promise<Map<string, string> | null> {
 export function Conversation({ retour = null, service = null, cloneAttend = false }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; cloneAttend?: boolean }) {
   const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
-  // Le fuseau du titulaire, celui que son navigateur annonce : les journées du fil sont les siennes.
-  const [fuseau] = useState(lireFuseau);
+  // Le fuseau du titulaire, celui que son navigateur annonce : les journées du fil sont les siennes. `lireFuseau` rend
+  // « fuseau|année » : seule la première moitié est un fuseau (comme Forfait et crédits et l'avis de l'argent).
+  const [fuseau = "UTC"] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
   const [charge, setCharge] = useState(false);

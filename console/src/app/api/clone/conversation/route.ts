@@ -24,7 +24,10 @@ const refus = (statut: number) => Response.json({ erreur: TC.erreurGenerale }, {
 function dateRelue(le: unknown): string | undefined {
   if (typeof le !== "string" || !/\dT\d/.test(le)) return undefined;
   const d = new Date(le);
-  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+  // Une année hors de 1970 à 9999 n'est pas une date de message, et aux bords de la plage des dates le calcul du jour
+  // local rendrait NaN dans l'écran.
+  const a = d.getUTCFullYear();
+  return Number.isNaN(a) || a < 1970 || a > 9999 ? undefined : d.toISOString();
 }
 
 /** Un échange tel que la porte le rend, sa date, ses pièces et ses cartes relues ; un champ vide n'est pas rendu. */

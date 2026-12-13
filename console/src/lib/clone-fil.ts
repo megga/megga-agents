@@ -2,7 +2,7 @@ import { jourCivilEn, jourEnMots, type Zone } from "@/lib/clone-routines";
 
 // Les intitulés de jour du fil de la conversation (la toile, Main : `.jour`). La planche en pose un en haut du fil et un
 // entre deux journées, et son script les écrit avec `jourDe` : « Aujourd'hui », « Hier », sinon le jour de la semaine et
-// la date, sans année et sans « 1er ». C'est ce que rend `jourEnMots`, qui porte déjà ce vocabulaire pour dire
+// la date, sans « 1er », et avec l'année quand ce n'est pas l'année en cours (décision de Julien du 13.12.2026). C'est ce que rend `jourEnMots`, qui porte déjà ce vocabulaire pour dire
 // quand une routine passera. On l'appelle plutôt que d'en réécrire une seconde, et le fil gagne « Demain » avec lui (un
 // message daté d'un peu plus tard que l'horloge du navigateur).
 //

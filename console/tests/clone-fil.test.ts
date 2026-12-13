@@ -71,6 +71,8 @@ describe("les intitulés d'une suite de messages", () => {
     // Paris, nuit du 24 au 25 octobre 2026 (on recule d'une heure) et du 28 au 29 mars (on avance).
     expect(joursDuFil([le("2026-10-24T21:30:00Z")], PARIS, t("2026-10-25T09:00:00Z"))).toEqual(["Hier"]);
     expect(joursDuFil([le("2026-03-28T22:30:00Z")], PARIS, t("2026-03-29T08:00:00Z"))).toEqual(["Hier"]);
+    // 0 h 30 le 25 à Paris, le jour même du recul : « Aujourd'hui » dans le fuseau, « Hier » si le calcul se faisait en UTC.
+    expect(joursDuFil([le("2026-10-24T22:30:00Z")], PARIS, t("2026-10-25T09:00:00Z"))).toEqual(["Aujourd’hui"]);
   });
 
   it("écrit la date sans « 1er », comme la planche, et l'année dès qu'elle n'est pas celle du jour", () => {
@@ -104,6 +106,12 @@ describe("les intitulés dans l'écran", () => {
     const ligne = ecran.split("\n").find((l) => l.includes("jours[i] &&"));
     expect(ligne).toBeDefined();
     for (const classe of ["self-center", "text-[12px]", "font-medium", "text-c-texte-3"]) expect(ligne).toContain(classe);
+  });
+
+  it("prennent le fuseau seul, pas « fuseau|année » que rend lireFuseau (Intl le refuserait et l'écran planterait)", () => {
+    expect(ecran).toContain('useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|")');
+    expect(ecran).not.toContain("useState(lireFuseau)");
+    expect(() => joursDuFil([{ le: "2026-12-11T13:30:00Z" }], "Europe/Paris|2026")).toThrow();
   });
 
   it("gardent la date que la porte rend, sans quoi il n'y aurait rien à grouper", () => {
