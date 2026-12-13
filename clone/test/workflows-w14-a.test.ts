@@ -13,6 +13,7 @@ import { gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
 import { besoinDuTitulaire, choixAuLancement, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
+import { jourDe } from "../src/titulaire/banque";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, brancherBoite, dans, inscrire, inscrire as inscrireCompte, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
@@ -107,11 +108,15 @@ const recu = (titulaire: string, de: string, sujet: string, corps: string) =>
       await m.c(de, "mails:de"), await m.c("titulaire@exemple.fr", "mails:a"), await m.c(sujet, "mails:sujet"), await m.c(corps, "mails:corps"), Date.now(),
     );
   });
-/** Un événement de l'agenda d'exemple, demain à la même heure qu'aujourd'hui (dans la fenêtre que le rappel lit). */
+/**
+ * Un événement de l'agenda d'exemple, demain à midi (UTC) du jour du titulaire, plus `decalage` : dans la fenêtre que le
+ * rappel lit à toute heure. À la même heure qu'aujourd'hui, un essai lancé tard le soir posait le rendez-vous le surlendemain.
+ */
 const demain = (titulaire: string, titre: string, decalage = 0) =>
   dans(titulaire, async (m) => {
-    const debut = new Date(Date.now() + 86_400_000 + decalage).toISOString();
-    const fin = new Date(Date.now() + 86_400_000 + decalage + 1_800_000).toISOString();
+    const midi = Date.parse(`${jourDe(m as unknown as VraiMagasin, Date.now())}T12:00:00Z`) + 86_400_000 + decalage;
+    const debut = new Date(midi).toISOString();
+    const fin = new Date(midi + 1_800_000).toISOString();
     m.sql("INSERT INTO evenements (titre_c, debut, fin, cree_le, externe) VALUES (?, ?, ?, 1, ?)", await m.c(titre, "evenements:titre"), debut, fin, `essai-${crypto.randomUUID()}`);
   });
 /** Brancher une application du faux fournisseur (test/workflows-w13.test.ts, brancher). */
