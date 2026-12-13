@@ -514,7 +514,7 @@ describe("le rapport d'une table", () => {
 
 describe("le workflow de W13 : relu au chargement", () => {
   it("en dernier, recopié sous ses spécialistes, une seule lecture en premier, pour le titulaire seul", () => {
-    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).at(-1)!.nom).toBe(NOM);
+    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom).indexOf(NOM)).toBe(1);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(LECTEURS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
@@ -530,8 +530,8 @@ describe("le workflow de W13 : relu au chargement", () => {
       expect(reserveAuTitulaire(g), g.id).toBe(true);
       expect(toutesLesEtapes(g).some((e) => e.type === "agent" && e.arret), g.id).toBe(false);
     }
-    // Aucun autre workflow livré ne lit une table.
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)).toEqual([NOM]);
+    // Aucun autre workflow livré ne lit une table, sauf les échéances d'une table (W14).
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)).toEqual([NOM, "echeances-table"]);
     // La consigne, en anglais, dit ce que la synthèse ne voit pas, sans nom de fichier ni domaine.
     const w = JSON.stringify(x.workflow.graph);
     expect(w).toContain("no attachments, people, linked records or lists");

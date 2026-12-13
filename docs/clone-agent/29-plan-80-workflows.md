@@ -383,11 +383,11 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 |---|---|---|---|---|
 | W14 | rappel-rendez-vous | agenda de demain, un rappel proposé par rendez-vous, sans le motif | outils du clone, boucle | T |
 | W14 | suivi-apres-rendez-vous | agenda d'hier, mail de suivi proposé, tâche | `crm__creer_tache` | T |
-| W14 | pieces-manquantes | liste attendue donnée, recherche des mails, relance proposée | outils du clone | A |
+| W14 | pieces-manquantes | liste attendue donnée, recherche des mails, relance proposée | outils du clone | T (décision de Julien du 13.12.2026 : lancée sans lui, la liste pouvait venir d'un mail lu) |
 | W14 | echeances-table | lire la table, tirer les échéances proches, mail | `tableurs_bases__lire_table` | T |
-| W14 | ordre-du-jour | agenda, tâches et dernière page, ordre du jour | `gestion_projet__tickets`, `documents_notes__lire_page` | T |
-| W14 | retours-vers-backlog | tickets et enquête, thèmes, une tâche proposée par thème | `support_client__demandes_semaine`, `formulaires_enquetes__reponses`, `gestion_projet__creer_tache` | T |
-| W14 | budget-reel | compte de résultat et table du budget, écarts calculés, mail | `comptabilite__compte_resultat`, `tableurs_bases__lire_table` | T |
+| W14 | ordre-du-jour | tâches, puis l'agenda du jour donné, ordre du jour ; sans la page de notes (une seule lecture tierce, annexe D) | `gestion_projet__tickets` | T |
+| W14 | retours-vers-backlog | tickets de la semaine, thèmes, une tâche proposée par thème ; sans l'enquête (annexe D) | `support_client__demandes_semaine`, `gestion_projet__creer_tache` | T |
+| W14 | budget-reel | compte de résultat, budget tapé dans l'entrée (dix postes), écarts calculés, mail ; sans la table du budget (annexe D) | `comptabilite__compte_resultat` | T |
 | W14 | decliner-contenu | texte donné, variantes par format, mail | aucun | A |
 | W14 | rediger-annonces | titres de 30 signes et descriptions de 90, par extraction bornée | aucun | A |
 | W14 | calendrier-editorial | liste de posts extraite, une ligne par post | `tableurs_bases__ajouter_ligne` | A |
@@ -424,7 +424,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | W19 | creer-page | rédaction, page proposée en brouillon | *site_web__creer_page* | A |
 | W19 | avis-a-traiter | avis lus, brouillons de réponses par mail | *avis_clients__avis_recents* | T |
 
-15 de ces 42 sont offerts aux agents ; 18 des 44 existants le sont.
+14 de ces 42 sont offerts aux agents ; 18 des 44 existants le sont.
 
 ## Annexe D. Les limites relevées, à traiter au fil des vagues
 
@@ -440,6 +440,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | L'extraction n'a pas les garde-fous du spécialiste | `CONSIGNE_EXTRACTION`, `clone/src/titulaire/workflows.ts` | un champ extrait (l'objet de `envoyer-a-signer`) repris dans un message | à traiter dans E |
 | Un agent qui change de spécialité pendant une pause finit le workflow sous les règles de l'ancienne | `droitsActuels`, `clone/src/titulaire/workflows.ts` | rare : un comptable devenu juriste | à traiter dans S9, avec la restauration |
 | Ni attente datée ni workflow imbriqué | en-tête de `workflows.ts` | une suite de relances à J+7 puis J+15 | reste aux routines |
+| Une seule lecture tierce part sans demande, la première, avant toute lecture du clone ; une seconde est proposée, et son contenu validé n'est pas gardé | `lectureSure`, `clone/src/titulaire/workflows.ts:1418` ; `clone/src/titulaire/moteur.ts:977` ; en-tête de `workflows.ts:48` | trois workflows de W14 qui lisent deux applications ou l'agenda puis une application : ordre-du-jour, retours-vers-backlog, budget-reel | trouvé dans W14 (13.12.2026) ; Julien a choisi de découper ces trois workflows, une lecture tierce chacune, sans toucher au moteur (PR 495) |
 
 ## Annexe E. Le suivi
 
@@ -455,7 +456,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S7, le script de relevé (PR 492)
 - [ ] S8, les Workers des applications à clé
 - [ ] N1, les lectures des applications à clé (PR 496 ; reste : comptes d'essai, relevés, ouverture en essai, mesures)
-- [ ] W14, les métiers
+- [x] W14, les métiers (PR 495)
 - [ ] E, les 44 existants enrichis
 - [ ] S2a, les tables par application
 - [ ] S2b, les formes d'identifiants
@@ -591,16 +592,16 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **W14**
 
-- [ ] rappel-rendez-vous
-- [ ] suivi-apres-rendez-vous
-- [ ] pieces-manquantes
-- [ ] echeances-table
-- [ ] ordre-du-jour
-- [ ] retours-vers-backlog
-- [ ] budget-reel
-- [ ] decliner-contenu
-- [ ] rediger-annonces
-- [ ] calendrier-editorial
+- [x] rappel-rendez-vous (PR 495)
+- [x] suivi-apres-rendez-vous (PR 495)
+- [x] pieces-manquantes (PR 495)
+- [x] echeances-table (PR 495)
+- [x] ordre-du-jour (PR 495)
+- [x] retours-vers-backlog (PR 495)
+- [x] budget-reel (PR 495)
+- [x] decliner-contenu (PR 495)
+- [x] rediger-annonces (PR 495)
+- [x] calendrier-editorial (PR 495)
 
 **W15**
 

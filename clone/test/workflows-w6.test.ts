@@ -344,7 +344,10 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
   it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt-cinq depuis W10, chacun lit en premier", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
     for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
-    for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
+    // Trois exceptions depuis W14, au titulaire seul sans lire d'application d'abord : le rappel et le suivi des rendez-vous
+    // lisent l'agenda du clone (le suivi propose ensuite une tâche du CRM), les pièces manquantes la boîte du clone.
+    const sansLecture = [".rappel-rendez-vous", ".suivi-apres-rendez-vous", ".pieces-manquantes"];
+    for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(!sansLecture.some((s) => g.id.endsWith(s)));
     // Le premier outil de chacun : le geste qui lit.
     for (const g of lisants) {
       const premier = toutesLesEtapes(g).find((e) => e.type === "tool")!;
@@ -364,6 +367,8 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         "resume-pr", "resume-page",
         // W13.
         "rapport-table",
+        // W14.
+        "echeances-table", "ordre-du-jour", "retours-vers-backlog", "budget-reel",
       ].sort(),
     );
   });
