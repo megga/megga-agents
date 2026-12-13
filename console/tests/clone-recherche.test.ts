@@ -232,4 +232,26 @@ describe("les lignes des Réglages", () => {
     expect(ligne.factures).toBe("Abonnement");
     expect(ligne.motDePasse).toBe("");
   });
+
+  it("visent un texte qui commence vraiment la ligne des Réglages", () => {
+    // Le texte montré dans les Réglages de la console, ligne par ligne : s'il change, la ligne ne ressortirait plus.
+    const page: Record<string, string> = {
+      theme: TC.theme,
+      bulles: TC.vosBulles,
+      orthographe: TC.orthographe,
+      donnees: TC.toutesVosDonnees,
+      supprimer: TC.supprimerLeCompte,
+      abonnement: TC.forfait.abonnement,
+      factures: TC.forfait.abonnement,
+      acheter: TC.forfait.acheterDesCredits,
+      usage: TC.forfait.continuerUsage,
+      plafond: TC.forfait.plafondDuMois,
+    };
+    for (const l of lignesReglages(true)) {
+      if (!l.ligne || l.ligne === "@compte") continue;
+      expect(page[l.cle], l.cle).toBeDefined();
+      expect(plat(page[l.cle]!).startsWith(plat(l.ligne)), l.cle).toBe(true);
+      if (l.repli) expect(l.repli).toBe(TC.forfait.creditsEpuises);
+    }
+  });
 });

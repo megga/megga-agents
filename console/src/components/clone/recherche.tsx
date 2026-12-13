@@ -66,7 +66,7 @@ type Aller =
   | { vers: "agent"; id: number }
   | { vers: "marche"; id: string }
   | { vers: "ecran"; ecran: "a-valider" | "journal"; id: string; chemin: string }
-  | { vers: "reglages"; chemin: string; ligne: string }
+  | { vers: "reglages"; chemin: string; ligne: string; repli: string }
   | { vers: "recente"; r: string };
 type Service = { nom: string; logo: string | null } | null;
 /** Ce que la recherche lit chez le clone à sa première recherche ; null : une panne, la section se tait. */
@@ -84,7 +84,8 @@ async function lireDonnees(): Promise<Donnees> {
     lire("/api/clone/journal"),
     lire("/api/clone/routines"),
     lire("/api/clone/accueil"),
-    lire("/api/clone/paiement"),
+    // Borné comme dans les Réglages (une seconde et demie) : une porte lente sur l'abonnement ne retient pas le reste.
+    Promise.race([lire("/api/clone/paiement"), new Promise<null>((f) => setTimeout(() => f(null), 1_500))]),
   ]);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
@@ -142,8 +143,8 @@ const iconeSection = (id: string) => SECTIONS.find((s) => s.id === id)?.icone ??
 
 /**
  * La ligne des Réglages qui ressort (la planche, `versReglages`) : dans la fenêtre des Réglages montrée (Next peut en garder une
- * cachée), la ligne du compte de Général, sinon la première ligne dont le texte commence par celui cherché, sinon le groupe dont
- * le titre le fait (« Abonnement »).
+ * cachée), la ligne du compte de Général, sinon la première ligne dont le texte commence par celui cherché, sinon la carte du
+ * groupe dont le titre le fait (« Abonnement »).
  */
 function ligneReglages(ligne: string): HTMLElement | null {
   const zone = [...document.querySelectorAll<HTMLElement>("[data-reglages]")].find((z) => z.getClientRects().length > 0);
@@ -152,9 +153,13 @@ function ligneReglages(ligne: string): HTMLElement | null {
   const cible = plat(ligne);
   const commence = (el: Element) => plat(el.textContent ?? "").trim().startsWith(cible);
   for (const el of zone.querySelectorAll<HTMLElement>(".r-ligne")) if (commence(el.querySelector(".r-txt") ?? el)) return el;
-  for (const h of zone.querySelectorAll<HTMLElement>("h3")) if (commence(h)) return h.parentElement;
+  for (const h of zone.querySelectorAll<HTMLElement>("h3")) if (commence(h)) return (h.nextElementSibling as HTMLElement | null) ?? h.parentElement;
   return null;
 }
+
+/** Le focus sur le premier réglage de la ligne qui ressort, comme les autres écrans le posent sur ce que la recherche vise. */
+const focusLigne = (el: HTMLElement) =>
+  el.querySelector<HTMLElement>("button:not([tabindex='-1']), a, input, [role=switch]")?.focus({ preventScroll: true });
 
 /** L'icône 3D d'un spécialiste, par son identifiant de catalogue. */
 const icone = (id: string) => {
@@ -397,7 +402,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                 <IconeClone nom={iconeSection(l.section)} className="size-[22px]" />
               </span>
             ),
-            aller: { vers: "reglages" as const, chemin: cheminReglages(l), ligne: l.ligne },
+            aller: { vers: "reglages" as const, chemin: cheminReglages(l), ligne: l.ligne, repli: l.repli },
           };
         }),
         3,
@@ -500,8 +505,8 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       arreter.current = null;
       router.push(x.chemin);
       if (x.ligne) {
-        const ligne = x.ligne;
-        arreter.current = eclater(() => ligneReglages(ligne), 680, undefined, 100);
+        const { ligne, repli } = x;
+        arreter.current = eclater(() => ligneReglages(ligne) ?? (repli ? ligneReglages(repli) : null), 680, focusLigne, 100);
       }
     } else {
       viser({ ecran: "marketplace", id: x.id });

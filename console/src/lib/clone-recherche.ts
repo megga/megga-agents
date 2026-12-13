@@ -192,11 +192,12 @@ export function oublierRecentes(s: Pick<Storage, "length" | "key" | "removeItem"
  * ne sont que l'activité et l'e-mail : les lignes vont à la section, sans ressortir, comme dans la planche. Laissées, faute de
  * place dans les Réglages de la console : la photo, l'accent, les aperçus des documents, la langue, le fuseau, l'import de
  * mémoire, Point du jour, « Garder vos conversations », le parrainage, et les règles d'Autonomie de la planche (la console
- * règle l'autonomie par domaine).
+ * règle l'autonomie par domaine). « repli » : ce qui ressort quand la ligne n'est pas montrée (les crédits épuisés d'un
+ * abonné : leur groupe, s'il est là).
  */
-export type LigneReglages = { cle: string; titre: string; mots: string; section: string; page: string; ligne: string };
+export type LigneReglages = { cle: string; titre: string; mots: string; section: string; page: string; ligne: string; repli: string };
 
-const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, page: string, ligne: string][] = [
+const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, page: string, ligne: string, repli?: string][] = [
   ["theme", "general", "", "titre"],
   ["bulles", "general", "", "titre"],
   ["orthographe", "general", "", "titre"],
@@ -216,9 +217,9 @@ const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, pa
   ["forfait", "forfait", "", ""],
   ["abonnement", "forfait", "", "titre"],
   ["factures", "forfait", "", TC.recherche.reglages.abonnement[0]],
-  ["acheter", "forfait", "", "titre"],
-  ["usage", "forfait", "", "titre"],
-  ["plafond", "forfait", "", "titre"],
+  ["acheter", "forfait", "", "titre", TC.forfait.creditsEpuises],
+  ["usage", "forfait", "", "titre", TC.forfait.creditsEpuises],
+  ["plafond", "forfait", "", "titre", TC.forfait.creditsEpuises],
 ];
 
 /**
@@ -226,9 +227,9 @@ const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, pa
  * au menu (paiement ouvert, abonnement lu), sinon son adresse est introuvable.
  */
 export function lignesReglages(forfait: boolean): LigneReglages[] {
-  return OU_REGLAGES.filter(([, section]) => forfait || section !== "forfait").map(([cle, section, page, ligne]) => {
+  return OU_REGLAGES.filter(([, section]) => forfait || section !== "forfait").map(([cle, section, page, ligne, repli = ""]) => {
     const [titre, mots] = TC.recherche.reglages[cle];
-    return { cle, titre, mots, section, page, ligne: ligne === "titre" ? titre : ligne };
+    return { cle, titre, mots, section, page, ligne: ligne === "titre" ? titre : ligne, repli };
   });
 }
 
