@@ -191,6 +191,14 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       "ajouter-ligne": "data-consolidation-agent",
       // W13.
       "rapport-table": "support-analytics-reporter",
+      // W14.
+      "rappel-rendez-vous": "hospitality-guest-services",
+      "pieces-manquantes": "loan-officer-assistant",
+      "decliner-contenu": "marketing-content-creator",
+      "rediger-annonces": "paid-media-creative-strategist",
+      "echeances-table": "esg-sustainability-officer",
+      "calendrier-editorial": "paid-media-paid-social-strategist",
+      "suivi-apres-rendez-vous": "customer-success-manager",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);
@@ -674,17 +682,17 @@ describe("lancé par le clone (lancer_workflow)", () => {
       agent: workflows.lanceur(vrai(m), "specialized-chief-of-staff", tous, { sansLeTitulaire: true }),
       demande: !!workflows.lanceur(vrai(m)),
     }));
-    // Tous les workflows livrés sont réservés au titulaire (ils ont besoin de lui, ou publient : W3) : rien n'est offert à une
-    // routine, l'outil est absent.
-    expect([...WORKFLOWS.values()].every((g) => reserveAuTitulaire(g))).toBe(true);
-    expect(r.clone).toBeUndefined();
+    // Les workflows livrés sont réservés au titulaire (ils ont besoin de lui, ou publient : W3), sauf trois de W14 : seuls
+    // ceux-là sont offerts à une routine ; le chef de cabinet n'en porte aucun, son outil est absent.
+    expect([...new Set([...WORKFLOWS.values()].filter((g) => !reserveAuTitulaire(g)).map((g) => g.id.split(".")[1]))]).toEqual(SANS_LE_TITULAIRE);
+    expect((r.clone?.outil.schema as Json).properties.workflow.enum).toEqual(PREMIERS_SANS_LE_TITULAIRE);
     expect(r.agent).toBeUndefined();
     expect(r.demande).toBe(true);
-    // Un workflow qui n'a pas besoin du titulaire lui est offert, seul.
+    // Un workflow qui n'a pas besoin du titulaire lui est offert, avec eux.
     const ok = await avecGraphe(ADRESSE_SEULE, async (id) =>
       dans(titulaire, async (m) => (workflows.lanceur(vrai(m), undefined, undefined, { sansLeTitulaire: true })?.outil.schema as Json | undefined)?.properties.workflow.enum),
     );
-    expect(ok).toEqual([ESSAI]);
+    expect(ok).toEqual([...PREMIERS_SANS_LE_TITULAIRE, ESSAI]);
   });
 
   it("sans le titulaire, une adresse de l'entrée inconnue est refusée avant le tour et le compte ; confirmée, le workflow part et l'envoi est proposé", async () => {
@@ -710,6 +718,10 @@ describe("lancé par le clone (lancer_workflow)", () => {
     expect(await compteur(titulaire, "workflows_echecs")).toBe(0);
   });
 });
+
+/** Les workflows livrés qu'une routine peut lancer (W14) : aucun n'a besoin du titulaire ; la copie de leur premier spécialiste. */
+const SANS_LE_TITULAIRE = ["pieces-manquantes", "decliner-contenu", "rediger-annonces"];
+const PREMIERS_SANS_LE_TITULAIRE = ["loan-officer-assistant.pieces-manquantes", "marketing-content-creator.decliner-contenu", "paid-media-creative-strategist.rediger-annonces"];
 
 /** Un graphe d'essai, ajouté le temps de la fonction aux workflows livrés (le lanceur et l'interprète le voient). */
 const ESSAI = "specialized-chief-of-staff.essai-w2";
@@ -950,9 +962,9 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     expect(await compteur(titulaire, "workflows_echecs")).toBe(0);
   });
 
-  it("la vraie tâche d'une routine, du clone ou d'un agent du catalogue : lancer_workflow n'est pas offert quand tous les workflows ont besoin du titulaire", async () => {
+  it("la vraie tâche d'une routine, du clone ou d'un agent du catalogue : lancer_workflow n'est offert que si un workflow n'a pas besoin du titulaire", async () => {
     const { jeton, titulaire } = await inscrire("w2-routine-tache@exemple.fr");
-    expect([...WORKFLOWS.values()].every((g) => reserveAuTitulaire(g))).toBe(true);
+    expect([...WORKFLOWS.values()].filter((g) => !reserveAuTitulaire(g)).every((g) => SANS_LE_TITULAIRE.includes(g.id.split(".")[1]))).toBe(true);
     // Un agent du chef de cabinet, avec tous les outils de F9 et F5 : seuls ses besoins du titulaire les écartent.
     const cree = await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails", "voir_agenda", "envoyer_mail", "creer_evenement"] });
     expect(cree.statut).toBe(201);
@@ -977,7 +989,9 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
       expect(appels.length, `agent ${qui}`).toBeGreaterThan(0);
       const offerts = appels.flatMap((c) => ((c.tools ?? []) as Json[]).map((o) => o.name as string));
       expect(offerts.length, `agent ${qui}`).toBeGreaterThan(0);
-      expect(offerts, `agent ${qui}`).not.toContain("lancer_workflow");
+      // La routine du clone a les trois workflows de W14 qui se passent du titulaire ; celle du chef de cabinet, aucun.
+      if (qui === 1) expect(offerts).toContain("lancer_workflow");
+      else expect(offerts, `agent ${qui}`).not.toContain("lancer_workflow");
     }
     // La demande du titulaire, elle, offre l'outil au clone.
     viderJournaux();

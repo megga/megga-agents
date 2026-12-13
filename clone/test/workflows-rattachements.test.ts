@@ -104,11 +104,11 @@ describe("les rattachements : des spécialistes ajoutés aux workflows partagés
     expect(gestes).toBeGreaterThanOrEqual(88);
   });
 
-  it("210 spécialistes sur 283 ont un workflow livré, 90 en ont un que leur agent peut se voir offrir", () => {
+  it("214 spécialistes sur 283 ont un workflow livré, 94 en ont un que leur agent peut se voir offrir", () => {
     expect(definition().specialistes).toHaveLength(283);
-    expect(couverts()).toEqual({ tous: 210, agents: 90 });
-    // Les copies : 598 d'un workflow partagé, et le workflow propre au comptable.
-    expect((PARTAGES as Json[]).reduce((n, x) => n + (x.specialistes as string[]).length, 0)).toBe(598);
-    expect(WORKFLOWS.size).toBe(599);
+    expect(couverts()).toEqual({ tous: 214, agents: 94 });
+    // Les copies : 625 d'un workflow partagé, et le workflow propre au comptable.
+    expect((PARTAGES as Json[]).reduce((n, x) => n + (x.specialistes as string[]).length, 0)).toBe(625);
+    expect(WORKFLOWS.size).toBe(626);
   });
 });

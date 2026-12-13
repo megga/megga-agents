@@ -438,6 +438,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | L'extraction n'a pas les garde-fous du spécialiste | `CONSIGNE_EXTRACTION`, `clone/src/titulaire/workflows.ts` | un champ extrait (l'objet de `envoyer-a-signer`) repris dans un message | à traiter dans E |
 | Un agent qui change de spécialité pendant une pause finit le workflow sous les règles de l'ancienne | `droitsActuels`, `clone/src/titulaire/workflows.ts` | rare : un comptable devenu juriste | à traiter dans S9, avec la restauration |
 | Ni attente datée ni workflow imbriqué | en-tête de `workflows.ts` | une suite de relances à J+7 puis J+15 | reste aux routines |
+| Une seule lecture tierce part sans demande, la première, avant toute lecture du clone ; une seconde est proposée, et son contenu validé n'est pas gardé | `lectureSure`, `clone/src/titulaire/workflows.ts:1418` ; `clone/src/titulaire/moteur.ts:977` ; en-tête de `workflows.ts:48` | trois workflows de W14 qui lisent deux applications ou l'agenda puis une application : ordre-du-jour, retours-vers-backlog, budget-reel | trouvé dans W14 (13.12.2026) : ces trois ne sont pas livrés, la voie (changer le moteur ou découper ces workflows) attend Julien |
 
 ## Annexe E. Le suivi
 

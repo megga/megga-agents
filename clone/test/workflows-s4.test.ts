@@ -17,7 +17,7 @@ const idsDesFichiers = Object.values(FICHIERS).flatMap((c) => (c as Json[]).map(
 describe("les copies d'un workflow partagé, faites à la demande", () => {
   it("le chargement ne fait que celle du premier spécialiste ; le lanceur ne fait que celles qu'il offre", () => {
     const autres = entrees.reduce((n, x) => n + (x.specialistes as string[]).length - 1, 0);
-    expect(autres).toBe(598 - 44);
+    expect(autres).toBe(625 - 51);
     expect(WORKFLOWS.aFaire).toBe(autres);
     const m = {} as Magasin;
 
@@ -56,7 +56,7 @@ describe("les copies d'un workflow partagé, faites à la demande", () => {
     expect(WORKFLOWS.aFaire).toBe(autres - aCopier - 2);
     WORKFLOWS.set(autre, deplier([entree(y.nom)])[y.specialistes[2]][0]);
     expect(WORKFLOWS.get(autre)!.id).toBe(autre);
-    expect(WORKFLOWS.size).toBe(599);
+    expect(WORKFLOWS.size).toBe(626);
   });
 });
 
@@ -71,7 +71,7 @@ describe("un fichier par famille", () => {
     expect(Object.keys(import.meta.glob("../../atelier/gabarits/catalogue/_workflows/_partages.json"))).toEqual([]);
     // La liste à plat : les fichiers dans l'ordre de la table, chacun dans son ordre.
     expect(PARTAGES).toEqual(Object.values(PARTAGES_PAR_FAMILLE).flat());
-    expect(entrees).toHaveLength(44);
+    expect(entrees).toHaveLength(51);
   });
 
   it("chaque entrée est dans la famille de son premier geste, celles sans geste dans clone.json", () => {
@@ -81,7 +81,7 @@ describe("un fichier par famille", () => {
         const geste = toutesLesEtapes(g).find((e) => e.type === "tool" && e.toolId.startsWith("geste_")) as { toolId: string } | undefined;
         expect(geste ? geste.toolId.slice("geste_".length).split("__")[0] : FAMILLE_DU_CLONE, x.nom).toBe(f);
       }
-    expect((PARTAGES_PAR_FAMILLE.clone as Json[]).map((x) => x.nom)).toEqual(["fixer-rendez-vous", "preparer-rendez-vous", "compte-rendu", "accueil-salarie"]);
+    expect((PARTAGES_PAR_FAMILLE.clone as Json[]).map((x) => x.nom)).toEqual(["fixer-rendez-vous", "preparer-rendez-vous", "compte-rendu", "accueil-salarie", "rappel-rendez-vous", "pieces-manquantes", "decliner-contenu", "rediger-annonces"]);
   });
 
   it("un geste dans clone.json, un workflow dans une autre famille, une famille inconnue, un fichier vide, un nom repris sont refusés", () => {
@@ -134,9 +134,9 @@ describe("vérifier une copie suffit", () => {
       }
       copies += 1 + autres.length;
     }
-    expect(copies).toBe(598);
-    expect(WORKFLOWS.size).toBe(599);
-    expect([...WORKFLOWS.values()]).toHaveLength(599);
+    expect(copies).toBe(625);
+    expect(WORKFLOWS.size).toBe(626);
+    expect([...WORKFLOWS.values()]).toHaveLength(626);
     expect(WORKFLOWS.aFaire).toBe(0);
   });
 });
