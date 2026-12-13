@@ -509,7 +509,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           texte={texte}
           ecrire={setTexte}
           envoyer={() => void envoyer()}
-          peutEnvoyer={(!!texte.trim() || codes.some((c) => !c)) && charge && !attend && !synchro}
+          aEnvoyer={!!texte.trim() || codes.some((c) => !c)}
+          peutEnvoyer={charge && !attend && !synchro}
           joindre={(l) => {
             const nouvelles = l.map(choisie);
             for (const p of nouvelles) if (p.src) images.current.add(p.src);
