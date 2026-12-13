@@ -328,6 +328,55 @@ describe("la borne du relais sur une réponse en JSON (reponseBornee)", () => {
   });
 });
 
+describe("un libellé de secret et sa valeur, rangés à part (lectureReponse avec ses paires)", () => {
+  /** Une propriété de page à texte riche. */
+  const propriete = (nom: string, ...morceaux: string[]) => ({ properties: { [nom]: { id: "a%3Db", type: "rich_text", rich_text: morceaux.map(riche) } } });
+  /** Les formes lues, pour une valeur. */
+  const formes = (v: string) => [
+    J(propriete("Mot de passe", v)), J(propriete("🔑 Mot de passe", v.slice(0, 4), v.slice(4))),
+    J({ properties: { "Gmail (password)": { id: "t1", type: "title", title: [riche(v)] } } }),
+    J({ values: [["Mot de passe", v]] }), J({ range: "A1:C2", values: [["Nom", "Mot de passe", "Rôle"], ["Léa", v, "admin"]] }),
+    J({ label: "Mot de passe", value: v }), J({ name: "password", value: v }), J({ field: "Code PIN", values: [v] }),
+    J({ password: [v] }), J({ fields: [{ key: "db_password", value: { plain_text: v } }] }),
+    `"Mot de passe","${v}"`, `"Nom";"Mot de passe"\n"Léa";"${v}"`, `"Login"\t"Password"\r\n"lea"\t"${v}"`,
+  ];
+
+  it("chaque forme : un mot de passe avec des chiffres, et un mot seul", () => {
+    for (const v of [V, "tournesol"]) {
+      trouves(formes(v));
+      videes(formes(v));
+    }
+  });
+
+  it("un code en nombre, dans un tableau et dans un champ", () => {
+    videes([J({ values: [["Nom", "Code PIN"], ["Léa", 482913]] }), J({ label: "Code PIN", value: 482913 })]);
+  });
+
+  it("restent ordinaires : une valeur vide ou masquée, un en-tête seul, un nom qui ne finit pas par un mot de secret", () => {
+    const cas = [
+      J({ values: [["Nom", "Mot de passe", "Rôle"], ["Léa", "", "admin"], ["Marc", null, "lecture"]] }),
+      J({ values: [["Nom", "Mot de passe", "Rôle"], ["Léa", "********", "admin"], ["Marc", "•••", "lecture"]] }),
+      J(propriete("Mot de passe", "********")), J(propriete("Mot de passe", "")), J(propriete("Mot de passe", "•••")),
+      J({ properties: { "Mot de passe": { type: "rich_text", rich_text: [] } } }),
+      J([["Nom", "Mot de passe", "Rôle"]]), J({ values: [["Nom", "Mot de passe", "Rôle"]] }),
+      J({ name: "password", type: "password", value: "" }), J({ label: "Mot de passe", value: "********" }),
+      J({ name: "Password policy", value: "strong" }), J({ password_hash: ["abc"] }),
+      `"Nom","Mot de passe","Rôle"`, `"Nom","Rôle"\n"Léa","admin"`,
+    ];
+    ordinaires(cas);
+    rendues(cas);
+  });
+
+  it("sans prédicat, la lecture ne change pas ; avec lui, ses paires", () => {
+    const v = { values: [["Nom", "Mot de passe"], ["Léa", V]], label: "Code PIN", value: "4821", type: "rich_text" };
+    expect(lectureReponse(v)).not.toHaveProperty("paires");
+    expect(lectureReponse(v, (n) => /mot de passe|code pin/i.test(n)).paires).toEqual([
+      ["Code PIN", "4821"],
+      ["Mot de passe", V],
+    ]);
+  });
+});
+
 describe("une réponse glissée en chaîne dans une autre", () => {
   /** `feuille` en JSON, glissée `n` fois en chaîne dans un objet. */
   const glissee = (feuille: unknown, n: number) => {
