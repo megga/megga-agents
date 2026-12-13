@@ -11,7 +11,7 @@ import {
   BASE_AIRTABLE, CELLULES, CELLULES_MAX, COLONNE_AIRTABLE, cellulesDe, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, TABLE_AIRTABLE,
 } from "../commun/gestes";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
@@ -324,8 +324,8 @@ describe("ajouter une ligne", () => {
 
 describe("le workflow de W12 : relu au chargement", () => {
   it("après ceux de W11, recopié sous ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
-    // Le rapport d'une table (W13) vient juste après.
-    expect((PARTAGES as Json[]).map((y) => y.nom).slice(-2)).toEqual([NOM, "rapport-table"]);
+    // Le rapport d'une table (W13) vient juste après, dans le fichier de sa famille (S4).
+    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom).slice(-2)).toEqual([NOM, "rapport-table"]);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(RETENUS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });

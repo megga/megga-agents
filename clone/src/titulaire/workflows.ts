@@ -69,7 +69,7 @@ import { contientSecret } from "../../commun/secrets";
 import type { CoupeReponse } from "../../commun/coupes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
-  type Entree, type EtapeOutil, formatExtrait, type Graphe, copieDuClone, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  type Entree, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { cheminControle, texteControle } from "../../commun/ecritures";
@@ -2451,10 +2451,10 @@ function coupeUneAdresse(v: string, suite: string): boolean {
 export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { sansLeTitulaire?: boolean } = {}): Delegation | undefined {
   // Le clone voit un workflow partagé une seule fois (la copie de son premier spécialiste), jamais une fois par spécialiste (W2).
   // Une tâche qui ne vient jamais du titulaire (une routine) ne voit pas ceux qui ont besoin de lui. Un agent spécialisé ne voit
-  // jamais ceux que le titulaire seul lance (metadata.parLeTitulaire, W6).
-  const graphes = [...WORKFLOWS.values()].filter(
+  // jamais ceux que le titulaire seul lance (metadata.parLeTitulaire, W6). WORKFLOWS.offerts ne copie que ce qu'il rend (S4).
+  const graphes = WORKFLOWS.offerts(specialiste).filter(
     (g) =>
-      (specialiste === undefined ? copieDuClone(g) : g.metadata.specialiste === specialiste && !g.metadata.parLeTitulaire) &&
+      (specialiste === undefined || !g.metadata.parLeTitulaire) &&
       dansLesDroits(g, droits) &&
       !(o.sansLeTitulaire && reserveAuTitulaire(g)),
   );

@@ -12,7 +12,7 @@ import { cleEtoile, COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse
 import { CELLULES, type CellulesDef, cellulesDefValides, GESTES, GestesInvalides, lireGeste, lireGestes } from "../commun/gestes";
 import { contientSecret, contientSecretEnLigne } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { cellulesJointes } from "../src/titulaire/tiers";
@@ -514,7 +514,7 @@ describe("le rapport d'une table", () => {
 
 describe("le workflow de W13 : relu au chargement", () => {
   it("en dernier, recopié sous ses spécialistes, une seule lecture en premier, pour le titulaire seul", () => {
-    expect((PARTAGES as Json[]).at(-1)!.nom).toBe(NOM);
+    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).at(-1)!.nom).toBe(NOM);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(LECTEURS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });

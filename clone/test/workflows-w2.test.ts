@@ -1,5 +1,5 @@
 // Les workflows des spécialistes (plan 26, sous-lot W2, partie sans comptes d'essai) : deux workflows qui ne passent que par
-// le courrier et l'agenda du clone, écrits une fois (_workflows/_partages.json) et recopiés sous chacun de leurs spécialistes.
+// le courrier et l'agenda du clone, écrits une fois (_workflows/_partages/clone.json) et recopiés sous chacun de leurs spécialistes.
 // « Fixer un rendez-vous demandé par e-mail » (forme F9) et « Préparer un rendez-vous client » (forme F5) : le chemin normal,
 // un contenu piégé, une adresse inconnue sans le titulaire, l'arrêt de la demande, le lancement par le clone (la copie retenue,
 // le refus sans le titulaire, les routines), et ce qui est propre à chaque forme. Puis, sur des graphes d'essai, ce qui fait
@@ -959,9 +959,10 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     const agent = cree.corps.id as number;
     // Hors routine, le même agent a l'outil, avec F9, F5 et les workflows de W6 de son spécialiste, sauf le résumé des canaux, que
     // le titulaire seul lance (metadata.parLeTitulaire) ; puis la rédaction d'un document, rattachée le 13.12.2026 (le résumé
-    // d'une page et le point d'avancement, rattachés le même jour, sont au titulaire seul).
+    // d'une page et le point d'avancement, rattachés le même jour, sont au titulaire seul). Dans l'ordre des fichiers de famille
+    // (S4) : ceux du clone, puis la gestion de projet, puis les documents.
     const direct = await dans(titulaire, async (m) => (await agents.tacheDe(vrai(m), agent, "Bonjour")).workflow?.outil.schema as Json | undefined);
-    expect(direct?.properties.workflow.enum).toEqual([F9, F5, ...["taches-compte-rendu", "compte-rendu", "compte-rendu-document", "rediger-document"].map((n) => `specialized-chief-of-staff.${n}`)]);
+    expect(direct?.properties.workflow.enum).toEqual([F9, F5, ...["compte-rendu", "taches-compte-rendu", "compte-rendu-document", "rediger-document"].map((n) => `specialized-chief-of-staff.${n}`)]);
     for (const qui of [1, agent]) {
       viderJournaux();
       const r = await appel("/routines", jeton, { agent: qui, consigne: "Fais le point du jour.", frequence: { jour: "07:30" } });
