@@ -580,7 +580,7 @@ function DetailAValider({
         <LogoOutil service={service} />
         <span className="min-w-0 text-[14px] leading-5 text-c-texte-2">
           {origine && (
-            <b className="block text-[18px] leading-[26px] font-medium text-c-texte" data-testid="cause">
+            <b className="block text-[18px] leading-[26px] font-medium [overflow-wrap:anywhere] text-c-texte" data-testid="cause">
               {origine}
             </b>
           )}
