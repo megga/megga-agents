@@ -54,12 +54,12 @@ const brute = {
   prochaine: 1_765_000_000_000,
   derniere: 1_764_900_000_000,
   dernier_etat: "a_valider",
-  derniere_tache: "tache-secrete",
+  derniere_tache: "tache-1",
   derniere_reponse: "8 réponses envoyées.",
 };
 
 describe("une routine relue", () => {
-  it("garde ses champs, sans la tâche ni rien d'inconnu ; le titre manquant vient de la consigne, coupé", () => {
+  it("garde ses champs et la tâche de la dernière fois, sans rien d'inconnu ; le titre manquant vient de la consigne, coupé", () => {
     const r = routineDe({ ...brute, inconnu: "x" });
     expect(r).toEqual({
       id: 3,
@@ -72,8 +72,11 @@ describe("une routine relue", () => {
       derniere: 1_764_900_000_000,
       etat: "a_valider",
       reponse: "8 réponses envoyées.",
+      tache: "tache-1",
     });
     expect(routineDe({ ...brute, titre: "Trier les mails" })?.titre).toBe("Trier les mails");
+    // La tâche à la forme que le clone accepte (GET /trace), sinon rien.
+    for (const faux of ["", "a b", "x".repeat(101), "../journal", 4, null]) expect(routineDe({ ...brute, derniere_tache: faux })?.tache).toBeNull();
   });
 
   it("refuse une routine illisible ; un état ou un instant inconnu devient null ; les caractères invisibles partent", () => {
@@ -117,7 +120,7 @@ describe("les routes des routines", () => {
     const r = await lire(new Request("https://app.megga.ai/api/clone/routines"));
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
-    expect(((await r.json()) as { id: number; derniere_tache?: string }[]).map((x) => [x.id, x.derniere_tache])).toEqual([[3, undefined]]);
+    expect(((await r.json()) as { id: number; tache?: string; derniere_tache?: string }[]).map((x) => [x.id, x.tache, x.derniere_tache])).toEqual([[3, "tache-1", undefined]]);
     expect(porte.appels).toEqual([{ methode: "GET", chemin: "/routines", corps: undefined }]);
     porte.statut = 500;
     expect((await lire(new Request("https://app.megga.ai/api/clone/routines"))).status).toBe(503);
@@ -179,6 +182,22 @@ describe("les routes des routines", () => {
     porte.statut = 200;
     porte.reponse = { id: 3 };
     expect((await creer(ecrit("POST", "/api/clone/routines", { agent: 1, consigne: "x", frequence: { jour: "09:00" } }))).status).toBe(502);
+  });
+});
+
+describe("« Voir » vers « Fait »", () => {
+  it("mène à « Fait » quand la dernière tâche y a des lignes, jamais pour une routine qui attend dans À valider", async () => {
+    const { versFait } = await import("@/lib/clone-routines");
+    const taches = new Set(["t-1"]);
+    expect(versFait({ etat: "faite", tache: "t-1" }, taches)).toBe(true);
+    // Une panne ou un arrêt après des actions parties : ce qui est parti se voit.
+    expect(versFait({ etat: "panne", tache: "t-1" }, taches)).toBe(true);
+    expect(versFait({ etat: "arretee", tache: "t-1" }, taches)).toBe(true);
+    // À valider : « Voir » y mène, comme la planche, même si « Fait » a déjà des lignes de la tâche.
+    expect(versFait({ etat: "a_valider", tache: "t-1" }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: "t-2" }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: null }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: "t-1" }, new Set())).toBe(false);
   });
 });
 

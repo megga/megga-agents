@@ -334,6 +334,9 @@ export async function journal(m: Magasin, limite = 100) {
     const apercuLu = await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null, agentDeTache(m, e.tache));
     l.push({
       id: e.id,
+      // La tâche qui l'a faite (P4, le Journal) : la ligne qu'ouvre « Voir » d'une routine (sa derniere_tache). Un identifiant,
+      // que le titulaire lit déjà dans ses routines ; null pour une ligne d'avant les tâches.
+      tache: e.tache,
       domaine: e.domaine,
       genre: e.genre,
       apercu: { ...apercuLu, outil: outilVuDehors(apercuLu.outil, e.genre) },

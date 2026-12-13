@@ -1,13 +1,14 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { TC } from "@/lib/textes-clone";
+import { type CibleJournal, JournalCible } from "./cible";
 import { EcranPrevu } from "./prevu";
 
 // Les deux vues du Journal, selon la planche (.haut-journal, .vues) : le titre, et à sa droite « Fait » et « Prévu », dont le
 // fond bleu glisse sous la vue choisie (la toile, .glisse). « Fait » est rendu par la page serveur ; « Prévu » se lit la
 // première fois qu'on l'ouvre, puis reste en place : passer d'une vue à l'autre ne perd ni une ligne ouverte ni un envoi en
-// cours d'annulation.
+// cours d'annulation. « Voir » d'une routine ramène à « Fait », ses lignes ouvertes (cible.ts).
 
 type Vue = "fait" | "prevu";
 const VUES: readonly Vue[] = ["fait", "prevu"];
@@ -15,6 +16,13 @@ const VUES: readonly Vue[] = ["fait", "prevu"];
 export function VuesJournal({ fait }: { fait: React.ReactNode }) {
   const [vue, setVue] = useState<Vue>("fait");
   const [prevuVu, setPrevuVu] = useState(false);
+  const [cible, setCible] = useState<CibleJournal>(null);
+  const [taches, publier] = useState<ReadonlySet<string>>(() => new Set());
+  const voir = useCallback((tache: string) => {
+    setVue("fait");
+    setCible((c) => ({ tache, n: (c?.n ?? 0) + 1 }));
+  }, []);
+  const partage = useMemo(() => ({ cible, voir, taches, publier }), [cible, voir, taches]);
   const id = useId();
   const onglet = (v: Vue) => `${id}-${v}`;
   const changer = (v: Vue) => {
@@ -23,7 +31,7 @@ export function VuesJournal({ fait }: { fait: React.ReactNode }) {
   };
   const i = VUES.indexOf(vue);
   return (
-    <>
+    <JournalCible.Provider value={partage}>
       {/* .haut-journal : à l'ordinateur, la rangée prend les 8 px de moins sous le titre, et les vues se centrent sur lui sans la pousser. */}
       <div className="flex flex-wrap items-center justify-between gap-4 @min-[701px]:-mb-2">
         <h1 className="m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{TC.journal}</h1>
@@ -69,6 +77,6 @@ export function VuesJournal({ fait }: { fait: React.ReactNode }) {
           <EcranPrevu />
         </div>
       )}
-    </>
+    </JournalCible.Provider>
   );
 }
