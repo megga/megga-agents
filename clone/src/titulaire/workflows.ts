@@ -61,7 +61,7 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
+  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
   familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
 } from "../../commun/gestes";
 import { contientA } from "../../passerelle/src/classes";
@@ -1692,6 +1692,17 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   }
   // Les constantes écrites par MEGGA dans la table (W3) : posées à chaque appel, jamais remplacées par l'entrée.
   for (const [ch, v] of Object.entries(c.constantes ?? {})) poser(ch, v);
+  // Les dates calculées par MEGGA (lot N1, « dates ») : un nom de la liste fermée, posé en AAAA-MM-JJ d'après l'horloge, au
+  // fuseau du titulaire ; comme une constante, jamais tirée de l'entrée. Un fuseau illisible fait échouer l'étape.
+  for (const [ch, n] of Object.entries(c.dates ?? {})) {
+    let jour: string;
+    try {
+      jour = dateDeMegga(n, m.config().fuseau, Date.now());
+    } catch {
+      throw new Echec("date de MEGGA impossible", "pont_date");
+    }
+    poser(ch, jour);
+  }
   // L'objet qui part, sans prototype nul à aucun niveau (W5) : un objet sans prototype dans une liste (« dateRanges.0.startDate »)
   // ne passe pas l'appel au relais, et une lecture sûre partirait en échec. Les valeurs viennent de l'entrée et de la table,
   // toutes écrites en JSON. Les identités lues ensuite (simple) y sont posées par `poser`.

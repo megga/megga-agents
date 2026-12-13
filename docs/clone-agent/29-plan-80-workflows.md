@@ -192,6 +192,8 @@ Sept applications reçoivent des gestes, deux attendent. Le lot se fait en deux 
 
 Les noms d'actions se lisent dans les paquets déjà installés, sans compte ; la forme des réponses demande un compte d'essai par application.
 
+Ce que N1 a trouvé en lisant les paquets (13.12.2026), et qui corrige le tableau ci-dessus. Le CRM n'a que deux lectures (`chercher_contact`, `affaires`), la comptabilité aussi (`compte_resultat`, `factures_en_retard`) : les autres gestes de ces familles sont des écritures, pour N2. Klaviyo n'a aucune lecture de campagne (ses onze actions portent sur les profils, les listes et les étiquettes) et ne reçoit rien en N1. folk ne fait pas `affaires`, qui exigerait un groupe et un type d'objet tapés. Odoo ne fait pas `compte_resultat`, qu'aucune de ses lectures ne donne ; il fait `factures_en_retard` par `odoo_find_invoices`, avec une échéance calculée par MEGGA (`dates`, « hier » au fuseau du titulaire). Toutes les lectures retenues passent le sas en « lire » sans être déclarées : Invoice Ninja n'a rien à déclarer, et la décision 8 n'est pas en jeu. Sa lecture (`list_invoices`, coupe `invoiceninja_factures`) attend pourtant hors de la table (choix de Julien du 13.12.2026) : le texte de `point-paiements` compte en centimes, Invoice Ninja rend des unités sans devise ; elle revient avec le texte revu. Les textes de `revue-pipeline` et `point-paiements` ne disent une liste incomplète qu'à 25 éléments, quand les lectures en rendent 20 au plus (déjà vrai de HubSpot et Stripe) : à revoir avec eux. Les coupes fermées des réponses s'ouvrent à la voie à clé (relais, `appelerApplication`). Le script de relevé de S7 ne parle qu'à la voie du fournisseur de connexions : relever une application à clé lui demande une seconde voie, à écrire avant le premier compte d'essai. `_applications/` n'existe pas avant S2a : N1 écrit là où vivent aujourd'hui les déclarations (`_gestes.json`, `commun/coupes.ts`, `commun/gestes.ts`), que S2a déplacera.
+
 ### Bloc E, les 44 existants enrichis
 
 Des entrées facultatives et des variantes, dans les limites du format : `relancer-impaye` (la facture jointe, un niveau de relance, un rappel dans l'agenda), `repondre-prospect` (une branche qui crée l'affaire), `rediger-post` et `brouillon-campagne` (éléments, ton, langue), `rapport-positions` (période calculée), `taches-compte-rendu` (échéance, vingt tâches au lieu de dix), `compte-rendu` (copie dans un canal), `fixer-rendez-vous` (une réunion en visio), `accueil-salarie` (une tâche par étape). Chaque workflow touché monte de version, et ses pauses échouent : à déployer aux heures creuses. Après S1. 6 à 9 heures.
@@ -452,7 +454,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S5, la garde des gestes en CI (PR 486)
 - [x] S7, le script de relevé (PR 492)
 - [ ] S8, les Workers des applications à clé
-- [ ] N1, les lectures des sept applications
+- [ ] N1, les lectures des applications à clé (PR 496 ; reste : comptes d'essai, relevés, ouverture en essai, mesures)
 - [ ] W14, les métiers
 - [ ] E, les 44 existants enrichis
 - [ ] S2a, les tables par application

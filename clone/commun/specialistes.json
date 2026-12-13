@@ -11,7 +11,8 @@
       "xero",
       "freshbooks",
       "zoho_books",
-      "sage"
+      "sage",
+      "odoo"
     ],
     "facturation_paiement": [
       "stripe",
@@ -25,7 +26,8 @@
       "pipedrive",
       "zoho_crm",
       "attio",
-      "close"
+      "close",
+      "folk"
     ],
     "gestion_projet": [
       "linear",
@@ -70,7 +72,8 @@
       "brevo",
       "klaviyo",
       "sendgrid",
-      "activecampaign"
+      "activecampaign",
+      "mailerlite"
     ],
     "reseaux_sociaux": [
       "linkedin",
