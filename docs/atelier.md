@@ -246,6 +246,19 @@ Pour brancher Stripe, Julien :
 
 Les signaux de sécurité viennent du journal du noyau : `secret_masque` quand une réponse portait un secret (masqué avant l'envoi), `debit_depasse` quand des messages sont arrêtés par le débit. Les installations hors Cloudflare n'entrent pas encore dans les alertes.
 
+## Les soldes des fournisseurs (13.12.2026)
+
+`GET /fournisseurs/soldes` (MEGGA seulement), pour le bloc « Soldes » de la page Santé de la console (`atelier/soldes.py`, `atelier/routes_soldes.py`). La réponse porte toujours les deux fournisseurs, Telnyx puis ElevenLabs : `{id, unite, restant, reference, remise_a_zero, releve_le}`.
+
+| Fournisseur | Appel | `restant` | `reference` | `remise_a_zero` |
+|---|---|---|---|---|
+| `telnyx` (`USD`) | `GET https://api.telnyx.com/v2/balance`, `Authorization: Bearer` | `data.available_credit` (ce qu'on peut encore dépenser) ; une autre devise que `USD` : indisponible | le solde lu juste après la dernière hausse (la première lecture d'abord) : l'API ne donne pas le montant de la dernière recharge | `null` |
+| `elevenlabs` (`caracteres`) | `GET https://api.elevenlabs.io/v1/user/subscription`, `xi-api-key` | `character_limit - character_count`, au moins 0 | `character_limit` | le jour UTC (`YYYY-MM-DD`) de `next_character_count_reset_unix`, `null` s'il manque |
+
+`restant` à `null` : le solde est indisponible (clé absente, fournisseur muet ou qui refuse, réponse illisible), avec `reference`, `remise_a_zero` et `releve_le` à `null` aussi. Jamais un nombre inventé, jamais une erreur de l'atelier à cause d'un fournisseur, et l'un muet n'arrête pas l'autre. `releve_le` est l'heure de la lecture, en UTC.
+
+4 secondes au plus par fournisseur, les deux appelés en même temps. Une lecture reste en mémoire 5 minutes (un échec, 30 secondes). La référence de Telnyx est gardée dans les réglages de l'atelier (`megga_reglages`, clé `soldes.telnyx`) : à chaque lecture, un solde plus haut que la lecture d'avant est une recharge et devient la référence, sinon elle ne bouge pas. Une recharge qui laisse le solde au-dessous de la lecture d'avant, entre deux lectures, ne se voit pas. Les clés sont `TELNYX_API_KEY` et `ELEVENLABS_API_KEY`, posées par la porte à l'atelier seulement (`SECRETS_ATELIER`) : `TELNYX_API_KEY` ne va jamais au conteneur d'un client. Une clé ne sort jamais, ni dans une réponse ni dans le journal.
+
 ## Les installations hors Cloudflare (lot 6.3)
 
 Chez le client (puis en zone suisse), aucun accès entrant : le pilote de l'installation appelle la porte chaque minute (`POST /pilotage/releve`), qui transmet à l'atelier sans réveiller personne si la requête n'est pas signée et récente. L'atelier vérifie la signature avec la clé publique enregistrée pour ce client, refuse une requête rejouée, garde le dernier relevé, et répond avec les ordres qui attendent. La signature couvre aussi l'installation que la requête dit être, et une clé ne sert qu'une installation. Un relevé est contrôlé avant d'être gardé (nombres finis, forme de l'état et du suivi) ; la porte refuse un corps sans longueur annoncée ou de plus de 256 Kio. Le pilote : `pilote/` ; le protocole : `noyau/pilotage.py` ; le guide côté client : `docs/installation-client.md`.

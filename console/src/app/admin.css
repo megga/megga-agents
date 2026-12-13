@@ -2638,6 +2638,145 @@ html.k-bascule *::after {
     color: var(--bleu-texte) !important;
   }
 }
+
+/*
+ * Les soldes des fournisseurs (kw-), toile Console MEGGA, Sante.dc.html (bloc Soldes) : un anneau par fournisseur, le reste en
+ * arc plein, tracé par pathLength (100) ; l'arc s'allonge au ressort critique de la toile (k 90, sans rebond), un anneau après
+ * l'autre. Couleurs pleines, un seul pixel de trait ; les teintes --c-four-* (globals.css) ne sont jamais celles d'un état, sauf
+ * l'arc d'un solde bas (--etat-panne) et la piste d'un solde vide. Sous prefers-reduced-motion, rien ne bouge.
+ */
+@layer components {
+  .kw-bloc {
+    --kw-ressort: cubic-bezier(0.22, 1, 0.36, 1);
+    min-width: 0;
+    margin: 0 0 32px;
+    padding: 20px 24px 24px;
+    border-radius: 24px;
+    background: var(--c-hb-carte);
+    color: var(--ink);
+    --k-sur: var(--c-hb-tuile);
+  }
+  @supports (transition-timing-function: linear(0, 1)) {
+    .kw-bloc {
+      --kw-ressort: linear(0, 0.0253, 0.0866, 0.167, 0.2554, 0.3446, 0.4301, 0.5093, 0.5809, 0.6445, 0.7002, 0.7485, 0.7899, 0.8251, 0.855, 0.8801, 0.9012, 0.9187, 0.9333, 0.9454, 0.9553, 0.9636, 0.9703, 0.9759, 0.9804, 0.9841, 0.9871, 0.9896, 0.9916, 0.9932, 0.9945, 0.9956, 0.9964, 0.9971, 0.9977, 0.9981, 1);
+    }
+  }
+  .kw-titre {
+    margin: 0 0 16px;
+    color: var(--faint);
+    font: 500 14px/20px var(--font-poppins), sans-serif;
+  }
+  .kw-grille {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .kw-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    text-align: center;
+  }
+  .kw-anneau {
+    position: relative;
+    flex: none;
+    width: 120px;
+    height: 120px;
+  }
+  .kw-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+  .kw-piste,
+  .kw-arc {
+    fill: none;
+    stroke-width: 10;
+  }
+  .kw-piste {
+    stroke: var(--trait-plein);
+  }
+  .kw-piste.kw-vide {
+    stroke: var(--etat-panne);
+  }
+  /* Un solde estimé (compté par MEGGA, non lu chez le fournisseur) : la piste en tirets fins. */
+  .kw-piste.kw-estime {
+    stroke-dasharray: 1.1 0.9;
+  }
+  .kw-arc {
+    stroke: var(--kw-c);
+    stroke-dasharray: var(--kw-v) 100;
+    transition: stroke-dasharray 0.93s var(--kw-ressort);
+    animation: kw-arc 0.93s var(--kw-ressort) calc(var(--kw-i, 0) * 70ms) backwards;
+  }
+  .kw-centre {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .kw-nb {
+    color: var(--ink);
+    font: 600 24px/28px var(--font-poppins), sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.4px;
+  }
+  .kw-un {
+    color: var(--muted);
+    font: 400 12px/16px var(--font-poppins), sans-serif;
+  }
+  .kw-nom {
+    color: var(--ink);
+    font: 500 16px/24px var(--font-poppins), sans-serif;
+  }
+  .kw-sous {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 22px;
+  }
+  /* Les badges de la toile dans ce bloc : 22 de haut, 8 de côté, 12 px (la pastille de « Estimé » garde son aplat à toute largeur). */
+  .kw-sous .ko-badge {
+    height: 22px;
+    margin: 0;
+    padding: 0 8px;
+    font: 500 12px/1 var(--font-poppins), sans-serif;
+  }
+  .kw-date {
+    color: var(--muted);
+    font: 400 13px/20px var(--font-poppins), sans-serif;
+  }
+  /* Le « + » garde le gris de la toile (.ko-rond) : la remise à zéro des boutons de Santé (.sl) le ramènerait à l'encre. */
+  .kw-sous .kw-plus {
+    margin: -7px 0;
+    color: var(--faint);
+  }
+  .kw-sous .kw-plus:hover {
+    color: var(--ink);
+  }
+}
+@keyframes kw-arc {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kw-arc {
+    animation: none;
+    transition: none;
+  }
+}
 @keyframes kv-pousse {
   from {
     opacity: 0;
@@ -2702,6 +2841,33 @@ html.k-bascule *::after {
   }
   .sl-fiche {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .kw-bloc {
+    margin-bottom: 24px;
+    padding: 16px 12px 20px;
+  }
+  .kw-titre {
+    margin: 0 4px 12px;
+  }
+  .kw-grille {
+    gap: 0 8px;
+  }
+  .kw-anneau {
+    width: 88px;
+    height: 88px;
+  }
+  .kw-nb {
+    font-size: 17px;
+    line-height: 20px;
+    letter-spacing: -0.2px;
+  }
+  .kw-un {
+    font-size: 10px;
+    line-height: 14px;
+  }
+  .kw-nom {
+    font-size: 14px;
+    line-height: 20px;
   }
 }
 

@@ -32,14 +32,17 @@ export function clonesBranches(env: Env = process.env): boolean {
   return !!env.CLONE_URL && !!env.CLONE_ADMIN_JETON;
 }
 
-/** conflit : la phrase d'un refus 409 de la porte (un parrainage qui n'est plus inscrit) ; sans elle, un 409 est une panne. */
-async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.env, conflit?: string): Promise<T | null> {
+/**
+ * conflit : la phrase d'un refus 409 de la porte (un parrainage qui n'est plus inscrit) ; sans elle, un 409 est une panne.
+ * attente : le délai de la réponse, 15 s d'ordinaire ; une page qui lit la porte en passant (Santé) en prend moins.
+ */
+export async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.env, conflit?: string, attente = 15_000): Promise<T | null> {
   if (!clonesBranches(env)) throw new Refus(503, TCA.porteAbsente);
   const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
     method: corps === undefined ? "GET" : "POST",
     headers: { authorization: `Bearer ${env.CLONE_ADMIN_JETON}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
     body: corps === undefined ? undefined : JSON.stringify(corps),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(attente),
   }).catch(() => null);
   if (r?.status === 404) return null;
   if (r?.status === 409 && conflit) throw new Refus(409, conflit);

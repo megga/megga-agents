@@ -195,14 +195,14 @@ test("l'atelier redémarre tout de suite, en douceur, seulement s'il tourne", as
 test("l'atelier démarre en service « atelier », avec sa base et sans les secrets de Meta", async () => {
   const a = ctx({ secrets: { DATABASE_URL: "postgresql://atelier" } });
   const envW = { ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d", ELEVENLABS_API_KEY: "e",
-    META_TOKEN: "m", META_APP_SECRET: "s" };
+    TELNYX_API_KEY: "t", META_TOKEN: "m", META_APP_SECRET: "s" };
   const atelier = new Atelier(a.ctx, envW);
   await atelier.demarrer();
   const [[quoi, o]] = a.journal;
   assert.equal(quoi, "start");
   // Le jeton interne de l'atelier (sa demande d'export, phase 5 de la base) : celui de son nom d'objet.
   assert.deepEqual(o.env, { MEGGA_SERVICE: "atelier", DATABASE_URL: "postgresql://atelier", ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d",
-    ELEVENLABS_API_KEY: "e", INTERNE_TOKEN: await jetonInterne("admin", "megga") });
+    ELEVENLABS_API_KEY: "e", TELNYX_API_KEY: "t", INTERNE_TOKEN: await jetonInterne("admin", "megga") });
   const sans = new Atelier(ctx().ctx, envW);
   await assert.rejects(sans.demarrer(), /DATABASE_URL/);
 });

@@ -560,6 +560,10 @@
   --c-hb-degrade: linear-gradient(90deg, var(--c-hb-actif-1), var(--c-hb-actif-2) 50%, var(--c-hb-actif-3));
   --c-hb-degrade-rond: linear-gradient(135deg, var(--c-hb-actif-1), var(--c-hb-actif-3));
   --k-sur: var(--c-hb-carte);
+  /* Les soldes des fournisseurs (Santé) : une teinte par anneau, jamais celle d'un état ; 3:1 au moins sur la carte, clair et Graphite. */
+  --c-four-1: var(--bleu);
+  --c-four-2: var(--c-hb-mauve);
+  --c-four-3: #0b8ca6;
 }
 :root[data-theme="douce"] .dossiers,
 :root[data-theme="douce"].dossiers-actif {
@@ -570,6 +574,7 @@
   --c-hb-mauve: #c183fa;
   --c-hb-tuile: var(--hover);
   --c-hb-sous: var(--champ);
+  --c-four-3: #68e4d6;
 }
 @theme inline {
   --color-hb-carte: var(--c-hb-carte);

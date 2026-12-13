@@ -134,7 +134,32 @@ export interface PasserelleRpc {
    * ligne avant le clone.
    */
   decrire?(d: DemandeDescription): Promise<{ texte: string; cout: number } | { refus: "plafond" | "panne"; cout: number }>;
+  /**
+   * Le solde estimé de Google, pour l'administration de MEGGA seule : calculé par la trésorerie (recharges saisies moins
+   * dépense comptée), jamais lu chez le fournisseur. Facultatif comme `decrire` : une passerelle d'avant ne l'a pas.
+   */
+  soldeGoogle?(): Promise<SoldeEstime>;
+  /** Saisir une recharge de Google : le solde estimé après elle, ou le refus en une ligne. */
+  rechargerGoogle?(d: { montant: unknown; date: unknown }): Promise<RechargeGoogle>;
 }
+
+/**
+ * Le solde estimé d'un fournisseur (passerelle/src/soldes.ts). `restant` : les recharges moins la dépense comptée depuis la
+ * première, en dollars ; `reference` : ce qui restait juste après la dernière recharge, jamais moins que `restant`. Les deux
+ * sont null tant qu'aucune recharge n'est saisie.
+ */
+export interface SoldeEstime {
+  id: "google";
+  unite: "USD";
+  restant: number | null;
+  reference: number | null;
+  estime: true;
+  /** Le moment du calcul, ISO 8601 en UTC. */
+  releve_le: string;
+  recharges: number;
+}
+
+export type RechargeGoogle = { ok: true; solde: SoldeEstime } | { ok: false; erreur: string };
 
 /** Les types d'image que le modèle de vision maison lit. */
 export type TypeImage = "image/png" | "image/jpeg" | "image/webp";
