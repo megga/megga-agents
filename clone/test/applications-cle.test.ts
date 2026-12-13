@@ -1437,8 +1437,41 @@ describe("Pipedrive (P1)", () => {
     expect(Object.hasOwn(affaires[1], "stage")).toBe(false);
     expect(r.texte).not.toContain("abc0123456789abc0123456789abc0123456789a");
     expect(r.texte).not.toContain("champ perso");
-    // Deux requêtes, pas plus : les affaires ouvertes, les plus récentes d'abord, puis les étapes.
-    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc", "GET /api/v2/stages"]);
+    // Deux requêtes, pas plus, dans un ordre quelconque : les affaires ouvertes, les plus récentes d'abord ; les étapes, 500
+    // au plus (le maximum de Pipedrive, 100 sans limite).
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`).sort()).toEqual(["GET /api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc", "GET /api/v2/stages?limit=500"]);
+  });
+
+  it("list_deals : les affaires et les étapes demandées en même temps", async () => {
+    // Le faux ne rend les affaires qu'une fois les étapes demandées : deux lectures à la suite échouent (503).
+    await regler({ pdEnsemble: true });
+    const r = await faire("list_deals");
+    expect(r.erreur, r.texte).toBe(false);
+    expect(r.texte).toContain('"stage":"ETAPE_ESSAI_PIPEDRIVE"');
+  });
+
+  it("list_deals : les étapes en panne ou illisibles, les affaires rendues sans nom d'étape", async () => {
+    for (const d of [{ pdEtapesPanne: true }, { pdIllisible: ["/api/v2/stages"] }]) {
+      await regler({ defaut: true });
+      await regler(d);
+      const r = await faire("list_deals");
+      expect(r.erreur, JSON.stringify(d)).toBe(false);
+      expect(JSON.parse(r.texte), JSON.stringify(d)).toEqual([
+        { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z" },
+        { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
+      ]);
+    }
+  });
+
+  it("une lecture dont la réponse 2xx n'est pas du JSON : une erreur, jamais une liste vide ; une écriture acceptée reste faite", async () => {
+    await regler({ pdIllisible: ["/api/v2/deals", "/api/v2/stages", "/api/v2/persons/search", "/api/v2/persons/5", "/api/v2/activities"] });
+    const illisible = { texte: "Pipedrive returned a response that is not JSON", erreur: true };
+    expect(await faire("list_deals")).toEqual(illisible);
+    expect(await faire("list_stages")).toEqual(illisible);
+    expect(await faire("search_persons", { email: "ada@exemple.fr" })).toEqual(illisible);
+    expect(await faire("get_person", { id: 5 })).toEqual(illisible);
+    // L'écriture est partie et acceptée : faite, même si sa réponse ne se lit pas (comme le moteur, executer).
+    expect((await faire("create_activity", { subject: "Rappeler Ada", due_date: "2026-12-20" })).erreur).toBe(false);
   });
 
   it("search_persons : l'adresse exacte, la personne réduite à son nom, ses adresses, son organisation", async () => {
@@ -1489,14 +1522,17 @@ describe("Pipedrive (P1)", () => {
     expect(await versPipedrive()).toEqual([]);
   });
 
-  it("429 : réessayer plus tard, la clé gardée", async () => {
+  it("429 : ne pas réessayer dans la même tâche, la clé gardée", async () => {
     const { jeton, titulaire } = await brancher();
     await regler({ limite: true });
-    expect(await faire("list_stages")).toEqual({ texte: "Pipedrive rate limit reached, try again later", erreur: true });
+    // Le budget de Pipedrive est celui de tout le compte, et un trafic insistant reçoit un 403 jusqu'à minuit : le modèle
+    // ne réessaie pas dans cette tâche.
+    const limite = { texte: "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked until midnight.", erreur: true };
+    expect(await faire("list_stages")).toEqual(limite);
     // Une écriture aussi : une erreur dite, jamais « incertain ».
-    expect(await faire("create_person", { email: "ada@exemple.fr" })).toEqual({ texte: "Pipedrive rate limit reached, try again later", erreur: true });
+    expect(await faire("create_person", { email: "nouvelle@exemple.fr" })).toEqual(limite);
     await outil(jeton, "t_k-pipedrive__list_stages", {});
-    expect(await auModele()).toContain("try again later");
+    expect(await auModele()).toContain("Do not retry Pipedrive in this task");
     expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-pipedrive'")[0].connexion_c)).not.toBeNull();
     // À la vérification du jeton : injoignable, jamais un refus de la clé.
     expect(await worker().verifier({ application: "pipedrive", cle: PIPEDRIVE }).then(() => "", (e: Error) => e.message)).toBe("application : injoignable");

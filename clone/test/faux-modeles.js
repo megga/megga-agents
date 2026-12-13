@@ -2190,7 +2190,7 @@ const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
-  pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null,
+  pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEnsemble: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2239,11 +2239,21 @@ const pageHtml = (statut) => new Response("<!DOCTYPE html><html><body>Sorry, you
  * (un champ personnalisé, une étape inconnue), une personne. Réglages : `pdEchu`, l'abonnement de l'entreprise échu (402, le
  * JSON de Pipedrive) ; `pdInterdit`, un 403 que Pipedrive rend lui-même (son JSON) à la vérification ; `pdMe`, la réponse
  * 2xx de la vérification : « illisible » (du HTML), « sansSucces » (sans `success: true`), « sansId » (sans `data.id`).
+ * `pdIllisible` : les chemins (« /api/v2/stages »…) qui rendent 200 en HTML ; `pdEtapesPanne` : les étapes en 503 ;
+ * `pdEnsemble` : les affaires ne répondent qu'une fois les étapes demandées (deux lectures en même temps), 503 sinon.
  */
-function fauxPipedrive(url, methode, corps) {
+async function fauxPipedrive(url, methode, corps) {
   const p = url.pathname;
   const ok = (data) => json({ success: true, data });
   if (applis.pdEchu) return json({ success: false, error: "Payment required", errorCode: 402 }, 402);
+  if ((applis.pdIllisible ?? []).includes(p)) return pageHtml(200);
+  if (methode === "GET" && p === "/api/v2/stages" && applis.pdEtapesPanne) return json({ success: false, error: "Service unavailable" }, 503);
+  if (methode === "GET" && p === "/api/v2/deals" && applis.pdEnsemble) {
+    const fin = Date.now() + 2000;
+    while (Date.now() < fin && !journal.some((x) => x.hote === url.host && x.chemin === "/api/v2/stages")) await new Promise((r) => setTimeout(r, 5));
+    // Les étapes jamais demandées pendant ce temps : les deux lectures se suivent, l'essai doit le voir.
+    if (Date.now() >= fin) return json({ success: false, error: "pas en même temps" }, 503);
+  }
   if (methode === "GET" && p === "/v1/users/me") {
     if (applis.pdInterdit) return json({ success: false, error: "Forbidden", errorCode: 403 }, 403);
     if (applis.pdMe === "illisible") return pageHtml(200);

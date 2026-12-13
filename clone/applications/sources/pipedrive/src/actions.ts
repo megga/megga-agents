@@ -24,9 +24,12 @@ const action = (name: string, classification: "READ" | "SEARCH" | "WRITE", descr
   run: (ctx: unknown) => faire((ctx as Contexte).auth.secret_text, (ctx as Contexte).propsValue ?? {}),
 });
 
-/** Les étapes : leur identifiant, leur nom, leur pipeline. */
+/**
+ * Les étapes : leur identifiant, leur nom, leur pipeline. 500 au plus, le maximum d'une page de Pipedrive (100 sans limite
+ * dite) : un compte qui en a davantage voit les 500 premières.
+ */
 async function etapes(jeton: string): Promise<Objet[]> {
-  return liste(donnees(await pipedrive(jeton, "GET", "/api/v2/stages"))).map((e) => garder(objet(e), ["id", "name", "pipeline_id"]));
+  return liste(donnees(await pipedrive(jeton, "GET", "/api/v2/stages?limit=500"))).map((e) => garder(objet(e), ["id", "name", "pipeline_id"]));
 }
 
 const AFFAIRE = ["id", "title", "value", "currency", "stage_id", "stage", "pipeline_id", "expected_close_date", "update_time"] as const;
@@ -75,8 +78,11 @@ export const actions = [
     },
   ),
   action("list_deals", "READ", "List the 25 most recently updated open deals in Pipedrive, each with its stage name.", {}, async (jeton) => {
-    const affaires = liste(donnees(await pipedrive(jeton, "GET", "/api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc")));
-    const noms = new Map((await etapes(jeton)).map((e) => [e.id, e.name]));
+    // Les deux lectures en même temps. Les étapes ne servent qu'au nom : sans elles (une erreur, une réponse illisible), les
+    // affaires sortent quand même, chacune avec son stage_id.
+    const [lues, etapesLues] = await Promise.all([pipedrive(jeton, "GET", "/api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc"), etapes(jeton).catch(() => [] as Objet[])]);
+    const affaires = liste(donnees(lues));
+    const noms = new Map(etapesLues.map((e) => [e.id, e.name]));
     // Une étape qui n'est plus dans la liste : l'affaire sort avec son stage_id, sans nom.
     return affaires.map((x) => {
       const a = objet(x);
