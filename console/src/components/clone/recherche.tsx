@@ -4,6 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { viser } from "@/lib/clone-cible";
+import { dateDe } from "@/lib/clone-fil";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { couleurDomaine, domaineDe, FICHES, nomDomaine } from "@/lib/clone-marketplace";
 import {
@@ -18,9 +19,12 @@ import {
   vueSection,
   type Morceau,
 } from "@/lib/clone-recherche";
+import { instantEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
 import { specialiste } from "@/lib/clone-specialistes";
+import { type Carte, causeEnMots, estMail, type LigneJournal, phrase, serviceDe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
+import { enteteCompte } from "./compte-onglet";
 import { IconeClone } from "./icones";
 import { ICONES_SPECIALISTES } from "./icones-specialistes";
 import { useProfilClone, VisageClone } from "./mascotte";
@@ -30,10 +34,12 @@ import { useProfilClone, VisageClone } from "./mascotte";
 // et « Voir les … » ; sans recherche, les dernières recherches, chacune retirable. Les flèches choisissent une ligne, Entrée
 // l'ouvre, Échap vide le champ puis ferme. Sur un téléphone (sous 700 px), elle prend l'écran, « Annuler » à côté du champ.
 //
-// Cette première pièce porte les sortes dont la console a déjà la donnée : les conversations (le clone et ses agents ; un agent
-// ouvre sa fiche, faute de conversation par agent) et la Marketplace (la fiche du spécialiste). Les messages et les documents
-// (une route du clone à écrire), À valider, le Journal, les Réglages et les Applications viendront chacun avec sa pièce. Le
-// résultat choisi ne ressort pas encore à l'écran où il mène : aucune des deux sortes ne le demande dans la planche.
+// Les sortes portées : les conversations (le clone et ses agents ; un agent ouvre sa fiche, faute de conversation par agent),
+// À valider (la carte choisie s'ouvre et ressort), le Journal (une ligne de « Fait » ou une routine de « Prévu » s'ouvre et
+// ressort) et la Marketplace (la fiche du spécialiste). À valider, « Fait » et « Prévu » sont lus à la première recherche de
+// chaque ouverture ; une panne tait leur section, les autres restent. Les messages et les documents (une route du clone à
+// écrire), les Réglages et les Applications viendront chacun avec sa pièce. La tâche en cours, que la planche met en tête de
+// « Fait », n'y est pas : elle se lit à part et change à chaque instant.
 
 const T = TC.recherche;
 
@@ -48,7 +54,69 @@ type Ligne = {
   aller: Aller;
 };
 /** Où mène une ligne : lu au clic seulement. */
-type Aller = { vers: "clone" } | { vers: "agent"; id: number } | { vers: "marche"; id: string } | { vers: "recente"; r: string };
+type Aller =
+  | { vers: "clone" }
+  | { vers: "agent"; id: number }
+  | { vers: "marche"; id: string }
+  | { vers: "ecran"; ecran: "a-valider" | "journal"; id: string; chemin: string }
+  | { vers: "recente"; r: string };
+type Service = { nom: string; logo: string | null } | null;
+/** Ce que la recherche lit chez le clone à sa première recherche ; null : une panne, la section se tait. */
+type Donnees = { valider: Carte[] | null; journal: LigneJournal[] | null; routines: Routine[] | null; comptes: string[]; fuseau: string; le: number };
+
+async function lireDonnees(): Promise<Donnees> {
+  const lire = async (u: string): Promise<unknown> => {
+    const r = await fetch(u, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+    return r?.ok ? r.json().catch(() => null) : null;
+  };
+  // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
+  const [v, j, r, e] = await Promise.all([lire("/api/clone/a-valider"), lire("/api/clone/journal"), lire("/api/clone/routines"), lire("/api/clone/accueil")]);
+  const c = (e as { comptes?: unknown } | null)?.comptes;
+  const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
+  let fuseau = "UTC";
+  try {
+    fuseau = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    // le fuseau du navigateur illisible : celui de l'heure universelle
+  }
+  return {
+    valider: Array.isArray(v) ? (v as Carte[]) : null,
+    journal: Array.isArray(j) ? (j as LigneJournal[]) : null,
+    routines: Array.isArray(r) ? routinesVues(r) : null,
+    comptes,
+    fuseau,
+    le: Date.now(),
+  };
+}
+
+/** Chaque élément mis en ligne, sans ceux dont la forme est inattendue (une ligne de moins plutôt qu'un écran qui casse). */
+function sur<X, Y>(l: readonly X[] | null, f: (x: X) => Y | null): Y[] {
+  return (l ?? []).flatMap((x) => {
+    try {
+      const y = f(x);
+      return y === null ? [] : [y];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
+ * Ce qu'une routine dit sous son titre : « Prévu », puis quand ; éteinte, ce que dit sa ligne dans « Prévu » (terminée, en
+ * pause, agent supprimé), jamais « Prévu ».
+ */
+function sousRoutine(r: Routine, fuseau: string, le: number): string {
+  if (r.active) return T.prevu(quandEnMots(r.frequence, fuseau, le));
+  if (r.etat === "indisponible") return TC.prevu.etats.indisponible;
+  if ("une_fois" in r.frequence && r.derniere !== null) return TC.prevu.terminee;
+  return TC.prevu.enPause;
+}
+
+/** Ce qu'une carte d'À valider dit en plus de son titre, pour la trouver : le service, ce qui l'a provoquée, l'adresse et le sujet d'un mail. */
+function resteCarte(c: Carte, service: Service): string {
+  const a = c.apercu;
+  return [service?.nom ?? "", causeEnMots(c.cause, a) ?? "", estMail(a) ? `${a.a.adresse} ${a.sujet}` : ""].join(" ");
+}
 type Section = { cle: string; titre: string; lignes: Ligne[]; max: number; plafond: number };
 
 const brut = (t: string): Morceau[] => [{ t, m: false }];
@@ -75,6 +143,25 @@ function Texte({ morceaux: l, gras }: { morceaux: Morceau[]; gras: string }) {
   );
 }
 
+/**
+ * Le logo du service d'une action (la planche, `.rc-vis.logo`) : 22 px dans une tuile de 36 à 10 px de rayon, l'initiale du
+ * service sans logo ; sans service connu, la tête du clone, comme une ligne du Journal sans logo dans la planche.
+ */
+function Tuile({ service }: { service: Service }) {
+  const [casse, setCasse] = useState(false);
+  if (!service) return <VisageClone className="size-9" />;
+  return (
+    <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[10px] bg-[var(--rc-tuile)] text-[14px] font-[600] text-[var(--rc-tuile-texte)]">
+      {service.logo && !casse ? (
+        // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
+        <img src={service.logo} alt="" referrerPolicy="no-referrer" className="block size-[22px] object-contain" onError={() => setCasse(true)} />
+      ) : (
+        service.nom.slice(0, 1).toUpperCase()
+      )}
+    </span>
+  );
+}
+
 export default function Recherche({ ouverte, fermer, appel, compte }: {
   ouverte: boolean;
   /** Le compte du titulaire : ses recherches gardées sont rangées sous lui. */
@@ -87,7 +174,8 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   const { agents, relire, ouvrirFiche, versions } = useAgents();
   const profil = useProfilClone();
   const [q, setQ] = useState("");
-  const [actif, setActif] = useState(0);
+  // La ligne choisie, retenue par sa clé : des résultats arrivés après coup ne la déplacent pas sur une autre.
+  const [actif, setActif] = useState<string | null>(null);
   const [voir, setVoir] = useState("");
   // Les recherches récentes, relues à chaque ouverture et après chaque retrait.
   const [recentes, setRecentes] = useState<string[]>([]);
@@ -103,13 +191,22 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   // Chaque ouverture repart d'un champ vide, avec les recherches récentes de l'appareil ; la liste des agents est relue si elle
   // manque encore.
   const [ouverteVue, setOuverteVue] = useState(false);
+  // À valider, « Fait » et « Prévu », lus une fois par ouverture, à la première recherche ; une réponse arrivée après une
+  // autre ouverture est oubliée.
+  const [donnees, setDonnees] = useState<Donnees | null>(null);
+  const [ouvertures, setOuvertures] = useState(0);
+  const lue = useRef(0);
+  const courante = useRef(0);
   if (ouverte !== ouverteVue) {
     setOuverteVue(ouverte);
+    // Fermée, rien de ce qui a été lu ne reste en mémoire.
+    setDonnees(null);
     if (ouverte) {
       setQ("");
-      setActif(0);
+      setActif(null);
       setVoir("");
       setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
+      setOuvertures((x) => x + 1);
     }
   }
   useEffect(() => {
@@ -129,6 +226,19 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   }, [appel]);
 
   const mots = useMemo(() => motsDe(q), [q]);
+  const chercher = mots.length > 0;
+  // Fermée, aucune réponse en route n'est plus gardée.
+  useEffect(() => {
+    courante.current = ouverte ? ouvertures : -1;
+  }, [ouverte, ouvertures]);
+  useEffect(() => {
+    if (!ouverte || !chercher || lue.current === ouvertures) return;
+    lue.current = ouvertures;
+    const n = ouvertures;
+    void lireDonnees().then((d) => {
+      if (courante.current === n) setDonnees(d);
+    });
+  }, [ouverte, chercher, ouvertures]);
 
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
@@ -167,6 +277,72 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
         ],
         4,
       );
+      // À valider : ce que le clone a préparé et qui attend l'accord du titulaire, nommé comme dans la liste de l'écran.
+      ajouter(
+        "valider",
+        TC.aValider,
+        sur(donnees?.valider ?? null, (c) => {
+          if (!Number.isSafeInteger(c.id)) return null;
+          const service = serviceDe(c, donnees?.comptes ?? []);
+          const titre = phrase(c.apercu);
+          return {
+            cle: `valider-${c.id}`,
+            note: noter(mots, titre, resteCarte(c, service)),
+            titre: morceaux(mots, titre),
+            sous: brut(service?.nom ?? ""),
+            vis: <Tuile service={service} />,
+            aller: { vers: "ecran" as const, ecran: "a-valider" as const, id: String(c.id), chemin: "/clone/a-valider" },
+          };
+        }),
+        3,
+      );
+      // Journal : ce qui est fait (l'heure, comme la ligne de « Fait »), puis ce qui est prévu (« Prévu », et quand).
+      if (donnees) {
+        const { fuseau, le, comptes } = donnees;
+        ajouter(
+          "journal",
+          TC.journal,
+          [
+            ...sur(donnees.journal, (l) => {
+              if (!Number.isSafeInteger(l.id)) return null;
+              const d = dateDe(l.le);
+              const titre = phrase(l.apercu);
+              const service = serviceDe(l, comptes);
+              return {
+                cle: `fait-${l.id}`,
+                note: noter(mots, titre, `${service?.nom ?? ""} ${causeEnMots(l.cause, l.apercu) ?? ""}`),
+                titre: morceaux(mots, titre),
+                sous: brut(d ? instantEnMots(d.getTime(), fuseau, le) : ""),
+                vis: <Tuile service={service} />,
+                aller: { vers: "ecran" as const, ecran: "journal" as const, id: `fait:${l.id}`, chemin: "/clone/journal" },
+              };
+            }),
+            ...sur(donnees.routines, (r) => {
+              const agent = r.agent === PREMIER ? null : (agents?.find((x) => x.id === r.agent) ?? null);
+              return {
+                cle: `prevu-${r.id}`,
+                note: noter(mots, r.titre, r.consigne),
+                titre: morceaux(mots, r.titre),
+                sous: brut(sousRoutine(r, fuseau, le)),
+                vis:
+                  r.agent === PREMIER ? (
+                    <VisageClone className="size-9" />
+                  ) : agent ? (
+                    <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
+                  ) : agents === null ? (
+                    // La liste des agents encore en route : rien plutôt qu'une tête fausse.
+                    <span aria-hidden="true" className="size-9 flex-none" />
+                  ) : (
+                    // Un agent supprimé : la tête du clone, comme la planche (`A[...] || A.clone`).
+                    <VisageClone className="size-9" />
+                  ),
+                aller: { vers: "ecran" as const, ecran: "journal" as const, id: `prevu:${r.id}`, chemin: "/clone/journal" },
+              };
+            }),
+          ],
+          3,
+        );
+      }
       // Marketplace : les spécialistes qu'on peut ajouter ; « Voir plus » s'arrête à 60.
       ajouter(
         "marche",
@@ -213,7 +389,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       });
     }
     return out;
-  }, [mots, agents, versions, profil.nom, recentes]);
+  }, [mots, agents, versions, profil.nom, recentes, donnees]);
 
   // Les lignes montrées, numérotées dans l'ordre de l'écran (les flèches les parcourent toutes, d'une section à l'autre).
   const vues = sections.map((s) => {
@@ -222,8 +398,9 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   });
   const toutes = vues.flatMap((s) => s.vus);
   const n = toutes.length;
-  const a = Math.min(actif, Math.max(0, n - 1));
-  const aucun = mots.length > 0 && n === 0;
+  const a = Math.max(0, toutes.findIndex((l) => l.cle === actif));
+  // Rien n'est dit tant qu'À valider et le Journal sont en route : ils peuvent encore trouver quelque chose.
+  const aucun = mots.length > 0 && n === 0 && donnees !== null;
 
   useEffect(() => {
     if (!defiler.current) return;
@@ -233,7 +410,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
 
   const ecrire = (v: string) => {
     setQ(v);
-    setActif(0);
+    setActif(null);
     setVoir("");
   };
   const reprendre = () => champ.current?.focus({ preventScroll: true });
@@ -254,7 +431,10 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       (avant.current ?? document.querySelector<HTMLElement>("[data-loupe]"))?.focus({ preventScroll: true });
       ouvrirFiche(x.id);
     }
-    else {
+    else if (x.vers === "ecran") {
+      viser({ ecran: x.ecran, id: x.id });
+      router.push(x.chemin);
+    } else {
       viser({ ecran: "marketplace", id: x.id });
       router.push("/clone/marketplace");
     }
@@ -265,7 +445,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       e.preventDefault();
       if (!n) return;
       defiler.current = true;
-      setActif(e.key === "ArrowDown" ? (a + 1) % n : (a - 1 + n) % n);
+      setActif(toutes[e.key === "ArrowDown" ? (a + 1) % n : (a - 1 + n) % n]?.cle ?? null);
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (!n || e.nativeEvent.isComposing) return;
@@ -376,7 +556,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                           data-actif={on || undefined}
                           onClick={() => choisir(l.aller)}
                           onPointerMove={() => {
-                            if (actif !== i) setActif(i);
+                            if (!on) setActif(l.cle);
                           }}
                           className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] pr-12 data-actif:bg-c-champ-5 max-[700px]:min-h-[60px] ${l.recente ? "min-h-11 py-1.5" : "min-h-14 py-2"}`}
                         >
@@ -400,7 +580,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                               e.stopPropagation();
                               retirerRecente(stockage(), cleRecentes(compte), l.recente!);
                               setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
-                              setActif(0);
+                              setActif(null);
                               reprendre();
                             }}
                             className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-trait [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"

@@ -1,19 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { flechesRadio } from "@/components/clone/glisse";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { BOUTON } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
+import { eclater } from "@/lib/clone-cible";
 import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue, versFait } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
 import { BTN, BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, OCCUPE } from "../gestes";
-import { JournalCible } from "./cible";
+import { CIBLE_MS, JournalCible } from "./cible";
 import { FenetreRoutine, PUCE } from "./fenetre-routine";
 
 // « Prévu », la seconde vue du Journal, selon la planche (toile « Logiciel du clone », Journal : .rt-haut, .rt-liste) : les
@@ -71,7 +72,7 @@ export function EcranPrevu() {
   const [note, setNote] = useState<string | null>(null);
   const [supprimer, setSupprimer] = useState<Routine | null>(null);
   const [fenetre, setFenetre] = useState<{ routine: Routine | null } | null>(null);
-  const { voir, taches } = useContext(JournalCible);
+  const { voir, taches, routine } = useContext(JournalCible);
 
   // silencieuse : une panne laisse la liste en place (une relecture après un geste refusé, la fenêtre encore ouverte).
   const lire = useCallback(async (silencieuse = false) => {
@@ -115,6 +116,37 @@ export function EcranPrevu() {
   const choisi = filtre;
   const vues = liste.filter((r) => choisi === "tous" || r.agent === choisi);
   const plein = liste.length >= ROUTINES_MAX;
+  // Une routine choisie dans la recherche (cible.ts) : une fois la liste lue, le filtre revient à « Tous », la routine
+  // s'ouvre, le focus va sur sa ligne et elle ressort ; une seule fois par demande. Absente (créée depuis la lecture), la liste
+  // est relue une fois. Une panne de la lecture, ou dix secondes passées, oublie la demande : elle ne s'ouvrira pas plus tard, sans qu'on l'ait demandée.
+  const racine = useRef<HTMLDivElement>(null);
+  const servie = useRef(0);
+  const relue = useRef(0);
+  const lu = etat.genre;
+  const viseeLa = routine !== null && liste.some((r) => r.id === routine.routine);
+  useEffect(() => {
+    if (!routine || lu === "chargement" || servie.current === routine.n) return;
+    if (lu === "erreur" || Date.now() - routine.t >= CIBLE_MS) {
+      servie.current = routine.n;
+      return;
+    }
+    if (!viseeLa) {
+      if (relue.current !== routine.n) {
+        relue.current = routine.n;
+        void lire(true);
+      } else servie.current = routine.n;
+      return;
+    }
+    servie.current = routine.n;
+    const id = routine.routine;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- une demande venue d'un autre écran, servie une fois la liste lue
+    setFiltre("tous");
+    setOuvert(id);
+    const ligne = () => [...(racine.current?.querySelectorAll<HTMLElement>("[data-testid]") ?? [])].find((el) => el.dataset.testid === `routine-${id}`);
+    // La ligne seule ressort, comme la planche (son bouton), pas le détail ouvert dessous.
+    const bouton = () => ligne()?.querySelector<HTMLElement>("button[aria-expanded]");
+    eclater(bouton, 160, (el) => el.focus({ preventScroll: true }));
+  }, [routine, lu, viseeLa, lire]);
   const valeursFiltre: (number | "tous")[] = ["tous", ...auteurs];
 
   const basculerPause = async (r: Routine) => {
@@ -179,7 +211,7 @@ export function EcranPrevu() {
     );
 
   return (
-    <>
+    <div ref={racine} className="contents">
       {zoneNote}
       {/* .rt-haut : les filtres, qui défilent de côté, puis le « + » ; 12 px de moins dessous (8 au téléphone). */}
       <div className="-mb-3 flex items-center gap-2 @max-[700px]:-mb-2">
@@ -323,7 +355,7 @@ export function EcranPrevu() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
