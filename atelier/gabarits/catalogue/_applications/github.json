@@ -25,6 +25,17 @@
       "sansCasse": ["owner", "repo"]
     }
   },
+  "commentaires_controles": {
+    "developpement__commenter_ticket": {
+      "comportement": "texte_simple",
+      "outil": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+      "champ": "corps",
+      "mentions": "message",
+      "numero": "issue_number",
+      "compte": "owner",
+      "depot": "repo"
+    }
+  },
   "coupes": {
     "github_pr": {
       "outil": "GITHUB_GET_A_PULL_REQUEST",

@@ -9,8 +9,8 @@
 // chaque niveau, types, bornes, noms à leur forme, jamais « __proto__ », « constructor » ni « prototype » ; une même clé de
 // table (une coupe, un filtre, un geste) dans deux fichiers est refusée. Toute faute lève ApplicationsInvalides, avec le
 // fichier, la section et la clé : aucune réparation, aucun repli. Les noms fermés (une forme de commun/ecritures.ts, une
-// conversion des micros ou une colonne de commun/gestes.ts) ne sont lus ici que pour leur forme : le module qui les possède
-// les résout, et refuse un nom hors de sa liste (`lieu` dit où). Les règles qui croisent la table des gestes (une coupe nommée
+// conversion des micros, une colonne ou un comportement de commun/gestes.ts) ne sont lus ici que pour leur forme : le module
+// qui les possède les résout, et refuse un nom hors de sa liste (`lieu` dit où). Les règles qui croisent la table des gestes (une coupe nommée
 // par une correspondance, une lecture déclarée sans geste) restent celles des vérifications de commun/gestes.ts.
 //
 // Les tables rebâties ici gardent l'ordre d'insertion d'avant S2a : l'ordre de FICHIERS_APPLICATIONS est celui des tables
@@ -100,6 +100,11 @@ export type FichierApplication = Readonly<{
   application: string;
   /** Les formes des identifiants tapés que ses correspondances nomment (FORMES_FERMEES), chacune par son nom. */
   identifiants?: Readonly<Record<string, DeclarationIdentifiant>>;
+  /**
+   * Les identités du compte connecté qu'une correspondance peut poser (S2c, IDENTITES) : par nom, la lecture qui la donne et
+   * le nom de la fonction du code qui en tire la valeur (commun/gestes.ts, VALEURS_IDENTITE).
+   */
+  identites?: Readonly<Record<string, Readonly<{ outil: string; valeur: string }>>>;
   /** Les champs d'outil de texte libre propres à l'application (TEXTE_LIBRE_PAR_APPLICATION). */
   textes_libres?: Liste;
   /** Les chemins d'outil en « Number » qu'une valeur lue peut remplir (ETIQUETTES_LUES). */
@@ -108,6 +113,11 @@ export type FichierApplication = Readonly<{
   lectures_declarees_cle?: Liste;
   cles_refusees?: Readonly<Record<string, Readonly<{ outil: string; cles: Liste }>>>;
   liens_exiges?: Readonly<Record<string, Readonly<{ outil: string; cle: string; gabarit: string; sansCasse: Liste }>>>;
+  /**
+   * Les commentaires contrôlés (S2c, COMMENTAIRES_CONTROLES), par geste : le contrôle choisi par son nom (commun/gestes.ts,
+   * COMPORTEMENTS_COMMENTAIRE), l'outil, le champ du geste, celui des mentions et les chemins du ticket commenté.
+   */
+  commentaires_controles?: Readonly<Record<string, Readonly<{ comportement: string; outil: string; champ: string; mentions: string; numero: string; compte: string; depot: string }>>>;
   filtres?: Readonly<Record<string, Readonly<{ outil: string; chemin: Liste; comparaison: "adresse" | "entier" }>>>;
   cellules?: Readonly<{
     outil: string;
@@ -118,6 +128,11 @@ export type FichierApplication = Readonly<{
     colonne: string;
     lecture?: Readonly<{ outil: string; coupe: string; constantes: Readonly<Record<string, Scalaire>> }>;
   }>;
+  /**
+   * Les conversions des montants en micros d'une lecture (S2c, CONVERSIONS_MICROS), par nom : la conversion choisie par son nom
+   * (commun/gestes.ts, COMPORTEMENTS_MICROS), l'outil, la liste des lignes, les chemins des montants et la réponse vide reconnue.
+   */
+  conversions_micros?: Readonly<Record<string, Readonly<{ comportement: string; outil: string; lignes: string; chemins: readonly Liste[]; vide: Liste; vide_avec: string }>>>;
   depassements?: Readonly<Record<string, Readonly<{ conversion: string; depense: Liste; budget: Liste; fuseau: Readonly<{ requete: string; chemin: Liste }>; plafond: number }>>>;
   coupes_dites?: Readonly<Record<string, Readonly<{ conversion: string; plafond: number }>>>;
   coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste }>>>;
@@ -134,8 +149,8 @@ export type FichierApplication = Readonly<{
 
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
-  "identifiants", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "filtres", "cellules", "depassements",
-  "coupes_dites", "coupes", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens",
+  "identifiants", "identites", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "commentaires_controles",
+  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -295,6 +310,12 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
     if (Object.hasOwn(f, s)) o[s] = lire(f[s]);
   };
   lu("identifiants", (v) => l.dico(v, "identifiants", [], FORME_IDENTIFIANT, (x, c) => lireIdentifiant(l, x, c)));
+  lu("identites", (v) =>
+    l.dico(v, "identites", [], FORME_IDENTIFIANT, (x, c) => {
+      const d = l.objet(x, "identites", c, ["outil", "valeur"]);
+      return Object.freeze({ outil: l.nom(d.outil, OUTIL, "identites", [...c, "outil"]), valeur: l.nom(d.valeur, NOM, "identites", [...c, "valeur"]) });
+    }),
+  );
   lu("textes_libres", (v) => l.liste(v, "textes_libres", [], CHAMP));
   lu("etiquettes_lues", (v) => {
     const liste = Array.isArray(v) && v.length && v.length <= BORNES.liste ? v.map((x, i) => l.chemin(x, "etiquettes_lues", [String(i)])) : l.refus("etiquettes_lues", [], "liste invalide");
@@ -321,6 +342,21 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
       return Object.freeze({
         outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]), cle: l.nom(d.cle, CHAMP, s, [...c, "cle"]), gabarit: l.texte(d.gabarit, s, [...c, "gabarit"]),
         sansCasse: l.liste(d.sansCasse, s, [...c, "sansCasse"], CHAMP, true),
+      });
+    }),
+  );
+  lu("commentaires_controles", (v) =>
+    l.dico(v, "commentaires_controles", [], GESTE, (x, c) => {
+      const s = "commentaires_controles";
+      const d = l.objet(x, s, c, ["comportement", "outil", "champ", "mentions", "numero", "compte", "depot"]);
+      return Object.freeze({
+        comportement: l.nom(d.comportement, NOM, s, [...c, "comportement"]),
+        outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]),
+        champ: l.nom(d.champ, CHAMP, s, [...c, "champ"]),
+        mentions: l.nom(d.mentions, CHAMP, s, [...c, "mentions"]),
+        numero: l.chemin(d.numero, s, [...c, "numero"]),
+        compte: l.chemin(d.compte, s, [...c, "compte"]),
+        depot: l.chemin(d.depot, s, [...c, "depot"]),
       });
     }),
   );
@@ -360,6 +396,30 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
         : {}),
     });
   });
+  lu("conversions_micros", (v) =>
+    l.dico(v, "conversions_micros", [], FORME_IDENTIFIANT, (x, c) => {
+      const s = "conversions_micros";
+      const d = l.objet(x, s, c, ["comportement", "outil", "lignes", "chemins", "vide", "vide_avec"]);
+      const chemins = d.chemins;
+      // Les chemins des montants dans une ligne, segment par segment : leur sens (un nom fini par « micros ») est vérifié par
+      // commun/gestes.ts (conversionsValides).
+      if (!Array.isArray(chemins) || !chemins.length || chemins.length > BORNES.liste) l.refus(s, [...c, "chemins"], "liste invalide");
+      return Object.freeze({
+        comportement: l.nom(d.comportement, NOM, s, [...c, "comportement"]),
+        outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]),
+        lignes: l.nom(d.lignes, CHAMP, s, [...c, "lignes"]),
+        chemins: Object.freeze(
+          (chemins as unknown[]).map((w, i) => {
+            const k = [...c, "chemins", String(i)];
+            if (!Array.isArray(w) || !w.length || w.length > BORNES.chemin) l.refus(s, k, "liste invalide");
+            return Object.freeze((w as unknown[]).map((y, j) => l.nom(y, CHAMP, s, [...k, String(j)])));
+          }),
+        ),
+        vide: l.liste(d.vide, s, [...c, "vide"], CHAMP),
+        vide_avec: l.nom(d.vide_avec, CHAMP, s, [...c, "vide_avec"]),
+      });
+    }),
+  );
   lu("depassements", (v) =>
     l.dico(v, "depassements", [], GESTE, (x, c) => {
       const s = "depassements";
@@ -421,7 +481,7 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
 }
 
 /** Les sections dont chaque clé est une clé d'une table commune à toutes les applications : jamais dans deux fichiers. */
-const CLES_UNIQUES: readonly Section[] = ["cles_refusees", "liens_exiges", "filtres", "depassements", "coupes_dites", "coupes"];
+const CLES_UNIQUES: readonly Section[] = ["identites", "cles_refusees", "liens_exiges", "commentaires_controles", "filtres", "conversions_micros", "depassements", "coupes_dites", "coupes"];
 
 /** Les fichiers, lus dans leur ordre ; un nom de fichier repris, ou une même clé de table dans deux fichiers, refusés. */
 export function lireApplications(fichiers: readonly (readonly [string, unknown])[]): readonly FichierApplication[] {

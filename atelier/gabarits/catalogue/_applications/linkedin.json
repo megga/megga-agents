@@ -1,4 +1,7 @@
 {
   "version": 1,
-  "application": "linkedin"
+  "application": "linkedin",
+  "identites": {
+    "linkedin_personne": { "outil": "LINKEDIN_GET_MY_INFO", "valeur": "personne_linkedin" }
+  }
 }
