@@ -241,7 +241,7 @@ La réserve, au-delà de 86 : le commerce et la signature (suivi-commande, comma
 
 ### Bloc RF, le rattachement final
 
-Le dernier lot du plan, après la dernière vague. Reprendre les 283 spécialistes un par un, avec tous les workflows qui existent alors, et pour chacun : ceux qu'il a, ceux qui lui manquent d'après sa définition, ceux qui ne lui vont pas. Le bloc R l'a fait pour 44 workflows ; celui-ci le refait pour 86 ou 102. Chaque vague W rattache déjà ses propres workflows (checklist de la section 7) ; ce lot rattrape les croisements qu'une vague ne voit pas, un workflow du marketing utile à un métier de la vente par exemple. Il rend aussi le compte final : spécialistes avec un workflow, avec un workflow offert aux agents, sans aucun et pourquoi. 2 à 3 heures, relues par Julien.
+Le dernier lot du plan, après la dernière vague. Reprendre les 283 spécialistes un par un, avec tous les workflows qui existent alors, et pour chacun : ceux qu'il a, ceux qui lui manquent d'après sa définition, ceux qui ne lui vont pas. Le bloc R l'a fait pour 44 workflows ; celui-ci le refait pour 86 ou 102. Chaque vague W rattache déjà ses propres workflows (checklist de la section 8) ; ce lot rattrape les croisements qu'une vague ne voit pas, un workflow du marketing utile à un métier de la vente par exemple. Il rend aussi le compte final : spécialistes avec un workflow, avec un workflow offert aux agents, sans aucun et pourquoi. 2 à 3 heures, relues par Julien.
 
 ### L'ordre
 
@@ -259,7 +259,21 @@ Avec la boucle de Thomas, trois croisements : le détecteur de secrets (son G2, 
 
 Socle 58 à 83 heures, N 16 à 24, R, E et RF 10 à 15, G 8 à 12, neuf vagues A 90 à 135, six vagues W 55 à 72 : 237 à 341 heures de sessions. À deux sessions de front, sept à dix semaines de calendrier. La bêta n'attend que R, S4, S6, S1 et N1 : 24 à 35 heures.
 
-## 7. Les checklists
+## 7. Comment une session suit le plan
+
+Ces règles valent pour chaque session qui reprend un lot. Elles passent avant toute autre lecture du plan.
+
+1. Un lot par session. La session part de `main` à jour, avec le lot précédent fusionné, et ouvre sa propre branche et sa propre PR.
+2. L'ordre de la section 6 tient. Un lot ne commence pas tant que ceux dont il dépend ne sont pas fusionnés. S5, S7 et S8 sont les seuls à tourner en parallèle.
+3. Les sections 3, 4 et 5 font foi. Un changement qui déplace une frontière, ajoute une table, un champ d'état, une variable, un Worker ou une liaison absents de ces sections s'arrête et pose la question à Julien avant d'être codé. Même s'il paraît plus simple.
+4. Un constat qui contredit le plan, trouvé en lisant le code, s'écrit dans la PR et se dit à Julien. Le plan se corrige dans la même PR, jamais en silence.
+5. La session lit le code avant d'écrire : chaque fichier et chaque ligne cités par le lot sont relus, parce qu'ils ont pu bouger depuis le 13.12.2026.
+6. Le travail de fond va à l'agent `megga-*` dont c'est le métier. Chaque constat d'un agent est vérifié dans le code avant d'être cru.
+7. Avant fusion : CI verte, relecture du code à l'aveugle, relecture de sécurité si le sas, les droits ou les secrets sont touchés, checklist de la section 8 cochée dans la PR, case de l'annexe E cochée.
+8. La fusion et le déploiement se demandent à Julien, à chaque lot.
+9. Une décision de la section 10 que le lot demande et que Julien n'a pas prise : la session la pose avant de coder la partie qui en dépend.
+
+## 8. Les checklists
 
 Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne cochée dans le suivi de l'annexe E.
 
@@ -308,7 +322,7 @@ Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne coché
 - [ ] Rien n'est retiré dans ce déploiement de ce qu'il remplace.
 - [ ] Le compte de la section 1 est mis à jour : workflows, gestes, applications, spécialistes.
 
-## 8. Ce qui reste dehors
+## 9. Ce qui reste dehors
 
 - Sans aucune voie de connexion aujourd'hui : Sage, PayPal, Xero, DocuSign, Webflow, Semrush, Ahrefs, TikTok, X, Microsoft Ads, Amplitude, Wix, Squarespace, Google Chat, kDrive, Nextcloud. Ils sortent de `_familles.yaml` ou y restent marqués « sans voie ».
 - Les logiciels suisses et européens sans intégration libre : bexio (paquet à vérifier), Personio, Factorial, PayFit, Lucca, Recruitee, Teamtailor. Chacun demande une intégration écrite par MEGGA, comme Pipedrive (2 524 lignes). Décision 5.
@@ -316,7 +330,7 @@ Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne coché
 - Tout ce que le plancher retient : payer un fournisseur, rembourser, signer, fusionner, supprimer. Envoyer une campagne en masse, programmer une publication, répondre à un avis ou à un commentaire lu.
 - Le rapprochement bancaire : il relève de 26.7.
 
-## 9. Les décisions pour Julien
+## 10. Les décisions pour Julien
 
 1. La cible : 86 workflows d'abord, la réserve de 16 ensuite, ou les 102 d'un trait.
 2. Deux familles nouvelles : `suivi_temps` (Clockify, Harvest, Toggl) pour `temps-a-facturer`, et `avis_clients` (Google Business Profile) pour `avis-a-traiter`. Une troisième, les transcriptions de réunions (Fathom, Gong), peut suivre plus tard.
@@ -427,7 +441,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 
 ## Annexe E. Le suivi
 
-Une case par lot, par application et par workflow. Chaque session coche la sienne dans sa PR, avec le numéro de la PR à la suite. Une case ne se coche que checklist de la section 7 faite.
+Une case par lot, par application et par workflow. Chaque session coche la sienne dans sa PR, avec le numéro de la PR à la suite. Une case ne se coche que checklist de la section 8 faite.
 
 ### Les lots, dans l'ordre
 
