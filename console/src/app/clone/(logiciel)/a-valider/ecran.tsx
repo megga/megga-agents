@@ -43,8 +43,8 @@ import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
 // sur les facteurs lus à l'instant (la clé d'accès ou le code de l'application ; un compte qui n'a ni l'une ni l'autre, un
 // code reçu à son courriel, Q6 de l'audit), puis le geste repart seul, avec la session de la porte renouvelée. Comme la
 // toile (`prouve`), une preuve donnée dans À valider il y a moins de 10 minutes n'est pas redemandée ; celle d'un autre
-// écran ou de la connexion ne compte pas : pendant ces 10 minutes, une carte au plancher qui vient de prendre la place d'une
-// autre attend un instant avant d'accepter un clic (un clic de trop ne paie jamais). Un refus de la porte faute de preuve
+// écran ou de la connexion ne compte pas. Toute carte qui vient de prendre la place d'une autre sans clic sur sa ligne
+// attend un instant avant d'accepter son geste ou « Écarter » (un clic de trop ne fait rien partir). Un refus de la porte faute de preuve
 // ouvre aussi la fenêtre. Une carte partie avec le focus le passe à la ligne de la suivante. À la suite de la liste, les
 // brouillons du premier service (Q12 de l'audit, absents de la toile) : une panne de la porte les tait, la file reste. Le
 // menu du clic droit de la toile (Valider, Modifier, Refuser) viendra avec le menu commun du logiciel.
@@ -54,7 +54,7 @@ import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
  * au plancher part au clic sans la redemander.
  */
 let preuveIci = 0;
-/** Après le départ d'une carte, le temps qu'une autre prenne sa place sous le pointeur : une carte au plancher attend. */
+/** Le détail venu à une autre carte sans clic sur sa ligne (un départ) : le temps pendant lequel son geste attend. */
 const REMONTEE_MS = 600;
 
 export function EcranAValider({
@@ -83,8 +83,8 @@ export function EcranAValider({
   }, [chemin, cloneAttend, router]);
   const [liste, setListe] = useState<Carte[]>(initial);
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
-  // La carte choisie (la toile, `choisi`) ; partie, la première prend sa place. Au téléphone, le détail ouvert (`ouvert`)
-  // prend la place de la liste ; il se referme quand sa carte part.
+  // La carte choisie (la toile, `choisi`). Au téléphone, le détail ouvert (`ouvert`) prend la place de la liste ; il se
+  // referme quand sa carte part.
   const [choisi, setChoisi] = useState<number | null>(initial[0]?.id ?? null);
   const [ouvert, setOuvert] = useState(false);
   // Partie, la carte choisie laisse sa place à celle qui la suivait dans la liste d'avant et qui reste (sinon la dernière
@@ -92,7 +92,7 @@ export function EcranAValider({
   const [avant, setAvant] = useState(liste);
   if (avant !== liste) {
     setAvant(liste);
-    if (choisi !== null && !liste.some((c) => c.id === choisi)) {
+    if (liste.length && (choisi === null || !liste.some((c) => c.id === choisi))) {
       const reste = (x: Carte) => liste.some((c) => c.id === x.id);
       const i = avant.findIndex((c) => c.id === choisi);
       const suivante = avant.slice(i + 1).find(reste) ?? avant.slice(0, Math.max(i, 0)).reverse().find(reste) ?? liste[0];
@@ -168,7 +168,8 @@ export function EcranAValider({
     const id = courant?.id ?? null;
     if (montree.current === id) return;
     montree.current = id;
-    if (!parClic.current) departLe.current = Date.now();
+    // Un clic sur une ligne lève l'attente d'un départ précédent ; un changement sans clic la pose.
+    departLe.current = parClic.current ? 0 : Date.now();
     parClic.current = false;
   }, [courant?.id]);
   const stable = useCallback(() => Date.now() - departLe.current >= REMONTEE_MS, []);
@@ -645,7 +646,7 @@ function DetailAValider({
         type="button"
         aria-disabled={attend || undefined}
         onClick={() => !attend && fermer()}
-        className="-ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex"
+        className={`${OCCUPE} -ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex`}
       >
         <IconeClone nom="chevronGauche" className="size-[18px]" />
         {TC.aValider}
