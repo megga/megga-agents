@@ -162,13 +162,100 @@ const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
  * Un message contient-il un secret ? Lu tel quel, puis comme un lecteur le lit, sans ses marques d'emphase (EMPHASE), ses
  * puces gardées (PUCE) : la seconde lecture ne fait qu'ajouter des secrets trouvés, jamais en retirer. Puis chacune des autres
  * lectures du texte (lectures, relevé du 11.12.2026), lue de même : elles aussi ne font qu'ajouter. Un message en JSON est lu
- * aussi pour ce qu'il donne à lire, comme une réponse au relais (secretLu) : ses chaînes décodées, chacune sur sa ligne.
+ * aussi pour ce qu'il donne à lire, comme une réponse au relais (secretLu) : ses chaînes décodées, chacune sur sa ligne. Un
+ * message en cellules entre guillemets (tableauCsv) qui ne se lit pas lui-même en JSON est lu de même, comme une liste de
+ * listes.
  */
 export function contientSecret(brut: string): boolean {
   const deja = new DejaLus();
   if (chercher(brut, deja)) return true;
+  const relus = new Relus();
   const json = jsonDans(brut);
-  return json !== undefined && json !== RELUS_DEPASSE && secretLu(json.valeur, deja, new Relus(), 0, json.tranche);
+  if (json !== undefined && json !== RELUS_DEPASSE && secretLu(json.valeur, deja, relus, 0, json.tranche)) return true;
+  if (json !== undefined && json !== RELUS_DEPASSE && !json.tranche) return false;
+  const csv = tableauCsv(brut);
+  return csv !== undefined && secretLu(csv, deja, relus);
+}
+
+/** Les signes qui séparent deux cellules (tableauCsv). */
+const SEPARATEURS_CSV = new Set([",", ";", "\t"]);
+/**
+ * Un texte en cellules (RFC 4180, « "" » pour un guillemet), séparées par « , », « ; » ou une tabulation, lu ligne par
+ * ligne : chaque ligne en cellules, l'ensemble lu comme une liste de listes. Une ligne finit par « \n », « \r\n » ou « \r »
+ * seul ; une cellule entre guillemets peut en contenir. Les espaces et les tabulations sont sautés avant une cellule et après
+ * son guillemet fermant ; une tabulation sautée là, sans autre séparateur après elle, sépare deux cellules. Une ligne est
+ * gardée si elle a au moins une cellule entre guillemets et au moins deux cellules ; une cellule sans guillemets va jusqu'au
+ * séparateur, sans guillemet en elle, sans les espaces qui la finissent, et peut être vide (« "a", »). Une ligne hors de
+ * cette forme est ignorée jusqu'à sa fin, les autres restent ; une cellule entre guillemets jamais fermée l'est jusqu'à la fin
+ * du texte. Le BOM en tête est retiré. Sans ligne gardée, rien. Lu d'un seul passage, chaque signe une fois.
+ */
+function tableauCsv(t: string): string[][] | undefined {
+  if (!t.includes('"')) return undefined;
+  const lignes: string[][] = [];
+  const n = t.length;
+  let j = t.charCodeAt(0) === 0xfeff ? 1 : 0;
+  /** Les espaces et les tabulations sautés ; une tabulation sautée ? */
+  const blancs = () => {
+    let tab = false;
+    while (t[j] === " " || t[j] === "\t") tab = t[j++] === "\t" || tab;
+    return tab;
+  };
+  const finDeLigne = (c: string | undefined) => c === undefined || c === "\n" || c === "\r";
+  while (j < n) {
+    const ligne: string[] = [];
+    let citee = false;
+    let horsForme = false;
+    blancs();
+    for (;;) {
+      let cellule = "";
+      let tab = false;
+      if (t[j] === '"') {
+        citee = true;
+        let a = ++j;
+        for (;;) {
+          const c = t[j];
+          if (c === undefined) {
+            horsForme = true;
+            break;
+          }
+          if (c === '"') {
+            cellule += t.slice(a, j);
+            if (t[j + 1] !== '"') break;
+            cellule += '"';
+            a = j += 2;
+            continue;
+          }
+          j++;
+        }
+        if (horsForme) break;
+        j++;
+        tab = blancs();
+      } else {
+        const a = j;
+        while (!finDeLigne(t[j]) && !SEPARATEURS_CSV.has(t[j]) && t[j] !== '"') j++;
+        if (t[j] === '"') {
+          horsForme = true;
+          break;
+        }
+        cellule = t.slice(a, j).trimEnd();
+      }
+      ligne.push(cellule);
+      if (finDeLigne(t[j])) break;
+      if (SEPARATEURS_CSV.has(t[j])) {
+        j++;
+        blancs();
+      } else if (!tab) {
+        horsForme = true;
+        break;
+      }
+    }
+    // Le reste d'une ligne hors forme, sauté.
+    if (horsForme) while (!finDeLigne(t[j])) j++;
+    else if (citee && ligne.length >= 2) lignes.push(ligne);
+    if (t[j] === "\r") j++;
+    if (t[j] === "\n") j++;
+  }
+  return lignes.length ? lignes : undefined;
 }
 
 /** Le début d'un texte en JSON : une liste, un objet, une chaîne. */
@@ -484,6 +571,43 @@ const CLE_CITEE = new RegExp(
 /** Ce qui annonce une clé citée : un guillemet, et l'un des signes que porte chaque mot de FORTS. */
 const GARDES_CLES_CITEES = [/["'“”„«»‘’]/, /pass|pwd|mdp|contrase|pin|otp|code/i] as const;
 
+/** L'un des signes que porte chaque nom de LIBELLES_CLES et chaque mot de FORTS : cherché avant toute autre lecture d'un nom. */
+const GARDE_LIBELLE = GARDES_CLES_CITEES[1];
+/** Un nom plus long n'est pas un libellé : la clé de CLE_VALEUR a 80 signes au plus, celle de CLE_CITEE à peine plus. */
+const NOM_MAX = 200;
+/**
+ * Un nom qui finit par un mot de FORTS, comme la clé de CLE_CITEE : au plus 80 signes avant lui, autres que « / » et « \ » ;
+ * le mot commence un mot ; après lui, des espaces et les signes « * ? : = . ) ». Le nom est déjà ramené (libelleLu).
+ */
+const FIN_FORTE = new RegExp(String.raw`^[^/\\]{0,80}?(?<![\p{L}\p{N}])(${FORTS})(?:[*?:=.)]| ){0,20}$`, "iu");
+
+/** Un nom de clé comme celui de CLE_VALEUR : lettres, chiffres, « _ », « . » et « - » ; jamais un chemin (« /reset-password »). */
+const NOM_DE_CLE = /^[\p{L}\p{N}_.-]{1,80}$/u;
+/**
+ * Le libellé lu d'un nom de champ d'une réponse (une clé, un « label », une colonne ; lectureReponse, commun/coupes.ts) :
+ * celui de son nom de clé (LIBELLES_CLES, pour un nom écrit comme NOM_DE_CLE), ou le mot de FORTS par lequel il finit, en
+ * minuscules (« Mot de passe », « 🔑 Mot de passe », « Gmail (password) », « Code PIN »). Le nom est ramené avant : formes
+ * simples (NFKC), sans signes invisibles, apostrophes droites, blancs repliés. Sinon rien : « Password policy »,
+ * « password_hash ».
+ */
+function libelleLu(nom: string): string | undefined {
+  if (nom.length > NOM_MAX) return undefined;
+  if (!GARDE_LIBELLE.test(nom) && (!/[^\x00-\x7F]/.test(nom) || !GARDE_LIBELLE.test(sansInvisibles(nom)))) return undefined;
+  const l = NOM_DE_CLE.test(nom) ? libelleDe(nom) : undefined;
+  if (l) return l;
+  return FIN_FORTE.exec(ramene(nom))?.[1].toLowerCase();
+}
+
+/** Un nom ramené (libelleLu) : formes simples (NFKC), sans signes invisibles, apostrophes droites, blancs repliés. */
+const ramene = (nom: string) => sansInvisibles(nom).replace(/[’‘`]/g, "'").replace(/\s+/g, " ").trim();
+/** Un mot de FORTS seul : ni lettre ni chiffre avant ou après lui (« 🔑 Mot de passe : », « Password* », « Code PIN »). */
+const FORT_SEUL = new RegExp(String.raw`^[^\p{L}\p{N}]*(?:${FORTS})[^\p{L}\p{N}]*$`, "iu");
+/**
+ * Le nom d'un libellé (libelleLu) est-il le mot de secret seul (FORT_SEUL), ou un nom de clé (NOM_DE_CLE, LIBELLES_CLES :
+ * « db_password ») ? Sinon c'est une phrase : « Reset password », « Gmail (password) ».
+ */
+const libelleSeul = (nom: string) => (NOM_DE_CLE.test(nom) && libelleDe(nom) !== undefined) || FORT_SEUL.test(ramene(nom));
+
 /**
  * 6 bis. Une clé citée qui finit par un mot de secret fort (CLE_CITEE), lue comme son libellé suivi de sa valeur, les
  * guillemets typographiques lus comme les droits : « "Mot de passe" : "…" » se lit « mot de passe : … » puis « "…" ». Le
@@ -595,8 +719,11 @@ const LIBELLE_FORT =
  * Une réponse JSON lue par le relais (relais/src/borne.ts ; relevé du 11.12.2026, choix de Julien) contient-elle un secret ?
  * Chaque texte qu'elle donne à lire (lectureReponse, commun/coupes.ts : les textes riches joints, chaque ligne, chaque chaîne),
  * et chaque libellé fort joint à la chaîne qui le suit dans le même objet : lus comme une ligne d'un texte plus long
- * (contientSecretEnLigne), tels quels puis ramenés à leurs formes simples (NFKC). La réponse entière, en texte, est cherchée à
- * part, par la borne.
+ * (contientSecretEnLigne), tels quels puis ramenés à leurs formes simples (NFKC). Et chaque paire d'un libellé de secret
+ * (libelleLu) et de sa valeur (lectureReponse : une clé, un champ à « value », une colonne ou une ligne d'un tableau), lue
+ * comme une clé (lueCommeLibelle), seulement si la valeur en est une (valeurDeCle, repertoireCourant, ADRESSE_DE_PAGE) ;
+ * hors d'une clé, sous un libellé en phrase (libelleSeul), seulement une valeur avec un chiffre. La réponse entière, en texte,
+ * est cherchée à part, par la borne.
  */
 export function contientSecretLu(v: unknown): boolean {
   return secretLu(v, new DejaLus(), new Relus());
@@ -618,48 +745,79 @@ const PROFONDEUR_CHAINES = 4;
  */
 const RELUS_PAR_SIGNE = PROFONDEUR_CHAINES + 1;
 
-/** Les chaînes déjà lues en JSON pendant une même recherche, et les signes qu'il reste à lire ainsi (RELUS_PAR_SIGNE). */
+/**
+ * Les chaînes déjà lues en JSON, ou en tableau (tableauCsv), pendant une même recherche, et les signes qu'il reste à lire ainsi
+ * (RELUS_PAR_SIGNE). Une chaîne lue des deux façons n'est comptée qu'une fois.
+ */
 class Relus {
   private readonly lues = new Set<string>();
+  private readonly luesEnTableau = new Set<string>();
   private reste = 0;
   /** Les textes de la valeur reçue : `n` signes, qui ouvrent RELUS_PAR_SIGNE fois autant de lecture. */
   ouvrir(n: number): void {
     this.reste += RELUS_PAR_SIGNE * n;
   }
-  /** `t` est-il à lire en JSON (pas encore lu) ? `null` : le compte est dépassé. */
-  prendre(t: string): boolean | null {
-    if (this.lues.has(t)) return false;
-    if (t.length > this.reste) return null;
-    this.reste -= t.length;
-    this.lues.add(t);
+  /** `t` est-il à lire en JSON, ou en tableau avec `enTableau` (pas encore lu ainsi) ? `null` : le compte est dépassé. */
+  prendre(t: string, enTableau = false): boolean | null {
+    const lues = enTableau ? this.luesEnTableau : this.lues;
+    if (lues.has(t)) return false;
+    if (!enTableau || !this.lues.has(t)) {
+      if (t.length > this.reste) return null;
+      this.reste -= t.length;
+    }
+    lues.add(t);
     return true;
   }
 }
+
+/**
+ * Le tableau d'un texte qui ne se lit pas en JSON (tableauCsv), compté comme jsonDans (Relus) ; RELUS_DEPASSE : le compte est
+ * dépassé ; sinon rien.
+ */
+function tableauDans(t: string, relus: Relus): string[][] | typeof RELUS_DEPASSE | undefined {
+  const csv = tableauCsv(t);
+  if (csv === undefined) return undefined;
+  const aLire = relus.prendre(t, true);
+  return aLire === null ? RELUS_DEPASSE : aLire ? csv : undefined;
+}
+
+/**
+ * Une adresse de page, avec « http:// » ou « https:// » et sans identifiants avant son hôte (« user:pass@ »), ou sans eux,
+ * un domaine puis « / » (comme ADRESSE) : jamais jugée comme la valeur d'un libellé (une colonne « Pin » d'épingles).
+ */
+const ADRESSE_DE_PAGE = /^(?:https?:\/\/[^\s/?#@]+(?:[/?#]\S*)?|(?:[\w-]{1,63}\.){1,20}[a-z]{2,63}\/\S*)$/i;
 
 /** L'erreur de lectureReponse sur une valeur plus profonde que PROFONDEUR_REPONSE (commun/coupes.ts). */
 const TROP_PROFONDE = "incertain : réponse trop profonde";
 
 /**
- * contientSecretLu, dans une recherche qui en fait plusieurs (DejaLus, Relus). Chaque texte lu qui contient du JSON (jsonDans)
- * le fait lire aussi comme une valeur, un niveau plus bas : une réponse glissée en chaîne dans une autre, à plusieurs niveaux,
- * est lue comme la première (PROFONDEUR_CHAINES). Une valeur glissée (`glissee` : sous la valeur reçue, ou tirée d'un texte
- * par trancheJson) plus profonde que PROFONDEUR_REPONSE compte comme un secret.
+ * contientSecretLu, dans une recherche qui en fait plusieurs (DejaLus, Relus). Chaque texte lu qui contient du JSON (jsonDans),
+ * ou sinon des cellules (tableauDans), le fait lire aussi comme une valeur, un niveau plus bas : une réponse glissée en chaîne
+ * dans une autre, à plusieurs niveaux, est lue comme la première (PROFONDEUR_CHAINES). Une valeur glissée (`glissee` : sous la
+ * valeur reçue, ou tirée d'un texte par trancheJson) plus profonde que PROFONDEUR_REPONSE compte comme un secret.
  */
 function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee = niveau > 0): boolean {
   let lecture: ReturnType<typeof lectureReponse>;
   try {
-    lecture = lectureReponse(v);
+    lecture = lectureReponse(v, libelleLu);
   } catch (x) {
     if (glissee && x instanceof Error && x.message === TROP_PROFONDE) return true;
     throw x;
   }
-  const { textes, libelles } = lecture;
+  const { textes, libelles, paires = [] } = lecture;
   const lus = new Set(textes);
   for (const [libelle, valeur] of libelles) if (LIBELLE_FORT.test(libelle)) lus.add(`${libelle}\n${valeur}`);
   if (niveau === 0) {
+    // Le compte des relectures s'ouvre sur les textes et les libellés seuls ; les paires n'y ajoutent rien.
     let n = 0;
     for (const t of lus) n += t.length;
     relus.ouvrir(n);
+  }
+  for (const [l, nom, valeur, cle] of paires) {
+    const val = valeur.trim();
+    // Un libellé en phrase, hors d'une clé (une cellule, un nom de champ) : sa valeur est jugée comme une valeur nue.
+    const nue = cle || libelleSeul(nom) ? undefined : val;
+    if (valeurDeCle(val, nue, undefined) && !ADRESSE_DE_PAGE.test(val) && !repertoireCourant(nom, val)) lus.add(lueCommeLibelle(l, val));
   }
   for (const t of lus) {
     if (chercher(t + LIGNE_SUIVANTE, deja)) return true;
@@ -667,8 +825,10 @@ function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee =
     if (simple !== t && chercher(simple + LIGNE_SUIVANTE, deja)) return true;
     const json = jsonDans(t, relus);
     if (json === RELUS_DEPASSE) return true;
-    if (json === undefined) continue;
-    if (niveau >= PROFONDEUR_CHAINES || secretLu(json.valeur, deja, relus, niveau + 1)) return true;
+    const aRelire = json === undefined ? tableauDans(t, relus) : json.valeur;
+    if (aRelire === RELUS_DEPASSE) return true;
+    if (aRelire === undefined) continue;
+    if (niveau >= PROFONDEUR_CHAINES || secretLu(aRelire, deja, relus, niveau + 1)) return true;
   }
   return false;
 }
@@ -676,8 +836,9 @@ function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee =
 /**
  * Une réponse lue par le relais (relais/src/borne.ts) contient-elle un secret ? Son texte entier, tel quel, puis ramené à ses
  * formes simples (NFKC) s'il en change ; puis chacune des valeurs JSON qu'elle donne à lire (contientSecretLu), et le JSON
- * glissé dans son texte quand il ne se lit pas lui-même en JSON (jsonDans). Une seule recherche : un texte déjà lu par l'une
- * de ces lectures n'est pas relu par une autre (DejaLus).
+ * glissé dans son texte quand il ne se lit pas lui-même en JSON (jsonDans) ; puis, s'il ne se lit pas lui-même en JSON, son
+ * texte en cellules entre guillemets lu comme un tableau (tableauCsv). Une seule recherche : un texte déjà lu par l'une de ces lectures n'est pas relu par une autre
+ * (DejaLus).
  */
 export function secretDansReponse(texte: string, valeurs: readonly unknown[]): boolean {
   const deja = new DejaLus();
@@ -687,7 +848,10 @@ export function secretDansReponse(texte: string, valeurs: readonly unknown[]): b
   const relus = new Relus();
   if (valeurs.some((v) => v !== undefined && secretLu(v, deja, relus))) return true;
   const json = jsonDans(texte);
-  return json !== undefined && json !== RELUS_DEPASSE && json.tranche && secretLu(json.valeur, deja, relus, 0, true);
+  if (json !== undefined && json !== RELUS_DEPASSE && json.tranche && secretLu(json.valeur, deja, relus, 0, true)) return true;
+  if (json !== undefined && json !== RELUS_DEPASSE && !json.tranche) return false;
+  const csv = tableauCsv(texte);
+  return csv !== undefined && secretLu(csv, deja, relus);
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */
