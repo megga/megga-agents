@@ -2041,11 +2041,17 @@ describe("Pipedrive (P1)", () => {
   const faire = (action: string, args: Json = {}) => worker().executer({ application: "pipedrive", action, cle: PIPEDRIVE, arguments: args });
   const versPipedrive = async () => (await journal()).filter((x) => x.hote === "api.pipedrive.com");
   // Un seul titulaire pour les essais qui passent par le sas : le fichier fait naître 50 titulaires au plus
-  // (PLACES_GRATUITES, vitest.config.ts). Un essai peut lui faire perdre sa clé (un 401) : elle est rebranchée au besoin,
-  // et l'ordre des essais ne compte pas.
+  // (PLACES_GRATUITES, vitest.config.ts, comptées au mois). Sa naissance est reportée au début de l'horloge : il ne prend
+  // pas de place du mois. Un essai peut lui faire perdre sa clé (un 401) : elle est rebranchée au besoin, et l'ordre des
+  // essais ne compte pas.
   let commun: Promise<{ jeton: string; titulaire: string }> | null = null;
+  const horsDesPlaces = async (courriel: string) => {
+    const t = await inscrire(courriel);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = 0 WHERE id = ?").bind(t.titulaire).run();
+    return t;
+  };
   const brancher = async () => {
-    commun ??= inscrire("pipedrive-sas@exemple.fr");
+    commun ??= horsDesPlaces("pipedrive-sas@exemple.fr");
     const t = await commun;
     const serveur = await dans(t.titulaire, async (m) => m.sql<{ etat: string; c: string | null }>("SELECT etat, connexion_c AS c FROM serveurs WHERE id = 'k-pipedrive'")[0]);
     if (serveur?.etat !== "actif" || serveur.c === null) expect((await appel("/applications/cle", t.jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
