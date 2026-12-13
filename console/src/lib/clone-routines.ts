@@ -231,6 +231,9 @@ export function jourEnMots(t: number, zone: Zone, maintenant: number): string {
   return a.a === local(maintenant, zone).a ? TC.routine.date(jour, a.j, mois) : TC.routine.dateAnnee(jour, a.j, mois, a.a);
 }
 
+/** L'heure d'un instant dans le fuseau : « 6 h 40 », « 9 h » (la toile, Journal : l'heure d'une ligne de « Fait »). */
+export const heureLocaleEnMots = (t: number, zone: Zone) => heureEnMots(local(t, zone).heure);
+
 /** Un instant : « Demain, 8 h », « Lundi 8 déc., 8 h 30 ». */
 export const instantEnMots = (t: number, zone: Zone, maintenant: number) => TC.routine.instant(jourEnMots(t, zone, maintenant), heureEnMots(local(t, zone).heure));
 

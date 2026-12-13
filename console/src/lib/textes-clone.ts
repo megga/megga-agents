@@ -396,7 +396,8 @@ export const TC = {
   plusQue: (heures: number) => `Plus que ${heures} h`,
   // Le nom du champ du texte en édition (la toile, À valider : une étiquette pour les lecteurs d'écran seulement).
   leTexte: "Le texte",
-  journalVide: "Aucune action.",
+  // La toile, Journal : `.vide-j`, sous la tête du clone.
+  journalVide: "Rien pour l’instant",
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
     ecrire: (x: string) => `Écrire à ${x}`,

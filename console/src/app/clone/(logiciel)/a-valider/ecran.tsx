@@ -372,15 +372,18 @@ function suivreMinute(rappel: () => void) {
   return () => clearInterval(t);
 }
 
-/** Le logo de l'outil d'une carte (la toile, .logo-outil) : 40 px, blanc, l'image à 24 px ; sans logo, l'initiale du service. */
-function LogoOutil({ service }: { service: { nom: string; logo: string | null } | null }) {
+/**
+ * Le logo de l'outil d'une carte (la toile, .logo-outil) : 40 px, blanc, l'image à 24 px ; sans logo, l'initiale du service.
+ * `petit` : la ligne du Journal (.fait-ligne .logo-outil), 36 px au rayon de 9, l'image à 22 px.
+ */
+export function LogoOutil({ service, petit = false }: { service: { nom: string; logo: string | null } | null; petit?: boolean }) {
   const [casse, setCasse] = useState(false);
   const logo = !!service?.logo && !casse;
   return (
-    <span aria-hidden="true" className="grid size-10 flex-none place-items-center rounded-[10px] bg-white">
+    <span aria-hidden="true" className={`grid flex-none place-items-center bg-white ${petit ? "size-9 rounded-[9px]" : "size-10 rounded-[10px]"}`}>
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
-        <img src={service.logo!} alt="" referrerPolicy="no-referrer" className="size-6 object-contain" onError={() => setCasse(true)} />
+        <img src={service.logo!} alt="" referrerPolicy="no-referrer" className={`object-contain ${petit ? "size-[22px]" : "size-6"}`} onError={() => setCasse(true)} />
       ) : (
         service && <span className="text-[17px] font-[600] text-[#202124]">{service.nom.slice(0, 1).toUpperCase()}</span>
       )}
