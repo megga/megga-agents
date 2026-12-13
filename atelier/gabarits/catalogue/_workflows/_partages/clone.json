@@ -442,7 +442,8 @@
       "description": "Relancer pour des pièces manquantes : chercher les e-mails reçus de la personne, puis lui proposer une relance qui nomme les pièces de la liste donnée qu'aucun objet de ses e-mails ne montre envoyées ; rien n'est proposé s'il ne manque rien.",
       "metadata": {
         "version": 1,
-        "source": "MEGGA"
+        "source": "MEGGA",
+        "parLeTitulaire": true
       },
       "inputSchema": {
         "type": "object",

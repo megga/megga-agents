@@ -381,7 +381,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 |---|---|---|---|---|
 | W14 | rappel-rendez-vous | agenda de demain, un rappel proposé par rendez-vous, sans le motif | outils du clone, boucle | T |
 | W14 | suivi-apres-rendez-vous | agenda d'hier, mail de suivi proposé, tâche | `crm__creer_tache` | T |
-| W14 | pieces-manquantes | liste attendue donnée, recherche des mails, relance proposée | outils du clone | A |
+| W14 | pieces-manquantes | liste attendue donnée, recherche des mails, relance proposée | outils du clone | T (décision de Julien du 13.12.2026 : lancée sans lui, la liste pouvait venir d'un mail lu) |
 | W14 | echeances-table | lire la table, tirer les échéances proches, mail | `tableurs_bases__lire_table` | T |
 | W14 | ordre-du-jour | tâches, puis l'agenda du jour donné, ordre du jour ; sans la page de notes (une seule lecture tierce, annexe D) | `gestion_projet__tickets` | T |
 | W14 | retours-vers-backlog | tickets de la semaine, thèmes, une tâche proposée par thème ; sans l'enquête (annexe D) | `support_client__demandes_semaine`, `gestion_projet__creer_tache` | T |
@@ -422,7 +422,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | W19 | creer-page | rédaction, page proposée en brouillon | *site_web__creer_page* | A |
 | W19 | avis-a-traiter | avis lus, brouillons de réponses par mail | *avis_clients__avis_recents* | T |
 
-15 de ces 42 sont offerts aux agents ; 18 des 44 existants le sont.
+14 de ces 42 sont offerts aux agents ; 18 des 44 existants le sont.
 
 ## Annexe D. Les limites relevées, à traiter au fil des vagues
 

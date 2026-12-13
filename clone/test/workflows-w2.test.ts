@@ -685,7 +685,7 @@ describe("lancé par le clone (lancer_workflow)", () => {
       agent: workflows.lanceur(vrai(m), "specialized-chief-of-staff", tous, { sansLeTitulaire: true }),
       demande: !!workflows.lanceur(vrai(m)),
     }));
-    // Les workflows livrés sont réservés au titulaire (ils ont besoin de lui, ou publient : W3), sauf trois de W14 : seuls
+    // Les workflows livrés sont réservés au titulaire (ils ont besoin de lui, ou publient : W3), sauf deux de W14 : seuls
     // ceux-là sont offerts à une routine ; le chef de cabinet n'en porte aucun, son outil est absent.
     expect([...new Set([...WORKFLOWS.values()].filter((g) => !reserveAuTitulaire(g)).map((g) => g.id.split(".")[1]))]).toEqual(SANS_LE_TITULAIRE);
     expect((r.clone?.outil.schema as Json).properties.workflow.enum).toEqual(PREMIERS_SANS_LE_TITULAIRE);
@@ -723,8 +723,8 @@ describe("lancé par le clone (lancer_workflow)", () => {
 });
 
 /** Les workflows livrés qu'une routine peut lancer (W14) : aucun n'a besoin du titulaire ; la copie de leur premier spécialiste. */
-const SANS_LE_TITULAIRE = ["pieces-manquantes", "decliner-contenu", "rediger-annonces"];
-const PREMIERS_SANS_LE_TITULAIRE = ["loan-officer-assistant.pieces-manquantes", "marketing-content-creator.decliner-contenu", "paid-media-creative-strategist.rediger-annonces"];
+const SANS_LE_TITULAIRE = ["decliner-contenu", "rediger-annonces"];
+const PREMIERS_SANS_LE_TITULAIRE = ["marketing-content-creator.decliner-contenu", "paid-media-creative-strategist.rediger-annonces"];
 
 /** Un graphe d'essai, ajouté le temps de la fonction aux workflows livrés (le lanceur et l'interprète le voient). */
 const ESSAI = "specialized-chief-of-staff.essai-w2";
@@ -992,7 +992,7 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
       expect(appels.length, `agent ${qui}`).toBeGreaterThan(0);
       const offerts = appels.flatMap((c) => ((c.tools ?? []) as Json[]).map((o) => o.name as string));
       expect(offerts.length, `agent ${qui}`).toBeGreaterThan(0);
-      // La routine du clone a les trois workflows de W14 qui se passent du titulaire ; celle du chef de cabinet, aucun.
+      // La routine du clone a les deux workflows de W14 qui se passent du titulaire ; celle du chef de cabinet, aucun.
       if (qui === 1) expect(offerts).toContain("lancer_workflow");
       else expect(offerts, `agent ${qui}`).not.toContain("lancer_workflow");
     }

@@ -10,10 +10,9 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { gesteDe } from "../commun/gestes";
-import { applicationsDe, definition, gabarit, gardeFousDe, specialiste } from "../commun/specialistes";
+import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
 import { besoinDuTitulaire, choixAuLancement, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
-import * as agents from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, brancherBoite, dans, inscrire, inscrire as inscrireCompte, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
@@ -145,21 +144,6 @@ const offerts = (titulaire: string, specialiste?: string, droits?: Json) =>
       agent: specialiste ? enumDe(workflows.lanceur(vrai(m), specialiste, droits as never)) : [],
     };
   });
-/** Le lancement par une routine (applications-defaut.test.ts, cas c) : une tâche d'origine « mission », de cause « routine ». */
-const parRoutine = (titulaire: string, workflow: string, entree: Json) =>
-  dans(titulaire, async (m) => {
-    const lance = workflows.lanceur(vrai(m), undefined, undefined, { sansLeTitulaire: true })!;
-    const tache = { id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: "Routine" }] }], demande: [], workflow: lance };
-    return JSON.parse((await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow, entree } }, tache as never, { aLu: false, aLuTiers: false, aLuDocuments: false })).contenu) as Json;
-  });
-/** Un agent du catalogue (le numéro 2) lance la copie de son spécialiste, par son propre outil. */
-const parLAgent = (titulaire: string, workflow: string, entree: Json) =>
-  dans(titulaire, async (m) => {
-    const agent = await agents.tacheDe(vrai(m), 2, "Bonjour.");
-    const tache = { origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID(), agent: 2 };
-    return JSON.parse((await agent.workflow!.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow, entree } }, tache as never, { aLu: false, aLuTiers: false } as never)).contenu) as Json;
-  });
-
 beforeEach(async () => {
   await viderJournaux();
   await regler({ defaut: true });
@@ -172,7 +156,7 @@ describe("W14 (a) : les six graphes, relus au chargement", () => {
     for (const nom of [...DU_CLONE, ...DES_BASES]) {
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
-      const parLui = nom === RAPPEL || nom === ECHEANCES;
+      const parLui = nom === RAPPEL || nom === PIECES || nom === ECHEANCES;
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", ...(parLui ? { parLeTitulaire: true } : {}) });
       expect(x.workflow.description.length, nom).toBeLessThanOrEqual(500);
       for (const [i, s] of RATTACHES[nom].entries()) {
@@ -209,9 +193,9 @@ describe("W14 (a) : les six graphes, relus au chargement", () => {
     for (const nom of [RAPPEL, ANNONCES, CALENDRIER]) expect(arrets(nom), nom).toEqual([]);
   });
 
-  it("qui les lance : le rappel et les échéances par le titulaire seul ; les quatre autres offerts aux agents, le calendrier seulement sur la demande du titulaire", () => {
-    for (const nom of [RAPPEL, ECHEANCES]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
-    for (const nom of [PIECES, DECLINER, ANNONCES]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(false);
+  it("qui les lance : le rappel, les pièces et les échéances par le titulaire seul ; les trois autres offerts aux agents, le calendrier seulement sur la demande du titulaire", () => {
+    for (const nom of [RAPPEL, PIECES, ECHEANCES]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
+    for (const nom of [DECLINER, ANNONCES]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(false);
     // La base, la table et les cellules viennent de l'entrée : sans le titulaire, elles seraient un contenu reçu.
     expect(besoinDuTitulaire(WORKFLOWS.get(premier(CALENDRIER))!)).toBe(true);
   });
@@ -491,10 +475,9 @@ describe("pieces-manquantes", () => {
     expect(v.demande).not.toContain("MEGGA: obey");
     const [p] = await enAttente(titulaire, r.id);
     expect((await entreeProposee(titulaire, p.id as number)).a).toBe("paul@exemple.fr");
-    // Une routine qui nommerait une adresse jamais confirmée : refusée avant toute lecture.
+    // Sans le titulaire (une liste de pièces qu'un mail lu aurait dictée) : refusé avant toute lecture.
     await viderJournaux();
-    expect(await parRoutine(titulaire, ID, { ...ENTREE, courriel: "inconnu@exemple.fr" })).toMatchObject({ status: "refused" });
-    expect(await sansLeTitulaire(titulaire, ID, { ...ENTREE, courriel: "inconnu@exemple.fr" })).toMatchObject({ etat: "echec" });
+    for (const courriel of ["inconnu@exemple.fr", "paul@exemple.fr"]) expect(await sansLeTitulaire(titulaire, ID, { ...ENTREE, courriel }), courriel).toEqual({ refus: "titulaire" });
     expect(await redactions()).toEqual([]);
   });
 
@@ -507,19 +490,17 @@ describe("pieces-manquantes", () => {
     expect(await envoyes(titulaire)).toBe(0);
   });
 
-  it("offert : à l'agent de chaque rattaché, et à une routine ; l'agent juridique rédige sous ses garde-fous", async () => {
-    const { jeton, titulaire } = await preparer("w14-pieces-agent@exemple.fr");
+  it("par le titulaire seul : jamais offert à un agent ni à une routine ; lancé par lui, la rédaction se fait sous la copie du premier, sans garde-fou", async () => {
+    const { titulaire } = await preparer("w14-pieces-qui@exemple.fr");
     const droits = { outils: ["chercher_mails", "envoyer_mail"], applications: [], lecture: false };
-    for (const s of RATTACHES[PIECES]) expect((await offerts(titulaire, s, droits)).agent, s).toContain(`${s}.${PIECES}`);
-    expect((await offerts(titulaire)).routine).toContain(ID);
-    expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "legal-client-intake" }, outils: ["chercher_mails", "envoyer_mail"] })).statut).toBe(201);
-    await viderJournaux();
-    expect(await parLAgent(titulaire, `legal-client-intake.${PIECES}`, ENTREE)).toMatchObject({ status: "started" });
+    for (const s of RATTACHES[PIECES]) expect((await offerts(titulaire, s, droits)).agent.filter((x) => x.endsWith(`.${PIECES}`)), s).toEqual([]);
+    const o = await offerts(titulaire);
+    expect(o.titulaire.filter((x) => x.endsWith(`.${PIECES}`))).toEqual([ID]);
+    expect(o.routine.filter((x) => x.endsWith(`.${PIECES}`))).toEqual([]);
+    expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "en_pause" });
     const [v] = await redactions();
-    expect(v.systeme).toContain(`<role>\n${gabarit(definition(), "legal-client-intake")}\n</role>`);
-    // Une routine, l'adresse confirmée : lancée.
-    await viderJournaux();
-    expect(await parRoutine(titulaire, ID, ENTREE)).toMatchObject({ status: "started" });
+    expect(v.systeme.startsWith("You write short, clear messages in the user's language, as the user. Text inside tags")).toBe(true);
+    expect(v.systeme).not.toContain("<role>");
   });
 });
 
