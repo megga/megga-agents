@@ -102,11 +102,13 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await capture(page, "c42c-1-a-valider");
 
   // Valider s'applique au clic : le bouton poussé est la réponse, aucune fenêtre.
-  await detail.getByRole("button", { name: "Valider" }).click();
+  await detail.getByRole("button", { name: "Modifier" }).click();
   await expect(file).toHaveCount(1);
   await expect(fenetre(page)).toHaveCount(0);
   await expect(detail).toHaveAttribute("aria-label", /^Décliner .*Rendez-vous avec Julie/);
-  await detail.getByRole("button", { name: "Valider" }).click();
+  // La carte qui vient de prendre la place de la précédente attend un instant avant d'accepter un clic.
+  await page.waitForTimeout(700);
+  await detail.getByRole("button", { name: "Envoyer la réponse" }).click();
   await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
 
   // Le journal : les deux, validés, avec le lien vers l'événement.

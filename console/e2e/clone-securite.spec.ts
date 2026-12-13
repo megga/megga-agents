@@ -161,8 +161,8 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
     premiere = false;
     await route.fulfill({ status: 403, json: { erreur: "Confirmez votre identité pour valider cet engagement.", preuve: true } });
   });
-  // Valider part au clic : la porte refuse, et la preuve d'identité s'ouvre.
-  await carte.getByRole("button", { name: "Valider" }).click();
+  // Envoyer part au clic : la porte refuse, et la preuve d'identité s'ouvre.
+  await carte.getByRole("button", { name: "Envoyer" }).click();
   const ouverte = fenetre(page);
   await expect(ouverte).toContainText("Confirmez votre identité");
   // Le choix de la toile : la clé et l'application en lignes (jamais un code de secours au plancher) ; l'action en sous-titre.

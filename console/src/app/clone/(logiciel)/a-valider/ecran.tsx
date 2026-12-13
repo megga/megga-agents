@@ -23,6 +23,7 @@ import {
   plage,
   serviceDe,
   valeurArgument,
+  verbe,
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
@@ -33,8 +34,8 @@ import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
 // La file « À valider » (lot C4.1, docs/clone-agent/05), selon la planche de la toile : la liste à gauche (le logo de
 // l'outil, l'action, le service, « Plus que 3 h » dans ses 12 dernières heures), le détail de la carte choisie à droite
 // (l'origine, les champs, le texte de ce qui partira) ; au téléphone, le détail prend la place de la liste, avec un retour.
-// Valider fait partir l'action ; le texte d'un mail se lit, puis « Modifier » ouvre l'édition ; Refuser l'écarte. Un genre
-// d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée ou en route. Valider et Refuser
+// Le geste (Envoyer, Inviter...) fait partir l'action ; le texte d'un mail se lit, puis « Modifier » ouvre l'édition ; Écarter l'écarte. Un genre
+// d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée ou en route. Le geste et Écarter
 // s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse). Un
 // engagement hors du plancher se confirme (la règle garde la confirmation pour ce qui paie ou supprime), comme l'annulation
 // d'un envoi. Au plancher (payer, signer, supprimer... : la carte le dit, plancher), le bouton porte le cadenas de la toile
@@ -84,15 +85,33 @@ export function EcranAValider({
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
   // La carte choisie (la toile, `choisi`) ; partie, la première prend sa place. Au téléphone, le détail ouvert (`ouvert`)
   // prend la place de la liste ; il se referme quand sa carte part.
-  const [choisi, setChoisi] = useState<number | null>(initial[0]?.id ?? null);
+  // `rang` : la place de la carte choisie ; partie, celle qui prend sa place dans la liste (la suivante) est choisie.
+  const [choisi, setChoisi] = useState<{ id: number; rang: number } | null>(initial[0] ? { id: initial[0].id, rang: 0 } : null);
   const [ouvert, setOuvert] = useState(false);
-  const courant = liste.find((c) => c.id === choisi) ?? liste[0] ?? null;
-  const detailOuvert = ouvert && courant !== null && courant.id === choisi;
+  const courant = liste.find((c) => c.id === choisi?.id) ?? liste[Math.min(choisi?.rang ?? 0, liste.length - 1)] ?? null;
+  const detailOuvert = ouvert && courant !== null && courant.id === choisi?.id;
+  // Les cartes dont le détail a été montré : le lot ne part qu'avec des cartes toutes vues (la route le promet).
+  const [montrees, setMontrees] = useState<Set<number>>(new Set());
+  const voir = useCallback((id: number) => setMontrees((s) => basculer(s, id, true)), []);
+  // Les textes corrigés, gardés par carte jusqu'à « Annuler » ou au départ de la carte, même quand une autre est choisie :
+  // une correction en cours retient le lot (elle ne serait pas envoyée).
+  const [editions, setEditions] = useState<Map<number, string>>(new Map());
+  const editer = useCallback((id: number, t: string | null) => {
+    setEditions((m) => {
+      if (t === null ? !m.has(id) : m.get(id) === t) return m;
+      const n = new Map(m);
+      if (t === null) n.delete(id);
+      else n.set(id, t);
+      return n;
+    });
+  }, []);
+  const corrigees = new Set(
+    liste.filter((c) => estMail(c.apercu) && editions.has(c.id) && editions.get(c.id) !== c.apercu.corps).map((c) => c.id),
+  );
   const maintenant = useMinute();
   // Le lot en route : ses boutons attendent la réponse de la porte.
   const [lotEnRoute, setLotEnRoute] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [corrigees, setCorrigees] = useState<Set<number>>(new Set());
   // Un mail validé, dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler d'ici.
   const [envoi, setEnvoi] = useState<{ id: number; part: number } | null>(null);
   // L'envoi visé, gardé à l'ouverture de la confirmation : la fenêtre peut se refermer pendant qu'elle est ouverte.
@@ -113,7 +132,6 @@ export function EcranAValider({
   const [mailsEnRoute, setMailsEnRoute] = useState<Set<number>>(new Set());
   const relire = useRelecture<Carte[]>("/api/clone/a-valider", setListe);
   const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
-  const corriger = useCallback((id: number, oui: boolean) => setCorrigees((s) => basculer(s, id, oui)), []);
   const occuper = useCallback((id: number, oui: boolean, mail: boolean) => {
     setEnRoute((s) => basculer(s, id, oui));
     setMailsEnRoute((s) => basculer(s, id, oui && mail));
@@ -126,7 +144,7 @@ export function EcranAValider({
     requestAnimationFrame(() => {
       const actif = document.activeElement;
       if (actif && actif !== document.body) return;
-      racine.current?.querySelector<HTMLElement>("[data-ligne][aria-pressed=true]")?.focus({ preventScroll: true });
+      racine.current?.querySelector<HTMLElement>("[data-ligne][aria-pressed=true]")?.focus();
     });
   }, []);
   // L'heure du dernier départ d'une carte : celle qui prend sa place sous le pointeur attend un instant avant d'accepter un clic.
@@ -165,7 +183,7 @@ export function EcranAValider({
   // La note, une zone d'état toujours là (annoncée quand elle change) ; l'annulation d'un envoi, à côté.
   const zoneNote = (
     <div className={note || envoi !== null ? "flex flex-wrap items-center gap-3 px-3 pb-2 @max-[700px]:px-1" : "sr-only"}>
-      <p role="status" className={note ? "m-0 text-[14px] text-c-texte-2" : "sr-only"}>
+      <p aria-hidden="true" className={note ? "m-0 text-[14px] text-c-texte-2" : "sr-only"}>
         {note}
       </p>
       {envoi !== null && (
@@ -207,9 +225,15 @@ export function EcranAValider({
       }}
     />
   );
-  // Rien à valider (la toile, .vide) : la tête du clone et le titre, au milieu ; les brouillons à la suite, s'il y en a à
-  // préparer.
-  if (!liste.length && !brouillons?.length)
+  // La zone d'état, toujours rendue hors de la colonne qui se cache au téléphone : la note y est annoncée quand elle change.
+  const annonce = (
+    <p role="status" className="sr-only">
+      {note}
+    </p>
+  );
+  // Rien à valider (la toile, .vide) : la tête du clone et le titre, au milieu ; les brouillons à la suite, en pleine
+  // largeur, s'il y en a.
+  if (!liste.length)
     return (
       <div ref={racine} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-8 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4">
         <div className="flex flex-1 flex-col items-center justify-center gap-3">
@@ -220,9 +244,13 @@ export function EcranAValider({
           {zoneNote}
           {suite}
         </div>
+        {annonce}
         {fenetreAnnuler}
       </div>
     );
+  // Un geste en route sur la carte montrée : on ne change pas de carte avant sa réponse (un refus ou la fenêtre de la preuve
+  // se dit sur elle).
+  const figee = courant !== null && enRoute.has(courant.id);
   return (
     <div
       ref={racine}
@@ -236,7 +264,7 @@ export function EcranAValider({
             <button
               type="button"
               className={`${PLEIN} ${cloneAttend ? ETEINT : OCCUPE}`}
-              disabled={l.some((c) => corrigees.has(c.id))}
+              disabled={l.some((c) => corrigees.has(c.id) || !montrees.has(c.id))}
               aria-disabled={cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
               aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
               onClick={() => void validerLot(g, l)}
@@ -246,7 +274,7 @@ export function EcranAValider({
           </div>
         ))}
         {zoneNote}
-        {liste.map((c) => {
+        {liste.map((c, i) => {
           const service = serviceDe(c, comptes);
           const heures = maintenant === null ? null : heuresRestantes(c.expire, maintenant);
           const on = c.id === courant?.id;
@@ -257,16 +285,23 @@ export function EcranAValider({
               data-ligne
               data-testid={`ligne-${c.id}`}
               aria-pressed={on}
-              onClick={() => {
-                setChoisi(c.id);
+              aria-disabled={figee || undefined}
+              onClick={(e) => {
+                if (figee) return;
+                const ligne = e.currentTarget;
+                setChoisi({ id: c.id, rang: i });
                 setOuvert(true);
+                // Au téléphone, la liste se cache : le focus passe au détail ouvert.
+                requestAnimationFrame(() => {
+                  if (!ligne.getClientRects().length) racine.current?.querySelector<HTMLElement>("[data-carte]")?.focus();
+                });
               }}
-              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 @max-[700px]:px-2 ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-carte"}`}
+              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 select-none focus-visible:-outline-offset-2 @max-[700px]:px-2 ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-carte"}`}
             >
               <LogoOutil service={service} />
               <span className="min-w-0">
                 <b className="block truncate text-[15px] leading-[22px] font-medium text-c-texte">{phrase(c.apercu)}</b>
-                {service?.nom}
+                {service && <span className="block truncate">{service.nom}</span>}
                 {heures !== null && <span className="mt-0.5 block text-[12.5px] leading-[17px] font-medium text-c-ambre">{TC.plusQue(heures)}</span>}
               </span>
             </button>
@@ -280,7 +315,10 @@ export function EcranAValider({
           carte={courant}
           service={serviceDe(courant, comptes)}
           ouvert={detailOuvert}
-          fermer={() => setOuvert(false)}
+          fermer={() => {
+            setOuvert(false);
+            requestAnimationFrame(() => racine.current?.querySelector<HTMLElement>("[data-ligne][aria-pressed=true]")?.focus());
+          }}
           partie={partie}
           stable={stable}
           bloquee={lotEnRoute !== null && !!courant.lot && groupe(courant) === lotEnRoute}
@@ -293,9 +331,12 @@ export function EcranAValider({
             // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
             if (e) setEnvoi(e);
           }}
-          corriger={corriger}
+          edite={editions.get(courant.id)}
+          editer={editer}
+          voir={voir}
         />
       )}
+      {annonce}
       {fenetreAnnuler}
     </div>
   );
@@ -317,12 +358,12 @@ function LogoOutil({ service }: { service: { nom: string; logo: string | null } 
   const [casse, setCasse] = useState(false);
   const logo = !!service?.logo && !casse;
   return (
-    <span aria-hidden="true" className={`grid size-10 flex-none place-items-center rounded-[10px] ${logo ? "bg-white" : "bg-c-champ"}`}>
+    <span aria-hidden="true" className="grid size-10 flex-none place-items-center rounded-[10px] bg-white">
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
         <img src={service.logo!} alt="" referrerPolicy="no-referrer" className="size-6 object-contain" onError={() => setCasse(true)} />
       ) : (
-        service && <span className="text-[17px] font-[600] text-c-texte">{service.nom.slice(0, 1).toUpperCase()}</span>
+        service && <span className="text-[17px] font-[600] text-[#202124]">{service.nom.slice(0, 1).toUpperCase()}</span>
       )}
     </span>
   );
@@ -429,7 +470,9 @@ function DetailAValider({
   facteurs,
   relire,
   signaler,
-  corriger,
+  edite,
+  editer,
+  voir,
 }: {
   carte: Carte;
   service: { nom: string; logo: string | null } | null;
@@ -438,23 +481,27 @@ function DetailAValider({
   fermer: () => void;
   /** Ce qu'en fait la file quand la carte part avec le focus. */
   partie: () => void;
-  /** Faux juste après le départ d'une carte : celle-ci vient peut-être de prendre sa place sous le pointeur (au plancher, elle attend). */
+  /** Faux juste après le départ d'une carte : celle-ci vient peut-être de prendre sa place sous le pointeur, elle attend. */
   stable: () => boolean;
   /** Son lot est en route : la carte attend, sans geste ni correction. */
   bloquee: boolean;
-  /** Le clone attend : « Valider » est éteint, « Refuser » reste. */
+  /** Le clone attend : « Valider » est éteint, « Écarter » reste. */
   eteinte: boolean;
   occuper: (id: number, oui: boolean, mail: boolean) => void;
   facteurs: Facteurs;
   relire: () => Promise<unknown>;
   signaler: (t: string | null, envoi?: { id: number; part: number }) => void;
-  corriger: (id: number, oui: boolean) => void;
+  /** Le texte en édition, gardé par la file (undefined : la lecture) ; editer(id, null) rend la lecture. */
+  edite: string | undefined;
+  editer: (id: number, t: string | null) => void;
+  /** Le détail est montré : la carte compte pour vue (le lot l'attend). */
+  voir: (id: number) => void;
 }) {
   const router = useRouter();
   const corps = estMail(c.apercu) ? c.apercu.corps : null;
   // La lecture, puis « Modifier » qui ouvre l'édition (la toile) ; « Annuler » rend le texte du clone.
-  const [edition, setEdition] = useState(false);
-  const [texte, setTexte] = useState(corps ?? "");
+  const edition = corps !== null && edite !== undefined;
+  const texte = edition ? edite : (corps ?? "");
   // Le geste en route : les boutons attendent la réponse de la porte.
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
@@ -465,21 +512,24 @@ function DetailAValider({
   // Un engagement hors du plancher : sa confirmation.
   const [confirmer, setConfirmer] = useState(false);
   const modifie = edition && corps !== null && texte !== corps;
-  // Partie avec le focus en elle (avant que le DOM ne l'ôte), ou quittée pour une autre carte : la file le passe à la ligne
-  // choisie, et la correction en cours ne retient plus le lot.
+  // Partie avec le focus en elle (avant que le DOM ne l'ôte) : la file le passe à la ligne choisie.
   const racine = useRef<HTMLElement>(null);
-  const suite = useRef({ partie, corriger, id: c.id });
+  const suite = useRef(partie);
   useEffect(() => {
-    suite.current = { partie, corriger, id: c.id };
+    suite.current = partie;
   });
   useLayoutEffect(() => {
     const el = racine.current;
     const p = suite;
     return () => {
-      if (el?.contains(document.activeElement)) p.current.partie();
-      p.current.corriger(p.current.id, false);
+      if (el?.contains(document.activeElement)) p.current();
     };
   }, []);
+  // Montrée (à l'ordinateur toujours, au téléphone une fois ouverte) : la carte est vue.
+  useEffect(() => {
+    if (racine.current?.getClientRects().length) voir(c.id);
+  }, [ouvert, voir, c.id]);
+  const modifierBtn = useRef<HTMLButtonElement>(null);
   const origine = causeEnMots(c.cause, c.apercu);
   const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
@@ -515,7 +565,7 @@ function DetailAValider({
         // Une proposition close ailleurs, ou échue : la carte disparaît à la relecture, le refus reste dit à l'écran.
         if (r.corps.erreur === TC.dejaTraitee || r.corps.erreur === TC.expiree) {
           signaler(erreur);
-          corriger(c.id, false);
+          editer(c.id, null);
           await relire();
         } else {
           setSouci(erreur);
@@ -524,7 +574,7 @@ function DetailAValider({
         }
         return;
       }
-      corriger(c.id, false);
+      editer(c.id, null);
       // Un mail parti chez Gmail attend dans sa fenêtre : il s'annule depuis l'écran.
       if (Number.isInteger(r.corps.envoi)) {
         const part = Date.parse(String(r.corps.part ?? ""));
@@ -549,15 +599,15 @@ function DetailAValider({
         if (f?.facteurs) setFacteursLus(f.facteurs);
         return setPreuve(true);
       }
-      // Elle partirait d'un seul clic : venue à l'instant sous le pointeur, elle attend.
-      if (!stable()) return;
     }
+    // Venue à l'instant sous le pointeur à la place d'une autre, elle attend : un clic de trop ne la fait pas partir.
+    if (!stable()) return;
     if (aConfirmer) return setConfirmer(true);
     void agir("oui");
   };
   return (
-    // La toile, .detail : l'en-tête (le logo et l'origine), l'aperçu, puis les boutons. Le focus y revient au clavier
-    // (tabIndex -1 : jamais au tabulateur) ; un fin liseré au clavier seulement.
+    // La toile, .detail : l'en-tête (le logo et l'origine), l'aperçu, puis les boutons. Le focus y vient quand il s'ouvre au
+    // téléphone (tabIndex -1 : jamais au tabulateur) ; un fin liseré au clavier seulement.
     <section
       ref={racine}
       aria-label={titre}
@@ -570,15 +620,17 @@ function DetailAValider({
       <button
         type="button"
         onClick={fermer}
-        className="-mb-2 -ml-1.5 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex"
+        className="-ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex"
       >
         <IconeClone nom="chevronGauche" className="size-[18px]" />
         {TC.aValider}
       </button>
-      <h2 className="m-0 hidden text-[22px] leading-7 font-medium tracking-[-0.6px] text-c-texte @max-[700px]:block">{titre}</h2>
+      {/* L'action entière, à toutes les tailles (la toile ne la montre qu'au téléphone) : la ligne de la liste la coupe, et
+          l'aperçu ne redit ni l'adresse sans nom, ni l'outil d'un appel tiers. */}
+      <h2 className="m-0 text-[22px] leading-7 font-medium tracking-[-0.6px] [overflow-wrap:anywhere] text-c-texte">{titre}</h2>
       <div className="flex items-center gap-3.5">
         <LogoOutil service={service} />
-        <span className="min-w-0 text-[14px] leading-5 text-c-texte-2">
+        <span className="min-w-0 flex-1 text-[14px] leading-5 text-c-texte-2">
           {origine && (
             <b className="block text-[18px] leading-[26px] font-medium [overflow-wrap:anywhere] text-c-texte" data-testid="cause">
               {origine}
@@ -604,11 +656,8 @@ function DetailAValider({
               readOnly={attend}
               maxLength={20000}
               autoFocus
-              onChange={(e) => {
-                setTexte(e.target.value);
-                corriger(c.id, e.target.value !== corps);
-              }}
-              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-champ px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+              onChange={(e) => editer(c.id, e.target.value)}
+              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-champ px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
             />
           </>
         )}
@@ -624,9 +673,8 @@ function DetailAValider({
             className={`${BTN2} ${OCCUPE}`}
             onClick={() => {
               if (attend) return;
-              setEdition(false);
-              setTexte(corps ?? "");
-              corriger(c.id, false);
+              editer(c.id, null);
+              requestAnimationFrame(() => modifierBtn.current?.focus());
             }}
           >
             {TC.annuler}
@@ -634,10 +682,11 @@ function DetailAValider({
         ) : (
           <>
             <button type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => void agir("non")}>
-              {TC.refuser}
+              {/* « Écarter », jamais « Refuser », qui se lirait « décliner » sur une invitation (Julien, 23.11.2026). */}
+              {TC.ecarter}
             </button>
             {corps !== null && (
-              <button type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => !attend && setEdition(true)}>
+              <button ref={modifierBtn} type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => !attend && editer(c.id, corps)}>
                 {TC.modifier}
               </button>
             )}
@@ -652,10 +701,10 @@ function DetailAValider({
           onClick={() => void valider()}
         >
           {c.plancher && <Cadenas />}
-          {TC.valider}
+          {verbe(c.apercu)}
         </button>
       </div>
-      <Confirmer question={TC.engagerConfirmer} action={TC.valider} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
+      <Confirmer question={TC.engagerConfirmer} action={verbe(c.apercu)} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
         sous={titre}
         facteurs={facteursLus ?? facteurs}

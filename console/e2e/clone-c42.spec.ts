@@ -113,28 +113,28 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await capture(page, "c42-3-a-valider-signature");
 
   // Le premier : envoyé, puis annulé dans sa fenêtre, depuis l'écran.
-  await cartes.nth(0).getByRole("button", { name: "Valider" }).click();
-  await expect(page.getByText("Envoi en cours")).toBeVisible();
+  await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Envoi en cours" })).toBeVisible();
   await capture(page, "c42-4-envoi-en-cours");
   await page.getByTestId("annuler-envoi").click();
   await expect(fenetre(page)).toContainText("Annuler l'envoi de ce mail ?");
   // Renoncer se dit « Laisser partir » : jamais deux « Annuler » dans la même fenêtre.
   await expect(fenetre(page).getByRole("button", { name: "Laisser partir" })).toBeVisible();
   await confirmer(page, "Annuler l'envoi");
-  await expect(page.getByText("Envoi annulé.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Envoi annulé." })).toBeVisible();
 
   // Le deuxième : envoyé (la porte l'a pris : il attend dans sa fenêtre), puis annulé depuis le journal.
-  await cartes.nth(0).getByRole("button", { name: "Valider" }).click();
-  await expect(page.getByText("Envoi en cours")).toBeVisible();
+  await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Envoi en cours" })).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
   await page.getByRole("button", { name: /^Annuler l'envoi/ }).click();
   await confirmer(page, "Annuler l'envoi");
-  await expect(page.getByText("Envoi annulé.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Envoi annulé." })).toBeVisible();
   await page.goto(`${APP}/clone/a-valider`);
 
   // Le second part vraiment, après sa fenêtre.
-  await cartes.nth(0).getByRole("button", { name: "Valider" }).click();
-  await expect(page.getByText("Envoi en cours")).toBeVisible();
+  await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Envoi en cours" })).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
   const lignes = page.locator('[data-testid^="journal-"]:visible');
   await expect(lignes).toHaveCount(3);

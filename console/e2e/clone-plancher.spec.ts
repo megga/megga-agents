@@ -92,7 +92,7 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
     premiere = false;
     await route.fulfill({ status: 403, json: { erreur: "Confirmez votre identité pour valider cet engagement.", preuve: true, facteurs: { cle: false, code: false } } });
   });
-  await carte.getByRole("button", { name: "Valider" }).click();
+  await carte.getByRole("button", { name: "Envoyer" }).click();
   const ouverte = fenetre(page);
   await expect(ouverte).toContainText("Confirmez votre identité");
   // La fenêtre dit déjà ce qu'elle attend : rien sur la carte.
@@ -137,18 +137,18 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
     if ((JSON.parse(route.request().postData() ?? "{}") as { geste?: string }).geste === "oui") oui.push("oui");
     return route.fallback();
   });
-  // Refuser une carte relit la file : les deux autres prennent le cadenas, la première est choisie.
+  // Écarter une carte relit la file : les deux autres prennent le cadenas, celle qui prend sa place (la dernière qui reste) est choisie.
   await lignes.nth(2).click();
   await expect(detail).toContainText("Le contrat");
-  await detail.getByRole("button", { name: "Refuser" }).click();
+  await detail.getByRole("button", { name: "Écarter" }).click();
   await expect(lignes).toHaveCount(2);
-  await expect(detail).toContainText("Le planning");
-  await expect(detail.getByRole("button", { name: "Valider" }).locator("svg")).toHaveCount(1);
+  await expect(detail).toContainText("La facture");
+  await expect(detail.getByRole("button", { name: "Envoyer" }).locator("svg")).toHaveCount(1);
   // Une carte qui vient de prendre la place d'une autre attend un instant avant d'accepter un clic.
   await page.waitForTimeout(700);
 
   // Au plancher, le clic ouvre la fenêtre avant tout envoi : la preuve tient lieu de confirmation.
-  await detail.getByRole("button", { name: "Valider" }).click();
+  await detail.getByRole("button", { name: "Envoyer" }).click();
   const fenetrePlancher = fenetre(page);
   await expect(fenetrePlancher).toContainText("Confirmez votre identité");
   await expect(fenetrePlancher).toContainText("Code envoyé à");
@@ -162,8 +162,8 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
 
   // Pendant 10 minutes, la carte suivante au plancher part au clic, sans fenêtre (la toile).
   await page.waitForTimeout(700);
-  await expect(detail).toContainText("La facture");
-  await detail.getByRole("button", { name: "Valider" }).click();
+  await expect(detail).toContainText("Le planning");
+  await detail.getByRole("button", { name: "Envoyer" }).click();
   await expect(lignes).toHaveCount(0);
   await expect(fenetre(page)).toHaveCount(0);
   expect(oui).toEqual(["oui", "oui"]);
