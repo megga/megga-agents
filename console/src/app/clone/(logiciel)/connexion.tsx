@@ -109,32 +109,43 @@ export function CarteApp({
 
   return (
     <>
-      <div className="flex w-full max-w-[420px] flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-c-carte py-2.5 pr-2.5 pl-3 text-c-texte" data-testid={`carte-${carte.service}`}>
+      {/* La toile, `.cx-carte` : dans la bulle, sur la pastille, débordant de 10 px de chaque côté de son rembourrage ;
+          10 px de plus sous le texte quand elle en suit un. */}
+      <div
+        className="-mx-2.5 mt-1 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-wrap items-center gap-x-3 gap-y-2.5 rounded-[16px] bg-c-pastille py-2.5 pr-2.5 pl-3 text-c-texte [p+&]:mt-2.5 @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0"
+        data-testid={`carte-${carte.service}`}
+      >
         <Tuile carte={carte} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <b className="truncate text-[14.5px] font-medium">{carte.nom}</b>
-          <span className="text-[13px] text-c-texte-2">{sous}</span>
+        {/* La toile, `.cx-txt` : une base de 150 px, qui fait passer les actions à la ligne quand la place manque. */}
+        <span className="flex min-w-0 flex-[1_1_150px] flex-col">
+          <b className="truncate text-[14.5px] leading-[21px] font-medium">{carte.nom}</b>
+          <span className="text-[13px] leading-[19px] text-c-texte-2">{sous}</span>
         </span>
-        {(connectee || aRevoir) && (
-          <Link href="/clone/reglages/applications" className="flex h-9 items-center rounded-full px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-champ hover:text-c-texte">
-            {TC.gerer}
-          </Link>
-        )}
-        {!connectee && !aRevoir && !plusPropose && (
-          <button
-            type="button"
-            className={BOUTON}
-            onClick={(e) => {
-              setDepart(depuis(e.currentTarget));
-              setSouci(null);
-              setRetourVu(null);
-              setAvisCle(null);
-              setDeRetour(false);
-              setOuvert(true);
-            }}
-          >
-            {bouton}
-          </button>
+        {/* La toile, `.cx-act` : à droite, et sous 700 px sur sa propre ligne, en retrait de la tuile et de l'écart (52 px). */}
+        {(connectee || aRevoir || !plusPropose) && (
+          <span className="ml-auto flex items-center gap-0.5 @max-[700px]:ml-[52px] @max-[700px]:basis-full">
+            {(connectee || aRevoir) && (
+              <Link href="/clone/reglages/applications" className="flex h-9 items-center rounded-full px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-champ hover:text-c-texte">
+                {TC.gerer}
+              </Link>
+            )}
+            {!connectee && !aRevoir && !plusPropose && (
+              <button
+                type="button"
+                className={BOUTON}
+                onClick={(e) => {
+                  setDepart(depuis(e.currentTarget));
+                  setSouci(null);
+                  setRetourVu(null);
+                  setAvisCle(null);
+                  setDeRetour(false);
+                  setOuvert(true);
+                }}
+              >
+                {bouton}
+              </button>
+            )}
+          </span>
         )}
       </div>
       {carte.parCle && (

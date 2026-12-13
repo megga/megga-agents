@@ -52,7 +52,7 @@ function suivreInstant(changer: () => void) {
 
 /** Une ligne de la carte (la toile, .ro-l) : son nom à gauche, sa valeur ; un bouton quand elle s'ouvre. */
 const LIGNE = "flex min-h-10 w-full items-center gap-3 rounded-[10px] border-0 bg-transparent py-0 pr-2 pl-0 text-left text-[14px] leading-5 font-normal text-c-texte";
-const SURVOL = "cursor-pointer hover:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-carte))] aria-expanded:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-carte))]";
+const SURVOL = "cursor-pointer hover:bg-[color-mix(in_srgb,var(--c-texte)_6%,transparent)] aria-expanded:bg-[color-mix(in_srgb,var(--c-texte)_6%,transparent)]";
 const NOM = "w-[92px] flex-none pl-1 text-c-texte-3 @max-[700px]:w-20";
 const VALEUR = "flex min-w-0 flex-1 items-center gap-2";
 /** La liste d'une ligne ouverte (la toile, .ro-menu) : sa hauteur, et elle défile dedans. */
@@ -165,11 +165,12 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
 
   return (
     <div
-      className={`flex w-full max-w-[420px] min-w-[340px] flex-col @max-[700px]:min-w-0 rounded-2xl bg-c-carte py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
+      // La toile, `.ro-carte` : dans la bulle, sur la pastille, 8 px au-dessus, et pas de règle qui change cette marge après un texte.
+      className={`-mx-2.5 mt-2 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-col @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0 rounded-[16px] bg-c-pastille py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
       data-testid={`routine-${carte.id}`}
     >
       <div className="flex items-center gap-3 pb-1.5">
-        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--c-carte))] text-c-accent">
+        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--c-texte)_7%,transparent)] text-c-accent">
           <IconeClone nom="calendrier" className="size-[22px]" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
