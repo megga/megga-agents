@@ -590,16 +590,16 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **W14**
 
-- [ ] rappel-rendez-vous
-- [ ] suivi-apres-rendez-vous
-- [ ] pieces-manquantes
-- [ ] echeances-table
+- [x] rappel-rendez-vous (PR 495)
+- [x] suivi-apres-rendez-vous (PR 495)
+- [x] pieces-manquantes (PR 495)
+- [x] echeances-table (PR 495)
 - [ ] ordre-du-jour
 - [ ] retours-vers-backlog
 - [ ] budget-reel
-- [ ] decliner-contenu
-- [ ] rediger-annonces
-- [ ] calendrier-editorial
+- [x] decliner-contenu (PR 495)
+- [x] rediger-annonces (PR 495)
+- [x] calendrier-editorial (PR 495)
 
 **W15**
 
