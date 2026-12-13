@@ -6,6 +6,7 @@ import { IconeClone } from "@/components/clone/icones";
 import { VisageClone } from "@/components/clone/mascotte";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
+import { eclater, useCible } from "@/lib/clone-cible";
 import {
   type Apercu,
   type Carte,
@@ -249,6 +250,22 @@ export function EcranAValider({
       {note}
     </p>
   );
+  // Une carte choisie dans la recherche (la planche Recherche, `versEcran('A-valider', { id })`) : elle devient la carte
+  // montrée, son détail ouvert, et sa ligne ressort. Venue sans clic sur sa ligne, elle attend un instant avant d'accepter un
+  // clic, comme une carte venue par un départ (departLe). Rien ne change pendant un geste en route, ni pour une carte partie.
+  useCible("a-valider", (v) => {
+    const id = Number(v);
+    if (!Number.isSafeInteger(id) || !liste.some((c) => c.id === id)) return;
+    if (courant !== null && courant.id !== id && enRoute.has(courant.id)) return;
+    setChoisi(id);
+    setOuvert(true);
+    const ligne = () => [...(racine.current?.querySelectorAll<HTMLElement>("[data-ligne]") ?? [])].find((el) => el.dataset.testid === `ligne-${id}`);
+    // Au téléphone, le détail prend la place de la liste : c'est lui qui ressort.
+    eclater(() => {
+      const l = ligne();
+      return l?.getClientRects().length ? l : racine.current?.querySelector<HTMLElement>("[data-carte]");
+    }, 160);
+  });
   // Rien à valider (la toile, .vide) : la tête du clone et le titre, au milieu ; les brouillons à la suite, en pleine
   // largeur, s'il y en a.
   if (!liste.length)

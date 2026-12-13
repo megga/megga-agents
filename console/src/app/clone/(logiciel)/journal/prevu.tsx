@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { flechesRadio } from "@/components/clone/glisse";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { BOUTON } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
+import { eclater } from "@/lib/clone-cible";
 import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue, versFait } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
 import { BTN, BTN2 } from "../a-valider/styles";
@@ -71,7 +72,7 @@ export function EcranPrevu() {
   const [note, setNote] = useState<string | null>(null);
   const [supprimer, setSupprimer] = useState<Routine | null>(null);
   const [fenetre, setFenetre] = useState<{ routine: Routine | null } | null>(null);
-  const { voir, taches } = useContext(JournalCible);
+  const { voir, taches, routine } = useContext(JournalCible);
 
   // silencieuse : une panne laisse la liste en place (une relecture après un geste refusé, la fenêtre encore ouverte).
   const lire = useCallback(async (silencieuse = false) => {
@@ -115,6 +116,22 @@ export function EcranPrevu() {
   const choisi = filtre;
   const vues = liste.filter((r) => choisi === "tous" || r.agent === choisi);
   const plein = liste.length >= ROUTINES_MAX;
+  // Une routine choisie dans la recherche (cible.ts) : une fois la liste lue, le filtre revient à « Tous », la routine
+  // s'ouvre et ressort ; une seule fois par demande. Une routine qui n'est plus là ne change rien.
+  const racine = useRef<HTMLDivElement>(null);
+  const servie = useRef(0);
+  const pret = etat.genre === "pret";
+  const viseeLa = routine !== null && liste.some((r) => r.id === routine.routine);
+  useEffect(() => {
+    if (!routine || !pret || servie.current === routine.n) return;
+    servie.current = routine.n;
+    if (!viseeLa) return;
+    const id = routine.routine;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- une demande venue d'un autre écran, servie une fois la liste lue
+    setFiltre("tous");
+    setOuvert(id);
+    return eclater(() => [...(racine.current?.querySelectorAll<HTMLElement>("[data-testid]") ?? [])].find((el) => el.dataset.testid === `routine-${id}`), 160);
+  }, [routine, pret, viseeLa]);
   const valeursFiltre: (number | "tous")[] = ["tous", ...auteurs];
 
   const basculerPause = async (r: Routine) => {
@@ -179,7 +196,7 @@ export function EcranPrevu() {
     );
 
   return (
-    <>
+    <div ref={racine} className="contents">
       {zoneNote}
       {/* .rt-haut : les filtres, qui défilent de côté, puis le « + » ; 12 px de moins dessous (8 au téléphone). */}
       <div className="-mb-3 flex items-center gap-2 @max-[700px]:-mb-2">
@@ -323,7 +340,7 @@ export function EcranPrevu() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 

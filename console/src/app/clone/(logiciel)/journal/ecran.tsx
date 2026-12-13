@@ -5,6 +5,7 @@ import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
+import { eclater } from "@/lib/clone-cible";
 import { dateDe, parJour } from "@/lib/clone-fil";
 import { heureLocaleEnMots, tacheDe } from "@/lib/clone-routines";
 import { type TacheEnCours, tacheEnCoursDe } from "@/lib/clone-taches";
@@ -68,13 +69,15 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     if (!cible) return;
     // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
     const toutes = [...(racine.current?.querySelectorAll("details") ?? [])];
-    const visees = toutes.filter((d) => d.parentElement?.dataset.tache === cible.tache);
+    const visees = toutes.filter((d) => ("tache" in cible ? d.parentElement?.dataset.tache === cible.tache : d.parentElement?.dataset.testid === `journal-${cible.ligne}`));
     if (!visees.length) return;
     for (const d of toutes) d.open = visees.includes(d);
     const premier = visees[0].querySelector<HTMLElement>("summary");
     if (!premier) return;
-    premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     premier.focus({ preventScroll: true });
+    // Une ligne choisie dans la recherche ressort, comme la planche ; celles d'une routine (« Voir ») viennent seulement au milieu.
+    if ("ligne" in cible) return eclater(() => visees[0].parentElement, 160);
+    premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [cible]);
   const relire = useCallback(async () => {
     const l = await lireJson<LigneJournal[]>("/api/clone/journal");

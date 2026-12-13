@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useId, useMemo, useState } from "react";
+import { useCible } from "@/lib/clone-cible";
 import { TC } from "@/lib/textes-clone";
-import { type CibleJournal, JournalCible } from "./cible";
+import { type CibleJournal, type CibleRoutine, JournalCible } from "./cible";
 import { EcranPrevu } from "./prevu";
 
 // Les deux vues du Journal, selon la planche (.haut-journal, .vues) : le titre, et à sa droite « Fait » et « Prévu », dont le
@@ -22,7 +23,22 @@ export function VuesJournal({ fait }: { fait: React.ReactNode }) {
     setVue("fait");
     setCible((c) => ({ tache, n: (c?.n ?? 0) + 1 }));
   }, []);
-  const partage = useMemo(() => ({ cible, voir, taches, publier }), [cible, voir, taches]);
+  const [routine, setRoutine] = useState<CibleRoutine>(null);
+  // Une ligne choisie dans la recherche : « fait:<ligne> » ou « prevu:<routine> » (lib/clone-cible.ts).
+  useCible("journal", (v) => {
+    const m = /^(fait|prevu):(\d{1,15})$/.exec(v);
+    if (!m) return;
+    const id = Number(m[2]);
+    if (m[1] === "fait") {
+      setVue("fait");
+      setCible((c) => ({ ligne: id, n: (c?.n ?? 0) + 1 }));
+    } else {
+      setVue("prevu");
+      setPrevuVu(true);
+      setRoutine((c) => ({ routine: id, n: (c?.n ?? 0) + 1 }));
+    }
+  });
+  const partage = useMemo(() => ({ cible, voir, taches, publier, routine }), [cible, voir, taches, routine]);
   const id = useId();
   const onglet = (v: Vue) => `${id}-${v}`;
   const changer = (v: Vue) => {
