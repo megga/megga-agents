@@ -166,7 +166,7 @@ Une limite, à garder en tête pour le rattachement final : 77 des 88 liens port
 | S2d | L'empreinte des gestes dans l'état d'un workflow et entre l'instance et le relais. | 4 à 6 |
 | S3 | Les essais qui figent une liste deviennent des invariants sur chaque entrée (neuf fichiers). Les faux outils de `clone/test/faux-modeles.js` (2 856 lignes) laissent place au schéma de chaque outil épinglé, un fichier par application. | 6 à 8 |
 | S5 | La garde des gestes en tâche planifiée et avant `deployer-clone.yml` ; sa sortie publique réduite au code de retour, le détail hors du dépôt. Un contrôle en CI que `specialistes.json` suit `_familles.yaml` : il existait déjà dans les essais du noyau (`tests/test_specialistes.py`, `test_l_export_partage_est_a_jour`), mais pas avant le déploiement du clone ; S5 l'y ajoute, avec un job court dans `tests.yml`. | 2 à 3 |
-| S7 | Le script de relevé : sur un compte d'essai, il appelle chaque outil d'une application et n'enregistre que la structure de la réponse, chaque valeur remplacée par une valeur fabriquée du même type. Son anonymisation est livrée avec un essai avant le premier relevé. | 3 à 4 |
+| S7 | Le script de relevé (`clone/outils/releve-structures.mjs`) : sur un compte d'essai, il appelle les outils d'une application et n'enregistre que la structure de la réponse, chaque valeur remplacée par une valeur fabriquée du même type, dans `clone/test/schemas/<application>.json`. Les lectures sont appelées d'office, les écritures une à une, nommées par l'opérateur (décision de Julien du 13.12.2026). Le plancher n'est jamais appelé : payer, signer, supprimer, envoyer, répondre, publier, inviter, annuler, archiver, fusionner, finaliser. Une clé de réponse n'est gardée que si elle figure dans une liste fermée. Son anonymisation (`clone/outils/anonymisation.mjs`) est livrée avec ses essais, que le script rejoue avant tout appel réel. | 3 à 4 |
 | S8 | Mesurer `startup_time_ms` et la mémoire des Workers des applications à clé, puis les découper par isolation. Ce qu'une famille de plus touche (dix endroits) se déduit de `FAMILLES`. Corriger le doc 27. | 3 à 5 |
 | S9 | Les mesures (migrations 30 et 0007), la ligne de journal par appel de geste, l'alerte, les purges, la restauration des workflows en pause. | 10 à 14 |
 
@@ -450,7 +450,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] S6, les applications en essai
 - [ ] S1, les applications par famille (migration 29)
 - [x] S5, la garde des gestes en CI (PR 486)
-- [ ] S7, le script de relevé
+- [x] S7, le script de relevé (PR à venir)
 - [ ] S8, les Workers des applications à clé
 - [ ] N1, les lectures des sept applications
 - [ ] W14, les métiers
