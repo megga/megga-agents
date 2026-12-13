@@ -9,8 +9,13 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
-  # La clé vient de l'environnement « garde », pas de l'appelant : aucun secret ne se passe à l'appel.
+  # Appelée, la garde ne reçoit un secret de l'environnement « garde » que si l'appelant le passe par son nom : sinon il vaut
+  # une chaîne vide, sans erreur (documentation de GitHub, « Using inputs and secrets in a reusable workflow »). L'appelant
+  # passe ce seul secret, jamais `secrets: inherit` ; la valeur reste celle de l'environnement « garde », ouvert à main seul.
   workflow_call:
+    secrets:
+      CLE_ESSAI_CONNEXIONS:
+        required: true
 
 permissions:
   contents: read

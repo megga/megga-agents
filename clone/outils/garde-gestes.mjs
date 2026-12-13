@@ -18,16 +18,16 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const URL_API = "https://backend.composio.dev/api/v3.1";
+export const URL_API = "https://backend.composio.dev/api/v3.1";
 const TABLE = new URL("../../atelier/gabarits/catalogue/_gestes.json", import.meta.url);
 const GESTES_TS = new URL("../commun/gestes.ts", import.meta.url);
-const FICHIER_CLE = join(homedir(), ".config", "megga", "fournisseur-essai.env");
-const SLUG = /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/;
+export const FICHIER_CLE = join(homedir(), ".config", "megga", "fournisseur-essai.env");
+export const SLUG = /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const CURSEUR = /^[A-Za-z0-9+/=_-]{1,500}$/;
 const PAGES_MAX = 20;
 /** Comme le relais : le nom d'un outil qu'il garde, la forme d'une version, et combien d'outils il garde au plus. */
-const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
-const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
+export const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
+export const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
 const OUTILS_MAX = 1000;
 
 // Les clés d'une correspondance (commun/gestes.ts, Correspondance), rangées par ce qu'elles portent. Une clé que la garde ne
@@ -96,7 +96,7 @@ export function cheminsDe(c, cellule) {
 }
 
 /** Les outils vivants d'une liste, comme le relais les garde : un nom valable, non dépréciés. */
-const vivantsDe = (items) => items.filter((x) => typeof x?.slug === "string" && OUTIL.test(x.slug) && !deprecie(x));
+export const vivantsDe = (items) => items.filter((x) => typeof x?.slug === "string" && OUTIL.test(x.slug) && !deprecie(x));
 
 /**
  * La comparaison, sans réseau. `table` : le contenu de _gestes.json ; `listes` : par application, les outils tels que la liste
@@ -200,10 +200,10 @@ export function rendre(res) {
   return lignes.join("\n");
 }
 
-class Illisible extends Error {}
+export class Illisible extends Error {}
 
 /** La clé d'essai : l'environnement d'abord, sinon le fichier. Jamais affichée. */
-function lireCle() {
+export function lireCle() {
   const env = (process.env.CLE_ESSAI ?? "").trim();
   if (env) return env;
   let texte = "";
@@ -220,7 +220,7 @@ function lireCle() {
  * La liste des outils d'une application, page par page. `commeLeRelais` : sans les dépréciés et cinq pages au plus, comme le
  * relais la lit ; sinon toute la liste, dépréciés compris.
  */
-async function lireListe(cle, application, commeLeRelais = false) {
+export async function lireListe(cle, application, commeLeRelais = false) {
   if (!SLUG.test(application)) throw new Illisible(`${application} : nom d'application invalide`);
   const items = [];
   let curseur;

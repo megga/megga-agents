@@ -314,6 +314,8 @@ export type Routine = {
   etat: EtatDerniere | null;
   reponse: string | null;
   tache: string | null;
+  /** « Lancer maintenant » : une occurrence lancée attend ou tourne, pas encore notée par le clone. */
+  lancee: boolean;
 };
 
 /** Un texte sur plusieurs lignes, sans caractère invisible, borné ; vide s'il n'est pas un texte. */
@@ -354,6 +356,7 @@ export function routineDe(v: unknown): Routine | null {
     etat: ETATS_DERNIERE.find((e) => e === r.dernier_etat) ?? null,
     reponse: reponse || null,
     tache: tacheDe(r.derniere_tache),
+    lancee: r.lancee === true,
   };
 }
 

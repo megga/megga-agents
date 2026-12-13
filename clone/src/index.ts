@@ -1026,6 +1026,12 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = await moi.trancherRoutine(id, { decision: c.decision, agent: c.agent, frequence: c.frequence });
       return "carte" in x ? reponse({ etat: x.etat, carte: x.carte }, x.statut) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // « Lancer maintenant » (le Journal, « Prévu ») : une occurrence de plus, tout de suite, sans corps ; sans preuve récente,
+    // comme POST /routines (tout ce qui n'est pas une lecture attend l'accord du titulaire).
+    case "POST /routines/:id/lancer": {
+      const x = await moi.lancerRoutine(id);
+      return "lancee" in x ? reponse({ lancee: true }, 202) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
     case "DELETE /routines/:id": {
       const x = await moi.supprimerRoutine(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);

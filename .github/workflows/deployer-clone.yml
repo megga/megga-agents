@@ -51,10 +51,13 @@ jobs:
             || { echo "::error::clone/commun/specialistes.json ne suit plus le catalogue. Le régénérer : python -m noyau.specialistes > clone/commun/specialistes.json"; exit 1; }
 
   # Les gestes face aux outils vivants du fournisseur de connexions (garde-gestes.yml). Sa clé est dans l'environnement
-  # « garde » ; aucun secret de ce workflow ne lui est passé.
+  # « garde » : elle lui est passée par son nom, et elle seule (sans quoi elle arrive vide). Aucun autre secret de ce
+  # workflow ne lui est passé.
   garde-gestes:
     if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
     uses: ./.github/workflows/garde-gestes.yml
+    secrets:
+      CLE_ESSAI_CONNEXIONS: ${{ secrets.CLE_ESSAI_CONNEXIONS }}
 
   # Le déploiement, sur une autre machine : les dépendances installées sans exécuter aucun de leurs scripts, pour
   # qu'aucune ne puisse laisser derrière elle de quoi capter le jeton des étapes de wrangler.

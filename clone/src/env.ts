@@ -48,6 +48,12 @@ export interface Env {
    */
   APPLICATIONS_FERMEES?: string;
   /**
+   * Les applications en essai (sous-lot S6 du plan 29) : même format qu'APPLICATIONS_FERMEES. Ouvertes aux seuls titulaires
+   * d'essai de leur voie (COMPOSIO_TITULAIRES pour « c-<id> », APPLICATIONS_CLE_TITULAIRES pour « k-<id> »), fermées aux
+   * autres ; un id aussi dans APPLICATIONS_FERMEES est fermé à tous. Vide, rien n'est en essai.
+   */
+  APPLICATIONS_EN_ESSAI?: string;
+  /**
    * Le retour d'une instance à un instant donné (plan F2, src/porte/restauration.ts) : « fermee » (par défaut) ou « essai »
    * (les seuls titulaires de RESTAURATION_TITULAIRES, identifiants opaques séparés par des virgules). Pas de mode ouvert.
    */
