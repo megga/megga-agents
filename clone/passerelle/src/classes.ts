@@ -246,15 +246,17 @@ function chiffreAscii(c: string): string {
  * (passerelle, route « maison »), et un document dont le texte dépasse la borne est déposé sensible (src/titulaire/
  * documents.ts, preparer : un fichier va jusqu'à 10 Mio).
  *
- * La recherche des secrets (commun/secrets.ts) lit avec une borne absolue, BORNE_SECRETS : la mémoire de la lecture du plus
- * long texte admis, quel que soit le texte. À la passerelle, un texte qui gonfle est un doute et va en classe A ; pour les
- * secrets, seule la mémoire compte, un signe répété n'est pas un secret.
+ * La recherche des secrets (commun/secrets.ts) lit avec une borne absolue, BORNE_SECRETS, au lieu de la borne relative : à la
+ * passerelle, un texte qui gonfle est un doute et va en classe A ; pour les secrets, un signe répété n'est pas un secret.
+ * BORNE_SECRETS ne laisse pas la lecture dépasser LECTURE_MAX signes : au-delà, la forme NFKC du texte, que la recherche des
+ * secrets lit aussi, dépasserait elle-même LECTURE_MAX, et le texte serait un secret d'office ; le lire en entier ne
+ * changerait rien au verdict, et coûterait jusqu'à quatre fois plus de mémoire.
  */
 export const LECTURE_MAX = 2_000_000;
 const CROISSANCE = 4;
 const MARGE = 64;
-/** La borne de la lecture pour la recherche des secrets : celle du plus long texte admis. */
-export const BORNE_SECRETS = CROISSANCE * LECTURE_MAX + MARGE;
+/** La borne de la lecture pour la recherche des secrets : LECTURE_MAX signes lus, quel que soit le texte. */
+export const BORNE_SECRETS = LECTURE_MAX + MARGE;
 /** La lecture se fait par morceaux de cette taille au plus, coupés devant un signe ASCII : la borne s'y contrôle en route. */
 const MORCEAU = 1 << 16;
 
@@ -265,7 +267,7 @@ const MORCEAU = 1 << 16;
  * ne sépare jamais deux moitiés d'un signe (une paire de substitution). Les marques étant retirées, une coupe ailleurs ne
  * change que la composition des jamos hangul, sans chiffre ni lettre latine.
  */
-function lectureDesSignes(t: string, borne: number): string | null {
+export function lectureDesSignes(t: string, borne: number): string | null {
   const s = t.replace(INVISIBLES_LECTURE, "");
   const morceaux: string[] = [];
   let n = 0;

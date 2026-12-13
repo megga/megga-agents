@@ -140,25 +140,36 @@ describe("les lectures d'un message (contientSecret)", () => {
   });
 });
 
-describe("la borne de la lecture des secrets : seule la mémoire compte", () => {
+describe("la borne de la lecture des secrets : un signe répété n'est pas un secret", () => {
   const large = (x: string) => x.replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
+  const chiffres = (x: string, zero: number) => x.replace(/\d/g, (d) => String.fromCharCode(zero + Number(d)));
   const sl = "ﷺ".repeat(50);
   const km = "㌖".repeat(200);
+  const CARTE = "4111 1111 1111 1111";
 
   it("un signe répété qui gonfle à la lecture n'est pas un secret : le message et la réponse passent", () => {
-    ordinaires(["ﷺ".repeat(5), `Merci ${sl}`, `// ${km}`, `Le compte rendu ${km} est en ligne.`]);
+    ordinaires(["ﷺ".repeat(5), `Merci ${sl}`, `// ${km}`, `Le compte rendu ${km} est en ligne.`, J([{ id: 1, nom: sl }])]);
     rendues([J([{ id: 1, nom: sl }, { id: 2, nom: "Revue de sprint" }]), J({ commentaire: `// ${km}` })]);
   });
 
-  it("un vrai secret à côté des mêmes signes est trouvé, lu en NFKC comme avant", () => {
+  it("un vrai secret est trouvé, seul ou à côté des mêmes signes, dans la lecture signe à signe comme dans le texte", () => {
     const cle = "AKIA" + "Z7Q2XK4M9WPL3TNB";
-    trouves([`${sl} mot de passe : ${V}`, `${km} sk-${"a1B2c3D4e5F6g7H8i9J0"}`, `${sl} la clé : ${large(cle)}`]);
-    expect(trouveCle(`${sl} la clé : ${large(cle)}`, BORNE_SECRETS)).toBe(true);
-    videes([J([{ id: 1, nom: sl }, { id: 2, note: `mot de passe : ${V}` }]), J({ commentaire: `${km} sk-${"a1B2c3D4e5F6g7H8i9J0"}` })]);
+    const secrets = [
+      `mot de passe : ${V}`, `sk-${"a1B2c3D4e5F6g7H8i9J0"}`, `la clé : ${large(cle)}`, `carte ${chiffres(CARTE, 0x660)}`,
+      `carte ${chiffres(CARTE, 0x966)}`, CARTE.replace(/ /g, "\u2800"), CARTE.replace(/ /g, "\t"), `mot de pa\u0301sse : ${V}`,
+    ];
+    for (const s of secrets) {
+      trouves([s, `${sl} ${s}`, `${s}\n${km}`, J([{ nom: sl }, { note: s }])]);
+      videes([J([{ id: 1, nom: sl }, { id: 2, note: s }])]);
+    }
+    // Un message en JSON est lu aussi pour ses chaînes décodées.
+    trouves([J([{ note: J({ password: V }) }]), J([{ nom: sl }, { note: J({ password: V }) }])]);
   });
 
-  it("un texte de plus de LECTURE_MAX signes reste un secret, sans être lu", () => {
+  it("un texte de plus de LECTURE_MAX signes, ou dont la lecture en compte autant, reste un secret", () => {
     expect(contientSecret("a".repeat(LECTURE_MAX + 1))).toBe(true);
+    expect(contientSecret("ﷺ".repeat(Math.ceil(LECTURE_MAX / 18) + 10))).toBe(true);
+    expect(trouveCle("ﷺ".repeat(Math.ceil(LECTURE_MAX / 18) + 10), BORNE_SECRETS)).toBe(true);
   });
 });
 
