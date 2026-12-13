@@ -349,8 +349,6 @@ type HorsChemin = Readonly<{ forme: RegExp; raison: string }>;
  * Les champs d'identifiant qui ne vont jamais dans un chemin, par application, action et champ, chacun avec sa forme et la
  * raison relue dans le paquet de l'intégration (relecture du 13.12.2026). Leur valeur légitime porte « . » ou « @ »
  * (l'identifiant d'un contact dans un autre logiciel), et « < » « > » pour un Message-ID. Seulement des actions offertes.
- * transaction_id de WooCommerce (update_order) n'y est pas : il n'est jamais offert (ApplicationCle.champsExclus, choix de
- * Julien du 13.12.2026).
  */
 export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, HorsChemin>>>>>> = Object.freeze({
   brevo: Object.freeze({
@@ -402,8 +400,8 @@ function formeHorsChemin(application: string, action: string, champ: string): Re
  * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
  * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
  * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
- * quelle que soit l'action. Un champ exclu de l'action (ApplicationCle.champsExclus) fait refuser l'appel avant tout le
- * reste, quelle qu'en soit la valeur, vide et null compris.
+ * quelle que soit l'action. Un champ exclu (ApplicationCle.champsExclus) que l'action déclare fait refuser l'appel
+ * avant tout le reste, quelle qu'en soit la valeur, vide et null compris.
  */
 function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};

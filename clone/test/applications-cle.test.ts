@@ -526,9 +526,7 @@ describe("le Worker d'applications", () => {
     expect(JSON.parse(envois[0].corps)).toEqual({ status: "completed" });
   });
 
-  it("WooCommerce : la référence de paiement lue dans la commande A ne passe jamais dans la commande B (choix de Julien du 13.12.2026)", async () => {
-    // Une injection dans un contenu lu : recopier la référence du paiement de A dans B, puis rembourser B par la passerelle ;
-    // l'extension de paiement rembourserait le paiement de A.
+  it("WooCommerce : le Worker refuse dans update_order une référence de paiement lue dans une autre commande (choix de Julien du 13.12.2026)", async () => {
     const a = await workerB().executer({ application: "woocommerce", action: "get_order", cle: WOO, arguments: { id: "500" } });
     expect(a).toMatchObject({ erreur: false });
     const reference = (JSON.parse(a.texte) as Json).transaction_id;
@@ -539,6 +537,21 @@ describe("le Worker d'applications", () => {
       erreur: true,
     });
     expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
+  });
+
+  it("WooCommerce : aucune action offerte n'a dans son schéma, à aucune profondeur, transaction_id, meta_data ni set_paid", async () => {
+    // Une nouvelle version de l'intégration qui les offrirait dans une autre action (create_order...) fait tomber cet essai.
+    const noms = (s: unknown): string[] => {
+      if (Array.isArray(s)) return s.flatMap(noms);
+      if (!s || typeof s !== "object") return [];
+      const o = s as Record<string, unknown>;
+      const ici = o.properties && typeof o.properties === "object" ? Object.keys(o.properties) : [];
+      return [...ici, ...Object.values(o).flatMap(noms)];
+    };
+    const offerts = (await workerB().outils({ application: "woocommerce" })).outils;
+    expect(offerts.some((o) => o.nom === "create_order")).toBe(true);
+    expect(noms(offerts.find((o) => o.nom === "create_order")!.schema)).toContain("product_id");
+    for (const o of offerts) for (const interdit of ["transaction_id", "meta_data", "set_paid"]) expect(noms(o.schema), `${o.nom} ${interdit}`).not.toContain(interdit);
   });
 
   it("chaque entrée de champsExclus nomme une action offerte, sans ce champ dans son schéma, et que le Worker refuse quand il le porte", async () => {

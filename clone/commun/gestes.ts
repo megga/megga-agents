@@ -1203,10 +1203,10 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     // Un champ requis du geste part toujours : chaque application le reçoit, par « champs » ou par ses cellules.
     for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k) && !champsCellules.includes(k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
     // Une action exclue de l'offre d'une application à clé (ApplicationCle.actionsExclues) : le Worker ne la fait jamais.
-    if ((applicationCle(app)?.actionsExclues ?? []).includes(c.outil as string)) refus(`${app} : outil « ${c.outil} » exclu de l'offre`);
+    const appCle = applicationCle(app);
+    if ((appCle?.actionsExclues ?? []).includes(c.outil as string)) refus(`${app} : outil « ${c.outil} » exclu de l'offre`);
     // Un champ exclu de l'offre d'une application à clé (ApplicationCle.champsExclus), par tout chemin posé (champ, constante,
     // identité, cellules) : le Worker refuse l'appel qui le porte.
-    const appCle = applicationCle(app);
     const exclus = appCle ? champsExclusDe(appCle, c.outil as string) : [];
     for (const ch of cibles) if (exclus.includes(ch.split(".")[0])) refus(`${app} : champ « ${ch} » exclu de l'offre`);
     // Les écritures contrôlées (W11, commun/ecritures.ts) : une application de la table est fermée. Une écriture n'y appelle

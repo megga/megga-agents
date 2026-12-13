@@ -94,8 +94,8 @@ export interface ApplicationCle {
   /**
    * Les champs jamais offerts, par action (choix de Julien du 13.12.2026 : `transaction_id` de `update_order` chez
    * WooCommerce). Le Worker d'applications (applications/src/moteur.ts) les ôte du schéma et refuse l'appel qui en porte un,
-   * quelle qu'en soit la valeur ; une action dont un champ exclu est obligatoire n'est pas offerte. Un workflow ne les vise
-   * jamais (commun/gestes.ts).
+   * quelle qu'en soit la valeur, tant que l'intégration le déclare : un champ qu'elle ne déclare plus n'est jamais lu. Une
+   * action dont un champ exclu est obligatoire n'est pas offerte. Un workflow ne les vise jamais (commun/gestes.ts).
    */
   champsExclus?: Readonly<Record<string, readonly string[]>>;
   /**
@@ -339,10 +339,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     hoteDe: "baseUrl",
     // La piece envoie « consumerKey:consumerSecret » en Basic.
     basic: { utilisateur: "consumerKey", motDePasse: "consumerSecret" },
-    // La référence du paiement d'une commande, jamais offerte (choix de Julien du 13.12.2026) : une injection dans un contenu
-    // lu ferait copier au modèle celle de la commande A dans la commande B, puis rembourser B par la passerelle
-    // (create_order_refund, refund_via_gateway) ; l'extension de paiement rembourserait le paiement de A, et la carte de
-    // update_order ne montrerait qu'un « pi_… » anodin. update_order garde id, status et customer_note.
+    // La référence du paiement d'une commande, jamais offerte (choix de Julien du 13.12.2026). update_order garde id, status
+    // et customer_note.
     champsExclus: { update_order: ["transaction_id"] },
     // La page d'accord de WooCommerce (/wc-auth/v1/authorize) : la boutique envoie la clé et le secret à la console.
     accord: true,
