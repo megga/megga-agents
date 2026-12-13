@@ -2290,6 +2290,36 @@ function valeurXml(v) {
 const reponseXml = (v) => xml(`<params><param>${valeurXml(v)}</param></params>`);
 const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString: texte })}</fault>`);
 
+/**
+ * Les champs de quelques modèles d'essai, avec leurs relations (fields_get), pour la relecture des valeurs d'une écriture
+ * (choix de Julien du 13.12.2026). Les autres modèles ont des champs simples. « essai.panne » répond par une erreur,
+ * « essai.illisible » par une liste.
+ */
+const CHAMPS_ODOO = {
+  "sale.order": {
+    name: { type: "char" },
+    note: { type: "html" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+    order_line: { type: "one2many", relation: "sale.order.line" },
+    tag_ids: { type: "many2many", relation: "crm.tag" },
+    transaction_ids: { type: "many2many", relation: "payment.transaction" },
+    message_main_attachment_id: { type: "many2one", relation: "ir.attachment" },
+    x_proprietes: { type: "properties" },
+    x_reference: { type: "reference" },
+    x_nouveau: { type: "nouveau_type" },
+    x_lignes_panne: { type: "one2many", relation: "essai.panne" },
+    x_lignes_illisibles: { type: "one2many", relation: "essai.illisible" },
+  },
+  "sale.order.line": {
+    name: { type: "char" },
+    product_uom_qty: { type: "float" },
+    product_id: { type: "many2one", relation: "product.product" },
+    order_id: { type: "many2one", relation: "sale.order" },
+    tax_id: { type: "many2many", relation: "account.tax" },
+    x_sous_lignes: { type: "one2many", relation: "sale.order.line" },
+  },
+};
+
 /** Un faux Odoo : version, authenticate, et execute_kw (fields_get, search_read, read, search_count), clé vérifiée à chaque appel. */
 function fauxOdoo(e, url, corps) {
   const methode = (corps.match(/<methodName>([^<]+)<\/methodName>/) ?? [])[1];
@@ -2301,8 +2331,12 @@ function fauxOdoo(e, url, corps) {
   }
   if (url.pathname === "/xmlrpc/2/object" && methode === "execute_kw") {
     // [base, uid, clé, modèle, méthode, …] : la base, la clé, puis le modèle et la méthode, en chaînes.
-    const [base, cle, , quoi] = chaines;
+    const [base, cle, modele, quoi] = chaines;
     if (base !== e.base || cle !== e.cle || applis.retiree) return fauteXml("Access Denied");
+    if (quoi === "fields_get" && modele === "essai.panne") return fauteXml("Object essai.panne doesn't exist");
+    if (quoi === "fields_get" && modele === "essai.illisible") return reponseXml([1, 2]);
+    if (quoi === "fields_get" && Object.hasOwn(CHAMPS_ODOO, modele))
+      return reponseXml(Object.fromEntries(Object.entries(CHAMPS_ODOO[modele]).map(([n, c]) => [n, { string: n, ...c }])));
     if (quoi === "fields_get") return reponseXml(Object.fromEntries(["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"].map((n) => [n, { type: "char", string: n }])));
     if (quoi === "search_count") return reponseXml(1);
     if (quoi === "search_read" || quoi === "read") return reponseXml([{ id: 42, name: e.marque, email: "contact@exemple.ch", phone: "+41 21 000 00 00", is_company: true, parent_id: false, country_id: [43, "Suisse"] }]);

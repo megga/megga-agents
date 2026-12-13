@@ -76,9 +76,18 @@ export interface ApplicationCle {
    * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, les modèles jamais permis, quelle que soit
    * l'action (« ir.* » : tout ce qui commence par « ir. »), et ceux permis seulement à une action marquée lecture ou
    * recherche (`lectureSeule`, écrits de même). Le Worker d'applications refuse aussi toute valeur qui n'a pas la forme d'un
-   * nom de modèle (modelePermis).
+   * nom de modèle (modelePermis). `champsDe` : l'action de l'intégration qui lit les champs d'un modèle chez l'éditeur, avec
+   * laquelle le Worker relit les valeurs d'une écriture (relus, « valeurs ») ; sans elle, ces écritures sont refusées.
    */
-  modeles?: { champ: string; refuses: readonly string[]; lectureSeule?: readonly string[] };
+  modeles?: { champ: string; refuses: readonly string[]; lectureSeule?: readonly string[]; champsDe?: string };
+  /**
+   * Les champs relus avant tout appel, par action, avec leur règle (choix de Julien du 13.12.2026, Odoo ; commun/odoo.ts) :
+   * un domaine, un tri, une méthode et ses arguments nommés, relus par le Worker d'applications et par l'instance ; les
+   * valeurs d'une écriture, par le Worker seul, avec les champs du modèle lus chez l'éditeur (applications/src/valeurs.ts).
+   */
+  relus?: Readonly<Record<string, Readonly<Record<string, Relu>>>>;
+  /** Les descriptions de champs vues par le modèle à la place de celles de l'intégration, par action (en anglais). */
+  descriptions?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
    * Une liste fermée d'actions que l'intégration marque `audience: "both"` (pour un écran et pour un agent), offertes en plus
    * de celles marquées « ai » (PandaDoc : l'envoi d'un document et son rappel). Une action de la liste qui ne serait plus
@@ -140,6 +149,33 @@ export function auPlancherDeclare(application: string, nom: string): boolean {
 export function champsExclusDe(a: ApplicationCle, action: string): readonly string[] {
   return a.champsExclus && Object.hasOwn(a.champsExclus, action) ? a.champsExclus[action] : [];
 }
+
+/**
+ * La règle d'un champ relu avant tout appel (ApplicationCle.relus, commun/odoo.ts) : un domaine, un tri, le nom d'une
+ * méthode, ses arguments nommés, les valeurs d'une écriture.
+ */
+export type Relu = "domaine" | "tri" | "methode" | "options" | "valeurs";
+
+/** Les champs relus d'une action et leur règle (relus) ; aucun hors de la liste. Seulement des clés propres. */
+export function relusDe(a: ApplicationCle, action: string): Readonly<Record<string, Relu>> {
+  return a.relus && Object.hasOwn(a.relus, action) ? a.relus[action] : {};
+}
+
+/** Notre description d'un champ (descriptions), ou undefined : celle de l'intégration reste. Seulement des clés propres. */
+export function descriptionDe(a: ApplicationCle, action: string, champ: string): string | undefined {
+  const d = a.descriptions && Object.hasOwn(a.descriptions, action) ? a.descriptions[action] : undefined;
+  return d && Object.hasOwn(d, champ) ? d[champ] : undefined;
+}
+
+/**
+ * Le domaine d'une action d'Odoo, vu par le modèle (descriptions) : les règles de commun/odoo.ts, domaineSur. L'instance ne
+ * garde que les cent premiers signes de la description d'un champ (src/titulaire/tiers.ts, schemaPropre) : ils portent la
+ * règle. Le reste, pour le Worker.
+ */
+const DOMAINE_ODOO =
+  'Odoo domain on this model\'s own fields: JSON list of [field, operator, value], no "." path, no any. ANDed together; use "|" before two conditions for OR. Example [["is_company", "=", true], ["country_id", "=", 233]]. To filter on a related record, search its model first, then use ["field_id", "in", [ids]]. Empty = all records.';
+/** La méthode d'odoo_call_method, vue par le modèle (descriptions) : les formes de commun/odoo.ts, methodeSure, dans les cent premiers signes. */
+const METHODE_ODOO = "Method: action_* or button_*, message_subscribe, message_unsubscribe or toggle_active. For example action_confirm or action_archive. Other methods are refused.";
 
 /**
  * Les Workers d'applications. Un par famille, chacun sous la limite de taille d'un Worker. La famille « a » joint des hôtes
@@ -323,6 +359,24 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
       champ: "model",
       refuses: ["ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "pos.payment.method", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*"],
       lectureSeule: ["payment.*"],
+      champsDe: "odoo_get_model_fields",
+    },
+    // Choix de Julien du 13.12.2026 : un domaine ne porte que des conditions sur les champs du modèle lui-même, un tri aucun
+    // « . » ; une méthode appelée est un bouton (action_, button_) ou l'une des trois de la liste, sans contexte ; les
+    // valeurs d'une écriture ne visent que des champs connus du modèle et des modèles liés permis en écriture.
+    relus: {
+      odoo_count_records: { domain: "domaine" },
+      odoo_search_records: { domain: "domaine", order: "tri" },
+      odoo_name_search: { domain: "domaine" },
+      odoo_call_method: { method: "methode", kwargs: "options" },
+      odoo_create_record: { values: "valeurs" },
+      odoo_update_records: { values: "valeurs" },
+    },
+    descriptions: {
+      odoo_count_records: { domain: DOMAINE_ODOO },
+      odoo_search_records: { domain: DOMAINE_ODOO },
+      odoo_name_search: { domain: DOMAINE_ODOO },
+      odoo_call_method: { method: METHODE_ODOO },
     },
   },
   {
