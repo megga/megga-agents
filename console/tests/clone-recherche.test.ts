@@ -268,6 +268,8 @@ describe("les lignes du portrait", () => {
       { id: 1, attribut: "Métier", valeur: "Graphiste indépendante à Lausanne", sensible: false },
       { id: 2, attribut: "Santé", valeur: "Diabète", sensible: true },
       { id: 3, attribut: "", valeur: "sans attribut", sensible: false },
+      { id: 10, attribut: "Santé", valeur: "Asthme", sensible: 1 },
+      { id: 11, attribut: "Santé", valeur: "Allergie" },
     ],
     personnes: [
       { id: 4, nom: "Marc Rossi", lien: "votre imprimeur" },
@@ -292,7 +294,7 @@ describe("les lignes du portrait", () => {
 
   it("laisse un fait sensible, une règle éteinte, les missions et ce qui n'a pas sa forme", () => {
     const titres = lignesPortrait(portrait).map((l) => l.titre);
-    expect(titres.some((t) => t.includes("Diabète"))).toBe(false);
+    expect(titres.some((t) => /Diabète|Asthme|Allergie/.test(t))).toBe(false);
     expect(titres).not.toContain("Règle éteinte");
     expect(titres).not.toContain("Relancer les impayés");
     expect(lignesPortrait(null)).toEqual([]);

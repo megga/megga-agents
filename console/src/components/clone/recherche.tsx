@@ -85,6 +85,9 @@ type Donnees = {
   le: number;
 };
 
+/** Une lecture qui ne retient pas les autres plus d'une seconde et demie : passé ce temps, elle compte comme une panne. */
+const borne = (p: Promise<unknown>): Promise<unknown> => Promise.race([p, new Promise<null>((f) => setTimeout(() => f(null), 1_500))]);
+
 async function lireDonnees(): Promise<Donnees> {
   const lire = async (u: string): Promise<unknown> => {
     const r = await fetch(u, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
@@ -98,8 +101,9 @@ async function lireDonnees(): Promise<Donnees> {
     lire("/api/clone/routines"),
     lire("/api/clone/accueil"),
     // Borné comme dans les Réglages (une seconde et demie) : une porte lente sur l'abonnement ne retient pas le reste.
-    Promise.race([lire("/api/clone/paiement"), new Promise<null>((f) => setTimeout(() => f(null), 1_500))]),
-    lire("/api/clone/portrait"),
+    borne(lire("/api/clone/paiement")),
+    // Le portrait aussi : il ne fait que s'ajouter aux Réglages, qui se cherchent sans lui.
+    borne(lire("/api/clone/portrait")),
   ]);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];

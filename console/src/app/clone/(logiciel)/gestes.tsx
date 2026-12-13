@@ -284,6 +284,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
             edition?.ligne.id === l.id && edition.ligne.genre === l.genre ? (
               <form
                 key={`${l.genre}-${l.id}`}
+                data-portrait={`${l.genre}-${l.id}`}
                 className="flex flex-wrap items-center gap-2 px-2 py-1"
                 onSubmit={(e) => {
                   e.preventDefault();
