@@ -52,7 +52,7 @@ test("les chaînes : une classe, et la valeur fabriquée de la classe, jamais ce
     "00481516": "entier_chaine",
     "-12": "entier_chaine",
     "1234,56": "decimal_chaine",
-    "+41 79 123 45 67": "telephone",
+    "+999 12 345 67 89": "telephone",
     TRUE: "booleen_chaine",
     // Assemblée à l'exécution : la forme d'une clé de paiement, sans en écrire une dans le dépôt.
     [["sk", "live", "4eC39HqLyjWDarjtT1zdp7dc"].join("_")]: "identifiant",
@@ -237,7 +237,7 @@ test("les clés piégées ne touchent ni le prototype ni la sortie", () => {
 });
 
 test("une union de plus de seize formes est refusée, sans troncature", () => {
-  const dixSept = [null, true, 1, 1.5, "", "t", "a@b.ch", "https://x.ch", "00000000-0000-4000-8000-000000000000", "2024-01-01T00:00:00Z", "2024-01-01", "12", "1.5", "+41790000000", "true", "abc123def456ghi", {}, []];
+  const dixSept = [null, true, 1, 1.5, "", "t", "a@b.ch", "https://x.ch", "00000000-0000-4000-8000-000000000000", "2024-01-01T00:00:00Z", "2024-01-01", "12", "1.5", "+99900000001", "true", "abc123def456ghi", {}, []];
   assert.throws(() => anonymiser({ v: dixSept }, { cles: new Set(["v"]) }), (e) => e instanceof ErreurAnonymisation && e.code === "taille");
   assert.doesNotThrow(() => anonymiser(dixSept.slice(0, 16)));
 });
@@ -286,7 +286,7 @@ function arbre(graine) {
     if (f < 0.4) return String(7_100_000 + n * 13);
     if (f < 0.46) return 7_100_000 + n * 13;
     if (f < 0.52) return (7_100_000 + n * 13) / 7 + 0.123;
-    if (f < 0.56) return `+4179${String(1_000_000 + n)}`;
+    if (f < 0.56) return `+999${String(1_000_000 + n)}`;
     if (f < 0.6) return `2024-0${1 + (n % 9)}-1${n % 10}T10:00:00Z`;
     if (f < 0.64) return hasard() < 0.5;
     if (f < 0.68) return null;

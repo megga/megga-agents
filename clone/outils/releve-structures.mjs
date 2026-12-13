@@ -23,12 +23,12 @@
 // pu se faire (clé, compte, essai d'anonymisation, réseau, argument).
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ErreurAnonymisation, ErreurForme, anonymiser, autoControle, classeChaine, cleSuspecte, clesFabriquees, estAnonymise, nomsDePropriete, verifierForme } from "./anonymisation.mjs";
-import { FICHIER_CLE, Illisible, OUTIL, SLUG, URL_API, deprecie, lireCle, lireListe, vivantsDe } from "./garde-gestes.mjs";
+import { FICHIER_CLE, Illisible, OUTIL, SLUG, URL_API, VERSION, deprecie, lireCle, lireListe, vivantsDe } from "./garde-gestes.mjs";
 
 const DOSSIER_SCHEMAS = new URL("../test/schemas/", import.meta.url);
 const FICHIER_COMPTES = join(homedir(), ".config", "megga", "releve-comptes.json");
@@ -36,7 +36,6 @@ const ESSAI = fileURLToPath(new URL("./anonymisation.test.mjs", import.meta.url)
 const MARQUE = "releve-megga";
 const VERSION_FORMAT = 2;
 const IDENTIFIANT = /^[A-Za-z0-9_-]{1,100}$/;
-const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
 const TAILLE_FICHIER_MAX = 8 << 20;
 
 /** Le format des appels d'outil de l'API : le seul endroit où ses chemins et ses noms de champs sont écrits. */
@@ -66,13 +65,15 @@ const GENRES = ["lecture", "ecriture", "ambigu", "plancher"];
 
 // ---- quels outils appeler -----------------------------------------------------------------------------------------------
 
-const LECTURES = new Set(["list", "get", "search", "find", "fetch", "retrieve", "read", "query", "lookup", "check", "count", "show", "describe", "view", "browse"]);
+const LECTURES = new Set(["list", "get", "search", "find", "fetch", "retrieve", "read", "query", "lookup", "count", "show", "describe", "view", "browse"]);
 /** Des verbes d'écriture, comme mots entiers. */
 const ECRITURES = new Set(["create", "add", "update", "edit", "patch", "set", "upsert", "insert", "append", "modify", "rename", "move", "assign", "tag", "untag", "mark", "complete", "reopen", "log", "duplicate", "clone", "copy", "upload", "put", "write", "save"]);
 /** Les plus longs, cherchés aussi à l'intérieur des mots collés. */
 const ECRITURES_RACINES = ["create", "update", "upsert", "insert", "append", "modify", "rename", "upload", "duplicate"];
 /** Des actions dont on ne sait pas l'effet : jamais une lecture, jamais appelées sans le nom de l'opérateur. */
-const ACTIONS = new Set(["run", "rerun", "execute", "exec", "start", "stop", "restart", "retry", "apply", "submit", "import", "export", "enroll", "subscribe", "unsubscribe", "sync", "reset", "rotate", "generate", "convert", "share", "grant", "approve", "reject", "accept", "decline", "schedule", "book", "claim", "lock", "unlock", "activate", "pause", "resume", "install", "uninstall", "connect", "disconnect", "link", "unlink", "follow", "unfollow", "like", "react", "vote", "call", "dial", "print"]);
+const ACTIONS = new Set(["run", "rerun", "execute", "exec", "start", "stop", "restart", "retry", "apply", "submit", "import", "export", "enroll", "subscribe", "unsubscribe", "sync", "reset", "rotate", "generate", "convert", "share", "grant", "approve", "reject", "accept", "decline", "schedule", "book", "claim", "lock", "unlock", "activate", "pause", "resume", "install", "uninstall", "connect", "disconnect", "link", "unlink", "follow", "unfollow", "like", "react", "vote", "call", "dial", "print", "sql"]);
+/** Des mots de liaison : un nom qui en porte fait plus d'une chose ou n'en dit pas assez ; jamais une lecture appelée d'office. */
+const LIAISONS = new Set(["and", "or", "then", "to", "with", "by", "from", "into", "replace"]);
 /**
  * Le plancher du plan : payer, signer, supprimer, envoyer, en masse ou en campagne. Une de ces racines, n'importe où dans le nom
  * (aussi à l'intérieur d'un mot, aussi dans des mots collés) : l'outil n'est jamais appelé, même pour une lecture. Dans le doute,
@@ -102,10 +103,11 @@ export function jetons(outil, application) {
 }
 
 /**
- * Ce qu'est un outil : « plancher » (jamais appelé), « lecture », « ecriture » (appelée seulement nommée), ou « ambigu » (un
- * verbe ou une action qu'on ne connaît pas, ou un nom et des indications qui se contredisent : appelé seulement nommé). Une
- * lecture est un nom dont le verbe est une lecture et dont aucun autre mot n'est une écriture, une action ou un geste du
- * plancher. Les indications de l'outil ne rendent jamais une lecture à elles seules.
+ * Ce qu'est un outil : « plancher » (jamais appelé), « lecture », « ecriture » (appelée seulement nommée), ou « ambigu » (tout
+ * le reste : appelé seulement nommé). Une lecture, appelée d'office, doit réunir quatre conditions : son premier mot après
+ * l'application est un verbe de lecture ; ses étiquettes portent readOnlyHint ; aucun mot d'écriture, d'action ou du plancher
+ * n'apparaît dans son nom ; son nom ne porte aucun mot de liaison (and, or, then, to, with, by, from, into, replace). Un
+ * catalogue sans étiquettes n'a donc aucune lecture d'office.
  */
 export function genreDe(x, application) {
   const nom = String(x?.slug ?? "");
@@ -113,15 +115,15 @@ export function genreDe(x, application) {
   const reste = mots.join("");
   const tags = Array.isArray(x?.tags) ? x.tags.filter((t) => typeof t === "string") : [];
   if (tags.includes("destructiveHint") || [...RACINES_PLANCHER, ...RACINES_GESTES].some((r) => reste.includes(r))) return "plancher";
-  const verbe = mots.slice(0, 3).find((m) => LECTURES.has(m) || ECRITURES.has(m) || ACTIONS.has(m));
   const ecrit = mots.some((m) => ECRITURES.has(m)) || ECRITURES_RACINES.some((r) => reste.includes(r));
   const agit = mots.some((m) => ACTIONS.has(m));
-  const lecture = verbe !== undefined && LECTURES.has(verbe) && !ecrit && !agit;
-  if (!lecture && RACINES_GESTES_NOMS.some((r) => reste.includes(r))) return "plancher";
+  const verbeLecture = LECTURES.has(mots[0]) && !ecrit && !agit;
+  if (!verbeLecture && RACINES_GESTES_NOMS.some((r) => reste.includes(r))) return "plancher";
   const ecritParTags = tags.some((t) => t === "createHint" || t === "updateHint");
-  if (lecture) return ecritParTags ? "ambigu" : "lecture";
+  const lie = mots.some((m) => LIAISONS.has(m));
+  if (verbeLecture && !lie && !ecritParTags && tags.includes("readOnlyHint")) return "lecture";
   if (ecrit) return tags.includes("readOnlyHint") ? "ambigu" : "ecriture";
-  return ecritParTags && !agit ? "ecriture" : "ambigu";
+  return "ambigu";
 }
 
 /**
@@ -259,7 +261,7 @@ function valeurEssai(s, nom, profondeur, ctx) {
       if (s.format === "email" || /e-?mail/i.test(nom)) return `${MARQUE}@exemple.test`;
       if (s.format === "uri" || s.format === "url" || /(?:^|_)(?:url|link|website)$/i.test(nom)) return `https://exemple.test/${MARQUE}`;
       if (s.format === "uuid") return "00000000-0000-4000-8000-000000000000";
-      if (/phone/i.test(nom)) return "+10000000000";
+      if (/phone/i.test(nom)) return "+99900000000";
       return MARQUE;
     }
   }
@@ -407,7 +409,14 @@ export async function relever({ application, outils, options = {}, appeler, paus
       await dormir(Math.max(pause * 4, 500));
       res = await appeler(x.slug, args.arguments);
     }
-    const i = interpreter(res);
+    let i;
+    try {
+      i = interpreter(res);
+    } catch (e) {
+      // Un arrêt (clé refusée, compte à reconnecter) emporte ce qui était déjà relevé : l'appelant l'écrit avant de sortir.
+      if (e instanceof Arret) e.rendus = rendus;
+      throw e;
+    }
     if (i.raison) {
       non(i.raison);
       continue;
@@ -491,6 +500,23 @@ export function ecrireReleve({ application, version = null, rendus, noms = null,
     if (!OUTIL.test(nom)) throw new ErreurEcriture("outil");
     const nonRelevee = objet(o.reponse) && Object.hasOwn(o.reponse, "non_relevee");
     if (!nonRelevee && !estAnonymise(o.reponse)) throw new ErreurEcriture("réponse non anonymisée");
+    // Une réponse déjà relevée n'est remplacée que par une nouvelle réponse relevée : un outil non appelé ce coup-ci (--seulement,
+    // panne, écriture non nommée) garde la sienne, et ses schémas se mettent à jour. Si les nouveaux schémas ne portent plus ses
+    // clés, ou si l'outil est passé au plancher, la structure ne correspond plus à l'outil : elle s'en va.
+    const ancien = outils[nom];
+    if (nonRelevee && ancien && !Object.hasOwn(ancien.reponse, "non_relevee") && o.genre !== "plancher") {
+      let garde = true;
+      try {
+        verifierForme(ancien.reponse, clesDeSchemas(o.entree ?? null, o.sortie ?? null));
+      } catch (e) {
+        if (!(e instanceof ErreurForme)) throw e;
+        garde = false;
+      }
+      if (garde) {
+        outils[nom] = { genre: o.genre, entree: o.entree ?? null, sortie: o.sortie ?? null, reponse: ancien.reponse, cles_fabriquees: ancien.cles_fabriquees };
+        continue;
+      }
+    }
     outils[nom] = { genre: o.genre, entree: o.entree ?? null, sortie: o.sortie ?? null, reponse: o.reponse, cles_fabriquees: nonRelevee ? null : clesFabriquees(o.reponse) };
   }
   const tries = Object.fromEntries(Object.entries(outils).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -513,11 +539,11 @@ export function ecrireReleve({ application, version = null, rendus, noms = null,
 // ---- l'essai d'anonymisation, avant tout appel réel ---------------------------------------------------------------------
 
 /** Rejoue l'auto-contrôle et lance anonymisation.test.mjs. Faux au moindre échec. */
-export function essaiAnonymisation() {
+export function essaiAnonymisation({ fichier = ESSAI } = {}) {
   if (!autoControle().ok) return false;
   // Un environnement réduit : le sous-essai ne reçoit ni la clé d'essai ni le contexte d'un lanceur d'essais.
   const env = Object.fromEntries(["PATH", "HOME"].filter((k) => typeof process.env[k] === "string").map((k) => [k, process.env[k]]));
-  const r = spawnSync(process.execPath, ["--test", ESSAI], { stdio: "ignore", timeout: 180_000, env });
+  const r = spawnSync(process.execPath, ["--test", fichier], { stdio: "ignore", timeout: 180_000, env });
   return r.status === 0;
 }
 
@@ -597,9 +623,15 @@ export async function principal(argv, deps = {}) {
     }
     let outils;
     let version = null;
+    // En mode réel, le compte d'essai se lit et se vérifie avant la liste : rien ne part vers le réseau sans lui.
+    const compte = a.aBlanc ? null : d.compte(a.application, d.fichierComptes);
     if (a.liste !== undefined) {
-      outils = JSON.parse(readFileSync(a.liste, "utf8"));
-      if (!Array.isArray(outils)) throw new Illisible("liste d'outils illisible");
+      try {
+        outils = JSON.parse(readFileSync(a.liste, "utf8"));
+      } catch {
+        throw new Illisible(`liste d'outils absente ou illisible : ${a.liste}`);
+      }
+      if (!Array.isArray(outils)) throw new Illisible(`liste d'outils illisible : ${a.liste} n'est pas une liste`);
     } else {
       const cle = d.cle();
       if (cle.length < 8) throw new Illisible(`clé d'essai absente : CLE_ESSAI dans l'environnement, ou une ligne CLE_ESSAI=… dans ${FICHIER_CLE}`);
@@ -612,27 +644,45 @@ export async function principal(argv, deps = {}) {
     if (a.aBlanc) {
       let appeles = 0;
       let exclus = 0;
+      let ambigus = 0;
       for (const x of vivants.sort((p, q) => (p.slug < q.slug ? -1 : p.slug > q.slug ? 1 : 0))) {
         const r = decider(x, a.application, options);
         if (r.appeler) appeles++;
         else exclus++;
+        if (!r.appeler && r.genre === "ambigu") ambigus++;
         d.log(`${x.slug} : ${r.appeler ? `appelé (${r.genre})` : `non appelé, ${r.genre} (${r.raison})`}`);
+      }
+      if (ambigus > 0) {
+        const sans = vivants.every((x) => !(Array.isArray(x.tags) && x.tags.includes("readOnlyHint")));
+        d.log(`${ambigus} outil${ambigus > 1 ? "s" : ""} ambigu${ambigus > 1 ? "s" : ""}, à nommer pour les relever${sans ? " (aucune étiquette readOnlyHint dans la liste : aucune lecture n'est appelée d'office)" : ""}`);
       }
       d.log(`À blanc : ${appeles} outil${appeles > 1 ? "s" : ""} appelé${appeles > 1 ? "s" : ""}, ${exclus} exclu${exclus > 1 ? "s" : ""}. Rien n'a été appelé.`);
       return 0;
     }
-    const compte = d.compte(a.application, d.fichierComptes);
     const cle = d.cle();
-    const rendus = await relever({
-      application: a.application,
-      outils,
-      options,
-      pause: a.pause,
-      maxOutils: a.maxOutils,
-      journal: (l) => d.log(l),
-      appeler: (outil, args) => d.executer(cle, { outil, version: version ?? undefined, utilisateur: compte.utilisateur, compte: compte.compte, arguments: args }, { delai: a.delai, plafond: a.plafond }),
-    });
-    const { chemin, outils: n } = ecrireReleve({ application: a.application, version, rendus, noms: vivants.map((x) => x.slug), dossier: a.sortie ?? DOSSIER_SCHEMAS });
+    let rendus;
+    let arret = null;
+    try {
+      rendus = await relever({
+        application: a.application,
+        outils,
+        options,
+        pause: a.pause,
+        maxOutils: a.maxOutils,
+        journal: (l) => d.log(l),
+        appeler: (outil, args) => d.executer(cle, { outil, version: version ?? undefined, utilisateur: compte.utilisateur, compte: compte.compte, arguments: args }, { delai: a.delai, plafond: a.plafond }),
+      });
+    } catch (e) {
+      if (!(e instanceof Arret)) throw e;
+      arret = e;
+      rendus = e.rendus ?? {};
+    }
+    const { chemin, outils: n } = Object.keys(rendus).length || !arret ? ecrireReleve({ application: a.application, version, rendus, noms: vivants.map((x) => x.slug), dossier: a.sortie ?? DOSSIER_SCHEMAS }) : { chemin: null, outils: 0 };
+    if (arret) {
+      d.erreur(arret.code === "cle_refusee" ? "Relevé arrêté : clé d'essai refusée." : "Relevé arrêté : le compte d'essai est à reconnecter.");
+      if (chemin) d.log(`Ce qui était déjà relevé est écrit dans ${chemin} (${n} outil${n > 1 ? "s" : ""}, vérifié comme d'habitude).`);
+      return 2;
+    }
     const relevees = Object.values(rendus).filter((o) => !Object.hasOwn(o.reponse, "non_relevee"));
     const fabriquees = relevees.reduce((t, o) => t + clesFabriquees(o.reponse), 0);
     d.log(`Relevé écrit : ${n} outil${n > 1 ? "s" : ""} dans ${chemin}, dont ${relevees.length} avec une structure de réponse.`);
@@ -652,4 +702,12 @@ export async function principal(argv, deps = {}) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) principal(process.argv.slice(2)).then((code) => process.exit(code));
+/** Lancé directement ? Le chemin de lancement (peut passer par un lien, un espace, un accent) contre celui du module, résolus. */
+const lanceDirectement = () => {
+  try {
+    return typeof process.argv[1] === "string" && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (lanceDirectement()) principal(process.argv.slice(2)).then((code) => process.exit(code));

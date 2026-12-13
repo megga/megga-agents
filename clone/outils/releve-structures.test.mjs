@@ -2,11 +2,12 @@
 // que le fichier produit ne porte aucune valeur d'une réponse. Tout tourne sur des réponses simulées : aucun réseau, aucun
 // compte, aucune clé réelle (les « clés » d'ici sont des marqueurs).
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ErreurForme, anonymiser } from "./anonymisation.mjs";
+import { EXEMPLES_CHAINE, ErreurForme, anonymiser, autoControle, classeChaine, clesFabriquees } from "./anonymisation.mjs";
 import { URL_API } from "./garde-gestes.mjs";
 import {
   API,
@@ -120,25 +121,34 @@ test("le plancher : supprimer, envoyer, signer, payer, campagne, masse, geste qu
   assert.equal(genreDe({ slug: "SLACK_CHAT_POST_MESSAGE", tags: ["readOnlyHint"] }, "slack"), "plancher");
 });
 
-test("une lecture : un verbe de lecture et aucun autre mot d'écriture, d'action ou de geste", () => {
-  for (const slug of ["HUBSPOT_LIST_DEALS", "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "X_RETRIEVE_PIPELINE_STAGES", "X_FETCH_ITEM", "GMAIL_LIST_MESSAGES", "GMAIL_FETCH_EMAILS", "GITHUB_LIST_COMMENTS", "X_LIST_POSTS"])
-    assert.equal(genreDe({ slug, tags: ["readOnlyHint"] }, slug.split("_")[0].toLowerCase()), "lecture", slug);
-  for (const [slug, genre] of [
-    ["HUBSPOT_SEARCH_AND_UPDATE_CONTACTS", "ecriture"],
-    ["HUBSPOT_GET_OR_CREATE_CONTACT", "ecriture"],
-    ["GMAIL_FETCH_AND_MARK_READ", "ecriture"],
-    ["GITHUB_CHECK_RUN_RERUN", "ambigu"],
-    ["X_LIST_AND_EXPORT", "ambigu"],
-    ["X_GET_AND_SYNC", "ambigu"],
-  ])
-    assert.equal(genreDe({ slug, tags: ["readOnlyHint"] }, slug.split("_")[0].toLowerCase()), genre === "ecriture" ? "ambigu" : genre, slug);
-  // Sans l'indication de lecture seule : le genre du nom.
+test("une lecture d'office : verbe de lecture en premier, readOnlyHint, aucun mot d'écriture, d'action, du plancher ou de liaison", () => {
+  const app = (slug) => slug.split("_")[0].toLowerCase();
+  for (const slug of ["HUBSPOT_LIST_DEALS", "X_RETRIEVE_PIPELINE_STAGES", "X_FETCH_ITEM", "GMAIL_LIST_MESSAGES", "GMAIL_FETCH_EMAILS", "GITHUB_LIST_COMMENTS", "X_LIST_POSTS", "X_GET_ITEM"])
+    assert.equal(genreDe({ slug, tags: ["readOnlyHint"] }, app(slug)), "lecture", slug);
+  // Sans l'étiquette : jamais d'office, même avec un verbe de lecture.
+  for (const slug of ["HUBSPOT_LIST_DEALS", "X_GET_ITEM", "GMAIL_LIST_MESSAGES"]) assert.equal(genreDe({ slug }, app(slug)), "ambigu", slug);
+  assert.equal(genreDe({ slug: "X_LIST_ITEMS", tags: [] }, "x"), "ambigu");
+  assert.equal(genreDe({ slug: "X_LIST_ITEMS", tags: ["idempotentHint"] }, "x"), "ambigu");
+  // Le premier mot après l'application : un verbe de lecture plus loin dans le nom ne suffit pas.
+  for (const slug of ["X_ITEM_LIST", "X_PIPELINE_GET_STAGES", "X_FROBNICATE_GET"]) assert.equal(genreDe({ slug, tags: ["readOnlyHint"] }, "x"), "ambigu", slug);
+  // Les cas relevés à la relecture : jamais une lecture, avec ou sans étiquette.
+  for (const slug of ["GOOGLESHEETS_FIND_REPLACE", "SLACK_FIND_AND_CLOSE_CONVERSATION", "X_GET_AND_BLOCK_USER", "X_SEARCH_AND_REPLACE", "X_FETCH_AND_CLEAR", "X_QUERY_SQL", "X_GET_OR_PIN", "X_CHECK_IN_GUEST", "X_CLOSE_AND_GET_TICKET", "X_LIST_AND_KICK_MEMBER", "X_GET_TOKEN_AND_REFRESH", "X_READ_AND_ACK", "X_LIST_AND_EXPORT", "X_GET_AND_SYNC", "X_RUN_REPORT", "X_FROBNICATE"])
+    for (const tags of [[], ["readOnlyHint"]]) assert.notEqual(genreDe({ slug, tags }, app(slug)), "lecture", `${slug} ${tags}`);
+  // Chaque mot de liaison, seul, ferme la lecture.
+  for (const mot of ["AND", "OR", "THEN", "TO", "WITH", "BY", "FROM", "INTO", "REPLACE"]) assert.equal(genreDe({ slug: `X_LIST_ITEMS_${mot}_FOLDER`, tags: ["readOnlyHint"] }, "x"), "ambigu", mot);
+  assert.equal(genreDe({ slug: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", tags: ["readOnlyHint"] }, "hubspot"), "ambigu");
+  // Chaque mot d'action ajouté ferme la lecture.
+  for (const mot of ["SQL", "EXECUTE", "RUN", "EXEC"]) assert.equal(genreDe({ slug: `X_GET_${mot}_RESULT`, tags: ["readOnlyHint"] }, "x"), "ambigu", mot);
+  // Écriture, avec ou sans étiquette : l'écriture ne se déguise pas.
   assert.equal(genreDe({ slug: "HUBSPOT_SEARCH_AND_UPDATE_CONTACTS" }, "hubspot"), "ecriture");
   assert.equal(genreDe({ slug: "GMAIL_FETCH_AND_MARK_READ" }, "gmail"), "ecriture");
-  assert.equal(genreDe({ slug: "X_LIST_ITEMS", tags: ["createHint"] }, "x"), "ambigu");
-  // Ni un verbe inconnu ni une action ne deviennent une lecture par une indication.
-  assert.equal(genreDe({ slug: "X_FROBNICATE", tags: ["readOnlyHint"] }, "x"), "ambigu");
-  assert.equal(genreDe({ slug: "X_RUN_REPORT", tags: ["readOnlyHint"] }, "x"), "ambigu");
+  assert.equal(genreDe({ slug: "HUBSPOT_GET_OR_CREATE_CONTACT" }, "hubspot"), "ecriture");
+  for (const [slug, genre] of [["HUBSPOT_SEARCH_AND_UPDATE_CONTACTS", "ambigu"], ["GMAIL_FETCH_AND_MARK_READ", "ambigu"], ["GITHUB_CHECK_RUN_RERUN", "ambigu"]])
+    assert.equal(genreDe({ slug, tags: ["readOnlyHint"] }, app(slug)), genre, slug);
+  assert.equal(genreDe({ slug: "X_LIST_ITEMS", tags: ["createHint", "readOnlyHint"] }, "x"), "ambigu");
+  // Un nom de lecture sans étiquette n'est pas mis au plancher pour un mot de message : il reste appelable nommé.
+  assert.equal(genreDe({ slug: "GMAIL_LIST_MESSAGES" }, "gmail"), "ambigu");
+  assert.equal(genreDe({ slug: "GMAIL_SEARCH_MESSAGES_BY_QUERY", tags: ["readOnlyHint"] }, "gmail"), "ambigu");
 });
 
 test("écritures et ambigus ; les indications qui se contredisent : ambigu", () => {
@@ -146,11 +156,12 @@ test("écritures et ambigus ; les indications qui se contredisent : ambigu", () 
     assert.equal(genreDe({ slug }, slug.split("_")[0].toLowerCase()), "ecriture", slug);
   for (const slug of ["X_FROBNICATE", "X_RUN_REPORT", "X_UNSUBSCRIBE_CONTACT", "OUTLOOK_SENT_ITEMS", "X_SYNC_DATA", "X_EXPORT_ALL"]) assert.equal(genreDe({ slug }, slug.split("_")[0].toLowerCase()), "ambigu", slug);
   assert.equal(genreDe({ slug: "X_CREATE_ITEM", tags: ["readOnlyHint"] }, "x"), "ambigu");
-  assert.equal(genreDe({ slug: "X_FROBNICATE", tags: ["updateHint"] }, "x"), "ecriture");
+  // Une étiquette d'écriture ne fait pas d'un nom inconnu une écriture : tout le reste est ambigu.
+  assert.equal(genreDe({ slug: "X_FROBNICATE", tags: ["updateHint"] }, "x"), "ambigu");
 });
 
 test("la décision : le plancher ne se lève jamais ; une écriture ou un ambigu ne s'appelle que nommé dans --autoriser, une à une", () => {
-  const lire = { slug: "X_LIST_ITEMS" };
+  const lire = { slug: "X_LIST_ITEMS", tags: ["readOnlyHint"] };
   const ecrire = { slug: "X_CREATE_ITEM" };
   const ambigu = { slug: "X_FROBNICATE" };
   const sup = { slug: "X_DELETE_ITEM" };
@@ -158,6 +169,9 @@ test("la décision : le plancher ne se lève jamais ; une écriture ou un ambigu
   assert.deepEqual(decider(lire, "x"), { appeler: true, genre: "lecture" });
   assert.deepEqual(decider(ecrire, "x"), { appeler: false, genre: "ecriture", raison: "ecriture_non_nommee" });
   assert.deepEqual(decider(ecrire, "x", { ecritures: true }), { appeler: false, genre: "ecriture", raison: "ecriture_non_nommee" });
+  // Une lecture sans étiquette est un ambigu : appelée seulement nommée.
+  assert.deepEqual(decider({ slug: "X_LIST_ITEMS" }, "x"), { appeler: false, genre: "ambigu", raison: "ambigue" });
+  assert.deepEqual(decider({ slug: "X_LIST_ITEMS" }, "x", { autoriser: ["X_LIST_ITEMS"] }), { appeler: true, genre: "ambigu" });
   assert.deepEqual(decider(ecrire, "x", { autoriser: ["X_CREATE_ITEM"] }), { appeler: true, genre: "ecriture" });
   assert.equal(decider({ slug: "X_CREATE_OTHER" }, "x", { autoriser: ["X_CREATE_ITEM"] }).appeler, false);
   assert.deepEqual(decider(ambigu, "x"), { appeler: false, genre: "ambigu", raison: "ambigue" });
@@ -264,7 +278,7 @@ test("les arguments d'essai : faits du seul schéma, évidents, marqués releve-
       tags: ["releve-megga"],
       adresse: { ville: "releve-megga" },
       site_url: "https://exemple.test/releve-megga",
-      phone_number: "+10000000000",
+      phone_number: "+99900000000",
       limit: 1,
     },
     indevinable: false,
@@ -365,7 +379,7 @@ const REPONSES = {
       successful: true,
       data: {
         results: [
-          { id: "zqx0001a", email: "zqx0002@zqx0002.test", name: "Zqx Dupont", phone: "+41790001234", amount: 7340291.5, url: "https://zqx0003.test/p" },
+          { id: "zqx0001a", email: "zqx0002@zqx0002.test", name: "Zqx Dupont", phone: "+9990004321", amount: 7340291.5, url: "https://zqx0003.test/p" },
           { id: "zqx0004b", email: "zqx0005@zqx0005.test", description: null, tags: ["zqxrouge", "zqxbleu"] },
         ],
         next_cursor: "eyJ6cXgifQ0123zqx",
@@ -391,8 +405,8 @@ const OUTILS = [
   outil("CRM_REPLY_TO_THREAD", { id: { type: "string" } }, ["id"], ["readOnlyHint"]),
   outil("CRM_CREATE_CAMPAIGN", { name: { type: "string" } }),
   outil("CRM_FROBNICATE", {}),
-  outil("CRM_SEARCH_HISTORY", { q: { type: "string" } }, ["q"]),
-  outil("CRM_LIST_TASKS", {}),
+  outil("CRM_SEARCH_HISTORY", { q: { type: "string" } }, ["q"], ["readOnlyHint"]),
+  outil("CRM_LIST_TASKS", {}, [], ["readOnlyHint"]),
   outil("CRM_OLD_LIST", {}, [], [], { is_deprecated: true }),
 ];
 
@@ -417,7 +431,7 @@ function dependances(extra = {}) {
   };
 }
 
-const MARQUEURS = ["zqx", "Dupont", "7340291", "jean@", "4179000", "eyJ6cXg"];
+const MARQUEURS = ["zqx", "Dupont", "7340291", "jean@", "9990004321", "eyJ6cXg"];
 const sansMarqueur = (texte, ou) => {
   for (const m of MARQUEURS) assert.ok(!texte.includes(m), `${ou} : « ${m} » ressort`);
   for (const secret of [CLE, UTILISATEUR, COMPTE]) assert.ok(!texte.includes(secret), `${ou} : un identifiant du compte ressort`);
@@ -476,8 +490,8 @@ test("un relevé complet sur des réponses simulées : le fichier ne porte aucun
   assert.deepEqual(Object.keys(f.outils.CRM_GET_PIPELINE.reponse.champs.stages.element.champs).sort(), ["n", "name"]);
   // Des clés hors liste : un dictionnaire, et leur nombre.
   assert.equal(f.outils.CRM_LIST_OWNERS.reponse.t, "dictionnaire");
-  assert.equal(f.outils.CRM_LIST_OWNERS.cles_fabriquees, 4);
-  assert.match(sorties.join("\n"), /CRM_LIST_OWNERS : relevée, 4 clés fabriquées/);
+  assert.equal(f.outils.CRM_LIST_OWNERS.cles_fabriquees, 3);
+  assert.match(sorties.join("\n"), /CRM_LIST_OWNERS : relevée, 3 clés fabriquées/);
   assert.match(sorties.join("\n"), /\d+ clés? fabriquées? : une clé hors des schémas/);
   // Les arguments d'essai sont ceux du schéma, et l'écriture est marquée.
   const ecrit = fetch.recus.find((q) => q.outil === "CRM_CREATE_CONTACT").corps;
@@ -630,19 +644,57 @@ test("un fichier de comptes à droits larges, au mauvais format ou aux champs d'
   sansMarqueur(bon.x.sorties.join("\n"), "bon");
 });
 
-test("une clé refusée ou un compte à reconnecter arrête le relevé : code 2, rien d'écrit, rien d'affiché", async () => {
+test("une clé refusée ou un compte à reconnecter arrête le relevé : code 2, rien d'affiché, rien de relevé n'est écrit s'il n'y a rien", async () => {
   for (const [r, texte] of [
     [{ statut: 401, corps: { error: { message: "zqx clé" } } }, /clé d'essai refusée/],
+    [{ statut: 403, corps: { error: { message: "zqx refus" } } }, /clé d'essai refusée/],
     [{ statut: 422, corps: { error: { code: 1824, message: "zqx compte" } } }, /à reconnecter/],
   ]) {
     const sortie = dossier();
     const { deps, erreurs, sorties } = dependances();
+    deps.liste = async () => [outil("CRM_LIST_A", {}, [], ["readOnlyHint"])];
     deps.executer = async () => r;
     assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", sortie], deps), 2);
     assert.match(erreurs[0], texte);
     assert.deepEqual(readdirSync(sortie), []);
     sansMarqueur(erreurs.join("\n") + sorties.join("\n"), "arrêt");
   }
+});
+
+test("un arrêt en cours de relevé écrit d'abord ce qui est relevé, vérifié, puis sort en 2 ; l'ancien relevé des outils non vus est gardé", async () => {
+  const lire = (n) => outil(`CRM_LIST_${n}`, {}, [], ["readOnlyHint"]);
+  const sortie = dossier();
+  const un = dependances();
+  un.deps.liste = async () => ["A", "B", "C"].map(lire);
+  un.deps.executer = async () => ({ statut: 200, corps: { successful: true, data: { id: "zqx0001a" } } });
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", sortie], un.deps), 0);
+  const avant = JSON.parse(readFileSync(join(sortie, "crm.json"), "utf8"));
+  assert.equal(avant.outils.CRM_LIST_C.reponse.t, "objet");
+  for (const [refus, texte] of [
+    [{ statut: 401, corps: {} }, /clé d'essai refusée/],
+    [{ statut: 422, corps: { error: { code: 1810 } } }, /à reconnecter/],
+  ]) {
+    const x = dependances();
+    x.deps.liste = async () => ["A", "B", "C"].map(lire);
+    x.deps.executer = async (_c, d) => (d.outil === "CRM_LIST_B" ? refus : { statut: 200, corps: { successful: true, data: { id: "zqx0001a", total: 1 } } });
+    assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", sortie], x.deps), 2);
+    assert.match(x.erreurs[0], texte);
+    assert.match(x.sorties.join("\n"), /Ce qui était déjà relevé est écrit dans .*crm\.json/);
+    const f = JSON.parse(readFileSync(join(sortie, "crm.json"), "utf8"));
+    assert.doesNotThrow(() => verifierReleve(f));
+    // A a été relevé de nouveau avant l'arrêt ; B et C, jamais atteints ou refusés : leur ancien relevé reste.
+    assert.deepEqual(f.outils.CRM_LIST_A.reponse.champs.total, { t: "entier", exemple: 42 });
+    assert.deepEqual(f.outils.CRM_LIST_B, avant.outils.CRM_LIST_B);
+    assert.deepEqual(f.outils.CRM_LIST_C, avant.outils.CRM_LIST_C);
+    sansMarqueur(JSON.stringify(f) + x.erreurs.join("\n") + x.sorties.join("\n"), "arrêt");
+  }
+  // Sans relevé existant, un arrêt après un premier outil relevé écrit ce premier outil seul.
+  const neuf = dossier();
+  const y = dependances();
+  y.deps.liste = async () => ["A", "B", "C"].map(lire);
+  y.deps.executer = async (_c, d) => (d.outil === "CRM_LIST_B" ? { statut: 401, corps: {} } : { statut: 200, corps: { successful: true, data: { id: "zqx0001a" } } });
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", neuf], y.deps), 2);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(neuf, "crm.json"), "utf8")).outils), ["CRM_LIST_A"]);
 });
 
 test("une panne se retente une fois pour une lecture, jamais pour une écriture ; une limite de débit, une fois pour toutes", async () => {
@@ -674,7 +726,7 @@ test("le plafond d'outils et la réponse trop grande ou trop profonde : une rais
     for (let i = 0; i < n; i++) v = { zqx: v };
     return v;
   };
-  const dixSept = [null, true, 1, 1.5, "", "t", "a@b.ch", "https://x.ch", "00000000-0000-4000-8000-000000000000", "2024-01-01T00:00:00Z", "2024-01-01", "12", "1.5", "+41790000000", "true", "abc123def456ghi", {}, []];
+  const dixSept = [null, true, 1, 1.5, "", "t", "a@b.ch", "https://x.ch", "00000000-0000-4000-8000-000000000000", "2024-01-01T00:00:00Z", "2024-01-01", "12", "1.5", "+99900000001", "true", "abc123def456ghi", {}, []];
   const lire = (n) => outil(`CRM_LIST_${n}`, {}, [], ["readOnlyHint"]);
   const reponses = {
     CRM_LIST_A: { statut: 200, corps: { successful: true, data: profond(40) } },
@@ -752,23 +804,102 @@ test("le fichier fini est vérifié sans l'anonymiseur : une clé hors de la lis
   assert.throws(() => verifierReleve({ ...base, outils: outilFichier({ type: "object", properties: { autre: { type: "string" } } }, reponse("champ_perso")) }), ErreurForme);
 });
 
-test("le fichier existant est relu et vérifié avant d'être gardé ; ce qui n'est plus dans la liste s'en va", () => {
+test("le fichier existant est relu et vérifié avant d'être gardé, jamais fusionné s'il porte une valeur", async () => {
   const d = dossier();
-  const un = (nom) => ({ [nom]: { genre: "lecture", entree: null, sortie: null, reponse: anonymiser({ id: 1 }) } });
-  ecrireReleve({ application: "crm", rendus: { ...un("CRM_LIST_A"), ...un("CRM_LIST_B") }, dossier: d });
-  ecrireReleve({ application: "crm", rendus: un("CRM_LIST_C"), noms: ["CRM_LIST_A", "CRM_LIST_C"], dossier: d });
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(d, "crm.json"), "utf8")).outils), ["CRM_LIST_A", "CRM_LIST_C"]);
-  // Un fichier existant qui porte une valeur : refusé, jamais fusionné ni réécrit.
+  const lire = (n) => outil(`CRM_LIST_${n}`, {}, [], ["readOnlyHint"]);
+  const x = dependances();
+  x.deps.liste = async () => ["A", "B"].map(lire);
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", d], x.deps), 0);
   const sale = JSON.parse(readFileSync(join(d, "crm.json"), "utf8"));
   sale.outils.CRM_LIST_A.reponse = { t: "chaine", classe: "texte", exemple: "jean@reel.ch" };
   writeFileSync(join(d, "crm.json"), JSON.stringify(sale));
-  assert.throws(() => ecrireReleve({ application: "crm", rendus: un("CRM_LIST_D"), dossier: d }), (e) => e instanceof ErreurEcriture);
+  const y = dependances();
+  y.deps.liste = async () => ["A", "B"].map(lire);
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", d], y.deps), 1);
   assert.ok(readFileSync(join(d, "crm.json"), "utf8").includes("jean@reel.ch"));
   // Le fichier d'une autre application.
   const autre = { format: 2, application: "autre", version_outils: null, outils: {} };
   mkdirSync(join(d, "x"));
   writeFileSync(join(d, "x", "crm.json"), JSON.stringify(autre));
   assert.throws(() => ecrireReleve({ application: "crm", rendus: {}, dossier: join(d, "x") }), ErreurEcriture);
+});
+
+/** Un relevé réel (par principal), sur une liste et des réponses qui changent d'un passage à l'autre. */
+function parcours() {
+  const etat = { outils: [], panne: new Set(), donnees: {} };
+  const passer = async (dossierSortie, extra = [], plus = {}) => {
+    const x = dependances({
+      liste: async () => etat.outils,
+      executer: async (_c, d) => (etat.panne.has(d.outil) ? { classe: "reseau" } : { statut: 200, corps: { successful: true, data: etat.donnees[d.outil] ?? { id: "zqx0001a" } } }),
+      ...plus,
+    });
+    const code = await principal(["--application", "crm", "--pause", "0", "--sortie", dossierSortie, ...extra], x.deps);
+    const f = JSON.parse(readFileSync(join(dossierSortie, "crm.json"), "utf8"));
+    return { code, f, x };
+  };
+  return { etat, passer };
+}
+const LECT = (n, sortie) => outil(`CRM_LIST_${n}`, {}, [], ["readOnlyHint"], sortie ? { output_parameters: sortie } : {});
+
+test("la fusion, par le vrai parcours : --seulement, une panne ou une écriture non nommée n'effacent pas une réponse relevée", async () => {
+  const d = dossier();
+  const { etat, passer } = parcours();
+  etat.outils = [LECT("A"), LECT("B"), outil("CRM_CREATE_C", {}, [], ["createHint"])];
+  etat.donnees = { CRM_LIST_A: { id: "zqx0001a", total: 3 }, CRM_LIST_B: { id: "zqx0002b" }, CRM_CREATE_C: { id: "zqx0003c" } };
+  const un = await passer(d, ["--autoriser", "CRM_CREATE_C"]);
+  assert.equal(un.code, 0);
+  const A1 = un.f.outils.CRM_LIST_A;
+  assert.equal(A1.reponse.t, "objet");
+  assert.equal(un.f.outils.CRM_CREATE_C.reponse.t, "objet");
+  // --seulement B : A garde sa réponse, B est relevé de nouveau.
+  etat.donnees.CRM_LIST_B = { id: "zqx0004b", total: 9, name: "zqx" };
+  const deux = await passer(d, ["--seulement", "CRM_LIST_B"]);
+  assert.equal(deux.code, 0);
+  assert.deepEqual(deux.f.outils.CRM_LIST_A, A1);
+  assert.deepEqual(Object.keys(deux.f.outils.CRM_LIST_B.reponse.champs), ["id", "name", "total"]);
+  // Une écriture non nommée au passage suivant : sa réponse relevée reste.
+  const trois = await passer(d);
+  assert.deepEqual(trois.f.outils.CRM_CREATE_C, un.f.outils.CRM_CREATE_C);
+  // Une panne sur A : A garde sa réponse.
+  etat.panne.add("CRM_LIST_A");
+  const quatre = await passer(d);
+  assert.equal(quatre.code, 0);
+  assert.deepEqual(quatre.f.outils.CRM_LIST_A, A1);
+  // Les schémas, eux, se mettent à jour pendant la panne.
+  etat.outils = [outil("CRM_LIST_A", { q: { type: "string" } }, [], ["readOnlyHint"], { output_parameters: { type: "object", properties: { total: { type: "integer" } } } }), LECT("B"), outil("CRM_CREATE_C", {}, [], ["createHint"])];
+  const cinq = await passer(d);
+  assert.equal(cinq.f.outils.CRM_LIST_A.entree.properties.q.type, "string");
+  assert.equal(cinq.f.outils.CRM_LIST_A.sortie.properties.total.type, "integer");
+  assert.deepEqual(cinq.f.outils.CRM_LIST_A.reponse, A1.reponse);
+  assert.equal(cinq.f.outils.CRM_LIST_A.cles_fabriquees, A1.cles_fabriquees);
+  // Une réponse relevée de nouveau remplace l'ancienne.
+  etat.panne.delete("CRM_LIST_A");
+  etat.donnees.CRM_LIST_A = { id: "zqx0005a" };
+  const six = await passer(d);
+  assert.deepEqual(Object.keys(six.f.outils.CRM_LIST_A.reponse.champs), ["id"]);
+  // Un outil disparu de la liste vivante sort du fichier.
+  etat.outils = [LECT("B")];
+  const sept = await passer(d);
+  assert.deepEqual(Object.keys(sept.f.outils), ["CRM_LIST_B"]);
+  sansMarqueur(JSON.stringify([un.f, deux.f, quatre.f, cinq.f, six.f, sept.f]), "fusion");
+});
+
+test("la fusion : une structure dont les clés ne sont plus dans les nouveaux schémas, ou d'un outil passé au plancher, s'en va", async () => {
+  const d = dossier();
+  const { etat, passer } = parcours();
+  etat.outils = [LECT("A", { type: "object", properties: { champ_perso: { type: "string" } } }), LECT("B")];
+  etat.donnees = { CRM_LIST_A: { champ_perso: "zqx0001a" }, CRM_LIST_B: { id: "zqx0002b" } };
+  const un = await passer(d);
+  assert.deepEqual(Object.keys(un.f.outils.CRM_LIST_A.reponse.champs), ["champ_perso"]);
+  etat.panne.add("CRM_LIST_A");
+  etat.panne.add("CRM_LIST_B");
+  etat.outils = [LECT("A"), outil("CRM_LIST_B", {}, [], ["readOnlyHint", "destructiveHint"])];
+  const deux = await passer(d);
+  assert.equal(deux.code, 0);
+  assert.deepEqual(deux.f.outils.CRM_LIST_A.reponse, { non_relevee: "erreur_reseau" });
+  assert.deepEqual(deux.f.outils.CRM_LIST_B.reponse, { non_relevee: "exclue_plancher" });
+  assert.equal(deux.f.outils.CRM_LIST_B.cles_fabriquees, null);
+  assert.doesNotThrow(() => verifierReleve(deux.f));
 });
 
 test("deux relevés identiques donnent le même fichier, octet pour octet", async () => {
@@ -810,5 +941,128 @@ test("les fichiers nouveaux ne nomment pas le fournisseur de connexions : ni cha
     // Le nom du fournisseur, pris dans l'adresse de son API (garde-gestes.mjs), sans être écrit ici.
     const fournisseur = new RegExp(new URL(URL_API).hostname.split(".").at(-2), "i");
     for (const motif of [/connected_account/i, /tools\/execute/, /ActionExecute/, fournisseur, /user_id/]) assert.doesNotMatch(hors, motif, `${nom} : ${motif}`);
+  }
+});
+
+// ---- la lecture d'office, le plan à blanc, la liste, le compte, le lancement ------------------------------------------------
+
+test("à blanc : les outils ambigus sont comptés en une ligne ; sans étiquette dans la liste, la ligne le dit", async () => {
+  const a = dependances();
+  assert.equal(await principal(["--application", "crm", "--a-blanc"], a.deps), 0);
+  assert.ok(a.sorties.includes("1 outil ambigu, à nommer pour les relever"), a.sorties.join("\n"));
+  assert.equal(a.sorties.filter((l) => /ambigus?, à nommer/.test(l)).length, 1);
+  const sansEtiquette = OUTILS.map((x) => ({ ...x, tags: [] }));
+  const b = dependances({ liste: async () => sansEtiquette });
+  assert.equal(await principal(["--application", "crm", "--a-blanc"], b.deps), 0);
+  assert.match(b.sorties.join("\n"), /\d+ outils ambigus, à nommer pour les relever \(aucune étiquette readOnlyHint dans la liste : aucune lecture n'est appelée d'office\)/);
+  assert.match(b.sorties.join("\n"), /CRM_LIST_CONTACTS : non appelé, ambigu \(ambigue\)/);
+  assert.match(b.sorties.at(-1), /^À blanc : 0 outil appelé, 12 exclus\./);
+});
+
+test("un catalogue sans étiquettes : rien n'est appelé d'office, rien ne part, et un nom dans --autoriser appelle la lecture", async () => {
+  const sansEtiquette = OUTILS.map((x) => ({ ...x, tags: [] }));
+  const a = dependances({ liste: async () => sansEtiquette });
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", dossier()], a.deps), 0);
+  assert.equal(a.fetch.recus.length, 0);
+  const b = dependances({ liste: async () => sansEtiquette });
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--autoriser", "CRM_LIST_CONTACTS", "--sortie", dossier()], b.deps), 0);
+  assert.deepEqual(b.fetch.recus.map((q) => q.outil), ["CRM_LIST_CONTACTS"]);
+});
+
+test("cles_fabriquees compte les clés distinctes : un grand tableau d'objets de mêmes clés ne fait pas grandir le nombre", () => {
+  const ligne = (i) => ({ id: i, zzclef: i, yyclef: i });
+  assert.equal(clesFabriquees(anonymiser({ items: [ligne(1)] })), 2);
+  assert.equal(clesFabriquees(anonymiser({ items: Array.from({ length: 500 }, (_, i) => ligne(i)) })), 2);
+  assert.equal(clesFabriquees(anonymiser({ a: { zzclef: 1 }, b: { zzclef: 2 }, c: [{ zzclef: 3 }] })), 4);
+  assert.equal(clesFabriquees(anonymiser([{ zzclef: 1 }, { zzclef: 2 }, { xxclef: 3 }])), 2);
+});
+
+test("--liste absente, illisible ou qui n'est pas une liste : un message qui nomme la liste, code 2, aucun appel", async () => {
+  const d = dossier();
+  const mauvaise = join(d, "mauvaise.json");
+  writeFileSync(mauvaise, "pas du json");
+  const objetSeul = join(d, "objet.json");
+  writeFileSync(objetSeul, "{}");
+  for (const fichier of [join(d, "absente.json"), mauvaise, objetSeul]) {
+    const x = dependances();
+    assert.equal(await principal(["--application", "crm", "--a-blanc", "--liste", fichier], x.deps), 2, fichier);
+    assert.match(x.erreurs[0], /^Relevé impossible : liste d'outils (absente ou )?illisible : /);
+    assert.ok(x.erreurs[0].includes(fichier), x.erreurs[0]);
+    assert.equal(x.fetch.recus.length, 0);
+  }
+});
+
+test("en mode réel, le compte d'essai se lit et se vérifie avant la liste et la clé", async () => {
+  const d = dossier();
+  const ordre = [];
+  const x = dependances({
+    fichierComptes: join(d, "absent.json"),
+    cle: () => {
+      ordre.push("cle");
+      return CLE;
+    },
+    liste: async () => {
+      ordre.push("liste");
+      return OUTILS;
+    },
+  });
+  delete x.deps.compte;
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", dossier()], x.deps), 2);
+  assert.deepEqual(ordre, []);
+  assert.match(x.erreurs[0], /compte d'essai/);
+  // Le bon ordre quand le compte est valide.
+  const y = dependances({
+    compte: () => {
+      ordre.push("compte");
+      return { utilisateur: UTILISATEUR, compte: COMPTE };
+    },
+    cle: () => {
+      ordre.push("cle");
+      return CLE;
+    },
+    liste: async () => {
+      ordre.push("liste");
+      return OUTILS;
+    },
+  });
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", dossier()], y.deps), 0);
+  assert.deepEqual(ordre.slice(0, 3), ["compte", "cle", "liste"]);
+});
+
+test("l'essai d'anonymisation : le vrai sous-processus, vert sur le fichier du dépôt, rouge sur un essai qui échoue", () => {
+  assert.equal(essaiAnonymisation(), true);
+  const d = dossier();
+  const rouge = join(d, "rouge.test.mjs");
+  writeFileSync(rouge, 'import { test } from "node:test";\ntest("échoue", () => { throw new Error("rouge"); });\n');
+  assert.equal(essaiAnonymisation({ fichier: rouge }), false);
+  const vert = join(d, "vert.test.mjs");
+  writeFileSync(vert, 'import { test } from "node:test";\ntest("passe", () => {});\n');
+  assert.equal(essaiAnonymisation({ fichier: vert }), true);
+  assert.equal(essaiAnonymisation({ fichier: join(d, "absent.test.mjs") }), false);
+});
+
+test("le lancement direct reconnaît le script par fileURLToPath, même dans un dossier à espaces et accents", () => {
+  const d = join(dossier(), "dossier avec espace é");
+  mkdirSync(d);
+  for (const f of ["releve-structures.mjs", "anonymisation.mjs", "garde-gestes.mjs"]) copyFileSync(new URL(`./${f}`, import.meta.url), join(d, f));
+  const r = spawnSync(process.execPath, [join(d, "releve-structures.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: d } });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--application manquant ou invalide/);
+});
+
+test("releve-structures importe VERSION de la garde des gestes, sans en garder une copie", () => {
+  const texte = readFileSync(new URL("./releve-structures.mjs", import.meta.url), "utf8");
+  assert.match(texte, /import \{[^}]*\bVERSION\b[^}]*\} from "\.\/garde-gestes\.mjs"/);
+  assert.doesNotMatch(texte, /^const VERSION\b/m);
+});
+
+test("le numéro témoin est visiblement fictif, hors de tout plan de numérotation, et reste reconnu comme téléphone", () => {
+  assert.match(EXEMPLES_CHAINE.telephone, /^\+999\d+$/);
+  assert.equal(classeChaine(EXEMPLES_CHAINE.telephone), "telephone");
+  assert.equal(classeChaine("+9990004321"), "telephone");
+  assert.equal(autoControle().ok, true);
+  for (const nom of ["anonymisation.mjs", "releve-structures.mjs", "anonymisation.test.mjs", "releve-structures.test.mjs"]) {
+    const texte = readFileSync(new URL(`./${nom}`, import.meta.url), "utf8");
+    assert.doesNotMatch(texte, new RegExp(String.raw`["'\x60]\+(?:4[1-9]|3[0-9]|1\d)\d`), `${nom} : un numéro d'un plan réel`);
   }
 });

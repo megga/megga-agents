@@ -30,7 +30,7 @@ export const EXEMPLES_CHAINE = Object.freeze({
   date: "2026-01-01",
   entier_chaine: "12345",
   decimal_chaine: "12.5",
-  telephone: "+10000000000",
+  telephone: "+99900000000",
   booleen_chaine: "true",
   identifiant: "id_exemple_0000",
 });
@@ -243,7 +243,7 @@ function forme(v, ctx, profondeur) {
   const inconnues = cles.filter((k) => !cleAutorisee(k, ctx.cles)).length;
   // Une clé hors de la liste fermée : l'objet entier devient un dictionnaire, sans aucune de ses clés.
   if (inconnues > 0) {
-    ctx.fabriquees += inconnues;
+    for (const k of cles) if (!cleAutorisee(k, ctx.cles)) ctx.fabriquees.add(k);
     return { t: "dictionnaire", valeur: enfants.reduce((a, b) => fusionner(a, b)) };
   }
   const champs = Object.create(null);
@@ -254,7 +254,7 @@ function forme(v, ctx, profondeur) {
 }
 
 const COMPTES = new WeakMap();
-/** Combien de clés la réduction de cette forme a fabriquées (celles qui n'étaient pas dans la liste fermée). */
+/** Combien de clés DISTINCTES la réduction de cette forme a fabriquées (celles qui n'étaient pas dans la liste fermée) : le nombre, jamais les noms. */
 export const clesFabriquees = (f) => COMPTES.get(f) ?? 0;
 
 /**
@@ -263,10 +263,10 @@ export const clesFabriquees = (f) => COMPTES.get(f) ?? 0;
  * bornes ou pour un type qui n'est pas du JSON.
  */
 export function anonymiser(valeur, { cles = new Set() } = {}) {
-  const ctx = { valeurs: 0, cles: cles instanceof Set ? cles : new Set(cles), fabriquees: 0 };
+  const ctx = { valeurs: 0, cles: cles instanceof Set ? cles : new Set(cles), fabriquees: new Set() };
   const f = profondEgeler(forme(valeur, ctx, 0));
   REGISTRE.add(f);
-  COMPTES.set(f, ctx.fabriquees);
+  COMPTES.set(f, ctx.fabriquees.size);
   return f;
 }
 
@@ -361,7 +361,7 @@ export function autoControle() {
     data: {
       [`${M(1)}@${M(1)}.test`]: { id: M(2), titre: `Dossier ${M(3)}` },
       items: [
-        { id: M(4), email: `${M(5)}@${M(5)}.test`, url: `https://${M(6)}.test/${M(6)}`, total: 7340291, amount: 8801.25, active: false, phone: "+4179000" + "1234" },
+        { id: M(4), email: `${M(5)}@${M(5)}.test`, url: `https://${M(6)}.test/${M(6)}`, total: 7340291, amount: 8801.25, active: false, phone: "+9990004321" },
         { id: M(7), name: null, meta: { [M(8)]: M(8) } },
       ],
       jeton: `eyJ${M(9)}9`,
@@ -380,7 +380,7 @@ export function autoControle() {
     return { ok: false, echecs: ["l'anonymisation a levé sur une réponse ordinaire"] };
   }
   for (let i = 1; i <= 13; i++) if (a.toLowerCase().includes(M(i).toLowerCase().slice(0, 7))) echecs.push(`un marqueur ressort (${i})`);
-  for (const chiffres of ["7340291", "8801", "4179000"]) if (a.includes(chiffres)) echecs.push("un nombre ressort");
+  for (const chiffres of ["7340291", "8801", "9990004321"]) if (a.includes(chiffres)) echecs.push("un nombre ressort");
   if (a !== b) echecs.push("deux passes donnent deux sorties");
   try {
     verifierForme(JSON.parse(a));
