@@ -88,20 +88,20 @@ Les quatre gestes CRM gagnent une correspondance `pipedrive` :
 
 | Geste | Outil | Champs |
 |---|---|---|
-| `crm__chercher_contact` | `search_persons` | `courriel` vers `term` ; constantes `fields: "email"`, `exact_match: true`, `limit: 5` |
+| `crm__chercher_contact` | `search_persons` | `courriel` vers `email` ; la recherche exacte sur l'e-mail et la limite de 5 sont fixées dans l'action |
 | `crm__creer_contact` | `create_person` | `courriel` vers `email`, `prenom` et `nom` vers `first_name` et `last_name` (l'action compose `name`) |
-| `crm__creer_tache` | `create_activity` | `sujet` vers `subject`, `corps` vers `note`, `echeance` vers `due_date` ; libres `subject`, `note` ; constante `type: "task"` (voir « L'échéance et le type ») |
-| `crm__affaires` | `list_deals` | constantes `status: "open"`, `limit: 25`, `sort_by: "update_time"`, `sort_direction: "desc"` |
+| `crm__creer_tache` | `create_activity` | `sujet` vers `subject`, `corps` vers `note`, `echeance` vers `due_date` ; libres `subject`, `note` ; le type `task` est fixé dans l'action (voir « L'échéance et le type ») |
+| `crm__affaires` | `list_deals` | aucun champ ; affaires ouvertes, 25 au plus, les plus récentes d'abord, fixé dans l'action |
 
-`list_deals` rend l'identifiant de l'étape, pas son nom. L'action joint le nom de l'étape et du pipeline (une lecture de `list_stages`, gardée le temps de l'appel) pour que `revue-pipeline` lise des mots. Le sas classe déjà « lire » une action à clé marquée lecture dont le nom dit une lecture (`clone/src/titulaire/tiers.ts`, autour de la ligne 95) : `list_deals` et `search_persons` passent sans rien déclarer de plus.
+`list_deals` rend l'identifiant de l'étape, pas son nom. L'action joint le nom de l'étape (une lecture de `list_stages` dans le même appel ; le nom du pipeline vient en P2 avec `list_pipelines`) pour que `revue-pipeline` lise des mots. Le sas classe déjà « lire » une action à clé marquée lecture dont le nom dit une lecture (`clone/src/titulaire/tiers.ts`, autour de la ligne 95) : `list_deals` et `search_persons` passent sans rien déclarer de plus.
 
-`revue-pipeline` pose aujourd'hui `application: "hubspot"` en constante (`_partages.json`, étape `affaires-prepare`). Avec Pipedrive seul, le pont répondrait « application demandée non connectée ». La constante est retirée, `metadata.version` passe à 2, et l'entrée du workflow gagne un champ facultatif `application` que le lanceur ou la routine peut remplir. Choix de ma part.
+`revue-pipeline` pose aujourd'hui `application: "hubspot"` en constante (`_partages.json`, étape `affaires-prepare`). Avec Pipedrive seul, le pont répondrait « application demandée non connectée ». La constante est retirée, `metadata.version` passe à 2. Le pont choisit alors seul le CRM connecté ; avec deux CRM branchés, le workflow s'arrête et le dit. Nommer l'application au lancement attend P2. Choix de ma part.
 
 #### L'échéance et le type
 
 `relancer-prospect` fournit une date et « 09:00 ». Pipedrive lit `due_time` en UTC. P1 n'envoie que `due_date` : une tâche datée du bon jour vaut mieux qu'une heure décalée. L'heure viendra avec le fuseau du titulaire, s'il la demande. Choix de ma part.
 
-Le type `task` existe par défaut dans tout compte Pipedrive, mais un compte peut le désactiver. P1 le garde en constante ; si Pipedrive le refuse, l'erreur le dit au titulaire. Lire les types du compte coûterait une requête de plus à chaque tâche. Choix de ma part.
+Le type `task` existe par défaut dans tout compte Pipedrive, mais un compte peut le désactiver. P1 le fixe dans l'action ; si Pipedrive le refuse, l'erreur le dit au titulaire. Lire les types du compte coûterait une requête de plus à chaque tâche. Choix de ma part.
 
 Quand un titulaire a branché HubSpot et Pipedrive, la règle du pont s'applique telle quelle (`clone/src/titulaire/workflows.ts`, autour de la ligne 1453) : une seule application connectée est retenue d'office ; deux, et le workflow s'arrête sur « plusieurs applications, préciser laquelle », jusqu'à ce que le titulaire en nomme une.
 
@@ -139,14 +139,14 @@ Les champs personnalisés : les actions de lecture rendent chaque champ sous son
 
 Le budget de Pipedrive : une routine qui lit les affaires chaque matin coûte 20 jetons plus 20 pour les étapes. Une borne par instance (les bornes existantes de `clone/src/titulaire/bornes.ts`) suffit ; un 429 rend « réessayer plus tard » au modèle, qui n'insiste pas.
 
-### Question ouverte : l'identifiant rendu par Pipedrive
+### L'identifiant rendu par Pipedrive
 
 `nouveau-prospect` doit passer l'identifiant de la personne qu'il vient de créer à `create_deal`, et `avancer-affaire` une étape lue à `update_deal_stage`. La table l'interdit aujourd'hui : une valeur lue ne remplit jamais un identifiant (`clone/commun/gestes.ts`, règle de W3, essais `workflows-w3.test.ts` lignes 110 à 118). Le titulaire ne connaît pas ces numéros. Deux issues :
 
 1. Une règle nouvelle, étroite : un identifiant rendu par un outil déclaré de la même application, dans le même lancement, peut remplir un champ déclaré d'un autre outil de cette application (`create_person.id` vers `create_deal.person_id`). La paire est écrite dans la table, l'identifiant est un entier, l'aperçu montre le nom de la personne ou de l'étape à côté. Relecture de sécurité obligatoire.
 2. Pas de chaîne : chaque workflow de P2 ne fait qu'une écriture, et le modèle enchaîne lui-même par les outils `t_…`, chaque écriture proposée. Aucune règle du sas ne bouge, mais `nouveau-prospect` n'existe plus comme workflow.
 
-Recommandation : la première. À trancher par Julien avant P2 ; P1 n'en dépend pas.
+Décision de Julien du 13.12.2026 : la première. P1 n'en dépend pas.
 
 Workflows nouveaux, écrits en données dans `atelier/gabarits/catalogue/_workflows/_partages.json` : `nouveau-prospect` (chercher la personne, la créer si elle manque, créer l'affaire, poser la tâche de rappel ; chaque écriture proposée) et `avancer-affaire` (lire l'affaire, proposer l'étape suivante, poser la note). Leurs noms et leurs textes visibles sont proposés à Julien avant d'être posés.
 
