@@ -1921,6 +1921,13 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
       [{ x_comptes_ids: [[4, 2]] }, "field x_comptes_ids not allowed: write on account.account directly"],
     ] as [Json, string][])
       expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toEqual({ texte: `values not allowed: ${raison}`, erreur: true });
+    // Les feuilles de temps (account.analytic.line) sont hors du plancher : une ligne se crée, se modifie ou se retire depuis
+    // un autre modèle.
+    for (const values of [{ x_temps_ids: [[0, 0, { name: "Réunion" }]] }, { x_temps_ids: [[1, 4, { name: "Réunion" }]] }, { x_temps_ids: [[2, 4]] }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
     for (const values of [{ x_taxes_ids: [[6, 0, [1, 2]]] }, { x_taxes_ids: [[4, 3], [3, 1]] }, { x_journaux_ids: [[5]] }, { x_taxes_ids: false }]) {
       await viderJournal();
       expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });

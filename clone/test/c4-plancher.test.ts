@@ -209,7 +209,7 @@ describe("Odoo : le plancher lu dans les arguments", () => {
   it("la règle : la comptabilité, les commandes, le stock, avec leurs lignes ; toute méthode hors d'une liste fermée ; jamais une lecture", () => {
     const au = (action: string, args: Json) => auPlancherOdoo("odoo", action, args);
     const AU_PLANCHER = [
-      "account.move", "account.move.line", "account.move.reversal", "account.partial.reconcile", "account.bank.statement.line", "account.payment.term", "account.tax", "account.moves",
+      "account.move", "account.move.line", "account.move.reversal", "account.partial.reconcile", "account.bank.statement.line", "account.payment.term", "account.tax", "account.moves", "account.analytic.account", "account.analytic.plan", "account.analytic.lines",
       "sale.order", "sale.order.line", "sale.order.cancel", "sale.order.template", "purchase.order", "purchase.order.line",
       "stock.picking", "stock.picking.type", "stock.move", "stock.move.line", "stock.return.picking", "stock.return.picking.line",
       "res.partner.bank", "Res.Partner.Bank ",
@@ -221,7 +221,7 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       for (const method of ["action_archive", "toggle_active", "message_subscribe", "action_set_won"]) expect(au("odoo_call_method", { model, method }), `${model} ${method}`).toBe(true);
     }
     // Hors des modèles au plancher : les contacts, le CRM, les projets, les produits s'écrivent sans preuve.
-    const LIBRES = ["res.partner", "crm.lead", "project.project", "project.task", "product.template", "product.product", "sale.report", "stock.quant", "accounting.note", "purchase.requisition"];
+    const LIBRES = ["res.partner", "crm.lead", "project.project", "project.task", "product.template", "product.product", "sale.report", "stock.quant", "accounting.note", "purchase.requisition", "account.analytic.line", " Account.Analytic.Line"];
     for (const model of LIBRES) {
       expect(au("odoo_create_record", { model, values: "{}" }), model).toBe(false);
       expect(au("odoo_update_records", { model, ids: [1], values: "{}" }), model).toBe(false);

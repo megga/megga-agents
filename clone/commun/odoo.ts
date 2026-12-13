@@ -208,6 +208,12 @@ const ACTIONS_AU_PLANCHER = new Set(["odoo_call_method", "odoo_create_record", "
  */
 const MODELES_AU_PLANCHER = ["account.*", "sale.order*", "purchase.order*", "stock.picking*", "stock.move*", "stock.return.picking*", "res.partner.bank*"];
 /**
+ * Les modèles qu'un préfixe de MODELES_AU_PLANCHER couvre et qui en sortent : les feuilles de temps (les lignes
+ * analytiques), saisies au quotidien sans pièce ni argent (choix de Julien du 14.12.2026). Leurs méthodes restent au
+ * plancher, comme sur tout modèle.
+ */
+const HORS_DU_PLANCHER = ["account.analytic.line"];
+/**
  * Les seules méthodes d'odoo_call_method hors du plancher, sans effet comptable ni commercial, et seulement hors des modèles
  * au plancher : archiver, désarchiver, suivre ou ne plus suivre, sur tout modèle (choix de Julien du 13.12.2026). Suivre ne
  * l'est que pour soi : message_subscribe sans autre argument nommé que subtype_ids (choix de Julien du 14.12.2026,
@@ -226,7 +232,10 @@ const nomDans = (liste: readonly string[], n: string) => n !== "" && liste.some(
  * Un modèle au plancher (MODELES_AU_PLANCHER), son nom lu comme Odoo le lit : la même règle pour le modèle d'un appel
  * (auPlancherOdoo) et pour les modèles qu'une écriture touche par ses valeurs (applications/src/valeurs.ts).
  */
-export const modeleAuPlancherOdoo = (modele: unknown): boolean => nomDans(MODELES_AU_PLANCHER, nomLu(modele));
+export const modeleAuPlancherOdoo = (modele: unknown): boolean => {
+  const n = nomLu(modele);
+  return nomDans(MODELES_AU_PLANCHER, n) && !nomDans(HORS_DU_PLANCHER, n);
+};
 
 /**
  * Les réglages comptables qu'un autre modèle lie par un many2many sans toucher une pièce ni de l'argent : les taxes, les

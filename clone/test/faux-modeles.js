@@ -2456,6 +2456,7 @@ const CHAMPS_ODOO = {
     x_mouvements_ids: { type: "one2many", relation: "stock.move" },
     x_rapprochements_ids: { type: "many2many", relation: "account.partial.reconcile" },
     x_taxes_ids: { type: "many2many", relation: "account.tax" },
+    x_temps_ids: { type: "one2many", relation: "account.analytic.line" },
     x_journaux_ids: { type: "many2many", relation: "account.journal" },
     x_comptes_ids: { type: "one2many", relation: "account.account" },
     x_ligne_id: { type: "many2one", relation: "sale.order.line" },
