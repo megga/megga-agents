@@ -157,9 +157,16 @@ function ligneReglages(ligne: string): HTMLElement | null {
   return null;
 }
 
-/** Le focus sur le premier réglage de la ligne qui ressort, comme les autres écrans le posent sur ce que la recherche vise. */
-const focusLigne = (el: HTMLElement) =>
-  el.querySelector<HTMLElement>("button:not([tabindex='-1']), a, input, [role=switch]")?.focus({ preventScroll: true });
+/**
+ * Le focus sur le réglage de la ligne qui ressort, comme les autres écrans le posent sur ce que la recherche vise : une ligne
+ * seulement (une carte de repli ressort sans focus, son premier bouton serait un geste qu'on n'a pas cherché), et pas un
+ * contrôle du texte de la ligne (« Copier l'adresse » devant « Se déconnecter »).
+ */
+function focusLigne(el: HTMLElement) {
+  if (!el.classList.contains("r-ligne")) return;
+  const c = [...el.querySelectorAll<HTMLElement>("button:not([tabindex='-1']), a, input, [role=switch]")].find((x) => !x.closest(".r-txt"));
+  c?.focus({ preventScroll: true });
+}
 
 /** L'icône 3D d'un spécialiste, par son identifiant de catalogue. */
 const icone = (id: string) => {
