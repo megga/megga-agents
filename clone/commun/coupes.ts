@@ -221,8 +221,7 @@ export const COUPES_REPONSE = Object.freeze({
    * la réponse : { items, page, perPage, total, hasMore }, chaque facture telle que l'API la rend ; ses champs d'après le
    * transformateur public d'Invoice Ninja, InvoiceTransformer) : numéro, statut, dates, montant, solde, payé, acompte. Ni
    * identifiant, ni invitation (son lien porte une clé), ni note, ni ligne. L'API ne rend pas la devise sur la facture.
-   * Aucune correspondance ne la nomme encore (choix de Julien du 13.12.2026) : le texte de point-paiements parle de
-   * centimes, Invoice Ninja rend des unités ; elle revient avec le texte revu.
+   * Des montants en unités, sans devise : le texte de point-paiements le dit (13.12.2026).
    */
   invoiceninja_factures: Object.freeze({
     application: "invoiceninja",

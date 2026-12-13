@@ -1,5 +1,5 @@
 // Le lot N1 du plan 29 : des gestes de lecture déjà écrits portés vers des applications à clé déjà intégrées (Brevo,
-// MailerLite, Close, folk, Odoo), chacun avec sa coupe fermée de la réponse, faite par le relais sur la voie à
+// MailerLite, Close, folk, Invoice Ninja, Odoo), chacun avec sa coupe fermée de la réponse, faite par le relais sur la voie à
 // clé ; et la date « hier » qu'une lecture d'Odoo fait poser par MEGGA. Aucun workflow n'est réécrit : chaque geste est
 // appelé par un workflow de sa famille. Les éditeurs sont les faux de test/faux-modeles.js, sous des clés d'essai.
 
@@ -110,6 +110,12 @@ const CAS: Cas[] = [
     lecture: (x) => x.methode === "GET" && x.chemin === "/v1/people",
     envoi: async (x) => expect(q(x)).toEqual({ "filter[emails][like]": "ada@exemple.fr", limit: "5" }),
     garde: ["Ada Essai", "Essai SA", "Directrice"], retire: ["per_", "com_", "curseur-essai-folk", "Note libre", "+41210000000"],
+  },
+  {
+    application: "invoiceninja", geste: "facturation_paiement__factures_ouvertes", workflow: "point-paiements", entree: { sujet: "Les paiements" }, coupe: "invoiceninja_factures", hote: "factures.exemple-client.ch",
+    lecture: (x) => x.methode === "GET" && x.chemin === "/api/v1/invoices",
+    envoi: async (x) => expect(q(x)).toMatchObject({ client_status: "unpaid", per_page: "20" }),
+    garde: ["CLIENT_ESSAI_NINJA_A-1", "1250.5", "2026-11-30", "in units of the business's own currency", "hasMore"], retire: ["CleInvitationEssai", "Note interne", "Wpmbk5ezJn", "VolejRejNm"],
   },
   {
     application: "odoo", geste: "comptabilite__factures_en_retard", workflow: "relancer-impaye", entree: RELANCE, coupe: "odoo_factures", hote: "odoo.exemple.ch",

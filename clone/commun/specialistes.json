@@ -18,7 +18,8 @@
       "stripe",
       "paypal",
       "square",
-      "chargebee"
+      "chargebee",
+      "invoiceninja"
     ],
     "crm": [
       "hubspot",
