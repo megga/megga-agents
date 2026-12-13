@@ -212,6 +212,12 @@ const nomLu = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g,
 const nomDans = (liste: readonly string[], n: string) => n !== "" && liste.some((r) => (r.endsWith("*") ? n.startsWith(r.slice(0, -1)) : n === r));
 
 /**
+ * Un modèle au plancher (MODELES_AU_PLANCHER), son nom lu comme Odoo le lit : la même règle pour le modèle d'un appel
+ * (auPlancherOdoo) et pour les modèles qu'une écriture touche par ses valeurs (applications/src/valeurs.ts).
+ */
+export const modeleAuPlancherOdoo = (modele: unknown): boolean => nomDans(MODELES_AU_PLANCHER, nomLu(modele));
+
+/**
  * Un appel d'Odoo au plancher par ses arguments (choix de Julien du 13.12.2026) : une création, une mise à jour ou une méthode
  * sur une pièce comptable (account.move et ses modèles), une commande de vente ou d'achat, un transfert de stock ; et toute
  * méthode qui valide, annule, remet en brouillon, confirme ou envoie (METHODES_AU_PLANCHER), quel que soit le modèle. Le
@@ -220,6 +226,6 @@ const nomDans = (liste: readonly string[], n: string) => n !== "" && liste.some(
  */
 export function auPlancherOdoo(application: string, action: string, args: Readonly<Record<string, unknown>> | undefined): boolean {
   if (application !== "odoo" || !ACTIONS_AU_PLANCHER.has(action) || !args) return false;
-  if (nomDans(MODELES_AU_PLANCHER, nomLu(args.model))) return true;
+  if (modeleAuPlancherOdoo(args.model)) return true;
   return action === "odoo_call_method" && nomDans(METHODES_AU_PLANCHER, nomLu(args.method));
 }

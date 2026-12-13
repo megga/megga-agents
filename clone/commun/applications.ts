@@ -361,7 +361,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     // Le téléchargement d'une pièce jointe n'est pas offert (choix de Julien du 13.12.2026).
     actionsExclues: ["odoo_download_attachment"],
     // Les factures et les commandes de vente par leurs actions à elles : au plancher, comme par le modèle (commun/odoo.ts).
-    actionsAuPlancher: ["odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order"],
+    // Un message posté sur un enregistrement aussi, quels que soient le modèle et le genre du message.
+    actionsAuPlancher: ["odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order", "odoo_post_message"],
     genreCle: "CUSTOM_AUTH",
     // Pas de champ « port » : toujours 443, le port par défaut de l'intégration.
     champs: [

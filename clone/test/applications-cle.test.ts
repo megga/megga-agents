@@ -1812,15 +1812,16 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
       ["essai.delegue", { titre: "x" }, "field titre not allowed"],
       ["essai.delegue", { name: "a", titre: false }, "field titre not allowed"],
       ["essai.petit", { titre: "x" }, "field titre not allowed"],
-      ["essai.delegue", { piece_id: 5 }, "field piece_id not allowed"],
+      ["essai.delegue", { piece_id: 5 }, "field piece_id not allowed: write on sale.order directly"],
       ["essai.delegue", { x_inconnu: "a" }, "field x_inconnu not allowed"],
       ["essai.delegue", { x_plat: "a" }, "field x_plat not allowed"],
       ["essai.delegue", { x_bout: "a" }, "field x_bout not allowed"],
       ["essai.delegue", { x_points: "a" }, "field x_points not allowed"],
       ["essai.delegue", { x_fin_inconnue: "a" }, "field x_fin_inconnue not allowed"],
       ["essai.delegue", { x_boucle: "a" }, "field x_boucle not allowed"],
-      ["essai.delegue", { client_id: "7" }, "field client_id takes a record ID"],
-      ["essai.delegue", { lignes_ids: [[0, 0, { inconnu: 1 }]] }, "unknown field lignes_ids[0].inconnu"],
+      // Un chemin par une commande de vente, depuis un modèle hors du plancher : à écrire sur la commande elle-même.
+      ["essai.delegue", { client_id: 7 }, "field client_id not allowed: write on sale.order directly"],
+      ["essai.delegue", { lignes_ids: [[0, 0, { name: "x" }]] }, "field lignes_ids not allowed: write on sale.order directly"],
     ];
     await viderJournal();
     for (const [model, values, raison] of cas)
@@ -1834,18 +1835,62 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
     expect(lus.filter((x) => /^ir\./.test(x))).toEqual([]);
     // Vers des modèles permis : il part, chaque modèle lu une fois.
-    const permises = { name: "a", courriel: "a@exemple.ch", client_id: 7, x_ordinaire: "b", x_vide: "c", lignes_ids: [[0, 0, { name: "x" }]] };
+    const permises = { name: "a", courriel: "a@exemple.ch", x_ordinaire: "b", x_vide: "c" };
     for (const action of ["odoo_create_record", "odoo_update_records"]) {
       await viderJournal();
       expect(await odoo(action, { model: "essai.delegue", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(permises) }), action).toMatchObject({ erreur: false });
       const appels = await appelsOdoo();
-      for (const m of ["sale.order", "res.partner", "sale.order.line"]) expect(appels.filter((x) => x === `${m} fields_get`), `${action} ${m}`).toHaveLength(1);
+      expect(appels.filter((x) => x === "res.partner fields_get"), action).toHaveLength(1);
       expect(await ecritures()).toEqual([`essai.delegue ${action === "odoo_create_record" ? "create" : "write"}`]);
     }
     await viderJournal();
     expect(await odoo("odoo_create_record", { model: "essai.petit", values: '{"courriel": "a@exemple.ch"}' })).toMatchObject({ erreur: false });
     expect(await ecritures()).toEqual(["essai.petit create"]);
     expect(SAUTS_LIES).toBe(8);
+  });
+
+  it("une écriture hors du plancher ne touche un modèle au plancher que par un many2one ; la même écriture sur le modèle au plancher passe la relecture", async () => {
+    const COMMANDES: Json[] = [[0, 0, { name: "x" }], [1, 5, { name: "x" }], [2, 5], [4, 5], [6, 0, [5]], [3, 5], [5]];
+    const cas: [Json, string][] = [
+      ...COMMANDES.flatMap((c): [Json, string][] => [
+        [{ invoice_ids: [c] }, "field invoice_ids not allowed: write on account.move directly"],
+        [{ sale_order_ids: [c] }, "field sale_order_ids not allowed: write on sale.order directly"],
+        [{ x_factures_ids: [c] }, "field x_factures_ids not allowed: write on account.move directly"],
+      ]),
+      [{ invoice_ids: false }, "field invoice_ids not allowed: write on account.move directly"],
+      [{ x_factures_ids: [] }, "field x_factures_ids not allowed: write on account.move directly"],
+      [{ x_nom_commande: "x" }, "field x_nom_commande not allowed: write on sale.order directly"],
+      [{ x_client_commande: "x" }, "field x_client_commande not allowed: write on sale.order directly"],
+      [{ x_lignes_commande: [[0, 0, { name: "x" }]] }, "field x_lignes_commande not allowed: write on sale.order directly"],
+      // Dans les lignes d'un modèle hors du plancher : la même règle.
+      [{ child_ids: [[0, 0, { name: "y", sale_order_ids: [[4, 5]] }]] }, "field child_ids[0].sale_order_ids not allowed: write on sale.order directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    // Rien n'est parti chez Odoo qu'une lecture des champs ; aucune facture, aucune commande lue.
+    const lus = await appelsOdoo();
+    expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
+    expect(lus.filter((x) => /^(account\.move|sale\.order) /.test(x))).toEqual([]);
+    // Un many2one vers une facture ou une commande : il ne fait que pointer, il part.
+    for (const values of [{ x_facture_id: 88 }, { x_commande_id: 7, name: "a" }, { x_facture_id: false }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Les mêmes lignes écrites sur la commande ou la facture elle-même : relues comme avant, elles partent.
+    for (const [model, values] of [
+      ["sale.order", { order_line: [[0, 0, { name: "x" }], [1, 5, { name: "x" }], [2, 5], [4, 5], [6, 0, [5]]] }],
+      ["sale.order", { name: "a", partner_id: 7 }],
+      ["account.move", { ref: "a", partner_id: 7 }],
+    ] as [string, Json][]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model, ids: [1], values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} write`]);
+    }
   });
 
   const OPERATEURS_PERMIS = ["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"];
