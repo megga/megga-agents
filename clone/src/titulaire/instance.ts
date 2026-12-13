@@ -1354,16 +1354,19 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     const e = m.enCours;
     if (!e) return null;
-    const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).catch(() => null)) ?? "";
-    // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
-    if (m.enCours !== e) return this.tacheEnCours();
-    // Gardé pour les lectures suivantes, même vide (la ligne est relue tant que la tâche tourne ; echanges n'a pas d'index sur
-    // sa tâche).
-    e.quoi ??= brut;
-    // Sur une ligne, un secret coupé par un retour à la ligne peut se lire : relu sous cette forme (comme la consigne d'une
-    // routine), il tait la ligne plutôt que de l'afficher.
-    const quoi = brut && !contientSecret(brut.replace(/\s+/g, " ")) ? routines.couperTitre(brut) : "";
-    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(quoi ? { quoi } : {}) };
+    if (e.ligne === undefined) {
+      // Une panne de lecture (undefined) n'est pas gardée : la lecture suivante réessaie ; rien à lire ("") l'est.
+      const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
+      // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
+      if (m.enCours !== e) return this.tacheEnCours();
+      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
+      // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
+      // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
+      const ligne = brut ? routines.couperTitre(brut) : "";
+      e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
+    }
+    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
   }
 
   /**

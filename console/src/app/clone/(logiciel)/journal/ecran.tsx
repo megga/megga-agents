@@ -26,15 +26,16 @@ import { JournalCible } from "./cible";
 // (la toile ouvre la ligne sans défiler). La tâche d'une ligne est relue à la forme du clone (`tacheDe`) avant tout usage.
 // La tâche qui tourne chez le clone est la première ligne d'aujourd'hui, comme la toile : la tête de son agent, ce qu'elle
 // fait, « En cours » avec ses ondes ; ouverte, « Arrêter », sans confirmation (rien n'est supprimé ni payé). Arrêtée, elle
-// dit « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s, onglet visible ; finie, le journal se relit
+// dit « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s, chaque minute sans tâche, onglet visible ; finie, le journal se relit
 // pour montrer ce qu'elle a fait. Les étapes et la confidentialité de la planche n'ont pas de
 // source (la trace ne garde aucun texte) : la ligne ouverte n'a que son bouton.
 
 /** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
 const ROUGES = new Set(["echec"]);
 
-/** La tâche en cours relue toutes les 15 s, onglet visible (une lecture en mémoire chez le clone, hors de sa file). */
+/** La tâche en cours relue toutes les 15 s quand une ligne tourne, une fois sur quatre (chaque minute) sinon, onglet visible. */
 const RELIRE_MS = 15_000;
+const RELECTURE_SANS_TACHE = 4;
 
 /** La tâche en cours relue : elle, null si rien ne tourne, undefined sur une panne (la ligne reste comme elle était). */
 async function lireEnCours(): Promise<TacheEnCours | null | undefined> {
@@ -86,10 +87,11 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     const t = setTimeout(() => void relire(), Math.max(0, prochain - Date.now()) + 3000);
     return () => clearTimeout(t);
   }, [prochain, relire]);
-  // La tâche en cours relue toutes les 15 s tant que l'onglet est visible, qu'une tâche tourne ou non : une tâche lancée après
-  // le chargement (une routine à son heure, « Lancer maintenant », un autre onglet) paraît, une autre prend la place de la
-  // précédente, une tâche finie part (arrêtée par le titulaire, sa ligne reste « Arrêtée ») et le journal se relit pour montrer
-  // ce qu'elle a fait. `vue` : la dernière tâche que le clone a dite, pour ne réagir qu'à un changement.
+  // La tâche en cours relue, onglet visible, toutes les 15 s quand une ligne tourne, toutes les minutes sinon, et au retour sur
+  // l'onglet : une tâche lancée après le chargement (une routine à son heure, « Lancer maintenant », un autre onglet) paraît,
+  // une autre prend la place de la précédente, une tâche finie part (arrêtée par le titulaire, sa ligne reste « Arrêtée ») et
+  // le journal se relit pour montrer ce qu'elle a fait. `vue` : la dernière tâche que le clone a dite, pour ne réagir qu'à un
+  // changement ; `ligneVue` : la ligne montrée, écrite aussi par l'arrêt au moment même.
   const vue = useRef<string | null>(enCours?.tache ?? null);
   const ligneVue = useRef({ cours, arretee });
   useEffect(() => {
@@ -98,6 +100,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   useEffect(() => {
     let fini = false;
     let enVol = false;
+    let tours = 0;
     const verifier = async () => {
       if (enVol || document.visibilityState !== "visible") return;
       enVol = true;
@@ -111,10 +114,16 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
       else if (c && c.tache !== a) setCours(null);
       if (avant) void relire();
     };
-    const t = setInterval(() => void verifier(), RELIRE_MS);
+    const t = setInterval(() => {
+      tours += 1;
+      if (ligneVue.current.cours || tours % RELECTURE_SANS_TACHE === 0) void verifier();
+    }, RELIRE_MS);
+    const auRetour = () => void verifier();
+    document.addEventListener("visibilitychange", auRetour);
     return () => {
       fini = true;
       clearInterval(t);
+      document.removeEventListener("visibilitychange", auRetour);
     };
   }, [relire]);
   // Un seul arrêt à la fois, même sur deux clics du même rendu.
@@ -128,8 +137,13 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     arretEnVol.current = false;
     setArret(false);
     if (!r.ok) return setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
-    if (r.corps.etat === "arretee") return setArretee(t.tache);
-    // Rien à arrêter : elle venait de finir. Sa ligne part (si c'est encore elle), le journal montre ce qu'elle a fait.
+    if (r.corps.etat === "arretee") {
+      ligneVue.current = { ...ligneVue.current, arretee: t.tache };
+      return setArretee(t.tache);
+    }
+    // Rien à arrêter : elle venait de finir. Sa ligne part (si c'est encore elle), le journal montre ce qu'elle a fait ; la
+    // relecture suivante ne relit pas le journal une seconde fois pour elle.
+    if (vue.current === t.tache) vue.current = null;
     setCours((c) => (c?.tache === t.tache ? null : c));
     await relire();
   };
