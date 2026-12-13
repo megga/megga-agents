@@ -1323,6 +1323,15 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * « Lancer maintenant » une routine (routines.ts, lancer) : hors de la file, comme tacheEnCours, pour ne pas attendre la
+   * tâche qui tourne ; l'occurrence elle-même part par l'alarme, en série avec les autres tâches.
+   */
+  async lancerRoutine(id: number): Promise<routines.Lancement> {
+    this.m.titulaire;
+    return routines.lancer(this.m, id);
+  }
+
   /** Accepter ou refuser une routine proposée dans la conversation (routines-proposees.ts), en série avec les tâches. */
   async trancherRoutine(id: number, corps: Record<string, unknown>): Promise<routinesProposees.Tranchee> {
     return this.enSerie(async () => {
@@ -2488,6 +2497,17 @@ export class Titulaire extends DurableObject<Env> {
           m.compter("routines_pannes");
           await routines.secours(m, Number(donnees.id), Number(donnees.prevue) || Date.now()).catch(() => undefined);
         });
+      // « Lancer maintenant » (routines.ts) : une occurrence de plus, jamais rejouée après une panne.
+      // En vol de la sortie de l'échéance jusqu'à sa note : un second clic est refusé pendant l'attente dans la file.
+      else if (e.genre === routines.LANCEE) {
+        const rendre = routines.prendreLancee(m, Number(donnees.id));
+        await this.enSerie(() => routines.lancerMaintenant(m, Number(donnees.id), Number(donnees.le), Number(donnees.maj)))
+          .catch(async () => {
+            m.compter("routines_pannes");
+            await routines.secours(m, Number(donnees.id), Number(donnees.le) || Date.now()).catch(() => undefined);
+          })
+          .finally(rendre);
+      }
       // La vectorisation des documents déposés (lot D), dans le plafond du jour.
       else if (e.genre === "documents") await this.enSerie(() => documents.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La vectorisation des échanges (la recherche dans la conversation), dans le plafond du jour.

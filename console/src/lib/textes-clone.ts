@@ -445,6 +445,12 @@ export const TC = {
     },
     terminee: "Terminée",
     enPause: "En pause",
+    // « Lancer maintenant » (la toile, .rt-act) : le bouton, puis « Lancée » éteint ; la ligne dit « En cours » et la dernière
+    // fois « Maintenant », jusqu'à ce que le clone note l'occurrence.
+    lancer: "Lancer maintenant",
+    lancee: "Lancée",
+    enCours: "En cours",
+    maintenant: "Maintenant",
   },
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
