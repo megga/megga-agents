@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as lancer } from "@/app/api/clone/routines/[id]/lancer/route";
 import { DELETE as supprimer, PUT as modifier } from "@/app/api/clone/routines/[id]/route";
 import { POST as creer, GET as lire } from "@/app/api/clone/routines/route";
 import { oublierSessions } from "@/lib/clone";
@@ -158,6 +159,34 @@ describe("les routes des routines", () => {
     expect((await creer(ecrit("POST", "/api/clone/routines", { agent: 1, consigne: "x", frequence: { jour: "09:00" } }))).status).toBe(401);
     expect((await supprimer(ecrit("DELETE", "/api/clone/routines/3"), params("3"))).status).toBe(401);
     expect(porte.appels).toEqual([]);
+  });
+
+  it("lancer maintenant : un POST sans rien d'autre que le numéro ; relu avant la porte ; ses refus en mots", async () => {
+    porte.statut = 202;
+    porte.reponse = { lancee: true, secret: "x" };
+    const r = await lancer(ecrit("POST", "/api/clone/routines/3/lancer", { agent: 2, consigne: "autre" }), params("3"));
+    expect([r.status, await r.json(), r.headers.get("cache-control")]).toEqual([202, { lancee: true }, "no-store"]);
+    expect(porte.appels).toEqual([{ methode: "POST", chemin: "/routines/3/lancer", corps: {} }]);
+    porte.appels.length = 0;
+    for (const id of ["0", "03", "x", "99999999999"]) expect((await lancer(ecrit("POST", `/api/clone/routines/${id}/lancer`), params(id))).status, id).toBe(404);
+    expect((await lancer(ecrit("POST", "/api/clone/routines/3/lancer", undefined, "https://ailleurs.test"), params("3"))).status).toBe(403);
+    etat.titulaire = null;
+    expect((await lancer(ecrit("POST", "/api/clone/routines/3/lancer"), params("3"))).status).toBe(401);
+    expect(porte.appels).toEqual([]);
+    etat.titulaire = "t_essai";
+    const cas: [number, Record<string, string>, number, string][] = [
+      [409, { erreur: "routine déjà lancée", champ: "id" }, 409, TC.erreurGenerale],
+      [409, { erreur: "clone indisponible : pause", champ: "etat" }, 409, TC.erreurGenerale],
+      [409, { erreur: "agent indisponible", champ: "agent" }, 409, TC.routine.agentIndisponible],
+      [404, { erreur: "routine introuvable", champ: "id" }, 404, TC.erreurGenerale],
+      [500, { erreur: "x" }, 503, TC.erreurGenerale],
+    ];
+    for (const [statut, reponse, attendu, texte] of cas) {
+      porte.statut = statut;
+      porte.reponse = reponse;
+      const x = await lancer(ecrit("POST", "/api/clone/routines/3/lancer"), params("3"));
+      expect([x.status, ((await x.json()) as { erreur: string }).erreur], reponse.erreur).toEqual([attendu, texte]);
+    }
   });
 
   it("les refus de la porte en mots, jamais les siens", async () => {

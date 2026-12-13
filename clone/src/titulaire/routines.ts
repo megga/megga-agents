@@ -290,6 +290,8 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
   m.sql("UPDATE routines SET derniere = NULL, dernier_etat = NULL WHERE id = ? AND dernier_etat IN ('coupee', 'attente')", id);
   // Désactivée, ou une autre consigne : ses propositions en attente sont closes.
   if (e.active === false || e.consigne !== undefined) await fermer(m, id);
+  // Un « Lancer maintenant » qui attend encore ne part pas avec un autre agent ou une autre consigne que ceux du clic.
+  if (e.agent !== undefined || e.consigne !== undefined) m.sql("DELETE FROM echeances WHERE genre = ? AND json_extract(donnees, '$.id') = ?", LANCEE, id);
   await replanifier(m, id);
   return { routine: await vue(m, ligne(m, id)) };
 }
@@ -312,7 +314,7 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE id IN (SELECT tache FROM routines_taches WHERE routine = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine = ?", id);
-    m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id);
+    m.sql("DELETE FROM echeances WHERE genre IN ('routine', ?) AND json_extract(donnees, '$.id') = ?", LANCEE, id);
     m.sql("DELETE FROM routines WHERE id = ?", id);
   });
   return { supprime: true };
@@ -413,12 +415,20 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
     m.compter("routines_sautees");
     return;
   }
-  // Avant tout appel de modèle et tout crédit. Comme une délégation : sans crédit, rien n'est lancé, jamais une tranche de
-  // l'usage achetée sans le titulaire.
-  const saut: Etat | null =
-    m.reglage("pause") === "1" ? "pause" : m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
-  if (saut) {
-    await noter(m, id, prevue, saut);
+  await occurrence(m, r, id, prevue);
+}
+
+/** Ce qui saute une occurrence avant tout appel de modèle et tout crédit, ou null : la pause, la coupure par MEGGA, le clone qui
+ * attend (sans crédit, rien n'est lancé, jamais une tranche de l'usage achetée sans le titulaire), le plafond du jour. */
+function saut(m: Magasin): Etat | null {
+  return m.reglage("pause") === "1" ? "pause" : m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
+}
+
+/** Une occurrence attendue, à mener : sautée avant tout crédit, ou sa tâche lancée et notée (l'horaire et « Lancer maintenant »). */
+async function occurrence(m: Magasin, r: Ligne, id: number, prevue: number): Promise<void> {
+  const s = saut(m);
+  if (s) {
+    await noter(m, id, prevue, s);
     m.compter("routines_sautees");
     return;
   }
@@ -443,6 +453,58 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
   m.sql("INSERT INTO routines_taches (routine, tache) VALUES (?, ?)", id, tache.id as string);
   // Le titulaire peut l'arrêter pendant qu'elle tourne, jusqu'à ce que son occurrence soit notée (lot G).
   await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine" }, () => mener(m, id, prevue, tache));
+}
+
+// ---------- Lancer maintenant ----------
+
+/** L'échéance d'un « Lancer maintenant », une seule en attente par routine. */
+export const LANCEE = "routine_lancee";
+
+/** Une échéance de « Lancer maintenant » encore valable (sous la tolérance) pour cette routine ? */
+const lanceeEnAttente = (m: Magasin, id: number, maintenant: number) =>
+  m.sql("SELECT 1 FROM echeances WHERE genre = ? AND json_extract(donnees, '$.id') = ? AND json_extract(donnees, '$.le') > ?", LANCEE, id, maintenant - TOLERANCE_MS).length > 0;
+
+/** Une tâche de cette routine tourne-t-elle en ce moment ? */
+const tourne = (m: Magasin, id: number) =>
+  m.enCours?.genre === "routine" && m.sql("SELECT 1 FROM routines_taches WHERE routine = ? AND tache = ?", id, m.enCours.tache).length > 0;
+
+export type Lancement = { lancee: true } | ({ statut: 404 | 409 } & RefusChamp);
+
+/**
+ * « Lancer maintenant » (le Journal, « Prévu ») : une occurrence de plus, tout de suite, menée par l'alarme en série avec les
+ * autres tâches, comme celles de l'horaire, avec les mêmes gardes (lancerMaintenant). L'horaire ne bouge pas : la prochaine
+ * occurrence reste planifiée, une routine « une fois » comprise. Refusée pour une routine en pause, un agent qui ne travaille
+ * plus, un clone qui sauterait l'occurrence (pause, coupure, attente, plafond : rien n'est planifié pour être sauté), une
+ * occurrence déjà lancée qui attend ou tourne encore (un double clic ne paie jamais deux fois).
+ */
+export async function lancer(m: Magasin, id: number): Promise<Lancement> {
+  const r = ligne(m, id);
+  if (!r) return { statut: 404, erreur: "routine introuvable", champ: "id" };
+  if (r.active !== 1) return { statut: 409, erreur: "routine en pause", champ: "active" };
+  if (!(await travaille(m, r.agent))) return indisponible;
+  const s = saut(m);
+  if (s) return { statut: 409, erreur: `clone indisponible : ${s}`, champ: "etat" };
+  const maintenant = Date.now();
+  if (lanceeEnAttente(m, id, maintenant) || tourne(m, id)) return { statut: 409, erreur: "routine déjà lancée", champ: "id" };
+  await m.planifier(LANCEE, maintenant, { id, le: maintenant });
+  m.compter("routines_lancees");
+  return { lancee: true };
+}
+
+/**
+ * L'échéance d'un « Lancer maintenant » (instance.ts, alarm), en série avec les autres tâches. Tout est relu : la routine
+ * supprimée ou mise en pause depuis n'est pas menée ; une échéance retenue plus d'une heure (une coupure, le clone qui
+ * attend) est sautée et notée ; puis les mêmes gardes que l'horaire, avant tout appel de modèle et tout crédit.
+ */
+export async function lancerMaintenant(m: Magasin, id: number, le: number): Promise<void> {
+  const r = ligne(m, id);
+  if (!r || r.active !== 1 || !Number.isSafeInteger(le) || le <= 0) return;
+  if (Date.now() - le > TOLERANCE_MS) {
+    await noter(m, id, le, "en_retard");
+    m.compter("routines_sautees");
+    return;
+  }
+  await occurrence(m, r, id, le);
 }
 
 async function mener(m: Magasin, id: number, prevue: number, tache: Tache): Promise<void> {
