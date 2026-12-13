@@ -449,7 +449,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] S4, un fichier de workflows par famille
 - [ ] S6, les applications en essai
 - [ ] S1, les applications par famille (migration 29)
-- [x] S5, la garde des gestes en CI (PR à venir)
+- [x] S5, la garde des gestes en CI (PR 486)
 - [ ] S7, le script de relevé
 - [ ] S8, les Workers des applications à clé
 - [ ] N1, les lectures des sept applications
