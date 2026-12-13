@@ -444,8 +444,10 @@ async function occurrence(m: Magasin, r: Ligne, id: number, prevue: number): Pro
   }
 
   let tache: Tache;
+  let consigne: string;
   try {
-    tache = await tacheDeLaRoutine(m, r, await m.d(r.consigne_c, "routines:consigne"));
+    consigne = await m.d(r.consigne_c, "routines:consigne");
+    tache = await tacheDeLaRoutine(m, r, consigne);
   } catch (x) {
     // Un agent disparu, ou dont le spécialiste a quitté le catalogue : la routine s'arrête, rien n'est lancé ni facturé.
     if (x instanceof Error && (x.message === "agent introuvable" || x.message === "spécialiste introuvable")) {
@@ -462,7 +464,16 @@ async function occurrence(m: Magasin, r: Ligne, id: number, prevue: number): Pro
   m.compter("routines_menees");
   m.sql("INSERT INTO routines_taches (routine, tache) VALUES (?, ?)", id, tache.id as string);
   // Le titulaire peut l'arrêter pendant qu'elle tourne, jusqu'à ce que son occurrence soit notée (lot G).
-  await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine" }, () => mener(m, id, prevue, tache));
+  await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine", quoi: await quoiDeLaRoutine(m, r.titre_c, consigne) }, () => mener(m, id, prevue, tache));
+}
+
+/**
+ * Ce que fait une routine, en clair, pour la ligne de sa tâche en cours dans le Journal : son titre, ou sa consigne pour une
+ * routine sans titre (celles d'avant le schéma 25), comme la vue « Prévu ». Un titre illisible laisse la consigne.
+ */
+export async function quoiDeLaRoutine(m: Magasin, titre_c: string | null, consigne: string): Promise<string> {
+  const titre = titre_c ? await m.d(titre_c, "routines:titre").catch(() => null) : null;
+  return titre || consigne;
 }
 
 // ---------- Lancer maintenant ----------

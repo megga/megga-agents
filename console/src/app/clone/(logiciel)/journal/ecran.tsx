@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useAgents, VisageAgent } from "@/components/clone/agents";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
+import { type AgentVu, PREMIER } from "@/lib/clone-agents";
 import { dateDe, parJour } from "@/lib/clone-fil";
 import { heureLocaleEnMots, tacheDe } from "@/lib/clone-routines";
+import { type TacheEnCours, tacheEnCoursDe } from "@/lib/clone-taches";
 import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, serviceDe, textePartie, texteParti } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { ApercuFixe, LogoOutil } from "../a-valider/ecran";
@@ -20,12 +24,37 @@ import { JournalCible } from "./cible";
 // caché quand la ligne est ouverte : `.fait.ouvert .rt-etat`). « Voir » d'une routine (Prévu) ouvre les lignes de sa dernière
 // tâche et referme les autres (la toile n'a qu'une ligne ouverte), amène la première au milieu de la vue et lui donne le focus
 // (la toile ouvre la ligne sans défiler). La tâche d'une ligne est relue à la forme du clone (`tacheDe`) avant tout usage.
+// La tâche qui tourne chez le clone est la première ligne d'aujourd'hui, comme la toile : la tête de son agent, ce qu'elle
+// fait, « En cours » avec ses ondes ; ouverte, « Arrêter », sans confirmation (rien n'est supprimé ni payé). Arrêtée, elle
+// dit « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s tant qu'elle tourne, dix minutes au plus ;
+// finie, le journal se relit pour montrer ce qu'elle a fait. Les étapes et la confidentialité de la planche n'ont pas de
+// source (la trace ne garde aucun texte) : la ligne ouverte n'a que son bouton.
 
 /** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
 const ROUGES = new Set(["echec"]);
 
-export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: LigneJournal[]; comptes?: readonly string[] }) {
+/** La tâche en cours relue toutes les 15 s tant qu'elle tourne, 40 fois au plus (dix minutes), comme « Lancer maintenant ». */
+const RELIRE_MS = 15_000;
+const RELECTURES = 40;
+
+/** La tâche en cours relue : elle, null si rien ne tourne, undefined sur une panne (la ligne reste comme elle était). */
+async function lireEnCours(): Promise<TacheEnCours | null | undefined> {
+  const r = await fetch("/api/clone/taches", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+  if (!r?.ok) return undefined;
+  const v: unknown = await r.json().catch(() => undefined);
+  return v === undefined ? undefined : tacheEnCoursDe(v);
+}
+
+/** Ce que « Fait » range par journée : une ligne du journal, ou la tâche en cours, datée de maintenant. */
+type Element = { genre: "ligne"; l: LigneJournal; le: string } | { genre: "cours"; le: string };
+
+export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }: { lignes: LigneJournal[]; comptes?: readonly string[]; enCours?: TacheEnCours | null }) {
   const [lignes, setLignes] = useState<LigneJournal[]>(initiales);
+  const [cours, setCours] = useState<TacheEnCours | null>(enCours);
+  // La tâche que le titulaire vient d'arrêter : sa ligne dit « Arrêtée », sans bouton.
+  const [arretee, setArretee] = useState<string | null>(null);
+  const [arret, setArret] = useState(false);
+  const { agents } = useAgents();
   const [annuler, setAnnuler] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Le fuseau du titulaire, celui que son navigateur annonce : les journées et les heures sont les siennes. `lireFuseau`
@@ -58,6 +87,42 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
     const t = setTimeout(() => void relire(), Math.max(0, prochain - Date.now()) + 3000);
     return () => clearTimeout(t);
   }, [prochain, relire]);
+  // La tâche en cours relue tant qu'elle tourne : une autre prend sa place ; finie (ou arrêtée et finie), le journal se relit.
+  const suivie = cours?.tache ?? null;
+  useEffect(() => {
+    if (!suivie) return;
+    let n = 0;
+    let fini = false;
+    const verifier = async () => {
+      const v = await lireEnCours();
+      if (fini || v === undefined || v?.tache === suivie) return;
+      fini = true;
+      clearInterval(t);
+      // Arrêtée par le titulaire, sa ligne reste « Arrêtée » ; sinon elle part, et la suivante (s'il y en a une) la remplace.
+      if (suivie !== arretee || v) setCours(v);
+      void relire();
+    };
+    const t = setInterval(() => {
+      if (++n > RELECTURES) clearInterval(t);
+      else void verifier();
+    }, RELIRE_MS);
+    return () => {
+      fini = true;
+      clearInterval(t);
+    };
+  }, [suivie, arretee, relire]);
+  const arreter = async (t: TacheEnCours) => {
+    if (arret) return;
+    setArret(true);
+    setNote(null);
+    const r = await poster("/api/clone/taches", { tache: t.tache });
+    setArret(false);
+    if (!r.ok) return setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+    if (r.corps.etat === "arretee") return setArretee(t.tache);
+    // Rien à arrêter : elle venait de finir. Sa ligne part, le journal montre ce qu'elle a fait.
+    setCours(null);
+    await relire();
+  };
   const zoneNote = note && (
     <p role="status" className="m-0 text-[14px] text-c-texte-2">
       {note}
@@ -65,7 +130,7 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
   );
   // Le Journal du premier jour (la toile, .vide-j) : la tête du clone et « Rien pour l'instant », au milieu de ce qui reste
   // de la colonne.
-  if (!lignes.length)
+  if (!lignes.length && !cours)
     return (
       <>
         {zoneNote}
@@ -78,14 +143,16 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
   return (
     <div ref={racine} className="contents">
       {zoneNote}
-      {parJour(lignes, fuseau).map((g) => (
+      {parJour<Element>([...(cours ? [{ genre: "cours" as const, le: new Date().toISOString() }] : []), ...lignes.map((l) => ({ genre: "ligne" as const, l, le: l.le }))], fuseau).map((g) => (
         <section key={g.jour ?? ""} className="flex flex-col gap-0.5">
           {g.jour && (
             <h2 className="m-0 mb-1.5 ml-3 text-[13px] font-medium text-c-texte-3" suppressHydrationWarning>
               {g.jour}
             </h2>
           )}
-          {g.lignes.map((l) => {
+          {g.lignes.map((x) => {
+            if (x.genre === "cours") return cours && <LigneEnCours key="en-cours" tache={cours} arretee={arretee === cours.tache} occupe={arret} arreter={() => void arreter(cours)} agent={cours.agent === PREMIER ? null : (agents?.find((a) => a.id === cours.agent) ?? null)} />;
+            const l = x.l;
             const cause = causeEnMots(l.cause, l.apercu);
             const lien = l.sortie?.etat === "parti" ? lienSur(l.sortie.lien) : null;
             const d = dateDe(l.le);
@@ -159,6 +226,47 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
           await relire();
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * La tâche en cours (la toile, Journal : la ligne `enCours`, `.heure.cours`, `.ondes`, `.annuler`) : la tête de son agent
+ * dans la tuile blanche d'un logo, ce qu'elle fait, « En cours » et ses ondes ; ouverte, « Arrêter ». Arrêtée, « Arrêtée ».
+ * `agent` : null pour le clone (sa tête), ou l'agent lu dans la liste (une tuile vide tant qu'elle n'est pas arrivée).
+ */
+function LigneEnCours({ tache, agent, arretee, occupe, arreter }: { tache: TacheEnCours; agent: AgentVu | null; arretee: boolean; occupe: boolean; arreter: () => void }) {
+  return (
+    <div className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid="journal-en-cours">
+      <details>
+        <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden">
+          <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[9px] bg-white">
+            {tache.agent === PREMIER ? <VisageClone className="size-[22px]" /> : agent && <VisageAgent agent={agent} className="size-[22px]" />}
+          </span>
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tache.quoi}</span>
+          <span className={`inline-flex flex-none items-center gap-2 text-[13px] tabular-nums ${arretee ? "text-c-texte-3" : "text-c-texte-2"}`}>
+            {!arretee && (
+              <span className="jr-ondes" aria-hidden="true">
+                <i style={{ height: 6 }} />
+                <i style={{ height: 12 }} />
+                <i style={{ height: 8 }} />
+              </span>
+            )}
+            {arretee ? TC.journalArretee : TC.prevu.enCours}
+          </span>
+        </summary>
+        {!arretee && (
+          <button
+            type="button"
+            aria-label={`${TC.arreter} : ${tache.quoi}`}
+            aria-disabled={occupe}
+            className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! aria-disabled:cursor-default aria-disabled:opacity-60 @max-[700px]:ml-4`}
+            onClick={arreter}
+          >
+            {TC.arreter}
+          </button>
+        )}
+      </details>
     </div>
   );
 }

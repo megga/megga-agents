@@ -1029,7 +1029,7 @@ export class Titulaire extends DurableObject<Env> {
       // un arrêt est relu de cette annonce jusqu'à la reprise figée (arret.pendant).
       const id = crypto.randomUUID();
       tache = id;
-      return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande" }, async () => {
+      return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
         annoncer?.(id);
         let confier: Awaited<ReturnType<typeof delegation>>;
         if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
@@ -1344,13 +1344,38 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * La tâche qui tourne, ou null. Hors de la file : elle ne l'attend pas. Ce que la console en sait : son identifiant, son
-   * agent (1, le clone) et son genre (une demande, sa reprise, une routine) ; jamais les champs internes (l'arrêt noté, les
-   * envois annulés).
+   * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
+   * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
+   * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
+   * d'une routine ; absent si rien ne se lit.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine" } | null> {
-    this.m.titulaire;
-    const e = this.m.enCours;
-    return e ? { tache: e.tache, agent: e.agent, genre: e.genre } : null;
+  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+    const m = this.m;
+    m.titulaire;
+    const e = m.enCours;
+    if (!e) return null;
+    const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).catch(() => null));
+    const quoi = brut ? routines.couperTitre(brut) : "";
+    // Relu après la lecture : la tâche a pu finir pendant qu'on déchiffrait. Gardé pour les lectures suivantes (la ligne est
+    // relue tant que la tâche tourne ; echanges n'a pas d'index sur sa tâche).
+    if (m.enCours?.tache !== e.tache) return null;
+    if (brut && e.quoi === undefined) e.quoi = brut;
+    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(quoi ? { quoi } : {}) };
+  }
+
+  /**
+   * Ce que fait une reprise : la demande du titulaire qui l'a ouverte, telle que la conversation la garde (sans secret), ou le
+   * titre de sa routine ; null sinon.
+   */
+  private async quoiDeLaReprise(tache: string): Promise<string | null> {
+    const m = this.m;
+    const ech = m.sql<{ t: string }>("SELECT texte_c AS t FROM echanges WHERE tache = ? AND auteur = 'titulaire' ORDER BY id LIMIT 1", tache)[0];
+    if (ech) return m.d(ech.t, "echanges:texte");
+    const r = m.sql<{ titre_c: string | null; consigne_c: string }>(
+      "SELECT r.titre_c, r.consigne_c FROM routines_taches t JOIN routines r ON r.id = t.routine WHERE t.tache = ? LIMIT 1",
+      tache,
+    )[0];
+    return r ? routines.quoiDeLaRoutine(m, r.titre_c, await m.d(r.consigne_c, "routines:consigne")) : null;
   }
 
   /**

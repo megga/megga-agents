@@ -573,7 +573,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
   const contexte = filRecent(recents, m.config().fuseau);
   const tache = crypto.randomUUID();
   // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
-  return pendant(m, { tache, agent: id, genre: "demande" }, async () => {
+  return pendant(m, { tache, agent: id, genre: "demande", quoi: texteDemande }, async () => {
     let r: ResultatTache;
     // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
     m.cartes = [];
