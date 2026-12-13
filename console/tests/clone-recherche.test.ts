@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { SECTIONS } from "@/components/clone/sections-reglages";
 import {
+  cheminReglages,
   cleRecentes,
   debutMot,
   garderRecente,
+  lignesReglages,
   lireRecentes,
   morceaux,
   motsDe,
@@ -181,5 +184,52 @@ describe("une routine trouvée", () => {
     const { TC } = await import("@/lib/textes-clone");
     expect(TC.recherche.prevu("Chaque lundi, 9 h")).toBe("Prévu, chaque lundi, 9 h");
     expect(TC.recherche.prevu("Demain, 8 h 30")).toBe("Prévu, demain, 8 h 30");
+  });
+});
+
+describe("les lignes des Réglages", () => {
+  const trouvees = (q: string, forfait = true) =>
+    ranger(lignesReglages(forfait).map((l) => ({ ...l, note: noter(motsDe(q), l.titre, `${l.mots} ${TC.sectionsReglages[l.section]}`) }))).map((l) => l.titre);
+
+  it("mènent chacune à une section des Réglages de la console, ou à une de ses pages", () => {
+    const ids = SECTIONS.map((s) => s.id);
+    for (const l of lignesReglages(true)) {
+      expect(ids, l.cle).toContain(l.section);
+      expect(TC.sectionsReglages[l.section], l.cle).toBeTruthy();
+      expect(["", "activite"], l.cle).toContain(l.page);
+    }
+    expect(cheminReglages({ section: "compte", page: "activite" })).toBe("/clone/reglages/compte/activite");
+    expect(cheminReglages({ section: "general", page: "" })).toBe("/clone/reglages/general");
+  });
+
+  it("gardent les textes de la planche, au signe près", () => {
+    const titres = lignesReglages(true).map((l) => l.titre);
+    expect(titres).toContain("Vérifier l’orthographe pendant la saisie");
+    expect(titres).toContain("Clés d’accès");
+    expect(titres).toContain("Continuer à l’usage");
+    // Ce qui n'a pas de place dans les Réglages de la console n'est pas cherché.
+    for (const t of ["Accent", "Langue", "Fuseau horaire", "Photo de profil", "Point du jour", "Garder vos conversations", "Parrainage", "Payer"]) expect(titres).not.toContain(t);
+  });
+
+  it("taisent Forfait et crédits quand la section n'est pas au menu", () => {
+    expect(lignesReglages(false).some((l) => l.section === "forfait")).toBe(false);
+    expect(trouvees("crédits", false)).toEqual(["Utilisation"]);
+    // Le nom de la section compte, comme dans la planche : toutes les lignes de Forfait et crédits viennent.
+    expect(trouvees("crédits")).toEqual(["Forfait et crédits", "Acheter des crédits", "Utilisation", "Abonnement", "Factures", "Continuer à l’usage", "Plafond du mois"]);
+  });
+
+  it("se trouvent par leurs mots, comme dans la planche", () => {
+    expect(trouvees("déconnexion")).toEqual(["Se déconnecter"]);
+    expect(trouvees("mot de passe")).toEqual(["Mot de passe"]);
+    expect(trouvees("sombre")).toEqual(["Thème"]);
+    expect(trouvees("passkey")).toEqual(["Clés d’accès"]);
+  });
+
+  it("font ressortir leur ligne, la ligne du compte ou rien", () => {
+    const ligne = Object.fromEntries(lignesReglages(true).map((l) => [l.cle, l.ligne]));
+    expect(ligne.theme).toBe("Thème");
+    expect(ligne.deconnexion).toBe("@compte");
+    expect(ligne.factures).toBe("Abonnement");
+    expect(ligne.motDePasse).toBe("");
   });
 });
