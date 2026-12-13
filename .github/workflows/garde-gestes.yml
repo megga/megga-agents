@@ -9,20 +9,18 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+  # La clé vient de l'environnement « garde », pas de l'appelant : aucun secret ne se passe à l'appel.
   workflow_call:
-    secrets:
-      CLE_ESSAI_CONNEXIONS:
-        # Pas exigé ici : sans lui, la garde sort 2 et l'annotation dit quel secret poser.
-        required: false
 
 permissions:
   contents: read
 
 jobs:
   garde:
-    # Seulement depuis main pour ce fichier-ci. La clé est un secret du dépôt : un workflow poussé sur une autre branche
-    # par un compte en écriture la lit aussi. Seul un environnement limité à main la tiendrait.
+    # La clé est un secret de l'environnement « garde », que GitHub n'ouvre qu'à un job lancé depuis main (réglages du
+    # dépôt, Environments) : un workflow poussé sur une autre branche ne la reçoit pas, même s'il retire ce if.
     if: ${{ github.ref == 'refs/heads/main' }}
+    environment: garde
     runs-on: ubuntu-latest
     # Seize applications lues, chaque appel arrêté à 30 s : au-delà de 15 min, le réseau ne répond plus.
     timeout-minutes: 15
