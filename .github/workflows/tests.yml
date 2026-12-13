@@ -62,6 +62,23 @@ jobs:
           RESULTAT: ${{ needs.noyau-tranche.result }}
         run: test "$RESULTAT" = success
 
+  # Les spécialistes que le clone embarque suivent le catalogue (_familles.yaml). Le même contrôle que
+  # test_l_export_partage_est_a_jour, sans Postgres ni la suite : son nom dit tout de suite quoi régénérer.
+  specialistes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv venv --python 3.12 && uv pip install -e .
+      - name: clone/commun/specialistes.json est à jour
+        run: |
+          .venv/bin/python -m noyau.specialistes > "$RUNNER_TEMP/specialistes.json"
+          cmp "$RUNNER_TEMP/specialistes.json" clone/commun/specialistes.json \
+            || { echo "::error::clone/commun/specialistes.json ne suit plus le catalogue. Le régénérer : python -m noyau.specialistes > clone/commun/specialistes.json"; exit 1; }
+
   porte:
     runs-on: ubuntu-latest
     defaults:
