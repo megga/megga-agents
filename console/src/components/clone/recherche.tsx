@@ -7,6 +7,8 @@ import { viser } from "@/lib/clone-cible";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { couleurDomaine, domaineDe, FICHES, nomDomaine } from "@/lib/clone-marketplace";
 import {
+  cleRecentes,
+  estCourte,
   garderRecente,
   lireRecentes,
   morceaux,
@@ -74,8 +76,10 @@ function Texte({ morceaux: l, gras }: { morceaux: Morceau[]; gras: string }) {
   );
 }
 
-export default function Recherche({ ouverte, fermer, appel }: {
+export default function Recherche({ ouverte, fermer, appel, compte }: {
   ouverte: boolean;
+  /** Le compte du titulaire : ses recherches gardées sont rangées sous lui. */
+  compte: string;
   fermer: () => void;
   /** Change à chaque demande d'ouverture (⌘K une seconde fois) : le champ reprend le focus et sa recherche est choisie. */
   appel: number;
@@ -92,6 +96,9 @@ export default function Recherche({ ouverte, fermer, appel }: {
   const liste = useRef<HTMLDivElement>(null);
   // Partir vers un résultat : le focus ne revient pas à la loupe (la planche, fermer(false)).
   const versResultat = useRef(false);
+  // Ce qui avait le focus avant l'ouverture (la loupe) : la fiche d'un agent ouverte depuis la recherche y rendra le focus en
+  // se fermant, le champ ayant disparu.
+  const avant = useRef<HTMLElement | null>(null);
   const defiler = useRef(false);
 
   // Chaque ouverture repart d'un champ vide, avec les recherches récentes de l'appareil ; la liste des agents est relue si elle
@@ -103,12 +110,13 @@ export default function Recherche({ ouverte, fermer, appel }: {
       setQ("");
       setActif(0);
       setVoir("");
-      setRecentes(lireRecentes(stockage()));
+      setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
     }
   }
   useEffect(() => {
     if (ouverte) versResultat.current = false;
   }, [ouverte]);
+
   useEffect(() => {
     if (ouverte && agents === null) void relire();
   }, [ouverte, agents, relire]);
@@ -152,7 +160,7 @@ export default function Recherche({ ouverte, fermer, appel }: {
                 cle: `agent-${a.id}`,
                 note: noter(mots, a.prenom, role),
                 titre: morceaux(mots, a.prenom),
-                sous: brut(role),
+                sous: morceaux(mots, role),
                 vis: <VisageAgent agent={a} className="size-9" version={versions[a.id]} />,
                 aller: { vers: "agent" as const, id: a.id },
               };
@@ -171,7 +179,7 @@ export default function Recherche({ ouverte, fermer, appel }: {
             cle: `marche-${f.id}`,
             note: noter(mots, f.nom, `${f.phrase} ${nomDomaine(k)}`),
             titre: morceaux(mots, f.nom),
-            sous: morceaux(mots, f.phrase),
+            sous: estCourte(mots) ? brut(f.phrase) : morceaux(mots, f.phrase),
             vis: (
               <span className="grid size-9 flex-none place-items-center rounded-[10px]" style={{ background: `color-mix(in srgb, ${couleurDomaine(k)} 22%, var(--c-fenetre))` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille */}
@@ -238,11 +246,14 @@ export default function Recherche({ ouverte, fermer, appel }: {
       reprendre();
       return;
     }
-    garderRecente(stockage(), q);
+    garderRecente(stockage(), cleRecentes(compte), q);
     versResultat.current = true;
     fermer();
     if (x.vers === "clone") router.push("/clone");
-    else if (x.vers === "agent") ouvrirFiche(x.id);
+    else if (x.vers === "agent") {
+      avant.current?.focus({ preventScroll: true });
+      ouvrirFiche(x.id);
+    }
     else {
       viser({ ecran: "marketplace", id: x.id });
       router.push("/clone/marketplace");
@@ -273,6 +284,7 @@ export default function Recherche({ ouverte, fermer, appel }: {
         if (d.reason === "escape-key" && q) {
           d.cancel();
           ecrire("");
+          reprendre();
           return;
         }
         fermer();
@@ -283,7 +295,12 @@ export default function Recherche({ ouverte, fermer, appel }: {
         <Dialog.Popup
           aria-label={T.chercher}
           data-recherche=""
-          initialFocus={champ}
+          initialFocus={() => {
+            // Le focus est encore hors de la fenêtre : il est lu avant que le champ le prenne.
+            const el = document.activeElement;
+            avant.current = el instanceof HTMLElement && el !== document.body ? el : null;
+            return champ.current;
+          }}
           finalFocus={() => !versResultat.current}
           className="logiciel-clone fixed top-[max(48px,11vh)] left-1/2 z-[60] flex max-h-[calc(100%-max(48px,11vh)-32px)] w-[min(640px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-[22px] bg-c-fenetre text-[15px] leading-6 text-c-texte-2 antialiased shadow-[0_32px_90px_var(--c-ombre),0_2px_10px_var(--c-ombre-2)] outline-none transition-[opacity,translate,scale] duration-240 ease-[cubic-bezier(.22,1,.36,1)] data-ending-style:-translate-y-1 data-ending-style:scale-[.99] data-ending-style:opacity-0 data-ending-style:duration-160 data-ending-style:ease-[ease] data-starting-style:-translate-y-2 data-starting-style:scale-[.985] data-starting-style:opacity-0 max-[700px]:top-0 max-[700px]:left-0 max-[700px]:h-full max-[700px]:max-h-none max-[700px]:w-full max-[700px]:translate-x-0 max-[700px]:rounded-none max-[700px]:bg-c-fond max-[700px]:shadow-none max-[700px]:data-ending-style:translate-y-1.5 max-[700px]:data-ending-style:scale-100 max-[700px]:data-starting-style:translate-y-2.5 max-[700px]:data-starting-style:scale-100 motion-reduce:transition-none"
         >
@@ -361,7 +378,7 @@ export default function Recherche({ ouverte, fermer, appel }: {
                           onPointerMove={() => {
                             if (actif !== i) setActif(i);
                           }}
-                          className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] data-actif:bg-c-champ-5 ${l.recente ? "min-h-11 py-1.5 pr-12" : "min-h-14 py-2 max-[700px]:min-h-[60px]"}`}
+                          className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] pr-12 data-actif:bg-c-champ-5 max-[700px]:min-h-[60px] ${l.recente ? "min-h-11 py-1.5" : "min-h-14 py-2"}`}
                         >
                           {l.vis}
                           <span className="flex min-w-0 flex-1 flex-col">
@@ -381,12 +398,12 @@ export default function Recherche({ ouverte, fermer, appel }: {
                             aria-label={T.retirer(l.recente)}
                             onClick={(e) => {
                               e.stopPropagation();
-                              retirerRecente(stockage(), l.recente!);
-                              setRecentes(lireRecentes(stockage()));
+                              retirerRecente(stockage(), cleRecentes(compte), l.recente!);
+                              setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
                               setActif(0);
                               reprendre();
                             }}
-                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-trait hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-trait [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
                           >
                             <IconeClone nom="retirer" className="size-3.5" />
                           </button>

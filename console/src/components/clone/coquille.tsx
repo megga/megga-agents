@@ -6,6 +6,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useR
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { TC } from "@/lib/textes-clone";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
@@ -45,7 +46,7 @@ const NouvelAgent = lazy(() => import("./nouvel-agent"));
 const chargerRecherche = () => import("./recherche");
 const Recherche = lazy(chargerRecherche);
 /** La loupe survolée ou atteinte au clavier : la recherche se charge déjà, pour que les premières lettres tapées arrivent. */
-const precharger = () => void chargerRecherche();
+const precharger = () => void chargerRecherche().catch(() => {});
 
 /**
  * La recherche du logiciel : ouverte par la loupe ou ⌘K / Ctrl+K (la toile, Logiciel : `cle`). Le raccourci ne l'ouvre pas
@@ -69,8 +70,9 @@ function useRecherche() {
   }, []);
   useEffect(() => {
     const cle = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;
-      const autre = [...document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"]')].some((d) => !d.hasAttribute("data-recherche"));
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat || (e.key !== "k" && e.key !== "K")) return;
+      // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche et une fenêtre qui se referme.
+      const autre = document.querySelector('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
       if (autre) return;
       e.preventDefault();
       ouvrir();
@@ -165,6 +167,7 @@ export function Coquille({
   useEffect(() => {
     try {
       oublierPremiersPas(localStorage, utilisateur);
+      oublierRecentes(localStorage, cleRecentes(utilisateur));
     } catch {
       // le stockage refusé : rien n'y est gardé
     }
@@ -320,7 +323,7 @@ export function Coquille({
           <FenetreNouvelAgent />
           {recherche.montee && (
             <Suspense fallback={null}>
-              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} />
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} />
             </Suspense>
           )}
         </div>

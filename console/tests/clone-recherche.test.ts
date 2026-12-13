@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLE_RECENTES,
+  cleRecentes,
   debutMot,
   garderRecente,
   lireRecentes,
   morceaux,
   motsDe,
   noter,
+  oublierRecentes,
   plat,
   ranger,
   retirerRecente,
@@ -16,8 +17,19 @@ import { TC } from "@/lib/textes-clone";
 
 // La recherche du logiciel (planche Recherche) : la note, le gras et les recherches récentes, comme le script de la planche.
 
+const C = cleRecentes("compte-a");
+
 class Memoire {
   m = new Map<string, string>();
+  get length() {
+    return this.m.size;
+  }
+  key(i: number) {
+    return [...this.m.keys()][i] ?? null;
+  }
+  removeItem(k: string) {
+    this.m.delete(k);
+  }
   getItem(k: string) {
     return this.m.get(k) ?? null;
   }
@@ -46,6 +58,12 @@ describe("recherche : chercher", () => {
     expect(noter(motsDe("createur"), "Créateur de contenu", "")).toBe(3);
     expect(noter(motsDe("image"), "Gardien de marque", "Garde votre image cohérente partout")).toBe(0);
     expect(noter([], "Tout", "")).toBe(-1);
+  });
+
+  it("tient œ, ø ou ß pour des lettres, et un texte décomposé pour le même", () => {
+    expect(noter(motsDe("ur"), "Sœur", "")).toBe(-1);
+    expect(noter(motsDe("ecole"), "e\u0301cole", "")).toBe(3);
+    expect(morceaux(motsDe("ecole"), "e\u0301cole")).toEqual([{ t: "\u00e9cole", m: true }]);
   });
 
   it("une seule lettre ne cherche que le début des titres", () => {
@@ -109,34 +127,51 @@ describe("recherche : les sections", () => {
 describe("recherche : les recherches récentes", () => {
   it("gardent les cinq dernières, la plus récente en tête, sans doublon d'accent ou de majuscule", () => {
     const s = new Memoire();
-    for (const q of ["un", "deux", "trois", "quatre", "cinq", "six"]) garderRecente(s, q);
-    expect(lireRecentes(s)).toEqual(["six", "cinq", "quatre", "trois", "deux"]);
-    garderRecente(s, "Quatre ");
-    expect(lireRecentes(s)).toEqual(["Quatre", "six", "cinq", "trois", "deux"]);
+    for (const q of ["un", "deux", "trois", "quatre", "cinq", "six"]) garderRecente(s, C, q);
+    expect(lireRecentes(s, C)).toEqual(["six", "cinq", "quatre", "trois", "deux"]);
+    garderRecente(s, C, "Quatre ");
+    expect(lireRecentes(s, C)).toEqual(["Quatre", "six", "cinq", "trois", "deux"]);
   });
 
   it("se retirent une à une", () => {
     const s = new Memoire();
-    garderRecente(s, "julie");
-    garderRecente(s, "marc");
-    retirerRecente(s, "julie");
-    expect(lireRecentes(s)).toEqual(["marc"]);
+    garderRecente(s, C, "julie");
+    garderRecente(s, C, "marc");
+    retirerRecente(s, C, "julie");
+    expect(lireRecentes(s, C)).toEqual(["marc"]);
   });
 
   it("ignorent une valeur abîmée ou étrangère", () => {
     const s = new Memoire();
-    s.setItem(CLE_RECENTES, "pas du json");
-    expect(lireRecentes(s)).toEqual([]);
-    s.setItem(CLE_RECENTES, JSON.stringify(["a", 3, null, "", "b"]));
-    expect(lireRecentes(s)).toEqual(["a", "b"]);
-    expect(lireRecentes(null)).toEqual([]);
-    garderRecente(s, "   ");
-    expect(lireRecentes(s)).toEqual(["a", "b"]);
+    s.setItem(C, "pas du json");
+    expect(lireRecentes(s, C)).toEqual([]);
+    s.setItem(C, JSON.stringify(["a", 3, null, "", "b", "a", "x".repeat(900)]));
+    expect(lireRecentes(s, C)).toEqual(["a", "b", "x".repeat(200)]);
+    expect(lireRecentes(null, C)).toEqual([]);
+    garderRecente(s, C, "   ");
+    expect(lireRecentes(s, C)).toEqual(["a", "b", "x".repeat(200)]);
   });
 
   it("ne gardent pas une recherche démesurée", () => {
     const s = new Memoire();
-    garderRecente(s, "x".repeat(1000));
-    expect(lireRecentes(s)[0]!.length).toBe(200);
+    garderRecente(s, C, "x".repeat(1000));
+    expect(lireRecentes(s, C)[0]!.length).toBe(200);
+  });
+
+  it("sont rangées par compte et s'effacent pour les autres comptes", () => {
+    const s = new Memoire();
+    const B = cleRecentes("compte-b");
+    garderRecente(s, C, "julie");
+    garderRecente(s, B, "marc");
+    s.setItem("clone-recherches", JSON.stringify(["ancienne"]));
+    s.setItem("clone-theme", "sombre");
+    expect(lireRecentes(s, B)).toEqual(["marc"]);
+    oublierRecentes(s, B);
+    expect(lireRecentes(s, C)).toEqual([]);
+    expect(lireRecentes(s, B)).toEqual(["marc"]);
+    expect(s.getItem("clone-recherches")).toBeNull();
+    expect(s.getItem("clone-theme")).toBe("sombre");
+    oublierRecentes(s);
+    expect(lireRecentes(s, B)).toEqual([]);
   });
 });

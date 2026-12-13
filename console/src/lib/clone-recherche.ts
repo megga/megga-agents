@@ -5,7 +5,7 @@
 
 /** Le texte sans accents ni majuscules, lettre pour lettre (les positions restent celles du texte d'origine). */
 export function plat(x: unknown): string {
-  const t = String(x ?? "");
+  const t = String(x ?? "").normalize("NFC");
   let o = "";
   for (const c0 of t) {
     const c = c0 === "’" || c0 === "‘" || c0 === "ʼ" ? "'" : c0;
@@ -22,11 +22,14 @@ export const motsDe = (q: string): string[] => plat(q).split(/[\s,;:.!?«»"()/]
 /** Moins de deux lettres en tout : seul le début des titres compte. */
 export const estCourte = (mots: string[]): boolean => mots.join("").length < 2;
 
+/** Une lettre ou un chiffre, de tout alphabet (œ, ø, ß comptent dans le mot). */
+const DANS_MOT = /[\p{L}\p{N}]/u;
+
 /** Le mot m commence-t-il un mot de t (t et m déjà à plat) ? */
 export function debutMot(t: string, m: string): boolean {
   let i = t.indexOf(m);
   while (i >= 0) {
-    if (i === 0 || !/[a-z0-9]/.test(t[i - 1]!)) return true;
+    if (i === 0 || !DANS_MOT.test(t[i - 1]!)) return true;
     i = t.indexOf(m, i + 1);
   }
   return false;
@@ -54,13 +57,13 @@ export type Morceau = { t: string; m: boolean };
  * donné (la planche : 54 signes sur ordinateur, 26 sur téléphone).
  */
 export function morceaux(mots: string[], texte: string, avant = 0): Morceau[] {
-  const t = String(texte ?? "").replace(/\s+/g, " ").trim();
+  const t = String(texte ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
   const p = plat(t);
   const zones: [number, number][] = [];
   for (const m of mots) {
     let i = p.indexOf(m);
     while (i >= 0) {
-      if (i === 0 || !/[a-z0-9]/.test(p[i - 1]!)) zones.push([i, i + m.length]);
+      if (i === 0 || !DANS_MOT.test(p[i - 1]!)) zones.push([i, i + m.length]);
       i = p.indexOf(m, i + 1);
     }
   }
@@ -112,39 +115,68 @@ export function vueSection(n: number, max: number, plafond: number, ouverte: boo
 
 // ---------- les recherches récentes, sur l'appareil ----------
 
-export const CLE_RECENTES = "clone-recherches";
+// Rangées sous le compte (« clone-recherches:<compte> ») : celles d'un autre compte connecté avant sur ce navigateur sont
+// effacées à l'arrivée dans la coquille, et toutes le sont à la déconnexion et à la suppression du compte (oublierSaisie).
+const PREFIXE = "clone-recherches";
+export const cleRecentes = (compte: string): string => `${PREFIXE}:${compte}`;
 const MAX_RECENTES = 5;
 /** Une recherche gardée ne dépasse pas cette longueur (rien de la planche ; le champ n'a pas de limite). */
 const LONGUEUR_RECENTE = 200;
 
 type Stockage = Pick<Storage, "getItem" | "setItem">;
 
-export function lireRecentes(s: Stockage | null): string[] {
+export function lireRecentes(s: Stockage | null, cle: string): string[] {
   try {
-    const l: unknown = JSON.parse(s?.getItem(CLE_RECENTES) ?? "[]");
-    return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string" && x.trim() !== "").slice(0, MAX_RECENTES) : [];
+    const l: unknown = JSON.parse(s?.getItem(cle) ?? "[]");
+    if (!Array.isArray(l)) return [];
+    const vus = new Set<string>();
+    const out: string[] = [];
+    for (const x of l) {
+      if (typeof x !== "string") continue;
+      const t = x.trim().slice(0, LONGUEUR_RECENTE);
+      if (!t || vus.has(t)) continue;
+      vus.add(t);
+      out.push(t);
+      if (out.length === MAX_RECENTES) break;
+    }
+    return out;
   } catch {
     return [];
   }
 }
 
 /** Garder une recherche en tête : la même, sans accents ni majuscules, ne se répète pas. */
-export function garderRecente(s: Stockage | null, q: string): void {
+export function garderRecente(s: Stockage | null, cle: string, q: string): void {
   const t = q.trim().slice(0, LONGUEUR_RECENTE);
   if (!t || !s) return;
-  const l = [t, ...lireRecentes(s).filter((x) => plat(x) !== plat(t))].slice(0, MAX_RECENTES);
+  const l = [t, ...lireRecentes(s, cle).filter((x) => plat(x) !== plat(t))].slice(0, MAX_RECENTES);
   try {
-    s.setItem(CLE_RECENTES, JSON.stringify(l));
+    s.setItem(cle, JSON.stringify(l));
   } catch {
     // le stockage refusé : rien n'est gardé
   }
 }
 
-export function retirerRecente(s: Stockage | null, r: string): void {
+export function retirerRecente(s: Stockage | null, cle: string, r: string): void {
   if (!s) return;
   try {
-    s.setItem(CLE_RECENTES, JSON.stringify(lireRecentes(s).filter((x) => x !== r)));
+    s.setItem(cle, JSON.stringify(lireRecentes(s, cle).filter((x) => x !== r)));
   } catch {
     // le stockage refusé
+  }
+}
+
+/** Effacer les recherches gardées de tous les comptes, sauf celles de la clé donnée. */
+export function oublierRecentes(s: Pick<Storage, "length" | "key" | "removeItem"> | null, sauf?: string): void {
+  if (!s) return;
+  try {
+    const cles: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i);
+      if (k !== null && (k === PREFIXE || k.startsWith(`${PREFIXE}:`)) && k !== sauf) cles.push(k);
+    }
+    for (const k of cles) s.removeItem(k);
+  } catch {
+    // le stockage refusé : rien n'y est gardé
   }
 }
