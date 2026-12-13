@@ -327,8 +327,8 @@ describe("la table de W13 : relue au chargement", () => {
     expect(g.get("tableurs_bases__ajouter_ligne")!.applications.airtable).toMatchObject({ outil: "AIRTABLE_CREATE_RECORDS", version: VERSION });
     // Les constantes de la lecture sont celles du code, et tiennent dans le plafond de la coupe.
     expect(CELLULES.airtable.lecture).toEqual({ outil: "AIRTABLE_LIST_RECORDS", coupe: "airtable_lignes", constantes: { pageSize: 100, maxRecords: 100, cellFormat: "json" } });
-    expect(Object.isFrozen(CELLULES.airtable.lecture) && Object.isFrozen(CELLULES.airtable.lecture.constantes)).toBe(true);
-    expect(COUPES_REPONSE.airtable_lignes.plafond).toBeGreaterThanOrEqual(CELLULES.airtable.lecture.constantes.maxRecords);
+    expect(Object.isFrozen(CELLULES.airtable.lecture) && Object.isFrozen(CELLULES.airtable.lecture!.constantes)).toBe(true);
+    expect(COUPES_REPONSE.airtable_lignes.plafond).toBeGreaterThanOrEqual(CELLULES.airtable.lecture!.constantes.maxRecords as number);
     // Ni curseur, ni filtre, ni colonnes choisies, ni vue, ni tri, ni format en texte : rien que le modèle remplirait.
     const texte = JSON.stringify(g.get("tableurs_bases__lire_table"));
     for (const x of ["offset", "filterByFormula", "\"fields\"", "view", "sort", "timeZone", "userLocale", "recordMetadata", "returnFieldsByFieldId"]) expect(texte, x).not.toContain(x);

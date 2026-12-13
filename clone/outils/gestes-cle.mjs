@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { cheminsDe, extraireCellules } from "./garde-gestes.mjs";
+import { cheminsDe, extraireCellules, lireApplications } from "./garde-gestes.mjs";
 
 const ICI = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RACINE = join(ICI, "..");
@@ -41,7 +41,7 @@ export function applicationsDeFamille(texte) {
 /**
  * Les problèmes des correspondances d'applications à clé faites par un paquet. `applications` : par nom court, la version
  * déclarée dans package.json, la version installée, les actions offertes au modèle (leurs noms) et les champs de chaque
- * action ({ type, required, options }). `cellules` : celles de commun/gestes.ts (CELLULES).
+ * action ({ type, required, options }). `cellules` : celles des fichiers des applications (extraireCellules).
  *
  * Pour chaque correspondance : l'action existe et est offerte ; le premier nom de chaque chemin posé est un champ de l'action ;
  * chaque champ requis de l'action est posé ; une constante d'une liste à choix vaut une de ses options. Une correspondance
@@ -137,11 +137,11 @@ export async function chargerApplications() {
   return l;
 }
 
-/** La table livrée et les cellules de commun/gestes.ts. */
+/** La table livrée et les cellules des fichiers des applications (atelier/gabarits/catalogue/_applications). */
 export function tableLivree() {
   return {
     table: JSON.parse(readFileSync(join(RACINE, "atelier/gabarits/catalogue/_gestes.json"), "utf8")),
-    cellules: extraireCellules(readFileSync(join(ICI, "commun/gestes.ts"), "utf8")),
+    cellules: extraireCellules(lireApplications()),
   };
 }
 

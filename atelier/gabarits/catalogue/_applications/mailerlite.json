@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "application": "mailerlite",
+  "coupes": {
+    "mailerlite_campagnes": {
+      "outil": "list_campaigns",
+      "cle": true,
+      "chemins": [
+        "meta.total",
+        "data[].name",
+        "data[].status",
+        "data[].type",
+        "data[].finished_at",
+        "data[].emails[].subject",
+        "data[].stats.sent",
+        "data[].stats.opens_count",
+        "data[].stats.unique_opens_count",
+        "data[].stats.clicks_count",
+        "data[].stats.unique_clicks_count",
+        "data[].stats.unsubscribes_count",
+        "data[].stats.open_rate.float",
+        "data[].stats.click_rate.float",
+        "data[].stats.unsubscribe_rate.float"
+      ],
+      "plafond": 10,
+      "exiges": ["data"]
+    }
+  }
+}

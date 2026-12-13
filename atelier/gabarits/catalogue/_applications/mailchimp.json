@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "application": "mailchimp",
+  "textes_libres": ["settings__subject__line", "settings__preview__text", "settings__title"]
+}
