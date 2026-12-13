@@ -406,7 +406,8 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
     m.compter("routines_perimees");
     // Jamais une routine active sans horaire : sa marque de mise de côté a pu être recouverte par une occurrence lancée
     // (« Lancer maintenant », noter) ; l'occurrence mise de côté est alors perdue, la suivante planifiée.
-    if (r.active === 1 && !m.sql("SELECT 1 FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id).length) await replanifier(m, id);
+    // Comme secours : après l'occurrence prévue, au plus une heure en arrière (celle de l'heure écoulée part encore).
+    if (!m.sql("SELECT 1 FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id).length) await replanifier(m, id, Math.max(prevue, Date.now() - TOLERANCE_MS));
     return;
   }
   const maintenant = Date.now();
