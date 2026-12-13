@@ -547,7 +547,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   accordApplication(d: { application: string; adresse: string; etat: string }) {
     return applications.accordApplication(this.env, d);
   }
-  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string }) {
     return applications.appelerApplication(this.env, d);
   }
 

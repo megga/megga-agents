@@ -53,7 +53,7 @@ export const LISTES_CHEMINS = Object.freeze([
   "tables_airtable",
 ]);
 /** Des objets dont les clés sont des chemins de l'outil. */
-export const OBJETS_CHEMINS = Object.freeze(["constantes", "prefixes", "identite"]);
+export const OBJETS_CHEMINS = Object.freeze(["constantes", "dates", "prefixes", "identite"]);
 /**
  * Le reste : « champs » (ses valeurs sont des chemins) ; « cellules » (des champs du geste, le chemin est écrit dans
  * commun/gestes.ts, CELLULES) ; « filtres » (des champs du geste) ; « coupe » et « version » (aucun chemin).

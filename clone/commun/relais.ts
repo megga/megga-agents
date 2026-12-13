@@ -222,8 +222,14 @@ export interface RelaisRpc {
    * adoptée après une redirection à « www. » près, que l'instance garde avec l'état.
    */
   accordApplication(d: { application: string; adresse: string; etat: string }): Promise<{ url: string; adresse?: string }>;
-  /** Faire une action d'une application à clé, avec la clé du titulaire, pour ce seul appel. */
-  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  /**
+   * Faire une action d'une application à clé, avec la clé du titulaire, pour ce seul appel. `coupeReponse` (lot N1 du plan 29) :
+   * le nom d'une coupe fermée d'application à clé (commun/coupes.ts, `cle`), qui vise exactement cette application et cette
+   * action ; la réponse réussie est coupée avant la recherche des secrets et la borne, et `coupeReponse` revient avec elle. Une
+   * coupe inconnue ou qui vise autre chose : « demande invalide », avant tout appel ; une réponse hors de sa forme :
+   * « application : réponse hors de sa forme ».
+   */
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */

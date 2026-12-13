@@ -1,5 +1,6 @@
 // Les coupes fermées des réponses lues (W10, plan 26.9, choix de Julien du 11.12.2026) : pour un seul outil d'une application
-// du fournisseur de connexions, la liste des chemins gardés de sa réponse. Écrites ici, jamais dans la table JSON des gestes,
+// du fournisseur de connexions, ou (lot N1 du plan 29, `cle`) une seule action d'une application à clé, la liste des chemins
+// gardés de sa réponse. Écrites ici, jamais dans la table JSON des gestes,
 // qui ne fait que les nommer (commun/gestes.ts, « coupe » d'une correspondance, contrôlée au chargement). Un fichier à part :
 // le relais l'importe sans la table des gestes ni le catalogue des spécialistes.
 //
@@ -56,6 +57,12 @@ export type CoupeReponseDef = Readonly<{
   chemins: readonly string[];
   plafond?: number;
   exiges: readonly string[];
+  /**
+   * Une coupe d'une application à clé (lot N1 du plan 29) : faite par le relais sur la réponse du Worker d'applications
+   * (relais/src/applications.ts, appelerApplication), jamais sur la voie du fournisseur de connexions (coupeReponseDe la
+   * refuse), et l'inverse (coupeReponseCle). L'outil est le nom de l'action de l'intégration.
+   */
+  cle?: true;
 }>;
 
 /**
@@ -116,14 +123,155 @@ export const COUPES_REPONSE = Object.freeze({
     plafond: 100,
     exiges: Object.freeze(["records"]),
   }),
+  // ---------- Les lectures des applications à clé (lot N1 du plan 29) ----------
+  // Aucune n'est confrontée à une vraie réponse (aucun compte d'essai) : chaque chemin vient du code de l'action dans le
+  // paquet installé, quand elle remodèle la réponse, sinon de la documentation publique de l'éditeur. Ni identifiant, ni
+  // adresse, ni contenu HTML, ni texte libre écrit par d'autres (notes, descriptions) : les noms, sujets, dates, montants,
+  // statuts et compteurs que le texte du workflow demande.
+  /**
+   * Les dernières campagnes envoyées de Brevo (« list_email_campaigns », @activepieces/piece-sendinblue 0.6.2, qui rend le
+   * corps de GET /v3/emailCampaigns tel quel ; sa forme d'après la documentation de Brevo) : nom, sujet, statut, date d'envoi
+   * et les compteurs de « statistics.globalStats ». Ni contenu HTML, ni lien de partage, ni expéditeur, ni listes.
+   */
+  brevo_campagnes: Object.freeze({
+    application: "brevo",
+    outil: "list_email_campaigns",
+    cle: true as const,
+    chemins: Object.freeze([
+      "count",
+      "campaigns[].name",
+      "campaigns[].subject",
+      "campaigns[].status",
+      "campaigns[].sentDate",
+      ...["sent", "delivered", "uniqueViews", "viewed", "uniqueClicks", "clickers", "unsubscriptions", "hardBounces", "softBounces", "complaints"].map((k) => `campaigns[].statistics.globalStats.${k}`),
+    ]),
+    plafond: 5,
+    exiges: Object.freeze(["campaigns"]),
+  }),
+  /**
+   * Les dernières campagnes envoyées de MailerLite (« list_campaigns », @activepieces/piece-mailer-lite 0.10.4, qui rend le
+   * corps de GET /api/campaigns tel quel ; sa forme d'après la documentation de MailerLite, où chaque taux est un objet
+   * { float, string }) : nom, statut, type, fin de l'envoi, sujet de chaque e-mail, compteurs et taux en nombre ; le total de
+   * « meta ». Ni adresse d'aperçu ou de capture, ni expéditeur, ni texte de l'e-mail.
+   */
+  mailerlite_campagnes: Object.freeze({
+    application: "mailerlite",
+    outil: "list_campaigns",
+    cle: true as const,
+    chemins: Object.freeze([
+      "meta.total",
+      "data[].name",
+      "data[].status",
+      "data[].type",
+      "data[].finished_at",
+      "data[].emails[].subject",
+      ...["sent", "opens_count", "unique_opens_count", "clicks_count", "unique_clicks_count", "unsubscribes_count"].map((k) => `data[].stats.${k}`),
+      ...["open_rate", "click_rate", "unsubscribe_rate"].map((k) => `data[].stats.${k}.float`),
+    ]),
+    plafond: 5,
+    exiges: Object.freeze(["data"]),
+  }),
+  /**
+   * Les contacts trouvés dans Close (« search_contacts », @activepieces/piece-close 0.3.3, dont le code remodèle la réponse :
+   * { items, count, hasMore, nextCursor }, chaque contact par sa fonction « contact ») : nom, fonction, e-mail principal, dates.
+   * Ni identifiant (« cont_… », « lead_… », plus de 40 signes), ni curseur, ni téléphone, ni champ personnalisé.
+   */
+  close_contacts: Object.freeze({
+    application: "close",
+    outil: "search_contacts",
+    cle: true as const,
+    chemins: Object.freeze(["count", "hasMore", "items[].name", "items[].title", "items[].primaryEmail", "items[].dateCreated", "items[].dateUpdated"]),
+    plafond: 5,
+    exiges: Object.freeze(["items"]),
+  }),
+  /**
+   * Les affaires en cours de Close (« list_opportunities », même paquet, réponse remodelée : { items, count, hasMore,
+   * nextSkip }, chaque affaire par sa fonction « opportunity ») : le nom du prospect, le responsable, l'étape, le pipeline, le
+   * montant en centimes, sa devise et sa période, la confiance, les dates. Ni identifiant, ni note, ni champ personnalisé.
+   */
+  close_affaires: Object.freeze({
+    application: "close",
+    outil: "list_opportunities",
+    cle: true as const,
+    chemins: Object.freeze([
+      "count", "hasMore",
+      ...["leadName", "userName", "statusLabel", "statusType", "pipelineName", "valueCents", "valueCurrency", "valueFormatted", "valuePeriod", "confidence", "dateWon", "dateCreated", "dateUpdated"].map((k) => `items[].${k}`),
+    ]),
+    plafond: 20,
+    exiges: Object.freeze(["items"]),
+  }),
+  /**
+   * Les personnes trouvées dans folk (« search_people », @activepieces/piece-folk 0.2.2, dont le code rend { items, count,
+   * hasMore, nextCursor }, les personnes telles que GET /v1/people les rend ; leurs champs d'après la description de sortie du
+   * paquet) : nom, fonction, e-mails (des chaînes), noms des entreprises, date de création. Ni identifiant (« per_… »), ni
+   * curseur, ni description, ni champ personnalisé.
+   */
+  folk_personnes: Object.freeze({
+    application: "folk",
+    outil: "search_people",
+    cle: true as const,
+    chemins: Object.freeze(["count", "hasMore", "items[].fullName", "items[].jobTitle", "items[].emails[]", "items[].companies[].name", "items[].createdAt"]),
+    // Le plafond vaut pour chaque liste : la recherche en demande 5 (sa constante « limit »), une personne peut porter plus
+    // d'e-mails ou d'entreprises.
+    plafond: 20,
+    exiges: Object.freeze(["items"]),
+  }),
+  /**
+   * Les factures impayées d'Invoice Ninja (« list_invoices », @activepieces/piece-invoiceninja 0.5.4, dont le code remodèle
+   * la réponse : { items, page, perPage, total, hasMore }, chaque facture telle que l'API la rend ; ses champs d'après le
+   * transformateur public d'Invoice Ninja, InvoiceTransformer) : numéro, statut, dates, montant, solde, payé, acompte. Ni
+   * identifiant, ni invitation (son lien porte une clé), ni note, ni ligne. L'API ne rend pas la devise sur la facture.
+   */
+  invoiceninja_factures: Object.freeze({
+    application: "invoiceninja",
+    outil: "list_invoices",
+    cle: true as const,
+    chemins: Object.freeze([
+      "total", "hasMore",
+      ...["number", "status_id", "date", "due_date", "amount", "balance", "paid_to_date", "partial"].map((k) => `items[].${k}`),
+    ]),
+    plafond: 20,
+    exiges: Object.freeze(["items"]),
+  }),
+  /**
+   * Les factures d'Odoo (« odoo_find_invoices », @activepieces/piece-odoo 0.3.5, dont le code rend { model, count, offset,
+   * limit, has_more, next_offset, records }, chaque facture réduite aux champs de son modèle, une relation en « <champ> » et
+   * « <champ>_name ») : numéro, état, état du paiement, nom du client, dates, total, reste dû, nom de la devise. Ni
+   * identifiant, ni référence de paiement, ni document d'origine. Les champs secrets sont déjà retirés par le Worker
+   * (commun/odoo.ts, sansChampsSecrets), avant la coupe.
+   */
+  odoo_factures: Object.freeze({
+    application: "odoo",
+    outil: "odoo_find_invoices",
+    cle: true as const,
+    chemins: Object.freeze([
+      "count", "has_more",
+      ...["name", "state", "payment_state", "partner_id_name", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "currency_id_name"].map((k) => `records[].${k}`),
+    ]),
+    plafond: 20,
+    exiges: Object.freeze(["records"]),
+  }),
 }) satisfies Readonly<Record<string, CoupeReponseDef>>;
 export type CoupeReponse = keyof typeof COUPES_REPONSE;
 
-/** La coupe de ce nom, si elle vise exactement cet outil : une clé propre de la table, jamais une du prototype. */
+/**
+ * La coupe de ce nom, si elle vise exactement cet outil, sur la voie du fournisseur de connexions : une clé propre de la table,
+ * jamais une du prototype, jamais une coupe d'application à clé (`cle`).
+ */
 export function coupeReponseDe(nom: unknown, outil: unknown): CoupeReponseDef | undefined {
   if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return undefined;
   const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
-  return d.outil === outil ? d : undefined;
+  return d.outil === outil && d.cle !== true ? d : undefined;
+}
+
+/**
+ * La coupe de ce nom pour une application à clé (lot N1) : une coupe marquée `cle`, écrite pour exactement cette application
+ * et cette action ; rien d'autre.
+ */
+export function coupeReponseCle(nom: unknown, application: unknown, outil: unknown): CoupeReponseDef | undefined {
+  if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return undefined;
+  const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
+  return d.cle === true && d.application === application && d.outil === outil ? d : undefined;
 }
 
 // ---------- La lecture des chemins, une fois au chargement ----------
@@ -235,6 +383,7 @@ function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Obje
  */
 export function lireCoupe(nom: string, d: CoupeReponseDef): { racine: Objet; plafond: number } {
   if (!d || typeof d !== "object" || !APPLICATION.test(String(d.application)) || !OUTIL.test(String(d.outil))) throw new CoupeInvalide(`${nom} : outil invalide`);
+  if (d.cle !== undefined && d.cle !== true) throw new CoupeInvalide(`${nom} : voie invalide`);
   if (!Array.isArray(d.chemins) || !d.chemins.length || d.chemins.length > CHEMINS_MAX) throw new CoupeInvalide(`${nom} : chemins invalides`);
   const listes = { n: 0 };
   const racine = objetDe(nom, d.chemins.map((c) => segments(nom, c)), listes);
