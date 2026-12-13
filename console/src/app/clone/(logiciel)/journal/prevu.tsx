@@ -259,7 +259,11 @@ export function EcranPrevu() {
             const nouvelle = !fenetre.routine;
             const x = nouvelle ? await envoyer("POST", "/api/clone/routines", corps) : await envoyer("PUT", `/api/clone/routines/${fenetre.routine!.id}`, corps);
             const lue = x.ok ? routineVue(x.corps) : null;
-            if (!lue) return erreurDe(x.corps);
+            if (!lue) {
+              // Une création peut avoir réussi sans se relire : la liste relue l'aurait montrée, avant un second essai.
+              if (nouvelle) void lire();
+              return erreurDe(x.corps);
+            }
             remplacer(lue);
             if (nouvelle) {
               setFiltre("tous");

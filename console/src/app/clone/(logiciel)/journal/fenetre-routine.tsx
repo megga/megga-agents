@@ -26,8 +26,9 @@ import { OCCUPE } from "../gestes";
 // la consigne, Quand (une fois, chaque jour, chaque semaine, chaque mois), les jours pour une routine par semaine (au moins
 // un), le jour (les quatorze prochains) pour une fois, le jour du mois (1er au 28) pour chaque mois, puis l'heure, à la
 // demi-heure. L'heure est celle du fuseau du navigateur : la console ne connaît pas celui du clone (la planche nomme la ville du
-// titulaire après le mot). Une modification n'envoie que ce qui a changé : une autre consigne ou un autre agent effacent la
-// dernière réponse dans le clone, et une autre consigne ferme ce que la routine laissait à valider.
+// titulaire après le mot). Une modification n'envoie que ce que le titulaire a touché et changé : une autre consigne ou un
+// autre agent effacent la dernière réponse dans le clone, une autre consigne ferme ce que la routine laissait à valider et
+// retire son titre.
 
 type Type = "une" | "jour" | "semaine" | "mois";
 const TYPES: readonly Type[] = ["une", "jour", "semaine", "mois"];
@@ -57,12 +58,13 @@ function depart(r: Routine | null, agentDepart: number | null, agents: readonly 
   const type: Type = "une_fois" in f ? "une" : "jour" in f ? "jour" : "semaine" in f ? "semaine" : "mois";
   const dans = "une_fois" in f ? Math.round(jourCivilEn(f.une_fois, fuseau) - jourCivilEn(maintenant, fuseau)) : 1;
   return {
-    agent: r.etat !== "indisponible" && connu(r.agent) ? r.agent : PREMIER,
+    // L'agent de la routine, tel quel, même si la liste des agents n'est pas encore lue : jamais remplacé sans un choix.
+    agent: r.agent,
     consigne: r.consigne,
     type,
     jours: "semaine" in f ? f.semaine : [1],
     jourMois: "mois" in f ? f.mois : 1,
-    dans: dans >= 0 && dans < DATES ? dans : 1,
+    dans: dans >= 0 ? dans : 1,
     heure: heureDe(f, fuseau),
   };
 }
@@ -101,8 +103,13 @@ export function FenetreRoutine({
   const [liste, setListe] = useState<"" | "date" | "jourm" | "heure">("");
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  // Ce que le titulaire a touché : une modification n'envoie que cela (une routine lointaine ne revient pas à demain, un
+  // agent que l'écran n'a pas encore lu ne devient pas le clone).
+  const [touche, setTouche] = useState({ agent: false, quand: false });
   const maj = (o: Partial<Brouillon>) => {
     setB((x) => ({ ...x, ...o }));
+    if ("agent" in o) setTouche((t) => ({ ...t, agent: true }));
+    if (["type", "jours", "jourMois", "dans", "heure"].some((k) => k in o)) setTouche((t) => ({ ...t, quand: true }));
     setErreur(null);
   };
   /** Le nom du jour à `o` jours d'aujourd'hui : « Aujourd’hui », « Demain », « Samedi 19 déc. ». */
@@ -127,9 +134,10 @@ export function FenetreRoutine({
     if (!routine) corps = { agent: b.agent, consigne, frequence: f };
     else {
       corps = {};
-      if (b.agent !== routine.agent) corps.agent = b.agent;
-      if (consigne !== routine.consigne) corps.consigne = consigne;
-      if (!memeFrequence(f, routine.frequence)) corps.frequence = f;
+      if (touche.agent && b.agent !== routine.agent) corps.agent = b.agent;
+      // Une autre consigne retire le titre d'avant (souvent écrit par le modèle) : la ligne et À valider disent alors la consigne.
+      if (consigne !== routine.consigne) Object.assign(corps, { consigne, titre: null });
+      if (touche.quand && !memeFrequence(f, routine.frequence)) corps.frequence = f;
       if (!Object.keys(corps).length) return fermer();
     }
     setOccupe(true);
@@ -145,7 +153,8 @@ export function FenetreRoutine({
             cle: "date" as const,
             lib: TC.prevu.jour,
             valeur: nomDuJour(b.dans),
-            choix: Array.from({ length: DATES }, (_, o) => ({ k: o, nom: nomDuJour(o) })),
+            // Les quatorze prochains jours, et celui de la routine s'il est plus loin.
+            choix: [...Array.from({ length: DATES }, (_, o) => o), ...(b.dans >= DATES ? [b.dans] : [])].map((o) => ({ k: o, nom: nomDuJour(o) })),
             actuel: b.dans,
             choisir: (k: number | string) => maj({ dans: k as number }),
           },

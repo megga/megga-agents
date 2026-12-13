@@ -373,11 +373,12 @@ export const routineVue = (v: unknown): Routine | null => routineDe(sousLesNomsD
 export const routinesVues = (v: unknown): Routine[] => (Array.isArray(v) ? routinesDe(v.map(sousLesNomsDeLaPorte)) : []);
 
 /** Ce que l'écran écrit d'une routine : l'agent, la consigne, la fréquence, l'activité ; chacun facultatif en modification. */
-export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean };
+export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean; titre?: null };
 
 /**
  * L'écriture envoyée par le navigateur, relue avant la porte : seulement ces quatre champs, chacun à sa forme ; la création
- * attend l'agent, la consigne et la fréquence. null si un champ n'est pas lisible ou s'il n'y a rien à écrire.
+ * attend l'agent, la consigne et la fréquence. Une modification peut aussi retirer le titre (titre: null, avec une autre
+ * consigne), jamais en écrire un. null si un champ n'est pas lisible ou s'il n'y a rien à écrire.
  */
 export function ecritureRoutineDe(v: unknown, creation: boolean): EcritureRoutine | null {
   const c = objet(v);
@@ -401,6 +402,10 @@ export function ecritureRoutineDe(v: unknown, creation: boolean): EcritureRoutin
   if (c.active !== undefined) {
     if (creation || typeof c.active !== "boolean") return null;
     e.active = c.active;
+  }
+  if (c.titre !== undefined) {
+    if (creation || c.titre !== null || e.consigne === undefined) return null;
+    e.titre = null;
   }
   return Object.keys(e).length ? e : null;
 }

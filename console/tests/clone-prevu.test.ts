@@ -93,7 +93,7 @@ describe("une routine relue", () => {
 describe("l'écriture relue avant la porte", () => {
   it("création : l'agent, la consigne et la fréquence, rien d'autre", () => {
     expect(ecritureRoutineDe({ agent: 2, consigne: "  Relance  ", frequence: { semaine: [4, 1], heure: "09:00" }, titre: "x", active: false, tache: "t" }, true)).toBeNull();
-    expect(ecritureRoutineDe({ agent: 2, consigne: "  Relance  ", frequence: { semaine: [4, 1], heure: "09:00" }, titre: "x", tache: "t" }, true)).toEqual({ agent: 2, consigne: "Relance", frequence: { semaine: [1, 4], heure: "09:00" } });
+    expect(ecritureRoutineDe({ agent: 2, consigne: "  Relance  ", frequence: { semaine: [4, 1], heure: "09:00" }, tache: "t" }, true)).toEqual({ agent: 2, consigne: "Relance", frequence: { semaine: [1, 4], heure: "09:00" } });
     for (const faux of [{}, { agent: 2, consigne: "x" }, { agent: 0, consigne: "x", frequence: { jour: "09:00" } }, { agent: 2, consigne: " ", frequence: { jour: "09:00" } }, { agent: 2, consigne: "x".repeat(2001), frequence: { jour: "09:00" } }])
       expect(ecritureRoutineDe(faux, true), JSON.stringify(faux)).toBeNull();
   });
@@ -127,7 +127,7 @@ describe("les routes des routines", () => {
 
   it("créer, modifier, supprimer : seuls les champs permis partent, par la bonne méthode", async () => {
     porte.reponse = brute;
-    const c = await creer(ecrit("POST", "/api/clone/routines", { agent: 1, consigne: "Trie", frequence: { jour: "06:30" }, titre: "x", derniere_tache: "t" }));
+    const c = await creer(ecrit("POST", "/api/clone/routines", { agent: 1, consigne: "Trie", frequence: { jour: "06:30" }, derniere_tache: "t", prochaine: 1 }));
     expect(c.status).toBe(201);
     const m = await modifier(ecrit("PUT", "/api/clone/routines/3", { active: false, consigne: undefined, agent: undefined, id: 9 }), params("3"));
     expect(m.status).toBe(200);
@@ -189,5 +189,14 @@ describe("relue par l'écran", () => {
     expect(routineVue(JSON.parse(JSON.stringify(r)))).toEqual(r);
     expect(routinesVues([r, { ...r }, { id: 9 }])).toEqual([r]);
     expect(routinesVues({})).toEqual([]);
+  });
+});
+
+describe("le titre retiré avec une autre consigne", () => {
+  it("titre: null seulement en modification et avec une consigne ; jamais un titre écrit", () => {
+    expect(ecritureRoutineDe({ consigne: "Autre", titre: null }, false)).toEqual({ consigne: "Autre", titre: null });
+    expect(ecritureRoutineDe({ titre: null }, false)).toBeNull();
+    expect(ecritureRoutineDe({ consigne: "Autre", titre: "Faux" }, false)).toBeNull();
+    expect(ecritureRoutineDe({ agent: 1, consigne: "x", frequence: { jour: "09:00" }, titre: null }, true)).toBeNull();
   });
 });
