@@ -26,7 +26,7 @@ type Json = Record<string, any>;
  */
 const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
   applicationCle(application) !== undefined &&
-  // Le Worker de sa famille (« b » pour Invoice Ninja, lot N1).
+  // Le Worker de sa famille (« a » ou « b », lot N1).
   (await (env as unknown as Record<string, ApplicationsRpc>)[applicationCle(application)!.famille === "b" ? "APPLICATIONS_ESSAI_B" : "APPLICATIONS_ESSAI"].outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));

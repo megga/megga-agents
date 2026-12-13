@@ -1,5 +1,5 @@
 // Le lot N1 du plan 29 : des gestes de lecture déjà écrits portés vers des applications à clé déjà intégrées (Brevo,
-// MailerLite, Close, folk, Invoice Ninja, Odoo), chacun avec sa coupe fermée de la réponse, faite par le relais sur la voie à
+// MailerLite, Close, folk, Odoo), chacun avec sa coupe fermée de la réponse, faite par le relais sur la voie à
 // clé ; et la date « hier » qu'une lecture d'Odoo fait poser par MEGGA. Aucun workflow n'est réécrit : chaque geste est
 // appelé par un workflow de sa famille. Les éditeurs sont les faux de test/faux-modeles.js, sous des clés d'essai.
 
@@ -110,12 +110,6 @@ const CAS: Cas[] = [
     lecture: (x) => x.methode === "GET" && x.chemin === "/v1/people",
     envoi: async (x) => expect(q(x)).toEqual({ "filter[emails][like]": "ada@exemple.fr", limit: "5" }),
     garde: ["Ada Essai", "Essai SA", "Directrice"], retire: ["per_", "com_", "curseur-essai-folk", "Note libre", "+41210000000"],
-  },
-  {
-    application: "invoiceninja", geste: "facturation_paiement__factures_ouvertes", workflow: "point-paiements", entree: { sujet: "Les paiements" }, coupe: "invoiceninja_factures", hote: "factures.exemple-client.ch",
-    lecture: (x) => x.methode === "GET" && x.chemin === "/api/v1/invoices",
-    envoi: async (x) => expect(q(x)).toMatchObject({ client_status: "unpaid", per_page: "20" }),
-    garde: ["CLIENT_ESSAI_NINJA_A-1", "1250.5", "2026-11-30"], retire: ["CleInvitationEssai", "Note interne", "Wpmbk5ezJn", "VolejRejNm"],
   },
   {
     application: "odoo", geste: "comptabilite__factures_en_retard", workflow: "relancer-impaye", entree: RELANCE, coupe: "odoo_factures", hote: "odoo.exemple.ch",
@@ -308,14 +302,14 @@ describe("la coupe sur la voie à clé : le relais et l'instance", () => {
 
 // Le titulaire qui valide l'e-mail du résumé : rien d'autre ne part chez l'éditeur (la lecture n'est pas refaite).
 describe("après la lecture", () => {
-  it("point-paiements par Invoice Ninja : le résumé proposé au titulaire ; son « oui » l'envoie, l'éditeur n'est pas rappelé", async () => {
-    const { jeton, titulaire } = await titulaireAvec("n1-apres@exemple.fr", "invoiceninja");
-    const r = await lancer(titulaire, copie("point-paiements"), { sujet: "Les paiements" });
+  it("resultats-campagnes par Brevo : le résumé proposé au titulaire ; son « oui » l'envoie, l'éditeur n'est pas rappelé", async () => {
+    const { jeton, titulaire } = await titulaireAvec("n1-apres@exemple.fr", "brevo");
+    const r = await lancer(titulaire, copie("resultats-campagnes"), { sujet: "Les campagnes" });
     const p = (await propositions(titulaire, r.id)).filter((x) => x.etat === "en_attente");
     expect(p.map((x) => x.outil)).toEqual(["envoyer_mail"]);
-    const avant = (await vers("factures.exemple-client.ch")).length;
+    const avant = (await vers("api.brevo.com")).length;
     expect((await appel(`/a-valider/${p[0].id}`, jeton, { decision: "oui" })).statut).toBe(200);
     await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
-    expect((await vers("factures.exemple-client.ch")).length).toBe(avant);
+    expect((await vers("api.brevo.com")).length).toBe(avant);
   });
 });

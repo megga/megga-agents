@@ -13,7 +13,7 @@
 
 familles:
   comptabilite: [quickbooks, xero, freshbooks, zoho_books, sage, odoo]
-  facturation_paiement: [stripe, paypal, square, chargebee, invoiceninja]
+  facturation_paiement: [stripe, paypal, square, chargebee]
   crm: [hubspot, salesforce, pipedrive, zoho_crm, attio, close, folk]
   gestion_projet: [linear, clickup, atlassian, asana, trello, monday]
   documents_notes: [notion, atlassian, googledocs, google_docs, coda]
