@@ -318,6 +318,22 @@ describe("la vie d'une routine", () => {
     expect(await echeancesDe(titulaire, id)).toEqual([]);
   });
 
+  it("une proposition tranchée : sa ligne du journal porte la tâche de la dernière occurrence", async () => {
+    const { jeton, titulaire } = await inscrire("routine-journal@exemple.fr");
+    await dejaFait(titulaire);
+    const id = await creer(jeton, EVENEMENT);
+    await echoir(titulaire, id);
+    const r = await routine(titulaire, id);
+    expect(r).toMatchObject({ dernier_etat: "a_valider" });
+    const [p] = (await appel("/a-valider", jeton)).corps as Json[];
+    expect((await appel(`/a-valider/${p.id}`, jeton, { decision: "non" })).statut).toBe(200);
+    const lignesJournal = (await appel("/journal", jeton)).corps as Json[];
+    // La plus récente : la proposition refusée, sous la tâche de la routine ; celles d'avant (déjà faites) ont la leur.
+    expect(lignesJournal[0]).toMatchObject({ resultat: "refuse", tache: r!.derniere_tache });
+    expect(lignesJournal.filter((x) => x.tache === r!.derniere_tache)).toHaveLength(1);
+    expect(r!.derniere_tache).toEqual(expect.any(String));
+  });
+
   it("les routes : lire, filtrer par agent, modifier, supprimer ; la consigne chiffrée, hors des notifications et des outils", async () => {
     const { jeton, titulaire } = await avecAgent("routine-routes@exemple.fr");
     const consigne = "Fais le point des factures impayées chaque lundi.";

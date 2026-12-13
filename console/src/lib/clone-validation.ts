@@ -43,7 +43,8 @@ export type Carte = {
 /** Ce que Google dit d'une action (lot C4.2) : en_attente (un mail dans sa fenêtre d'annulation), parti, annule, echec. */
 export type Sortie = { etat: string; lien: string | null; part?: string; signature?: string } | null;
 
-export type LigneJournal = { id: number; domaine: string; genre: string; apercu: Apercu; cause: Cause; resultat: string; sortie?: Sortie; le: string };
+/** tache : la tâche qui a fait l'action (« Voir » d'une routine ouvre les lignes de sa dernière tâche) ; absente d'un clone d'avant. */
+export type LigneJournal = { id: number; tache?: string | null; domaine: string; genre: string; apercu: Apercu; cause: Cause; resultat: string; sortie?: Sortie; le: string };
 
 /** Le mot d'une ligne du journal : ce que Google en dit quand l'action n'est pas (encore) partie, sinon le résultat. */
 export const etatLigne = (l: LigneJournal) =>
