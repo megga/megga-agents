@@ -3,7 +3,9 @@
 // tournent dans nos Workers d'applications, appelés par le relais seul. Les applications à bouton (OAuth) restent chez le
 // fournisseur de connexions. Rien ici n'est montré au client tel quel : les noms des applications seulement.
 
-import { champsControles, ECRITURES_CONTROLEES } from "./ecritures";
+import { CHAMPS_FERMES, champsControles, ECRITURES_CONTROLEES } from "./ecritures";
+import type { FamilleApplications } from "./familles-applications";
+import { ApplicationsInvalides } from "./tables-applications";
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
 /**
@@ -188,12 +190,8 @@ const METHODE_ODOO = {
   kwargs: "JSON object: empty, except partner_ids for message_subscribe/unsubscribe, subtype_ids for subscribe.",
 };
 
-/**
- * Les Workers d'applications. Un par famille, chacun sous la limite de taille d'un Worker. La famille « a » joint des hôtes
- * fixes chez les éditeurs ; la famille « b », l'hôte lu dans la clé de chaque appel (hoteDe).
- */
-export const FAMILLES = ["a", "b"] as const;
-export type FamilleApplications = (typeof FAMILLES)[number];
+// Les familles des Workers d'applications (FAMILLES), dans un module sans import que vitest.config.ts lit aussi.
+export { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications, type LiaisonApplications } from "./familles-applications";
 
 /** Le catalogue des applications à clé. Une application n'y entre qu'avec son intégration dans un Worker d'applications. */
 export const APPLICATIONS_CLE: ApplicationCle[] = [
@@ -478,6 +476,26 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
 ];
 
 export const applicationCle = (id: string): ApplicationCle | undefined => APPLICATIONS_CLE.find((a) => a.id === id);
+
+/**
+ * Chaque écriture contrôlée d'une application à clé a ses champs fermés (relecture de sécurité de S2a) : sans eux, tout champ
+ * hors des textes contrôlés partirait sans contrôle (commun/ecritures.ts, hors), un statut publié ou un auteur choisi. Sur la
+ * voie du fournisseur de connexions (HubSpot), les autres champs restent ouverts, comme avant S2a. Sinon le clone, le relais
+ * et le Worker d'applications ne démarrent pas.
+ */
+export function ecrituresCleFermees(
+  applications: readonly ApplicationCle[],
+  ecritures: Readonly<Record<string, Readonly<Record<string, unknown>>>> = ECRITURES_CONTROLEES,
+  fermes: Readonly<Record<string, Readonly<Record<string, unknown>>>> = CHAMPS_FERMES,
+): void {
+  for (const a of applications) {
+    if (!Object.hasOwn(ecritures, a.id)) continue;
+    for (const outil of Object.keys(ecritures[a.id]))
+      if (!Object.hasOwn(fermes, a.id) || !Object.hasOwn(fermes[a.id], outil))
+        throw new ApplicationsInvalides(`${a.id}.json, ecritures_controlees, ${outil} : application à clé sans champs fermés pour cet outil`);
+  }
+}
+ecrituresCleFermees(APPLICATIONS_CLE);
 
 /** La clé d'un titulaire pour une application : la valeur de chaque champ. Jamais journalisée, jamais vue du modèle. */
 export type Cle = Record<string, string>;

@@ -324,18 +324,18 @@ describe("ajouter une ligne", () => {
 
 describe("le workflow de W12 : relu au chargement", () => {
   it("après ceux de W11, recopié sous ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
-    // Le rapport d'une table (W13) vient juste après, dans le fichier de sa famille (S4).
-    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom).slice(-2)).toEqual([NOM, "rapport-table"]);
+    // Le rapport d'une table (W13) vient juste après, dans le fichier de sa famille (S4), puis ceux de W14.
+    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom).slice(0, 2)).toEqual([NOM, "rapport-table"]);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(RETENUS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", ...Array.from({ length: 8 }, (_, i) => [`colonne_${i + 1}`, `valeur_${i + 1}`]).flat()]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "colonne_1", "valeur_1"]);
     // Chaque spécialiste a Airtable parmi ses applications, et n'avait aucun autre workflow (W13 rattache à certains d'entre eux
-    // le rapport d'une table).
+    // le rapport d'une table, W14 les échéances d'une table et le calendrier éditorial).
     for (const s of RETENUS) {
       expect(applicationsDe(definition(), s), s).toContain("airtable");
-      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s) && y.nom !== "rapport-table").map((y) => y.nom), s).toEqual([NOM]);
+      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s) && !["rapport-table", "echeances-table", "calendrier-editorial", "budget-reel"].includes(y.nom)).map((y) => y.nom), s).toEqual([NOM]);
     }
     for (const [i, s] of RETENUS.entries()) {
       const g = WORKFLOWS.get(`${s}.${NOM}`)!;
@@ -346,8 +346,8 @@ describe("le workflow de W12 : relu au chargement", () => {
       // L'entrée remplit des identifiants : jamais lancé sans le titulaire (une routine, un mail).
       expect(reserveAuTitulaire(g), g.id).toBe(true);
     }
-    // Aucun autre workflow livré n'ajoute de ligne.
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toEqual([NOM]);
+    // Aucun autre workflow livré n'ajoute de ligne, sauf le calendrier éditorial (W14).
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toEqual([NOM, "calendrier-editorial"]);
   });
 
   it("offert aux agents qui ont l'application et peuvent écrire ; jamais à une routine", async () => {

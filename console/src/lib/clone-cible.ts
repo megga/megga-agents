@@ -1,0 +1,93 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+// Ce que la recherche vise dans un autre écran (la planche Recherche : « clone-cible ») : l'écran ouvert le reçoit par un
+// évènement ; pas encore ouvert, il le lit dans la session de l'onglet à son arrivée. Une cible ne sert qu'une fois, et pas
+// au-delà de quelques secondes : un écran rouvert plus tard ne rejoue pas une recherche ancienne.
+
+const CLE = "clone-cible";
+const EVENEMENT = "clone-cible";
+const DUREE = 10_000;
+
+export type Cible = { ecran: string; id: string };
+
+export function viser(c: Cible): void {
+  try {
+    sessionStorage.setItem(CLE, JSON.stringify({ ...c, t: Date.now() }));
+  } catch {
+    // la session refusée : seul l'écran déjà ouvert la reçoit
+  }
+  window.dispatchEvent(new CustomEvent<Cible>(EVENEMENT, { detail: c }));
+}
+
+/** Lire (et retirer) la cible gardée pour cet écran, si elle est récente. */
+function prendre(ecran: string): string | null {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(CLE) ?? "null");
+    if (!v || typeof v !== "object") return null;
+    const { ecran: e, id, t } = v as Record<string, unknown>;
+    if (e !== ecran) return null;
+    sessionStorage.removeItem(CLE);
+    return typeof id === "string" && typeof t === "number" && Date.now() - t >= 0 && Date.now() - t < DUREE ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Recevoir ce que la recherche vise dans cet écran : à son arrivée, puis tant qu'il est ouvert. */
+export function useCible(ecran: string, recevoir: (id: string) => void): void {
+  const f = useRef(recevoir);
+  useEffect(() => {
+    f.current = recevoir;
+  });
+  useEffect(() => {
+    const id = prendre(ecran);
+    if (id) f.current(id);
+    const ecouter = (e: Event) => {
+      const d = (e as CustomEvent<Cible>).detail;
+      if (d?.ecran !== ecran) return;
+      prendre(ecran);
+      f.current(d.id);
+    };
+    window.addEventListener(EVENEMENT, ecouter);
+    return () => window.removeEventListener(EVENEMENT, ecouter);
+  }, [ecran]);
+}
+
+/**
+ * Le résultat choisi ressort un instant à l'écran où il mène (la planche Recherche, `eclater`) : la ligne vient au milieu de la
+ * vue, puis prend une teinte de l'accent qui s'efface. L'élément est cherché par `trouver` toutes les 60 ms, 40 fois au plus
+ * (l'écran peut l'afficher un peu après la cible) ; `trouve` est appelé quand il l'est. Rend de quoi l'arrêter, animation
+ * comprise.
+ */
+export function eclater(trouver: () => HTMLElement | null | undefined, attente = 80, trouve?: (el: HTMLElement) => void): () => void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  let anim: Animation | undefined;
+  let n = 0;
+  const essai = () => {
+    const el = trouver();
+    if (!el) {
+      if (n++ < 40) t = setTimeout(essai, 60);
+      return;
+    }
+    // L'élément est là : l'écran l'a affiché (le focus s'y pose, par exemple).
+    trouve?.(el);
+    const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "center", behavior: calme ? "auto" : "smooth" });
+    t = setTimeout(() => {
+      const accent = getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#05379A";
+      const teinte = `color-mix(in srgb, ${accent} 18%, transparent)`;
+      const fond = getComputedStyle(el).backgroundColor || "transparent";
+      anim = el.animate?.(
+        [{ backgroundColor: fond }, { backgroundColor: teinte, offset: 0.18 }, { backgroundColor: teinte, offset: 0.6 }, { backgroundColor: fond }],
+        { duration: 1800, easing: "ease-in-out" },
+      );
+    }, calme ? 60 : 340);
+  };
+  t = setTimeout(essai, attente);
+  return () => {
+    clearTimeout(t);
+    anim?.cancel();
+  };
+}

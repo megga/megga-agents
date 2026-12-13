@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgents } from "@/components/clone/agents";
+import { useCible } from "@/lib/clone-cible";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { ICONES_FICHE } from "@/components/clone/icones-fiche";
 import { ICONES_SPECIALISTES } from "@/components/clone/icones-specialistes";
@@ -206,6 +207,10 @@ export function EcranMarketplace() {
   };
 
   const voir = (f: FicheMarketplace) => setOuverte(f.id);
+  // Un spécialiste choisi dans la recherche : sa fiche s'ouvre (la planche Recherche, versEcran('Marketplace')).
+  useCible("marketplace", (id) => {
+    if (ficheDe(id)) setOuverte(id);
+  });
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -218,7 +223,7 @@ export function EcranMarketplace() {
           <h1 className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:text-[24px] @max-[700px]:leading-[30px]`}>{T.titre}</h1>
           <span className="text-[14px] text-c-texte-3">{T.compte(FICHES.length)}</span>
           <label
-            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid @min-[1100px]:group-data-[avec-fiche]/page:ml-0 @min-[1100px]:group-data-[avec-fiche]/page:w-full @min-[700px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
+            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 [html:not(.souris)_&:has(input:focus-visible)]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] @min-[1100px]:group-data-[avec-fiche]/page:ml-0 @min-[1100px]:group-data-[avec-fiche]/page:w-full @min-[700px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
           >
             <svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true" className="block flex-none">
               <path

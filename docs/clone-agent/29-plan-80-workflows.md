@@ -83,7 +83,7 @@ Trois choses restent du code, appelées depuis la donnée par un nom d'une liste
 
 ### Les Workers des applications à clé
 
-Le doc 27 fixe leur nombre par une limite de 10 Mo compressés qui n'existe plus depuis le 04.09.2026. La vraie limite est de 64 Mio non compressés, une seconde de démarrage et 128 Mo de mémoire. Le Worker « a » fait 11,5 Mo bruts aujourd'hui. Le découpage se fait donc par isolation, pas par taille : les intégrations à hôte fixe ne se mêlent jamais à celles dont l'hôte vient de la clé du titulaire, et un Worker par vague suffit. Le temps de démarrage et la mémoire réels n'ont jamais été mesurés dans workerd : S8 le fait avant d'ajouter dix intégrations.
+Le doc 27 fixait leur nombre, jusqu'au lot S8, par une limite de 10 Mo compressés qui n'existe plus depuis le 04.09.2026. La vraie limite est de 64 Mio non compressés, une seconde de démarrage et 128 Mo de mémoire. Le Worker « a » fait 11,5 Mo bruts aujourd'hui. Le découpage se fait donc par isolation, pas par taille : les intégrations à hôte fixe ne se mêlent jamais à celles dont l'hôte vient de la clé du titulaire. S8 a mesuré le 13.12.2026, en local (doc 27, « Le démarrage ») : « a » démarre en 0,1 s et tient 44 Mio de tas avec ses onze intégrations chargées ; dix de plus donneraient environ 80 Mio, et la mémoire est la première limite approchée. Un Worker par vague n'est donc pas nécessaire : une famille nouvelle s'ouvre pour une isolation de plus, ou quand la mémoire mesurée d'une famille approche la limite, sur décision de Julien. Ce qu'une famille de plus touche se déduit de `FAMILLES` ou est gardé par `clone/test/familles-applications.test.ts`.
 
 ### L'observabilité
 
@@ -120,7 +120,7 @@ Le Worker du clone n'a ni R2 ni KV, et le plan n'en demande pas.
 
 ### L'état d'un workflow en pause
 
-- Un graphe qui change de version fait échouer ses pauses et ferme leurs propositions : c'est déjà le cas, et le plan le dit pour les 23 workflows de S1 et pour chaque workflow du bloc E.
+- Un graphe qui change de version fait échouer ses pauses et ferme leurs propositions : c'est déjà le cas, et le plan le dit pour les 23 workflows de S1. Le bloc E ne monte que `relancer-impaye` (version 2, son rappel passe avant le mail) ; les trois autres gardent leurs étapes aux mêmes rangs, et une pause écrite avec l'ancien graphe reprend sur le nouveau (essais dans `clone/test/workflows-e.test.ts`).
 - L'empreinte de la correspondance retenue pour chaque geste entre dans l'état au lancement. Une empreinte différente à la reprise donne un échec de motif `gestes_changes`. L'état est du JSON chiffré : aucune migration.
 - L'instance envoie l'empreinte des tables partagées à chaque appel du relais, qui refuse si elle diffère.
 - L'ancien champ `application` de l'état reste lu, pour les quatre workflows du CRM en pause au moment du déploiement de S1.
@@ -170,6 +170,10 @@ Une limite, à garder en tête pour le rattachement final : 77 des 88 liens port
 | S8 | Mesurer `startup_time_ms` et la mémoire des Workers des applications à clé, puis les découper par isolation. Ce qu'une famille de plus touche (dix endroits) se déduit de `FAMILLES`. Corriger le doc 27. | 3 à 5 |
 | S9 | Les mesures (migrations 30 et 0007), la ligne de journal par appel de geste, l'alerte, les purges, la restauration des workflows en pause. | 10 à 14 |
 
+Ce que S2a a fait (13.12.2026). Vingt-six fichiers `_applications/<application>.json`, un par application de `_gestes.json` et `invoiceninja` (sa seule coupe), lus par `clone/commun/tables-applications.ts`, qui n'importe que ces fichiers. Ils portent les textes libres, les étiquettes lues, les lectures déclarées des deux voies, les clés refusées, les liens exigés, les filtres, les cellules, les dépassements, les limites dites, les coupes de réponses, les champs fermés et les écritures contrôlées avec leurs tables voisines (jours, modifications, valeurs lues, requis, champs posés, adresses des destinataires, sens des champs). Une forme ou une conversion s'y nomme par une liste fermée du code ; aucune expression régulière, aucune fonction. `gestes.ts`, `coupes.ts` et `ecritures.ts` rebâtissent leurs tables d'avant, même nom, même contenu, même ordre ; leurs vérifications tournent toujours. Le comportement d'avant est figé par `clone/test/applications-s2a.test.ts` (4 494 sondes, 193 erreurs de chargement), écrit et passé sur main avant le déplacement, inchangé après. Une application nouvelle se met à la fin de `FICHIERS_APPLICATIONS` : l'ordre d'insertion des tables suit celui des fichiers.
+
+Ce qui reste en code, et corrige la section 4 : `APPLICATIONS_CLE` (`clone/commun/applications.ts`), parce que ses champs de clé portent des expressions régulières et une fonction (le plan de DeepL) ; il passe entier dans le fichier de son application après S2b et S2c, jamais coupé en deux. Pour S2c : `IDENTITES`, `COMMENTAIRES_CONTROLES`, `CONVERSIONS_MICROS`. Pour S2b : les formes fermées d'identifiants. Le schéma d'un destinataire PandaDoc (`DESTINATAIRE`, `ecritures.ts`) reste celui de la conversion « destinataires ». `tiers.ts` et l'interprète ne portaient pas de table, seulement du comportement (l'accord de WooCommerce et de WordPress). Une application à clé touche donc encore `applications.ts` jusqu'à S2b et S2c, ce que N2 doit savoir.
+
 L'ordre : S4, S6 et S1 d'abord. S2a à S2d et S3 ensuite, l'un après l'autre parce qu'ils touchent les mêmes fichiers. S5, S7 et S8 se font en parallèle du reste : ils vivent dans `clone/outils/`, la CI et `clone/applications/`. S9 passe avant la première vague d'applications et avant l'ouverture des voies à de vrais titulaires.
 
 ### Bloc N, les neuf applications déjà intégrées (pour la bêta)
@@ -196,7 +200,13 @@ Ce que N1 a trouvé en lisant les paquets (13.12.2026), et qui corrige le tablea
 
 ### Bloc E, les 44 existants enrichis
 
-Des entrées facultatives et des variantes, dans les limites du format : `relancer-impaye` (la facture jointe, un niveau de relance, un rappel dans l'agenda), `repondre-prospect` (une branche qui crée l'affaire), `rediger-post` et `brouillon-campagne` (éléments, ton, langue), `rapport-positions` (période calculée), `taches-compte-rendu` (échéance, vingt tâches au lieu de dix), `compte-rendu` (copie dans un canal), `fixer-rendez-vous` (une réunion en visio), `accueil-salarie` (une tâche par étape). Chaque workflow touché monte de version, et ses pauses échouent : à déployer aux heures creuses. Après S1. 6 à 9 heures.
+Des entrées facultatives et des variantes, dans les limites du format : `relancer-impaye` (la facture jointe, un niveau de relance, un rappel dans l'agenda), `repondre-prospect` (une branche qui crée l'affaire), `rediger-post` et `brouillon-campagne` (éléments, ton, langue), `rapport-positions` (période calculée), `taches-compte-rendu` (échéance, vingt tâches au lieu de dix), `compte-rendu` (copie dans un canal), `fixer-rendez-vous` (une réunion en visio), `accueil-salarie` (une tâche par étape). Un workflow touché monte de version quand une pause en cours ne reprendrait pas sans risque, et ses pauses échouent alors : à déployer aux heures creuses. Après S1. 6 à 9 heures.
+
+Fait le 13.12.2026, PR 500. Quatre workflows enrichis. `relancer-impaye` passe en version 2 : le niveau de la relance dans la consigne (vide ou moins de 2, une première relance ; 2, une deuxième ; 3 ou plus, une dernière, toujours courtoise, sans menace, pénalité, mise en demeure ni délai), et un rappel proposé dans l'agenda s'il est demandé, avant le mail, pour qu'un rappel mal formé échoue avant qu'une relance parte. Les trois autres gardent leur version, parce que leurs étapes restent aux mêmes rangs et qu'un champ absent ne change rien à ce qui suit une pause : `rediger-post` et `brouillon-campagne` (éléments, ton et langue, dans la consigne de rédaction seule), `taches-compte-rendu` (vingt tâches). Leurs consignes changent pour tous les lancements, avec ou sans les champs nouveaux.
+
+Sortis, faute d'un geste ou du format : la facture jointe de `relancer-impaye` (un numéro de document n'est jamais tapé par le titulaire, et le chercher fait refuser un workflow qu'il lance lui-même, `clone/src/titulaire/workflows.ts:2533`) ; la branche de `repondre-prospect` (`crm__creer_affaire` n'existe pas, W16) ; la copie de `compte-rendu` dans un canal (`messagerie_equipe` n'a qu'une lecture) ; la visio de `fixer-rendez-vous` (`creer_evenement` n'a ni lien ni salle) ; l'échéance de `taches-compte-rendu` (`gestion_projet__creer_tache` n'a que titre, description et équipe ; une échéance écrite passe déjà dans la description) ; la tâche par étape d'`accueil-salarie` (facultative, elle demanderait une boucle dans une condition, que le format refuse ; requise, elle changerait l'ancien comportement) ; la période de `rapport-positions` (un calcul qui lit l'entrée échoue quand elle manque, et sa date ne compte plus comme une valeur de MEGGA : la lecture partirait en proposition).
+
+Deux limites restent dans `relancer-impaye`. Un début de rappel qui n'est pas une date ISO n'est refusé par rien : `creer_evenement` ne vérifie pas ses dates (`clone/src/titulaire/moteur.ts`, seul `modifier_evenement` le fait). Vingt tâches aux descriptions pleines approchent la borne de sortie de l'extraction, non mesuré. Les deux points de l'annexe D rangés dans E touchent l'interprète : leur lot reste à fixer par Julien.
 
 ### Bloc G, Google par l'adresse
 
@@ -383,11 +393,11 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 |---|---|---|---|---|
 | W14 | rappel-rendez-vous | agenda de demain, un rappel proposé par rendez-vous, sans le motif | outils du clone, boucle | T |
 | W14 | suivi-apres-rendez-vous | agenda d'hier, mail de suivi proposé, tâche | `crm__creer_tache` | T |
-| W14 | pieces-manquantes | liste attendue donnée, recherche des mails, relance proposée | outils du clone | A |
+| W14 | pieces-manquantes | liste attendue donnée, recherche des mails, relance proposée | outils du clone | T (décision de Julien du 13.12.2026 : lancée sans lui, la liste pouvait venir d'un mail lu) |
 | W14 | echeances-table | lire la table, tirer les échéances proches, mail | `tableurs_bases__lire_table` | T |
-| W14 | ordre-du-jour | agenda, tâches et dernière page, ordre du jour | `gestion_projet__tickets`, `documents_notes__lire_page` | T |
-| W14 | retours-vers-backlog | tickets et enquête, thèmes, une tâche proposée par thème | `support_client__demandes_semaine`, `formulaires_enquetes__reponses`, `gestion_projet__creer_tache` | T |
-| W14 | budget-reel | compte de résultat et table du budget, écarts calculés, mail | `comptabilite__compte_resultat`, `tableurs_bases__lire_table` | T |
+| W14 | ordre-du-jour | tâches, puis l'agenda du jour donné, ordre du jour ; sans la page de notes (une seule lecture tierce, annexe D) | `gestion_projet__tickets` | T |
+| W14 | retours-vers-backlog | tickets de la semaine, thèmes, une tâche proposée par thème ; sans l'enquête (annexe D) | `support_client__demandes_semaine`, `gestion_projet__creer_tache` | T |
+| W14 | budget-reel | compte de résultat, budget tapé dans l'entrée (dix postes), écarts calculés, mail ; sans la table du budget (annexe D) | `comptabilite__compte_resultat` | T |
 | W14 | decliner-contenu | texte donné, variantes par format, mail | aucun | A |
 | W14 | rediger-annonces | titres de 30 signes et descriptions de 90, par extraction bornée | aucun | A |
 | W14 | calendrier-editorial | liste de posts extraite, une ligne par post | `tableurs_bases__ajouter_ligne` | A |
@@ -424,7 +434,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | W19 | creer-page | rédaction, page proposée en brouillon | *site_web__creer_page* | A |
 | W19 | avis-a-traiter | avis lus, brouillons de réponses par mail | *avis_clients__avis_recents* | T |
 
-15 de ces 42 sont offerts aux agents ; 18 des 44 existants le sont.
+14 de ces 42 sont offerts aux agents ; 18 des 44 existants le sont.
 
 ## Annexe D. Les limites relevées, à traiter au fil des vagues
 
@@ -435,11 +445,12 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | Une seule `application` pour tous les gestes d'un workflow | `clone/src/titulaire/workflows.ts:309` | un workflow sur deux familles, quand l'une a deux applications branchées | fait dans S1 : une application par famille, figée au lancement (`Etat.applications`) |
 | Une pièce ne part que dans un mail | en-tête de `workflows.ts` | publier une image, classer un document reçu | hors plan ; à rouvrir avec Instagram |
 | Les cellules d'un tableur ont une règle par application | `CELLULES`, `gestes.ts:247` | chaque tableur ajouté demande du code | passe en donnée dans S2a |
-| `modifier_evenement` et `repondre_invitation` hors des outils d'un workflow | `OUTILS_WORKFLOW` | déplacer ou décliner un rendez-vous | à ouvrir dans E, avec relecture de sécurité |
+| `modifier_evenement` et `repondre_invitation` hors des outils d'un workflow | `OUTILS_WORKFLOW` | déplacer ou décliner un rendez-vous | sorti de E, qui ne touche pas l'interprète : lot à fixer par Julien, avec relecture de sécurité |
 | La rédaction d'un workflow ne portait pas les garde-fous de son spécialiste | `consigneRedaction`, `clone/src/titulaire/workflows.ts` | un workflow qui rédige, rattaché à un spécialiste juridique, santé ou sécurité | corrigé par la PR 481 ; une évaluation sur un vrai modèle reste à faire, par un entretien simulé, avant W14 |
-| L'extraction n'a pas les garde-fous du spécialiste | `CONSIGNE_EXTRACTION`, `clone/src/titulaire/workflows.ts` | un champ extrait (l'objet de `envoyer-a-signer`) repris dans un message | à traiter dans E |
+| L'extraction n'a pas les garde-fous du spécialiste | `CONSIGNE_EXTRACTION`, `clone/src/titulaire/workflows.ts` | un champ extrait (l'objet de `envoyer-a-signer`) repris dans un message | sorti de E, qui ne touche pas l'interprète : lot à fixer par Julien |
 | Un agent qui change de spécialité pendant une pause finit le workflow sous les règles de l'ancienne | `droitsActuels`, `clone/src/titulaire/workflows.ts` | rare : un comptable devenu juriste | à traiter dans S9, avec la restauration |
 | Ni attente datée ni workflow imbriqué | en-tête de `workflows.ts` | une suite de relances à J+7 puis J+15 | reste aux routines |
+| Une seule lecture tierce part sans demande, la première, avant toute lecture du clone ; une seconde est proposée, et son contenu validé n'est pas gardé | `lectureSure`, `clone/src/titulaire/workflows.ts:1418` ; `clone/src/titulaire/moteur.ts:977` ; en-tête de `workflows.ts:48` | trois workflows de W14 qui lisent deux applications ou l'agenda puis une application : ordre-du-jour, retours-vers-backlog, budget-reel | trouvé dans W14 (13.12.2026) ; Julien a choisi de découper ces trois workflows, une lecture tierce chacune, sans toucher au moteur (PR 495) |
 
 ## Annexe E. Le suivi
 
@@ -453,11 +464,11 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S1, les applications par famille (migration 29, PR 493)
 - [x] S5, la garde des gestes en CI (PR 486)
 - [x] S7, le script de relevé (PR 492)
-- [ ] S8, les Workers des applications à clé
+- [x] S8, les Workers des applications à clé (PR 490)
 - [ ] N1, les lectures des applications à clé (PR 496 ; reste : comptes d'essai, relevés, ouverture en essai, mesures)
-- [ ] W14, les métiers
-- [ ] E, les 44 existants enrichis
-- [ ] S2a, les tables par application
+- [x] W14, les métiers (PR 495)
+- [x] E, les 44 existants enrichis (PR 500 ; sept variantes sorties, bloc E)
+- [x] S2a, les tables par application (PR 504 ; APPLICATIONS_CLE reste en code jusqu'à S2b et S2c)
 - [ ] S2b, les formes d'identifiants
 - [ ] S2c, les comportements
 - [ ] S2d, l'empreinte des gestes
@@ -591,16 +602,16 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **W14**
 
-- [ ] rappel-rendez-vous
-- [ ] suivi-apres-rendez-vous
-- [ ] pieces-manquantes
-- [ ] echeances-table
-- [ ] ordre-du-jour
-- [ ] retours-vers-backlog
-- [ ] budget-reel
-- [ ] decliner-contenu
-- [ ] rediger-annonces
-- [ ] calendrier-editorial
+- [x] rappel-rendez-vous (PR 495)
+- [x] suivi-apres-rendez-vous (PR 495)
+- [x] pieces-manquantes (PR 495)
+- [x] echeances-table (PR 495)
+- [x] ordre-du-jour (PR 495)
+- [x] retours-vers-backlog (PR 495)
+- [x] budget-reel (PR 495)
+- [x] decliner-contenu (PR 495)
+- [x] rediger-annonces (PR 495)
+- [x] calendrier-editorial (PR 495)
 
 **W15**
 

@@ -257,7 +257,8 @@ describe("les workflows de W6 : relus au chargement", () => {
 
   it("une seule lecture d'application par workflow, en premier ; les outils de MEGGA après", () => {
     const attendus: Record<string, string[]> = {
-      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_envoyer_mail"],
+      // Le lot E du plan 29 (version 2) : le rappel facultatif dans l'agenda, entre la relance rédigée et son mail (test/workflows-e.test.ts).
+      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_creer_evenement", "clone_envoyer_mail"],
       "customer-service.relancer-ticket": ["geste_support_client__lire_ticket", "geste_support_client__repondre"],
       "specialized-chief-of-staff.resume-canaux": ["geste_messagerie_equipe__messages_veille", "clone_envoyer_mail"],
       "project-management-meeting-notes-specialist.taches-compte-rendu": ["geste_gestion_projet__creer_tache"],
@@ -281,9 +282,10 @@ describe("les workflows de W6 : relus au chargement", () => {
     const g = WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")! as unknown as Json;
     const consigne = JSON.parse((g.graph as Json[]).find((e) => e.id === "consigne")!.mapConfig).prompt.template as string;
     expect(consigne).not.toContain("stepResults.retard");
-    // Chaque référence avec son champ : les cinq champs de l'extraction, la date calculée, deux champs tapés.
+    // Chaque référence avec son champ : les cinq champs de l'extraction, la date calculée, trois champs tapés (le niveau de la
+    // relance, facultatif, depuis le lot E du plan 29).
     expect([...consigne.matchAll(/\$\{([\w.-]+)\}/g)].map((x) => x[1]).sort()).toEqual(
-      ["initData.client", "initData.facture", "stepResults.jour.valeur", ...["devise", "echeance", "solde", "total", "trouvee"].map((c) => `stepResults.extrait.${c}`)].sort(),
+      ["initData.client", "initData.facture", "initData.niveau", "stepResults.jour.valeur", ...["devise", "echeance", "solde", "total", "trouvee"].map((c) => `stepResults.extrait.${c}`)].sort(),
     );
     expect((g.graph as Json[]).find((e) => e.id === "jour")).toEqual({ type: "calcul", id: "jour", op: "date_plus_jours", args: { date: { horloge: "aujourdhui" }, jours: { const: 0 } } });
     expect(consigne).toContain('starts exactly with "Ne pas envoyer : "');
@@ -302,12 +304,13 @@ describe("les workflows de W6 : relus au chargement", () => {
     for (const g of casses) expect(() => verifier(g as never), g.id).toThrow(/un contenu lu ne remplit pas/);
   });
 
-  it("la boucle des tâches : dix au plus, comme la liste extraite ; une boucle plus courte que la liste est refusée", () => {
+  // Vingt depuis le lot E du plan 29 (dix avant) : BOUCLE_MAX.
+  it("la boucle des tâches : vingt au plus, comme la liste extraite ; une boucle plus courte que la liste est refusée", () => {
     const g = structuredClone(WORKFLOWS.get("project-management-meeting-notes-specialist.taches-compte-rendu")!) as unknown as Json;
     const boucle = (g.graph as Json[]).find((e) => e.type === "foreach")!;
-    expect(boucle.max).toBe(10);
-    boucle.max = 9;
-    expect(() => verifier(g as never)).toThrow(/peut dépasser les 9 éléments/);
+    expect(boucle.max).toBe(20);
+    boucle.max = 19;
+    expect(() => verifier(g as never)).toThrow(/peut dépasser les 19 éléments/);
   });
 });
 
@@ -344,7 +347,10 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
   it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt-cinq depuis W10, chacun lit en premier", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
     for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
-    for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
+    // Trois exceptions depuis W14, au titulaire seul sans lire d'application d'abord : le rappel et le suivi des rendez-vous
+    // lisent l'agenda du clone (le suivi propose ensuite une tâche du CRM), les pièces manquantes la boîte du clone.
+    const sansLecture = [".rappel-rendez-vous", ".suivi-apres-rendez-vous", ".pieces-manquantes"];
+    for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(!sansLecture.some((s) => g.id.endsWith(s)));
     // Le premier outil de chacun : le geste qui lit.
     for (const g of lisants) {
       const premier = toutesLesEtapes(g).find((e) => e.type === "tool")!;
@@ -364,6 +370,8 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         "resume-pr", "resume-page",
         // W13.
         "rapport-table",
+        // W14.
+        "echeances-table", "ordre-du-jour", "retours-vers-backlog", "budget-reel",
       ].sort(),
     );
   });
@@ -687,13 +695,14 @@ describe("les tâches d'un compte rendu", () => {
     expect(await executions()).toEqual([]);
   });
 
-  it("dix tâches au plus : onze extraites font échouer le workflow, aucune n'est proposée ; dix passent", async () => {
+  // Vingt depuis le lot E du plan 29 (dix avant).
+  it("vingt tâches au plus : vingt et une extraites font échouer le workflow, aucune n'est proposée ; vingt passent", async () => {
     const { titulaire } = await titulaireAvec("w6-taches-onze@exemple.fr", "linear");
-    const r = await lancer(titulaire, ID, { compte_rendu: compteRendu(11), equipe: UUID_EQUIPE });
+    const r = await lancer(titulaire, ID, { compte_rendu: compteRendu(21), equipe: UUID_EQUIPE });
     expect(r.etat).toBe("echec");
     expect(await propositions(titulaire, r.id)).toEqual([]);
-    const r10 = await lancer(titulaire, ID, { compte_rendu: compteRendu(10), equipe: UUID_EQUIPE });
-    expect((await propositions(titulaire, r10.id)).length).toBe(10);
+    const r20 = await lancer(titulaire, ID, { compte_rendu: compteRendu(20), equipe: UUID_EQUIPE });
+    expect((await propositions(titulaire, r20.id)).length).toBe(20);
     expect(await executions()).toEqual([]);
   });
 });

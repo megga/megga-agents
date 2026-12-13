@@ -325,8 +325,9 @@ describe("le catalogue : aucun workflow partagé ne nomme une application", () =
   const correspondances = (g: { graph: unknown[] }) => toutesLesEtapes(g as unknown as Graphe).filter((e) => e.type === "mapping").map((e) => correspondance(e as never));
 
   // Les workflows partagés qui posaient `application` en constante dans une correspondance avant le lot S1, avec leur version d'alors.
+  // relancer-impaye passe à la version 2 au lot E du plan 29 (le rappel avant le mail décale les rangs) : sa version y est celle d'après.
   const MIGRES: [string, number][] = [
-    ["tableau-visites-semaine", 1], ["point-mensuel", 1], ["relancer-impaye", 1], ["trier-ticket", 1], ["commenter-ticket", 1], ["resume-pr", 1],
+    ["tableau-visites-semaine", 1], ["point-mensuel", 1], ["relancer-impaye", 2], ["trier-ticket", 1], ["commenter-ticket", 1], ["resume-pr", 1],
     ["resume-page", 1], ["retour-commande", 1], ["point-ventes", 1], ["ruptures-stock", 1], ["resultats-campagnes", 1], ["brouillon-campagne", 1],
     ["point-paiements", 1], ["synthese-enquete", 1], ["point-avancement", 1], ["resume-canaux", 1], ["tableau-publicite-semaine", 2], ["alerte-budget-publicite", 1],
     ["rapport-positions", 1], ["candidatures-poste", 1], ["relancer-candidat", 1], ["synthese-demandes", 1], ["rapport-table", 1],

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "application": "invoiceninja",
+  "coupes": {
+    "invoiceninja_factures": {
+      "outil": "list_invoices",
+      "cle": true,
+      "chemins": [
+        "total",
+        "hasMore",
+        "items[].number",
+        "items[].status_id",
+        "items[].date",
+        "items[].due_date",
+        "items[].amount",
+        "items[].balance",
+        "items[].paid_to_date",
+        "items[].partial"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
+    }
+  }
+}

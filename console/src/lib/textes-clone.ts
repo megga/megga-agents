@@ -410,6 +410,22 @@ export const TC = {
     // La planche écrit une espace simple avant les deux-points ; la console met l'insécable (textes.test.ts).
     voir: (nom: string) => `Voir la fiche\u00A0: ${nom}`,
   },
+  // La planche Recherche (textes de la toile, au signe près).
+  recherche: {
+    chercher: "Chercher",
+    champ: "Chercher dans le logiciel",
+    effacer: "Effacer",
+    annuler: "Annuler",
+    resultats: "Résultats",
+    recentes: "Recherches récentes",
+    voirLes: (n: number) => `Voir les ${n}`,
+    voirPlus: "Voir plus",
+    aucun: "Aucun résultat",
+    retirer: (r: string) => `Retirer « ${r} »`,
+    // Une routine trouvée (la planche Recherche) : « Prévu », puis quand. La planche les sépare par un point médian, que la
+    // console n'écrit pas : une virgule, comme pour Utilisation.
+    prevu: (quand: string) => `Prévu, ${quand.charAt(0).toLowerCase()}${quand.slice(1)}`,
+  },
   // La toile, À valider : le titre de l'écran vide, sans point.
   rienAValider: "Rien à valider",
   // Les dernières heures d'une carte (la toile, lot 2, choix de Julien du 29.11.2026).

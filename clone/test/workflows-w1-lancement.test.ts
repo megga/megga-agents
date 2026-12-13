@@ -255,7 +255,7 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
     // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts ; les deux points de W5 du comptable,
     // sa relance d'un impayé et sa réponse à un litige (W6).
     expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual(
-      [AUTRE, ID, "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.relancer-impaye", "finance-bookkeeper-controller.repondre-litige"].sort(),
+      [AUTRE, ID, "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.relancer-impaye", "finance-bookkeeper-controller.repondre-litige", "finance-fpa-analyst.budget-reel"].sort(),
     );
     expect(enums.margaux).toBeNull();
     // Paul envoie des mails : sa réponse à un litige tient aussi (W6 : des mails, puis une action proposée). Les deux points de

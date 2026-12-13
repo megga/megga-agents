@@ -5,6 +5,7 @@ import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
+import { eclater } from "@/lib/clone-cible";
 import { dateDe, parJour } from "@/lib/clone-fil";
 import { heureLocaleEnMots, tacheDe } from "@/lib/clone-routines";
 import { type TacheEnCours, tacheEnCoursDe } from "@/lib/clone-taches";
@@ -14,7 +15,7 @@ import { ApercuFixe, LogoOutil } from "../a-valider/ecran";
 import { BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, lireJson, poster } from "../gestes";
-import { JournalCible } from "./cible";
+import { CIBLE_MS, JournalCible } from "./cible";
 
 // Le journal du clone (lots C4.1 et C4.2, docs/clone-agent/05), selon la planche Journal de la toile, vue « Fait » : les
 // actions rangées par journée (l'intitulé du jour, `.groupe-jour`), chacune sur une ligne avec le logo de son outil, sa
@@ -64,22 +65,42 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   const racine = useRef<HTMLDivElement>(null);
   // Les tâches de ces lignes, pour « Prévu » : « Voir » n'y paraît que si une ligne de la tâche est ici.
   useEffect(() => publier(new Set(lignes.flatMap((l) => tacheDe(l.tache) ?? []))), [lignes, publier]);
-  useEffect(() => {
-    if (!cible) return;
-    // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
-    const toutes = [...(racine.current?.querySelectorAll("details") ?? [])];
-    const visees = toutes.filter((d) => d.parentElement?.dataset.tache === cible.tache);
-    if (!visees.length) return;
-    for (const d of toutes) d.open = visees.includes(d);
-    const premier = visees[0].querySelector<HTMLElement>("summary");
-    if (!premier) return;
-    premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    premier.focus({ preventScroll: true });
-  }, [cible]);
   const relire = useCallback(async () => {
     const l = await lireJson<LigneJournal[]>("/api/clone/journal");
     if (l) setLignes(l);
   }, []);
+  // Une demande (« Voir » d'une routine, ou une ligne choisie dans la recherche) est servie une fois. Une ligne de la recherche
+  // absente (arrivée depuis le chargement) fait relire le journal une fois, puis la demande est servie ou oubliée.
+  const servie = useRef(0);
+  const relue = useRef(0);
+  useEffect(() => {
+    if (!cible || servie.current === cible.n) return;
+    if ("ligne" in cible && Date.now() - cible.t >= CIBLE_MS) {
+      servie.current = cible.n;
+      return;
+    }
+    // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
+    const toutes = [...(racine.current?.querySelectorAll("details") ?? [])];
+    const visees = toutes.filter((d) => ("tache" in cible ? d.parentElement?.dataset.tache === cible.tache : d.parentElement?.dataset.testid === `journal-${cible.ligne}`));
+    if (!visees.length) {
+      if ("ligne" in cible && relue.current !== cible.n) {
+        relue.current = cible.n;
+        void relire();
+      } else servie.current = cible.n;
+      return;
+    }
+    servie.current = cible.n;
+    for (const d of toutes) d.open = visees.includes(d);
+    const premier = visees[0].querySelector<HTMLElement>("summary");
+    if (!premier) return;
+    premier.focus({ preventScroll: true });
+    // Une ligne choisie dans la recherche ressort (sa ligne seule, comme la planche) ; celles d'une routine (« Voir ») viennent seulement au milieu.
+    if ("ligne" in cible) {
+      eclater(() => premier, 160);
+      return;
+    }
+    premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [cible, lignes, relire]);
   // Un mail dans sa fenêtre : le journal se relit quand il part, pour dire Validé (ou Échec).
   const prochain = Math.min(...lignes.flatMap((l) => (l.sortie?.etat === "en_attente" && l.sortie.part ? [Date.parse(l.sortie.part)] : [])));
   useEffect(() => {

@@ -86,10 +86,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Un Worker par famille : applications/<famille>.jsonc, un fichier par famille de FAMILLES (test/familles-applications.test.ts).
       - name: Les Workers d'applications à clé
         run: |
-          npx wrangler deploy -c applications/a.jsonc --tag "${GITHUB_SHA::12}"
-          npx wrangler deploy -c applications/b.jsonc --tag "${GITHUB_SHA::12}"
+          for c in applications/*.jsonc; do
+            npx wrangler deploy -c "$c" --tag "${GITHUB_SHA::12}"
+          done
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
