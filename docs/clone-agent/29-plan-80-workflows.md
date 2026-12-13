@@ -448,7 +448,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] R, les rattachements des 44 existants (PR 480, à fusionner)
 - [x] S4, un fichier de workflows par famille (PR 484)
 - [ ] S6, les applications en essai
-- [x] S1, les applications par famille (migration 29, PR à numéroter à l'ouverture)
+- [x] S1, les applications par famille (migration 29, PR 493)
 - [x] S5, la garde des gestes en CI (PR 486)
 - [ ] S7, le script de relevé
 - [ ] S8, les Workers des applications à clé
