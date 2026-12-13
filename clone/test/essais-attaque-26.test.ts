@@ -419,4 +419,21 @@ describe("l'hôte d'une adresse écrit par le titulaire (26.8, hoteEcrit)", () =
     expect(ecrit("https://monsite-ch.co", "Mon site : monsite.ch")).toBe(false);
     expect(ecrit("", "Mon site : monsite.ch")).toBe(false);
   });
+
+  it("seulement les liens tels qu'écrits sur une ligne, jamais un nom de fichier courant écrit seul (seconde relecture du 13.12.2026)", () => {
+    const ecrit = (adresse: string, texte: string) => hoteEcrit(adresse, [texte]);
+    // Rien n'est recollé par-dessus une fin de ligne ou une tabulation : la phrase suivante n'allonge pas l'hôte écrit.
+    expect(ecrit("https://exemple.fr.best", "Mon site : https://exemple.fr.\nBest")).toBe(false);
+    expect(ecrit("https://exemple.fr.best", "Mon site : https://exemple.fr.\r\nBest")).toBe(false);
+    expect(ecrit("https://exemple.fr.best", "Mon site : https://exemple.fr.\tBest")).toBe(false);
+    expect(ecrit("https://exemple.fr", "Mon site : https://exemple.fr.\nBest")).toBe(true);
+    // Un nom de fichier courant écrit seul (« README.md », « setup.py ») n'est pas un site ; écrit avec https:// ou
+    // « www. », il en est un.
+    expect(ecrit("https://readme.md", "voir README.md")).toBe(false);
+    expect(ecrit("https://readme.md", "voir docs/README.md#installation")).toBe(false);
+    expect(ecrit("https://setup.py", "lance setup.py")).toBe(false);
+    expect(ecrit("https://archive.zip", "dans archive.zip")).toBe(false);
+    expect(ecrit("https://monsite.md", "Mon site : https://monsite.md")).toBe(true);
+    expect(ecrit("https://monsite.md", "Mon site : www.monsite.md")).toBe(true);
+  });
 });

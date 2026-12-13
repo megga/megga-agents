@@ -406,7 +406,9 @@ describe("le Worker d'applications", () => {
     // enverrait DELETE /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur.
     const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
     const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
-    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42]])
+    // Un nombre n'est un identifiant qu'entier sûr, positif ou nul : « 1e-7 », « 5e-324 » et « -5 » ont aussi la forme
+    // d'un identifiant une fois écrits, et 2^53 n'est plus exact en JSON (seconde relecture du 13.12.2026).
+    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42], 1e-7, 5e-324, -5, 2 ** 53])
       expect(await brevo("delete_email_template", { template_id }), JSON.stringify(template_id)).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
     // Un nombre ordinaire passe, au chemin attendu.
@@ -437,7 +439,7 @@ describe("le Worker d'applications", () => {
 
   // Les identifiants hors du chemin (IDENTIFIANTS_HORS_CHEMIN) : pour chaque entrée de la liste, un appel avec une valeur
   // légitime et l'envoi attendu chez l'éditeur. La valeur arrive en paramètre de requête ou dans le corps, jamais dans le
-  // chemin : une nouvelle version d'intégration qui l'y mettrait ferait échouer ces essais.
+  // chemin, avec les options par défaut de l'action.
   type HorsChemin = {
     application: string;
     action: string;
@@ -521,11 +523,17 @@ describe("le Worker d'applications", () => {
     expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
   });
 
-  it("un identifiant hors du chemin n'a qu'une forme : ni blanc, ni accent, ni plus de 255 signes ; ni tableau, ni objet, ni booléen ; un nombre suit la règle commune", async () => {
+  it("un identifiant hors du chemin n'a qu'une forme : ni signe de chemin ou de requête, ni blanc, ni accent, ni plus de 255 signes ; ni tableau, ni objet, ni booléen ; un nombre suit la règle commune", async () => {
     const hotes = new Set(horsChemin().map((c) => c.hote));
+    // « / », « \ », « ? », « # », « % », « & » : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit (une
+    // extension de paiement de la boutique) pourrait la coller à un chemin ou à une requête (relecture du 13.12.2026).
+    const signesDeChemin = ["pi_1/../../refunds", "a\\b", "a?b=1", "a#b", "a%2Fb", "a&b=1", "'a'", "a\"b", "a b"];
     for (const c of horsChemin())
-      for (const piege of ["ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch", signes(256), [c.valeur], { valeur: c.valeur }, true, 1.5])
+      for (const piege of [...signesDeChemin, "ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch", signes(256), [c.valeur], { valeur: c.valeur }, true, 1.5, -1])
         expect(await executerHorsChemin(c, piege), `${c.champ} ${JSON.stringify(piege)}`).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
+    // « . » ou « .. » seul : refusé dans tout champ, celui-ci compris.
+    for (const c of horsChemin())
+      for (const piege of [".", ".."]) expect(await executerHorsChemin(c, piege), `${c.champ} ${piege}`).toEqual({ texte: `champ ${c.champ} : valeur invalide`, erreur: true });
     expect((await journal()).some((x) => hotes.has(x.hote))).toBe(false);
     // À la borne, 255 signes passent ; un nombre entier aussi.
     for (const c of horsChemin())
@@ -538,18 +546,16 @@ describe("le Worker d'applications", () => {
       }
   });
 
-  it("vide, un identifiant hors du chemin part tel quel : l'intégration en décide (Brevo le met dans la requête ou le corps)", async () => {
-    // Ce que chaque intégration fait d'un texte vide : Brevo l'envoie (« messageId= », « ext_id: "" ») ; Klaviyo et
-    // WooCommerce l'ôtent elles-mêmes.
-    const attendu: Record<string, unknown> = { message_id: "", ext_id: "", external_id: undefined, transaction_id: undefined };
+  it("vide, un identifiant hors du chemin facultatif ne part pas, comme tout identifiant (relecture du 13.12.2026)", async () => {
+    // Brevo enverrait un texte vide tel quel (« ext_id: "" », « messageId= ») : ses deux cas prouvent le sas. Klaviyo et
+    // WooCommerce ôtent le vide eux-mêmes.
     for (const c of horsChemin()) {
       await viderJournal();
       expect(await executerHorsChemin(c, ""), c.champ).toMatchObject({ erreur: false });
       const envois = (await journal()).filter((x) => x.hote === c.hote);
       expect(envois.map((x) => `${x.methode} ${x.chemin}`), c.champ).toEqual([`${c.envoi.methode} ${c.envoi.chemin}`]);
-      expect(c.lue(envois[0]) ?? undefined, c.champ).toBe(attendu[c.champ]);
+      expect(c.lue(envois[0]) ?? undefined, c.champ).toBeUndefined();
     }
-    // Un identifiant de chemin vide et facultatif ne part toujours pas (Close : leadId), essayé plus haut.
   });
 
   it("chaque entrée de IDENTIFIANTS_HORS_CHEMIN nomme une action offerte qui a ce champ, et a son essai de place", async () => {
@@ -570,6 +576,39 @@ describe("le Worker d'applications", () => {
     // Chaque entrée a son cas dans les essais ci-dessus, et chaque cas son entrée.
     const cle = (x: { application: string; action: string; champ: string }) => `${x.application} ${x.action} ${x.champ}`;
     expect(horsChemin().map(cle).sort()).toEqual(entrees.map(cle).sort());
+  });
+
+  it("une clé « __proto__ » dans les arguments ne pose aucun champ hérité : seuls les champs propres de l'action sont lus (seconde relecture du 13.12.2026)", async () => {
+    // Lu par JSON.parse, « __proto__ » est un champ propre des arguments. Recopié, il changerait le prototype des arguments
+    // relus : l'intégration y lirait un workspaceId hérité, jamais contrôlé (« ../../workspaces/autre# »).
+    const args = JSON.parse('{"__proto__":{"workspaceId":"../../workspaces/autre#","projectId":"p1"},"userIds":["u1"]}');
+    expect(Object.hasOwn(args, "__proto__")).toBe(true);
+    await worker().executer({ application: "clockify", action: "clockify_assign_project_users", cle: { secret_text: "CleEssaiClockify1" }, arguments: args });
+    const chemins = (await journal()).filter((x) => x.hote === "api.clockify.me").map((x) => x.chemin);
+    expect(chemins.filter((c) => c.includes("autre") || !c.startsWith("/api/v1/workspaces/"))).toEqual([]);
+  });
+
+  it("un texte « . » ou « .. », blancs ôtés, est refusé dans tout champ, liste comprise : encodé, il remonterait le chemin (seconde relecture du 13.12.2026)", async () => {
+    // folk colle objectType au chemin, blancs ôtés et encodé : « .. » y reste « .. », et DELETE /v1/groups/grp_x/../grp_victime
+    // effacerait le groupe grp_victime.
+    const FOLK = { secret_text: "folk_cle-essai-1" };
+    const folk = (action: string, args: Json) => worker().executer({ application: "folk", action, cle: FOLK, arguments: args });
+    for (const objectType of ["..", " .. ", ".", "\t.\n"])
+      expect(await folk("delete_group_object", { groupId: "grp_x", objectType, objectId: "grp_victime" }), JSON.stringify(objectType)).toEqual({ texte: "champ objectType : valeur invalide", erreur: true });
+    expect(await folk("create_person_ai", { firstName: "Ada", companyNames: ["Atelier", ".."] })).toEqual({ texte: "champ companyNames : valeur invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.folk.app")).toBe(false);
+
+    // Brevo colle identifier au chemin, encodé : « .. » enverrait DELETE /v3/, « . » DELETE /v3/contacts/.
+    const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
+    const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
+    for (const identifier of [".", ".."]) {
+      expect(await brevo("delete_contact", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+      expect(await brevo("get_contact_campaign_stats", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+    }
+    expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
+    // Une adresse e-mail ordinaire passe, au chemin attendu.
+    await brevo("delete_contact", { identifier: "ada@exemple.fr" });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/contacts/ada%40exemple.fr"]);
   });
 });
 

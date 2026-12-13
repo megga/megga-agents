@@ -309,8 +309,16 @@ const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
 /** Un champ d'identifiant : « id », « …_id », ou en camelCase « …Id » (workspaceId) ; au pluriel, une liste d'identifiants. */
 const CHAMP_ID = /^id$|_id$|[a-z0-9]Id$/;
 const CHAMP_IDS = /^ids$|_ids$|[a-z0-9]Ids$/;
-/** Un identifiant : un texte qui en a la forme, ou un nombre fini qui l'a une fois écrit (« 42 », jamais « 1.5 » ni « 1e+21 »). */
-const identifiant = (v: unknown) => (typeof v === "string" && IDENTIFIANT.test(v)) || (typeof v === "number" && Number.isFinite(v) && IDENTIFIANT.test(String(v)));
+/**
+ * Un identifiant : un texte qui en a la forme, ou un entier sûr, positif ou nul (« 42 », jamais « 1.5 », « 1e-7 », « -5 »,
+ * ni au-delà de 2^53 - 1, que JSON ne garde plus exact).
+ */
+const identifiant = (v: unknown) => (typeof v === "string" && IDENTIFIANT.test(v)) || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0);
+/**
+ * Un texte qui, collé dans un chemin, en remonterait : « . » ou « .. », blancs ôtés (folk ôte les blancs avant de l'y
+ * coller). encodeURIComponent les laisse tels quels.
+ */
+const remonte = (v: unknown) => typeof v === "string" && (v.trim() === "." || v.trim() === "..");
 
 /**
  * Les champs d'identifiant qui ne vont jamais dans un chemin, par application, action et champ, chacun avec la raison relue
@@ -339,8 +347,13 @@ export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<s
   }),
 });
 
-/** La seule forme d'un identifiant hors du chemin, en texte : des signes ASCII visibles, sans espace ni caractère de contrôle, 255 au plus. */
-const HORS_CHEMIN = /^[\x21-\x7E]{1,255}$/;
+/**
+ * La seule forme d'un identifiant hors du chemin, en texte : des lettres, des chiffres et « _ - . @ < > + », 255 au plus,
+ * ce que portent un Message-ID, une adresse e-mail ou une référence. Jamais « / », « \ », « ? », « # », « % », « & » ni
+ * blanc : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit pourrait la coller à un chemin ou à une
+ * requête (une extension de paiement de la boutique relit transaction_id ; relecture du 13.12.2026).
+ */
+const HORS_CHEMIN = /^[A-Za-z0-9_.@<>+-]{1,255}$/;
 
 /** Ce champ de cette action est-il hors du chemin ? Seulement des clés propres de la liste, jamais une du prototype. */
 function horsChemin(application: string, action: string, champ: string): boolean {
@@ -350,16 +363,20 @@ function horsChemin(application: string, action: string, champ: string): boolean
 }
 
 /**
- * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id », « …_id » ou
- * « …Id », et chaque élément d'une liste « ids », « …_ids » ou « …Ids ») n'a que des lettres, des chiffres, « _ » et « - » :
- * certaines actions le collent dans le chemin sans l'encoder (notion_query_database, Clockify), et « ../comments# » y
- * changerait la requête. Quel que soit le type déclaré du champ : un tableau y deviendrait son texte (« ["../user"] »), et
- * Brevo colle tel quel un identifiant déclaré en nombre ; seuls un texte ou un nombre passent (relecture du 13.12.2026).
- * Un champ d'IDENTIFIANTS_HORS_CHEMIN, qui ne va jamais dans un chemin, accepte en texte tout signe ASCII visible, 255 au
- * plus ; un nombre y suit la règle commune, un tableau ou un objet y reste refusé. Les essais tiennent la place de chaque
- * valeur : une nouvelle version d'intégration qui la mettrait dans le chemin les ferait échouer.
- * Vide, un identifiant facultatif ne part pas (Close : sans leadId, un nouveau lead), sauf hors du chemin, où il part tel
- * quel et l'intégration en décide (Brevo met ext_id vide dans le corps) ; requis, il est refusé. Un nom de
+ * Les arguments relus avant l'appel : seulement les champs déclarés par l'action elle-même (jamais un nom hérité : un champ
+ * « __proto__ » changerait le prototype des arguments relus, et l'intégration y lirait des champs jamais contrôlés), le
+ * JSON lu. Un identifiant (champ « id », « …_id » ou « …Id », et chaque élément d'une liste « ids », « …_ids » ou « …Ids »)
+ * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
+ * (notion_query_database, Clockify), et « ../comments# » y changerait la requête. Quel que soit le type déclaré du champ,
+ * un identifiant donné est un texte de cette forme ou un entier sûr, positif ou nul (relecture du 13.12.2026) : un tableau
+ * y deviendrait son texte (« ["../user"] »), et Brevo colle tel quel un identifiant déclaré en nombre. null passe : dans un
+ * chemin, il ne s'écrit que « null ». Une liste d'identifiants écrite en un seul texte (Brevo, entity_ids, encodé dans la
+ * requête) n'est pas relue. Vide, un identifiant facultatif ne part pas (Close : sans leadId, un nouveau lead) ; requis,
+ * il est refusé. Un champ d'IDENTIFIANTS_HORS_CHEMIN a, en texte, sa propre forme (HORS_CHEMIN) ; vide, en nombre, en
+ * tableau ou en objet, il suit la règle commune. Les essais vérifient, avec les options par défaut de chaque action, que
+ * sa valeur part hors du chemin ; une nouvelle version d'intégration se relit contre cette liste. Dans tout champ, quel
+ * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
+ * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
  * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
  * quelle que soit l'action.
  */
@@ -367,14 +384,14 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
   const props = a.props ?? {};
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(e)) {
+    if (!Object.hasOwn(props, k)) continue;
     const p = props[k];
     if (!p) continue;
     if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
     if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
-      const hors = typeof v === "string" && horsChemin(app.id, nom, k);
-      if (v === "" && !p.required) {
-        if (!hors) continue;
-      } else if (!(hors ? HORS_CHEMIN.test(v as string) : identifiant(v))) throw new Error(`champ ${k} : identifiant invalide`);
+      if (v === "" && !p.required) continue;
+      const valide = typeof v === "string" && horsChemin(app.id, nom, k) ? HORS_CHEMIN.test(v) : identifiant(v);
+      if (!valide) throw new Error(`champ ${k} : identifiant invalide`);
     }
     if (CHAMP_IDS.test(k) && Array.isArray(v) && !v.every(identifiant)) throw new Error(`champ ${k} : identifiant invalide`);
     if ((p.type === "JSON" || p.type === "OBJECT") && typeof v === "string") {
@@ -384,6 +401,8 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
         throw new Error(`champ ${k} : JSON illisible`);
       }
     } else r[k] = v;
+    const x = r[k];
+    if (remonte(x) || (Array.isArray(x) && x.some(remonte))) throw new Error(`champ ${k} : valeur invalide`);
   }
   return r;
 }
