@@ -8,7 +8,7 @@ import { flechesRadio } from "@/components/clone/glisse";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { BOUTON } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
-import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue } from "@/lib/clone-routines";
+import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue, versFait } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
 import { BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
@@ -20,10 +20,10 @@ import { FenetreRoutine, PUCE } from "./fenetre-routine";
 // routines du titulaire, filtrées par agent, chacune sur une ligne (la tête de son agent, son titre et son état, quand elle
 // revient) ; ouverte, Qui, la consigne, la prochaine et la dernière fois, la dernière réponse, puis Supprimer (après une
 // confirmation), Mettre en pause ou Reprendre (au clic) et Modifier. Le « + » ouvre la fenêtre d'une nouvelle routine ; il
-// s'éteint à 20. « Lancer maintenant » attend sa route dans le clone. « Voir », à côté de la dernière fois, mène aux lignes de
-// « Fait » de la dernière tâche quand il y en a (une proposition tranchée y est écrite), sinon à À valider pour une routine
-// qui y attend. Les routines viennent de la porte (GET /routines), relues par la console ; les plus récentes en haut, comme
-// une routine créée dans la planche.
+// s'éteint à 20. « Lancer maintenant » attend sa route dans le clone. « Voir », à côté de la dernière fois, mène à À valider
+// pour une routine qui y attend (la planche), sinon aux lignes de « Fait » de la dernière tâche quand il y en a (versFait).
+// Les routines viennent de la porte (GET /routines), relues par la console ; les plus récentes en haut, comme une routine
+// créée dans la planche.
 
 /** Maintenant, pour « Aujourd’hui », « Demain » et la prochaine fois : lu dans le navigateur seulement, relu chaque minute. */
 let instant = 0;
@@ -222,7 +222,7 @@ export function EcranPrevu() {
               fuseau={fuseau}
               maintenant={maintenant}
               ouverte={ouvert === r.id}
-              voirFait={r.tache && taches.has(r.tache) && (r.etat === "faite" || r.etat === "a_valider") ? () => voir(r.tache!) : undefined}
+              voirFait={versFait(r, taches) ? () => voir(r.tache!) : undefined}
               basculer={() => setOuvert(ouvert === r.id ? null : r.id)}
               occupee={occupe === r.id}
               pause={() => void basculerPause(r)}
@@ -325,7 +325,7 @@ function LigneRoutine({
   fuseau: string;
   maintenant: number;
   ouverte: boolean;
-  /** « Voir » vers les lignes de « Fait » de la dernière tâche ; absent quand « Fait » n'en a aucune. */
+  /** « Voir » vers les lignes de « Fait » de la dernière tâche (versFait) ; absent sinon. */
   voirFait?: () => void;
   basculer: () => void;
   occupee: boolean;
@@ -394,13 +394,14 @@ function LigneRoutine({
                   {voirFait ? (
                     <button
                       type="button"
+                      aria-label={`${TC.prevu.voir} : ${r.titre}`}
                       onClick={voirFait}
                       className="ml-2.5 cursor-pointer border-0 bg-transparent p-0 leading-normal font-medium text-c-texte-2 hover:text-c-texte hover:underline"
                     >
                       {TC.prevu.voir}
                     </button>
                   ) : r.etat === "a_valider" && (
-                    <Link href="/clone/a-valider" className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
+                    <Link href="/clone/a-valider" aria-label={`${TC.prevu.voir} : ${r.titre}`} className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
                       {TC.prevu.voir}
                     </Link>
                   )}

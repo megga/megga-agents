@@ -327,6 +327,12 @@ const instantDe = (v: unknown): number | null => (Number.isSafeInteger(v) && (v 
 /** L'identifiant d'une tâche, à la forme que GET /trace accepte dans le clone ; null sinon. */
 export const tacheDe = (v: unknown): string | null => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : null);
 
+/**
+ * « Voir » d'une routine mène à « Fait » (le Journal) : sa dernière tâche y a des lignes, et la routine n'attend pas dans
+ * À valider (là, « Voir » mène à À valider, comme la planche). Une panne ou un arrêt après des actions parties y mène aussi.
+ */
+export const versFait = (r: Pick<Routine, "etat" | "tache">, taches: ReadonlySet<string>): boolean => r.etat !== "a_valider" && r.tache !== null && taches.has(r.tache);
+
 /** Une routine rendue par la porte, champ par champ ; null si elle n'est pas lisible. */
 export function routineDe(v: unknown): Routine | null {
   const r = objet(v);

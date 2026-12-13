@@ -185,6 +185,22 @@ describe("les routes des routines", () => {
   });
 });
 
+describe("« Voir » vers « Fait »", () => {
+  it("mène à « Fait » quand la dernière tâche y a des lignes, jamais pour une routine qui attend dans À valider", async () => {
+    const { versFait } = await import("@/lib/clone-routines");
+    const taches = new Set(["t-1"]);
+    expect(versFait({ etat: "faite", tache: "t-1" }, taches)).toBe(true);
+    // Une panne ou un arrêt après des actions parties : ce qui est parti se voit.
+    expect(versFait({ etat: "panne", tache: "t-1" }, taches)).toBe(true);
+    expect(versFait({ etat: "arretee", tache: "t-1" }, taches)).toBe(true);
+    // À valider : « Voir » y mène, comme la planche, même si « Fait » a déjà des lignes de la tâche.
+    expect(versFait({ etat: "a_valider", tache: "t-1" }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: "t-2" }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: null }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: "t-1" }, new Set())).toBe(false);
+  });
+});
+
 describe("relue par l'écran", () => {
   it("la routine rendue par la console garde son état et sa réponse à la seconde lecture", async () => {
     const { routineVue, routinesVues } = await import("@/lib/clone-routines");

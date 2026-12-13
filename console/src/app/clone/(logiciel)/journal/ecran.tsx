@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { VisageClone } from "@/components/clone/mascotte";
 import { dateDe, parJour } from "@/lib/clone-fil";
-import { heureLocaleEnMots } from "@/lib/clone-routines";
+import { heureLocaleEnMots, tacheDe } from "@/lib/clone-routines";
 import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, serviceDe, textePartie, texteParti } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { ApercuFixe, LogoOutil } from "../a-valider/ecran";
@@ -18,7 +18,8 @@ import { JournalCible } from "./cible";
 // Un mail encore dans sa fenêtre s'annule d'ici. Le texte d'un mail n'est montré que s'il est vraiment parti. La console dit
 // aussi le résultat de chaque action, sous sa phrase, à la manière de l'état d'une routine de la planche (`.rt-etat`,
 // caché quand la ligne est ouverte : `.fait.ouvert .rt-etat`). « Voir » d'une routine (Prévu) ouvre les lignes de sa dernière
-// tâche, amène la première au milieu de la vue et lui donne le focus (la toile ouvre la ligne sans défiler).
+// tâche et referme les autres (la toile n'a qu'une ligne ouverte), amène la première au milieu de la vue et lui donne le focus
+// (la toile ouvre la ligne sans défiler). La tâche d'une ligne est relue à la forme du clone (`tacheDe`) avant tout usage.
 
 /** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
 const ROUGES = new Set(["echec"]);
@@ -33,16 +34,15 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
   const { cible, publier } = useContext(JournalCible);
   const racine = useRef<HTMLDivElement>(null);
   // Les tâches de ces lignes, pour « Prévu » : « Voir » n'y paraît que si une ligne de la tâche est ici.
-  useEffect(() => publier(new Set(lignes.flatMap((l) => (typeof l.tache === "string" ? [l.tache] : [])))), [lignes, publier]);
+  useEffect(() => publier(new Set(lignes.flatMap((l) => tacheDe(l.tache) ?? []))), [lignes, publier]);
   useEffect(() => {
     if (!cible) return;
     // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
-    const blocs = [...(racine.current?.querySelectorAll<HTMLElement>("[data-tache]") ?? [])].filter((b) => b.dataset.tache === cible.tache);
-    for (const b of blocs) {
-      const d = b.querySelector("details");
-      if (d) d.open = true;
-    }
-    const premier = blocs[0]?.querySelector<HTMLElement>("summary");
+    const toutes = [...(racine.current?.querySelectorAll("details") ?? [])];
+    const visees = toutes.filter((d) => d.parentElement?.dataset.tache === cible.tache);
+    if (!visees.length) return;
+    for (const d of toutes) d.open = visees.includes(d);
+    const premier = visees[0].querySelector<HTMLElement>("summary");
     if (!premier) return;
     premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     premier.focus({ preventScroll: true });
@@ -91,7 +91,7 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
             const d = dateDe(l.le);
             const etat = l.sortie && l.sortie.etat !== "parti" ? l.sortie.etat : l.resultat;
             return (
-              <div key={l.id} className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid={`journal-${l.id}`} data-tache={l.tache ?? undefined}>
+              <div key={l.id} className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid={`journal-${l.id}`} data-tache={tacheDe(l.tache) ?? undefined}>
                 <details>
                   <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden">
                     <LogoOutil service={serviceDe(l, comptes)} petit />
