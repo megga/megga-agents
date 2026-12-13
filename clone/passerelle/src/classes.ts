@@ -245,10 +245,18 @@ function chiffreAscii(c: string): string {
  * Effet voulu sur les appelants : une requête de modèle de plus de deux millions de signes reste sur les modèles maison
  * (passerelle, route « maison »), et un document dont le texte dépasse la borne est déposé sensible (src/titulaire/
  * documents.ts, preparer : un fichier va jusqu'à 10 Mio).
+ *
+ * La recherche des secrets (commun/secrets.ts) lit avec une borne absolue, BORNE_SECRETS, au lieu de la borne relative : à la
+ * passerelle, un texte qui gonfle est un doute et va en classe A ; pour les secrets, un signe répété n'est pas un secret.
+ * BORNE_SECRETS ne laisse pas la lecture dépasser LECTURE_MAX signes : au-delà, la forme NFKC du texte, que la recherche des
+ * secrets lit aussi, dépasserait elle-même LECTURE_MAX, et le texte serait un secret d'office ; le lire en entier ne
+ * changerait rien au verdict, et coûterait jusqu'à quatre fois plus de mémoire.
  */
 export const LECTURE_MAX = 2_000_000;
 const CROISSANCE = 4;
 const MARGE = 64;
+/** La borne de la lecture pour la recherche des secrets : LECTURE_MAX signes lus, quel que soit le texte. */
+export const BORNE_SECRETS = LECTURE_MAX + MARGE;
 /** La lecture se fait par morceaux de cette taille au plus, coupés devant un signe ASCII : la borne s'y contrôle en route. */
 const MORCEAU = 1 << 16;
 
@@ -259,7 +267,7 @@ const MORCEAU = 1 << 16;
  * ne sépare jamais deux moitiés d'un signe (une paire de substitution). Les marques étant retirées, une coupe ailleurs ne
  * change que la composition des jamos hangul, sans chiffre ni lettre latine.
  */
-function lectureDesSignes(t: string, borne: number): string | null {
+export function lectureDesSignes(t: string, borne: number): string | null {
   const s = t.replace(INVISIBLES_LECTURE, "");
   const morceaux: string[] = [];
   let n = 0;
@@ -304,10 +312,10 @@ const A_RELIRE = /  |[0-9]-[0-9]|[A-Za-z0-9]\/[A-Za-z0-9]/;
  * (ASCII_VISIBLE, A_RELIRE) a une seule lecture : chaque étape le laisse tel quel (aucun invisible, aucune marque, NFKD et
  * NFKC sans effet sur l'ASCII, « - » est déjà le tiret lu, son seul blanc est l'espace, jamais doublée).
  */
-export function lectures(t: string): readonly string[] | null {
+export function lectures(t: string, borne = CROISSANCE * t.length + MARGE): readonly string[] | null {
   if (t.length > LECTURE_MAX) return null;
   if (ASCII_VISIBLE.test(t) && !A_RELIRE.test(t)) return [t];
-  const signes = lectureDesSignes(t, CROISSANCE * t.length + MARGE);
+  const signes = lectureDesSignes(t, borne);
   if (signes === null) return null;
   const separes = signes.replace(TIRET_ENTRE_CHIFFRES, " ").replace(BARRE_ENTRE, " ").replace(BLANCS, " ");
   return [...new Set([t, signes, separes])];
@@ -319,9 +327,12 @@ export function secondeLecture(t: string): string | null {
   return ls && ls[ls.length - 1];
 }
 
-/** Le texte contient-il une clé d'API, un jeton ou une clé privée ? Dans l'une de ses lectures ; oui au-delà de la garde. */
-export function trouveCle(t: string): boolean {
-  const ls = lectures(t);
+/**
+ * Le texte contient-il une clé d'API, un jeton ou une clé privée ? Dans l'une de ses lectures ; oui au-delà de la garde.
+ * `borne`, celle de la lecture (lectures) : BORNE_SECRETS pour la recherche des secrets.
+ */
+export function trouveCle(t: string, borne?: number): boolean {
+  const ls = lectures(t, borne);
   return ls === null || ls.some(cleDans);
 }
 

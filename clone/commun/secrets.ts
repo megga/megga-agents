@@ -11,7 +11,7 @@
 // et la recherche d'aujourd'hui décide sur chaque lecture. Chacune ne fait qu'ajouter des secrets trouvés, jamais en retirer.
 // Le relais lit de même ce qu'une réponse JSON donne à lire (contientSecretLu).
 
-import { suitesCarte, trouveCle } from "../passerelle/src/classes";
+import { BORNE_SECRETS, LECTURE_MAX, lectureDesSignes, suitesCarte, trouveCle } from "../passerelle/src/classes";
 import { lectureReponse } from "./coupes";
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
@@ -161,10 +161,24 @@ const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
 /**
  * Un message contient-il un secret ? Lu tel quel, puis comme un lecteur le lit, sans ses marques d'emphase (EMPHASE), ses
  * puces gardées (PUCE) : la seconde lecture ne fait qu'ajouter des secrets trouvés, jamais en retirer. Puis chacune des autres
- * lectures du texte (lectures, relevé du 11.12.2026), lue de même : elles aussi ne font qu'ajouter.
+ * lectures du texte (lectures, relevé du 11.12.2026), lue de même : elles aussi ne font qu'ajouter. Un message en JSON est lu
+ * aussi pour ce qu'il donne à lire, comme une réponse au relais (secretLu) : ses chaînes décodées, chacune sur sa ligne.
  */
 export function contientSecret(brut: string): boolean {
-  return chercher(brut);
+  const deja = new DejaLus();
+  if (chercher(brut, deja)) return true;
+  const json = enJson(brut);
+  return json !== undefined && secretLu(json, deja);
+}
+
+/** Un texte en JSON (une liste, un objet, une chaîne), lu comme tel ; sinon rien. */
+function enJson(t: string): unknown {
+  if (!/^\s*[[{"]/.test(t)) return undefined;
+  try {
+    return JSON.parse(t);
+  } catch {
+    return undefined;
+  }
 }
 
 /** contientSecret, dans une recherche qui en fait plusieurs : `deja`, les textes qu'elle a déjà lus sans secret (DejaLus). */
@@ -216,7 +230,10 @@ class DejaLus {
 function secretDans(nfc: string): boolean {
   // L'apostrophe des claviers Apple (’) vaut l'autre.
   const t = nfc.replace(/[’‘`]/g, "'");
-  return motSuiviDeValeur(t) || trouveCle(t) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
+  // La clé est cherchée avec la borne absolue de la lecture (BORNE_SECRETS). Avec la borne de la passerelle, un signe répété
+  // qui gonfle (« ﷺ », « ㌖ ») vaudrait un secret, et viderait un message ou une réponse entière, une liste comprise. Un texte
+  // de plus de LECTURE_MAX signes, ou dont la lecture en dépasse autant, reste un secret.
+  return motSuiviDeValeur(t) || trouveCle(t, BORNE_SECRETS) || LARGES.some((r) => r.test(t)) || jeton(t.replace(ADRESSE, " ")) || carte(t);
 }
 
 // ---------- Les autres lectures d'un texte (relevé du 11.12.2026, choix de Julien) ----------
@@ -423,6 +440,12 @@ const MOT_SEUL = new RegExp(MOT.source, "i");
 const porteUnMot = (l: string) => MOT_SEUL.test(l.replace(/[’‘`]/g, "'")) || MOT_SEUL.test(l.replace(EMPHASE, "").replace(/[’‘]/g, "'"));
 
 /**
+ * Un « / » ou un « · » entre deux chiffres, un blanc autre qu'un retour à la ligne. Ni « / » entre deux lettres (une adresse
+ * de page serait lue comme un jeton), ni « - » entre deux chiffres (déjà lu par la recherche des cartes).
+ */
+const SEPARATEURS = /(?<=[0-9])[/·](?=[0-9])|[^\S\n]|\p{Zs}/gu;
+
+/**
  * Les autres lectures d'un texte, chacune à part : ses rendus (1 à 6) qui le changent, puis enchaînés. Puis, dans un texte
  * de plusieurs lignes, tel quel ou rendu d'une traite : chaque ligne de fiche (« Mot de passe : tournesol ») lue comme une
  * ligne suivie d'une autre (7), jamais une ligne qui finit par « est … » ; et chaque ligne qui porte un identifiant et un mot
@@ -432,6 +455,16 @@ const porteUnMot = (l: string) => MOT_SEUL.test(l.replace(/[’‘`]/g, "'")) ||
  */
 function* lectures(t: string): Generator<string> {
   const lus = new Set([t]);
+  // 0. La lecture signe à signe des clés (lectureDesSignes, passerelle/src/classes.ts), jugée ici par toute la recherche :
+  // chiffres d'une autre écriture en ASCII, marques et invisibles retirés. Puis la même, ses séparateurs relus comme une
+  // espace (SEPARATEURS), ses retours à la ligne gardés : une ligne reste une ligne, comme pour les autres lectures. Sans
+  // elles, un texte que la borne de la passerelle aurait arrêté ne serait lu que pour ses clés. Au-delà de la borne, il est
+  // déjà un secret (trouveCle).
+  const signes = t.length > LECTURE_MAX ? null : lectureDesSignes(t, BORNE_SECRETS);
+  for (const v of signes === null ? [] : [signes, signes.replace(SEPARATEURS, " ")]) {
+    if (!lus.has(v)) yield v;
+    lus.add(v);
+  }
   for (const [garde, rendre] of RENDUS) {
     if (!garde.test(t)) continue;
     const v = rendre(t);
