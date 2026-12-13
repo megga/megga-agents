@@ -10,7 +10,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin } from "../src/titulaire/magasin";
-import { auPlancher, genreTiers, lectureComposio, seulementPlusStricte, type OutilGarde } from "../src/titulaire/tiers";
+import { auPlancher, auPlancherModele, genreTiers, lectureComposio, seulementPlusStricte, type OutilGarde } from "../src/titulaire/tiers";
+import { auPlancherDeclare, type ApplicationsRpc } from "../commun/applications";
+import { auPlancherOdoo } from "../commun/odoo";
 
 type Json = Record<string, any>;
 
@@ -189,5 +191,94 @@ describe("le « oui » d'un engagement demande une preuve récente", () => {
     expect((await appel(`/a-valider/${id}`, trop.corps.jeton, { decision: "oui" })).statut).toBe(400);
     const avance = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 2_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect((await appel(`/a-valider/${id}`, avance.corps.jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+  });
+});
+
+// Odoo (choix de Julien du 13.12.2026) : le plancher d'odoo_call_method, odoo_create_record et odoo_update_records se lit dans
+// leurs arguments, par une seule règle (commun/odoo.ts, auPlancherOdoo) : la carte d'À valider, le « oui » à la porte. Les
+// e-mails d'Odoo se lisent seulement.
+describe("Odoo : le plancher lu dans les arguments", () => {
+  const ODOO = { base_url: "https://odoo.exemple.ch", database: "essai_sa", username: "ada@exemple.ch", api_key: "CleEssaiOdooA1cafe" };
+  const workerB = () => (env as unknown as { APPLICATIONS_ESSAI_B: ApplicationsRpc }).APPLICATIONS_ESSAI_B;
+  const modele = (action: string) => `t_k-odoo__${action}`;
+  // Le faux Odoo (test/faux-modeles.js) accepte la clé d'essai.
+  beforeEach(async () => {
+    await env.FAUX.fetch("https://x/__applications", { method: "POST", body: JSON.stringify({ defaut: true }) });
+  });
+
+  it("la règle : les pièces comptables, les commandes, les transferts et les méthodes qui valident, annulent ou envoient ; jamais une lecture", () => {
+    const au = (action: string, args: Json) => auPlancherOdoo("odoo", action, args);
+    for (const model of ["account.move", "account.move.line", "account.move.reversal", "sale.order", "purchase.order", "stock.picking", " Account.Move ", "SALE.ORDER", "account. move"]) {
+      expect(au("odoo_create_record", { model, values: "{}" }), model).toBe(true);
+      expect(au("odoo_update_records", { model, ids: [1], values: "{}" }), model).toBe(true);
+      expect(au("odoo_call_method", { model, method: "action_archive" }), model).toBe(true);
+    }
+    for (const method of ["action_post", "button_cancel", "button_draft", "action_confirm", "button_validate", "action_send", "action_send_mail", "action_send_and_print", " ACTION_POST", "Button_Cancel\n"])
+      expect(au("odoo_call_method", { model: "res.partner", method }), method).toBe(true);
+    // Une lecture, un autre modèle ou une autre méthode, une autre application : hors de ce plancher.
+    for (const action of ["odoo_search_records", "odoo_get_records", "odoo_count_records", "odoo_name_search"]) expect(au(action, { model: "account.move", method: "action_post" }), action).toBe(false);
+    for (const model of ["res.partner", "account.moves", "sale.order.line", "account.payment.term", "crm.lead"]) expect(au("odoo_create_record", { model, values: "{}" }), model).toBe(false);
+    for (const method of ["action_archive", "toggle_active", "message_subscribe", "action_sen", "action_set_won"]) expect(au("odoo_call_method", { model: "res.partner", method }), method).toBe(false);
+    expect(au("odoo_call_method", { model: 42, method: null })).toBe(false);
+    expect(au("odoo_call_method", {})).toBe(false);
+    expect(auPlancherOdoo("odoo", "odoo_call_method", undefined)).toBe(false);
+    expect(auPlancherOdoo("invoiceninja", "odoo_call_method", { model: "account.move", method: "action_post" })).toBe(false);
+    // Les factures et les commandes par leurs actions à elles : déclarées au plancher.
+    for (const nom of ["odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order"]) expect(auPlancherDeclare("odoo", nom), nom).toBe(true);
+  });
+
+  it("valider ou annuler une facture, créer une commande : la carte le dit, le « oui » demande une preuve récente ; une lecture part seule", async () => {
+    const { jeton, titulaire } = await inscrire("plancher-odoo@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "odoo", cle: ODOO })).statut).toBe(201);
+    const validation = await outil(jeton, modele("odoo_call_method"), { model: "account.move", method: "action_post", ids: [1] });
+    const annulation = await outil(jeton, modele("odoo_call_method"), { model: "account.move", method: "button_cancel", ids: [1] });
+    const commande = await outil(jeton, modele("odoo_create_record"), { model: "sale.order", values: '{"name": "Essai"}' });
+    const archive = await outil(jeton, modele("odoo_call_method"), { model: "res.partner", method: "action_archive", ids: [1] });
+    for (const a of [validation, annulation, commande, archive]) expect(a).toMatchObject({ decision: "proposer" });
+    const ids = [validation, annulation, commande, archive].map((a) => a.aValider as number);
+    // Dans l'instance : la même règle, par l'outil gardé et ses arguments.
+    const lus = await dans(titulaire, async (m) => [
+      auPlancherModele(m, modele("odoo_call_method"), { model: "account.move", method: "action_post" }),
+      auPlancherModele(m, modele("odoo_call_method"), { model: "res.partner", method: "button_cancel" }),
+      auPlancherModele(m, modele("odoo_create_record"), { model: "sale.order", values: "{}" }),
+      auPlancherModele(m, modele("odoo_call_method"), { model: "res.partner", method: "action_archive" }),
+      auPlancherModele(m, modele("odoo_call_method")),
+    ]);
+    expect(lus).toEqual([true, true, true, false, false]);
+    const cartes = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(ids.map((id) => cartes.find((c) => c.id === id)?.plancher)).toEqual([true, true, true, false]);
+    // À la porte, sans preuve récente : refusé pour la validation, l'annulation et la commande ; « non » passe toujours.
+    const sans = await signer(env.CLE_SESSION, titulaire, "europe");
+    for (const id of ids.slice(0, 3)) {
+      const r = await appel(`/a-valider/${id}`, sans, { decision: "oui" });
+      expect([r.statut, r.corps.erreur], String(id)).toEqual([400, "preuve d'identité attendue : confirmez votre identité"]);
+    }
+    expect((await appel(`/a-valider/${ids[1]}`, sans, { decision: "non" })).corps).toMatchObject({ etat: "refuse" });
+    // Avec la preuve, la validation part ; hors du plancher, l'archivage n'en demande pas.
+    const fort = await signer(env.CLE_SESSION, titulaire, "europe", Date.now(), { f: Date.now() - 60_000 });
+    expect((await appel(`/a-valider/${ids[0]}`, fort, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    expect((await appel(`/a-valider/${ids[3]}`, sans, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    // Une lecture des factures : faite seule, sans carte.
+    expect(await outil(jeton, modele("odoo_search_records"), { model: "account.move" })).toMatchObject({ decision: "lu" });
+  });
+
+  it("une écriture ou une méthode sur les e-mails d'Odoo : refusée dans l'instance et dans le Worker d'applications, rien ne part ; leur lecture reste permise", async () => {
+    const { jeton, titulaire } = await inscrire("plancher-odoo-mails@exemple.fr");
+    expect((await appel("/applications/cle", jeton, { application: "odoo", cle: ODOO })).statut).toBe(201);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const ecritures: [string, Json][] = [
+      ["odoo_create_record", { values: '{"subject": "Essai"}' }],
+      ["odoo_update_records", { ids: [1], values: '{"subject": "Essai"}' }],
+      ["odoo_call_method", { method: "action_send_mail", ids: [1] }],
+    ];
+    for (const model of ["mail.compose.message", "mail.mail"])
+      for (const [action, autres] of ecritures) {
+        expect(await outil(jeton, modele(action), { model, ...autres }), `${action} ${model}`).toMatchObject({ decision: "refuser", raison: "valeur refusée" });
+        expect(await workerB().executer({ application: "odoo", action, cle: ODOO, arguments: { model, ...autres } }), `${action} ${model}`).toEqual({ texte: "model not allowed", erreur: true });
+      }
+    const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string }[];
+    expect(journal.filter((x) => x.hote === "odoo.exemple.ch")).toEqual([]);
+    expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM a_valider")[0].n)).toBe(0);
+    expect(await outil(jeton, modele("odoo_search_records"), { model: "mail.mail" })).toMatchObject({ decision: "lu" });
   });
 });

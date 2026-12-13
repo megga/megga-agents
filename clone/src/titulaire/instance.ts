@@ -2079,7 +2079,7 @@ export class Titulaire extends DurableObject<Env> {
       ...v,
       outil: tiers.outilVuDehors(v.outil, v.genre),
       apercu: { ...v.apercu, outil: tiers.outilVuDehors(v.apercu.outil, v.genre) },
-      plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil),
+      plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, v.entree),
     }));
   }
 
@@ -2248,11 +2248,12 @@ export class Titulaire extends DurableObject<Env> {
     // dit (forte_le).
     // Par l'action elle-même, jamais par le motif : un engagement qui suit un mail lu ou vise un inconnu (motif « contenu »,
     // « inconnu ») est le plus risqué, et demande la preuve aussi.
-    if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil))
+    // Une action d'Odoo y est aussi selon ses arguments (son modèle, sa méthode : commun/odoo.ts, auPlancherOdoo).
+    const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
+    if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, entree))
       throw new Error("preuve d'identité attendue : confirmez votre identité");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
-    const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
     // Une règle dure ajoutée depuis la proposition l'emporte sur un « oui » (le texte corrigé compris).
     if (decision !== "non") {
       const r = await validation.revoir(m, v.tache, v.domaine, v.genre, v.outil, decision === "modifier" && corps ? { ...entree, corps } : entree);
