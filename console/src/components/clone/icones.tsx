@@ -37,7 +37,8 @@ export type NomIconeClone =
   | "calendrier"
   | "valide"
   | "echec"
-  | "image";
+  | "image"
+  | "chercher";
 
 const C = "currentColor";
 
@@ -242,6 +243,8 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
   image: (
     <path d="M0 96c0-35.3 28.7-64 64-64h384c35.3 0 64 28.7 64 64v320c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64zm323.8 106.5c-4.5-6.6-11.9-10.5-19.8-10.5s-15.4 3.9-19.8 10.5l-87 127.6l-26.5-33.1c-4.6-5.7-11.5-9-18.7-9s-14.2 3.3-18.7 9l-64 80c-5.8 7.2-6.9 17.1-2.9 25.4S78.8 416 88 416h336c8.9 0 17.1-4.9 21.2-12.8s3.6-17.4-1.4-24.7zM112 192a48 48 0 1 0 0-96a48 48 0 1 0 0 96" fill={C} />
   ),
+  // La loupe de la recherche (la toile, Rail : le premier .b-outil ; Recherche : le champ).
+  chercher: <path d="M416 208c0 45.9-14.9 88.3-40 122.7l126.6 126.7c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0s208 93.1 208 208M208 352a144 144 0 1 0 0-288a144 144 0 1 0 0 288" fill={C} />,
 };
 
 /** Le cadre d'une icône Font Awesome (la toile garde le sien) ; les autres sont dessinées sur 24 × 24. */
@@ -263,6 +266,7 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   portrait: "-96 -64 640 640",
   echec: "-64 -64 640 640",
   image: "-64 -64 640 640",
+  chercher: "-64 -64 640 640",
 };
 
 /** Une icône, carrée, à la taille donnée par sa classe (size-5 par défaut). */

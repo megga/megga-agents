@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { TC } from "@/lib/textes-clone";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
@@ -23,7 +24,8 @@ import { HABITS_COMPTE } from "./styles";
 // ouvre ses réglages ; elle se rabat. Sous 700 de large (le cadre, @container), la barre du bas : Conversations, À valider,
 // Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone, ses agents et le titulaire. Le
 // « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. En bas, à gauche de l'engrenage, le
-// thème : le clair passe en Graphite et Graphite revient au clair. Ce qui n'a pas encore de moteur (chercher,
+// thème : le clair passe en Graphite et Graphite revient au clair. La loupe, en tête de la barre, ouvre la recherche, comme
+// ⌘K ou Ctrl+K partout dans le logiciel (recherche.tsx). Ce qui n'a pas encore de moteur (
 // les épinglés et les groupes, les menus au clic droit, la conversation d'un agent, la photo du titulaire) n'y est pas (Q10) :
 // un bouton sans suite ou un lien vers une adresse qui n'existe pas vaudrait moins que son absence.
 
@@ -40,6 +42,51 @@ export const useOuvrirListe = () => useContext(ListeContexte);
 
 /** La fenêtre « Nouvel agent », chargée à sa première ouverture (le catalogue des spécialistes et ses icônes avec elle). */
 const NouvelAgent = lazy(() => import("./nouvel-agent"));
+/** La recherche, chargée à sa première ouverture (le catalogue de la Marketplace et ses icônes avec elle). */
+const chargerRecherche = () => import("./recherche");
+const Recherche = lazy(chargerRecherche);
+/** La loupe survolée ou atteinte au clavier : la recherche se charge déjà, pour que les premières lettres tapées arrivent. */
+const precharger = () => void chargerRecherche().catch(() => {});
+
+/**
+ * La recherche du logiciel : ouverte par la loupe ou ⌘K / Ctrl+K (la toile, Logiciel : `cle`). Le raccourci ne l'ouvre pas
+ * par-dessus une autre fenêtre (les Réglages, « Nouvel agent », une confirmation) : Base UI y garde le focus, la recherche
+ * resterait inatteignable derrière.
+ */
+function useRecherche() {
+  const [ouverte, setOuverte] = useState(false);
+  const [montee, setMontee] = useState(false);
+  const [appel, setAppel] = useState(0);
+  const ouverteRef = useRef(false);
+  const ouvrir = useCallback(() => {
+    setMontee(true);
+    if (ouverteRef.current) setAppel((n) => n + 1);
+    ouverteRef.current = true;
+    setOuverte(true);
+  }, []);
+  const fermer = useCallback(() => {
+    ouverteRef.current = false;
+    setOuverte(false);
+  }, []);
+  useEffect(() => {
+    const cle = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;
+      // La touche gardée enfoncée n'ouvre rien de plus, et ne repart pas au navigateur (sa barre d'adresse).
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
+      // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche et une fenêtre qui se referme.
+      const autre = document.querySelector('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
+      if (autre) return;
+      e.preventDefault();
+      ouvrir();
+    };
+    window.addEventListener("keydown", cle);
+    return () => window.removeEventListener("keydown", cle);
+  }, [ouvrir]);
+  return { ouverte, montee, appel, ouvrir, fermer };
+}
 
 /** La palette du logiciel et Poppins aussi pour ce qui s'ouvre hors de la coquille (fenêtres, listes), tant qu'elle est ouverte. */
 function ActiverLogiciel({ classes }: { classes: string }) {
@@ -125,6 +172,7 @@ export function Coquille({
   useEffect(() => {
     try {
       oublierPremiersPas(localStorage, utilisateur);
+      oublierRecentes(localStorage, cleRecentes(utilisateur));
     } catch {
       // le stockage refusé : rien n'y est gardé
     }
@@ -156,6 +204,7 @@ export function Coquille({
   // Le compte n'enveloppe que la fiche ; le compteur, lui, est stable et peut envelopper l'écran (voir pastille-conv.ts).
   const [pastilles, compterPastilles] = useState(0);
   const nb = nombre ? String(nombre) : null;
+  const recherche = useRecherche();
 
   return (
     <FournirProfil value={profil}>
@@ -172,6 +221,18 @@ export function Coquille({
             >
               <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-3.5 pb-2.5 [scrollbar-width:none] group-data-repliee/barre:items-center group-data-repliee/barre:px-2 @max-[700px]:group-data-repliee/barre:items-stretch @max-[700px]:group-data-repliee/barre:px-2.5">
                 <div className="flex gap-1.5 px-1 pb-2.5 group-data-repliee/barre:flex-col group-data-repliee/barre:px-0 @max-[700px]:pt-1 @max-[700px]:group-data-repliee/barre:flex-row @max-[700px]:group-data-repliee/barre:px-1">
+                  <button
+                    type="button"
+                    onClick={recherche.ouvrir}
+                    onPointerEnter={precharger}
+                    onFocus={precharger}
+                    aria-label={TC.recherche.chercher}
+                    aria-keyshortcuts="Meta+K Control+K"
+                    data-loupe=""
+                    className={OUTIL}
+                  >
+                    <IconeClone nom="chercher" />
+                  </button>
                   <BoutonNouvelAgent />
                   <button
                     type="button"
@@ -266,6 +327,11 @@ export function Coquille({
             </nav>
           </div>
           <FenetreNouvelAgent />
+          {recherche.montee && (
+            <Suspense fallback={null}>
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} />
+            </Suspense>
+          )}
         </div>
       </FournirAgents>
       </ListeContexte.Provider>
@@ -331,6 +397,9 @@ function BoutonTheme() {
   );
 }
 
+/** Un outil en tête de la barre (la toile, Rail, .b-outil) : la loupe et le « + ». */
+const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]";
+
 /** Le « + » de la barre (la toile, Rail, .b-outil) : il ouvre la fenêtre « Nouvel agent ». */
 function BoutonNouvelAgent() {
   const { ouvrirCreation } = useAgents();
@@ -340,7 +409,7 @@ function BoutonNouvelAgent() {
       onClick={() => ouvrirCreation()}
       aria-label={TC.agents.nouvelAgent}
       title={TC.agents.nouvelAgent}
-      className="grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]"
+      className={OUTIL}
     >
       <IconeClone nom="plus" />
     </button>
