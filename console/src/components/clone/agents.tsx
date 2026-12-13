@@ -27,7 +27,9 @@ type Contexte = {
   /** Fermer cette ouverture-là seulement (n), puis rendre le focus à ce qui l'a ouverte. */
   fermerFiche: (n?: number) => void;
   creation: boolean;
-  ouvrirCreation: () => void;
+  /** La spécialité déjà choisie à l'ouverture de « Nouvel agent » (la Marketplace), sinon null. */
+  creationSpecialite: string | null;
+  ouvrirCreation: (specialite?: string) => void;
   fermerCreation: () => void;
   creer: (corps: unknown) => Promise<Issue>;
   modifier: (id: number, corps: unknown) => Promise<Issue>;
@@ -45,6 +47,7 @@ export const AgentsContexte = createContext<Contexte>({
   ouvrirFiche: () => {},
   fermerFiche: () => {},
   creation: false,
+  creationSpecialite: null,
   ouvrirCreation: () => {},
   fermerCreation: () => {},
   creer: rien,
@@ -77,6 +80,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
   const [versions, setVersions] = useState<Record<number, number>>({});
   const [fiche, setFiche] = useState<Contexte["fiche"]>(null);
   const [creation, setCreation] = useState(false);
+  const [creationSpecialite, setCreationSpecialite] = useState<string | null>(null);
   const ouvertures = useRef(0);
   // Ce qui avait le focus avant la fiche : il le retrouve à sa fermeture.
   const origine = useRef<HTMLElement | null>(null);
@@ -132,9 +136,11 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         if (o?.isConnected) o.focus({ preventScroll: true });
       },
       creation,
-      ouvrirCreation: () => {
+      creationSpecialite,
+      ouvrirCreation: (specialite) => {
         if (!agents) void relire();
         setFiche(null);
+        setCreationSpecialite(specialite ?? null);
         setCreation(true);
       },
       fermerCreation: () => setCreation(false),
@@ -172,7 +178,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         return { ok: true };
       },
     }),
-    [agents, relire, versions, fiche, creation, poser, avantFiche],
+    [agents, relire, versions, fiche, creation, creationSpecialite, poser, avantFiche],
   );
   return <AgentsContexte.Provider value={valeur}>{children}</AgentsContexte.Provider>;
 }
