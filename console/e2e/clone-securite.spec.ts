@@ -151,7 +151,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);
   await page.goto(`${APP}/clone/a-valider`);
-  const carte = page.locator('[data-testid^="carte-"]');
+  const carte = page.locator('[data-testid^="carte-"]:visible');
   await expect(carte).toHaveCount(1);
 
   // Le plancher, simulé à l'écran la première fois : la porte attend une preuve d'identité récente.
@@ -161,8 +161,8 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
     premiere = false;
     await route.fulfill({ status: 403, json: { erreur: "Confirmez votre identité pour valider cet engagement.", preuve: true } });
   });
-  // Envoyer part au clic : la porte refuse, et la preuve d'identité s'ouvre.
-  await carte.getByRole("button", { name: "Envoyer" }).click();
+  // Valider part au clic : la porte refuse, et la preuve d'identité s'ouvre.
+  await carte.getByRole("button", { name: "Valider" }).click();
   const ouverte = fenetre(page);
   await expect(ouverte).toContainText("Confirmez votre identité");
   // Le choix de la toile : la clé et l'application en lignes (jamais un code de secours au plancher) ; l'action en sous-titre.

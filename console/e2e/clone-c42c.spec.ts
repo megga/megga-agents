@@ -87,30 +87,31 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await outil(page, "modifier_evenement", { id: 1, debut: "2026-12-01T11:00:00", fin: "2026-12-01T12:00:00" });
   await outil(page, "repondre_invitation", { id: 1, reponse: "declined" });
   await page.goto(`${APP}/clone/a-valider`);
-  const cartes = page.locator('[data-testid^="carte-"]');
-  await expect(cartes).toHaveCount(2);
-  const modif = cartes.nth(0);
-  await expect(modif.getByText("Modifier « Rendez-vous avec Julie »")).toBeVisible();
+  // La liste des deux cartes ; le détail de la première, choisie à l'arrivée.
+  const file = page.locator('[data-testid^="ligne-"]:visible');
+  const detail = page.locator('[data-testid^="carte-"]:visible');
+  await expect(file).toHaveCount(2);
+  await expect(file.nth(0)).toContainText("Modifier « Rendez-vous avec Julie »");
   // Avant et après, chacun avec son heure.
-  await expect(modif).toContainText("Avantmar. 1 déc., 9 h à 10 h");
-  await expect(modif).toContainText("Aprèsmar. 1 déc., 11 h à 12 h");
-  await expect(modif).toContainText("julie@exemple.fr");
-  const reponse = cartes.nth(1);
-  await expect(reponse.getByText("Décliner « Rendez-vous avec Julie »")).toBeVisible();
+  await expect(detail).toContainText("Avantmar. 1 déc., 9 h à 10 h");
+  await expect(detail).toContainText("Aprèsmar. 1 déc., 11 h à 12 h");
+  await expect(detail).toContainText("julie@exemple.fr");
+  await expect(file.nth(1)).toContainText("Décliner « Rendez-vous avec Julie »");
   // Modifier et répondre à une invitation ne se valident jamais en lot : aucun bouton du lot.
   await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
   await capture(page, "c42c-1-a-valider");
 
   // Valider s'applique au clic : le bouton poussé est la réponse, aucune fenêtre.
-  await modif.getByRole("button", { name: "Modifier" }).click();
-  await expect(cartes).toHaveCount(1);
+  await detail.getByRole("button", { name: "Valider" }).click();
+  await expect(file).toHaveCount(1);
   await expect(fenetre(page)).toHaveCount(0);
-  await cartes.nth(0).getByRole("button", { name: "Envoyer la réponse" }).click();
-  await expect(page.getByText("Rien à valider.")).toBeVisible();
+  await expect(detail).toHaveAttribute("aria-label", /^Décliner .*Rendez-vous avec Julie/);
+  await detail.getByRole("button", { name: "Valider" }).click();
+  await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
 
   // Le journal : les deux, validés, avec le lien vers l'événement.
   await page.goto(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]');
+  const lignes = page.locator('[data-testid^="journal-"]:visible');
   await expect(lignes).toHaveCount(2);
   // Le journal garde l'heure d'avant, figée à la proposition.
   await expect(lignes.filter({ hasText: "Modifier « Rendez-vous avec Julie »" })).toBeVisible();

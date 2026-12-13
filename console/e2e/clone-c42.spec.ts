@@ -78,7 +78,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  // La case est cachée à l'œil (sr-only) : check() la tient pour hors de l'écran ; le clic se donne à l'élément.
+  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
+  await expect(fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/)).toBeChecked();
   await confirmer(page, "Connecter Gmail");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   const lecture = page.getByTestId("lecture-gmail");
@@ -88,7 +90,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
   // La boîte est rouverte chez Google : la case de l'accord exprès aussi, le geste l'attend.
   await expect(fenetre(page).getByRole("button", { name: "Autoriser les actions" })).toBeDisabled();
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  // La case est cachée à l'œil (sr-only) : check() la tient pour hors de l'écran ; le clic se donne à l'élément.
+  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
+  await expect(fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/)).toBeChecked();
   await confirmer(page, "Autoriser les actions");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   await expect(page.getByTestId("agir-gmail")).toHaveText("Gmail connecté, actions autorisées");
@@ -101,14 +105,15 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await outil(page, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Relance", corps: "Bonjour Julie,\n\nPetite relance.\n\nBelle journée" });
   await outil(page, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour Julie,\n\nVoici la facture.\n\nBelle journée" });
   await page.goto(`${APP}/clone/a-valider`);
-  const cartes = page.locator('[data-testid^="carte-"]');
-  await expect(cartes).toHaveCount(3);
+  // La liste des trois cartes ; le détail de la première, choisie à l'arrivée, puis de celle qui prend sa place.
+  const cartes = page.locator('[data-testid^="carte-"]:visible');
+  await expect(page.locator('[data-testid^="ligne-"]:visible')).toHaveCount(3);
   // La signature qui partira avec le texte, à l'aperçu.
   await expect(cartes.nth(0)).toContainText("SignatureRédigé avec mon assistant");
   await capture(page, "c42-3-a-valider-signature");
 
   // Le premier : envoyé, puis annulé dans sa fenêtre, depuis l'écran.
-  await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await cartes.nth(0).getByRole("button", { name: "Valider" }).click();
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await capture(page, "c42-4-envoi-en-cours");
   await page.getByTestId("annuler-envoi").click();
@@ -119,7 +124,7 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await expect(page.getByText("Envoi annulé.")).toBeVisible();
 
   // Le deuxième : envoyé (la porte l'a pris : il attend dans sa fenêtre), puis annulé depuis le journal.
-  await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await cartes.nth(0).getByRole("button", { name: "Valider" }).click();
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
   await page.getByRole("button", { name: /^Annuler l'envoi/ }).click();
@@ -128,10 +133,10 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await page.goto(`${APP}/clone/a-valider`);
 
   // Le second part vraiment, après sa fenêtre.
-  await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await cartes.nth(0).getByRole("button", { name: "Valider" }).click();
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]');
+  const lignes = page.locator('[data-testid^="journal-"]:visible');
   await expect(lignes).toHaveCount(3);
   await expect(lignes.filter({ hasText: "Annulé" })).toHaveCount(2);
   // La fenêtre passée, le journal se relit seul et dit Validé, avec le lien vers le fil chez Gmail.
