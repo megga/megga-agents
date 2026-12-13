@@ -322,7 +322,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   // Les réponses ont servi : le navigateur n'en garde rien.
   expect(await lire()).toBeNull();
   await page.unrouteAll({ behavior: "ignoreErrors" });
-  await expect(page.getByRole("textbox", { name: "Écrire à votre clone" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Votre message" })).toBeVisible();
   // L'onboarding fini ne se rouvre plus : son adresse mène au logiciel.
   await page.goto(`${APP}/clone/premiers-pas?etape=1b`);
   await expect(page).toHaveURL(`${APP}/clone`);

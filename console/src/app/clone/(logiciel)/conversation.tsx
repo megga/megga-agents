@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
-import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
+import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { joursDuFil } from "@/lib/clone-fil";
@@ -320,7 +320,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       // Les pièces refusées restent de côté (la toile) : le plateau se vide, leurs images sont rendues.
       rendre(pieces.filter((_, i) => codes[i]));
       setPieces([]);
-      if (zone.current) zone.current.style.height = "auto";
+      if (zone.current) {
+        zone.current.style.height = "auto";
+        // Le bouton d'envoi part avec le texte : s'il avait le focus, il revient au champ, pas au début de la page.
+        zone.current.focus();
+      }
     }
     setErreur(null);
     const vues = jointes.map((p): PieceVue => ({ nom: p.nom, taille: p.taille, type: "", ...(p.src ? { src: p.src } : {}) }));
@@ -509,7 +513,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           texte={texte}
           ecrire={setTexte}
           envoyer={() => void envoyer()}
-          peutEnvoyer={(!!texte.trim() || codes.some((c) => !c)) && charge && !attend && !synchro}
+          aEnvoyer={aEnvoyerDe(texte, codes)}
+          peutEnvoyer={charge && !attend && !synchro}
           joindre={(l) => {
             const nouvelles = l.map(choisie);
             for (const p of nouvelles) if (p.src) images.current.add(p.src);

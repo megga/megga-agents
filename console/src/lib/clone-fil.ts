@@ -32,3 +32,18 @@ export function joursDuFil(messages: readonly { le?: unknown }[], zone: Zone, ma
     return jourEnMots(d.getTime(), zone, maintenant);
   });
 }
+
+/**
+ * Une suite rangée par journée (la toile, Journal : `.groupe-jour`), dans l'ordre où elle arrive : un groupe s'ouvre à
+ * chaque intitulé que `joursDuFil` poserait. Ce qui précède le premier élément daté reste dans un groupe sans intitulé.
+ */
+export function parJour<T extends { le?: unknown }>(l: readonly T[], zone: Zone, maintenant: number = Date.now()): { jour: string | null; lignes: T[] }[] {
+  const jours = joursDuFil(l, zone, maintenant);
+  const groupes: { jour: string | null; lignes: T[] }[] = [];
+  l.forEach((x, i) => {
+    const jour = jours[i];
+    if (jour !== null || !groupes.length) groupes.push({ jour, lignes: [] });
+    groupes[groupes.length - 1].lignes.push(x);
+  });
+  return groupes;
+}

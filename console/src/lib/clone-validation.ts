@@ -1,6 +1,9 @@
 // La file « À valider » et le journal du clone (lot C4.1) : ce que rend la porte (GET /a-valider, GET /journal), et la
 // phrase de chaque action, faite ici à partir de ses éléments. Les textes sont dans textes-clone.ts.
 
+import { applicationDe } from "./clone-cle";
+import { logoAdmis } from "./clone-outils";
+import { LOGOS } from "./clone-utilisation";
 import { TC } from "./textes-clone";
 
 export type Contact = { adresse: string; nom: string | null };
@@ -167,3 +170,31 @@ export const PARTIE = new Set(["fait", "valide", "valide_lot", "retouche"]);
 
 /** Le genre d'action d'une carte, pour le lot : « mails:agir ». */
 export const groupe = (c: { domaine: string; genre: string }) => `${c.domaine}:${c.genre}`;
+
+/** Les comptes directs d'un domaine de la file : un seul branché dit le service de ses cartes. */
+const FAMILLES: Record<string, readonly string[]> = { mails: ["gmail", "outlook"], agenda: ["google_agenda", "outlook_agenda"] };
+
+/**
+ * Le service d'une carte, son nom et son logo (la toile, À valider : la ligne et l'en-tête du détail). Un appel tiers : son
+ * serveur, tel que la phrase le nomme déjà, et le logo copié de son application s'il en a un. Un mail ou un événement : le
+ * compte direct branché du domaine, s'il n'y en a qu'un ; la carte ne dit pas lequel, donc rien quand il y en a deux.
+ */
+export function serviceDe(c: Pick<Carte, "domaine" | "apercu">, comptes: readonly string[]): { nom: string; logo: string | null } | null {
+  const a = c.apercu;
+  if (estTiers(a)) {
+    const app = applicationDe(a.serveur);
+    return { nom: a.serveur, logo: app ? logoAdmis(`/logos/${app}.svg`) : null };
+  }
+  const l = (Object.hasOwn(FAMILLES, c.domaine) ? FAMILLES[c.domaine] : []).filter((s) => comptes.includes(s));
+  if (l.length !== 1) return null;
+  return { nom: TC.services[l[0]] ?? l[0], logo: Object.hasOwn(LOGOS, l[0]) ? LOGOS[l[0]] : null };
+}
+
+/** Les heures qui restent à une carte dans ses 12 dernières heures (la toile, « Plus que 3 h ») ; sinon null. */
+export function heuresRestantes(expire: string, maintenant: number): number | null {
+  const t = Date.parse(expire);
+  if (Number.isNaN(t)) return null;
+  const ms = t - maintenant;
+  if (ms <= 0 || ms > 12 * 3_600_000) return null;
+  return Math.max(1, Math.ceil(ms / 3_600_000));
+}

@@ -76,13 +76,37 @@ export function CloneEcrit() {
 }
 
 /**
+ * Y a-t-il quelque chose à envoyer (la toile, `aTexte`) : du texte qui n'est pas que des espaces, ou une pièce sans refus.
+ * Seul ce cas montre le bouton d'envoi ; une pièce seule le montre aussi.
+ */
+export function aEnvoyerDe(texte: string, codes: readonly unknown[]): boolean {
+  return !!texte.trim() || codes.some((c) => !c);
+}
+
+/**
  * La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). joindre : le
  * trombone à gauche (lot H) ; plateau : les pièces qui attendent, au-dessus du champ.
+ *
+ * Comme la toile (Main : `aTexte`, `sansTexte`), le bouton d'envoi ne vient qu'avec quelque chose à envoyer (aEnvoyer : du
+ * texte, ou une pièce sans refus). Sans rien, la toile met à sa place « Dicter » et « Appeler » ; ni la dictée ni l'appel
+ * n'ont de moteur dans la console, et ces deux boutons attendent le leur, comme « Générer » sur Nouvel agent. Le champ n'a
+ * pas de texte d'attente : la toile ne lui donne que son étiquette, « Votre message », lue par les lecteurs d'écran.
+ *
+ * La toile écrit un champ d'une ligne ; la console garde la zone qui grandit avec le texte (Maj + Entrée passe à la ligne,
+ * un texte collé garde ses lignes) : sur une ligne, les deux ont la même mesure (40 px, 15 px, au milieu de la barre).
  */
 export const Saisie = forwardRef<
   HTMLTextAreaElement,
-  { texte: string; ecrire: (t: string) => void; envoyer: () => void; peutEnvoyer: boolean; joindre?: (fichiers: File[]) => void; plateau?: React.ReactNode }
->(function Saisie({ texte, ecrire, envoyer, peutEnvoyer, joindre, plateau }, zone) {
+  {
+    texte: string;
+    ecrire: (t: string) => void;
+    envoyer: () => void;
+    aEnvoyer: boolean;
+    peutEnvoyer: boolean;
+    joindre?: (fichiers: File[]) => void;
+    plateau?: React.ReactNode;
+  }
+>(function Saisie({ texte, ecrire, envoyer, aEnvoyer, peutEnvoyer, joindre, plateau }, zone) {
   const orthographe = useOrthographe();
   return (
     <div className="flex-none px-6 pt-2 pb-6 @max-[700px]:px-3 @max-[700px]:pt-1 @max-[700px]:pb-3">
@@ -100,10 +124,9 @@ export const Saisie = forwardRef<
           rows={1}
           value={texte}
           maxLength={4000}
-          placeholder={TC.ecrire}
           aria-label={TC.ecrire}
           spellCheck={orthographe}
-          className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:outline-none"
+          className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none focus-visible:outline-none"
           onChange={(ev) => {
             ecrire(ev.target.value);
             ev.target.style.height = "auto";
@@ -116,15 +139,16 @@ export const Saisie = forwardRef<
             }
           }}
         />
-        <button
-          type="submit"
-          aria-label={TC.envoyer}
-          title={TC.envoyer}
-          disabled={!peutEnvoyer}
-          className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:opacity-40"
-        >
-          <IconeClone nom="envoyer" className="size-5" />
-        </button>
+        {aEnvoyer && (
+          <button
+            type="submit"
+            aria-label={TC.envoyer}
+            disabled={!peutEnvoyer}
+            className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:opacity-40"
+          >
+            <IconeClone nom="envoyer" className="size-5" />
+          </button>
+        )}
       </form>
     </div>
   );

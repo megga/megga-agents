@@ -104,7 +104,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   expect(await connexion(page, APRES, MOT_DE_PASSE)).toBe(200);
   await expect(page).toHaveURL(`${APP}/clone`);
   // Le clone répond toujours : la porte a gardé le titulaire.
-  await expect(page.getByRole("textbox", { name: "Écrire à votre clone" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("textbox", { name: "Votre message" })).toBeVisible({ timeout: 30_000 });
 
   expect(erreurs).toEqual([]);
 });

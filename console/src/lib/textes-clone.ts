@@ -165,7 +165,8 @@ export const TC = {
   seDeconnecterConfirmer: "Vous déconnecter ?",
   annuler: "Annuler",
   // La conversation
-  ecrire: "Écrire à votre clone",
+  /** Le nom du champ de la conversation (la toile, Main : `<label class="sr" for="message">`), sans texte d'attente. */
+  ecrire: "Votre message",
   envoyer: "Envoyer",
   plusAnciens: "Messages plus anciens",
   sansReponse: "Pas encore de réponse.",
@@ -389,8 +390,14 @@ export const TC = {
   // La file « À valider » et le journal (lot C4.1)
   aValider: "À valider",
   journal: "Journal",
-  rienAValider: "Rien à valider.",
-  journalVide: "Aucune action.",
+  // La toile, À valider : le titre de l'écran vide, sans point.
+  rienAValider: "Rien à valider",
+  // Les dernières heures d'une carte (la toile, lot 2, choix de Julien du 29.11.2026).
+  plusQue: (heures: number) => `Plus que ${heures} h`,
+  // Le nom du champ du texte en édition (la toile, À valider : une étiquette pour les lecteurs d'écran seulement).
+  leTexte: "Le texte",
+  // La toile, Journal : `.vide-j`, sous la tête du clone.
+  journalVide: "Rien pour l’instant",
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
     ecrire: (x: string) => `Écrire à ${x}`,
