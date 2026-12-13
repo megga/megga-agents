@@ -241,6 +241,20 @@ export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
   g.graph.flatMap((e): (Entree | EtapeCorps)[] => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
 
 /**
+ * L'application choisie au lancement (P1, 13.12.2026) : le graphe déclare « application » dans son entrée, et aucune
+ * correspondance ne pose cette clé. Quand plusieurs applications sont branchées pour ses gestes, le titulaire y nomme celle
+ * de tous ses gestes ; lancer (src/titulaire/workflows.ts) la contrôle, la garde dans l'état, et le pont la lit à chaque
+ * geste. Une correspondance qui pose « application » garde le choix étape par étape de W1, par une constante seulement :
+ * verifier refuse qu'elle la tire de l'entrée.
+ */
+export function choixAuLancement(g: Graphe): boolean {
+  return (
+    Object.hasOwn(g.inputSchema.properties, CHAMP_APPLICATION) &&
+    !toutesLesEtapes(g).some((e) => e.type === "mapping" && Object.hasOwn(correspondance(e), CHAMP_APPLICATION))
+  );
+}
+
+/**
  * Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un
  * brouillon. Celles du corps d'une boucle comptent « max » fois (W4) : les crédits sont demandés pour la liste la plus longue.
  */
@@ -474,6 +488,23 @@ export function verifier(g: unknown): Graphe {
           src.const.every((x, i, l) => Number.isSafeInteger(x) && (x as number) > 0 && l.indexOf(x) === i);
         if (!deLEntree && !constante) refus(`${id} : « ${CLE_PIECES} » ne vient que de l'entrée ou du graphe`);
         continue;
+      }
+      // L'application d'un geste (P1, point 7 de la note du 13.12.2026, troisième relecture) : une constante du graphe, un nom
+      // seulement. Jamais l'entrée ni un élément de boucle, une étape d'avant ni un gabarit, même sans référence. Le choix de
+      // l'entrée passe par lancer (choixAuLancement), qui contrôle que le titulaire l'a tapé ; une correspondance qui la
+      // reprendrait le contournerait.
+      if (cle === CHAMP_APPLICATION) {
+        const deLEntree =
+          clesExactes(src, ["initData", "path"]) ||
+          clesExactes(src, ["element", "path"]) ||
+          (clesExactes(src, ["template"]) &&
+            typeof src.template === "string" &&
+            [...src.template.matchAll(REFERENCE)].some((x) => {
+              const r = lireReference(x[1]);
+              return "initData" in r || "element" in r;
+            }));
+        if (deLEntree) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient jamais de l'entrée`);
+        if (!clesExactes(src, ["const"]) || typeof src.const !== "string" || !src.const) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient que d'une constante`);
       }
       // Les étapes d'où la clé tire sa valeur (ELEMENT pour l'élément courant d'une boucle).
       const sources: unknown[] = [];
@@ -723,7 +754,7 @@ export function reserveAuTitulaire(g: Graphe): boolean {
 }
 
 /**
- * Le workflow écrit-il un texte libre dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
+ * Le workflow écrit-il un texte libre, ou une valeur lue (P1), dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
  * titulaire l'a écrit tel quel dans l'entrée (Etat.exacts) : lancé sans lui, un texte rédigé qui en porte un fait échouer le
  * workflow après sa rédaction, comme ce que besoinDuTitulaire compte. Il lui est donc réservé.
  */
@@ -732,7 +763,9 @@ export function ecritUnTexteControle(g: Graphe): boolean {
     const geste = e.type === "tool" ? gesteDe(e.toolId)?.geste : undefined;
     return !!geste && Object.entries(geste.applications).some(([app, c]) => {
       const champs = champsControles(app, c.outil);
-      return !!champs && (c.libres ?? []).some((l) => Object.hasOwn(champs, l));
+      // Un texte libre, ou une valeur lue (« lus » : le prénom et le nom d'un prospect), vers un texte contrôlé.
+      const lus = (geste.lus ?? []).flatMap((de) => (Object.hasOwn(c.champs, de) ? [c.champs[de]] : []));
+      return !!champs && [...(c.libres ?? []), ...lus].some((l) => Object.hasOwn(champs, l));
     });
   });
 }

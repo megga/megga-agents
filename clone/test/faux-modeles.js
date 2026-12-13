@@ -2176,6 +2176,7 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
 // par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes ;
 // `noteLongue`, une note ajoutée rendue avec plus d'un million d'octets.
+// P1 : Pipedrive lit `echo` (son en-tête x-api-token recopié dans l'erreur), `limite` et `pdBloque` ; les siens, voir fauxPipedrive.
 // W11 : `limite` (PandaDoc et WordPress répondent 429 à tout appel), `sansRest` (un site WordPress sans API REST, ou en
 // permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
 // jeton de 40 caractères hexadécimaux, comme le vrai). `wpSonde` : ce que le site, son hébergeur ou un pare-feu rend à la
@@ -2189,6 +2190,7 @@ const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
+  pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2227,12 +2229,75 @@ const LOT_CLE = {
   "reports.api.clockify.me": { cle: "CleEssaiClockify1", lue: (h) => h.get("x-api-key") },
   "api-free.deepl.com": { cle: "0e55a100-0000-4000-8000-000000000001:fx", lue: (h) => (h.get("authorization") ?? "").replace(/^DeepL-Auth-Key /, "") },
   "api.deepl.com": { cle: "0e55a100-0000-4000-8000-000000000002", lue: (h) => (h.get("authorization") ?? "").replace(/^DeepL-Auth-Key /, "") },
+  // Pipedrive (P1) : le jeton d'API dans l'en-tête x-api-token seulement, jamais dans l'adresse (« api_token »).
+  "api.pipedrive.com": { cle: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0", lue: (h) => h.get("x-api-token") },
 };
-function editeursLot(url, methode, entetes) {
+/** Une page HTML, comme celle que rend un pare-feu ou une page d'erreur : rien qui se lise en JSON. */
+const pageHtml = (statut) => new Response("<!DOCTYPE html><html><body>Sorry, you have been blocked</body></html>", { status: statut, headers: { "content-type": "text/html" } });
+/**
+ * Le faux Pipedrive (P1) : la vérification du jeton (au chemin du client officiel, /v1/users/me), les étapes, deux affaires
+ * (un champ personnalisé, une étape inconnue), une personne. Réglages : `pdEchu`, l'abonnement de l'entreprise échu (402, le
+ * JSON de Pipedrive) ; `pdInterdit`, un 403 que Pipedrive rend lui-même (son JSON) à la vérification ; `pdMe`, la réponse
+ * 2xx de la vérification : « illisible » (du HTML), « sansSucces » (sans `success: true`), « sansId » (sans `data.id`).
+ * `pdIllisible` : les chemins (« /api/v2/stages »…) qui rendent 200 en HTML ; `pdEtapesPanne` : les étapes en 503 ;
+ * `pdEnsemble` : les affaires ne répondent qu'une fois les étapes demandées (deux lectures en même temps), 503 sinon.
+ */
+async function fauxPipedrive(url, methode, corps) {
+  const p = url.pathname;
+  const ok = (data) => json({ success: true, data });
+  if (applis.pdEchu) return json({ success: false, error: "Payment required", errorCode: 402 }, 402);
+  if ((applis.pdIllisible ?? []).includes(p)) return pageHtml(200);
+  if (methode === "GET" && p === "/api/v2/stages" && applis.pdEtapesPanne) return json({ success: false, error: "Service unavailable" }, 503);
+  // La limite du compte atteinte sur les étapes seules (point 9 de la note du 13.12.2026).
+  if (methode === "GET" && p === "/api/v2/stages" && applis.pdEtapesLimite) return json({ success: false, error: "Too many requests" }, 429);
+  // La recherche d'une adresse en panne (502), ou d'une autre forme (sans sa liste) : point 4 de la note du 13.12.2026.
+  if (methode === "GET" && p === "/api/v2/persons/search" && applis.pdRecherchePanne) return json({ success: false, error: "Bad gateway" }, 502);
+  if (methode === "GET" && p === "/api/v2/persons/search" && applis.pdRechercheForme) return json({ success: true, data: { results: [] } });
+  if (methode === "GET" && p === "/api/v2/deals" && applis.pdEnsemble) {
+    const fin = Date.now() + 2000;
+    while (Date.now() < fin && !journal.some((x) => x.hote === url.host && x.chemin === "/api/v2/stages")) await new Promise((r) => setTimeout(r, 5));
+    // Les étapes jamais demandées pendant ce temps : les deux lectures se suivent, l'essai doit le voir.
+    if (Date.now() >= fin) return json({ success: false, error: "pas en même temps" }, 503);
+  }
+  if (methode === "GET" && p === "/v1/users/me") {
+    if (applis.pdInterdit) return json({ success: false, error: "Forbidden", errorCode: 403 }, 403);
+    if (applis.pdMe === "illisible") return pageHtml(200);
+    if (applis.pdMe === "sansSucces") return json({ data: { id: 1, name: "Ada" } });
+    if (applis.pdMe === "sansId") return ok({ name: "Ada" });
+    return ok({ id: 1, name: "Ada" });
+  }
+  if (methode === "GET" && p === "/api/v2/stages") return ok([{ id: 7, name: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1 }]);
+  if (methode === "GET" && p === "/api/v2/deals")
+    return ok([
+      { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z", abc0123456789abc0123456789abc0123456789a: "champ perso" },
+      { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
+    ]);
+  if (methode === "GET" && p === "/api/v2/persons/search") {
+    const q = url.searchParams;
+    const trouve = q.get("term") === "ada@exemple.fr" && q.get("fields") === "email" && q.get("exact_match") === "true";
+    return ok({ items: trouve ? [{ result_score: 1, item: { id: 5, type: "person", name: "Ada Essai", emails: ["ada@exemple.fr"], organization: { id: 3, name: "Essai SA" }, abc0123456789abc0123456789abc0123456789a: "champ perso" } }] : [] });
+  }
+  if (methode === "GET" && p === "/api/v2/persons/5")
+    return ok({ id: 5, name: "Ada Essai", first_name: "Ada", last_name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true, label: "work" }], org_id: 3, custom_fields: { abc0123456789abc0123456789abc0123456789a: "champ perso" } });
+  if (methode === "POST" && (p === "/api/v2/persons" || p === "/api/v2/activities")) {
+    let recu = {};
+    try {
+      recu = JSON.parse(corps);
+    } catch {}
+    return ok({ ...recu, id: 21 });
+  }
+  return json({ success: false, error: "Not found" }, 404);
+}
+function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
   if (applis.panne) return json({ message: "panne" }, 502);
+  if (applis.limite && url.host === "api.pipedrive.com") return json({ success: false, error: "Too many requests" }, 429);
+  if (applis.echo && url.host === "api.pipedrive.com") return json({ success: false, error: "bad token " + entetes.get("x-api-token") }, 400);
+  // `pdBloque` : le pare-feu devant Pipedrive, après des 429 insistants, rend 403 en HTML, avant tout jeton lu.
+  if (applis.pdBloque && url.host === "api.pipedrive.com") return pageHtml(403);
   if (applis.echo && url.host === "api.close.com") return json({ error: `Bad request, received Authorization: ${entetes.get("authorization")}` }, 400);
   if (applis.retiree || e.lue(entetes) !== e.cle) return json({ message: "Unauthorized" }, 401);
+  if (url.host === "api.pipedrive.com") return fauxPipedrive(url, methode, corps);
   const p = url.pathname;
   const lu = methode === "GET";
   // Les vérifications de la clé.
@@ -2772,7 +2837,7 @@ export default {
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
-    if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers);
+    if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);
     if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));

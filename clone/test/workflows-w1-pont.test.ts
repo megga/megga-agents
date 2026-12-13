@@ -190,25 +190,35 @@ describe("le pont dans l'instance", () => {
     const { jeton, titulaire } = await brancheEssai("w1-deux@exemple.fr");
     await brancheTaches(jeton);
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, "essai-oauth": { outil: "lire_taches", champs: {} } } });
-    const choix = { type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: { initData: true, path: "application" } }) };
-    const g = graphe("deux", [choix, geste("notes")], { application: { type: "string" } });
-    await avec(g, async (id) => {
+    const choix = (de: Json, sujet?: Json) => ({ type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: de, ...(sujet ? { sujet } : {}) }) });
+    // Tirée de l'entrée, telle quelle ou dans un gabarit : refusée au chargement depuis le point 7 de la note du 13.12.2026.
+    // Le choix de l'entrée passe par lancer (P1, choixAuLancement), qui contrôle que le titulaire l'a tapé ; l'essai d'avant,
+    // qui lançait ce graphe, n'a plus d'objet (son refus d'un contenu reçu est désormais celui du chargement).
+    for (const de of [{ initData: true, path: "application" }, { template: "${initData.application}" }])
+      expect(() => verifier(graphe("deux", [choix(de), geste("notes")], { application: { type: "string" } })), JSON.stringify(de)).toThrow(/« application » ne vient jamais de l'entrée/);
+    // Ni d'une étape d'avant, ni d'un gabarit, même sans référence, ni d'une constante qui n'est pas un nom (troisième relecture
+    // de P1, 13.12.2026) : une constante seulement, comme le dit choixAuLancement.
+    for (const de of [{ step: "avant", path: "application" }, { template: "essai" }, { template: "${avant.application}" }, { titulaire: "courriel" }, { const: ["essai"] }, { const: 1 }, { const: "" }])
+      expect(() => verifier(graphe("deux", [avant(), choix(de), geste("notes")], { application: { type: "string" } })), JSON.stringify(de)).toThrow(/« application » ne vient que d'une constante/);
+    expect(() => verifier(graphe("deux", [avant(), choix({ const: "essai" }), geste("notes")]))).not.toThrow();
+    await avec(graphe("deux", [avant(), geste("notes")]), async (id) => {
       await echoue(titulaire, "pont_plusieurs", () => lancer(titulaire, id, {}));
-      await echoue(titulaire, "pont_non_connectee", () => lancer(titulaire, id, { application: "notion" }));
-      // Lancé sans le titulaire, son entrée est un contenu reçu : elle ne choisit pas l'application. La correspondance
-      // l'arrête la première ; une correspondance souillée par une autre clé, le pont l'arrête.
-      await echoue(titulaire, "contenu_recu", () => lancer(titulaire, id, { application: "essai" }, false));
+    });
+    await avec(graphe("deux-notion", [choix({ const: "notion" }), geste("notes")]), async (id) => {
+      await echoue(titulaire, "pont_non_connectee", () => lancer(titulaire, id, {}));
       expect(await appelsOutils()).toEqual([]);
       expect(await appelsOutils("mcp.taches.example")).toEqual([]);
     });
-    const melee = { type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: { template: "essai" }, sujet: { initData: true, path: "sujet" } }) };
+    // L'application en constante (un gabarit, même sans référence, est refusé au chargement depuis la troisième relecture de
+    // P1) : la correspondance reste souillée par le sujet de l'entrée, le pont refuse le choix.
+    const melee = { type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: { const: "essai" }, sujet: { initData: true, path: "sujet" } }) };
     await avec(graphe("deux-souille", [melee, geste("notes")], { sujet: { type: "string" } }), async (id) => {
       await echoue(titulaire, "pont_choix_recu", () => lancer(titulaire, id, { sujet: "Notes" }, false));
       expect(await appelsOutils()).toEqual([]);
     });
-    await avec(g, async (id) => {
+    await avec(graphe("deux-essai", [choix({ const: "essai" }), geste("notes")]), async (id) => {
       expect(await appelsOutils("mcp.taches.example")).toEqual([]);
-      const r = await lancer(titulaire, id, { application: "essai" });
+      const r = await lancer(titulaire, id, {});
       expect(r.etat).toBe("finie");
       // « application » ne part pas vers l'outil.
       expect(await appelsOutils()).toEqual([{ name: "lire_notes", arguments: {} }]);

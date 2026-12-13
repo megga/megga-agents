@@ -1,6 +1,7 @@
 // Le moteur d'un Worker d'applications (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : il fait tourner des
-// intégrations libres (licence MIT, applications/LICENCES.md) avec la clé que le relais lui passe pour un seul appel. Il ne
-// garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
+// intégrations libres (licence MIT, applications/LICENCES.md) et celles que MEGGA écrit (applications/sources/pipedrive),
+// avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
+// connaît aucun titulaire.
 
 import { actionPermise, champsExclusDe, descriptionDe, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
 import { champRefuse, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
@@ -76,6 +77,18 @@ const exclue = (a: ApplicationCle, nom: string) => EXCLUES.has(nom) || (a.action
 export class Injoignable extends Error {
   constructor(readonly statut: number) {
     super("vérification sans réponse");
+  }
+}
+
+/**
+ * Une erreur levée avant toute écriture, dont l'intégration écrite ici sait que rien n'est parti (Pipedrive : la recherche
+ * d'avant une création a échoué). `executer` la rend comme une erreur ordinaire, jamais incertaine. Seule une instance de
+ * cette classe le dit : une pièce tierce qui poserait un champ du même sens sur son erreur reste incertaine. Son statut, s'il
+ * y en a un, garde les règles du 401 et du 403.
+ */
+export class RienEnvoye extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
   }
 }
 
@@ -554,7 +567,12 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // Une réponse refusée parce que trop grande (src/sortie.ts) : l'éditeur a répondu. Une écriture acceptée (statut sous
     // 400) est faite (tropGrande).
     if (vu?.tropGrande && message !== "délai") return tropGrande(lue, vu.statut !== undefined && vu.statut < 400);
-    if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)) throw new Error("incertain : l'application n'a pas répondu");
+    // Une intégration écrite ici qui sait que rien n'est parti (Pipedrive : la recherche d'avant une création a échoué)
+    // le dit (RienEnvoye, jamais un champ qu'une pièce tierce pourrait poser) : une erreur ordinaire, jamais incertaine. Le
+    // délai de l'action reste incertain.
+    const avant = x instanceof RienEnvoye && message !== "délai";
+    if (!avant && (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)))
+      throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé. Un 401 qui ne vient
     // que de la sortie (l'intégration a perdu le statut) après une écriture n'efface pas la clé : WooCommerce répond 401 à
     // une écriture faite avec une clé en lecture seule, toujours valable pour lire.

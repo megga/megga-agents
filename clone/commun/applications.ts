@@ -3,7 +3,7 @@
 // tournent dans nos Workers d'applications, appelés par le relais seul. Les applications à bouton (OAuth) restent chez le
 // fournisseur de connexions. Rien ici n'est montré au client tel quel : les noms des applications seulement.
 
-import { champsControles } from "./ecritures";
+import { champsControles, ECRITURES_CONTROLEES } from "./ecritures";
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
 /**
@@ -118,7 +118,8 @@ export interface ApplicationCle {
    * valider, relevées une à une dans l'intégration, ses écritures qui n'ont qu'un identifiant (corbeille, suppression) et
    * les recherches que le plancher du sas garde à valider. Avec les écritures contrôlées (commun/ecritures.ts), ce sont ses
    * seules écritures offertes par le Worker, gardées par l'instance et laissées passer par le sas (actionPermise) : une
-   * écriture que l'intégration ajouterait n'est jamais offerte.
+   * écriture que l'intégration ajouterait n'est jamais offerte. Une application des écritures contrôlées (P1 : Pipedrive)
+   * est fermée même sans cette liste : absente, elle vaut une liste vide.
    */
   actionsSansTexte?: readonly string[];
   /**
@@ -137,12 +138,15 @@ export interface ApplicationCle {
 }
 
 /**
- * Une action permise pour une application (actionsSansTexte, W11) : toutes, sans liste fermée ; sinon une lecture, une
- * écriture contrôlée ou une action de la liste. `lecture` : le classement de l'intégration (lecture ou recherche) pour le
- * Worker et pour l'instance qui garde sa liste ; le genre gardé (« lire ») pour le sas, qui n'a plus ce classement.
+ * Une action permise pour une application (actionsSansTexte, W11) : toutes, sans liste fermée et hors des écritures
+ * contrôlées ; sinon une lecture, une écriture contrôlée ou une action de la liste. Une application des écritures contrôlées
+ * sans liste (Pipedrive) est fermée : aucune autre écriture (P1). `lecture` : le classement de l'intégration (lecture ou
+ * recherche) pour le Worker et pour l'instance qui garde sa liste ; le genre gardé (« lire ») pour le sas, qui n'a plus ce
+ * classement.
  */
 export function actionPermise(a: ApplicationCle, nom: string, lecture: boolean): boolean {
-  return !a.actionsSansTexte || lecture || champsControles(a.id, nom) !== undefined || a.actionsSansTexte.includes(nom);
+  if (!a.actionsSansTexte && !Object.hasOwn(ECRITURES_CONTROLEES, a.id)) return true;
+  return lecture || champsControles(a.id, nom) !== undefined || (a.actionsSansTexte ?? []).includes(nom);
 }
 
 /** Une action qu'une application à clé déclare au plancher (actionsAuPlancher, W11) ; faux pour une application inconnue. */
@@ -273,6 +277,18 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     sujet: "CRM people, companies, groups, notes, tasks",
     logo: "folk",
     hotes: ["api.folk.app"],
+  },
+  // P1 (13.12.2026) : une intégration de MEGGA (applications/sources/pipedrive), par le jeton d'API personnel.
+  {
+    id: "pipedrive",
+    nom: "Pipedrive",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // La forme commune, tant qu'un vrai jeton n'a pas confirmé la sienne (40 lettres minuscules et chiffres).
+    champs: [{ nom: "secret_text", secret: true }],
+    sujet: "sales CRM persons, open deals, pipeline stages, tasks",
+    logo: "pipedrive",
+    hotes: ["api.pipedrive.com"],
   },
   {
     id: "clockify",

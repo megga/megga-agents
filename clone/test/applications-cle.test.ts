@@ -784,61 +784,78 @@ const LOT: CasLot[] = [
     lecture: { action: "translate_text", arguments: { text: "Hello", target_lang: "FR" }, chemin: "/v2/translate", marque: "TRADUCTION_ESSAI_DEEPL" },
   },
 ];
+// P1 (13.12.2026) : Pipedrive, une intégration écrite par MEGGA (applications/sources/pipedrive), hors du lot. Son cas commun
+// est rejoué dans « Pipedrive (P1) ».
+const PIPEDRIVE_CAS: CasLot = {
+  id: "pipedrive",
+  cle: { secret_text: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0" },
+  autre: { secret_text: "0000000000000000000000000000000000000001" },
+  malFormee: { secret_text: "jeton.pipedrive.essai1" },
+  hote: "api.pipedrive.com",
+  verification: "/v1/users/me",
+  offertes: 6,
+  lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
+};
 /** Ce qui ne doit jamais être une lecture : une action qui détruit, oublie, fusionne, envoie, importe (son verbe en tête), l'argent. */
 const JAMAIS_LIRE = /^(clockify_)?(delete|remove|forget|merge|send|import|bulk|create|update|rename|start|stop|log|subscribe|pause|mark|duplicate)_|billable|cost_rate|invoic|pay|refund|charge|transfer/i;
 const secrets = (c: CasLot) => Object.entries(c.cle).filter(([k]) => k !== "type").map(([, v]) => v);
+/** Le titre du cas commun d'une application à clé. */
+const titreCommun = (c: CasLot) => `${c.id} : la clé vérifiée chez l'éditeur, refusée, mal formée ; les outils ; une lecture avec la clé à sa place`;
+
+/** Le cas commun d'une application à clé, face à son faux éditeur. */
+function casCommun(c: CasLot): () => Promise<void> {
+  return async () => {
+    const { jeton, titulaire } = await inscrire(`cle-lot-${c.id}@exemple.fr`);
+    // Mal formée : refusée avant tout appel.
+    expect(cleValide(applicationCle(c.id)!, c.malFormee)).toBe(false);
+    expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.malFormee })).statut).toBe(400);
+    expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
+    // Bien formée, refusée par l'éditeur (401) : rien n'est gardé.
+    const refus = await appel("/applications/cle", jeton, { application: c.id, cle: c.autre });
+    expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
+    // Acceptée : vérifiée chez l'éditeur, gardée chiffrée.
+    await viderJournal();
+    const r = await appel("/applications/cle", jeton, { application: c.id, cle: c.cle });
+    expect(r.statut).toBe(201);
+    expect(r.corps.outils).toBe(c.offertes);
+    expect((await journal()).some((x) => x.hote === c.hote && x.chemin === c.verification)).toBe(true);
+    const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
+    for (const s of secrets(c)) expect(brut).not.toContain(s);
+
+    // Les outils : une lecture n'est « lire » que marquée lecture par l'intégration, jamais une action qui détruit ou bouge.
+    const outils = await outilsDe(titulaire, `k-${c.id}`);
+    expect(outils).toHaveLength(c.offertes);
+    const marques = new Map((await worker().outils({ application: c.id })).outils.map((o) => [o.nom, o.annotations]));
+    for (const o of outils.filter((x) => x.genre === "lire")) {
+      expect(marques.get(o.nom)).toEqual({ readOnlyHint: true, destructiveHint: false });
+      expect(o.nom).not.toMatch(JAMAIS_LIRE);
+    }
+    for (const [nom, a] of marques) if (a?.destructiveHint) expect(outils.find((o) => o.nom === nom)?.genre).toBe("engager");
+
+    // Une lecture : par le sas quand elle est « lire », sinon proposée et faite en direct par le Worker.
+    await viderJournal();
+    const l = c.lecture;
+    const genre = outils.find((o) => o.nom === l.action)?.genre;
+    if (genre === "lire") {
+      expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "lu" });
+      const texte = await auModele();
+      expect(texte).toContain(l.marque);
+      for (const s of secrets(c)) expect(texte).not.toContain(s);
+    } else {
+      expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "proposer" });
+      expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
+      const d = await worker().executer({ application: c.id, action: l.action, cle: c.cle, arguments: l.arguments });
+      expect(d.erreur).toBe(false);
+      expect(d.texte).toContain(l.marque);
+      for (const s of secrets(c)) expect(d.texte).not.toContain(s);
+    }
+    expect((await journal()).some((x) => x.hote === c.hote && x.chemin === l.chemin)).toBe(true);
+  };
+}
 
 describe("le lot du 07.12.2026 : Brevo, MailerLite, Klaviyo, Close, folk, Clockify, DeepL", () => {
-  for (const c of LOT) {
-    it(`${c.id} : la clé vérifiée chez l'éditeur, refusée, mal formée ; les outils ; une lecture avec la clé à sa place`, async () => {
-      const { jeton, titulaire } = await inscrire(`cle-lot-${c.id}@exemple.fr`);
-      // Mal formée : refusée avant tout appel.
-      expect(cleValide(applicationCle(c.id)!, c.malFormee)).toBe(false);
-      expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.malFormee })).statut).toBe(400);
-      expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
-      // Bien formée, refusée par l'éditeur (401) : rien n'est gardé.
-      const refus = await appel("/applications/cle", jeton, { application: c.id, cle: c.autre });
-      expect(refus).toMatchObject({ statut: 400, corps: { erreur: "clé refusée par l'application" } });
-      expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM serveurs").length)).toBe(0);
-      // Acceptée : vérifiée chez l'éditeur, gardée chiffrée.
-      await viderJournal();
-      const r = await appel("/applications/cle", jeton, { application: c.id, cle: c.cle });
-      expect(r.statut).toBe(201);
-      expect(r.corps.outils).toBe(c.offertes);
-      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === c.verification)).toBe(true);
-      const brut = await dans(titulaire, async (m) => JSON.stringify([m.sql("SELECT * FROM serveurs"), m.sql("SELECT * FROM reglages")]));
-      for (const s of secrets(c)) expect(brut).not.toContain(s);
-
-      // Les outils : une lecture n'est « lire » que marquée lecture par l'intégration, jamais une action qui détruit ou bouge.
-      const outils = await outilsDe(titulaire, `k-${c.id}`);
-      expect(outils).toHaveLength(c.offertes);
-      const marques = new Map((await worker().outils({ application: c.id })).outils.map((o) => [o.nom, o.annotations]));
-      for (const o of outils.filter((x) => x.genre === "lire")) {
-        expect(marques.get(o.nom)).toEqual({ readOnlyHint: true, destructiveHint: false });
-        expect(o.nom).not.toMatch(JAMAIS_LIRE);
-      }
-      for (const [nom, a] of marques) if (a?.destructiveHint) expect(outils.find((o) => o.nom === nom)?.genre).toBe("engager");
-
-      // Une lecture : par le sas quand elle est « lire », sinon proposée et faite en direct par le Worker.
-      await viderJournal();
-      const l = c.lecture;
-      const genre = outils.find((o) => o.nom === l.action)?.genre;
-      if (genre === "lire") {
-        expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "lu" });
-        const texte = await auModele();
-        expect(texte).toContain(l.marque);
-        for (const s of secrets(c)) expect(texte).not.toContain(s);
-      } else {
-        expect((await outil(jeton, `t_k-${c.id}__${l.action}`, l.arguments)).actions[0]).toMatchObject({ decision: "proposer" });
-        expect((await journal()).some((x) => x.hote === c.hote)).toBe(false);
-        const d = await worker().executer({ application: c.id, action: l.action, cle: c.cle, arguments: l.arguments });
-        expect(d.erreur).toBe(false);
-        expect(d.texte).toContain(l.marque);
-        for (const s of secrets(c)) expect(d.texte).not.toContain(s);
-      }
-      expect((await journal()).some((x) => x.hote === c.hote && x.chemin === l.chemin)).toBe(true);
-    });
-  }
+  for (const c of LOT) it(titreCommun(c), casCommun(c));
 
   it("une clé retirée chez l'éditeur : à rebrancher (Close, clé à point)", async () => {
     const close = LOT.find((x) => x.id === "close")!;
@@ -2016,6 +2033,402 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
   });
 });
 
+// P1 (13.12.2026) : Pipedrive par le jeton d'API personnel. Six actions écrites ici, face au faux Pipedrive
+// (test/faux-modeles.js, fauxPipedrive), qui ne lit le jeton que dans l'en-tête x-api-token.
+describe("Pipedrive (P1)", () => {
+  const PIPEDRIVE = PIPEDRIVE_CAS.cle;
+  const JETON = PIPEDRIVE.secret_text;
+  const faire = (action: string, args: Json = {}) => worker().executer({ application: "pipedrive", action, cle: PIPEDRIVE, arguments: args });
+  const versPipedrive = async () => (await journal()).filter((x) => x.hote === "api.pipedrive.com");
+  // Un seul titulaire pour les essais qui passent par le sas : le fichier fait naître 50 titulaires au plus
+  // (PLACES_GRATUITES, vitest.config.ts, comptées au mois). Sa naissance est reportée au début de l'horloge : il ne prend
+  // pas de place du mois. Un essai peut lui faire perdre sa clé (un 401) : elle est rebranchée au besoin, et l'ordre des
+  // essais ne compte pas.
+  let commun: Promise<{ jeton: string; titulaire: string }> | null = null;
+  const horsDesPlaces = async (courriel: string) => {
+    const t = await inscrire(courriel);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = 0 WHERE id = ?").bind(t.titulaire).run();
+    return t;
+  };
+  const brancher = async () => {
+    commun ??= horsDesPlaces("pipedrive-sas@exemple.fr");
+    const t = await commun;
+    const serveur = await dans(t.titulaire, async (m) => m.sql<{ etat: string; c: string | null }>("SELECT etat, connexion_c AS c FROM serveurs WHERE id = 'k-pipedrive'")[0]);
+    if (serveur?.etat !== "actif" || serveur.c === null) expect((await appel("/applications/cle", t.jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
+    await viderJournal();
+    return t;
+  };
+
+  it(titreCommun(PIPEDRIVE_CAS), casCommun(PIPEDRIVE_CAS));
+
+  it("Pipedrive, dans les écritures contrôlées sans liste d'actions sans texte, est fermé : aucune autre écriture permise", () => {
+    // Point 6 de la note du 13.12.2026 : une application de la table sans liste ne part plus ouverte par absence.
+    const pd = applicationCle("pipedrive")!;
+    expect(pd.actionsSansTexte).toBeUndefined();
+    for (const nom of ["create_person", "create_activity"]) expect(actionPermise(pd, nom, false), nom).toBe(true);
+    for (const nom of ["search_persons", "list_deals"]) expect(actionPermise(pd, nom, true), nom).toBe(true);
+    for (const nom of ["delete_person", "update_person", "create_deal"]) expect(actionPermise(pd, nom, false), nom).toBe(false);
+    // Une application à clé hors de la table, sans liste : inchangée, toutes ses actions.
+    expect(actionPermise(applicationCle("odoo")!, "create", false)).toBe(true);
+  });
+
+  it("pipedrive ne prend pas l'identifiant d'un serveur du catalogue", () => {
+    expect(CATALOGUE.some((s) => s.id === PIPEDRIVE_CAS.id)).toBe(false);
+  });
+
+  it("le jeton part dans x-api-token, jamais dans l'adresse", async () => {
+    const r = await faire("list_stages");
+    expect(r.erreur).toBe(false);
+    expect(r.texte).toContain("ETAPE_ESSAI_PIPEDRIVE");
+    const lignes = await versPipedrive();
+    expect(lignes.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /api/v2/stages"]);
+    for (const x of lignes) {
+      expect(`${x.chemin}${x.q}`).not.toContain("api_token");
+      expect(`${x.chemin}${x.q}${x.corps}`).not.toContain(JETON);
+    }
+    // Le jeton dans l'adresse seule, sans l'en-tête : le faux le refuse (401). La lecture réussie prouve donc l'en-tête.
+    const nu = await env.FAUX.fetch(`https://api.pipedrive.com/api/v2/stages?api_token=${JETON}`);
+    expect(nu.status).toBe(401);
+  });
+
+  it("les six actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
+    const { outils } = await worker().outils({ application: "pipedrive" });
+    expect(outils.map((o) => o.nom)).toEqual(["create_activity", "create_person", "get_person", "list_deals", "list_stages", "search_persons"]);
+    // Le sujet que lit le modèle avant d'ouvrir l'application : ni organisations, ni notes, ni rien qu'aucune action ne lit.
+    expect(applicationCle("pipedrive")!.sujet).toBe("sales CRM persons, open deals, pipeline stages, tasks");
+    for (const o of outils) {
+      expect(o.annotations, o.nom).toEqual({ readOnlyHint: !o.nom.startsWith("create_"), destructiveHint: false });
+      expect(o.description, o.nom).not.toBe("");
+    }
+    expect(outils.find((o) => o.nom === "create_activity")!.schema).toMatchObject({ required: ["subject", "due_date"], additionalProperties: false });
+    expect(outils.find((o) => o.nom === "get_person")!.schema).toMatchObject({ properties: { id: { type: "number" } }, required: ["id"] });
+    // Une action hors de la liste, demandée en direct : inconnue.
+    for (const action of ["delete_person", "merge_persons", "custom_api_call"]) {
+      expect(await faire(action).then(() => "", (e: Error) => e.message)).toBe("outil tiers inconnu");
+    }
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("une lecture part seule, une écriture est proposée", async () => {
+    const { jeton, titulaire } = await brancher();
+    const genres = Object.fromEntries((await outilsDe(titulaire, "k-pipedrive")).map((o) => [o.nom, o.genre]));
+    for (const nom of ["get_person", "list_deals", "list_stages", "search_persons"]) expect(genres[nom], nom).toBe("lire");
+    for (const nom of ["create_activity", "create_person"]) expect(genres[nom], nom).not.toBe("lire");
+    expect((await outil(jeton, "t_k-pipedrive__list_deals", {})).actions[0]).toMatchObject({ decision: "lu" });
+    const texte = await auModele();
+    expect(texte).toContain("ETAPE_ESSAI_PIPEDRIVE");
+    expect(texte).not.toContain(JETON);
+    await viderJournal();
+    expect((await outil(jeton, "t_k-pipedrive__create_person", { email: "ada@exemple.fr" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect((await outil(jeton, "t_k-pipedrive__create_activity", { subject: "Rappeler Ada", due_date: "2026-12-20" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("list_deals : le nom de l'étape joint, l'étape inconnue laissée, aucun champ personnalisé", async () => {
+    const r = await faire("list_deals");
+    expect(r.erreur).toBe(false);
+    const affaires = JSON.parse(r.texte) as Json[];
+    expect(affaires).toEqual([
+      { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, stage: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1, update_time: "2026-12-12T09:00:00Z" },
+      { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
+    ]);
+    expect(r.texte).toContain('"stage":"ETAPE_ESSAI_PIPEDRIVE"');
+    expect(Object.hasOwn(affaires[1], "stage")).toBe(false);
+    expect(r.texte).not.toContain("abc0123456789abc0123456789abc0123456789a");
+    expect(r.texte).not.toContain("champ perso");
+    // Deux requêtes, pas plus, dans un ordre quelconque : les affaires ouvertes, les plus récentes d'abord ; les étapes, 500
+    // au plus (le maximum de Pipedrive, 100 sans limite).
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`).sort()).toEqual(["GET /api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc", "GET /api/v2/stages?limit=500"]);
+  });
+
+  it("list_deals : les affaires et les étapes demandées en même temps", async () => {
+    // Le faux ne rend les affaires qu'une fois les étapes demandées : deux lectures à la suite échouent (503).
+    await regler({ pdEnsemble: true });
+    const r = await faire("list_deals");
+    expect(r.erreur, r.texte).toBe(false);
+    expect(r.texte).toContain('"stage":"ETAPE_ESSAI_PIPEDRIVE"');
+  });
+
+  it("list_deals : les étapes en panne ou illisibles, les affaires rendues sans nom d'étape", async () => {
+    for (const d of [{ pdEtapesPanne: true }, { pdIllisible: ["/api/v2/stages"] }]) {
+      await regler({ defaut: true });
+      await regler(d);
+      const r = await faire("list_deals");
+      expect(r.erreur, JSON.stringify(d)).toBe(false);
+      expect(JSON.parse(r.texte), JSON.stringify(d)).toEqual([
+        { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z" },
+        { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
+      ]);
+    }
+  });
+
+  it("list_deals : la limite du compte atteinte sur les étapes seules est dite au modèle, jamais avalée", async () => {
+    // Point 9 de la note du 13.12.2026 : les affaires rendues sans nom d'étape cacheraient la limite ; le modèle doit la savoir.
+    await regler({ pdEtapesLimite: true });
+    const r = await faire("list_deals");
+    expect(r).toEqual({ texte: "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked.", erreur: true });
+  });
+
+  it("une lecture dont la réponse 2xx n'est pas du JSON : une erreur, jamais une liste vide ; une écriture acceptée reste faite", async () => {
+    await regler({ pdIllisible: ["/api/v2/deals", "/api/v2/stages", "/api/v2/persons/search", "/api/v2/persons/5", "/api/v2/activities"] });
+    const illisible = { texte: "Pipedrive returned a response that is not JSON", erreur: true };
+    expect(await faire("list_deals")).toEqual(illisible);
+    expect(await faire("list_stages")).toEqual(illisible);
+    expect(await faire("search_persons", { email: "ada@exemple.fr" })).toEqual(illisible);
+    expect(await faire("get_person", { id: 5 })).toEqual(illisible);
+    // L'écriture est partie et acceptée : faite, même si sa réponse ne se lit pas (comme le moteur, executer).
+    expect((await faire("create_activity", { subject: "Rappeler Ada", due_date: "2026-12-20" })).erreur).toBe(false);
+  });
+
+  it("search_persons : l'adresse exacte, la personne réduite à son nom, ses adresses, son organisation", async () => {
+    const r = await faire("search_persons", { email: "ada@exemple.fr" });
+    expect(JSON.parse(r.texte)).toEqual([{ id: 5, name: "Ada Essai", emails: ["ada@exemple.fr"], organization: "Essai SA" }]);
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/search?term=ada%40exemple.fr&fields=email&exact_match=true&limit=5"]);
+    expect(JSON.parse((await faire("search_persons", { email: "inconnue@exemple.fr" })).texte)).toEqual([]);
+    // Sans adresse : refusé avant tout appel.
+    await viderJournal();
+    expect(await faire("search_persons", { email: " " })).toEqual({ texte: "email is required", erreur: true });
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("get_person : un identifiant entier seulement, la personne sans ses champs personnalisés", async () => {
+    for (const id of ["../deals", "5/../../v1/users", "5?x=1", "abc", 1.5, -5]) {
+      const r = await faire("get_person", { id });
+      expect(r.erreur, String(id)).toBe(true);
+    }
+    expect(await versPipedrive()).toEqual([]);
+    const r = await faire("get_person", { id: 5 });
+    expect(JSON.parse(r.texte)).toEqual({ id: 5, name: "Ada Essai", first_name: "Ada", last_name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true, label: "work" }], org_id: 3 });
+    expect(r.texte).not.toContain("champ perso");
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/5"]);
+  });
+
+  it("create_person sans prénom ni nom : name vaut l'adresse", async () => {
+    expect((await faire("create_person", { email: "lea@prospect.example" })).erreur).toBe(false);
+    expect((await faire("create_person", { email: "lea@prospect.example", first_name: " Léa ", last_name: "Martin" })).erreur).toBe(false);
+    // Un prénom fait d'espaces seulement : vide, comme une chaîne vide, depuis la troisième relecture de P1 (13.12.2026 ; avant,
+    // le Worker le refusait et repondre-prospect échouait sur un mail sans prénom). Le nom seul part.
+    expect((await faire("create_person", { email: "lea@prospect.example", first_name: "  ", last_name: "Martin" })).erreur).toBe(false);
+    const recus = (await versPipedrive()).filter((x) => x.methode === "POST").map((x) => [`${x.methode} ${x.chemin}${x.q}`, JSON.parse(x.corps)]);
+    expect(recus).toEqual([
+      ["POST /api/v2/persons", { name: "lea@prospect.example", emails: [{ value: "lea@prospect.example", primary: true }] }],
+      ["POST /api/v2/persons", { name: "Léa Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
+      ["POST /api/v2/persons", { name: "Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
+    ]);
+  });
+
+  it("create_person : l'adresse cherchée d'abord ; déjà dans Pipedrive, rien n'est créé", async () => {
+    // Une adresse inconnue : la recherche exacte, puis la création, rien d'autre.
+    expect((await faire("create_person", { email: "lea@prospect.example" })).erreur).toBe(false);
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/search?term=lea%40prospect.example&fields=email&exact_match=true&limit=1", "POST /api/v2/persons"]);
+    // Ada est déjà dans Pipedrive : une erreur dite au modèle, comme le conflit d'un CRM qui refuse le doublon ; aucun POST.
+    await viderJournal();
+    expect(await faire("create_person", { email: "ada@exemple.fr", first_name: "Ada" })).toEqual({ texte: "A person with this email already exists in Pipedrive (id 5). Nothing was created.", erreur: true });
+    expect((await versPipedrive()).map((x) => x.methode)).toEqual(["GET"]);
+  });
+
+  it("create_person : la recherche d'avant en panne ou d'une autre forme : une erreur nette, jamais incertaine, et rien n'est créé", async () => {
+    // Point 4 de la note du 13.12.2026 : le POST n'est jamais parti, l'issue n'a rien d'incertain.
+    for (const d of [{ pdRecherchePanne: true }, { pdRechercheForme: true }, { pdIllisible: ["/api/v2/persons/search"] }]) {
+      await regler({ defaut: true });
+      await regler(d);
+      await viderJournal();
+      const r = await faire("create_person", { email: "lea@prospect.example" }).then(
+        (x) => x,
+        (e: Error) => ({ leve: e.message }),
+      );
+      expect(r, JSON.stringify(d)).toMatchObject({ erreur: true, texte: expect.stringContaining("The search for this email failed, so nothing was created.") });
+      expect((await versPipedrive()).map((x) => x.methode), JSON.stringify(d)).toEqual(["GET"]);
+    }
+    // La recherche seule (search_persons), d'une autre forme : une erreur, jamais « personne ».
+    await regler({ defaut: true });
+    await regler({ pdRechercheForme: true });
+    expect(await faire("search_persons", { email: "lea@prospect.example" })).toEqual({ texte: "Pipedrive returned a search result in an unknown form", erreur: true });
+  });
+
+  it("une erreur qui dit « avantEcriture » sans venir de Pipedrive écrite ici : incertaine, comme toute coupure", async () => {
+    // Troisième relecture de P1 (Julien, 13.12.2026) : seule l'erreur de l'intégration écrite ici (RienEnvoye) dit que rien
+    // n'est parti ; une pièce tierce qui pose le même champ n'y gagne rien.
+    const { executer } = await import("../applications/src/moteur");
+    const { pipedrive } = await import("../applications/sources/pipedrive/src/index");
+    const vraies = pipedrive.actions();
+    for (const leve of [Object.assign(new TypeError("Network connection lost."), { avantEcriture: true }), Object.assign(new Error("Bad gateway"), { avantEcriture: true, status: 502 })]) {
+      const autre = { ...pipedrive, actions: () => ({ ...vraies, create_person: { ...vraies.create_person, run: async () => Promise.reject(leve) } }) };
+      await expect(executer(autre, applicationCle("pipedrive")!, "create_person", PIPEDRIVE, { email: "lea@prospect.example" }), leve.message).rejects.toThrow("incertain : l'application n'a pas répondu");
+    }
+  });
+
+  it("create_person : la recherche d'avant coupée (le réseau, son délai de 20 s) : rien n'est parti, une erreur ordinaire du moteur", async () => {
+    // Par executer, le moteur du Worker (troisième relecture de P1, 13.12.2026), jamais par l'action seule : c'est lui qui
+    // choisit entre une erreur ordinaire et « incertain ». Le délai de la recherche ne s'attend pas 20 s : son signal est
+    // celui que la recherche a demandé à AbortSignal.timeout, déclenché ici.
+    const { executer } = await import("../applications/src/moteur");
+    const { pipedrive } = await import("../applications/sources/pipedrive/src/index");
+    const a = applicationCle("pipedrive")!;
+    const vrais = { fetch: globalThis.fetch, timeout: AbortSignal.timeout };
+    const delais: { ms: number; c: AbortController }[] = [];
+    const envoyes: string[] = [];
+    const vu = (u: unknown, i?: RequestInit) => envoyes.push(`${i?.method ?? "GET"} ${new URL(String(u instanceof Request ? u.url : u)).pathname}`);
+    AbortSignal.timeout = (ms: number) => {
+      const c = new AbortController();
+      delais.push({ ms, c });
+      return c.signal;
+    };
+    try {
+      // Le réseau coupé pendant la recherche.
+      globalThis.fetch = (async (u: unknown, i?: RequestInit) => {
+        vu(u, i);
+        throw new TypeError("Network connection lost.");
+      }) as typeof fetch;
+      expect(await executer(pipedrive, a, "create_person", PIPEDRIVE, { email: "lea@prospect.example" })).toEqual({
+        texte: "Network connection lost. The search for this email failed, so nothing was created.",
+        erreur: true,
+      });
+      expect(envoyes).toEqual(["GET /api/v2/persons/search"]);
+      // La recherche sans réponse : son propre délai, 20 s, à part de celui de l'action, qui ne se déclenche pas.
+      envoyes.length = 0;
+      delais.length = 0;
+      globalThis.fetch = ((u: unknown, i?: RequestInit) => {
+        vu(u, i);
+        return new Promise((_, rejeter) => i!.signal!.addEventListener("abort", () => rejeter(i!.signal!.reason)));
+      }) as typeof fetch;
+      const r = executer(pipedrive, a, "create_person", PIPEDRIVE, { email: "lea@prospect.example" });
+      for (let n = 0; !envoyes.length && n < 100; n++) await new Promise((x) => setTimeout(x, 0));
+      const recherche = delais.filter((d) => d.ms === 20_000);
+      expect(recherche).toHaveLength(1);
+      expect(delais.length).toBe(2);
+      recherche[0].c.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      expect(await r).toEqual({ texte: "Pipedrive did not answer in time. The search for this email failed, so nothing was created.", erreur: true });
+      expect(envoyes).toEqual(["GET /api/v2/persons/search"]);
+    } finally {
+      globalThis.fetch = vrais.fetch;
+      AbortSignal.timeout = vrais.timeout;
+    }
+  });
+
+  it("create_activity : la date seule, le type task ; une date nue ou un instant ISO complet, rien d'autre", async () => {
+    // Un instant complet : le jour qu'il écrit, dans son propre décalage (le sas l'a déjà ramené au jour du titulaire).
+    for (const [due_date, jour] of [
+      ["2026-12-20T09:00:00+01:00", "2026-12-20"],
+      ["2026-12-20", "2026-12-20"],
+      ["2026-12-20T23:30:00-05:00", "2026-12-20"],
+      ["2026-12-20T09:00Z", "2026-12-20"],
+      ["2026-12-20T09:00:00.250+11:00", "2026-12-20"],
+    ]) {
+      await viderJournal();
+      expect((await faire("create_activity", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date })).erreur, due_date).toBe(false);
+      const recus = (await versPipedrive()).map((x) => [`${x.methode} ${x.chemin}`, JSON.parse(x.corps)]);
+      expect(recus, due_date).toEqual([["POST /api/v2/activities", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: jour, type: "task" }]]);
+      expect(JSON.stringify(recus)).not.toContain("due_time");
+    }
+    // Une date qui n'en est pas une, ou un instant incomplet ou impossible : une erreur, rien ne part.
+    await viderJournal();
+    for (const due_date of ["demain", "20.12.2026", "2026-13-01", "2026-02-30", "", "2026-12-20xyz", "2026-12-20T09:00", "2026-12-20T09:00:00", "2026-12-20T25:00:00Z", "2026-12-20T09:60:00Z", "2026-02-30T09:00:00Z", "2026-12-20T09:00:00+1:00", "2026-12-20T09:00:00+24:00", " 2026-12-20"]) {
+      const r = await faire("create_activity", { subject: "Rappeler Ada", due_date });
+      expect(r.erreur, due_date).toBe(true);
+      expect(r.texte, due_date).toMatch(/due_date/);
+    }
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("create_activity : le sujet et la note passent par le contrôle des textes (W11), au sas puis au Worker", async () => {
+    const { jeton } = await brancher();
+    const refus = { decision: "refuser", raison: "écriture refusée" };
+    // Au sas, avant toute proposition : une balise dans la note, une balise en entités, une balise dans le sujet. Le sujet
+    // sur deux lignes est refusé au Worker plus bas.
+    for (const [nom, args] of [
+      ["balise", { subject: "Rappeler Ada", note: "<img src=x onerror=alert(1)>", due_date: "2026-12-20" }],
+      ["entités", { subject: "Rappeler Ada", note: "&lt;script&gt;alert(1)&lt;/script&gt;", due_date: "2026-12-20" }],
+      ["sujet", { subject: "<b>Rappeler</b> Ada", due_date: "2026-12-20" }],
+    ] as const)
+      expect((await outil(jeton, "t_k-pipedrive__create_activity", args)).actions[0], nom).toMatchObject(refus);
+    // Un texte simple : proposé.
+    expect((await outil(jeton, "t_k-pipedrive__create_activity", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: "2026-12-20" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await versPipedrive()).toEqual([]);
+    // Au Worker, le second contrôle : rien ne part.
+    expect(await faire("create_activity", { subject: "Rappeler Ada", note: "<b>gras</b>", due_date: "2026-12-20" })).toEqual({ texte: "champ note : texte refusé", erreur: true });
+    expect(await faire("create_activity", { subject: "Rappeler\nAda", due_date: "2026-12-20" })).toEqual({ texte: "champ subject : texte refusé", erreur: true });
+    expect(await versPipedrive()).toEqual([]);
+    // Leurs descriptions sont celles du contrôle, au Worker comme dans la liste gardée par l'instance.
+    const schema = (await worker().outils({ application: "pipedrive" })).outils.find((o) => o.nom === "create_activity")!.schema as Json;
+    for (const champ of ["subject", "note"]) expect(schema.properties[champ].description, champ).toBe(descriptionControlee("pipedrive", "create_activity", champ));
+    expect(schema.properties.note.description).toContain("no HTML tag");
+  });
+
+  it("429 : ne pas réessayer dans la même tâche, la clé gardée", async () => {
+    const { jeton, titulaire } = await brancher();
+    await regler({ limite: true });
+    // Le budget de Pipedrive est celui de tout le compte, et un trafic insistant se fait bloquer : le modèle ne réessaie pas
+    // dans cette tâche. Aucune durée promise (point 9 de la note du 13.12.2026 : la fin du blocage n'est pas documentée).
+    const texte = "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked.";
+    const limite = { texte, erreur: true };
+    expect(await faire("list_stages")).toEqual(limite);
+    // Une écriture aussi : une erreur dite, jamais « incertain ». La recherche d'avant la création a reçu le 429 : le
+    // message le dit, et dit que rien n'a été créé (point 4).
+    expect(await faire("create_person", { email: "nouvelle@exemple.fr" })).toEqual({ texte: `${texte.slice(0, -1)}. The search for this email failed, so nothing was created.`, erreur: true });
+    await outil(jeton, "t_k-pipedrive__list_stages", {});
+    expect(await auModele()).toContain("Do not retry Pipedrive in this task");
+    expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-pipedrive'")[0].connexion_c)).not.toBeNull();
+    // À la vérification du jeton : injoignable, jamais un refus de la clé.
+    expect(await worker().verifier({ application: "pipedrive", cle: PIPEDRIVE }).then(() => "", (e: Error) => e.message)).toBe("application : injoignable");
+    await regler({ limite: false, retiree: true });
+    expect(await worker().verifier({ application: "pipedrive", cle: PIPEDRIVE })).toEqual({ valide: false });
+  });
+
+  it("la vérification du jeton : au chemin du client officiel ; acceptée sur success et un identifiant ; un blocage, un abonnement échu ou une réponse sans identifiant, injoignables", async () => {
+    const verifier = async (d: Json) => {
+      await regler({ defaut: true });
+      await regler(d);
+      await viderJournal();
+      return worker()
+        .verifier({ application: "pipedrive", cle: PIPEDRIVE })
+        .then(
+          (r) => (r.valide ? "acceptée" : "refusée"),
+          (e: Error) => e.message,
+        );
+    };
+    expect(await verifier({})).toBe("acceptée");
+    // https://api.pipedrive.com/v1, comme le client officiel de Pipedrive (src/versions/v1/base.ts), le jeton dans l'en-tête.
+    const lignes = await versPipedrive();
+    expect(lignes.map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /v1/users/me"]);
+    expect(JSON.stringify(lignes)).not.toContain(JETON);
+    // Refusé : un 401, ou un 403 que Pipedrive rend lui-même, avec son JSON.
+    expect(await verifier({ retiree: true })).toBe("refusée");
+    expect(await verifier({ pdInterdit: true })).toBe("refusée");
+    // Rien ne dit que le jeton est accepté ni refusé : injoignable, jamais un refus compté.
+    for (const d of [{ pdMe: "illisible" }, { pdMe: "sansSucces" }, { pdMe: "sansId" }, { pdBloque: true }, { pdEchu: true }, { limite: true }, { panne: true }])
+      expect(await verifier(d), JSON.stringify(d)).toBe("application : injoignable");
+  });
+
+  it("rebrancher pendant un blocage ou un abonnement échu : injoignable, aucun refus compté ; le blocage levé, rebranché", async () => {
+    const { jeton, titulaire } = await brancher();
+    const refusees = () => dans(titulaire, async (m) => m.reglage("cles_refusees_le"));
+    const avant = await refusees();
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET etat = 'a_rebrancher', connexion_c = NULL WHERE id = 'k-pipedrive'"));
+    for (const d of [{ pdBloque: true }, { pdEchu: true }]) {
+      await regler(d);
+      expect(await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE }), JSON.stringify(d)).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+      await regler({ defaut: true });
+    }
+    expect(await refusees()).toBe(avant);
+    expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
+  });
+
+  it("un éditeur qui recopie le jeton : [clé]", async () => {
+    await regler({ echo: true });
+    const r = await faire("list_stages");
+    expect(r).toEqual({ texte: "Pipedrive error 400: bad token [clé]", erreur: true });
+    expect(r.texte).not.toContain("a1b2c3d4");
+  });
+
+  it("401 pendant un appel : à rebrancher", async () => {
+    const { jeton, titulaire } = await brancher();
+    await regler({ retiree: true });
+    expect((await outil(jeton, "t_k-pipedrive__list_stages", {})).actions[0]).toMatchObject({ decision: "refuser" });
+    expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-pipedrive'")[0].connexion_c)).toBeNull();
+  });
+});
+
 describe("la clé en Basic ne revient jamais", () => {
   it("un éditeur qui recopie l'en-tête reçu dans son erreur (WooCommerce, Close) : le base64 de la clé est masqué", async () => {
     await regler({ echo: true });
@@ -2268,7 +2681,11 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     const { jeton, titulaire } = await inscrire("cle-w11-descriptions@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
     expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
-    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"]] as const) {
+    expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE_CAS.cle })).statut).toBe(201);
+    // HubSpot, dans la table depuis P1 (13.12.2026), passe par le fournisseur de connexions : ni Worker d'applications ni
+    // description à nous ; seules les trois applications à clé sont parcourues ici.
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["wordpress", "pandadoc", "pipedrive", "hubspot"]);
+    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"]] as const) {
       const offerts = (await w.outils({ application: app })).outils;
       const gardes = await outilsDe(titulaire, serveur);
       for (const outil of Object.keys(ECRITURES_CONTROLEES[app])) {

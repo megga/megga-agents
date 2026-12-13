@@ -33,7 +33,7 @@
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { applicationCle, champsExclusDe } from "./applications";
-import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, ROLE_PANDADOC, valeurFermee } from "./ecritures";
+import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
 
 export const VERSION_GESTES = 1;
@@ -1209,20 +1209,30 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     // identité, cellules) : le Worker refuse l'appel qui le porte.
     const exclus = appCle ? champsExclusDe(appCle, c.outil as string) : [];
     for (const ch of cibles) if (exclus.includes(ch.split(".")[0])) refus(`${app} : champ « ${ch} » exclu de l'offre`);
-    // Les écritures contrôlées (W11, commun/ecritures.ts) : une application de la table est fermée. Une écriture n'y appelle
-    // qu'un outil de la table, et une lecture jamais un outil de la table ni une action de sa liste sans texte : le genre
-    // « lire » de la table ne fait rien proposer. Un texte libre n'y va qu'à un texte que la table convertit, et un texte
-    // converti n'y reçoit qu'un texte libre : ni un champ tapé, ni une constante. Sous un champ converti, une valeur fermée
-    // (l'adresse et le rôle d'un destinataire) reçoit un champ tapé ou une constante à sa forme, jamais un texte libre.
+    // Les écritures contrôlées (W11, commun/ecritures.ts). Dans une application de la table, une lecture n'appelle jamais un
+    // outil de la table ni une action de sa liste sans texte : le genre « lire » de la table ne fait rien proposer. Un texte
+    // libre n'y va qu'à un texte que la table convertit, et un texte converti n'y reçoit qu'un texte libre ou une valeur lue
+    // du geste vers un champ de la liste fermée (« lus », luControlePermis : le prénom et le nom d'une personne créée, P1,
+    // décision de Julien du 13.12.2026), convertis et relus au sas
+    // comme tout texte contrôlé : ni un champ tapé, ni une constante. Sous un champ converti, une valeur fermée (l'adresse et
+    // le rôle d'un destinataire) reçoit un champ tapé ou une constante à sa forme, jamais un texte libre. Chaque application de
+    // la table est fermée pour les gestes : une écriture n'y appelle qu'un outil de la table, qu'elle déclare ou non une liste
+    // sans texte (ApplicationCle.actionsSansTexte ; le Worker, l'instance et le sas y laissent en plus passer les actions de
+    // cette liste, actionPermise). Une application ajoutée à la table n'ouvre donc aucune autre écriture à un geste.
     if (Object.hasOwn(ECRITURES_CONTROLEES, app)) {
       const outil = c.outil as string;
       const controles = champsControles(app, outil);
+      const sansTexte = applicationCle(app)?.actionsSansTexte ?? [];
       if (x.genre === "engager" && !controles) refus(`${app} : écriture hors des écritures contrôlées`);
-      if (x.genre === "lire" && (controles || (applicationCle(app)?.actionsSansTexte ?? []).includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
+      if (x.genre === "lire" && (controles || sansTexte.includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
       for (const l of libresOutil) if (cheminControle(app, outil, l)?.genre !== "texte") refus(`${app} : libre « ${l} » hors des écritures contrôlées`);
+      // Une valeur lue ne remplit qu'un champ de la liste fermée (luControlePermis : le prénom et le nom d'une personne créée).
+      const lusVers = Object.entries(vers)
+        .filter(([de, a]) => lusGeste.includes(de) && luControlePermis(app, outil, a))
+        .map(([, a]) => a);
       for (const ch of [...Object.values(vers), ...Object.keys(constantes)]) {
         const g = cheminControle(app, outil, ch);
-        if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);
+        if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch) && !lusVers.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);
       }
       // Un outil fermé (CHAMPS_FERMES) : un champ n'y est que contrôlé ou fermé, jamais au bout d'un chemin, et une constante
       // fermée a sa forme. Le sas refuserait l'appel ; la table l'est avant.

@@ -12,7 +12,8 @@
       "genre": "lire",
       "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
       "applications": {
-        "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } }
+        "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } },
+        "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } }
       }
     },
     "crm__creer_contact": {
@@ -28,7 +29,8 @@
           "outil": "HUBSPOT_CREATE_CONTACT",
           "version": "20261116_01",
           "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname" }
-        }
+        },
+        "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } }
       }
     },
     "crm__creer_tache": {
@@ -45,6 +47,11 @@
           "champs": { "sujet": "hs_task_subject", "corps": "hs_task_body", "echeance": "hs_timestamp" },
           "libres": ["hs_task_subject", "hs_task_body"],
           "constantes": { "hs_task_type": "EMAIL" }
+        },
+        "pipedrive": {
+          "outil": "create_activity",
+          "champs": { "sujet": "subject", "corps": "note", "echeance": "due_date" },
+          "libres": ["subject", "note"]
         }
       }
     },
@@ -173,7 +180,8 @@
           "version": "20261116_01",
           "champs": {},
           "constantes": { "limit": 25, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
-        }
+        },
+        "pipedrive": { "outil": "list_deals", "champs": {} }
       }
     },
     "support_client__demandes_semaine": {

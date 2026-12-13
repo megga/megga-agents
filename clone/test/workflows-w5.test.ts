@@ -8,6 +8,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { applicationCle, type ApplicationsRpc } from "../commun/applications";
 import { GESTES, gesteDe, GestesInvalides, LECTURES_DECLAREES, lectureDeclaree, lecturesDeclareesValides, lireGeste, lireGestes } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -18,6 +19,14 @@ import { couper, reponseBornee } from "../relais/src/borne";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
+/**
+ * Un geste sans version (point 8 de la note du 13.12.2026) : seulement une application à clé dont le Worker d'applications
+ * offre cet outil, l'intégration chargée ou écrite ici. Stripe est à clé, mais ses gestes passent par le fournisseur de
+ * connexions (STRIPE_…) : sans sa version, son outil ne serait pas une action du Worker, et l'essai le verrait.
+ */
+const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
+  applicationCle(application) !== undefined &&
+  (await (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI.outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
 const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
@@ -133,7 +142,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
 const entreeDe = (p: (typeof POINTS)[number]) => ({ sujet: "Le point", ...p.entree });
 
 describe("la table et les workflows de W5 : relus au chargement", () => {
-  it("les sept lectures livrées passent, chacune « lire », à sa version relevée ; seule la propriété Analytics vient de l'entrée", () => {
+  it("les sept lectures livrées passent, chacune « lire », à sa version relevée, ou sans version pour une application à clé ; seule la propriété Analytics vient de l'entrée", async () => {
     const g = lireGestes(table);
     const noms = [
       "facturation_paiement__factures_ouvertes", "comptabilite__compte_resultat", "crm__affaires", "support_client__demandes_semaine",
@@ -143,8 +152,11 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
       const x = g.get(n)!;
       expect(x, n).toBeDefined();
       expect(x.genre, n).toBe("lire");
-      for (const c of Object.values(x.applications)) {
-        expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      for (const [a, c] of Object.entries(x.applications)) {
+        // Sans version : seulement une application à clé dont le Worker des applications offre l'outil (sansVersionPermis).
+        // Stripe, à clé aussi, garde sa version : ce geste passe par le fournisseur de connexions.
+        if (c.version === undefined) expect(await sansVersionPermis(a, c.outil), `${n} ${a}`).toBe(true);
+        else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
         expect(c.identite, n).toBeUndefined();
       }
     }
@@ -152,6 +164,9 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
       expect(Object.keys(g.get(n)!.entree.properties), n).toEqual([]);
       for (const c of Object.values(g.get(n)!.applications)) expect(c.champs, n).toEqual({});
     }
+    // L'ancienne règle (« une application à clé ») laissait passer Stripe sans version ; la nouvelle, non.
+    expect(applicationCle("stripe")).toBeDefined();
+    expect(await sansVersionPermis("stripe", g.get("facturation_paiement__factures_ouvertes")!.applications.stripe.outil)).toBe(false);
     const ga = g.get("analytique__rapport_semaine")!;
     expect(ga.entree.required).toEqual(["propriete"]);
     expect(ga.applications.google_analytics.champs).toEqual({ propriete: "property" });

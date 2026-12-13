@@ -6,7 +6,7 @@
 import { contientA } from "../../passerelle/src/classes";
 import { cellulesDe, lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { coupeReponseDe } from "../../commun/coupes";
-import { cheminControle, descriptionControlee, destinatairesDe, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
+import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
@@ -343,6 +343,7 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
   // pas gardées non plus.
   const appCle = c.cle && estCle(id) ? id.slice(CLE.length) : undefined;
   const appFermee = appCle !== undefined ? applicationCle(appCle) : undefined;
+  const appTable = appCle ?? (c.composio && estComposio(id) ? id.slice(COMPOSIO.length) : undefined);
   const tries = [...lue.outils]
     .filter((o) => !(c.seulement && !c.seulement.includes(o.nom)) && !nommeFournisseur(o.nom) && !(appFermee && !actionPermise(appFermee, o.nom, o.annotations?.readOnlyHint === true)))
     .sort((a, b) => (a.nom < b.nom ? -1 : a.nom > b.nom ? 1 : 0));
@@ -362,10 +363,11 @@ export function garder(id: string, c: ServeurCatalogue, lue: { outils: OutilTier
     const schema = o.schema?.type === "object" || !o.schema?.type ? schemaPropre(o.schema) : null;
     if (!schema || JSON.stringify(schema).length > 4000) continue;
     // Un champ d'une écriture contrôlée (W11) : la description écrite par MEGGA (commun/ecritures.ts), qui dit ce que le sas
-    // acceptera, à la place de celle du serveur, coupée plus haut à 100 signes. Elle ne vient pas du serveur.
-    if (appCle !== undefined)
+    // acceptera, à la place de celle du serveur, coupée plus haut à 100 signes. Elle ne vient pas du serveur. Une application
+    // à clé ou, par le fournisseur de connexions, une application de la table (HubSpot) : le sas les convertit toutes deux.
+    if (appTable !== undefined)
       for (const [k, p] of Object.entries(schema.properties as Record<string, Record<string, unknown>>)) {
-        const d = descriptionControlee(appCle, o.nom, k);
+        const d = descriptionControlee(appTable, o.nom, k);
         if (d) p.description = d;
       }
     const genre = genreTiers(o, c);
@@ -1432,6 +1434,19 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
 }
 
 /**
+ * Une écriture de la table des écritures contrôlées (commun/ecritures.ts) faite par le fournisseur de connexions : son
+ * application et le nom de son outil (P1, décision de Julien du 13.12.2026 : HubSpot, le prénom et le nom d'un contact créé,
+ * le sujet et le corps d'une tâche). Seulement une application que la table nomme ; undefined pour tout autre outil.
+ */
+function actionComposioControlee(m: Magasin, modele: string): { application: string; action: string } | undefined {
+  if (!estTiers(modele)) return undefined;
+  const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
+  if (!estComposio(id) || !Object.hasOwn(ECRITURES_CONTROLEES, id.slice(COMPOSIO.length))) return undefined;
+  const o = gardeDe(m, modele);
+  return o ? { application: id.slice(COMPOSIO.length), action: o.nom } : undefined;
+}
+
+/**
  * Les écritures contrôlées d'une application à clé (W11, choix de Julien du 12.12.2026 : « dans le sas ») : les champs de
  * texte que la table convertit (commun/ecritures.ts) le sont ici, une seule fois, avant le filtre et toute proposition, que
  * l'appel vienne d'un agent en direct ou du pont d'un workflow (moteur.ts, executerOutil, seul appelant). La proposition
@@ -1443,20 +1458,23 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
  * (actionPermise, W11) est refusée d'abord, sans champ. Puis, pour une application qui prend un nom de modèle libre (Odoo,
  * choix de Julien du 13.12.2026), le modèle donné (modelePermis, au genre gardé) et ses champs relus (commun/odoo.ts : le
  * domaine, le tri, la méthode et ses arguments, lus ensemble), sur la règle du Worker d'applications : un refus (« valeur »), et
- * rien n'est proposé. Les valeurs d'une écriture ne se relisent qu'avec Odoo, dans le Worker. Tout autre outil : ses
- * arguments, tels quels.
+ * rien n'est proposé. Les valeurs d'une écriture ne se relisent qu'avec Odoo, dans le Worker. Un instant d'un champ d'un jour
+ * devient le jour du titulaire, dans son fuseau. Tout autre outil : ses arguments, tels quels.
  */
 export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unknown>, titulaire: readonly string[] | undefined): EcritureControlee {
-  const a = actionCle(m, modele);
+  const k = actionCle(m, modele);
+  const a = k ?? actionComposioControlee(m, modele);
   if (!a) return { args: e };
-  const app = applicationCle(a.application);
-  if (app && !actionPermise(app, a.action, a.lecture)) return { refus: "action", raison: "action hors des listes de l'application", champ: "" };
+  // Les règles d'une application à clé seulement : une application du fournisseur de connexions n'en a pas.
+  const app = k ? applicationCle(k.application) : undefined;
+  if (app && k && !actionPermise(app, k.action, k.lecture)) return { refus: "action", raison: "action hors des listes de l'application", champ: "" };
   const champModele = app?.modeles?.champ;
-  if (app && champModele !== undefined && Object.hasOwn(e, champModele) && !modelePermis(app, e[champModele], a.lecture))
+  if (app && k && champModele !== undefined && Object.hasOwn(e, champModele) && !modelePermis(app, e[champModele], k.lecture))
     return { refus: "valeur", raison: "modèle refusé", champ: champModele };
   const relu = app ? champRefuse(app, a.action, e) : undefined;
   if (relu !== undefined) return { refus: "valeur", raison: "valeur hors des règles de l'application", champ: relu };
-  const r = ecritureControlee(a.application, a.action, e, titulaire ?? []);
+  // Le fuseau du titulaire : la date d'échéance d'une tâche Pipedrive y devient son jour (commun/ecritures.ts, JOURS).
+  const r = ecritureControlee(a.application, a.action, e, titulaire ?? [], m.config().fuseau);
   if ("refus" in r) return r;
   // Une adresse e-mail n'est lue comme un lien que dans un texte : le destinataire d'un document (une forme d'adresse) est
   // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus). Le nom posé directement sous un champ
@@ -1482,7 +1500,7 @@ export function destinatairesCle(m: Magasin, modele: string, e: Record<string, u
 
 /** Une écriture contrôlée déjà convertie, lue comme un texte (commun/ecritures.ts, ecritureLue) ; undefined hors de la table. */
 export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, unknown>): Record<string, unknown> | undefined {
-  const a = actionCle(m, modele);
+  const a = actionCle(m, modele) ?? actionComposioControlee(m, modele);
   return a ? ecritureLue(a.application, a.action, e) : undefined;
 }
 
