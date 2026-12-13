@@ -198,3 +198,28 @@ export function champRefuse(a: ApplicationCle, action: string, args: Readonly<Re
   const methode = champMethode !== undefined && Object.hasOwn(args, champMethode) ? args[champMethode] : undefined;
   return relus.find(([k, regle]) => Object.hasOwn(args, k) && !reluSur(regle, args[k], methode))?.[0];
 }
+
+/** Les actions d'Odoo dont le plancher se lit dans les arguments (auPlancherOdoo). */
+const ACTIONS_AU_PLANCHER = new Set(["odoo_call_method", "odoo_create_record", "odoo_update_records"]);
+/** Les modèles au plancher, pour toute création, mise à jour ou méthode ; une entrée finie par « * » vaut un préfixe. */
+const MODELES_AU_PLANCHER = ["account.move", "account.move.*", "sale.order", "purchase.order", "stock.picking"];
+/** Les méthodes au plancher sur tout modèle ; une entrée finie par « * » vaut un préfixe. */
+const METHODES_AU_PLANCHER = ["action_post", "button_cancel", "button_draft", "action_confirm", "button_validate", "action_send*"];
+
+/** Un nom de modèle ou de méthode lu comme Odoo le lit : en minuscules, sans aucun blanc ; un autre type, rien. */
+const nomLu = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, "").toLowerCase() : "");
+/** Un nom dans une liste : exact, ou par le début pour une entrée finie par « * ». */
+const nomDans = (liste: readonly string[], n: string) => n !== "" && liste.some((r) => (r.endsWith("*") ? n.startsWith(r.slice(0, -1)) : n === r));
+
+/**
+ * Un appel d'Odoo au plancher par ses arguments (choix de Julien du 13.12.2026) : une création, une mise à jour ou une méthode
+ * sur une pièce comptable (account.move et ses modèles), une commande de vente ou d'achat, un transfert de stock ; et toute
+ * méthode qui valide, annule, remet en brouillon, confirme ou envoie (METHODES_AU_PLANCHER), quel que soit le modèle. Le
+ * même jugement pour la carte d'À valider et pour la preuve d'un « oui » (src/titulaire/tiers.ts, auPlancherModele). Une
+ * lecture n'y est jamais. `application` : l'application à clé, sans préfixe ; une autre qu'Odoo, jamais.
+ */
+export function auPlancherOdoo(application: string, action: string, args: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (application !== "odoo" || !ACTIONS_AU_PLANCHER.has(action) || !args) return false;
+  if (nomDans(MODELES_AU_PLANCHER, nomLu(args.model))) return true;
+  return action === "odoo_call_method" && nomDans(METHODES_AU_PLANCHER, nomLu(args.method));
+}
