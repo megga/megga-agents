@@ -116,7 +116,9 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     };
     const t = setInterval(() => {
       tours += 1;
-      if (ligneVue.current.cours || tours % RELECTURE_SANS_TACHE === 0) void verifier();
+      const { cours: c, arretee: a } = ligneVue.current;
+      // Une ligne « Arrêtée » ne tourne plus : relue au rythme d'une page sans tâche.
+      if ((c && c.tache !== a) || tours % RELECTURE_SANS_TACHE === 0) void verifier();
     }, RELIRE_MS);
     const auRetour = () => void verifier();
     document.addEventListener("visibilitychange", auRetour);
