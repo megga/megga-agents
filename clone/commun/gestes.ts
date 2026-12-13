@@ -34,6 +34,9 @@
 // des gestes ; ce module les rebâtit sous leur nom d'avant.
 // S2b (plan 29) : les formes des identifiants tapés aussi (« identifiants », résolues par commun/identifiants.ts). Celles d'un
 // fichier Google et d'une page Facebook, qu'aucune correspondance livrée ne nommait, en sont sorties.
+// S2c (plan 29) : les identités du compte connecté, les commentaires contrôlés et les conversions des micros aussi
+// (« identites », « commentaires_controles », « conversions_micros ») ; chacun choisit sa fonction par un nom d'une liste
+// fermée de ce module (VALEURS_IDENTITE, COMPORTEMENTS_COMMENTAIRE, COMPORTEMENTS_MICROS), qui seule reste en code.
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
@@ -237,8 +240,44 @@ export type FiltreDef = Readonly<{ application: string; outil: string; chemin: r
 export const FILTRES_REPONSE: Readonly<Record<string, FiltreDef>> = parCle(APPLICATIONS, "filtres", (d, application) => ({ application, ...d }));
 export type FiltreReponse = string;
 
+/** Les sections des fichiers qui choisissent une fonction du code par son nom (S2c). */
+type SectionComportement = "identites" | "conversions_micros" | "commentaires_controles";
 /**
- * Les montants en micros d'une réponse lue (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : pour une
+ * Une table de comportements, depuis les fichiers (S2c) : chaque définition de la section de chaque fichier, dans l'ordre des
+ * fichiers puis de leurs clés, avec son application. Le nom qu'elle choisit (`cle`) est de la liste fermée `noms`, sinon refusé
+ * à son lieu ; une définition déjà lue dans un autre fichier est refusée ; un nom de la liste qu'aucune ne choisit aussi.
+ * Aucun repli. Chaque définition est gelée si `geler`, la table toujours.
+ */
+function parComportement<S extends SectionComportement, T>(
+  applications: readonly FichierApplication[],
+  section: S,
+  cle: "valeur" | "comportement",
+  noms: readonly string[],
+  lire: (d: NonNullable<FichierApplication[S]>[string], application: string, nom: string) => T,
+  geler = true,
+): Readonly<Record<string, T>> {
+  const quoi = (n: string) => (cle === "valeur" ? `valeur « ${n} »` : `comportement « ${n} »`);
+  const o: Record<string, T> = {};
+  const ou = new Map<string, string>();
+  const choisis = new Set<string>();
+  for (const f of applications)
+    for (const [nom, d] of Object.entries((f[section] ?? {}) as Readonly<Record<string, NonNullable<FichierApplication[S]>[string]>>)) {
+      const deja = ou.get(nom);
+      if (deja !== undefined) throw new ApplicationsInvalides(`${lieu(f.application, section, nom)} : déjà dans ${deja}.json`);
+      ou.set(nom, f.application);
+      const choisi = (d as Readonly<Record<string, string>>)[cle];
+      if (!noms.includes(choisi)) throw new ApplicationsInvalides(`${lieu(f.application, section, nom, cle)} : ${quoi(choisi)} ${cle === "valeur" ? "inconnue" : "inconnu"}`);
+      choisis.add(choisi);
+      const v = lire(d, f.application, nom);
+      o[nom] = geler ? Object.freeze(v) : v;
+    }
+  for (const n of noms) if (!choisis.has(n)) throw new ApplicationsInvalides(`${section} : ${quoi(n)} choisi${cle === "valeur" ? "e" : ""} par aucun fichier`);
+  return Object.freeze(o);
+}
+
+/**
+ * Les montants en micros d'une réponse lue (W9, choix de Julien du 11.12.2026), écrits dans le fichier de leur application
+ * (atelier/gabarits/catalogue/_applications/<application>.json, « conversions_micros », S2c), jamais dans la table : pour une
  * seule lecture (son application et son outil), la liste des lignes de sa réponse (`lignes`, une clé de l'objet rendu) et,
  * dans chaque ligne, les chemins d'un montant en millionièmes de la devise du compte. La passerelle masque toute suite de sept
  * chiffres (passerelle/src/pseudonymes.ts) : écrit en micros, un franc en a déjà sept, et la rédaction ne verrait aucun
@@ -253,21 +292,33 @@ export type FiltreReponse = string;
  * vrais montants, avant tout masquage.
  */
 export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[]; vide: readonly string[]; videAvec: string }>;
-export const CONVERSIONS_MICROS = Object.freeze({
-  /**
-   * Les résultats d'une requête GAQL : la dépense, le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
-   * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue) ;
-   * le masque des champs, toujours (`videAvec`, relecture du 11.12.2026).
-   */
-  googleads_gaql: Object.freeze({
-    application: "googleads",
-    outil: "GOOGLEADS_SEARCH_GAQL",
-    lignes: "results",
-    chemins: Object.freeze([Object.freeze(["metrics", "costMicros"]), Object.freeze(["campaignBudget", "amountMicros"])]),
-    vide: Object.freeze(["fieldMask", "requestId"]),
-    videAvec: "fieldMask",
-  }),
-}) satisfies Readonly<Record<string, MicrosDef>>;
+/**
+ * Les conversions que le code sait faire, chacune par son nom (S2c) : « micros_en_unites », chaque montant en micros d'une
+ * ligne écrit en unités à deux décimales, et toute autre clé en « micros » refusée (convertirMicros).
+ */
+export const COMPORTEMENTS_MICROS: readonly string[] = Object.freeze(["micros_en_unites"]);
+/**
+ * Un seul nom par liste tant que le code n'aiguille pas sur le nom choisi (relecture de S2c) : convertirMicros et
+ * commentaireRefuse font un seul comportement. Un second nom demande d'abord son aiguillage, sinon le premier s'appliquerait
+ * en silence ; le clone ne démarre pas.
+ */
+function unSeulComportement(liste: string, noms: readonly string[]): void {
+  if (noms.length !== 1) throw new ApplicationsInvalides(`${liste} : ${noms.length} comportements, sans aiguillage sur le nom choisi`);
+}
+unSeulComportement("COMPORTEMENTS_MICROS", COMPORTEMENTS_MICROS);
+/**
+ * Les conversions des micros, depuis les fichiers (« conversions_micros », S2c) : par nom, l'application du fichier et sa
+ * lecture, gelées jusqu'au bout ; le comportement choisi est vérifié, jamais gardé. Celle de la régie (« googleads_gaql ») :
+ * les résultats d'une requête GAQL, la dépense et le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
+ * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue) ; le
+ * masque des champs, toujours (`videAvec`, relecture du 11.12.2026).
+ */
+export function tableConversionsMicros(applications: readonly FichierApplication[]): Readonly<Record<string, MicrosDef>> {
+  return parComportement(applications, "conversions_micros", "comportement", COMPORTEMENTS_MICROS, (d, application) => ({
+    application, outil: d.outil, lignes: d.lignes, chemins: d.chemins, vide: d.vide, videAvec: d.vide_avec,
+  }));
+}
+export const CONVERSIONS_MICROS: Readonly<Record<string, MicrosDef>> = tableConversionsMicros(APPLICATIONS);
 /** La conversion des micros d'une lecture, s'il y en a une pour cette application et cet outil. */
 export const conversionMicros = (application: string, outil: string): MicrosDef | undefined =>
   Object.values(CONVERSIONS_MICROS).find((d) => d.application === application && d.outil === outil);
@@ -392,7 +443,7 @@ export type DepassementDef = Readonly<{
 /** La conversion des micros nommée par un fichier d'application, ou le refus à son lieu. */
 const conversionNommee = (nom: string, ...ou: Parameters<typeof lieu>): MicrosDef => {
   if (!Object.hasOwn(CONVERSIONS_MICROS, nom)) throw new ApplicationsInvalides(`${lieu(...ou)} : conversion « ${nom} » inconnue`);
-  return (CONVERSIONS_MICROS as Readonly<Record<string, MicrosDef>>)[nom];
+  return CONVERSIONS_MICROS[nom];
 };
 /** Les dépassements, depuis les fichiers : la conversion par son nom (CONVERSIONS_MICROS). */
 export function tableDepassements(applications: readonly FichierApplication[]): Readonly<Record<string, DepassementDef>> {
@@ -559,8 +610,8 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
 }
 
 /**
- * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
- * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
+ * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit dans le fichier de son application
+ * (« commentaires_controles », S2c), jamais dans la table : pour un seul geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
  * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de trois façons (lecturesControle) et refusé,
  * l'étape en échec sans rien proposer, dès qu'une des trois lectures l'est (commentaireRefuse). Un contrôle fermé, par une
  * liste de signes permis (SIGNES_PERMIS, choix de Julien du 11.12.2026) : le commentaire est du texte simple, sans Markdown ni
@@ -570,14 +621,25 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
  * désignent). Un refus à tort vaut mieux qu'un contournement.
  */
 export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string; numero: string; compte: string; depot: string }>;
-export const COMMENTAIRES_CONTROLES = Object.freeze({
-  developpement__commenter_ticket: Object.freeze({
-    application: "github", outil: "GITHUB_CREATE_AN_ISSUE_COMMENT", champ: "corps", mentions: "message", numero: "issue_number", compte: "owner", depot: "repo",
-  }),
-}) satisfies Readonly<Record<string, CommentaireDef>>;
+/**
+ * Les contrôles de commentaire que le code sait faire, chacun par son nom (S2c) : « texte_simple », le contrôle fermé de
+ * commentaireRefuse.
+ */
+export const COMPORTEMENTS_COMMENTAIRE: readonly string[] = Object.freeze(["texte_simple"]);
+unSeulComportement("COMPORTEMENTS_COMMENTAIRE", COMPORTEMENTS_COMMENTAIRE);
+/**
+ * Les commentaires contrôlés, depuis les fichiers (« commentaires_controles », S2c) : par geste, l'application du fichier et
+ * le reste de sa définition, gelés ; le comportement choisi est vérifié, jamais gardé.
+ */
+export function tableCommentaires(applications: readonly FichierApplication[]): Readonly<Record<string, CommentaireDef>> {
+  return parComportement(applications, "commentaires_controles", "comportement", COMPORTEMENTS_COMMENTAIRE, (d, application) => ({
+    application, outil: d.outil, champ: d.champ, mentions: d.mentions, numero: d.numero, compte: d.compte, depot: d.depot,
+  }));
+}
+export const COMMENTAIRES_CONTROLES: Readonly<Record<string, CommentaireDef>> = tableCommentaires(APPLICATIONS);
 /** Le contrôle du commentaire d'un geste, pour son application et son outil seulement. */
 export const commentaireDe = (geste: string, application: string, outil: string): CommentaireDef | undefined => {
-  const d = Object.hasOwn(COMMENTAIRES_CONTROLES, geste) ? (COMMENTAIRES_CONTROLES as Readonly<Record<string, CommentaireDef>>)[geste] : undefined;
+  const d = Object.hasOwn(COMMENTAIRES_CONTROLES, geste) ? COMMENTAIRES_CONTROLES[geste] : undefined;
   return d && d.application === application && d.outil === outil ? d : undefined;
 };
 /**
@@ -806,25 +868,42 @@ export interface Geste {
 
 /**
  * Les identités du compte connecté qu'une correspondance peut poser (W3) : lues par l'interprète au moment de l'appel, par la
- * lecture nommée ici (dans le sas, comme toute lecture tierce), jamais fournies par un modèle ni par un contenu lu. `valeur`
- * rend la valeur à poser depuis la réponse de la lecture, ou null : l'étape échoue.
+ * lecture nommée dans le fichier de son application (« identites », S2c ; dans le sas, comme toute lecture tierce), jamais
+ * fournies par un modèle ni par un contenu lu. `valeur` rend la valeur à poser depuis la réponse de la lecture, ou null :
+ * l'étape échoue.
  */
 export interface Identite {
   application: string;
   outil: string;
   valeur: (reponse: unknown) => string | null;
 }
-export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
-  // L'auteur d'une publication : la personne du compte connecté, « urn:li:person:<id> ».
-  linkedin_personne: {
-    application: "linkedin",
-    outil: "LINKEDIN_GET_MY_INFO",
-    valeur: (r: unknown) => {
-      const id = r && typeof r === "object" && !Array.isArray(r) && Object.hasOwn(r, "id") ? (r as { id: unknown }).id : undefined;
-      return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `urn:li:person:${id}` : null;
-    },
+/**
+ * Les fonctions qui tirent une identité de la réponse de sa lecture, chacune par son nom (S2c) : « personne_linkedin »,
+ * l'auteur d'une publication, la personne du compte connecté, « urn:li:person:<id> ».
+ */
+export const VALEURS_IDENTITE: Readonly<Record<string, Identite["valeur"]>> = Object.freeze({
+  personne_linkedin: (r: unknown) => {
+    const id = r && typeof r === "object" && !Array.isArray(r) && Object.hasOwn(r, "id") ? (r as { id: unknown }).id : undefined;
+    return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `urn:li:person:${id}` : null;
   },
 });
+/**
+ * L'application dont chaque fonction lit la réponse (relecture de S2c) : une fonction n'est choisie que par le fichier de son
+ * application, jamais par un autre, qui poserait la valeur d'un compte chez un autre serveur.
+ */
+export const APPLICATION_DE_VALEUR: Readonly<Record<string, string>> = Object.freeze({ personne_linkedin: "linkedin" });
+/**
+ * Les identités, depuis les fichiers (« identites », S2c) : par nom, l'application du fichier, sa lecture et sa fonction
+ * (VALEURS_IDENTITE). La table est gelée, chaque identité non, comme avant S2c (test/comportements-s2c.test.ts le fige).
+ */
+export function tableIdentites(applications: readonly FichierApplication[]): Readonly<Record<string, Identite>> {
+  return parComportement(applications, "identites", "valeur", Object.keys(VALEURS_IDENTITE), (d, application, nom): Identite => {
+    if (APPLICATION_DE_VALEUR[d.valeur] !== application)
+      throw new ApplicationsInvalides(`${lieu(application, "identites", nom, "valeur")} : valeur « ${d.valeur} » d'une autre application`);
+    return { application, outil: d.outil, valeur: VALEURS_IDENTITE[d.valeur] };
+  }, false);
+}
+export const IDENTITES: Readonly<Record<string, Identite>> = tableIdentites(APPLICATIONS);
 
 /**
  * Les lectures déclarées par MEGGA (W5, choix de Julien du 08.12.2026) : un outil du fournisseur de connexions que le sas
@@ -1297,6 +1376,13 @@ export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversio
       [d.lignes, ...d.chemins.flat(), ...d.vide].every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && d.chemins.length > 0 && d.chemins.every((c) => c.length > 0 && CLE_MICROS.test(c[c.length - 1])) &&
       !d.vide.includes(d.lignes) && !d.vide.some((k) => CLE_MICROS.test(k)) && d.vide.includes(d.videAvec);
     if (!lue || !noms) throw new GestesInvalides(`conversion des micros « ${n} » : invalide`);
+  }
+  // Une seule conversion par lecture (relecture de S2c) : conversionMicros prend la première, une seconde serait masquée.
+  const vues = new Set<string>();
+  for (const [n, d] of Object.entries(conversions)) {
+    const k = `${d.application}\u0000${d.outil}`;
+    if (vues.has(k)) throw new GestesInvalides(`conversion des micros « ${n} » : une autre vise déjà ${d.application} : ${d.outil}`);
+    vues.add(k);
   }
 }
 conversionsValides(GESTES, CONVERSIONS_MICROS);
