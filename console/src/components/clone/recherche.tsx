@@ -3,17 +3,21 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { viser } from "@/lib/clone-cible";
+import { eclater, viser } from "@/lib/clone-cible";
 import { dateDe } from "@/lib/clone-fil";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { couleurDomaine, domaineDe, FICHES, nomDomaine } from "@/lib/clone-marketplace";
+import { type Paiement, sansForfait } from "@/lib/clone-paiement";
 import {
+  cheminReglages,
   cleRecentes,
   garderRecente,
+  lignesReglages,
   lireRecentes,
   morceaux,
   motsDe,
   noter,
+  plat,
   ranger,
   retirerRecente,
   vueSection,
@@ -26,6 +30,7 @@ import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
 import { enteteCompte } from "./compte-onglet";
 import { IconeClone } from "./icones";
+import { SECTIONS } from "./sections-reglages";
 import { ICONES_SPECIALISTES } from "./icones-specialistes";
 import { useProfilClone, VisageClone } from "./mascotte";
 
@@ -36,9 +41,11 @@ import { useProfilClone, VisageClone } from "./mascotte";
 //
 // Les sortes portées : les conversations (le clone et ses agents ; un agent ouvre sa fiche, faute de conversation par agent),
 // À valider (la carte choisie s'ouvre et ressort), le Journal (une ligne de « Fait » ou une routine de « Prévu » s'ouvre et
-// ressort) et la Marketplace (la fiche du spécialiste). À valider, « Fait » et « Prévu » sont lus à la première recherche de
-// chaque ouverture ; une panne tait leur section, les autres restent. Les messages et les documents (une route du clone à
-// écrire), les Réglages et les Applications viendront chacun avec sa pièce. La tâche en cours, que la planche met en tête de
+// ressort), les Réglages (la section, et la ligne cherchée qui ressort une fois posée) et la Marketplace (la fiche du
+// spécialiste). À valider, « Fait », « Prévu » et l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des
+// Réglages) sont lus à la première recherche de chaque ouverture ; une panne tait leur section, les autres restent. Les messages
+// et les documents (une route du clone à écrire), ce que le clone sait du titulaire (son portrait, dans les Réglages de la
+// planche) et les Applications viendront chacun avec sa pièce. La tâche en cours, que la planche met en tête de
 // « Fait », n'y est pas : elle se lit à part et change à chaque instant.
 
 const T = TC.recherche;
@@ -59,10 +66,11 @@ type Aller =
   | { vers: "agent"; id: number }
   | { vers: "marche"; id: string }
   | { vers: "ecran"; ecran: "a-valider" | "journal"; id: string; chemin: string }
+  | { vers: "reglages"; chemin: string; ligne: string; repli: string }
   | { vers: "recente"; r: string };
 type Service = { nom: string; logo: string | null } | null;
 /** Ce que la recherche lit chez le clone à sa première recherche ; null : une panne, la section se tait. */
-type Donnees = { valider: Carte[] | null; journal: LigneJournal[] | null; routines: Routine[] | null; comptes: string[]; fuseau: string; le: number };
+type Donnees = { valider: Carte[] | null; journal: LigneJournal[] | null; routines: Routine[] | null; comptes: string[]; forfait: boolean; fuseau: string; le: number };
 
 async function lireDonnees(): Promise<Donnees> {
   const lire = async (u: string): Promise<unknown> => {
@@ -70,7 +78,15 @@ async function lireDonnees(): Promise<Donnees> {
     return r?.ok ? r.json().catch(() => null) : null;
   };
   // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
-  const [v, j, r, e] = await Promise.all([lire("/api/clone/a-valider"), lire("/api/clone/journal"), lire("/api/clone/routines"), lire("/api/clone/accueil")]);
+  // L'abonnement dit si Forfait et crédits est au menu des Réglages ; sans réponse, il n'y est pas (reglages/contenu.tsx).
+  const [v, j, r, e, p] = await Promise.all([
+    lire("/api/clone/a-valider"),
+    lire("/api/clone/journal"),
+    lire("/api/clone/routines"),
+    lire("/api/clone/accueil"),
+    // Borné comme dans les Réglages (une seconde et demie) : une porte lente sur l'abonnement ne retient pas le reste.
+    Promise.race([lire("/api/clone/paiement"), new Promise<null>((f) => setTimeout(() => f(null), 1_500))]),
+  ]);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
   let fuseau = "UTC";
@@ -84,6 +100,7 @@ async function lireDonnees(): Promise<Donnees> {
     journal: Array.isArray(j) ? (j as LigneJournal[]) : null,
     routines: Array.isArray(r) ? routinesVues(r) : null,
     comptes,
+    forfait: !!p && typeof p === "object" && !sansForfait(p as Paiement),
     fuseau,
     le: Date.now(),
   };
@@ -120,6 +137,37 @@ function resteCarte(c: Carte, service: Service): string {
 type Section = { cle: string; titre: string; lignes: Ligne[]; max: number; plafond: number };
 
 const brut = (t: string): Morceau[] => [{ t, m: false }];
+
+/** L'icône d'une section des Réglages, celle de leur menu. */
+const iconeSection = (id: string) => SECTIONS.find((s) => s.id === id)?.icone ?? "reglages";
+
+/**
+ * La ligne des Réglages qui ressort (la planche, `versReglages`) : dans la fenêtre des Réglages montrée (Next peut en garder une
+ * cachée), la ligne du compte de Général, sinon la première ligne dont le texte commence par celui cherché, sinon la carte du
+ * groupe dont le titre le fait (« Abonnement »), sinon la carte titrée ainsi (Compte et sécurité : « Mot de passe »).
+ */
+function ligneReglages(ligne: string): HTMLElement | null {
+  const zone = [...document.querySelectorAll<HTMLElement>("[data-reglages]")].find((z) => z.getClientRects().length > 0);
+  if (!zone) return null;
+  if (ligne === "@compte") return zone.querySelector<HTMLElement>('[aria-labelledby="g-compte"] .r-ligne');
+  const cible = plat(ligne);
+  const commence = (el: Element) => plat(el.textContent ?? "").trim().startsWith(cible);
+  for (const el of zone.querySelectorAll<HTMLElement>(".r-ligne")) if (commence(el.querySelector(".r-txt") ?? el)) return el;
+  for (const h of zone.querySelectorAll<HTMLElement>("h3")) if (commence(h)) return (h.nextElementSibling as HTMLElement | null) ?? h.parentElement;
+  for (const h of zone.querySelectorAll<HTMLElement>("h2")) if (commence(h)) return h.parentElement;
+  return null;
+}
+
+/**
+ * Le focus sur le réglage de la ligne qui ressort, comme les autres écrans le posent sur ce que la recherche vise : une ligne
+ * seulement (une carte de repli ressort sans focus, son premier bouton serait un geste qu'on n'a pas cherché), et pas un
+ * contrôle du texte de la ligne (« Copier l'adresse » devant « Se déconnecter »).
+ */
+function focusLigne(el: HTMLElement) {
+  if (!el.classList.contains("r-ligne")) return;
+  const c = [...el.querySelectorAll<HTMLElement>("button:not([tabindex='-1']), a, input, [role=switch]")].find((x) => !x.closest(".r-txt"));
+  c?.focus({ preventScroll: true });
+}
 
 /** L'icône 3D d'un spécialiste, par son identifiant de catalogue. */
 const icone = (id: string) => {
@@ -187,6 +235,9 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   // se fermant, le champ ayant disparu.
   const avant = useRef<HTMLElement | null>(null);
   const defiler = useRef(false);
+  // La ligne des Réglages en train de ressortir : arrêtée par un autre choix, ou quand la recherche disparaît.
+  const arreter = useRef<(() => void) | null>(null);
+  useEffect(() => () => arreter.current?.(), []);
 
   // Chaque ouverture repart d'un champ vide, avec les recherches récentes de l'appareil ; la liste des agents est relue si elle
   // manque encore.
@@ -343,6 +394,27 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
           3,
         );
       }
+      // Réglages : les sections et les lignes qu'on cherche le plus ; Forfait et crédits une fois l'abonnement lu.
+      ajouter(
+        "reglages",
+        TC.reglages,
+        lignesReglages(!!donnees?.forfait).map((l) => {
+          const section = TC.sectionsReglages[l.section] ?? "";
+          return {
+            cle: `reglages-${l.cle}`,
+            note: noter(mots, l.titre, `${l.mots} ${section}`),
+            titre: morceaux(mots, l.titre),
+            sous: brut(section),
+            vis: (
+              <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
+                <IconeClone nom={iconeSection(l.section)} className="size-[22px]" />
+              </span>
+            ),
+            aller: { vers: "reglages" as const, chemin: cheminReglages(l), ligne: l.ligne, repli: l.repli },
+          };
+        }),
+        3,
+      );
       // Marketplace : les spécialistes qu'on peut ajouter ; « Voir plus » s'arrête à 60.
       ajouter(
         "marche",
@@ -434,6 +506,16 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
     else if (x.vers === "ecran") {
       viser({ ecran: x.ecran, id: x.id });
       router.push(x.chemin);
+    } else if (x.vers === "reglages") {
+      // Les Réglages passent devant l'écran (route interceptée) ; la ligne cherchée ressort une fois posés (la planche, 680 ms),
+      // le temps que le serveur rende la section.
+      arreter.current?.();
+      arreter.current = null;
+      router.push(x.chemin);
+      if (x.ligne) {
+        const { ligne, repli } = x;
+        arreter.current = eclater(() => ligneReglages(ligne) ?? (repli ? ligneReglages(repli) : null), 680, focusLigne, 100);
+      }
     } else {
       viser({ ecran: "marketplace", id: x.id });
       router.push("/clone/marketplace");

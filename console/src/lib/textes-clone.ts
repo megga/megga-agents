@@ -425,6 +425,32 @@ export const TC = {
     // Une routine trouvée (la planche Recherche) : « Prévu », puis quand. La planche les sépare par un point médian, que la
     // console n'écrit pas : une virgule, comme pour Utilisation.
     prevu: (quand: string) => `Prévu, ${quand.charAt(0).toLowerCase()}${quand.slice(1)}`,
+    // Les lignes des Réglages qu'on cherche (la planche Recherche, `IX.reglages`), au signe près, seulement celles qui ont une
+    // place dans les Réglages de la console : [titre, mots qui la trouvent aussi].
+    reglages: {
+      theme: ["Thème", "clair sombre mode apparence couleurs"],
+      bulles: ["Vos bulles", "couleur messages apparence"],
+      orthographe: ["Vérifier l’orthographe pendant la saisie", "correcteur fautes"],
+      deconnexion: ["Se déconnecter", "déconnexion quitter sortir"],
+      portrait: ["Portrait", "ce qu’il sait souvenirs mémoire"],
+      autonomie: ["Autonomie", "accord seul demander permission"],
+      applications: ["Applications", "connecter intégrations outils comptes"],
+      donnees: ["Toutes vos données", "exporter télécharger copie"],
+      supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
+      coordonnees: ["Nom et coordonnées", "nom e-mail mail téléphone"],
+      cles: ["Clés d’accès", "passkey empreinte face id"],
+      motDePasse: ["Mot de passe", "changer mot de passe"],
+      doubleAuthentification: ["Double authentification", "deux facteurs application d’authentification code"],
+      appareils: ["Appareils connectés", "ordinateur téléphone session"],
+      activite: ["Activité récente", "connexions alerte sécurité"],
+      utilisation: ["Utilisation", "consommation crédits jours agents applications"],
+      forfait: ["Forfait et crédits", "offre abonnement prix crédits"],
+      abonnement: ["Abonnement", "carte paiement essai résilier stripe"],
+      factures: ["Factures", "reçus paiements carte"],
+      acheter: ["Acheter des crédits", "crédits épuisés recharge achat"],
+      usage: ["Continuer à l’usage", "crédits épuisés dépassement"],
+      plafond: ["Plafond du mois", "limite dépenses"],
+    } satisfies Record<string, readonly [string, string]>,
   },
   // La toile, À valider : le titre de l'écran vide, sans point.
   rienAValider: "Rien à valider",
