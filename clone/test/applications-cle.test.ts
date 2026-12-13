@@ -1519,17 +1519,53 @@ describe("Pipedrive (P1)", () => {
     expect((await versPipedrive()).map((x) => x.methode)).toEqual(["GET"]);
   });
 
-  it("create_activity : la date seule, le type task", async () => {
-    expect((await faire("create_activity", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: "2026-12-20T09:00:00+01:00" })).erreur).toBe(false);
-    const recus = (await versPipedrive()).map((x) => [`${x.methode} ${x.chemin}`, JSON.parse(x.corps)]);
-    expect(recus).toEqual([["POST /api/v2/activities", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: "2026-12-20", type: "task" }]]);
-    expect(JSON.stringify(recus)).not.toContain("due_time");
-    // Une date qui n'en est pas une : une erreur, rien ne part.
+  it("create_activity : la date seule, le type task ; une date nue ou un instant ISO complet, rien d'autre", async () => {
+    // Un instant complet : le jour qu'il écrit, dans son propre décalage (le sas l'a déjà ramené au jour du titulaire).
+    for (const [due_date, jour] of [
+      ["2026-12-20T09:00:00+01:00", "2026-12-20"],
+      ["2026-12-20", "2026-12-20"],
+      ["2026-12-20T23:30:00-05:00", "2026-12-20"],
+      ["2026-12-20T09:00Z", "2026-12-20"],
+      ["2026-12-20T09:00:00.250+11:00", "2026-12-20"],
+    ]) {
+      await viderJournal();
+      expect((await faire("create_activity", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date })).erreur, due_date).toBe(false);
+      const recus = (await versPipedrive()).map((x) => [`${x.methode} ${x.chemin}`, JSON.parse(x.corps)]);
+      expect(recus, due_date).toEqual([["POST /api/v2/activities", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: jour, type: "task" }]]);
+      expect(JSON.stringify(recus)).not.toContain("due_time");
+    }
+    // Une date qui n'en est pas une, ou un instant incomplet ou impossible : une erreur, rien ne part.
     await viderJournal();
-    for (const due_date of ["demain", "20.12.2026", "2026-13-01", "2026-02-30", ""]) {
-      expect(await faire("create_activity", { subject: "Rappeler Ada", due_date }), due_date).toEqual({ texte: "due_date must be YYYY-MM-DD", erreur: true });
+    for (const due_date of ["demain", "20.12.2026", "2026-13-01", "2026-02-30", "", "2026-12-20xyz", "2026-12-20T09:00", "2026-12-20T09:00:00", "2026-12-20T25:00:00Z", "2026-12-20T09:60:00Z", "2026-02-30T09:00:00Z", "2026-12-20T09:00:00+1:00", "2026-12-20T09:00:00+24:00", " 2026-12-20"]) {
+      const r = await faire("create_activity", { subject: "Rappeler Ada", due_date });
+      expect(r.erreur, due_date).toBe(true);
+      expect(r.texte, due_date).toMatch(/due_date/);
     }
     expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("create_activity : le sujet et la note passent par le contrôle des textes (W11), au sas puis au Worker", async () => {
+    const { jeton } = await brancher();
+    const refus = { decision: "refuser", raison: "écriture refusée" };
+    // Au sas, avant toute proposition : une balise dans la note, une balise en entités, une balise dans le sujet. Le sujet
+    // sur deux lignes est refusé au Worker plus bas.
+    for (const [nom, args] of [
+      ["balise", { subject: "Rappeler Ada", note: "<img src=x onerror=alert(1)>", due_date: "2026-12-20" }],
+      ["entités", { subject: "Rappeler Ada", note: "&lt;script&gt;alert(1)&lt;/script&gt;", due_date: "2026-12-20" }],
+      ["sujet", { subject: "<b>Rappeler</b> Ada", due_date: "2026-12-20" }],
+    ] as const)
+      expect((await outil(jeton, "t_k-pipedrive__create_activity", args)).actions[0], nom).toMatchObject(refus);
+    // Un texte simple : proposé.
+    expect((await outil(jeton, "t_k-pipedrive__create_activity", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: "2026-12-20" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await versPipedrive()).toEqual([]);
+    // Au Worker, le second contrôle : rien ne part.
+    expect(await faire("create_activity", { subject: "Rappeler Ada", note: "<b>gras</b>", due_date: "2026-12-20" })).toEqual({ texte: "champ note : texte refusé", erreur: true });
+    expect(await faire("create_activity", { subject: "Rappeler\nAda", due_date: "2026-12-20" })).toEqual({ texte: "champ subject : texte refusé", erreur: true });
+    expect(await versPipedrive()).toEqual([]);
+    // Leurs descriptions sont celles du contrôle, au Worker comme dans la liste gardée par l'instance.
+    const schema = (await worker().outils({ application: "pipedrive" })).outils.find((o) => o.nom === "create_activity")!.schema as Json;
+    for (const champ of ["subject", "note"]) expect(schema.properties[champ].description, champ).toBe(descriptionControlee("pipedrive", "create_activity", champ));
+    expect(schema.properties.note.description).toContain("no HTML tag");
   });
 
   it("429 : ne pas réessayer dans la même tâche, la clé gardée", async () => {
@@ -1856,7 +1892,9 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     const { jeton, titulaire } = await inscrire("cle-w11-descriptions@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
     expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
-    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"]] as const) {
+    expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: LOT.find((x) => x.id === "pipedrive")!.cle })).statut).toBe(201);
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["wordpress", "pandadoc", "pipedrive"]);
+    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"]] as const) {
       const offerts = (await w.outils({ application: app })).outils;
       const gardes = await outilsDe(titulaire, serveur);
       for (const outil of Object.keys(ECRITURES_CONTROLEES[app])) {

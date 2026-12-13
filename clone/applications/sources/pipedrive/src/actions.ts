@@ -2,6 +2,7 @@
 // moteur lit (applications/src/moteur.ts, Integration). Aucune suppression, aucune fusion, aucun appel libre. Chaque
 // lecture rend une liste fermée de champs : jamais les champs personnalisés du compte (des clés de 40 caractères).
 
+import { jourEcrit } from "../../../../commun/ecritures";
 import { donnees, pipedrive } from "./client";
 
 type Contexte = { auth: { secret_text: string }; propsValue: Record<string, unknown> };
@@ -34,13 +35,6 @@ async function etapes(jeton: string): Promise<Objet[]> {
 
 const AFFAIRE = ["id", "title", "value", "currency", "stage_id", "stage", "pipeline_id", "expected_close_date", "update_time"] as const;
 const PERSONNE = ["id", "name", "first_name", "last_name", "emails", "phones", "org_id", "update_time"] as const;
-/** Une date seule : AAAA-MM-JJ, et un jour qui existe. */
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-function dateVraie(d: string): boolean {
-  if (!DATE.test(d)) return false;
-  const t = new Date(`${d}T00:00:00Z`);
-  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
-}
 
 /** Les personnes de Pipedrive qui ont exactement cette adresse : la recherche exacte, sur le seul champ de l'adresse. */
 async function parAdresse(jeton: string, email: string, limite: number): Promise<unknown[]> {
@@ -114,9 +108,10 @@ export const actions = [
       due_date: { type: "SHORT_TEXT", displayName: "Due date", description: "Due date, YYYY-MM-DD", required: true },
     },
     async (jeton, p) => {
-      // La date seule : les dix premiers signes. Aucune heure ne part.
-      const due_date = texte(p.due_date).slice(0, 10);
-      if (!dateVraie(due_date)) throw new Error("due_date must be YYYY-MM-DD");
+      // La date seule, aucune heure ne part : une date nue, ou le jour qu'écrit un instant ISO complet (le sas l'a déjà
+      // ramené au jour du titulaire). Rien d'autre, pas même une date suivie d'autres signes.
+      const due_date = jourEcrit(p.due_date);
+      if (due_date === undefined) throw new Error("due_date must be YYYY-MM-DD");
       const subject = texte(p.subject);
       if (!subject) throw new Error("subject is required");
       const note = texte(p.note);

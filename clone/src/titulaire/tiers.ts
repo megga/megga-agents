@@ -1439,14 +1439,16 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
  * liens permis ; absent, aucun lien ne passe. Une fois convertie, chaque texte contrôlé est relu tel qu'on le lit
  * (ecritureLue) par le lecteur des bornes, qui voit aussi un domaine sans protocole (« exemple.ch/signer », « evil.com ») et
  * une adresse e-mail : un lien ou une adresse que le titulaire n'a pas écrits tels quels font refuser (« lien »). Une action d'une application fermée hors de ses listes
- * (actionPermise, W11) est refusée d'abord, sans champ. Tout autre outil : ses arguments, tels quels.
+ * (actionPermise, W11) est refusée d'abord, sans champ. Un instant d'un champ d'un jour devient le jour du titulaire, dans
+ * son fuseau. Tout autre outil : ses arguments, tels quels.
  */
 export function ecritureDuSas(m: Magasin, modele: string, e: Record<string, unknown>, titulaire: readonly string[] | undefined): EcritureControlee {
   const a = actionCle(m, modele);
   if (!a) return { args: e };
   const app = applicationCle(a.application);
   if (app && !actionPermise(app, a.action, a.lecture)) return { refus: "action", raison: "action hors des listes de l'application", champ: "" };
-  const r = ecritureControlee(a.application, a.action, e, titulaire ?? []);
+  // Le fuseau du titulaire : la date d'échéance d'une tâche Pipedrive y devient son jour (commun/ecritures.ts, JOURS).
+  const r = ecritureControlee(a.application, a.action, e, titulaire ?? [], m.config().fuseau);
   if ("refus" in r) return r;
   // Une adresse e-mail n'est lue comme un lien que dans un texte : le destinataire d'un document (une forme d'adresse) est
   // lu à part, avec les adresses connues et nommées (moteur.ts, destinatairesInconnus). Le nom posé directement sous un champ

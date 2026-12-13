@@ -6,6 +6,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import type { ApplicationsRpc } from "../commun/applications";
+import { lireConfig } from "../commun/config";
 import { lireGestes } from "../commun/gestes";
 import { PARTAGES, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -62,6 +63,27 @@ async function titulaireAvec(courriel: string, { pipedrive = true, slugs = [] as
   for (const s of slugs) await brancher(t.jeton, s);
   await viderJournaux();
   return t;
+}
+/** Le titulaire passe dans un autre fuseau. */
+const fuseau = (titulaire: string, f: string) =>
+  dans(titulaire, async (m) => {
+    const vrai = m as unknown as VraiMagasin;
+    vrai.poserConfig(lireConfig({ ...vrai.config(), fuseau: f }));
+  });
+/** Le jour qu'il sera dans ce fuseau dans sept jours, comme le calcul « jour » de relancer-prospect (aujourd'hui, plus 7). */
+function dansSeptJours(f: string): string {
+  const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: f, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return new Date(Date.parse(`${aujourdhui}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+}
+/** relancer-prospect jusqu'à la tâche proposée : le mail validé, la proposition de la tâche et son entrée. */
+async function jusquALaTache(jeton: string, titulaire: string) {
+  const r = await lancerPar(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" });
+  expect(r).toMatchObject({ etat: "en_pause" });
+  const [envoi] = await propositions(titulaire, r.id);
+  await decider(jeton, titulaire, envoi.id as number, "oui");
+  const tache = (await propositions(titulaire, r.id)).at(-1)!;
+  expect(tache).toMatchObject({ etat: "en_attente" });
+  return { tache, e: await entreeProposee(titulaire, tache.id as number) };
 }
 /** Une réponse d'extraction que le faux modèle lit telle quelle. */
 const extrait = (o: unknown) => `EXTRAIT64:${btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))))}`;
@@ -165,14 +187,37 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
     expect(String(tache.outil).endsWith("k-pipedrive__create_activity")).toBe(true);
     const e = await entreeProposee(titulaire, tache.id as number);
     expect(e.subject).toBe("Notre échange");
-    // La proposition porte l'instant calculé par le workflow (sept jours plus tard, 09:00 au fuseau du titulaire, en UTC).
-    expect(e.due_date).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // L'instant calculé par le workflow (sept jours plus tard, 09:00 au fuseau du titulaire) devient, avant la proposition,
+    // le jour qu'il est chez le titulaire (Europe/Zurich par défaut) : la date seule, sans heure.
+    expect(e.due_date).toBe(dansSeptJours("Europe/Zurich"));
     expect((await versPipedrive()).filter((x) => x.methode === "POST")).toEqual([]);
     await decider(jeton, titulaire, tache.id as number, "oui");
     const parti = (await versPipedrive()).filter((x) => x.methode === "POST");
     expect(parti.map((x) => x.chemin)).toEqual(["/api/v2/activities"]);
-    // Ce qui part : la date seule, dix signes, sans heure (Pipedrive lirait due_time en UTC), et le type fixé par l'action.
-    expect(JSON.parse(parti[0].corps)).toEqual({ subject: "Notre échange", due_date: String(e.due_date).slice(0, 10), type: "task" });
+    // Ce qui part est ce que la proposition montre : la date seule (Pipedrive lirait due_time en UTC), et le type fixé par l'action.
+    expect(JSON.parse(parti[0].corps)).toEqual({ subject: "Notre échange", due_date: e.due_date, type: "task" });
+  });
+
+  it("relancer-prospect, un titulaire à Sydney : Pipedrive reçoit son jour, jamais celui d'UTC, et la proposition le montre", async () => {
+    const { jeton, titulaire } = await titulaireAvec("pd-sydney@exemple.fr");
+    await fuseau(titulaire, "Australia/Sydney");
+    const { tache, e } = await jusquALaTache(jeton, titulaire);
+    // 09:00 à Sydney est la veille en UTC (UTC+10 ou +11) : les dix premiers signes de l'instant donneraient un jour de moins.
+    const jour = dansSeptJours("Australia/Sydney");
+    expect(e.due_date).toBe(jour);
+    await decider(jeton, titulaire, tache.id as number, "oui");
+    const parti = (await versPipedrive()).filter((x) => x.methode === "POST");
+    expect(JSON.parse(parti[0].corps)).toMatchObject({ due_date: jour });
+  });
+
+  it("relancer-prospect avec HubSpot, un titulaire à Sydney : inchangé, l'instant de 09:00 part tel quel", async () => {
+    const { jeton, titulaire } = await titulaireAvec("pd-sydney-hubspot@exemple.fr", { pipedrive: false, slugs: ["hubspot"] });
+    await fuseau(titulaire, "Australia/Sydney");
+    const { e } = await jusquALaTache(jeton, titulaire);
+    const instant = Date.parse(String(e.hs_timestamp));
+    expect(String(e.hs_timestamp)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(new Intl.DateTimeFormat("en-GB", { timeZone: "Australia/Sydney", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant)).toBe("09:00");
+    expect(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).format(instant)).toBe(dansSeptJours("Australia/Sydney"));
   });
 
   it("fiche-avant-rendez-vous : la recherche part vers Pipedrive", async () => {

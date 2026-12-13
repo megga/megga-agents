@@ -5,10 +5,15 @@
 // jusque dans les objets et les listes (le nom du document, sur une ligne, ses destinataires, ses champs, ses variables, ses
 // métadonnées, ses étiquettes). Dans chaque cas, un lien que le titulaire n'a pas écrit tel quel fait tout refuser.
 //
-// Une application de la table est fermée : une écriture de la table des gestes n'y appelle qu'un outil d'ici, et ses textes
-// libres n'y vont qu'aux champs contrôlés (commun/gestes.ts, lireGeste). Le Worker d'applications, l'instance et le sas n'y
-// offrent ou ne laissent passer qu'une lecture, une écriture d'ici ou une action de sa liste sans texte libre
-// (commun/applications.ts, actionPermise).
+// Dans une application de la table, les textes libres de la table des gestes ne vont qu'aux champs contrôlés
+// (commun/gestes.ts, lireGeste). Une application de la table qui déclare sa liste d'actions sans texte (WordPress, PandaDoc :
+// commun/applications.ts, actionsSansTexte) est fermée : une écriture de la table des gestes n'y appelle qu'un outil d'ici,
+// et le Worker d'applications, l'instance et le sas n'y offrent ou ne laissent passer qu'une lecture, une écriture d'ici ou
+// une action de sa liste (actionPermise). Pipedrive est dans la table sans être fermé : la note et le sujet d'une tâche y
+// sont contrôlés, et ses autres écritures, sans texte libre (créer une personne), restent offertes telles quelles.
+//
+// Pipedrive (lot P1) : la date d'échéance d'une tâche est un jour. Un instant y devient, au sas, le jour qu'il est chez le
+// titulaire (JOURS), avant la proposition : ce qu'elle montre est ce qui part.
 //
 // Chaque écriture de la table est fermée aussi pour le reste de ses champs (CHAMPS_FERMES) : seuls partent, sans conversion,
 // ceux dont la valeur n'est pas un texte libre (un statut, une date, un slug, un identifiant, une adresse e-mail, un rôle, un
@@ -56,6 +61,36 @@ const IDENTIFIANTS: Forme = (v) => Array.isArray(v) && v.length <= 100 && v.ever
 const CHOIX = (...valeurs: string[]): Forme => (v) => typeof v === "string" && valeurs.includes(v);
 /** Une date ISO 8601 (WordPress : « date-time ») ; jamais une autre écriture. */
 const DATE: Forme = (v) => typeof v === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})?$/.test(v);
+/** Un jour qui existe, écrit AAAA-MM-JJ. */
+const jourVrai = (d: string) => {
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d) && Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+};
+/** Un instant ISO complet : un jour qui existe, l'heure (secondes et millièmes au choix), et son décalage, « Z » ou « ±HH:MM ». */
+const INSTANT_COMPLET = /^([0-9]{4}-[0-9]{2}-[0-9]{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,3})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$/;
+/**
+ * Le jour d'une date d'échéance (Pipedrive, create_activity) : une date nue qui existe, telle quelle ; un instant ISO complet,
+ * le jour qu'il écrit, dans son propre décalage ; undefined pour toute autre valeur (« 2026-12-20xyz », une heure sans
+ * fuseau, un 30 février, une heure 24). Pour le Worker d'applications, qui n'a pas le fuseau du titulaire : le sas a déjà
+ * ramené un instant au jour du titulaire (jourDuTitulaire).
+ */
+export function jourEcrit(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  if (jourVrai(v)) return v;
+  const i = INSTANT_COMPLET.exec(v);
+  return i && jourVrai(i[1]) ? i[1] : undefined;
+}
+/** Une date nue ou un instant ISO complet (jourEcrit). */
+const JOUR: Forme = (v) => jourEcrit(v) !== undefined;
+/**
+ * Le jour qu'il est chez le titulaire (son fuseau, celui de sa configuration) : une date nue, telle quelle ; un instant,
+ * le jour de cet instant dans ce fuseau (comme src/titulaire/banque.ts, jourDe). undefined hors de la forme JOUR.
+ */
+export function jourDuTitulaire(v: unknown, fuseau: string): string | undefined {
+  const j = jourEcrit(v);
+  if (j === undefined || j === v) return j;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.parse(v as string)));
+}
 /** Un slug : lettres, chiffres, « - » et « _ », 200 signes au plus (WordPress le repasse par sanitize_title). */
 const SLUG: Forme = (v) => typeof v === "string" && /^[\p{L}\p{N}_-]{1,200}$/u.test(v);
 /** Un booléen, jamais sa chaîne. */
@@ -127,6 +162,9 @@ export const CHAMPS_FERMES: Readonly<Record<string, Readonly<Record<string, Read
     create_contact: FERMES_CONTACT,
     update_contact: Object.freeze({ ...FERMES_CONTACT, contact_id: ID_PANDADOC }),
   }),
+  // Une tâche Pipedrive (applications/sources/pipedrive/src/actions.ts) : sa date d'échéance seule ; son type est posé par
+  // l'action, et aucune heure ne part.
+  pipedrive: Object.freeze({ create_activity: Object.freeze({ due_date: JOUR }) }),
 });
 
 /** Les champs fermés d'un outil, ou undefined s'il n'est pas fermé. */
@@ -163,7 +201,20 @@ export const ECRITURES_CONTROLEES: Readonly<Record<string, Readonly<Record<strin
     create_contact: CONTACT_PANDADOC,
     update_contact: CONTACT_PANDADOC,
   }),
+  // Le sujet d'une tâche Pipedrive, sur une ligne ; sa note, qui garde les siennes.
+  pipedrive: Object.freeze({ create_activity: Object.freeze({ subject: "ligne", note: "texte" } as const) }),
 });
+
+/**
+ * Les champs fermés qui portent un jour (JOUR) : un instant y devient, au sas, le jour qu'il est chez le titulaire
+ * (jourDuTitulaire), avant toute proposition. La proposition montre ce jour, et c'est lui qui part : l'intégration ne lit
+ * jamais une heure en UTC.
+ */
+const JOURS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
+  pipedrive: Object.freeze({ create_activity: Object.freeze(["due_date"]) }),
+});
+const jours = (application: string, outil: string): readonly string[] =>
+  Object.hasOwn(JOURS, application) && Object.hasOwn(JOURS[application], outil) ? JOURS[application][outil] : [];
 
 /**
  * Un destinataire d'un document (la piece : recipients) : ses textes convertis, le reste à sa forme. Toute autre clé fait
@@ -198,6 +249,8 @@ const modifie = (application: string, outil: string) => Object.hasOwn(MODIFICATI
 const REQUIS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
   wordpress: Object.freeze({ create_blog_post: ["title", "content"], create_site_page: ["title", "content"] }),
   pandadoc: Object.freeze({ create_document_from_template: ["name", "recipients"] }),
+  // Le sujet d'une tâche Pipedrive (`required` dans l'action).
+  pipedrive: Object.freeze({ create_activity: ["subject"] }),
 });
 const requis = (application: string, outil: string, champ: string) =>
   Object.hasOwn(REQUIS, application) && Object.hasOwn(REQUIS[application], outil) && REQUIS[application][outil].includes(champ);
@@ -394,15 +447,19 @@ function hors(application: string, outil: string, champs: Readonly<Record<string
  * le relais les refuserait après le « oui ». Un champ fermé que le sas pose (POSES : le statut d'une création WordPress) est
  * posé à sa valeur s'il est absent ou vide.
  * `titulaire` : ce que le titulaire a écrit exactement (une chaîne, ou une liste de chaînes), seule source des liens
- * permis ; sans lui, tout lien fait refuser. Les arguments reçus ne sont jamais modifiés : un nouvel objet est rendu.
+ * permis ; sans lui, tout lien fait refuser. Un champ d'un jour (JOURS) devient le jour qu'il est dans `fuseau`, celui du
+ * titulaire (jourDuTitulaire) ; sans fuseau, le jour que l'instant écrit (jourEcrit). Les arguments reçus ne sont jamais
+ * modifiés : un nouvel objet est rendu.
  */
-export function ecritureControlee(application: string, outil: string, args: Record<string, unknown>, titulaire: unknown): EcritureControlee {
+export function ecritureControlee(application: string, outil: string, args: Record<string, unknown>, titulaire: unknown, fuseau?: string): EcritureControlee {
   const champs = champsControles(application, outil);
   if (!champs) return { args };
   const refuse = hors(application, outil, champs, args);
   if (refuse) return refuse;
   const sortie: Record<string, unknown> = { ...args };
   for (const [champ, v] of Object.entries(poses(application, outil))) if (absent(args, champ)) sortie[champ] = v;
+  // Le jour d'une échéance : sa forme est déjà contrôlée (hors), la conversion ne peut plus manquer.
+  for (const champ of jours(application, outil)) if (!absent(args, champ)) sortie[champ] = fuseau === undefined ? jourEcrit(args[champ]) : jourDuTitulaire(args[champ], fuseau);
   for (const [champ, conversion] of Object.entries(champs)) {
     if (!Object.hasOwn(args, champ)) continue;
     const v = args[champ];
@@ -679,6 +736,7 @@ const SENS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     subject: "The email subject.",
     message: "The email message.",
   },
+  pipedrive: { subject: "The task subject.", note: "A note on the task." },
 };
 
 /**

@@ -1209,15 +1209,18 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     // identité, cellules) : le Worker refuse l'appel qui le porte.
     const exclus = appCle ? champsExclusDe(appCle, c.outil as string) : [];
     for (const ch of cibles) if (exclus.includes(ch.split(".")[0])) refus(`${app} : champ « ${ch} » exclu de l'offre`);
-    // Les écritures contrôlées (W11, commun/ecritures.ts) : une application de la table est fermée. Une écriture n'y appelle
-    // qu'un outil de la table, et une lecture jamais un outil de la table ni une action de sa liste sans texte : le genre
-    // « lire » de la table ne fait rien proposer. Un texte libre n'y va qu'à un texte que la table convertit, et un texte
-    // converti n'y reçoit qu'un texte libre : ni un champ tapé, ni une constante. Sous un champ converti, une valeur fermée
-    // (l'adresse et le rôle d'un destinataire) reçoit un champ tapé ou une constante à sa forme, jamais un texte libre.
+    // Les écritures contrôlées (W11, commun/ecritures.ts). Dans une application de la table, une lecture n'appelle jamais un
+    // outil de la table ni une action de sa liste sans texte : le genre « lire » de la table ne fait rien proposer. Un texte
+    // libre n'y va qu'à un texte que la table convertit, et un texte converti n'y reçoit qu'un texte libre : ni un champ tapé,
+    // ni une constante. Sous un champ converti, une valeur fermée (l'adresse et le rôle d'un destinataire) reçoit un champ
+    // tapé ou une constante à sa forme, jamais un texte libre. Une application fermée (sa liste sans texte déclarée,
+    // ApplicationCle.actionsSansTexte : WordPress, PandaDoc) : une écriture n'y appelle en plus qu'un outil de la table, la
+    // même règle que le Worker, l'instance et le sas (actionPermise). Pipedrive, sans liste, garde ses autres écritures sans
+    // texte libre (créer une personne).
     if (Object.hasOwn(ECRITURES_CONTROLEES, app)) {
       const outil = c.outil as string;
       const controles = champsControles(app, outil);
-      if (x.genre === "engager" && !controles) refus(`${app} : écriture hors des écritures contrôlées`);
+      if (x.genre === "engager" && !controles && applicationCle(app)?.actionsSansTexte !== undefined) refus(`${app} : écriture hors des écritures contrôlées`);
       if (x.genre === "lire" && (controles || (applicationCle(app)?.actionsSansTexte ?? []).includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
       for (const l of libresOutil) if (cheminControle(app, outil, l)?.genre !== "texte") refus(`${app} : libre « ${l} » hors des écritures contrôlées`);
       for (const ch of [...Object.values(vers), ...Object.keys(constantes)]) {
