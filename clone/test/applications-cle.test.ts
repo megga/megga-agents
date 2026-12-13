@@ -579,22 +579,31 @@ describe("le Worker d'applications", () => {
     expect(Object.keys((l[0].schema as Json).properties)).toEqual(["id"]);
   });
 
-  it("un identifiant hors du chemin n'a que sa forme : ni signe de chemin ou de requête, ni « .. », ni blanc, ni accent, ni « @ » ou « + » en tête, ni plus de 255 signes ; ni tableau, ni objet, ni booléen (relectures du 13.12.2026)", async () => {
+  it("un identifiant hors du chemin a sa forme, 255 signes au plus, ou la règle commune : ni signe de chemin ou de requête, ni « .. », ni blanc, ni accent, ni « @ » ou « + » en tête ; ni tableau, ni objet, ni booléen (relectures du 13.12.2026)", async () => {
     const hotes = new Set(horsChemin().map((c) => c.hote));
     // « / », « \ », « ? », « # », « % », « & » : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit
     // pourrait la coller à un chemin ou à une requête. « .. » y remonterait, même entouré de signes qu'un nettoyage ôte
-    // (« <..> » devient « .. »). « @A1 » ou « +A1 » : une formule pour un tableur.
-    const pieges = ["pi_1/../../refunds", "a\\b", "a?b=1", "a#b", "a%2Fb", "a&b=1", "'a'", "a\"b", "a b", "a+b@exemple.ch", "<..>", ".<b>.", "<.>", ".", "..", "a..b@exemple.ch", "<a@b", "a@b>", "@A1", "+A1", "ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch"];
+    // (« <..> » devient « .. »). « @A1 » ou « +A1 » : une formule pour un tableur. « rapport. » : sous Windows, le fichier
+    // « rapport ».
+    const pieges = ["pi_1/../../refunds", "a\\b", "a?b=1", "a#b", "a%2Fb", "a&b=1", "'a'", "a\"b", "a b", "a+b@exemple.ch", "<..>", ".<b>.", "<.>", ".", "..", "a..b@exemple.ch", "<a@b", "a@b>", "@A1", "+A1", "ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch", "rapport.", "ada@"];
     for (const c of horsChemin())
       for (const piege of [...pieges, c.longue(256), [c.valeur], { valeur: c.valeur }, true, 1.5, -1])
         expect(await executerHorsChemin(c, piege), `${c.champ} ${JSON.stringify(piege)}`).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
     // Les chevrons, seulement pour un Message-ID : une valeur gardée chez l'éditeur n'en a pas.
     for (const c of horsChemin().filter((x) => x.champ !== "message_id"))
       expect(await executerHorsChemin(c, "<boutique.42@exemple.ch>"), c.champ).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
+    // Un Message-ID a un « @ », un seul : une référence sans « @ » ou à deux « @ » n'en est pas un.
+    const message = horsChemin().find((x) => x.champ === "message_id")!;
+    for (const piege of ["crm.contact-42", "a@b@exemple.ch"])
+      expect(await executerHorsChemin(message, piege), piege).toEqual({ texte: "champ message_id : identifiant invalide", erreur: true });
+    // Dans la même action, un autre champ d'identifiant garde la règle commune : la forme va au champ, pas à l'action.
+    const gabarit = await worker().executer({ application: "brevo", action: "list_transactional_email_events", cle: message.cle, arguments: { days: 7, template_id: message.valeur } });
+    expect(gabarit).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => hotes.has(x.hote))).toBe(false);
-    // À la borne, 255 signes passent ; un nombre entier et un texte de la règle commune (« -A1 ») aussi, comme avant.
+    // À la borne, 255 signes passent. Un nombre entier et un texte de la règle commune (« -A1 », ou 300 lettres : la règle
+    // commune n'a pas de borne) passent aussi, comme avant. Un Message-ID passe aussi sans ses chevrons.
     for (const c of horsChemin())
-      for (const valeur of [c.longue(255), 42, "-A1"]) {
+      for (const valeur of [c.longue(255), 42, "-A1", "a".repeat(300), ...(c.champ === "message_id" ? ["201798300811.5787683@relay.domain.com"] : [])]) {
         await viderJournal();
         expect(await executerHorsChemin(c, valeur), `${c.champ} ${valeur}`).toMatchObject({ erreur: false });
         const envoi = (await journal()).find((x) => x.hote === c.hote)!;
@@ -604,8 +613,8 @@ describe("le Worker d'applications", () => {
   });
 
   it("vide, un identifiant hors du chemin facultatif ne part pas, comme tout identifiant (relecture du 13.12.2026)", async () => {
-    // Brevo enverrait un texte vide tel quel (« ext_id: "" », « messageId= ») : ses deux cas prouvent le sas. Klaviyo ôte le
-    // vide lui-même.
+    // Brevo enverrait un texte vide tel quel (« ext_id: "" », « messageId= ») : ses deux cas prouvent le sas. Klaviyo ôte
+    // le vide lui-même.
     for (const c of horsChemin()) {
       await viderJournal();
       expect(await executerHorsChemin(c, ""), c.champ).toMatchObject({ erreur: false });
@@ -625,6 +634,7 @@ describe("le Worker d'applications", () => {
       const nom = `${e.application} ${e.action} ${e.champ}`;
       expect(e.raison, nom).not.toBe("");
       expect(e.forme, nom).toBeInstanceOf(RegExp);
+      expect(Object.isFrozen(e.forme), nom).toBe(true);
       const a = applicationCle(e.application);
       expect(a, nom).toBeDefined();
       const { outils } = await (a!.famille === "b" ? workerB() : worker()).outils({ application: e.application });
