@@ -20,7 +20,6 @@ import {
   type Routine,
 } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
-import { OCCUPE } from "../gestes";
 
 // La fenêtre d'une routine, selon la planche (Journal : .rt-fen) : créer ou modifier. Qui (les agents, la tête et le nom),
 // la consigne, Quand (une fois, chaque jour, chaque semaine, chaque mois), les jours pour une routine par semaine (au moins
@@ -197,7 +196,7 @@ export function FenetreRoutine({
       large
       fermer={() => !occupe && fermer()}
       titre={routine ? TC.prevu.modifierTitre : TC.prevu.nouvelle}
-      classe="max-h-[calc(100%-32px)] gap-5 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] max-[700px]:p-[22px]"
+      classe="max-h-[calc(100dvh-64px)] gap-5 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] max-[700px]:p-[22px]"
     >
       <div role="radiogroup" aria-label={TC.prevu.qui} className="flex flex-col gap-2" onKeyDown={(e) => flechesRadio(e, idsQui, idsQui.indexOf(b.agent), (v) => maj({ agent: v }))}>
         <span className={LIB} aria-hidden>
@@ -293,7 +292,7 @@ export function FenetreRoutine({
                   const c = m?.querySelector<HTMLElement>('[aria-selected="true"]');
                   if (m && c) m.scrollTop += c.getBoundingClientRect().top - m.getBoundingClientRect().top - m.clientHeight / 2 + c.offsetHeight / 2;
                 }}
-                className="max-h-[196px] overflow-y-auto rounded-2xl bg-c-champ-5 p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]"
+                className="max-h-[196px] overflow-y-auto rounded-[16px] bg-c-champ-5 p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]"
               >
                 {o.choix.map((c) => {
                   const on = c.k === o.actuel;
@@ -333,10 +332,10 @@ export function FenetreRoutine({
         </p>
       )}
       <ActionsFenetre>
-        <button type="button" className={BOUTON2_FEN} disabled={occupe} onClick={fermer}>
+        <button type="button" className={`${BOUTON2_FEN} max-[700px]:flex-1`} disabled={occupe} onClick={fermer}>
           {TC.annuler}
         </button>
-        <button type="button" aria-disabled={!ok || occupe} onClick={() => void valider()} className={`${BOUTON} ${OCCUPE} aria-disabled:opacity-50`}>
+        <button type="button" aria-disabled={!ok || occupe} onClick={() => void valider()} className={`${BOUTON} aria-disabled:cursor-default aria-disabled:opacity-50 max-[700px]:flex-1`}>
           {routine ? TC.enregistrer : TC.prevu.creer}
         </button>
       </ActionsFenetre>

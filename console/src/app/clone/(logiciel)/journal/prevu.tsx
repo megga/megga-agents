@@ -84,9 +84,9 @@ export function EcranPrevu() {
   const retirer = (id: number) => setEtat((x) => (x.genre === "pret" ? { genre: "pret", routines: x.routines.filter((y) => y.id !== id) } : x));
 
   // Les filtres : « Tous », puis chaque agent qui a une routine, dans l'ordre de la liste. Un filtre dont l'agent n'a plus de
-  // routine revient à « Tous ».
+  // routine reste posé, et la liste dit « Aucune routine » (la toile, .rt-aucune).
   const auteurs = [...new Set(liste.map((r) => r.agent))];
-  const choisi = filtre !== "tous" && auteurs.includes(filtre) ? filtre : "tous";
+  const choisi = filtre;
   const vues = liste.filter((r) => choisi === "tous" || r.agent === choisi);
   const plein = liste.length >= ROUTINES_MAX;
   const valeursFiltre: (number | "tous")[] = ["tous", ...auteurs];
@@ -163,7 +163,7 @@ export function EcranPrevu() {
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  tabIndex={on ? 0 : -1}
+                  tabIndex={on || (v === "tous" && !valeursFiltre.includes(choisi)) ? 0 : -1}
                   onClick={() => {
                     setFiltre(v);
                     setOuvert(null);
@@ -203,6 +203,8 @@ export function EcranPrevu() {
           <VisageClone className="size-24" />
           <p className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.prevu.aucune}</p>
         </div>
+      ) : !vues.length ? (
+        <p className="m-0 px-3 py-6 text-[14px] text-c-texte-3">{TC.prevu.aucune}</p>
       ) : (
         <section aria-label={TC.prevu.liste} className="flex flex-col gap-0.5">
           {vues.map((r) => (
@@ -381,7 +383,7 @@ function LigneRoutine({
                 <dd className={`m-0 ${r.etat === "panne" ? "text-c-rouge" : "text-c-texte"}`} suppressHydrationWarning>
                   {r.etat ? TC.prevu.derniereEtat(derniere, texteEtat(r.etat, nomClone)) : derniere}
                   {r.etat === "a_valider" && (
-                    <Link href="/clone/a-valider" className="ml-2.5 font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
+                    <Link href="/clone/a-valider" className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
                       {TC.prevu.voir}
                     </Link>
                   )}
