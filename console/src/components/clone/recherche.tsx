@@ -329,6 +329,9 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                     <VisageClone className="size-9" />
                   ) : agent ? (
                     <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
+                  ) : agents === null ? (
+                    // La liste des agents encore en route : rien plutôt qu'une tête fausse.
+                    <span aria-hidden="true" className="size-9 flex-none" />
                   ) : (
                     // Un agent supprimé : la tête du clone, comme la planche (`A[...] || A.clone`).
                     <VisageClone className="size-9" />
