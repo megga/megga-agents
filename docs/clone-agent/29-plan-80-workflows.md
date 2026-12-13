@@ -2,7 +2,7 @@
 
 Plan du 13.12.2026, à relire par Julien avant tout code. Rien n'est écrit ni déployé avant son accord.
 
-Il est tiré de cinq études du même jour, en lecture seule, sur `main` (e5754bc3) : quatre par groupe de familles, avec les définitions des spécialistes, et une sur le coût mesuré d'un ajout dans l'historique du dépôt. Chaque constat de code cité ici a été relu dans le fichier. Ce qui reste supposé est dit supposé.
+Il est tiré de cinq études du même jour, en lecture seule, sur `main` (e5754bc3) : quatre par groupe de familles, avec les définitions des spécialistes, et une sur le coût mesuré d'un ajout dans l'historique du dépôt. Deux relectures à l'aveugle l'ont ensuite repris, l'une sur l'architecture, l'autre sur les données. Chaque constat de code cité ici a été relu dans le fichier. Ce qui reste supposé est dit supposé.
 
 ## 1. Le point de départ, compté
 
@@ -17,80 +17,192 @@ Il est tiré de cinq études du même jour, en lecture seule, sur `main` (e5754b
 
 Les deux voies de connexion sont fermées en production (leurs deux interrupteurs sont à `ferme` dans `clone/wrangler.jsonc`). Aucun geste n'a encore tourné pour un vrai titulaire, et W11, W12 et W13 sont déployés sans un seul appel réel.
 
-## 2. Ce que les études ont trouvé
+## 2. Ce que les études et les relectures ont trouvé
 
-Cinq constats commandent l'ordre du plan.
+**L'application est écrite en dur dans 23 workflows.** Leur graphe pose `application` comme une constante, et le chargement refuse toute autre source (`clone/commun/workflows.ts:506`). Seuls les quatre workflows du CRM la laissent choisir au lancement. Brancher Brevo sur les gestes de l'e-mailing ne change donc rien : `resultats-campagnes` appelle toujours Mailchimp.
 
-**L'application est écrite en dur dans 23 workflows.** Leur graphe pose `application` comme une constante, et le chargement refuse toute autre source (`clone/commun/workflows.ts:506`). Seuls les quatre workflows du CRM la laissent choisir au lancement (`choixAuLancement`, ligne 250). Brancher Brevo sur les gestes de l'e-mailing ne change donc rien : `resultats-campagnes` appelle toujours Mailchimp.
+**Deux applications dans une famille arrêtent les routines.** Sans nom d'application, un lancement est refusé dès que deux applications de la famille sont branchées (`clone/src/titulaire/workflows.ts:320`). Nommer exige le titulaire et le champ tapé (ligne 311), or une routine lance toujours sans lui (`clone/src/titulaire/routines.ts:383`). Le jour où Brevo rejoint Mailchimp chez un titulaire, ses routines d'e-mailing et les workflows offerts à ses agents s'arrêtent. L'état d'un workflow ne garde en plus qu'une application pour tout le graphe, alors que dix workflows du plan croisent deux familles.
 
-**La donnée fait 6 à 10 % d'un lot.** W11 a pris 38 fichiers et 5 574 lignes pour deux applications, Pipedrive 28 fichiers et 2 524 lignes, avec trois à quatre relectures chacun. Le reste est du code de sas écrit pour une application, et ses essais. Treize tables fermées vivent dans `clone/commun/gestes.ts` (lignes 67 à 982), une entrée par application. Pipedrive a dû retoucher les essais de six lots antérieurs, parce qu'ils figent des listes.
+**La donnée fait 6 à 10 % d'un lot, et le code par application vit dans six fichiers.** W11 a pris 38 fichiers et 5 574 lignes pour deux applications, Pipedrive 28 fichiers et 2 524 lignes, avec trois à quatre relectures chacun. Pipedrive n'a aucune ligne dans `clone/commun/gestes.ts` : son code est dans `clone/commun/ecritures.ts` (15 mentions), `clone/commun/applications.ts` et `clone/src/titulaire/tiers.ts`. Les lignes qui nomment une application : 51 dans `gestes.ts`, 55 dans `ecritures.ts`, 55 dans `applications.ts`, 29 dans `tiers.ts`, 28 dans l'interprète, 13 dans `coupes.ts`. Pipedrive a dû retoucher les essais de six lots antérieurs, parce qu'ils figent des listes.
+
+**Un workflow en pause n'épingle pas la table des gestes.** La reprise compare la version du graphe seulement (`workflows.ts:2127`), et une pause dure jusqu'à sept jours. Après un déploiement, il reprendrait avec une autre correspondance (outil, champs, coupe) que celle de ses résultats gardés. Entre l'instance et le relais, seule la coupe a un écho vérifié, alors que le déploiement se fait en cinq étapes.
+
+**Rien ne dit le taux d'échec d'un geste pour une application.** Les compteurs sont globaux, par titulaire et par motif. La trace écrit le service et le genre, sans le geste. La ligne d'un workflow s'efface trente jours après sa clôture. Les Workers des applications à clé ont l'observabilité coupée (`clone/applications/a.jsonc:14`). Le relevé de MEGGA lit cinquante instances au plus, une par une.
 
 **Rien ne surveille les outils du fournisseur de connexions.** La garde des gestes (`clone/outils/garde-gestes.mjs`) se lance à la main, hors de la CI. W13 a existé parce que l'outil de W12 était déprécié : `ajouter-ligne` échouait toujours et aucun essai ne le voyait.
 
-**Les rattachements sont incomplets.** `relancer-prospect` sert 2 spécialistes sur les 26 du CRM, `point-avancement` 3 sur les 78 de la gestion de projet, `retour-commande` un seul. `sales-outreach` n'a ni `repondre-prospect` ni `relancer-prospect`, son métier même. Douze spécialistes techniques ont été oubliés par W9. Corriger cela est de la donnée seule.
+**La restauration ignore les workflows en pause.** `docs/clone-agent/28-restauration.md` ne cite ni `workflows`, ni `a_valider`, ni `reprises`. Un retour à un instant donné ramènerait une proposition dont l'action est déjà partie chez le tiers ; un « oui » la ferait repartir.
 
-**Trois règles du sas ferment des workflows utiles**, et le plan ne les desserre pas : un contenu lu ne remplit jamais un identifiant, il ne décide jamais d'une condition, et une seconde lecture chez un tiers est proposée au titulaire. « Lister puis détailler », « chercher puis écrire » restent donc des workflows où le titulaire tape l'identifiant. La voie A de 26.7 (une lecture sûre après une autre) appartient à Thomas ; ce plan n'en dépend pas, et y gagnera si elle passe.
+**Les rattachements sont incomplets.** `relancer-prospect` sert 2 spécialistes sur les 26 du CRM, `point-avancement` 3 sur les 78 de la gestion de projet, `retour-commande` un seul. `sales-outreach` n'a ni `repondre-prospect` ni `relancer-prospect`, son métier même. Douze spécialistes techniques ont été oubliés par W9.
+
+**Trois règles du sas ferment des workflows utiles**, et le plan ne les desserre pas : un contenu lu ne remplit jamais un identifiant, il ne décide jamais d'une condition, et une seconde lecture chez un tiers est proposée au titulaire. « Lister puis détailler », « chercher puis écrire » restent des workflows où le titulaire tape l'identifiant. La voie A de 26.7 appartient à Thomas ; ce plan n'en dépend pas, et y gagnera si elle passe.
 
 ## 3. Ce qui ne bouge pas
 
 - Le sas, le plancher (payer, signer, supprimer) et la preuve d'identité.
 - Un workflow est de la donnée, écrite et relue par MEGGA. Un workflow par famille, jamais par application.
 - Le moteur unique en TypeScript : rien de neuf dans le noyau Python.
-- Le dépôt est public : ni le nom du fournisseur de connexions, ni un résultat d'essai de sécurité.
+- Le dépôt est public : ni le nom du fournisseur de connexions, ni un résultat d'essai de sécurité, ni la réponse d'un compte réel.
 - Les textes visibles restent ceux de Julien. Les noms des workflows et leurs descriptions passent par lui à la fin de chaque vague.
 - Les décisions de W1 à W13 tiennent, sauf deux que ce plan rouvre : « une application par famille » (W3) et « Shopify, doublon de WooCommerce » (W10).
 
-## 4. Les lots
+## 4. L'architecture
+
+### Qui porte quoi
+
+| Composant | Ce qu'il porte, et qui ne change pas |
+|---|---|
+| L'instance du titulaire (Durable Object, sa base SQLite) | l'interprète des workflows, le pont vers les gestes, le sas, les validations, l'état chiffré d'un workflow, ses connexions et ses clés chiffrées |
+| Le relais | les appels vers le fournisseur de connexions et vers les Workers des applications à clé ; la borne des réponses, les coupes |
+| Les Workers des applications à clé | le code tiers des intégrations, isolé, sans accès à l'instance |
+| La porte et l'annuaire (D1) | l'identité, l'offre, la zone ; demain les mesures consolidées, sans titulaire |
+| La passerelle | les modèles et le masquage des données personnelles ; non touchée par ce plan |
+
+Le plan ne déplace aucune frontière. Il ajoute trois choses : le choix de l'application par famille dans l'instance, une empreinte des gestes entre l'instance et le relais, et des mesures qui sortent de l'instance.
+
+### Le catalogue reste dans le code livré
+
+Workflows, gestes et tables d'applications restent importés dans le bundle, comme aujourd'hui. La donnée est ainsi atomique avec le code, et validée à l'envoi : le chargement se fait en portée globale, et Cloudflare refuse un déploiement dont la portée globale lève (erreur 10021). Un catalogue invalide ne peut pas partir en production.
+
+Le poids le permet. Le bundle de la porte et de l'instance fait 5,5 Mo bruts, dont 2,4 pour pdfjs et 1,7 pour `specialistes.json` ; workflows et gestes en font 2,5 %. À 86 workflows et 120 applications, l'estimation est de moins de 1 Mo de plus, pour une limite de 64 Mio non compressés et une seconde de démarrage (documentation de Cloudflare, lue le 13.12.2026). Une réserve : chaque workflow est recopié et vérifié par spécialiste, soit environ 1 500 copies au bout du plan. Le vérifier une fois et le copier à la demande entre dans S4.
+
+Deux règles suivent de ce choix :
+
+- **Un déploiement par vague**, pas par lot : une vingtaine en tout.
+- **Ajouter d'abord, retirer au déploiement suivant.** Une correspondance, une coupe ou une table partagée ne disparaît jamais dans le déploiement qui la remplace, parce qu'une instance garde son ancien code quelques minutes.
+
+### Un fichier par application
+
+Le code par application quitte les six fichiers pour un fichier de donnée par application, `atelier/gabarits/catalogue/_applications/<application>.json`. Il porte tout ce qui est déclaratif : lectures déclarées, textes libres, étiquettes, clés refusées, filtres, liens exigés, dépassements, cellules, coupes de réponses, champs fermés, écritures contrôlées. Deux sessions qui ajoutent deux applications ne touchent plus le même fichier.
+
+Trois choses restent du code, appelées depuis la donnée par un nom d'une liste fermée :
+
+- les formes d'identifiants : un jeu de genres paramétrés (`entier`, `uuid`, `slug`, préfixe et longueur), plus les formes nommées qui ne s'y ramènent pas (la propriété Search Console, la table Airtable, le destinataire PandaDoc). Aucune expression régulière dans la donnée ;
+- les comportements : l'identité du compte connecté (`IDENTITES` porte une fonction), les commentaires contrôlés, la conversion des micros ;
+- les vérifications au chargement, sur le modèle de `lireGeste` : clés exactes, bornes, refus, jamais de réparation.
+
+### Les Workers des applications à clé
+
+Le doc 27 fixe leur nombre par une limite de 10 Mo compressés qui n'existe plus depuis le 04.09.2026. La vraie limite est de 64 Mio non compressés, une seconde de démarrage et 128 Mo de mémoire. Le Worker « a » fait 11,5 Mo bruts aujourd'hui. Le découpage se fait donc par isolation, pas par taille : les intégrations à hôte fixe ne se mêlent jamais à celles dont l'hôte vient de la clé du titulaire, et un Worker par vague suffit. Le temps de démarrage et la mémoire réels n'ont jamais été mesurés dans workerd : S8 le fait avant d'ajouter dix intégrations.
+
+### L'observabilité
+
+Une ligne de journal par appel de geste, dans l'instance et dans le relais : le geste, l'application, une issue d'une liste fermée, la durée. Ni contenu, ni identifiant de titulaire. Le même événement nourrit les mesures de la section 5 et une alerte au-delà d'un seuil d'échec par application. L'observabilité des Workers des applications à clé s'ouvre avec la même règle.
+
+## 5. Les données
+
+### Où vit chaque donnée
+
+| Donnée | Où | Clé | Durée de vie |
+|---|---|---|---|
+| Connexions, clés d'API | instance, `serveurs.connexion_c`, chiffré | l'application | jusqu'au débranchement ou à l'effacement |
+| Outils gardés d'une application | instance, `serveur_outils` | serveur, liste, modèle | comme la connexion |
+| **Application par défaut d'une famille (nouveau)** | instance, `applications_defaut` | la famille | jusqu'au changement |
+| Workflow lancé | instance, `workflows` (`etat_c` chiffré, vidé à la fin) et `taches` | la tâche | pause de 7 jours au plus, ligne 30 jours après la clôture |
+| **Applications retenues par famille, empreintes des gestes (nouveau)** | dans `etat_c` | | celle du workflow |
+| Validations en attente | instance, `a_valider` | id | jusqu'à l'expiration ; la ligne close n'a pas de fin aujourd'hui |
+| Routines | instance, `routines`, `routines_taches` | id | jusqu'à la suppression |
+| Trace | instance, `etapes` | la trace | 30 jours, 200 étapes par trace |
+| Journal | instance, `episodes`, `sorties` | id | sans fin aujourd'hui |
+| Crédits et usage | instance, `reglages`, `taches.credits`, `cout` | | la période |
+| **Mesures par workflow et par geste (nouveau)** | instance, `mesures_workflows`, `mesures_gestes` | le jour et les dimensions | 400 jours, à confirmer |
+| **Mesures consolidées (nouveau)** | annuaire D1, sans titulaire | le jour, la zone, les dimensions | sans fin |
+| Applications en essai | une variable, lue comme `APPLICATIONS_FERMEES` | | le déploiement |
+| Gestes, graphes, tables d'applications, schémas et jeux d'essai | fichiers livrés avec le code | | le commit |
+
+Le Worker du clone n'a ni R2 ni KV, et le plan n'en demande pas.
+
+### Les tables nouvelles
+
+`applications_defaut (famille TEXT PRIMARY KEY, application TEXT NOT NULL, maj_le INTEGER NOT NULL)`, en STRICT. Elle est écrite par une route du titulaire et par le branchement d'une application, jamais par le modèle ni par un contenu lu. Au lancement d'un workflow, l'application de chaque famille se prend dans cet ordre : le nom tapé par le titulaire, le défaut de la famille, la seule branchée. Toutes sont figées dans l'état au lancement.
+
+`mesures_workflows (jour, workflow, specialiste, lanceur, issue, motif, n, credits, cout, duree_ms)`, une ligne mise à jour à chaque clôture ; `lanceur` vaut titulaire, agent ou routine. `mesures_gestes (jour, geste, application, version, issue, motif, n, duree_ms)`, mise à jour par le pont. Des identifiants du catalogue seulement, aucune donnée personnelle. L'instance pousse ses jours clos vers l'annuaire pendant la consolidation de nuit ; elle y écrit déjà pour l'abonnement. Une limite acceptée : une panne entre la poussée et la marque peut compter un jour deux fois.
+
+### L'état d'un workflow en pause
+
+- Un graphe qui change de version fait échouer ses pauses et ferme leurs propositions : c'est déjà le cas, et le plan le dit pour les 23 workflows de S1 et pour chaque workflow du bloc E.
+- L'empreinte de la correspondance retenue pour chaque geste entre dans l'état au lancement. Une empreinte différente à la reprise donne un échec de motif `gestes_changes`. L'état est du JSON chiffré : aucune migration.
+- L'instance envoie l'empreinte des tables partagées à chaque appel du relais, qui refuse si elle diffère.
+- L'ancien champ `application` de l'état reste lu, pour les quatre workflows du CRM en pause au moment du déploiement de S1.
+
+### Les migrations
+
+Trois, toutes additives et sans coupure.
+
+| Migration | Où | Lot | Contenu |
+|---|---|---|---|
+| 29 | instance | S1 | `applications_defaut` |
+| 0007 | annuaire D1 | S9 | les deux tables de mesures, avec `zone`, sans titulaire |
+| 30 | instance | S9 | `mesures_workflows`, `mesures_gestes`, l'index partiel `a_valider (expire_le) WHERE etat = 'en_attente'`, l'index `workflows (etat, maj_le)` |
+
+Dans l'instance, le schéma passe au réveil de chacune, sous `blockConcurrencyWhile`, en une transaction (`clone/src/titulaire/instance.ts:131`). Les instances migrent une à une, à leur prochaine requête ou alarme ; une instance endormie reste à l'ancien schéma sans gêner. Il n'y a pas de migration descendante : rester additif. Celle de l'annuaire passe avant les Workers dans `deployer-clone.yml`.
+
+### Les purges, la restauration, l'effacement
+
+- `a_valider`, `episodes` et `sorties` n'ont aucune purge par âge, et une boucle de vingt éléments pose vingt propositions. S9 fixe une durée de garde pour les lignes closes (décision 10) et mesure la taille d'une instance à quinze applications branchées.
+- Après un retour à un instant donné : fermer les propositions en attente, abandonner les workflows en pause ou prêts et les reprises en attente. La ligne entre dans le doc 28. Les mesures de l'annuaire ne sont jamais rembobinées.
+- Tout ce que le plan ajoute dans l'instance est pris par l'historique de 30 jours et par l'effacement du compte. L'export du titulaire rend `applications_defaut` et ses mesures.
+
+## 6. Les lots
 
 Chaque lot a sa branche, sa PR, une relecture du code à l'aveugle, et une relecture de sécurité dès qu'il touche le sas. Les heures sont des heures de sessions de Claude, estimées d'après les lots mesurés ; elles ne comptent ni la CI ni les validations de Julien.
 
-### Bloc S, le socle (avant toute application nouvelle)
+### Bloc R, les rattachements des 44 existants (donnée seule)
+
+Rattacher les workflows existants aux spécialistes qui auraient dû les avoir : environ 120 liens, listés en annexe B. Une règle : un spécialiste s'ajoute en fin de liste, jamais en tête, parce que le clone lance la copie du premier (`clone/commun/workflows.ts:951`). Aucun code. 2 à 3 heures, relues par Julien parce qu'elles décident de ce que chaque agent propose. À faire tout de suite.
+
+### Bloc S, le socle
 
 | Lot | Contenu | Heures |
 |---|---|---|
-| S1 | L'application choisie au lancement pour les 23 workflows qui la portent en dur, sur le modèle des quatre du CRM. Une seule application branchée dans la famille : elle est prise sans rien demander. Deux : le titulaire la nomme. | 5 à 7 |
-| S2 | Les treize tables fermées de `gestes.ts` passent en donnée, à côté de `_gestes.json`. Le code garde un jeu fermé de genres (forme, coupe, filtre, lecture déclarée) et les vérifications au chargement. Les formes d'identifiants deviennent génériques (`entier`, `uuid`, `slug`, préfixe et longueur), paramétrées dans la correspondance. Aucune règle n'est desserrée : relecture de sécurité obligatoire. | 10 à 14 |
-| S3 | Les essais qui figent une liste deviennent des invariants sur chaque entrée (neuf fichiers relevés). Les faux outils de `clone/test/faux-modeles.js` (2 856 lignes) sont remplacés par le schéma vivant de chaque outil épinglé, enregistré dans un fichier par application. | 6 à 8 |
-| S4 | `_partages.json` (122 Ko, un seul fichier) découpé en un fichier par famille, chargés par une liste générée. Des sessions parallèles ne se heurtent plus. | 2 à 3 |
-| S5 | La garde des gestes en tâche planifiée et avant `deployer-clone.yml`. Un contrôle en CI que `specialistes.json` suit `_familles.yaml`. | 2 à 3 |
-| S6 | Une liste d'applications « en essai » : ouvertes aux seuls titulaires d'essai pendant que la voie est ouverte aux autres. Aujourd'hui `APPLICATIONS_FERMEES` vaut pour tous. | 2 à 3 |
-| S7 | Le script de relevé : sur un compte d'essai, il appelle chaque outil d'une application et enregistre la réponse anonymisée comme jeu d'essai. Il sert à tous les lots A. | 3 à 4 |
-| S8 | Mesurer le démarrage à froid du Worker des applications à clé (11,5 Mo bruts aujourd'hui), puis décider des Workers par lot de 12 à 15 intégrations. Ce qu'une famille de plus touche (dix endroits) se déduit de `FAMILLES`. | 3 à 5 |
+| S4 | `_partages.json` (122 Ko, un fichier) découpé en un fichier par famille ; un workflow sur deux familles va dans celle de son premier geste ; l'unicité des noms contrôlée sur l'ensemble ; un workflow vérifié une fois, copié à la demande. | 2 à 3 |
+| S6 | Une liste d'applications « en essai », ouvertes aux seuls titulaires d'essai pendant que la voie est ouverte aux autres. Sans elle, ouvrir une voie pour la bêta ouvre toutes ses applications. | 2 à 3 |
+| S1 | Les applications choisies par famille. `applications_defaut` (migration 29), sa route, l'état qui garde une application par famille, les 23 workflows passés au choix au lancement, les deux lectures de 25 lignes ramenées à 20. | 10 à 14 |
+| S2a | Les tables déclaratives des six fichiers vers `_applications/<application>.json`, avec leur validation au chargement. Aucune règle n'est desserrée : relecture de sécurité. | 10 à 14 |
+| S2b | Les formes d'identifiants en genres paramétrés ; les formes nommées restent en code. | 4 à 6 |
+| S2c | Les comportements (identité, commentaires, micros) appelés par un nom fermé depuis la donnée. | 2 à 3 |
+| S2d | L'empreinte des gestes dans l'état d'un workflow et entre l'instance et le relais. | 4 à 6 |
+| S3 | Les essais qui figent une liste deviennent des invariants sur chaque entrée (neuf fichiers). Les faux outils de `clone/test/faux-modeles.js` (2 856 lignes) laissent place au schéma de chaque outil épinglé, un fichier par application. | 6 à 8 |
+| S5 | La garde des gestes en tâche planifiée et avant `deployer-clone.yml` ; sa sortie publique réduite au code de retour, le détail hors du dépôt. Un contrôle en CI que `specialistes.json` suit `_familles.yaml`. | 2 à 3 |
+| S7 | Le script de relevé : sur un compte d'essai, il appelle chaque outil d'une application et n'enregistre que la structure de la réponse, chaque valeur remplacée par une valeur fabriquée du même type. Son anonymisation est livrée avec un essai avant le premier relevé. | 3 à 4 |
+| S8 | Mesurer `startup_time_ms` et la mémoire des Workers des applications à clé, puis les découper par isolation. Ce qu'une famille de plus touche (dix endroits) se déduit de `FAMILLES`. Corriger le doc 27. | 3 à 5 |
+| S9 | Les mesures (migrations 30 et 0007), la ligne de journal par appel de geste, l'alerte, les purges, la restauration des workflows en pause. | 10 à 14 |
 
-S1 passe en premier. S2, S3 et S4 se suivent dans cet ordre, parce qu'ils touchent les mêmes fichiers. S5 à S8 sont indépendants.
+L'ordre : S4, S6 et S1 d'abord. S2a à S2d et S3 ensuite, l'un après l'autre parce qu'ils touchent les mêmes fichiers. S5, S7 et S8 se font en parallèle du reste : ils vivent dans `clone/outils/`, la CI et `clone/applications/`. S9 passe avant la première vague d'applications et avant l'ouverture des voies à de vrais titulaires.
 
 ### Bloc N, les neuf applications déjà intégrées (pour la bêta)
 
-Brevo, MailerLite, Klaviyo, Close, folk, Clockify, DeepL, Invoice Ninja, Odoo : intégrées par clé, sans aucun geste. Après S1 seulement.
+Brevo, MailerLite, Klaviyo, Close, folk, Clockify, DeepL, Invoice Ninja, Odoo : intégrées par clé, sans aucun geste.
 
 | Application | Gestes existants à porter | Point d'attention |
 |---|---|---|
 | Brevo, MailerLite, Klaviyo | `emailing__rapports_campagnes`, `emailing__brouillon_campagne` | les actions de liste retenues par le plancher ; les actions « both » hors des outils (doc 27) |
 | Close, folk | les quatre du CRM ; `affaires` incertain pour folk | même relecture que Pipedrive |
-| Invoice Ninja | `facturation_paiement__factures_ouvertes` | lecture à déclarer (`LECTURES_DECLAREES_CLE`) |
+| Invoice Ninja | `facturation_paiement__factures_ouvertes` | lecture à déclarer |
 | Odoo | les trois de la comptabilité, par ses actions génériques | une clé retirée n'est pas effacée (doc 27) |
 | Clockify | aucun existant : attend la famille `suivi_temps` (vague W17) | rapports retenus par le plancher |
 | DeepL | aucun : un outil de traduction, pas une famille | reste hors des gestes |
 
-Sept applications reçoivent des gestes, deux attendent. Les noms d'actions se lisent dans les paquets déjà installés, sans compte ; la forme des réponses demande un compte d'essai par application. 12 à 18 heures.
+Sept applications reçoivent des gestes, deux attendent. Le lot se fait en deux moitiés :
 
-### Bloc R, les rattachements (donnée seule)
+- **N1, les lectures**, après S4, S6 et S1 : les rapports de campagnes, les factures ouvertes, les lectures du CRM et de la comptabilité. Une lecture ouvre peu de questions de sas. 8 à 12 heures. C'est la part de la bêta.
+- **N2, les écritures**, après S2a : le brouillon de campagne, le contact créé, la tâche, la facture saisie. Chaque écriture d'une application à clé passe par les écritures contrôlées, qui coûtent cher tant qu'elles sont en code. 8 à 12 heures.
 
-Rattacher les workflows existants aux spécialistes qui auraient dû les avoir : les douze techniques oubliés par W9, les métiers de la vente, du support, de la finance, du produit et de la publicité relevés par l'étude (liste en annexe B). Environ 120 rattachements, aucun code. À faire tout de suite, sans attendre le socle. 2 à 3 heures, relues par Julien parce qu'elles décident de ce que chaque agent propose.
+Les noms d'actions se lisent dans les paquets déjà installés, sans compte ; la forme des réponses demande un compte d'essai par application.
 
 ### Bloc E, les 44 existants enrichis
 
-Des entrées facultatives et des variantes, dans les limites du format : `relancer-impaye` (la facture jointe, un niveau de relance, un rappel dans l'agenda), `repondre-prospect` (une branche qui crée l'affaire), `rediger-post` et `brouillon-campagne` (éléments, ton, langue), `rapport-positions` (période calculée), `taches-compte-rendu` (échéance, vingt tâches au lieu de dix), `compte-rendu` (copie dans un canal), `fixer-rendez-vous` (une réunion en visio), `accueil-salarie` (une tâche par étape). Après S1. 6 à 9 heures.
+Des entrées facultatives et des variantes, dans les limites du format : `relancer-impaye` (la facture jointe, un niveau de relance, un rappel dans l'agenda), `repondre-prospect` (une branche qui crée l'affaire), `rediger-post` et `brouillon-campagne` (éléments, ton, langue), `rapport-positions` (période calculée), `taches-compte-rendu` (échéance, vingt tâches au lieu de dix), `compte-rendu` (copie dans un canal), `fixer-rendez-vous` (une réunion en visio), `accueil-salarie` (une tâche par étape). Chaque workflow touché monte de version, et ses pauses échouent : à déployer aux heures creuses. Après S1. 6 à 9 heures.
 
 ### Bloc G, Google par l'adresse
 
-Docs, Sheets et Drive sont sortis parce que leur identifiant de 44 signes est pris pour un secret. La piste : le titulaire donne l'adresse du fichier, jamais l'identifiant nu. Le détecteur retire déjà les adresses avant de chercher un jeton (`clone/commun/secrets.ts:361`), et le pont laisse déjà passer un lien de forme fermée tapé par le titulaire (`liensDonnes`, écrit pour Search Console). Il faut une forme fermée « adresse d'un fichier Google », l'extraction de l'identifiant dans le relais après le sas, et une coupe par outil qui retire l'identifiant répété dans la réponse.
+Docs, Sheets et Drive sont sortis parce que leur identifiant de 44 signes est pris pour un secret. La piste : le titulaire donne l'adresse du fichier, jamais l'identifiant nu. Le détecteur retire déjà les adresses avant de chercher un jeton (`clone/commun/secrets.ts:361`), et le pont laisse déjà passer un lien de forme fermée tapé par le titulaire (`liensDonnes`, écrit pour Search Console). Il faut une forme nommée « adresse d'un fichier Google », l'extraction de l'identifiant dans le relais après le sas, et une coupe par outil qui retire l'identifiant répété dans la réponse.
 
 Le parcours n'est pas prouvé de bout en bout. Le lot commence par une étude écrite et une relecture de sécurité ; le code ne suit que si elle tient. Il croise le détecteur de secrets que la boucle de Thomas déplace (G2 de son plan) : à faire après sa fusion. 8 à 12 heures. C'est le lot qui rapporte le plus : Sheets et Docs sont dans presque toutes les petites entreprises.
 
 ### Bloc A, les applications, par vagues
 
-Chaque vague porte des gestes existants vers dix à quinze applications, par le relevé de S7. Une application dont le relevé montre une connexion impossible sort de la vague et se note en annexe A.
+Chaque vague porte des gestes existants vers huit à onze applications, par le relevé de S7, dans des fichiers `_applications/`. Une application dont le relevé montre une connexion impossible sort de la vague, et une remplaçante de l'annexe A prend sa place.
 
 | Vague | Applications | Voie |
 |---|---|---|
@@ -121,25 +233,79 @@ Chaque vague : 10 à 15 heures après le socle. Facebook attend la correction du
 | W18, le support et le recrutement | tickets-en-attente, noter-ticket, ticket-depuis-mail, historique-client, postes-ouverts, fiche-avant-entretien, candidat-depuis-mail | 7 | 10 à 13 |
 | W19, le marketing | ajouter-abonne, resultats-publications, termes-de-recherche, point-acquisition, pages-a-retravailler, creer-page, avis-a-traiter | 7 | 10 à 13 |
 
-W14 ne demande aucun geste nouveau : elle peut partir dès S1, avant toutes les autres, et sert les métiers de secteur (juridique, immobilier, santé, hôtellerie, prêt, éducation) que les 44 couvrent le moins.
+W14 ne demande aucun geste nouveau et sert les métiers de secteur (juridique, immobilier, santé, hôtellerie, prêt, éducation) que les 44 couvrent le moins. Trois de ses workflows croisent deux ou trois familles : elle part après S1, qui pose une application par famille.
 
 La réserve, au-delà de 86 : le commerce et la signature (suivi-commande, commandes-a-expedier, reassort, signatures-en-attente), l'équipe et les fichiers (reservations-semaine, proposer-creneaux, reunion-visio, retrouver-fichier, dossier-client, resume-canal, annoncer-equipe, retours-maquette), le développement (point-depot, creer-ticket, notes-de-version, erreurs-semaine). Seize workflows, qui mènent à 102.
 
+### Bloc RF, le rattachement final
+
+Le dernier lot du plan, après la dernière vague. Reprendre les 283 spécialistes un par un, avec tous les workflows qui existent alors, et pour chacun : ceux qu'il a, ceux qui lui manquent d'après sa définition, ceux qui ne lui vont pas. Le bloc R l'a fait pour 44 workflows ; celui-ci le refait pour 86 ou 102. Chaque vague W rattache déjà ses propres workflows (checklist de la section 7) ; ce lot rattrape les croisements qu'une vague ne voit pas, un workflow du marketing utile à un métier de la vente par exemple. Il rend aussi le compte final : spécialistes avec un workflow, avec un workflow offert aux agents, sans aucun et pourquoi. 2 à 3 heures, relues par Julien.
+
 ### L'ordre
 
-1. R, tout de suite, puis S1.
-2. N (la bêta), W14 et E, en parallèle : ils ne touchent pas les mêmes fichiers une fois S4 fait ; avant S4, l'un après l'autre.
-3. S2 à S8.
-4. Les vagues A et W, deux sessions à la fois au plus, une vague A avec la vague W de la même famille.
-5. G, après la fusion du G2 de Thomas, puis A8.
+1. R, tout de suite.
+2. S4, S6, S1. En parallèle : S5, S7, S8.
+3. N1 (la bêta), puis W14 et E.
+4. S2a à S2d, S3, S9.
+5. N2, puis les vagues A et W, deux sessions à la fois au plus, une vague A avec la vague W de la même famille.
+6. G, après la fusion du G2 de Thomas, puis A8.
+7. RF.
 
-Avec la boucle de Thomas, deux croisements seulement : le détecteur de secrets (son G2, notre bloc G) et le filtre des données personnelles (son G1 ; le masquage des nombres de sept chiffres, annexe D, y touche). Tout le reste de ce plan vit dans `atelier/gabarits/catalogue/`, `clone/commun/gestes.ts`, `clone/commun/workflows.ts` et `clone/applications/`, hors de ses tâches.
+Avec la boucle de Thomas, trois croisements : le détecteur de secrets (son G2, notre bloc G), le filtre des données personnelles (son G1 ; le masquage des nombres de sept chiffres, annexe D, y touche), et l'écran du réglage de l'application par défaut, qui vit dans la console qu'il migre. Tout le reste de ce plan vit dans `atelier/gabarits/catalogue/`, `clone/commun/`, `clone/src/titulaire/workflows.ts` et `clone/applications/`, hors de ses tâches.
 
 ### Le total
 
-Socle 33 à 47 heures, N 12 à 18, R et E 8 à 12, G 8 à 12, neuf vagues A 90 à 135, six vagues W 55 à 72 : 206 à 296 heures de sessions. À deux sessions de front, six à neuf semaines de calendrier. La bêta n'attend que R, S1 et N : 19 à 28 heures.
+Socle 58 à 83 heures, N 16 à 24, R, E et RF 10 à 15, G 8 à 12, neuf vagues A 90 à 135, six vagues W 55 à 72 : 237 à 341 heures de sessions. À deux sessions de front, sept à dix semaines de calendrier. La bêta n'attend que R, S4, S6, S1 et N1 : 24 à 35 heures.
 
-## 5. Ce qui reste dehors
+## 7. Les checklists
+
+Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne cochée dans le suivi de l'annexe E.
+
+### Un workflow
+
+- [ ] Le besoin est relu dans la définition des spécialistes servis.
+- [ ] Le graphe est accepté au chargement, sa version est posée.
+- [ ] Chaque geste appelé est porté par deux applications au moins, ou l'exception est notée.
+- [ ] Les entrées facultatives et les variantes prévues au plan sont là.
+- [ ] Les essais couvrent : le cas normal, le cas vide, l'échec d'une étape, un contenu piégé (mail ou réponse d'application), une pause puis sa reprise.
+- [ ] Avec deux applications branchées dans la famille : le défaut est pris, le nom tapé est pris, le lancement par une routine passe.
+- [ ] Relecture du code à l'aveugle faite, chaque constat vérifié et corrigé.
+- [ ] Relecture de sécurité faite si une lecture, une écriture ou une table du sas a changé.
+- [ ] Rattaché aux spécialistes de l'annexe C, ajoutés en fin de liste ; `specialistes.json` régénéré.
+- [ ] Offert aux agents ou lancé par le titulaire, comme le plan le dit.
+- [ ] Rejoué sur un compte d'essai réel, avec chaque application de la famille déjà relevée.
+- [ ] Ses lancements et leur issue se lisent dans `mesures_workflows` (après S9).
+- [ ] Son nom et sa description sont relus par Julien.
+- [ ] La documentation est à jour, la CI verte, la PR fusionnée.
+- [ ] Déployé, puis relancé une fois en ligne sur un compte d'essai.
+- [ ] Sa ligne est cochée dans l'annexe E.
+
+### Une application
+
+- [ ] Sa voie est confirmée (bouton ou clé), le mode de connexion du paquet lu dans son code.
+- [ ] Un compte d'essai existe ; le relevé de S7 est fait, ses réponses réduites à leur structure.
+- [ ] Son fichier `_applications/<application>.json` est accepté au chargement.
+- [ ] Elle porte tous les gestes existants de sa famille qu'elle sait faire ; ceux qu'elle ne sait pas sont notés.
+- [ ] Chaque outil est épinglé à sa version, et la garde des gestes le couvre.
+- [ ] Chaque lecture qui nourrit un texte a sa coupe ; chaque écriture est proposée, ou au plancher.
+- [ ] Les essais passent sur ses schémas enregistrés, sans nom d'application en dur ailleurs.
+- [ ] Relecture du code et relecture de sécurité faites.
+- [ ] Son logo officiel est en place ; la licence du paquet est dans `LICENCES.md` (voie à clé).
+- [ ] Ajoutée à sa famille dans `_familles.yaml` ; `specialistes.json` régénéré.
+- [ ] Ouverte « en essai », un workflow de la famille rejoué avec elle sur le compte d'essai.
+- [ ] Ses appels se lisent dans `mesures_gestes`.
+- [ ] Ouverte à tous sur décision de Julien.
+- [ ] Sa ligne est cochée dans l'annexe E.
+
+### Une vague
+
+- [ ] Chaque workflow et chaque application de la vague a sa checklist cochée.
+- [ ] Les textes visibles de la vague sont relus par Julien.
+- [ ] Un seul déploiement pour la vague, aux heures creuses si une version de workflow monte.
+- [ ] Rien n'est retiré dans ce déploiement de ce qu'il remplace.
+- [ ] Le compte de la section 1 est mis à jour : workflows, gestes, applications, spécialistes.
+
+## 8. Ce qui reste dehors
 
 - Sans aucune voie de connexion aujourd'hui : Sage, PayPal, Xero, DocuSign, Webflow, Semrush, Ahrefs, TikTok, X, Microsoft Ads, Amplitude, Wix, Squarespace, Google Chat, kDrive, Nextcloud. Ils sortent de `_familles.yaml` ou y restent marqués « sans voie ».
 - Les logiciels suisses et européens sans intégration libre : bexio (paquet à vérifier), Personio, Factorial, PayFit, Lucca, Recruitee, Teamtailor. Chacun demande une intégration écrite par MEGGA, comme Pipedrive (2 524 lignes). Décision 5.
@@ -147,7 +313,7 @@ Socle 33 à 47 heures, N 12 à 18, R et E 8 à 12, G 8 à 12, neuf vagues A 90 �
 - Tout ce que le plancher retient : payer un fournisseur, rembourser, signer, fusionner, supprimer. Envoyer une campagne en masse, programmer une publication, répondre à un avis ou à un commentaire lu.
 - Le rapprochement bancaire : il relève de 26.7.
 
-## 6. Les décisions pour Julien
+## 9. Les décisions pour Julien
 
 1. La cible : 86 workflows d'abord, la réserve de 16 ensuite, ou les 102 d'un trait.
 2. Deux familles nouvelles : `suivi_temps` (Clockify, Harvest, Toggl) pour `temps-a-facturer`, et `avis_clients` (Google Business Profile) pour `avis-a-traiter`. Une troisième, les transcriptions de réunions (Fathom, Gong), peut suivre plus tard.
@@ -157,6 +323,9 @@ Socle 33 à 47 heures, N 12 à 18, R et E 8 à 12, G 8 à 12, neuf vagues A 90 �
 6. Les comptes d'essai : un par application, créés par Julien. Sans eux, la forme réelle des réponses reste inconnue, et le plan repose sur des schémas jamais confrontés à un vrai appel.
 7. L'ouverture des deux voies en `essai` pour nos comptes. La voie à bouton attend l'offre payante du fournisseur avec l'option sans conservation (26.0, décision du 08.12.2026).
 8. Les lectures que le plancher retient chez les applications à clé (`list_posts` de WordPress, les rapports de Clockify, les listes de Brevo) : les déclarer une à une, ou les laisser proposées.
+9. L'application par défaut d'une famille. Proposé : la première branchée devient le défaut sans rien demander, et le titulaire la change dans les Réglages. Le réglage demande une planche dans la toile ; la bêta peut partir sans, avec la seule règle de la première branchée.
+10. Les durées de garde : 400 jours pour les mesures dans l'instance, et une durée à fixer pour les propositions et les sorties closes, qui n'ont aucune fin aujourd'hui.
+11. N en deux moitiés (les lectures pour la bêta, les écritures après le socle), ou d'un seul trait avant la bêta, pour 25 à 40 heures.
 
 ## Annexe A. Les applications de remplacement
 
@@ -231,8 +400,235 @@ Présentes dans la liste des applications à connexion gérée, hors des vagues 
 |---|---|---|---|
 | Tout nombre de sept chiffres ou plus est masqué avant le modèle | `clone/passerelle/src/pseudonymes.ts:207` | des vues ou des impressions au-delà de 999 999 arrivent illisibles | une conversion par régie, comme les micros de la publicité ; à coordonner avec le G1 de Thomas |
 | Une boucle prend vingt éléments au plus, et deux lectures en rendent vingt-cinq | `BOUCLE_MAX`, `_gestes.json` (`limit: 25`) | une boucle sur ces lectures échoue au-delà de vingt | ramener ces deux lectures à vingt, dans S1 |
-| Une seule `application` pour tous les gestes d'un workflow | `clone/src/titulaire/workflows.ts:309` | un workflow sur deux familles, quand l'une a deux applications branchées | une application par famille au lancement, dans S1 |
+| Une seule `application` pour tous les gestes d'un workflow | `clone/src/titulaire/workflows.ts:309` | un workflow sur deux familles, quand l'une a deux applications branchées | une application par famille, figée au lancement, dans S1 |
 | Une pièce ne part que dans un mail | en-tête de `workflows.ts` | publier une image, classer un document reçu | hors plan ; à rouvrir avec Instagram |
-| Les cellules d'un tableur ont une règle par application | `CELLULES`, `gestes.ts:247` | chaque tableur ajouté demande du code | passe en donnée dans S2 |
+| Les cellules d'un tableur ont une règle par application | `CELLULES`, `gestes.ts:247` | chaque tableur ajouté demande du code | passe en donnée dans S2a |
 | `modifier_evenement` et `repondre_invitation` hors des outils d'un workflow | `OUTILS_WORKFLOW` | déplacer ou décliner un rendez-vous | à ouvrir dans E, avec relecture de sécurité |
 | Ni attente datée ni workflow imbriqué | en-tête de `workflows.ts` | une suite de relances à J+7 puis J+15 | reste aux routines |
+
+## Annexe E. Le suivi
+
+Une case par lot, par application et par workflow. Chaque session coche la sienne dans sa PR, avec le numéro de la PR à la suite. Une case ne se coche que checklist de la section 7 faite.
+
+### Les lots, dans l'ordre
+
+- [ ] R, les rattachements des 44 existants
+- [ ] S4, un fichier de workflows par famille
+- [ ] S6, les applications en essai
+- [ ] S1, les applications par famille (migration 29)
+- [ ] S5, la garde des gestes en CI
+- [ ] S7, le script de relevé
+- [ ] S8, les Workers des applications à clé
+- [ ] N1, les lectures des sept applications
+- [ ] W14, les métiers
+- [ ] E, les 44 existants enrichis
+- [ ] S2a, les tables par application
+- [ ] S2b, les formes d'identifiants
+- [ ] S2c, les comportements
+- [ ] S2d, l'empreinte des gestes
+- [ ] S3, les essais en invariants
+- [ ] S9, les mesures, les purges, la restauration (migrations 30 et 0007)
+- [ ] N2, les écritures des sept applications
+- [ ] G, Google par l'adresse
+- [ ] RF, le rattachement final
+
+### Les applications
+
+**N**
+
+- [ ] Brevo
+- [ ] MailerLite
+- [ ] Klaviyo
+- [ ] Close
+- [ ] folk
+- [ ] Invoice Ninja
+- [ ] Odoo
+
+**A1**
+
+- [ ] Trello
+- [ ] Asana
+- [ ] ClickUp
+- [ ] Jira
+- [ ] monday
+- [ ] Microsoft Planner
+- [ ] Confluence
+- [ ] OneNote
+- [ ] Coda
+
+**A2**
+
+- [ ] Salesforce
+- [ ] Zoho CRM
+- [ ] Attio
+- [ ] Capsule
+- [ ] Dynamics 365
+- [ ] Zoho Books
+- [ ] FreshBooks
+- [ ] Square
+- [ ] Zoho Invoice
+
+**A3**
+
+- [ ] Intercom
+- [ ] Zoho Desk
+- [ ] Gorgias
+- [ ] Freshdesk
+- [ ] Help Scout
+- [ ] Microsoft Teams
+- [ ] Discord
+- [ ] Webex
+
+**A4**
+
+- [ ] Facebook
+- [ ] Instagram
+- [ ] YouTube
+- [ ] Pinterest
+- [ ] Reddit
+- [ ] Google Business Profile
+- [ ] Meta Ads
+- [ ] TikTok Ads
+- [ ] Kit
+- [ ] Omnisend
+- [ ] ActiveCampaign
+
+**A5**
+
+- [ ] Shopify
+- [ ] BigCommerce
+- [ ] Zoho Inventory
+- [ ] Gumroad
+- [ ] BoldSign
+- [ ] Zoho Sign
+- [ ] Chargebee
+- [ ] Mollie
+
+**A6**
+
+- [ ] GitLab
+- [ ] Bitbucket
+- [ ] Sentry
+- [ ] PagerDuty
+- [ ] Workable
+- [ ] Lever
+- [ ] Ashby
+- [ ] BambooHR
+
+**A7**
+
+- [ ] Ghost
+- [ ] Contentful
+- [ ] Drupal
+- [ ] Jotform
+- [ ] Fillout
+- [ ] Tally
+- [ ] Matomo
+- [ ] Plausible
+- [ ] PostHog
+- [ ] Mixpanel
+
+**A8**
+
+- [ ] Docs
+- [ ] Sheets
+- [ ] Drive
+- [ ] Excel
+- [ ] Word
+- [ ] OneDrive
+- [ ] SharePoint
+- [ ] Dropbox
+- [ ] Box
+
+**A9**
+
+- [ ] Calendly
+- [ ] Cal.com
+- [ ] Zoom
+- [ ] Microsoft Bookings
+- [ ] Figma
+- [ ] Canva
+- [ ] Miro
+- [ ] Harvest
+- [ ] Toggl
+
+### Les workflows
+
+**W14**
+
+- [ ] rappel-rendez-vous
+- [ ] suivi-apres-rendez-vous
+- [ ] pieces-manquantes
+- [ ] echeances-table
+- [ ] ordre-du-jour
+- [ ] retours-vers-backlog
+- [ ] budget-reel
+- [ ] decliner-contenu
+- [ ] rediger-annonces
+- [ ] calendrier-editorial
+
+**W15**
+
+- [ ] creer-tache
+- [ ] tache-depuis-mail
+- [ ] taches-en-retard
+- [ ] retrouver-document
+- [ ] completer-page
+- [ ] chercher-ligne
+- [ ] mettre-a-jour-ligne
+
+**W16**
+
+- [ ] noter-echange
+- [ ] creer-affaire
+- [ ] affaires-dormantes
+- [ ] taches-du-jour
+- [ ] avancer-affaire
+
+**W17**
+
+- [ ] echeancier-fournisseurs
+- [ ] point-creances
+- [ ] cloture-mois
+- [ ] paiements-echoues
+- [ ] point-abonnements
+- [ ] temps-a-facturer
+
+**W18**
+
+- [ ] tickets-en-attente
+- [ ] noter-ticket
+- [ ] ticket-depuis-mail
+- [ ] historique-client
+- [ ] postes-ouverts
+- [ ] fiche-avant-entretien
+- [ ] candidat-depuis-mail
+
+**W19**
+
+- [ ] ajouter-abonne
+- [ ] resultats-publications
+- [ ] termes-de-recherche
+- [ ] point-acquisition
+- [ ] pages-a-retravailler
+- [ ] creer-page
+- [ ] avis-a-traiter
+
+**Réserve**
+
+- [ ] suivi-commande
+- [ ] commandes-a-expedier
+- [ ] reassort
+- [ ] signatures-en-attente
+- [ ] reservations-semaine
+- [ ] proposer-creneaux
+- [ ] reunion-visio
+- [ ] retrouver-fichier
+- [ ] dossier-client
+- [ ] resume-canal
+- [ ] annoncer-equipe
+- [ ] retours-maquette
+- [ ] point-depot
+- [ ] creer-ticket
+- [ ] notes-de-version
+- [ ] erreurs-semaine
