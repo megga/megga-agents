@@ -88,13 +88,17 @@ describe("la table étendue : relue au chargement", () => {
     const g = lireGestes(table);
     for (const n of ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "support_client__lire_ticket", "support_client__repondre", "reseaux_sociaux__publier", "publicite__rapport", "comptabilite__saisir_facture_fournisseur"]) {
       expect(g.has(n), n).toBe(true);
-      for (const c of Object.values(g.get(n)!.applications)) expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      // Sans version : seulement une application à clé (Pipedrive, P1), dont l'intégration est écrite ici.
+      for (const [a, c] of Object.entries(g.get(n)!.applications)) {
+        if (c.version === undefined) expect(a, n).toBe("pipedrive");
+        else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      }
       if (g.get(n)!.lus) expect(g.get(n)!.genre).toBe("engager");
     }
     expect(g.get("comptabilite__saisir_facture_fournisseur")!.lus).toEqual(["montant", "date", "numero"]);
     expect(g.get("reseaux_sociaux__publier")!.applications.linkedin.identite).toEqual({ author: "linkedin_personne" });
-    // Ni Xero, ni Shopify, ni une deuxième application par famille.
-    expect(JSON.stringify(table)).not.toMatch(/xero|shopify|pipedrive|intercom|gorgias/i);
+    // Ni Xero, ni Shopify. Une deuxième application par famille : seulement Pipedrive pour le CRM (décision du 13.12.2026).
+    expect(JSON.stringify(table)).not.toMatch(/xero|shopify|intercom|gorgias/i);
   });
 
   it("le texte libre : jamais une requête, ni un champ hors liste ; un texte libre du geste ne va qu'à un champ libre", () => {

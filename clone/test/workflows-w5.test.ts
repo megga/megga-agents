@@ -143,8 +143,10 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
       const x = g.get(n)!;
       expect(x, n).toBeDefined();
       expect(x.genre, n).toBe("lire");
-      for (const c of Object.values(x.applications)) {
-        expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      for (const [a, c] of Object.entries(x.applications)) {
+        // Sans version : seulement une application à clé (Pipedrive, P1), dont l'intégration est écrite ici.
+        if (c.version === undefined) expect(a, n).toBe("pipedrive");
+        else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
         expect(c.identite, n).toBeUndefined();
       }
     }
