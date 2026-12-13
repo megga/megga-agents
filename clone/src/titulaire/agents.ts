@@ -328,7 +328,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE agent = ?", id);
     // Ses routines (lot E, routines.ts), le fil de leurs tâches et leurs échéances.
     m.sql(`UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE id IN (${deSesRoutines})`, id);
-    m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
+    // Avec les « Lancer maintenant » qui attendent (routines.ts, LANCEE).
+    m.sql("DELETE FROM echeances WHERE genre IN ('routine', 'routine_lancee') AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines WHERE agent = ?", id);
     // Les échanges du clone de ces mêmes demandes : plus rendus par la recherche dans la conversation (conversations.ts).

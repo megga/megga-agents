@@ -20,10 +20,9 @@ import { FenetreRoutine, PUCE } from "./fenetre-routine";
 // routines du titulaire, filtrées par agent, chacune sur une ligne (la tête de son agent, son titre et son état, quand elle
 // revient) ; ouverte, Qui, la consigne, la prochaine et la dernière fois, la dernière réponse, puis Supprimer (après une
 // confirmation), Mettre en pause ou Reprendre (au clic), Modifier et « Lancer maintenant ». Le « + » ouvre la fenêtre d'une
-// nouvelle routine ; il s'éteint à 20. « Lancer maintenant » demande au clone une occurrence de plus, tout de suite : le bouton
-// devient « Lancée », éteint, la ligne dit « En cours » et la dernière fois « Maintenant », jusqu'à ce qu'une relecture montre
-// l'occurrence notée par le clone (la liste est relue toutes les 15 secondes tant qu'une routine est lancée, dix minutes au
-// plus). « Voir », à côté de la dernière fois, mène à À valider
+// nouvelle routine ; il s'éteint à 20. « Lancer maintenant » demande au clone une occurrence de plus, tout de suite : tant que
+// le clone la dit lancée (`lancee`), le bouton est « Lancée », éteint, la ligne dit « En cours » et la dernière fois
+// « Maintenant » ; la liste est alors relue toutes les 15 secondes, dix minutes au plus. « Voir », à côté de la dernière fois, mène à À valider
 // pour une routine qui y attend (la planche), sinon aux lignes de « Fait » de la dernière tâche quand il y en a (versFait).
 // Les routines viennent de la porte (GET /routines), relues par la console ; les plus récentes en haut, comme une routine
 // créée dans la planche.
@@ -72,8 +71,6 @@ export function EcranPrevu() {
   const [note, setNote] = useState<string | null>(null);
   const [supprimer, setSupprimer] = useState<Routine | null>(null);
   const [fenetre, setFenetre] = useState<{ routine: Routine | null } | null>(null);
-  // Les routines lancées, avec leur dernière fois au clic : lancée tant que le clone n'a pas noté une autre occurrence.
-  const [lancees, setLancees] = useState<ReadonlyMap<number, number | null>>(new Map());
   const { voir, taches } = useContext(JournalCible);
 
   // silencieuse : une panne laisse la liste en place (une relecture après un geste refusé, la fenêtre encore ouverte).
@@ -90,25 +87,21 @@ export function EcranPrevu() {
   }, [lire]);
 
   const liste = etat.genre === "pret" ? etat.routines : [];
-  const estLancee = (r: Routine) => lancees.has(r.id) && lancees.get(r.id) === r.derniere;
-  const enAttente = liste.some(estLancee);
-  // Relue tant qu'une routine lancée attend sa note ; le compteur repart à chaque nouveau lancement.
+  // Les routines que le clone dit lancées : la liste est relue tant qu'il y en a une, le compteur repartant à chaque lancement.
+  const lancees = liste
+    .filter((r) => r.lancee)
+    .map((r) => r.id)
+    .join(",");
+  const [relance, setRelance] = useState(0);
   useEffect(() => {
-    if (!enAttente) return;
+    if (!lancees) return;
     let n = 0;
     const t = setInterval(() => {
       if (++n > RELECTURES) clearInterval(t);
       else void lire(true);
     }, RELIRE_MS);
     return () => clearInterval(t);
-  }, [enAttente, lancees, lire]);
-  const oublier = (id: number) =>
-    setLancees((x) => {
-      if (!x.has(id)) return x;
-      const y = new Map(x);
-      y.delete(id);
-      return y;
-    });
+  }, [lancees, relance, lire]);
   const agentDe = (id: number): AgentVu | null => agents?.find((a) => a.id === id) ?? null;
   const nomDe = (id: number) => (id === PREMIER ? profil.nom : (agentDe(id)?.prenom ?? ""));
   // Une réponse arrivée après une suppression ne ramène pas la routine (nouvelle : seulement à la création).
@@ -130,11 +123,8 @@ export function EcranPrevu() {
     setNote(null);
     const x = await envoyer("PUT", `/api/clone/routines/${r.id}`, { active: !r.active });
     const lue = x.ok ? routineVue(x.corps) : null;
-    if (lue) {
-      // En pause, la routine lancée ne part plus (le clone relit la routine avant de la mener).
-      if (!lue.active) oublier(r.id);
-      remplacer(lue);
-    } else {
+    if (lue) remplacer(lue);
+    else {
       setNote(erreurDe(x.corps));
       await lire(true);
     }
@@ -142,12 +132,14 @@ export function EcranPrevu() {
   };
 
   const lancer = async (r: Routine) => {
-    if (occupe !== null || estLancee(r)) return;
+    if (occupe !== null || r.lancee) return;
     setOccupe(r.id);
     setNote(null);
     const x = await envoyer("POST", `/api/clone/routines/${r.id}/lancer`);
-    if (x.ok) setLancees((m) => new Map(m).set(r.id, r.derniere));
-    else {
+    if (x.ok) {
+      remplacer({ ...r, lancee: true });
+      setRelance((n) => n + 1);
+    } else {
       setNote(erreurDe(x.corps));
       await lire(true);
     }
@@ -269,7 +261,7 @@ export function EcranPrevu() {
               voirFait={versFait(r, taches) ? () => voir(r.tache!) : undefined}
               basculer={() => setOuvert(ouvert === r.id ? null : r.id)}
               occupee={occupe === r.id}
-              lancee={estLancee(r)}
+              lancee={r.lancee && r.active}
               pause={() => void basculerPause(r)}
               lancer={() => void lancer(r)}
               modifier={() => {
@@ -296,7 +288,6 @@ export function EcranPrevu() {
           const x = await envoyer("DELETE", `/api/clone/routines/${id}`);
           if (x.ok) {
             retirer(id);
-            oublier(id);
             if (ouvert === id) setOuvert(null);
           } else {
             setNote(erreurDe(x.corps));
@@ -322,8 +313,6 @@ export function EcranPrevu() {
               if (nouvelle) void lire(true);
               return erreurDe(x.corps);
             }
-            // Un autre agent ou une autre consigne : le clone abandonne le lancement qui attendait.
-            if (!nouvelle && ("agent" in corps || "consigne" in corps)) oublier(lue.id);
             remplacer(lue, nouvelle);
             if (nouvelle) {
               setFiltre("tous");
@@ -380,7 +369,7 @@ function LigneRoutine({
   voirFait?: () => void;
   basculer: () => void;
   occupee: boolean;
-  /** Lancée maintenant, l'occurrence pas encore notée par le clone. */
+  /** Lancée maintenant (le clone le dit), l'occurrence pas encore notée. */
   lancee: boolean;
   pause: () => void;
   lancer: () => void;
@@ -392,7 +381,7 @@ function LigneRoutine({
   const fini = "une_fois" in r.frequence && r.derniere !== null && !r.active;
   const eteinte = parti || !r.active;
   // Lancée : « En cours » sur la ligne, comme la toile ; la réponse d'avant n'est plus montrée.
-  const etat = lancee && r.active && !parti ? { texte: TC.prevu.enCours, rouge: false } : etatDeLaLigne(r, nomClone);
+  const etat = lancee && !parti ? { texte: TC.prevu.enCours, rouge: false } : etatDeLaLigne(r, nomClone);
   const pret = maintenant > 0;
   const quand = pret ? quandEnMots(r.frequence, fuseau, maintenant) : "";
   const prochaine = r.active && !parti && r.prochaine !== null && pret ? instantEnMots(r.prochaine, fuseau, maintenant) : "";

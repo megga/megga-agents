@@ -1,12 +1,12 @@
 // « Lancer maintenant » une routine (le Journal, « Prévu » ; src/titulaire/routines.ts, lancer et lancerMaintenant) : une
 // occurrence de plus, tout de suite, menée par l'alarme avec les gardes de l'horaire ; l'horaire ne bouge pas ; jamais deux
-// fois pour un double clic ; rien n'est planifié pour être sauté.
+// fois pour un double clic, même pendant l'attente dans la file ; rien n'est planifié pour être sauté, ni remis à plus tard.
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { LANCEE, TOLERANCE_MS } from "../src/titulaire/routines";
+import { LANCEE, mettreDeCote, prendreLancee, TOLERANCE_MS } from "../src/titulaire/routines";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { dejaFait } from "./deja-fait";
 
@@ -41,10 +41,12 @@ describe("Lancer maintenant", () => {
     const prevu = await horaire(titulaire, id);
     expect(await lancer(jeton, id)).toEqual({ statut: 202, corps: { lancee: true } });
     expect(await lancees(titulaire, id)).toHaveLength(1);
+    expect(((await appel("/routines", jeton)).corps as Json[]).find((r) => r.id === id)).toMatchObject({ lancee: true });
     // Rien ne tourne avant l'alarme.
     expect(await taches(titulaire)).toBe(0);
     await alarme(titulaire);
     expect(await lancees(titulaire, id)).toEqual([]);
+    expect(((await appel("/routines", jeton)).corps as Json[]).find((r) => r.id === id)).toMatchObject({ lancee: false });
     // Proposée comme une routine de l'horaire : rien de créé, la raison et le motif des routines.
     expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ outil: "creer_evenement", motif: "routine", cause: { genre: "routine" } }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM evenements")).toEqual([{ n: 0 }]);
@@ -130,29 +132,87 @@ describe("Lancer maintenant", () => {
     expect(await routine(titulaire, b)).toMatchObject({ dernier_etat: null });
   });
 
-  it("une autre heure seulement : le lancement attend toujours", async () => {
+  it("toute modification, une autre heure comprise, abandonne le lancement, même déjà sorti par l'alarme", async () => {
     const { jeton, titulaire } = await inscrire("lancer-heure@exemple.fr");
     const id = await creer(jeton, "Bonjour.");
     expect((await lancer(jeton, id)).statut).toBe(202);
-    expect((await appel(`/routines/${id}`, jeton, { frequence: { jour: "10:30" } }, "PUT")).statut).toBe(200);
+    expect((await appel(`/routines/${id}`, jeton, { frequence: { jour: "10:30" } }, "PUT")).corps).toMatchObject({ lancee: false });
     await alarme(titulaire);
-    expect(await taches(titulaire)).toBe(1);
+    expect(await taches(titulaire)).toBe(0);
+    // Déjà sorti de son échéance : relu à maj_le, il ne part pas avec la routine changée.
+    expect((await lancer(jeton, id)).statut).toBe(202);
+    const [{ donnees }] = (await lancees(titulaire, id)) as { donnees: string }[];
+    expect((await appel(`/routines/${id}`, jeton, { consigne: "Bonsoir." }, "PUT")).statut).toBe(200);
+    await dans(titulaire, async (m) => m.sql(`INSERT INTO echeances (genre, quand, donnees) VALUES ('${LANCEE}', 0, ?)`, donnees));
+    await alarme(titulaire);
+    expect(await taches(titulaire)).toBe(0);
+    expect(await routine(titulaire, id)).toMatchObject({ dernier_etat: null });
   });
 
-  it("retenu plus d'une heure (une coupure, le clone qui attend) : sauté et noté, et il n'empêche plus un nouveau clic", async () => {
+  it("en vol, de la sortie de l'échéance à sa note : un second clic est refusé, la routine se dit lancée", async () => {
+    const { jeton, titulaire } = await inscrire("lancer-vol@exemple.fr");
+    const id = await creer(jeton, "Bonjour.");
+    const rendre = await dans(titulaire, async (m) => prendreLancee(m as unknown as VraiMagasin, id));
+    expect(await lancer(jeton, id)).toMatchObject({ statut: 409, corps: { champ: "id" } });
+    expect(((await appel("/routines", jeton)).corps as Json[])[0]).toMatchObject({ lancee: true });
+    await dans(titulaire, async () => rendre());
+    expect(((await appel("/routines", jeton)).corps as Json[])[0]).toMatchObject({ lancee: false });
+    expect((await lancer(jeton, id)).statut).toBe(202);
+  });
+
+  it("une occurrence mise de côté, recouverte par un lancement : la routine garde un horaire", async () => {
+    const { jeton, titulaire } = await inscrire("lancer-marque@exemple.fr");
+    const id = await creer(jeton, "Bonjour.");
+    const prevue = Date.now() - 60_000;
+    // L'alarme l'a mise de côté (le clone attendait) et l'a repoussée ; puis le clone repart sans relance de l'échéance.
+    await dans(titulaire, async (x) => {
+      const m = x as unknown as VraiMagasin;
+      m.sql("UPDATE echeances SET quand = 0, donnees = json_set(donnees, '$.prevue', ?) WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", prevue, id);
+      mettreDeCote(m, "attente", Date.now() + 86_400_000);
+      m.sql("UPDATE echeances SET quand = ? WHERE genre = 'routine'", Date.now() + 86_400_000);
+    });
+    expect((await lancer(jeton, id)).statut).toBe(202);
+    await alarme(titulaire);
+    expect(await taches(titulaire)).toBe(1);
+    // L'échéance mise de côté arrive : sa marque recouverte, elle est périmée, et la suivante est planifiée.
+    await dans(titulaire, async (m) => m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'routine'"));
+    await alarme(titulaire);
+    expect(await taches(titulaire)).toBe(1);
+    const [e] = (await horaire(titulaire, id)) as { quand: number }[];
+    expect(e.quand).toBeGreaterThan(Date.now());
+    expect((await routine(titulaire, id))!.prochaine).toBe(e.quand);
+  });
+
+  it("une coupure ou le clone qui attend : le lancement dû est abandonné, jamais remis à plus tard", async () => {
+    const { jeton, titulaire } = await inscrire("lancer-coupure@exemple.fr");
+    const id = await creer(jeton, "Bonjour.");
+    expect((await lancer(jeton, id)).statut).toBe(202);
+    await dans(titulaire, async (m) => mettreDeCote(m as unknown as VraiMagasin, "coupee", Date.now() + 3600_000));
+    expect(await lancees(titulaire, id)).toEqual([]);
+  });
+
+  it("l'agent supprimé : ses lancements partent avec ses routines", async () => {
+    const { jeton, titulaire } = await inscrire("lancer-agent@exemple.fr");
+    expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { libre: "Comptabilité" } })).statut).toBe(201);
+    const r = await appel("/routines", jeton, { agent: 2, consigne: "Bonjour.", frequence: { jour: "07:30" } });
+    expect((await lancer(jeton, r.corps.id)).statut).toBe(202);
+    expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
+    expect(await lancees(titulaire, r.corps.id)).toEqual([]);
+  });
+
+  it("retenu plus d'une heure (l'instance redémarrée) : abandonné sans rien noter, et il n'empêche plus un nouveau clic", async () => {
     const { jeton, titulaire } = await inscrire("lancer-retard@exemple.fr");
     const id = await creer(jeton, "Bonjour.");
     expect((await lancer(jeton, id)).statut).toBe(202);
     const le = Date.now() - TOLERANCE_MS - 60_000;
-    // Retenu : son heure de clic est loin, et l'échéance pas encore due.
     await dans(titulaire, async (m) => m.sql(`UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.le', ?) WHERE genre = '${LANCEE}'`, Date.now() + 86_400_000, le));
+    expect(((await appel("/routines", jeton)).corps as Json[])[0]).toMatchObject({ lancee: false });
     expect((await lancer(jeton, id)).statut).toBe(202);
     expect(await lancees(titulaire, id)).toHaveLength(2);
-    // La vieille échéance due : sautée, notée.
-    await dans(titulaire, async (m) => m.sql(`UPDATE echeances SET quand = 0 WHERE genre = '${LANCEE}' AND json_extract(donnees, '$.le') = ?`, le));
-    await dans(titulaire, async (m) => m.sql(`UPDATE echeances SET quand = ? WHERE genre = '${LANCEE}' AND json_extract(donnees, '$.le') <> ?`, Date.now() + 86_400_000, le));
+    // La vieille échéance due, la nouvelle plus tard : la vieille est abandonnée.
+    await dans(titulaire, async (m) => m.sql(`UPDATE echeances SET quand = CASE WHEN json_extract(donnees, '$.le') = ? THEN 0 ELSE ? END WHERE genre = '${LANCEE}'`, le, Date.now() + 86_400_000));
     await alarme(titulaire);
     expect(await taches(titulaire)).toBe(0);
-    expect(await routine(titulaire, id)).toMatchObject({ dernier_etat: "en_retard", derniere: le });
+    expect(await routine(titulaire, id)).toMatchObject({ dernier_etat: null, derniere: null });
   });
 });

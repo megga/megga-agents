@@ -74,7 +74,11 @@ describe("une routine relue", () => {
       etat: "a_valider",
       reponse: "8 réponses envoyées.",
       tache: "tache-1",
+      lancee: false,
     });
+    // Lancée seulement si la porte le dit, par un vrai booléen.
+    expect(routineDe({ ...brute, lancee: true })?.lancee).toBe(true);
+    for (const faux of ["true", 1, null]) expect(routineDe({ ...brute, lancee: faux })?.lancee).toBe(false);
     expect(routineDe({ ...brute, titre: "Trier les mails" })?.titre).toBe("Trier les mails");
     // La tâche à la forme que le clone accepte (GET /trace), sinon rien.
     for (const faux of ["", "a b", "x".repeat(101), "../journal", 4, null]) expect(routineDe({ ...brute, derniere_tache: faux })?.tache).toBeNull();
@@ -175,12 +179,16 @@ describe("les routes des routines", () => {
     expect(porte.appels).toEqual([]);
     etat.titulaire = "t_essai";
     const cas: [number, Record<string, string>, number, string][] = [
-      [409, { erreur: "routine déjà lancée", champ: "id" }, 409, TC.erreurGenerale],
       [409, { erreur: "clone indisponible : pause", champ: "etat" }, 409, TC.erreurGenerale],
       [409, { erreur: "agent indisponible", champ: "agent" }, 409, TC.routine.agentIndisponible],
       [404, { erreur: "routine introuvable", champ: "id" }, 404, TC.erreurGenerale],
       [500, { erreur: "x" }, 503, TC.erreurGenerale],
     ];
+    // Déjà lancée (un autre onglet) : ce que le titulaire demandait.
+    porte.statut = 409;
+    porte.reponse = { erreur: "routine déjà lancée", champ: "id" };
+    const deja = await lancer(ecrit("POST", "/api/clone/routines/3/lancer"), params("3"));
+    expect([deja.status, await deja.json()]).toEqual([202, { lancee: true }]);
     for (const [statut, reponse, attendu, texte] of cas) {
       porte.statut = statut;
       porte.reponse = reponse;

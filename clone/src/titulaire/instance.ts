@@ -2498,11 +2498,16 @@ export class Titulaire extends DurableObject<Env> {
           await routines.secours(m, Number(donnees.id), Number(donnees.prevue) || Date.now()).catch(() => undefined);
         });
       // « Lancer maintenant » (routines.ts) : une occurrence de plus, jamais rejouée après une panne.
-      else if (e.genre === routines.LANCEE)
-        await this.enSerie(() => routines.lancerMaintenant(m, Number(donnees.id), Number(donnees.le))).catch(async () => {
-          m.compter("routines_pannes");
-          await routines.secours(m, Number(donnees.id), Number(donnees.le) || Date.now()).catch(() => undefined);
-        });
+      // En vol de la sortie de l'échéance jusqu'à sa note : un second clic est refusé pendant l'attente dans la file.
+      else if (e.genre === routines.LANCEE) {
+        const rendre = routines.prendreLancee(m, Number(donnees.id));
+        await this.enSerie(() => routines.lancerMaintenant(m, Number(donnees.id), Number(donnees.le), Number(donnees.maj)))
+          .catch(async () => {
+            m.compter("routines_pannes");
+            await routines.secours(m, Number(donnees.id), Number(donnees.le) || Date.now()).catch(() => undefined);
+          })
+          .finally(rendre);
+      }
       // La vectorisation des documents déposés (lot D), dans le plafond du jour.
       else if (e.genre === "documents") await this.enSerie(() => documents.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La vectorisation des échanges (la recherche dans la conversation), dans le plafond du jour.

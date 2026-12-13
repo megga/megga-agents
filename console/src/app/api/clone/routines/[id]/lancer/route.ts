@@ -18,6 +18,8 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
     await auClone<unknown>(t.lien.titulaire, `/routines/${id}/lancer`, {});
     return Response.json({ lancee: true }, { status: 202, headers: { "cache-control": "no-store" } });
   } catch (e) {
+    // Déjà lancée (un autre onglet, une page rechargée) : c'est ce que le titulaire demandait, rien de plus ne part.
+    if (e instanceof RefusPorte && e.statut === 409 && e.champ === "id") return Response.json({ lancee: true }, { status: 202, headers: { "cache-control": "no-store" } });
     console.error("routine lancée :", e instanceof RefusPorte ? e.statut : "panne");
     return refusDeLaPorte(e);
   }
