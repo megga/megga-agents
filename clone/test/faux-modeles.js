@@ -2433,9 +2433,41 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * Les champs de quelques modèles d'essai, avec leurs relations et leurs chemins liés (fields_get), pour la relecture des
  * valeurs d'une écriture (choix de Julien du 13.12.2026). Les autres modèles ont des champs simples. « essai.panne » répond
  * par une erreur, « essai.illisible » par une liste. « essai.delegue » hérite par délégation d'un modèle refusé
- * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ».
+ * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ». « res.partner » a ses
+ * champs simples, des listes de factures, de commandes et de lignes, un lien vers une facture et des champs liés par une
+ * commande, ses comptes bancaires et ses abonnés. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les
+ * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion.
  */
+const CHAMPS_PARTENAIRE = ["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"];
 const CHAMPS_ODOO = {
+  "res.partner": {
+    ...Object.fromEntries(CHAMPS_PARTENAIRE.map((n) => [n, { type: "char" }])),
+    invoice_ids: { type: "one2many", relation: "account.move" },
+    sale_order_ids: { type: "one2many", relation: "sale.order" },
+    x_factures_ids: { type: "many2many", relation: "account.move" },
+    x_facture_id: { type: "many2one", relation: "account.move" },
+    x_commande_id: { type: "many2one", relation: "sale.order" },
+    x_nom_commande: { type: "char", related: "x_commande_id.name" },
+    x_client_commande: { type: "char", related: "x_commande_id.partner_id.name" },
+    x_lignes_commande: { type: "one2many", relation: "sale.order.line", related: "x_commande_id.order_line" },
+    child_ids: { type: "one2many", relation: "res.partner" },
+    x_lignes_ids: { type: "one2many", relation: "sale.order.line" },
+    x_lignes_achat_ids: { type: "many2many", relation: "purchase.order.line" },
+    x_mouvements_ids: { type: "one2many", relation: "stock.move" },
+    x_rapprochements_ids: { type: "many2many", relation: "account.partial.reconcile" },
+    x_taxes_ids: { type: "many2many", relation: "account.tax" },
+    x_journaux_ids: { type: "many2many", relation: "account.journal" },
+    x_comptes_ids: { type: "one2many", relation: "account.account" },
+    x_ligne_id: { type: "many2one", relation: "sale.order.line" },
+    bank_ids: { type: "one2many", relation: "res.partner.bank" },
+    x_comptes_bancaires_ids: { type: "many2many", relation: "res.partner.bank" },
+    x_compte_bancaire_id: { type: "many2one", relation: "res.partner.bank" },
+    message_partner_ids: { type: "many2many", relation: "res.partner" },
+  },
+  "res.partner.bank": {
+    acc_number: { type: "char" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+  },
   // Le lot N1 : les champs d'une facture que lit l'intégration (odoo_find_invoices).
   "account.move": Object.fromEntries([
     ...["name", "move_type", "state", "payment_state", "ref", "payment_reference", "invoice_origin"].map((n) => [n, { type: "char" }]),
@@ -2498,6 +2530,15 @@ const CHAMPS_ODOO = {
     payment_id: { type: "many2one", relation: "account.payment" },
     payment_term_id: { type: "many2one", relation: "account.payment.term" },
     password: { type: "char" },
+    message_id: { type: "many2one", relation: "mail.message" },
+    message_ids: { type: "one2many", relation: "mail.message" },
+    message_follower_ids: { type: "one2many", relation: "mail.followers" },
+    activity_ids: { type: "many2many", relation: "mail.activity" },
+    template_id: { type: "many2one", relation: "mail.template" },
+    sms_ids: { type: "one2many", relation: "sms.sms" },
+    mail_ids: { type: "one2many", relation: "mail.mail" },
+    mailing_list_ids: { type: "many2many", relation: "mailing.list" },
+    x_abonnes_ids: { type: "many2many", relation: "res.partner", related: "partenaire_id.message_partner_ids" },
   },
   "essai.secrets": {
     name: { type: "char" },
@@ -2532,7 +2573,7 @@ function fauxOdoo(e, url, corps) {
     // Les chaînes après la méthode : les attributs demandés (kwargs.attributes).
     if (quoi === "fields_get" && Object.hasOwn(CHAMPS_ODOO, modele))
       return reponseXml(Object.fromEntries(Object.entries(CHAMPS_ODOO[modele]).map(([n, c]) => [n, attributsDemandes({ string: n, ...c }, chaines.slice(4))])));
-    if (quoi === "fields_get") return reponseXml(Object.fromEntries(["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"].map((n) => [n, { type: "char", string: n }])));
+    if (quoi === "fields_get") return reponseXml(Object.fromEntries(CHAMPS_PARTENAIRE.map((n) => [n, { type: "char", string: n }])));
     if (quoi === "search_count") return reponseXml(1);
     // Un modèle d'essai qui rend des champs secrets, à plat, imbriqués et dans une adresse.
     if (modele === "essai.secrets" && (quoi === "search_read" || quoi === "read"))
