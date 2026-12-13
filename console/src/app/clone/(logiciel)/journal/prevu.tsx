@@ -8,7 +8,7 @@ import { flechesRadio } from "@/components/clone/glisse";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { BOUTON } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
-import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routineDe, routinesDe } from "@/lib/clone-routines";
+import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
 import { BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
@@ -65,7 +65,7 @@ export function EcranPrevu() {
   const lire = useCallback(async () => {
     const r = await fetch("/api/clone/routines", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
     const v = r?.ok ? await r.json().catch(() => null) : null;
-    setEtat(Array.isArray(v) ? { genre: "pret", routines: plusRecentes(routinesDe(v)) } : { genre: "erreur" });
+    setEtat(Array.isArray(v) ? { genre: "pret", routines: plusRecentes(routinesVues(v)) } : { genre: "erreur" });
   }, []);
   useEffect(() => {
     // La première lecture, à l'ouverture de la vue (une lecture du réseau : l'état suit sa réponse).
@@ -92,7 +92,7 @@ export function EcranPrevu() {
     setOccupe(r.id);
     setNote(null);
     const x = await envoyer("PUT", `/api/clone/routines/${r.id}`, { active: !r.active });
-    const lue = x.ok ? routineDe(x.corps) : null;
+    const lue = x.ok ? routineVue(x.corps) : null;
     if (lue) remplacer(lue);
     else {
       setNote(erreurDe(x.corps));
@@ -258,7 +258,7 @@ export function EcranPrevu() {
           envoyer={async (corps) => {
             const nouvelle = !fenetre.routine;
             const x = nouvelle ? await envoyer("POST", "/api/clone/routines", corps) : await envoyer("PUT", `/api/clone/routines/${fenetre.routine!.id}`, corps);
-            const lue = x.ok ? routineDe(x.corps) : null;
+            const lue = x.ok ? routineVue(x.corps) : null;
             if (!lue) return erreurDe(x.corps);
             remplacer(lue);
             if (nouvelle) {

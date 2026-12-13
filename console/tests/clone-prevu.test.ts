@@ -181,3 +181,13 @@ describe("les routes des routines", () => {
     expect((await creer(ecrit("POST", "/api/clone/routines", { agent: 1, consigne: "x", frequence: { jour: "09:00" } }))).status).toBe(502);
   });
 });
+
+describe("relue par l'écran", () => {
+  it("la routine rendue par la console garde son état et sa réponse à la seconde lecture", async () => {
+    const { routineVue, routinesVues } = await import("@/lib/clone-routines");
+    const r = routineDe(brute)!;
+    expect(routineVue(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    expect(routinesVues([r, { ...r }, { id: 9 }])).toEqual([r]);
+    expect(routinesVues({})).toEqual([]);
+  });
+});

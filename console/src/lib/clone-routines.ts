@@ -357,6 +357,21 @@ export function routinesDe(v: unknown): Routine[] {
   return l;
 }
 
+/** Une routine de la console reprise sous les noms de la porte (etat, reponse), pour la relire par routineDe. */
+function sousLesNomsDeLaPorte(v: unknown): unknown {
+  const r = objet(v);
+  return r ? { ...r, dernier_etat: r.etat, derniere_reponse: r.reponse } : v;
+}
+
+/**
+ * Une routine rendue par la console au navigateur (déjà relue par routineDe, sous les noms de l'écran : etat, reponse), relue
+ * une seconde fois par l'écran, de la même façon ; null si elle n'est pas lisible.
+ */
+export const routineVue = (v: unknown): Routine | null => routineDe(sousLesNomsDeLaPorte(v));
+
+/** La liste rendue par la console, relue par l'écran comme routinesDe. */
+export const routinesVues = (v: unknown): Routine[] => (Array.isArray(v) ? routinesDe(v.map(sousLesNomsDeLaPorte)) : []);
+
 /** Ce que l'écran écrit d'une routine : l'agent, la consigne, la fréquence, l'activité ; chacun facultatif en modification. */
 export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean };
 
