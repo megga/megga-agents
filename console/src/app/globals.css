@@ -863,6 +863,22 @@
     color-scheme: dark;
   }
 }
+/* La recherche (la planche Recherche, .rc-fen) : la tuile d'un logo a la couleur des cartes en clair, et elle est blanche en
+   Graphite, sur un ordinateur comme au téléphone ; l'initiale d'un service sans logo y est alors en gris foncé (comme LogoOutil). */
+[data-recherche] {
+  --rc-tuile: var(--c-carte);
+  --rc-tuile-texte: var(--c-texte-2);
+}
+:root[data-theme-clone="sombre"] [data-recherche] {
+  --rc-tuile: #fff;
+  --rc-tuile-texte: #202124;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme-clone="systeme"] [data-recherche] {
+    --rc-tuile: #fff;
+    --rc-tuile-texte: #202124;
+  }
+}
 .logiciel-clone,
 :root.logiciel-actif body {
   font-family: var(--font-poppins), system-ui, sans-serif;

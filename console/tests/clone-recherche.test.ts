@@ -175,3 +175,11 @@ describe("recherche : les recherches récentes", () => {
     expect(lireRecentes(s, B)).toEqual([]);
   });
 });
+
+describe("une routine trouvée", () => {
+  it("dit « Prévu », puis quand, avec une virgule et sans majuscule au milieu", async () => {
+    const { TC } = await import("@/lib/textes-clone");
+    expect(TC.recherche.prevu("Chaque lundi, 9 h")).toBe("Prévu, chaque lundi, 9 h");
+    expect(TC.recherche.prevu("Demain, 8 h 30")).toBe("Prévu, demain, 8 h 30");
+  });
+});

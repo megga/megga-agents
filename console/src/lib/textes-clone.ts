@@ -422,6 +422,9 @@ export const TC = {
     voirPlus: "Voir plus",
     aucun: "Aucun résultat",
     retirer: (r: string) => `Retirer « ${r} »`,
+    // Une routine trouvée (la planche Recherche) : « Prévu », puis quand. La planche les sépare par un point médian, que la
+    // console n'écrit pas : une virgule, comme pour Utilisation.
+    prevu: (quand: string) => `Prévu, ${quand.charAt(0).toLowerCase()}${quand.slice(1)}`,
   },
   // La toile, À valider : le titre de l'écran vide, sans point.
   rienAValider: "Rien à valider",
