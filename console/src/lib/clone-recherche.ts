@@ -22,8 +22,8 @@ export const motsDe = (q: string): string[] => plat(q).split(/[\s,;:.!?«»"()/]
 /** Moins de deux lettres en tout : seul le début des titres compte. */
 export const estCourte = (mots: string[]): boolean => mots.join("").length < 2;
 
-/** Une lettre ou un chiffre, de tout alphabet (œ, ø, ß comptent dans le mot). */
-const DANS_MOT = /[\p{L}\p{N}]/u;
+/** Une lettre, son signe combinant ou un chiffre, de tout alphabet (œ, ø, ß comptent dans le mot). */
+const DANS_MOT = /[\p{L}\p{M}\p{N}]/u;
 
 /** Le mot m commence-t-il un mot de t (t et m déjà à plat) ? */
 export function debutMot(t: string, m: string): boolean {

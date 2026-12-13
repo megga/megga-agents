@@ -8,7 +8,6 @@ import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { couleurDomaine, domaineDe, FICHES, nomDomaine } from "@/lib/clone-marketplace";
 import {
   cleRecentes,
-  estCourte,
   garderRecente,
   lireRecentes,
   morceaux,
@@ -160,7 +159,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                 cle: `agent-${a.id}`,
                 note: noter(mots, a.prenom, role),
                 titre: morceaux(mots, a.prenom),
-                sous: morceaux(mots, role),
+                sous: brut(role),
                 vis: <VisageAgent agent={a} className="size-9" version={versions[a.id]} />,
                 aller: { vers: "agent" as const, id: a.id },
               };
@@ -179,7 +178,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
             cle: `marche-${f.id}`,
             note: noter(mots, f.nom, `${f.phrase} ${nomDomaine(k)}`),
             titre: morceaux(mots, f.nom),
-            sous: estCourte(mots) ? brut(f.phrase) : morceaux(mots, f.phrase),
+            sous: morceaux(mots, f.phrase),
             vis: (
               <span className="grid size-9 flex-none place-items-center rounded-[10px]" style={{ background: `color-mix(in srgb, ${couleurDomaine(k)} 22%, var(--c-fenetre))` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille */}
@@ -251,7 +250,8 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
     fermer();
     if (x.vers === "clone") router.push("/clone");
     else if (x.vers === "agent") {
-      avant.current?.focus({ preventScroll: true });
+      // Sans focus retenu (un clic ne le donne pas à un bouton dans Safari), la loupe le reprend.
+      (avant.current ?? document.querySelector<HTMLElement>("[data-loupe]"))?.focus({ preventScroll: true });
       ouvrirFiche(x.id);
     }
     else {

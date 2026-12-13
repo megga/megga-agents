@@ -70,7 +70,12 @@ function useRecherche() {
   }, []);
   useEffect(() => {
     const cle = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat || (e.key !== "k" && e.key !== "K")) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;
+      // La touche gardée enfoncée n'ouvre rien de plus, et ne repart pas au navigateur (sa barre d'adresse).
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
       // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche et une fenêtre qui se referme.
       const autre = document.querySelector('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
       if (autre) return;
@@ -223,6 +228,7 @@ export function Coquille({
                     onFocus={precharger}
                     aria-label={TC.recherche.chercher}
                     aria-keyshortcuts="Meta+K Control+K"
+                    data-loupe=""
                     className={OUTIL}
                   >
                     <IconeClone nom="chercher" />
