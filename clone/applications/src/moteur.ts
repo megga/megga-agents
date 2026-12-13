@@ -400,8 +400,9 @@ function formeHorsChemin(application: string, action: string, champ: string): Re
  * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
  * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
  * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
- * quelle que soit l'action. Un champ exclu (ApplicationCle.champsExclus) que l'action déclare fait refuser l'appel
- * avant tout le reste, quelle qu'en soit la valeur, vide et null compris.
+ * quelle que soit l'action ; un modèle en lecture seule n'y sert qu'à une action marquée lecture ou recherche, la règle de
+ * la lecture seule d'une application (executer). Un champ exclu (ApplicationCle.champsExclus) que l'action déclare fait
+ * refuser l'appel avant tout le reste, quelle qu'en soit la valeur, vide et null compris.
  */
 function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
@@ -412,7 +413,7 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
     if (!Object.hasOwn(props, k)) continue;
     const p = props[k];
     if (!p) continue;
-    if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
+    if (app.modeles?.champ === k && !modelePermis(app, v, a.classification === "READ" || a.classification === "SEARCH")) throw new Error("model not allowed");
     if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
       if (v === "" && !p.required) continue;
       const forme = typeof v === "string" ? formeHorsChemin(app.id, nom, k) : undefined;

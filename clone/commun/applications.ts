@@ -73,11 +73,12 @@ export interface ApplicationCle {
    */
   basic?: { utilisateur: string; motDePasse?: string };
   /**
-   * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, et les modèles jamais permis, quelle que soit
-   * l'action (« ir.* » : tout ce qui commence par « ir. »). Le Worker d'applications refuse aussi toute valeur qui n'a pas la
-   * forme d'un nom de modèle (modelePermis).
+   * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, les modèles jamais permis, quelle que soit
+   * l'action (« ir.* » : tout ce qui commence par « ir. »), et ceux permis seulement à une action marquée lecture ou
+   * recherche (`lectureSeule`, écrits de même). Le Worker d'applications refuse aussi toute valeur qui n'a pas la forme d'un
+   * nom de modèle (modelePermis).
    */
-  modeles?: { champ: string; refuses: readonly string[] };
+  modeles?: { champ: string; refuses: readonly string[]; lectureSeule?: readonly string[] };
   /**
    * Une liste fermée d'actions que l'intégration marque `audience: "both"` (pour un écran et pour un agent), offertes en plus
    * de celles marquées « ai » (PandaDoc : l'envoi d'un document et son rappel). Une action de la liste qui ne serait plus
@@ -315,11 +316,13 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     logo: "odoo",
     hotes: [],
     hoteDe: "base_url",
-    // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion)
-    // ou la configuration du serveur : jamais lus ni écrits par le modèle, même avec une clé d'administrateur.
+    // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion,
+    // réglages des terminaux de paiement) ou la configuration du serveur : jamais visés par le champ `model`, même avec une
+    // clé d'administrateur. Un modèle de paiement visé par ce champ ne sert qu'à une lecture (choix de Julien du 13.12.2026).
     modeles: {
       champ: "model",
-      refuses: ["ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*"],
+      refuses: ["ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "pos.payment.method", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*"],
+      lectureSeule: ["payment.*"],
     },
   },
   {
@@ -492,14 +495,18 @@ export function adresseJumelle(adresse: string, demandee: string, lieu: string |
 /** La forme d'un nom de modèle Odoo : des minuscules, des chiffres, « _ », séparés par des points. 128 caractères au plus. */
 const NOM_MODELE = /^(?=.{1,128}$)[a-z0-9_]+(\.[a-z0-9_]+)*$/;
 
+/** Un nom de modèle dans une liste de ApplicationCle.modeles : une entrée finie par « * » vaut tout ce qui commence par ce qui la précède. */
+const dansListe = (liste: readonly string[], v: string) => liste.some((r) => (r.endsWith("*") ? v.startsWith(r.slice(0, -1)) : v === r));
+
 /**
  * Un nom de modèle que le modèle de langue peut viser (ApplicationCle.modeles) : de la forme d'un nom de modèle, hors des
- * modèles refusés. Une entrée finie par « * » refuse tout ce qui commence par ce qui la précède.
+ * modèles refusés ; un modèle en lecture seule, seulement pour une lecture (`lecture` : une action marquée lecture ou
+ * recherche).
  */
-export function modelePermis(a: ApplicationCle, v: unknown): boolean {
+export function modelePermis(a: ApplicationCle, v: unknown, lecture: boolean): boolean {
   if (!a.modeles) return true;
-  if (typeof v !== "string" || !NOM_MODELE.test(v)) return false;
-  return !a.modeles.refuses.some((r) => (r.endsWith("*") ? v.startsWith(r.slice(0, -1)) : v === r));
+  if (typeof v !== "string" || !NOM_MODELE.test(v) || dansListe(a.modeles.refuses, v)) return false;
+  return lecture || !dansListe(a.modeles.lectureSeule ?? [], v);
 }
 
 /** L'hôte d'une adresse sûre (adresseSure), ou null. */
