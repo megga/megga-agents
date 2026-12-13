@@ -471,7 +471,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] W14, les métiers (PR 495)
 - [x] E, les 44 existants enrichis (PR 500 ; sept variantes sorties, bloc E)
 - [x] S2a, les tables par application (PR 504 ; APPLICATIONS_CLE reste en code jusqu'à S2b et S2c)
-- [x] S2b, les formes d'identifiants (PR à venir ; fichiers_google et pages_facebook sortis)
+- [x] S2b, les formes d'identifiants (PR 509 ; fichiers_google et pages_facebook sortis)
 - [ ] S2c, les comportements
 - [ ] S2d, l'empreinte des gestes
 - [ ] S3, les essais en invariants
