@@ -788,7 +788,7 @@ const LOT: CasLot[] = [
     autre: { secret_text: "0000000000000000000000000000000000000001" },
     malFormee: { secret_text: "jeton.pipedrive.essai1" },
     hote: "api.pipedrive.com",
-    verification: "/api/v1/users/me",
+    verification: "/v1/users/me",
     offertes: 6,
     lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
   },
@@ -1502,6 +1502,45 @@ describe("Pipedrive (P1)", () => {
     expect(await worker().verifier({ application: "pipedrive", cle: PIPEDRIVE }).then(() => "", (e: Error) => e.message)).toBe("application : injoignable");
     await regler({ limite: false, retiree: true });
     expect(await worker().verifier({ application: "pipedrive", cle: PIPEDRIVE })).toEqual({ valide: false });
+  });
+
+  it("la vérification du jeton : au chemin du client officiel ; acceptée sur success et un identifiant ; un blocage, un abonnement échu ou une réponse sans identifiant, injoignables", async () => {
+    const verifier = async (d: Json) => {
+      await regler({ defaut: true });
+      await regler(d);
+      await viderJournal();
+      return worker()
+        .verifier({ application: "pipedrive", cle: PIPEDRIVE })
+        .then(
+          (r) => (r.valide ? "acceptée" : "refusée"),
+          (e: Error) => e.message,
+        );
+    };
+    expect(await verifier({})).toBe("acceptée");
+    // https://api.pipedrive.com/v1, comme le client officiel de Pipedrive (src/versions/v1/base.ts), le jeton dans l'en-tête.
+    const lignes = await versPipedrive();
+    expect(lignes.map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /v1/users/me"]);
+    expect(JSON.stringify(lignes)).not.toContain(JETON);
+    // Refusé : un 401, ou un 403 que Pipedrive rend lui-même, avec son JSON.
+    expect(await verifier({ retiree: true })).toBe("refusée");
+    expect(await verifier({ pdInterdit: true })).toBe("refusée");
+    // Rien ne dit que le jeton est accepté ni refusé : injoignable, jamais un refus compté.
+    for (const d of [{ pdMe: "illisible" }, { pdMe: "sansSucces" }, { pdMe: "sansId" }, { pdBloque: true }, { pdEchu: true }, { limite: true }, { panne: true }])
+      expect(await verifier(d), JSON.stringify(d)).toBe("application : injoignable");
+  });
+
+  it("rebrancher pendant un blocage ou un abonnement échu : injoignable, aucun refus compté ; le blocage levé, rebranché", async () => {
+    const { jeton, titulaire } = await brancher();
+    const refusees = () => dans(titulaire, async (m) => m.reglage("cles_refusees_le"));
+    const avant = await refusees();
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET etat = 'a_rebrancher', connexion_c = NULL WHERE id = 'k-pipedrive'"));
+    for (const d of [{ pdBloque: true }, { pdEchu: true }]) {
+      await regler(d);
+      expect(await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE }), JSON.stringify(d)).toMatchObject({ statut: 502, corps: { erreur: "application : injoignable" } });
+      await regler({ defaut: true });
+    }
+    expect(await refusees()).toBe(avant);
+    expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
   });
 
   it("un éditeur qui recopie le jeton : [clé]", async () => {

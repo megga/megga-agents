@@ -2176,7 +2176,7 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
 // par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes ;
 // `noteLongue`, une note ajoutée rendue avec plus d'un million d'octets.
-// P1 : Pipedrive lit `echo` (son en-tête x-api-token recopié dans l'erreur) et `limite`.
+// P1 : Pipedrive lit `echo` (son en-tête x-api-token recopié dans l'erreur), `limite` et `pdBloque` ; les siens, voir fauxPipedrive.
 // W11 : `limite` (PandaDoc et WordPress répondent 429 à tout appel), `sansRest` (un site WordPress sans API REST, ou en
 // permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
 // jeton de 40 caractères hexadécimaux, comme le vrai). `wpSonde` : ce que le site, son hébergeur ou un pare-feu rend à la
@@ -2190,6 +2190,7 @@ const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
+  pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2231,11 +2232,25 @@ const LOT_CLE = {
   // Pipedrive (P1) : le jeton d'API dans l'en-tête x-api-token seulement, jamais dans l'adresse (« api_token »).
   "api.pipedrive.com": { cle: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0", lue: (h) => h.get("x-api-token") },
 };
-/** Le faux Pipedrive (P1) : la vérification du jeton, les étapes, deux affaires (un champ personnalisé, une étape inconnue), une personne. */
+/** Une page HTML, comme celle que rend un pare-feu ou une page d'erreur : rien qui se lise en JSON. */
+const pageHtml = (statut) => new Response("<!DOCTYPE html><html><body>Sorry, you have been blocked</body></html>", { status: statut, headers: { "content-type": "text/html" } });
+/**
+ * Le faux Pipedrive (P1) : la vérification du jeton (au chemin du client officiel, /v1/users/me), les étapes, deux affaires
+ * (un champ personnalisé, une étape inconnue), une personne. Réglages : `pdEchu`, l'abonnement de l'entreprise échu (402, le
+ * JSON de Pipedrive) ; `pdInterdit`, un 403 que Pipedrive rend lui-même (son JSON) à la vérification ; `pdMe`, la réponse
+ * 2xx de la vérification : « illisible » (du HTML), « sansSucces » (sans `success: true`), « sansId » (sans `data.id`).
+ */
 function fauxPipedrive(url, methode, corps) {
   const p = url.pathname;
   const ok = (data) => json({ success: true, data });
-  if (methode === "GET" && p === "/api/v1/users/me") return ok({ id: 1, name: "Ada" });
+  if (applis.pdEchu) return json({ success: false, error: "Payment required", errorCode: 402 }, 402);
+  if (methode === "GET" && p === "/v1/users/me") {
+    if (applis.pdInterdit) return json({ success: false, error: "Forbidden", errorCode: 403 }, 403);
+    if (applis.pdMe === "illisible") return pageHtml(200);
+    if (applis.pdMe === "sansSucces") return json({ data: { id: 1, name: "Ada" } });
+    if (applis.pdMe === "sansId") return ok({ name: "Ada" });
+    return ok({ id: 1, name: "Ada" });
+  }
   if (methode === "GET" && p === "/api/v2/stages") return ok([{ id: 7, name: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1 }]);
   if (methode === "GET" && p === "/api/v2/deals")
     return ok([
@@ -2263,6 +2278,8 @@ function editeursLot(url, methode, entetes, corps) {
   if (applis.panne) return json({ message: "panne" }, 502);
   if (applis.limite && url.host === "api.pipedrive.com") return json({ success: false, error: "Too many requests" }, 429);
   if (applis.echo && url.host === "api.pipedrive.com") return json({ success: false, error: "bad token " + entetes.get("x-api-token") }, 400);
+  // `pdBloque` : le pare-feu devant Pipedrive, après des 429 insistants, rend 403 en HTML, avant tout jeton lu.
+  if (applis.pdBloque && url.host === "api.pipedrive.com") return pageHtml(403);
   if (applis.echo && url.host === "api.close.com") return json({ error: `Bad request, received Authorization: ${entetes.get("authorization")}` }, 400);
   if (applis.retiree || e.lue(entetes) !== e.cle) return json({ message: "Unauthorized" }, 401);
   if (url.host === "api.pipedrive.com") return fauxPipedrive(url, methode, corps);
