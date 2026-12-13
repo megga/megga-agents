@@ -5,7 +5,9 @@
 import { adressesJumelles, adresseSure, applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
-import { reponseBornee } from "./borne";
+import { reponseBornee, valeurJson } from "./borne";
+import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
+import { contientSecretEnLigne } from "../../commun/secrets";
 
 export interface EnvApplications {
   /** Un Worker d'applications par famille (applications/<famille>.jsonc). Sans lui, ses applications sont fermées. */
@@ -71,18 +73,17 @@ export async function verifierCle(env: EnvApplications, d: { application: string
   return adresse ? { valide, adresse } : { valide };
 }
 
-export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
+export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string }): Promise<ReponseTiers> {
   const { a, w } = workerDe(env, d.application);
   if (!NOM_ACTION.test(d.action) || !cleValide(a, d.cle) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
+  // La coupe fermée de la réponse (lot N1 du plan 29) : une coupe d'application à clé, écrite pour exactement cette application
+  // et cette action, contrôlée avant tout appel.
+  if (d.coupeReponse !== undefined && !coupeReponseCle(d.coupeReponse, a.id, d.action)) throw new Error("demande invalide");
+  let r: ReponseTiers;
   try {
-    const r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
+    r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
     noter(d.application, "executer", r.erreur ? "erreur" : "ok");
-    // Les secrets cherchés sur le texte rendu entier (le Worker ne coupe jamais, et refuse au-delà d'un million d'octets), puis
-    // la borne, dite par un drapeau (borne.ts). Un Worker d'avant, encore en place pendant un déploiement, coupait et le
-    // disait : sa coupe est dite de même, jamais tue.
-    const b = reponseBornee(String(r.texte), r.erreur === true);
-    return r.tronque === true && b.secret !== true ? { ...b, tronque: true } : b;
   } catch (x) {
     const m = (x as Error).message;
     noter(d.application, "executer", m.startsWith("incertain") ? "incertain" : m.startsWith("application : ") ? m.slice(14) : "echec");
@@ -90,6 +91,27 @@ export async function appelerApplication(env: EnvApplications, d: { application:
     if (connu(m)) throw new Error(m);
     throw new Error("application : échec de l'appel");
   }
+  // Les secrets cherchés sur le texte rendu entier (le Worker ne coupe jamais, et refuse au-delà d'un million d'octets), puis
+  // la borne, dite par un drapeau (borne.ts). Un Worker d'avant, encore en place pendant un déploiement, coupait et le
+  // disait : sa coupe est dite de même, jamais tue. Une erreur n'est jamais coupée : l'instance en masque le texte.
+  if (d.coupeReponse === undefined || r.erreur === true) {
+    const b = reponseBornee(String(r.texte), r.erreur === true);
+    return r.tronque === true && b.secret !== true ? { ...b, tronque: true } : b;
+  }
+  // La coupe (sur le modèle de la voie du fournisseur de connexions) : une valeur neuve, faite des seuls chemins
+  // gardés. Un texte illisible ou coupé par un Worker d'avant, ou une réponse hors de sa forme, fait échouer l'appel ; le journal
+  // ne dit que le nom de la coupe. Odoo : les champs secrets sont déjà retirés par le Worker (commun/odoo.ts), avant la coupe.
+  const lue = r.tronque === true ? undefined : valeurJson(String(r.texte));
+  const coupee = lue === undefined ? null : couperReponse(lue, d.coupeReponse);
+  if (coupee === null) {
+    console.log(JSON.stringify({ relais: "coupe", nom: d.coupeReponse, resultat: "hors_forme" }));
+    throw new Error("application : réponse hors de sa forme");
+  }
+  // Les secrets cherchés sur les textes tels que le modèle les lit (textesLus), chacun comme une ligne d'un texte plus long, tel
+  // quel puis ramené à ses formes simples ; puis la borne, sur la réponse coupée en JSON et sur sa valeur. Un secret trouvé vide
+  // la réponse coupée.
+  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
+  return { ...reponseBornee(JSON.stringify(coupee), false, [coupee]), coupeReponse: d.coupeReponse };
 }
 
 /** L'identifiant de MEGGA auprès de WordPress (app_id, un UUID fixe) : WordPress le garde avec le mot de passe qu'il crée. */

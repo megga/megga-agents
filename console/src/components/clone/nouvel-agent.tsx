@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PREMIER } from "@/lib/clone-agents";
 import { MASCOTTES, type Mascotte } from "@/lib/clone-premiers-pas";
-import { couleurCategorie, lignesSpecialite, type LigneSpecialite, type Specialiste, specialisteExact } from "@/lib/clone-specialistes";
+import { couleurCategorie, lignesSpecialite, type LigneSpecialite, type Specialiste, specialiste, specialisteExact } from "@/lib/clone-specialistes";
 import { TC } from "@/lib/textes-clone";
 import { useAgents } from "./agents";
 import { ICONES_SPECIALISTES } from "./icones-specialistes";
@@ -132,11 +132,15 @@ const CROIX = (taille: number, epais: number) => (
 );
 
 export default function NouvelAgent() {
-  const { agents, fermerCreation, creer, ouvrirFiche } = useAgents();
+  const { agents, fermerCreation, creer, ouvrirFiche, creationSpecialite } = useAgents();
   const profil = useProfilClone();
   const [sortie, setSortie] = useState(false);
   const [prenom, setPrenom] = useState("");
-  const [spec, setSpec] = useState<Choix | null>(null);
+  // Ouverte depuis la Marketplace : la spécialité y est déjà choisie.
+  const [spec, setSpec] = useState<Choix | null>(() => {
+    const s = creationSpecialite ? specialiste(creationSpecialite) : undefined;
+    return s ? { libre: false, specialiste: s } : null;
+  });
   const [q, setQ] = useState("");
   const [ouverte, setOuverte] = useState(false);
   const [actif, setActif] = useState(0);

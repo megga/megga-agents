@@ -61,6 +61,7 @@ test("un champ inconnu de l'outil, par le premier nom de chaque chemin, quelle q
     version: V,
     champs: { a: "Ligne.0.Montant", b: "connu" },
     constantes: { "absent.sous": "v" },
+    dates: { "date_absente": "hier" },
     prefixes: { connu: "p/" },
     identite: { auteur: "linkedin_personne" },
     libres: ["Ligne.0.Note"],
@@ -73,6 +74,7 @@ test("un champ inconnu de l'outil, par le premier nom de chaque chemin, quelle q
     "champ inconnu de l'outil : Ligne (champs, libres)",
     "champ inconnu de l'outil : equipe (uuids)",
     "champ inconnu de l'outil : absent (constantes)",
+    "champ inconnu de l'outil : date_absente (dates)",
     "champ inconnu de l'outil : auteur (identite)",
   ]);
 });

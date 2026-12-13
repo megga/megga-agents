@@ -13,7 +13,7 @@ import { VisageClone, visageMascotte } from "./mascotte";
 
 /** D'où la fiche naît (la toile : la bulle mesurée) ; à défaut, une pastille en haut, au milieu. */
 export type Depart = { bw: number; bh: number; by: number };
-type Issue = { ok: true; agent?: AgentVu } | { ok: false; erreur: string; champ?: string };
+type Issue = { ok: true; agent?: AgentVu } | { ok: false; erreur: string; champ?: string; /** Délai dépassé ou panne : l'écriture a pu aboutir quand même. */ douteux?: boolean };
 
 type Contexte = {
   /** null tant qu'elle n'est pas lue (ou en panne) : la barre ne montre alors que le clone. */
@@ -27,7 +27,9 @@ type Contexte = {
   /** Fermer cette ouverture-là seulement (n), puis rendre le focus à ce qui l'a ouverte. */
   fermerFiche: (n?: number) => void;
   creation: boolean;
-  ouvrirCreation: () => void;
+  /** La spécialité déjà choisie à l'ouverture de « Nouvel agent » (la Marketplace), sinon null. */
+  creationSpecialite: string | null;
+  ouvrirCreation: (specialite?: string) => void;
   fermerCreation: () => void;
   creer: (corps: unknown) => Promise<Issue>;
   modifier: (id: number, corps: unknown) => Promise<Issue>;
@@ -45,6 +47,7 @@ export const AgentsContexte = createContext<Contexte>({
   ouvrirFiche: () => {},
   fermerFiche: () => {},
   creation: false,
+  creationSpecialite: null,
   ouvrirCreation: () => {},
   fermerCreation: () => {},
   creer: rien,
@@ -77,6 +80,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
   const [versions, setVersions] = useState<Record<number, number>>({});
   const [fiche, setFiche] = useState<Contexte["fiche"]>(null);
   const [creation, setCreation] = useState(false);
+  const [creationSpecialite, setCreationSpecialite] = useState<string | null>(null);
   const ouvertures = useRef(0);
   // Ce qui avait le focus avant la fiche : il le retrouve à sa fermeture.
   const origine = useRef<HTMLElement | null>(null);
@@ -132,19 +136,23 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         if (o?.isConnected) o.focus({ preventScroll: true });
       },
       creation,
-      ouvrirCreation: () => {
+      creationSpecialite,
+      ouvrirCreation: (specialite) => {
         if (!agents) void relire();
         setFiche(null);
+        setCreationSpecialite(specialite ?? null);
         setCreation(true);
       },
       fermerCreation: () => setCreation(false),
       creer: async (corps) => {
         const r = await envoyer("/api/clone/agents", "POST", corps);
         if (r.statut !== 201 || typeof r.corps.id !== "number") {
-          // Hors d'un champ refusé (délai dépassé, panne) : l'agent a pu naître quand même ; la liste relue le montre, et
-          // il n'est pas créé deux fois.
+          // Hors d'un champ refusé, la liste est relue : un agent né malgré l'échec s'y montre.
           if (r.statut !== 400) void relire();
-          return echec(r.corps);
+          // Une issue inconnue (réseau coupé, panne ou délai de la porte, 201 illisible) : l'agent a pu naître. Un refus net
+          // (400, 401, 403, 409, 413) n'a rien créé.
+          const inconnue = r.statut === 0 || r.statut >= 500 || r.statut === 201;
+          return inconnue ? { ...echec(r.corps), douteux: true } : echec(r.corps);
         }
         const a = r.corps as unknown as AgentVu;
         poser(a);
@@ -172,7 +180,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         return { ok: true };
       },
     }),
-    [agents, relire, versions, fiche, creation, poser, avantFiche],
+    [agents, relire, versions, fiche, creation, creationSpecialite, poser, avantFiche],
   );
   return <AgentsContexte.Provider value={valeur}>{children}</AgentsContexte.Provider>;
 }

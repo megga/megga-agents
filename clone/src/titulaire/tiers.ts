@@ -5,7 +5,7 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { cellulesDe, lectureDeclaree, nomTiers } from "../../commun/gestes";
-import { coupeReponseDe } from "../../commun/coupes";
+import { coupeReponseCle, coupeReponseDe } from "../../commun/coupes";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
@@ -1624,8 +1624,9 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   if (s.etat !== "actif") throw new Error("outil tiers en pause : il attend votre accord");
   const o = gardeDe(m, modele);
   if (!o) throw new Error("outil tiers inconnu");
-  // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais.
-  if (coupeReponse !== undefined && (!c.composio || !coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");
+  // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais. Une application à clé (lot N1 du plan 29) :
+  // une coupe écrite pour elle et pour cette action ; le fournisseur de connexions : une coupe de sa voie.
+  if (coupeReponse !== undefined && !(c.cle ? coupeReponseCle(coupeReponse, c.id.slice(CLE.length), o.nom) : c.composio && coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");
   // Le plafond du mois, selon l'offre : compté à chaque appel qui part.
   const mois = `tiers_mois:${new Date().toISOString().slice(0, 7)}`;
   const faits = Number(m.reglage(mois) ?? 0);
@@ -1842,7 +1843,7 @@ async function listeDe(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<{ out
  * avec la coupe de sa réponse si une lecture de workflow la demande (W10).
  */
 async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, version?: string, coupeReponse?: string): Promise<ReponseTiers> {
-  if (c.cle) return executerCle(m, l, c, o, args);
+  if (c.cle) return executerCle(m, l, c, o, args, coupeReponse);
   if (!c.composio) return avecJeton(m, l, c, (jeton) => m.env.RELAIS.appelerOutilTiers({ url: c.url, jeton, outil: o.nom, arguments: args }));
   const compte = await compteDe(m, l);
   if (!compte) return applicationPerdue(m, l, c);
@@ -2107,11 +2108,11 @@ async function clePerdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<nev
   throw new Error("serveur d'outils : à rebrancher");
 }
 
-async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>): Promise<ReponseTiers> {
+async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, coupeReponse?: string): Promise<ReponseTiers> {
   const cle = await cleDe(m, l);
   if (!cle) return clePerdue(m, l, c);
   try {
-    return await m.env.RELAIS.appelerApplication({ application: c.id.slice(CLE.length), action: o.nom, cle, arguments: args });
+    return await m.env.RELAIS.appelerApplication({ application: c.id.slice(CLE.length), action: o.nom, cle, arguments: args, ...(coupeReponse !== undefined ? { coupeReponse } : {}) });
   } catch (x) {
     if ((x as Error).message === "application : connexion à refaire") return clePerdue(m, l, c);
     throw x;

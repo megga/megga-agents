@@ -26,7 +26,8 @@ type Json = Record<string, any>;
  */
 const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
   applicationCle(application) !== undefined &&
-  (await (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI.outils({ application })).outils.some((o) => o.nom === outil);
+  // Le Worker de sa famille (« a » ou « b », lot N1).
+  (await (env as unknown as Record<string, ApplicationsRpc>)[applicationCle(application)!.famille === "b" ? "APPLICATIONS_ESSAI_B" : "APPLICATIONS_ESSAI"].outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
 const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
