@@ -6,10 +6,13 @@
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GESTES, lireGeste } from "../commun/gestes";
+import { verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import { proposeurPermis } from "../src/titulaire/agents";
 import type { Magasin } from "../src/titulaire/magasin";
 import * as tiers from "../src/titulaire/tiers";
+import * as workflows from "../src/titulaire/workflows";
 
 type Json = Record<string, any>;
 type Reglages = { APPLICATIONS_FERMEES?: string; APPLICATIONS_EN_ESSAI?: string; COMPOSIO_TITULAIRES?: string; APPLICATIONS_CLE_TITULAIRES?: string };
@@ -190,8 +193,10 @@ describe("une application à clé en essai", () => {
         proposer: await erreur(tiers.proposerConnexion(m, "k-brevo")),
         offerte: tiers.serveursCle(m).some((x) => x.id === "k-brevo") || tiers.serveurs(m).some((x) => x.id === "k-brevo"),
         proposeur: tiers.proposeur(m)?.description.includes("k-brevo"),
+        // Le proposeur d'un agent du catalogue ne la propose pas non plus par la voie à clé.
+        agent: !!proposeurPermis(m, ["brevo"])?.description.includes("k-brevo"),
       }));
-      expect(r).toEqual({ brancher: "application : fermée", proposer: "unknown app", offerte: false, proposeur: false });
+      expect(r).toEqual({ brancher: "application : fermée", proposer: "unknown app", offerte: false, proposeur: false, agent: false });
     }
     // La clé n'est jamais partie chez l'éditeur pour être vérifiée.
     expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
@@ -203,9 +208,10 @@ describe("une application à clé en essai", () => {
     const r = await avec(titulaire, essai, async (m) => ({
       offerte: tiers.serveursCle(m).some((x) => x.id === "k-brevo"),
       proposeur: tiers.proposeur(m)?.description.includes("k-brevo"),
+      agent: !!proposeurPermis(m, ["brevo"])?.description.includes("k-brevo"),
       branche: (await tiers.brancherCle(m, "brevo", BREVO)).outils > 0,
     }));
-    expect(r).toEqual({ offerte: true, proposeur: true, branche: true });
+    expect(r).toEqual({ offerte: true, proposeur: true, agent: true, branche: true });
     const avant = await avec(titulaire, essai, async (m) => vu(m, "k-brevo"));
     expect(avant.serveur).toMatchObject({ etat: "actif" });
     const hors = await avec(titulaire, { APPLICATIONS_EN_ESSAI: "brevo" }, async (m) => {
@@ -222,5 +228,42 @@ describe("une application à clé en essai", () => {
     });
     expect(await avec(titulaire, essai, async (m) => vu(m, "k-brevo"))).toEqual(avant);
     expect(await avec(titulaire, { APPLICATIONS_EN_ESSAI: "brevo" }, async (m) => ({ retire: await tiers.retirer(m, "k-brevo"), lignes: m.sql("SELECT id FROM serveurs").length }))).toEqual({ retire: { attente: [], acces: null }, lignes: 0 });
+  });
+});
+
+describe("le pont des workflows et une application en essai", () => {
+  // Un geste de lecture sur « notes », le temps de l'essai, et un workflow d'essai qui l'appelle.
+  const NOM = "documents_notes__lire_essai_s6";
+  const graphe = {
+    id: "finance-bookkeeper-controller.essai-s6",
+    metadata: { specialiste: "finance-bookkeeper-controller", version: 1, source: "MEGGA" },
+    inputSchema: { type: "object", properties: {} },
+    outputSchema: { type: "object" },
+    graph: [
+      { type: "mapping", id: "avant", mapConfig: JSON.stringify({ sujet: { template: "pain" } }) },
+      { type: "tool", id: "notes", toolId: `geste_${NOM}` },
+    ],
+  };
+  afterEach(() => {
+    GESTES.delete(NOM);
+    WORKFLOWS.delete(graphe.id);
+  });
+
+  it("hors de la liste d'essai, le compte branché n'est pas candidat (pont_aucune) ; dans la liste, le geste passe", async () => {
+    GESTES.set(NOM, lireGeste(NOM, { genre: "lire", entree: { type: "object", properties: { sujet: { type: "string" } }, required: ["sujet"] }, applications: { notes: { outil: "NOTES_LIRE", champs: { sujet: "requete" } } } }));
+    WORKFLOWS.set(graphe.id, verifier(graphe));
+    const { jeton, titulaire } = await inscrire("essai-c-pont@exemple.fr");
+    await (await brancherNotes(jeton)).retour();
+    const lancer = (r: Reglages) => avec(titulaire, r, async (m) => (await workflows.lancer(m as never, graphe.id, {}, { parLeTitulaire: true })) as Json);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const hors = await lancer({ APPLICATIONS_EN_ESSAI: "notes" });
+    expect(hors).toMatchObject({ etat: "echec" });
+    expect(await dans(titulaire, async (m) => m.sql<{ valeur: number }>("SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_pont_aucune'")[0]?.valeur)).toBe(1);
+    expect((await chezFournisseur()).some((x) => x.chemin.endsWith("/tools/execute/NOTES_LIRE"))).toBe(false);
+    const dedans = await lancer({ APPLICATIONS_EN_ESSAI: "notes", COMPOSIO_TITULAIRES: titulaire });
+    // Le compte est candidat : le geste est retenu pour « notes », et sa lecture, proposée au titulaire, met le workflow en pause.
+    expect(dedans.etat).toBe("en_pause");
+    expect(await dans(titulaire, async (m) => m.sql<{ valeur: number }>("SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_pont_aucune'")[0]?.valeur)).toBe(1);
+    expect(await dans(titulaire, async (m) => m.sql<{ outil: string }>("SELECT outil FROM a_valider WHERE tache = ?", dedans.id).map((x) => x.outil))).toEqual(["t_c-notes__NOTES_LIRE"]);
   });
 });
