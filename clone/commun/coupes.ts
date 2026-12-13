@@ -411,12 +411,30 @@ function valeurDeGenre(o: Record<string, unknown>, r: string[]): void {
 }
 
 /**
- * Ce qu'une valeur porte à côté d'un libellé (paires) : une chaîne ; d'une liste, chaque chaîne, ses morceaux de texte riche
- * joints, et de chacun de ses autres objets ses chaînes aux clés de corps (CORPS_VALEUR) et sa valeur de genre
- * (valeurDeGenre) ; d'un objet, les morceaux joints de chacune de ses listes (« rich_text », « title »), ses chaînes aux clés
- * de corps et, d'un objet à l'une d'elles, ses chaînes aux clés de corps, puis sa valeur de genre. Les nombres comptent comme
- * des chaînes. Rien d'autre : le « type » d'un objet n'est pas une valeur. La valeur est lue jusqu'à trois niveaux sous elle,
- * chaque nœud un nombre borné de fois.
+ * Ce que porte un objet (porte) : les morceaux joints de chacune de ses listes (« rich_text », « title »), ses chaînes aux
+ * clés de corps (CORPS_VALEUR) et, d'un objet à l'une d'elles, ses chaînes aux clés de corps, puis sa valeur de genre
+ * (valeurDeGenre). Ajoutés à `r`.
+ */
+function porteObjet(w: Record<string, unknown>, r: string[]): void {
+  for (const [k, x] of Object.entries(w)) {
+    if (Array.isArray(x)) {
+      const j = morceauxJoints(x);
+      if (j !== undefined) r.push(j);
+    } else if ((CORPS_VALEUR as readonly string[]).includes(k)) {
+      const s = texteDe(x);
+      if (s !== undefined) r.push(s);
+      else if (objet(x)) textesAux(x, CORPS_VALEUR, r);
+    }
+  }
+  valeurDeGenre(w, r);
+}
+
+/**
+ * Ce qu'une valeur porte à côté d'un libellé (paires) : une chaîne ; d'un objet, ce qu'il porte (porteObjet) ; d'une liste,
+ * chaque chaîne, ses morceaux de texte riche joints, et ce que porte chacun de ses autres objets, lu comme un objet seul.
+ * Les nombres comptent comme des chaînes. Rien d'autre : le « type » d'un objet n'est pas une valeur. La valeur est lue
+ * jusqu'à quatre niveaux sous un objet, un de plus sous une liste (le niveau de ses éléments) ; porte lit chaque nœud un
+ * nombre borné de fois.
  */
 function porte(w: unknown): string[] {
   const t = texteDe(w);
@@ -426,26 +444,11 @@ function porte(w: unknown): string[] {
     for (const e of w) {
       const s = texteDe(e);
       if (s !== undefined) r.push(s);
-      else if (objet(e) && !morceauDe(e)) {
-        textesAux(e, CORPS_VALEUR, r);
-        valeurDeGenre(e, r);
-      }
+      else if (objet(e) && !morceauDe(e)) porteObjet(e, r);
     }
     const j = morceauxJoints(w);
     if (j !== undefined) r.push(j);
-  } else if (objet(w)) {
-    for (const [k, x] of Object.entries(w)) {
-      if (Array.isArray(x)) {
-        const j = morceauxJoints(x);
-        if (j !== undefined) r.push(j);
-      } else if ((CORPS_VALEUR as readonly string[]).includes(k)) {
-        const s = texteDe(x);
-        if (s !== undefined) r.push(s);
-        else if (objet(x)) textesAux(x, CORPS_VALEUR, r);
-      }
-    }
-    valeurDeGenre(w, r);
-  }
+  } else if (objet(w)) porteObjet(w, r);
   return r;
 }
 
@@ -458,10 +461,10 @@ function porte(w: unknown): string[] {
  * ces quatre lectures.
  *
  * Avec `libelleLu` (commun/secrets.ts), `paires` : chaque nom que cette fonction reconnaît, avec le libellé qu'elle en lit et
- * ce que porte sa valeur (porte) ; les clés et les nombres y sont. Le nom est une clé d'objet ; ou la chaîne d'un objet à
- * l'une des clés NOMS_DE_CHAMP (la première reconnue), avec chacune de ses clés VALEURS_DE_CHAMP ; ou, dans une liste qui
- * porte des listes (un tableau), une cellule (tableau). Chaque nom est reconnu une fois, chaque valeur lue un nombre borné de
- * fois : le parcours reste linéaire.
+ * ce que porte sa valeur (porte) ; les clés et les nombres y sont. Le nom est une clé d'objet (la paire le dit) ; ou la chaîne
+ * d'un objet à l'une des clés NOMS_DE_CHAMP (la première reconnue), avec chacune de ses clés VALEURS_DE_CHAMP ; ou, dans une
+ * liste qui porte des listes (un tableau), une cellule (tableau). Chaque nom est reconnu une fois, chaque valeur lue un nombre
+ * borné de fois : le parcours reste linéaire.
  */
 function lire(v: unknown, libelleLu?: (nom: string) => string | undefined) {
   const riches: string[] = [];
@@ -477,33 +480,33 @@ function lire(v: unknown, libelleLu?: (nom: string) => string | undefined) {
     else if (Array.isArray(x)) liste(x, p);
     else if (objet(x)) champs(x, p);
   };
-  /** Chaque chaîne que porte `w`, avec le nom `nom` et son libellé `lu`. */
-  const avec = (lu: string, nom: string, w: unknown) => {
-    for (const s of porte(w)) paires.push([lu, nom, s]);
+  /** Chaque chaîne que porte `w`, avec le nom `nom` et son libellé `lu` ; `cle` : le nom est une clé d'objet. */
+  const avec = (lu: string, nom: string, w: unknown, cle = false) => {
+    for (const s of porte(w)) paires.push([lu, nom, s, cle]);
   };
   /**
-   * Une liste qui porte des listes (un tableau ; ses autres éléments sont sautés) : chaque cellule qui n'est pas un libellé,
-   * avec l'en-tête de sa colonne, la dernière cellule libellé vue à son rang dans une ligne d'avant ; dans une ligne de deux
-   * cellules dont la première est un libellé, la seconde avec elle à la place, dans toutes les lignes. Chaque cellule est
-   * reconnue une fois et porte une paire au plus.
+   * Une liste qui porte des listes (un tableau ; ses autres éléments sont sautés). Son en-tête est sa première ligne (une
+   * liste) d'au moins deux cellules, et lui seul : ses cellules libellés nomment leur colonne. Dans chaque ligne qui le suit,
+   * chaque cellule qui n'est pas un libellé, avec l'en-tête de sa colonne. Dans une ligne de deux cellules dont la première
+   * est un libellé, l'en-tête compris, la seconde avec elle à la place. Une cellule libellé n'est jamais une valeur. Chaque
+   * cellule est reconnue une fois et porte une paire au plus.
    */
   const tableau = (x: unknown[], lib: (nom: string) => string | undefined) => {
-    const tetes: [string, string][] = [];
+    let tetes: ([string, string] | undefined)[] | undefined;
     for (const r of x) {
       if (!Array.isArray(r)) continue;
-      let gauche: [string, string] | undefined;
-      for (let j = 0; j < r.length; j++) {
-        const c = r[j];
+      const lus = r.map((c): [string, string] | undefined => {
         const lu = typeof c === "string" ? lib(c) : undefined;
-        if (lu !== undefined) {
-          // Un libellé : l'en-tête de sa colonne pour les lignes suivantes, jamais une valeur.
-          if (j === 0 && r.length === 2) gauche = [lu, c as string];
-          tetes[j] = [lu, c as string];
-          continue;
-        }
-        if (j === 1 && gauche) avec(gauche[0], gauche[1], c);
-        else if (tetes[j]) avec(tetes[j][0], tetes[j][1], c);
+        return lu === undefined ? undefined : [lu, c as string];
+      });
+      const enTete = tetes === undefined && r.length >= 2;
+      const gauche = r.length === 2 ? lus[0] : undefined;
+      for (let j = 0; j < r.length; j++) {
+        if (lus[j]) continue;
+        if (j === 1 && gauche) avec(gauche[0], gauche[1], r[j]);
+        else if (!enTete && tetes?.[j]) avec(tetes[j]![0], tetes[j]![1], r[j]);
       }
+      if (enTete) tetes = lus;
     }
   };
   const liste = (x: unknown[], p: number) => {
@@ -548,7 +551,7 @@ function lire(v: unknown, libelleLu?: (nom: string) => string | undefined) {
     let avant: string | undefined;
     for (const [k, w] of Object.entries(o)) {
       const lu = libelleLu?.(k);
-      if (lu !== undefined) avec(lu, k, w);
+      if (lu !== undefined) avec(lu, k, w, true);
       if (typeof w === "string") {
         if (avant !== undefined && FIN_DE_LIBELLE.test(avant)) libelles.push([avant, w]);
         avant = CORPS.has(k) ? undefined : w;
@@ -590,8 +593,11 @@ export function textesLus(v: unknown, nom: string): string[] {
   return [...textesDe(lire(v)), ...paires];
 }
 
-/** Une paire lue (lire) : le libellé lu d'un nom, ce nom, et une chaîne que porte sa valeur. */
-export type Paire = [libelle: string, nom: string, valeur: string];
+/**
+ * Une paire lue (lire) : le libellé lu d'un nom, ce nom, une chaîne que porte sa valeur, et si le nom est une clé d'objet
+ * (sinon, une cellule ou la chaîne d'un nom de champ).
+ */
+export type Paire = [libelle: string, nom: string, valeur: string, cle: boolean];
 
 /**
  * Ce qu'une réponse JSON donne à lire au relais (relevé du 11.12.2026, choix de Julien ; contientSecretLu, commun/secrets.ts) :

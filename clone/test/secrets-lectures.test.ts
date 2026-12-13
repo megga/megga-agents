@@ -392,7 +392,7 @@ describe("un libellé de secret et sa valeur, rangés à part (lectureReponse av
     for (const v of [V, "tournesol"]) {
       const cas = [
         J({ password: [{ value: v }] }), J({ name: "password", values: [{ value: v }] }), J({ password: { value: { text: v } } }),
-        J([["Service", "Password"], ["gmail", { value: v }]]),
+        J({ password: [{ value: { text: v } }] }), J([["Service", "Password"], ["gmail", { value: v }]]),
       ];
       trouves(cas);
       videes(cas);
@@ -416,6 +416,8 @@ describe("un libellé de secret et sa valeur, rangés à part (lectureReponse av
         `\uFEFF"Service","Password"\n"gmail","${v}"`, `Export du coffre\n"Service" , "Password"\n"gmail",\t"${v}"`,
         `"Service",Password\ngmail,"${v}"`, `"Service","Password",\n"gmail","${v}",`, `"Service","Password"\nune ligne "à part"\n"gmail","${v}"`,
         J({ csv: `"Service","Password"\n"gmail","${v}"` }), J({ fichier: { nom: "export.csv", texte: `"Login";"Mot de passe"\r\n"lea";"${v}"` } }),
+        `"Service","Password","Note"\n"gmail","${v}","a\nb"`, `"Service","Note","Password"\n"gmail","a\r\nb","${v}"`,
+        `Export "coffre"\r"Service","Password"\r"gmail","${v}"`, `"Login" \t "Password"\n"lea"\t "${v}"`,
       ];
       trouves(cas);
       videes(cas);
@@ -436,17 +438,39 @@ describe("un libellé de secret et sa valeur, rangés à part (lectureReponse av
       J({ text: `"Bonjour", dit Léa, "tu viens ?"` }), `"Bonjour", dit Léa.\n"À demain", répond Marc.`,
       J({ title: "Mot de passe", text: "Votre mot de passe a été changé." }),
       J([["Identifiants", "Password"], ["Service", "Password"], ["gmail", "********"]]),
+      J({ values: [["Board", "Pin"], ["Recettes", "pinterest.com/pin/123456"]] }),
     ];
     ordinaires(cas);
     rendues(cas);
+  });
+
+  it("restent ordinaires : des tâches, des questions et des tickets qui parlent d'un mot de passe, une liste en JSON", () => {
+    const cas = [
+      J({ values: [["Tâche", "Statut"], ["Reset password", "Done"], ["Acheter du lait", "Todo"]] }), J({ values: [["Tâche", "Statut"], ["Changer le mot de passe", "Fait"]] }),
+      J([["Question", "Réponse"], ["Comment changer mon mot de passe ?", "Réglages"]]), J([{ title: "Forgot password", text: "Résolu" }]),
+      JSON.stringify(["Forgot password", "Settings", "Logout"], null, 2), J({ label: "Gmail (password)", value: "tournesol" }),
+    ];
+    ordinaires(cas);
+    rendues(cas);
+  });
+
+  it("sous un libellé en phrase, hors d'une clé, une valeur avec un chiffre ; sous le mot seul, toute valeur ; une adresse avec ses identifiants", () => {
+    const cas = [
+      J([["Tâche", "Statut"], ["Reset password", V]]), J({ label: "Gmail (password)", value: V }), J([{ title: "Forgot password", text: "4821-tournesol" }]),
+      J({ label: "🔑 Mot de passe :", value: "tournesol" }), J({ label: "Password*", value: "tournesol" }), J({ label: "Code PIN", value: "tournesol" }),
+      J({ values: [["Board", "Pin"], ["Recettes", "user:pass@pinterest.com/pin/123456"]] }),
+      J({ values: [["Board", "Pin"], ["Recettes", "https://lea:4821@pinterest.com/pin/123456"]] }),
+    ];
+    trouves(cas);
+    videes(cas);
   });
 
   it("sans fonction, la lecture ne change pas ; avec elle, ses paires et leur libellé lu", () => {
     const v = { values: [["Nom", "Mot de passe"], ["Léa", V]], label: "Code PIN", value: "4821", type: "rich_text" };
     expect(lectureReponse(v)).not.toHaveProperty("paires");
     expect(lectureReponse(v, (n) => /^(?:mot de passe|code pin)$/i.exec(n)?.[0].toLowerCase()).paires).toEqual([
-      ["code pin", "Code PIN", "4821"],
-      ["mot de passe", "Mot de passe", V],
+      ["code pin", "Code PIN", "4821", false],
+      ["mot de passe", "Mot de passe", V, false],
     ]);
   });
 });
@@ -473,10 +497,10 @@ describe("une réponse glissée en chaîne dans une autre", () => {
 
   it("glissée sur plusieurs niveaux, à côté d'une clé de secret à longue phrase", () => {
     let c = 0;
-    const feuille = () => `bonjour tout le monde numéro ${c++} ` + "lorem ipsum dolor ".repeat(60);
+    const feuille = () => `bonjour tout le monde numéro ${c++} ` + "lorem ipsum dolor ".repeat(100);
     const niveau = (k: number): unknown =>
       k === 0 ? { x: [{ plain_text: feuille() }], y: [{ plain_text: feuille() }] } : { x: [{ plain_text: J(niveau(k - 1)) }], y: [{ plain_text: J(niveau(k - 1)) }] };
-    const cas = [J({ s: J(niveau(3)), password: "obligatoire pour tous les comptes. ".repeat(200).slice(0, 5000) })];
+    const cas = [J({ s: J(niveau(3)), password: "obligatoire pour tous les comptes. ".repeat(300).slice(0, 8000) })];
     trouves(cas);
     videes(cas);
   });
