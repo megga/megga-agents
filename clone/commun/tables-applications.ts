@@ -150,7 +150,10 @@ const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** La lecture d'un fichier : chaque faute lève ApplicationsInvalides à son lieu. */
 class Lecteur {
-  constructor(private readonly application: string) {}
+  private readonly application: string;
+  constructor(application: string) {
+    this.application = application;
+  }
   refus(section: string | undefined, cles: string[], motif: string): never {
     throw new ApplicationsInvalides(`${lieu(this.application, section, ...cles)} : ${motif}`);
   }
