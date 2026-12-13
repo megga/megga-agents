@@ -60,9 +60,13 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await oubli.goto(`${APP}/connexion`);
   await oubli.getByRole("link", { name: "Mot de passe oublié", exact: true }).click();
   await expect(oubli.getByRole("heading", { name: "Mot de passe oublié" })).toBeVisible();
+  // Le retour est sous la carte (la toile, C. Mot de passe oublié) et mène à la connexion.
+  await expect(oubli.getByRole("link", { name: "Retour à la connexion" })).toHaveAttribute("href", "/connexion");
   await oubli.getByLabel("E-mail").fill(COURRIEL);
   await oubli.getByRole("button", { name: "Recevoir un code" }).click();
   await expect(oubli.getByText(`Si ${COURRIEL} a un compte, un code vient d'y partir.`)).toBeVisible();
+  // Le deuxième temps garde sa forme : pas de retour sous la carte.
+  await expect(oubli.getByRole("link", { name: "Retour à la connexion" })).toHaveCount(0);
   const code = (await recu((t) => t.includes("Changer de mot de passe"))).match(/\d{6}/)![0];
   await oubli.getByLabel("Code reçu par e-mail").fill(code);
   await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);

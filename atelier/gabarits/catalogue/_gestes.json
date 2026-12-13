@@ -12,7 +12,8 @@
       "genre": "lire",
       "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
       "applications": {
-        "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } }
+        "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } },
+        "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } }
       }
     },
     "crm__creer_contact": {
@@ -28,7 +29,8 @@
           "outil": "HUBSPOT_CREATE_CONTACT",
           "version": "20261116_01",
           "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname" }
-        }
+        },
+        "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } }
       }
     },
     "crm__creer_tache": {
@@ -45,6 +47,11 @@
           "champs": { "sujet": "hs_task_subject", "corps": "hs_task_body", "echeance": "hs_timestamp" },
           "libres": ["hs_task_subject", "hs_task_body"],
           "constantes": { "hs_task_type": "EMAIL" }
+        },
+        "pipedrive": {
+          "outil": "create_activity",
+          "champs": { "sujet": "subject", "corps": "note", "echeance": "due_date" },
+          "libres": ["subject", "note"]
         }
       }
     },
@@ -92,7 +99,21 @@
           "version": "20261125_00",
           "champs": {},
           "constantes": {
-            "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS"
+            "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS ORDER BY metrics.cost_micros DESC LIMIT 50"
+          }
+        }
+      }
+    },
+    "publicite__budget": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "googleads": {
+          "outil": "GOOGLEADS_SEARCH_GAQL",
+          "version": "20261125_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT customer.time_zone, campaign.name, campaign_budget.amount_micros, metrics.cost_micros FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING THIS_MONTH ORDER BY metrics.cost_micros DESC LIMIT 50"
           }
         }
       }
@@ -123,6 +144,470 @@
             "numero": "DocNumber"
           },
           "constantes": { "Line.0.DetailType": "AccountBasedExpenseLineDetail" }
+        }
+      }
+    },
+    "facturation_paiement__factures_ouvertes": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "stripe": {
+          "outil": "STRIPE_LIST_INVOICES",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": { "status": "open", "limit": 25 }
+        }
+      }
+    },
+    "comptabilite__compte_resultat": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "summarize_column_by": "Month" }
+        }
+      }
+    },
+    "crm__affaires": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_LIST_DEALS",
+          "version": "20261116_01",
+          "champs": {},
+          "constantes": { "limit": 25, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
+        },
+        "pipedrive": { "outil": "list_deals", "champs": {} }
+      }
+    },
+    "support_client__demandes_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "zendesk": {
+          "outil": "ZENDESK_SEARCH_ZENDESK",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "query": "type:ticket created>7days", "per_page": 25, "sort_by": "created_at" }
+        }
+      }
+    },
+    "analytique__rapport_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "propriete": { "type": "string" } }, "required": ["propriete"] },
+      "applications": {
+        "google_analytics": {
+          "outil": "GOOGLE_ANALYTICS_RUN_REPORT",
+          "version": "20261201_00",
+          "champs": { "propriete": "property" },
+          "prefixes": { "property": "properties/" },
+          "constantes": { "dateRanges.0.startDate": "7daysAgo", "dateRanges.0.endDate": "yesterday", "metrics.0.name": "activeUsers", "metrics.1.name": "sessions", "metrics.2.name": "screenPageViews", "metrics.3.name": "keyEvents", "dimensions.0.name": "sessionDefaultChannelGroup" }
+        }
+      }
+    },
+    "emailing__rapports_campagnes": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "mailchimp": {
+          "outil": "MAILCHIMP_LIST_CAMPAIGN_REPORTS",
+          "version": "20261129_00",
+          "champs": {},
+          "constantes": { "count": 5, "exclude_fields.0": "reports._links" }
+        }
+      }
+    },
+    "comptabilite__factures_en_retard": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_QUERY_INVOICES",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "status": "Overdue", "max_results": 25 }
+        }
+      }
+    },
+    "messagerie_equipe__messages_veille": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "slack": {
+          "outil": "SLACK_SEARCH_MESSAGES",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "query": "during:yesterday", "count": 25, "sort": "timestamp", "sort_dir": "desc" }
+        }
+      }
+    },
+    "facturation_paiement__repondre_litige": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "litige": { "type": "string" }, "texte": { "type": "string" } },
+        "required": ["litige", "texte"]
+      },
+      "applications": {
+        "stripe": {
+          "outil": "STRIPE_UPDATE_DISPUTE",
+          "version": "20261210_00",
+          "champs": { "litige": "dispute", "texte": "evidence.uncategorized_text" },
+          "libres": ["evidence.uncategorized_text"],
+          "constantes": { "submit": false },
+          "litiges": ["dispute"]
+        }
+      }
+    },
+    "gestion_projet__creer_tache": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "titre": { "type": "string" }, "description": { "type": "string" }, "equipe": { "type": "string" } },
+        "required": ["titre", "equipe"]
+      },
+      "applications": {
+        "linear": {
+          "outil": "LINEAR_CREATE_LINEAR_ISSUE",
+          "version": "20261208_00",
+          "champs": { "titre": "title", "description": "description", "equipe": "team_id" },
+          "libres": ["title", "description"],
+          "uuids": ["team_id"]
+        }
+      }
+    },
+    "documents_notes__creer_page": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
+        "required": ["page", "titre"]
+      },
+      "applications": {
+        "notion": {
+          "outil": "NOTION_CREATE_NOTION_PAGE",
+          "version": "20261208_00",
+          "champs": { "page": "parent_id", "titre": "title", "corps": "markdown" },
+          "libres": ["title", "markdown"],
+          "uuids": ["parent_id"]
+        }
+      }
+    },
+    "tableurs_bases__ajouter_ligne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": {
+          "base": { "type": "string" },
+          "table": { "type": "string" },
+          "colonne_1": { "type": "string" }, "valeur_1": { "type": "string" },
+          "colonne_2": { "type": "string" }, "valeur_2": { "type": "string" },
+          "colonne_3": { "type": "string" }, "valeur_3": { "type": "string" },
+          "colonne_4": { "type": "string" }, "valeur_4": { "type": "string" },
+          "colonne_5": { "type": "string" }, "valeur_5": { "type": "string" },
+          "colonne_6": { "type": "string" }, "valeur_6": { "type": "string" },
+          "colonne_7": { "type": "string" }, "valeur_7": { "type": "string" },
+          "colonne_8": { "type": "string" }, "valeur_8": { "type": "string" }
+        },
+        "required": ["base", "table", "colonne_1", "valeur_1"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_CREATE_RECORDS",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        }
+      }
+    },
+    "tableurs_bases__lire_table": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "base": { "type": "string" }, "table": { "type": "string" } },
+        "required": ["base", "table"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_LIST_RECORDS",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "constantes": { "pageSize": 100, "maxRecords": 100, "cellFormat": "json" },
+          "coupe": "airtable_lignes"
+        }
+      }
+    },
+    "gestion_projet__tickets": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "linear": {
+          "outil": "LINEAR_LIST_LINEAR_ISSUES",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "first": 25, "include_transitions": false }
+        }
+      }
+    },
+    "referencement__positions": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "site": { "type": "string" }, "debut": { "type": "string" }, "fin": { "type": "string" } },
+        "required": ["site", "debut", "fin"]
+      },
+      "applications": {
+        "google_search_console": {
+          "outil": "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY",
+          "version": "20261116_00",
+          "champs": { "site": "site_url", "debut": "start_date", "fin": "end_date" },
+          "constantes": { "dimensions.0": "query", "row_limit": 25 },
+          "proprietes_search_console": ["site_url"]
+        }
+      }
+    },
+    "formulaires_enquetes__reponses": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "formulaire": { "type": "string" } }, "required": ["formulaire"] },
+      "applications": {
+        "typeform": {
+          "outil": "TYPEFORM_GET_FORM_RESPONSES",
+          "version": "20261201_00",
+          "champs": { "formulaire": "form_id" },
+          "constantes": { "page_size": 25, "response_type.0": "completed" },
+          "formulaires_typeform": ["form_id"]
+        }
+      }
+    },
+    "emailing__brouillon_campagne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "audience": { "type": "string" }, "sujet": { "type": "string" }, "description": { "type": "string" }, "titre": { "type": "string" } },
+        "required": ["audience", "sujet", "titre"]
+      },
+      "applications": {
+        "mailchimp": {
+          "outil": "MAILCHIMP_ADD_CAMPAIGN",
+          "version": "20261129_00",
+          "champs": { "audience": "recipients__list__id", "sujet": "settings__subject__line", "description": "settings__preview__text", "titre": "settings__title" },
+          "libres": ["settings__subject__line", "settings__preview__text", "settings__title"],
+          "constantes": { "type": "regular" },
+          "audiences_mailchimp": ["recipients__list__id"]
+        }
+      }
+    },
+    "rh_recrutement__candidatures": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "poste": { "type": "string" } }, "required": ["poste"] },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_LIST_APPLICATIONS",
+          "version": "20261101_00",
+          "champs": { "poste": "job_ids.0" },
+          "entiers": ["job_ids.0"],
+          "constantes": { "status": "active", "per_page": 25 }
+        }
+      }
+    },
+    "rh_recrutement__noter_candidat": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "candidat": { "type": "string" }, "corps": { "type": "string" } }, "required": ["candidat", "corps"] },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_CREATE_NOTE",
+          "version": "20261101_00",
+          "champs": { "candidat": "candidate_id", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["candidate_id"],
+          "constantes": { "note_type": "NOTE", "visibility": "private" }
+        }
+      }
+    },
+    "ecommerce__commandes_client": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" }, "commande": { "type": "string" } }, "required": ["courriel"] },
+      "applications": {
+        "woocommerce": {
+          "outil": "list_orders",
+          "champs": { "courriel": "search" },
+          "filtres": [
+            { "nom": "email_facturation", "champ": "courriel" },
+            { "nom": "id_commande", "champ": "commande" }
+          ],
+          "constantes": { "per_page": 3 }
+        }
+      }
+    },
+    "ecommerce__noter_commande": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "commande": { "type": "string" }, "corps": { "type": "string" } }, "required": ["commande", "corps"] },
+      "applications": {
+        "woocommerce": {
+          "outil": "add_order_note",
+          "champs": { "commande": "id", "corps": "note" },
+          "libres": ["note"],
+          "entiers": ["id"],
+          "constantes": { "customer_note": false }
+        }
+      }
+    },
+    "ecommerce__ventes_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "woocommerce": {
+          "outil": "get_sales_report",
+          "champs": {},
+          "constantes": { "period": "week" }
+        }
+      }
+    },
+    "ecommerce__ruptures": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "woocommerce": {
+          "outil": "list_products",
+          "champs": {},
+          "constantes": { "stock_status": "outofstock", "per_page": 25 }
+        }
+      }
+    },
+    "developpement__lire_ticket": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "ticket": { "type": "string" } },
+        "required": ["proprietaire", "depot", "ticket"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_GET_AN_ISSUE",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "ticket": "issue_number" },
+          "entiers": ["issue_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"]
+        }
+      }
+    },
+    "developpement__commenter_ticket": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "ticket": { "type": "string" }, "corps": { "type": "string" } },
+        "required": ["proprietaire", "depot", "ticket", "corps"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "ticket": "issue_number", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["issue_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"]
+        }
+      }
+    },
+    "developpement__lire_pr": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "numero": { "type": "string" } },
+        "required": ["proprietaire", "depot", "numero"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_GET_A_PULL_REQUEST",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "numero": "pull_number" },
+          "entiers": ["pull_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"],
+          "coupe": "github_pr"
+        }
+      }
+    },
+    "documents_notes__lire_page": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "page": { "type": "string" } },
+        "required": ["page"]
+      },
+      "applications": {
+        "notion": {
+          "outil": "NOTION_FETCH_BLOCK_CONTENTS",
+          "version": "20261208_00",
+          "champs": { "page": "block_id" },
+          "uuids": ["block_id"],
+          "constantes": { "page_size": 100 },
+          "coupe": "notion_blocs"
+        }
+      }
+    },
+    "site_web__creer_article": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "titre": { "type": "string" }, "corps": { "type": "string" } }, "required": ["titre", "corps"] },
+      "applications": {
+        "wordpress": {
+          "outil": "create_blog_post",
+          "champs": { "titre": "title", "corps": "content" },
+          "libres": ["title", "content"],
+          "constantes": { "status": "draft" }
+        }
+      }
+    },
+    "signature_contrats__preparer": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "modele": { "type": "string" }, "titre": { "type": "string" }, "destinataire": { "type": "string" }, "role": { "type": "string" } },
+        "required": ["modele", "titre", "destinataire"]
+      },
+      "applications": {
+        "pandadoc": {
+          "outil": "create_document_from_template",
+          "champs": { "modele": "template_id", "titre": "name", "destinataire": "recipients.0.email", "role": "recipients.0.role" },
+          "libres": ["name"],
+          "documents_pandadoc": ["template_id"],
+          "destinataires_pandadoc": ["recipients.0.email"],
+          "roles_pandadoc": ["recipients.0.role"],
+          "constantes": { "wait_until_ready": false }
+        }
+      }
+    },
+    "signature_contrats__envoyer": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "document": { "type": "string" }, "sujet": { "type": "string" }, "corps": { "type": "string" } }, "required": ["document", "sujet", "corps"] },
+      "applications": {
+        "pandadoc": {
+          "outil": "send_document",
+          "champs": { "document": "document_id", "sujet": "subject", "corps": "message" },
+          "libres": ["subject", "message"],
+          "documents_pandadoc": ["document_id"],
+          "constantes": { "silent": false }
+        }
+      }
+    },
+    "signature_contrats__relancer": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "document": { "type": "string" } }, "required": ["document"] },
+      "applications": {
+        "pandadoc": {
+          "outil": "send_document_reminder",
+          "champs": { "document": "document_id" },
+          "documents_pandadoc": ["document_id"]
         }
       }
     }

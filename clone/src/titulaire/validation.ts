@@ -11,7 +11,7 @@ import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
 import { apresDecision } from "./reprise";
-import { aEnvoyer, estTiers } from "./tiers";
+import { aEnvoyer, ecritureLueDuSas, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
 import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
@@ -219,8 +219,11 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
     // Illisible : aucune adresse nommée.
   }
   const inconnus = await destinatairesInconnus(m, outil, e, demande ? [texteDe(demande)] : []);
+  // Une écriture contrôlée, gardée convertie (W11) : ses règles se cherchent aussi dans sa lecture, comme à la proposition.
+  const tiers = estTiers(outil);
+  const lue = tiers ? ecritureLueDuSas(m, outil, e) : undefined;
   const d = decider(
-    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesPourRegles(e, estTiers(outil)) },
+    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesPourRegles(e, tiers) + (lue ? `\n${textesPourRegles(lue, tiers)}` : "") },
     m.config().clone.autonomie,
     await reglesDures(m),
     m.reglage("pause") === "1",
@@ -243,9 +246,10 @@ async function nomsDe(m: Magasin, c: string | null): Promise<Vu[]> {
 }
 
 /** L'aperçu d'un appel tiers, avec les noms de ses arguments tels qu'ils sont (le titulaire voit ce qui partira). */
-function avecNoms(a: Apercu, paires: Vu[]): Apercu {
+function avecNoms(m: Magasin, a: Apercu, paires: Vu[]): Apercu {
   if (!paires.length || !("arguments" in a)) return a;
-  const noms = nommer(paires, a.arguments, a.outil);
+  // Le même nom qu'à la création (moteur.ts, pairesPour) : la sorte d'un objet se lit dans le nom chez le serveur.
+  const noms = nommer(paires, a.arguments, nomBrutVu(m, a.outil) ?? a.outil);
   return noms ? { ...a, noms } : a;
 }
 
@@ -261,7 +265,7 @@ export async function attente(m: Magasin) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = avecNoms(await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
+    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
     l.push({
       id: v.id,
       domaine: v.domaine,
@@ -326,11 +330,13 @@ export async function journal(m: Magasin, limite = 100) {
     const sortie = await sortieDe(m, e.id);
     const parti = PARTIES.has(e.resultat) && (!sortie || sortie.etat === "parti");
     if (!parti) delete entree.corps;
+    // Un outil tiers par son service et son genre, comme dans « À valider » (V2) : jamais son nom brut.
+    const apercuLu = await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null, agentDeTache(m, e.tache));
     l.push({
       id: e.id,
       domaine: e.domaine,
       genre: e.genre,
-      apercu: await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null, agentDeTache(m, e.tache)),
+      apercu: { ...apercuLu, outil: outilVuDehors(apercuLu.outil, e.genre) },
       cause: await causeDe(m, e.tache, annu).catch(() => null),
       resultat: e.resultat,
       // Ce que Google en dit (lot C4.2) : en_attente (annulable), parti, annule, echec ; et le lien vers l'objet.

@@ -75,5 +75,5 @@ export function BoutonsFournisseurs({ fournisseurs, retour, desactive = false }:
 
 /** « ou », entre les fournisseurs et l'e-mail : le mot seul, sans trait. */
 export function Ou() {
-  return <p className="m-0 text-center text-[13px] text-faint">{T.ou}</p>;
+  return <p className="m-0 text-center text-[13px] leading-[18px] text-faint">{T.ou}</p>;
 }

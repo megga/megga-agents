@@ -7,10 +7,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * Un appel en cours : ce que la sortie a vu (une panne : pas de réponse, une réponse trop grande, ou une erreur de serveur
  * chez l'éditeur ; le statut de la dernière réponse), les seuls hôtes que cet appel peut joindre, et la fin de l'appel (son
  * délai) : à ce signal, toute requête de l'appel encore en cours est annulée. `tropGrande` : une réponse refusée à
- * REPONSE_MAX ; l'éditeur a répondu, le moteur (src/moteur.ts) ne la confond pas avec une panne. Chaque appel RPC a le sien
+ * REPONSE_MAX ; l'éditeur a répondu, le moteur (src/moteur.ts) ne la confond pas avec une panne. `url` et `lieu` (26.8) :
+ * l'adresse de la dernière requête, et l'en-tête Location de sa réponse quand c'est une redirection, notés sans rien suivre
+ * (creer.ts, adresseJumelle). Chaque appel RPC a le sien
  * (AsyncLocalStorage) : deux appels simultanés ne partagent rien, et rien ne reste après l'appel.
  */
-export type Appel = { panne: boolean; statut?: number; hotes: ReadonlySet<string>; fin: AbortSignal; tropGrande?: boolean };
+export type Appel = { panne: boolean; statut?: number; hotes: ReadonlySet<string>; fin: AbortSignal; tropGrande?: boolean; url?: string; lieu?: string };
 
 /** Le corps d'une réponse, au plus : au-delà, la lecture s'arrête et la réponse est refusée. */
 export const REPONSE_MAX = 5_000_000;
@@ -77,6 +79,8 @@ export function sortieFiltree(natif: typeof fetch) {
       // rien d'autre que l'hôte permis.
       const r = await natif(entree instanceof Request ? entree : url.href, { ...init, redirect: "manual", signal });
       v.statut = r.status;
+      v.url = url.href;
+      v.lieu = r.status >= 300 && r.status < 400 ? (r.headers.get("location") ?? undefined) : undefined;
       if (r.status >= 500) signaler();
       // Une réponse sans corps (HEAD, 204, 304) : rien à lire, quelle que soit la longueur qu'elle annonce.
       const methode = (init?.method ?? (entree instanceof Request ? entree.method : "GET")).toUpperCase();

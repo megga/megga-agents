@@ -1,9 +1,13 @@
 // Le moteur d'un Worker d'applications (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : il fait tourner des
-// intégrations libres (licence MIT, applications/LICENCES.md) avec la clé que le relais lui passe pour un seul appel. Il ne
-// garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
+// intégrations libres (licence MIT, applications/LICENCES.md) et celles que MEGGA écrit (applications/sources/pipedrive),
+// avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
+// connaît aucun titulaire.
 
-import { modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, champsExclusDe, descriptionDe, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
+import { champRefuse, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
+import { champsLus, lectureDesChamps, valeursRefusees, type ChampsModele } from "./valeurs";
 
 /** Ce qu'une intégration expose, au plus juste : ses actions et sa connexion. */
 interface Prop {
@@ -33,8 +37,21 @@ export interface Integration {
   auth?: Auth | Auth[];
 }
 
-/** Le texte rendu au plus long, comme pour les autres outils tiers. */
-const TEXTE_MAX = 20_000;
+/**
+ * Le texte rendu au plus long par le Worker, en octets UTF-8 : un million, comme une réponse d'un serveur MCP (relais/src/mcp.ts,
+ * REPONSE_MAX). Le Worker ne coupe jamais : le relais cherche les secrets sur tout le texte, et sur ce qu'il donne à lire s'il
+ * est en JSON, ce qu'un JSON coupé ne permet plus ; puis il le coupe à sa borne (relais/src/borne.ts) et le dit (`tronque`).
+ * Un texte plus long est refusé, comme une réponse que la sortie trouve trop grande (src/sortie.ts) : tropGrande.
+ */
+const TEXTE_MAX = 1_000_000;
+/** Plus long que TEXTE_MAX en octets UTF-8 (un signe en fait au moins un). */
+const tropLong = (t: string) => t.length > TEXTE_MAX || new TextEncoder().encode(t).byteLength > TEXTE_MAX;
+/**
+ * Une réponse trop grande pour être lue : une lecture, ou une action qui n'est pas faite, le dit au modèle, qui peut la
+ * refaire plus étroite ; une écriture faite l'est, son résultat illisible.
+ */
+const tropGrande = (lue: boolean, faite: boolean): ReponseTiers =>
+  lue || !faite ? { texte: "response too large: narrow the request", erreur: true } : { texte: "done (result too large to read)", erreur: false };
 /**
  * Le délai d'un appel : une action qui ne répond pas en une minute a pu se faire ; une vérification, 20 secondes. À ce
  * délai, le Worker (src/creer.ts) annule aussi toute requête de l'appel encore en route (src/sortie.ts).
@@ -43,8 +60,37 @@ export const DELAI_ACTION = 60_000;
 export const DELAI_VERIFICATION = 20_000;
 /** Les noms d'action que le sas accepte. */
 const NOM = /^[A-Za-z0-9_-]{1,100}$/;
-/** Les actions jamais offertes : un appel HTTP libre vers l'application (n'importe quelle méthode, n'importe quel chemin). */
+/**
+ * Les actions jamais offertes, pour toute application : un appel HTTP libre vers l'application (n'importe quelle méthode,
+ * n'importe quel chemin). Chaque application peut en exclure d'autres (ApplicationCle.actionsExclues).
+ */
 const EXCLUES = new Set(["custom_api_call"]);
+
+/** Exclue pour cette application : partout (EXCLUES), ou dans sa liste fermée (ApplicationCle.actionsExclues). */
+const exclue = (a: ApplicationCle, nom: string) => EXCLUES.has(nom) || (a.actionsExclues ?? []).includes(nom);
+
+/**
+ * Une vérification de la clé restée sans réponse sur la question posée : levée par notre sonde (src/sondes.ts) pour un
+ * statut qui ne dit rien de la clé (un 429 de PandaDoc, toute réponse de WordPress autre que 2xx, 401 ou 403). `verifier`
+ * la rend « application : injoignable », jamais un refus.
+ */
+export class Injoignable extends Error {
+  constructor(readonly statut: number) {
+    super("vérification sans réponse");
+  }
+}
+
+/**
+ * Une erreur levée avant toute écriture, dont l'intégration écrite ici sait que rien n'est parti (Pipedrive : la recherche
+ * d'avant une création a échoué). `executer` la rend comme une erreur ordinaire, jamais incertaine. Seule une instance de
+ * cette classe le dit : une pièce tierce qui poserait un champ du même sens sur son erreur reste incertaine. Son statut, s'il
+ * y en a un, garde les règles du 401 et du 403.
+ */
+export class RienEnvoye extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
 
 const texte = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -102,17 +148,37 @@ function schemaObjet(props: Record<string, Prop>, profondeur = 0): Record<string
 
 /**
  * Les actions d'une intégration, prêtes pour le sas du clone. Celles faites pour un agent quand l'intégration en a (champs
- * simples, sans liste lue chez l'éditeur) ; sinon toutes celles que le modèle peut remplir. Leur classement (lecture,
- * recherche, écriture, destruction) devient les marques que le sas lit, comme celles d'un serveur MCP : jamais une garantie
- * seule (genreTiers, clone/src/titulaire/tiers.ts).
+ * simples, sans liste lue chez l'éditeur) ; sinon toutes celles que le modèle peut remplir. S'y ajoutent les seules actions
+ * « both » de la liste fermée de l'application (ApplicationCle.actionsAjoutees), et s'en retirent ses exclues
+ * (ApplicationCle.actionsExclues) et, pour une application fermée, les écritures hors de ses listes (actionPermise, W11).
+ * Leur classement (lecture, recherche, écriture, destruction) devient les marques que le sas lit, comme celles d'un serveur
+ * MCP : jamais une garantie seule (genreTiers, clone/src/titulaire/tiers.ts). La même liste sert à `executer` : le Worker ne
+ * fait rien qu'il n'offre. Les champs exclus d'une action (ApplicationCle.champsExclus) sortent de son schéma. Un champ d'une
+ * écriture contrôlée (W11) porte notre description (commun/ecritures.ts, descriptionControlee), jamais celle de
+ * l'intégration, qui dirait d'y écrire du HTML ; un champ de ApplicationCle.descriptions aussi (le domaine, la méthode et
+ * ses arguments d'Odoo, choix de Julien du 13.12.2026), telle quelle : elle tient en cent signes, forme JSON comprise.
  */
-export function outils(i: Integration): OutilTiers[] {
-  const toutes = Object.values(i.actions()).filter((a) => NOM.test(a.name) && !EXCLUES.has(a.name));
+export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
+  const toutes = Object.values(i.actions()).filter(
+    (a) => NOM.test(a.name) && !exclue(app, a.name) && actionPermise(app, a.name, a.classification === "READ" || a.classification === "SEARCH"),
+  );
   const pourAgent = toutes.filter((a) => a.audience === "ai");
+  const ajoutees = toutes.filter((a) => a.audience === "both" && (app.actionsAjoutees ?? []).includes(a.name));
+  const base = pourAgent.length ? pourAgent : toutes;
   const l: OutilTiers[] = [];
-  for (const a of pourAgent.length ? pourAgent : toutes) {
-    const schema = schemaObjet(a.props ?? {});
+  for (const a of [...base, ...ajoutees.filter((x) => !base.includes(x))]) {
+    const props = a.props ?? {};
+    // Un champ exclu de l'application n'est jamais offert. Obligatoire, l'action ne l'est pas non plus : son schéma sans lui
+    // serait faux.
+    const exclus = champsExclusDe(app, a.name);
+    if (exclus.some((k) => Object.hasOwn(props, k) && props[k]?.required)) continue;
+    const schema = schemaObjet(exclus.length ? Object.fromEntries(Object.entries(props).filter(([k]) => !exclus.includes(k))) : props);
     if (!schema) continue;
+    const proprietes = schema.properties as Record<string, Record<string, unknown>>;
+    for (const k of Object.keys(proprietes)) {
+      const description = descriptionControlee(app.id, a.name, k) ?? descriptionDe(app, a.name, k);
+      if (description) proprietes[k] = { ...proprietes[k], description };
+    }
     const c = a.classification;
     l.push({
       nom: a.name,
@@ -177,13 +243,12 @@ const parties = (v: string) => v.split(/[_.:-]/).filter((x) => x.length >= MORCE
  * Aucun morceau de la clé ne revient : ni dans un message d'erreur, ni dans une réponse. D'abord chaque forme entière
  * (formesDeLaCle : telle quelle, encodée, en Basic), cherchée telle quelle, un texte, jamais une expression régulière.
  * Puis tout morceau de MORCEAU caractères pris dans une partie d'une valeur secrète (parties), comme la fin qu'un éditeur
- * recopie dans son erreur : les morceaux qui se touchent ou se chevauchent sont masqués d'un seul bloc. Le texte est borné
- * à `max` après le masquage, et relu sur `max` plus la longueur de la plus longue forme : une clé coupée à la borne est
- * masquée entière.
+ * recopie dans son erreur : les morceaux qui se touchent ou se chevauchent sont masqués d'un seul bloc. Le texte n'est
+ * jamais coupé, ni allongé : chaque bloc masqué a au moins MORCEAU caractères, et « [clé] » six octets.
  */
-function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
+function sansCle(t: string, cle: Cle, a: ApplicationCle): string {
   const formes = formesDeLaCle(cle, a).sort((x, y) => y.length - x.length);
-  let x = t.slice(0, max + (formes[0]?.length ?? 0));
+  let x = t;
   for (const f of formes) x = x.split(f).join("[clé]");
   const morceaux = new Set<string>();
   for (const c of a.champs) {
@@ -191,7 +256,7 @@ function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
     if (!c.secret || typeof v !== "string") continue;
     for (const p of parties(v)) for (let i = 0; i + MORCEAU <= p.length; i++) morceaux.add(p.slice(i, i + MORCEAU));
   }
-  if (!morceaux.size) return x.slice(0, max);
+  if (!morceaux.size) return x;
   const masque = new Uint8Array(x.length);
   for (let i = 0; i + MORCEAU <= x.length; i++) if (morceaux.has(x.slice(i, i + MORCEAU))) masque.fill(1, i, i + MORCEAU);
   let r = "";
@@ -205,13 +270,14 @@ function sansCle(t: string, cle: Cle, a: ApplicationCle, max: number): string {
     while (i < x.length && masque[i]) i++;
     debut = i;
   }
-  return (r + x.slice(debut)).slice(0, max);
+  return r + x.slice(debut);
 }
 
 /**
  * La clé est-elle acceptée ? Une panne n'est pas un refus : sans réponse, ou une erreur de serveur chez l'éditeur, la
  * vérification lève « application : injoignable ». Brevo, MailerLite et DeepL n'ont pas de vérification : la nôtre
- * (src/sondes.ts) la fait. Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
+ * (src/sondes.ts) la fait ; elle remplace celle de WooCommerce, PandaDoc et WordPress, et lève Injoignable sur un statut qui
+ * ne dit rien de la clé (un 429 de PandaDoc). Limite : Stripe et Notion attrapent eux-mêmes l'erreur de leur
  * vérification et rendent « non valide » (applications/sources/notion/src/lib/auth.ts, non modifié) ; c'est la sortie du
  * Worker (src/creer.ts) qui voit alors la panne.
  */
@@ -221,6 +287,7 @@ export async function verifier(i: Integration, a: ApplicationCle, cle: Cle, fin:
   try {
     return (await avecDelai(auth.validate({ auth: valeurVerifiee(a, cle), server: SERVEUR }), fin)).valid === true;
   } catch (x) {
+    if (x instanceof Injoignable) throw new Error("application : injoignable");
     const statut = statutDe(x);
     // Une redirection (3xx) n'est pas un refus de la clé : la sortie ne la suit pas, l'éditeur n'a pas répondu à la question.
     if ((x as Error)?.message === "délai" || (statut === undefined && coupure(x)) || (statut !== undefined && (statut >= 500 || (statut >= 300 && statut < 400)))) throw new Error("application : injoignable");
@@ -261,21 +328,118 @@ async function avecDelai<T>(p: Promise<T>, fin: AbortSignal): Promise<T> {
 
 /** Un identifiant chez l'éditeur : des lettres, des chiffres, « _ » et « - ». Les intégrations le mettent dans le chemin. */
 const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
+/** Un champ d'identifiant : « id », « …_id », ou en camelCase « …Id » (workspaceId) ; au pluriel, une liste d'identifiants. */
+const CHAMP_ID = /^id$|_id$|[a-z0-9]Id$/;
+const CHAMP_IDS = /^ids$|_ids$|[a-z0-9]Ids$/;
+/**
+ * Un identifiant : un texte qui en a la forme, ou un entier sûr, positif ou nul (« 42 », jamais « 1.5 », « 1e-7 », « -5 »,
+ * ni au-delà de 2^53 - 1, que JSON ne garde plus exact).
+ */
+const identifiant = (v: unknown) => (typeof v === "string" && IDENTIFIANT.test(v)) || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0);
+/**
+ * Un texte qui, collé dans un chemin, en remonterait : « . » ou « .. », blancs ôtés (folk ôte les blancs avant de l'y
+ * coller). encodeURIComponent les laisse tels quels.
+ */
+const remonte = (v: unknown) => typeof v === "string" && (v.trim() === "." || v.trim() === "..");
+
+/*
+ * Les deux formes d'un identifiant hors du chemin, en texte, 255 signes au plus, jamais « .. » (relectures du 13.12.2026).
+ * Des lettres non accentuées, des chiffres et quelques signes seulement : jamais « / », « \ », « ? », « # », « % », « & »,
+ * « + » ni blanc. Une valeur gardée chez l'éditeur, un autre logiciel peut la relire et la coller à un chemin ou à une
+ * requête ; « .. » y remonterait, même entouré de signes qu'un nettoyage
+ * ôte (« <..> »). Une lettre ou un chiffre en tête, ou juste après « < » : « @A1 », qu'un tableur lirait comme une formule à l'export, ne passe
+ * pas (« -A1 » passe par la règle commune, comme avant). Un nombre, ou un texte de la règle commune, passe toujours.
+ */
+/** Un Message-ID, entre chevrons ou sans : « <201798300811.5787683@relay.domain.com> ». Les chevrons, seulement ici. */
+const MESSAGE_ID = Object.freeze(/^(?=.{3,255}$)(?!.*\.\.)(?:<[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*>|[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*)$/);
+/**
+ * Une référence gardée chez l'éditeur : des lettres, des chiffres et « _ - . @ » (« crm.contact-42@exemple.ch »), jamais « . »
+ * ni « @ » en dernier signe : « rapport. » et « rapport » sont un même fichier sous Windows.
+ */
+const REFERENCE = Object.freeze(/^(?=.{1,255}$)(?!.*\.\.)[A-Za-z0-9](?:[A-Za-z0-9_.@-]*[A-Za-z0-9_-])?$/);
+
+/** Un champ hors du chemin : sa forme, et la raison relue dans le paquet de l'intégration. */
+type HorsChemin = Readonly<{ forme: RegExp; raison: string }>;
 
 /**
- * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id » ou « …_id »)
- * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
- * (notion_query_database), et « ../comments# » y changerait la requête. Un nom de modèle libre (ApplicationCle.modeles,
- * Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur, quelle que soit l'action.
+ * Les champs d'identifiant qui ne vont jamais dans un chemin, par application, action et champ, chacun avec sa forme et la
+ * raison relue dans le paquet de l'intégration (relecture du 13.12.2026). Leur valeur légitime porte « . » ou « @ »
+ * (l'identifiant d'un contact dans un autre logiciel), et « < » « > » pour un Message-ID. Seulement des actions offertes.
  */
-function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
+export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, HorsChemin>>>>>> = Object.freeze({
+  brevo: Object.freeze({
+    list_transactional_email_events: Object.freeze({
+      message_id: Object.freeze({
+        forme: MESSAGE_ID,
+        raison: "Paquet 0.6.2 : GET /smtp/statistics/events, un chemin fixe. La valeur part en paramètre de requête messageId, encodé (URLSearchParams.append), et n'est pas gardée.",
+      }),
+    }),
+    update_contact: Object.freeze({
+      ext_id: Object.freeze({
+        forme: REFERENCE,
+        raison: "Paquet 0.6.2 : dans le corps JSON (ext_id). Le chemin, PUT /contacts/<identifier>, ne prend que identifier, encodé (encodeURIComponent).",
+      }),
+    }),
+  }),
+  klaviyo: Object.freeze({
+    createProfile: Object.freeze({
+      external_id: Object.freeze({
+        forme: REFERENCE,
+        raison: "Paquet 0.2.4 : dans le corps JSON (data.attributes.external_id). Le chemin est fixe, POST /profiles, avec une seule requête fixe (additional-fields[profile]).",
+      }),
+    }),
+  }),
+});
+
+/** La forme de ce champ s'il est hors du chemin ; undefined sinon. Seulement des clés propres de la liste, jamais une du prototype. */
+function formeHorsChemin(application: string, action: string, champ: string): RegExp | undefined {
+  if (!Object.hasOwn(IDENTIFIANTS_HORS_CHEMIN, application)) return undefined;
+  const actions = IDENTIFIANTS_HORS_CHEMIN[application];
+  if (!Object.hasOwn(actions, action)) return undefined;
+  const champs = actions[action];
+  return Object.hasOwn(champs, champ) ? champs[champ].forme : undefined;
+}
+
+/**
+ * Les arguments relus avant l'appel : seulement les champs déclarés par l'action elle-même (jamais un nom hérité : un champ
+ * « __proto__ » changerait le prototype des arguments relus, et l'intégration y lirait des champs jamais contrôlés), le
+ * JSON lu. Un identifiant (champ « id », « …_id » ou « …Id », et chaque élément d'une liste « ids », « …_ids » ou « …Ids »)
+ * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
+ * (notion_query_database, Clockify), et « ../comments# » y changerait la requête. Quel que soit le type déclaré du champ,
+ * un identifiant donné est un texte de cette forme ou un entier sûr, positif ou nul (relecture du 13.12.2026) : un tableau
+ * y deviendrait son texte (« ["../user"] »), et Brevo colle tel quel un identifiant déclaré en nombre. null passe : dans un
+ * chemin, il ne s'écrit que « null ». Une liste d'identifiants écrite en un seul texte (Brevo, entity_ids, encodé dans la
+ * requête) n'est pas relue. Vide, un identifiant facultatif ne part pas (Close : sans leadId, un nouveau lead) ; requis,
+ * il est refusé. Un champ d'IDENTIFIANTS_HORS_CHEMIN accepte en plus, en texte, sa propre forme (MESSAGE_ID ou
+ * REFERENCE) ; vide, en nombre, en tableau ou en objet, il suit la règle commune. Les essais vérifient, avec les options par défaut de chaque action, que
+ * sa valeur part hors du chemin ; une nouvelle version d'intégration se relit contre cette liste. Dans tout champ, quel
+ * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
+ * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
+ * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
+ * quelle que soit l'action ; un modèle en lecture seule n'y sert qu'à une action marquée lecture ou recherche, la règle de
+ * la lecture seule d'une application (executer). Un champ exclu (ApplicationCle.champsExclus) que l'action déclare fait
+ * refuser l'appel avant tout le reste, quelle qu'en soit la valeur, vide et null compris. Un champ relu
+ * (ApplicationCle.relus : le domaine, le tri, la méthode d'Odoo et ses arguments, choix de Julien du 13.12.2026) suit sa
+ * règle (commun/odoo.ts, champRefuse), une fois tous les champs lus : la même que dans l'instance ; les valeurs d'une
+ * écriture se relisent ensuite, avec Odoo (executer).
+ */
+function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
+  const exclus = champsExclusDe(app, nom);
+  for (const k of Object.keys(e)) if (Object.hasOwn(props, k) && exclus.includes(k)) throw new Error(`champ ${k} : non offert`);
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(e)) {
+    if (!Object.hasOwn(props, k)) continue;
     const p = props[k];
     if (!p) continue;
-    if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
-    if ((p.type === "SHORT_TEXT" || p.type === "LONG_TEXT") && (k === "id" || k.endsWith("_id")) && typeof v === "string" && !IDENTIFIANT.test(v)) throw new Error(`champ ${k} : identifiant invalide`);
+    if (app.modeles?.champ === k && !modelePermis(app, v, a.classification === "READ" || a.classification === "SEARCH")) throw new Error("model not allowed");
+    if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
+      if (v === "" && !p.required) continue;
+      const forme = typeof v === "string" ? formeHorsChemin(app.id, nom, k) : undefined;
+      const valide = identifiant(v) || (forme !== undefined && forme.test(v as string));
+      if (!valide) throw new Error(`champ ${k} : identifiant invalide`);
+    }
+    if (CHAMP_IDS.test(k) && Array.isArray(v) && !v.every(identifiant)) throw new Error(`champ ${k} : identifiant invalide`);
     if ((p.type === "JSON" || p.type === "OBJECT") && typeof v === "string") {
       try {
         r[k] = JSON.parse(v);
@@ -283,7 +447,11 @@ function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>):
         throw new Error(`champ ${k} : JSON illisible`);
       }
     } else r[k] = v;
+    const x = r[k];
+    if (remonte(x) || (Array.isArray(x) && x.some(remonte))) throw new Error(`champ ${k} : valeur invalide`);
   }
+  const relu = champRefuse(app, nom, r);
+  if (relu !== undefined) throw new Error(`${relu} not allowed`);
   return r;
 }
 
@@ -313,6 +481,40 @@ function contexte(auth: unknown, propsValue: Record<string, unknown>) {
   };
 }
 
+/**
+ * Les valeurs d'une écriture (ApplicationCle.relus, « valeurs » : odoo_create_record, odoo_update_records ; choix de Julien
+ * du 13.12.2026), relues avec les champs de chaque modèle visé, lus par l'action de l'intégration nommée dans
+ * ApplicationCle.modeles.champsDe (src/valeurs.ts, lectureDesChamps), avec la même clé, une fois par modèle et par appel,
+ * dans le délai de l'appel. Le refus rendu au modèle, ou undefined. Une lecture qui échoue, tarde ou ne se lit pas fait
+ * refuser l'appel : rien n'est écrit.
+ */
+async function valeursSures(i: Integration, a: ApplicationCle, nom: string, cle: Cle, props: Record<string, unknown>, fin: AbortSignal): Promise<string | undefined> {
+  const champs = Object.entries(relusDe(a, nom)).filter(([k, regle]) => regle === "valeurs" && Object.hasOwn(props, k));
+  if (!champs.length) return undefined;
+  const modele = a.modeles ? props[a.modeles.champ] : undefined;
+  const lecture = a.modeles?.champsDe ? i.actions()[a.modeles.champsDe] : undefined;
+  if (typeof modele !== "string" || !lecture) return "values not checked: model fields not readable";
+  const lus = new Map<string, Promise<ChampsModele>>();
+  const lire = (m: string) => {
+    let p = lus.get(m);
+    if (!p) {
+      p = avecDelai(lecture.run(contexte(valeurAuth(a, cle), lectureDesChamps(m))), fin).then(champsLus);
+      lus.set(m, p);
+    }
+    return p;
+  };
+  for (const [k] of champs) {
+    let refus: string | undefined;
+    try {
+      refus = await valeursRefusees(a, modele, props[k], lire);
+    } catch {
+      return "values not checked: model fields not readable";
+    }
+    if (refus !== undefined) return `${k} not allowed: ${refus.slice(0, 300)}`;
+  }
+  return undefined;
+}
+
 /** Le texte d'un résultat ; null s'il ne se lit pas en JSON (une boucle, un nombre trop grand). */
 function lisible(r: unknown): string | null {
   try {
@@ -330,22 +532,30 @@ function lisible(r: unknown): string | null {
 export type VuSortie = { panne: boolean; statut?: number; fin?: AbortSignal; tropGrande?: boolean };
 
 export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>, vu?: VuSortie): Promise<ReponseTiers> {
-  if (!NOM.test(nom) || EXCLUES.has(nom)) throw new Error("outil tiers inconnu");
-  // Seulement une action offerte au sas : la même règle que la liste.
-  if (!outils(i).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
+  if (!NOM.test(nom) || exclue(a, nom)) throw new Error("outil tiers inconnu");
+  // Seulement une action offerte au sas : la même règle que la liste, actions ajoutées et exclues de l'application comprises.
+  if (!outils(i, a).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
   const action = i.actions()[nom];
+  const lue = action.classification === "READ" || action.classification === "SEARCH";
   // Une application en lecture seule (Stripe) : seulement une lecture ou une recherche, quoi que demande l'instance. Le
   // Worker tient la règle lui-même, en plus du sas.
   if (a.lectureSeule && action.classification !== "READ" && action.classification !== "SEARCH") throw new Error("outil tiers inconnu");
   let props: Record<string, unknown>;
   try {
-    props = arguments_(action, a, e);
+    props = arguments_(action, nom, a, e);
   } catch (x) {
     return { texte: (x as Error).message, erreur: true };
   }
+  // Le second contrôle d'une écriture contrôlée (W11), après celui du sas : un article n'a que les balises que la conversion
+  // écrit et aucun « [ » brut, un titre ni « < » ni « [ », un texte simple aucune balise. Rien ne part sinon.
+  const refuse = ecritureSure(a.id, nom, props);
+  if (refuse !== undefined) return { texte: `champ ${refuse} : texte refusé`, erreur: true };
+  const fin = vu?.fin ?? AbortSignal.timeout(DELAI_ACTION);
+  const valeurs = await valeursSures(i, a, nom, cle, props, fin);
+  if (valeurs !== undefined) return { texte: valeurs, erreur: true };
   let r: unknown;
   try {
-    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), vu?.fin ?? AbortSignal.timeout(DELAI_ACTION));
+    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), fin);
   } catch (x) {
     const propre = statutDe(x);
     // Une erreur sans statut : celui de la dernière réponse que la sortie a vue, s'il dit une erreur.
@@ -354,24 +564,30 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // Parti sans réponse (le délai, une coupure du réseau), ou une panne chez l'éditeur pendant l'appel : il a pu se faire.
     // Le modèle ne le refait pas. Une erreur levée avant l'envoi (un champ manquant) reste une erreur ordinaire. Une erreur
     // sans statut propre après une panne vue par la sortie : incertaine aussi.
-    // Une réponse refusée parce que trop grande (src/sortie.ts) : l'éditeur a répondu. Une lecture le dit au modèle, qui
-    // peut la refaire plus étroite ; une écriture acceptée (statut sous 400) est faite, son résultat illisible.
-    if (vu?.tropGrande && message !== "délai") {
-      const lue = action.classification === "READ" || action.classification === "SEARCH";
-      if (lue || vu.statut === undefined || vu.statut >= 400) return { texte: "response too large: narrow the request", erreur: true };
-      return { texte: "done (result too large to read)", erreur: false };
-    }
-    if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)) throw new Error("incertain : l'application n'a pas répondu");
+    // Une réponse refusée parce que trop grande (src/sortie.ts) : l'éditeur a répondu. Une écriture acceptée (statut sous
+    // 400) est faite (tropGrande).
+    if (vu?.tropGrande && message !== "délai") return tropGrande(lue, vu.statut !== undefined && vu.statut < 400);
+    // Une intégration écrite ici qui sait que rien n'est parti (Pipedrive : la recherche d'avant une création a échoué)
+    // le dit (RienEnvoye, jamais un champ qu'une pièce tierce pourrait poser) : une erreur ordinaire, jamais incertaine. Le
+    // délai de l'action reste incertain.
+    const avant = x instanceof RienEnvoye && message !== "délai";
+    if (!avant && (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)))
+      throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé. Un 401 qui ne vient
     // que de la sortie (l'intégration a perdu le statut) après une écriture n'efface pas la clé : WooCommerce répond 401 à
     // une écriture faite avec une clé en lecture seule, toujours valable pour lire.
-    const lecture = action.classification === "READ" || action.classification === "SEARCH";
-    if (statut === 401 && propre === undefined && !lecture) throw new Error("application : accès refusé");
+    if (statut === 401 && propre === undefined && !lue) throw new Error("application : accès refusé");
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
-    return { texte: sansCle(message.replace(/\s+/g, " ").trim(), cle, a, TEXTE_MAX), erreur: true };
+    const brut = message.replace(/\s+/g, " ").trim();
+    const texte = a.modeles ? texteSansSecret(brut) : brut;
+    return tropLong(texte) ? tropGrande(lue, false) : { texte: sansCle(texte, cle, a), erreur: true };
   }
+  // Une application à modèle libre (Odoo) : la réponse rendue sans champ secret, ni valeur secrète dans une adresse (choix
+  // de Julien du 13.12.2026, commun/odoo.ts, sansChampsSecrets), quelle que soit l'action.
+  if (a.modeles) r = sansChampsSecrets(r);
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
-  return t === null ? { texte: "done (result not readable)", erreur: false } : { texte: sansCle(t, cle, a, TEXTE_MAX), erreur: false };
+  if (t === null) return { texte: "done (result not readable)", erreur: false };
+  return tropLong(t) ? tropGrande(lue, true) : { texte: sansCle(t, cle, a), erreur: false };
 }

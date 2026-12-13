@@ -219,12 +219,15 @@ function basculer(s: Set<number>, id: number, oui: boolean): Set<number> {
   return n;
 }
 
-/** Une ligne de l'aperçu : son nom, puis sa valeur. */
-export function Ligne({ nom, children }: { nom: string; children: React.ReactNode }) {
+/**
+ * Une ligne de l'aperçu : son nom, puis sa valeur. `brut` (l'argument d'un appel tiers, W9) garde les retours à la ligne :
+ * une commande en début de ligne, glissée par un contenu lu, se voit comme une ligne à part et pas comme un mot d'une phrase.
+ */
+export function Ligne({ nom, brut, children }: { nom: string; brut?: boolean; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 gap-3 text-[14.5px]">
       <span className="w-24 flex-none text-c-texte-3 @max-[700px]:w-20">{nom}</span>
-      <span className="min-w-0 flex-1 break-words" suppressHydrationWarning>
+      <span className={`min-w-0 flex-1 break-words${brut ? " whitespace-pre-wrap" : ""}`} suppressHydrationWarning>
         {children}
       </span>
     </div>
@@ -273,7 +276,7 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
   }
   if (estReponse(a)) return a.evenement ? <Ligne nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Ligne> : null;
   // Un appel tiers : chaque argument, tel qu'il partira ; la phrase dit déjà le service et l'outil.
-  if (estTiers(a)) return Object.entries(a.arguments).map(([k, v]) => <Ligne key={k} nom={k}>{valeurArgument(v)}</Ligne>);
+  if (estTiers(a)) return Object.entries(a.arguments).map(([k, v]) => <Ligne key={k} nom={k} brut>{valeurArgument(v)}</Ligne>);
   return null;
 }
 

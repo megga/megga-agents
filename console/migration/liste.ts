@@ -47,7 +47,7 @@ const t = (nom: string, cle: readonly string[], colonnes: readonly (readonly [st
 const textes = (...noms: string[]) => noms.map((n) => [n, "texte"] as const);
 
 /**
- * Les 28 tables, dans un ordre où chacune vient après celles qu'elle référence (user avant session, account, twoFactor et
+ * Les 29 tables, dans un ordre où chacune vient après celles qu'elle référence (user avant session, account, twoFactor et
  * passkey : les seules clés étrangères, vérifiées sur chaque moteur par schema.ts). Les tables de Better Auth d'abord, puis
  * celles de la console dans l'ordre de preparer().
  */
@@ -109,6 +109,8 @@ export const TABLES: readonly Table[] = [
   t("compte_fournisseur", ["utilisateur", "fournisseur"], [...textes("utilisateur", "fournisseur", "adresse"), ["garantie", "entier"], ["lie_le", "texte"]]),
   // Les accords d'un compte (lib/accords.ts ; lot 1 de l'audit, 01.12.2026) : retire_le vide tant que l'accord tient.
   t("compte_accord", ["utilisateur", "accord"], textes("utilisateur", "accord", "version", "donne_le", "retire_le")),
+  // L'état d'une page d'accord de WooCommerce, lié à son titulaire, 10 minutes (lib/clone-accord.ts ; sous-lot 26.8).
+  t("clone_accord_cle", ["empreinte"], textes("empreinte", "titulaire", "expire_le")),
 ];
 
 /**

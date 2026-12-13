@@ -22,6 +22,7 @@ export const TC = {
   // Après Google, Microsoft ou Apple (toile Connexion, « Presque fini », 29.11.2026)
   presqueFini: "Presque fini",
   changerDeCompte: "Changer de compte",
+  changerAdresse: "Changer d'adresse",
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
   nouveauCodeEnvoyeA: "Nouveau code envoyé à",
@@ -134,6 +135,7 @@ export const TC = {
   oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)
   oubliTitre: "Mot de passe oublié",
   oubliRecevoir: "Recevoir un code",
+  oubliRetour: "Retour à la connexion", // comme la toile (C. Mot de passe oublié), sous la carte
   oubliCodeParti: (courriel: string) => `Si ${courriel} a un compte, un code vient d'y partir.`,
   oubliChanger: "Changer le mot de passe",
   oubliFait: "Mot de passe changé. Tous vos appareils sont déconnectés.",
@@ -262,6 +264,8 @@ export const TC = {
   langueRegion: "Langue et région",
   theme: "Thème",
   themes: { clair: "Clair", sombre: "Sombre", systeme: "Système" } as Record<string, string>,
+  themeVersSombre: "Passer au thème sombre",
+  themeVersClair: "Passer au thème clair",
   vosBulles: "Vos bulles",
   couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
   orthographe: "Vérifier l'orthographe pendant la saisie",
@@ -276,7 +280,7 @@ export const TC = {
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
   // Les textes légaux, sur le site (lot 1 de l'audit) : un lien, jamais une page du logiciel.
-  conditionsUtilisation: "Conditions d'utilisation",
+  conditionsUtilisation: "Conditions d’utilisation",
   politiqueConfidentialite: "Politique de confidentialité",
   // La connexion de Gmail ou d'Outlook (toile v250) : l'accord exprès pour les données sensibles, suivi du lien vers la politique.
   accordBoite: "J'accepte que mon clone lise mes e-mails, données sensibles comprises.",
@@ -370,12 +374,12 @@ export const TC = {
   limiteDuJour: "Limite du jour atteinte.",
   reponseA: "Réponse A",
   reponseB: "Réponse B",
-  laMienne: "C'est la mienne",
-  laMienneDe: (x: string) => `C'est la mienne : ${x}`,
+  laMienne: "C’est la mienne",
+  laMienneDe: (x: string) => `C’est la mienne : ${x}`,
   laVotre: "La vôtre",
-  cloche: "Ce qui cloche dans l'autre",
+  cloche: "Ce qui cloche dans l’autre",
   bienVu: "Bien vu.",
-  rate: "C'était l'autre.",
+  rate: "C’était l’autre.",
   suivant: "Tour suivant",
   voirResultat: "Voir le résultat",
   resultat: (trompes: number, tours: number) =>
@@ -444,6 +448,8 @@ export const TC = {
     demain: "Demain",
     hier: "Hier",
     date: (jour: string, n: number, mois: string) => `${jour} ${n} ${mois}`,
+    /** Le même, avec l'année, quand ce n'est pas l'année en cours (décision de Julien du 13.12.2026). */
+    dateAnnee: (jour: string, n: number, mois: string, annee: number) => `${jour} ${n} ${mois} ${annee}`,
     instant: (jour: string, heure: string) => `${jour}, ${heure}`,
     heure: (h: number, mn: number) => `${h} h${mn ? ` ${String(mn).padStart(2, "0")}` : ""}`,
     chaqueJour: (heure: string) => `Chaque jour, ${heure}`,
@@ -596,6 +602,26 @@ export const TC = {
     { k: "Suppression", v: "Approbation nécessaire" },
     ...(chezApplication ? [{ k: "Mot de passe", v: `Saisi chez ${s}` }] : []),
   ],
+  // Une application à clé (sous-lot 26.8, toile Main et Applications, cx-fen) : chaque champ nommé dans le champ, puis la
+  // réponse de l'application sous les champs.
+  champsCle: {
+    adresse: "Adresse",
+    jeton: "Jeton d’API",
+    base: "Base de données",
+    identifiant: "Identifiant",
+    cleApi: "Clé d’API",
+    adresseBoutique: "Adresse de la boutique",
+    cleClient: "Clé client",
+    secretClient: "Secret client",
+    adresseSite: "Adresse du site",
+    motDePasseApplication: "Mot de passe d’application",
+  },
+  avisCle: {
+    refusee: (s: string) => `Clé refusée par ${s}.`,
+    essais: "Trop d’essais.",
+    indispo: (s: string) => `${s} ne répond pas.`,
+    refus: (s: string) => `Connexion refusée dans ${s}.`,
+  },
   // Ce qu'un outil peut faire, selon MEGGA : montré avant d'accepter une liste qui a changé.
   genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
   outilSansReponse: "Pas de réponse du service.",
@@ -631,13 +657,13 @@ export const TC = {
     titre: "Apprendre",
     mode: "Mode Learning",
     eteint: "Éteint",
-    jours: (n: number) => `${n} jour${n > 1 ? "s" : ""} d'apprentissage`,
+    jours: (n: number) => `${n} jour${n > 1 ? "s" : ""} d’apprentissage`,
     libelle: "learning score",
     plafond: "plafond 99 %",
     semaine: (x: string) => `${x} cette semaine`,
     erosion: (x: string, pluriel: boolean) => `−${x} point${pluriel ? "s" : ""} sans apprendre`,
     prochainPas: "Le prochain pas",
-    sait: "Ce qu'il sait de vous",
+    sait: "Ce qu’il sait de vous",
     noms: { ecriture: "Écriture", decisions: "Décisions", connaissances: "Connaissances", habitudes: "Habitudes", fidelite: "Fidélité" } as Record<string, string>,
     aides: { ecriture: "son style, ses exemples", decisions: "comment vous tranchez", connaissances: "votre vie, vos proches", habitudes: "vos horaires, vos rituels", fidelite: "le jeu, vos validations" } as Record<string, string>,
     jours90: "Les 90 derniers jours",
@@ -680,6 +706,10 @@ export const TC = {
     /** Pendant l'essai (lot 3 de l'audit) : ses 50 crédits, et sa fin à la place du renouvellement. */
     creditsEssai: "Crédits de l’essai",
     finEssai: (d: string) => `fin de l’essai le ${d}`,
+    /** Sans abonnement : ce qui a été dépensé, sans forfait ni renouvellement. */
+    creditsUtilises: "Crédits utilisés",
+    /** Un abonnement résilié : jusqu'où l'accès reste ouvert, à la place du renouvellement. */
+    accesJusquAu: (d: string) => `accès jusqu’au ${d}`,
     /** Ce que l'usage a payé au-delà de l'offre dans la période (« Continuer à l'usage »). */
     auDela: (credits: string, prix: string) => `Au-delà\u00A0: ${credits}\u00A0crédits, ${prix}`,
     agents: "Agents",
@@ -780,10 +810,10 @@ export const TC = {
   essai: {
     titre: "Votre essai",
     titreSans: "Votre offre",
-    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours} jours`,
+    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours}\u00A0jours`,
     rythme: "Rythme de paiement",
     auMois: "Au mois",
-    aLAnnee: "À l'année",
+    aLAnnee: "À l’année",
     deuxMois: "2 mois offerts",
     parMois: "par mois",
     parAn: (total: string) => `par mois, ${total} par an`,

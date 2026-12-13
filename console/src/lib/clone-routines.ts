@@ -207,16 +207,28 @@ export function heureEnMots(hm: string): string {
   return TC.routine.heure(h, mn);
 }
 
+/**
+ * Le jour civil d'un instant dans un fuseau, en nombre de jours : deux instants de la même journée là-bas donnent le même
+ * nombre. Sert à dire le jour d'une routine, et à grouper le fil de la conversation par journée.
+ */
+export function jourCivilEn(t: number, zone: Zone): number {
+  const a = local(t, zone);
+  return Date.UTC(a.a, a.mo - 1, a.j) / JOUR_MS;
+}
+
 /** Le jour d'un instant, par rapport à maintenant : « Aujourd’hui », « Demain », « Hier », sinon « Lundi 8 déc. ». */
 export function jourEnMots(t: number, zone: Zone, maintenant: number): string {
   const a = local(t, zone);
-  const b = local(maintenant, zone);
-  const ecart = Math.round((Date.UTC(a.a, a.mo - 1, a.j) - Date.UTC(b.a, b.mo - 1, b.j)) / JOUR_MS);
+  const ecart = Math.round(jourCivilEn(t, zone) - jourCivilEn(maintenant, zone));
   if (ecart === 0) return TC.routine.aujourdhui;
   if (ecart === 1) return TC.routine.demain;
   if (ecart === -1) return TC.routine.hier;
   const nom = TC.routine.jours[a.semaine];
-  return TC.routine.date(nom.charAt(0).toUpperCase() + nom.slice(1), a.j, TC.routine.mois[a.mo - 1]);
+  const jour = nom.charAt(0).toUpperCase() + nom.slice(1);
+  const mois = TC.routine.mois[a.mo - 1];
+  // L'année paraît dès qu'elle n'est pas celle d'aujourd'hui, pour que deux jours identiques à douze mois d'écart ne se
+  // lisent pas pareil dans un fil qu'on remonte (décision de Julien du 13.12.2026, issue 457).
+  return a.a === local(maintenant, zone).a ? TC.routine.date(jour, a.j, mois) : TC.routine.dateAnnee(jour, a.j, mois, a.a);
 }
 
 /** Un instant : « Demain, 8 h », « Lundi 8 déc., 8 h 30 ». */

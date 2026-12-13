@@ -47,6 +47,12 @@ export interface Env {
    * ferme l'application chez le fournisseur de connexions (« c-<id> ») et à clé (« k-<id> ») ; vide, rien n'est fermé.
    */
   APPLICATIONS_FERMEES?: string;
+  /**
+   * Le retour d'une instance à un instant donné (plan F2, src/porte/restauration.ts) : « fermee » (par défaut) ou « essai »
+   * (les seuls titulaires de RESTAURATION_TITULAIRES, identifiants opaques séparés par des virgules). Pas de mode ouvert.
+   */
+  RESTAURATION?: string;
+  RESTAURATION_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
   /**

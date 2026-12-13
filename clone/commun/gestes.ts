@@ -15,8 +15,25 @@
 // imbriqué (« VendorRef.value », « Line.0.Amount »), poser une constante écrite par MEGGA, convertir une chaîne de chiffres en
 // entier, déclarer des champs de texte libre de l'outil, et lire un identifiant du compte connecté (IDENTITES). Un geste
 // « engager » peut enfin nommer les champs qu'une valeur lue peut remplir (« lus ») : jamais un identifiant ni une adresse.
+// W5 pose un préfixe de MEGGA devant un numéro tapé (« prefixes ») ; W6 contrôle un identifiant tapé de forme UUID (« uuids »)
+// ou de litige Stripe (« litiges »), et ajoute des champs de texte libre propres à une application (TEXTE_LIBRE_PAR_APPLICATION).
+// W7 ajoute quatre formes fermées d'identifiants tapés (un fichier Google, un formulaire Typeform, une page Facebook, une
+// propriété Search Console), et le nom d'un outil tiers coupé avec une empreinte au-delà de 64 signes (nomTiers).
+// W8 ajoute trois champs de texte libre propres à Mailchimp, la forme fermée d'une audience Mailchimp, et une lecture déclarée
+// pour une application à clé (LECTURES_DECLAREES_CLE).
+// W9 ajoute les formes fermées d'un compte et d'un dépôt GitHub, la conversion des montants en micros d'une réponse lue
+// (CONVERSIONS_MICROS) et le dépassement d'un budget calculé en code (DEPASSEMENTS).
+// W10 nomme dans une correspondance de lecture la coupe fermée de sa réponse, faite par le relais (« coupe », COUPES_REPONSE,
+// écrites dans commun/coupes.ts).
+// W12 ajoute les formes fermées d'une base et d'une table Airtable, et les cellules d'une ligne (« cellules », CELLULES) : un
+// objet dont les noms et les valeurs viennent de l'entrée du geste, pour une seule écriture écrite ici.
+// W13 fait viser à cette écriture l'outil vivant du fournisseur (une liste de lignes, « records.0.fields »), et donne à son
+// application une seule lecture, écrite ici aussi (CELLULES, `lecture`), coupée par le relais (COUPES_REPONSE).
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
+import { applicationCle, champsExclusDe } from "./applications";
+import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
 
 export const VERSION_GESTES = 1;
@@ -40,12 +57,753 @@ export const TEXTE_LIBRE_OUTIL: readonly string[] = [
   "subject", "caption", "Description", "PrivateNote",
 ];
 /**
- * Le nom d'un outil tiers tel que l'instance le garde (src/titulaire/tiers.ts, garder) : « t_<serveur>__<outil> », coupé à 64
- * signes, hors de [A-Za-z0-9_-] remplacé. Le serveur d'une application passée par le fournisseur de connexions ou par une clé
- * porte deux signes de plus que son nom court (« c-… », « k-… »).
+ * Les champs de texte libre qui ne valent que pour une application (W6) : le titre et le corps d'une tâche Linear, le titre et
+ * le corps d'une page Notion, le texte des preuves d'un litige Stripe. W8 (choix de Julien du 11.12.2026) : l'objet, le texte
+ * d'aperçu et le titre interne d'un brouillon de campagne Mailchimp, écrits par la rédaction. W11 (choix de Julien du
+ * 12.12.2026) : le titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc, chacun converti ou
+ * contrôlé avant de partir (commun/ecritures.ts) ; un lien n'y passe que s'il est écrit tel quel par le titulaire. Déclarés
+ * « libres » pour une autre application : refusés.
  */
-const NOM_TIERS_MAX = 64;
-const nomTiersMax = (application: string, outil: string) => `t_c-${application}__${outil}`.length <= NOM_TIERS_MAX;
+export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly string[]>> = {
+  title: ["linear", "notion", "wordpress"],
+  description: ["linear"],
+  markdown: ["notion"],
+  uncategorized_text: ["stripe"],
+  settings__subject__line: ["mailchimp"],
+  settings__preview__text: ["mailchimp"],
+  settings__title: ["mailchimp"],
+  message: ["pandadoc"],
+  name: ["pandadoc"],
+};
+/** Un champ de texte libre pour cette application : de la liste commune, ou de sa liste propre. */
+const librePour = (app: string, champ: string): boolean => TEXTE_LIBRE_OUTIL.includes(champ) || (Object.hasOwn(TEXTE_LIBRE_PAR_APPLICATION, champ) && TEXTE_LIBRE_PAR_APPLICATION[champ].includes(app));
+/**
+ * Le nom d'un outil tiers tel que le modèle le voit (W7, choix de Julien du 11.12.2026) : « t_<serveur>__<outil> », hors de
+ * [A-Za-z0-9_-] remplacé dans le nom de l'outil. Une seule fonction pour l'instance qui garde la liste (src/titulaire/tiers.ts,
+ * garder) et pour l'interprète qui appelle le geste (src/titulaire/workflows.ts, pont) : les deux tombent sur le même nom. Un
+ * nom de NOM_TIERS_MAX signes ou moins reste tel quel, au signe près ; au-delà, son début, puis « _ » et l'empreinte du nom
+ * entier déjà nettoyé, les signes remplacés (EMPREINTE_TIERS signes, en chiffres et minuscules) : deux noms bruts que le
+ * remplacement confond (« a.b », « a_b ») ont la même empreinte, et garder n'en garde que le premier dans l'ordre des
+ * noms. Le début « t_<serveur>__ » tient toujours dans celui qui est gardé : un serveur plus long que PREFIXE_TIERS_MAX
+ * est refusé (une application, « c-<nom court> », en a 42 au plus).
+ */
+export const NOM_TIERS_MAX = 64;
+const EMPREINTE_TIERS = 13;
+/** Le début « t_<serveur>__ » d'un nom tiers, au plus : les signes que nomTiers garde avant l'empreinte. */
+export const PREFIXE_TIERS_MAX = NOM_TIERS_MAX - EMPREINTE_TIERS - 1;
+/** L'empreinte courte et synchrone d'un nom (FNV-1a sur 64 bits, en base 36) : elle sépare deux noms au même début. */
+const empreinteCourte = (t: string): string => {
+  let h = 0xcbf29ce484222325n;
+  for (const o of new TextEncoder().encode(t)) h = BigInt.asUintN(64, (h ^ BigInt(o)) * 0x100000001b3n);
+  return h.toString(36).padStart(EMPREINTE_TIERS, "0");
+};
+export function nomTiers(serveur: string, outil: string): string {
+  if (`t_${serveur}__`.length > PREFIXE_TIERS_MAX) throw new Error("serveur d'outils : identifiant trop long");
+  const plein = `t_${serveur}__${outil.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  if (plein.length <= NOM_TIERS_MAX) return plein;
+  return `${plein.slice(0, PREFIXE_TIERS_MAX)}_${empreinteCourte(plein)}`;
+}
+
+/** Un préfixe écrit par MEGGA devant un numéro (« properties/ ») : des lettres minuscules, puis une barre oblique. */
+const PREFIXE = /^[a-z]{1,32}\/$/;
+/** Le numéro reçu pour un champ préfixé : des chiffres seuls, au plus 20. */
+export const NUMERO_PREFIXE = /^\d{1,20}$/;
+/**
+ * L'identifiant reçu pour un champ « uuids » (W6, choix de Julien du 11.12.2026) : un UUID écrit avec ses tirets (8-4-4-4-12)
+ * ou ses 32 chiffres hexadécimaux sans tiret ; rien d'autre.
+ */
+export const UUID = /^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$/;
+/** Un UUID reçu (UUID), écrit avec ses tirets : celui qui les porte reste tel quel. */
+export const uuidAvecTirets = (v: string): string =>
+  v.length === 32 ? `${v.slice(0, 8)}-${v.slice(8, 12)}-${v.slice(12, 16)}-${v.slice(16, 20)}-${v.slice(20)}` : v;
+
+/**
+ * L'identifiant reçu pour un champ « litiges » (W6, choix de Julien du 11.12.2026) : celui d'un litige Stripe, « du_ » ou
+ * « dp_ » suivi de 8 à 64 lettres ou chiffres ; rien d'autre. Écrit ici, jamais dans la table.
+ */
+export const LITIGE = /^(?:du|dp)_[A-Za-z0-9]{8,64}$/;
+
+/**
+ * Les identifiants reçus pour les formes fermées de W7 (choix de Julien du 11.12.2026), écrites ici, jamais dans la table :
+ * - « fichiers_google » : un classeur ou un document Google, 25 à 64 lettres, chiffres, « _ » ou « - » ;
+ * - « formulaires_typeform » : un formulaire Typeform, 6 à 16 lettres ou chiffres ;
+ * - « pages_facebook » : une page Facebook, des chiffres seuls, au plus 20, envoyés en chaîne ;
+ * - « proprietes_search_console » : une propriété Search Console, « https://<domaine>/ » (ou « http:// ») suivi d'un chemin
+ *   facultatif, ou « sc-domain:<domaine> » ; le domaine en minuscules, sans espace, ni port, ni « ? », ni « # » ; le chemin
+ *   fait de segments de lettres, de chiffres, de « . », « _ », « ~ » ou « - », jamais « . » ni « .. » seuls, ni « % » (un
+ *   point encodé), ni deux barres de suite : il ne remonte jamais au-dessus de la propriété tapée.
+ */
+export const FICHIER_GOOGLE = /^[A-Za-z0-9_-]{25,64}$/;
+export const FORMULAIRE_TYPEFORM = /^[A-Za-z0-9]{6,16}$/;
+export const PAGE_FACEBOOK = /^\d{1,20}$/;
+/** Un domaine : des étiquettes de lettres minuscules, de chiffres et de « - » (jamais au bord), la dernière commençant par une lettre. */
+const DOMAINE = String.raw`(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,20}[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?`;
+/** Un segment de chemin : jamais vide, jamais « . » ni « .. ». */
+const SEGMENT_CHEMIN = String.raw`(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+`;
+export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${DOMAINE}/(?:${SEGMENT_CHEMIN}/)*(?:${SEGMENT_CHEMIN})?|sc-domain:${DOMAINE})$`);
+/**
+ * L'identifiant reçu pour un champ « audiences_mailchimp » (W8, choix de Julien du 11.12.2026) : une audience Mailchimp, dix
+ * chiffres hexadécimaux en minuscules ; rien d'autre. Écrit ici, jamais dans la table.
+ */
+export const AUDIENCE_MAILCHIMP = /^[0-9a-f]{10}$/;
+/**
+ * Les identifiants reçus pour un dépôt GitHub (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table :
+ * - « proprietaires_github » : le compte ou l'organisation qui le possède, une lettre ou un chiffre puis 38 lettres, chiffres
+ *   ou « - » au plus ;
+ * - « depots_github » : le nom du dépôt, 1 à 100 lettres, chiffres, « . », « _ » ou « - », jamais « . » ni « .. » seuls.
+ * Deux formes, une par champ : le compte n'a jamais de point, le dépôt peut en avoir.
+ */
+export const PROPRIETAIRE_GITHUB = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+export const DEPOT_GITHUB = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+/**
+ * Les identifiants reçus pour un document à signer PandaDoc (W11) : « documents_pandadoc » (un modèle ou un document),
+ * « destinataires_pandadoc » (l'adresse du seul destinataire), « roles_pandadoc » (son rôle dans le modèle). Leurs formes sont
+ * celles des écritures contrôlées (commun/ecritures.ts), qui les relisent dans le sas. Chacun tapé exactement par le
+ * titulaire, comme toute forme fermée.
+ */
+export { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ROLE_PANDADOC };
+/**
+ * Les identifiants reçus pour une ligne Airtable (W12, choix de Julien du 12.12.2026), écrits ici, jamais dans la table :
+ * - « bases_airtable » : une base, « app » suivi de 14 lettres ou chiffres ;
+ * - « tables_airtable » : une table, « tbl » suivi de 14 lettres ou chiffres, ou son nom : 1 à 100 lettres, chiffres,
+ *   espaces, « _ », « - », apostrophes ou parenthèses, une lettre ou un chiffre au début et une lettre, un chiffre ou « ) » à
+ *   la fin. Ni « . », ni « / », ni « ? », ni « # », ni « % » : le nom part dans le chemin de l'adresse de l'appel, et n'y
+ *   ajoute rien. Aucun invisible (INVISIBLES_AIRTABLE) ; un accent combinant reste permis.
+ * Chacun tapé exactement par le titulaire, comme toute forme fermée.
+ */
+export const BASE_AIRTABLE = /^app[A-Za-z0-9]{14}$/;
+/**
+ * Les invisibles refusés dans un nom de table ou de colonne et dans la valeur d'une cellule Airtable (W12, relecture du
+ * 12.12.2026) : tout signe ignorable par défaut (signes sans largeur, joints, U+034F, sélecteurs de variante, remplissages
+ * hangul U+115F, U+1160, U+3164, U+FFA0, que les expressions lisent comme des lettres), tout \p{Cf} et le blanc braille
+ * U+2800. Un accent combinant, visible, n'en est pas un.
+ */
+export const INVISIBLES_AIRTABLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/u;
+export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
+/**
+ * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9, W11, W12) : le nom de la liste dans la correspondance, et la forme de la valeur
+ * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
+ */
+export const FORMES_FERMEES = Object.freeze({
+  uuids: UUID,
+  litiges: LITIGE,
+  fichiers_google: FICHIER_GOOGLE,
+  formulaires_typeform: FORMULAIRE_TYPEFORM,
+  pages_facebook: PAGE_FACEBOOK,
+  proprietes_search_console: PROPRIETE_SEARCH_CONSOLE,
+  audiences_mailchimp: AUDIENCE_MAILCHIMP,
+  proprietaires_github: PROPRIETAIRE_GITHUB,
+  depots_github: DEPOT_GITHUB,
+  documents_pandadoc: DOCUMENT_PANDADOC,
+  destinataires_pandadoc: DESTINATAIRE_PANDADOC,
+  roles_pandadoc: ROLE_PANDADOC,
+  bases_airtable: BASE_AIRTABLE,
+  tables_airtable: TABLE_AIRTABLE,
+} as const);
+export type FormeFermee = keyof typeof FORMES_FERMEES;
+const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
+/** La forme fermée d'un chemin de l'outil, s'il en a une. */
+export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefined => NOMS_FORMES.find((f) => c[f]?.includes(chemin));
+
+/**
+ * Les cellules d'une ligne (W12, choix de Julien du 12.12.2026), écrites ici, jamais dans la table : pour une application, la
+ * seule écriture que ses correspondances peuvent appeler (`outil`), le chemin de l'objet de la ligne (`chemin`), et les seuls
+ * autres chemins qu'elles posent, chacun à sa forme fermée et toujours posé (`formes`). Une application d'ici est fermée :
+ * aucun autre outil, ni constante (pas de conversion des valeurs par l'application, pas de colonne créée), ni texte libre, ni
+ * valeur lue.
+ *
+ * W13 (relevé du 12.12.2026) : l'outil d'une seule ligne est déprécié chez le fournisseur, et le relais écarte les outils
+ * dépréciés ; l'écriture vise celui qui crée une liste de lignes (dix au plus). L'objet de la ligne est posé dans la première
+ * (`chemin`, « <liste>.0.<ligne> ») ; `liste` et `ligne` disent où le sas lit les cellules de chaque ligne, qu'un agent qui
+ * appelle l'outil en direct peut envoyer à plusieurs (src/titulaire/tiers.ts, cellulesJointes). Et une seule lecture
+ * (`lecture`) : son outil, la coupe fermée de sa réponse, et ses constantes exactes ; les mêmes `formes` y sont posées, rien
+ * d'autre (ni filtre, ni curseur, ni colonnes choisies).
+ *
+ * La correspondance nomme ses paires (« cellules ») : pour chacune, le champ du geste qui porte le nom d'une colonne et celui
+ * qui porte sa valeur, deux chaînes de l'entrée. Le pont en fait l'objet de la ligne : chaque nom de colonne à sa forme
+ * (`colonne`), une seule fois ; chaque valeur une chaîne non vide sans invisible (valeurCelluleValide) ; une paire vide (ni
+ * nom ni valeur) est laissée, une paire à moitié vide fait échouer l'étape, et une ligne sans cellule aussi. Les mêmes règles
+ * refusent l'entrée dès le lancement (src/titulaire/workflows.ts, cellulesValides). La valeur part telle quelle, en texte :
+ * le sas la juge comme tout argument d'un outil tiers (une donnée sensible refusée, un lien que le titulaire n'a pas donné
+ * marqué, l'action toujours proposée dans un workflow), et juge aussi les valeurs de la ligne mises bout à bout
+ * (src/titulaire/tiers.ts, cellulesJointes) : un numéro coupé entre deux cellules est refusé.
+ */
+export type CellulesDef = Readonly<{
+  outil: string;
+  chemin: string;
+  liste: string;
+  ligne: string;
+  formes: Readonly<Record<string, FormeFermee>>;
+  colonne: RegExp;
+  lecture?: Readonly<{ outil: string; coupe: CoupeReponse; constantes: Readonly<Record<string, Scalaire>> }>;
+}>;
+/**
+ * Le nom d'une colonne Airtable : 1 à 100 lettres, chiffres ou espaces, et « _ ' ’ ( ) . , & % # ° / + - ? ! » et les
+ * symboles monétaires (\p{Sc} : « Montant (€) », « Payé ? »), une lettre ou un chiffre au début. Ni « : », ni « @ », ni
+ * guillemet, ni crochet, ni accolade, ni fin de ligne, ni émoji, ni aucun invisible (INVISIBLES_AIRTABLE) ; un accent
+ * combinant reste permis.
+ */
+export const COLONNE_AIRTABLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}\p{Sc} _'’().,&%#°/+?!-]*[\p{L}\p{M}\p{N}\p{Sc}).%#°?!])?$/u;
+export const CELLULES = Object.freeze({
+  airtable: Object.freeze({
+    outil: "AIRTABLE_CREATE_RECORDS",
+    chemin: "records.0.fields",
+    liste: "records",
+    ligne: "fields",
+    formes: Object.freeze({ baseId: "bases_airtable" as const, tableIdOrName: "tables_airtable" as const }),
+    colonne: COLONNE_AIRTABLE,
+    /**
+     * Cent lignes de la table, une seule page (W13) : sans « maxRecords », le fournisseur lirait toutes les pages. Les valeurs
+     * en JSON, jamais mises en texte par l'application (« cellFormat »).
+     */
+    lecture: Object.freeze({
+      outil: "AIRTABLE_LIST_RECORDS",
+      coupe: "airtable_lignes" as const,
+      constantes: Object.freeze({ pageSize: 100, maxRecords: 100, cellFormat: "json" }),
+    }),
+  }),
+}) satisfies Readonly<Record<string, CellulesDef>>;
+/** Les paires d'une correspondance, au plus : un nom de colonne et sa valeur chacune. */
+export const CELLULES_MAX = 8;
+/** Les cellules écrites pour cette application, ou rien. */
+export const cellulesDe = (application: string): CellulesDef | undefined =>
+  Object.hasOwn(CELLULES, application) ? (CELLULES as Readonly<Record<string, CellulesDef>>)[application] : undefined;
+/** Un nom de colonne reçu à la forme de son application, jamais un nom du prototype. */
+export const colonneValide = (d: CellulesDef, nom: unknown): nom is string => typeof nom === "string" && d.colonne.test(nom) && !INTERDITS.has(nom);
+/** La valeur d'une cellule : une chaîne non vide, sans aucun invisible (INVISIBLES_AIRTABLE). */
+export const valeurCelluleValide = (v: unknown): v is string => typeof v === "string" && v !== "" && !INVISIBLES_AIRTABLE.test(v);
+
+/**
+ * Les filtres d'une réponse lue (relecture de W8, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : chacun pour
+ * une seule lecture (son application et son outil, que le chargeur compare), avec le chemin d'une valeur dans chaque élément de
+ * la liste rendue et sa comparaison : « adresse », égale sans tenir compte des majuscules ; « entier », le même nombre entier.
+ * La correspondance d'un geste « lire » nomme ses filtres et, pour chacun, le champ du geste auquel la valeur doit être égale
+ * (« filtres ») ; l'interprète ne garde que les éléments qui passent tous les filtres, avant que la réponse n'aille à une étape
+ * ou au relevé des noms vus. Une réponse qui n'est pas exactement une liste JSON fait échouer l'étape : aucun modèle ne voit un
+ * autre élément.
+ */
+export type FiltreDef = Readonly<{ application: string; outil: string; chemin: readonly string[]; comparaison: "adresse" | "entier" }>;
+export const FILTRES_REPONSE = Object.freeze({
+  /** L'adresse de facturation d'une commande. */
+  email_facturation: Object.freeze({ application: "woocommerce", outil: "list_orders", chemin: Object.freeze(["billing", "email"]), comparaison: "adresse" as const }),
+  /** L'id d'une commande (jamais le numéro montré au client). */
+  id_commande: Object.freeze({ application: "woocommerce", outil: "list_orders", chemin: Object.freeze(["id"]), comparaison: "entier" as const }),
+}) satisfies Readonly<Record<string, FiltreDef>>;
+export type FiltreReponse = keyof typeof FILTRES_REPONSE;
+
+/**
+ * Les montants en micros d'une réponse lue (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : pour une
+ * seule lecture (son application et son outil), la liste des lignes de sa réponse (`lignes`, une clé de l'objet rendu) et,
+ * dans chaque ligne, les chemins d'un montant en millionièmes de la devise du compte. La passerelle masque toute suite de sept
+ * chiffres (passerelle/src/pseudonymes.ts) : écrit en micros, un franc en a déjà sept, et la rédaction ne verrait aucun
+ * montant. L'interprète remplace chacun par sa valeur en unités, à deux décimales, avant que la réponse n'aille à une étape ou
+ * au relevé des noms vus (src/titulaire/workflows.ts, pont) ; la clé reste celle de la réponse. Les chemins sont ceux que la
+ * régie rend pour les champs de la requête (« metrics.cost_micros » devient « metrics.costMicros »).
+ *
+ * La conversion ne règle pas tout le masquage : un montant d'un million d'unités ou plus (« 1000000.00 ») a encore sept
+ * chiffres de suite, et la passerelle le masque toujours. La rédaction le lit comme un jeton, que la passerelle rend à sa
+ * vraie valeur au retour s'il est recopié tel quel ; les consignes qui lisent ces montants disent qu'un montant masqué n'est
+ * jamais deviné. Ce qui se calcule sur un montant (le dépassement d'un budget, DEPASSEMENTS) se fait ici, en code, sur les
+ * vrais montants, avant tout masquage.
+ */
+export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[]; vide: readonly string[]; videAvec: string }>;
+export const CONVERSIONS_MICROS = Object.freeze({
+  /**
+   * Les résultats d'une requête GAQL : la dépense, le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
+   * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue) ;
+   * le masque des champs, toujours (`videAvec`, relecture du 11.12.2026).
+   */
+  googleads_gaql: Object.freeze({
+    application: "googleads",
+    outil: "GOOGLEADS_SEARCH_GAQL",
+    lignes: "results",
+    chemins: Object.freeze([Object.freeze(["metrics", "costMicros"]), Object.freeze(["campaignBudget", "amountMicros"])]),
+    vide: Object.freeze(["fieldMask", "requestId"]),
+    videAvec: "fieldMask",
+  }),
+}) satisfies Readonly<Record<string, MicrosDef>>;
+/** La conversion des micros d'une lecture, s'il y en a une pour cette application et cet outil. */
+export const conversionMicros = (application: string, outil: string): MicrosDef | undefined =>
+  Object.values(CONVERSIONS_MICROS).find((d) => d.application === application && d.outil === outil);
+/** Un montant en micros : des chiffres, au plus 18, ou un entier sûr positif ou nul. */
+const MICROS = /^\d{1,18}$/;
+/** Une clé qui dit un montant en micros, sous n'importe quelle casse (« costMicros », « cost_micros »). */
+const CLE_MICROS = /micros$/i;
+const PROFONDEUR_MICROS = 32;
+/**
+ * Un montant en micros écrit en unités, à deux décimales, arrondi au centime le plus proche (la moitié vers le haut) ; null
+ * pour toute autre valeur.
+ */
+export function enUnites(v: unknown): string | null {
+  const brut = typeof v === "string" ? v : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? String(v) : null;
+  if (brut === null || !MICROS.test(brut)) return null;
+  const centimes = (BigInt(brut) + 5000n) / 10000n;
+  return `${centimes / 100n}.${String(centimes % 100n).padStart(2, "0")}`;
+}
+/**
+ * Les signes dont la forme simple (NFKC) est « " » ou « \ » : « ＂ » (U+FF02), « ＼ » (U+FF3C) et « ﹨ » (U+FE68), les trois
+ * seuls de tout Unicode (relevé du 11.12.2026, relu par un essai sur chaque point de code). Une réponse tiers passe en NFKC
+ * avant que l'interprète ne la relise (src/titulaire/tiers.ts, texteNettoye) : écrits dans un nom, ils y deviennent des
+ * guillemets ou des échappements qui ferment une chaîne et posent d'autres éléments, sans clé en double, et le JSON relu est
+ * alors exactement celui du texte. Une réponse dont le texte reçu, avant la NFKC, en porte un est refusée par le filtre (W8)
+ * et la conversion (W9) (src/titulaire/workflows.ts, reecrireReponse).
+ */
+export const RAMENES_A_GUILLEMET = /[\uFF02\uFF3C\uFE68]/u;
+
+/**
+ * Une réponse sans liste de lignes, reconnue comme vide (W9, correction de Julien du 11.12.2026) : chacune de ses clés est
+ * l'une de celles que la lecture rend sans ligne (`vide`), chacune une chaîne, et celle que la lecture rend toujours
+ * (`videAvec`) est présente : `{}` n'en est pas une (relecture du 11.12.2026). Toute autre forme (une enveloppe « data »
+ * autour des résultats, une liste sous un autre nom) n'est jamais lue comme « aucune ligne ».
+ */
+const reponseVide = (x: Record<string, unknown>, def: MicrosDef): boolean =>
+  Object.hasOwn(x, def.videAvec) && Object.entries(x).every(([k, v]) => def.vide.includes(k) && typeof v === "string");
+/** Les lignes d'une réponse relue : sa liste, une liste vide pour une réponse vide reconnue (reponseVide), sinon null. */
+const lignesDe = (x: Record<string, unknown>, def: MicrosDef): unknown[] | null => {
+  if (!Object.hasOwn(x, def.lignes)) return reponseVide(x, def) ? [] : null;
+  const l = x[def.lignes];
+  return Array.isArray(l) ? l : null;
+};
+/** Un objet JSON dont le texte est exactement celui de l'objet relu, ou null. */
+const objetExact = (texte: string): Record<string, unknown> | null => {
+  let x: unknown;
+  try {
+    x = JSON.parse(texte);
+  } catch {
+    return null;
+  }
+  return objet(x) && JSON.stringify(x) === texte ? x : null;
+};
+
+/**
+ * La réponse d'une lecture, ses montants en micros convertis (CONVERSIONS_MICROS), en JSON compact ; null si elle est refusée.
+ * Fermée comme le filtre de W8 : une réponse qui n'est pas un objet JSON dont le texte est exactement celui de l'objet relu
+ * (`JSON.stringify(x) !== texte` : des clés en double, des blancs, un échappement) ; une
+ * liste de lignes qui n'en est pas une, une ligne qui n'est pas un objet ; un montant qui n'a pas la forme d'un nombre de
+ * micros ; et toute autre clé en « micros », à n'importe quelle profondeur et hors des chemins écrits ici (une réponse rendue
+ * sous d'autres noms ne passe jamais avec ses micros). Une réponse sans liste de lignes ne passe, telle quelle, que si elle
+ * est vide et reconnue comme telle (reponseVide).
+ */
+export function convertirMicros(texte: string, def: MicrosDef): string | null {
+  const x = objetExact(texte);
+  if (x === null) return null;
+  const lignes = lignesDe(x, def);
+  if (lignes === null) return null;
+  for (const ligne of lignes) {
+    if (!objet(ligne)) return null;
+    for (const ch of def.chemins) {
+      const parent = ch.slice(0, -1).reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), ligne);
+      const cle = ch[ch.length - 1];
+      if (parent === undefined || (objet(parent) && !Object.hasOwn(parent, cle))) continue;
+      if (!objet(parent)) return null;
+      const u = enUnites(parent[cle]);
+      if (u === null) return null;
+      parent[cle] = u;
+    }
+  }
+  // Toute clé en « micros » restante : une valeur de micros qui n'a pas été convertie. Les chemins convertis portent désormais
+  // une valeur en unités, que l'on reconnaît à son point.
+  const reste = (v: unknown, p: string[]): boolean => {
+    if (p.length > PROFONDEUR_MICROS) return true;
+    if (Array.isArray(v)) return v.some((y, i) => reste(y, [...p, String(i)]));
+    if (!objet(v)) return false;
+    return Object.entries(v).some(([k, y]) => {
+      const ici = [...p, k];
+      if (CLE_MICROS.test(k)) {
+        const converti = ici[0] === def.lignes && /^\d+$/.test(ici[1]) && def.chemins.some((c) => ici.length === c.length + 2 && c.every((s, i) => ici[i + 2] === s));
+        if (!converti || typeof y !== "string" || !/^\d{1,13}\.\d{2}$/.test(y)) return true;
+        return false;
+      }
+      return reste(y, ici);
+    });
+  };
+  if (reste(x, [])) return null;
+  return JSON.stringify(x);
+}
+
+/**
+ * Le dépassement du budget d'une campagne (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un
+ * seul geste, MEGGA décide en code quelles lignes de la réponse dépassent, et la rédaction ne fait plus que les mettre en
+ * forme ; un nom écrit par d'autres ne choisit jamais ce qui part, ni si quelque chose part. Une ligne dépasse quand sa
+ * dépense du mois est plus haute que son budget quotidien fois les jours écoulés du mois, aujourd'hui compris, à l'horloge de
+ * MEGGA. Le mois de la requête (« THIS_MONTH ») est celui du fuseau du compte publicitaire : les jours se comptent à ce
+ * fuseau (`fuseau`), demandé par la requête et lu dans chaque ligne, jamais à celui du titulaire. Le calcul se fait sur les
+ * montants en micros reçus, avant leur conversion (CONVERSIONS_MICROS) et avant tout masquage : la passerelle ne voit que ce
+ * qui part ensuite vers un modèle. `plafond` : la limite de la requête écrite dans la table (« LIMIT 50 »), relue au
+ * chargement ; une réponse qui l'atteint a pu laisser des campagnes de côté, et l'interprète le dit après les données
+ * (src/titulaire/workflows.ts, convertirReponse).
+ */
+export type DepassementDef = Readonly<{
+  conversion: MicrosDef;
+  depense: readonly string[];
+  budget: readonly string[];
+  /** Le champ de la requête qui dit le fuseau du compte, et son chemin dans chaque ligne de la réponse. */
+  fuseau: Readonly<{ requete: string; chemin: readonly string[] }>;
+  plafond: number;
+}>;
+export const DEPASSEMENTS = Object.freeze({
+  /** Le budget du mois de la régie : la dépense du mois contre le budget quotidien, au fuseau du compte. */
+  publicite__budget: Object.freeze({
+    conversion: CONVERSIONS_MICROS.googleads_gaql,
+    depense: CONVERSIONS_MICROS.googleads_gaql.chemins[0],
+    budget: CONVERSIONS_MICROS.googleads_gaql.chemins[1],
+    fuseau: Object.freeze({ requete: "customer.time_zone", chemin: Object.freeze(["customer", "timeZone"]) }),
+    plafond: 50,
+  }),
+}) satisfies Readonly<Record<string, DepassementDef>>;
+/** Le dépassement d'un geste, pour l'application et l'outil de sa conversion seulement. */
+export const depassementDe = (geste: string, application: string, outil: string): DepassementDef | undefined => {
+  const d = Object.hasOwn(DEPASSEMENTS, geste) ? (DEPASSEMENTS as Readonly<Record<string, DepassementDef>>)[geste] : undefined;
+  return d && d.conversion.application === application && d.conversion.outil === outil ? d : undefined;
+};
+/**
+ * Un nom de fuseau horaire de la base IANA (« America/Los_Angeles », « UTC »), de la forme que la configuration demande
+ * (commun/config.ts, fuseauConnu) : jamais un décalage écrit en chiffres (« +05:00 »).
+ */
+const NOM_FUSEAU = /^[A-Z][A-Za-z0-9_+-]{0,40}(?:\/[A-Z][A-Za-z0-9_+-]{0,40}){0,2}$/;
+/**
+ * Le jour du mois (1 à 31) d'un instant dans un fuseau horaire, ou null si le fuseau n'a pas la forme d'un nom IANA ou si
+ * le moteur ne le connaît pas (Intl.DateTimeFormat le refuse).
+ */
+export function jourDuMois(fuseau: unknown, instant: number): number | null {
+  if (typeof fuseau !== "string" || !NOM_FUSEAU.test(fuseau) || !Number.isFinite(instant)) return null;
+  let jour: string | undefined;
+  try {
+    jour = new Intl.DateTimeFormat("en-US", { timeZone: fuseau, day: "numeric" }).formatToParts(new Date(instant)).find((p) => p.type === "day")?.value;
+  } catch {
+    return null;
+  }
+  const n = Number(jour);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+}
+/**
+ * Les lignes d'une réponse qui dépassent (DEPASSEMENTS), la réponse rendue avec elles seules, en JSON compact, toujours en
+ * micros ; `lues`, les lignes reçues ; null si elle est refusée. Fermée comme la conversion : un objet JSON dont le texte est
+ * exactement celui de l'objet relu, une liste de lignes qui en est une (sans elle, une réponse vide reconnue seulement,
+ * reponseVide), et dans chaque ligne une dépense et un budget de la forme d'un nombre de micros (une ligne sans l'un d'eux ne
+ * se compare pas : la réponse entière est refusée). Le fuseau du compte : un nom IANA que le moteur connaît, le même sur
+ * toutes les lignes, sinon la réponse est refusée ; les jours écoulés du mois sont comptés à ce fuseau à l'instant
+ * `maintenant`.
+ */
+export function garderDepassements(texte: string, def: DepassementDef, maintenant: number): { texte: string; gardees: number; lues: number } | null {
+  if (!Number.isFinite(maintenant)) return null;
+  const x = objetExact(texte);
+  if (x === null) return null;
+  const lignes = lignesDe(x, def.conversion);
+  if (lignes === null) return null;
+  const lire = (ligne: unknown, ch: readonly string[]): unknown => ch.reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), ligne);
+  const micros = (ligne: unknown, ch: readonly string[]): bigint | null => {
+    const v = lire(ligne, ch);
+    const brut = typeof v === "string" ? v : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? String(v) : null;
+    return brut !== null && MICROS.test(brut) ? BigInt(brut) : null;
+  };
+  // Un seul fuseau pour toute la réponse : celui du compte, le même sur chaque ligne.
+  const fuseaux = new Set(lignes.map((l) => lire(l, def.fuseau.chemin)));
+  if (fuseaux.size > 1) return null;
+  const jours = lignes.length ? jourDuMois([...fuseaux][0], maintenant) : 1;
+  if (jours === null) return null;
+  const gardees: unknown[] = [];
+  for (const ligne of lignes) {
+    const depense = micros(ligne, def.depense);
+    const budget = micros(ligne, def.budget);
+    if (!objet(ligne) || depense === null || budget === null) return null;
+    if (depense > budget * BigInt(jours)) gardees.push(ligne);
+  }
+  if (Object.hasOwn(x, def.conversion.lignes)) x[def.conversion.lignes] = gardees;
+  return { texte: JSON.stringify(x), gardees: gardees.length, lues: lignes.length };
+}
+
+/**
+ * Les lectures dont la limite est dite par MEGGA (W9, correction de Julien du 11.12.2026), écrites ici, jamais dans la table :
+ * pour un seul geste, la limite de sa requête (« LIMIT 50 »), relue au chargement ; une réponse qui compte autant de lignes a
+ * pu en laisser de côté, et l'interprète ajoute sa ligne de coupe après les données (src/titulaire/workflows.ts,
+ * convertirReponse), comme pour l'alerte de budget (DEPASSEMENTS). La consigne ne compte plus les lignes elle-même.
+ */
+export type CoupeDef = Readonly<{ conversion: MicrosDef; plafond: number }>;
+export const COUPES_DITES = Object.freeze({
+  /** Le tableau de la semaine de la régie : les 50 campagnes qui ont le plus dépensé sur sept jours. */
+  publicite__rapport: Object.freeze({ conversion: CONVERSIONS_MICROS.googleads_gaql, plafond: 50 }),
+}) satisfies Readonly<Record<string, CoupeDef>>;
+/** La limite dite d'un geste, pour l'application et l'outil de sa conversion seulement. */
+export const coupeDe = (geste: string, application: string, outil: string): CoupeDef | undefined => {
+  const d = Object.hasOwn(COUPES_DITES, geste) ? (COUPES_DITES as Readonly<Record<string, CoupeDef>>)[geste] : undefined;
+  return d && d.conversion.application === application && d.conversion.outil === outil ? d : undefined;
+};
+/** Le nombre de lignes d'une réponse, relue comme la conversion la relit (lignesDe) ; null si elle est refusée. */
+export function nombreDeLignes(texte: string, def: MicrosDef): number | null {
+  const x = objetExact(texte);
+  const l = x === null ? null : lignesDe(x, def);
+  return l === null ? null : l.length;
+}
+
+/**
+ * Les clés qui font refuser la réponse d'une lecture (W9, correction de Julien du 11.12.2026), écrites ici, jamais dans la
+ * table : pour un seul geste, une clé à la racine de la réponse qui dit qu'elle n'est pas ce que le geste lit. Le ticket
+ * GitHub lu par son numéro est une demande de fusion quand la réponse porte « pull_request » : son commentaire déclencherait
+ * des robots d'intégration ; l'étape de lecture échoue (src/titulaire/workflows.ts, refuserCles).
+ */
+export type ClesRefuseesDef = Readonly<{ application: string; outil: string; cles: readonly string[] }>;
+export const CLES_REFUSEES = Object.freeze({
+  developpement__lire_ticket: Object.freeze({ application: "github", outil: "GITHUB_GET_AN_ISSUE", cles: Object.freeze(["pull_request"]) }),
+}) satisfies Readonly<Record<string, ClesRefuseesDef>>;
+/** Les clés refusées d'un geste, pour son application et son outil seulement. */
+export const clesRefuseesDe = (geste: string, application: string, outil: string): readonly string[] | undefined => {
+  const d = Object.hasOwn(CLES_REFUSEES, geste) ? (CLES_REFUSEES as Readonly<Record<string, ClesRefuseesDef>>)[geste] : undefined;
+  return d && d.application === application && d.outil === outil ? d.cles : undefined;
+};
+
+/**
+ * Le lien qu'une réponse de lecture doit porter à sa racine (W9, relecture du 11.12.2026), écrit ici, jamais dans la table :
+ * pour un seul geste, la clé `cle`, dont la valeur est exactement le gabarit, chaque « {chemin} » remplacé par la valeur partie
+ * à ce chemin de l'outil (tapée par le titulaire et contrôlée au pont), sans casse pour les chemins `sansCasse`, exacte pour les
+ * autres. Le ticket GitHub lu est celui du compte, du dépôt et du numéro demandés, et c'est un ticket : une demande de fusion a
+ * son lien en « /pull/ ». Une réponse sans ce lien à sa racine fait échouer l'étape de lecture (src/titulaire/workflows.ts,
+ * refuserCles), comme une clé refusée (CLES_REFUSEES).
+ */
+export type LienExigeDef = Readonly<{ application: string; outil: string; cle: string; gabarit: string; sansCasse: readonly string[] }>;
+export const LIENS_EXIGES = Object.freeze({
+  developpement__lire_ticket: Object.freeze({
+    application: "github",
+    outil: "GITHUB_GET_AN_ISSUE",
+    cle: "html_url",
+    gabarit: "https://github.com/{owner}/{repo}/issues/{issue_number}",
+    sansCasse: Object.freeze(["owner", "repo"]),
+  }),
+  /**
+   * La demande de fusion lue (W10) : celle du compte, du dépôt et du numéro demandés, et c'est une demande de fusion ; un
+   * ticket a son lien en « /issues/ ». Le lien est gardé par la coupe de sa réponse (COUPES_REPONSE.github_pr).
+   */
+  developpement__lire_pr: Object.freeze({
+    application: "github",
+    outil: "GITHUB_GET_A_PULL_REQUEST",
+    cle: "html_url",
+    gabarit: "https://github.com/{owner}/{repo}/pull/{pull_number}",
+    sansCasse: Object.freeze(["owner", "repo"]),
+  }),
+}) satisfies Readonly<Record<string, LienExigeDef>>;
+/** Le lien exigé d'un geste, pour son application et son outil seulement. */
+export const lienExigeDe = (geste: string, application: string, outil: string): LienExigeDef | undefined => {
+  const d = Object.hasOwn(LIENS_EXIGES, geste) ? (LIENS_EXIGES as Readonly<Record<string, LienExigeDef>>)[geste] : undefined;
+  return d && d.application === application && d.outil === outil ? d : undefined;
+};
+/** Un morceau du lien attendu : du texte, comparé exactement ou sans casse ASCII. */
+export type MorceauLien = Readonly<{ texte: string; exact: boolean }>;
+/** Les morceaux d'un gabarit : le texte écrit entre les « {chemin} », et les chemins. */
+const morceauxDuGabarit = (g: string): { texte?: string; chemin?: string }[] =>
+  g.split(/(\{[^{}]*\})/).filter((x) => x !== "").map((x) => (x.startsWith("{") && x.endsWith("}") ? { chemin: x.slice(1, -1) } : { texte: x }));
+/**
+ * Le lien attendu d'un appel : le gabarit, chaque chemin remplacé par la valeur qui part à ce chemin (une chaîne, ou un entier
+ * sûr écrit en chiffres) ; null si l'une manque ou n'a pas cette forme.
+ */
+export function lienAttendu(def: LienExigeDef, args: Record<string, unknown>): MorceauLien[] | null {
+  const l: MorceauLien[] = [];
+  for (const m of morceauxDuGabarit(def.gabarit)) {
+    if (m.texte !== undefined) {
+      l.push({ texte: m.texte, exact: true });
+      continue;
+    }
+    const v = m.chemin!.split(".").reduce<unknown>((o, k) => (objet(o) && Object.hasOwn(o, k) ? o[k] : undefined), args);
+    const t = typeof v === "string" && v ? v : Number.isSafeInteger(v) && (v as number) >= 0 ? String(v) : null;
+    if (t === null) return null;
+    l.push({ texte: t, exact: !def.sansCasse.includes(m.chemin!) });
+  }
+  return l;
+}
+/** Seules les majuscules ASCII deviennent minuscules : « K » (U+212A) n'est jamais « k ». */
+const minusculesAscii = (t: string): string => t.replace(/[A-Z]/g, (c) => c.toLowerCase());
+/** Une valeur reçue qui est exactement le lien attendu, morceau par morceau, et rien de plus. */
+export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): boolean {
+  if (typeof v !== "string") return false;
+  let i = 0;
+  for (const m of morceaux) {
+    const bout = v.slice(i, i + m.texte.length);
+    if (m.exact ? bout !== m.texte : minusculesAscii(bout) !== minusculesAscii(m.texte)) return false;
+    i += m.texte.length;
+  }
+  return i === v.length;
+}
+
+/**
+ * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
+ * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
+ * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de trois façons (lecturesControle) et refusé,
+ * l'étape en échec sans rien proposer, dès qu'une des trois lectures l'est (commentaireRefuse). Un contrôle fermé, par une
+ * liste de signes permis (SIGNES_PERMIS, choix de Julien du 11.12.2026) : le commentaire est du texte simple, sans Markdown ni
+ * HTML ; une commande, une mention, une référence, un lien ou tout autre signe hors liste est refusé, sauf ce que le
+ * titulaire a tapé à l'identique (`mentions`, un champ de l'entrée du workflow, seulement s'il est de Etat.exacts : écrit
+ * exactement dans sa demande) et le ticket commenté lui-même (`numero`, `compte`, `depot` : les chemins de l'outil qui le
+ * désignent). Un refus à tort vaut mieux qu'un contournement.
+ */
+export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string; numero: string; compte: string; depot: string }>;
+export const COMMENTAIRES_CONTROLES = Object.freeze({
+  developpement__commenter_ticket: Object.freeze({
+    application: "github", outil: "GITHUB_CREATE_AN_ISSUE_COMMENT", champ: "corps", mentions: "message", numero: "issue_number", compte: "owner", depot: "repo",
+  }),
+}) satisfies Readonly<Record<string, CommentaireDef>>;
+/** Le contrôle du commentaire d'un geste, pour son application et son outil seulement. */
+export const commentaireDe = (geste: string, application: string, outil: string): CommentaireDef | undefined => {
+  const d = Object.hasOwn(COMMENTAIRES_CONTROLES, geste) ? (COMMENTAIRES_CONTROLES as Readonly<Record<string, CommentaireDef>>)[geste] : undefined;
+  return d && d.application === application && d.outil === outil ? d : undefined;
+};
+/**
+ * Les caractères invisibles : les formats (\p{Cf}, dont les marques de sens d'écriture, les joints et les étiquettes), les
+ * sélecteurs de variante (U+FE00 à U+FE0F, U+E0100 à U+E01EF) et ceux du mongol (U+180B à U+180F).
+ */
+const INVISIBLES = /[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u180B-\u180F]/gu;
+export const sansInvisibles = (t: string): string => t.replace(INVISIBLES, "");
+/**
+ * Les fins de ligne d'une commande (W9, correction de Julien du 11.12.2026) : en plus de \n, \r, U+2028 et U+2029, que lit
+ * le « ^ » de JavaScript, U+000B, U+000C, U+001C à U+001E et U+0085, ramenés à \n avant les trois motifs ci-dessous.
+ */
+const FINS_DE_LIGNE = /[\u000B\u000C\u001C-\u001E\u0085]/gu;
+const enLignes = (t: string): string => t.replace(FINS_DE_LIGNE, "\n");
+/** Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). */
+const COMMANDE_BARRE = /^\s*\//mu;
+/**
+ * Un jeton qui commence par « / » suivi d'une lettre de toute écriture (\p{L} : « /éditer »), où qu'il soit dans la ligne
+ * (W9, corrections de Julien du 11.12.2026) : après un blanc ou en début de texte, derrière des signes qui ne sont ni une lettre, ni un chiffre, ni « / »
+ * (« (/close) », « "/close" », « « /close » », « –/close », « - /close »). « et/ou », « 1/2 » et « km/h » n'en sont pas.
+ */
+const COMMANDE_JETON = /(?:^|\s)[^\p{L}\p{N}\s/]*\/\p{L}/u;
+/** Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. */
+const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
+const commande = (t: string): boolean => [COMMANDE_BARRE, COMMANDE_JETON, COMMANDE_BORS].some((m) => m.test(enLignes(t)));
+/**
+ * Les entités HTML qui écriraient un signe dans le commentaire rendu (W9, relecture du 11.12.2026) : numériques, décimales ou
+ * hexadécimales, et nommées, « &commat; » (@), « &num; » (#), « &sol; » (/) et « &period; » (le point de « github.com »),
+ * chacune avec son point-virgule, comme le rendu les lit ; sans casse. Sans point-virgule, ou une autre entité nommée, elle
+ * reste écrite telle quelle, et son « & » la fait refuser. Un point de code hors d'Unicode reste écrit tel quel.
+ */
+const ENTITES = /&#(?:x([0-9a-f]{1,6})|(\d{1,7}));|&(commat|num|sol|period);/giu;
+const NOMMEES: Readonly<Record<string, string>> = Object.freeze({ commat: "@", num: "#", sol: "/", period: "." });
+const sansEntites = (t: string): string =>
+  t.replace(ENTITES, (x, hex: string | undefined, dec: string | undefined, nom: string | undefined) => {
+    if (nom !== undefined) return NOMMEES[nom.toLowerCase()];
+    const n = hex !== undefined ? parseInt(hex, 16) : Number(dec);
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : x;
+  });
+/**
+ * La seconde lecture d'un commentaire (W9) : en NFKC (« ＠ » devient « @ »), ses entités décodées une fois, comme au rendu,
+ * puis de nouveau en NFKC (« &#xFF20; »), sans invisibles. Le commentaire proposé, lui, n'est pas réécrit.
+ */
+export const texteControle = (t: string): string => sansInvisibles(sansEntites(t.normalize("NFKC")).normalize("NFKC"));
+/**
+ * Les trois lectures d'un texte (W9, corrections de Julien du 11.12.2026) : ses entités décodées sans NFKC (« ™@x » reste
+ * « ™@x », là où NFKC écrit « TM@x ») ; texteControle ; et le texte tel qu'il part, ni décodé ni en NFKC, où chaque « & »
+ * d'une entité reste écrit, hors liste (« #1&#8203;2 » n'est jamais « #12 », « &num;12 » jamais un texte simple). Sans
+ * invisibles toutes les trois.
+ */
+export const lecturesControle = (t: string): readonly [string, string, string] => [sansInvisibles(sansEntites(t)), texteControle(t), sansInvisibles(t)];
+/**
+ * Les signes permis dans un jeton (W9, choix de Julien du 11.12.2026) : le commentaire est du texte simple, lu par une liste
+ * de signes permis et non plus de formes interdites. Les lettres (\p{L}) et les chiffres (\p{N}) de toute écriture ; la
+ * ponctuation du texte courant, « . , ; : ! ? » et les points de suspension, l'apostrophe droite et typographique (U+2019),
+ * les guillemets droits, français et anglais (U+201C, U+201D, U+2018), les parenthèses, le trait d'union, le demi-cadratin
+ * et le cadratin (U+2014), « / », « + », « € », « % », « ° », le point médian (U+00B7), « ¿ » et « ¡ » ; la NFKC n'en
+ * réécrit qu'un, « … », en « ... », permis. Rien d'autre : ni « < > [ ] \ ` @ # & * _ ~ | { } $ = ^ », qui écrivent du Markdown, du HTML, une mention ou une
+ * référence, ni les marques combinantes (\p{M}), ni aucun autre symbole ou ponctuation, pleine chasse comprise. Les blancs
+ * permis séparent les jetons (BLANCS).
+ */
+const SIGNES_PERMIS = /^[\p{L}\p{N}.,;:!?…'’‘"“”«»()\-–—/+€%°·¿¡]*$/u;
+/**
+ * Les blancs permis : l'espace, l'espace insécable (U+00A0), la fine insécable (U+202F) et la fin de ligne, \n ou \r\n. Une
+ * tabulation, un \r seul ou un autre séparateur reste dans son jeton, refusé par SIGNES_PERMIS.
+ */
+const BLANCS = /(?: |\u00a0|\u202f|\r\n|\n)+/u;
+/**
+ * Ce que les signes permis écrivent encore et que le contrôle refuse : « :// », « www. » sans casse, « % » suivi de deux
+ * signes hexadécimaux (un « %41 » décodé dans un lien), « GH- » suivi d'un chiffre sans casse en début de mot (ni une
+ * lettre ni un chiffre ASCII devant : « high-5 » passe), un nom github.com ou d'un de ses sous-domaines ; et un SHA nu
+ * (SHA) : 7 à 40 signes hexadécimaux, entre deux signes qui ne sont ni une lettre ni un chiffre ASCII, même tout en
+ * chiffres ou tout en lettres (« 1234567 », « deadbeef » ; « 2024 », « 123456 » et « décade » n'en sont pas).
+ */
+const ECRITURE_REFUSEE = /:\/\/|www\.|%[0-9a-f]{2}|(?<![A-Za-z0-9])GH-[0-9]|(?<![A-Za-z0-9-])github\.com(?![A-Za-z0-9])/iu;
+const SHA = /(?<![A-Za-z0-9])[0-9a-f]{7,40}(?![A-Za-z0-9])/iu;
+/**
+ * Un jeton : `brut`, la suite de signes entre deux blancs permis ; `j`, la même sans sa ponctuation de fin de phrase (. , ! ?) ;
+ * `debut` et `fin`, sa place dans le texte lu. Les mêmes jetons que le texte coupé par BLANCS.
+ */
+type Jeton = Readonly<{ brut: string; j: string; debut: number; fin: number }>;
+const JETON = /(?:(?! |\u00a0|\u202f|\r\n|\n)[\s\S])+/gu;
+const jetons = (t: string): Jeton[] =>
+  [...t.matchAll(JETON)].map((m) => ({ brut: m[0], j: m[0].replace(/[.,!?]+$/u, ""), debut: m.index, fin: m.index + m[0].length }));
+/** Le motif du refus d'un jeton, ou null s'il passe : « mention » s'il porte un « @ », en NFKC aussi (« ＠ »), sinon « reference ». */
+const motifJeton = (brut: string): "reference" | "mention" | null =>
+  SIGNES_PERMIS.test(brut) && !ECRITURE_REFUSEE.test(brut) && !SHA.test(brut) ? null : brut.normalize("NFKC").includes("@") ? "mention" : "reference";
+/** Le ticket commenté : le compte, le dépôt et le numéro qui partent dans l'appel. */
+export type TicketCommente = Readonly<{ compte: string; depot: string; numero: number }>;
+/** « #<n> », précédé ou non de « compte/dépôt » (aux formes de PROPRIETAIRE_GITHUB et DEPOT_GITHUB), sans lettre ni chiffre ASCII après. */
+const REFERENCE = /(?:([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+))?#(\d+)(?![A-Za-z0-9])/gu;
+/**
+ * Le jeton sans ses références au ticket commenté : chaque « #<n> » au numéro de ce ticket, nu (ni une lettre ni un chiffre
+ * ASCII devant) ou collé à son « compte/dépôt » (sans casse ASCII), retiré ; toute autre référence reste, et le jeton est
+ * refusé avec elle.
+ */
+const sansTicket = (brut: string, { compte, depot, numero }: TicketCommente): string =>
+  brut.replace(REFERENCE, (x, paire: string | undefined, n: string, i: number) =>
+    n === String(numero) && (paire ? minusculesAscii(paire) === minusculesAscii(`${compte}/${depot}`) : !/[A-Za-z0-9]/u.test(brut[i - 1] ?? "")) ? "" : x,
+  );
+/**
+ * Un jeton refusé que le texte du titulaire permet : le même jeton entier dans la même lecture de ce texte, ses signes hors
+ * liste compris (une adresse e-mail, un lien) ; seuls un point, une virgule, « ! » ou « ? » de fin de phrase peuvent
+ * différer, jamais un « ) », un « ; » ou un « ]: » de plus, qui en changerait la lecture.
+ */
+const permisPar = (x: Jeton, siens: readonly Jeton[]): boolean => siens.some((y) => y.j === x.j);
+/**
+ * Un lien permis par le message (W9, correction de Julien du 11.12.2026) : un jeton qui porte « :// » ou « www. », sans casse,
+ * tel qu'il est lu, ses entités décodées ou en NFKC. L'autolien du rendu ne s'arrête qu'aux blancs ASCII et à « < » : coupé
+ * ici par une espace insécable ou fine, il s'allongerait de ce qui suit (« …/issues/7\u00a0/../../evil »). Il doit donc être
+ * suivi d'une espace, d'une fin de ligne (\n ou \r\n) ou de la fin du texte (lienBienFini).
+ */
+const LIEN = /:\/\/|www\./iu;
+const estLien = (x: Jeton): boolean => [x.brut, sansEntites(x.brut), x.brut.normalize("NFKC"), texteControle(x.brut)].some((v) => LIEN.test(v));
+const lienBienFini = (t: string, x: Jeton): boolean => x.fin === t.length || t[x.fin] === " " || t[x.fin] === "\n" || t.startsWith("\r\n", x.fin);
+/**
+ * La mention d'un robot (W9, correction de Julien du 11.12.2026) : un jeton qui commence par « @ », en tête de ligne (devant
+ * lui, sur sa ligne, seulement des blancs et des marques de liste « - », « + », « * »), suivi d'un autre jeton sur la même
+ * ligne (« @rustbot claim », « - @rustbot label ») : une commande, jamais permise. Seul sur sa ligne, ou dans la phrase
+ * (« Merci @rustbot »), il reste une mention.
+ */
+const FIN_DE_LIGNE = /[\n\r\u2028\u2029\u000B\u000C\u001C-\u001E\u0085]/u;
+const mentionDeRobot = (t: string, x: Jeton): boolean => {
+  if (!x.brut.startsWith("@")) return false;
+  const avant = t.slice(0, x.debut).split(FIN_DE_LIGNE).at(-1) ?? "";
+  const apres = t.slice(x.fin).split(FIN_DE_LIGNE)[0] ?? "";
+  return /^[\s\-+*]*$/u.test(avant) && apres.replace(/[ \u00a0\u202f]/gu, "") !== "";
+};
+/**
+ * Le refus d'un commentaire déjà sans invisibles : « commande », « reference », « mention », ou null s'il passe. Chacune de
+ * ses trois lectures (lecturesControle) est contrôlée : une commande, où qu'elle soit, le fait refuser ; puis chaque jeton
+ * doit être fait de signes permis seulement (motifJeton). Un jeton refusé ne passe que s'il figure tel quel, comme jeton
+ * entier, dans la même lecture du texte du titulaire (permisPar ; jamais une partie : « lea@exemple.fr » ne permet pas
+ * « @exemple »), ou si, ses références au ticket commenté retirées (sansTicket), il est fait de signes permis seulement.
+ * Sans texte du titulaire, seule la seconde exception reste. Permis par le texte du titulaire seulement, un jeton reste
+ * refusé s'il est la mention d'un robot (mentionDeRobot, « commande ») ou un lien mal fini (lienBienFini, « reference »).
+ */
+export function commentaireRefuse(texte: string, titulaire: unknown, ticket?: TicketCommente): MotifCommentaire | null {
+  const [d, n, b] = lecturesControle(texte);
+  const [ld, ln, lb] = typeof titulaire === "string" ? lecturesControle(titulaire) : ["", "", ""];
+  return refusDesLectures([n, d, b], [ln, ld, lb], ticket);
+}
+export type MotifCommentaire = "commande" | "reference" | "mention";
+/**
+ * Le contrôle de commentaireRefuse sur des lectures données, dans l'ordre, chacune avec la lecture du texte du titulaire au
+ * même rang : exporté pour les essais, qui le font tourner sans l'une des lectures.
+ */
+export function refusDesLectures(lectures: readonly string[], siennes: readonly string[], ticket?: TicketCommente): MotifCommentaire | null {
+  if (lectures.some(commande)) return "commande";
+  for (const [k, lu] of lectures.entries()) {
+    const siens = jetons(siennes[k] ?? "");
+    for (const x of jetons(lu)) {
+      const motif = motifJeton(x.brut);
+      if (!motif || (ticket && !motifJeton(sansTicket(x.brut, ticket)))) continue;
+      if (!permisPar(x, siens)) return motif;
+      if (mentionDeRobot(lu, x)) return "commande";
+      if (estLien(x) && !lienBienFini(lu, x)) return "reference";
+    }
+  }
+  return null;
+}
 
 export type GenreGeste = "lire" | "engager";
 export type Scalaire = string | number | boolean;
@@ -62,8 +820,58 @@ export interface Correspondance {
   constantes?: Record<string, Scalaire>;
   /** Les chemins qui reçoivent un entier écrit en chiffres (« 1234 » → 1234) : une autre chaîne fait échouer l'étape. */
   entiers?: string[];
+  /**
+   * Chemin → préfixe écrit par MEGGA (W5, « properties/ ») : le champ reçoit un numéro écrit en chiffres (au plus 20), posé
+   * derrière le préfixe ; le numéro déjà préfixé passe tel quel ; toute autre chaîne fait échouer l'étape.
+   */
+  prefixes?: Record<string, string>;
+  /**
+   * Les chemins qui reçoivent un identifiant de forme UUID (W6, « team_id », « parent_id ») : tapé par le titulaire, avec ou
+   * sans ses tirets (UUID), posé avec ; toute autre chaîne fait échouer l'étape.
+   */
+  uuids?: string[];
+  /**
+   * Les chemins qui reçoivent l'identifiant d'un litige (W6, « dispute ») : tapé par le titulaire, de la forme LITIGE ; toute
+   * autre chaîne fait échouer l'étape.
+   */
+  litiges?: string[];
+  /**
+   * Les chemins qui reçoivent un identifiant des formes fermées de W7 (FICHIER_GOOGLE, FORMULAIRE_TYPEFORM, PAGE_FACEBOOK,
+   * PROPRIETE_SEARCH_CONSOLE) : tapé par le titulaire, posé tel quel ; toute autre chaîne fait échouer l'étape.
+   */
+  fichiers_google?: string[];
+  formulaires_typeform?: string[];
+  pages_facebook?: string[];
+  proprietes_search_console?: string[];
+  /** Les chemins qui reçoivent une audience Mailchimp (W8, AUDIENCE_MAILCHIMP) : tapée par le titulaire, posée telle quelle. */
+  audiences_mailchimp?: string[];
+  /** Les chemins qui reçoivent le compte et le nom d'un dépôt GitHub (W9) : tapés par le titulaire, posés tels quels. */
+  proprietaires_github?: string[];
+  depots_github?: string[];
+  /** Les chemins qui reçoivent un modèle ou un document, l'adresse et le rôle du destinataire PandaDoc (W11) : tapés par le titulaire, posés tels quels. */
+  documents_pandadoc?: string[];
+  destinataires_pandadoc?: string[];
+  roles_pandadoc?: string[];
+  /** Les chemins qui reçoivent une base et une table Airtable (W12) : tapées par le titulaire, posées telles quelles. */
+  bases_airtable?: string[];
+  tables_airtable?: string[];
+  /**
+   * Les cellules d'une ligne (W12, CELLULES) : champ du geste qui porte le nom d'une colonne → champ qui porte sa valeur. Pour
+   * une application de CELLULES seulement ; le chemin de l'objet est écrit dans le code.
+   */
+  cellules?: Record<string, string>;
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
+  /**
+   * Les filtres de la réponse (FILTRES_REPONSE), chacun avec le champ du geste auquel la valeur doit être égale : pour une
+   * adresse, un champ requis qui part vers l'outil ; pour un entier, un champ qui peut rester hors de l'appel.
+   */
+  filtres?: { nom: FiltreReponse; champ: string }[];
+  /**
+   * La coupe fermée de la réponse (W10, COUPES_REPONSE) : pour une lecture seulement, une coupe écrite pour cette application
+   * et cet outil. Le pont la demande au relais, qui ne rend que les chemins qu'elle garde.
+   */
+  coupe?: CoupeReponse;
 }
 export interface Geste {
   genre: GenreGeste;
@@ -99,6 +907,35 @@ export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
     },
   },
 });
+
+/**
+ * Les lectures déclarées par MEGGA (W5, choix de Julien du 08.12.2026) : un outil du fournisseur de connexions que le sas
+ * classerait « engager » faute d'un verbe de lecture dans son nom, et qu'un geste « lire » de la table appelle (vérifié au
+ * chargement, plus bas). Par application, outil par outil. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour
+ * l'application nommée, pour un outil « lecture seule » sans marque destructive, et jamais pour un outil que le plancher retient.
+ */
+export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  google_analytics: Object.freeze(["GOOGLE_ANALYTICS_RUN_REPORT"]),
+});
+/**
+ * Les lectures déclarées par MEGGA pour une application à clé (W8, choix de Julien du 11.12.2026) : le rapport des ventes de
+ * WooCommerce, que le plancher retient parce que sa description nomme les remboursements qu'il compte. Une table à part :
+ * une déclaration pour une application du fournisseur de connexions ne vaut jamais pour l'application à clé du même nom, ni
+ * l'inverse. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour le serveur « k-<application> », pour un outil
+ * « lecture seule » sans marque destructive ; le plancher passe encore avant, sur le nom entier et sur la description, dont
+ * seuls les remboursements énumérés parmi les totaux comptés sont retirés (tiers.ts, REMBOURSEMENTS_COMPTES).
+ */
+export const LECTURES_DECLAREES_CLE: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  woocommerce: Object.freeze(["get_sales_report"]),
+});
+/**
+ * Un outil déclaré pour cette application, dans la table du fournisseur ou, `cle`, dans celle des applications à clé : une
+ * clé propre de la table, jamais une du prototype (« constructor »).
+ */
+export const lectureDeclaree = (application: string, outil: string, cle = false): boolean => {
+  const t = cle ? LECTURES_DECLAREES_CLE : LECTURES_DECLAREES;
+  return Object.hasOwn(t, application) && t[application].includes(outil);
+};
 
 /**
  * Les gestes qu'un workflow ne fait jamais sans le titulaire (choix de Julien du 08.12.2026) : une routine ne se voit jamais
@@ -164,6 +1001,9 @@ const dernier = (c: string) => c.slice(c.lastIndexOf(".") + 1);
 const sechevauchent = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 /** Un dictionnaire sans prototype. */
 const vide = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+/** Les mêmes constantes : les mêmes chemins, chacun à la même valeur. */
+const memesConstantes = (a: Readonly<Record<string, Scalaire>>, b: Readonly<Record<string, Scalaire>>): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(b).every(([k, v]) => Object.hasOwn(a, k) && a[k] === v);
 
 /** Un geste de la table, vérifié ; `nom` est « <famille>__<geste> », la famille connue de _familles.yaml. */
 export function lireGeste(nom: string, x: unknown, familles: Record<string, string[]> = definition().familles): Geste {
@@ -208,10 +1048,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "identite"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres", "coupe", "cellules"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
-    // Un nom que l'instance couperait : l'outil serait introuvable, refusé ici plutôt qu'à la première étape.
-    if (!nomTiersMax(app, c.outil as string)) refus(`${app} : nom d'outil trop long`);
     if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
     /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
     const cibles: string[] = [];
@@ -228,7 +1066,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     const libres = c.libres;
     if (libres !== undefined && (!Array.isArray(libres) || !libres.length || new Set(libres).size !== libres.length)) refus(`${app} : libres invalides`);
     for (const l of (libres as unknown[] | undefined) ?? [])
-      if (typeof l !== "string" || !Object.values(vers).includes(l) || !TEXTE_LIBRE_OUTIL.includes(dernier(l)) || l.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg)))
+      if (typeof l !== "string" || !Object.values(vers).includes(l) || !librePour(app, dernier(l)) || l.split(".").some((seg) => CIBLE_IDENTIFIANT.test(seg)))
         refus(`${app} : libre « ${String(l)} » invalide`);
     const libresOutil = (libres as string[] | undefined) ?? [];
     for (const [de, a] of Object.entries(vers)) {
@@ -249,6 +1087,38 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       // Une chaîne de chiffres du geste, jamais un texte libre ni une valeur lue : un identifiant écrit en chiffres.
       if (!de || properties[de].type !== "string" || TEXTE_LIBRE.includes(de) || lusGeste.includes(de)) refus(`${app} : entier « ${String(ch)} » invalide`);
     }
+    const prefixes = vide<string>();
+    if (c.prefixes !== undefined) {
+      if (!objet(c.prefixes) || !Object.keys(c.prefixes).length) refus(`${app} : préfixes invalides`);
+      for (const [ch, pre] of Object.entries(c.prefixes as Record<string, unknown>)) {
+        const de = Object.keys(vers).find((k) => vers[k] === ch);
+        // Un numéro du geste, ni texte libre, ni valeur lue, ni entier ; un préfixe de lettres suivi d'une barre oblique.
+        if (!de || properties[de].type !== "string" || TEXTE_LIBRE.includes(de) || lusGeste.includes(de) || ((entiers as unknown[] | undefined) ?? []).includes(ch))
+          refus(`${app} : préfixe « ${ch} » invalide`);
+        if (typeof pre !== "string" || !PREFIXE.test(pre)) refus(`${app} : préfixe « ${ch} » invalide`);
+        prefixes[ch] = pre as string;
+      }
+    }
+    // Les identifiants de forme fermée (W6, W7) : FORMES_FERMEES, une seule forme par chemin.
+    const formes: string[] = [];
+    const formeFermee = (liste: unknown, nom: string) => {
+      if (liste !== undefined && (!Array.isArray(liste) || !liste.length || new Set(liste).size !== liste.length)) refus(`${app} : ${nom} invalides`);
+      for (const ch of (liste as unknown[] | undefined) ?? []) {
+        const de = Object.keys(vers).find((k) => vers[k] === ch);
+        // Un identifiant du geste, ni texte libre, ni valeur lue, ni entier, ni préfixé, ni d'une autre forme : une chaîne que
+        // le titulaire a tapée.
+        if (
+          !de || properties[de].type !== "string" || TEXTE_LIBRE.includes(de) || lusGeste.includes(de) || ((entiers as unknown[] | undefined) ?? []).includes(ch) ||
+          Object.hasOwn(prefixes, ch as string) || formes.includes(ch as string)
+        )
+          refus(`${app} : ${nom} « ${String(ch)} » invalide`);
+        formes.push(ch as string);
+      }
+    };
+    for (const f of NOMS_FORMES) formeFermee(c[f], f);
+    // Une propriété Search Console compte comme un lien donné par le titulaire (src/titulaire/moteur.ts, liensDonnes) : pour
+    // une lecture seulement, jamais pour un geste qui engage.
+    if (c.proprietes_search_console !== undefined && x.genre !== "lire") refus(`${app} : proprietes_search_console hors d'une lecture`);
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
@@ -270,8 +1140,112 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         identite[poser(ch, "identité")] = n as string;
       }
     }
-    // Un champ requis du geste part toujours : chaque application le reçoit.
-    for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
+    // Les filtres de la réponse : pour une lecture seulement, chacun de la liste fermée, écrit pour cette application et cet
+    // outil, une fois ; sur un champ du geste en chaîne, ni texte libre ni valeur lue. Une adresse : un champ requis qui part
+    // vers l'outil (sa recherche). Un entier : un champ facultatif, que le pont exige pour l'appel.
+    const filtres: NonNullable<Correspondance["filtres"]> = [];
+    if (c.filtres !== undefined) {
+      if (x.genre !== "lire" || !Array.isArray(c.filtres) || !c.filtres.length) refus(`${app} : filtres invalides`);
+      for (const f of c.filtres as unknown[]) {
+        const def = objet(f) && clesExactes(f, ["nom", "champ"]) && typeof f.nom === "string" && Object.hasOwn(FILTRES_REPONSE, f.nom) ? FILTRES_REPONSE[f.nom as FiltreReponse] : undefined;
+        const champ = objet(f) ? f.champ : undefined;
+        const requisGeste = ((requis as string[] | undefined) ?? []).includes(champ as string);
+        if (
+          !def || def.application !== app || def.outil !== c.outil || filtres.some((y) => y.nom === (f as { nom: string }).nom) ||
+          typeof champ !== "string" || !Object.hasOwn(properties, champ) || properties[champ].type !== "string" || TEXTE_LIBRE.includes(champ) || lusGeste.includes(champ) ||
+          (def.comparaison === "adresse" ? !Object.hasOwn(vers, champ) || !requisGeste : Object.hasOwn(vers, champ) || requisGeste)
+        )
+          refus(`${app} : filtre invalide`);
+        filtres.push({ nom: (f as { nom: FiltreReponse }).nom, champ: champ as string });
+      }
+    }
+    // La coupe fermée de la réponse (W10) : pour une lecture seulement, une coupe de la liste fermée, écrite pour cette
+    // application et cet outil ; jamais une autre, que le relais refuserait de toute façon.
+    if (c.coupe !== undefined) {
+      const def = typeof c.coupe === "string" && Object.hasOwn(COUPES_REPONSE, c.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe] : undefined;
+      if (x.genre !== "lire" || !def || def.application !== app || def.outil !== c.outil) refus(`${app} : coupe invalide`);
+    }
+    // Les cellules d'une ligne (W12, CELLULES) : pour une application de la liste seulement. Chaque paire, deux champs du geste
+    // en chaîne, chacun une seule fois, ni repris par « champs », ni texte libre, ni valeur lue ; CELLULES_MAX paires au plus.
+    const regle = cellulesDe(app);
+    const cellules = vide<string>();
+    if (c.cellules !== undefined) {
+      if (!regle || !objet(c.cellules) || !Object.keys(c.cellules).length || Object.keys(c.cellules).length > CELLULES_MAX) refus(`${app} : cellules invalides`);
+      const pris = new Set<string>();
+      for (const [colonne, valeur] of Object.entries(c.cellules as Record<string, unknown>)) {
+        if (valeur === colonne) refus(`${app} : cellule « ${colonne} » invalide`);
+        for (const k of [colonne, valeur])
+          if (typeof k !== "string" || !Object.hasOwn(properties, k) || properties[k].type !== "string" || Object.hasOwn(vers, k) || TEXTE_LIBRE.includes(k) || lusGeste.includes(k) || pris.has(k))
+            refus(`${app} : cellule « ${String(k)} » invalide`);
+        pris.add(colonne);
+        pris.add(valeur as string);
+        cellules[colonne] = valeur as string;
+      }
+      poser(regle!.chemin, "cellules");
+    }
+    // Une application de CELLULES est fermée. Une écriture : son seul outil, ses cellules, et ses seuls chemins, chacun à sa
+    // forme fermée ; rien d'autre (ni constante, ni texte libre, ni entier, ni préfixe, ni identité, ni coupe). Une lecture
+    // (W13) : la sienne seulement, si elle en a une ; son outil, sa coupe, les mêmes chemins à leurs formes, et exactement ses
+    // constantes ; ni cellules, ni filtre, ni rien d'autre.
+    if (regle) {
+      const chemins = Object.values(vers);
+      const attendus = Object.keys(regle.formes);
+      const formesExactes = chemins.length === attendus.length && attendus.every((ch) => chemins.includes(ch) && formeDe(c as unknown as Correspondance, ch) === regle.formes[ch]);
+      const autres = !!libresOutil.length || entiers !== undefined || !!Object.keys(prefixes).length || !!Object.keys(identite).length || !!filtres.length;
+      const lecture = regle.lecture;
+      if (x.genre === "engager") {
+        if (c.outil !== regle.outil || !Object.keys(cellules).length || !formesExactes || autres || Object.keys(constantes).length || c.coupe !== undefined)
+          refus(`${app} : écriture hors des cellules`);
+      } else if (!lecture || c.outil !== lecture.outil || c.coupe !== lecture.coupe || Object.keys(cellules).length || !formesExactes || autres || !memesConstantes(constantes, lecture.constantes))
+        refus(`${app} : lecture hors de la sienne`);
+    }
+    const champsCellules = [...Object.keys(cellules), ...Object.values(cellules)];
+    // Un champ requis du geste part toujours : chaque application le reçoit, par « champs » ou par ses cellules.
+    for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k) && !champsCellules.includes(k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
+    // Une action exclue de l'offre d'une application à clé (ApplicationCle.actionsExclues) : le Worker ne la fait jamais.
+    const appCle = applicationCle(app);
+    if ((appCle?.actionsExclues ?? []).includes(c.outil as string)) refus(`${app} : outil « ${c.outil} » exclu de l'offre`);
+    // Un champ exclu de l'offre d'une application à clé (ApplicationCle.champsExclus), par tout chemin posé (champ, constante,
+    // identité, cellules) : le Worker refuse l'appel qui le porte.
+    const exclus = appCle ? champsExclusDe(appCle, c.outil as string) : [];
+    for (const ch of cibles) if (exclus.includes(ch.split(".")[0])) refus(`${app} : champ « ${ch} » exclu de l'offre`);
+    // Les écritures contrôlées (W11, commun/ecritures.ts). Dans une application de la table, une lecture n'appelle jamais un
+    // outil de la table ni une action de sa liste sans texte : le genre « lire » de la table ne fait rien proposer. Un texte
+    // libre n'y va qu'à un texte que la table convertit, et un texte converti n'y reçoit qu'un texte libre ou une valeur lue
+    // du geste vers un champ de la liste fermée (« lus », luControlePermis : le prénom et le nom d'une personne créée, P1,
+    // décision de Julien du 13.12.2026), convertis et relus au sas
+    // comme tout texte contrôlé : ni un champ tapé, ni une constante. Sous un champ converti, une valeur fermée (l'adresse et
+    // le rôle d'un destinataire) reçoit un champ tapé ou une constante à sa forme, jamais un texte libre. Chaque application de
+    // la table est fermée pour les gestes : une écriture n'y appelle qu'un outil de la table, qu'elle déclare ou non une liste
+    // sans texte (ApplicationCle.actionsSansTexte ; le Worker, l'instance et le sas y laissent en plus passer les actions de
+    // cette liste, actionPermise). Une application ajoutée à la table n'ouvre donc aucune autre écriture à un geste.
+    if (Object.hasOwn(ECRITURES_CONTROLEES, app)) {
+      const outil = c.outil as string;
+      const controles = champsControles(app, outil);
+      const sansTexte = applicationCle(app)?.actionsSansTexte ?? [];
+      if (x.genre === "engager" && !controles) refus(`${app} : écriture hors des écritures contrôlées`);
+      if (x.genre === "lire" && (controles || sansTexte.includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
+      for (const l of libresOutil) if (cheminControle(app, outil, l)?.genre !== "texte") refus(`${app} : libre « ${l} » hors des écritures contrôlées`);
+      // Une valeur lue ne remplit qu'un champ de la liste fermée (luControlePermis : le prénom et le nom d'une personne créée).
+      const lusVers = Object.entries(vers)
+        .filter(([de, a]) => lusGeste.includes(de) && luControlePermis(app, outil, a))
+        .map(([, a]) => a);
+      for (const ch of [...Object.values(vers), ...Object.keys(constantes)]) {
+        const g = cheminControle(app, outil, ch);
+        if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch) && !lusVers.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);
+      }
+      // Un outil fermé (CHAMPS_FERMES) : un champ n'y est que contrôlé ou fermé, jamais au bout d'un chemin, et une constante
+      // fermée a sa forme. Le sas refuserait l'appel ; la table l'est avant.
+      const fermes = champsFermes(app, outil);
+      if (fermes)
+        for (const ch of [...Object.values(vers), ...Object.keys(constantes)])
+          if (!cheminControle(app, outil, ch) && !Object.hasOwn(fermes, ch)) refus(`${app} : champ « ${ch} » hors de la liste fermée`);
+      for (const [ch, v] of Object.entries(constantes)) {
+        const g = cheminControle(app, outil, ch);
+        if ((g?.genre === "forme" && !(v === null || v === "" || g.forme(v))) || (fermes && Object.hasOwn(fermes, ch) && !valeurFermee(app, outil, ch, v)))
+          refus(`${app} : constante « ${ch} » hors de sa forme`);
+      }
+    }
     applications[app] = {
       outil: c.outil as string,
       champs: vers,
@@ -279,7 +1253,12 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(libresOutil.length ? { libres: [...libresOutil] } : {}),
       ...(Object.keys(constantes).length ? { constantes } : {}),
       ...(entiers !== undefined ? { entiers: [...(entiers as string[])] } : {}),
+      ...(Object.keys(prefixes).length ? { prefixes } : {}),
+      ...Object.fromEntries(NOMS_FORMES.flatMap((f) => (c[f] !== undefined ? [[f, [...(c[f] as string[])]]] : []))),
       ...(Object.keys(identite).length ? { identite } : {}),
+      ...(filtres.length ? { filtres } : {}),
+      ...(c.coupe !== undefined ? { coupe: c.coupe as CoupeReponse } : {}),
+      ...(Object.keys(cellules).length ? { cellules } : {}),
     };
   }
   return {
@@ -298,6 +1277,31 @@ export function lireGestes(x: unknown, familles?: Record<string, string[]>): Map
   return new Map(noms.map((n) => [n, lireGeste(n, (x.gestes as Record<string, unknown>)[n], familles)]));
 }
 
+/**
+ * Les cellules écrites dans le code (CELLULES), vérifiées au chargement (W13) : le chemin de l'objet de la ligne est
+ * « <liste>.0.<ligne> », deux noms simples ; la lecture, s'il y en a une, nomme une coupe écrite pour son application et son
+ * outil, dont le plafond tient la page et le nombre de lignes que ses constantes demandent. Cette coupe a exactement ses deux
+ * chemins, la date de chaque ligne et ses valeurs simples (« <liste>[].createdTime », « <liste>[].<ligne>.* »), et n'exige
+ * que la liste (relecture du 12.12.2026) : un chemin ajouté plus tard (l'identifiant d'une ligne) empêche le chargement.
+ */
+export function cellulesDefValides(cellules: Readonly<Record<string, CellulesDef>>, coupes: Readonly<Record<string, CoupeReponseDef>> = COUPES_REPONSE): void {
+  for (const [app, d] of Object.entries(cellules)) {
+    const ok = SEGMENT.test(d.liste) && SEGMENT.test(d.ligne) && !INTERDITS.has(d.liste) && !INTERDITS.has(d.ligne) && d.chemin === `${d.liste}.0.${d.ligne}`;
+    if (!ok) throw new GestesInvalides(`cellules ${app} : chemin invalide`);
+    const l = d.lecture;
+    if (!l) continue;
+    const coupe = Object.hasOwn(coupes, l.coupe) ? coupes[l.coupe] : undefined;
+    const taille = [l.constantes.pageSize, l.constantes.maxRecords];
+    if (
+      !coupe || coupe.application !== app || coupe.outil !== l.outil || l.outil === d.outil ||
+      JSON.stringify(coupe.chemins) !== JSON.stringify([`${d.liste}[].createdTime`, `${d.liste}[].${d.ligne}.*`]) || JSON.stringify(coupe.exiges) !== JSON.stringify([d.liste]) ||
+      !taille.every((n) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= (coupe.plafond ?? 0))
+    )
+      throw new GestesInvalides(`cellules ${app} : lecture invalide`);
+  }
+}
+cellulesDefValides(CELLULES);
+
 /** Les gestes livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer. */
 export const GESTES = lireGestes(table);
 
@@ -307,13 +1311,143 @@ export function reservesConnus(gestes: ReadonlyMap<string, Geste>, noms: readonl
 }
 reservesConnus(GESTES, GESTES_DU_TITULAIRE);
 
-/** Chaque lecture d'identité garde un nom que l'instance ne coupe pas : sinon elle serait introuvable, à la première étape. */
+/** Chaque lecture d'identité nomme son application et un outil que l'instance ne réécrit pas : sinon elle serait introuvable. */
 export function identitesValides(ids: Readonly<Record<string, Identite>>): void {
   for (const [n, i] of Object.entries(ids))
-    if (!forme(i.application, APPLICATION, BORNES.nom) || !forme(i.outil, OUTIL, BORNES.outil) || !nomTiersMax(i.application, i.outil))
-      throw new GestesInvalides(`identité « ${n} » : nom d'outil invalide ou trop long`);
+    if (!forme(i.application, APPLICATION, BORNES.nom) || !forme(i.outil, OUTIL, BORNES.outil)) throw new GestesInvalides(`identité « ${n} » : nom d'outil invalide`);
 }
 identitesValides(IDENTITES);
+
+/** Chaque lecture déclarée est l'outil d'un geste « lire » de la table, pour la même application : sinon le clone ne démarre pas. */
+export function lecturesDeclareesValides(gestes: ReadonlyMap<string, Geste>, declarees: Readonly<Record<string, readonly string[]>>): void {
+  for (const [app, outils] of Object.entries(declarees))
+    for (const outil of outils)
+      if (![...gestes.values()].some((g) => g.genre === "lire" && Object.hasOwn(g.applications, app) && g.applications[app].outil === outil))
+        throw new GestesInvalides(`lecture déclarée « ${app} : ${outil} » : aucun geste « lire » de la table ne l'appelle`);
+}
+lecturesDeclareesValides(GESTES, LECTURES_DECLAREES);
+lecturesDeclareesValides(GESTES, LECTURES_DECLAREES_CLE);
+
+/**
+ * Chaque conversion des micros (W9) vise l'outil d'un geste « lire » de la table, pour la même application, et ses chemins sont
+ * des noms ; les clés d'une réponse vide aussi, jamais la liste des lignes ni un montant en micros : sinon le clone ne démarre
+ * pas.
+ */
+export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversions: Readonly<Record<string, MicrosDef>>): void {
+  for (const [n, d] of Object.entries(conversions)) {
+    const lue = [...gestes.values()].some((g) => g.genre === "lire" && Object.hasOwn(g.applications, d.application) && g.applications[d.application].outil === d.outil);
+    const noms =
+      [d.lignes, ...d.chemins.flat(), ...d.vide].every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && d.chemins.length > 0 && d.chemins.every((c) => c.length > 0 && CLE_MICROS.test(c[c.length - 1])) &&
+      !d.vide.includes(d.lignes) && !d.vide.some((k) => CLE_MICROS.test(k)) && d.vide.includes(d.videAvec);
+    if (!lue || !noms) throw new GestesInvalides(`conversion des micros « ${n} » : invalide`);
+  }
+}
+conversionsValides(GESTES, CONVERSIONS_MICROS);
+
+/**
+ * Chaque dépassement (W9) vise un geste « lire » de la table qui appelle l'outil de sa conversion, pour la même application ;
+ * sa dépense et son budget sont deux chemins de cette conversion ; la requête du geste finit par la limite qu'il dit
+ * (« LIMIT <plafond> ») : sinon le clone ne démarre pas.
+ */
+export function depassementsValides(gestes: ReadonlyMap<string, Geste>, depassements: Readonly<Record<string, DepassementDef>>): void {
+  for (const [n, d] of Object.entries(depassements)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.conversion.application) ? g.applications[d.conversion.application] : undefined;
+    const chemin = (ch: readonly string[]) => d.conversion.chemins.some((x) => x.length === ch.length && x.every((k, i) => k === ch[i]));
+    const limite = Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && v.endsWith(` LIMIT ${d.plafond}`));
+    // Le fuseau du compte (correction de Julien du 11.12.2026) : un champ de la liste de la requête, et son chemin dans la
+    // ligne, fait de noms ; sans lui, les jours du mois se compteraient à un autre fuseau que celui de « THIS_MONTH ».
+    const fuseau =
+      !!d.fuseau && typeof d.fuseau.requete === "string" && /^[a-z_]+(?:\.[a-z_]+)+$/.test(d.fuseau.requete) && Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && champsDemandes(v).includes(d.fuseau.requete)) &&
+      d.fuseau.chemin.length > 0 && d.fuseau.chemin.every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && !chemin(d.fuseau.chemin);
+    if (!c || c.outil !== d.conversion.outil || !chemin(d.depense) || !chemin(d.budget) || d.depense === d.budget || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite || !fuseau)
+      throw new GestesInvalides(`dépassement « ${n} » : invalide`);
+  }
+}
+/** Les champs qu'une requête GAQL demande : la liste entre « SELECT » et « FROM », séparée par des virgules. */
+const champsDemandes = (q: string): string[] => {
+  const l = /^SELECT (.+?) FROM /.exec(q)?.[1];
+  return l === undefined ? [] : l.split(",").map((x) => x.trim());
+};
+depassementsValides(GESTES, DEPASSEMENTS);
+
+/**
+ * Chaque limite dite (W9, COUPES_DITES) vise un geste « lire » de la table qui appelle l'outil de sa conversion, pour la même
+ * application, dont la requête finit par cette limite (« LIMIT <plafond> ») : sinon le clone ne démarre pas.
+ */
+export function coupesValides(gestes: ReadonlyMap<string, Geste>, coupes: Readonly<Record<string, CoupeDef>>): void {
+  for (const [n, d] of Object.entries(coupes)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.conversion.application) ? g.applications[d.conversion.application] : undefined;
+    const limite = Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && v.endsWith(` LIMIT ${d.plafond}`));
+    if (!c || c.outil !== d.conversion.outil || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite) throw new GestesInvalides(`limite dite « ${n} » : invalide`);
+  }
+}
+coupesValides(GESTES, COUPES_DITES);
+
+/** La coupe fermée (W10) que nomme une correspondance, ou rien. */
+const coupeDeLaCorrespondance = (c: Correspondance): CoupeReponseDef | undefined =>
+  c.coupe !== undefined && Object.hasOwn(COUPES_REPONSE, c.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe] : undefined;
+
+/**
+ * Chaque clé refusée (W9, CLES_REFUSEES) vise l'outil d'un geste « lire » de la table, et c'est un nom ; quand la
+ * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), une clé de la racine que la coupe garde entière,
+ * une feuille de ses chemins, pour que sa présence soit relue telle quelle : sinon le clone ne démarre pas.
+ */
+export function clesRefuseesValides(gestes: ReadonlyMap<string, Geste>, refus: Readonly<Record<string, ClesRefuseesDef>>): void {
+  for (const [n, d] of Object.entries(refus)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
+    const coupe = c && coupeDeLaCorrespondance(c);
+    if (!c || c.outil !== d.outil || !d.cles.length || !d.cles.every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) || (c.coupe !== undefined && !(coupe && d.cles.every((k) => coupe.chemins.includes(k)))))
+      throw new GestesInvalides(`clés refusées « ${n} » : invalides`);
+  }
+}
+clesRefuseesValides(GESTES, CLES_REFUSEES);
+
+/**
+ * Chaque lien exigé (W9, LIENS_EXIGES) vise l'outil d'un geste « lire » de la table ; sa clé est un nom, et, quand la
+ * correspondance de ce geste nomme une coupe (W10, relecture du 11.12.2026), une des clés que la coupe exige ; son gabarit
+ * commence par « https:// » et chacun de ses chemins, un au moins, est celui d'un champ du geste à forme fermée chez l'outil
+ * (un entier, un compte ou un dépôt GitHub) ; ses chemins sans casse en sont : sinon le clone ne démarre pas.
+ */
+export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Readonly<Record<string, LienExigeDef>>): void {
+  for (const [n, d] of Object.entries(liens)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
+    const morceaux = morceauxDuGabarit(typeof d.gabarit === "string" ? d.gabarit : "");
+    const chemins = morceaux.flatMap((m) => (m.chemin !== undefined ? [m.chemin] : []));
+    const fermes = c ? [...(c.entiers ?? []), ...(c.proprietaires_github ?? []), ...(c.depots_github ?? [])] : [];
+    const coupe = c && coupeDeLaCorrespondance(c);
+    const ok =
+      !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && (c.coupe === undefined || (!!coupe && coupe.exiges.includes(d.cle))) &&
+      d.gabarit.startsWith("https://") && chemins.length > 0 &&
+      morceaux.every((m) => m.chemin !== undefined || !/[{}]/.test(m.texte!)) &&
+      chemins.every((ch) => fermes.includes(ch) && Object.values(c.champs).includes(ch)) && d.sansCasse.every((ch) => chemins.includes(ch));
+    if (!ok) throw new GestesInvalides(`lien exigé « ${n} » : invalide`);
+  }
+}
+liensExigesValides(GESTES, LIENS_EXIGES);
+
+/**
+ * Chaque commentaire contrôlé (W9, COMMENTAIRES_CONTROLES) vise un geste « engager » de la table qui appelle son outil, pour la
+ * même application, et un champ de texte libre de ce geste, déclaré « libres » chez l'outil ; son ticket, un numéro « entiers »,
+ * un compte « proprietaires_github » et un dépôt « depots_github » de la correspondance : sinon le clone ne démarre pas.
+ */
+export function commentairesValides(gestes: ReadonlyMap<string, Geste>, controles: Readonly<Record<string, CommentaireDef>>): void {
+  for (const [n, d] of Object.entries(controles)) {
+    const g = gestes.get(n);
+    const c = g && g.genre === "engager" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
+    const vers = c && Object.hasOwn(c.champs, d.champ) ? c.champs[d.champ] : undefined;
+    // Le ticket commenté : trois chemins que la correspondance remplit, le numéro en entier, le compte et le dépôt GitHub.
+    const chemins = c ? Object.values(c.champs) : [];
+    const ticket = !!c && chemins.includes(d.numero) && !!c.entiers?.includes(d.numero) && chemins.includes(d.compte) && !!c.proprietaires_github?.includes(d.compte) &&
+      chemins.includes(d.depot) && !!c.depots_github?.includes(d.depot);
+    if (!c || c.outil !== d.outil || vers === undefined || !c.libres?.includes(vers) || g?.entree.properties[d.champ]?.type !== "string" || !SEGMENT.test(d.mentions) || INTERDITS.has(d.mentions) || !ticket)
+      throw new GestesInvalides(`commentaire contrôlé « ${n} » : invalide`);
+  }
+}
+commentairesValides(GESTES, COMMENTAIRES_CONTROLES);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

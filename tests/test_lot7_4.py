@@ -425,6 +425,36 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     assert "n'est plus dans tes partenaires" in run(toucher(ids[2]))
 
 
+
+def test_une_fiche_refusee_n_invite_pas_a_reessayer(monde, monkeypatch):
+    """Une fiche refusée par le contrôle du PDF (ou intenable, ou trop lourde) le serait à chaque essai : le courtier
+    lit ce qui la bloque, en entier, sans « Touche de nouveau ton choix » ; une panne passagère garde l'invitation."""
+    from packs.immobilier import fiche as fiches
+
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    raison = ("le contrôle du PDF a échoué : 3 texte(s) absent(s) du PDF : « CHAMBRES 5 » ; « Piscine » ; "
+              "« Lac 200 mètres » ; 4 image(s) dans le PDF pour 5 photo(s) posée(s)")
+    erreurs = [fiches.FicheRefusee(f"la fiche n'est pas envoyée, {raison}. Dis-le au courtier, sans renvoyer la fiche.", raison),
+               RuntimeError("fiche non composée : panne")]
+
+    async def fiche(*a, **k):
+        raise erreurs.pop(0)
+
+    monkeypatch.setattr(reseau_mod, "fiche_du_site", fiche)
+
+    async def toucher():
+        await _partenaire_cherche(monde, reference="MBOL1E00")
+        _, _, _, ids = monde.exp.pour(GREG)[-1]
+        monde.ecrit(GREG, MARC)
+        return await monde.relations.reseau.choisir(GREG, "gestionnaire", next(i for i in ids if i.endswith(":0:partenaire")))
+
+    r = run(toucher())
+    assert r == f"L'envoi à Marc Dupont n'a pas pu partir ({raison})."
+    assert "réessayer" not in r and "Dis-le au courtier" not in r
+    r = run(toucher())
+    assert r.endswith("Touche de nouveau ton choix pour réessayer.") and "panne" in r
+
+
 def test_repondre_en_mots_et_la_regle(monde):
     monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
     run(_partenaire_cherche(monde, reference="G8LR2DW8"))

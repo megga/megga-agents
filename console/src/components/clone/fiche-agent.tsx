@@ -6,6 +6,7 @@ import { type AgentVu, COULEURS, couleurDe, specialiteDe } from "@/lib/clone-age
 import { MASCOTTES } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
+import { usePastilleConv } from "./pastille-conv";
 import { visageMascotte } from "./mascotte";
 
 // La fiche d'un agent (toile « Logiciel du clone », Main, .fiche ; décisions de Julien du 03.12.2026) : elle naît de la
@@ -73,14 +74,15 @@ async function rondDe(f: File): Promise<string | null> {
 
 export function FicheAgent() {
   const { agents, fiche, fermerFiche } = useAgents();
+  const pastilleEnTete = usePastilleConv();
   const agent = fiche ? agents?.find((a) => a.id === fiche.id) : undefined;
   if (!fiche || !agent) return null;
   // Une autre ouverture : tout repart de zéro (panneau, saisie, animation) ; le minuteur d'une fermeture en cours meurt avec
   // l'ancienne et ne referme jamais la nouvelle.
-  return <Fiche key={fiche.n} agent={agent} depart={fiche.depart} fermer={() => fermerFiche(fiche.n)} />;
+  return <Fiche key={fiche.n} agent={agent} depart={fiche.depart} fermer={() => fermerFiche(fiche.n)} pastilleEnTete={pastilleEnTete} />;
 }
 
-function Fiche({ agent, depart, fermer }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void }) {
+function Fiche({ agent, depart, fermer, pastilleEnTete }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void; pastilleEnTete: boolean }) {
   const { modifier, supprimer, versions } = useAgents();
   const [sort, setSort] = useState(false);
   const [panneau, setPanneau] = useState<Panneau>("");
@@ -124,6 +126,8 @@ function Fiche({ agent, depart, fermer }: { agent: AgentVu; depart: { bw: number
   const nomCouleur = COULEURS.find(([, c]) => c === couleur)?.[0] ?? COULEURS[0][0];
   const mascotte = agent.image && "mascotte" in agent.image ? agent.image.mascotte : null;
   const importee = !!agent.image && "importee" in agent.image;
+  // La ligne sous le nom, quand la fiche le porte elle-même : la spécialité d'un agent, « Votre clone » pour le clone,
+  // qui n'a pas de spécialité (`specialiteDe` rend "" pour lui) et que la pastille nomme ainsi.
   const sous = agent.premier ? TC.votreClone : specialiteDe(agent);
 
   return (
@@ -140,15 +144,24 @@ function Fiche({ agent, depart, fermer }: { agent: AgentVu; depart: { bw: number
           }
         }}
       >
-        <div className="ag-qui">
-          <span>
-            <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
-            <span className="min-w-0">
-              <b>{agent.prenom}</b>
-              {sous && <span className="r">{sous}</span>}
+        {/*
+          Le nom en tête de la fiche, dans la bande que son fond réserve. On le laisse de côté dans un seul cas : la fiche
+          du clone, ouverte sur la conversation, où la pastille de l'en-tête vient s'y poser, comme dans la toile
+          (.tete-conv au-dessus de .fiche, qui n'écrit pas de nom). Partout ailleurs la fiche le porte elle-même : pour un
+          agent, dont la conversation reste celle du clone, et pour le clone sur un autre écran, car la fiche ne se referme
+          pas quand on change d'écran et qu'aucune pastille ne l'y attend.
+        */}
+        {!(agent.premier && pastilleEnTete) && (
+          <div className="ag-qui">
+            <span>
+              <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
+              <span className="min-w-0">
+                <b>{agent.prenom}</b>
+                {sous && <span className="r">{sous}</span>}
+              </span>
             </span>
-          </span>
-        </div>
+          </div>
+        )}
         <button className="ag-fermer" type="button" aria-label={A.fermer} onClick={fermerDoux}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
             <path d="M14.34,0H5.67C2.28,0,0,2.38,0,5.92v8.17C0,17.62,2.28,20,5.67,20h8.67C17.73,20,20,17.62,20,14.09V5.92C20,2.38,17.73,0,14.34,0" transform="translate(2 2)" opacity="0.4" />

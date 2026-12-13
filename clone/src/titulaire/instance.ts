@@ -13,6 +13,7 @@ import { type Offre, OFFRES, type Payante, POIDS, RECHARGE } from "../../commun/
 import type { Abonnement } from "../porte/stripe";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
+import { litUneApplication, workflowDe } from "../../commun/workflows";
 import {
   type Autonomie,
   type Domaine,
@@ -131,6 +132,9 @@ export class Titulaire extends DurableObject<Env> {
       ctx.storage.sql.exec(SCHEMA);
       this.migrer();
       ctx.storage.sql.exec(INDEX);
+      // Les noms d'outils tiers d'avant W7, remis au nom d'aujourd'hui avant toute relecture (tiers.renommerCoupes). Une panne
+      // n'empêche pas le réveil, et se compte : les noms restent ceux d'avant, et une relecture met le serveur en pause.
+      await tiers.renommerCoupes(this.m).catch(() => this.m.compter("tiers_renommage_echecs"));
     });
   }
 
@@ -476,6 +480,86 @@ export class Titulaire extends DurableObject<Env> {
     // Relancé pendant la coupure générale : il reprendra à la fin de celle-ci, et le titulaire le lit ainsi.
     const texte = coupe ? "MEGGA a mis votre clone en pause." : this.env.COUPURE_GENERALE === "1" ? "MEGGA a relancé votre clone : il reprendra à la fin de la pause générale." : "MEGGA a relancé votre clone.";
     m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
+  }
+
+  /**
+   * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé et en liste de
+   * retour) : armer le retour à l'instant, ou au signet d'annulation que cette instance a gardé (24 heures au plus). Rend le
+   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, ou un refus.
+   * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
+   */
+  async armerRestauration(cible: { quand: number } | { signet: string }): Promise<
+    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number } } | { refus: string }
+  > {
+    const m = this.m;
+    const s = this.ctx.storage;
+    if (!m.reglage("titulaire")) return { refus: "instance non initialisée" };
+    let signet: string;
+    if ("signet" in cible) {
+      // Seul le signet d'annulation gardé par cette instance, depuis moins de 24 heures : jamais celui d'une autre, ni un signet
+      // inventé, ni un vieux signet qui déferait des jours d'activité.
+      if (cible.signet !== m.brut("restauration_annuler")) return { refus: "signet : celui que le dernier retour de ce titulaire a rendu" };
+      if (Date.now() - Number(m.brut("restauration_annuler_le") ?? 0) > 86_400_000) return { refus: "signet : gardé depuis plus de 24 heures" };
+      signet = cible.signet;
+    } else {
+      // Avant la naissance de l'instance (l'annuaire écrit la sienne un peu plus tôt), elle serait vide.
+      if (cible.quand < Number(m.reglage("cree_le") ?? Infinity)) return { refus: "quand : avant la naissance du titulaire" };
+      signet = await s.getBookmarkForTime(cible.quand);
+    }
+    // Ce que le retour fera oublier, depuis l'instant visé (ou, pour une annulation, depuis l'armement du retour annulé) :
+    // les événements de Stripe et les factures créditées (identifiants, à rejouer), le nombre de crédits offerts.
+    const depuis = "signet" in cible ? Number(m.brut("restauration_annuler_le") ?? 0) : cible.quand;
+    const perdus = {
+      stripe: m.sql<{ id: string }>("SELECT id FROM stripe_vus WHERE le >= ? ORDER BY le", depuis).map((x) => x.id),
+      factures: m.sql<{ cle: string }>("SELECT cle FROM credits_vus WHERE le >= ? AND cle LIKE 'facture:%' ORDER BY le", depuis).map((x) => x.cle.slice("facture:".length)),
+      credits_offerts: m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE le >= ? AND cle NOT LIKE 'facture:%'", depuis),
+    };
+    const argent = this.argentDuRetour();
+    const annuler = await s.onNextSessionRestoreBookmark(signet);
+    // Écrits après l'armement, donc absents de l'état visé comme de l'état d'annulation : le témoin, encore là après le
+    // redémarrage, dit que le retour n'a pas eu lieu ; le signet d'annulation permet alors de désarmer (un retour à cet état).
+    const temoin = crypto.randomUUID();
+    m.poser("restauration_temoin", temoin);
+    m.poser("restauration_annuler", annuler);
+    m.poser("restauration_annuler_le", Date.now());
+    return { signet, annuler, temoin, argent, perdus };
+  }
+
+  /** L'argent de l'instance, en nombres : avant et après un retour, pour la réconciliation. */
+  private argentDuRetour(): Record<string, number | string> {
+    const m = this.m;
+    return {
+      offre: m.reglage("offre") ?? "",
+      credits_achetes: Number(m.reglage("credits_achetes") ?? 0),
+      ...m.jauge(),
+      stripe_vus: m.compte("SELECT COUNT(*) AS n FROM stripe_vus"),
+      credits_vus: m.compte("SELECT COUNT(*) AS n FROM credits_vus"),
+    };
+  }
+
+  /** Redémarrer l'instance : un retour armé s'applique à ce moment. L'appel en cours finit en erreur, c'est attendu. */
+  async redemarrer(): Promise<void> {
+    this.ctx.abort("restauration");
+  }
+
+  /**
+   * Après le redémarrage. Le témoin de l'armement encore là : le retour n'a pas eu lieu. Sinon, la trace d'abord (quand, vers
+   * quoi, le signet pour annuler, seul accepté ensuite), puis la coupure, que l'état rendu peut ne pas avoir et qui peut
+   * échouer (une clé de zone retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
+   */
+  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean; argent: Record<string, number | string> }> {
+    const m = this.m;
+    if (m.brut("restauration_temoin") === trace.temoin) {
+      await this.couperParMegga(true);
+      return { applique: false, argent: this.argentDuRetour() };
+    }
+    m.sql("DELETE FROM reglages WHERE cle = 'restauration_temoin'");
+    m.poser("restauration_le", Date.now());
+    m.poser("restauration_vers", trace.vers);
+    m.poser("restauration_annuler", trace.annuler);
+    m.poser("restauration_annuler_le", Date.now());
+    await this.couperParMegga(true);
+    return { applique: true, argent: this.argentDuRetour() };
   }
 
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
@@ -1795,6 +1879,27 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** La page d'accord de l'éditeur (26.8, WordPress et WooCommerce) pour le site du titulaire : son adresse et l'état. */
+  async accordApplication(application: string, adresse: string): Promise<{ url: string; etat: string }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.accordApplication(this.m, application, adresse);
+    });
+  }
+
+  /**
+   * Le retour de la page d'accord : l'application branchée par sa clé rendue, le refus du titulaire, ou (le rappel de
+   * WooCommerce) la clé gardée en attente de sa confirmation.
+   */
+  async retourAccord(d: tiers.RetourAccord): Promise<{ outils: number } | { refus: true } | { attente: true }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      const r = await tiers.retourAccord(this.m, d);
+      if ("outils" in r) await reprise.apresConnexion(this.m);
+      return r;
+    });
+  }
+
   /** Le retour de Composio : l'application branchée. */
   async retourApplication(etat: string, compte: string, statut: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
@@ -1915,7 +2020,13 @@ export class Titulaire extends DurableObject<Env> {
     // Au plancher, quand MEGGA exige la preuve (PLANCHER_PREUVE) : la carte le dit (plancher), l'écran y met le cadenas et la
     // preuve d'identité y tient lieu de confirmation ; un autre engagement garde la sienne.
     const exige = this.env.PLANCHER_PREUVE === "1";
-    return (await validation.attente(m)).map((v) => ({ ...v, plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil) }));
+    // Un outil tiers sort par son service et son genre, dans la carte comme dans son aperçu (V2) : le plancher se lit avant.
+    return (await validation.attente(m)).map((v) => ({
+      ...v,
+      outil: tiers.outilVuDehors(v.outil, v.genre),
+      apercu: { ...v.apercu, outil: tiers.outilVuDehors(v.apercu.outil, v.genre) },
+      plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil),
+    }));
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
@@ -1974,7 +2085,12 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     return this.enSerie(async () => {
-      if (!m.sql("SELECT 1 FROM workflows WHERE id = ?", workflow).length) return null;
+      const ligne = m.sql<{ workflow: string }>("SELECT workflow FROM workflows WHERE id = ?", workflow)[0];
+      if (!ligne) return null;
+      // Un workflow qui lit une application tierce (W6) : ce qu'il propose a pu en être tiré ; rien ne part en groupe. Un
+      // workflow absent du catalogue livré : rien non plus, rien n'est deviné.
+      const g = workflowDe(ligne.workflow);
+      const seul = !g || litUneApplication(g);
       if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       if (abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
       const valides: number[] = [];
@@ -1984,7 +2100,7 @@ export class Titulaire extends DurableObject<Env> {
           "SELECT tache, genre, motif, outil, entree_c, etat, expire_le, raison FROM a_valider WHERE id = ?",
           id,
         )[0];
-        if (!v || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now() || !(await this.workflowEnGroupe(v))) {
+        if (!v || seul || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now() || !(await this.workflowEnGroupe(v))) {
           ecartes.push(id);
           continue;
         }
@@ -2011,7 +2127,8 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Ce que « Tout valider pour ce workflow » laisse partir en groupe (choix de Julien du 07.12.2026) : jamais un engagement
    * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes, un lien que le titulaire n'a jamais donné ni
-   * une action dont le contrôle de cohérence a douté. Ceux-là se valident un par un. Le motif d'une routine (« routine »)
+   * une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une application tierce (validerWorkflow,
+   * W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
    * masque les autres : le contenu est revu ici, au clic. Une entrée illisible : écartée, seule.
    */
   private async workflowEnGroupe(v: { genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }): Promise<boolean> {
@@ -2210,6 +2327,19 @@ export class Titulaire extends DurableObject<Env> {
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
   async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie"; composio?: "retire" | "non_confirme"; outils?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
+      // Un retour à un instant donné armé mais pas appliqué (plan F2) s'appliquerait au démarrage suivant, même après deleteAll,
+      // et ramènerait tout. L'effacement est refusé avant de rien toucher ; MEGGA désarme le retour, puis l'effacement repasse.
+      // Une instance déjà effacée n'a plus de tables : rien d'armé.
+      let retourArme = false;
+      try {
+        retourArme = this.m.brut("restauration_temoin") !== null;
+      } catch {
+        retourArme = false;
+      }
+      if (retourArme) {
+        console.log(JSON.stringify({ instance: "effacement-refuse-retour-arme", titulaire: this.m.brut("titulaire") }));
+        throw new Error("effacement impossible pour l'instant : réessayez plus tard");
+      }
       // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
       let j: JetonsGardes | null = null;
@@ -2253,6 +2383,8 @@ export class Titulaire extends DurableObject<Env> {
         outils = null;
       }
       await this.ctx.storage.deleteAlarm();
+      // Un retour à un instant donné armé mais pas appliqué (plan F2) s'appliquerait au prochain démarrage, même après
+      // deleteAll : il est remplacé par un retour à l'état vide d'après l'effacement.
       await this.ctx.storage.deleteAll();
       this.m.oublierCle();
       return {
@@ -2295,7 +2427,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -2304,7 +2436,7 @@ export class Titulaire extends DurableObject<Env> {
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
@@ -2312,7 +2444,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'revocations', 'source')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source')",
         Date.now() + 86_400_000,
         Date.now(),
       );
@@ -2349,6 +2481,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      // Une page d'accord échue (26.8) : son état et la clé de WooCommerce qui attendait la confirmation, effacés.
+      else if (e.genre === "accord") await this.enSerie(async () => tiers.purgerAccords(m));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
       // Les rappels de l'abonnement (lot 3 de l'audit) : la fin de l'essai, le renouvellement de l'annuel, la pause d'un impayé.
       else if (e.genre === "abonnement") await this.enSerie(() => abonnement.echeance(m, donnees));

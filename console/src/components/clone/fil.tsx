@@ -3,6 +3,7 @@
 import { forwardRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
+import { useDirePastille } from "./pastille-conv";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { BoutonJoindre } from "./pieces";
@@ -18,30 +19,28 @@ export { COLONNE, FIL } from "./styles";
 
 
 /**
- * Le clone parle : son visage, puis sa bulle. dedans : les cartes posées dans la bulle, sous son texte (la routine, comme la
- * toile, .bulle .ro-carte) ; cartes : celles posées sous la bulle (une application, connexion.tsx). La couleur de la bulle,
- * pleine, est dans --c-bulle : une carte posée dedans en part.
+ * Le clone parle : son visage, puis sa bulle, ses cartes dedans. La couleur pleine de la bulle est dans --c-bulle : une carte
+ * posée dedans peut en partir (la routine, routine.tsx).
  */
-export function MessageClone({ children, dedans, cartes }: { children?: React.ReactNode; dedans?: React.ReactNode; cartes?: React.ReactNode }) {
+export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
   // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
   const couleur = useCouleurClone();
   return (
     <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={{ "--b": couleur } as React.CSSProperties}>
       <VisageClone className="mt-1.5 size-8" />
       <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
-        {(children || dedans) && (
-          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-(--c-bulle) px-4 py-2.5 whitespace-pre-wrap text-c-texte [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))]">
-            {dedans ? (
-              <>
-                {children ? <p className="m-0">{children}</p> : null}
-                {dedans}
-              </>
-            ) : (
-              children
-            )}
+        {/*
+          Les cartes vivent DANS la bulle, comme la toile (`.bulle` contient `.cx-carte` et `.ro-carte` ; décision de
+          Julien du 13.12.2026, issue 457). Elles débordent du rembourrage de la bulle par leurs marges négatives, et
+          c'est pour cela qu'elles s'y posent : hors d'elle, le fond `--c-pastille` n'aurait rien sur quoi se poser.
+          Une réponse faite d'une seule carte garde donc sa bulle.
+        */}
+        {(children || cartes) && (
+          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-(--c-bulle) px-4 py-2.5 text-c-texte [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))]">
+            {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
+            {cartes}
           </div>
         )}
-        {cartes}
       </div>
     </div>
   );
@@ -134,13 +133,29 @@ export const Saisie = forwardRef<
 /**
  * Le haut de la conversation (la toile, .tete-conv) : le clone dans sa pastille, au milieu, sur l'axe de la saisie ; sur un
  * téléphone, le retour vers la liste à gauche.
+ *
+ * Le `gap-2` est le `gap:8px` de la toile. Il ne sépare rien aujourd'hui, ni là ni ici : les deux autres enfants sont
+ * hors du flux (le retour vers la liste est en absolu, le titre est `sr-only`). Il est gardé pour le jour où un second
+ * élément viendrait dans le flux, pas parce qu'il fait quelque chose.
+ *
+ * La toile pose `z-index:7; pointer-events:none` sur l'en-tête et `pointer-events:auto` sur ses enfants, pour que la
+ * pastille flotte au-dessus de la fiche (z-index 6) dans la bande que celle-ci réserve en haut (`calc(--bh + 12px)`), et
+ * que le reste de l'en-tête laisse passer les clics. Là, la fiche est toujours celle de la conversation, donc la règle est
+ * sans condition. Ici elle peut être celle d'un agent ouverte depuis la barre, sans changer de conversation : la pastille
+ * du clone se poserait alors sur le nom de l'agent. La règle ne vaut donc que quand la fiche est celle de la conversation,
+ * le seul cas que la toile décrit ; dans l'autre, la fiche garde son propre nom en tête (`.ag-qui`) et couvre la pastille.
  */
 export function EnTeteConversation() {
+  // Tant que cet en-tête est là, la fiche du clone n'écrit pas son nom : c'est la pastille qui le porte.
+  useDirePastille();
   const ouvrirListe = useOuvrirListe();
   const { nom } = useProfilClone();
   const { agents, fiche, ouvrirFiche, fermerFiche } = useAgents();
+  const sienne = fiche?.id === PREMIER;
   return (
-    <header className="relative flex h-[72px] flex-none items-center justify-center px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2">
+    <header
+      className={`relative flex h-[72px] flex-none items-center justify-center gap-2 px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2 ${sienne ? "z-[7] pointer-events-none *:pointer-events-auto" : ""}`}
+    >
       <button
         type="button"
         aria-label={TC.toutesConversations}
@@ -157,14 +172,15 @@ export function EnTeteConversation() {
         onClick={(e) => {
           if (fiche?.id === PREMIER) return fermerFiche(fiche.n);
           const b = e.currentTarget.getBoundingClientRect();
-          const z = e.currentTarget.closest("main")?.getBoundingClientRect();
+          // Le cadre où la fiche est placée (coquille) : le même repère pour la mesure et pour le placement.
+          const z = e.currentTarget.closest("[data-zone-ecran]")?.getBoundingClientRect();
           ouvrirFiche(PREMIER, { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) });
         }}
         className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
       >
         <VisageClone className="size-9" />
         <span className="min-w-0">
-          <span className="block truncate text-[15px] leading-5 font-semibold">{nom}</span>
+          <span className="block truncate text-[15px] leading-5 font-[600]">{nom}</span>
           <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
         </span>
       </button>

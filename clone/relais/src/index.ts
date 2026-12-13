@@ -533,7 +533,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   outilsComposio(d: { toolkit: string }) {
     return composio.outilsComposio(this.env, d);
   }
-  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string }) {
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string }) {
     return composio.appelerComposio(this.env, d);
   }
 
@@ -543,6 +543,9 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   }
   verifierCle(d: { application: string; cle: Cle }) {
     return applications.verifierCle(this.env, d);
+  }
+  accordApplication(d: { application: string; adresse: string; etat: string }) {
+    return applications.accordApplication(this.env, d);
   }
   appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
     return applications.appelerApplication(this.env, d);

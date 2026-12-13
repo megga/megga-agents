@@ -300,8 +300,8 @@ def test_beaucoup_de_photos_tiennent_toutes_dans_la_fiche(monkeypatch):
     async def lire(s):
         return s
 
-    photos, illisibles, lourdes = run(module_annonces.lire_photos(lire, sources))
-    assert (len(photos), illisibles, lourdes) == (40, 0, 0)
+    photos, illisibles, lourdes, non_traitees = run(module_annonces.lire_photos(lire, sources))
+    assert (len(photos), illisibles, lourdes, non_traitees) == (40, 0, 0, 0)
     assert max(map(len, photos)) <= 60_000 and sum(map(len, photos)) <= 40 * 60_000
 
 

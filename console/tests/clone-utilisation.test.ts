@@ -3,13 +3,19 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EcranUtilisation } from "@/app/clone/(logiciel)/utilisation/ecran";
-import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, joursDe, LOGOS, MAX_COULEURS, minutesRendues, nb, utilisationDe, vueDe } from "@/lib/clone-utilisation";
+import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, joursDe, LOGOS, MAX_COULEURS, minutesRendues, nb, numeroAgent, utilisationDe, vueDe } from "@/lib/clone-utilisation";
+import { prix } from "@/lib/clone-paiement";
+import { AgentsContexte } from "@/components/clone/agents";
+import { type AgentVu, COULEUR_CLONE } from "@/lib/clone-agents";
 import { TC } from "@/lib/textes-clone";
 
 // La page Utilisation (docs/clone-agent/25) : ce que la porte rend (GET /utilisation) relu champ par champ, les jours de la
 // période, les dates et les nombres à la française, le partage des couleurs (au-delà de sept, « Autres »), et l'écran.
 
 const U = TC.utilisation;
+/** Un contexte d'agents sans gestes, pour rendre l'écran avec sa liste. */
+const rien = async () => ({ ok: false as const, erreur: "" });
+const AGENTS_VIDE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien };
 
 /** Une utilisation telle que la porte la rend, avec des champs en trop et des valeurs à écarter. */
 const PORTE = {
@@ -169,28 +175,38 @@ describe("le partage des couleurs", () => {
 });
 
 describe("l'écran", () => {
-  it("le chiffre du mois, le temps rendu, le renouvellement, les jours et la liste ; pas de choix avec un seul agent", () => {
-    const h = renderToStaticMarkup(createElement(EcranUtilisation, { u: utilisationDe(PORTE)! }));
+  const rendre = (props: Parameters<typeof EcranUtilisation>[0]) => renderToStaticMarkup(createElement(EcranUtilisation, props));
+  const sous = (h: string) => /data-testid="sous-chiffre">([^<]*)</.exec(h.replaceAll("<!-- -->", ""))?.[1] ?? null;
+  const LE_1ER = dateCourte("2026-12-01");
+
+  it("le chiffre du mois, le temps rendu, le renouvellement, les jours et la liste", () => {
+    const h = rendre({ u: utilisationDe(PORTE)! });
     expect(h).toContain(U.creditsDuMois);
     expect(h).toContain("312");
     expect(h).toContain(U.sur("400"));
-    expect(h).toContain(`${U.rendu(936)}, ${U.renouvellement("1er déc.")}`);
+    expect(sous(h)).toBe(`${U.rendu(936)}, renouvellement le ${LE_1ER}`);
     expect(h).toContain(U.jauge("312", "400"));
     // Les 27 premiers jours se survolent ; les trois à venir sont des pistes.
-    expect(h.match(/aria-label="[^"]+ crédits?"/g) ?? []).toHaveLength(27);
+    expect(h.match(/aria-label="[^"]+, \d+ crédits?"/g) ?? []).toHaveLength(27);
     expect(h).toContain(`aria-label="${dateLongue("2026-11-24")}, ${U.credits("7")}"`);
-    expect(h).toContain("Notion");
-    expect(h).toContain("/logos/gmail.svg");
     expect(h).not.toMatch(/composio/i);
-    expect(h).not.toContain(`aria-label="${U.repartition}"`);
   });
 
-  it("à partir de deux agents, le choix « Agents | Applications », et les jours dessinés par agent", () => {
+  it("le choix « Agents | Applications » est toujours là, sur « Agents » d'abord, même avec un seul agent", () => {
+    const h = rendre({ u: utilisationDe(PORTE)! });
+    expect(h).toContain(`role="tablist" aria-label="${U.repartition}"`);
+    expect(h).toMatch(new RegExp(`<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>${U.agents}</button>`));
+    expect(h).toMatch(new RegExp(`<button[^>]*role="tab"[^>]*aria-selected="false"[^>]*>${U.applications}</button>`));
+    // La liste est celle des agents : le clone, dans un rond ; les applications attendent leur onglet.
+    expect(h).toContain("Zephi");
+    expect(h).not.toContain("Notion");
+    expect(h).not.toContain("/logos/gmail.svg");
+  });
+
+  it("avec deux agents, les jours dessinés par agent", () => {
     const u = utilisationDe({ ...PORTE, agents: [...PORTE.agents, { id: "mimo", nom: "Mimo", credits: 4 }] })!;
-    const h = renderToStaticMarkup(createElement(EcranUtilisation, { u }));
-    expect(h).toContain(`role="group" aria-label="${U.repartition}"`);
-    expect(h).toMatch(new RegExp(`<button[^>]*aria-pressed="true"[^>]*>${U.agents}</button>`));
-    expect(h).toContain(U.applications);
+    const h = rendre({ u });
+    expect(h).toContain("Mimo");
     // Les jours ne sont pas vides : 7 crédits le 24.
     expect(h).toContain(`aria-label="${dateLongue("2026-11-24")}, ${U.credits("7")}"`);
     expect(h.match(/class="ut-pile/g) ?? []).toHaveLength(2);
@@ -198,9 +214,78 @@ describe("l'écran", () => {
 
   it("une offre à milliers et un mois sans dépense : les nombres de la même façon partout, le renouvellement seul", () => {
     const u = utilisationDe({ ...PORTE, jauge: { inclus: 4500, recharges: 0, utilises: 0, reste: 4500 }, jours: [], services: [], agents: [] })!;
-    const h = renderToStaticMarkup(createElement(EcranUtilisation, { u }));
-    expect(h).toContain(U.sur("4 500"));
-    expect(h).toContain("Renouvellement le 1er déc.");
-    expect(h).not.toContain("Environ");
+    const h = rendre({ u });
+    expect(h).toContain(U.sur(nb(4500)));
+    expect(sous(h)).toBe(`Renouvellement le ${LE_1ER}`);
+  });
+
+  it("l'essai : ses crédits et sa fin ; au-delà de l'offre : ce que l'usage a payé, sur sa ligne", () => {
+    const u = utilisationDe(PORTE)!;
+    const essai = rendre({ u, essai: true });
+    expect(essai).toContain("Crédits de l’essai");
+    expect(sous(essai)).toBe(`${U.rendu(936)}, fin de l’essai le ${LE_1ER}`);
+    const usage = rendre({ u, auDela: { credits: 46, montant: 276, devise: "chf" } });
+    expect(sous(usage)).toBe(`${U.rendu(936)}, renouvellement le ${LE_1ER}`);
+    expect(usage).toContain(`data-testid="au-dela">${U.auDela("46", prix(276, "chf"))}</p>`);
+    expect(essai).not.toContain("au-dela");
+    expect(usage).toContain("Au-delà\u00A0: 46\u00A0crédits, ");
+  });
+
+  it("résilié : jusqu'où l'accès reste ouvert ; sans abonnement : « Crédits utilisés », sans renouvellement", () => {
+    const u = utilisationDe(PORTE)!;
+    expect(sous(rendre({ u, arret: "2026-11-30" }))).toBe(`${U.rendu(936)}, accès jusqu’au ${dateCourte("2026-11-30")}`);
+    // Seule sur la ligne, la mention prend sa majuscule.
+    const rien = utilisationDe({ ...PORTE, jauge: { inclus: 400, recharges: 0, utilises: 0, reste: 400 }, jours: [], services: [], agents: [] })!;
+    expect(sous(rendre({ u: rien, arret: "2026-11-30" }))).toBe(`Accès jusqu’au ${dateCourte("2026-11-30")}`);
+    const sans = rendre({ u, sansAbonnement: true, arret: "2026-11-30" });
+    expect(sans).toContain("Crédits utilisés");
+    expect(sans).not.toContain(U.creditsDuMois);
+    // Pas de forfait : ni « sur 400 », ni jauge.
+    expect(sans).not.toContain(U.sur("400"));
+    expect(sans).not.toContain('role="img"');
+    expect(sous(sans)).toBe(U.rendu(936));
+    // Rien de dépensé, rien à dire : la ligne n'est pas là.
+    const vide = utilisationDe({ ...PORTE, jauge: { inclus: 0, recharges: 0, utilises: 0, reste: 0 }, jours: [], services: [], agents: [] })!;
+    expect(sous(rendre({ u: vide, sansAbonnement: true }))).toBeNull();
+  });
+});
+
+describe("la vue des agents", () => {
+  it("l'agent d'une ligne : le clone, un agent par son numéro, personne pour les agents supprimés", () => {
+    expect(numeroAgent("clone")).toBe(1);
+    expect(numeroAgent("agent-7")).toBe(7);
+    expect(numeroAgent("agents-supprimes")).toBeNull();
+    expect(numeroAgent("agent-0")).toBeNull();
+    expect(numeroAgent("agent-7x")).toBeNull();
+    expect(numeroAgent("constructor")).toBeNull();
+  });
+
+  it("dans l'écran : le visage, le rôle et la couleur de la fiche ; les agents supprimés en gris, sans visage", () => {
+    const u = utilisationDe({
+      ...PORTE,
+      agents: [{ id: "clone", nom: "Zephi", credits: 8 }, { id: "agent-2", nom: "Mimo", credits: 4 }, { id: "agents-supprimes", nom: "Agents supprimés", credits: 2 }],
+    })!;
+    const agents: AgentVu[] = [
+      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null },
+      { id: 2, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: "#22c55e", image: { mascotte: "Mimo" } },
+    ];
+    const h = renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...AGENTS_VIDE, agents } }, createElement(EcranUtilisation, { u })));
+    expect(h).toContain(TC.votreClone);
+    expect(h).toContain("Comptable");
+    expect(h).toContain(`color-mix(in srgb, ${COULEUR_CLONE} 22%, transparent)`);
+    expect(h).toContain("color-mix(in srgb, #22c55e 22%, transparent)");
+    expect(h).toContain(`color-mix(in srgb, ${GRIS_AUTRES} 22%, transparent)`);
+    // Deux visages (le clone, Mimo) ; les agents supprimés gardent leur initiale.
+    expect(h.match(/<img /g) ?? []).toHaveLength(2);
+    // Les onglets : chacun mène au panneau, qui porte le nom de l'onglet choisi.
+    const panneau = /role="tabpanel" aria-labelledby="([^"]+)"/.exec(h)?.[1];
+    expect(h).toMatch(new RegExp(`id="${panneau}"[^>]*role="tab"[^>]*aria-selected="true"[^>]*tabindex="0"`));
+    expect(h).toMatch(/aria-selected="false"[^>]*tabindex="-1"/);
+  });
+
+  it("la couleur de la fiche d'un agent passe avant la palette ; une application garde la sienne", () => {
+    const u = utilisationDe({ ...PORTE, agents: [{ id: "clone", nom: "Zephi", credits: 8 }, { id: "agent-2", nom: "Mimo", credits: 4 }] })!;
+    expect(vueDe(u, "agents", { clone: "#22c55e" }).lignes.map((l) => l.couleur)).toEqual(["#22c55e", "#8B5CF6"]);
+    expect(vueDe(u, "applications", { gmail: "#000000" }).lignes.find((l) => l.id === "gmail")!.couleur).toBe("#EA4335");
   });
 });

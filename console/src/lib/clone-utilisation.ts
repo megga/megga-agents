@@ -117,6 +117,13 @@ export function dateLongue(j: string): string {
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}. ${dateCourte(j)}`;
 }
 
+/** L'agent d'une ligne de la vue « Agents » : le clone (1), un agent du titulaire (« agent-7 »), ou personne (les agents supprimés). */
+export function numeroAgent(id: string): number | null {
+  if (id === "clone") return 1;
+  const m = /^agent-([1-9]\d{0,8})$/.exec(id);
+  return m ? Number(m[1]) : null;
+}
+
 /** Un crédit rend environ 3 minutes de travail (docs/clone-agent/10-tarifs.md). */
 export const minutesRendues = (credits: number) => credits * 3;
 
@@ -143,7 +150,12 @@ export type Ligne = Element & { couleur: string; parJour: number[]; dansAutres: 
  * rangé dans « Autres »), les séries (les six premiers, puis « Autres »), et, chaque jour, les crédits qui ne sont à
  * personne dans la vue (les tâches d'avant le suivi des applications).
  */
-export function vueDe(u: Utilisation, vue: "applications" | "agents"): { jours: string[]; lignes: Ligne[]; series: Serie[]; sansPart: number[] } {
+export function vueDe(
+  u: Utilisation,
+  vue: "applications" | "agents",
+  /** Les couleurs déjà choisies (celle de la fiche de chaque agent), par identifiant : elles passent avant la palette. */
+  couleurs: Record<string, string> = {},
+): { jours: string[]; lignes: Ligne[]; series: Serie[]; sansPart: number[] } {
   const jours = joursDe(u.periode.debut, u.periode.fin);
   const index = new Map(jours.map((j, i) => [j, i]));
   const elements = vue === "agents" ? u.agents : u.services;
@@ -156,7 +168,7 @@ export function vueDe(u: Utilisation, vue: "applications" | "agents"): { jours: 
       if (k !== undefined) parJour[k] = propre(vue === "agents" ? j.agents : j.services, e.id) ?? 0;
     }
     const dansAutres = rangees && i >= MAX_COULEURS;
-    const couleur = dansAutres ? GRIS_AUTRES : ((vue === "applications" ? propre(MARQUES, e.id) : undefined) ?? PALETTE[n++ % PALETTE.length]);
+    const couleur = dansAutres ? GRIS_AUTRES : ((vue === "applications" ? propre(MARQUES, e.id) : propre(couleurs, e.id)) ?? PALETTE[n++ % PALETTE.length]);
     return { ...e, couleur, parJour, dansAutres };
   });
   const autres = lignes.filter((l) => l.dansAutres);

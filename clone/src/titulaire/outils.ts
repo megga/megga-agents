@@ -5,6 +5,7 @@ import type { OutilDef } from "../../commun/modele";
 import { SERVICES as TOUS } from "../../commun/relais";
 import type { Domaine, DOMAINES_CURSEUR, Genre, NiveauAutonomie } from "./autonomie";
 import type { Frequence } from "./routines";
+import type { ChampVu } from "./tiers";
 
 const objet = (proprietes: Record<string, unknown>, requis: string[]) => ({ type: "object", properties: proprietes, required: requis, additionalProperties: false });
 const texte = (description: string) => ({ type: "string", description });
@@ -119,8 +120,12 @@ export type Carte =
   | { genre: "mission"; id: number }
   | { genre: "portrait" }
   | { genre: "autonomie"; domaine: (typeof DOMAINES_CURSEUR)[number]; suggestion: NiveauAutonomie }
-  /** Une application à connecter, proposée par le clone dans la conversation (tiers.ts) : l'app lit son état dans /outils. */
-  | { genre: "connexion"; service: string; nom: string; logo?: string; chezApplication?: true; parCle?: true }
+  /**
+   * Une application à connecter, proposée par le clone dans la conversation (tiers.ts) : l'app lit son état dans /outils. Une
+   * application à clé (26.8) : ses champs et sa page d'accord, ajoutés à la lecture ; `adresse_c`, l'adresse du site gardée
+   * chiffrée, lue en `adresse` (sans « https:// »), jamais rendue chiffrée.
+   */
+  | { genre: "connexion"; service: string; nom: string; logo?: string; chezApplication?: true; parCle?: true; accord?: true; champs?: ChampVu[]; adresse?: string; adresse_c?: string }
   /** Une demande arrêtée par le titulaire (lot G, arret.ts) : des nombres, jamais un texte. */
   | { genre: "arret"; tache: string; faites: number; attente: number; incertaines: number; annules: number }
   /**

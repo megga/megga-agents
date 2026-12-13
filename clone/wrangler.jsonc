@@ -72,6 +72,8 @@
     // permis et ne change rien : l'id ferme les deux voies). Un compte déjà
     // branché est gardé et suspendu : retirable, et tout remarche quand son id sort de la liste. Vide : rien n'est fermé.
     "APPLICATIONS_FERMEES": "",
+    "RESTAURATION": "fermee",
+    "RESTAURATION_TITULAIRES": "",
     // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console
     // dit (forte_le) : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu
     // à son courriel (décision de Julien du 29.11.2026, Q6 de l'audit).

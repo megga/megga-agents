@@ -47,6 +47,7 @@
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
+import { champsControles } from "./ecritures";
 import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
@@ -178,8 +179,15 @@ export interface SchemaExtraction {
   properties: Record<string, ChampExtrait>;
   required?: string[];
 }
-/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. */
-export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction };
+/**
+ * Les arrêts qu'une rédaction peut déclarer (W6) : une réponse qui commence par ce texte, après ses blancs, finit le workflow
+ * là, sans rien proposer ni envoyer (src/titulaire/workflows.ts, rediger). Une liste fermée, écrite dans le code : un arrêt ne
+ * fait que retirer des étapes, il n'ouvre jamais un droit.
+ */
+export const ARRETS_REDACTION = { ne_pas_envoyer: "Ne pas envoyer :" } as const;
+export type ArretRedaction = keyof typeof ARRETS_REDACTION;
+/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. `arret` : seulement pour la rédaction (W6). */
+export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction; arret?: ArretRedaction };
 /** Un calcul (W4) : une opération de la liste fermée, ses arguments nommés ; il rend « valeur ». */
 export type EtapeCalcul = { type: "calcul"; id: string; op: Operation; args: Record<string, OperandeMontant> };
 export type Condition = { type: "conditional"; id: string; steps: (EtapeOutil | EtapeAgent)[]; predicates: Predicat[] };
@@ -188,16 +196,23 @@ export type EtapeCorps = Correspondance | EtapeOutil | EtapeAgent | EtapeCalcul;
 /** Une boucle (W4) : un niveau, sur une liste de l'entrée ou d'une extraction, `max` éléments au plus. */
 export type Boucle = { type: "foreach"; id: string; max: number; items: { initData: true; path: string } | { step: string; path: string }; steps: EtapeCorps[] };
 export type Entree = Correspondance | EtapeOutil | EtapeAgent | Condition | EtapeCalcul | Boucle;
-/** Un champ de l'entrée : un scalaire, une liste de numéros (des pièces jointes), ou une liste d'objets plats (W4). */
+/**
+ * Un champ de l'entrée : un scalaire, une liste de numéros (des pièces jointes), ou une liste d'objets plats (W4). Un scalaire
+ * peut porter une description (W11), en anglais, écrite par MEGGA pour le modèle qui le remplit.
+ */
 export type ChampEntree =
-  | { type: string; format?: "email" }
+  | { type: string; format?: "email"; description?: string }
   | { type: "array"; maxItems: number; items: { type: "integer" } }
   | { type: "array"; maxItems: number; items: SchemaElement };
 
 export interface Graphe {
   id: string;
   description?: string;
-  metadata: { specialiste: string; version: number; source: "MEGGA" };
+  /**
+   * `parLeTitulaire` (W6) : offert au titulaire seul, jamais à un agent spécialisé ni à une routine, et lancé seulement par sa
+   * propre demande (reserveAuTitulaire, lanceur et lancer).
+   */
+  metadata: { specialiste: string; version: number; source: "MEGGA"; parLeTitulaire?: true };
   inputSchema: { type: "object"; properties: Record<string, ChampEntree>; required?: string[] };
   outputSchema: { type: "object" };
   graph: Entree[];
@@ -224,6 +239,20 @@ export function correspondance(e: Correspondance): Record<string, Source> {
  */
 export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
   g.graph.flatMap((e): (Entree | EtapeCorps)[] => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
+
+/**
+ * L'application choisie au lancement (P1, 13.12.2026) : le graphe déclare « application » dans son entrée, et aucune
+ * correspondance ne pose cette clé. Quand plusieurs applications sont branchées pour ses gestes, le titulaire y nomme celle
+ * de tous ses gestes ; lancer (src/titulaire/workflows.ts) la contrôle, la garde dans l'état, et le pont la lit à chaque
+ * geste. Une correspondance qui pose « application » garde le choix étape par étape de W1, par une constante seulement :
+ * verifier refuse qu'elle la tire de l'entrée.
+ */
+export function choixAuLancement(g: Graphe): boolean {
+  return (
+    Object.hasOwn(g.inputSchema.properties, CHAMP_APPLICATION) &&
+    !toutesLesEtapes(g).some((e) => e.type === "mapping" && Object.hasOwn(correspondance(e), CHAMP_APPLICATION))
+  );
+}
 
 /**
  * Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un
@@ -337,7 +366,10 @@ export function verifier(g: unknown): Graphe {
   const id = typeof g.id === "string" ? g.id : "?";
   if (!clesExactes(g, ["id", "metadata", "inputSchema", "outputSchema", "graph"], ["description"])) refus(`${id} : champs invalides`);
   const meta = g.metadata;
-  if (!objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" || !Number.isInteger(meta.version) || (meta.version as number) < 1)
+  if (
+    !objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"], ["parLeTitulaire"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" ||
+    !Number.isInteger(meta.version) || (meta.version as number) < 1 || (meta.parLeTitulaire !== undefined && meta.parLeTitulaire !== true)
+  )
     refus(`${id} : métadonnées invalides`);
   const spec = (meta as { specialiste: string }).specialiste;
   // L'identifiant porte son spécialiste : « <spécialiste>.<nom> ».
@@ -354,9 +386,13 @@ export function verifier(g: unknown): Graphe {
   const props = ent.properties as Record<string, Record<string, unknown>>;
   for (const k of champs) {
     const p = props[k];
-    // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée.
+    // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée. Une description (W11) :
+    // un texte de MEGGA, 300 signes au plus, que le lanceur montre au modèle.
     const ok =
-      (clesExactes(p, ["type"], ["format"]) && TYPES_ENTREE.has(String(p.type)) && (p.format === undefined || (p.format === "email" && p.type === "string"))) ||
+      (clesExactes(p, ["type"], ["format", "description"]) &&
+        TYPES_ENTREE.has(String(p.type)) &&
+        (p.format === undefined || (p.format === "email" && p.type === "string")) &&
+        (p.description === undefined || (typeof p.description === "string" && p.description.trim() !== "" && p.description.length <= 300))) ||
       (p.type === "array" && clesExactes(p, ["type", "maxItems", "items"]) && Number.isInteger(p.maxItems) && (p.maxItems as number) >= 1 && (p.maxItems as number) <= BOUCLE_MAX && objet(p.items) && clesExactes(p.items, ["type"]) && p.items.type === "integer") ||
       listeSure(p);
     if (!ok) refus(`${id} : entrée « ${k} » invalide`);
@@ -413,8 +449,11 @@ export function verifier(g: unknown): Graphe {
       // ni le résultat d'un agent. Dans une branche, l'outil reçoit ce que la condition a reçu (l'étape d'avant la condition).
       if (typePrecedent !== "mapping") refus(`${id} : l'outil « ${String(e.id)} » ne suit pas une correspondance`);
     } else if (e.type === "agent") {
-      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire.
-      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
+      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire. Un arrêt, seulement pour la rédaction (W6), de la
+      // liste fermée.
+      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"], e.agentId === "redaction" ? ["arret"] : []))
+        refus(`${id} : étape agent invalide`);
+      if (e.arret !== undefined && (typeof e.arret !== "string" || !Object.hasOwn(ARRETS_REDACTION, e.arret))) refus(`${id} : arrêt « ${String(e.arret)} » non permis`);
       if (!(AGENTS_WORKFLOW as readonly string[]).includes(String(e.agentId))) refus(`${id} : agent « ${String(e.agentId)} » non permis`);
       if (e.agentId === "extraction") {
         if (!schemaSur(e.schema)) refus(`${id} : schéma d'extraction invalide`);
@@ -449,6 +488,23 @@ export function verifier(g: unknown): Graphe {
           src.const.every((x, i, l) => Number.isSafeInteger(x) && (x as number) > 0 && l.indexOf(x) === i);
         if (!deLEntree && !constante) refus(`${id} : « ${CLE_PIECES} » ne vient que de l'entrée ou du graphe`);
         continue;
+      }
+      // L'application d'un geste (P1, point 7 de la note du 13.12.2026, troisième relecture) : une constante du graphe, un nom
+      // seulement. Jamais l'entrée ni un élément de boucle, une étape d'avant ni un gabarit, même sans référence. Le choix de
+      // l'entrée passe par lancer (choixAuLancement), qui contrôle que le titulaire l'a tapé ; une correspondance qui la
+      // reprendrait le contournerait.
+      if (cle === CHAMP_APPLICATION) {
+        const deLEntree =
+          clesExactes(src, ["initData", "path"]) ||
+          clesExactes(src, ["element", "path"]) ||
+          (clesExactes(src, ["template"]) &&
+            typeof src.template === "string" &&
+            [...src.template.matchAll(REFERENCE)].some((x) => {
+              const r = lireReference(x[1]);
+              return "initData" in r || "element" in r;
+            }));
+        if (deLEntree) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient jamais de l'entrée`);
+        if (!clesExactes(src, ["const"]) || typeof src.const !== "string" || !src.const) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient que d'une constante`);
       }
       // Les étapes d'où la clé tire sa valeur (ELEMENT pour l'élément courant d'une boucle).
       const sources: unknown[] = [];
@@ -688,12 +744,51 @@ export function adressesControlees(g: Graphe): string[] {
 }
 
 /**
- * Le workflow ne part que lancé par le titulaire lui-même : il en a besoin pour aller au bout (besoinDuTitulaire), ou il appelle
- * un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
- * lancement sans le titulaire est refusé avant tout tour.
+ * Le workflow ne part que lancé par le titulaire lui-même : il le déclare (metadata.parLeTitulaire, W6), il en a besoin pour
+ * aller au bout (besoinDuTitulaire), ou il appelle un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
+ * lancement sans le titulaire est refusé avant tout tour. Depuis W11 : il écrit un texte libre dans une écriture contrôlée
+ * (ecritUnTexteControle).
  */
 export function reserveAuTitulaire(g: Graphe): boolean {
-  return besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g) || ecritUnTexteControle(g);
+}
+
+/**
+ * Le workflow écrit-il un texte libre, ou une valeur lue (P1), dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
+ * titulaire l'a écrit tel quel dans l'entrée (Etat.exacts) : lancé sans lui, un texte rédigé qui en porte un fait échouer le
+ * workflow après sa rédaction, comme ce que besoinDuTitulaire compte. Il lui est donc réservé.
+ */
+export function ecritUnTexteControle(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => {
+    const geste = e.type === "tool" ? gesteDe(e.toolId)?.geste : undefined;
+    return !!geste && Object.entries(geste.applications).some(([app, c]) => {
+      const champs = champsControles(app, c.outil);
+      // Un texte libre, ou une valeur lue (« lus » : le prénom et le nom d'un prospect), vers un texte contrôlé.
+      const lus = (geste.lus ?? []).flatMap((de) => (Object.hasOwn(c.champs, de) ? [c.champs[de]] : []));
+      return !!champs && [...(c.libres ?? []), ...lus].some((l) => Object.hasOwn(champs, l));
+    });
+  });
+}
+
+/**
+ * Un calcul fait seulement de l'horloge et de constantes (W7, choix de Julien du 11.12.2026) : sa valeur vient de MEGGA. Pour
+ * une lecture d'application sans demande (src/titulaire/workflows.ts, correspondre et simple), un champ qu'il remplit compte
+ * comme un champ de l'entrée tapé par le titulaire. Un calcul qui prend autre chose (l'entrée, une étape, l'élément d'une
+ * boucle) ne compte pas.
+ */
+export function calculDeMegga(g: Graphe, id: string): boolean {
+  const e = toutesLesEtapes(g).find((x) => x.id === id);
+  if (!e || e.type !== "calcul") return false;
+  const deMegga = (o: object) => Object.keys(o).length === 1 && ("const" in o || "horloge" in o);
+  return Object.values(e.args).every((a) => ("centimes" in a ? deMegga(a.centimes) && deMegga(a.devise) : deMegga(a)));
+}
+
+/**
+ * Le workflow lit-il une application tierce (un geste qui lit, W6) ? Ce qu'il propose ensuite a pu en être tiré : « Tout
+ * valider pour ce workflow » ne le laisse jamais partir en groupe (instance.ts, workflowEnGroupe).
+ */
+export function litUneApplication(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => e.type === "tool" && gesteDe(e.toolId)?.geste.genre === "lire");
 }
 
 /** Le workflow appelle-t-il un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier) ? */
@@ -868,7 +963,7 @@ export function deplier(contenu: unknown): Record<string, Graphe[]> {
     if (!Array.isArray(specs) || !specs.length || specs.some((s, i) => !nomSur(s) || specs.indexOf(s) !== i)) throw new WorkflowInvalide(`${x.nom} : spécialistes invalides`);
     const w = x.workflow;
     if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) throw new WorkflowInvalide(`${x.nom} : workflow invalide`);
-    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
+    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"], ["parLeTitulaire"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
     for (const s of specs as string[]) {
       // Une copie par spécialiste : aucune ne partage d'objet avec une autre.
       const copie = structuredClone({ ...w, id: `${s}.${x.nom}`, metadata: { specialiste: s, ...w.metadata } });

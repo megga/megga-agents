@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from .acces import Acces
 from .annonces import CONSIGNES as CONSIGNES_ANNONCES
-from .annonces import Services, contexte_annonces
+from .annonces import Services, contexte_annonces, purger_transcriptions
 from .marche import CONSIGNES as CONSIGNES_MARCHE
 from .marche import Marche
 from .bonjour import Bonjour
@@ -45,8 +45,14 @@ class Relations:
         self.recherches = SuiviRecherches(s)
         # Le mot du matin, si l'agence l'a (Config.bonjour) ; il passe avant les recherches de 8 h.
         self.bonjour = Bonjour(s)
+        # Les transcriptions des PDF reçus de plus de 30 jours, effacées même pour qui ne revient pas (relecture du 10.12.2026).
         self.echeances = [self.visiteurs.suivre_questions, *([self.marche.echeance] if self.marche else []), self.bonjour.echeance,
-                          self.recherches.echeance, self.acces.echeance]
+                          self.recherches.echeance, self.acces.echeance, self.purger_transcriptions]
+
+    async def purger_transcriptions(self, maintenant: float) -> float:
+        """Chaque jour au moins (Conversations.echeances) : les transcriptions des PDF de plus de 30 jours, effacées."""
+        await purger_transcriptions(self.reseau.s, maintenant)
+        return maintenant + 86_400
 
     async def seconde_passe(self, role: str, personne: str, reponse: str, depuis: float) -> str | None:
         """La consigne d'une seconde passe du même tour, ou None : un visiteur à qui la réponse annonce une transmission au

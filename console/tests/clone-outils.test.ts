@@ -299,6 +299,15 @@ describe("un appel tiers à valider", () => {
     expect(phrase({ outil: "t_notion__x" })).toBe(TC.actions.autre);
   });
 
+  it("nommé par son service et son genre, comme le clone le rend désormais : la même phrase, les mêmes arguments", () => {
+    const b: Apercu = { ...a, outil: "notion:lire" };
+    expect(estTiers(b)).toBe(true);
+    expect(phrase(b)).toBe("Utiliser notion-search sur Notion");
+    expect(estTiers({ outil: "notion:lire" })).toBe(false);
+    // Un aperçu d'un outil du clone n'a jamais la forme d'un appel tiers.
+    expect(estTiers({ outil: "envoyer_mail" })).toBe(false);
+  });
+
   it("les refus d'un appel tiers validé", async () => {
     const valider = () => file(new Request("https://app.megga.ai/api/clone/a-valider", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.megga.ai" }, body: JSON.stringify({ geste: "oui", id: 1 }) }));
     for (const [statut, erreur, attendu] of [

@@ -252,11 +252,18 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
       }),
       { id: AUTRE },
     );
-    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts.
-    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual([AUTRE, ID].sort());
+    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts ; les deux points de W5 du comptable,
+    // sa relance d'un impayé et sa réponse à un litige (W6).
+    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual(
+      [AUTRE, ID, "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.relancer-impaye", "finance-bookkeeper-controller.repondre-litige"].sort(),
+    );
     expect(enums.margaux).toBeNull();
-    expect(enums.paul).toEqual([ID]);
+    // Paul envoie des mails : sa réponse à un litige tient aussi (W6 : des mails, puis une action proposée). Les deux points de
+    // W5 et la relance d'un impayé lisent une application en premier : le titulaire seul les lance (metadata.parLeTitulaire),
+    // seul le clone les offre.
+    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.repondre-litige"]);
     expect(enums.lea).toBeNull();
+    // Le point mensuel de l'analyste lit une application en premier : réservé au titulaire (W6).
     expect(enums.analyste).toEqual([AUTRE]);
     expect(enums.autre).toBeNull();
     expect(enums.sansDroits).toBeUndefined();
@@ -281,6 +288,8 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
           };
         }),
       );
+      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tiendrait dans ses droits, mais il lit une
+      // application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
       expect(enums.ecrit).toEqual([ESSAI]);
       expect(enums.lit).toBeNull();
       expect(enums.ailleurs).toBeNull();

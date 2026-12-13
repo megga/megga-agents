@@ -15,6 +15,10 @@
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
 //                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
+//   GET  /site/:client/fiche-pdf?slug=&version=marque|anonyme&langue=fr|en, en-tête X-Gestion-Compte facultatif
+//                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
+//                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,
+//                                  jamais gardé (no-store) ; 504 au-delà de 3 minutes de composition
 //   POST /vocal/:client             un vocal que l'agent dit de lui-même à un gestionnaire, à la demande de l'équipe
 //                                  (ancienne route /vocal d'Alix FSP) ; transmis tel quel, la clé (VOCAL_CLE) vérifiée par le conteneur
 //   GET|POST /admin/clients/:id/cles, DELETE /admin/clients/:id/cles/:cle
@@ -142,6 +146,8 @@ export async function recevoir(requete, env, ctx) {
   if (vocal) return messageSite(requete, env, vocal[1], "/vocal");
   const journalSite = url.pathname.match(/^\/site\/([^/]+)\/journal$/);
   if (journalSite) return lireJournal(requete, env, journalSite[1], url);
+  const fichePdf = url.pathname.match(/^\/site\/([^/]+)\/fiche-pdf$/);
+  if (fichePdf) return lireFichePdf(requete, env, fichePdf[1], url);
   const cles = url.pathname.match(/^\/admin\/clients\/([^/]+)\/cles(\/[^/]+)?$/);
   if (cles) return clesApi(requete, env, cles[1], cles[2] ?? "");
   const admin = url.pathname.match(/^\/admin\/clients\/([^/]+)\/(secrets|config)$/);
@@ -258,6 +264,53 @@ async function lireJournal(requete, env, id, url) {
   } catch (e) {
     console.error("journal du site en échec", id, String(e?.message ?? e).slice(0, 200));
     return json({ erreur: "agent injoignable" }, 503);
+  }
+}
+
+// La fiche PDF d'une annonce : ses paramètres, et le temps de la composer (photos lues, couverture choisie, service de fiche
+// borné à 90 s dans le conteneur) ; au-delà, la porte rend 504 sans attendre davantage.
+const SLUG_FICHE = /^[a-z0-9-]{1,120}$/;
+const COMPTE_FICHE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}$/;
+const FICHE_PDF_MS = 180_000;
+
+/**
+ * La fiche PDF d'une annonce, pour la gestion du site d'un client : composée dans le conteneur (noyau, GET /site/fiche-pdf),
+ * rendue telle quelle, jamais gardée. Sans clé ni paramètres bien formés, rien ne réveille le conteneur.
+ */
+async function lireFichePdf(requete, env, id, url) {
+  if (requete.method !== "GET") return json({ erreur: "méthode : GET" }, 405);
+  if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  const p = url.searchParams;
+  const slug = p.get("slug") ?? "";
+  const version = p.get("version") ?? "";
+  const langue = p.get("langue") ?? "";
+  // Le compte (une adresse) voyage dans un en-tête : jamais de nom dans l'adresse, qui finit dans les journaux.
+  const compte = requete.headers.get("x-gestion-compte") ?? "";
+  if (!SLUG_FICHE.test(slug) || !["marque", "anonyme"].includes(version) || !["fr", "en"].includes(langue) || (compte && !COMPTE_FICHE.test(compte))) {
+    return json({ erreur: "paramètres : slug, version (marque ou anonyme), langue (fr ou en), en-tête X-Gestion-Compte (une adresse e-mail ou rien)" }, 400);
+  }
+  const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
+  const agent = client && agentDe(env, client);
+  if (!agent) return json({ erreur: "agent inconnu" }, 404);
+  let minuterie;
+  try {
+    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), FICHE_PDF_MS)));
+    const r = await Promise.race([
+      agent.fetch(new Request(`http://agent/site/fiche-pdf?${new URLSearchParams({ slug, version, langue })}`, {
+        headers: { authorization: requete.headers.get("authorization"), "x-gestion-compte": compte },
+      })),
+      attente,
+    ]);
+    if (r === null) return json({ erreur: "fiche trop longue à composer" }, 504);
+    const entetes = { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" };
+    const piece = r.headers.get("content-disposition");
+    if (r.ok && piece) entetes["content-disposition"] = piece;
+    return new Response(r.body, { status: r.status, headers: entetes });
+  } catch (e) {
+    console.error("fiche PDF du site en échec", id, String(e?.message ?? e).slice(0, 200));
+    return json({ erreur: "agent injoignable" }, 503);
+  } finally {
+    clearTimeout(minuterie);
   }
 }
 

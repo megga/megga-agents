@@ -160,7 +160,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
       >
         <span className={NOM}>{nom}</span>
         <span className={VALEUR}>{valeur}</span>
-        <IconeClone nom="angleDroite" className="size-3.5 text-c-texte-3" />
+        <IconeClone nom="chevronDroite" className="size-3.5 text-c-texte-3" />
       </button>
     ) : (
       <div className={LIGNE}>
@@ -172,7 +172,8 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
 
   return (
     <div
-      className={`${FOND} mx-[-10px] mt-2 mb-[-4px] flex max-w-[calc(100%+20px)] min-w-[340px] flex-col rounded-2xl bg-(--ro-fond) py-2.5 pr-2.5 pl-3 whitespace-normal text-c-texte transition-opacity duration-[250ms] @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0 ${carte.etat === "refusee" ? "opacity-50" : ""}`}
+      // La toile, `.ro-carte` : dans la bulle, sur la pastille (pleine, FOND), 8 px au-dessus, et pas de règle qui change cette marge après un texte.
+      className={`${FOND} -mx-2.5 mt-2 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-col @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0 rounded-[16px] bg-(--ro-fond) py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
       data-testid={`routine-${carte.id}`}
     >
       <div className="flex items-center gap-3 pb-1.5">

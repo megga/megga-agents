@@ -286,12 +286,15 @@ def test_une_composition_a_la_fois(monkeypatch):
         return Processus()
 
     monkeypatch.setattr(fiches.asyncio, "create_subprocess_exec", lancer)
+    # Le contrôle avant envoi a ses propres essais (tests/test_fiche_pdfme_10_12.py) : ici, un faux PDF, seul le verrou compte.
+    controles = []
+    monkeypatch.setattr(fiches, "controler", lambda pdf, bilan: controles.append(bilan))
 
     async def deux():
         return await asyncio.gather(*(fiches.composer({}, [JPEG, JPEG], "m") for _ in range(2)))
 
     a, b = asyncio.run(deux())
-    assert plus[0] == 1 and a == b"%PDF-1.7" and a.photos == 1 and b.photos == 1
+    assert plus[0] == 1 and a == b"%PDF-1.7" and a.photos == 1 and b.photos == 1 and controles == [{"photos": 1}] * 2
     # La demande, écrite photo par photo, est le même JSON qu'avant
     import base64
     import json

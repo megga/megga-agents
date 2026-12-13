@@ -38,6 +38,8 @@ Routes :
   POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
                        refusés {evenement, id, site, t, echeance?, echecs?} ; le courtier prévenu (clé SITE_CLE)
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
+  GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
+                       en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
@@ -837,6 +839,43 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if j is None:
             return erreur(503, "journal hors service")
         return JSONResponse(j, headers={"cache-control": "no-store"})
+
+    # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).
+    services_fiche = services if services is not None else getattr(getattr(relations, "reseau", None), "s", None)
+
+    @app.get("/site/fiche-pdf")
+    async def site_fiche_pdf(requete: Request, slug: str = "", version: str = "", langue: str = ""):
+        """La fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site (10.12.2026) : le même
+        chemin que fiche_pdf pour une annonce du site, rien n'est envoyé sur WhatsApp. Le compte de gestion est `compte`
+        s'il est l'un des comptes de GESTIONNAIRES, sinon le premier ; ses coordonnées vont sur la version « marque »."""
+        s = services_fiche
+        if s is None or not s.modele_fiche or len(cle_site) < 32:
+            return erreur(404, "introuvable")
+        jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
+            return erreur(401, "clé refusée")
+        if not re.fullmatch(r"[a-z0-9-]{1,120}", slug) or version not in ("marque", "anonyme") or langue not in ("fr", "en"):
+            return erreur(400, "slug, version (marque ou anonyme), langue (fr ou en)")
+        comptes = list(dict.fromkeys(s.personnes.gestionnaires.values()))
+        if not comptes:
+            return erreur(404, "introuvable")
+        # Le compte arrive dans l'en-tête X-Gestion-Compte : ni nom ni adresse dans l'URL, qui finit dans les journaux.
+        compte = (requete.headers.get("x-gestion-compte") or "").strip()
+        compte = compte if compte in comptes else comptes[0]
+        from packs.immobilier.annonces import fiche_du_site
+        from packs.immobilier.gestion import GestionErreur
+
+        try:
+            await s.gestion.appel(compte, "GET", f"/annonces/{slug}")
+            pdf, nom, _ = await fiche_du_site(s, compte, slug, version, langue, sans_prix=False)
+        except Exception as e:
+            cause = e if isinstance(e, GestionErreur) else e.__cause__
+            if isinstance(cause, GestionErreur) and cause.statut == 404:
+                return erreur(404, "annonce inconnue")
+            log.error("fiche PDF du site non composée (%s, %s) : %s", conf.id, slug, _message(cause or e))
+            return erreur(502, "fiche non composée")
+        return Response(bytes(pdf), media_type="application/pdf",
+                        headers={"content-disposition": f'attachment; filename="{nom}"', "cache-control": "no-store"})
 
     cle_vocal = env.get("VOCAL_CLE", "")
 

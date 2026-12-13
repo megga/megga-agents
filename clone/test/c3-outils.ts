@@ -58,6 +58,8 @@ export async function ingerer(jeton: string, titulaire: string, tours = 40) {
 }
 
 export const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { par: string; methode: string; hote: string; chemin: string; q: string; corps: string }[];
+/** Régler le faux fournisseur de connexions (test/faux-modeles.js) : ses comptes, ses outils, les réponses de W3 et d'après. */
+export const reglerConnexions = (d: Json) => env.FAUX.fetch("https://x/__connexions", { method: "POST", body: JSON.stringify(d) });
 export const viderJournaux = async () => {
   await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
   await env.GARDE.fetch("https://x/__journal", { method: "DELETE" });

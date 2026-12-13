@@ -13,7 +13,7 @@ import { pret } from "@/lib/base";
 import { auClone } from "@/lib/clone";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
-import { serveur, type ServeurOutils } from "@/lib/clone-outils";
+import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { sansForfait } from "@/lib/clone-paiement";
 import { borne, paiementDuClone } from "@/lib/clone-profil";
 import { identifiantSupportDe } from "@/lib/clone-support";
@@ -85,11 +85,14 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       const retour = compte === "refuse" || compte === "erreur" ? compte : null;
       // Le souci général déjà dit en haut de la section : jamais une seconde fois.
       const retourOutils = outils === "branche" || outils === "refuse" || (outils === "erreur" && etat) ? outils : null;
+      // L'application du retour (une application à clé, sous-lot 26.8) : sa fenêtre s'y rouvre.
+      const service = un(r.service);
+      const serviceRetour = typeof service === "string" && ID_OUTIL.test(service) ? service : null;
       return {
         contenu: (
           <>
             {etat ? <EcranComptes initial={etat} retour={retour} sources={sources} /> : <Panne />}
-            <SectionOutils initial={serveurs} retour={retourOutils} />
+            <SectionOutils initial={serveurs} retour={retourOutils} service={serviceRetour} />
           </>
         ),
       };
@@ -120,7 +123,10 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       ]);
       // Pendant l'essai, ses crédits et sa fin ; au-delà de l'offre, ce que l'usage a payé (lot 3 de l'audit).
       const auDela = p && p.usage.credits > 0 ? { credits: p.usage.credits, montant: p.usage.montant, devise: p.devise } : null;
-      return { contenu: u ? <EcranUtilisation u={u} essai={p?.etat === "essai"} auDela={auDela} /> : <Panne /> };
+      // Sans abonnement : ni forfait ni renouvellement ; résilié (abonnement actif, comme dans Forfait) : jusqu'où l'accès
+      // reste ouvert (le jour en UTC, comme la période).
+      const arret = p?.etat === "actif" && p.arret ? new Date(p.arret).toISOString().slice(0, 10) : null;
+      return { contenu: u ? <EcranUtilisation u={u} essai={p?.etat === "essai"} sansAbonnement={p?.etat === "sans"} arret={arret} auDela={auDela} /> : <Panne /> };
     }
     case "forfait": {
       // Le retour de la page de paiement de Stripe (?session=cs_..., « Choisir » sans abonnement) : l'abonnement relu tout de

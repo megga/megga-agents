@@ -884,10 +884,21 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     assert code == 3
     assert "encore en lecture seule" in b.harnais("terminer_migration")["raison"]
     neon.droit_ecriture(True)
-    b.harnais("migrer?genre=retour")
+    # Le retour ramène la lignée en vigueur, celle que porte la base restaurée : elle est lue dans la réserve, jamais écrite
+    # en dur. Un bail tiré pendant une écriture encore en cours ouvre légitimement une lignée neuve de plus
+    # (porte/src/recopie.js, nouveauBail), et le numéro attendu glissait d'un (relecture du 08.12.2026). Que le scénario
+    # entier ne brûle que trois lignées n'est plus dit ici : porte/test/recopie.test.js le tient (lignee_neuve est faux sans
+    # écriture en cours), avec porte/test/migration.test.js et porte/test/restauration.test.js.
+    courante = b.harnais("etat", "GET")["lignee"]
+    # Au moins la lignée ouverte par la restauration : le retour ne repart jamais d'une lignée d'avant elle.
+    assert courante >= ouverte["cible"], (courante, ouverte)
+    ouvert =b.harnais("migrer?genre=retour")
+    assert ouvert.get("lignee") == courante, ouvert  # ouvert sur la lignée en vigueur, jamais refusé en silence
     code, retour_s = b.service_migration(neon.url)
     assert code == 0
-    assert b.harnais("terminer_migration") == {"retour": True, "lignee": 3}  # la lignée de la restauration
+    assert b.harnais("terminer_migration") == {"retour": True, "lignee": courante}
+    quitte = b.harnais("etat", "GET")
+    assert quitte["active"] is False and courante in [a["lignee"] for a in quitte["abandonnees"]], quitte
     retour = b.harnais("migration", "GET")["retour"]
     assert retour["ecarts"] == [] and retour["comparees"] > 0, retour
     # 6. De nouveau sur « Neon » : la recharge rattrapée, la récompense, l'échec, le registre ; un événement relivré n'est
@@ -974,15 +985,18 @@ def test_un_evenement_que_l_atelier_ne_sait_pas_appliquer_ne_bloque_pas_le_rattr
 
 
 class PorteEnPanne(PorteAlertes):
-    """La porte : en panne pour les e-mails tant que `panne`, ou lente (`delai` secondes par e-mail)."""
+    """La porte : en panne pour les e-mails tant que `panne`, ou lente (`delai` secondes par e-mail). `entres` note chaque
+    envoi dès qu'il lui arrive, avant son délai et son issue : ce qu'une requête lui a confié avant de répondre (confies)."""
 
     def __init__(self, **k):
         super().__init__(**k)
         self.panne, self.delai = False, 0.0
+        self.entres: list = []
 
     async def courriel_gabarit(self, a, donnees, theme="clair"):
         import asyncio
 
+        self.entres.append((a, donnees))
         await asyncio.sleep(self.delai)
         if self.panne:
             raise RuntimeError("porte injoignable")
@@ -1002,7 +1016,14 @@ def parrainage_avec(url, porte):
     creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
     payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
     porte.courriels.clear()
+    getattr(porte, "entres", []).clear()
     return t
+
+
+def confies(porte) -> list:
+    """Ce qu'une requête a confié à la porte avant de répondre : (adresse, résumé), comme `sujets`, mais noté à l'entrée de
+    la porte, avant son délai et son issue."""
+    return [(a, resume(d)) for a, d in porte.entres]
 
 
 def test_un_courriel_dont_l_envoi_echoue_reste_du(url, monkeypatch):
@@ -1986,9 +2007,12 @@ def test_un_rattachement_n_attend_que_son_propre_e_mail(url):
     assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
     porte.panne, porte.delai = False, 1.0
     creer_filleul(t, "f2", "100000000000012")  # sans code : aucun rattachement
-    debut = time.monotonic()
+    porte.entres.clear()
     r = t.put("/atelier/clients/f2/parrain", headers=MEGGA, json={"code": code_de(t)})
-    assert r.status_code == 200 and time.monotonic() - debut < 1.8
+    # L'effet, jamais la durée mesurée à l'horloge (un poste chargé la dépassait) : avant de répondre, la requête n'a confié
+    # à la porte que son propre e-mail. Les deux de f1 y seraient si elle les envoyait, l'un après l'autre, avant de
+    # répondre, et la porte les note dès qu'ils lui arrivent (relecture du 08.12.2026).
+    assert r.status_code == 200 and confies(porte) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
     assert sujets(t) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
 
 
@@ -2285,9 +2309,9 @@ def test_un_rattachement_n_envoie_pas_les_e_mails_des_autres_meme_hors_delai(url
     assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
     porte.panne, porte.delai = False, 1.0
     creer_filleul(t, "f2", "100000000000012")
-    debut = time.monotonic()
+    porte.entres.clear()
     r = t.put("/atelier/clients/f2/parrain", headers=MEGGA, json={"code": code_de(t)})
-    assert r.status_code == 200 and time.monotonic() - debut < 1.8
+    assert r.status_code == 200 and confies(porte) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
     assert sujets(t) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
 
 
@@ -2466,6 +2490,33 @@ def test_un_retrait_en_echec_trois_fois_puis_un_arret_ordinaire_ne_renvoie_pas_l
     assert sorted(sujets(t2)) == PREVENUS, "chaque e-mail une fois"
 
 
+def attendre_que(condition, raison: str, borne: float = 30.0) -> None:
+    """Attend que `condition()` soit vraie, au plus `borne` secondes. Une condition, jamais un délai écrit en dur : sur un
+    poste chargé, un délai fixe fait échouer un essai sain (relecture du 08.12.2026). `condition` rend vrai ou faux ; pour
+    en rapporter une valeur, la garder dans une fermeture."""
+    debut = time.monotonic()
+    while not condition():
+        assert time.monotonic() - debut < borne, raison
+        time.sleep(0.05)
+
+
+def test_l_aide_d_attente_attend_sa_condition_et_echoue_dans_sa_borne():
+    """L'aide de l'essai d'en dessous, vérifiée : elle attend une condition qui tarde, et elle échoue dans sa borne au lieu
+    d'attendre sans fin (sa borne est mesurée ici, car c'est elle que l'aide promet)."""
+    regards = {"n": 0}
+
+    def au_troisieme_regard() -> bool:
+        regards["n"] += 1
+        return regards["n"] >= 3
+
+    attendre_que(au_troisieme_regard, "jamais vrai trois fois")
+    assert regards["n"] == 3
+    debut = time.monotonic()
+    with pytest.raises(AssertionError, match="jamais vrai"):
+        attendre_que(lambda: False, "jamais vrai", borne=0.2)
+    assert time.monotonic() - debut < 10, "la borne passée est bien celle qui s'applique"
+
+
 def test_la_conclusion_en_echec_d_un_envoi_coupe_est_lue_et_journalisee(url, monkeypatch, caplog):
     """La conclusion « parti » d'un envoi coupé à l'arrêt échoue (trois essais) : elle est lue et journalisée, jamais
     « Future exception was never retrieved » (un mutant que la suite laissait vivre)."""
@@ -2492,13 +2543,22 @@ def test_la_conclusion_en_echec_d_un_envoi_coupe_est_lue_et_journalisee(url, mon
         return vrai(self, filleul, bit)
 
     monkeypatch.setattr(Parrainages, "_retirer", retirer)
-    porte.delai = 3.0
+    porte.delai = 10.0  # bien au-delà de l'attente de l'arrêt (0,3 s) : l'envoi est coupé, sa conclusion est lue
+    assert porte.courriels == [], "les deux e-mails de f1 sont dus, aucun n'est encore parti"
+    caplog.clear()
     with caplog.at_level(logging.WARNING):
+        # L'arrêt doit tomber pendant que la porte tarde : on attend que l'e-mail lui soit parvenu (la porte le note avant
+        # de tarder), au lieu d'un délai fixe que le démarrage d'un poste chargé dépasse (relecture du 08.12.2026).
+        # Aucune requête ici : la porte tarde plus longtemps que le délai de la route (8 s) et que l'attente de l'arrêt en
+        # production (5 s), et seule l'attente raccourcie ci-dessus (0,3 s) rend l'essai bref.
         with relancer(t):
-            time.sleep(0.5)
+            attendre_que(lambda: porte.courriels, "la porte n'a reçu aucun e-mail du parrainage")
         gc.collect()
         tout = [r.getMessage() for r in caplog.records]
-    assert "courriel de parrainage : conclusion en échec (OperationalError)" in tout, tout
+    # `_fini` journalise la même phrase pour un envoi abouti : l'essai nomme le chemin de l'envoi coupé (`_lire`), sinon il
+    # passerait sans l'éprouver le jour où l'arrêt tomberait après la réponse de la porte.
+    lues = [r for r in caplog.records if "conclusion en échec (OperationalError)" in r.getMessage()]
+    assert [r.funcName for r in lues] == ["_lire"], (tout, [r.funcName for r in lues])
     assert not any("never retrieved" in m for m in tout), tout
 
 

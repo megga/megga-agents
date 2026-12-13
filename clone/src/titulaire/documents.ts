@@ -679,7 +679,8 @@ export async function preparer(
   doc: number,
   f: { nom: string; type: TypeRecu; octets: Uint8Array; decoupe: { morceaux: string[]; longueur: number } },
 ): Promise<DocumentPret> {
-  // Classé A au dépôt : son nom ou son texte porte une donnée sensible (classes.ts de la passerelle, les mêmes détecteurs).
+  // Classé A au dépôt : son nom ou son texte porte une donnée sensible (classes.ts de la passerelle, les mêmes détecteurs). Un
+  // texte au-delà de la garde de mémoire de leur lecture (LECTURE_MAX, deux millions de signes) est sensible d'office : voulu.
   const sensible = classer([f.nom, f.decoupe.morceaux.join("\n")], true).classe === "A";
   const nomC = await m.c(f.nom, ou.nom(agent, doc));
   const parts: ArrayBuffer[] = [];

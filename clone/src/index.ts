@@ -9,6 +9,7 @@ import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as argent from "./porte/argent";
+import * as restauration from "./porte/restauration";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
@@ -551,6 +552,11 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && chemin === "/interne/admin/rembourser") return reponse(await argent.rembourser(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/credits") return reponse(await argent.offrir(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/portail") return reponse(await argent.portail(env, texte((await lireCorps(r)).titulaire, "titulaire", 64)));
+  // Le retour d'une instance à un instant donné (plan F2) : fermé par défaut, sur un clone déjà coupé.
+  if (r.method === "POST" && chemin === "/interne/admin/restaurer") {
+    const x = await restauration.restaurer(env, await lireCorps(r));
+    return reponse(x.corps, x.statut);
+  }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;
     return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));
@@ -813,6 +819,29 @@ async function route(env: Env, r: Request): Promise<Response> {
       // à l'instance telle quelle, qui la vérifie, la chiffre et ne la rend jamais.
       const c = await lireCorps(r);
       return reponse(await moi.brancherCle(texte(c.application, "application", 60), c.cle), 201);
+    }
+    case "POST /applications/accord": {
+      // La page d'accord de l'éditeur (26.8, WordPress et WooCommerce) : le titulaire ne donne que l'adresse de son site.
+      const c = await lireCorps(r);
+      return reponse(await moi.accordApplication(texte(c.application, "application", 60), texte(c.adresse, "adresse", 300)), 201);
+    }
+    case "POST /applications/accord/retour": {
+      // Ce que l'éditeur a rendu (le mot de passe de WordPress, la clé de WooCommerce), relayé par la console : passé tel quel
+      // à l'instance, qui le vérifie et le chiffre ; jamais écrit ni rendu. Une valeur trop longue n'est pas lue. WooCommerce
+      // en deux temps : le rappel de la boutique (201 { attente: true }), puis la confirmation du titulaire (confirme).
+      const c = await lireCorps(r);
+      const lu = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : undefined);
+      const x = await moi.retourAccord({
+        etat: texte(c.etat, "etat", 200),
+        ...(c.refus === true ? { refus: true } : {}),
+        ...(c.confirme === true ? { confirme: true } : {}),
+        site_url: lu(c.site_url, 300),
+        user_login: lu(c.user_login, 254),
+        password: lu(c.password, 200),
+        consumer_key: lu(c.consumer_key, 200),
+        consumer_secret: lu(c.consumer_secret, 200),
+      });
+      return reponse(x, "refus" in x ? 200 : 201);
     }
     case "POST /applications/retour": {
       const c = await lireCorps(r);
@@ -1120,6 +1149,8 @@ export default {
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
       // Trop de clés refusées en 24 h (sous-lot 26.4, tiers.ts, brancherCle) : 429.
       if (m.startsWith("trop d'essais")) return erreur(m, 429);
+      // Le site n'offre pas la page d'accord de l'éditeur (26.8) : la console passe aux champs de la clé.
+      if (m === "accord indisponible") return erreur(m, 409);
       // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
       if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
