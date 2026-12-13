@@ -10,6 +10,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, UUID, uuidAvecTirets } from "../commun/gestes";
+import { definition, specialiste } from "../commun/specialistes";
 import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -237,13 +238,18 @@ describe("les workflows de W6 : relus au chargement", () => {
         expect(copieDuClone(g), g.id).toBe(i === 0);
       }
     }
-    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer"]);
+    // Deux spécialistes rattachés en fin de liste (workflows-rattachements.test.ts).
+    expect(partage("relancer-impaye").specialistes).toEqual([
+      "finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer", "legal-billing-time-tracking", "medical-billing-coding-specialist",
+    ]);
     // W9 : deux spécialistes rattachés en fin de liste.
     expect(partage("repondre-litige").specialistes).toEqual([
       "finance-bookkeeper-controller", "support-finance-tracker", "chief-financial-officer", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist",
     ]);
     // La fiche avant un rendez-vous : des spécialistes de la famille CRM seulement.
-    expect(partage("fiche-avant-rendez-vous").specialistes).toEqual(["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller"]);
+    const fiche = ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"];
+    expect(partage("fiche-avant-rendez-vous").specialistes).toEqual(fiche);
+    for (const s of fiche) expect(specialiste(definition(), s)!.familles_applications, s).toContain("crm");
     // Fixer un rendez-vous s'ouvre au recrutement et à l'intégration des nouveaux employés.
     expect(partage("fixer-rendez-vous").specialistes).toEqual(expect.arrayContaining(["recruitment-specialist", "hr-onboarding"]));
   });

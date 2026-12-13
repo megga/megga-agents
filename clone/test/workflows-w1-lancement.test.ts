@@ -261,7 +261,9 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
     // Paul envoie des mails : sa réponse à un litige tient aussi (W6 : des mails, puis une action proposée). Les deux points de
     // W5 et la relance d'un impayé lisent une application en premier : le titulaire seul les lance (metadata.parLeTitulaire),
     // seul le clone les offre.
-    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.repondre-litige"]);
+    // La saisie d'une facture fournisseur, rattachée au comptable le 13.12.2026, tient aussi : des mails, puis une action
+    // proposée. Le clone ne la voit que sous son premier spécialiste (copieDuClone), pas sous le comptable.
+    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.saisir-facture-fournisseur", "finance-bookkeeper-controller.repondre-litige"]);
     expect(enums.lea).toBeNull();
     // Le point mensuel de l'analyste lit une application en premier : réservé au titulaire (W6).
     expect(enums.analyste).toEqual([AUTRE]);

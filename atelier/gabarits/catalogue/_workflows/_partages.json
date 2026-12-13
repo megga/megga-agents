@@ -161,7 +161,7 @@
   },
   {
     "nom": "tableau-publicite-semaine",
-    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker"],
+    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer", "paid-media-search-query-analyst", "paid-media-tracking-specialist"],
     "workflow": {
       "description": "Le tableau de la semaine : lire les résultats des campagnes des sept derniers jours dans la régie publicitaire branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
@@ -187,7 +187,7 @@
   },
   {
     "nom": "repondre-ticket",
-    "specialistes": ["customer-service", "support-support-responder", "customer-success-manager"],
+    "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager"],
     "workflow": {
       "description": "Répondre à un ticket du service client : lire ses échanges dans l'outil de support branché, rédiger la réponse, la proposer sur le ticket.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -233,7 +233,7 @@
   },
   {
     "nom": "repondre-prospect",
-    "specialistes": ["sales-outbound-strategist", "sales-account-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant"],
+    "specialistes": ["sales-outbound-strategist", "sales-account-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant", "sales-outreach"],
     "workflow": {
       "description": "Répondre à un prospect qui a écrit : lire son e-mail, proposer de créer son contact dans le CRM branché, puis rédiger la réponse et la proposer.",
       "metadata": { "version": 2, "source": "MEGGA" },
@@ -299,7 +299,7 @@
   },
   {
     "nom": "relancer-prospect",
-    "specialistes": ["sales-outbound-strategist", "sales-account-strategist"],
+    "specialistes": ["sales-outbound-strategist", "sales-account-strategist", "sales-outreach", "legal-client-intake", "loan-officer-assistant"],
     "workflow": {
       "description": "Relancer un prospect : lire sa fiche dans le CRM branché et les derniers échanges, rédiger la relance et la proposer, puis, une fois partie, proposer une tâche de suivi à sept jours.",
       "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
@@ -363,7 +363,7 @@
   },
   {
     "nom": "saisir-facture-fournisseur",
-    "specialistes": ["accounts-payable-agent", "support-finance-tracker"],
+    "specialistes": ["accounts-payable-agent", "support-finance-tracker", "finance-bookkeeper-controller"],
     "workflow": {
       "description": "Saisir une facture fournisseur reçue par e-mail : lire l'e-mail, en tirer le montant, la date et le numéro, proposer la facture dans la comptabilité branchée, au fournisseur et au compte donnés.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -406,7 +406,7 @@
   },
   {
     "nom": "point-paiements",
-    "specialistes": ["finance-bookkeeper-controller", "chief-financial-officer", "support-finance-tracker"],
+    "specialistes": ["finance-bookkeeper-controller", "chief-financial-officer", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "workflow": {
       "description": "Le point des paiements : lire les factures ouvertes dans l'outil de paiement branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -458,7 +458,7 @@
   },
   {
     "nom": "revue-pipeline",
-    "specialistes": ["sales-pipeline-analyst", "sales-deal-strategist", "sales-account-strategist"],
+    "specialistes": ["sales-pipeline-analyst", "sales-deal-strategist", "sales-account-strategist", "sales-coach", "sales-outreach"],
     "workflow": {
       "description": "La revue du pipeline : lire les affaires en cours dans le CRM branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 3, "source": "MEGGA", "parLeTitulaire": true },
@@ -488,7 +488,7 @@
   },
   {
     "nom": "synthese-demandes",
-    "specialistes": ["customer-success-manager", "product-feedback-synthesizer", "customer-service"],
+    "specialistes": ["customer-success-manager", "product-feedback-synthesizer", "customer-service", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager", "support-support-responder"],
     "workflow": {
       "description": "La synthèse des demandes : lire les tickets des sept derniers jours dans l'outil de support branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -540,7 +540,7 @@
   },
   {
     "nom": "resultats-campagnes",
-    "specialistes": ["marketing-email-strategist", "marketing-growth-hacker"],
+    "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "sales-outreach"],
     "workflow": {
       "description": "Les résultats des campagnes : lire les rapports des dernières campagnes d'e-mails dans l'outil d'e-mailing branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -566,7 +566,7 @@
   },
   {
     "nom": "point-avancement",
-    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "operations-manager"],
+    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "operations-manager", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "specialized-chief-of-staff"],
     "workflow": {
       "description": "Le point d'avancement : lire les tâches dans l'outil de gestion de projet branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -592,7 +592,7 @@
   },
   {
     "nom": "relancer-impaye",
-    "specialistes": ["finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer"],
+    "specialistes": ["finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "workflow": {
       "description": "Relancer une facture en retard : lire les factures en retard dans la comptabilité branchée, n'en garder que celle du numéro donné, rédiger la relance et la proposer par e-mail à l'adresse donnée.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -654,7 +654,7 @@
   },
   {
     "nom": "relancer-ticket",
-    "specialistes": ["customer-service", "support-support-responder", "customer-success-manager"],
+    "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager"],
     "workflow": {
       "description": "Relancer un client sur un ticket du service client : lire ses échanges dans l'outil de support branché, rédiger la relance, la proposer sur le ticket.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -848,7 +848,7 @@
   },
   {
     "nom": "fiche-avant-rendez-vous",
-    "specialistes": ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller"],
+    "specialistes": ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"],
     "workflow": {
       "description": "La fiche avant un rendez-vous client : trouver la personne dans le CRM branché, voir l'agenda, chercher les échanges avec elle, rédiger la fiche et l'envoyer par e-mail au titulaire.",
       "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
@@ -970,7 +970,7 @@
   },
   {
     "nom": "synthese-enquete",
-    "specialistes": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist"],
+    "specialistes": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist", "legal-client-intake"],
     "workflow": {
       "description": "La synthèse d'une enquête : lire les dernières réponses complètes du formulaire donné (son identifiant, tel que le titulaire l'a écrit) dans l'outil de formulaires branché, les regrouper par thème, celles qui demandent une suite en tête, envoyer la synthèse au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -1319,7 +1319,7 @@
   },
   {
     "nom": "alerte-budget-publicite",
-    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker"],
+    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer"],
     "workflow": {
       "description": "L'alerte de budget : lire la dépense du mois et le budget quotidien des campagnes actives dans la régie publicitaire branchée, envoyer au titulaire par e-mail celles qui dépensent plus vite que leur budget ; aucune, rien n'est envoyé.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -1443,7 +1443,19 @@
       "testing-performance-benchmarker",
       "testing-reality-checker",
       "testing-test-automation-engineer",
-      "testing-test-results-analyzer"
+      "testing-test-results-analyzer",
+      "terminal-integration-specialist",
+      "agentic-identity-trust",
+      "lsp-index-engineer",
+      "specialized-codebase-archaeologist",
+      "specialized-mcp-builder",
+      "support-infrastructure-maintainer",
+      "agents-orchestrator",
+      "product-dx-engineer",
+      "specialized-salesforce-architect",
+      "marketing-developer-community-builder",
+      "project-management-jira-workflow-steward",
+      "specialized-developer-advocate"
     ],
     "workflow": {
       "description": "Trier un ticket : lire le ticket donné (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, en tirer le type, la gravité, la partie touchée, un doublon probable et ce qui manque pour le reproduire, envoyer le tri au titulaire par e-mail.",
@@ -1571,7 +1583,19 @@
       "testing-performance-benchmarker",
       "testing-reality-checker",
       "testing-test-automation-engineer",
-      "testing-test-results-analyzer"
+      "testing-test-results-analyzer",
+      "terminal-integration-specialist",
+      "agentic-identity-trust",
+      "lsp-index-engineer",
+      "specialized-codebase-archaeologist",
+      "specialized-mcp-builder",
+      "support-infrastructure-maintainer",
+      "agents-orchestrator",
+      "product-dx-engineer",
+      "specialized-salesforce-architect",
+      "marketing-developer-community-builder",
+      "project-management-jira-workflow-steward",
+      "specialized-developer-advocate"
     ],
     "workflow": {
       "description": "Commenter un ticket : lire le ticket donné (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, rédiger un commentaire d'après lui et ce que le titulaire veut y dire, proposer au titulaire de le publier sur ce ticket.",
@@ -1700,7 +1724,19 @@
       "testing-performance-benchmarker",
       "testing-reality-checker",
       "testing-test-automation-engineer",
-      "testing-test-results-analyzer"
+      "testing-test-results-analyzer",
+      "terminal-integration-specialist",
+      "agentic-identity-trust",
+      "lsp-index-engineer",
+      "specialized-codebase-archaeologist",
+      "specialized-mcp-builder",
+      "support-infrastructure-maintainer",
+      "agents-orchestrator",
+      "product-dx-engineer",
+      "specialized-salesforce-architect",
+      "marketing-developer-community-builder",
+      "project-management-jira-workflow-steward",
+      "specialized-developer-advocate"
     ],
     "workflow": {
       "description": "Résumer une demande de fusion : lire la demande de fusion donnée (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, sans son code ni ses fichiers, en tirer ce qu'elle change, son état et sa taille, envoyer le résumé au titulaire par e-mail.",
@@ -1770,7 +1806,15 @@
       "specialized-civil-engineer",
       "engineering-electrical-engineer",
       "gis-technical-consultant",
-      "testing-tool-evaluator"
+      "testing-tool-evaluator",
+      "product-manager",
+      "project-manager-senior",
+      "engineering-technical-writer",
+      "marketing-content-creator",
+      "corporate-training-designer",
+      "specialized-chief-of-staff",
+      "resume-tailor",
+      "testing-workflow-optimizer"
     ],
     "workflow": {
       "description": "Résumer une page : lire le texte de la page donnée (son identifiant, tel que le titulaire l'a écrit) dans l'outil de notes branché, sans ses images ni ses fichiers, envoyer le résumé au titulaire par e-mail.",
@@ -1838,7 +1882,16 @@
       "specialized-civil-engineer",
       "engineering-electrical-engineer",
       "gis-technical-consultant",
-      "testing-tool-evaluator"
+      "testing-tool-evaluator",
+      "product-manager",
+      "project-manager-senior",
+      "engineering-technical-writer",
+      "marketing-content-creator",
+      "corporate-training-designer",
+      "specialized-chief-of-staff",
+      "resume-tailor",
+      "testing-workflow-optimizer",
+      "sales-proposal-strategist"
     ],
     "workflow": {
       "description": "Rédiger un document : l'écrire d'après la demande et les éléments donnés, sans rien inventer, proposer de le créer comme page dans l'outil de notes branché, sous la page donnée.",
