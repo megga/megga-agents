@@ -9,8 +9,8 @@ Il est tiré de cinq études du même jour, en lecture seule, sur `main` (e5754b
 | | Aujourd'hui | Cible |
 |---|---|---|
 | Workflows partagés | 44, plus un propre au comptable | 80 à 86, et une réserve de 16 |
-| Spécialistes avec un workflow | 194 sur 283 | environ 235 ; 47 restent des conseillers |
-| Spécialistes avec un workflow offert aux agents | 87 | à recompter après le bloc R |
+| Spécialistes avec un workflow | 194 sur 283 ; 210 après le bloc R | environ 235 ; 47 restent des conseillers |
+| Spécialistes avec un workflow offert aux agents | 87 ; 90 après le bloc R | à recompter au rattachement final |
 | Gestes | 41, sur 19 familles | environ 70, sur 21 familles ; 90 sur 24 avec la réserve |
 | Applications qui portent un geste | 20 | 100 à 120 |
 | Gestes portés par une seule application | 37 sur 41 | aucun |
@@ -149,7 +149,9 @@ Chaque lot a sa branche, sa PR, une relecture du code à l'aveugle, et une relec
 
 ### Bloc R, les rattachements des 44 existants (donnée seule)
 
-Rattacher les workflows existants aux spécialistes qui auraient dû les avoir : environ 120 liens, listés en annexe B. Une règle : un spécialiste s'ajoute en fin de liste, jamais en tête, parce que le clone lance la copie du premier (`clone/commun/workflows.ts:951`). Aucun code. 2 à 3 heures, relues par Julien parce qu'elles décident de ce que chaque agent propose. À faire tout de suite.
+Rattacher les workflows existants aux spécialistes qui auraient dû les avoir. Fait le 13.12.2026, PR 480 : 89 liens sur 20 workflows, pour 39 spécialistes, listés en annexe B. Une règle : un spécialiste s'ajoute en fin de liste, jamais en tête, parce que le clone lance la copie du premier (`clone/commun/workflows.ts:951`). Aucun code. À relire par Julien, parce que ces liens décident de ce que chaque agent propose.
+
+Une limite, à garder en tête pour le rattachement final : 68 des 89 liens portent sur des workflows que le titulaire seul lance. Un agent spécialisé ne se les voit jamais offrir (`clone/src/titulaire/workflows.ts:2431`) ; le lien range le workflow sous son métier, sans rien ouvrir à l'exécution. Seuls les workflows offerts aux agents changent ce qu'un spécialiste sait faire seul.
 
 ### Bloc S, le socle
 
@@ -333,15 +335,28 @@ Présentes dans la liste des applications à connexion gérée, hors des vagues 
 
 ## Annexe B. Les rattachements du bloc R
 
-- `trier-ticket`, `commenter-ticket`, `resume-pr` : les douze techniques oubliés, plus `project-management-jira-workflow-steward` et `specialized-developer-advocate`.
-- `repondre-prospect`, `relancer-prospect` : `sales-outreach`, `real-estate-buyer-seller`, `legal-client-intake`, `loan-officer-assistant`, et les autres métiers de la vente du CRM.
-- `revue-pipeline` : `sales-coach`. `fiche-avant-rendez-vous` : `sales-deal-strategist`. `rediger-document` : `sales-proposal-strategist`.
-- Les trois workflows de ticket : `healthcare-customer-service`, `hospitality-guest-services`, `retail-customer-returns`, `engineering-it-service-manager`. `synthese-demandes` : `support-support-responder`.
-- `saisir-facture-fournisseur` : `finance-bookkeeper-controller`. `relancer-impaye`, `point-paiements` : `legal-billing-time-tracking`, `medical-billing-coding-specialist`. `point-mensuel` : `finance-tax-strategist`.
-- `tableau-publicite-semaine`, `alerte-budget-publicite` : `paid-media-search-query-analyst`, `paid-media-tracking-specialist`.
-- `resume-page`, `rediger-document` : `product-manager`, `project-manager-senior`, `engineering-technical-writer`, `marketing-content-creator`, `hr-onboarding`, `corporate-training-designer`, `specialized-chief-of-staff`, `resume-tailor`, `testing-workflow-optimizer`.
-- `point-avancement` : `product-manager`, `product-sprint-prioritizer`, `project-management-studio-producer`, `project-management-jira-workflow-steward`, `specialized-chief-of-staff`.
-- `resultats-campagnes` : `sales-outreach`, `customer-success-manager`. `synthese-enquete` : `legal-client-intake`. `taches-compte-rendu` : `design-ui-designer`, `design-ui-finish-gate-reviewer`.
+Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialiste.
+
+| Workflow | Spécialistes ajoutés |
+|---|---|
+| `trier-ticket`, `commenter-ticket`, `resume-pr` | terminal-integration-specialist, agentic-identity-trust, lsp-index-engineer, specialized-codebase-archaeologist, specialized-mcp-builder, support-infrastructure-maintainer, agents-orchestrator, product-dx-engineer, specialized-salesforce-architect, marketing-developer-community-builder, project-management-jira-workflow-steward, specialized-developer-advocate |
+| `resume-page` | product-manager, project-manager-senior, engineering-technical-writer, marketing-content-creator, corporate-training-designer, specialized-chief-of-staff, resume-tailor, testing-workflow-optimizer |
+| `rediger-document` | les huit mêmes, et sales-proposal-strategist |
+| `repondre-ticket`, `relancer-ticket` | healthcare-customer-service, hospitality-guest-services, retail-customer-returns, engineering-it-service-manager |
+| `synthese-demandes` | les quatre mêmes, et support-support-responder |
+| `point-avancement` | product-manager, product-sprint-prioritizer, project-management-studio-producer, specialized-chief-of-staff |
+| `relancer-prospect` | sales-outreach, legal-client-intake, loan-officer-assistant |
+| `repondre-prospect` | sales-outreach, legal-client-intake |
+| `revue-pipeline` | sales-coach, sales-outreach |
+| `tableau-publicite-semaine` | paid-media-programmatic-buyer, paid-media-search-query-analyst, paid-media-tracking-specialist |
+| `alerte-budget-publicite` | paid-media-programmatic-buyer |
+| `relancer-impaye`, `point-paiements` | legal-billing-time-tracking, medical-billing-coding-specialist |
+| `fiche-avant-rendez-vous` | sales-deal-strategist |
+| `saisir-facture-fournisseur` | finance-bookkeeper-controller |
+| `resultats-campagnes` | sales-outreach |
+| `synthese-enquete` | legal-client-intake |
+
+Écartés, parce que la définition du spécialiste ne parle pas de ce travail : les trois workflows de ticket technique pour identity-graph-operator et specialized-model-qa ; les deux workflows de prospect pour real-estate-buyer-seller ; `point-mensuel` pour finance-tax-strategist ; `alerte-budget-publicite` pour paid-media-search-query-analyst et paid-media-tracking-specialist ; `resume-page` et `rediger-document` pour hr-onboarding ; `point-avancement` pour project-management-jira-workflow-steward ; `resultats-campagnes` pour customer-success-manager ; `taches-compte-rendu` pour design-ui-designer et design-ui-finish-gate-reviewer. Le rattachement final les reprend avec les workflows nouveaux.
 
 ## Annexe C. Les 42 workflows
 
@@ -412,7 +427,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 ### Les lots, dans l'ordre
 
-- [ ] R, les rattachements des 44 existants
+- [x] R, les rattachements des 44 existants (PR 480, à fusionner)
 - [ ] S4, un fichier de workflows par famille
 - [ ] S6, les applications en essai
 - [ ] S1, les applications par famille (migration 29)
