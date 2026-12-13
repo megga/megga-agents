@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgents } from "@/components/clone/agents";
+import { useCible } from "@/lib/clone-cible";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { ICONES_FICHE } from "@/components/clone/icones-fiche";
 import { ICONES_SPECIALISTES } from "@/components/clone/icones-specialistes";
@@ -206,6 +207,10 @@ export function EcranMarketplace() {
   };
 
   const voir = (f: FicheMarketplace) => setOuverte(f.id);
+  // Un spécialiste choisi dans la recherche : sa fiche s'ouvre (la planche Recherche, versEcran('Marketplace')).
+  useCible("marketplace", (id) => {
+    if (ficheDe(id)) setOuverte(id);
+  });
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
