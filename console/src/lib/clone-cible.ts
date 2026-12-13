@@ -58,9 +58,10 @@ export function useCible(ecran: string, recevoir: (id: string) => void): void {
 /**
  * Le résultat choisi ressort un instant à l'écran où il mène (la planche Recherche, `eclater`) : la ligne vient au milieu de la
  * vue, puis prend une teinte de l'accent qui s'efface. L'élément est cherché par `trouver` toutes les 60 ms, 40 fois au plus
- * (l'écran peut l'afficher un peu après la cible). Rend de quoi l'arrêter, animation comprise.
+ * (l'écran peut l'afficher un peu après la cible) ; `trouve` est appelé quand il l'est. Rend de quoi l'arrêter, animation
+ * comprise.
  */
-export function eclater(trouver: () => HTMLElement | null | undefined, attente = 80): () => void {
+export function eclater(trouver: () => HTMLElement | null | undefined, attente = 80, trouve?: (el: HTMLElement) => void): () => void {
   let t: ReturnType<typeof setTimeout> | undefined;
   let anim: Animation | undefined;
   let n = 0;
@@ -70,6 +71,8 @@ export function eclater(trouver: () => HTMLElement | null | undefined, attente =
       if (n++ < 40) t = setTimeout(essai, 60);
       return;
     }
+    // L'élément est là : l'écran l'a affiché (le focus s'y pose, par exemple).
+    trouve?.(el);
     const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "center", behavior: calme ? "auto" : "smooth" });
     t = setTimeout(() => {

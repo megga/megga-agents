@@ -270,11 +270,12 @@ export function EcranAValider({
       if (!l) return null;
       return l.getClientRects().length ? l : racine.current?.querySelector<HTMLElement>("[data-carte]");
     };
-    requestAnimationFrame(() => visible()?.focus({ preventScroll: true }));
     arretEclat.current?.();
-    arretEclat.current = eclater(visible, 160);
+    arretEclat.current = eclater(visible, 160, (el) => el.focus({ preventScroll: true }));
   };
   useCible("a-valider", (v) => {
+    // La dernière demande l'emporte : une carte encore attendue ne viendra plus prendre sa place.
+    pendante.current = null;
     const id = Number(v);
     if (!Number.isSafeInteger(id)) return;
     if (liste.some((c) => c.id === id)) return montrer(id);

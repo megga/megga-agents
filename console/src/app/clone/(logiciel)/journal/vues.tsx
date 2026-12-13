@@ -31,11 +31,11 @@ export function VuesJournal({ fait }: { fait: React.ReactNode }) {
     const id = Number(m[2]);
     if (m[1] === "fait") {
       setVue("fait");
-      setCible((c) => ({ ligne: id, n: (c?.n ?? 0) + 1 }));
+      setCible((c) => ({ ligne: id, n: (c?.n ?? 0) + 1, t: Date.now() }));
     } else {
       setVue("prevu");
       setPrevuVu(true);
-      setRoutine((c) => ({ routine: id, n: (c?.n ?? 0) + 1 }));
+      setRoutine((c) => ({ routine: id, n: (c?.n ?? 0) + 1, t: Date.now() }));
     }
   });
   const partage = useMemo(() => ({ cible, voir, taches, publier, routine }), [cible, voir, taches, routine]);

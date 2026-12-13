@@ -14,7 +14,7 @@ import { TC } from "@/lib/textes-clone";
 import { BTN, BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, OCCUPE } from "../gestes";
-import { JournalCible } from "./cible";
+import { CIBLE_MS, JournalCible } from "./cible";
 import { FenetreRoutine, PUCE } from "./fenetre-routine";
 
 // « Prévu », la seconde vue du Journal, selon la planche (toile « Logiciel du clone », Journal : .rt-haut, .rt-liste) : les
@@ -118,7 +118,7 @@ export function EcranPrevu() {
   const plein = liste.length >= ROUTINES_MAX;
   // Une routine choisie dans la recherche (cible.ts) : une fois la liste lue, le filtre revient à « Tous », la routine
   // s'ouvre, le focus va sur sa ligne et elle ressort ; une seule fois par demande. Absente (créée depuis la lecture), la liste
-  // est relue une fois. Une panne de la lecture oublie la demande : elle ne s'ouvrira pas plus tard, sans qu'on l'ait demandée.
+  // est relue une fois. Une panne de la lecture, ou dix secondes passées, oublie la demande : elle ne s'ouvrira pas plus tard, sans qu'on l'ait demandée.
   const racine = useRef<HTMLDivElement>(null);
   const servie = useRef(0);
   const relue = useRef(0);
@@ -126,7 +126,7 @@ export function EcranPrevu() {
   const viseeLa = routine !== null && liste.some((r) => r.id === routine.routine);
   useEffect(() => {
     if (!routine || lu === "chargement" || servie.current === routine.n) return;
-    if (lu === "erreur") {
+    if (lu === "erreur" || Date.now() - routine.t >= CIBLE_MS) {
       servie.current = routine.n;
       return;
     }
@@ -143,8 +143,9 @@ export function EcranPrevu() {
     setFiltre("tous");
     setOuvert(id);
     const ligne = () => [...(racine.current?.querySelectorAll<HTMLElement>("[data-testid]") ?? [])].find((el) => el.dataset.testid === `routine-${id}`);
-    requestAnimationFrame(() => ligne()?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true }));
-    eclater(ligne, 160);
+    // La ligne seule ressort, comme la planche (son bouton), pas le détail ouvert dessous.
+    const bouton = () => ligne()?.querySelector<HTMLElement>("button[aria-expanded]");
+    eclater(bouton, 160, (el) => el.focus({ preventScroll: true }));
   }, [routine, lu, viseeLa, lire]);
   const valeursFiltre: (number | "tous")[] = ["tous", ...auteurs];
 

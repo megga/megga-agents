@@ -227,9 +227,10 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
 
   const mots = useMemo(() => motsDe(q), [q]);
   const chercher = mots.length > 0;
+  // Fermée, aucune réponse en route n'est plus gardée.
   useEffect(() => {
-    courante.current = ouvertures;
-  }, [ouvertures]);
+    courante.current = ouverte ? ouvertures : -1;
+  }, [ouverte, ouvertures]);
   useEffect(() => {
     if (!ouverte || !chercher || lue.current === ouvertures) return;
     lue.current = ouvertures;
@@ -329,7 +330,8 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                   ) : agent ? (
                     <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
                   ) : (
-                    <span aria-hidden="true" className="size-9 flex-none" />
+                    // Un agent supprimé : la tête du clone, comme la planche (`A[...] || A.clone`).
+                    <VisageClone className="size-9" />
                   ),
                 aller: { vers: "ecran" as const, ecran: "journal" as const, id: `prevu:${r.id}`, chemin: "/clone/journal" },
               };

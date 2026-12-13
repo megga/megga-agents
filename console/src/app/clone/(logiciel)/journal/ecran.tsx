@@ -15,7 +15,7 @@ import { ApercuFixe, LogoOutil } from "../a-valider/ecran";
 import { BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, lireJson, poster } from "../gestes";
-import { JournalCible } from "./cible";
+import { CIBLE_MS, JournalCible } from "./cible";
 
 // Le journal du clone (lots C4.1 et C4.2, docs/clone-agent/05), selon la planche Journal de la toile, vue « Fait » : les
 // actions rangées par journée (l'intitulé du jour, `.groupe-jour`), chacune sur une ligne avec le logo de son outil, sa
@@ -75,6 +75,10 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   const relue = useRef(0);
   useEffect(() => {
     if (!cible || servie.current === cible.n) return;
+    if ("ligne" in cible && Date.now() - cible.t >= CIBLE_MS) {
+      servie.current = cible.n;
+      return;
+    }
     // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
     const toutes = [...(racine.current?.querySelectorAll("details") ?? [])];
     const visees = toutes.filter((d) => ("tache" in cible ? d.parentElement?.dataset.tache === cible.tache : d.parentElement?.dataset.testid === `journal-${cible.ligne}`));
@@ -90,9 +94,9 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     const premier = visees[0].querySelector<HTMLElement>("summary");
     if (!premier) return;
     premier.focus({ preventScroll: true });
-    // Une ligne choisie dans la recherche ressort, comme la planche ; celles d'une routine (« Voir ») viennent seulement au milieu.
+    // Une ligne choisie dans la recherche ressort (sa ligne seule, comme la planche) ; celles d'une routine (« Voir ») viennent seulement au milieu.
     if ("ligne" in cible) {
-      eclater(() => visees[0].parentElement, 160);
+      eclater(() => premier, 160);
       return;
     }
     premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
